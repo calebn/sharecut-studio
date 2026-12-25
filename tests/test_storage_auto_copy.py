@@ -1,0 +1,344 @@
+"""Studio copies new originals to the project's bucket by itself, and never gets in the way."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from tests.polling import wait_for
+from tests.test_storage_jobs import SlowStore
+from tests.test_storage_restore import ALPHA, BRAVO, _make, profiles
+
+from podcast_mcp.gui.server import create_app
+from podcast_mcp.models import load_project, save_project
+from podcast_mcp.models.timeline import SourceRecording
+from podcast_mcp.services.jobs import JobManager, storage_jobs
+from podcast_mcp.services.jobs.job import Job
+from podcast_mcp.services.media import (
+    storage_modes,
+    storage_release,
+    storage_restore,
+    storage_summary,
+    storage_sync,
+)
+from podcast_mcp.services.media.storage_profiles import ByoProfileStore
+from podcast_mcp.services.media.storage_summary import read_status
+
+__all__ = ["profiles"]
+
+CHARLIE = b"charlie" * 1500
+
+
+@pytest.fixture
+def store() -> SlowStore:
+    return SlowStore()
+
+
+@pytest.fixture(autouse=True)
+def host(profiles: ByoProfileStore, store: SlowStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    for module in (storage_sync, storage_restore, storage_release, storage_modes, storage_summary):
+        monkeypatch.setattr(module, "ByoProfileStore", lambda: profiles)
+    for module in (storage_sync, storage_restore, storage_release):
+        monkeypatch.setattr(module, "ObjectStoreClient", lambda _config: store)
+
+
+@pytest.fixture
+def room(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Non-empty while the recording room is in use."""
+    used: list[str] = []
+    monkeypatch.setattr(storage_jobs, "room_in_use", lambda _project, **_kw: bool(used))
+    monkeypatch.setattr(storage_jobs, "_ROOM_CHECK_SEC", 0.0)
+    return used
+
+
+@pytest.fixture
+def project(tmp_workspace: Path) -> Path:
+    return _make(tmp_workspace, {"a.wav": ALPHA, "b.wav": BRAVO})
+
+
+def _add(project: Path, name: str, data: bytes) -> None:
+    made = load_project(project)
+    (made.raw_dir() / f"{name}.wav").write_bytes(data)
+    made.sources.append(SourceRecording(id=name, path=f"raw/{name}.wav"))
+    save_project(made)
+
+
+def _served(project: Path) -> JobManager:
+    jobs = JobManager()
+    jobs.set_served_project(project)
+    return jobs
+
+
+def _tick(jobs: JobManager) -> Job | None:
+    """One look, then the automatic copy it left running or finished, waited out."""
+    jobs.auto_copy.tick()
+    job = jobs.auto_copy.job
+    return None if job is None else jobs.wait(job, timeout=10)
+
+
+def _copied(project: Path, profiles: ByoProfileStore) -> int:
+    return read_status(str(project), profiles=profiles).files["copied"]["count"]
+
+
+def test_opening_a_project_with_waiting_files_copies_them_once(
+    project: Path, profiles: ByoProfileStore
+) -> None:
+    jobs = _served(project)
+
+    job = _tick(jobs)
+
+    assert job is not None and job.status == "ok"
+    assert job.snapshot()["automatic"] is True
+    assert _copied(project, profiles) == 2
+    jobs.auto_copy.tick()
+    assert jobs.auto_copy.job is None
+
+
+def test_a_manual_copy_is_not_marked_automatic(project: Path) -> None:
+    jobs = JobManager()
+
+    job = jobs.wait(jobs.start_copy(project), timeout=10)
+
+    assert "automatic" not in job.snapshot()
+
+
+def test_a_local_project_is_not_copied_and_switching_to_the_bucket_waits_for_a_new_file(
+    tmp_workspace: Path, profiles: ByoProfileStore
+) -> None:
+    project = _make(tmp_workspace, {"a.wav": ALPHA}, hybrid=False)
+    jobs = _served(project)
+    assert _tick(jobs) is None
+
+    storage_modes.set_mode(
+        str(project),
+        storage_modes.parse_mode("hybrid"),
+        target=storage_modes.StorageTarget.BYO,
+        byo_profile="studio",
+        apply=True,
+    )
+    assert _tick(jobs) is None
+
+    _add(project, "c", CHARLIE)
+
+    assert _tick(jobs) is not None
+    assert _copied(project, profiles) == 2
+
+
+def test_a_file_added_during_a_copy_is_copied_by_one_more_run(
+    project: Path, profiles: ByoProfileStore, store: SlowStore
+) -> None:
+    jobs = _served(project)
+    store.hold.set()
+    jobs.auto_copy.tick()
+    first = jobs.auto_copy.job
+    assert first is not None and store.started.wait(10)
+
+    _add(project, "c", CHARLIE)
+    jobs.auto_copy.tick()
+    _add(project, "d", CHARLIE + b"d")
+    jobs.auto_copy.tick()
+    assert jobs.auto_copy.job is first
+    store.hold.clear()
+    jobs.wait(first, timeout=10)
+
+    second = _tick(jobs)
+
+    assert second is not None and second.id != first.id and second.status == "ok"
+    assert _copied(project, profiles) == 4
+    jobs.auto_copy.tick()
+    assert jobs.auto_copy.job is None
+
+
+def test_nothing_starts_while_a_recording_room_is_open_and_it_starts_after(
+    project: Path, profiles: ByoProfileStore, room: list[str]
+) -> None:
+    room.append("sess")
+    jobs = _served(project)
+    assert _tick(jobs) is None
+
+    room.clear()
+
+    assert _tick(jobs) is not None
+    assert _copied(project, profiles) == 2
+
+
+def test_a_room_that_opens_stops_the_copy_which_resumes_after_it_closes(
+    project: Path, profiles: ByoProfileStore, store: SlowStore, room: list[str]
+) -> None:
+    jobs = _served(project)
+    store.on_chunk = lambda: room.append("sess") if len(store.objects) == 1 else None
+
+    stopped = _tick(jobs)
+
+    assert stopped is not None and stopped.result == {"stopped_for_recording": True}
+    store.on_chunk = lambda: None
+    assert _tick(jobs) is None
+    room.clear()
+    assert _tick(jobs) is not None
+    assert _copied(project, profiles) == 2
+
+
+def test_a_copy_that_fails_is_not_tried_again_until_something_new(
+    project: Path, store: SlowStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(*_args: object, **_kwargs: object) -> None:
+        raise ConnectionError("down")
+
+    monkeypatch.setattr(store, "upload_file", refuse)
+    jobs = _served(project)
+
+    failed = _tick(jobs)
+
+    assert failed is not None and failed.result is not None and failed.result["failed"] == 2
+    assert _tick(jobs) is None
+    _add(project, "c", CHARLIE)
+    assert _tick(jobs) is not None
+
+
+def test_stop_pressed_by_a_person_is_not_undone(
+    project: Path, profiles: ByoProfileStore, store: SlowStore
+) -> None:
+    jobs = _served(project)
+    store.hold.set()
+    jobs.auto_copy.tick()
+    job = jobs.auto_copy.job
+    assert job is not None and store.started.wait(10)
+
+    jobs.cancel(job.id)
+    jobs.wait(job, timeout=10)
+    store.hold.clear()
+
+    assert _tick(jobs) is None
+    assert _copied(project, profiles) == 0
+
+
+def test_free_up_space_stops_the_automatic_copy_and_the_copy_resumes(
+    project: Path, profiles: ByoProfileStore, store: SlowStore
+) -> None:
+    storage_sync.sync_project(str(project))
+    _add(project, "c", CHARLIE)
+    jobs = _served(project)
+    store.hold.set()
+    jobs.auto_copy.tick()
+    copy = jobs.auto_copy.job
+    assert copy is not None and store.started.wait(10)
+
+    release = jobs.start_release(project)
+
+    assert copy.status == "cancelled"
+    jobs.auto_copy.tick()
+    assert jobs.auto_copy.job is None or jobs.auto_copy.job is copy
+    jobs.wait(release, timeout=10)
+    assert release.status == "ok" and release.result is not None
+    assert release.result["released"] == 2
+    store.hold.clear()
+    assert _tick(jobs) is not None
+    assert read_status(str(project), profiles=profiles).files["copied"]["count"] == 1
+
+
+def test_an_automatic_copy_waits_for_a_release(
+    project: Path, profiles: ByoProfileStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    storage_sync.sync_project(str(project))
+    jobs = JobManager()
+    held = storage_jobs.release_local
+    gate: list[bool] = []
+
+    def slow_release(*args: object, **kwargs: object) -> object:
+        wait_for(lambda: gate, timeout=10)
+        return held(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(storage_jobs, "release_local", slow_release)
+    release = jobs.start_release(project)
+    _add(project, "c", CHARLIE)
+    jobs.set_served_project(project)
+
+    assert _tick(jobs) is None
+    gate.append(True)
+    jobs.wait(release, timeout=10)
+
+    assert _tick(jobs) is not None
+    assert _copied(project, profiles) == 1
+
+
+def test_copy_now_takes_over_from_an_automatic_copy(project: Path, store: SlowStore) -> None:
+    jobs = _served(project)
+    store.hold.set()
+    jobs.auto_copy.tick()
+    automatic = jobs.auto_copy.job
+    assert automatic is not None and store.started.wait(10)
+
+    manual = jobs.start_copy(project)
+
+    assert automatic.status == "cancelled" and manual.id != automatic.id
+    store.hold.clear()
+    assert jobs.wait(manual, timeout=10).status == "ok"
+
+
+def test_copy_now_for_another_episode_takes_over_from_an_automatic_copy(
+    project: Path, store: SlowStore, tmp_path: Path
+) -> None:
+    other = _make(tmp_path / "other", {"a.wav": ALPHA})
+    jobs = _served(project)
+    store.hold.set()
+    jobs.auto_copy.tick()
+    automatic = jobs.auto_copy.job
+    assert automatic is not None and store.started.wait(10)
+
+    manual = jobs.start_copy(other)
+
+    assert automatic.status == "cancelled"
+    store.hold.clear()
+    assert jobs.wait(manual, timeout=10).status == "ok"
+
+
+def test_the_sheet_can_switch_mode_and_move_the_episode_during_an_automatic_copy(
+    project: Path, store: SlowStore
+) -> None:
+    client = TestClient(create_app(served_project=project))
+    jobs: JobManager = client.app.state.jobs  # type: ignore[attr-defined]
+    store.hold.set()
+    jobs.auto_copy.tick()
+    automatic = jobs.auto_copy.job
+    assert automatic is not None and store.started.wait(10)
+    query = {"path": str(project)}
+
+    panel = client.get("/api/project/storage", params=query).json()
+    assert panel["job"]["automatic"] is True and panel["other_copy"] is None
+
+    switched = client.post("/api/project/storage/mode", json={**query, "mode": "local"})
+
+    assert switched.status_code == 200, switched.text
+    assert automatic.status == "cancelled"
+    store.hold.clear()
+
+
+def test_moving_the_episode_is_not_refused_for_an_automatic_copy(
+    project: Path, store: SlowStore, tmp_path: Path
+) -> None:
+    client = TestClient(create_app(served_project=project))
+    jobs: JobManager = client.app.state.jobs  # type: ignore[attr-defined]
+    store.hold.set()
+    jobs.auto_copy.tick()
+    automatic = jobs.auto_copy.job
+    assert automatic is not None and store.started.wait(10)
+    dest = tmp_path / "moved"
+    dest.mkdir()
+
+    moved = client.post("/api/project/move", json={"path": str(project), "dest_parent": str(dest)})
+
+    assert moved.status_code == 200, moved.text
+    assert automatic.status == "cancelled"
+    store.hold.clear()
+
+
+def test_studio_looks_for_new_originals_while_it_runs(
+    project: Path, profiles: ByoProfileStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.services.jobs import auto_copy
+
+    monkeypatch.setattr(auto_copy, "TICK_SEC", 0.02)
+
+    with TestClient(create_app(served_project=project)):
+        assert wait_for(lambda: _copied(project, profiles) == 2)

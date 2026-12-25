@@ -1,0 +1,188 @@
+import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { StoragePanelResponse } from "../api/projectStorage";
+import { useDawStore } from "../state/dawStore";
+import { storagePanel } from "../test/storageFixtures";
+import type { PipelineJobSnapshot } from "../types/pipeline";
+import { StorageHost } from "./StorageHost";
+import {
+  followAutomaticCopies,
+  resetStorageRunsForTests,
+  storageRunsState,
+} from "./storageRuns";
+
+const jobs = vi.hoisted(() => ({
+  wait: vi.fn(),
+  cancel: vi.fn(async () => {}),
+}));
+
+vi.mock("../api", async (original) => ({
+  ...(await original<typeof import("../api")>()),
+  waitForPipelineJob: jobs.wait,
+  cancelPipelineRun: jobs.cancel,
+}));
+
+const PATH = "/episodes/one";
+let panel: StoragePanelResponse;
+
+function snapshot(
+  change: Partial<PipelineJobSnapshot> = {},
+): PipelineJobSnapshot {
+  return {
+    id: "auto-1",
+    project_path: PATH,
+    from_step: null,
+    only_step: null,
+    kind: "storage_sync",
+    status: "running",
+    automatic: true,
+    current: 1,
+    total: 4,
+    message: "Copying 1 of 2 · 1 GB of 4 GB",
+    error: null,
+    elapsed_sec: 1,
+    steps: [],
+    ...change,
+  };
+}
+
+const toast = () => useDawStore.getState().feedbackToast;
+
+/** Follows a running automatic copy and hands back the way to end it. */
+function follow() {
+  const held: { done: (job: PipelineJobSnapshot) => void } = {
+    done: () => {},
+  };
+  jobs.wait.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        held.done = resolve;
+      }),
+  );
+  followAutomaticCopies(PATH, [snapshot()]);
+  return held;
+}
+
+beforeEach(() => {
+  panel = storagePanel();
+  sessionStorage.clear();
+  jobs.wait.mockReset();
+  jobs.wait.mockImplementation(() => new Promise(() => {}));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(
+      async () =>
+        new Response(JSON.stringify(panel), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+    ),
+  );
+  useDawStore.setState({
+    project: {} as never,
+    projectPath: PATH,
+    guestMode: null,
+    feedbackToast: null,
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  useDawStore.getState().setStorageSheetOpen(false);
+  resetStorageRunsForTests();
+  vi.unstubAllGlobals();
+});
+
+describe("an automatic copy", () => {
+  it("starts and succeeds without a toast", async () => {
+    const held = follow();
+    expect(jobs.wait).toHaveBeenCalledWith("auto-1", expect.anything());
+    expect(toast()).toBeNull();
+
+    await act(async () => {
+      held.done(snapshot({ status: "ok", result: { total: 2, stored: 2 } }));
+    });
+
+    expect(toast()).toBeNull();
+    expect(storageRunsState().runs.size).toBe(0);
+  });
+
+  it.each([
+    ["stopped", { status: "cancelled" }],
+    [
+      "stopped for a recording",
+      { status: "ok", result: { stopped_for_recording: true } },
+    ],
+  ] as const)("says nothing when it was %s", async (_name, change) => {
+    const held = follow();
+    await act(async () => {
+      held.done(snapshot(change));
+    });
+    expect(toast()).toBeNull();
+  });
+
+  it("says once that it failed, however often the status repeats", async () => {
+    const failed = snapshot({
+      status: "ok",
+      result: { total: 2, stored: 1, codes: ["storage_sync_upload_failed"] },
+    });
+
+    act(() => followAutomaticCopies(PATH, [failed]));
+    expect(toast()).toMatchObject({
+      message: "Copied 1 of 2 originals.",
+      action: { label: "Open Storage" },
+    });
+    const id = toast()?.id;
+    act(() => useDawStore.getState().dismissFeedbackToast(id as number));
+    act(() => followAutomaticCopies(PATH, [failed]));
+
+    expect(toast()).toBeNull();
+  });
+
+  it("ignores a copy the person started, and another episode's", () => {
+    followAutomaticCopies(PATH, [
+      snapshot({ automatic: undefined }),
+      snapshot({ id: "other", project_path: "/episodes/two" }),
+    ]);
+    expect(jobs.wait).not.toHaveBeenCalled();
+  });
+
+  it("leaves Free up space, the mode rows and Remove usable in the open sheet", async () => {
+    panel = storagePanel({
+      job: {
+        id: "auto-1",
+        kind: "storage_sync",
+        verify_only: false,
+        automatic: true,
+      },
+    });
+    useDawStore.getState().setStorageSheetOpen(true);
+    render(<StorageHost />);
+    const dialog = await screen.findByRole("dialog", { name: "Storage" });
+    await within(dialog).findByRole("button", { name: "Stop" });
+
+    expect(
+      within(dialog).getByRole("button", { name: "Free up space…" }),
+    ).toBeEnabled();
+    expect(
+      within(dialog).getByRole("radio", { name: "On this computer" }),
+    ).toBeEnabled();
+    expect(
+      within(dialog).getByRole("button", { name: "Remove studio" }),
+    ).toBeEnabled();
+    act(() => useDawStore.getState().setStorageSheetOpen(false));
+    expect(toast()).toBeNull();
+  });
+
+  it("is described by the bucket choice", async () => {
+    useDawStore.getState().setStorageSheetOpen(true);
+    render(<StorageHost />);
+    expect(
+      await screen.findByRole("radio", {
+        name: "On this computer and in your bucket",
+      }),
+    ).toHaveAccessibleDescription(
+      "New originals are copied to studio automatically. They stay here until you free up space.",
+    );
+  });
+});
