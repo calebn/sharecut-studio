@@ -20,7 +20,6 @@ from podcast_mcp.util.coded_error import CodedValueError
 TAKE_GAP_MS = 2000
 ALIGN_DRIFT_MS = 50
 DRIFT_WINDOW_S = 60.0
-#: How far a file's measured length may run past the declared one.
 OVERRUN_TOLERANCE_SEC = 0.5
 
 

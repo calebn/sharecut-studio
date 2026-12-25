@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 import pytest
@@ -25,7 +24,6 @@ from podcast_mcp.services.record.landing import (
     wav_pcm_info,
 )
 from podcast_mcp.services.record.landing_math import RecordedSpan, on_record_spans
-from podcast_mcp.services.record.landing_rollback import prior_from_json
 from podcast_mcp.services.record.state import PauseEntry, TakeState
 from podcast_mcp.services.record.upload import KEEPER_SAMPLE_RATE, RecordUploadService
 from podcast_mcp.util.wav import pcm_wav_header
@@ -69,7 +67,6 @@ class _Room:
         return RecordLandingService(self.ws).land(align=lambda _p: None)
 
     def placed(self) -> list[tuple[float, float, float]]:
-        """(timeline_start, source_start, source_end) of the guest's clips."""
         prefix = f"rec-{self.session_id}-0-{self.guest}-"
         return sorted(
             (round(c.timeline_start, 3), round(c.source_start, 3), round(c.source_end, 3))
@@ -87,7 +84,6 @@ class _Room:
 
 
 def _paused_take(minimal_project, sample_wav) -> _Room:
-    """Recording 0-2 s, paused 2-5 s, recording 5-7 s: 4 s of recording clock."""
     room = _Room(minimal_project, sample_wav)
     room.cmd("Start", 0)
     room.cmd("Pause", 2_000)
@@ -143,7 +139,6 @@ def test_overrun_and_resumed_segment_in_one_land_do_not_overlap(
 def test_pause_and_resume_both_missed_leaves_the_pause_out(
     minimal_project, sample_wav, tmp_workspace
 ):
-    """One 7 s segment spans the pause; its last 2 s were recorded after Resume."""
     room = _paused_take(minimal_project, sample_wav)
     room.ack(0, 0, 7.0)
     room.land()
@@ -191,7 +186,6 @@ def test_staged_session_holds_only_the_audio_before_the_pause(
 def test_control_segment_the_guest_already_trimmed_lands(
     minimal_project, sample_wav, tmp_workspace
 ):
-    """The web guest that reconnects while still paused trims its own WAV (passes today)."""
     room = _paused_take(minimal_project, sample_wav)
     room.ack(0, 0, 2.0)
     room.ack(1, 2_000, 2.0)
@@ -371,19 +365,3 @@ def test_staged_split_segment_holds_its_first_part_and_keeps_the_file(
     assert room.placed() == [(0.0, 0.0, 2.0)]
     (track,) = [t for t in room.ws.project.tracks if t.id == room.ws.project.clips[-1].track_id]
     assert track.media is not None and track.media.duration_sec == pytest.approx(7.0)
-
-
-def test_deferred_rollback_row_with_one_clip_still_reads():
-    clip = Clip(id="c1", track_id="t1", source_start=0.0, source_end=1.0, timeline_start=0.0)
-    row = {
-        "track_id": "t1",
-        "source_id": "rec-1",
-        "rel": "raw/a.wav",
-        "room_tone": False,
-        "track_existed": True,
-        "source": None,
-        "clip": clip.model_dump(mode="json"),
-        "media": None,
-    }
-    assert prior_from_json(json.dumps(row)).clips == (clip,)
-    assert prior_from_json(json.dumps({**row, "clip": None})).clips == ()

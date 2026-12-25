@@ -101,7 +101,7 @@ def prior_from_json(raw: str) -> PriorRegistration:
     try:
         data = json.loads(raw)
         source = data["source"]
-        clips = data["clips"] if "clips" in data else [c for c in (data["clip"],) if c]
+        clips = data["clips"]
         media = data["media"]
         origin = data.get("origin")
         return PriorRegistration(

@@ -1080,7 +1080,8 @@ missing `session_start`, or a sample-count vs recording-clock error over
 50 ms (`ALIGN_DRIFT_MS`). Isolated dry keepers are independent close-mics —
 GCC-PHAT (`engines/align.py` `gcc_phat_result`) is TDOA for a shared
 wideband source, not a clock-drift meter here. Land compares each recorded
-participant's on-record length (the file less any audio left off above) to that segment's recording-clock span (join to
+participant's on-record length (the file less any audio left off above) to
+that segment's recording-clock span (join to
 the next file-acked segment or take end), using the first pair of segments
 whose recording-clock intervals overlap — not `min(segment_index)`.
 `drift_ms` / per-row `duration_error_ms` is that duration error; `null` means
