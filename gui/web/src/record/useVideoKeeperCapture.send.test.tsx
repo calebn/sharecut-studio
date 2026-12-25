@@ -525,6 +525,28 @@ describe("guest video reclaim", () => {
     expect(removals(fs)).toHaveLength(1);
   });
 
+  it("never reads a removed segment as unsent once its take is discarded", async () => {
+    const fs = disk();
+    const source = videoSource(0, 0, { bytes: 3, sha256: real });
+    fs.seed(
+      `${DIR}/video-0.json`,
+      new TextEncoder().encode(
+        JSON.stringify({ ...source.segment, state: "sent", atMs: 1 }),
+      ),
+    );
+    const host = server();
+    host.answer(() => [{ ...landed(source, false), state: "discarded" }]);
+    const hook = mount(fs, host.make(), stopped);
+    await waitFor(() => expect(host.status).toHaveBeenCalled());
+    await act(async () => {
+      await new Promise<void>((resolve) => setTimeout(resolve));
+    });
+    expect(entries(hook)).toMatchObject([
+      { state: "sent", kept: false, device: "removed" },
+    ]);
+    expect(recordOf(fs).state).toBe("sent");
+  });
+
   it("deletes nothing while the room is live, then deletes at Stop", async () => {
     const fs = disk();
     const source = seed(fs, "sent");

@@ -167,8 +167,20 @@ describe("resumeVideoSegments", () => {
     h.seed(0, 5, bytes, at(5, "sent"));
     await h.resume();
     expect(h.queue.entries()).toMatchObject([
-      { key: "0:0", state: "sent", device: "removed", kept: false },
-      { key: "0:5", state: "sent", device: "held", kept: false },
+      {
+        key: "0:0",
+        state: "sent",
+        device: "removed",
+        kept: false,
+        landed: true,
+      },
+      {
+        key: "0:5",
+        state: "sent",
+        device: "held",
+        kept: false,
+        landed: false,
+      },
     ]);
     expect(h.sources).toEqual([]);
   });

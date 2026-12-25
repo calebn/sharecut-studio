@@ -329,7 +329,7 @@ test("guest video reaches the host, and only then may the page close", async ({
 
       await guest.reload();
       await expect(
-        guest.getByText(/Your video is in the project\./),
+        guest.getByText(/The copy on this device was removed to free space\./),
       ).toBeVisible({ timeout: 90_000 });
       expect(await removals(guest)).toEqual(removed);
     });
