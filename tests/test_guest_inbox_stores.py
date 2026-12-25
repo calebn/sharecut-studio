@@ -80,7 +80,7 @@ def test_an_added_generation_never_changes(
     before = keys.path.read_bytes()
     assert keys.add(ROOT, LINK_ROOT, RECOVERY_PK) == generation
     with pytest.raises(HostSetupError, match="already"):
-        keys.add(ROOT, RECOVERY_PK, RECOVERY_PK)
+        keys.add(ROOT, bytes(32), RECOVERY_PK)
     assert keys.path.read_bytes() == before
     other = keys.add(b"\x07" * 32, LINK_ROOT, RECOVERY_PK)
     assert keys.generation(generation.key_id) == generation
@@ -181,24 +181,69 @@ def test_a_damaged_capability_row_is_an_error_not_an_absent_row(
     assert path.read_text() == text
 
 
-def test_a_row_whose_recovery_key_is_not_its_generations_is_damaged(
+def _rewrite_row(capabilities: FileCapabilities, **fields: str) -> None:
+    """Change a written row and keep its checksum, as a row written by another build would be."""
+    path = next(capabilities.folder.glob("*.json"))
+    data = {**json.loads(path.read_text()), **fields}
+    data["check"] = checksum(data)
+    path.write_text(json.dumps(data))
+
+
+def test_a_row_is_refused_before_writing_unless_its_keys_are_here(
     keys: FileInboxKeys, generation: InboxKeyGeneration
 ) -> None:
     capabilities = FileCapabilities(keys, keys.folder)
-    capabilities.add(row(generation, recovery_key_id=KeyId(b"\x02" * 8)))
+    with pytest.raises(HostSetupError) as missing:
+        capabilities.add(row(generation, inbox_key_id=KeyId(b"\x01" * 8)))
+    with pytest.raises(HostSetupError) as wrong:
+        capabilities.add(row(generation, recovery_key_id=KeyId(b"\x02" * 8)))
+    assert (missing.value.code, wrong.value.code) == (
+        "inbox_capability_no_key",
+        "inbox_capability_bad_keys",
+    )
+    assert not capabilities.folder.exists() or not any(capabilities.folder.iterdir())
+
+
+def test_a_stored_row_whose_recovery_key_is_not_its_generations_is_damaged(
+    keys: FileInboxKeys, generation: InboxKeyGeneration
+) -> None:
+    capabilities = FileCapabilities(keys, keys.folder)
+    capabilities.add(row(generation))
+    _rewrite_row(capabilities, recovery_key_id="02" * 8)
     with pytest.raises(HostSetupError) as caught:
         capabilities.get(CAPABILITY)
     assert caught.value.code == "inbox_capability_damaged"
 
 
-def test_a_row_for_a_missing_key_is_an_error(
+def test_a_stored_row_for_a_missing_key_is_an_error(
     keys: FileInboxKeys, generation: InboxKeyGeneration
 ) -> None:
     capabilities = FileCapabilities(keys, keys.folder)
-    capabilities.add(row(generation, inbox_key_id=KeyId(b"\x01" * 8)))
+    capabilities.add(row(generation))
+    _rewrite_row(capabilities, inbox_key_id="01" * 8)
     with pytest.raises(HostSetupError) as caught:
         capabilities.get(CAPABILITY)
     assert caught.value.code == "inbox_capability_no_key"
+
+
+@pytest.mark.parametrize(
+    ("inbox_root", "link_root", "recovery_pk"),
+    [
+        (ROOT, LINK_ROOT, RECOVERY_PK[:32]),
+        (ROOT, LINK_ROOT, b"\xff" * len(RECOVERY_PK)),
+        (ROOT[:16], LINK_ROOT, RECOVERY_PK),
+        (ROOT, LINK_ROOT + b"\x00", RECOVERY_PK),
+    ],
+    ids=["x25519_recovery", "not_a_key", "short_root", "long_link_root"],
+)
+def test_bad_key_values_are_refused_before_anything_is_written(
+    keys: FileInboxKeys, inbox_root: bytes, link_root: bytes, recovery_pk: bytes
+) -> None:
+    with pytest.raises(HostSetupError) as caught:
+        keys.add(inbox_root, link_root, recovery_pk)
+    assert caught.value.code == "inbox_keys_bad_input"
+    assert not keys.path.exists()
+    assert keys.add(ROOT, LINK_ROOT, RECOVERY_PK).recovery_pk == RECOVERY_PK
 
 
 def test_secrets_stay_out_of_reprs_logs_and_errors(

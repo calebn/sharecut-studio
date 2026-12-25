@@ -14,6 +14,7 @@ from podcast_mcp.engines.guest_inbox_wire import (
     SUITE_2,
     CapabilityId,
     KeyId,
+    key_id,
     link_secret_for,
     take_ref_for,
     workspace_ref,
@@ -83,7 +84,20 @@ class FileCapabilities:
         return self.folder / f"{capability_id.hex()}.json"
 
     def add(self, row: CapabilityRow) -> None:
-        """Write the row once; writing the same row again does nothing."""
+        """Write the row once; writing the same row again does nothing.
+
+        The row must name a key generation here and that generation's recovery key, so a link is
+        never handed out for a row that pickup could not read.
+        """
+        generation = self._keys.generation(row.inbox_key_id)
+        if generation is None:
+            raise CapabilityKeyMissing(
+                "that capability names a key that is not here", row.session_id
+            )
+        if key_id(generation.recovery_pk) != row.recovery_key_id:
+            raise HostSetupError(
+                "that capability's recovery key is not its generation's", code=f"{_PREFIX}_bad_keys"
+            )
         private_dir(self.folder.parent)
         private_dir(self.folder)
         fields = _fields(row)
