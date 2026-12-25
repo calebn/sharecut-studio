@@ -32,14 +32,13 @@ _PRIMARY_RANK: Mapping[JobKind, int] = MappingProxyType(
 
 
 # Jobs in different slots that still may not run together on one episode: freeing space deletes
-# originals that a copy or a video export reads. Each says what a refused start is told.
+# originals that a copy or a video export reads.
 _EXCLUDED_BY_FREEING: Mapping[JobKind, str] = MappingProxyType(
     {"storage_sync": "A copy to your bucket", "video_export": "A video export"}
 )
 
 
 def _clash(starting: JobKind, live: JobKind) -> str | None:
-    """What a start of *starting* is told while a *live* job of the same episode forbids it."""
     if starting == "storage_release":
         what = _EXCLUDED_BY_FREEING.get(live)
     elif live == "storage_release" and starting in _EXCLUDED_BY_FREEING:

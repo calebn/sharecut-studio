@@ -77,7 +77,6 @@ export function useStorageRuns(): State {
 
 type Ended = Pick<StorageOutcome, "text" | "failed" | "partial">;
 
-/** What "Free up space" says it did, from the job's counts. */
 function freeOutcome(bucket: string, job: PipelineJobSnapshot): Ended {
   const said = (text: string, partial = false) => ({
     text,
@@ -133,10 +132,11 @@ export function storageOutcome(
     failed,
     partial,
   });
-  if (run.kind === "storage_release") {
-    if (job.status === "ok" || job.status === "cancelled") {
-      return { kind: run.kind, ...freeOutcome(run.bucket, job) };
-    }
+  if (
+    run.kind === "storage_release" &&
+    (job.status === "ok" || job.status === "cancelled")
+  ) {
+    return { kind: run.kind, ...freeOutcome(run.bucket, job) };
   }
   if (job.status === "cancelled") {
     if (!sync) return plain(toastCopy("restore.stopped"));

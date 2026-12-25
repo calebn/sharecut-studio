@@ -117,7 +117,6 @@ const onDisk = (files: Files) =>
     0,
   );
 
-/** "Free up space": what originals use here, and the question before deleting. */
 export function freeView(panel: StoragePanelResponse) {
   const { effective_mode, byo_profile, files } = panel.status;
   const used = onDisk(files);

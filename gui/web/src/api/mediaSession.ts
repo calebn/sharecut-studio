@@ -54,7 +54,6 @@ export async function loadProxyManifest(
   });
   if (!res.ok) {
     const failure = await readApiFailure(res);
-    // Freed on purpose: the player says what Play does, not the service's command.
     if (!restore && failure.code === SOURCE_RELEASED_CODE) {
       throw new ApiError(RELEASED_AUDIO_PRESS_PLAY, failure.code, res.status);
     }
