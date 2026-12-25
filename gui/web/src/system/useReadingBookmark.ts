@@ -129,10 +129,9 @@ export function useReadingBookmark({
       const rect = word?.getBoundingClientRect();
       if (stop && rect && rect.top < bounds.bottom) {
         const visibleAlternates: { index: number; offset: number }[] = [];
-        // A word cut off by the top edge is not what they read: list the first
-        // word shown whole too, even when it is in the same turn.
+        const topWordCutOff = rect.top < bounds.top;
         const touchedTurns = new Set(
-          rect.top < bounds.top ? [] : [word?.closest("[data-turn-id]")],
+          topWordCutOff ? [] : [word?.closest("[data-turn-id]")],
         );
         for (let at = low + 1; at < stops.length; at++) {
           const candidate = stops[at]!;

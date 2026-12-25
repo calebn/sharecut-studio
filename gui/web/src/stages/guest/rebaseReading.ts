@@ -39,10 +39,9 @@ export function rebaseReading(
 ) {
   if (position.kind === "scroll" || position.turns === model.turns)
     return position;
-  // With the top word cut off, holding it still would let a reflow above the
-  // lines they read move them: hold the first word shown whole.
-  const whole = position.offset < 0 ? drawnAlternate(alternates, model) : null;
-  if (whole) return { ...position, ...whole, turns: model.turns };
+  const topWordCutOff = position.offset < 0;
+  const firstWhole = topWordCutOff ? drawnAlternate(alternates, model) : null;
+  if (firstWhole) return { ...position, ...firstWhole, turns: model.turns };
   if (end) {
     const found = findSelectionEnd(model, end);
     if (found.kind === "wait") {
@@ -55,7 +54,6 @@ export function rebaseReading(
   return replacementPosition(position, model.turns);
 }
 
-/** The first of the other words in view that the new transcript draws. */
 function drawnAlternate(
   alternates: GuestBookmark["alternates"],
   model: GuestScriptModel,

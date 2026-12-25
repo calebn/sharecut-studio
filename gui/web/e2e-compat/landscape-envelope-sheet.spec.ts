@@ -116,8 +116,6 @@ function laneBand(page: Page, index: number) {
  * scrolled into the column (#1696); a sheet's controls must already be there.
  */
 async function expectInSheet(control: Locator, label: string) {
-  // Scroll and measure in one task: when the keyboard resizes the body, the
-  // app scrolls the focused field back into view a frame later.
   const geometry = await control.evaluate((el) => {
     el.scrollIntoView({ block: "nearest" });
     const r = el.getBoundingClientRect();
