@@ -690,6 +690,9 @@ def test_a_guest_removed_after_stop_is_refused_when_parts_are_missing(world: Wor
     assert (row.state, row.reason) == (_S.REFUSED, "person_removed")
 
 
+_BEFORE_REMOVAL, _AFTER_REMOVAL = 120, 0
+
+
 def _removed_after_stop(world: World, *, audio=((0, 0, 4.0),), declined: bool = False) -> None:
     """A take that stopped a minute ago and a removal after it, so their send is open."""
     world.wall = world.clock() // 1_000_000 - 90_000
@@ -733,7 +736,9 @@ def test_a_removed_guests_unfinished_video_is_refused_a_day_after_removal(world:
 
 def test_unfinished_video_of_a_take_with_no_limit_is_refused_at_once(world: World) -> None:
     _removed_after_stop(world, declined=True)
-    key = world.row(0, 0, world.mp4(2.0), duration=0.001, state=_S.OPEN, upload=False, age_s=120)
+    key = world.row(
+        0, 0, world.mp4(2.0), duration=0.001, state=_S.OPEN, upload=False, age_s=_BEFORE_REMOVAL
+    )
     world.drain(world.worker())
     row = world.get(key)
     assert (row.state, row.reason) == (_S.REFUSED, "person_removed")
@@ -769,10 +774,6 @@ def test_a_failing_part_listing_waits_for_a_removed_guest(world: World) -> None:
     world.client.list_parts = down
     world.drain(world.worker())
     assert world.get(key).state is _S.OPEN
-
-
-#: ``age_s`` of a row reserved before the removal in ``_removed_after_stop``, and after it.
-_BEFORE_REMOVAL, _AFTER_REMOVAL = 120, 0
 
 
 @pytest.mark.parametrize("sent", [_S.UPLOADED, _S.OPEN], ids=["uploaded", "parts_stored"])

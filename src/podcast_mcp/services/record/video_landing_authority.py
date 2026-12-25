@@ -95,7 +95,6 @@ def _declined_spans(
         return spans
     left_ms = recording_ms_at(take, wall_ms=left)
     if cut is not None:
-        # The cut bounds what follows the removal, with its own slack.
         return [span for span in spans if span[0] < left_ms]
     if take.stopped_wall_ms is None or left < take.stopped_wall_ms:
         # Open-ended also once the take stopped: a start past its end is not agreed time either.
@@ -148,7 +147,6 @@ def removed_cut(
 
 
 def _past_cut(cut: RemovedCut, start_sec: float, duration_sec: float | None) -> bool:
-    """Whether a segment runs on after ``cut``."""
     return (start_sec + (duration_sec or 0)) * 1000 > cut.end_ms + ROUNDING_MS
 
 
@@ -163,9 +161,8 @@ def segment_agreed(
 ) -> bool:
     """Whether a segment is agreed time, and from before the removal if there was one.
 
-    ``reserved_ns`` is the ledger row's ``resumed_ns``, None when there is no row. The row
-    names the file's SHA-256, so one reserved before the removal was recorded before it and
-    only the consent windows apply.
+    ``reserved_ns`` is the ledger row's ``resumed_ns``, None when there is no row. A row
+    reserved before the removal answers to the consent windows only.
     """
     pid = person.participant_id
     removed_at = person.removed_wall_ms
