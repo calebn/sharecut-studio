@@ -13,6 +13,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any, Literal
 
+from podcast_mcp.edits.program_direct import redirect_after_media
 from podcast_mcp.engines import video_segment_landing as _eng
 from podcast_mcp.engines import video_sync as _sync_eng
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
@@ -471,6 +472,7 @@ def _persist_landed_segment(
             id=m.media_id, source_id=m.media_id, kind="segment", label=meta_str, sync=[row]
         )
         cam.media.append(cmedia)
+        redirect_after_media(project, {m.media_id})
         if violations := project_invariant_violations(project):
             raise _err(f"Segment landing violated project invariants: {violations[0]}")
 

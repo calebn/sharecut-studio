@@ -306,8 +306,13 @@ def _windows(
 
 
 def redirect_program(
-    project: EpisodeProject, spans: Sequence[tuple[float, float]], margin: float
+    project: EpisodeProject,
+    spans: Sequence[tuple[float, float]],
+    margin: float,
+    *,
+    cuts: bool = True,
 ) -> None:
+    """Cut the picture again in *spans*, whose edges are cuts in the sound unless told."""
     duration = duration_of(project)
     lock_map = locks(project)
     windows = _windows(project, spans, margin, lock_map)
@@ -317,7 +322,7 @@ def redirect_program(
     pad = project.timeline.program.director.max_shot_sec
     lo, hi = max(0.0, windows[0][0] - pad), windows[-1][1] + pad
     cameras, turns = _cameras(timeline, project, lo, hi), _turns(timeline, project, lo, hi)
-    seams = _seams(timeline, project, spans, duration)
+    seams = _seams(timeline, project, spans if cuts else (), duration)
     config = director_config(project.timeline.program.director)
     current: Sequence[DirectorShot] = _slice(
         _engine_shots(project, duration, lock_map), lo, hi, duration
@@ -341,6 +346,28 @@ def redirect_after_edit(project: EpisodeProject, spans: list[tuple[float, float]
     director = project.timeline.program.director
     if director.enabled and project.timeline.cameras:
         redirect_program(project, spans, director.recut_window_sec)
+
+
+def camera_media_spans(project: EpisodeProject, media_ids: set[str]) -> list[tuple[float, float]]:
+    """Where cameras have a picture from the files *media_ids*."""
+    timeline = SessionTimeline(project, frozen=True)
+    return [
+        (span.timeline_start, span.timeline_end)
+        for camera in project.timeline.cameras
+        if any(media.id in media_ids for media in camera.media)
+        for span in timeline.camera_spans(camera, 0.0, duration_of(project))
+        if isinstance(span, CameraSpan) and span.media_id in media_ids
+    ]
+
+
+def redirect_after_media(
+    project: EpisodeProject, media_ids: set[str], before: Sequence[tuple[float, float]] = ()
+) -> None:
+    """In auto, cut again where camera files are now, or were (*before*), so a new one is seen."""
+    director = project.timeline.program.director
+    if director.enabled:
+        spans = [*before, *camera_media_spans(project, media_ids)]
+        redirect_program(project, spans, director.recut_window_sec, cuts=False)
 
 
 def direct_full(project: EpisodeProject) -> None:

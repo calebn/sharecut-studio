@@ -342,6 +342,18 @@ def _row_pts(row: CameraSync, lead_t: float, steps: float) -> float:
     return (lead_t + steps) * (1.0 + row.drift_ppm / 1e6) + row.offset_sec + row.lip_offset_ms / 1e3
 
 
+def _pauses(row: CameraSync) -> list[tuple[float, float]]:
+    """When the camera was paused, by the lead's clock: it goes on earlier in its file after it.
+
+    A shorter one is held or a few lost frames, and no reason to show another camera.
+    """
+    return [
+        (step.at_sec + step.delta_sec, step.at_sec)
+        for step in row.steps
+        if -step.delta_sec > HOLD_LAST_FRAME_MAX_SEC
+    ]
+
+
 def _pick(lane: _Lane, lead: str, lead_t: float) -> _Pick | HoleReason:
     rows = _rows(lane, lead)
     if not lane.camera.media:
@@ -351,6 +363,8 @@ def _pick(lane: _Lane, lead: str, lead_t: float) -> _Pick | HoleReason:
     for media, row in rows:
         window = lane.ranges.get(media.id)
         if row.unsynced or window is None:
+            continue
+        if any(start <= lead_t < end for start, end in _pauses(row)):
             continue
         steps = _step_sum(row, lead_t)
         pts = _row_pts(row, lead_t, steps)
@@ -377,9 +391,9 @@ def _breaks(lane: _Lane, m: _Map, lo: float, hi: float) -> list[float]:
     rows = _rows(lane, m.lead)
     span = (m.lead_at(lo), m.lead_at(hi))
     for _, row in rows:
-        for step in row.steps:
-            if span[0] < step.at_sec < span[1]:
-                points.add(m.start + (step.at_sec - m.src) / m.rate)
+        for at in (*(step.at_sec for step in row.steps), *(start for start, _ in _pauses(row))):
+            if span[0] < at < span[1]:
+                points.add(m.start + (at - m.src) / m.rate)
     pieces = sorted(points)
     for left, right in pairwise(pieces):
         mid = m.lead_at((left + right) / 2.0)

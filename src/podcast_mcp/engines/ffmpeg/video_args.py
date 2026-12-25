@@ -706,15 +706,12 @@ def build_mux_master_args(
     audio_input_args: list[str] = []
     filters: list[str] = []
     if a_start is not None or a_dur is not None:
-        start_val = a_start if a_start is not None else 0.0
+        start_val = a_start or 0.0
         end_val = None if a_dur is None else start_val + a_dur
         seek = MediaSeek.at(start_val, lead_sec=0.0)
         audio_input_args = seek.input_args(end_sec=end_val)
-        atrim_parts = [f"atrim=start={seek.offset(start_val)}"]
-        if a_dur is not None:
-            atrim_parts[0] = f"{atrim_parts[0]}:duration={a_dur:.6f}"
-        atrim_parts.append("asetpts=PTS-STARTPTS")
-        filters += atrim_parts
+        length = "" if a_dur is None else f":duration={a_dur:.6f}"
+        filters += [f"atrim=start={seek.offset(start_val)}{length}", "asetpts=PTS-STARTPTS"]
     if picture_sec is not None:
         filters.append(f"apad=whole_dur={_flt(picture_sec, 'picture_sec', positive=True):.6f}")
     audio_filter_args = ["-af", ",".join(filters)] if filters else []

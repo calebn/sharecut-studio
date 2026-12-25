@@ -216,7 +216,10 @@ picture:
    offsets on both sides: the camera keeps rolling and shows the real picture
    at that moment.
 2. A seam: a hard cut on the frame that holds the seam. The director covers it
-   with another angle where it can (Seam cover).
+   with another angle where it can (Seam cover). That change of angle is right on the cut, as
+   every camera jumps there. After one, the director leaves the cuts of the next three covers'
+   time alone, so many small cuts don't put the listener on screen for most of a talk, and a cut
+   too soon after another change of angle stays visible.
 3. A pad or hole with no mapping: up to 0.5 s holds the last frame. Over 0.5 s
    shows the director's next angle, then the wide.
 4. No camera has media (a camera not rolling, a gap in the capture ledger): a
@@ -369,7 +372,9 @@ positive `delta_sec` means the camera clock gained that much after `at_sec`.
 the mapped PTS moves later by that amount.
 `method` is `ledger`, `audio`, `clap`, `timecode` or `manual`, tried in that
 order: the capture clock ledger, the audio inside the video file, clap or flash
-detection, timecode, then a manual nudge.
+detection, timecode, then a manual nudge. A step of more than 0.5 s back is a pause of the
+camera: it has no picture for that long before `at_sec`. A typed offset within 1 s of the one
+found (`NUDGE_MAX_SEC`) keeps the drift and the pauses that were found.
 
 A camera media with confidence under 3 (peak ratio), or with no method that
 worked, is **Unsynced**. The monitor shows it with a "Check sync" chip. The
@@ -660,7 +665,10 @@ in any hole.
 
 Built in VID-09 slice 3: after every cut, insert and replace the director re-cuts
 the seam plus and minus the re-cut window (`recut_window_sec`, 12 s by default) in
-the same undo step, through `edits/program_direct.py`. The director never
+the same undo step, through `edits/program_direct.py`. A camera file that comes in, or that
+gets another place against the sound, re-cuts where it is or was (`redirect_after_media`).
+Someone who talks without a camera of their own, or while it has no picture, is shown by the
+wide. The director never
 re-cuts pinned, reviewed or open-comment shots. Resolving a comment frees its shot, and the
 picture there changes only at the next edit in that window. A move re-cuts at its
 origin and its destination. The director has

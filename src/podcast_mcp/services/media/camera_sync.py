@@ -10,6 +10,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from typing import Any, TypeVar
 
+from podcast_mcp.edits.program_direct import camera_media_spans, redirect_after_media
 from podcast_mcp.engines.camera_frame import PAD_SOURCE_PREFIXES
 from podcast_mcp.engines.video_sync import (
     CameraSyncMeasurement,
@@ -32,6 +33,9 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.util.coded_error import CodedValueError
 
 _T = TypeVar("_T")
+
+#: A typed offset this close to the one found corrects it.
+NUDGE_MAX_SEC = 1.0
 
 
 @dataclass(frozen=True)
@@ -223,8 +227,32 @@ def _put_row(
     if slot is None:
         media.sync.append(row)
     else:
-        media.sync[slot] = row.model_copy(update={"id": media.sync[slot].id})
+        found = media.sync[slot]
+        if row.method == "manual" and found.usable:
+            row = _nudged(found, row)
+        media.sync[slot] = row.model_copy(update={"id": found.id})
     return row, measured.detail
+
+
+def _nudged(found: CameraSync, typed: CameraSync) -> CameraSync:
+    """*typed* with the pauses and the clock drift that were found, where it corrects the offset.
+
+    A pause stays at its place in the camera's file. One typed far from the offset found says
+    that the sound was matched wrongly, pauses and all.
+    """
+    later = typed.offset_sec - found.offset_sec
+    if abs(later) > NUDGE_MAX_SEC:
+        return typed
+    offset, steps = typed.offset_sec, []
+    for step in found.steps:
+        at = step.at_sec - later
+        if at > 0.0:
+            steps.append(step.model_copy(update={"at_sec": at}))
+        else:
+            offset += step.delta_sec * (1.0 + found.drift_ppm * 1e-6)
+    return typed.model_copy(
+        update={"offset_sec": offset, "drift_ppm": found.drift_ppm, "steps": steps}
+    )
 
 
 def sync_camera_to_track(
@@ -233,11 +261,18 @@ def sync_camera_to_track(
     """Run the sync waterfall for one camera file against its followed track (undoable)."""
     camera, _, _ = locate_camera_media(ws.project, camera_id, media_id)
     lead_source(ws.project, dialogue_track(ws.project, camera.follows_track_id))
+
+    def apply(project: EpisodeProject) -> tuple[CameraSync, str]:
+        before = camera_media_spans(project, {media_id})
+        saved = _put_row(project, evidence, camera_id, media_id)
+        redirect_after_media(project, {media_id}, before)
+        return saved
+
     row, detail = submit_camera_mutation(
         ws,
         f"sync {media_id}",
         f"synced {media_id}",
-        lambda project: _put_row(project, evidence, camera_id, media_id),
+        apply,
         operation="sync_camera_to_track",
     )
     return SyncCameraResult(
@@ -296,6 +331,7 @@ def save_sound_syncs(
 
     def apply(project: EpisodeProject) -> set[str]:
         saved = set()
+        before = camera_media_spans(project, {heard.measured.media_id for heard in found})
         for heard in found:
             measured = heard.measured
             camera = next((c for c in project.timeline.cameras if c.id == heard.camera_id), None)
@@ -315,6 +351,8 @@ def save_sound_syncs(
                 continue
             _put_row(project, SyncEvidence(sound=measured), camera.id, media.id)
             saved.add(media.id)
+        if saved:
+            redirect_after_media(project, saved, before)
         return saved
 
     return submit_camera_mutation(

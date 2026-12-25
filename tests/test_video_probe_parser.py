@@ -700,6 +700,30 @@ class TestParseVideoProbePayload:
         assert dumped["timecode"]["source"] == "tmcd_stream"
         assert len(dumped["audio_streams"]) == 2
 
+    def test_a_matroska_picture_that_ends_before_the_sound(self) -> None:
+        stream = _make_video_stream(duration=None, start_time="0.0")
+        stream["tags"] = {"DURATION": "00:01:06.500000000"}
+        fmt = {"duration": "90.0", "start_time": "2.0"}
+        meta = parse_video_probe_payload({"streams": [stream], "format": fmt})
+        assert meta.duration_sec == pytest.approx(64.5)
+        fmt["start_time"] = "-0.023"
+        meta = parse_video_probe_payload({"streams": [stream], "format": fmt})
+        assert meta.duration_sec == pytest.approx(66.523)
+        # mkvmerge writes how long the picture is.
+        stream.update(start_time="3.0")
+        stream["tags"]["_STATISTICS_WRITING_APP"] = "mkvmerge v90.0 ('X') 64-bit"
+        meta = parse_video_probe_payload({"streams": [stream], "format": fmt})
+        assert meta.duration_sec == pytest.approx(69.523)
+        # FFmpeg keeps that name when it writes the file again.
+        rewritten = {**fmt, "tags": {"ENCODER": "Lavf62.3.100"}}
+        meta = parse_video_probe_payload({"streams": [stream], "format": rewritten})
+        assert meta.duration_sec == pytest.approx(66.523)
+        fmt["start_time"] = "0.0"
+        for tag in ("n/a", 5, "00:00:00.0", "09:00:00.0"):
+            stream["tags"] = {"DURATION": tag}
+            meta = parse_video_probe_payload({"streams": [stream], "format": fmt})
+            assert meta.duration_sec == 90.0
+
     def test_video_only_and_zero_audio_metadata(self) -> None:
         # Minimal payload without format, stream index, or audio streams
         stream = _make_video_stream(duration=None, start_time=None, disposition={})
