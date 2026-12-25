@@ -12,12 +12,11 @@ import logging
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import (
     ReleaseResult,
-    ReleaseStep,
     SyncResult,
     SyncStep,
     check_can_release,
@@ -73,7 +72,23 @@ def _size(value: int) -> str:
     return f"{amount:.1f} {unit}"
 
 
-def copy_line(step: SyncStep | ReleaseStep, verb: str) -> str:
+class _CopyStep(Protocol):
+    @property
+    def index(self) -> int: ...
+    @property
+    def files(self) -> int: ...
+    @property
+    def done_bytes(self) -> int: ...
+    @property
+    def total_bytes(self) -> int: ...
+
+
+class _FreeStep(_CopyStep, Protocol):
+    @property
+    def waiting(self) -> bool: ...
+
+
+def copy_line(step: _CopyStep, verb: str) -> str:
     return (
         f"{verb} {step.index} of {step.files} · "
         f"{_size(step.done_bytes)} of {_size(step.total_bytes)}"
@@ -158,7 +173,7 @@ def run_storage_release(job: Job, reporter: JobProgressReporter) -> tuple[str, d
             raise CancelledProgress("cancelled before it started")
         with progress_task("storage-free", "Freeing up space", reporter=reporter) as task:
 
-            def report(step: ReleaseStep) -> None:
+            def report(step: _FreeStep) -> None:
                 line = WAITING_TO_FREE if step.waiting else copy_line(step, "Freeing")
                 task.advance_to(step.done_bytes, total=step.total_bytes)
                 task.message(line)
