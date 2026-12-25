@@ -19,6 +19,7 @@ import {
   type VideoIngestTrackOption,
 } from "../video/videoIngestTracks";
 import { savedCameraCrops } from "../video/videoReframeMath";
+import { CameraFollowsField } from "./CameraFollowsField";
 import { CameraWideToggle } from "./CameraWideToggle";
 import { PickPathsButton } from "./PickPathsButton";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
@@ -249,9 +250,13 @@ function VideoIngestPanelView({
                 <li key={cam.camera_id} className="video-ingest-card">
                   <div className="video-ingest-row">
                     <strong>{title}</strong>
-                    <span className="video-ingest-meta">
-                      {`Follows ${resolveTrackDisplayName(cam.follows_track_id, trackOptions)}`}
-                    </span>
+                    <CameraFollowsField
+                      cameraId={cam.camera_id}
+                      name={title}
+                      followsTrackId={cam.follows_track_id}
+                      trackOptions={trackOptions}
+                      disabledReason={model.busy ? BUSY_REASON : undefined}
+                    />
                     {framingBadge ? (
                       <Pill tone="neutral">{framingBadge}</Pill>
                     ) : null}

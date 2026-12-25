@@ -13,6 +13,7 @@ from podcast_mcp.services.media import (
     OverlayEditOutcome,
     ProgramEditOutcome,
     apply_add_overlay,
+    apply_camera_follows,
     apply_camera_framing,
     apply_camera_wide,
     apply_captions,
@@ -97,6 +98,17 @@ def set_camera_wide(ws: ProjectWorkspace, p: dict[str, Any]) -> ProgramEditReply
         "after wide camera",
         lambda project: apply_camera_wide(project, p["camera_id"], p["wide"]),
         operation="set_camera_wide",
+        params=p,
+    )
+    return _reply(ws, outcome)
+
+
+def set_camera_follows(ws: ProjectWorkspace, p: dict[str, Any]) -> ProgramEditReply:
+    outcome = ws.mutate(
+        "before followed track",
+        "after followed track",
+        lambda project: apply_camera_follows(project, p["camera_id"], p["track_id"]),
+        operation="set_camera_follows",
         params=p,
     )
     return _reply(ws, outcome)

@@ -23,10 +23,11 @@ from podcast_mcp.edits.program_direct import (
     redirect_after_edit,
     switch_count,
 )
-from podcast_mcp.engines.camera_frame import CameraSpan
+from podcast_mcp.engines.camera_frame import CameraSpan, camera_syncs
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import Director, EpisodeProject, Shot
 from podcast_mcp.models.video import Aspect, FrameBox, ShotSource
+from podcast_mcp.services.media.camera_sync import dialogue_track
 from podcast_mcp.util.coded_error import CodedValueError
 
 if TYPE_CHECKING:
@@ -228,20 +229,39 @@ def apply_director_params(
     return _outcome(project, before)
 
 
-def apply_camera_wide(project: EpisodeProject, camera_id: str, wide: bool) -> ProgramEditOutcome:
-    """Say whether a camera shows everyone. In auto the show is cut again around it."""
+def _set_on_camera(
+    project: EpisodeProject, camera_id: str, field: Literal["wide", "follows_track_id"], value: Any
+) -> ProgramEditOutcome:
     _require_video(project)
     camera = next((cam for cam in project.timeline.cameras if cam.id == camera_id), None)
     if camera is None:
         raise _refuse(f"No camera {camera_id}.", code="camera_not_found")
     program = project.timeline.program
     before = program.model_dump_json()
-    changed = camera.wide != wide
+    changed = getattr(camera, field) != value
     if changed:
-        camera.wide = wide
+        setattr(camera, field, value)
         if program.director.enabled:
             direct_full(project)
     return replace(_outcome(project, before), changed=changed)
+
+
+def apply_camera_wide(project: EpisodeProject, camera_id: str, wide: bool) -> ProgramEditOutcome:
+    """Say whether a camera shows everyone. In auto the show is cut again around it."""
+    return _set_on_camera(project, camera_id, "wide", wide)
+
+
+def apply_camera_follows(
+    project: EpisodeProject, camera_id: str, track_id: str
+) -> ProgramEditOutcome:
+    """Say whose picture a camera has. In auto the show is cut again around it.
+
+    Its files keep the sync they have with each recording, so a lane that plays the same one, as
+    after a speaker split, needs no new sync, and following the first track again brings its back.
+    """
+    _require_video(project)
+    dialogue_track(project, track_id)
+    return _set_on_camera(project, camera_id, "follows_track_id", track_id)
 
 
 def set_program_mode(ws: ProjectWorkspace, *, mode: str) -> ProgramMutationResult:
@@ -323,7 +343,7 @@ def _check_cameras(
     for camera_id in camera_ids:
         if camera_id not in cameras:
             raise _refuse(f"No camera {camera_id!r}.", code="camera_not_found")
-        if not cameras[camera_id].is_synced:
+        if not camera_syncs(project, cameras[camera_id]):
             raise _refuse(f"Camera {camera_id!r} is unsynced.", code="camera_unsynced")
     timeline = SessionTimeline(project, frozen=True)
     for camera_id in camera_ids:

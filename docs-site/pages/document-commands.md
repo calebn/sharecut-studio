@@ -115,6 +115,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `SetActionDone` | `action_id` (string), `by` (string), `comment_id` (string) | `done` (boolean) |
 | `SetActiveReviewVersion` | `active_version_id` (string \| null), `plays_after` (object \| null), `plays_now` (object \| null), `version_id` (string \| null) | — |
 | `SetAgentReview` | `mode` (required \| off) | — |
+| `SetCameraFollows` | `camera_id` (string), `track_id` (string) | — |
 | `SetCameraFraming` | `camera_id` (string) | `clear` (16:9 \| 9:16 \| 1:1 \| null), `framing` (object \| null) |
 | `SetCameraWide` | `camera_id` (string), `wide` (boolean) | — |
 | `SetCaptions` | — | `enabled` (boolean \| null), `max_lines` (integer \| null), `style_id` (default \| bold \| clean \| null) |
@@ -177,7 +178,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `UpdateSocialClipDetails` | `id` (string) | `approved` (boolean \| null), `title` (string \| null) |
 | `VerifyTranscript` | `corrections` (array[object]), `track_id` (string) | — |
 
-_Generated 145 command types._
+_Generated 146 command types._
 
 - Regenerate: `make schema-export`
 - CI / pre-commit: `make generated-check`

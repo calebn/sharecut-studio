@@ -117,6 +117,21 @@ def test_mcp_and_cli_say_which_camera_shows_everyone(tmp_path: Path) -> None:
         _mcp(path, "wide")
 
 
+def test_mcp_and_cli_choose_the_track_a_camera_follows(tmp_path: Path) -> None:
+    path = _manual(tmp_path)
+
+    def follows() -> list[str]:
+        return [cam.follows_track_id for cam in load_project(path).timeline.cameras]
+
+    assert _mcp(path, "follow", cam="camB", track_id="track-0")["changed"] is True
+    assert follows() == ["track-0", "track-0"]
+    line = _cli("follow", "camB", "track-1", "--project", str(path))
+    assert line.startswith("camB follows track-1")
+    assert follows() == ["track-0", "track-1"]
+    with pytest.raises(CodedValueError, match="track_id"):
+        _mcp(path, "follow", cam="camB")
+
+
 def _program(path: Path) -> str:
     return load_project(path).timeline.program.model_dump_json()
 
@@ -133,7 +148,7 @@ def test_mcp_steers_the_picture_one_step_at_a_time(tmp_path: Path) -> None:
     pin = next(s for s in shots if s.start == 14.0)
     assert (pin.cam, pin.source, pin.end) == ("camB", "pinned", 16.0)
 
-    angled = _mcp(path, "angle", shot_id="shot-0001", cam="camB", also=["camA"])
+    angled = _mcp(path, "angle", shot_ids=["shot-0001"], cam="camB", also=["camA"])
     assert angled["changed"] is True
     reviewed = _mcp(path, "review", shot_ids=["shot-0003"])
     assert reviewed["changed"] is True
@@ -148,8 +163,9 @@ def test_mcp_steers_the_picture_one_step_at_a_time(tmp_path: Path) -> None:
     ("action", "kwargs", "needs"),
     [
         ("pin", {"cam": "camB"}, "needs start"),
-        ("angle", {"shot_id": "shot-0001"}, "cam"),
-        ("angle", {"cam": "camA"}, "shot_id"),
+        ("angle", {"shot_ids": ["shot-0001"]}, "cam"),
+        ("angle", {"cam": "camA"}, "shot_ids"),
+        ("angle", {"shot_ids": ["a", "b"], "cam": "camA"}, "one shot"),
     ],
 )
 def test_mcp_names_the_missing_steering_argument(
@@ -183,7 +199,7 @@ def test_mcp_and_cli_steer_to_the_same_program(tmp_path: Path) -> None:
     by_tool = _manual(tmp_path / "tool")
     by_cli = _manual(tmp_path / "cli")
     _mcp(by_tool, "pin", cam="camB", start=14.0, end=16.0, also=["camA"])
-    _mcp(by_tool, "angle", shot_id="shot-0001", cam="camB")
+    _mcp(by_tool, "angle", shot_ids=["shot-0001"], cam="camB")
     _mcp(by_tool, "review", shot_ids=["shot-0003"])
     _mcp(by_tool, "review")
     _mcp(by_tool, "unpin", start=0.0, end=7.0)
@@ -217,7 +233,7 @@ def test_cli_json_equals_the_mcp_reply_and_lines_are_one_line(tmp_path: Path) ->
 
 def test_cli_unpin_says_which_shots_are_still_locked(tmp_path: Path) -> None:
     path = _manual(tmp_path)
-    _mcp(path, "angle", shot_id="shot-0002", cam="camA")
+    _mcp(path, "angle", shot_ids=["shot-0002"], cam="camA")
     project = load_project(path)
     project.review.comments.append(
         TimelineComment(

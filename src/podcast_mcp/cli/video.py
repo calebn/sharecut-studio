@@ -120,6 +120,20 @@ def program_wide_cmd(
     _echo(f"{camera} {'is not' if off else 'is'} the wide", result, json_out)
 
 
+@program_app.command("follow")
+def program_follow_cmd(
+    camera: str = typer.Argument(..., help="Camera id"),
+    track: str = typer.Argument(..., help="Dialogue track id"),
+    project: Path = typer.Option(..., "--project"),
+    json_out: bool = typer.Option(False, "--json"),
+) -> None:
+    """Say whose picture a camera has, so the director shows it when they talk."""
+    result = submit_host_command_result(
+        project, "SetCameraFollows", {"camera_id": camera, "track_id": track}
+    )
+    _echo(f"{camera} follows {track}", result, json_out)
+
+
 @program_app.command("pin")
 def program_pin_cmd(
     cam: str = typer.Argument(..., help="Camera id"),

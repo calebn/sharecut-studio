@@ -381,6 +381,7 @@ SAMPLES: dict[str, Sample] = {
     "KeepRoomToneBed": _static(session_id="rec-aaaaaaaaaaaa-0001", participant_id="p_host"),
     "SetProgramMode": _static(mode="manual"),
     "SetCameraWide": _static(camera_id="camA", wide=True),
+    "SetCameraFollows": _static(camera_id="camA", track_id="host"),
     "SetDirectorParams": _static(recut_window_sec=10.0),
     "PinShot": _static(cam="camA", start=1.0, end=2.0),
     "UnpinShots": _static(shot_ids=["shot-0001"]),

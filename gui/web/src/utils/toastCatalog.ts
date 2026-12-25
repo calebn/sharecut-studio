@@ -309,6 +309,8 @@ export const TOAST_COPY = {
   "presence.following": (name: string) => `Following ${name}`,
   "presence.leaderLeft": (name: string) => `${name} left`,
   "presence.stoppedFollowing": "Stopped following",
+  "program.follows": (camera: string, person: string) =>
+    `${camera} follows ${person}`,
   "program.notWide": (camera: string) =>
     `${camera} is one person's angle again`,
   "program.wide": (camera: string) => `${camera} shows everyone`,

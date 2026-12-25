@@ -8,7 +8,7 @@ from fractions import Fraction
 from itertools import islice, pairwise
 from typing import TYPE_CHECKING, Literal
 
-from podcast_mcp.models import Camera, CameraMedia, CameraSync, Clip, EpisodeProject, Shot
+from podcast_mcp.models import Camera, CameraMedia, CameraSync, EpisodeProject, Shot
 from podcast_mcp.util.coded_error import CodedKeyError
 
 if TYPE_CHECKING:
@@ -180,10 +180,10 @@ def _sync_leads(camera: Camera) -> frozenset[str]:
     return frozenset(row.lead_source_id for media in camera.media for row in media.sync)
 
 
-def _lead_of(project: EpisodeProject, clip: Clip) -> str | None:
-    if clip.source_id is not None and project.source_by_id(clip.source_id) is not None:
-        return clip.source_id
-    track = project.track_by_id(clip.track_id)
+def _lead_of(project: EpisodeProject, track_id: str, source_id: str | None) -> str | None:
+    if source_id is not None and project.source_by_id(source_id) is not None:
+        return source_id
+    track = project.track_by_id(track_id)
     path = track.media.path if track is not None and track.media is not None else None
     if not path:
         return None
@@ -236,6 +236,35 @@ def _whole_recording(project: EpisodeProject, track_id: str) -> list[_Piece]:
     return [_Piece(0.0, end, source.id if source is not None else None, 0.0, 1.0, 0)] if end else []
 
 
+def camera_syncs(project: EpisodeProject, camera: Camera) -> dict[str, list[CameraSync]]:
+    """By file, the syncs that line *camera* up with the lane it follows. A file without is left out.
+
+    A sync with a recording that the lane doesn't play is from when the camera followed another
+    track. A part of a recorded take keeps its own while no lane plays that take, unless another
+    part is in step with a lane that the camera left.
+    """
+    lane = camera.follows_track_id
+    uses = {(clip.track_id, clip.source_id) for clip in project.timeline.clips}
+    plays = {(track_id, _lead_of(project, track_id, source_id)) for track_id, source_id in uses}
+    leads = {lead for track_id, lead in plays if track_id == lane} or {
+        piece.lead for piece in _whole_recording(project, lane)
+    }
+    # None stays: no sync is for a recording that the project doesn't know.
+    leads = {lead for lead in leads if not (lead or "").startswith(PAD_SOURCE_PREFIXES)}
+    played = {lead for _, lead in plays}
+    moved = any(row.lead_source_id in played - leads for file in camera.media for row in file.sync)
+
+    def fits(media: CameraMedia, lead: str) -> bool:
+        unused_take = media.kind == "segment" and not moved and lead not in played
+        return not leads or lead in leads or unused_take
+
+    rows = {
+        media.id: [row for row in media.sync if row.usable and fits(media, row.lead_source_id)]
+        for media in camera.media
+    }
+    return {media_id: found for media_id, found in rows.items() if found}
+
+
 def _build_lane(
     project: EpisodeProject, camera: Camera, spans: Sequence[TimelineClipSpan]
 ) -> _Lane:
@@ -244,7 +273,7 @@ def _build_lane(
     for index, span in enumerate(spans):
         if span.timeline_end - span.timeline_start <= _EDGE:
             continue
-        lead = _lead_of(project, span.clip)
+        lead = _lead_of(project, span.clip.track_id, span.clip.source_id)
         if _is_pad(lead, leads):
             continue
         pieces.append(

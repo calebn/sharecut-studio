@@ -237,10 +237,6 @@ class Camera(SparseModel):
         near = next(self.framing[name] for name in _CENTER_FROM[aspect] if name in self.framing)
         return near.model_copy(update={"zoom": 1.0})
 
-    @property
-    def is_synced(self) -> bool:
-        return any(row.usable for media in self.media for row in media.sync)
-
     def unsynced_for(self, lead_source_id: str) -> bool:
         return not self.media or any(media.unsynced_for(lead_source_id) for media in self.media)
 

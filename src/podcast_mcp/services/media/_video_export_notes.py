@@ -48,7 +48,7 @@ def black_warning(project: EpisodeProject, start: float, end: float) -> str | No
     where = named[0] if len(named) == 1 else f"{', '.join(named[:-1])} and {named[-1]}"
     it = "it" if len(parts) == 1 else "them"
     fix = f"Cut {it}, or cover {it} with b-roll or a still in Overlays."
-    if any(unsynced_files(camera) for camera in project.timeline.cameras):
+    if any(unsynced_files(project, camera) for camera in project.timeline.cameras):
         fix = f"{fix} Not every camera file is synced, so also look in Cameras for one that filmed {it}."
     return (
         f"The picture is black from {where} of the episode, because no camera has a picture there. "

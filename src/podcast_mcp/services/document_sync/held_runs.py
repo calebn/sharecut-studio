@@ -44,6 +44,7 @@ _OPEN_COMMENT_COMMANDS = frozenset(
         "SetProgramMode",
         "SetDirectorParams",
         "SetCameraWide",
+        "SetCameraFollows",
         "PinShot",
         "UnpinShots",
         "SetShotAngle",

@@ -13,7 +13,7 @@ from fastapi import FastAPI
 from tests.test_video_ingest_routes import _make_client
 from tests.test_video_sound_sync import LEAD, RATE, heard, lead_part, speech
 
-from podcast_mcp.engines.camera_frame import CameraFrame
+from podcast_mcp.engines.camera_frame import CameraFrame, camera_syncs
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import Clip, EpisodeProject, SourceRecording, Track, save_project
@@ -343,5 +343,6 @@ def test_a_file_that_took_the_place_of_the_heard_one_gets_no_offset(
 
     monkeypatch.setattr(camera_sound_sync, "save_sound_syncs", swap_first)
     assert sync_cameras_from_sound(ws.path).synced == ()
-    (camera,) = ProjectWorkspace.open(ws.path).project.timeline.cameras
-    assert (camera.label, camera.is_synced) == ("Right", False)
+    project = ProjectWorkspace.open(ws.path).project
+    (camera,) = project.timeline.cameras
+    assert (camera.label, camera_syncs(project, camera)) == ("Right", {})

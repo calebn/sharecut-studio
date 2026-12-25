@@ -699,9 +699,13 @@ describe("VideoIngestPanel", () => {
     const { container } = renderPanel(true);
 
     const panel = await screen.findByRole("region", { name: "Video cameras" });
-    // Camera card shows resolved human speaker/track label and falls back for unknown IDs
-    expect(within(panel).getByText("Follows Ada Lovelace")).toBeInTheDocument();
-    expect(within(panel).getByText("Follows trk-legacy")).toBeInTheDocument();
+    // Each camera names its person, and one whose track isn't known shows that track's id.
+    expect(
+      within(panel).getByRole("combobox", { name: "Main Cam follows" }),
+    ).toHaveDisplayValue("Ada Lovelace");
+    expect(
+      within(panel).getByRole("combobox", { name: "Alt Cam follows" }),
+    ).toHaveDisplayValue("trk-legacy");
 
     // Only people to follow, no intro or music, and the first one is picked.
     const quickPick = within(panel).getByRole("group", { name: "Follows" });

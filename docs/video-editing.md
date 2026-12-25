@@ -168,7 +168,9 @@ Cameras live in `timeline.cameras[]`, not in
 `TrackRole`. A `Camera` has `id`, `label`, `follows_track_id`, `media` (a list
 of `CameraMedia`), `framing` (its crops, by aspect) and `wide` (it shows everyone). `SetCameraWide` sets that, from
 **Shows everyone** on a camera in the Cameras tab. The director covers cuts and breaks up long shots
-with such a camera, W switches to it, and it is a person's own angle only when they have no other. A camera holds no clips. A lane with a recording and no clips plays it whole from the
+with such a camera, W switches to it, and it is a person's own angle only when they have no other. `SetCameraFollows` changes
+`follows_track_id`, from **Follows** on a camera there: after a speaker split, or a wrong pick at the import.
+A camera holds no clips. A lane with a recording and no clips plays it whole from the
 start, in the sound and in the picture alike. The picture
 at time `t` comes from `SessionTimeline.camera_frame_at(project, camera, t)`,
 which returns a camera media and a PTS, or a hole. It reuses the clip mapping of
@@ -382,6 +384,11 @@ director never picks it until the user confirms its sync. Built in VID-03: a row
 usable when its confidence is at least 3, when `confirmed` is true (the field the
 user's confirmation sets), or when its method is `manual`. An unusable row never
 answers with a frame: `camera_frame_at` returns the `unsynced` hole.
+A row is for one recording (`lead_source_id`) and stays when the camera follows another track.
+`camera_syncs` in `engines/camera_frame.py` gives the rows that count now: those for a recording
+the followed track plays. A camera moved to a track with another recording is Unsynced until
+it is lined up again, and one moved between the lanes of a split microphone stays in sync.
+A recorded part whose take no lane plays keeps its sync until the camera is moved.
 
 A file's time runs from the start of the file, on the clock inside it
 (`VideoStreamInfo.start_pts_sec` is where that clock starts). A picture that starts
@@ -802,7 +809,7 @@ the GUI has schema-true payload types for its commands, and the Video studio Pro
 `ProjectView.video` is the one `ProgramView` that MCP, the CLI and the GUI read
 (`program_view` in `services/document/video_probe.py`), with `cameras[].synced`
 in place of the old `unsynced_camera_ids`. `synced` means the camera has a usable
-sync row, the same test `PinShot` and the director apply; the server refuses a pin
+sync row for the track it follows, the same test `PinShot` and the director apply; the server refuses a pin
 over a range without media separately, as `camera_has_no_media_here`. It rides in SHELL and FULL for the host,
 in a `PROGRAM` patch for every video command, and in the `comments`
 snapshot so an open comment's lock arrives with it; a share guest never receives it.

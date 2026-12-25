@@ -85,6 +85,7 @@ export type DocumentCommandType =
   | "SetActionDone"
   | "SetActiveReviewVersion"
   | "SetAgentReview"
+  | "SetCameraFollows"
   | "SetCameraFraming"
   | "SetCameraWide"
   | "SetCaptions"
@@ -233,6 +234,7 @@ export const DocumentCommand = {
   SetActionDone: "SetActionDone",
   SetActiveReviewVersion: "SetActiveReviewVersion",
   SetAgentReview: "SetAgentReview",
+  SetCameraFollows: "SetCameraFollows",
   SetCameraFraming: "SetCameraFraming",
   SetCameraWide: "SetCameraWide",
   SetCaptions: "SetCaptions",
@@ -1175,6 +1177,13 @@ export interface SetAgentReviewPayload {
   mode: "required" | "off";
 }
 
+export interface SetCameraFollowsPayload {
+  /** The camera. */
+  camera_id: string;
+  /** The dialogue track of the person it films. The director shows the camera when they talk, and its picture is lined up with that track's recording. */
+  track_id: string;
+}
+
 export interface SetCameraFramingPayload {
   /** The camera to frame. */
   camera_id: string;
@@ -1774,6 +1783,7 @@ export type DocumentCommandPayloads = {
   SetActionDone: SetActionDonePayload;
   SetActiveReviewVersion: SetActiveReviewVersionPayload;
   SetAgentReview: SetAgentReviewPayload;
+  SetCameraFollows: SetCameraFollowsPayload;
   SetCameraFraming: SetCameraFramingPayload;
   SetCameraWide: SetCameraWidePayload;
   SetCaptions: SetCaptionsPayload;
