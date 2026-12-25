@@ -5,8 +5,8 @@ import { useDawStore } from "../state/dawStore";
 import { StatusRow, type StatusRowProps } from "../system/StatusRow";
 import { Button, InlineError } from "../ui";
 
-/** Why the host stopped for lack of room, and what helps. */
-const NO_ROOM: Readonly<Record<string, { title: string; detail: string }>> = {
+/** Why the host stopped, and what helps, where it can tell. */
+const STOPPED: Readonly<Record<string, { title: string; detail: string }>> = {
   video_cache_full: {
     title: "Video previews have used all their disk space",
     detail: "Video plays where a preview is ready.",
@@ -14,6 +14,10 @@ const NO_ROOM: Readonly<Record<string, { title: string; detail: string }>> = {
   video_disk_low: {
     title: "The disk is too full to prepare more video",
     detail: "Free up space on it, then try again.",
+  },
+  video_file_changed: {
+    title: "A camera file changed since it was imported",
+    detail: "Relink the original in Cameras, or import the new file.",
   },
 };
 
@@ -47,14 +51,14 @@ function statusRow({
     };
   }
   const tryAgain = { label: "Try again", onAction: retry };
-  const noRoom = cameras
-    .map((row) => NO_ROOM[row.error_code ?? ""])
+  const stopped = cameras
+    .map((row) => STOPPED[row.error_code ?? ""])
     .find((copy) => copy !== undefined);
-  if (noRoom) {
+  if (stopped) {
     return {
       state: "needs-you",
-      title: noRoom.title,
-      detail: `${ready}. ${noRoom.detail}`,
+      title: stopped.title,
+      detail: `${ready}. ${stopped.detail}`,
       action: tryAgain,
     };
   }

@@ -23,6 +23,7 @@ from typing import Any, Literal
 
 from filelock import Timeout
 
+from podcast_mcp.engines.video_cache_project import move_previews
 from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME
 from podcast_mcp.project.io import ensure_utf8_path
 from podcast_mcp.services.app.recent_projects import (
@@ -290,10 +291,7 @@ def _rename(
 
 def _snapshot_recent_entry(project_file: Path) -> RecentEntry | None:
     resolved = str(project_file.resolve())
-    for entry in read_recent():
-        if entry.path == resolved:
-            return entry
-    return None
+    return next((entry for entry in read_recent() if entry.path == resolved), None)
 
 
 def _parse_recent_time(opened_at: str) -> datetime | None:
@@ -311,14 +309,15 @@ def _restore_recent(target_file: Path, source_file: Path, prev_recent: RecentEnt
         record_recent(source_file, now=_parse_recent_time(prev_recent.opened_at))
 
 
-def _rebase_holds(old_dir: Path, new_dir: Path) -> None:
-    """Carry freed originals' bucket holds along. A stale one only blocks removal, so only log."""
+def _rebase_media(old_dir: Path, new_dir: Path) -> None:
+    """Carry bucket holds (a stale one only blocks removal) and previews along, so only log."""
     from podcast_mcp.services.media import ByoProfileStore
 
     try:
         ByoProfileStore().rebase_holds(old_dir, new_dir)
+        move_previews(old_dir, new_dir)
     except Exception:
-        log.warning("Could not move storage holds %s -> %s", old_dir, new_dir, exc_info=True)
+        log.warning("Could not carry media along %s -> %s", old_dir, new_dir, exc_info=True)
 
 
 def _repoint_external(
@@ -334,7 +333,7 @@ def _repoint_external(
 ) -> None:
     get_share_registry().rebase_workspace(str(source), str(target))
     progress.did_rebase = True
-    _rebase_holds(source, target)
+    _rebase_media(source, target)
 
     serve(target_file)
     progress.did_serve = True
@@ -383,7 +382,7 @@ def _compensate_rollback(
             all_ok = False
             log.warning("Could not restore served project to %s", source_file, exc_info=True)
     if progress.did_rebase:
-        _rebase_holds(target, source)
+        _rebase_media(target, source)
         try:
             get_share_registry().rebase_workspace(str(target), str(source))
         except Exception:
@@ -416,7 +415,7 @@ def _best_effort_reconcile_target(
             get_share_registry().rebase_workspace(str(source), str(target))
         except Exception:
             log.warning("Could not rebase share registry to %s", target, exc_info=True)
-    _rebase_holds(source, target)
+    _rebase_media(source, target)
     if not progress.did_serve:
         try:
             serve(target_file)
@@ -449,7 +448,7 @@ def _reconcile_external_links(
         get_share_registry().rebase_workspace(str(old_dir), str(new_dir))
     except Exception:
         log.warning("Could not reconcile share registry %s -> %s", old_dir, new_dir, exc_info=True)
-    _rebase_holds(old_dir, new_dir)
+    _rebase_media(old_dir, new_dir)
     try:
         resolved_old = str(old_file.resolve())
         if any(entry.path == resolved_old for entry in read_recent()):

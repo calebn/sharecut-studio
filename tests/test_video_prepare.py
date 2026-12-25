@@ -13,8 +13,11 @@ from typing import Any
 import pytest
 from tests.disk_usage_fake import DiskUsage
 from tests.polling import wait_for
+from tests.test_video_proxies_routes import _save_video_project
 
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe
+from podcast_mcp.engines.video_identity import compute_quick_fp
+from podcast_mcp.models import load_project, save_project
 from podcast_mcp.services.app import get_quiescence_coordinator
 from podcast_mcp.services.media import (
     CameraVideoSource,
@@ -280,6 +283,83 @@ def test_cancel_stops_after_the_running_asset_until_retry(make: Any) -> None:
     rig.request()
     assert rig.settle()[0][0] == "cancelled"
     rig.request(retry=True)
+    assert rig.settle() == [("ready", 7, 7, 0, None)]
+
+
+def test_a_camera_taken_out_of_the_project_is_dropped(make: Any) -> None:
+    rig = make(Runner(hold_at=2))
+    episode = _save_video_project(rig.workspace)
+    rig.request(count=2)
+    assert rig.runner.held.wait(20)
+    project = load_project(episode)
+    del project.timeline.cameras[0].media[0]
+    save_project(project, episode)
+    rig.runner.release.set()
+    # The one that was being made when it went is finished.
+    assert rig.settle(2) == [("idle", 2, 7, 0, None), ("ready", 7, 7, 0, None)]
+
+
+def test_an_undo_while_the_project_is_read_keeps_the_camera_building(
+    make: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig = make(Runner(hold_at=0))
+    episode = _save_video_project(rig.workspace)
+    rig.request()
+    assert rig.runner.held.wait(20)
+    with_camera = episode.read_bytes()
+    project = load_project(episode)
+    project.timeline.cameras = []
+    save_project(project, episode)
+
+    def undone_meanwhile(path: Path) -> Any:
+        read = load_project(path)
+        if not read.timeline.cameras:
+            episode.write_bytes(with_camera)
+            rig.request()  # the monitor asks again
+        return read
+
+    monkeypatch.setattr(video_prepare, "load_project", undone_meanwhile)
+    rig.runner.release.set()
+    assert rig.settle() == [("ready", 7, 7, 0, None)]
+
+
+def test_nothing_is_built_once_the_last_camera_is_gone(make: Any) -> None:
+    rig = make(Runner(hold_at=0))
+    episode = _save_video_project(rig.workspace)
+    rig.request(count=2)
+    assert rig.runner.held.wait(20)
+    project = load_project(episode)
+    project.timeline.cameras = []
+    save_project(project, episode)
+    rig.runner.release.set()
+    assert rig.settle(2) == [("idle", 1, 7, 0, None), ("idle", 0, 7, 0, None)]
+
+
+def test_a_failed_camera_starts_again_once_its_file_is_another_one(
+    make: Any, tmp_path: Path
+) -> None:
+    rig = make(Runner(fail=("",)))
+    rig.request()
+    assert rig.settle()[0][0] == "failed"
+    rig.request()  # nothing changed, so it stays stopped
+    assert len(rig.runner.assets) == 3
+
+    rig.runner.fail = ()
+    rig.sources[0] = replace(rig.sources[0], source_path=tmp_path / "relinked.mov")
+    rig.request()
+    assert rig.settle() == [("ready", 7, 7, 0, None)]
+
+
+def test_a_failed_camera_starts_again_once_its_file_is_back(make: Any) -> None:
+    rig = make()
+    camera = rig.sources[0].source_path
+    camera.write_bytes(b"imported")
+    rig.sources[0] = replace(rig.sources[0], quick_fp=compute_quick_fp(camera).digest)
+    camera.write_bytes(b"another film")
+    rig.request()
+    assert rig.settle() == [("failed", 0, 7, 0, "video_file_changed")]
+    camera.write_bytes(b"imported")
+    rig.request()
     assert rig.settle() == [("ready", 7, 7, 0, None)]
 
 

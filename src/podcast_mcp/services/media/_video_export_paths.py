@@ -9,10 +9,10 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 from podcast_mcp.engines.timeline_render import timeline_duration_sec
-from podcast_mcp.engines.video_identity import compute_quick_fp
 from podcast_mcp.engines.video_plan_layers import MAX_SHOT_CAMERAS
 from podcast_mcp.models import EpisodeProject, SourceRecording
 from podcast_mcp.models.video import Aspect, Camera, FrameBox, crop_for
+from podcast_mcp.services.media._video_file_check import file_quick_fp
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.workspace_paths import resolve_within
 
@@ -109,7 +109,7 @@ def camera_source_path(ws_root: Path, source: SourceRecording, camera_id: str) -
             raise _invalid(
                 f"The original of {label} is not where it was imported from.", "missing_media"
             )
-        unchanged = storage.quick_fp == compute_quick_fp(path).digest
+        unchanged = storage.quick_fp == file_quick_fp(path)
     except OSError as exc:
         raise _invalid(f"The original of {label} can't be read.", "missing_media") from exc
     if not unchanged:

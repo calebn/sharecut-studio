@@ -504,7 +504,7 @@ describe("VideoIngestPanel", () => {
     expect(alert).toHaveTextContent("Video editing is disabled");
   });
 
-  it("marks an offline camera file and one freed to the bucket, and offers Collect media for files kept in place", async () => {
+  it("marks an offline camera file, one that changed and one freed to the bucket, and offers Collect media for files kept in place", async () => {
     setHostProject();
     vi.mocked(fetchVideoCameras).mockResolvedValue({
       visible: true,
@@ -519,6 +519,7 @@ describe("VideoIngestPanel", () => {
               storage_mode: "reference",
               outside_project: true,
             }),
+            videoCameraMedia({ media_id: "m-other", file_state: "changed" }),
             videoCameraMedia({ media_id: "m-bucket", file_state: "released" }),
             videoCameraMedia({ media_id: "m-here", file_state: "present" }),
           ],
@@ -528,6 +529,9 @@ describe("VideoIngestPanel", () => {
     renderPanel();
     const panel = await screen.findByRole("region", { name: "Video cameras" });
     expect(within(panel).getAllByText("Offline: relink to use")).toHaveLength(
+      1,
+    );
+    expect(within(panel).getAllByText("Changed: relink to use")).toHaveLength(
       1,
     );
     expect(within(panel).getAllByText("In your bucket")).toHaveLength(1);

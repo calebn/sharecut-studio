@@ -306,6 +306,8 @@ function VideoIngestPanelView({
                         </span>
                         {media.file_state === "missing" ? (
                           <Pill tone="warning">Offline: relink to use</Pill>
+                        ) : media.file_state === "changed" ? (
+                          <Pill tone="warning">Changed: relink to use</Pill>
                         ) : media.file_state === "released" ? (
                           <Pill tone="neutral">In your bucket</Pill>
                         ) : null}

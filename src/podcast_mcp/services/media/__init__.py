@@ -3,6 +3,7 @@ from typing import TYPE_CHECKING
 from podcast_mcp.util.lazy_exports import resolve_export
 
 if TYPE_CHECKING:
+    from podcast_mcp.services.media._video_file_check import looks_changed
     from podcast_mcp.services.media._video_import_plan import (
         CameraImportPlan,
         PlannedCameraFile,
@@ -705,6 +706,7 @@ __all__ = [
     "load_admin_credentials",
     "load_staged_item",
     "local_proxy_chunk_path",
+    "looks_changed",
     "make_admin_client",
     "media_index",
     "media_type_for_path",

@@ -28,6 +28,7 @@ import {
   planMonitorFrame,
 } from "../video/monitorFrame";
 import {
+  cameraFilesKey,
   dropProjectKeys,
   omitRecordKey,
   syncedQuickFp,
@@ -417,7 +418,7 @@ export function usePhoneVideoControls(
     previewFps,
     timelines,
   );
-  const mediaKey = cameras.map(syncedQuickFp).filter(Boolean).join("\n");
+  const mediaKey = cameraFilesKey(cameras);
   const prepare = useVideoPrepare({
     enabled: previewOn && mediaKey !== "",
     projectPath,

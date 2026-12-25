@@ -47,7 +47,7 @@ Runner = Callable[[Sequence[str]], None]
 
 MAX_SOURCE_DURATION_SEC = 48 * 3600.0
 MIN_SOURCE_FPS = 1.0 / 1001.0
-MAX_SOURCE_FPS = 240.0
+MAX_PREVIEW_FPS = 60.0  # enough to edit by; a slow-motion file has 120, 240 or more
 MAX_SOURCE_DIMENSION = 32_768
 # Phones and cameras write a keyframe every half second to two seconds; 29.97 fps lands just over.
 MAX_SPRITE_KEYFRAME_GAP_SEC = 2.5
@@ -125,7 +125,7 @@ class CameraVideoSource:
         )
         set_attr(self, "width", _dimension(self.width, "width"))
         set_attr(self, "height", _dimension(self.height, "height"))
-        set_attr(self, "fps", _positive(self.fps, "fps", MAX_SOURCE_FPS, minimum=MIN_SOURCE_FPS))
+        set_attr(self, "fps", _positive(self.fps, "fps", math.inf, minimum=MIN_SOURCE_FPS))
 
     def needs(self, job: ProxyBuildJob) -> bool:
         """Whether *job* makes something that is shown from this file."""

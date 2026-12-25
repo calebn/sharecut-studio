@@ -80,8 +80,13 @@ describe("VideoPrepareStatus", () => {
       "The disk is too full to prepare more video",
       "3 of 10 previews ready. Free up space on it, then try again.",
     ],
+    [
+      "video_file_changed",
+      "A camera file changed since it was imported",
+      "3 of 10 previews ready. Relink the original in Cameras, or import the new file.",
+    ],
   ])(
-    "says what helps when there is no room (%s)",
+    "says what helps when the host can tell why it stopped (%s)",
     async (error_code, title, detail) => {
       const { container, model } = renderStatus({
         cameras: [videoPrepareRow({ state: "failed", total: 10, error_code })],

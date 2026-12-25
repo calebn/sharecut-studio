@@ -11,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 from tests.video_fixtures import follow_whole_lane
 
+from podcast_mcp.engines.video_cache import ensure_cache_entry
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import (
     Camera,
@@ -101,7 +102,7 @@ def _seed_camera_episode(
 
 def _populate_cache(ws: ProjectWorkspace) -> Path:
     cache_root = VideoProxyService(ws.path.parent).cache_location().cache_root
-    entry = cache_root / FP_A
+    entry = ensure_cache_entry(cache_root, FP_A)
     for rel, payload in (
         ("proxies/360p/seg_00000.mp4", b"0123456789abcdefghijklmnopqrstuvwxyz"),
         ("proxies/540p/seg_00000.mp4", b"540p-payload-bytes"),

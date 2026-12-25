@@ -23,6 +23,8 @@ import pytest
 
 from podcast_mcp.engines.camera_frame import CameraFrame
 from podcast_mcp.engines.session_timeline import SessionTimeline
+from podcast_mcp.engines.video_cache import ensure_cache_entry
+from podcast_mcp.engines.video_identity import compute_quick_fp
 from podcast_mcp.engines.video_ingest_plan import (
     VolumeCapabilities,
     estimate_preview_disk_bytes,
@@ -59,6 +61,7 @@ from podcast_mcp.services.media.video_ingest import (
     relink_camera_media,
 )
 from podcast_mcp.services.media.video_program import set_program_mode
+from podcast_mcp.services.media.video_proxies import VideoProxyService
 from podcast_mcp.util import host_platform
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.workspace_admission import (
@@ -902,6 +905,35 @@ def test_relink_finds_the_moved_copy_by_fingerprint(tmp_path: Path) -> None:
     original.rename(target / "cam-copy.mp4")
     done = relink_camera_media(ws, camera_id="cam1", media_id="cam1_m1", search_roots=[target])
     assert done.verified_by == "sha256" and Path(done.path).name == "cam-copy.mp4"
+
+
+def test_relink_drops_previews_only_where_another_file_took_the_place(tmp_path: Path) -> None:
+    ws = _workspace(tmp_path)
+    original = _referenced(ws, tmp_path / "card")
+    quick_fp = compute_quick_fp(original).digest
+    cache = VideoProxyService(ws.path.parent).cache_location().cache_root
+    preview = ensure_cache_entry(cache, quick_fp) / "proxies/540p/seg_00000.mp4"
+    preview.write_bytes(b"which film?")
+    moved = [tmp_path / name / "cam.mp4" for name in ("backup", "again")]
+    for place in moved:
+        place.parent.mkdir()
+
+    def relink(place: Path) -> None:
+        relink_camera_media(ws, camera_id="cam1", media_id="cam1_m1", search_roots=[place.parent])
+
+    original.rename(moved[0])
+    relink(moved[0])
+    assert preview.exists()  # it only moved
+
+    moved[0].rename(moved[1])
+    moved[0].write_bytes(b"another film")
+    relink(moved[1])
+    assert not preview.exists()
+
+    ensure_cache_entry(cache, quick_fp)
+    preview.write_bytes(b"which film?")
+    relink(moved[1])  # the right one is back where it was
+    assert not preview.exists()
 
 
 def test_relink_refuses_unknown_ids_roots_and_unmatched_files(tmp_path: Path) -> None:

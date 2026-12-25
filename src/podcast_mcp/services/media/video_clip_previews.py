@@ -10,23 +10,20 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from podcast_mcp.engines.video_identity import compute_quick_fp
 from podcast_mcp.engines.video_probe_parser import effective_display_dimensions
 from podcast_mcp.models.episode import EpisodeProject
 from podcast_mcp.models.video import Overlay
 from podcast_mcp.services.media._video_export_paths import _resolve_contained_path
+from podcast_mcp.services.media._video_file_check import file_quick_fp
 from podcast_mcp.services.media._video_proxies_build import CameraVideoSource, video_source
 from podcast_mcp.services.media.camera_timeline import camera_file_seconds
 from podcast_mcp.services.media.video_proxies import (
     project_camera_quick_fps,
     project_camera_sources,
+    project_has_cameras,
     resolve_project_camera_source,
 )
-from podcast_mcp.util.bounded_cache import BoundedCache
 from podcast_mcp.util.coded_error import CodedValueError
-from podcast_mcp.util.fingerprint import FileStamp, file_stamp
-
-_QUICK_FP: BoundedCache[tuple[str, FileStamp], str] = BoundedCache(maxsize=256)
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,15 +34,6 @@ class ClipFile:
     width: int
     height: int
     duration_sec: float
-
-
-def _file_quick_fp(path: Path) -> str:
-    key = (str(path), file_stamp(path))
-    digest = _QUICK_FP.get(key)
-    if digest is None:
-        digest = compute_quick_fp(path).digest
-        _QUICK_FP.put(key, digest)
-    return digest
 
 
 def _uses(project: EpisodeProject) -> Mapping[str, list[Overlay]]:
@@ -73,7 +61,7 @@ def _clips(
         spans = tuple((ov.source_start, ov.source_start + ov.end - ov.start) for ov in overlays)
         try:
             path = _resolve_contained_path(workspace, source.path, label="b-roll")
-            fp = _file_quick_fp(path)
+            fp = file_quick_fp(path)
             yield ref, video_source(source, path, fp, spans), overlays
         except (CodedValueError, OSError):
             continue
@@ -108,7 +96,9 @@ def project_preview_sources(project: EpisodeProject, workspace: Path) -> list[Ca
 
 
 def project_preview_quick_fps(project: EpisodeProject, workspace: Path) -> tuple[str, ...]:
-    """The files whose previews the show needs."""
+    """The files whose previews the show needs; without a camera it has no picture at all."""
+    if not project_has_cameras(project):
+        return ()
     clips = project_clip_quick_fps(project, workspace)
     return tuple(dict.fromkeys((*project_camera_quick_fps(project), *clips)))
 

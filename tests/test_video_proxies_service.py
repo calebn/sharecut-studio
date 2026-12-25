@@ -24,6 +24,7 @@ from podcast_mcp.engines.ffmpeg.video_args import build_sprite_sheet_args
 from podcast_mcp.engines.video_cache import touch_entry
 from podcast_mcp.engines.video_colors import SourceColors
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe, probe_video_encoder_tier
+from podcast_mcp.engines.video_identity import compute_quick_fp
 from podcast_mcp.engines.video_probe_parser import RotationDegrees
 from podcast_mcp.engines.video_proxy_plan import (
     RELAY_MAX_SEGMENT_BYTES,
@@ -180,7 +181,7 @@ _HOSTILE: list[tuple[str, Any]] = [
     ("fps", 0),
     ("fps", 1e-4),
     ("fps", MIN_SOURCE_FPS * 0.5),
-    ("fps", 1000.0),
+    ("fps", float("inf")),
     ("fps", True),
     ("fps", 10**400),
 ]
@@ -190,6 +191,91 @@ _HOSTILE: list[tuple[str, Any]] = [
 def test_source_rejects_hostile_inputs(field: str, value: Any) -> None:
     with pytest.raises(CodedValueError):
         CameraVideoSource(**{**_BASE, field: value})
+
+
+# --- a file that another one replaced -----------------------------------------------------------
+
+
+def test_another_file_with_the_same_name_gets_no_previews(tmp_path: Path) -> None:
+    camera = tmp_path / "cam.mov"
+    camera.write_bytes(b"imported")
+    source = _source(tmp_path, fp=compute_quick_fp(camera).digest)
+    runner = FakeRunner()
+    service = _service(tmp_path, runner=runner)
+
+    camera.write_bytes(b"another film")
+    for refused in (
+        lambda: service.build_camera_proxies(source),
+        lambda: service.extract_full_res_still(source, 1.0),
+    ):
+        with pytest.raises(CodedValueError, match="Relink the original") as error:
+            refused()
+        assert error.value.code == "video_file_changed"
+    assert runner.calls == []
+
+    camera.write_bytes(b"imported")
+    assert service.build_camera_proxies(source).built == 7
+
+
+def test_a_file_replaced_while_a_preview_is_made_leaves_none(tmp_path: Path) -> None:
+    camera = tmp_path / "cam.mov"
+    camera.write_bytes(b"imported")
+    source = _source(tmp_path, fp=compute_quick_fp(camera).digest)
+    make = FakeRunner()
+
+    def replaced_meanwhile(argv: Sequence[str]) -> None:
+        make(argv)
+        camera.write_bytes(b"another film")
+
+    service = _service(tmp_path, runner=replaced_meanwhile)
+    with pytest.raises(CodedValueError, match="changed since it was imported"):
+        service.build_camera_proxies(source)
+    assert service.preview_counts(source) == (0, 7)
+    assert _no_temp_files(service)
+
+
+# --- slow-motion files -------------------------------------------------------------------------
+
+
+def test_a_slow_motion_camera_gets_previews_at_60_fps(tmp_path: Path) -> None:
+    runner = FakeRunner()
+    source = dataclasses.replace(_source(tmp_path, 12.0), fps=480.0)
+    service = _service(tmp_path, runner=runner)
+    assert service.build_camera_proxies(source).built == 5
+    playback = [argv for argv in runner.calls if argv[-1].endswith(".mp4")]
+    assert len(playback) == 4
+    assert all("fps=fps=60:" in " ".join(argv) for argv in playback)
+    spans = service.build_camera_manifest(source, "host").tiers["proxy_540p"]
+    assert [(part.start_sec, part.end_sec) for part in spans] == [(0.0, 10.0), (10.0, 12.0)]
+
+
+def test_a_camera_with_faster_previews_goes_on_at_its_own_rate(tmp_path: Path) -> None:
+    runner = FakeRunner()
+    service = _service(tmp_path, runner=runner)
+    source = dataclasses.replace(_source(tmp_path), fps=120.0)
+    service.build_camera_proxies(source, max_jobs=1)  # only the sprites, before there was a limit
+    manifest = _entry(service) / "manifest.json"
+    marked = json.loads(manifest.read_text())
+    marked.pop("playback_limited")
+    manifest.write_text(json.dumps(marked))
+    made_before = _entry(service) / "proxies/540p/seg_00000.mp4"
+    made_before.write_bytes(b"at 120 fps")
+
+    assert service.build_camera_proxies(source, include_1080p_local=True).built == 8
+    assert made_before.read_bytes() == b"at 120 fps"
+    playback = [argv for argv in runner.calls if argv[-1].endswith(".mp4")]
+    assert len(playback) == 8
+    assert all("fps=fps=120:" in " ".join(argv) for argv in playback)
+
+
+def test_a_slow_motion_camera_stays_at_60_fps_when_its_build_goes_on(tmp_path: Path) -> None:
+    runner = FakeRunner()
+    source = dataclasses.replace(_source(tmp_path), fps=120.0)
+    for _start in range(2):
+        _service(tmp_path, runner=runner).build_camera_proxies(source, max_jobs=3)
+    playback = [argv for argv in runner.calls if argv[-1].endswith(".mp4")]
+    assert len(playback) == 5
+    assert all("fps=fps=60:" in " ".join(argv) for argv in playback)
 
 
 # --- build ordering / cache --------------------------------------------------------------------
@@ -1025,7 +1111,7 @@ def test_real_ffmpeg_still_is_the_frame_on_screen(
         graph += f",select='{'+'.join(f'eq(n,{n})' for n in kept)}'"
     argv = [*ffmpeg, "-f", "lavfi", "-i", graph, "-fps_mode", "vfr"]
     process.run([*argv, "-c:v", "ffv1", str(clip)], check=True, capture_output=True)
-    source = CameraVideoSource(FP, clip, 2.0, 64, 64, len(kept) / 2.0)
+    source = CameraVideoSource(compute_quick_fp(clip).digest, clip, 2.0, 64, 64, len(kept) / 2.0)
     service = _service(tmp_path, ffmpeg_bin=None, probe=None, runner=None)
     for at_sec in (0.0, 0.04, 0.32, 0.5, 0.95, 0.99, 1.02, 1.3, 1.5, 1.9, 2.0):
         still = service.extract_full_res_still(source, at_sec, keep=False)
@@ -1045,7 +1131,7 @@ def test_real_ffmpeg_still_holds_a_frame_that_started_long_ago(tmp_path: Path) -
     )
     argv = [*ffmpeg, "-f", "lavfi", "-i", graph, "-fps_mode", "vfr", "-g", "300"]
     process.run([*argv, "-c:v", "mpeg4", "-q:v", "1", str(clip)], check=True, capture_output=True)
-    source = CameraVideoSource(FP, clip, 9.0, 64, 64, 3.5)
+    source = CameraVideoSource(compute_quick_fp(clip).digest, clip, 9.0, 64, 64, 3.5)
     service = _service(tmp_path, ffmpeg_bin=None, probe=None, runner=None)
     for at_sec, frame in ((0.95, 9), (1.5, 10), (4.0, 10), (6.95, 10), (7.05, 70), (9.0, 89)):
         still = service.extract_full_res_still(source, at_sec, keep=False)
@@ -1068,8 +1154,8 @@ def test_real_ffmpeg_still_keeps_the_shape_and_colour_of_the_video(tmp_path: Pat
     argv = [*ffmpeg, "-display_rotation", "90", "-i", str(flat), "-c", "copy", str(upright)]
     process.run(argv, check=True, capture_output=True)
     service = _service(tmp_path, ffmpeg_bin=None, probe=None, runner=None)
-    for fp, clip, size in ((FP, flat, (128, 64)), (FP_B, upright, (64, 128))):
-        source = CameraVideoSource(fp, clip, 1.0, 128, 64, 30.0)
+    for clip, size in ((flat, (128, 64)), (upright, (64, 128))):
+        source = CameraVideoSource(compute_quick_fp(clip).digest, clip, 1.0, 128, 64, 30.0)
         still = service.extract_full_res_still(source, 0.5, keep=False)
         raw = tmp_path / "still.rgb"
         argv = [*ffmpeg, "-i", str(still.path), "-pix_fmt", "rgb24", "-f", "rawvideo", str(raw)]
@@ -1092,7 +1178,7 @@ def test_real_ffmpeg_holds_relay_caps_on_worst_case_noise(tmp_path: Path) -> Non
     clip = tmp_path / "noise.avi"
     _noise_clip(engine.ffmpeg, clip)
     assert clip.stat().st_size < 64 * 1024 * 1024
-    source = CameraVideoSource(FP, clip, 10.0, 1280, 720, 15.0)
+    source = CameraVideoSource(compute_quick_fp(clip).digest, clip, 10.0, 1280, 720, 15.0)
     service = _service(tmp_path, ffmpeg_bin=None, probe=None, runner=None)
 
     result = service.build_camera_proxies(source, include_1080p_local=True)
@@ -1210,7 +1296,7 @@ def test_real_scan_sees_a_long_keyframe_gap_in_a_short_last_sheet(tmp_path: Path
         pytest.skip(f"no ffmpeg binary resolvable on this host: {exc}")
     clip = tmp_path / "ramp.avi"
     _brightness_clip(engine.ffmpeg, clip, 201.9, keyframe_sec=8)
-    source = CameraVideoSource(FP, clip, 201.9, 160, 90, 10.0, "hevc")
+    source = CameraVideoSource(compute_quick_fp(clip).digest, clip, 201.9, 160, 90, 10.0, "hevc")
     last = plan_proxy_build_queue(FP, 201.9)[1]
     assert (last.kind, last.start_sec) == ("sprite_sheet", 200.0)
     gap = _service(tmp_path, ffmpeg_bin=None)._keyframe_gap(source, last)

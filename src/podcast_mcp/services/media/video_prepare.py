@@ -5,6 +5,9 @@ lower CPU priority. It takes turns between cameras, so every angle gets a previe
 before any angle is finished. What is built is always read back from the cache; the queue only
 remembers what is running and what stopped, so a restart loses nothing.
 
+A camera or b-roll that the project no longer shows is dropped before its next asset, whatever
+took it out.
+
 Each asset holds the workspace lease and the camera's lock on previews for that asset alone. A
 full-resolution still has a lock of its own and waits for none of them. A cancel, a Move (`drain`) and a Duplicate
 (`paused`) end that run instead of waiting for it.
@@ -22,10 +25,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
+from podcast_mcp.models import load_project
+from podcast_mcp.models.episode import project_file_path
 from podcast_mcp.services.app import is_workspace_warmup_suspended, normalize_workspace_path
 from podcast_mcp.services.media._video_proxies_build import CameraVideoSource
+from podcast_mcp.services.media.video_clip_previews import project_preview_quick_fps
 from podcast_mcp.services.media.video_proxies import NO_ROOM_CODES, VideoProxyService
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.fingerprint import FileStamp, file_stamp
 from podcast_mcp.util.process import low_priority
 from podcast_mcp.util.progress import CancelledProgress
 from podcast_mcp.util.project_state import render_cancel_scope
@@ -74,10 +81,21 @@ class _Preparation:
     error_code: str | None = None
     consecutive_failures: int = 0
     built: int = 0
+    #: The project file that the last look for this source read.
+    project_stamp: FileStamp | None = None
+    #: The path and stamp of the file that the last build read.
+    read: tuple[Path, FileStamp | None] | None = None
     stop: threading.Event = field(default_factory=threading.Event)
 
 
 _Key = tuple[Path, str]
+
+
+def _stamp_of(path: Path) -> FileStamp | None:
+    try:
+        return file_stamp(path)
+    except OSError:
+        return None
 
 
 def _workspace_path(workspace: WorkspaceRef | Path) -> Path:
@@ -117,7 +135,7 @@ class VideoPrepareQueue:
         A camera already building only follows the new playhead, and b-roll what it shows by
         now. One that failed or was cancelled stays stopped until *retry*, so reopening the
         monitor never restarts it. One that ran out of room is tried again, because room may
-        have appeared since.
+        have appeared since, and so is one that failed on another file than it has now.
         *also_keep* names camera files outside *sources* whose previews making room must spare.
         """
         ws = _workspace_path(workspace)
@@ -130,6 +148,10 @@ class VideoPrepareQueue:
             done, total = service.preview_counts(source, include_1080p_local=include_1080p)
             if done < total:
                 missing.append(source)
+        files = {
+            source.quick_fp: (source.source_path, _stamp_of(source.source_path))
+            for source in missing
+        }
         with self._cond:
             for (item_ws, fp), item in self._items.items():
                 if item_ws == ws:
@@ -142,7 +164,12 @@ class VideoPrepareQueue:
                 if current is not None and current.state == "building":
                     current.playhead_sec = near
                     current.include_1080p |= include_1080p
-                elif current is None or retry or current.error_code in NO_ROOM_CODES:
+                elif (
+                    current is None
+                    or retry
+                    or current.error_code in NO_ROOM_CODES
+                    or (current.state == "failed" and current.read != files[source.quick_fp])
+                ):
                     self._items[key] = _Preparation(
                         source, service, workspace, keep, near, include_1080p
                     )
@@ -293,16 +320,20 @@ class VideoPrepareQueue:
         item: _Preparation,
         error_code: str | None,
         *,
+        gone: bool = False,
         asked_1080p: bool = True,
         asked_source: CameraVideoSource | None = None,
     ) -> None:
         """End *item*: remember a failure, forget a finished camera (the cache now shows it).
 
-        *asked_1080p* and *asked_source* are what the last look for missing files went by.
+        *gone* means that the project was read without this source. *asked_1080p* and
+        *asked_source* are what the last look for missing files went by.
         """
         with self._cond:
             if self._items.get(key) is not item or item.state != "building":
                 return
+            if gone and _stamp_of(project_file_path(key[0])) != item.project_stamp:
+                return  # saved since then, such as by an undo, so look again
             if item.include_1080p and not asked_1080p:
                 return  # switched on since then, so look again
             if asked_source is not None and item.source != asked_source:
@@ -313,9 +344,22 @@ class VideoPrepareQueue:
                 item.state = "failed"
                 item.error_code = error_code
 
+    @staticmethod
+    def _still_shown(key: _Key, item: _Preparation) -> bool:
+        """Whether the project still has the file; it is read again only after a save."""
+        workspace, quick_fp = key
+        project_file = project_file_path(workspace)
+        stamp = _stamp_of(project_file)
+        if stamp != item.project_stamp:
+            project = load_project(project_file)
+            item.project_stamp = stamp
+            return quick_fp in project_preview_quick_fps(project, workspace)
+        return True
+
     def _step(self, key: _Key, item: _Preparation) -> None:
         """Build the next missing asset of *item*."""
         include_1080p, source = item.include_1080p, item.source
+        item.read = (source.source_path, _stamp_of(source.source_path))
         with (
             low_priority(),
             render_cancel_scope(lambda: item.stop.is_set() or key[0] in self._paused),
@@ -323,6 +367,9 @@ class VideoPrepareQueue:
         ):
             if is_workspace_warmup_suspended(key[0]):
                 self._settle(key, item, None)
+                return
+            if not self._still_shown(key, item):
+                self._settle(key, item, None, gone=True)
                 return
             if item.built % ROOM_CHECK_EVERY == 0:
                 done, total = item.service.preview_counts(source)

@@ -61,6 +61,7 @@ from podcast_mcp.models import (
 from podcast_mcp.models.video import MediaKind
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media._camera_files import FileToRead, ReadyFile, ready_files
+from podcast_mcp.services.media._video_file_check import is_another_file
 from podcast_mcp.services.media.camera_sync import (
     SyncEvidence,
     dialogue_track,
@@ -71,6 +72,7 @@ from podcast_mcp.services.media.camera_sync import (
     submit_camera_mutation,
     sync_row,
 )
+from podcast_mcp.services.media.video_proxies import VideoProxyService
 from podcast_mcp.util.atomic_file import publish_completed_file, retry_windows_sharing
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.project_state import project_commit_lock
@@ -584,6 +586,7 @@ def relink_camera_media(
         raise _refuse(match.reason, f"relink_{match.status}")
     found = _verified_match(match.matched_path, roots, stored)
     previous = source.path
+    replaced = _was_replaced(ws.path.parent / Path(previous).expanduser(), found, stored.quick_fp)
 
     def apply(project: EpisodeProject) -> str:
         _, _, current = locate_camera_media(project, camera_id, media_id)
@@ -597,9 +600,25 @@ def relink_camera_media(
         apply,
         operation="relink_camera_media",
     )
+    if replaced:
+        VideoProxyService(ws.path.parent).drop_previews(stored.quick_fp)
     return RelinkVideoMediaResult(
         camera_id, media_id, source.id, previous, new_path, match.verified_by
     )
+
+
+def _was_replaced(previous: Path, found: Path, quick_fp: str) -> bool:
+    """Whether a relink tells that previews may show another film, made before that was checked.
+
+    That is when another file is where the camera's was, or the camera's own is back there. A
+    file that only moved keeps its previews: they can take hours to make.
+    """
+    try:
+        return previous.is_file() and (
+            previous.samefile(found) or is_another_file(previous, quick_fp)
+        )
+    except OSError:
+        return False
 
 
 def _inside_without_symlinks(path: Path, roots: Sequence[Path]) -> Path | None:

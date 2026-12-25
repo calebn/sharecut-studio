@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import os
+import time
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -27,6 +29,8 @@ from podcast_mcp.util import host_platform
 from podcast_mcp.util.coded_error import CodedValueError
 
 GIB = 1024 * 1024 * 1024
+
+FP_OLD = "oldentry1234"
 
 
 def _manifest(entry_dir: Path) -> dict[str, Any]:
@@ -270,8 +274,10 @@ def test_eviction_skips_an_entry_that_a_build_is_writing_to(
     assert result.evicted_quick_fps == ("fp_idle_entry",)
     assert result.skipped_unsafe_entries == ("fp_being_built",)
     assert late.exists()
-    assert result.bytes_after == 50
-    assert result.bytes_freed == result.bytes_before - 50
+    # Its manifest goes last, so the next eviction still knows it.
+    left = 50 + (root / "fp_being_built" / "manifest.json").stat().st_size
+    assert result.bytes_after == left
+    assert result.bytes_freed == result.bytes_before - left
 
 
 def test_eviction_never_touches_protected_paths_or_symlinks(tmp_path: Path) -> None:
@@ -419,3 +425,33 @@ def test_cache_root_and_intermediate_dir_symlinks_fail_closed(tmp_path: Path) ->
         resolve_cache_bucket_path(
             loc3.cache_root, "fp_safe_entry01", "proxies_540p", "seg.mp4", workspace_root=ws3
         )
+
+
+def test_an_eviction_removes_what_a_killed_build_left_half_made(tmp_path: Path) -> None:
+    location = resolve_video_cache_location(tmp_path / "show")
+    entry = ensure_cache_entry(location.cache_root, FP_OLD)
+    left, running = (entry / "proxies/540p" / f"part-seg_0000{n}-77.mp4" for n in (0, 1))
+    for part in (left, running):
+        part.write_bytes(b"half")
+    yesterday = time.time() - 24 * 60 * 60
+    os.utime(left, (yesterday, yesterday))
+    evict_lru(location.cache_root, active_quick_fps=(FP_OLD,))
+    assert not left.exists() and running.exists()
+
+
+def test_an_entry_that_could_not_go_whole_still_counts_as_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = resolve_video_cache_location(tmp_path / "show").cache_root
+    _seed_bucket_file(root, FP_OLD, "proxies_540p", "seg_00000.mp4", 100, now_ms=1)
+    real_unlink = Path.unlink
+
+    def in_use(self: Path, missing_ok: bool = False) -> None:
+        if self.name == "seg_00000.mp4":
+            raise PermissionError("a player has it open")
+        real_unlink(self, missing_ok=missing_ok)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(Path, "unlink", in_use)
+        assert evict_lru(root, target_bytes=0).evicted_quick_fps == ()
+    assert evict_lru(root, target_bytes=0).evicted_quick_fps == (FP_OLD,)
