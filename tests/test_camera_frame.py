@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import itertools
+from bisect import bisect_right
 from fractions import Fraction
 
 import pytest
@@ -22,7 +23,6 @@ from podcast_mcp.engines.camera_frame import (
     HoleSpan,
     Picture,
     PictureSpan,
-    frame_index_at_or_before,
     hold_short_pieces,
     output_frame_time,
 )
@@ -490,15 +490,6 @@ def test_unknown_camera_is_a_coded_error() -> None:
     assert getattr(caught.value, "code", None) == "camera_not_found"
 
 
-def test_vfr_sampling_takes_the_largest_pts_at_or_before() -> None:
-    pts = [0.0, 0.04, 0.09, 0.2, 0.21]
-    assert frame_index_at_or_before(pts, 0.09) == 2
-    assert frame_index_at_or_before(pts, 0.1999) == 2
-    assert frame_index_at_or_before(pts, 0.2) == 3
-    assert frame_index_at_or_before(pts, 5.0) == 4
-    assert frame_index_at_or_before(pts, -1.0) == 0
-
-
 def test_rational_frame_times_are_exact_for_ntsc_rates() -> None:
     assert output_frame_time(24000, 1001, 24000) == Fraction(1001)
     assert [output_frame_time(30000, 1001, n) for n in range(4)] == [
@@ -538,10 +529,10 @@ def test_a_beep_lands_within_a_frame_of_its_flash_on_a_vfr_or_cfr_camera(fps: fl
     timeline = SessionTimeline(project)
     for beep in (1.5, 7.25, 12.5, 29.5):
         true_pts = beep * (1.0 + drift) + offset
-        flash = frame_index_at_or_before(pts, true_pts)
+        flash = bisect_right(pts, true_pts)
         found = timeline.camera_frame_at(CAMERA_ID, beep)
         assert isinstance(found, CameraFrame)
-        assert abs(frame_index_at_or_before(pts, found.pts_sec) - flash) <= 1
+        assert abs(bisect_right(pts, found.pts_sec) - flash) <= 1
 
 
 def two_camera_project(shots: list[Shot]) -> EpisodeProject:

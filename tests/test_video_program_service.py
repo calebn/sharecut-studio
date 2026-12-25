@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any, cast
 
 import pytest
 
+from podcast_mcp.edits.program_direct import direct_full, redirect_program
 from podcast_mcp.models import (
     Camera,
     CameraMedia,
@@ -32,7 +32,6 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document_sync import submit_system_mutation
 from podcast_mcp.services.media.video_program import (
     DirectorParamsUpdate,
-    direct_project_program,
     set_director_params,
     set_program_mode,
 )
@@ -236,7 +235,6 @@ def _redo(ws: ProjectWorkspace) -> None:
 def test_audio_only_project_refuses_every_operation(tmp_path: Path) -> None:
     ws = _workspace(tmp_path, _seed_audio_only)
     ops = [
-        lambda: direct_project_program(ws),
         lambda: set_program_mode(ws, mode="auto"),
         lambda: set_director_params(ws, params={"min_shot_sec": 3.0}),
     ]
@@ -249,34 +247,24 @@ def test_audio_only_project_refuses_every_operation(tmp_path: Path) -> None:
     assert project_invariant_violations(ws.project) == []
 
 
-# ------------------------------------------------------------------ direct_project_program
+# ------------------------------------------------------------------ direct_full and redirect_program
 
 
 def test_direct_episode_determinism_serialization_and_undo_redo(tmp_path: Path) -> None:
     ws = _workspace(tmp_path, lambda p: _seed_multicam(p, include_unsynced=True))
-    first = direct_project_program(ws)
+    first = set_program_mode(ws, mode="auto")
     assert first.mode == "auto"
     assert first.enabled is True and first.ruleset == "v1"
-    assert first.duration_sec == pytest.approx(36.0)
-    assert first.shot_count >= 3 and first.switch_count >= 2
-    assert first.preserved_shot_count == 0
-    assert first.skipped_unsynced_camera_ids == ("cam_bad",)
-    assert first.no_camera_spans == ()
+    assert first.shot_count >= 3
     assert all(sh.camera_id != "cam_bad" for sh in first.shots)
     # Long guest turn [5.0, 23.5) (> 12s) triggers wide cutaway
     assert any(sh.camera_id == "cam_wide" for sh in first.shots)
     assert project_invariant_violations(ws.project) == []
 
-    # JSON-roundtrip of to_dict()
-    payload = json.loads(json.dumps(first.to_dict()))
-    assert payload["mode"] == "auto"
-    assert payload["skipped_unsynced_camera_ids"] == ["cam_bad"]
-    assert len(payload["shots"]) == first.shot_count
-
     # Determinism on second run
-    second = direct_project_program(ws)
-    assert second.shots == first.shots and second.switch_count == first.switch_count
-    assert second.preserved_shot_count == second.shot_count
+    shots = [shot.model_copy(deep=True) for shot in ws.project.timeline.program.shots]
+    direct_full(ws.project)
+    assert ws.project.timeline.program.shots == shots
 
     reloaded = ProjectWorkspace.open(ws.path).project
     assert len(reloaded.timeline.program.shots) == first.shot_count
@@ -354,9 +342,10 @@ def test_direct_fallback_to_clips_without_transcript_and_seams(tmp_path: Path) -
                 src.video = _video_info(30.0)
 
     ws = _workspace(tmp_path, seed)
-    res = direct_project_program(ws)
-    assert res.shot_count >= 2
-    assert any(sh.reason == "seam_cover" for sh in res.shots)
+    direct_full(ws.project)
+    shots = ws.project.timeline.program.shots
+    assert len(shots) >= 2
+    assert any(shot.reason == "seam_cover" for shot in shots)
     assert project_invariant_violations(ws.project) == []
 
 
@@ -381,9 +370,8 @@ def test_direct_without_clips_and_zero_duration_and_all_unsynced(tmp_path: Path)
         )
 
     ws_no_clips = _workspace(tmp_path / "noclips", seed_no_clips)
-    res = direct_project_program(ws_no_clips)
-    assert res.skipped_unsynced_camera_ids == ()
-    assert (res.duration_sec, res.shot_count) == (0.0, 0)
+    direct_full(ws_no_clips.project)
+    assert ws_no_clips.project.timeline.program.shots == []
 
     # All unsynced (including camera with empty media) -> no_camera spans omitted from program.shots
     def seed_unsynced(project: EpisodeProject) -> None:
@@ -397,12 +385,7 @@ def test_direct_without_clips_and_zero_duration_and_all_unsynced(tmp_path: Path)
         project.timeline.cameras.extend([cam_empty, cam_low])
 
     ws_unsync = _workspace(tmp_path / "unsync", seed_unsynced)
-    res_u = direct_project_program(ws_unsync)
-    assert res_u.shot_count == 0
-    assert res_u.skipped_unsynced_camera_ids == ("cam_empty", "cam_low")
-    assert len(res_u.no_camera_spans) == 1
-    assert res_u.no_camera_spans[0].start_sec == 0.0 and res_u.no_camera_spans[0].end_sec == 20.0
-    assert res_u.to_dict()["no_camera_spans"] == [{"start_sec": 0.0, "end_sec": 20.0}]
+    direct_full(ws_unsync.project)
     assert ws_unsync.project.timeline.program.shots == []
     assert project_invariant_violations(ws_unsync.project) == []
 
@@ -416,8 +399,8 @@ def test_direct_without_clips_and_zero_duration_and_all_unsynced(tmp_path: Path)
         project.timeline.cameras.append(cam)
 
     ws_zero = _workspace(tmp_path / "zero", seed_zero)
-    res_z = direct_project_program(ws_zero)
-    assert res_z.duration_sec == 0.0 and res_z.shot_count == 0 and res_z.switch_count == 0
+    direct_full(ws_zero.project)
+    assert ws_zero.project.timeline.program.shots == []
 
 
 def test_redirect_window_preserves_outside_pinned_reviewed_and_commented(tmp_path: Path) -> None:
@@ -496,11 +479,10 @@ def test_redirect_window_preserves_outside_pinned_reviewed_and_commented(tmp_pat
         ]
 
     ws = _workspace(tmp_path, seed)
-    res = direct_project_program(ws, window_seam_sec=30.0, window_radius_sec=12.0)
+    redirect_program(ws.project, [(30.0, 30.0)], 12.0)
     by_id = {sh.id: sh for sh in ws.project.timeline.program.shots}
-    assert res.preserved_shot_count >= 8
     # Director enabled state unchanged on windowed pass
-    assert res.enabled is False and res.mode == "manual"
+    assert ws.project.timeline.program.director.enabled is False
     # Outside + locked shots kept with metadata
     assert by_id["out-before"].also == ["cam_b"] and by_id["out-before"].framing is not None
     assert by_id["pin-in"].cam == "cam_wide" and by_id["pin-in"].also == ["cam_a"]
@@ -518,23 +500,9 @@ def test_redirect_window_preserves_outside_pinned_reviewed_and_commented(tmp_pat
     assert project_invariant_violations(ws.project) == []
 
     # Full pass with locked shots still preserves locked shots (pin-in, rev-in, commented)
-    full = direct_project_program(ws)
-    assert full.enabled is True and full.mode == "auto"
-    assert full.preserved_shot_count == 5
+    direct_full(ws.project)
     full_ids = {s.id for s in ws.project.timeline.program.shots}
     assert {"pin-in", "rev-in", "cmt-spans", "cmt-range", "cmt-point"} <= full_ids
-
-
-def test_direct_rejects_hostile_window_args(tmp_path: Path) -> None:
-    ws = _workspace(tmp_path, _seed_multicam)
-    bad_vals: list[Any] = [-1.0, float("nan"), float("inf"), True, "12", 10**400]
-    for bad in bad_vals:
-        with pytest.raises(CodedValueError) as exc:
-            direct_project_program(ws, window_seam_sec=bad)
-        assert exc.value.code == "invalid_arguments"
-        with pytest.raises(CodedValueError) as exc2:
-            direct_project_program(ws, window_seam_sec=5.0, window_radius_sec=bad)
-        assert exc2.value.code == "invalid_arguments"
 
 
 # ------------------------------------------------------------------ set_program_mode & params

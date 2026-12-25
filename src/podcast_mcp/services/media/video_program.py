@@ -21,10 +21,8 @@ from podcast_mcp.edits.program_direct import (
     locks,
     next_shot_number,
     redirect_after_edit,
-    redirect_program,
     switch_count,
 )
-from podcast_mcp.engines import video_director as vd
 from podcast_mcp.engines.camera_frame import CameraSpan
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import Director, EpisodeProject, Shot
@@ -62,28 +60,6 @@ class ProgramShotSummary:
 
     def to_dict(self) -> Mapping[str, Any]:
         return {**asdict(self), "also_camera_ids": list(self.also_camera_ids)}
-
-
-@dataclass(frozen=True)
-class DirectProgramResult:
-    mode: ProgramMode
-    enabled: bool
-    ruleset: str
-    duration_sec: float
-    switch_count: int
-    shot_count: int
-    preserved_shot_count: int
-    skipped_unsynced_camera_ids: tuple[str, ...]
-    no_camera_spans: tuple[vd.TimeSpan, ...]
-    shots: tuple[ProgramShotSummary, ...]
-
-    def to_dict(self) -> Mapping[str, Any]:
-        return {
-            **asdict(self),
-            "skipped_unsynced_camera_ids": list(self.skipped_unsynced_camera_ids),
-            "no_camera_spans": [asdict(sp) for sp in self.no_camera_spans],
-            "shots": [sh.to_dict() for sh in self.shots],
-        }
 
 
 @dataclass(frozen=True)
@@ -177,56 +153,6 @@ def _mutate(
         )
 
     return _submit(ws, label, op, apply)
-
-
-def _holes(shots: Sequence[Shot], duration: float) -> tuple[vd.TimeSpan, ...]:
-    holes: list[vd.TimeSpan] = []
-    cursor = 0.0
-    for sh in sorted(shots, key=lambda s: (s.start, s.end)):
-        if sh.start - cursor > _EPS:
-            holes.append(vd.TimeSpan(cursor, sh.start))
-        cursor = max(cursor, sh.end)
-    if duration - cursor > _EPS:
-        holes.append(vd.TimeSpan(cursor, duration))
-    return tuple(holes)
-
-
-def direct_project_program(
-    ws: ProjectWorkspace, *, window_seam_sec: float | None = None, window_radius_sec: float = 12.0
-) -> DirectProgramResult:
-    """Run full or windowed multicam direction and persist shots atomically."""
-    _require_video(ws.project)
-    seam = None
-    if window_seam_sec is not None:
-        seam = round(_require_finite(window_seam_sec, "window_seam_sec"), 6)
-    radius = round(_require_finite(window_radius_sec, "window_radius_sec"), 6)
-
-    def apply(project: EpisodeProject) -> DirectProgramResult:
-        _require_video(project)
-        prog = project.timeline.program
-        before = {s.id for s in prog.shots}
-        if seam is None:
-            prog.director.enabled = True
-            direct_full(project)
-        else:
-            redirect_program(project, [(seam, seam)], radius)
-        duration = duration_of(project)
-        shots, d = _shot_summaries(prog.shots), prog.director
-        return DirectProgramResult(
-            _program_mode(d),
-            d.enabled,
-            d.ruleset,
-            duration,
-            switch_count(prog.shots),
-            len(shots),
-            sum(s.id in before for s in prog.shots),
-            tuple(c.id for c in project.timeline.cameras if not c.is_synced),
-            _holes(prog.shots, duration),
-            shots,
-        )
-
-    label = "direct program" if seam is None else f"re-direct program around {seam:.2f}s"
-    return _submit(ws, label, "direct_project_program", apply)
 
 
 @dataclass(frozen=True)

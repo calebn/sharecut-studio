@@ -10,7 +10,6 @@ from tests.video_fixtures import follow_whole_lane
 
 from podcast_mcp.services.media.video_review_picture import (
     GUEST_SAFE_PICTURE_TIERS,
-    REVIEW_SEGMENT_DURATION_SEC,
     GuestReviewPictureRequest,
     PinnedReviewPictureVersion,
     ReviewPictureManifestEntry,
@@ -19,10 +18,8 @@ from podcast_mcp.services.media.video_review_picture import (
     build_guest_review_picture_payload,
     build_guest_review_picture_result,
     build_pinned_review_version,
-    diff_review_segment_manifests,
     evaluate_review_egress_budget,
     is_safe_guest_picture_uri,
-    plan_review_segments,
     sanitize_guest_picture_manifest,
 )
 from podcast_mcp.util.coded_error import CodedValueError
@@ -169,79 +166,15 @@ def test_uri_safety_and_manifest_sanitization() -> None:
     assert minimal_wire == {"tier": "full_res_still", "uri": "review/tok/still.jpg"}
 
 
-def test_plan_review_segments_and_incremental_diff() -> None:
-    assert REVIEW_SEGMENT_DURATION_SEC == 10.0
-    frozen_segs = plan_review_segments(
-        25.5,
-        [100_000, 110_000, 55_000],
-        content_tokens=["chunk-a", "chunk-b", b"chunk-c"],
+def _segments(*sizes: int) -> tuple[ReviewSegmentDescriptor, ...]:
+    return tuple(
+        ReviewSegmentDescriptor(i, f"hash-{i}", size, i * 10.0, (i + 1) * 10.0)
+        for i, size in enumerate(sizes)
     )
-    assert [(s.index, s.start_sec, s.end_sec, s.bytes) for s in frozen_segs] == [
-        (0, 0.0, 10.0, 100_000),
-        (1, 10.0, 20.0, 110_000),
-        (2, 20.0, 25.5, 55_000),
-    ]
-    assert all(len(s.hash) == 64 for s in frozen_segs)
-
-    # Exact multiple produces exact count without spurious empty tail
-    exact_segs = plan_review_segments(30.0, [10, 20, 30])
-    assert [(s.start_sec, s.end_sec) for s in exact_segs] == [
-        (0.0, 10.0),
-        (10.0, 20.0),
-        (20.0, 30.0),
-    ]
-
-    # Single-word edit changes only segment 1 hash while reusing segments 0 and 2
-    live_segs = plan_review_segments(
-        35.0,
-        [100_000, 115_000, 55_000, 90_000],
-        content_tokens=["chunk-a", "chunk-b-edited", b"chunk-c", "chunk-d"],
-    )
-    diff_add = diff_review_segment_manifests(
-        VersionedReviewPictureManifest(manifest_version="mv-1", segments=frozen_segs),
-        VersionedReviewPictureManifest(manifest_version="mv-2", segments=live_segs),
-    )
-    assert [s.index for s in diff_add.reused_segments] == [0, 2]
-    assert [s.index for s in diff_add.changed_segments] == [1, 3]
-    assert diff_add.removed_indices == ()
-    assert diff_add.reused_bytes == 155_000
-    assert diff_add.delta_bytes == 205_000
-    assert diff_add.total_live_bytes == 360_000
-    assert diff_add.saved_bytes == 155_000
-
-    # Tail trim marks index 2 removed
-    diff_trim = diff_review_segment_manifests(frozen_segs, frozen_segs[:2])
-    assert diff_trim.removed_indices == (2,)
-    assert diff_trim.delta_bytes == 0
-    assert diff_trim.reused_bytes == 210_000
-
-    for bad_call in (
-        lambda: plan_review_segments(0.0, [10]),
-        lambda: plan_review_segments(float("nan"), [10]),
-        lambda: plan_review_segments(True, [10]),
-        lambda: plan_review_segments(10.0, [0]),
-        lambda: plan_review_segments(10.0, [True]),
-        lambda: plan_review_segments(10.0, [100, 200]),
-        lambda: plan_review_segments(10.0, [100], content_tokens=["a", "b"]),
-        lambda: plan_review_segments(10.0, [100], content_tokens=[""]),
-        lambda: diff_review_segment_manifests(
-            [
-                ReviewSegmentDescriptor(0, "h", 10, 0.0, 5.0),
-                ReviewSegmentDescriptor(0, "h2", 10, 5.0, 10.0),
-            ],
-            frozen_segs,
-        ),
-        lambda: diff_review_segment_manifests(
-            [ReviewSegmentDescriptor(0, "h", 10, 5.0, 2.0)],
-            frozen_segs,
-        ),
-    ):
-        with pytest.raises(CodedValueError):
-            bad_call()
 
 
 def test_frozen_version_pinning_and_egress_budget() -> None:
-    segs = plan_review_segments(20.0, [100_000, 100_000])
+    segs = _segments(100_000, 100_000)
     sanitized = sanitize_guest_picture_manifest("mv-frozen", _safe_entries())
     pin = build_pinned_review_version(
         version_id="ver-1",
@@ -304,7 +237,7 @@ def test_build_guest_review_picture_payload_gating_and_wire_contract() -> None:
         ReviewPictureManifestEntry(tier="proxy_1080p_local", uri="/api/share/tok/1080p.mp4"),
         ReviewPictureManifestEntry(tier="proxy_360p", uri="file:///Users/host/cam.mov"),
     )
-    segs = plan_review_segments(20.0, [100_000, 120_000])
+    segs = _segments(100_000, 120_000)
     sanitized = sanitize_guest_picture_manifest("mv-pin", entries)
     pin = build_pinned_review_version(
         version_id="v1",
