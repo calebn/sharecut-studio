@@ -74,6 +74,7 @@ GUEST_MODULES = frozenset(
 
 GUEST_CHECKS = frozenset(
     {
+        "_admit_review_socket",
         "_guest_call",
         "_check_token",
         "_review_media_operation",
