@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import shutil
 import threading
 import time
 from contextlib import contextmanager
@@ -230,6 +231,56 @@ def test_status_pending_then_failed(tmp_path):
         wait_pyramid_jobs()
     failed = waveform_status(project_path, "raw").media["track:guest"]
     assert failed == UnavailableWaveformEntry(reason="decode-failed")
+
+
+def _two_projects_with_the_same_media(tmp_path):
+    """Two workspaces holding one recording: same relative path, size and mtime."""
+    first = waveform_project(tmp_path / "first", frames=64 * 303)
+    second = waveform_project(tmp_path / "second", frames=64 * 303)
+    shutil.copystat(first.parent / "raw" / "host.wav", second.parent / "raw" / "host.wav")
+    entry = media_index(second).refs["track:host"]
+    key = current_key(entry)
+    assert key == current_key(media_index(first).refs["track:host"])
+    return first, second, pyramid_path(second.parent / "artifacts" / "peaks", "track-host", key)
+
+
+def _schedule_host(project_path):
+    project = load_project(project_path)
+    track = project.track_by_id("host")
+    assert track is not None
+    return schedule_track_waveforms(project, track, defaults=load_defaults())
+
+
+def test_failed_build_in_one_project_does_not_block_another(tmp_path):
+    first, second, out = _two_projects_with_the_same_media(tmp_path)
+    with patch.object(wm_pyramid, "decode_media", side_effect=RuntimeError("disk full")):
+        _schedule_host(first)
+        wait_pyramid_jobs()
+    failed = waveform_status(first, "raw").media["track:host"]
+    assert failed == UnavailableWaveformEntry(reason="decode-failed")
+
+    assert _schedule_host(second) == 1
+    wait_pyramid_jobs()
+    assert out.is_file()
+    assert waveform_status(second, "raw").media["track:host"].status == "ready"
+
+
+def test_pending_build_in_one_project_does_not_swallow_another(tmp_path):
+    first, second, out = _two_projects_with_the_same_media(tmp_path)
+    release = threading.Event()
+    real_decode = wm_pyramid.decode_media
+
+    def blocked(path, **kw):
+        if path.is_relative_to(first.parent):
+            release.wait(timeout=5)
+        return real_decode(path, **kw)
+
+    with patch.object(wm_pyramid, "decode_media", side_effect=blocked):
+        _schedule_host(first)
+        _schedule_host(second)
+        release.set()
+        wait_pyramid_jobs()
+    assert out.is_file()
 
 
 def test_status_drops_and_rebuilds_corrupt_pyramid(tmp_path):
