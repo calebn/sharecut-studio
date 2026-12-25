@@ -15,6 +15,7 @@ from tests.video_fixtures import (
 from podcast_mcp.engines.video_export_orchestrator import EncoderCandidate
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.video import Overlay
+from podcast_mcp.services.media import _video_export_notes
 from podcast_mcp.services.media._video_export_notes import (
     black_parts,
     black_warning,
@@ -82,10 +83,37 @@ def test_a_picture_on_top_covers_the_black(kind: str, left: list[tuple[float, fl
     assert black_parts(show, 0.0, 25.0) == left
 
 
-def test_a_sliver_from_rounding_is_no_black_part() -> None:
+@pytest.mark.parametrize(("covered", "named"), [(4.88, True), (4.92, False), (4.99, False)])
+def test_a_few_frames_are_no_black_part(covered: float, named: bool) -> None:
     show = _show((5.0, 0.0, 20.0))
-    show.timeline.program.overlays = [_overlay("still", 0.0, 4.99)]
-    assert black_parts(show, 0.0, 25.0) == []
+    show.timeline.program.overlays = [_overlay("still", 0.0, covered)]
+    warning = black_warning(show, 0.0, 25.0)
+    assert (warning is not None) is named
+    assert warning is None or "from 0:04.9 to 0:05.0 of" in warning
+
+
+def test_a_camera_file_without_a_sync_may_have_the_picture() -> None:
+    show = _show((5.0, 0.0, 20.0))
+    other, _sources = make_camera("cam-b", [media_file("cam-b-m0")])
+    show.timeline.cameras.append(other)
+    warning = black_warning(show, 0.0, 25.0)
+    assert warning is not None
+    assert warning.endswith("so also look in Cameras for one that filmed it.")
+
+
+def test_a_long_show_reads_each_camera_lane_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    show = _show(*((10.0 * i, 8.0 * i, 8.0 * i + 6.0) for i in range(8)))
+    built: list[bool] = []
+    real = _video_export_notes.SessionTimeline
+
+    def timeline(project: EpisodeProject, *, frozen: bool = False) -> object:
+        built.append(frozen)
+        return real(project, frozen=frozen)
+
+    monkeypatch.setattr(_video_export_notes, "SessionTimeline", timeline)
+    assert len(black_parts(show, 0.0, 76.0)) == 7
+    # Only a frozen timeline keeps a lane it has worked out.
+    assert built == [True]
 
 
 def test_another_encoder_than_planned_is_named() -> None:

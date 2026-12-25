@@ -204,6 +204,7 @@ test.describe("video overlays, export, review picture & storage compat (Chromium
           bytes_written: 102_400,
           duration_sec: 120.5,
           master_audio_muxed: true,
+          warnings: [],
         });
       },
     );
