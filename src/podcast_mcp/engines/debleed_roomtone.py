@@ -23,6 +23,7 @@ from typing import Protocol, runtime_checkable
 
 import numpy as np
 
+from podcast_mcp.engines.debleed_env_lag import pair_env_lags
 from podcast_mcp.engines.debleed_envelope import (
     DEFAULT_HOP_SEC,
     DEFAULT_WIN_SEC,
@@ -32,6 +33,7 @@ from podcast_mcp.engines.debleed_envelope import (
     resolve_pair_couplings,
     resolve_profiles,
 )
+from podcast_mcp.engines.debleed_pair_frames import FrameGrid
 from podcast_mcp.engines.debleed_samples import (
     COPY_CHUNK,
     MutableSamples,
@@ -43,7 +45,6 @@ from podcast_mcp.engines.debleed_samples import (
 from podcast_mcp.engines.debleed_similarity import (
     Pair,
     compute_pair_similarity,
-    pair_env_lags,
     resample_frame_curve,
 )
 from podcast_mcp.engines.level_profile import LevelProfile
@@ -349,8 +350,7 @@ def _collect_peer_bleed_signals(
             v_prof,
             ctx.prof_map[peer_id],
             lag_ms=ctx.couplings[pair].lag_ms,
-            hop_sec=cfg.hop_sec,
-            win_sec=cfg.win_sec,
+            grid=FrameGrid(cfg.hop_sec, cfg.win_sec),
             env_lag_ms=ctx.env_lags[pair],
         )
         if not sim.direction.allow_bleed:

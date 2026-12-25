@@ -7,13 +7,12 @@ import math
 import numpy as np
 import pytest
 
+from podcast_mcp.engines.debleed_env_lag import fine_envelope, fine_envelope_lag_ms
 from podcast_mcp.engines.debleed_envelope import PairBleedCoupling, normalized_frame_envelope
 from podcast_mcp.engines.debleed_pair_frames import FrameGrid, _band_amplitudes, pair_frames
 from podcast_mcp.engines.debleed_samples import SampleView
 from podcast_mcp.engines.debleed_similarity import (
     _direction,
-    _fine_envelope,
-    _fine_envelope_lag_ms,
     compute_pair_similarity,
     resolve_pair_directions,
 )
@@ -134,14 +133,14 @@ def test_fine_envelope_is_chunk_independent_and_finds_the_signed_lag(
     pair: tuple[np.ndarray, np.ndarray],
 ) -> None:
     victim, peer = pair
-    want = _fine_envelope(victim, SR, chunk_frames=ONE_CHUNK)
+    want = fine_envelope(victim, SR, chunk_frames=ONE_CHUNK)
     for chunk in ODD_CHUNKS:
-        np.testing.assert_array_equal(_fine_envelope(victim, SR, chunk_frames=chunk), want)
-    peer_env = _fine_envelope(peer, SR)
-    assert _fine_envelope_lag_ms(want, peer_env) > 0
-    assert _fine_envelope_lag_ms(peer_env, want) < 0
-    assert _fine_envelope_lag_ms(want[:3], peer_env[:3]) == 0.0
-    assert _fine_envelope(victim[:10], SR).size == 0
+        np.testing.assert_array_equal(fine_envelope(victim, SR, chunk_frames=chunk), want)
+    peer_env = fine_envelope(peer, SR)
+    assert fine_envelope_lag_ms(want, peer_env) > 0
+    assert fine_envelope_lag_ms(peer_env, want) < 0
+    assert fine_envelope_lag_ms(want[:3], peer_env[:3]) == 0.0
+    assert fine_envelope(victim[:10], SR).size == 0
 
 
 def test_direction_only_pass_agrees_with_the_full_similarity_profile(
