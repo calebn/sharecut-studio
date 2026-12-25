@@ -115,7 +115,7 @@ class AutoCopy:
                 self._jobs.cancel(job.id)
                 with contextlib.suppress(TimeoutError):
                     self._jobs.wait(job, timeout=YIELD_WAIT_SEC)
-                self._due = job.project_path == self._project
+                self._due = self._due or job.project_path == self._project
             yield
 
     @contextlib.asynccontextmanager
