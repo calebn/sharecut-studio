@@ -7207,6 +7207,11 @@ input.sys-edit-fix {
   outline: var(--selection-outline-width) solid var(--color-accent);
 }
 
+/* A low lane has no room around its bars, so they carry their outlines inside. */
+.sys-clip[data-slim][data-selected] {
+  outline-offset: calc(-1 * var(--selection-outline-width));
+}
+
 .sys-clip-art {
   position: absolute;
   inset: 0;
@@ -7303,6 +7308,10 @@ input.sys-edit-fix {
 .sys-clip-body:focus-visible {
   outline: var(--focus-ring-width) solid var(--color-accent);
   outline-offset: var(--focus-ring-offset);
+}
+
+.sys-clip[data-slim] .sys-clip-body:focus-visible {
+  outline-offset: calc(-2 * var(--focus-ring-width));
 }
 
 .sys-clip-label {

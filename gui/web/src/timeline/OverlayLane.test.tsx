@@ -148,8 +148,15 @@ describe("OverlayLane", () => {
     expect(selection()).toEqual({ kind: "overlay", id: "photo" });
     expect(item("Still: photo.png")).toHaveStyle({ left: "280px" });
 
-    // Back where it was, as after Undo.
+    act(() =>
+      setOverlays(
+        OVERLAYS.map((overlay) =>
+          overlay.id === "photo" ? { ...overlay, start: 14, end: 17 } : overlay,
+        ),
+      ),
+    );
     act(() => setOverlays(OVERLAYS));
+    // Undone: back where it was.
     expect(item("Still: photo.png")).toHaveStyle({ left: "240px" });
   });
 
@@ -168,7 +175,15 @@ describe("OverlayLane", () => {
         [PATH, "TrimOverlay", { overlay_id: "clip", start: 1 }],
       ]),
     );
-    act(() => setOverlays([...OVERLAYS]));
+    act(() =>
+      setOverlays(
+        OVERLAYS.map((overlay) =>
+          overlay.id === "clip"
+            ? { ...overlay, start: 1, source_start: 0 }
+            : overlay,
+        ),
+      ),
+    );
 
     const end = screen.getByRole("slider", {
       name: "Trim end of B-Roll: desk.mp4",
@@ -182,6 +197,226 @@ describe("OverlayLane", () => {
       overlay_id: "clip",
       end: expect.closeTo(6.2),
     });
+  });
+
+  it("keeps quick trims in order, each from where the last one left the edge", async () => {
+    const replies: (() => void)[] = [];
+    vi.mocked(submitDocumentCommand).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          replies.push(() =>
+            resolve({
+              command: { payload: { result: { changed: true } } },
+              history_head_id: "h2",
+            }),
+          );
+        }),
+    );
+    show();
+    fireEvent.click(bar("Still: photo.png"));
+    const end = screen.getByRole("slider", {
+      name: "Trim end of Still: photo.png",
+    });
+    for (let tap = 0; tap < 3; tap += 1) {
+      fireEvent.keyDown(end, { key: "ArrowRight", shiftKey: true });
+      fireEvent.keyUp(end, { key: "ArrowRight" });
+    }
+    expect(end).toHaveAttribute("aria-valuenow", "15.3");
+    expect(end).toHaveAttribute("aria-valuemax", "40");
+    for (const [index, at] of [15.1, 15.2, 15.3].entries()) {
+      await waitFor(() => expect(sent()).toHaveLength(index + 1));
+      expect(sent()[index]?.[2]).toEqual({
+        overlay_id: "photo",
+        end: expect.closeTo(at),
+      });
+      await act(async () => replies[index]?.());
+      // The project catches up one edit at a time; the bar waits for the last.
+      act(() =>
+        setOverlays(
+          OVERLAYS.map((overlay) =>
+            overlay.id === "photo"
+              ? { ...overlay, end: Number(sent()[index]?.[2]?.end) }
+              : overlay,
+          ),
+        ),
+      );
+      expect(end).toHaveAttribute("aria-valuenow", "15.3");
+    }
+    act(() => setOverlays(OVERLAYS));
+    expect(end).toHaveAttribute("aria-valuenow", "15");
+  });
+
+  it("stays put while another edit lands before its own", async () => {
+    show();
+    const photo = bar("Still: photo.png");
+    press(photo, 300);
+    pull(photo, 340);
+    drop(photo);
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    act(() => setOverlays([...OVERLAYS]));
+    expect(item("Still: photo.png")).toHaveStyle({ left: "280px" });
+  });
+
+  it("forgets a drag that is cancelled while another edit is on its way", async () => {
+    show();
+    const photo = bar("Still: photo.png");
+    press(photo, 300);
+    pull(photo, 340);
+    drop(photo);
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    press(photo, 340);
+    pull(photo, 440);
+    expect(item("Still: photo.png")).toHaveStyle({ left: "380px" });
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(item("Still: photo.png")).toHaveStyle({ left: "280px" });
+    act(() =>
+      setOverlays(
+        OVERLAYS.map((o) =>
+          o.id === "photo" ? { ...o, start: 14, end: 17 } : o,
+        ),
+      ),
+    );
+    act(() => setOverlays(OVERLAYS));
+    expect(item("Still: photo.png")).toHaveStyle({ left: "240px" });
+    expect(sent()).toHaveLength(1);
+  });
+
+  it("drops the trims made on top of a move that the host refuses", async () => {
+    let refuse!: (reason: Error) => void;
+    vi.mocked(submitDocumentCommand).mockReturnValue(
+      new Promise((_, reject) => {
+        refuse = reject;
+      }),
+    );
+    show();
+    const photo = bar("Still: photo.png");
+    press(photo, 300);
+    pull(photo, 340);
+    drop(photo);
+    const end = screen.getByRole("slider", {
+      name: "Trim end of Still: photo.png",
+    });
+    fireEvent.keyDown(end, { key: "ArrowRight", shiftKey: true });
+    fireEvent.keyUp(end, { key: "ArrowRight" });
+    expect(end).toHaveAttribute("aria-valuenow", "17.1");
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    await act(async () => refuse(new Error("Read-only.")));
+    expect(end).toHaveAttribute("aria-valuenow", "15");
+    expect(sent()).toHaveLength(1);
+  });
+
+  it("keeps clear of where an overlay is going, not where it was", async () => {
+    vi.mocked(submitDocumentCommand).mockReturnValue(new Promise(() => {}));
+    setOverlays([programOverlay("a", 12, 15), programOverlay("b", 30, 33)]);
+    show();
+    press(bar("Still: a.png"), 300);
+    pull(bar("Still: a.png"), 500);
+    drop(bar("Still: a.png"));
+    press(bar("Still: b.png"), 600);
+    pull(bar("Still: b.png"), 480);
+    expect(item("Still: a.png")).toHaveStyle({ left: "440px" });
+    expect(item("Still: b.png")).toHaveStyle({ left: "500px" });
+    pull(bar("Still: b.png"), 240);
+    expect(item("Still: b.png")).toHaveStyle({ left: "240px" });
+    drop(bar("Still: b.png"));
+  });
+
+  it("still sends a drag made on top of a move that is queued", async () => {
+    let answer!: (reply: Record<string, unknown>) => void;
+    vi.mocked(submitDocumentCommand).mockReturnValueOnce(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    show();
+    const photo = bar("Still: photo.png");
+    press(photo, 300);
+    pull(photo, 340);
+    drop(photo);
+    press(photo, 340);
+    pull(photo, 380);
+    await act(async () => answer({ queued: true }));
+    drop(photo);
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]?.[2]).toEqual({ overlay_id: "photo", start: 16 });
+  });
+
+  it("ignores the arrow keys of a handle while its overlay is dragged", async () => {
+    show();
+    const photo = bar("Still: photo.png");
+    const end = screen.getByRole("slider", {
+      name: "Trim end of Still: photo.png",
+    });
+    press(photo, 300);
+    pull(photo, 340);
+    fireEvent.keyDown(end, { key: "ArrowRight" });
+    fireEvent.keyUp(end, { key: "ArrowRight" });
+    expect(sent()).toHaveLength(0);
+    pull(photo, 360);
+    drop(photo);
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0]?.[2]).toEqual({ overlay_id: "photo", start: 15 });
+  });
+
+  it("goes by the project when a saved edit doesn't show up in it", async () => {
+    vi.useFakeTimers();
+    try {
+      show();
+      const photo = bar("Still: photo.png");
+      press(photo, 300);
+      pull(photo, 340);
+      drop(photo);
+      await act(() => vi.advanceTimersByTimeAsync(1900));
+      expect(item("Still: photo.png")).toHaveStyle({ left: "280px" });
+      await act(() => vi.advanceTimersByTimeAsync(200));
+      expect(item("Still: photo.png")).toHaveStyle({ left: "240px" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("doesn't take the click that ends a drag for a second press", () => {
+    registerDawCommands();
+    show();
+    const photo = bar("Still: photo.png");
+    fireEvent.click(photo, { detail: 1 });
+    press(photo, 300);
+    pull(photo, 340);
+    drop(photo);
+    fireEvent.click(photo, { detail: 2 });
+    expect(useDawStore.getState().inspectorKey).toBeNull();
+  });
+
+  it("inspects with a double-tap, though the first tap moved the show", () => {
+    registerDawCommands();
+    const { container } = show();
+    fireEvent.click(bar("Still: photo.png"), { detail: 1 });
+    vi.mocked(seekTransport).mockClear();
+    const under = container.querySelector(".shot-lane-seek")!;
+    fireEvent.click(under, { detail: 2 });
+    expect(selection()).toEqual({ kind: "overlay", id: "photo" });
+    expect(useDawStore.getState().inspectorKey).toBe("overlay:photo");
+    expect(seekTransport).not.toHaveBeenCalled();
+
+    fireEvent.click(under, { detail: 1 });
+    expect(selection()).toBeNull();
+  });
+
+  it("is one Tab stop, on the selected overlay or the next one", () => {
+    show();
+    const stops = () =>
+      screen
+        .getAllByRole("button")
+        .filter((button) => button.tabIndex === 0)
+        .map((button) => button.getAttribute("aria-label"));
+    act(() => useDawStore.setState({ playheadSec: 10 }));
+    expect(stops()).toEqual(["Still: photo.png"]);
+    fireEvent.click(bar("Lower third: Ada"));
+    act(() => useDawStore.setState({ playheadSec: 5 }));
+    expect(stops()).toEqual(["Lower third: Ada"]);
+    bar("Lower third: Ada").focus();
+    fireEvent.keyDown(bar("Lower third: Ada"), { key: "ArrowDown" });
+    expect(bar("B-Roll: desk.mp4")).toHaveFocus();
   });
 
   it("puts it back when Escape ends the drag or the host refuses", async () => {

@@ -1,8 +1,6 @@
 import {
   applyFadeRecommendations,
   deleteChapter,
-  deleteComment,
-  deleteSocialClip,
   rejectEdits,
   updateSocialClipDetails,
 } from "../api";
@@ -50,7 +48,7 @@ import {
 } from "../state/selection";
 import type { BarItem, SPLIT_OPTIONS_ARG } from "../system/actionBarSlots";
 import { type BarId, resolveBar } from "../system/editActionSets";
-import type { HistoryEntryId, ProjectView, Selection } from "../types/project";
+import type { ProjectView, Selection } from "../types/project";
 import { BUSY_REASON } from "../ui/disabledReason";
 import {
   ApiError,
@@ -74,7 +72,6 @@ import {
   speakerLaneMoveTarget,
 } from "../utils/speakerSplit";
 import { toastCopy } from "../utils/toastCatalog";
-import { editOverlay } from "../video/overlayEdits";
 import {
   bounceRunning,
   cancelBounce,
@@ -107,6 +104,7 @@ import {
 } from "./rangeActions";
 import { openRecordWith, recordBarItem, recordOver } from "./recordVerbs";
 import { announceRefusal } from "./refusal";
+import { removeComment, removeOverlay, removeSocial } from "./removeSelected";
 import {
   appliedMuteKeepReason,
   EDITING_OFF_REASON,
@@ -541,56 +539,6 @@ async function approveSocial(): Promise<ExecuteResult> {
   } catch (error) {
     return disabled(errorMessage(error));
   }
-}
-
-async function removeRecord(
-  id: string,
-  noun: string,
-  hostReason: string,
-  remove: (path: string, id: string) => Promise<HistoryEntryId | null>,
-): Promise<ExecuteResult> {
-  const s = useDawStore.getState();
-  if (!canManageProjects(s.projectPath)) return disabled(hostReason);
-  try {
-    const undo = await remove(s.projectPath, id);
-    const store = useDawStore.getState();
-    store.setSelection(null, null);
-    store.announceStatus(toastCopy("edit.recordRemoved", noun), {
-      undo,
-      kind: "delete",
-    });
-    return OK;
-  } catch (error) {
-    return disabled(errorMessage(error));
-  }
-}
-
-const removeSocial = (id: string) =>
-  removeRecord(
-    id,
-    "Social clip",
-    "Only the host can remove a social clip",
-    deleteSocialClip,
-  );
-
-const removeComment = (id: string) =>
-  removeRecord(
-    id,
-    "Comment",
-    "Only the host can remove a comment",
-    deleteComment,
-  );
-
-/** It says itself why the host refused. */
-async function removeOverlay(id: string): Promise<ExecuteResult> {
-  const { projectPath } = useDawStore.getState();
-  if (!canManageProjects(projectPath))
-    return disabled("Only the host can remove an overlay");
-  await editOverlay(projectPath, {
-    kind: "remove",
-    payload: { overlay_id: id },
-  });
-  return OK;
 }
 
 async function resolveComment(): Promise<ExecuteResult> {

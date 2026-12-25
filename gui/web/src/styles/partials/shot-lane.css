@@ -143,7 +143,7 @@
 .overlay-lane-time {
   position: absolute;
   inset-block-start: 1px;
-  margin-inline-start: var(--space-2);
+  margin-inline-start: var(--space-1);
   padding-inline: var(--space-1);
   border-radius: var(--radius-md);
   background: var(--color-bg-elevated);

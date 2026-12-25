@@ -52,7 +52,6 @@ import {
   LANE_HEIGHT,
   markerRowHeight,
   RULER_HEIGHT,
-  shotLaneHeight,
 } from "../utils/layout";
 import { isPlayheadOffscreen } from "../utils/timelineFollow";
 import { clientXToTimelineSec } from "../utils/timelinePointer";
@@ -82,12 +81,11 @@ import {
   useByTrack,
 } from "./laneOverlaySlices";
 import { LiveMarkerLane } from "./MarkerLaneHost";
-import { OverlayLane } from "./OverlayLane";
+import { PictureLanes } from "./PictureLanes";
 import { Playhead } from "./Playhead";
 import { ProsodyStatusAnnouncer } from "./ProsodyStatusAnnouncer";
 import { PrecisionLayer } from "./precision/PrecisionLayer";
 import { RecordingOverlay, RecordingScrollExtent } from "./RecordingOverlay";
-import { ShotLane } from "./ShotLane";
 import {
   seekOnTimeline,
   selectChapterOnTimeline,
@@ -935,21 +933,12 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
                     onSeek={seekFromRuler}
                     onFit={fitFromRuler}
                   />
-                  <ShotLane
-                    heightPx={
-                      layout.shotLaneHeightPx > 0 ? shotLaneHeight(remPx) : 0
-                    }
+                  <PictureLanes
+                    heightPx={layout.shotLaneHeightPx}
                     width={width}
                     pxPerSec={zoomPxPerSec}
                     endSec={sessionSec}
                   />
-                  {layout.shotLaneHeightPx > 0 ? (
-                    <OverlayLane
-                      width={width}
-                      pxPerSec={zoomPxPerSec}
-                      endSec={sessionSec}
-                    />
-                  ) : null}
                   <div
                     ref={hitRootRef}
                     className="timeline-hit-root"
