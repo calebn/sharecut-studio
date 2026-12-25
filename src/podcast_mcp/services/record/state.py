@@ -26,6 +26,10 @@ HOST_PARTICIPANT_ID = "p_host"
 MAX_REPORTED_SEGMENTS = 5000
 HOST_OFFLINE_PAUSE_MS = 10_000
 PARTICIPANT_RECONNECT_GRACE_MS = 5_000
+#: How long a removed guest may still send what was recorded before the removal (#6521).
+REMOVED_SEND_MS = 24 * 60 * 60 * 1000
+#: Recorder overrun allowed where nothing was being recorded at the removal.
+REMOVED_SEND_SLACK_MS = 500
 #: A recorded guest's tile reads Reconnecting… this long before Left (spec-record CMP-REC-ROSTER).
 RECORDED_RECONNECT_HOLD_MS = 30_000
 HOST_HEARTBEAT_STALE_MS = 7_500
@@ -185,6 +189,7 @@ class ParticipantState(BaseModel):
     joined_wall_ms: int
     connected_wall_ms: int | None = None
     removed: bool = False
+    removed_wall_ms: int | None = None
     named_wall_ms: int | None = None
 
 
@@ -491,6 +496,34 @@ def guest_upload_consented(
     if take is None:
         return False
     return participant_id in take.consented_participant_ids
+
+
+def removed_send_limits(
+    snap: RecordSnapshot, participant_id: str, *, now_wall_ms: int
+) -> dict[int, int]:
+    """Take index -> last recording-clock ms this removed person may send. Empty means none."""
+    person = find_participant(snap, participant_id)
+    if person is None or not person.removed or person.role not in RECORDED_ROLES:
+        return {}
+    removed_at = person.removed_wall_ms
+    if removed_at is None or now_wall_ms >= removed_at + REMOVED_SEND_MS:
+        return {}
+    limits: dict[int, int] = {}
+    for take in snap.takes:
+        windows = take.consent_windows.get(participant_id)
+        if not windows or take.session_start_wall_ms > removed_at:
+            continue
+        if windows[-1].end_wall_ms == removed_at:
+            paused = any(
+                entry.pause_wall_ms <= removed_at
+                and (entry.resume_wall_ms is None or removed_at < entry.resume_wall_ms)
+                for entry in take.pauses
+            )
+            slack = REMOVED_SEND_SLACK_MS if paused else 0
+            limits[take.take_index] = recording_ms_at(take, wall_ms=removed_at) + slack
+        elif participant_id in take.consented_participant_ids and take.stopped_wall_ms is not None:
+            limits[take.take_index] = take_recording_duration_ms(take) + REMOVED_SEND_SLACK_MS
+    return limits
 
 
 def owed_segments(take: TakeState, person: ParticipantState, have_max: int) -> int:
