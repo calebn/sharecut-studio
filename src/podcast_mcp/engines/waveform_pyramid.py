@@ -683,7 +683,7 @@ def build_pyramid(
                 _prune_if_current(peaks_dir, slug, key, current_key)
         prog.advance(1)
     with _JOBS_LOCK:
-        _FAILED.pop(key, None)
+        _FAILED.pop((peaks_dir, key), None)
     return out
 
 
@@ -703,15 +703,16 @@ _POOL: ThreadPoolExecutor | None = None
 _POOL_LOCK = threading.Lock()
 _JOBS: list[Future[None]] = []
 _JOBS_LOCK = threading.Lock()
-# Pending (slug, key) jobs, and the keys whose build failed mapped to
-# (time.monotonic() retry deadline, consecutive failures) (bounded LRU).
+# Pending output paths, and (peaks_dir, key) of failed builds mapped to
+# (time.monotonic() retry deadline, consecutive failures) (bounded LRU). Both
+# name the workspace: a key alone repeats across projects holding the same file.
 # A failure can be transient (ffmpeg missing until bootstrap, ENOSPC, a
 # watchdog kill, media still being copied), so it is retried, but the window
 # doubles per failure up to FAILED_RETRY_MAX_SEC so a file that never decodes
 # stops costing a decode every few minutes. A changed file has a new key and
 # is retried at once; a successful build forgets the key. Guarded by _JOBS_LOCK.
-_PENDING: set[tuple[str, str]] = set()
-_FAILED: OrderedDict[str, tuple[float, int]] = OrderedDict()
+_PENDING: set[Path] = set()
+_FAILED: OrderedDict[tuple[Path, str], tuple[float, int]] = OrderedDict()
 _FAILED_MAX = 4096
 FAILED_RETRY_SEC = 300.0
 FAILED_RETRY_MAX_SEC = 3600.0
@@ -768,46 +769,45 @@ def _retry_window(failures: int) -> float:
     return min(FAILED_RETRY_SEC * 2 ** min(failures - 1, 16), FAILED_RETRY_MAX_SEC)
 
 
-def _remember_failed(key: str) -> tuple[int, float]:
-    """Record a failed build of *key*; returns ``(consecutive failures, retry window s)``.
+def _remember_failed(peaks_dir: Path, key: str) -> tuple[int, float]:
+    """Record a failed build of *key* into *peaks_dir*; returns ``(consecutive failures, retry window s)``.
 
     The window is ``FAILED_RETRY_SEC`` doubled per earlier failure, capped at
     ``FAILED_RETRY_MAX_SEC``.
     """
     with _JOBS_LOCK:
-        previous = _FAILED.get(key)
+        previous = _FAILED.get((peaks_dir, key))
         now = time.monotonic()
         prior_window = _retry_window(previous[1]) if previous is not None else 0.0
         failures = 1 if previous is None or now - previous[0] > prior_window else previous[1] + 1
         window = _retry_window(failures)
-        _FAILED[key] = (now + window, failures)
-        _FAILED.move_to_end(key)
+        _FAILED[(peaks_dir, key)] = (now + window, failures)
+        _FAILED.move_to_end((peaks_dir, key))
         while len(_FAILED) > _FAILED_MAX:
             _FAILED.popitem(last=False)
         return failures, window
 
 
-def _failed_locked(key: str) -> bool:
-    """True while *key* is inside its retry window. Hold ``_JOBS_LOCK``."""
-    entry = _FAILED.get(key)
+def _failed_locked(peaks_dir: Path, key: str) -> bool:
+    """True while *key* is inside its retry window for *peaks_dir*. Hold ``_JOBS_LOCK``."""
+    entry = _FAILED.get((peaks_dir, key))
     return entry is not None and time.monotonic() < entry[0]
 
 
-def pyramid_build_pending(slug: str, key: str) -> bool:
-    """True while a build for ``(slug, key)`` is queued or running."""
+def pyramid_build_pending(out: Path) -> bool:
+    """True while a build into *out* is queued or running."""
     with _JOBS_LOCK:
-        return (slug, key) in _PENDING
+        return out in _PENDING
 
 
-def pyramid_build_failed(key: str) -> bool:
-    """True when a build for *key* failed in this process and its retry window has not ended."""
+def pyramid_build_failed(peaks_dir: Path, key: str) -> bool:
+    """True when a build of *key* into *peaks_dir* failed here and its retry window has not ended."""
     with _JOBS_LOCK:
-        return _failed_locked(key)
+        return _failed_locked(peaks_dir, key)
 
 
 def _run_pyramid_job(
     ref: str,
-    slug: str,
     key: str,
     audio: Path,
     out: Path,
@@ -816,7 +816,7 @@ def _run_pyramid_job(
     try:
         build_pyramid(ref, key, audio, out, current_key=current_key)
     except Exception as exc:
-        failures, window = _remember_failed(key)
+        failures, window = _remember_failed(out.parent, key)
         # Only a key's first failure is a WARNING; repeats back off quietly.
         log.log(
             logging.WARNING if failures == 1 else logging.DEBUG,
@@ -826,7 +826,7 @@ def _run_pyramid_job(
     finally:
         # Cleared only after os.replace, so "not pending" implies the file exists (#421).
         with _JOBS_LOCK:
-            _PENDING.discard((slug, key))
+            _PENDING.discard(out)
 
 
 def schedule_pyramid_build(
@@ -844,14 +844,13 @@ def schedule_pyramid_build(
     while *key* is inside the retry window of a failed build (``FAILED_RETRY_SEC``,
     doubling per repeat failure up to ``FAILED_RETRY_MAX_SEC``).
     """
-    slug = _slug_from_out(out, key)
-    job = (slug, key)
+    _slug_from_out(out, key)  # refuses an *out* that does not name *key*
     with _JOBS_LOCK:
-        if job in _PENDING:
+        if out in _PENDING:
             return True
-        if _failed_locked(key):
+        if _failed_locked(out.parent, key):
             return False
-        _PENDING.add(job)
+        _PENDING.add(out)
     lease = None
     try:
         if workspace is not None:
@@ -859,13 +858,13 @@ def schedule_pyramid_build(
         # A background warm's lower priority reaches its decodes; other caller
         # context stays with the caller except the workspace operation lease.
         target = lease.run if lease is not None else _run_at_niceness
-        args = (current_niceness(), ref, slug, key, audio, out, current_key)
+        args = (current_niceness(), ref, key, audio, out, current_key)
         fut = _pyramid_pool().submit(target, *args)
     except BaseException:
         if lease is not None:
             lease.cancel()
         with _JOBS_LOCK:
-            _PENDING.discard(job)
+            _PENDING.discard(out)
         raise
     if lease is not None:
 
@@ -873,7 +872,7 @@ def schedule_pyramid_build(
             if done.cancelled():
                 lease.cancel()
                 with _JOBS_LOCK:
-                    _PENDING.discard(job)
+                    _PENDING.discard(out)
 
         fut.add_done_callback(release_if_cancelled)
     with _JOBS_LOCK:

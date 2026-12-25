@@ -307,14 +307,14 @@ def _ref_status(
     except OSError:
         return UnavailableWaveformEntry(reason=REASON_NO_MEDIA)
     # Pending first: a job drops its pending mark only after os.replace (#421).
-    if pyramid_build_pending(target.slug, target.key):
+    if pyramid_build_pending(target.out):
         return GeneratingWaveformEntry()
     if target.out.is_file():
         try:
             return _ready_entry(target.key, _meta(target.out, target.key))
         except (OSError, ValueError):
             _drop_pyramid(target.out, target.key)
-    if pyramid_build_failed(target.key):
+    if pyramid_build_failed(target.out.parent, target.key):
         return UnavailableWaveformEntry(reason=REASON_DECODE_FAILED)
     if schedule_pyramid_build(
         ref,
