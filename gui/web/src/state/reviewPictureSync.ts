@@ -12,6 +12,7 @@ import type {
   GuestReviewPicturePayload,
   GuestReviewPictureSegment,
 } from "../types/project";
+import { jsonEqual } from "../utils/jsonEqual";
 
 const VALID_ASPECT_RATIOS = new Set<string>(["16:9", "9:16", "1:1", "4:5"]);
 
@@ -186,7 +187,8 @@ export function rememberGuestReviewPicture(
   data: GuestReviewPicturePayload | null,
 ): void {
   const key = normalizeProjectKey(projectKey);
-  if (!key) return;
+  // Most reads bring nothing new, and the picture on screen then stays as it is.
+  if (!key || jsonEqual(guestBootstrapSeeds.get(key), data)) return;
   guestBootstrapSeeds.set(key, data);
   notify();
 }

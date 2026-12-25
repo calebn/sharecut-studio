@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import {
+  isProxyVideoTier,
   type ReviewPictureModel,
   type SaveDataChoice,
   type UseReviewPictureOptions,
   useReviewPicture,
 } from "../hooks/useReviewPicture";
+import { useUpcomingVideo } from "../hooks/useUpcomingVideo";
 import {
   Button,
   InlineError,
@@ -15,8 +17,13 @@ import {
 import type { PillTone } from "../ui/pillClassName";
 import { formatTimeShort } from "../utils/time";
 import type { VideoFrameSourceTier } from "../video/frameSourceTiers";
-import type { CommentFrameAttachment } from "../video/reviewPicture";
-import { attachVideoElementClockSync } from "./videoElementSync";
+import {
+  type CommentFrameAttachment,
+  type GuestManifestEntry,
+  guestVideoOf,
+} from "../video/reviewPicture";
+import { createUpcomingReader } from "../video/slotBuffers";
+import { BufferedVideo } from "./BufferedVideo";
 
 const SECTION_LABEL = "Review picture";
 
@@ -46,10 +53,6 @@ function tierPillTone(tier: VideoFrameSourceTier | "none"): PillTone {
   return "warning";
 }
 
-function isProxyVideoTier(tier: string): boolean {
-  return tier === "proxy_360p" || tier === "proxy_540p";
-}
-
 function emptyStageCopy(model: ReviewPictureModel): string {
   if (model.waitingForPlay) return "Press Play to see the picture.";
   if (model.pictureGap) return "No picture here; audio continues.";
@@ -57,50 +60,55 @@ function emptyStageCopy(model: ReviewPictureModel): string {
 }
 
 function ReviewPictureVideo({
-  uri,
-  segmentStartSec,
-  segmentEndSec,
-  mediaStartSec,
-  mediaRate,
-  onLoadedData,
+  entry,
+  videoAt,
+  reloadEpoch,
+  onArrive,
   onError,
 }: {
-  readonly uri: string;
-  readonly segmentStartSec: number;
-  readonly segmentEndSec?: number;
-  readonly mediaStartSec?: number;
-  readonly mediaRate?: number;
-  readonly onLoadedData: () => void;
+  /** The video on screen, or null while there is none. */
+  readonly entry: GuestManifestEntry | null;
+  readonly videoAt: ReviewPictureModel["videoAt"];
+  readonly reloadEpoch: number;
+  readonly onArrive: () => void;
   readonly onError: () => void;
 }) {
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!video) {
-      return undefined;
-    }
-    return attachVideoElementClockSync(video, {
-      segmentStartSec,
-      segmentEndSec,
+  const reader = useMemo(
+    () =>
+      videoAt &&
+      createUpcomingReader((showSec) => {
+        const found = videoAt(showSec);
+        if (!found) return null;
+        const surface = guestVideoOf(found);
+        const { showSec: fromSec, fileSec, rate } = surface.place;
+        return { surface, sec: fileSec + (showSec - fromSec) * rate };
+      }),
+    [videoAt],
+  );
+  const upcoming = useUpcomingVideo(reader);
+  const { startSec, endSec, mediaStartSec, mediaRate } = entry ?? {};
+  const clock = useMemo(
+    () => ({
+      segmentStartSec: startSec ?? 0,
+      segmentEndSec: endSec,
       mediaStartSec,
       mediaRate,
-    });
-  }, [mediaRate, mediaStartSec, segmentEndSec, segmentStartSec, uri]);
+    }),
+    [endSec, mediaRate, mediaStartSec, startSec],
+  );
 
   return (
-    <video
-      ref={videoRef}
+    <BufferedVideo
       className="review-picture-media"
-      src={uri}
-      muted
-      playsInline
-      preload="metadata"
-      aria-hidden="true"
-      tabIndex={-1}
-      data-media-kind="video"
-      onLoadedData={onLoadedData}
-      onError={onError}
+      video={entry && guestVideoOf(entry)}
+      upcoming={upcoming}
+      clock={clock}
+      reloadEpoch={reloadEpoch}
+      onArrive={onArrive}
+      onFail={(_url, ahead) => {
+        // It is asked for again when the show gets there, and only then does a failure count.
+        if (!ahead) onError();
+      }}
     />
   );
 }
@@ -219,6 +227,20 @@ export function ReviewPictureBody({
         </p>
       ) : (
         <div className={stageClassName(aspectRatio, hasMedia)}>
+          {pinnedUnavailable ? null : (
+            <ReviewPictureVideo
+              entry={hasMedia && activeIsVideo ? activeEntry : null}
+              videoAt={model.videoAt}
+              reloadEpoch={retryAttempt}
+              onArrive={() => {
+                if (failedUrl !== null) setFailedUrl(null);
+              }}
+              onError={() => {
+                setFailedUrl(activeEntry?.uri ?? null);
+                onVideoError?.();
+              }}
+            />
+          )}
           {pinnedUnavailable ? (
             <p className="review-picture-notice">
               Pinned review cut is unavailable; audio review stays active.
@@ -236,22 +258,6 @@ export function ReviewPictureBody({
               }}
               onError={() => setFailedUrl(activeEntry.uri)}
             />
-          ) : hasMedia && activeEntry && activeIsVideo ? (
-            <ReviewPictureVideo
-              key={retryAttempt}
-              uri={activeEntry.uri}
-              segmentStartSec={activeEntry.startSec ?? 0}
-              segmentEndSec={activeEntry.endSec}
-              mediaStartSec={activeEntry.mediaStartSec}
-              mediaRate={activeEntry.mediaRate}
-              onLoadedData={() => {
-                if (failedUrl !== null) setFailedUrl(null);
-              }}
-              onError={() => {
-                setFailedUrl(activeEntry.uri);
-                onVideoError?.();
-              }}
-            />
           ) : mediaFailed ? (
             <>
               <p className="review-picture-notice" role="status">
@@ -266,7 +272,7 @@ export function ReviewPictureBody({
                 Retry picture
               </Button>
             </>
-          ) : (
+          ) : hasMedia ? null : (
             <p className="review-picture-notice">{emptyStageCopy(model)}</p>
           )}
         </div>

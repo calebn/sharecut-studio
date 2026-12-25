@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDawStore } from "../state/dawStore";
 import { errorMessage } from "../utils/apiError";
 import { readLocal, removeLocal, writeLocal } from "../utils/storage";
@@ -64,6 +64,8 @@ export type ReviewPictureModel = {
   readonly policy: ReviewPicturePolicy;
   readonly tierSelection: ReviewVideoTierSelection;
   readonly activeEntry: GuestManifestEntry | null;
+  /** The video at a second still to come; null when there is no other one to load. */
+  readonly videoAt: ((tSec: number) => GuestManifestEntry | null) | null;
   readonly pinnedUnavailable: boolean;
   /** The edit shows no camera at this moment, or its preview isn't ready. */
   readonly pictureGap: boolean;
@@ -167,6 +169,12 @@ function tiersAt(
     proxy540p: has("proxy_540p"),
     fullResStill: has("full_res_still"),
   };
+}
+
+export function isProxyVideoTier(
+  tier: string,
+): tier is "proxy_360p" | "proxy_540p" {
+  return tier === "proxy_360p" || tier === "proxy_540p";
 }
 
 /** The picture at `tSec` from `tier`, else from a cheaper tier that has this moment. */
@@ -314,6 +322,7 @@ export function useReviewPicture(
     manifestResolution !== null &&
     !manifestResolution.ok;
 
+  const pictureAllowed = visible && !pinnedUnavailable;
   const userSaveDataOverride = toUserOverride(saveDataChoice);
   const budgetExhausted = useMemo(() => {
     if (egressExhausted) return true;
@@ -326,7 +335,7 @@ export function useReviewPicture(
   }, [egressBudget, egressExhausted]);
 
   const policy = resolveReviewPicturePolicy({
-    pictureEnabled: visible && !pinnedUnavailable,
+    pictureEnabled: pictureAllowed,
     userSaveDataOverride,
     networkSaveData,
     effectiveType,
@@ -341,34 +350,58 @@ export function useReviewPicture(
       ? quantizedTimeSec
       : 0;
   const tiersHere = tiersAt(sanitizedManifest, safeQuantizedSec);
+  const hasCameraMedia = (sanitizedManifest?.entries.length ?? 0) > 0;
+  const selectTier = useCallback(
+    (
+      availableTiers: AvailableVideoTiers,
+      previousVideoTier: "proxy_360p" | "proxy_540p" | undefined,
+    ) =>
+      selectReviewVideoTier({
+        pictureEnabled: pictureAllowed,
+        userSaveDataOverride,
+        networkSaveData,
+        effectiveType,
+        metered,
+        egressExhausted: budgetExhausted,
+        mode: interactionMode,
+        deviceClass,
+        hasCameraMedia,
+        online,
+        availableTiers,
+        downlinkMbps: bandwidthMbps,
+        previousVideoTier,
+        egressBudget,
+      }),
+    [
+      bandwidthMbps,
+      budgetExhausted,
+      deviceClass,
+      effectiveType,
+      egressBudget,
+      hasCameraMedia,
+      interactionMode,
+      metered,
+      networkSaveData,
+      online,
+      pictureAllowed,
+      userSaveDataOverride,
+    ],
+  );
 
   // The size that played last, so a connection near the limit doesn't switch back and forth.
   const lastVideoTier = useRef<{
     readonly scopeKey: string;
     readonly tier: "proxy_360p" | "proxy_540p";
   }>(undefined);
-  const tierSelection = selectReviewVideoTier({
-    pictureEnabled: visible && !pinnedUnavailable,
-    userSaveDataOverride,
-    networkSaveData,
-    effectiveType,
-    metered,
-    egressExhausted: budgetExhausted,
-    mode: interactionMode,
-    deviceClass,
-    hasCameraMedia: (sanitizedManifest?.entries.length ?? 0) > 0,
-    online,
-    availableTiers: tiersHere,
-    downlinkMbps: bandwidthMbps,
-    previousVideoTier:
-      lastVideoTier.current?.scopeKey === scopeKey
-        ? lastVideoTier.current.tier
-        : undefined,
-    egressBudget,
-  });
+  const tierSelection = selectTier(
+    tiersHere,
+    lastVideoTier.current?.scopeKey === scopeKey
+      ? lastVideoTier.current.tier
+      : undefined,
+  );
   const { tier } = tierSelection;
   useEffect(() => {
-    if (tier === "proxy_360p" || tier === "proxy_540p") {
+    if (isProxyVideoTier(tier)) {
       lastVideoTier.current = { scopeKey, tier };
     }
   }, [scopeKey, tier]);
@@ -389,6 +422,21 @@ export function useReviewPicture(
   const activeEntry = started
     ? playedEntry
     : pickEntry("full_res_still", safeQuantizedSec);
+  const videoAt = useMemo(() => {
+    if (!started || !pictureOn || !sanitizedManifest) return null;
+    const { entries } = sanitizedManifest;
+    if (entries.filter((entry) => isProxyVideoTier(entry.tier)).length < 2) {
+      return null;
+    }
+    return (tSec: number) => {
+      const then = selectTier(
+        tiersAt(sanitizedManifest, tSec),
+        isProxyVideoTier(tier) ? tier : undefined,
+      );
+      const entry = pickManifestEntryForTime(entries, then.tier, tSec);
+      return entry && isProxyVideoTier(entry.tier) ? entry : null;
+    };
+  }, [pictureOn, sanitizedManifest, selectTier, started, tier]);
   const waitingForPlay = activeEntry === null && playedEntry !== null;
   const heldBack =
     (tiersHere.proxy360p || tiersHere.proxy540p) &&
@@ -488,6 +536,7 @@ export function useReviewPicture(
     policy,
     tierSelection,
     activeEntry,
+    videoAt,
     pinnedUnavailable,
     pictureGap,
     pictureOff,

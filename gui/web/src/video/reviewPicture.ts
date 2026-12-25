@@ -3,6 +3,8 @@
  * manifest sanitizer, frozen ReviewMixVersion pinning, and comment frame anchor (`D-video-4k-policy`,
  * `VID-17` #6044). Zero DOM/window/storage calls.
  */
+
+import type { FilePlace } from "./cameraTimeline.ts";
 import {
   type AvailableVideoTiers,
   type FrameSourceTierReason,
@@ -11,6 +13,7 @@ import {
   selectFrameSourceTier,
   type VideoFrameSourceTier,
 } from "./frameSourceTiers.ts";
+import type { SlotVideo } from "./slotBuffers.ts";
 
 export const REVIEW_SEGMENT_DURATION_SEC = 10;
 
@@ -72,6 +75,21 @@ export type GuestManifestEntry = {
   readonly mediaRate?: number;
   readonly cameraId?: string;
 };
+
+/** What *entry* plays and where in its file, for the `<video>` of the picture. */
+export function guestVideoOf({
+  uri,
+  startSec = 0,
+  mediaStartSec = 0,
+  mediaRate = 1,
+}: GuestManifestEntry): SlotVideo & { readonly place: FilePlace } {
+  // Without a camera file named: a frame of any camera stands in for the next one.
+  return {
+    url: uri,
+    place: { showSec: startSec, fileSec: mediaStartSec, rate: mediaRate },
+  };
+}
+
 export type RawGuestManifestEntry = Omit<GuestManifestEntry, "tier"> & {
   readonly tier: string;
   readonly localOnly?: boolean;
