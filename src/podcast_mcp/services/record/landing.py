@@ -61,6 +61,7 @@ from podcast_mcp.services.record.landing_math import (
     needs_align_fallback,
     on_record_length_s,
     overlap_window_s,
+    own_recording_end_ms,
     record_session_number,
     record_source_prefix,
     session_end_origin_s,
@@ -148,7 +149,6 @@ from podcast_mcp.services.record.state import (
     ParticipantState,
     RecordSnapshot,
     TakeState,
-    take_recording_duration_ms,
 )
 from podcast_mcp.services.record.track_match import TrackMatch, resolve_session_tracks
 from podcast_mcp.services.record.upload import (
@@ -463,7 +463,6 @@ def measure_keeper_drifts(
         take = take_by_index.get(take_index)
         if take is None or not session_start_present(take) or len(by_pid) < 2:
             continue
-        take_ms = take_recording_duration_ms(take)
         if HOST_PARTICIPANT_ID in by_pid:
             ref_pid = HOST_PARTICIPANT_ID
         else:
@@ -498,7 +497,8 @@ def measure_keeper_drifts(
                 overlap = (
                     _first_overlapping_indexes(ref_rows, rows, ref_durs, durations[pid]) is not None
                 )
-            error = _segment_duration_error_ms(rows, durations[pid], take_duration_ms=take_ms)
+            own_ms = own_recording_end_ms(take, pid)
+            error = _segment_duration_error_ms(rows, durations[pid], take_duration_ms=own_ms)
             if pid != ref_pid and not overlap:
                 unverified = True
                 details.append(

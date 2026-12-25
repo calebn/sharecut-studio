@@ -23,8 +23,12 @@ from podcast_mcp.services.record.landing import (
     measure_keeper_drifts,
     wav_pcm_info,
 )
-from podcast_mcp.services.record.landing_math import RecordedSpan, on_record_spans
-from podcast_mcp.services.record.state import PauseEntry, TakeState
+from podcast_mcp.services.record.landing_math import (
+    RecordedSpan,
+    needs_align_fallback,
+    on_record_spans,
+)
+from podcast_mcp.services.record.state import ConsentWindow, PauseEntry, TakeState
 from podcast_mcp.services.record.upload import KEEPER_SAMPLE_RATE, RecordUploadService
 from podcast_mcp.util.wav import pcm_wav_header
 
@@ -256,6 +260,33 @@ def test_drift_measures_the_on_record_length(tmp_path: Path):
     )
     assert drift_ms == pytest.approx(0.0, abs=1.0)
     assert {row["drift_ms"] for row in details} == {0.0}
+
+
+@pytest.mark.parametrize("end", ["removal", "decline", "short"])
+def test_drift_compares_a_cut_keeper_with_the_persons_own_end(tmp_path: Path, end: str):
+    take = _take(stopped_ms=60_000)
+    if end != "short":
+        start = take.session_start_wall_ms
+        take.consent_windows = {
+            "p_guest": [ConsentWindow(start_wall_ms=start, end_wall_ms=start + 30_000)]
+        }
+    for pid, seconds in (("p_host", 60.0), ("p_guest", 30.0)):
+        pcm = _pcm_s(seconds)
+        (tmp_path / f"{pid}.wav").write_bytes(pcm_wav_header(len(pcm)) + pcm)
+    _drift, details = measure_keeper_drifts(
+        session_id="a" * 12,
+        takes=[take],
+        segments=[
+            {"take_index": 0, "participant_id": pid, "segment_index": 0, "file_ack": True}
+            for pid in ("p_host", "p_guest")
+        ],
+        acked_wav=lambda _s, _t, pid, _segment: tmp_path / f"{pid}.wav",
+        tombstoned=set(),
+    )
+    errors = {row["participant_id"]: row["duration_error_ms"] for row in details}
+    expected = -30_000.0 if end == "short" else 0.0
+    assert errors["p_guest"] == pytest.approx(expected, abs=1.0)
+    assert needs_align_fallback([take], drift_ms=errors["p_guest"]) is (end == "short")
 
 
 def test_split_segment_re_land_is_a_no_op(minimal_project, sample_wav, tmp_workspace):
