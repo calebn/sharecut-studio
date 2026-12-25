@@ -317,6 +317,8 @@ def edit_approve_cmd(
     held_all = [
         HeldEdit(h["id"], h["label"], h["reason"], h.get("code")) for h in result.get("held", [])
     ]
+    running = [h for h in held_all if h.code == "running"]
+    held_all = [h for h in held_all if h.code != "running"]
     unsure = [h for h in held_all if h.reason == UNSURE_WORD_REASON]
     held = [h for h in held_all if h.reason != UNSURE_WORD_REASON]
     asked = (
@@ -334,6 +336,8 @@ def edit_approve_cmd(
     if dropped:
         summary += " " + dropped_chapters_sentence(dropped)
     typer.echo(summary)
+    for item in running:
+        typer.echo(f"Started {item.edit_id}: {item.label}. It is running in ShareCut Studio.")
     _echo_held(held_all, asked)
     if unsure:
         typer.echo(
@@ -341,13 +345,17 @@ def edit_approve_cmd(
             "then approve one by name: --ids <id>.",
             err=True,
         )
-    if asked or any(item.reason not in (STALE_REASON, UNSURE_WORD_REASON) for item in held):
+    if asked or any(
+        item.reason not in (STALE_REASON, UNSURE_WORD_REASON)
+        and item.code not in ("approval_needs_studio", "job_slot_busy")
+        for item in held
+    ):
         typer.echo(
             "Held edits stay pending. Repeat with --ids <id,...> --override-audio-checks "
             "to apply them as they are.",
             err=True,
         )
-    if n == 0 and not (held_all or asked):
+    if n == 0 and not (held_all or asked or running):
         typer.echo("Warning: no edits were approved — check the edit ids.", err=True)
     if n == 0 and (held_all or asked) and not all_pending:
         raise typer.Exit(1)
@@ -361,7 +369,8 @@ def _echo_held(held: list[HeldEdit], asked: list[AskedEdits]) -> None:
     total = len(held) + sum(len(group.edit_ids) for group in asked)
     if total <= _HELD_LINES_SHOWN:
         for item in held:
-            typer.echo(f"Held {item.edit_id}: {item.label} ({item.reason}).", err=True)
+            reason = item.reason.removesuffix(".")
+            typer.echo(f"Held {item.edit_id}: {item.label} ({reason}).", err=True)
         for group in asked:
             typer.echo(f"Held {', '.join(group.edit_ids)}: {group.confirmation.message}", err=True)
         return
