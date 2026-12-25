@@ -19,6 +19,7 @@ from tests.test_record_landing import (
 )
 from tests.video_segment_fixtures import h264_mp4, make_mp4, shift_fragment_clock
 
+from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import Camera, Clip
 from podcast_mcp.project.invariants import project_invariant_violations
 from podcast_mcp.project.store import WriteGrantKind, write_grant
@@ -586,6 +587,23 @@ def test_a_length_a_little_over_the_declared_one_uses_the_declared_length(world:
     world.drain(world.worker(probe=_measured(world, 2.03)))
     assert world.get(first).state is _S.LANDED
     assert world.get(second).state is _S.LANDED
+
+
+def test_a_segment_whose_first_frame_comes_a_little_early_still_lands(world: World) -> None:
+    landed_world(world, audio=((0, 0, 8.0),))
+    # Chrome's fragments don't meet exactly, so the first runs 10 ms into the second.
+    keys = [
+        world.row(0, 0, world.mp4(2.0), start=0.0, duration=2.0),
+        world.row(0, 1, world.mp4(3.0), start=1.99, duration=3.0),
+        world.row(0, 2, world.mp4(1.0), start=4.99, duration=1.0),
+    ]
+    world.drain(world.worker())
+    assert [world.get(key).state for key in keys] == [_S.LANDED] * 3
+    project = world.project()
+    [camera] = project.timeline.cameras
+    lead = clip_of(world, 0, 0).timeline_start
+    spans = SessionTimeline(project).camera_spans(camera, lead, lead + 5.9)
+    assert [getattr(span, "media_id", None) for span in spans] == [m.id for m in camera.media]
 
 
 def test_a_length_two_seconds_over_overlaps_the_next_segment(world: World) -> None:

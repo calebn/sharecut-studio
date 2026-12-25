@@ -504,6 +504,27 @@ class TestTakeContinuityPlan:
             build_take_continuity_plan([seg0, seg1_overlap])
         assert exc_info.value.code == "conflict"
 
+    @pytest.mark.parametrize("early", [0.0005, 0.01, 0.2])
+    def test_a_segment_that_runs_a_little_into_the_next_ends_there(self, early: float) -> None:
+        inputs = [
+            _make_input(segment_index=0, start_session_sec=0.0, duration_sec=300.0, sha256=_SHA_A),
+            _make_input(
+                segment_index=1, start_session_sec=300.0 - early, duration_sec=10.0, sha256=_SHA_B
+            ),
+        ]
+        plan = build_take_continuity_plan([plan_segment_landing(item) for item in inputs])
+        ends = [(span.timeline_start_sec, span.timeline_end_sec) for span in plan.spans]
+        assert ends == [(0.0, 300.0 - early), (300.0 - early, pytest.approx(310.0 - early))]
+        assert plan.total_playable_duration_sec == pytest.approx(310.0 - early)
+        assert not plan.has_gaps
+
+    @pytest.mark.parametrize("start", [4.95, 5.0])
+    def test_a_segment_starts_after_a_very_short_one(self, start: float) -> None:
+        short = _make_input(segment_index=0, start_session_sec=5.0, duration_sec=0.1, sha256=_SHA_A)
+        before = _make_input(segment_index=1, start_session_sec=start, sha256=_SHA_B)
+        with pytest.raises(CodedValueError, match="overlaps"):
+            build_take_continuity_plan([plan_segment_landing(item) for item in (short, before)])
+
     def test_continuity_error_cases(self) -> None:
         seg0 = plan_segment_landing(_make_input(segment_index=0, sha256=_SHA_A))
         with pytest.raises(CodedValueError) as exc_empty:
