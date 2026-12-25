@@ -3,6 +3,7 @@ from __future__ import annotations
 import wave
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 from urllib.parse import quote
 
 import numpy as np
@@ -14,6 +15,7 @@ from podcast_mcp.models import load_project
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.review import ReviewService
+from podcast_mcp.services.collaboration.share import resolve_share_audio_redirect
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
 from podcast_mcp.services.collaboration.share_page import render_share_spa_html
 from podcast_mcp.services.document import PlayService
@@ -32,8 +34,11 @@ def world(tmp_path: Path, tmp_workspace: Path) -> AlignedShareWorld:
             "viewer": capabilities_for_role("viewer"),
             "editor": capabilities_for_role("editor"),
             "pinned": capabilities_for_role("viewer"),
+            "pinned_listen_only": ["play"],
+            "listen_only": ["play"],
+            "pinned_editor": capabilities_for_role("editor"),
         },
-        unpinned={"viewer", "editor"},
+        unpinned={"viewer", "editor", "listen_only"},
     )
     _tone_in_uncle(built)
     return built
@@ -114,26 +119,50 @@ def test_live_link_refuses_a_review_mix_holding_cut_audio_until_undo(
         assert _loudness(world, link, route, tmp_path) > 3000
 
 
+def _page(world: AlignedShareWorld, link: str) -> str:
+    return render_share_spa_html(
+        world.tokens[link],
+        index_html="<html><head></head><body></body></html>",
+        public_origin="https://share.example.test",
+    )
+
+
 def test_cut_drops_the_stale_mix_from_the_link_preview(world: AlignedShareWorld) -> None:
     _publish(world)
 
-    def page() -> str:
-        return render_share_spa_html(
-            world.tokens["viewer"],
-            index_html="<html><head></head><body></body></html>",
-            public_origin="https://share.example.test",
-        )
-
-    assert "og:audio" in page()
+    assert "og:audio" in _page(world, "viewer")
     _cut(world)
-    assert "og:audio" not in page()
+    assert "og:audio" not in _page(world, "viewer")
 
 
-def test_pinned_link_keeps_its_own_version(world: AlignedShareWorld, tmp_path: Path) -> None:
-    before = _loudness(world, "pinned", "audio", tmp_path)
+@pytest.mark.parametrize("link", ["pinned", "pinned_listen_only"])
+def test_pinned_link_keeps_its_own_version(
+    world: AlignedShareWorld, tmp_path: Path, link: str
+) -> None:
+    routes = ["audio", "daw/audio?kind=review"]
+    before = [_loudness(world, link, route, tmp_path) for route in routes]
+    peaks = _get(world, link, "peaks").json()
+    assert peaks
     _cut(world)
-    assert _loudness(world, "pinned", "audio", tmp_path) == before
-    assert _get(world, "pinned", "daw/audio?kind=premix").status_code == 200
+    assert [_loudness(world, link, route, tmp_path) for route in routes] == before
+    assert _get(world, link, "peaks").json() == peaks
+    assert "og:audio" in _page(world, link)
+    with patch(
+        "podcast_mcp.services.media.presigned_review_audio_url",
+        return_value="https://bucket.example.test/mix",
+    ):
+        assert resolve_share_audio_redirect(world.tokens[link]) == "https://bucket.example.test/mix"
+        assert 'content="https://bucket.example.test/mix"' in _page(world, link)
+
+
+@pytest.mark.parametrize("link", ["listen_only", "pinned_editor"])
+def test_link_that_follows_the_live_edit_refuses_a_mix_holding_cut_audio(
+    world: AlignedShareWorld, link: str
+) -> None:
+    assert _get(world, link, "audio").status_code == 200
+    _cut(world)
+    assert _refusal(world, link, "audio") == STALE_REVIEW
+    assert resolve_share_audio_redirect(world.tokens[link]) is None
 
 
 def test_live_link_refuses_stale_premix_and_stems_while_the_host_keeps_them(
