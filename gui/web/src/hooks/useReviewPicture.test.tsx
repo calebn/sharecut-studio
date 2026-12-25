@@ -119,6 +119,34 @@ describe("useReviewPicture", () => {
     expect(result.current.tierSelection.tier).toBe("proxy_540p");
   });
 
+  it("stays on the size it plays while the connection sits near the limit", () => {
+    const { result, rerender } = renderHook(
+      ({ mbps, scope }: { readonly mbps: number; readonly scope: string }) =>
+        useReviewPicture({
+          videoEnabled: true,
+          pictureEnabled: true,
+          rawManifest: SAMPLE_MANIFEST,
+          bandwidthMbps: mbps,
+          storageKeyScope: scope,
+        }),
+      { initialProps: { mbps: 3.2, scope: "share-1" } },
+    );
+    const tierAt = (mbps: number, scope = "share-1") => {
+      rerender({ mbps, scope });
+      return result.current.tierSelection.tier;
+    };
+    expect([3.2, 2.8, 3.1, 1.9, 2.8, 3.1].map((mbps) => tierAt(mbps))).toEqual([
+      "proxy_540p",
+      "proxy_540p",
+      "proxy_540p",
+      "proxy_360p",
+      "proxy_360p",
+      "proxy_540p",
+    ]);
+    // Another link starts over.
+    expect(tierAt(2.8, "share-2")).toBe("proxy_360p");
+  });
+
   it("fails closed when pinned ReviewMixVersion is missing without falling back to live", () => {
     const { result } = renderHook(() =>
       useReviewPicture({
