@@ -515,7 +515,7 @@ def _around_step(
     check: Callable[[], None],
 ) -> tuple[list[_Window], bool]:
     size = _PLACE_WINDOW_SEC
-    low, high = offsets
+    low, high = sorted(offsets)
     middles = [at_sec + k * size / 4.0 for k in range(-6, 7)]
     heard = [camera.read(middle - size / 2.0, size, _FINE_RATE) for middle in middles]
     sides = _best_fits(lead, middles, heard, [(low, low), (high, high)], check)

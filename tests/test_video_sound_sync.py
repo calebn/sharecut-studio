@@ -108,6 +108,16 @@ def test_a_camera_that_was_paused_gets_a_step(lost: float) -> None:
     assert step.at_sec == pytest.approx(100.0, abs=2.5)
 
 
+def test_a_camera_that_holds_more_than_the_recording_gets_a_step_back() -> None:
+    lead = speech(720.0, seed=4)
+    parts = [lead[10 * RATE : 220 * RATE], speech(1.0, seed=8), lead[220 * RATE : 500 * RATE]]
+    found = sync(lead, heard(np.concatenate(parts)))
+    assert found.status == "synced"
+    (step,) = found.steps
+    assert step.delta_sec == pytest.approx(-1.0, abs=0.002)
+    assert step.at_sec == pytest.approx(210.0, abs=2.5)
+
+
 @pytest.mark.parametrize(
     "pauses",
     [
