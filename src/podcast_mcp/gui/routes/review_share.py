@@ -38,6 +38,7 @@ from podcast_mcp.gui.routes.guest_ws_common import (
     guest_ws_share_row,
 )
 from podcast_mcp.gui.routes.review_picture import mark_spent_picture
+from podcast_mcp.gui.routes.review_ws_guest import GuestAdmission
 from podcast_mcp.gui.routes.review_ws_pause import GuestDocPumpDeps, spawn_guest_doc_pump
 from podcast_mcp.gui.routes.session import apply_ws_client_message
 from podcast_mcp.gui.routes.share_common import audio_slot as _audio_slot
@@ -988,6 +989,28 @@ async def _pump_guest_progress(
         raise
 
 
+async def _admit_review_socket(websocket: WebSocket, token: str) -> GuestAdmission | None:
+    """Admit the guest, or reject the socket with its close code and return ``None``."""
+    try:
+        if await guest_ws_share_row(websocket, token, kind=SHARE_KIND_REVIEW) is None:
+            return None
+        resolved = await run_in_threadpool(_resolve_review_ws, websocket, token, admission=True)
+        if isinstance(resolved, GuestWsClose):
+            await guest_ws_reject(websocket, resolved.code, resolved.reason)
+            return None
+        row, ws_proj = resolved
+        share_id = share_id_of(row)
+        viewer = share_author(row)
+        conn = await admit_guest_ws(websocket, token, share_id=share_id, log_label="guest ws")
+        if conn is None:
+            return None
+    except Exception as exc:
+        failure = guest_ws_error(exc, logger=log, operation="review admission")
+        await guest_ws_reject(websocket, failure.close_code, failure.close_reason)
+        return None
+    return GuestAdmission(row, ws_proj, share_id, viewer, conn)
+
+
 @router.websocket("/api/review/{token}/daw/ws")
 async def daw_ws(
     websocket: WebSocket,
@@ -996,23 +1019,11 @@ async def daw_ws(
     name: str | None = Query(None),
 ) -> None:
     """Guest ShareCut Studio dual-plane fanout (Presence inbound; share-token auth)."""
-    try:
-        if await guest_ws_share_row(websocket, token, kind=SHARE_KIND_REVIEW) is None:
-            return
-        resolved = await run_in_threadpool(_resolve_review_ws, websocket, token, admission=True)
-        if isinstance(resolved, GuestWsClose):
-            await guest_ws_reject(websocket, resolved.code, resolved.reason)
-            return
-        row, ws_proj = resolved
-        share_id = share_id_of(row)
-        viewer = share_author(row)
-        conn = await admit_guest_ws(websocket, token, share_id=share_id, log_label="guest ws")
-        if conn is None:
-            return
-    except Exception as exc:
-        failure = guest_ws_error(exc, logger=log, operation="review admission")
-        await guest_ws_reject(websocket, failure.close_code, failure.close_reason)
+    admission = await _admit_review_socket(websocket, token)
+    if admission is None:
         return
+    row, ws_proj, conn = admission.row, admission.ws_proj, admission.conn
+    share_id, viewer = admission.share_id, admission.viewer
 
     hub = get_hub()
     ws_path = ws_proj.project.workspace_path()
