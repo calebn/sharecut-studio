@@ -3248,8 +3248,8 @@ decides this; it needs the saved lease, the same link and the current room.
   before the removal counts as sent before it.
   A changed part is refused as for anyone, with one exception for a removed guest: part 0 of
   an unfinished segment that declares fewer parts than the held segment declared is a re-cut
-  file, and it replaces what is held for that segment. The check, the delete and the write share one ingest
-  lock. The response carries no `clips`. Room tone is refused.
+  file, and it replaces what is held for that segment. The check, the delete and the write
+  share one ingest lock. The response carries no `clips`. Room tone is refused.
 - **Direct upload.** `presign` answers `relay`; `commit` answers `409 direct_upload_unavailable`
   and deletes the staged object, also when the removal lands during the download. Only the
   relay path checks the limits.
@@ -3266,12 +3266,12 @@ decides this; it needs the saved lease, the same link and the current room.
   pause: the first keeps the file's index and each later one takes the next index no file of
   the take has used. It sends a shortened copy of the bytes: the file on the device is never
   changed or reclaimed. A file whose cut copy has a different part count from the one the host
-  holds as declared is sent again from part 0.
-  A refused file or a take with no grant does not hold back the others. A discarded take is
-  owed nothing, so it does not count against **Saved**. A dropped send is retried while the page
-  stays open, and the ended page shows the saving and saved lines, or **Save my recording** and **Try
-  saving again** when something did not arrive. A guest who is only offline when the host
-  removes them keeps **Save my recording** when the page hears, if the send does not finish.
+  holds as declared is sent again from part 0. A refused file or a take with no grant does not
+  hold back the others. A discarded take is owed nothing, so it does not count against
+  **Saved**. A dropped send is retried while the page stays open, and the ended page shows the
+  saving and saved lines, or **Save my recording** and **Try saving again** when something did
+  not arrive. A guest who is only offline when the host removes them keeps
+  **Save my recording** when the page hears, if the send does not finish.
 - **Ends** at the first of: 24 hours after the removal, End room, the link expiring or being
   revoked, a new room, or (for one take) the host discarding it. Undoing End room while the
   room can still be restored reopens the send until the 24 hours are up. Discard works while
