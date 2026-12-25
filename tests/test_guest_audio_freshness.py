@@ -76,7 +76,7 @@ from podcast_mcp.services.document.boundary import (
     TrimBoundaryTarget,
     boundary_context,
 )
-from podcast_mcp.services.document_sync import DocumentSyncService, proposals
+from podcast_mcp.services.document_sync import DocumentSyncService, held_runs, proposals
 from podcast_mcp.services.document_sync.commands import DocumentCommand
 from podcast_mcp.services.document_sync.handlers import proposals as proposal_handlers
 from podcast_mcp.services.document_sync.projection_delta import split
@@ -304,6 +304,11 @@ class Case:
     roles: tuple[TrackRole, ...] = ROLES
     # Stands in for model-backed inputs the command reads, such as speaker scoring.
     seams: Callable[[pytest.MonkeyPatch], None] | None = None
+
+
+def _as_the_runs_own_job(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Only its Studio job may approve a held run."""
+    monkeypatch.setattr(held_runs, "owns_a_run", lambda: True)
 
 
 def _once(payload: Payload, setup: Setup | None = None, **kwargs: Any) -> Case:
@@ -1069,6 +1074,9 @@ CASES: dict[str, Case] = {
     "SetJoinFadeLimit": _once(lambda r, t: {"ms": 100}),
     "SetAgentReview": _once(lambda r, t: {"mode": "off"}),
     "AssignRecordTrack": _once(_assign_payload),
+    "RunPipeline": _once(
+        lambda r, t: {"steps": ["ingest_tracks"], "settings": {}}, seams=_as_the_runs_own_job
+    ),
     "SetActiveReviewVersion": _once(
         lambda r, t: ReviewService.version_plan(r.ws.project, None),
     ),
@@ -1396,6 +1404,9 @@ CANNOT_MOVE_AUDIO: dict[str, Cannot] = {
     "ReorderTrack": Cannot("track order is no artifact's input"),
     "SetEnvelope": Cannot("the player applies volume envelopes over the artifacts"),
     "AssignRecordTrack": Cannot("staged takes are not on the timeline"),
+    "RunPipeline": Cannot(
+        "approval only settles the item; its job publishes its steps as any pipeline run does"
+    ),
     "SetActiveReviewVersion": Cannot("chooses a frozen review mix; no artifact reads it"),
     "ClearReviewApproval": Cannot("approvals are a sidecar record; no artifact reads them"),
     "SetAgentReview": Cannot("a host setting the agent gate reads; no artifact reads it"),
