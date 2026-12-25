@@ -8,6 +8,21 @@ Host-only video editing, chunked non-GPL FFmpeg rendering, Studio UI, and guest 
 
 Full contributor architecture: [docs/video-editing.md](https://github.com/calebn/sharecut-studio/blob/main/docs/video-editing.md).
 
+## Edit a show with cameras
+
+Video is off by default. Start Studio with `PODCAST_VIDEO=1`, open an episode that has its sound in it, and press **Video** to open the Video studio.
+
+1. **Add the cameras.** In **Cameras**, press **Choose files**, pick the person the camera follows, and press **Import camera**. For a folder from Riverside, Zoom, SquadCast or Zencastr, press **Choose folder**, then import everyone's camera at once. You first see the files, their sizes and the space they need, and confirm there.
+2. **Check the sync.** Each camera is lined up with its person by sound. If a line says that one doesn't match, type its offset in **Manual offset (sec)** and press **Sync** with that camera's name. Automatic switching skips a camera until it is synced.
+3. **Let the show pick its cameras.** Transcribe the episode first, because the switches follow who is talking. With two synced cameras or more, press **Direct the show** above the Edit timeline. Press **Review switches** to go through them one by one: 1 to 9 picks another camera, and G a grid.
+4. **Edit the words as usual.** The picture follows every cut and move, so there is nothing to line up again. On a computer it plays above the Script in Edit. Shift+V hides it, and in a browser you can open it in a window of its own, for a second screen.
+5. **Frame the shots.** In **Reframe**, pick the shape first, like 16:9 for the show or 9:16 for upright clips, because each shape has its own crop. Drag the crop frame to frame that one shot, and use **Zoom in** if the frame can't move. Hold Shift when you let go to frame every shot from that camera. **Apply auto-frame** finds the face for you.
+6. **Turn captions on.** In the same tab, turn **Captions on** and press **Save caption settings**.
+7. **Add pictures, b-roll and name titles.** Use **Overlays**, then drag them on the Edit timeline to move or trim them.
+8. **Export.** In **Export**, look at what readiness says, then press **Render video**. Social clips and files for another video editor are in the same tab. The next export with the same preset makes only what you changed.
+
+The phone has the same switching, framing and preview under **Video**, but importing and exporting are easier on a computer.
+
 ## Feature gate & bootstrap discovery
 
 | Signal | Where | Value when enabled (`PODCAST_VIDEO=1`) | Value when disabled (default) |
@@ -136,7 +151,7 @@ Below the shots, the timeline shows your pictures, b-roll and name titles. Drag 
 
 ## Browser compatibility matrix
 
-Video UI and guest flows are verified by `gui/web/e2e-compat/video-studio-compat.spec.ts` and `gui/web/e2e-compat/video-guest-compat.spec.ts` (`playwright.compat.config.ts`):
+Playwright runs the `gui/web/e2e-compat/video-*-compat.spec.ts` files in the engines below (`playwright.compat.config.ts`). They cover the Video studio, the picture and timeline rows in Edit, the phone controls, Guest Review with picture and the Record room:
 
 | Browser engine | Studio (`VideoStudioHost`, `PhoneVideoControls`) | Guest Review & Record Room (`GuestReviewPicture`, `RecordRoomLiveVideo`) | Audio-only off-gate zero-leak |
 |---|---|---|---|
