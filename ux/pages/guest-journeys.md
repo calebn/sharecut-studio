@@ -494,17 +494,16 @@ flowchart TD
    asks before a refresh or close. The left and ended covers say that video is
    still on this device or is gone, or that it couldn't be checked, instead of
    saying the page can be closed.
-   Video that has not reached the host can be copied off the device. Under the
-   room's send line, between takes, a list headed "Video not sent yet (2 parts)"
-   opens when the send is held, stopped or only on the page, and stays closed
+   Video that has not been sent can be copied off the device. Under the
+   room's send line, between takes, a list headed "Unsent video on this device
+   (2 parts)" opens when the send is held or stopped, and stays closed
    while it sends or waits; on the left and ended covers it is open. Each row
    names the take, part, times and size with **Save a copy**, which opens the
    share sheet on a phone or tablet and downloads elsewhere. The copy has no
    sound. The browser cannot confirm that a download finished, so the page says
-   "Download started. Keep this page open until your browser says it's
-   finished." and never that the video is saved. A copy changes nothing about
-   what is sent. Video held only on the page is offered in the room, not after
-   Leave. When a take stopped with no audio held on this
+   "Check your downloads. Keep this page open until the video has finished
+   downloading." and never that the video is saved. A copy changes nothing about
+   what is sent. When a take stopped with no audio held on this
    device (for example the microphone ended before it began), the dock reads "Take N
    wasn't recorded on this device. Let {host} know." with **Done**, the own tile reads
    "Not recorded" and the tab "Take not recorded"; an earlier take's Saved never

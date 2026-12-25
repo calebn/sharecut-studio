@@ -757,7 +757,7 @@ describe("guest video copies", () => {
 
   const listed = async (hook: Hook) => {
     const list = await hook.result.current.copies.load(signal());
-    return list.copies.map((copy) => `${copy.key} ${copy.where}`);
+    return list.copies.map((copy) => copy.key);
   };
 
   it("offers the unsent pieces on disk, and names sent ones", async () => {
@@ -769,7 +769,7 @@ describe("guest video copies", () => {
     await waitFor(() => expect(states(hook)).toEqual(["queued"]));
     expect(hook.result.current.copies.version).toBe("0:0");
 
-    expect(await listed(hook)).toEqual(["0:0 device"]);
+    expect(await listed(hook)).toEqual(["0:0"]);
   });
 
   it("changes the version and lists nothing once the piece is sent", async () => {
@@ -794,12 +794,54 @@ describe("guest video copies", () => {
     expect(hook.result.current.copies.version).toBe("");
     expect(await listed(hook)).toEqual([]);
   });
-});
 
-describe("guest video copies of page-only pieces", () => {
-  const signal = () => new AbortController().signal;
+  it("leaves a piece still open on the same disk out of the list", async () => {
+    const fs = disk();
+    seedSegment(fs, "sealed");
+    const host = server();
+    host.onStep(() => new Promise<never>(() => undefined));
+    const hook = mount(fs, host.make());
+    await waitFor(() => expect(states(hook)).toEqual(["queued"]));
+    await act(async () => {
+      await hook.result.current.startRecording();
+      await hook.result.current.pushFragment({
+        data: new Uint8Array([1, 2, 3]),
+        durationSec: 2,
+        ptsSec: 2,
+      });
+    });
+    await waitFor(() => expect(states(hook)).toEqual(["queued", "open"]));
+    fs.seed(`${DIR}/video-1.mp4`, new Uint8Array([4, 5, 6]));
 
-  it("offers a piece held in memory and keeps its copy across reads", async () => {
+    expect(await listed(hook)).toEqual(["0:0"]);
+  });
+
+  it("says the list is incomplete when storage is refused", async () => {
+    const fs = disk();
+    seedSegment(fs, "sealed");
+    const host = server();
+    host.onStep(() => new Promise<never>(() => undefined));
+    let refused = false;
+    vi.stubGlobal("navigator", {
+      locks: commandLocks(),
+      storage: {
+        getDirectory: async () => {
+          if (refused) throw new DOMException("private", "SecurityError");
+          return fs.root;
+        },
+      },
+    });
+    const hook = mount(fs, host.make(), { opfsRoot: undefined });
+    await waitFor(() => expect(states(hook)).toEqual(["queued"]));
+    refused = true;
+
+    const list = await hook.result.current.copies.load(signal());
+
+    expect(list.copies).toEqual([]);
+    expect(list.complete).toBe(false);
+  });
+
+  it("offers nothing for a piece held only in memory", async () => {
     vi.stubGlobal("navigator", { locks: commandLocks() });
     const host = server();
     host.onStep(() => new Promise<never>(() => undefined));
@@ -819,10 +861,9 @@ describe("guest video copies of page-only pieces", () => {
     });
     await waitFor(() => expect(states(hook)).toEqual(["queued"]));
 
-    const first = await hook.result.current.copies.load(signal());
-    const second = await hook.result.current.copies.load(signal());
-
-    expect(first.copies).toMatchObject([{ key: "0:0", where: "page" }]);
-    expect(second.copies[0]).toBe(first.copies[0]);
+    expect(hook.result.current.copies.version).toBe("");
+    const list = await hook.result.current.copies.load(signal());
+    expect(list.copies).toEqual([]);
+    expect(list.complete).toBe(true);
   });
 });

@@ -7,9 +7,7 @@ import {
 } from "react";
 import {
   listDeviceVideo,
-  pageVideoCopy,
   type VideoCopiesSource,
-  type VideoCopy,
   type VideoCopyList,
 } from "./keeper/videoCopies";
 import type {
@@ -30,10 +28,7 @@ import {
   videoSendKey,
 } from "./keeper/videoSendQueue";
 import type { VideoUploadPacer } from "./keeper/videoUploadPacer";
-import type {
-  GuestVideoUploader,
-  UploadSource,
-} from "./upload/videoSegmentUpload";
+import type { GuestVideoUploader } from "./upload/videoSegmentUpload";
 import type { VideoSendView } from "./videoSendStatus";
 
 const RECHECK_MS = 60_000;
@@ -267,7 +262,6 @@ export function useVideoSendQueue(params: {
 
   const retry = useCallback(() => queueRef.current?.retry(), []);
 
-  const pageCopies = useRef(new WeakMap<UploadSource, VideoCopy>());
   const loadCopies = useCallback(
     async (signal: AbortSignal): Promise<VideoCopyList> => {
       const {
@@ -276,26 +270,23 @@ export function useVideoSendQueue(params: {
         sessionId: session,
         participantId: person,
       } = latest.current;
-      const queue = queueRef.current;
-      const all = queue?.entries() ?? [];
+      const all = queueRef.current?.entries() ?? [];
       const onDisk = new Set(
         all.filter((e) => e.durable && offersCopy(e)).map((e) => e.key),
       );
       const sent = new Set(
         all.filter((e) => e.state === "sent").map((e) => e.key),
       );
-      const inPage = all.flatMap((e) => {
-        const source = queue?.pageSource(e.key);
-        if (!source) return [];
-        const copy = pageCopies.current.get(source) ?? pageVideoCopy(source);
-        pageCopies.current.set(source, copy);
-        return [copy];
-      });
-      const root =
-        scansDisk && onDisk.size > 0 ? await openOpfsRoot(opfsRoot) : null;
-      if (!root || session === null || person === null) {
-        return { copies: inPage, sent, complete: true };
+      if (
+        !scansDisk ||
+        onDisk.size === 0 ||
+        session === null ||
+        person === null
+      ) {
+        return { copies: [], sent, complete: true };
       }
+      const root = await openOpfsRoot(opfsRoot);
+      if (!root) return { copies: [], sent, complete: false };
       const disk = await listDeviceVideo({
         root,
         sessionId: session,
@@ -304,10 +295,7 @@ export function useVideoSendQueue(params: {
         signal,
       });
       return {
-        copies: [
-          ...disk.copies.filter((copy) => onDisk.has(copy.key)),
-          ...inPage,
-        ],
+        copies: disk.copies.filter((copy) => onDisk.has(copy.key)),
         sent: new Set([...disk.sent, ...sent]),
         complete: disk.complete,
       };
@@ -316,7 +304,7 @@ export function useVideoSendQueue(params: {
   );
   const copies: VideoCopiesSource = {
     version: entries
-      .filter(offersCopy)
+      .filter((e) => e.durable && offersCopy(e))
       .map((e) => e.key)
       .sort()
       .join(","),
