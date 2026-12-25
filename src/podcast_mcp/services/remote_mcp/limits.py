@@ -124,25 +124,20 @@ class HostLimiters(LimiterSet):
         ),
         # Bytes of media server `Live` frames (#6557), beside the signal message buckets: a Live
         # frame may be about 876 KiB (`util/ws_limits.py`), so messages alone would let one
-        # connection send about 26 MB/s for the host to handle. A 10-person room's whole offer is
-        # about 100 KB, and a join that pulls everyone's tracks one by one sends answers adding up
-        # to about 1 MB; a reconnect storm is a few of those. Each connection may send 4 MiB at
-        # once (more than four of the largest frames, so one always fits a rested bucket) and
-        # earns 4 MiB back a minute, about 70 KB/s sustained.
+        # socket send about 26 MB/s for the host to handle. Spent per person in the room, by all
+        # their sockets together, and only once the room has checked them, so a socket that has
+        # not joined or may not use live media never spends anyone's. A 10-person room's whole
+        # offer is about 100 KB, and a join that pulls everyone's tracks one by one sends answers
+        # adding up to about 1 MB; a reconnect storm is a few of those. 4 MiB at once (more than
+        # four of the largest frames, so one always fits a rested bucket), 4 MiB a minute back
+        # (about 70 KB/s). There is no link-wide byte bucket: one would either never bind (the
+        # room cap times this) or let one person's flood refuse everyone on the link.
         RateSpec(
             "guest_ws_record_live_bytes",
             "guest_ws_record_live_bytes",
             "PODCAST_GUEST_WS_RECORD_LIVE_BYTES",
             4_194_304.0,
             4_194_304.0,
-        ),
-        # One link's guests together (up to 10 people): every guest's join or reconnect at once.
-        RateSpec(
-            "guest_ws_record_live_bytes_token",
-            "guest_ws_record_live_bytes_token",
-            "PODCAST_GUEST_WS_RECORD_LIVE_BYTES_TOKEN",
-            16_777_216.0,
-            16_777_216.0,
         ),
         RateSpec(
             "auth_magic_request", "auth_magic_request", "PODCAST_AUTH_MAGIC_REQUEST", 30.0, 10.0
@@ -192,7 +187,6 @@ class HostLimiters(LimiterSet):
     guest_ws_record_signal: KeyedLimiter
     guest_ws_record_signal_token: KeyedLimiter
     guest_ws_record_live_bytes: KeyedLimiter
-    guest_ws_record_live_bytes_token: KeyedLimiter
     auth_magic_request: KeyedLimiter
     auth_magic_email: KeyedLimiter
     auth_magic_consume: KeyedLimiter

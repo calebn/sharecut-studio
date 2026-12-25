@@ -644,15 +644,24 @@ peer to peer, with no SFU. The camera never touches the audio path:
   track it sends and receives, so three people with cameras already pass 12 KiB. A `Live`
   command has its own limits, sized from its track caps (8 sent, 64 received): 6 KiB per
   m-section plus 4 KiB of session lines, about 436 KiB per description, and twice that plus
-  4 KiB per frame, as JSON escaping can at most double a description (about 876 KiB). The relay
-  allows a record guest frame up to the `Live` limit (printable ASCII only above 16 KiB, and
-  within its link's 8 MiB tunnel byte budget, `docs/host-online-relay.md`) and the host holds
-  each command to its own: `Live`, then `Signal` at 16 KiB, then 4 KiB for everything else. A frame over its limit
-  is dropped, as before. `Live` frames also spend a byte budget beside the signal message
-  limits: 4 MiB at once per connection, earned back at 4 MiB a minute, and 16 MiB at once and a
-  minute for one link's guests together (`PODCAST_GUEST_WS_RECORD_LIVE_BYTES_*` and
-  `_TOKEN_*`). A whole 10-person offer is about 100 KB and joining such a room about 1 MB, so
-  only a flood runs out; a frame past the budget is answered `rate_limited`. A relay from before this change closes a guest's socket on a `Live`
+  4 KiB per frame, as JSON escaping can at most double a description (about 876 KiB). The
+  per-section bound is about twice what browsers send today; a browser whose sections grow past
+  it fills fewer than 72 before a description is refused. The relay allows a record guest frame
+  up to the `Live` limit (printable ASCII only above 16 KiB, and within its link's 8 MiB tunnel
+  byte budget, `docs/host-online-relay.md`). The host holds only a `Record` frame's `Live` and
+  `Signal` (16 KiB) to their own limits and every other guest frame to 4 KiB, all counted in
+  UTF-8 bytes; a frame over its limit is dropped as malformed, as before.
+- **A byte budget for `Live` frames.** Beside the signal message limits, each person in the
+  room may send 4 MiB of `Live` frames at once, earned back at 4 MiB a minute
+  (`PODCAST_GUEST_WS_RECORD_LIVE_BYTES_BURST` / `_RPM`), shared by all their sockets. A socket
+  spends it only once it has joined (every record socket holds `monitor`, which live media
+  needs), so a socket that has not joined, or a reconnect, never spends or resets anyone's.
+  There is no link-wide byte budget, so one person's flood refuses only them. A whole 10-person
+  offer is about 100 KB and joining such a room about 1 MB, so only a flood runs out. A frame
+  needs room in every bucket it uses (its connection's and its link's message buckets, and for
+  `Live` its person's bytes) and spends from all of them or none. A refused frame is answered
+  `rate_limited`.
+- **An older relay.** A relay from before these limits closes a guest's socket on a `Live`
   frame over 16 KiB, about three people with cameras, so the relay must run this version for
   larger media server rooms.
 - **Who sends.** Only a consented recorded person whose camera is on in the

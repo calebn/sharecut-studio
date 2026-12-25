@@ -126,14 +126,6 @@ HOST_RATE_ROWS = [
         4_194_304.0,
     ),
     (
-        "guest_ws_record_live_bytes_token",
-        "guest_ws_record_live_bytes_token",
-        "PODCAST_GUEST_WS_RECORD_LIVE_BYTES_TOKEN_RPM",
-        16_777_216.0,
-        "PODCAST_GUEST_WS_RECORD_LIVE_BYTES_TOKEN_BURST",
-        16_777_216.0,
-    ),
-    (
         "auth_magic_request",
         "auth_magic_request",
         "PODCAST_AUTH_MAGIC_REQUEST_RPM",
@@ -332,7 +324,7 @@ def test_host_and_relay_limiter_env_name_counts() -> None:
     host |= {r[2] for r in HOST_GATE_ROWS}
     relay = {r[2] for r in RELAY_RATE_ROWS} | {r[4] for r in RELAY_RATE_ROWS}
     relay |= {r[2] for r in RELAY_GATE_ROWS}
-    assert (len(host), len(relay)) == (47, 26)
+    assert (len(host), len(relay)) == (45, 26)
 
 
 @pytest.mark.parametrize(("attr", "bucket", "rpm_env", "rpm", "burst_env", "burst"), HOST_RATE_ROWS)
