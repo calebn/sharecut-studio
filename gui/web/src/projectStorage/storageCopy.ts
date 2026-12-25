@@ -25,8 +25,8 @@ type Line = string | ((context: ErrorContext) => string);
 const bucketName = ({ bucket }: ErrorContext) => bucket || "the bucket";
 const checkFailed: Line = (context) =>
   `Couldn't use ${bucketName(context)}. Check the endpoint, region, bucket and key.`;
-const RENDER_STARTED =
-  "Stopped because a render started. The other files are still here.";
+const STAYED_BUSY =
+  "Nothing was deleted. ShareCut stayed busy with this episode. Try again.";
 const ANOTHER_COPY = "Another copy is running for this episode.";
 const GET_BACK_FAILED =
   "Couldn't get every original back. Check your connection and try again.";
@@ -56,7 +56,7 @@ export const STORAGE_ERROR_COPY: Readonly<Record<string, Line>> = {
   storage_recording_open:
     "Copy after the take stops and guests leave the recording room.",
   storage_release_failed: GENERIC_FAILURE,
-  storage_release_render_busy: RENDER_STARTED,
+  storage_release_render_busy: STAYED_BUSY,
   storage_release_restoring: "Originals are being fetched. Try again shortly.",
   storage_released_sources: (context) =>
     context.switching

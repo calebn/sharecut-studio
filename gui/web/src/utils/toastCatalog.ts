@@ -3,7 +3,7 @@ import { plural } from "./format";
 import { MIX_FAILED_HINT, MIX_FAILED_LABEL } from "./staleRender";
 
 const keptLine = (kept: number) =>
-  `${kept} ${plural(kept, "original")} ${kept === 1 ? "was" : "were"} kept because ${kept === 1 ? "its copy" : "their copies"} couldn't be checked.`;
+  `${kept} ${plural(kept, "original")} ${kept === 1 ? "was" : "were"} kept because ${kept === 1 ? "it" : "they"} couldn't be checked or deleted.`;
 
 const restoredText = (removedSec: number) =>
   removedSec > 0 ? `Restored ${removedSec.toFixed(1)} s` : "Restored cut";
@@ -473,10 +473,10 @@ export const TOAST_COPY = {
     `Couldn't reach ${bucket}. Try again.`,
   "storage.copying": "Copying originals",
   "storage.freed": (size: string) => `Freed ${size}.`,
+  "storage.freedBusy": (size: string) =>
+    `Freed ${size}. Stopped because ShareCut stayed busy with this episode. The other files are still here.`,
   "storage.freedKept": (size: string, kept: number) =>
     `Freed ${size}. ${keptLine(kept)}`,
-  "storage.freedRenderStarted": (size: string) =>
-    `Freed ${size}. Stopped because a render started. The other files are still here.`,
   "storage.freeing": "Freeing up space",
   "storage.freeStopped": (size: string) =>
     `Stopped. Freed ${size}. The other files are still here.`,
