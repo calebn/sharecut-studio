@@ -90,7 +90,7 @@ InboxStateView = ListedStateView | SavedView
 class ListedAttempt:
     ref: AttemptRef
     header: bytes = field(repr=False)
-    """The raw 276 bytes; Studio parses and hashes them itself."""
+    """The raw 2452 bytes; Studio parses and hashes them itself."""
     state: ListedStateView
     objects: Mapping[str, PartStaged]
     """The broker's stored length and digest of each object, never a guest's claim."""

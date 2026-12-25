@@ -62,7 +62,6 @@ type Suite2Vector = {
     segment_index: number;
     wav_byte_length: number;
     pcm: { seed: string; length: number };
-    part_sha256_hex: string[];
   };
 };
 

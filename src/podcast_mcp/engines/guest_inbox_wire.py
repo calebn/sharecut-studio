@@ -258,8 +258,6 @@ def parse_header(raw: bytes | bytearray | memoryview) -> InboxHeader:
     size = wrap_len(SuiteId(suite))
     if reserved != 0:
         raise _refuse("inbox_bad_header", "reserved bytes must be zero")
-    if len(data) != HEADER_CORE_LEN + 2 * size:
-        raise _refuse("inbox_bad_header", "header length does not match its suite")
     wraps = HEADER_CORE_LEN + size
     segment_index, wav_len = struct.unpack(">IQ", data[56:68])
     header = InboxHeader(

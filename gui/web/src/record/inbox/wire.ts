@@ -345,9 +345,6 @@ export function parseHeader(raw: Uint8Array): InboxHeader {
     throw refuse("inbox_unknown_suite", "unknown cipher suite");
   }
   if (readInt(raw, 6, 2) !== 0) throw bad("reserved bytes must be zero");
-  if (raw.length !== headerLen(suite)) {
-    throw bad("header length does not match its suite");
-  }
   const wraps = HEADER_CORE_LEN + wrapLen(suite);
   const header: InboxHeader = {
     suiteId: suite,
