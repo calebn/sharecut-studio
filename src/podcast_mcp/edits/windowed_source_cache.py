@@ -23,10 +23,10 @@ from podcast_mcp.edits.breath_detect import _LEVEL_CONTEXT_SEC
 from podcast_mcp.edits.cut_effects import CutAudioEffect
 from podcast_mcp.edits.cut_policy import CutJoin
 from podcast_mcp.engines.level_profile import (
-    _FILE_PROFILES,
     SILENT,
     LevelProfile,
     file_level_profile,
+    held_file_profile,
 )
 from podcast_mcp.engines.pcm_cache import RMS_SAMPLE_RATE, TrackRmsCache, TrackRmsCacheSet
 from podcast_mcp.engines.split_lanes import SPLIT_FADE_MS, given_spans
@@ -44,7 +44,6 @@ from podcast_mcp.util.parallel import (
     spare_core_workers,
 )
 from podcast_mcp.util.process import SubprocessError
-from podcast_mcp.util.project_state import file_revision
 from podcast_mcp.util.tracks import track_audio_path
 
 # Covers protect_cut_breaths (_LEVEL_CONTEXT_SEC=5.0) + assess_voiced_edges reach (~0.58 s)
@@ -338,8 +337,7 @@ def prefetch_peer_profiles(
             continue
         try:
             path = track_audio_path(project, tid)
-            resolved = path.resolve()
-            if _FILE_PROFILES.get((str(resolved), file_revision(resolved), RMS_SAMPLE_RATE)):
+            if held_file_profile(path, RMS_SAMPLE_RATE):
                 continue
             missing.append(path)
         except (OSError, ValueError):

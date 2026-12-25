@@ -465,6 +465,16 @@ def _wav_frame_levels_db(path: Path, sample_rate: int) -> np.ndarray | None:
 _FILE_PROFILES: BoundedCache[tuple[str, FileRevision, int], LevelProfile] = BoundedCache(256)
 
 
+def _profile_key(path: Path, sample_rate: int) -> tuple[str, FileRevision, int]:
+    resolved = scoped(("resolve", str(path)), path.resolve)
+    return str(resolved), file_revision(resolved), int(sample_rate)
+
+
+def held_file_profile(path: Path, sample_rate: int) -> LevelProfile | None:
+    """:func:`file_level_profile` of this file revision if it is already held; measures nothing."""
+    return _FILE_PROFILES.get(_profile_key(path, sample_rate))
+
+
 def file_level_profile(
     path: Path,
     samples: np.ndarray | None = None,
@@ -488,8 +498,8 @@ def file_level_profile(
     has already decoded it. ``decode`` supplies the samples when none are given, so a caller
     that keeps its decode (``TrackRmsCache.from_recording``) does not have it done twice.
     """
-    resolved = scoped(("resolve", str(path)), path.resolve)
-    key = (str(resolved), file_revision(resolved), int(sample_rate))
+    key = _profile_key(path, sample_rate)
+    resolved = Path(key[0])
     known = _FILE_PROFILES.get(key)
     if known is not None:
         if write_record and record_dir:

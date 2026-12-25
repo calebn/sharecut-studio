@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import logging
 import math
+import wave
+from pathlib import Path
 from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
@@ -9,8 +11,8 @@ from podcast_mcp.edits.approve_window_log import ApproveTrace
 from podcast_mcp.edits.audio_cache import TrackAudioCache, build_track_audio_caches
 from podcast_mcp.engines.audio_audit import build_track_rms_caches, has_active_chain
 from podcast_mcp.engines.clips_ops import clips_for_track
-from podcast_mcp.engines.level_profile import LevelProfile
-from podcast_mcp.engines.pcm_cache import TrackRmsCacheSet
+from podcast_mcp.engines.level_profile import LevelProfile, held_file_profile
+from podcast_mcp.engines.pcm_cache import RMS_SAMPLE_RATE, TrackRmsCache, TrackRmsCacheSet
 from podcast_mcp.engines.play_audit import (
     read_stem_hash,
     stem_is_fresh,
@@ -18,13 +20,18 @@ from podcast_mcp.engines.play_audit import (
     track_render_hash,
 )
 from podcast_mcp.engines.timeline_render import _source_audio_path
-from podcast_mcp.engines.windowed_rms import TimelineWindow
+from podcast_mcp.engines.windowed_rms import (
+    TimelineWindow,
+    WindowedTrackRmsCache,
+    windowed_recording_rms_cache,
+)
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.util.batch_scope import frozen
 from podcast_mcp.util.hashing import short_digest
 from podcast_mcp.util.project_state import file_revision
 from podcast_mcp.util.timebase import TimelineSec
 from podcast_mcp.util.tracks import dialogue_track_ids
+from podcast_mcp.util.wav import open_wav
 
 _LOG = logging.getLogger(__name__)
 
@@ -104,6 +111,29 @@ def render_state_digest(project: EpisodeProject, *, defaults: EffectiveConfig) -
             )
         )
     return short_digest(repr(parts))
+
+
+def _stem_window(path: Path, lo: float, hi: float) -> WindowedTrackRmsCache | None:
+    """``[lo, hi]`` of a fresh stem, as a whole read of this file revision holds it.
+
+    ``None`` unless the profile of this revision is already held and the stem is a mono WAV at
+    another rate than the cache's. A stereo window differs from the whole downmix, and a
+    truncated stem at the cache's own rate would report the header's length.
+    """
+    try:
+        revision = file_revision(path)
+        profile = held_file_profile(path, RMS_SAMPLE_RATE)
+        if profile is None:
+            return None
+        with open_wav(path) as wf:
+            if wf.getnchannels() != 1 or wf.getframerate() == RMS_SAMPLE_RATE:
+                return None
+        window = windowed_recording_rms_cache(
+            path, lo, hi, sample_rate=RMS_SAMPLE_RATE, profile=lambda: profile
+        )
+        return window if file_revision(path) == revision else None
+    except (OSError, EOFError, wave.Error):
+        return None
 
 
 class BatchBase:
@@ -218,6 +248,10 @@ class CarriedTimelineRms:
     profile. ``applied`` is told where each kept cut began. ``base`` carries an earlier
     set's batch base over, for a pass of the same batch that resumes partway through. ``trace``
     (the approve window log, #2884) is told each check's route; with none, nothing is recorded.
+
+    With ``one_cut`` (the batch is a single remove), no later cut would reuse a whole build, so
+    a check made before one exists reads the stretch of each fresh stem (``_first_window``,
+    #6503). That set is not carried, and a miss builds every track as usual.
     """
 
     def __init__(
@@ -226,7 +260,9 @@ class CarriedTimelineRms:
         *,
         base: BatchBase | None = None,
         trace: ApproveTrace | None = None,
+        one_cut: bool = False,
     ) -> None:
+        self._one_cut = one_cut
         self._caches: TrackRmsCacheSet | None = None
         self._intact_before = math.inf
         self._stems_fresh: tuple[bool, ...] = ()
@@ -250,6 +286,12 @@ class CarriedTimelineRms:
     ) -> TrackRmsCacheSet:
         fresh = self._fresh(project, defaults)
         if self._caches is None:
+            if self._one_cut:
+                lo, hi = max(0.0, float(span[0]) - reach), float(span[1]) + reach
+                served = self._first_window(project, fresh, lo, hi, defaults)
+                if served is not None:
+                    self._trace_window(project, lo, hi, reach, defaults)
+                    return served
             return self._rebuilt(project, fresh, defaults, route="rebuilt")
         if fresh != self._stems_fresh:
             # A stem went stale: its track's loudness now comes from its clips. A chained
@@ -263,9 +305,7 @@ class CarriedTimelineRms:
                 self._trace.route("carried")
             return self._caches
         lo, hi = float(span[0]) - reach, float(span[1]) + reach
-        if self._trace is not None:
-            key = self._state_key(project, defaults)
-            self._trace.route("windowed", window=(max(0.0, lo), hi), reach=reach, key=key)
+        self._trace_window(project, max(0.0, lo), hi, reach, defaults)
         built = build_track_rms_caches(
             project,
             track_ids=tuple(sorted(dialogue_track_ids(project))),
@@ -284,6 +324,54 @@ class CarriedTimelineRms:
         if self._trace is not None:
             self._trace.applied()
         self._intact_before = min(self._intact_before, timeline_start)
+
+    def _trace_window(
+        self,
+        project: EpisodeProject,
+        lo: float,
+        hi: float,
+        reach: float,
+        defaults: EffectiveConfig,
+    ) -> None:
+        if self._trace is not None:
+            key = self._state_key(project, defaults)
+            self._trace.route("windowed", window=(lo, hi), reach=reach, key=key)
+
+    def _first_window(
+        self,
+        project: EpisodeProject,
+        fresh: tuple[bool, ...],
+        lo: float,
+        hi: float,
+        defaults: EffectiveConfig,
+    ) -> TrackRmsCacheSet | None:
+        """``[lo, hi]`` of every unchained track's stem, beside the chained tracks' evidence.
+
+        All or nothing: a miss reads every stem again, so a set that had read some stem whole
+        would read it twice. ``None`` when any unchained track's stem cannot be served.
+        """
+        tracks = sorted(dialogue_track_ids(project))
+        chained = tuple(tid for tid in tracks if has_active_chain(project, tid))
+        plain = {tid: ok for tid, ok in zip(tracks, fresh, strict=True) if tid not in chained}
+        if not plain or not all(plain.values()):
+            return None
+        windows: dict[str, WindowedTrackRmsCache] = {}
+        for tid in plain:
+            window = _stem_window(stem_path(project, tid), lo, hi)
+            if window is None:
+                return None
+            windows[tid] = window
+        caches: dict[str, TrackRmsCache] = dict(windows)
+        if chained:
+            caches |= build_track_rms_caches(
+                project,
+                track_ids=chained,
+                unprocessed=True,
+                share_recording_reads=True,
+                defaults=defaults,
+            ).caches
+        built = TrackRmsCacheSet(caches={tid: caches[tid] for tid in tracks if tid in caches})
+        return self.base.adopt(project, built, defaults=defaults)
 
     def _profiles(
         self, project: EpisodeProject, defaults: EffectiveConfig
@@ -353,3 +441,20 @@ class CarriedTimelineRms:
 
 
 TimelineRms = CarriedTimelineRms | RebuiltTimelineRms
+
+
+def base_profile_stamp(
+    project: EpisodeProject, timeline: TimelineRms | None, defaults: EffectiveConfig
+) -> str | None:
+    """The batch-base profile digest a check's verdict key carries; ``None`` if not measurable.
+
+    Every batch (approve, the idle warm, the auto-apply) asks its own ``BatchBase``; a check
+    with no batch is a batch of one, whose base is ``project`` itself. The stamp reads the
+    project and file stats (and, for a gated lane, a cached ffprobe stream count) and decodes no
+    audio; it tolerates what a key tolerates, and with no key the check runs in full.
+    """
+    base = timeline.base if timeline is not None else BatchBase(project)
+    try:
+        return base.stamp(defaults=defaults)
+    except (OSError, ValueError, KeyError):
+        return None
