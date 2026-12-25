@@ -113,7 +113,10 @@ function contextFor(occurrence: ClipBleedOccurrence): Context | null {
     ]),
     occurrenceBasis: JSON.stringify([
       Object.fromEntries(
-        Object.entries(clip).filter(([key]) => key !== "bleed_restore"),
+        // The seal changes with the saved choice, which is what a Restore writes.
+        Object.entries(clip).filter(
+          ([key]) => key !== "bleed_restore" && key !== "range_seal",
+        ),
       ),
       track.media_path,
       track.range_media_seal,
