@@ -1,4 +1,6 @@
-"""Builds `suite2_vector.json`, the suite 2 envelope and X-Wing vectors the browser checks (#6557).
+"""Builds `suite2_vector.json`, the golden envelope and X-Wing vectors both languages check (#6557).
+
+Suite 2 is the only suite, so this is the one golden envelope vector.
 
 The HPKE wraps and the X-Wing encapsulations are random, so once committed they are read back and
 kept while they still verify; every other value is recomputed from the golden inputs.
@@ -104,10 +106,21 @@ def suite2_vector_fixture(committed: dict[str, Any] | None) -> str:
         "ck_hex": g.ck.hex(),
         "capability_id_hex": g.capability_id.hex(),
         "take_ref_hex": g.take_ref.hex(),
+        "cap_token_hex": wire.cap_token_for(g.link_secret).hex(),
         "segment_index": g.segment_index,
         "wav_byte_length": len(g.wav),
         "pcm": {"xof": "shake256", "seed": PCM_SEED, "length": len(g.wav) - wire.WAV_HEADER_LEN},
-        "part_sha256_hex": [d.hex() for d in digests],
+        "manifest": {
+            "kind": manifest.kind,
+            "take_index": manifest.take_index,
+            "join_offset_ms": manifest.join_offset_ms,
+            "session_id": manifest.session_id,
+            "participant_id": manifest.participant_id,
+            "input_device": manifest.input_device,
+            "clipping": manifest.clipping,
+            "clipping_truncated": manifest.clipping_truncated,
+            "part_sha256_hex": [d.hex() for d in digests],
+        },
     }
     out = {
         "suite_id": int(header.suite_id),
@@ -118,8 +131,12 @@ def suite2_vector_fixture(committed: dict[str, Any] | None) -> str:
         "wrap_info_hex": wire.wrap_info(header).hex(),
         "envelope_id_hex": header.envelope_id.hex(),
         "origin_mac_hex": manifest.origin_mac.hex(),
+        "saved_mac_hex": wire.saved_mac_for(
+            g.link_secret, header.envelope_id, manifest.file_sha256
+        ).hex(),
         "file_sha256_hex": manifest.file_sha256.hex(),
         "part_ciphertext_sha256_hex": [wire.sha256(c).hex() for c in sealed],
+        "part_ciphertext_lengths": [len(c) for c in sealed],
         "manifest_ciphertext_hex": seal.seal_manifest(cipher, g.ck, header, manifest).hex(),
         "inputs": inputs,
         "xwing": _xwing_rows(committed),

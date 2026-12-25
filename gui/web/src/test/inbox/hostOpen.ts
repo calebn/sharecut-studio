@@ -1,5 +1,4 @@
 import { Aes256Gcm, CipherSuite, HkdfSha256 } from "@hpke/core";
-import { DhkemX25519HkdfSha256 } from "@hpke/dhkem-x25519";
 import {
   bodyKey,
   headerHash,
@@ -17,20 +16,19 @@ import {
   parseManifest,
   partCount,
   partNonce,
-  SUITE_1,
+  SUITE_2,
 } from "../../record/inbox/wire";
 import { XWing } from "../../record/inbox/xwing";
 
-/** The header's own suite: X25519 for suite 1, X-Wing for suite 2. */
-const suite = (header: InboxHeader) =>
-  new CipherSuite({
-    kem:
-      (header.suiteId ?? SUITE_1) === SUITE_1
-        ? new DhkemX25519HkdfSha256()
-        : new XWing(),
+/** Suite 2, the only suite: HPKE with the X-Wing KEM. */
+const suite = (header: InboxHeader) => {
+  if (header.suiteId !== SUITE_2) throw new Error("unknown cipher suite");
+  return new CipherSuite({
+    kem: new XWing(),
     kdf: new HkdfSha256(),
     aead: new Aes256Gcm(),
   });
+};
 
 function buffer(data: Uint8Array): ArrayBuffer {
   const copy = new ArrayBuffer(data.byteLength);

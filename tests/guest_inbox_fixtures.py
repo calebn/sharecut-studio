@@ -29,10 +29,13 @@ from podcast_mcp.engines.guest_inbox_ports import (
     InboxCipherError,
     PresignedPut,
 )
+from podcast_mcp.engines.guest_inbox_suite2 import PublicKeys
 from podcast_mcp.engines.guest_inbox_wire import (
     PCM_PART_BYTES,
-    SUITE_1,
+    SUITE_2,
     WAV_HEADER_LEN,
+    WRAP_LEN_2,
+    XWING_PK_LEN,
     CapabilityId,
     InboxEnvelope,
     InboxHeader,
@@ -59,8 +62,9 @@ from podcast_mcp.engines.guest_inbox_wire import (
 RECOVERY_SEED = hashlib.sha256(b"fixture/recovery_seed").digest()
 OTHER_SECRET = hashlib.sha256(b"fixture/other_secret").digest()
 CAPABILITY_ID = CapabilityId(hashlib.sha256(b"fixture/cap").digest()[:16])
-INBOX_PK = hashlib.sha256(b"fixture/inbox_pk").digest()
-RECOVERY_PK = hashlib.sha256(b"fixture/recovery_pk").digest()
+# Layout-only stand-ins for X-Wing public keys: the right length, never loaded as keys.
+INBOX_PK = hashlib.shake_256(b"fixture/inbox_pk").digest(XWING_PK_LEN)
+RECOVERY_PK = hashlib.shake_256(b"fixture/recovery_pk").digest(XWING_PK_LEN)
 INBOX_KEY_ID = key_id(INBOX_PK)
 LINK_ROOT = link_root_for(RECOVERY_SEED, INBOX_KEY_ID)
 WORKSPACE = WorkspaceRef("ws_main")
@@ -104,8 +108,9 @@ def plain_header(
         inbox_key_id=INBOX_KEY_ID,
         recovery_key_id=key_id(RECOVERY_PK),
         saved_commit=saved_commit_for(LINK_SECRET, envelope_id, wav_sha(wav_len)),
-        wrap_inbox=wraps * 80,
-        wrap_recovery=b"\x02" * 80,
+        wrap_inbox=wraps * WRAP_LEN_2,
+        wrap_recovery=b"\x02" * WRAP_LEN_2,
+        suite_id=SUITE_2,
     )
 
 
@@ -150,7 +155,8 @@ def make_capability(
         max_bytes=max_bytes,
         inbox_key_id=INBOX_KEY_ID,
         recovery_key_id=key_id(RECOVERY_PK),
-        suite_id=SUITE_1,
+        suite_id=SUITE_2,
+        public_keys=PublicKeys(INBOX_PK, RECOVERY_PK),
     )
 
 
@@ -243,7 +249,9 @@ class FixedEntitlement:
 
 
 class BindingCipher:
-    suite_id: SuiteId = SUITE_1
+    """A layout-only suite 2 cipher: wraps and keys have suite 2's sizes but no X-Wing in them."""
+
+    suite_id: SuiteId = SUITE_2
 
     def __init__(self) -> None:
         self.nonces: list[bytes] = []
@@ -254,10 +262,10 @@ class BindingCipher:
         return hashlib.sha256(ck + nonce + aad + body).digest()[:16]
 
     def wrap(self, public_key: bytes, info: bytes, ck: bytes) -> bytes:
-        return (hashlib.sha256(public_key + info + ck).digest() * 3)[:80]
+        return hashlib.shake_256(public_key + info + ck).digest(WRAP_LEN_2)
 
     def public_key(self, recipient_sk: bytes) -> bytes:
-        return hashlib.sha256(b"public/" + recipient_sk).digest()
+        return hashlib.shake_256(b"public/" + recipient_sk).digest(XWING_PK_LEN)
 
     def unwrap(self, recipient_sk: bytes, info: bytes, wrapped: bytes) -> bytes:
         raise InboxCipherError("not used")

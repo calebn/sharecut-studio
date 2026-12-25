@@ -24,14 +24,12 @@ SuiteId = NewType("SuiteId", int)
 MAGIC = b"SCIB"
 FORMAT_VERSION = 1
 MANIFEST_VERSION = 1
-FRAGMENT_VERSION = 1
 FRAGMENT_VERSION_2 = 2
-SUITE_1 = SuiteId(1)
+# Suite 2 (HPKE with the X-Wing KEM) is the only suite. Suite 1 (classical DHKEM(X25519)) was
+# removed before any link was minted, so its id, header length and fragment version 1 are refused
+# as unknown.
 SUITE_2 = SuiteId(2)
 HEADER_CORE_LEN = 116
-HEADER_LEN = 276
-WRAP_LEN = 80
-X25519_PK_LEN = 32
 XWING_PK_LEN = 1216
 XWING_ENC_LEN = 1120
 WRAP_LEN_2 = XWING_ENC_LEN + 32 + 16
@@ -67,8 +65,6 @@ LABEL_SAVED = _P + b"saved"
 LABEL_BODY = _P + b"body"
 LABEL_MANIFEST_SALT = _P + b"manifest-salt"
 LABEL_MANIFEST = _P + b"manifest"
-LABEL_INBOX_KEM = _P + b"kem/x25519"
-LABEL_RECOVERY_KEM = _P + b"recovery/x25519"
 LABEL_INBOX_KEM_2 = _P + b"kem/xwing"
 LABEL_RECOVERY_KEM_2 = _P + b"recovery/xwing"
 WRAP_INFO_PREFIX = _P + b"wrap"
@@ -100,8 +96,8 @@ def sha256(data: bytes) -> Sha256:
     return Sha256(hashlib.sha256(data).digest())
 
 
-_WRAP_LENS: dict[int, int] = {SUITE_1: WRAP_LEN, SUITE_2: WRAP_LEN_2}
-_PUBLIC_KEY_LENS: dict[int, int] = {SUITE_1: X25519_PK_LEN, SUITE_2: XWING_PK_LEN}
+_WRAP_LENS: dict[int, int] = {SUITE_2: WRAP_LEN_2}
+_PUBLIC_KEY_LENS: dict[int, int] = {SUITE_2: XWING_PK_LEN}
 
 
 def known_suite(suite_id: object) -> SuiteId:
@@ -123,12 +119,12 @@ def public_key_len(suite_id: SuiteId) -> int:
 
 
 def suite_of_public_key(public_key: bytes) -> SuiteId:
-    """Suite 1 keys are 32-byte X25519 points, suite 2 keys 1216-byte X-Wing keys."""
+    """Suite 2 keys are 1216-byte X-Wing keys; a key of any other length has no suite."""
     size = len(public_key) if isinstance(public_key, bytes) else -1
     for suite, length in _PUBLIC_KEY_LENS.items():
         if size == length:
             return SuiteId(suite)
-    raise _refuse("inbox_bad_field", "public key is neither an X25519 nor an X-Wing key")
+    raise _refuse("inbox_bad_field", "public key is not an X-Wing key")
 
 
 def key_id(public_key: bytes) -> KeyId:
@@ -209,7 +205,7 @@ class InboxHeader:
     saved_commit: Sha256
     wrap_inbox: bytes
     wrap_recovery: bytes
-    suite_id: SuiteId = SUITE_1
+    suite_id: SuiteId
 
     @property
     def part_count(self) -> int:
@@ -252,8 +248,8 @@ def as_bytes(data: object, code: str) -> bytes:
 
 def parse_header(raw: bytes | bytearray | memoryview) -> InboxHeader:
     data = as_bytes(raw, "inbox_bad_header")
-    if len(data) not in (HEADER_LEN, HEADER_LEN_2):
-        raise _refuse("inbox_bad_header", "header must be 276 or 2452 bytes")
+    if len(data) != HEADER_LEN_2:
+        raise _refuse("inbox_bad_header", "header must be 2452 bytes")
     if data[:4] != MAGIC:
         raise _refuse("inbox_bad_header", "unknown header magic")
     version, suite, reserved = struct.unpack(">BBH", data[4:8])
@@ -576,20 +572,6 @@ def part_object_name(seq: int) -> str:
 
 
 @dataclass(frozen=True)
-class LinkFragment:
-    """Version 1: suite 1, both X25519 public keys carried whole."""
-
-    link_secret: bytes
-    capability_id: CapabilityId
-    inbox_pk: bytes
-    recovery_pk: bytes
-
-    @property
-    def suite_id(self) -> SuiteId:
-        return SUITE_1
-
-
-@dataclass(frozen=True)
 class PinnedLinkFragment:
     """Version 2: suite 2, the SHA-256 of each X-Wing public key; the keys come from the broker."""
 
@@ -603,26 +585,18 @@ class PinnedLinkFragment:
         return SUITE_2
 
 
-def encode_fragment(f: LinkFragment | PinnedLinkFragment) -> str:
-    first: bytes
-    second: bytes
-    if isinstance(f, PinnedLinkFragment):
-        version, first, second = FRAGMENT_VERSION_2, f.inbox_pk_sha256, f.recovery_pk_sha256
-        names = ("inbox_pk_sha256", "recovery_pk_sha256")
-    else:
-        version, first, second = FRAGMENT_VERSION, f.inbox_pk, f.recovery_pk
-        names = ("inbox_pk", "recovery_pk")
+def encode_fragment(f: PinnedLinkFragment) -> str:
     raw = (
-        bytes([version])
+        bytes([FRAGMENT_VERSION_2])
         + fixed_bytes(f.link_secret, 32, "link_secret")
         + fixed_bytes(f.capability_id, 16, "capability_id")
-        + fixed_bytes(first, 32, names[0])
-        + fixed_bytes(second, 32, names[1])
+        + fixed_bytes(f.inbox_pk_sha256, 32, "inbox_pk_sha256")
+        + fixed_bytes(f.recovery_pk_sha256, 32, "recovery_pk_sha256")
     )
     return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
 
 
-def parse_fragment(text: str) -> LinkFragment | PinnedLinkFragment:
+def parse_fragment(text: str) -> PinnedLinkFragment:
     if not isinstance(text, str):
         raise _refuse("inbox_bad_fragment", "link fragment must be text")
     try:
@@ -632,12 +606,11 @@ def parse_fragment(text: str) -> LinkFragment | PinnedLinkFragment:
     canonical = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
     if len(raw) != FRAGMENT_LEN or canonical != text:
         raise _refuse("inbox_bad_fragment", "link fragment is not 113 bytes of base64url")
-    secret, capability = raw[1:33], CapabilityId(raw[33:49])
-    if raw[0] == FRAGMENT_VERSION_2:
-        return PinnedLinkFragment(secret, capability, Sha256(raw[49:81]), Sha256(raw[81:113]))
-    if raw[0] != FRAGMENT_VERSION:
+    # Version 2 is the only version: a version 1 fragment (suite 1) is refused like any other.
+    if raw[0] != FRAGMENT_VERSION_2:
         raise _refuse("inbox_bad_fragment", "unknown link fragment version")
-    return LinkFragment(secret, capability, raw[49:81], raw[81:113])
+    secret, capability = raw[1:33], CapabilityId(raw[33:49])
+    return PinnedLinkFragment(secret, capability, Sha256(raw[49:81]), Sha256(raw[81:113]))
 
 
 def _crockford(value: int, chars: int) -> str:

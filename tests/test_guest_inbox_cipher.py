@@ -1,45 +1,24 @@
-"""Studio's inbox cipher is suite 2 only; the suite 1 vector still opens with the reference cipher
-(#5268, #6557)."""
+"""Studio's inbox cipher is suite 2, the only suite (#5268, #6557)."""
 
 from __future__ import annotations
 
 import json
 import sys
 import types
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from tests.guest_inbox_reference_cipher import ReferenceCipher, golden_inputs
 from tests.guest_inbox_suite2_cipher import Suite2Cipher, suite2_inputs
 
 from podcast_mcp.engines.guest_inbox_ports import InboxCipherError
-from podcast_mcp.engines.guest_inbox_seal import (
-    open_manifest,
-    open_part,
-    seal_part,
-    unwrap_content_key,
-)
-from podcast_mcp.engines.guest_inbox_wire import SUITE_2, parse_header
+from podcast_mcp.engines.guest_inbox_seal import unwrap_content_key
+from podcast_mcp.engines.guest_inbox_wire import SUITE_2, SuiteId, parse_header
 from podcast_mcp.services.record.inbox import cipher as studio_cipher
 from podcast_mcp.util.coded_error import HostSetupError
 
 FIXTURES = Path(__file__).parent / "fixtures" / "guest_inbox"
-SUITE1_VECTOR = json.loads((FIXTURES / "suite1_vector.json").read_text())
 SUITE2_VECTOR = json.loads((FIXTURES / "suite2_vector.json").read_text())
-
-
-def test_the_suite_1_golden_vector_opens_with_the_reference_cipher() -> None:
-    g = golden_inputs()
-    cipher = ReferenceCipher()
-    header = parse_header(bytes.fromhex(SUITE1_VECTOR["header_hex"]))
-    for recipient, secret in (("inbox", g.inbox_sk), ("recovery", g.recovery_sk)):
-        assert unwrap_content_key(cipher, header, secret, recipient) == g.ck
-    sealed = bytes.fromhex(SUITE1_VECTOR["manifest_ciphertext_hex"])
-    manifest = open_manifest(cipher, g.ck, header, sealed)
-    assert manifest.file_sha256 == g.manifest.file_sha256
-    for seq, plain in enumerate(g.pcm_parts):
-        part = seal_part(cipher, g.ck, header, seq, plain, manifest.part_sha256)
-        assert open_part(cipher, g.ck, header, seq, part, manifest.part_sha256) == plain
 
 
 def test_studio_has_only_the_suite_2_cipher() -> None:
@@ -47,11 +26,13 @@ def test_studio_has_only_the_suite_2_cipher() -> None:
     assert not hasattr(studio_cipher, "Suite1Cipher")
 
 
-def test_studio_refuses_a_suite_1_header_before_any_unwrap() -> None:
+def test_studio_refuses_a_header_of_another_suite_before_any_unwrap() -> None:
     g = suite2_inputs()
-    header = parse_header(bytes.fromhex(SUITE1_VECTOR["header_hex"]))
+    header = parse_header(bytes.fromhex(SUITE2_VECTOR["header_hex"]))
     with pytest.raises(InboxCipherError, match="another cipher suite"):
-        unwrap_content_key(Suite2Cipher(), header, g.inbox_sk, "inbox")
+        unwrap_content_key(
+            Suite2Cipher(), replace(header, suite_id=SuiteId(1)), g.inbox_sk, "inbox"
+        )
 
 
 def test_studio_opens_the_suite_2_vector() -> None:

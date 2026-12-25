@@ -20,13 +20,14 @@ import {
 } from "../../test/inbox/scenarios";
 import { keeperMetaPath } from "../keeper/store";
 import { createAttemptStore } from "./attemptStore";
+import { InboxKeysUnavailableError } from "./inbox";
 import {
   COPY_PAUSED,
   COPY_UPLOADING,
   HINT_UNREACHABLE,
   HINT_WILL_RETRY,
 } from "./receipt";
-import { PCM_PART_BYTES, toHex } from "./wire";
+import { concatBytes, PCM_PART_BYTES, toHex, XWING_PK_LEN } from "./wire";
 
 const rig = setupRigs();
 const MINUTE = 60_000;
@@ -169,9 +170,13 @@ describe("9: one bad file or key stops nothing else", () => {
     const bad = {
       ...LINK,
       capabilityId: new Uint8Array(16).fill(5),
-      inboxPk: new Uint8Array(32),
+      inboxPk: new Uint8Array(XWING_PK_LEN),
     };
-    await expect(inbox.openLink(fragmentOf(bad))).rejects.toThrow();
+    r.broker.keysOverride = concatBytes(bad.inboxPk, bad.recoveryPk);
+    const refused = await inbox.openLink(fragmentOf(bad)).catch((e) => e);
+    expect(refused).toBeInstanceOf(Error);
+    expect(refused).not.toBeInstanceOf(InboxKeysUnavailableError);
+    expect(refused).not.toMatchObject({ code: "inbox_key_pin_mismatch" });
     expect(await inbox.store.links()).toHaveLength(1);
   });
 });

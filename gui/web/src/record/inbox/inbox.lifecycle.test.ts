@@ -25,7 +25,7 @@ import {
 import { createAttemptStore } from "./attemptStore";
 import { decodeReply } from "./broker";
 import { COPY_SAVED } from "./receipt";
-import { PCM_PART_BYTES, toHex } from "./wire";
+import { concatBytes, PCM_PART_BYTES, toHex } from "./wire";
 
 const rig = setupRigs();
 const MINUTE = 60_000;
@@ -221,9 +221,11 @@ describe("17 and 18: links", () => {
     const { fileSha256 } = await seedKeeper(r.sink);
     const inbox = await started(r);
     const other = r.client({ sessionId: "sess-other" });
+    r.broker.keysOverride = concatBytes(LINK.inboxPk, LINK.recoveryPk);
     await other.openLink(
       fragmentOf({ ...LINK, linkSecret: new Uint8Array(32).fill(9) }),
     );
+    r.broker.keysOverride = null;
     r.broker.land(envelope(r), hexBytes(fileSha256));
     await r.run(HOUR);
     expect(item(inbox).receipt.text).toBe(COPY_SAVED);
@@ -233,6 +235,7 @@ describe("17 and 18: links", () => {
     const r = rig();
     await seedKeeper(r.sink);
     const inbox = await started(r);
+    r.broker.offerKeys(swapped());
     await inbox.openLink(fragmentOf(swapped()));
     inbox.stop();
     const again = r.client();
@@ -243,6 +246,7 @@ describe("17 and 18: links", () => {
       keysChanged: true,
     });
     r.clock.advance(1);
+    r.broker.offerKeys(LINK);
     await again.openLink(fragmentOf(LINK));
     await r.settle();
     expect(again.getSnapshot().needsAcceptance).toBeNull();

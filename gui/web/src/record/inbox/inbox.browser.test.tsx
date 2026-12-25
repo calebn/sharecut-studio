@@ -2,7 +2,7 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { shake256 } from "@noble/hashes/sha3.js";
 import { expect, it } from "vitest";
 import { commands } from "vitest/browser";
-import vector from "../../../../../tests/fixtures/guest_inbox/suite1_vector.json";
+import vector from "../../../../../tests/fixtures/guest_inbox/suite2_vector.json";
 import { openManifest, unwrapContentKey } from "../../test/inbox/hostOpen";
 import { PARTICIPANT, SESSION, seedKeeper } from "../../test/inbox/keeperRig";
 import { createRig, fragmentOf, LINK } from "../../test/inbox/rig";
@@ -24,6 +24,7 @@ import {
   PCM_PART_BYTES,
   parseHeader,
   toHex,
+  XWING_PK_LEN,
 } from "./wire";
 
 it("opens and reproduces the committed vector", async () => {
@@ -83,8 +84,8 @@ it("lets one of two connections create an attempt", async () => {
     key: "s/p/link",
     capabilityId: "00".repeat(16),
     linkSecret: new Uint8Array(32),
-    inboxPk: new Uint8Array(32),
-    recoveryPk: new Uint8Array(32),
+    inboxPk: new Uint8Array(XWING_PK_LEN),
+    recoveryPk: new Uint8Array(XWING_PK_LEN),
     sessionId: "s",
     participantId: "p",
     openedAtMs: 0,

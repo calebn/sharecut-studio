@@ -22,6 +22,7 @@ import type { Attempt, LinkRecord, Withdrawal } from "./records";
 import { type ReplyEvent, reduce } from "./reduce";
 import type { FileFact, FileProbe } from "./source";
 import { blockedItems, type InboxItem, itemsOf, type ViewWorld } from "./view";
+import { XWING_PK_LEN } from "./wire";
 
 const GUEST = "sess-1/p_0a1b2c3d";
 const NOW = 1_000_000;
@@ -32,8 +33,8 @@ const LINK: LinkRecord = {
   key: `${GUEST}/cap/keys`,
   capabilityId: "cap",
   linkSecret: new Uint8Array(32).fill(1),
-  inboxPk: new Uint8Array(32),
-  recoveryPk: new Uint8Array(32),
+  inboxPk: new Uint8Array(XWING_PK_LEN),
+  recoveryPk: new Uint8Array(XWING_PK_LEN),
   sessionId: "sess-1",
   participantId: "p_0a1b2c3d",
   accepted: { textSha256: "", atMs: 1 },

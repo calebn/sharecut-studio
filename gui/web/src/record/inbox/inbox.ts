@@ -13,7 +13,6 @@ import { disclosureText } from "./receipt";
 import type { LinkRecord } from "./records";
 import {
   concatBytes,
-  isPinned,
   type PinnedLinkFragment,
   parseFragment,
   toHex,
@@ -110,8 +109,8 @@ export function createGuestInbox(deps: InboxDeps) {
     );
 
   /**
-   * A suite 2 link pins its keys; the broker holds them. Keys already fetched
-   * and checked for this link are reused, so a reload need not reach it.
+   * A link pins its keys; the broker holds them. Keys already fetched and
+   * checked for this link are reused, so a reload need not reach it.
    */
   const pinnedKeys = async (
     parsed: PinnedLinkFragment,
@@ -164,14 +163,12 @@ export function createGuestInbox(deps: InboxDeps) {
     /**
      * Remembers a link, refusing a key nothing can be wrapped to, and returns
      * what accepting it takes. Nothing is sent under it until it is accepted.
-     * A version 2 link's keys come from the broker and must match its pins.
+     * Its keys come from the broker and must match the link's pins.
      */
     async openLink(fragment: string): Promise<string> {
       const parsed = parseFragment(fragment);
       const { linkSecret } = parsed;
-      const { inboxPk, recoveryPk } = isPinned(parsed)
-        ? await pinnedKeys(parsed)
-        : parsed;
+      const { inboxPk, recoveryPk } = await pinnedKeys(parsed);
       const trial = deps.random(32);
       const info = new Uint8Array(0);
       await wrapContentKey(inboxPk, info, trial);

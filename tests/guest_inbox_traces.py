@@ -95,6 +95,7 @@ def _capability_json(cap: capability.InboxCapability) -> dict[str, object]:
         "max_bytes": cap.max_bytes,
         "inbox_key_id": cap.inbox_key_id.hex(),
         "recovery_key_id": cap.recovery_key_id.hex(),
+        "suite_id": int(cap.suite_id),
     }
 
 

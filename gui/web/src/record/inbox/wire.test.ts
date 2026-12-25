@@ -6,7 +6,7 @@ import {
   encodeHeader,
   FRAGMENT_LEN,
   fromHex,
-  HEADER_LEN,
+  HEADER_LEN_2,
   InboxFormatError,
   MAX_WAV_BYTES,
   parseFragment,
@@ -55,21 +55,35 @@ describe("inbox wire format", () => {
 
   it("round-trips the vector header byte for byte", () => {
     const raw = fromHex(vector().header_hex);
-    expect(raw).toHaveLength(HEADER_LEN);
+    expect(raw).toHaveLength(HEADER_LEN_2);
     expect(toHex(encodeHeader(parseHeader(raw)))).toBe(vector().header_hex);
   });
 
-  it("round-trips a link fragment", () => {
+  it("round-trips a link fragment and refuses version 1", () => {
     const fragment = {
       linkSecret: new Uint8Array(32).fill(7),
       capabilityId: new Uint8Array(16).fill(8),
-      inboxPk: new Uint8Array(32).fill(9),
-      recoveryPk: new Uint8Array(32).fill(10),
+      inboxPkSha256: new Uint8Array(32).fill(9),
+      recoveryPkSha256: new Uint8Array(32).fill(10),
     };
     const text = encodeFragment(fragment);
     expect(text).toHaveLength(151);
+    expect(text.startsWith("Ag")).toBe(true);
     expect(parseFragment(text)).toEqual(fragment);
     expect(FRAGMENT_LEN).toBe(113);
+    expect(codeOf(() => parseFragment(`AQ${text.slice(2)}`))).toBe(
+      "inbox_bad_fragment",
+    );
+  });
+
+  it("refuses a header of the removed suite 1", () => {
+    const raw = fromHex(vector().header_hex);
+    const suite1 = raw.slice();
+    suite1[5] = 1;
+    expect(codeOf(() => parseHeader(suite1))).toBe("inbox_unknown_suite");
+    expect(codeOf(() => parseHeader(raw.slice(0, 276)))).toBe(
+      "inbox_bad_header",
+    );
   });
 
   it("cuts a WAV the way the engine does", () => {

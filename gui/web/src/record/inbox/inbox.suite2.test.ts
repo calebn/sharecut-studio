@@ -1,50 +1,25 @@
-import { sha256 } from "@noble/hashes/sha2.js";
 import { describe, expect, it } from "vitest";
-import type { LinkKeys } from "../../test/inbox/fakeBroker";
-import { bytes, fixture } from "../../test/inbox/fixtures";
+import { bytes, vector } from "../../test/inbox/fixtures";
 import { unwrapContentKey } from "../../test/inbox/hostOpen";
-import { SESSION, seedKeeper } from "../../test/inbox/keeperRig";
-import { DISCLOSURE_SHA, LINK, type Rig } from "../../test/inbox/rig";
+import { seedKeeper } from "../../test/inbox/keeperRig";
+import {
+  DISCLOSURE_SHA,
+  fragmentOf,
+  LINK,
+  type Rig,
+} from "../../test/inbox/rig";
 import { calls, item, setupRigs } from "../../test/inbox/scenarios";
 import { InboxKeysUnavailableError, KEYS_DEADLINE_MS } from "./inbox";
-import { COPY_WAITING_PICKUP, HINT_STUCK } from "./receipt";
-import {
-  concatBytes,
-  encodeFragment,
-  SUITE_2,
-  toHex,
-  XWING_PK_LEN,
-} from "./wire";
+import { COPY_WAITING_PICKUP } from "./receipt";
+import { concatBytes, SUITE_2 } from "./wire";
 
-type Vector = {
-  public_keys_hex: string;
-  inputs: {
-    inbox_sk_hex: string;
-    recovery_sk_hex: string;
-    link_secret_hex: string;
-    capability_id_hex: string;
-  };
-};
-
-const v = fixture<Vector>("suite2_vector.json");
+const v = vector();
 const keys = bytes(v.public_keys_hex);
 
-/** A suite 2 link: the golden capability and secret under X-Wing keys. */
-const PQ: LinkKeys = {
-  capabilityId: bytes(v.inputs.capability_id_hex),
-  linkSecret: bytes(v.inputs.link_secret_hex),
-  inboxPk: keys.slice(0, XWING_PK_LEN),
-  recoveryPk: keys.slice(XWING_PK_LEN),
-  sessionId: SESSION,
-};
+/** The golden link: suite 2, the only suite, with its X-Wing keys pinned. */
+const PQ = LINK;
 
-const pinnedFragment = (link: LinkKeys = PQ) =>
-  encodeFragment({
-    linkSecret: link.linkSecret,
-    capabilityId: link.capabilityId,
-    inboxPkSha256: sha256(link.inboxPk),
-    recoveryPkSha256: sha256(link.recoveryPk),
-  });
+const pinnedFragment = () => fragmentOf(PQ);
 
 const rig = setupRigs();
 
@@ -85,6 +60,7 @@ describe("a suite 2 link", () => {
     const first = r.client();
     const key = await first.openLink(pinnedFragment());
     r.broker.offline = true;
+    r.broker.keysWhileOffline = false;
     const again = r.client();
     expect(await again.openLink(pinnedFragment())).toBe(key);
     expect(calls(r, "keys")).toBe(1);
@@ -110,6 +86,7 @@ describe("a suite 2 link", () => {
   it("stops at a broker that cannot hand over the keys", async () => {
     const r = pqRig();
     r.broker.offline = true;
+    r.broker.keysWhileOffline = false;
     const inbox = r.client();
     await expect(inbox.openLink(pinnedFragment())).rejects.toBeInstanceOf(
       InboxKeysUnavailableError,
@@ -117,30 +94,15 @@ describe("a suite 2 link", () => {
     expect(await inbox.store.links()).toEqual([]);
   });
 
-  it("never stages a suite 1 envelope under a suite 2 capability", async () => {
+  it("refuses a version 1 (suite 1) link and stores nothing", async () => {
     const r = pqRig();
-    await seedKeeper(r.sink);
     const inbox = r.client();
-    const downgraded: LinkKeys = {
-      ...PQ,
-      inboxPk: LINK.inboxPk,
-      recoveryPk: LINK.recoveryPk,
-    };
-    const key = await inbox.openLink(
-      encodeFragment({
-        linkSecret: downgraded.linkSecret,
-        capabilityId: downgraded.capabilityId,
-        inboxPk: downgraded.inboxPk,
-        recoveryPk: downgraded.recoveryPk,
-      }),
-    );
-    await inbox.acceptDisclosure(key, "Sam", DISCLOSURE_SHA);
-    await inbox.start();
-    await r.settle();
-    expect(calls(r, "intent")).toBeGreaterThan(0);
-    expect(r.broker.envelopes.size).toBe(0);
-    expect(item(inbox).receipt).toMatchObject({ hint: HINT_STUCK });
-    expect(toHex(sha256(LINK.inboxPk))).not.toBe(toHex(sha256(PQ.inboxPk)));
+    const version1 = `AQ${pinnedFragment().slice(2)}`;
+    await expect(inbox.openLink(version1)).rejects.toMatchObject({
+      code: "inbox_bad_fragment",
+    });
+    expect(calls(r, "keys")).toBe(0);
+    expect(await inbox.store.links()).toEqual([]);
   });
 });
 

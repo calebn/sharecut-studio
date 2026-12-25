@@ -1,8 +1,8 @@
 """Studio's inbox cipher: suite 2 only, HPKE with the X-Wing KEM wraps the content key and
 AES-256-GCM seals the content (#6557).
 
-Studio opens no suite 1 envelope: its keys are X-Wing keys, so a suite 1 header names a key id
-Studio never has and is never unwrapped. ``cryptography`` is imported where it is used, so the
+Suite 2 is the only suite: a header of any other suite id is refused before any unwrap, and
+Studio's keys are X-Wing keys. ``cryptography`` is imported where it is used, so the
 package imports on a host without it. On a host without it, or whose backend lacks ML-KEM, building
 the cipher or deriving a key raises ``HostSetupError`` (``inbox_no_xwing``).
 """

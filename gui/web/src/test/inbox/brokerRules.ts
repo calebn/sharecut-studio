@@ -16,7 +16,6 @@ import {
   partCiphertextLen,
   partCount,
   SALT_LEN,
-  SUITE_1,
   sealedManifestMaxLen,
   TAG_LEN,
   toHex,
@@ -83,9 +82,8 @@ export type InboxCapability = {
   max_bytes: number;
   inbox_key_id: string;
   recovery_key_id: string;
-  /** Absent means suite 1. A suite 2 capability also holds both public keys. */
-  suite_id?: number;
-  public_keys_hex?: string;
+  /** The one suite its headers may use: suite 2, the only suite. */
+  suite_id: number;
 };
 
 export type CapabilityState = {
@@ -345,11 +343,7 @@ function applyUploading(
 export function reservationFor(header: InboxHeader): number {
   const parts = partCount(header.wavByteLength);
   const ciphertext = header.wavByteLength - WAV_HEADER_LEN + TAG_LEN * parts;
-  return (
-    ciphertext +
-    headerLen(header.suiteId ?? SUITE_1) +
-    sealedManifestMaxLen(parts)
-  );
+  return ciphertext + headerLen(header.suiteId) + sealedManifestMaxLen(parts);
 }
 
 function revocationRefusal(
@@ -382,7 +376,7 @@ function scopeRefusal(
   header: InboxHeader,
   nowMs: number,
 ): Refusal | null {
-  if ((header.suiteId ?? SUITE_1) !== (cap.suite_id ?? SUITE_1)) {
+  if (header.suiteId !== cap.suite_id) {
     return refused("unknown_suite");
   }
   if (nowMs >= capState.notAfterMs) return refused("expired");
