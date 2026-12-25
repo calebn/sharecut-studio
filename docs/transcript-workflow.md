@@ -528,8 +528,8 @@ path: they run ASR even when a transcript exists (the ASR disk cache still count
 replace only the transcripts they produce, keeping other tracks and extra-source
 transcripts, and log a warning when they replace a `user_edited` one. While the host's
 `agent_review` is `required`, an assistant's `transcribe_track` or `pipeline_run` that would
-replace one is refused (`actor_not_permitted`). An assistant's `pipeline_run` also waits for the
-host's approval and then runs as a Studio job ([decision](share-tokens.md#decision-host-agent-edits-wait-for-the-host-by-default)).
+replace one is refused (`actor_not_permitted`). Either call otherwise waits for the host's
+approval and then runs as a Studio job ([decision](share-tokens.md#decision-host-agent-edits-wait-for-the-host-by-default)).
 
 Set context before transcribe when possible:
 
