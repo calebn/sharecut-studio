@@ -35,6 +35,7 @@ const BY_CODE: Readonly<Record<string, readonly [string, string?]>> = {
   pipeline_run_changed: [
     "The pipeline's steps changed since this was proposed.",
   ],
+  track_not_found: ["A track this run is for is no longer in the project."],
   project_busy: ["The project was busy."],
   approval_files_unreadable: [
     "A file the run needs could not be read.",
