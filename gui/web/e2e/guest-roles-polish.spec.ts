@@ -439,15 +439,15 @@ for (const [sizeName, size] of [
           await host!.goto("about:blank");
           await expect(PEOPLE(guest!)).toHaveCount(0);
           await afterFrames(guest!);
-          expect(await spokenSoFar(guest!)).not.toContain("Someone left");
+          expect(
+            (await spokenSoFar(guest!)).filter((text) => / left$/.test(text)),
+          ).toEqual([]);
           await dismissHint(guest!);
 
           await openHostShare(host!, projectPath);
           await expect(PEOPLE(guest!)).not.toHaveCount(0);
           await host!.goto("about:blank");
-          await expect
-            .poll(() => spokenSoFar(guest!))
-            .toContain("Someone left");
+          await expect.poll(() => spokenSoFar(guest!)).toContain("Host left");
         }
       },
     );

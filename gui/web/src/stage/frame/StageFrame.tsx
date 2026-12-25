@@ -6,6 +6,7 @@ import { useTimelineFocusRegion } from "../../hooks/useTimelineFocusRegion";
 import { useTwoFingerTap } from "../../hooks/useTwoFingerTap";
 import { PresenceGhostLayer } from "../../presence/PresenceGhostLayer";
 import { usePresenceCursorSource } from "../../presence/usePresenceCursorSource";
+import { RosterJoinAnnouncements } from "../../presence/useRosterJoinAnnouncements";
 import { useDawStore } from "../../state/dawStore";
 import { stageRoleOf } from "../../state/stageRoutes";
 import { AppHeader } from "../../system/AppHeader";
@@ -186,7 +187,12 @@ function StageFrameAdapter({
           ) : null
         }
         sheet={<SheetHost content={sheets} folded={shortFrame} />}
-        live={<StatusLive />}
+        live={
+          <>
+            <StatusLive />
+            <RosterJoinAnnouncements />
+          </>
+        }
         overlay={<PresenceGhostLayer rootRef={rootRef} />}
         bindings={{
           root: rootRef,

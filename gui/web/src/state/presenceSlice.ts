@@ -27,6 +27,9 @@ type PresenceSlice = Pick<
   | "sessionClients"
   | "sessionRosterVersion"
   | "setSessionClients"
+  | "sessionRosterLive"
+  | "setSessionRosterOffline"
+  | "followedLeftClientId"
   | "applyPresenceDelta"
   | "localClientId"
   | "setLocalClientId"
@@ -95,6 +98,8 @@ export function presenceProjectInitial() {
   return {
     sessionClients: EMPTY_ROSTER,
     sessionRosterVersion: 0,
+    sessionRosterLive: false,
+    followedLeftClientId: null as string | null,
     localClientId: null as string | null,
     followingClientId: null as string | null,
     followingName: null as string | null,
@@ -117,12 +122,14 @@ export const createPresenceSlice: StateCreator<
 > = (set, get) => ({
   ...presenceProjectInitial(),
   setSessionClients: (clients, rosterVersion) =>
-    set((s) =>
-      rosterPatch(
+    set((s) => ({
+      ...rosterPatch(
         rosterFromList(clients, s.sessionClients),
         rosterVersion ?? s.sessionRosterVersion,
       ),
-    ),
+      sessionRosterLive: true,
+    })),
+  setSessionRosterOffline: () => set({ sessionRosterLive: false }),
   applyPresenceDelta: (authorClientId, changes, rosterVersion) => {
     const s = get();
     const result = applyPresenceDeltaToRoster(
@@ -162,6 +169,7 @@ export const createPresenceSlice: StateCreator<
       followingClientId: clientId,
       followingName: name,
       followingSrName: srName,
+      followedLeftClientId: null,
     });
     get().announceStatus(toastCopy("presence.following", srName), {
       toast: false,
@@ -180,6 +188,7 @@ export const createPresenceSlice: StateCreator<
       followingSrName: null,
       playbackRate: effectiveChosen(get()),
       followDegraded: {},
+      followedLeftClientId: reason === "left" ? followingClientId : null,
     });
     const text =
       reason === "left"

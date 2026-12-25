@@ -319,6 +319,7 @@ export function useGuestSync(
         }
         sessionSnapshot = null;
         sessionResyncing = false;
+        useDawStore.getState().setSessionRosterOffline();
         wsOpenRef.current = false;
         sendRef.current = null;
         setWsReady(false);
