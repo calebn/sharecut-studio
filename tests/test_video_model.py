@@ -3,11 +3,13 @@ from __future__ import annotations
 import copy
 import json
 from pathlib import Path
+from typing import Any
 
 import jsonschema
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
+from pydantic.fields import FieldInfo
 from tests.video_fixtures import (
     apply_layout,
     audio_project,
@@ -221,6 +223,25 @@ def test_defaults_are_left_out_of_the_json() -> None:
         "clipping_regions",
         "clipping_truncated",
     }
+
+
+def test_saving_many_shots_asks_for_a_default_once_per_class(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked: list[str] = []
+    real = FieldInfo.get_default
+
+    def counted(field: FieldInfo, **options: Any) -> Any:
+        asked.append(str(field.annotation))
+        return real(field, **options)
+
+    monkeypatch.setattr(FieldInfo, "get_default", counted)
+    shots = [Shot(id=f"s{i}", start=i, end=i + 1, cam="cam_a") for i in range(200)]
+
+    dumped = Program(shots=shots).model_dump(mode="json")
+
+    assert len(dumped["shots"]) == 200
+    assert len(asked) < 200
 
 
 def test_a_populated_project_saves_and_loads_unchanged(tmp_path: Path) -> None:

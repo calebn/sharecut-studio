@@ -5,7 +5,7 @@ from bisect import bisect_right
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from fractions import Fraction
-from itertools import pairwise
+from itertools import islice, pairwise
 from typing import TYPE_CHECKING, Literal
 
 from podcast_mcp.models import Camera, CameraMedia, CameraSync, Clip, EpisodeProject, Shot
@@ -540,9 +540,12 @@ class CameraFrameMixin:
         shots = sorted(self._project.timeline.program.shots, key=lambda s: s.start)
         points.update(p for s in shots for p in (s.start, s.end) if start < p < end)
         out: list[PictureSpan] = []
+        ended = 0
         for lo, hi in pairwise(sorted(points)):
             mid = (lo + hi) / 2.0
-            current = _shot_at(shots, mid)
+            while ended < len(shots) and shots[ended].end - _EDGE <= mid:
+                ended += 1
+            current = _shot_at(islice(shots, ended, None), mid)
             picture = self._picture_at(mid, shots, current)
             also = tuple(current.also) if current and current.cam == picture.camera_id else ()
             piece = PictureSpan(lo, hi, picture.kind, picture.camera_id, also)

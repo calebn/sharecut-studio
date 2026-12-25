@@ -119,6 +119,7 @@ ISOLATED: dict[str, str] = {
 }
 
 SHARED: dict[str, str] = {
+    "podcast_mcp.models.video:_defaults": "Keyed by model class; a class's field defaults never change.",
     "podcast_mcp.services.media._video_render_captions:_timed_lines": (
         "Keyed by the whole caption script it splits."
     ),
