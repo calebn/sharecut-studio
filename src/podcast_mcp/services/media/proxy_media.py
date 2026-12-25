@@ -209,7 +209,6 @@ def upload_track_proxy_to_object_store(
 
 
 def _delete_host_objects(project: EpisodeProject, client: ObjectStoreClient, track_id: str) -> None:
-    """Delete the unmasked ``proxy/`` objects an earlier upload left in the bucket."""
     track = project.track_by_id(track_id)
     if track is None or track.proxy is None:
         return
@@ -255,7 +254,6 @@ def presigned_proxy_urls(
 def guest_bucket_urls(
     ws: ProjectWorkspace, plan: GuestPlan, *, expires_at: str | None = None
 ) -> Mapping[str, list[str]]:
-    """Bring the bucket up to ``plan`` and sign it, per track that uploads there."""
     from podcast_mcp.services.media.guest_proxy import sync_guest_objects
 
     urls: dict[str, list[str]] = {}

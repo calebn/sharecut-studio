@@ -27,7 +27,6 @@ export interface ProxyArtifactManifest {
   readonly chunk_count: number;
   readonly duration_sec: number;
   readonly urls: readonly string[];
-  /** Guest manifests name each chunk, so an edit refetches only the chunks it changed. */
   readonly chunk_hashes?: readonly string[];
 }
 

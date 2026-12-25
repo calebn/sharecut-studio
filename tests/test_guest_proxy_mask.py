@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import wave
 from pathlib import Path
 from typing import Any
@@ -231,3 +232,15 @@ def test_bucket_holds_only_current_guest_chunks(
     path = tmp_path / "bucket.mp3"
     path.write_bytes(bucket.objects[new_key])
     assert _rms(_pcm(path), a, b) < 20
+
+
+def test_snapshot_paused_before_chunks_were_masked_is_refused(world: AlignedShareWorld) -> None:
+    res = world.client.post(
+        f"/api/shares/{world.tokens['viewer']}/pause",
+        json={"path": str(world.path), "paused": True},
+    )
+    assert res.status_code == 200, res.text
+    (meta,) = load_project(world.path).artifacts_dir().glob("review/paused/*/meta.json")
+    meta.write_text(json.dumps({**json.loads(meta.read_text()), "format": 1}))
+    res = world.client.get(_api(world, "viewer", "daw/proxy/manifest"))
+    assert res.status_code == 409, res.text
