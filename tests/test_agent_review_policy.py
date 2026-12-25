@@ -615,6 +615,30 @@ def test_an_item_held_at_required_still_replays_after_the_file_flips_to_off(
     assert held_items(svc) == []
 
 
+def test_a_held_type_this_build_does_not_know_stays_pending_and_keeps_the_click(
+    cell: Callable[[AgentReview], DocumentSyncService],
+) -> None:
+    svc = cell("required")
+    known = hold(svc, "SetEnvelope")
+    with write_grant(WriteGrantKind.DISPATCHER):
+        unknown = EditService(svc.ws).propose_command(
+            command_type="CommandFromANewerBuild",
+            payload={},
+            proposed_command_id="stored-newer",
+            summary="Held CommandFromANewerBuild",
+            overrides_audio_checks=False,
+            span=None,
+            track_ids=[],
+            author=AGENT,
+        )
+    result = host(svc, "ApproveEdits", ids=[unknown.id, known])
+    assert [(h["id"], h["code"]) for h in result["held"]] == [
+        (unknown.id, "document_command_unknown")
+    ]
+    assert result["approved_ids"] == [known]
+    assert [e.id for e in held_items(svc)] == [unknown.id]
+
+
 def test_replay_is_pinned_to_required_for_a_type_that_was_never_holdable(
     cell: Callable[[AgentReview], DocumentSyncService],
 ) -> None:
