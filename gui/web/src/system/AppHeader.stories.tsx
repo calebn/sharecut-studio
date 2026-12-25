@@ -64,6 +64,7 @@ function Header(
       title="Episode 14 - The long way round"
       save={{ state: "saved" }}
       people={people}
+      stage={active}
       stages={
         withStages
           ? {

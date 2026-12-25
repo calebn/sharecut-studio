@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 import type { ThemePreference } from "../hooks/useTheme";
+import type { StageId } from "../types/stage";
 import {
   Avatar,
   BrandSymbol,
@@ -41,11 +42,14 @@ import { useRem } from "./useRem";
 import { useStageLabelFit } from "./useStageLabelFit";
 import { VerbButton } from "./VerbButton";
 import { type NewVersionUpdate, VersionLine } from "./VersionLine";
+import { stageLabel } from "./verbs";
 
 export type HeaderPerson = { name: string; colorIndex?: number };
 
 export type AppHeaderProps = HistoryButtonsProps & {
   title: string;
+  /** The open stage, named ahead of the title in the hidden h1. */
+  stage?: StageId;
   /** Omitted when there is nothing to say yet, or for a guest: no light is better than a wrong one. */
   save?: SaveIndicatorProps;
   /** Omitted when the header has no Stage bar (Record guests). */
@@ -509,6 +513,7 @@ function useNarrowHeader(host: RefObject<HTMLElement | null>): {
  */
 export function AppHeader({
   title,
+  stage,
   save,
   stages,
   people = [],
@@ -594,7 +599,9 @@ export function AppHeader({
       className="sys-app-header-host"
       aria-busy={loading || undefined}
     >
-      <h1 className="sr-only">{title}</h1>
+      <h1 className="sr-only">
+        {stage ? `${stageLabel(stage)} - ${title}` : title}
+      </h1>
       <div
         className="sys-app-header"
         data-player-history={historyInPlayer || undefined}

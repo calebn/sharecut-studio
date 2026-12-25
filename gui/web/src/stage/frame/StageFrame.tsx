@@ -149,6 +149,7 @@ function StageFrameAdapter({
         header={
           <AppHeader
             {...headerProps}
+            stage={stage}
             undoHint={undoHint}
             historyInPlayer={Boolean(playerHistory)}
             stages={
