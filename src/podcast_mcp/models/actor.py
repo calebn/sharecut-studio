@@ -114,7 +114,6 @@ def peek_actor() -> Actor | None:
 
 
 def agent_is_held(project: EpisodeProject) -> bool:
-    """Whether this call is an assistant's in an episode whose host reviews its work first."""
     return isinstance(peek_actor(), HostAgent) and project.meta.agent_review == "required"
 
 
