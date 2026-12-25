@@ -1444,11 +1444,10 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
 
 ## Cross-browser compatibility matrix
 
-Enforced by `gui/web/e2e-compat/video-studio-compat.spec.ts`,
-`gui/web/e2e-compat/video-guest-compat.spec.ts`, and
+Enforced by the `gui/web/e2e-compat/video-*-compat.spec.ts` files and
 [testing-ci.md § Browser acceptance matrix](testing-ci.md#browser-acceptance-matrix):
 
-- **Chromium:** Tested and passing (`video-studio-compat.spec.ts`, `video-guest-compat.spec.ts`, and `expectPageAxeClean`).
+- **Chromium:** Tested and passing (with `expectPageAxeClean`).
 - **WebKit:** Tested and passing on the same compat matrix.
 - **Firefox:** Untested (not run in `playwright.compat.config.ts`).
 
