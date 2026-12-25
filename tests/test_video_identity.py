@@ -6,6 +6,7 @@ import hashlib
 import resource
 import time
 import tracemalloc
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -281,34 +282,35 @@ def test_relink_collision_disambiguation_duplicates_and_missing(tmp_path: Path) 
     assert disambiguated[0].matched_path == f_real.resolve()
     assert disambiguated[0].verified_by == "sha256"
 
-    ambig_no_sha = relink_by_quick_fp(
-        [
-            RelinkTarget(
-                media_id="m_no_sha", quick_fp=fp.digest, size_bytes=size, window_bytes=window
-            )
-        ],
-        [dir_a],
+    unhashed = RelinkTarget(
+        media_id="m_no_sha",
+        quick_fp=fp.digest,
+        size_bytes=size,
+        original_name="cam.mp4",
+        window_bytes=window,
     )
-    assert ambig_no_sha[0].status == "ambiguous"
-    assert ambig_no_sha[0].matched_path is None
+    (different,) = relink_by_quick_fp([unhashed], [dir_a])
+    assert (different.status, different.matched_path) == ("ambiguous", None)
+    assert different.reason == (
+        "cam.mp4 could be any of these different files: dir_a/clip1.mp4, dir_a/clip2.mp4. "
+        "Search a folder that holds only the right one."
+    )
 
-    f_dup = dir_b / "clip1_copy.mp4"
-    f_dup.write_bytes(base)
-    ambig_dups = relink_by_quick_fp(
-        [
-            RelinkTarget(
-                media_id="m_dups",
-                quick_fp=fp.digest,
-                size_bytes=size,
-                sha256=real_sha,
-                window_bytes=window,
-            )
-        ],
-        [dir_a, dir_b],
-    )
-    assert ambig_dups[0].status == "ambiguous"
-    assert ambig_dups[0].verified_by == "sha256"
-    assert len(ambig_dups[0].candidates) == 2
+    # Any of the same copies will do: first the one with the old name, then the one least deep.
+    deep = dir_a / "deeper"
+    deep.mkdir()
+    for copy in (dir_b / "aaa.mp4", deep / "aa.mp4"):
+        copy.write_bytes(base)
+    hashed = replace(unhashed, sha256=real_sha)
+    (copied,) = relink_by_quick_fp([hashed], [dir_a, dir_b])
+    assert (copied.status, copied.verified_by) == ("matched", "sha256")
+    assert copied.matched_path == f_real.resolve()
+    named = deep / "cam.mp4"
+    named.write_bytes(base)
+    assert relink_by_quick_fp([hashed], [dir_a, dir_b])[0].matched_path == named.resolve()
+    (same,) = relink_by_quick_fp([unhashed], [deep])
+    assert (same.status, same.verified_by) == ("matched", "quick_fp")
+    assert same.matched_path == named.resolve()
 
     wrong_sha = relink_by_quick_fp(
         [
@@ -335,7 +337,6 @@ def test_relink_collision_disambiguation_duplicates_and_missing(tmp_path: Path) 
             )
         ],
         [f_real],
-        verify_unique_sha256=True,
     )
     assert strict_unique[0].status == "missing"
 

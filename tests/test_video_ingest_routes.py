@@ -392,7 +392,7 @@ def test_full_import_list_relink_and_sync_lifecycle(
 # --- error status mapping, scrubbing, and edge cases -------------------------------------------
 
 
-def test_relink_missing_and_ambiguous_and_disk_space_and_codec_errors(
+def test_relink_missing_and_copies_and_disk_space_and_codec_errors(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("PODCAST_VIDEO", "1")
@@ -430,7 +430,7 @@ def test_relink_missing_and_ambiguous_and_disk_space_and_codec_errors(
     assert raw_resp.status_code == 400
     assert raw_resp.headers["X-Sharecut-Error-Code"] == "unsupported_codec"
 
-    # Import clip cleanly so we can test relink 404 & 409.
+    # Import clip cleanly so we can test relink.
     ok_imp = client.post(
         "/api/video/cameras/import",
         json={
@@ -452,17 +452,16 @@ def test_relink_missing_and_ambiguous_and_disk_space_and_codec_errors(
     assert missing.headers["X-Sharecut-Error-Code"] == "relink_missing"
     assert str(tmp_path) not in missing.text
 
-    # Two identical copies in search folder -> 409 relink_ambiguous.
+    # Two identical copies in the search folder: either is the file.
     dup_dir = tmp_path / "dup_search"
     _make_video_file(dup_dir, "copy_a.mov", b"unique-video-payload-9999")
     _make_video_file(dup_dir, "copy_b.mov", b"unique-video-payload-9999")
-    ambiguous = client.post(
+    copied = client.post(
         "/api/video/cameras/cam1/relink",
         json={"media_id": "cam1_m1", "search_roots": [str(dup_dir)]},
     )
-    assert ambiguous.status_code == 409
-    assert ambiguous.headers["X-Sharecut-Error-Code"] == "relink_ambiguous"
-    assert str(tmp_path) not in ambiguous.text
+    assert copied.status_code == 200
+    assert Path(copied.json()["path"]).name == "copy_a.mov"
 
 
 def test_sync_validation_errors_and_empty_camera_media(

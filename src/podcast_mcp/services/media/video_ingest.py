@@ -579,7 +579,7 @@ def relink_camera_media(
         sha256=stored.sha256,
         original_name=Path(source.path).name,
     )
-    (match,) = relink_by_quick_fp([target], roots, verify_unique_sha256=stored.sha256 is not None)
+    (match,) = relink_by_quick_fp([target], roots)
     if match.status != "matched" or match.matched_path is None:
         raise _refuse(match.reason, f"relink_{match.status}")
     found = _verified_match(match.matched_path, roots, stored)

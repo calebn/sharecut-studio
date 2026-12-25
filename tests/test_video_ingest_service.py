@@ -912,9 +912,6 @@ def test_relink_refuses_unknown_ids_roots_and_unmatched_files(tmp_path: Path) ->
     plain = _fake_file(tmp_path / "plain", "file.txt")
     link_root = tmp_path / "linked"
     link_root.symlink_to(empty)
-    twin = tmp_path / "twins"
-    _fake_file(twin / "a", "x.mp4", b"V" * 4096)
-    _fake_file(twin / "b", "y.mp4", b"V" * 4096)
     bad_media: dict[str, Any] = {"camera_id": "cam1", "media_id": "nope", "search_roots": [empty]}
     bad_roots: Any = str(empty)
     cases: list[tuple[str, dict[str, Any]]] = [
@@ -941,7 +938,6 @@ def test_relink_refuses_unknown_ids_roots_and_unmatched_files(tmp_path: Path) ->
             {"camera_id": "cam1", "media_id": "cam1_m1", "search_roots": [empty / ".." / "empty"]},
         ),
         ("relink_missing", {"camera_id": "cam1", "media_id": "cam1_m1", "search_roots": [empty]}),
-        ("relink_ambiguous", {"camera_id": "cam1", "media_id": "cam1_m1", "search_roots": [twin]}),
     ]
     for code, kwargs in cases:
         with pytest.raises(CodedValueError) as refusal:
