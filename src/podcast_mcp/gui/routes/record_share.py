@@ -173,14 +173,16 @@ def _parse_record_role(raw: object) -> RecordRole | None:
     return None
 
 
-def _guest_frame(text: str) -> tuple[Any, int]:
+def _guest_frame(text: str, *, joined: bool = True) -> tuple[Any, int]:
     """The parsed frame and its size in UTF-8 bytes. ``ValueError`` when it is malformed or over
-    the limit for its kind: only a ``Record`` frame's ``Signal`` or ``Live`` may pass the plain
-    guest limit."""
-    if len(text) > RECORD_GUEST_FRAME_MAX_BYTES:  # every character is at least a byte
+    the limit for its kind: only a joined socket's ``Record`` frame's ``Signal`` or ``Live`` may
+    pass the plain guest limit. Before Join every frame is refused unparsed past that limit, as
+    nothing but a Join is taken then."""
+    most = RECORD_GUEST_FRAME_MAX_BYTES if joined else GUEST_FRAME_MAX_BYTES
+    if len(text) > most:  # every character is at least a byte
         raise ValueError("frame too large")
     size = len(text) if text.isascii() else len(text.encode("utf-8"))
-    if size > RECORD_GUEST_FRAME_MAX_BYTES:
+    if size > most:
         raise ValueError("frame too large")
     try:
         msg = json.loads(text)
@@ -400,7 +402,7 @@ async def record_ws(
                 await guard.close_invalid("participant removed or share revoked")
                 break
             try:
-                msg, frame_bytes = _guest_frame(text)
+                msg, frame_bytes = _guest_frame(text, joined=attachment.joined)
             except ValueError:
                 if guard.note_malformed():
                     await guard.close(4400, "too many malformed frames")

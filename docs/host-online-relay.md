@@ -1766,10 +1766,12 @@ clients reconnect and recover their application state. Generic relay streams
 never receive a fabricated document resync frame.
 
 A shared tunnel backlog closes that tunnel with `1013`. Every guest using it
-then reconnects through the existing host-online flow. Guests' own frames may
-fill only half of it (128 frames, 16 MiB by default): a guest frame past that
-half closes only that guest's socket with `1013` `tunnel busy`, and the tunnel
-and every other guest stay up. The backlog counts a frame as its JSON, where a
+then reconnects through the existing host-online flow. A guest's frame is taken
+only while the whole backlog, every kind of frame counted, is under half its
+limits (128 frames, 16 MiB by default): a guest frame past that closes only that
+guest's socket with `1013` `tunnel busy`, and the tunnel and every other guest
+stay up. The guest whose frame arrives then is closed, which need not be the one
+that filled it. The backlog counts a frame as its JSON, where a
 control character a guest sends takes six bytes. A full individual guest
 queue closes that guest without blocking another guest's output. A replacement
 tunnel retires the old connection and releases its queues. Late advertisements
