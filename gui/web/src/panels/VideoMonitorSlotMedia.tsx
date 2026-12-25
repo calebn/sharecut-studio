@@ -1,14 +1,12 @@
 import {
   type ComponentProps,
   type CSSProperties,
-  type SyntheticEvent,
   useCallback,
-  useEffect,
   useMemo,
-  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
+import { useUpcomingVideo } from "../hooks/useUpcomingVideo";
 import { withSessionTokenQuery } from "../sessionAuth";
 import { useDawStore } from "../state/dawStore";
 import type { FitMode, NormalizedUvRect } from "../video/compositorLayout";
@@ -22,16 +20,9 @@ import {
   resolveSlotLayersAt,
   slotFileTime,
 } from "../video/monitorSlotMedia";
-import { pictureRate, pictureRuns, pictureSec } from "../video/pictureClock";
-import {
-  createUpcomingVideoReader,
-  emptySlotBuffers,
-  markSlotBufferArrived,
-  planSlotBuffers,
-  shownSlotBuffer,
-  type UpcomingVideo,
-} from "../video/slotBuffers";
-import { attachVideoElementClockSync } from "./videoElementSync";
+import { pictureSec } from "../video/pictureClock";
+import { createUpcomingVideoReader } from "../video/slotBuffers";
+import { BufferedVideo } from "./BufferedVideo";
 
 export type VideoMonitorSlotMediaProps = {
   readonly surface?: MonitorSlotMediaSurface;
@@ -57,7 +48,12 @@ function noopSubscribe(): () => void {
 
 function layersKey({ video, still }: MonitorSlotLayers): string {
   return JSON.stringify([
-    video && [video.url, video.segmentStartSec, video.segmentEndSec],
+    video && [
+      video.url,
+      video.segmentStartSec,
+      video.segmentEndSec,
+      video.place,
+    ],
     still && [still.url, still.ptsMs],
   ]);
 }
@@ -96,37 +92,6 @@ function useSlotLayers(
   useSyncExternalStore(subscribe, readKey, readKey);
   return resolve();
 }
-
-/** What plays next, while the show runs. */
-function useUpcomingVideo(
-  entry: MonitorSlotMediaInput | undefined,
-  failed: FailedMedia,
-): UpcomingVideo | null {
-  const read = useMemo(
-    () =>
-      createUpcomingVideoReader(entry, [...failed.stills, ...failed.videos]),
-    [entry, failed],
-  );
-  const get = () => {
-    const transport = useDawStore.getState();
-    return pictureRuns(transport)
-      ? read(pictureSec(), pictureRate(transport))
-      : null;
-  };
-  return useSyncExternalStore(
-    entry ? useDawStore.subscribe : noopSubscribe,
-    get,
-    get,
-  );
-}
-
-/** `HTMLMediaElement.readyState` */
-const HAS_LENGTH = 1;
-const HAS_FRAME = 2;
-const SAME_FRAME_SEC = 0.01;
-
-/** How long the last frame may stand in for one that does not come. */
-const HOLD_MS = 1000;
 
 /** The playback file under a still stays in sight until the still can take its place. */
 function StillImage({
@@ -170,10 +135,6 @@ export function VideoMonitorSlotMedia({
   sourceUv,
   reloadEpoch = 0,
 }: VideoMonitorSlotMediaProps) {
-  const videoRefs = useRef<[HTMLVideoElement | null, HTMLVideoElement | null]>([
-    null,
-    null,
-  ]);
   const [failed, setFailed] = useState<FailedMedia>(NOTHING_FAILED);
   const failedNow = failed.epoch === reloadEpoch ? failed : NOTHING_FAILED;
   const { stills, videos } = failedNow;
@@ -200,22 +161,17 @@ export function VideoMonitorSlotMedia({
   const video = loads(layers.video) ? layers.video : null;
   const still = loads(layers.still) ? layers.still : null;
   const upcoming = useUpcomingVideo(
-    explicitSurface ? undefined : entry,
-    failedNow,
+    useMemo(
+      () =>
+        entry && !explicitSurface
+          ? createUpcomingVideoReader(entry, [
+              ...failedNow.stills,
+              ...failedNow.videos,
+            ])
+          : null,
+      [entry, explicitSurface, failedNow],
+    ),
   );
-  const [lastBuffers, setBuffers] = useState(() =>
-    emptySlotBuffers(reloadEpoch),
-  );
-  const buffers = planSlotBuffers(lastBuffers, {
-    epoch: reloadEpoch,
-    video,
-    upcoming: upcoming?.surface ?? null,
-    failedUrls,
-  });
-  if (buffers !== lastBuffers) setBuffers(buffers);
-  const { playing } = buffers;
-  const shown = shownSlotBuffer(buffers);
-  const videoUrl = video?.url ?? null;
   const segmentStartSec = video?.segmentStartSec ?? 0;
   const segmentEndSec = video?.segmentEndSec ?? 0;
 
@@ -233,80 +189,18 @@ export function VideoMonitorSlotMedia({
     },
     [segmentEndSec, segmentStartSec, surfaceFp, timeline],
   );
+  const clock = useMemo(
+    () => ({ segmentStartSec, segmentEndSec, fps, fileTimeAt }),
+    [fileTimeAt, fps, segmentEndSec, segmentStartSec],
+  );
 
-  /** The one that plays has its frame. */
-  const arrive = (url: string) => {
-    if (buffers.arrived) return;
-    setBuffers((last) => markSlotBufferArrived(last, url));
+  const videoArrived = () => {
     if (videos.length === 0) return;
     // A file that this one stands in for stays out, and so does a still.
     const best = layersNow(entry, []).video;
     if (best && videos.includes(best.url)) return;
     clearFailures("videos");
   };
-  const latestArrive = useRef(arrive);
-  useEffect(() => {
-    latestArrive.current = arrive;
-  });
-
-  useEffect(() => {
-    const element = videoRefs.current[playing];
-    if (!element || !videoUrl) {
-      return undefined;
-    }
-    const leave = attachVideoElementClockSync(element, {
-      segmentStartSec,
-      segmentEndSec,
-      fps,
-      fileTimeAt,
-    });
-    // One that was ready is where it should be, or the clock has just sent it there.
-    if (element.readyState >= HAS_FRAME && !element.seeking) {
-      latestArrive.current(videoUrl);
-    }
-    return leave;
-  }, [
-    fileTimeAt,
-    fps,
-    playing,
-    reloadEpoch,
-    segmentEndSec,
-    segmentStartSec,
-    videoUrl,
-  ]);
-
-  // The next piece stands at the frame it comes in with, also where it was used before.
-  const upcomingUrl = upcoming?.surface.url;
-  const upcomingSec = upcoming?.startSec ?? 0;
-  // Not the one whose last frame is still on screen.
-  const upcomingIndex = buffers.items.findIndex(
-    (item, index) =>
-      index !== playing && index !== shown && item?.surface.url === upcomingUrl,
-  );
-  const sendUpcoming = useCallback(() => {
-    const element = videoRefs.current[upcomingIndex];
-    if (
-      element &&
-      element.readyState >= HAS_LENGTH &&
-      Math.abs(element.currentTime - upcomingSec) > SAME_FRAME_SEC
-    ) {
-      element.currentTime = upcomingSec;
-    }
-  }, [upcomingIndex, upcomingSec]);
-  useEffect(() => {
-    if (upcomingUrl !== undefined) sendUpcoming();
-  }, [sendUpcoming, upcomingUrl]);
-
-  // Some browsers say nothing of a first frame before they play.
-  const waitingUrl = shown === playing ? null : videoUrl;
-  useEffect(() => {
-    if (waitingUrl === null) return undefined;
-    const timer = window.setTimeout(
-      () => setBuffers((last) => markSlotBufferArrived(last, waitingUrl)),
-      HOLD_MS,
-    );
-    return () => window.clearTimeout(timer);
-  }, [waitingUrl]);
 
   const framingVars = monitorSlotMediaFramingVars(framing, sourceUv);
   const drawn = {
@@ -318,40 +212,16 @@ export function VideoMonitorSlotMedia({
 
   return (
     <>
-      {buffers.items.map((item, index) => {
-        if (!item) return null;
-        const { url } = item.surface;
-        const isPlaying = index === playing;
-        const hasFrame = ({
-          currentTarget,
-        }: SyntheticEvent<HTMLVideoElement>) => {
-          if (isPlaying && !currentTarget.seeking) arrive(url);
-        };
-        return (
-          <video
-            // Each keeps its place, because a video that moves starts over.
-            key={[reloadEpoch, index, item.element].join("-")}
-            ref={(element) => {
-              videoRefs.current[index === 0 ? 0 : 1] = element;
-            }}
-            {...drawn}
-            src={withSessionTokenQuery(url)}
-            data-media-kind="video"
-            data-pending={index !== shown || undefined}
-            muted
-            playsInline
-            preload={index === upcomingIndex ? "auto" : "metadata"}
-            aria-hidden="true"
-            tabIndex={-1}
-            onLoadedMetadata={
-              index === upcomingIndex ? sendUpcoming : undefined
-            }
-            onSeeked={hasFrame}
-            onLoadedData={hasFrame}
-            onError={() => addFailure("videos", url)}
-          />
-        );
-      })}
+      <BufferedVideo
+        {...drawn}
+        video={video}
+        upcoming={upcoming}
+        clock={clock}
+        reloadEpoch={reloadEpoch}
+        srcOf={withSessionTokenQuery}
+        onArrive={videoArrived}
+        onFail={(url) => addFailure("videos", url)}
+      />
       {still && (
         <StillImage
           key={`still-${reloadEpoch}`}

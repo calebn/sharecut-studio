@@ -1176,7 +1176,10 @@ paused frame or the export.
 
 A playback file covers ten seconds. While the show plays, the one it comes to in the next
 three seconds, past the end of this one, past a cut or in the camera's next recording, loads out of sight and stands at the
-frame it comes in with (`video/slotBuffers.ts`, #6035). After a jump the last frame stays, for
+frame it comes in with (`video/slotBuffers.ts` and `panels/BufferedVideo.tsx`, #6035). A cut inside
+the same ten seconds counts as another piece too, so the same file stands ready at the moment after
+it. A step of up to 0.1 s is drift or rounding, not a cut. Where cuts are too close
+together for that, the video that plays seeks at the cut. After a jump the last frame stays, for
 up to a second, until there is a new one. So a camera's picture does not go blank from one
 file to the next. It still can after a jump to another recording, or where the next one has
 not loaded in time.

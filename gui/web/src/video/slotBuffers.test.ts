@@ -3,6 +3,8 @@ import type { MonitorVideoSurface } from "./monitorSlotMedia";
 import {
   emptySlotBuffers,
   markSlotBufferArrived,
+  markSlotBufferFailed,
+  markSlotBufferReady,
   planSlotBuffers,
   type SlotBuffers,
   shownSlotBuffer,
@@ -21,8 +23,8 @@ const plan = (
   last: SlotBuffers,
   video: MonitorVideoSurface | null,
   upcoming: MonitorVideoSurface | null = null,
-  { epoch = 0, failedUrls = [] as string[] } = {},
-) => planSlotBuffers(last, { epoch, video, upcoming, failedUrls });
+  { epoch = 0 } = {},
+) => planSlotBuffers(last, { epoch, video, upcoming });
 const urls = ({ items }: SlotBuffers) =>
   items.map((item) => item?.surface.url ?? null);
 const shown = (buffers: SlotBuffers) =>
@@ -93,8 +95,7 @@ describe("the two videos of a slot", () => {
   });
 
   it("gives a file that failed an element of its own when it is tried again", () => {
-    const failedUrls = ["a"];
-    const smaller = plan(loadedA, B, null, { failedUrls });
+    const smaller = plan(markSlotBufferFailed(loadedA, 0, "a"), B);
     expect([urls(smaller), shown(smaller)]).toEqual([["a", "b"], "a"]);
     // The same update can clear the failure and say that the smaller file is there.
     const again = plan(markSlotBufferArrived(smaller, "b"), A);
@@ -104,8 +105,26 @@ describe("the two videos of a slot", () => {
   });
 
   it("does so behind a hole in the picture too", () => {
-    const failed = plan(plan(loadedA, A, B), A, null, { failedUrls: ["b"] });
+    const failed = markSlotBufferFailed(plan(loadedA, A, B), 1, "b");
     expect(plan(failed, null, B).items[1]).toMatchObject({ element: 1 });
+  });
+
+  it("plays a jump in one file from the one that waits there, else seeks", () => {
+    const at = (showSec: number, fileSec: number) => ({
+      ...A,
+      place: { showSec, fileSec, rate: 1 },
+    });
+    const [before, after] = [at(0, 0), at(5, 8)];
+    const playing = markSlotBufferArrived(plan(EMPTY, before), "a");
+    const both = plan(playing, before, after);
+    expect(urls(both)).toEqual(["a", "a"]);
+    expect(plan(both, after).playing).toBe(0);
+    const ready = markSlotBufferReady(both, after);
+    expect(plan(ready, after).playing).toBe(1);
+    // Drift moves the file by a frame or two, and the one that plays evens that out.
+    const drifted = plan(playing, before, at(5, 5.06));
+    expect(urls(drifted)).toEqual(["a", null]);
+    expect(plan(drifted, at(5, 5.06)).playing).toBe(0);
   });
 
   it("keeps only the next piece where the show has no picture", () => {
