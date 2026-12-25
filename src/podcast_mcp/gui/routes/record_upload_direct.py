@@ -119,8 +119,8 @@ async def post_record_upload_presign(
             body.part_seq,
             body.sha256,
         )
-        # A removed guest's audio is only checked on the relay path.
-        if removal_cut() is not None or is_direct_loopback(request):
+        only_relay_checks_cut = removal_cut() is not None
+        if only_relay_checks_cut or is_direct_loopback(request):
             return RecordUploadPresignResponse(mode="relay")
         client = _resolve_store_client()
         if client is None:
