@@ -645,7 +645,9 @@ describe("GuestRoomApp offers a copy of unsent video on the covers", () => {
     });
 
     expect(
-      await screen.findByRole("button", { name: "Save a copy of take 1, part 1" }),
+      await screen.findByRole("button", {
+        name: "Save a copy of take 1, part 1",
+      }),
     ).toBeInTheDocument();
     expect(page()).toContain(
       "Saved to project. We couldn't check whether all your video was sent.",
