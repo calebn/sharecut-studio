@@ -7,7 +7,6 @@ Every mutation routes through ``services.document_sync.submit_system_mutation``
 
 from __future__ import annotations
 
-import itertools
 import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
@@ -19,10 +18,10 @@ from podcast_mcp.edits.program_direct import (
     direct_full,
     duration_of,
     locks,
-    next_shot_number,
     redirect_after_edit,
     switch_count,
 )
+from podcast_mcp.edits.program_remap import new_shot_ids
 from podcast_mcp.engines.camera_frame import CameraSpan, camera_syncs
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import Director, EpisodeProject, Shot
@@ -310,18 +309,14 @@ def _splice_shot(
     shots: Sequence[Shot], span: tuple[float, float], cam: str, also: tuple[str, ...], reason: str
 ) -> tuple[list[Shot], str]:
     lo, hi = span
-    numbers = itertools.count(next_shot_number(shots))
-
-    def alloc_id() -> str:
-        return f"shot-{next(numbers):04d}"
-
-    pin_id = alloc_id()
+    ids = new_shot_ids(shots)
+    pin_id = next(ids)
     out: list[Shot] = []
     for sh in sorted(shots, key=lambda s: (s.start, s.end)):
         if sh.end <= lo or sh.start >= hi:
             out.append(sh)
         elif sh.start < lo - _EPS and sh.end > hi + _EPS:
-            rid = alloc_id()
+            rid = next(ids)
             out.extend(
                 (sh.model_copy(update={"end": lo}), sh.model_copy(update={"id": rid, "start": hi}))
             )

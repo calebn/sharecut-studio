@@ -42,7 +42,7 @@ from podcast_mcp.edits.cut_application import (
     apply_trim,
 )
 from podcast_mcp.edits.program_direct import ShotReason, direct_full, locks
-from podcast_mcp.edits.program_remap import remap_project_program_for_replace
+from podcast_mcp.edits.program_remap import _SLIVER, remap_project_program_for_replace
 from podcast_mcp.edits.ripple import RippleRemoval, TrackExtent, plan_trim
 from podcast_mcp.edits.timeline_ops import insert_gap, move_segment, split_clips_at
 from podcast_mcp.engines.camera_frame import CameraFrame, CameraSpan, Hole
@@ -92,6 +92,7 @@ MAX_ONSETS_PER_SEQUENCE = 120
 HOLE_LENGTHS = (0.3, HOLD_PROBE_SEC, 0.5, GAP_PROBE_SEC, 0.8, 2.0, 5.0)
 CUT_LENGTHS = (0.2, HOLD_PROBE_SEC, 0.5, GAP_PROBE_SEC, 0.8, 1.5, 3.0, 6.0)
 GEOMETRY_EPS = 1e-6
+MOVE_SPLITS = 3
 FLOORS_PER_SEQUENCE = {
     "heard": 25.0,
     "muted": 4.0,
@@ -309,6 +310,20 @@ def expected_overlays(
     return expected
 
 
+def assert_shots_moved(
+    before: dict[str, tuple[float, float, str, str]],
+    after: dict[str, tuple[float, float, str, str]],
+) -> None:
+    """A move splits a shot at each end of the part and where it lands, and loses no picture."""
+    assert len(set(after) - set(before)) <= MOVE_SPLITS
+    for shown in {shot[2:] for shot in (*before.values(), *after.values())}:
+        was, now = (
+            sum(end - start for start, end, *rest in shots.values() if tuple(rest) == shown)
+            for shots in (before, after)
+        )
+        assert abs(now - was) <= MOVE_SPLITS * _SLIVER + GEOMETRY_EPS, (shown, was, now)
+
+
 def assert_program_after(
     before: dict[str, tuple[float, float, str, str]],
     overlays_before: dict[str, tuple[float, float]],
@@ -324,9 +339,12 @@ def assert_program_after(
         counts["overlay_cases"] += len(expected)
     after = program_shots(project)
     assert not project_invariant_violations(project)
-    assert set(after) <= set(before)
-    for shot_id, (_, _, cam, source) in after.items():
-        assert before[shot_id][2:] == (cam, source)
+    if op.kind == "move":
+        assert_shots_moved(before, after)
+    else:
+        assert set(after) <= set(before)
+    for shot_id in set(after) & set(before):
+        assert before[shot_id][2:] == after[shot_id][2:]
     if op.kind in PROGRAM_UNCHANGED_OPS or applied.refused:
         assert after == before
     if op.kind == "insert":

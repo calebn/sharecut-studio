@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import itertools
-import re
 from collections.abc import Iterator, Sequence
 from typing import Literal
 
+from podcast_mcp.edits.program_remap import new_shot_ids
 from podcast_mcp.engines.camera_frame import CONTINUITY_TOL_SEC, PAD_SOURCE_PREFIXES, CameraSpan
 from podcast_mcp.engines.session_timeline import SessionTimeline, SourceSpanMapper
 from podcast_mcp.engines.utterance_runs import recording_span_mapper, transcript_word_runs
@@ -51,7 +51,6 @@ ENGINE_REASON: dict[str, ShotReason] = {
 }
 _STORED_REASON: dict[str, str] = {code: literal for literal, code in ENGINE_REASON.items()}
 _KEPT = "k:"
-_SHOT_NUMBER = re.compile(r"shot-(\d+)")
 _EPS = 1e-6
 
 
@@ -224,15 +223,10 @@ def _engine_shots(
     return out
 
 
-def next_shot_number(shots: Sequence[Shot]) -> int:
-    found = (_SHOT_NUMBER.fullmatch(s.id) for s in shots)
-    return 1 + max((int(m.group(1)) for m in found if m), default=0)
-
-
 def write_plan(project: EpisodeProject, plan: Sequence[DirectorShot], known: set[str]) -> None:
     program = project.timeline.program
     stored = {s.id: s for s in program.shots if _KEPT + s.id in known}
-    number = next_shot_number(program.shots)
+    ids = new_shot_ids(program.shots)
     shots = [s for s in program.shots if s.id not in stored]
     grid = {round(t, 6): t for s in stored.values() for t in (s.start, s.end)}
     kept = {sh.shot_id.removeprefix(_KEPT) for sh in plan if sh.shot_id.startswith(_KEPT)}
@@ -253,14 +247,13 @@ def write_plan(project: EpisodeProject, plan: Sequence[DirectorShot], known: set
             continue
         shots.append(
             Shot(
-                id=f"shot-{number:04d}",
+                id=next(ids),
                 start=start,
                 end=end,
                 cam=sh.camera_id,
                 reason=reason,
             )
         )
-        number += 1
     shots.sort(key=lambda s: (s.start, s.end))
     if shots != program.shots:
         program.shots = shots

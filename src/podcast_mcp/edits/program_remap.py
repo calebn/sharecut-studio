@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+import itertools
+import re
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -11,6 +13,10 @@ from podcast_mcp.models import EpisodeProject, Overlay, Program, Shot
 
 _EPS = 1e-9
 _FRAME = 0.02
+#: The lead-in of a shot (``DirectorParams.lead_in_sec``) and a frame.
+_SLIVER = 0.17
+
+_SHOT_NUMBER = re.compile(r"shot-(\d+)")
 
 _Timed = TypeVar("_Timed", Shot, Overlay)
 _Place = tuple[float, float | None] | None
@@ -213,3 +219,108 @@ def put_overlays_back(project: EpisodeProject, taken: list[Overlay], offset: flo
     overlays = [*there, *(m.model_copy(update={"z": m.z + up}) for m in moved)]
     overlays.sort(key=lambda o: (o.z, o.start, o.end, o.id))
     project.timeline.program = program.model_copy(update={"overlays": overlays})
+
+
+def new_shot_ids(shots: Sequence[Shot]) -> Iterator[str]:
+    """Ids that none of *shots* has."""
+    found = (_SHOT_NUMBER.fullmatch(s.id) for s in shots)
+    first = 1 + max((int(m.group(1)) for m in found if m), default=0)
+    return (f"shot-{number:04d}" for number in itertools.count(first))
+
+
+@dataclass(frozen=True)
+class TakenShots:
+    """The camera shots of a part of the timeline, before it moves."""
+
+    start: float
+    end: float
+    shots: list[Shot]
+    #: Of the shots that the move splits, the ids that have the beginning and the end.
+    heads: set[str]
+    tails: set[str]
+
+
+def take_shots_within(project: EpisodeProject, start: float, end: float) -> TakenShots:
+    """The camera shots of ``[start, end)``, cut off at its ends, before a move.
+
+    What a shot has outside stays under its own id, so a part of it gets a new one. The cut of
+    the move takes the originals out.
+    """
+    program = project.timeline.program
+    ids = new_shot_ids(program.shots)
+    taken = TakenShots(start, end, [], set(), set())
+    for shot in program.shots:
+        first, last = max(start, shot.start), min(end, shot.end)
+        if last <= first + _EPS:
+            continue
+        begins, ends = first - shot.start <= _EPS, shot.end - last <= _EPS
+        part = shot.model_copy(update={"start": first, "end": last})
+        if not (begins and ends):
+            part = part.model_copy(update={"id": next(ids)})
+        if begins and not ends:
+            taken.heads.add(part.id)
+            taken.tails.add(shot.id)
+        elif ends and not begins:
+            taken.tails.add(part.id)
+            taken.heads.add(shot.id)
+        taken.shots.append(part)
+    return taken
+
+
+def _open(shots: list[Shot], start: float, end: float, moved: TakenShots) -> list[Shot]:
+    """*shots* with nothing in ``[start, end)``; one across it becomes two."""
+    ids = new_shot_ids([*shots, *moved.shots])
+    out = []
+    for shot in shots:
+        if shot.end <= start + _EPS or shot.start >= end - _EPS:
+            out.append(shot)
+            continue
+        before, after = start - shot.start > _EPS, shot.end - end > _EPS
+        if before:
+            out.append(shot.model_copy(update={"end": start}))
+        if after:
+            tail = shot.model_copy(update={"start": end, "id": next(ids) if before else shot.id})
+            out.append(tail)
+            moved.tails.add(tail.id)
+        # The insert of the move stretches a shot that ends at its place; it is whole again here.
+        if before and after:
+            moved.heads.add(shot.id)
+    return out
+
+
+def _without_slivers(shots: list[Shot], heads: set[str], tails: set[str]) -> list[Shot]:
+    """*shots* where the bit that a split left of one belongs to the shot beside it.
+
+    A move goes by the words, and a shot begins a little before its speaker's first one.
+    """
+    out: list[Shot] = []
+    early: float | None = None
+    for index, shot in enumerate(shots):
+        if early is not None:
+            shot = shot.model_copy(update={"start": early})
+            early = None
+        follows = index + 1 < len(shots) and shots[index + 1].start - shot.end <= _EPS
+        if shot.end - shot.start > _SLIVER:
+            out.append(shot)
+        elif shot.id in heads and out and shot.start - out[-1].end <= _EPS:
+            out[-1] = out[-1].model_copy(update={"end": shot.end})
+        elif shot.id in tails and follows:
+            early = shot.start
+        else:
+            out.append(shot)
+    return out
+
+
+def put_shots_back(project: EpisodeProject, taken: TakenShots, offset: float) -> None:
+    """Add what :func:`take_shots_within` took, ``offset`` later, in place of what is there."""
+    program = project.timeline.program
+    if not program.shots and not taken.shots:
+        return
+    moved = [
+        s.model_copy(update={"start": max(0.0, s.start + offset), "end": s.end + offset})
+        for s in taken.shots
+    ]
+    there = _open(program.shots, max(0.0, taken.start + offset), taken.end + offset, taken)
+    shots = sorted([*there, *moved], key=lambda s: (s.start, s.end))
+    shots = _without_slivers(shots, taken.heads, taken.tails)
+    project.timeline.program = program.model_copy(update={"shots": shots})
