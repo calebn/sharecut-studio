@@ -470,6 +470,8 @@ with axe before the collected results are asserted.
 | a marker the arrows leave and come back to shows its tip | `gui/web/e2e-compat/tooltip.spec.ts` | Core flow | Pass | Pass | Not run |
 | content moving under a still pointer opens nothing and takes an open tip with it | `gui/web/e2e-compat/tooltip.spec.ts` | Core flow | Pass | Pass | Not run |
 | a drag across a marker opens nothing | `gui/web/e2e-compat/tooltip.spec.ts` | Core flow | Pass | Pass | Not run |
+| a hover tip stays when Tab then lands on its control | `gui/web/e2e-compat/tooltip.spec.ts` | Core flow | Pass | Pass | Not run |
+| Tab out of the View popover shows the eye's tip | `gui/web/e2e-compat/tooltip.spec.ts` | Core flow | Pass | Pass | Not run |
 | one Escape closes the focus tip and still reaches the dialog | `gui/web/e2e-compat/tooltip.spec.ts` | Core flow | Pass | Pass | Not run |
 | the tip of a 450-word cut stays inside the window | `gui/web/e2e-compat/tooltip.spec.ts` | CSS / layout | Pass | Pass | Not run |
 | a tap and a 600 ms hold open nothing | `gui/web/e2e-compat/tooltip.spec.ts` | CSS / layout | Pass | Pass | Not run |
