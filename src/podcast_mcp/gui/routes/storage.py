@@ -183,6 +183,7 @@ def project_storage_mode(body: ModeBody, request: Request) -> dict[str, bool]:
             byo_profile=body.byo_profile,
             apply=True,
         )
+    _jobs(request).auto_copy.look_now()
     return {"applied": result["applied"], "changed": result["changed"]}
 
 
@@ -227,6 +228,7 @@ def save_bucket(body: BucketBody, request: Request, response: Response) -> dict[
             ),
             replace=body.replace,
         )
+    _jobs(request).auto_copy.look_now()
     return {"name": body.name, "has_key": True}
 
 

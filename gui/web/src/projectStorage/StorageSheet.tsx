@@ -178,7 +178,7 @@ function WhereSection({
       />
       <ModeRow
         label={BUCKET_LABEL}
-        help={`New originals are copied to ${(inBucket && status.byo_profile) || bucket || "your bucket"} automatically. They stay here until you free up space.`}
+        help={`Originals are copied to ${(inBucket && status.byo_profile) || bucket || "your bucket"} automatically. They stay here until you free up space.`}
         checked={inBucket || connecting}
         disabled={frozen || noneToUse}
         describedBy={blocked || noneToUse ? reasonId : undefined}
