@@ -259,6 +259,39 @@ test.describe("desktop 1280x800", () => {
     await page.mouse.up();
   });
 
+  test("a hover tip stays when Tab then lands on its control", async ({
+    page,
+  }) => {
+    await open(page);
+    const opening = marker(page, "Opening");
+    await opening.focus();
+    await page.keyboard.press("Shift+Tab");
+    await hover(page, opening);
+    await page.clock.runFor(500);
+    await expect(tooltip(page)).toContainText("Opening");
+
+    await page.keyboard.press("Tab");
+    await expect(opening).toBeFocused();
+    await page.mouse.move(AWAY.x, AWAY.y);
+    await page.clock.runFor(1000);
+    await expect(tooltip(page)).toContainText("Opening");
+    await opening.blur();
+    await expect(tooltip(page)).toHaveCount(0);
+  });
+
+  test("Tab out of the View popover shows the eye's tip", async ({ page }) => {
+    await openProject(page, projectPath);
+    await goToStage(page, "edit");
+    const eye = page.getByRole("button", { name: "View options" });
+    await eye.click();
+    const popover = page.getByRole("dialog", { name: "View options" });
+    await expect(popover.getByRole("button").first()).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(popover).toBeHidden();
+    await expect(eye).toBeFocused();
+    await expect(tooltip(page)).toContainText("View options");
+  });
+
   test("one Escape closes the focus tip and still reaches the dialog", async ({
     page,
   }) => {
