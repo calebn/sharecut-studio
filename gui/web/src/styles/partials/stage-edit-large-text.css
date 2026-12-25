@@ -8,14 +8,16 @@
   .edit-workspace[data-text="large"]
     .track-column-row
     > .sys-track[data-form="default"] {
-    padding-inline: var(--space-1) 0;
+    padding-inline: 0;
   }
 
   .edit-workspace[data-text="large"]
     .track-column-row
     > .sys-track[data-form="default"]
     .sys-track-main {
-    gap: var(--space-1);
+    gap: var(--space-0);
+    padding-inline: var(--space-0);
+    outline-offset: calc(-1 * var(--focus-ring-width));
   }
 
   .edit-workspace[data-text="large"]

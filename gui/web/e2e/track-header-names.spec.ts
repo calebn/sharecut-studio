@@ -874,6 +874,56 @@ test.describe("laptop 1280x800, 200 percent text", () => {
   });
 });
 
+for (const viewport of [
+  { width: 1280, height: 800 },
+  { width: 820, height: 1180 },
+  { width: 844, height: 390 },
+]) {
+  const size = `${viewport.width}x${viewport.height}`;
+  test.describe(`${size}, 200 percent text, keyboard focus`, () => {
+    test.use({ viewport });
+
+    test("the focus ring shows on all four sides, clear of the avatar and name", async ({
+      page,
+    }) => {
+      await open(page);
+      await setRootFontSize(page, 32);
+      const button = longButton(page);
+      await focusByTab(page, button);
+      const ring = await button.evaluate((el) => {
+        const style = getComputedStyle(el);
+        return {
+          style: style.outlineStyle,
+          width: Number.parseFloat(style.outlineWidth),
+          offset: Number.parseFloat(style.outlineOffset),
+        };
+      });
+      expect(ring.style).toBe("solid");
+      expect(ring.width).toBeGreaterThan(0);
+      const main = await box(button);
+      const grown = (by: number): Box => ({
+        x: main.x - by,
+        y: main.y - by,
+        width: main.width + 2 * by,
+        height: main.height + 2 * by,
+      });
+      const within = (inner: Box, outer: Box) => {
+        expect(inner.x).toBeGreaterThanOrEqual(outer.x - 0.5);
+        expect(inner.y).toBeGreaterThanOrEqual(outer.y - 0.5);
+        expect(right(inner)).toBeLessThanOrEqual(right(outer) + 0.5);
+        expect(bottom(inner)).toBeLessThanOrEqual(bottom(outer) + 0.5);
+      };
+      within(grown(ring.offset + ring.width), await box(row(button)));
+      const clear = grown(Math.min(ring.offset, 0));
+      within(await box(button.locator(".sys-track-avatar")), clear);
+      within(await box(nameOf(button)), clear);
+      expect(right(await box(nameOf(button)))).toBeLessThanOrEqual(
+        right(await box(headerOf(button))) + 0.5,
+      );
+    });
+  });
+}
+
 async function expectTwoRows(page: Page, nameWidth = 119) {
   const button = longButton(page);
   const header = await box(headerOf(button));
