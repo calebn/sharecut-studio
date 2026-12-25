@@ -58,8 +58,15 @@ async function withUnsupportedSyncWriter(context: BrowserContext) {
       postMessage() {}
       terminate() {}
     }
+    const RealWorker = window.Worker;
     Object.defineProperty(window, "Worker", {
-      value: UnsupportedWriter,
+      value: new Proxy(RealWorker, {
+        construct(target, args: ConstructorParameters<typeof Worker>) {
+          return args[1]?.name === "sharecut-keeper-writer"
+            ? new UnsupportedWriter()
+            : Reflect.construct(target, args);
+        },
+      }),
       configurable: true,
     });
   });
