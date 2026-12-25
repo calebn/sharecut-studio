@@ -379,13 +379,13 @@ def _replay_held(
             {"id": item.id, "label": proposal.summary, "reason": reason, "code": code}
         )
 
-    if verdict("host_agent", proposal.command_type) is not Verdict.HOLD:
-        stays(
-            f"{proposal.command_type} is not a command the host holds for agents",
-            "command_not_held",
-        )
-        return
     try:
+        if verdict("host_agent", proposal.command_type) is not Verdict.HOLD:
+            stays(
+                f"{proposal.command_type} is not a command the host holds for agents",
+                "command_not_held",
+            )
+            return
         payload = dict(validate_payload(proposal.command_type, proposal.payload))
     except (CodedValueError, ValidationError) as exc:
         stays(str(exc), getattr(exc, "code", "invalid_payload"))
