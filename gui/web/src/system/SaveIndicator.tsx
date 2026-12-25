@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { HostCause } from "../state/hostReach";
 import { STORAGE_LIGHT, type StorageCause } from "../state/storageHealth";
-import { tip } from "../ui/tip";
+import { tipUnless } from "../ui/tip";
 import { SavePopover } from "./SavePopover";
 import { SystemIcon } from "./SystemIcon";
 
@@ -113,6 +113,11 @@ function Glyph({ state }: { state: SaveIndicatorProps["state"] }) {
         <SystemIcon name="cloud-off" size={16} className="sys-tone-warning" />
       );
   }
+}
+
+function wordsSayName({ state, waiting }: SaveIndicatorProps): boolean {
+  if (state === "failed" || state === "unkept") return true;
+  return (state === "away" || state === "unreachable") && !waiting;
 }
 
 function Words({ props, name }: { props: SaveIndicatorProps; name: string }) {
@@ -254,7 +259,7 @@ export function SaveIndicator(props: SaveIndicatorProps) {
             triggerRef.current?.focus({ preventScroll: true });
             setOpen(true);
           }}
-          {...tip({ text: name, drawnOnly: true })}
+          {...tipUnless(name, wordsSayName(props) ? name : undefined)}
         >
           <Glyph state={state} />
           <Words props={props} name={name} />
