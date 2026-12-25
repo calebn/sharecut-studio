@@ -174,7 +174,10 @@ export function VideoCopies({
       ? "sent"
       : (pressed.get(copy.key)?.outcome ?? "idle");
   const unsent = rows.filter((copy) => !SPENT.has(outcomeOf(copy))).length;
-  const heading = `Video not sent yet (${String(unsent)} ${unsent === 1 ? "part" : "parts"})`;
+  const heading =
+    unsent === 0
+      ? "Video parts"
+      : `Video not sent yet (${String(unsent)} ${unsent === 1 ? "part" : "parts"})`;
   const saidRow = rows.find((copy) => copy.key === said);
 
   const body = (
