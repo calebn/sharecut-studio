@@ -7,7 +7,7 @@ import hmac
 import math
 import re
 from collections.abc import Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from statistics import median
 from typing import Any, Literal
 
@@ -15,6 +15,9 @@ from podcast_mcp.util.coded_error import CodedValueError
 
 DEFAULT_SEGMENT_DURATION_SEC: float = 300.0
 CONTINUITY_GAP_EPSILON_SEC: float = 1e-3
+SEGMENT_OVERLAP_MAX_SEC: float = 0.25
+"""How far a segment may run into the next one: browsers give the last frame a guessed length,
+up to a frame at the few pictures a second of a webcam in the dark."""
 
 _CTRL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 _SHA256_HEX_RE = re.compile(r"\A[0-9a-fA-F]{64}\Z")
@@ -394,7 +397,10 @@ def build_take_continuity_plan(
     expected_segment_count: int | None = None,
     gap_epsilon_sec: float = CONTINUITY_GAP_EPSILON_SEC,
 ) -> TakeContinuityPlan:
-    """Resolve ordered multi-rung timeline continuity across landed camera segments."""
+    """Resolve ordered multi-rung timeline continuity across landed camera segments.
+
+    A segment that runs a little into the next one ends where that one starts.
+    """
     if not _is_seq(landed) or len(landed) == 0:
         raise _invalid("landed must be a non-empty sequence of SegmentLandingPlan")
     expected = _expected_count(expected_segment_count)
@@ -414,9 +420,11 @@ def build_take_continuity_plan(
             gap_before, is_transition = 0.0, False
         else:
             prev = spans[-1]
-            if start < prev.timeline_end_sec - eps:
-                raise _conflict(f"segment {m.segment_index} overlaps segment {prev.segment_index}")
             raw_gap = start - prev.timeline_end_sec
+            if -raw_gap > max(eps, SEGMENT_OVERLAP_MAX_SEC) or start <= prev.timeline_start_sec:
+                raise _conflict(f"segment {m.segment_index} overlaps segment {prev.segment_index}")
+            if raw_gap < 0:
+                spans[-1] = replace(prev, timeline_end_sec=start)
             gap_before = 0.0 if raw_gap <= eps else raw_gap
             is_transition = (m.rung_id, m.width, m.height) != (
                 prev.rung_id,
