@@ -563,17 +563,16 @@ def test_a_late_segment_lands_where_it_was_recorded(send: _Send) -> None:
     assert ava.timeline_start - bea_clip.timeline_start == pytest.approx(1.0, abs=0.01)
 
 
-def test_a_partial_send_counts_as_saving_then_stalled(send: _Send) -> None:
+def test_a_partial_upload_is_stalled_at_once_while_the_send_is_open(send: _Send) -> None:
     now = _now()
     _guest_consent(send.svc, send.other_pid, name="Bea", accepted=False, seq=4)
     _host_cmd(send.svc, "Start", now=now - 3_100)
     assert send.post(_pcm(200), parts=2).status_code == 200
     _host_cmd(send.svc, "Stop", now=now - 2_000)
     send.remove(now - 100)
-    fresh = unsaved_takes(send.ws.project)
-    assert (fresh.saving, fresh.stalled) == (1, 0)
-    late = unsaved_takes(send.ws.project, now_wall_ms=now + 11 * 60 * 1000)
-    assert (late.saving, late.stalled) == (0, 1)
+    assert send.status().json()["removed_send"]["takes"]
+    unsaved = unsaved_takes(send.ws.project)
+    assert (unsaved.saving, unsaved.stalled) == (0, 1)
 
 
 def test_video_stays_refused_while_the_audio_send_is_open(

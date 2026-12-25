@@ -545,8 +545,7 @@ flowchart TD
    sidecar crash that never sent Leave still pauses on the next host Join.
    Reminting a new room while REC/PAUSED is refused until the take is Stopped.
    An unfinished upload counts as saving until 10 minutes pass after the guest's latest
-   trusted Stop, saved chunk or rejoin. For a removed guest the same 10 minutes
-   also run from the removal.
+   trusted Stop, saved chunk or rejoin, unless the guest was removed.
    The host sees you disconnect after your last room tab closes. Closing one
    guest tab leaves another tab joined as the same guest connected.
    If the host removes a guest, that guest's live room connection closes and

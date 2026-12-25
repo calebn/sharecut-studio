@@ -343,9 +343,9 @@ gets the full window from the later trusted time of Stop, a rejoin, or that pers
 chunk, even when that chunk arrived before Stop. This partial-upload rule applies to the host's recording
 too. After the window it is stalled: reported ("N recordings never
 finished uploading and cannot be saved") but it no longer blocks. A partial upload of a
-guest the host removed gets the same window while they may still send that take
-([Removed guests](#removed-guests-6521)), with the removal as one more time stamp, and is
-stalled at once otherwise. A removed guest with no upload row at all is not
+guest the host removed is stalled at once, although the server still accepts their earlier audio
+([Removed guests](#removed-guests-6521)), because no shipped page sends it yet. A removed guest
+with no upload row at all is not
 known and is not reported. Timestamps more than a minute in
 the future are not trusted (that upload falls back to the Stop time, or reads as stalled),
 so a skewed clock cannot keep a take "saving".

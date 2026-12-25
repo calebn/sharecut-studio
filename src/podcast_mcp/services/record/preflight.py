@@ -17,7 +17,6 @@ from podcast_mcp.services.record.state import (
     RecordSnapshot,
     TakeState,
     owed_segments,
-    removed_send_limits,
 )
 from podcast_mcp.services.record.upload import RecordUploadService
 
@@ -40,8 +39,8 @@ class Unsaved:
     ``takes``: every take with something unsaved. ``landable``: takes with a finished
     recording a land can save. ``saving``: takes with an upload still within the grace
     window. ``stalled``: recordings that never finished (a partial upload gone quiet,
-    a partial upload from a removed guest who may no longer send, or nothing arriving after the
-    grace window); a land cannot save them. ``closed``: the room's staged session was already accepted or skipped,
+    a removed guest's partial upload, or nothing arriving after the grace window); a land
+    cannot save them. ``closed``: the room's staged session was already accepted or skipped,
     so landing refuses its newer takes (set only while something is landable or saving).
     """
 
@@ -112,15 +111,9 @@ def unsaved_takes(project: EpisodeProject, *, now_wall_ms: int | None = None) ->
                 now,
                 last_part_ms.get(pid),
                 person.connected_wall_ms if person else None,
-                person.removed_wall_ms if person else None,
                 take.stopped_wall_ms,
             )
-            cut_off = (
-                person is not None
-                and person.removed
-                and index not in removed_send_limits(snap, pid, now_wall_ms=now)
-            )
-            if cut_off or quiet is None or quiet > UPLOAD_GRACE_MS:
+            if (person is not None and person.removed) or quiet is None or quiet > UPLOAD_GRACE_MS:
                 stalled.add((index, pid, segment))
             else:
                 saving.add(index)
