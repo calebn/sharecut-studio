@@ -27,11 +27,3 @@ b9b714106ce3e0a42778584837fbf64dde587a51:gui/web/src/edit/clipBleedSession.test.
 5a86d66674cf36b4c16d005ccddce4de647eba02:tests/test_transcript_replace_preview_wire.py:generic-api-key:84
 a5196409e638910e42d2e5d77cfcb085b8418881:tests/test_transcript_replace_preview_wire.py:generic-api-key:372
 9439c6ab49f40e4f6b1ead4e973cdc4cb5761bd3:tests/test_diagnostics.py:generic-api-key:182
-
-# Guest inbox suite 1 test vectors, derived from public seed strings by scripts/export_guest_inbox_fixtures.py (suite since removed).
-06909ce2b5109029d30069daec54d7c1d8ce94e5:tests/fixtures/guest_inbox/suite1_vector.json:generic-api-key:22
-06909ce2b5109029d30069daec54d7c1d8ce94e5:tests/fixtures/guest_inbox/suite1_vector.json:generic-api-key:30
-06909ce2b5109029d30069daec54d7c1d8ce94e5:tests/fixtures/guest_inbox/receipts.json:generic-api-key:3
-
-# Guest inbox protocol vector on claude/project-thread-cp4tuz: the public golden link secret that .gitleaks.toml already allowlists on other paths.
-7698f0db23e1360ef29e928cebf55e1349ed9315:tests/fixtures/guest_inbox/http_protocol.json:generic-api-key:6
