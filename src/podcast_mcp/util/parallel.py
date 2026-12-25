@@ -9,6 +9,7 @@ from typing import TypeVar
 
 from podcast_mcp.util.batch_scope import BatchState, carried, snapshot
 from podcast_mcp.util.hardware import available_ram_bytes, cpu_budget
+from podcast_mcp.util.heap import return_large_frees_to_os
 from podcast_mcp.util.process import current_niceness, low_priority
 from podcast_mcp.util.workspace_admission import borrow_workspace_operations
 
@@ -83,13 +84,17 @@ def ram_bounded_workers(items: int, bytes_per_worker: int) -> int:
     """Threads for ``items`` analyses that each hold ``bytes_per_worker`` while they run.
 
     At most 4, the CPU budget, the item count, and what 70% of the RAM free now holds.
-    1 (serial) when the platform will not say how much is free.
+    1 (serial) when the platform will not say how much is free. Before more than one, the
+    allocator is told to give freed buffers back (``return_large_frees_to_os``).
     """
     free = available_ram_bytes()
     if free is None:
         return 1
     by_memory = int(free * SPARE_RAM_FRACTION) // max(1, bytes_per_worker)
-    return max(1, min(_MAX_RAM_BOUNDED_WORKERS, cpu_budget(), items, by_memory))
+    workers = max(1, min(_MAX_RAM_BOUNDED_WORKERS, cpu_budget(), items, by_memory))
+    if workers > 1:
+        return_large_frees_to_os()
+    return workers
 
 
 def run_parallel(
