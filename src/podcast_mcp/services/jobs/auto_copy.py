@@ -4,7 +4,8 @@ It looks at the project Studio serves. A run is due when an original starts wait
 project's bucket: the project is opened, gains a file (a landed take, an import), is switched to a
 bucket, or gets its bucket connected. One flag says another run is due, so nothing queues. It is
 never a reason to refuse a person: a start that needs the episode waits, and a person's action that
-needs the copy stopped takes over through ``yielding``.
+needs the copy stopped takes over through ``yielding``. Only a person's Stop (``person_stop``)
+drops a due run.
 """
 
 from __future__ import annotations
@@ -71,7 +72,11 @@ class AutoCopy:
         job = self.job
         if job is None or job.status in LIVE_JOB_STATUSES:
             return
-        if (job.result or {}).get("stopped_for_recording") and job.project_path == self._project:
+        if (
+            (job.result or {}).get("stopped_for_recording")
+            and not job.stopped_by_person
+            and job.project_path == self._project
+        ):
             self._due = True
         self.job = None
 
@@ -111,6 +116,17 @@ class AutoCopy:
             log.warning("automatic copy could not start: %s", type(exc).__name__)
         self._due = False
 
+    def person_stop(self, job: Job) -> Job | None:
+        """A person's Stop of a copy. What already waits is stopped too; only something new
+        starts another."""
+        with self._lock:
+            job.stopped_by_person = True
+            stopped = self._jobs.interrupt(job.id)
+            if job.project_path == self._project:
+                self._look(Path(job.project_path))  # a file the next tick has not seen yet
+                self._due = False
+            return stopped
+
     @contextmanager
     def yielding(self, project_path: Path | None = None) -> Iterator[None]:
         """Stop the automatic copy (of ``project_path``, or any) for as long as the caller acts."""
@@ -122,10 +138,11 @@ class AutoCopy:
                 and job.status in LIVE_JOB_STATUSES
                 and scope in (None, job.project_path)
             ):
-                self._jobs.cancel(job.id)
+                self._jobs.interrupt(job.id)
                 with contextlib.suppress(TimeoutError):
                     self._jobs.wait(job, timeout=YIELD_WAIT_SEC)
-                self._due = self._due or job.project_path == self._project
+                if job.project_path == self._project and not job.stopped_by_person:
+                    self._due = True
             yield
 
     @contextlib.asynccontextmanager

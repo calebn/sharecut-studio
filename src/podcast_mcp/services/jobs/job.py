@@ -388,6 +388,7 @@ class Job:
     skip_steps: list[str] = field(default_factory=list)
     config: dict[str, Any] | None = None
     cancel_requested: bool = False
+    stopped_by_person: bool = False
     download: dict[str, Any] | None = None
     failure: dict[str, Any] | None = None
     error_code: str | None = None
@@ -510,6 +511,11 @@ class Job:
     def automatic(self) -> bool:
         """A copy Studio started by itself, which nobody is waiting on."""
         return bool((self.config or {}).get("automatic"))
+
+    @property
+    def copies_originals(self) -> bool:
+        """A run that sends originals to the bucket, not one that only checks them."""
+        return self.kind == "storage_sync" and not (self.config or {}).get("verify_only")
 
     def cancelled_message(self) -> str:
         if self.kind == "storage_sync" and (self.config or {}).get("verify_only"):

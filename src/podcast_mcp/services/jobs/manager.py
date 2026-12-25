@@ -422,7 +422,8 @@ class JobManager(StorageJobStarts):
             job.message = "Cancel requested…"
         return job
 
-    def cancel(self, job_id: str | None = None) -> Job | None:
+    def interrupt(self, job_id: str | None = None) -> Job | None:
+        """Cancel a job without touching what the automatic copy still has to send."""
         with self._catalog._lock:
             job = self._catalog.slot_job_by_id_locked(job_id) or self._catalog._job
             return self._cancel_slot(job, job_id)

@@ -43,11 +43,21 @@ export type StorageOutcome = {
 
 type State = {
   runs: ReadonlyMap<string, StorageRun>;
+  /** How the last copy or check ended. */
   outcomes: ReadonlyMap<string, StorageOutcome>;
+  /** How the last Free up space or Get originals back ended. */
+  spaceOutcomes: ReadonlyMap<string, StorageOutcome>;
   finished: number;
 };
 
-let state: State = { runs: new Map(), outcomes: new Map(), finished: 0 };
+const emptyState = (): State => ({
+  runs: new Map(),
+  outcomes: new Map(),
+  spaceOutcomes: new Map(),
+  finished: 0,
+});
+
+let state = emptyState();
 const listeners = new Set<() => void>();
 const watched = new Set<string>();
 const toasts = new Map<string, number>();
@@ -242,12 +252,33 @@ export function watchStorage(projectPath: string): () => void {
   return () => {
     watched.delete(projectPath);
     // The next opening reads the project afresh; an old ending would contradict it.
-    if (state.outcomes.has(projectPath)) {
-      update({ outcomes: withEntry(state.outcomes, projectPath, null) });
+    if (
+      state.outcomes.has(projectPath) ||
+      state.spaceOutcomes.has(projectPath)
+    ) {
+      update(withoutOutcomes(projectPath));
     }
     const run = state.runs.get(projectPath);
     if (run && !run.automatic) showRunning(run);
   };
+}
+
+function withoutOutcomes(projectPath: string) {
+  return {
+    outcomes: withEntry(state.outcomes, projectPath, null),
+    spaceOutcomes: withEntry(state.spaceOutcomes, projectPath, null),
+  };
+}
+
+/** Each kind of ending has its own line in the sheet. */
+function withOutcome(
+  projectPath: string,
+  kind: StorageJobKind,
+  outcome: StorageOutcome | null,
+): Partial<State> {
+  return kind === "storage_sync"
+    ? { outcomes: withEntry(state.outcomes, projectPath, outcome) }
+    : { spaceOutcomes: withEntry(state.spaceOutcomes, projectPath, outcome) };
 }
 
 function say(projectPath: string, outcome: StorageOutcome): void {
@@ -305,7 +336,7 @@ function finish(run: StorageRun, job: PipelineJobSnapshot | null): void {
       : storageOutcome(run, job);
   update({
     runs: withEntry(state.runs, run.projectPath, null),
-    outcomes: withEntry(state.outcomes, run.projectPath, outcome),
+    ...withOutcome(run.projectPath, run.kind, outcome),
     finished: state.finished + 1,
   });
   if (outcome) say(run.projectPath, outcome);
@@ -314,7 +345,7 @@ function finish(run: StorageRun, job: PipelineJobSnapshot | null): void {
 /** A later copy went through, so an earlier copy's failure no longer holds. */
 function dropCopyFailure(projectPath: string): void {
   const last = state.outcomes.get(projectPath);
-  if (last?.kind === "storage_sync" && (last.failed || last.partial)) {
+  if (last && (last.failed || last.partial)) {
     update({ outcomes: withEntry(state.outcomes, projectPath, null) });
   }
 }
@@ -391,7 +422,10 @@ export function followStorageRun(
   };
   update({
     runs: withEntry(state.runs, projectPath, run),
-    outcomes: withEntry(state.outcomes, projectPath, null),
+    // An automatic copy replaces only a copy's ending, never what the person asked for.
+    ...(automatic
+      ? withOutcome(projectPath, "storage_sync", null)
+      : withoutOutcomes(projectPath)),
   });
   // The sheet and the toast say how it ended, so the activity chip adds no line of its own.
   useDawStore.getState().expectJobResult(jobId);
@@ -419,5 +453,5 @@ export function followStorageRun(
 export function resetStorageRunsForTests(): void {
   watched.clear();
   toasts.clear();
-  state = { runs: new Map(), outcomes: new Map(), finished: 0 };
+  state = emptyState();
 }
