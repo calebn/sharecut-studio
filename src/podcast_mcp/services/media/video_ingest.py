@@ -168,6 +168,8 @@ class _Plan:
     #: The fingerprints of what that camera had when the files were checked.
     had: Collection[str]
     ready: Sequence[ReadyFile]
+    #: Where the show has each file already, or None for one that is copied in or stays outside.
+    held: Sequence[Path | None]
     evidence: SyncEvidence | None
 
 
@@ -274,6 +276,25 @@ def _chosen_mode(requested: StorageMode | None, row: VideoPreflightItem) -> Stor
     return mode
 
 
+def _already_held(project: EpisodeProject, item: _Inspected, mode: StorageMode) -> Path | None:
+    """The file of the show with the bytes of *item*, so that no second copy is made of it."""
+    if mode == "reference":
+        return None
+    raw = project.raw_dir()
+    if item.path.is_relative_to(raw.resolve()):
+        return item.path
+    for path in sorted((raw / VIDEO_DIR).glob("*")):
+        with contextlib.suppress(OSError):
+            if (
+                not path.is_symlink()
+                and path.is_file()
+                and path.stat().st_size == item.size_bytes
+                and compute_quick_fp(path).digest == item.quick_fp
+            ):
+                return path
+    return None
+
+
 def _destination(project: EpisodeProject, name: str, source_id: str) -> Path:
     directory = project.raw_dir() / VIDEO_DIR
     clash = (f"{source_id}_{'' if n == 1 else f'{n}_'}{name}" for n in count(1))
@@ -291,11 +312,11 @@ def _add_media(
     rows: list[ImportedCameraMediaResult] = []
     media_ids = {m.id for m in camera.media}
     begun = 0.0
-    for item, ready in zip(plan.inspected, plan.ready, strict=True):
+    for item, ready, held in zip(plan.inspected, plan.ready, plan.held, strict=True):
         source_id = next_id(f"{camera.id}_src", taken)
         taken.add(source_id)
         if ready.staged is None:
-            stored_path = workspace_relpath(project, item.path)
+            stored_path = workspace_relpath(project, held or item.path)
         else:
             dest = _destination(project, item.path.name, source_id)
             created.append(dest)
@@ -312,7 +333,7 @@ def _add_media(
             channels=audio.channels if audio else None,
             video=video,
             storage=MediaStorage(
-                mode=ready.mode,
+                mode="copy" if held is not None else ready.mode,
                 quick_fp=item.quick_fp,
                 sha256=ready.sha256,
                 size_bytes=item.size_bytes,
@@ -501,9 +522,15 @@ def import_video_camera(
             opts.on_progress(min(1.0, read / whole))
 
     created: list[Path] = []
+    modes = [_chosen_mode(requested, row) for row in preflight.items]
+    already = [
+        _already_held(ws.project, item, mode) for item, mode in zip(inspected, modes, strict=True)
+    ]
     files_to_read = [
-        FileToRead(item.path, _chosen_mode(requested, row), item.size_bytes)
-        for item, row in zip(inspected, preflight.items, strict=True)
+        FileToRead(item.path, mode, item.size_bytes)
+        if held is None
+        else FileToRead(held, "reference", item.size_bytes)
+        for item, mode, held in zip(inspected, modes, already, strict=True)
     ]
     try:
         # The folder can't be moved or duplicated in the middle; edits go on.
@@ -514,6 +541,7 @@ def import_video_camera(
             plan = _Plan(
                 inspected=inspected,
                 ready=ready,
+                held=already,
                 follows_track_id=follows_track_id,
                 label=name,
                 camera_id=camera_id,

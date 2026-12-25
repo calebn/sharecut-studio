@@ -520,7 +520,15 @@ offline original is reported `offline`: relink it, then collect again.
 A copy is created under a free name and never replaces a file already there.
 Originals are never changed or deleted. Undo points the sources back at the
 originals and keeps the copies, which the next collect reuses instead of copying
-again when the file's sha256 is known.
+again when the file's sha256 is known. Where the show has the copy and
+its original is gone since, or the copy was freed to the bucket, going back to a step from before
+the collect leaves the source at the copy (`models/storage_carry.py`).
+
+An import makes no second copy either: a file that `raw/` or `raw/video/` holds already, by size
+and quick fingerprint, is used from there.
+
+A track that a camera follows can't be deleted (`track_followed_by_camera`) until the camera
+follows another track or is removed.
 
 In the Studio's Video cameras panel, a camera whose files are kept outside the
 project folder (`outside_project` in `GET /api/video/cameras`) shows **Collect

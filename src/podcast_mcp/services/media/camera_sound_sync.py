@@ -31,11 +31,12 @@ from podcast_mcp.services.media.camera_sync import (
     locate_camera_media,
     save_sound_syncs,
 )
+from podcast_mcp.services.media.restore_on_demand import restore_freed
 from podcast_mcp.util import process
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.progress import resolve_progress_task
 from podcast_mcp.util.progress.task import raise_if_cancel_requested
-from podcast_mcp.util.workspace_paths import resolve_under_workspace
+from podcast_mcp.util.workspace_paths import SourceReleasedError, resolve_under_workspace
 
 log = logging.getLogger(__name__)
 
@@ -203,6 +204,11 @@ def _listen(
         return None
 
 
+def _is_freed(source: SourceRecording) -> bool:
+    remote = source.storage.remote if source.storage is not None else None
+    return remote is not None and remote.released
+
+
 def sync_cameras_from_sound(
     project_path: Path | str,
     *,
@@ -219,6 +225,14 @@ def sync_cameras_from_sound(
     """
     ws = ProjectWorkspace.open(Path(project_path))
     files = _files(ws.project, camera_id, media_id, remeasure)
+    if any(file.lead and _is_freed(file.lead) and not _is_freed(file.source) for file in files):
+        try:
+            restore_freed(ws, cancel_check=cancel_check)
+        except SourceReleasedError:
+            # The other cameras can still be lined up; this one is reported as missing.
+            log.warning("a recording that a camera follows can't be fetched", exc_info=True)
+        ws = ProjectWorkspace.open(ws.path)
+        files = _files(ws.project, camera_id, media_id, remeasure)
     found: list[HeardFile] = []
     missing: set[str] = set()
     with resolve_progress_task(

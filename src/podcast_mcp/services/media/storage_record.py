@@ -18,11 +18,15 @@ from functools import partial
 from pathlib import Path
 
 from podcast_mcp.engines.track_media import register_media_sources
-from podcast_mcp.models import EpisodeProject
+from podcast_mcp.models import EpisodeProject, load_project
 from podcast_mcp.models.storage import ProjectStorageMode, StorageTarget
 from podcast_mcp.models.video import MediaStorage, RemoteCopy, StorageMode
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.media.storage_profiles import BucketLocation, ByoProfileStore
+from podcast_mcp.services.media.storage_profiles import (
+    BucketLocation,
+    ByoProfileError,
+    ByoProfileStore,
+)
 from podcast_mcp.util.coded_error import CodedValueError
 
 log = logging.getLogger(__name__)
@@ -161,6 +165,21 @@ def freed_remotes(project: EpisodeProject) -> list[RemoteCopy]:
         for source in project.sources
         if source.storage is not None and source.storage.remote and source.storage.remote.released
     ]
+
+
+def hold_freed_originals(project_path: Path) -> None:
+    """Keep the profiles that a new copy of a show needs: its freed originals are only there.
+
+    Best effort: the copy is made already, and good without it.
+    """
+    profiles = ByoProfileStore()
+    for name in {remote.profile for remote in freed_remotes(load_project(project_path))}:
+        try:
+            profile = profiles.get(name)
+            if profile is not None:
+                profiles.hold(name, str(project_path.resolve()), location=profile.location)
+        except (ByoProfileError, OSError) as exc:  # a lock that stays taken is an OSError
+            log.warning("no hold on storage profile %s: %s", name, type(exc).__name__)
 
 
 def clear_released(ws: ProjectWorkspace, paths: Collection[str], profiles: ByoProfileStore) -> None:
