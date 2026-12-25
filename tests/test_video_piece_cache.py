@@ -11,12 +11,19 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from tests.test_video_export_master import _Muxed, _render
+from tests.test_video_export_master import _PROBE, _Muxed, _render
 from tests.test_video_export_master import episode as episode  # the fixture
 
 from podcast_mcp.engines import video_cache
-from podcast_mcp.services.media import _video_piece_cache
-from podcast_mcp.services.media._video_piece_cache import clear_pieces, piece_storage, prune_pieces
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media import _video_piece_cache, video_export
+from podcast_mcp.services.media._video_piece_cache import (
+    clear_pieces,
+    other_piece_disk,
+    piece_root,
+    piece_storage,
+    prune_pieces,
+)
 from podcast_mcp.services.media._video_render_chunks import mux_chunks_to_dest
 from podcast_mcp.util.coded_error import CodedValueError
 
@@ -179,6 +186,139 @@ def test_a_project_that_never_exported_has_nothing_to_clear(tmp_path: Path) -> N
     assert piece_storage(tmp_path).bytes == 0
     assert clear_pieces(tmp_path) == 0
     assert not list(tmp_path.iterdir())
+
+
+@pytest.fixture
+def synced(episode: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ProjectWorkspace:
+    """The episode, which was exported once, in a folder that a cloud drive syncs."""
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
+    _render(episode, _Muxed(episode))
+    folder = tmp_path / "Dropbox" / "ep"
+    folder.parent.mkdir()
+    episode.path.parent.rename(folder)
+    return ProjectWorkspace.open(folder / episode.path.name)
+
+
+def test_a_project_that_a_cloud_drive_syncs_keeps_its_pieces_on_this_computer(
+    synced: ProjectWorkspace, tmp_path: Path
+) -> None:
+    folder = synced.path.parent
+    [before] = (folder / "cache" / "video_chunks").glob("*.mp4")
+
+    first = _render(synced, _Muxed(synced))
+    again = _render(synced, _Muxed(synced))
+
+    assert first.cache_hits == 0
+    assert again.cache_hits == first.total_chunks > 0
+    assert (folder / first.output_relpath).is_file()
+    [piece] = (piece_root(folder) / "cache" / "video_chunks").glob("*.mp4")
+    assert piece.is_relative_to(tmp_path / "home")
+    # No export uses the one made before the project was synced.
+    assert not before.exists()
+    assert clear_pieces(folder) > 0
+    assert not piece.exists()
+
+
+def test_pieces_in_a_synced_project_count_before_its_next_export(synced: ProjectWorkspace) -> None:
+    folder = synced.path.parent
+    [before] = (folder / "cache" / "video_chunks").glob("*.mp4")
+    size = before.stat().st_size
+
+    assert piece_storage(folder).bytes == size
+    assert clear_pieces(folder) == size
+    assert not before.exists()
+
+
+def test_pieces_of_a_synced_project_that_is_gone_do_not_stay_for_good(
+    synced: ProjectWorkspace,
+) -> None:
+    shelf = piece_root(synced.path.parent).parent
+    gone, recent = (shelf / name / "cache" / "video_chunks" for name in ("gone", "recent"))
+    for cache, days in ((gone, 40), (recent, 5)):
+        cache.mkdir(parents=True)
+        _piece(cache, "p", days_old=days)
+    killed = int(time.time() - 40 * 86400)
+    for name in (f".part-{'0' * 8}.mp4", f".master-{killed}-{'0' * 32}.wav"):
+        (gone / name).write_bytes(b"v")
+        _age(gone / name, 40)
+    _age(gone, 40)
+
+    _render(synced, _Muxed(synced))
+
+    assert not (shelf / "gone").exists()
+    assert len(list(recent.glob("*.mp4"))) == 1
+    assert piece_storage(synced.path.parent).bytes > 0
+
+
+def test_an_export_of_any_project_removes_what_a_gone_synced_one_left(
+    episode: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
+    shelf = piece_root(tmp_path / "Dropbox" / "gone").parent
+    cache = shelf / "gone" / "cache" / "video_chunks"
+    cache.mkdir(parents=True)
+    _piece(cache, "p", days_old=40)
+    _age(cache, 40)
+
+    _render(episode, _Muxed(episode))
+
+    assert not (shelf / "gone").exists()
+    assert piece_storage(episode.path.parent).bytes > 0
+
+
+def test_a_link_among_the_pieces_of_synced_projects_is_not_followed(
+    synced: ProjectWorkspace, tmp_path: Path
+) -> None:
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    piece = _piece(outside, "kept", days_old=90)
+    linked = piece_root(synced.path.parent).parent / "linked" / "cache"
+    linked.mkdir(parents=True)
+    (linked / "video_chunks").symlink_to(outside, target_is_directory=True)
+
+    _render(synced, _Muxed(synced))
+
+    assert piece.exists()
+
+
+def test_the_other_disk_is_named_only_when_the_pieces_go_to_one(
+    synced: ProjectWorkspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder, home = synced.path.parent, tmp_path / "home"
+    home.mkdir(exist_ok=True)
+    assert other_piece_disk(folder) is None
+
+    real = Path.stat
+
+    def stat(path: Path, **options: Any) -> Any:
+        info = real(path, **options)
+        on_home = path.is_relative_to(home)
+        return SimpleNamespace(st_dev=1 if on_home else 2, st_mode=info.st_mode)
+
+    monkeypatch.setattr(Path, "stat", stat)
+    found = other_piece_disk(folder)
+    monkeypatch.undo()
+    assert found is not None
+    assert found.is_relative_to(home)
+
+
+def test_readiness_looks_at_the_disk_that_takes_the_pieces(
+    synced: ProjectWorkspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    home.mkdir(exist_ok=True)
+    monkeypatch.setattr(video_export, "other_piece_disk", lambda _workspace: home)
+
+    def warnings(home_free: int) -> tuple[str, ...]:
+        free = {home: home_free}
+        return video_export.check_video_export_readiness(
+            synced,
+            probe=_PROBE,
+            disk_usage=lambda path: SimpleNamespace(free=free.get(path, 12_000_000)),
+        ).warnings
+
+    assert any("on the disk with your home folder" in line for line in warnings(1000))
+    assert not any("disk" in line for line in warnings(10**12))
 
 
 def test_a_piece_that_went_missing_stops_the_export(episode: Any) -> None:

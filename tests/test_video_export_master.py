@@ -363,7 +363,7 @@ def test_only_holds_left_for_days_are_removed(tmp_path: Path) -> None:
         path.write_bytes(b"wav")
         os.utime(path, (0, 0))
 
-    _video_master._drop_abandoned(tmp_path)
+    _video_master.drop_abandoned_holds(tmp_path)
 
     assert live.exists()
     assert other.exists()

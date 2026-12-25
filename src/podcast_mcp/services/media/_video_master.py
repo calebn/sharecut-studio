@@ -74,7 +74,7 @@ def current_master(ws: ProjectWorkspace, explicit: Path | str | None) -> Path | 
         return _refreshed(ws, lambda mastered: mastered, required=False)
 
 
-def _drop_abandoned(hold_dir: Path) -> None:
+def drop_abandoned_holds(hold_dir: Path) -> None:
     """Remove holds a killed render left behind. They can be gigabytes."""
     for old in hold_dir.glob(".master-*.wav"):
         # The name holds when it was made: a link has the times of the master it links.
@@ -104,7 +104,7 @@ def held_master(
 
     def link(mastered: Path) -> Path:
         hold_dir.mkdir(parents=True, exist_ok=True)
-        _drop_abandoned(hold_dir)
+        drop_abandoned_holds(hold_dir)
         try:
             os.link(mastered, held)
         except OSError:

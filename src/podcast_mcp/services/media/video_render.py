@@ -22,7 +22,12 @@ from podcast_mcp.services.media._video_export_notes import (
 )
 from podcast_mcp.services.media._video_ffmpeg_run import disk_full_said_plainly
 from podcast_mcp.services.media._video_master import check_master, held_master
-from podcast_mcp.services.media._video_piece_cache import PIECE_DIR_REL, prune_pieces
+from podcast_mcp.services.media._video_piece_cache import (
+    PIECE_DIR_REL,
+    drop_left_behind,
+    piece_root,
+    prune_pieces,
+)
 from podcast_mcp.services.media._video_render_captions import (
     chunk_caption_cache_key,
     chunk_lower_third_cache_key,
@@ -329,7 +334,7 @@ class VideoRenderService:
             sub_rel=Path("export"),
             label="output_path",
         )
-        cache_dir = (ws_root / validate_cache_dir_rel(opts.cache_dir_rel)).resolve()
+        cache_dir = (piece_root(ws_root) / validate_cache_dir_rel(opts.cache_dir_rel)).resolve()
         self._validate_readiness(ws, opts, preset, self._probe())
         fps = _program_fps(ws.project, preset)
         self._availability(preset, self._probe(), allow_hevc=opts.allow_hevc_hardware, fps=fps)
@@ -403,7 +408,7 @@ class VideoRenderService:
             probe=probe,
             allow_hevc_hardware=opts.allow_hevc_hardware,
         )
-        cache_dir = (ws_root / cache_rel).resolve()
+        cache_dir = choice.cache_dir
         timeline = SessionTimeline(ws.project, frozen=True)
         with resolve_progress_task(
             "video_render",
@@ -412,7 +417,7 @@ class VideoRenderService:
             progress=progress,
         ) as prog:
             ctx = ChunkRenderContext(
-                ws_root,
+                piece_root(ws_root),
                 cache_rel,
                 timeline,
                 self._bin(),
@@ -432,6 +437,7 @@ class VideoRenderService:
             _veo.mark_mux_complete(run.job)
             with contextlib.suppress(OSError):
                 prune_pieces(cache_dir, run.chunk_paths)
+                drop_left_behind(ws_root)
             prog.advance(1, message="Video render ready")
         chunk_hashes = "|".join(
             _veo.compute_chunk_subplan_hash(c, run.candidate) for c in plan.chunks
@@ -566,7 +572,7 @@ class VideoRenderService:
             held_master(
                 ws,
                 opts.master_audio_path,
-                ws.path.parent.expanduser().resolve() / PIECE_DIR_REL,
+                piece_root(ws.path.parent) / PIECE_DIR_REL,
                 required=opts.require_master_audio,
                 cancel_check=cancel_cb,
             ) as master_audio,

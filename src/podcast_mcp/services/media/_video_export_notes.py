@@ -7,6 +7,7 @@ from podcast_mcp.engines.video_export_orchestrator import EncoderCandidate
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.media._video_shown_camera import unsynced_files
 from podcast_mcp.util.intervals import subtract_intervals
+from podcast_mcp.util.text import size_text
 from podcast_mcp.util.timebase import clock_label
 
 _NAMED = 3
@@ -24,6 +25,16 @@ def black_parts(project: EpisodeProject, start: float, end: float) -> list[tuple
         if ov.kind in ("broll", "still")
     ]
     return [(a, b) for a, b in subtract_intervals(gaps, covers) if b - a > _SHORT_SEC]
+
+
+def pieces_warning(needed: int, free: int) -> str | None:
+    """For a synced project on another disk than this computer's own cache, which takes the pieces."""
+    if free >= needed:
+        return None
+    return (
+        "Little free disk space on the disk with your home folder: this may need "
+        f"{size_text(needed)} there, and {size_text(free)} is free."
+    )
 
 
 def black_warning(project: EpisodeProject, start: float, end: float) -> str | None:
