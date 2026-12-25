@@ -197,9 +197,7 @@ def _hold_jobs(jobs: JobManager, monkeypatch: pytest.MonkeyPatch) -> threading.E
 
 @pytest.fixture
 def renderable(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        "podcast_mcp.services.media.check_video_export", lambda _ws, _request: None
-    )
+    monkeypatch.setattr("podcast_mcp.services.media.check_video_export", lambda _ws, _request: None)
 
 
 def _start_video(jobs: JobManager, project: Path) -> Any:
