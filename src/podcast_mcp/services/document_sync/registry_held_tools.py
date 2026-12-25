@@ -126,7 +126,7 @@ HELD_TOOL_COMMAND_SPECS: dict[str, CommandSpec] = {
     ),
     "RunPipeline": CommandSpec(
         payload=p.RunPipelinePayload,
-        handler=pipeline_runs.start_run,
+        handler=pipeline_runs.settle_run,
         host_only_reason="a pipeline run rewrites the episode; a share link starts one only through its own guest route",
         gui=NO_GUI_SENDER,
         mcp=named("pipeline_run"),

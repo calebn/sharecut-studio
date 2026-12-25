@@ -52,13 +52,13 @@ function stageBadges(
 ): Partial<Record<StageId, StageBadge>> {
   const badges: Partial<Record<StageId, StageBadge>> = {};
   const job = input.activityJob ?? input.pipelineJob;
+  const agentRunRanNothing = job?.agent_run && job.steps.length === 0;
   if (isPipelineSlotBusy(job)) {
     badges.prepare = { kind: "running" };
   } else if (
     job?.status === "error" &&
     isPipelineKindJob(job) &&
-    // An assistant's run that failed its start check ran nothing.
-    !(job.agent_run && job.steps.length === 0)
+    !agentRunRanNothing
   ) {
     badges.prepare = { kind: "failed" };
   }

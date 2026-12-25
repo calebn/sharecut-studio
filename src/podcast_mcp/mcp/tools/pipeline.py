@@ -126,7 +126,6 @@ def _run_configs(
 
 
 def _agent_origin() -> JobOrigin:
-    """Credit a Studio run an assistant starts directly to that assistant."""
     actor = peek_actor()
     return JobOrigin(author=author_of(actor) if isinstance(actor, HostAgent) else None)
 
@@ -138,7 +137,6 @@ _HELD_RUN_NOTE = (
 
 
 def _hold_run(ws: ProjectWorkspace, planned: AgentRunPlan) -> str:
-    """Submit a planned run for the host: the reply is the held envelope."""
     from podcast_mcp.services.document_sync import HeldForHost, submit_host_command_result
 
     try:
@@ -149,7 +147,6 @@ def _hold_run(ws: ProjectWorkspace, planned: AgentRunPlan) -> str:
 
 
 def _last_run(project_path: str) -> dict[str, Any] | None:
-    """The project's newest Studio pipeline job, as the assistant may read it."""
     from podcast_mcp.services.jobs import studio_job_manager
 
     manager = studio_job_manager()
@@ -178,7 +175,6 @@ def _studio_run(
     unattended: bool,
     run_config: Mapping[str, Any] | None,
 ) -> str:
-    """Run as a Studio job and wait for it, so the Pipeline pane shows it."""
     ensure_word_aligner_override_supported_for_run(
         run_config, from_step=from_step, only_step=only_step, skip_steps=skip_steps
     )

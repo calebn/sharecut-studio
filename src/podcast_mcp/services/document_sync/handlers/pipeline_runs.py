@@ -12,8 +12,7 @@ from podcast_mcp.util.coded_error import CodedValueError
 NEEDS_STUDIO = "Open ShareCut Studio and approve it there, or reject it and run `podcast pipeline run` yourself."
 
 
-def start_run(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
-    """Only the approved item's own job gets here; it runs the steps after this commits."""
+def settle_run(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     from podcast_mcp.services.document_sync.held_runs import owns_a_run
 
     if not owns_a_run():

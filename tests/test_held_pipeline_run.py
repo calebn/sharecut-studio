@@ -31,6 +31,7 @@ from podcast_mcp.models import (
 from podcast_mcp.models.actor import without_actor
 from podcast_mcp.models.agent_policy import AgentReview
 from podcast_mcp.pipeline import runner
+from podcast_mcp.pipeline import steps as pipeline_steps
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.collaboration.guest_scope import hidden_from_guests
 from podcast_mcp.services.document.pending_mapper import map_pending_edits_to_timeline
@@ -56,8 +57,6 @@ _MODEL_CHECKS = (
 
 
 class Steps:
-    """Every pipeline step but the gates, stubbed to record its name."""
-
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.ran: list[str] = []
         self.blocked: str | None = None
@@ -110,7 +109,6 @@ def jobs(monkeypatch: pytest.MonkeyPatch) -> Iterator[jobs_manager.JobManager]:
 
 @pytest.fixture
 def project(minimal_project: Path, sample_wav: Path) -> Path:
-    """Two dialogue tracks with transcripts nobody edited, and both review gates cleared."""
     raw = minimal_project.parent / "raw"
     (raw / "guest.wav").write_bytes(sample_wav.read_bytes())
     loaded = load_project(minimal_project)
@@ -199,9 +197,7 @@ def _authors(path: Path) -> set[str]:
     return {e.author for e in load_project(path).history.entries}
 
 
-class Gate:
-    """Holds the job before it checks anything, so the item is still pending."""
-
+class PauseBeforeSettle:
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.entered = threading.Event()
         self.release = threading.Event()
@@ -216,10 +212,10 @@ class Gate:
 
 
 @pytest.fixture
-def before_settle(monkeypatch: pytest.MonkeyPatch) -> Iterator[Gate]:
-    gate = Gate(monkeypatch)
-    yield gate
-    gate.release.set()
+def before_settle(monkeypatch: pytest.MonkeyPatch) -> Iterator[PauseBeforeSettle]:
+    pause = PauseBeforeSettle(monkeypatch)
+    yield pause
+    pause.release.set()
 
 
 @pytest.mark.asyncio
@@ -256,7 +252,6 @@ async def test_approval_returns_while_the_run_goes_and_credits_the_agent(
     project: Path, steps: Steps, jobs: jobs_manager.JobManager
 ) -> None:
     steps.blocked = "clean_audio"
-    steps.on["clean_audio"] = lambda: None
     item = await _hold(project, from_step="clean_audio")
     reply = _approve(project, item)
     assert reply["held"][0] == {**reply["held"][0], "id": item, "code": "running"}
@@ -335,7 +330,7 @@ async def test_a_failed_check_keeps_the_item_and_runs_nothing(
 
 @pytest.mark.asyncio
 async def test_a_busy_slot_keeps_the_item_and_two_clicks_start_one_job(
-    project: Path, steps: Steps, jobs: jobs_manager.JobManager, before_settle: Gate
+    project: Path, steps: Steps, jobs: jobs_manager.JobManager, before_settle: PauseBeforeSettle
 ) -> None:
     item = await _hold(project, only_step="ingest_tracks")
     steps.blocked = "clean_audio"
@@ -356,7 +351,7 @@ async def test_a_busy_slot_keeps_the_item_and_two_clicks_start_one_job(
 
 @pytest.mark.asyncio
 async def test_a_reject_before_the_job_settles_runs_nothing(
-    project: Path, steps: Steps, jobs: jobs_manager.JobManager, before_settle: Gate
+    project: Path, steps: Steps, jobs: jobs_manager.JobManager, before_settle: PauseBeforeSettle
 ) -> None:
     item = await _hold(project, only_step="ingest_tracks")
     _approve(project, item)
@@ -407,8 +402,6 @@ async def test_a_transcript_the_host_edits_after_approval_survives_the_run(
     project: Path, steps: Steps, jobs: jobs_manager.JobManager, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     real = dict(runner._STEP_MAP)
-    from podcast_mcp.pipeline import steps as pipeline_steps
-
     monkeypatch.setitem(runner._STEP_MAP, "transcribe_tracks", pipeline_steps.transcribe_tracks)
     monkeypatch.setattr(
         runner,
