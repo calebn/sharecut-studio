@@ -587,7 +587,7 @@ with axe before the collected results are asserted.
 | exercises Monitor preview preparation, live lower-third overlay, and Reframe crop, captions, and arrow keys on Chromium and WebKit | `gui/web/e2e-compat/video-studio-compat.spec.ts` | Core flow | Pass | Pass | Not run |
 | fills overlay playhead/speaker quick-picks, saves an inline edit, and jumps to Monitor on Chromium and WebKit | `gui/web/e2e-compat/video-studio-compat.spec.ts` | Core flow | Pass | Pass | Not run |
 | scans Riverside folder, shows Cameras badges, Monitor framing/filmstrip sprites, and hydrates Reframe framing and captions on Chromium and WebKit | `gui/web/e2e-compat/video-studio-compat.spec.ts` | Core flow | Pass | Pass | Not run |
-| renders Export video and social clip with Burn captions, and shows Segments continuity then opens Monitor on Chromium and WebKit | `gui/web/e2e-compat/video-studio-compat.spec.ts` | Core flow | Pass | Pass | Not run |
+| renders Export video and social clip with Burn captions, then opens Monitor on Chromium and WebKit | `gui/web/e2e-compat/video-studio-compat.spec.ts` | Core flow | Pass | Pass | Not run |
 | Auto-frame crops the show in the Phone preview, and a picked camera shows its crop box on Chromium and WebKit | `gui/web/e2e-compat/video-studio-compat.spec.ts` | CSS / layout | Pass | Pass | Not run |
 | opens the show's picture in its own window, takes keys there, and comes back on Chromium and WebKit | `gui/web/e2e-compat/video-edit-compat.spec.ts` | Core flow | Pass | Pass | Not run |
 | moves and trims an overlay on the timeline with the mouse on Chromium and WebKit | `gui/web/e2e-compat/video-edit-compat.spec.ts` | Core flow | Pass | Pass | Not run |

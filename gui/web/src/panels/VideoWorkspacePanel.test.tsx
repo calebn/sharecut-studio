@@ -141,7 +141,7 @@ describe("VideoWorkspacePanel", () => {
 
     const monitorTab = screen.getByRole("tab", { name: "Monitor" });
     const camerasTab = screen.getByRole("tab", { name: "Cameras" });
-    const captureTab = screen.getByRole("tab", { name: "Capture" });
+    const exportTab = screen.getByRole("tab", { name: "Export" });
 
     expect(monitorTab).toHaveAttribute("aria-selected", "true");
     expect(monitorTab).toHaveAttribute("tabindex", "0");
@@ -156,16 +156,16 @@ describe("VideoWorkspacePanel", () => {
     expect(mountedTabs).toEqual(["monitor", "cameras"]);
 
     await userEvent.keyboard("{End}");
-    expect(captureTab).toHaveFocus();
-    expect(screen.getByTestId("panel-capture")).toBeInTheDocument();
+    expect(exportTab).toHaveFocus();
+    expect(screen.getByTestId("panel-export")).toBeInTheDocument();
 
     await userEvent.keyboard("{Home}");
     expect(monitorTab).toHaveFocus();
     expect(screen.getByTestId("panel-monitor")).toBeInTheDocument();
 
     await userEvent.keyboard("{ArrowLeft}");
-    expect(captureTab).toHaveFocus();
-    expect(screen.getByTestId("panel-capture")).toBeInTheDocument();
+    expect(exportTab).toHaveFocus();
+    expect(screen.getByTestId("panel-export")).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("tab", { name: "Reframe" }));
     expect(screen.getByTestId("panel-reframe")).toBeInTheDocument();
@@ -214,14 +214,14 @@ describe("VideoWorkspacePanel", () => {
     );
 
     setHostProject();
-    renderWorkspace(true, { initialTab: "capture" });
+    renderWorkspace(true, { initialTab: "export" });
 
     await waitFor(() => {
       expect(fetchSpy).toHaveBeenCalledTimes(1);
     });
     const calledUrl = fetchSpy.mock.calls[0]?.[0];
     expect(typeof calledUrl === "string" ? calledUrl : "").toContain(
-      "/api/video/native-capture/backend",
+      "/api/video/export/readiness",
     );
   });
 
@@ -608,146 +608,5 @@ describe("VideoWorkspacePanel", () => {
       "aria-selected",
       "true",
     );
-  });
-
-  it("shows empty state on Segments when 0 cameras exist and jumps to Cameras on click", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(
-      async () =>
-        new Response(JSON.stringify({ visible: false, cameras: [] }), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        }),
-    );
-
-    setHostProject();
-    renderWorkspace(true, { initialTab: "segments" });
-
-    expect(await screen.findByText("No video cameras yet")).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        "Add or link a camera in Cameras to inspect landed video segments.",
-      ),
-    ).toBeInTheDocument();
-
-    await userEvent.click(screen.getByRole("button", { name: "Open Cameras" }));
-    expect(screen.getByRole("tab", { name: "Cameras" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
-  });
-
-  it("syncs Segments camera focus with Monitor and Reframe across workspace tabs", async () => {
-    const camerasPayload = {
-      visible: true,
-      cameras: [
-        {
-          camera_id: "cam-a",
-          label: "Host Camera",
-          follows_track_id: "track-1",
-          wide: false,
-          media: [],
-        },
-        {
-          camera_id: "cam-b",
-          label: "Guest Camera",
-          follows_track_id: "track-2",
-          wide: false,
-          media: [],
-        },
-      ],
-    };
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const url =
-        typeof input === "string"
-          ? input
-          : input instanceof Request
-            ? input.url
-            : input.href;
-      if (url.includes("/segments/continuity")) {
-        const camId = url.includes("/cameras/cam-b/") ? "cam-b" : "cam-a";
-        return new Response(
-          JSON.stringify({
-            visible: true,
-            take_id: "take-sync",
-            camera_id: camId,
-            spans: [
-              {
-                segment_index: 0,
-                media_id: `${camId}-m0`,
-                rung_id: "1080p30",
-                width: 1920,
-                height: 1080,
-                fps: 30,
-                timeline_start_sec: 0,
-                timeline_end_sec: 60,
-                is_rung_transition: false,
-                gap_before_sec: 0,
-              },
-            ],
-            rung_sequence: ["1080p30"],
-            rung_transition_count: 0,
-            missing_segment_indices: [],
-            has_gaps: false,
-            total_playable_duration_sec: 60,
-            remux_required: false,
-          }),
-          { status: 200, headers: { "Content-Type": "application/json" } },
-        );
-      }
-      if (url.includes("/api/video/overlays")) {
-        return new Response(JSON.stringify({ visible: false, overlays: [] }), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        });
-      }
-      return new Response(JSON.stringify(camerasPayload), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
-    });
-
-    setHostProject();
-    const user = userEvent.setup();
-    renderWorkspace(true, { initialTab: "segments" });
-
-    const guestRadio = await screen.findByRole("radio", {
-      name: "Guest Camera",
-    });
-    await user.click(guestRadio);
-    await waitFor(() =>
-      expect(guestRadio).toHaveAttribute("aria-checked", "true"),
-    );
-
-    await user.click(screen.getByRole("button", { name: "Open in Monitor" }));
-    expect(screen.getByRole("tab", { name: "Monitor" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
-    const angleGroup = await screen.findByRole("group", {
-      name: "Camera angle",
-    });
-    expect(
-      angleGroup.querySelector('button[aria-pressed="true"]'),
-    ).toHaveTextContent("Guest Camera");
-
-    await user.click(screen.getByRole("tab", { name: "Segments" }));
-    await waitFor(() =>
-      expect(
-        screen.getByRole("radio", { name: "Guest Camera" }),
-      ).toHaveAttribute("aria-checked", "true"),
-    );
-    await user.click(screen.getByRole("button", { name: "Reframe" }));
-    expect(screen.getByRole("tab", { name: "Reframe" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
-    const reframePanel = await screen.findByRole("region", {
-      name: "Video reframe and captions",
-    });
-    await waitFor(() => {
-      expect(
-        reframePanel.querySelector('button[aria-pressed="true"]'),
-      ).toHaveTextContent("Guest Camera");
-    });
   });
 });

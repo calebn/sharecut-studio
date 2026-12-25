@@ -36,7 +36,7 @@ The phone has the same switching, framing and preview under **Video**, but impor
 
 When `PODCAST_VIDEO` is unset or off:
 
-- Six read-only status endpoints (`/api/video/cameras`, `/api/video/storage`, `/api/video/overlays`, `/api/video/export/readiness`, `/api/video/cameras/{camera_id}/segments/continuity`, `/api/video/native-capture/backend`) return HTTP **200** with `visible: false`.
+- Four read-only status endpoints (`/api/video/cameras`, `/api/video/storage`, `/api/video/overlays`, `/api/video/export/readiness`) return HTTP **200** with `visible: false`.
 - `GET /api/video/openh264/status` returns HTTP **200** with `video_gate_enabled: false` and `view.visible: false` (until video has ever been used).
 - `GET /api/video/prepare` returns HTTP **200** with no cameras.
 - All mutating video routes plus `/api/video/frame`, `/api/video/manifest/{quick_fp}`, `/api/video/still/{quick_fp}`, and `/api/video/assets/{quick_fp}/{asset_path:path}` return HTTP **403** with `X-Sharecut-Error-Code: video_disabled`.
@@ -118,17 +118,6 @@ Below the shots, the timeline shows your pictures, b-roll and name titles. Drag 
 | `POST` | `/api/video/export/handoff` | `host_gate` | Prepare/emit external NLE handoff artifacts |
 | `POST` | `/api/video/export/social-clip` | `host_gate` | Plan a vertical/square/4:5/landscape social clip with optional JSON sidecar |
 | `POST` | `/api/video/export/social-clip/render` | `host_gate` | Start a job that renders a social clip with optional burned captions and sidecar |
-
-### Segment continuity, multipart & native capture
-
-| Method | Route | Gate | Purpose |
-|---|---|---|---|
-| `GET` | `/api/video/cameras/{camera_id}/segments/continuity` | `host_gate` | Check segment sequence continuity for a camera |
-| `POST` | `/api/video/multipart/bucket/evaluate` | `host_gate` | Evaluate object-store multipart bucket settings |
-| `POST` | `/api/video/multipart/plan` | `host_gate` | Plan multipart object-store upload parts |
-| `GET` | `/api/video/native-capture/backend` | `host_gate` | Report available native capture backend |
-| `POST` | `/api/video/native-capture/ios-privacy/audit` | `host_gate` | Audit iOS capture privacy manifest requirements |
-| `POST` | `/api/video/native-capture/session/evaluate` | `host_gate` | Evaluate native capture session readiness |
 
 ### OpenH264 encoder opt-in
 

@@ -430,7 +430,7 @@ test.describe("video studio cross-browser compatibility", () => {
     expect(pageErrors).toEqual([]);
   });
 
-  test("renders Export video and social clip with Burn captions, and shows Segments continuity then opens Monitor on Chromium and WebKit", async ({
+  test("renders Export video and social clip with Burn captions, then opens Monitor on Chromium and WebKit", async ({
     page,
     browserName,
   }) => {
@@ -494,19 +494,7 @@ test.describe("video studio cross-browser compatibility", () => {
       burn_captions: true,
     });
 
-    await dialog.getByRole("tab", { name: "Segments", exact: true }).click();
-    const segmentsRegion = dialog.getByRole("region", {
-      name: "Video segment landing",
-    });
-    await expect(segmentsRegion).toBeVisible();
-    await expect(
-      segmentsRegion.getByRole("list", { name: "Landed camera segments" }),
-    ).toContainText("1080p30 (1920x1080 @ 30fps)");
-    await expect(segmentsRegion.getByText("Continuous")).toBeVisible();
-
-    await segmentsRegion
-      .getByRole("button", { name: "Open in Monitor", exact: true })
-      .click();
+    await dialog.getByRole("tab", { name: "Monitor", exact: true }).click();
     await expect(
       dialog.getByRole("tab", { name: "Monitor", exact: true }),
     ).toHaveAttribute("aria-selected", "true");

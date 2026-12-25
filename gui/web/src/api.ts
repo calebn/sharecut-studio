@@ -590,49 +590,6 @@ export {
   startVideoPrepare,
 } from "./api/videoMonitor";
 export type {
-  BucketLifecycleRuleSummaryResponse,
-  BucketLifecycleStatusKind,
-  BucketPartLimitsInput,
-  CompleteMultipartPartResponse,
-  EvaluateVideoRecordingBucketOptions,
-  MultipartChecksumMode,
-  MultipartMediaKind,
-  MultipartPartPlanResponse,
-  MultipartSessionQuotaResponse,
-  ObjectStoreProviderKind,
-  PlanVideoMultipartUploadOptions,
-  RecordingBucketEvaluationResponse,
-  RecordingMultipartPlanResponse,
-  UploadedPartInput,
-} from "./api/videoMultipart";
-export {
-  evaluateVideoRecordingBucket,
-  planVideoMultipartUpload,
-} from "./api/videoMultipart";
-export type {
-  AuditIosPrivacyManifestOptions,
-  BackgroundUploadAction,
-  BackgroundUploadStepResponse,
-  EvaluateNativeCaptureSessionOptions,
-  FetchNativeCaptureBackendOptions,
-  IdleTimerDecisionResponse,
-  IosPrivacyAuditResponse,
-  NativeCaptureBackendKind,
-  NativeCaptureBackendResponse,
-  NativeCaptureBackendSnapshot,
-  NativeCaptureRung,
-  NativeCaptureSessionDecisionResponse,
-  NativeHostFamily,
-  NativeThermalState,
-  ThermalNoticeCode,
-  ThermalPolicyDecisionResponse,
-} from "./api/videoNativeCapture";
-export {
-  auditIosPrivacyManifest,
-  evaluateNativeCaptureSession,
-  fetchNativeCaptureBackend,
-} from "./api/videoNativeCapture";
-export type {
   FetchVideoOverlaysOptions,
   LowerThirdAlignWire,
   OverlayCanvasAspect,
@@ -679,13 +636,6 @@ export {
   fetchCaptionCues,
   renderVideoCaptions,
 } from "./api/videoReframe";
-export type {
-  CameraContinuityAuditResponse,
-  CameraSegmentContinuitySnapshot,
-  FetchCameraSegmentContinuityOptions,
-  SegmentContinuitySpanResponse,
-} from "./api/videoSegmentLanding";
-export { fetchCameraSegmentContinuity } from "./api/videoSegmentLanding";
 export type {
   EvictVideoStorageOptions,
   VideoCacheEvictionResponse,

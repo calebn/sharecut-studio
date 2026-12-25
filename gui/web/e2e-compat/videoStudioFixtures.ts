@@ -660,48 +660,6 @@ export async function enableVideoCapabilityAndStubApi(
       return;
     }
 
-    if (
-      method === "GET" &&
-      pathname.startsWith("/api/video/cameras/") &&
-      pathname.endsWith("/segments/continuity")
-    ) {
-      const encodedId = pathname.slice(
-        "/api/video/cameras/".length,
-        -"/segments/continuity".length,
-      );
-      const cameraId = decodeURIComponent(encodedId) || "cam-a";
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          visible: true,
-          take_id: "take-1",
-          camera_id: cameraId,
-          spans: [
-            {
-              segment_index: 0,
-              media_id: "seg-m-0",
-              rung_id: "1080p30",
-              width: 1920,
-              height: 1080,
-              fps: 30,
-              timeline_start_sec: 0,
-              timeline_end_sec: 300,
-              is_rung_transition: false,
-              gap_before_sec: 0,
-            },
-          ],
-          rung_sequence: ["1080p30"],
-          rung_transition_count: 0,
-          missing_segment_indices: [],
-          has_gaps: false,
-          total_playable_duration_sec: 300,
-          remux_required: false,
-        }),
-      });
-      return;
-    }
-
     if (pathname.startsWith("/api/video/manifest/")) {
       const encodedFp = pathname.slice("/api/video/manifest/".length);
       const quickFp = decodeURIComponent(encodedFp) || "fp-cam-a";
