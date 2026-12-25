@@ -7,11 +7,10 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, Field
 
 from podcast_mcp.gui.response_schemas import RecordLandResultSummary
+from podcast_mcp.gui.response_schemas_record_inbox import RecordInboxItemResponse
 from podcast_mcp.gui.schemas import ProjectView
 from podcast_mcp.services.record import (
     CLIPPING_PARAM_MAX_CHARS,
-    ItemReason,
-    ItemState,
     RecordedUntil,
     RecordRole,
     RecoveryLinkSummary,
@@ -202,22 +201,6 @@ class RecordSessionTakeSummaryResponse(BaseModel):
 class RecordSessionRoomToneResponse(BaseModel):
     state: Literal["held", "sending", "saved", "failed", "ask", "kept"]
     track_id: str | None
-
-
-class RecordInboxItemResponse(BaseModel):
-    """One recording that is in temporary storage and not on the episode."""
-
-    envelope_id: str
-    state: ItemState
-    reason: ItemReason
-    #: None when not known.
-    kind: Literal["take", "room_tone"] | None
-    #: None for room tone and when not known.
-    take_index: int | None
-    session_id: str | None
-    sent_at: str
-    delete_by: str
-    duration_ms: int
 
 
 class RecordSessionParticipantResponse(BaseModel):
