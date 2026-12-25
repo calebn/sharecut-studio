@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import math
 import os
+from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -28,7 +29,6 @@ from podcast_mcp.util.object_store import (
     load_object_store_config,
     resolve_object_store_client,
 )
-from podcast_mcp.util.pinned_media import open_pinned_media
 from podcast_mcp.util.process import run
 from podcast_mcp.util.tracks import dialogue_track_ids
 from podcast_mcp.util.workspace_admission import operation, project_ref
@@ -178,9 +178,9 @@ def upload_track_proxy_to_object_store(
         _delete_host_objects(ws.project, client, track_id)
         prefix = guest_object_prefix(ws.project, track_id)
         track = ws.project.track_by_id(track_id)
-        if track is not None and track.proxy is not None:
-            if track.proxy.object_store_prefix == prefix:
-                return prefix
+        current = track.proxy if track is not None else None
+        if current is not None and current.object_store_prefix == prefix:
+            return prefix
         uploaded_at = _now_iso()
 
         def mutate(p: EpisodeProject) -> ObjectStoreUploaded:
@@ -253,7 +253,7 @@ def presigned_proxy_urls(
 
 def guest_bucket_urls(
     ws: ProjectWorkspace, plan: GuestPlan, *, expires_at: str | None = None
-) -> dict[str, list[str]]:
+) -> Mapping[str, list[str]]:
     """Bring the bucket up to ``plan`` and sign it, per track that uploads there."""
     from podcast_mcp.services.media.guest_proxy import sync_guest_objects
 
@@ -270,7 +270,9 @@ def guest_bucket_urls(
                 upload_track_proxy_to_object_store(ws, tid)
             keys = sync_guest_objects(ws.project, plan, client, tid)
         except Exception:
-            log.warning("Proxy upload failed for track %s; guests use the share", tid, exc_info=True)
+            log.warning(
+                "Proxy upload failed for track %s; guests use the share", tid, exc_info=True
+            )
             continue
         signed = presigned_proxy_urls(ws.project, tid, expires_at=expires_at, keys=keys)
         if signed is not None:

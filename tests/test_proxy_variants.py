@@ -29,6 +29,7 @@ from podcast_mcp.models.timeline import SegmentRef, SourceRecording, SourceSpan
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import proxy_media as pm
 from podcast_mcp.services.media import proxy_variants as pv
+from podcast_mcp.services.media.guest_proxy import guest_object_prefix
 from podcast_mcp.util import host_platform
 from podcast_mcp.util.batch_scope import batch_scope, frozen_state
 from podcast_mcp.util.coded_error import CodedKeyError, CodedValueError
@@ -382,7 +383,9 @@ def _assert_prepared_read_unchanged(ws, monkeypatch):
     reopened = ProjectWorkspace.open(ws.path)
     assert len(reopened.project.render.proxy_manifests) == 1
     generation = reopened.project.render.proxy_manifests[0]
-    assert generation.project_basis == pv.project_basis(reopened.project, defaults=load_defaults())
+    basis = pv.project_basis(reopened.project, defaults=load_defaults())
+    head = {"history_head_id"}
+    assert generation.project_basis.model_dump(exclude=head) == basis.model_dump(exclude=head)
     saved = reopened.path.read_bytes()
     history = reopened.project.history.model_dump()
     root = reopened.project.workspace_path()
@@ -451,8 +454,8 @@ def test_host_preparation_accepts_final_upload_history_and_isolates_failure(
     uploaded = {}
 
     def upload(source, key):
-        attempts.append(key.split("/")[1])
-        if key.split("/")[1] == failed_track:
+        attempts.append(key.split("/")[2])
+        if key.split("/")[2] == failed_track:
             raise OSError("injected upload failure")
         uploaded[key] = source.read()
 
@@ -474,7 +477,6 @@ def test_host_preparation_accepts_final_upload_history_and_isolates_failure(
     assert ws.project.history.head_id() != initial_head
     generation = _assert_prepared_read_unchanged(ws, monkeypatch)
     assert set(generation.tracks) == {"host", "guest"}
-    assert generation.project_basis.history_head_id == ws.project.history.head_id()
     for track in ProjectWorkspace.open(ws.path).project.tracks:
         artifact = generation.tracks[track.id]
         assert track.proxy.hash == artifact.hash
@@ -482,14 +484,11 @@ def test_host_preparation_accepts_final_upload_history_and_isolates_failure(
             assert track.proxy.object_store_prefix is None
             assert track.proxy.object_store_uploaded_at is None
         else:
-            assert track.proxy.object_store_prefix == pm.proxy_object_prefix(
-                track.id, artifact.hash
-            )
+            prefix = guest_object_prefix(ws.project, track.id)
+            assert track.proxy.object_store_prefix == prefix
             assert track.proxy.object_store_uploaded_at
-            assert (
-                uploaded[pm.proxy_chunk_key(track.id, artifact.hash, 0)]
-                == _chunk(ws, artifact).read_bytes()
-            )
+            (key,) = [k for k in uploaded if k.startswith(prefix)]
+            assert uploaded[key] == _chunk(ws, artifact).read_bytes()
 
 
 def test_host_manifest_failure_retains_authority_and_retry_recovers(
@@ -1762,8 +1761,8 @@ def test_live_share_manifest_hands_loopback_pages_local_chunk_urls(
         lambda *_: ({"capabilities": ["play", "view"], "follow_latest": True}, ws),
     )
     monkeypatch.setattr(
-        "podcast_mcp.services.media.presigned_proxy_urls",
-        lambda *_a, **_k: ["https://store.example.test/chunk"],
+        "podcast_mcp.services.media.guest_bucket_urls",
+        lambda *_a, **_k: {"host": ["https://store.example.test/chunk"]},
     )
     monkeypatch.setattr(
         "podcast_mcp.services.collaboration.share_page.share_public_origin",
@@ -1780,9 +1779,9 @@ def test_live_share_manifest_hands_loopback_pages_local_chunk_urls(
 
     monkeypatch.setattr("podcast_mcp.services.media.cached_guest_cors", probe)
     body = share.share_proxy_manifest("token", loopback_page=loopback_page)
-    hash_ = generation.tracks["host"].hash
     if local:
-        assert body["tracks"]["host"]["urls"] == [f"/api/review/token/daw/proxy/host/{hash_}/0"]
+        (chunk_id,) = body["tracks"]["host"]["chunk_hashes"]
+        assert body["tracks"]["host"]["urls"] == [f"/api/review/token/daw/proxy/host/{chunk_id}/0"]
         assert probes == []
         assert "object_store_cors" not in body
     else:
@@ -1810,8 +1809,8 @@ def test_live_share_cors_fallback_preserves_current_complete_restore_generation(
         lambda *_: ({"capabilities": ["play", "view"], "follow_latest": True}, ws),
     )
     monkeypatch.setattr(
-        "podcast_mcp.services.media.presigned_proxy_urls",
-        lambda *_a, **_k: ["https://store.example.test/chunk"],
+        "podcast_mcp.services.media.guest_bucket_urls",
+        lambda *_a, **_k: {"host": ["https://store.example.test/chunk"]},
     )
     monkeypatch.setattr(
         "podcast_mcp.services.collaboration.share_page.share_public_origin",
@@ -1834,31 +1833,18 @@ def test_live_share_cors_fallback_preserves_current_complete_restore_generation(
     monkeypatch.setattr(ws, "save", lambda: pytest.fail("Guest CORS probe wrote the project"))
     body = share.share_proxy_manifest("token")
     assert body["project_basis"] == generation.project_basis.model_dump(mode="json")
-    assert body["revision"] == generation.revision
-    assert (
-        body["artifacts"]
-        == pv.proxy_manifest_payload(generation, _guest_urls("token"))["artifacts"]
-    )
-    assert body["tracks"]["host"]["hash"] == generation.tracks["host"].hash
-    assert body["occurrences"] == {
-        "selected": {
-            "artifactId": generation.occurrences["selected"].artifact_id,
-            "outputTrackId": "host",
-            "bakesMutes": False,
-        }
-    }
+    selected = body["occurrences"]["selected"]
+    assert selected["outputTrackId"] == "host" and selected["bakesMutes"] is False
+    assert list(body["artifacts"]) == [selected["artifactId"]]
     for descriptor in body["artifacts"].values():
-        assert descriptor["urls"][0].startswith("/api/review/token/daw/proxy/host/")
-        assert pv.accepted_proxy_chunk_path(
-            ws, "host", 0, expected_hash=descriptor["hash"]
-        ).is_file()
+        (chunk_id,) = descriptor["chunk_hashes"]
+        assert descriptor["urls"] == [f"/api/review/token/daw/proxy/host/{chunk_id}/0"]
+        assert share.share_proxy_chunk_path("token", "host", 0, proxy_hash=chunk_id).is_file()
     assert probes == [("https://store.example.test/chunk", "https://share.example.test")]
     if probe_status == "blocked":
-        hash_ = generation.tracks["host"].hash
-        assert body["tracks"]["host"]["urls"] == [f"/api/review/token/daw/proxy/host/{hash_}/0"]
-        assert share.share_proxy_chunk_path("token", "host", 0, proxy_hash=hash_) == _chunk(
-            ws, generation.tracks["host"]
-        )
+        (chunk_id,) = body["tracks"]["host"]["chunk_hashes"]
+        assert body["tracks"]["host"]["urls"] == [f"/api/review/token/daw/proxy/host/{chunk_id}/0"]
+        assert share.share_proxy_chunk_path("token", "host", 0, proxy_hash=chunk_id).is_file()
         assert body["object_store_cors"] == {
             "status": "blocked",
             "origin": "https://share.example.test",

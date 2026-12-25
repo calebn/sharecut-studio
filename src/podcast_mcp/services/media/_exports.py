@@ -70,7 +70,6 @@ MODULE_BY_NAME: dict[str, str] = {
     "guest_chunk_path": "guest_proxy",
     "guest_manifest": "guest_proxy",
     "guest_manifest_payload": "guest_proxy",
-    "schedule_guest_object_prune": "guest_proxy",
     "BounceRequest": "bounce",
     "BounceService": "bounce",
     "ABORT_MPU_DAYS": "bucket_setup",

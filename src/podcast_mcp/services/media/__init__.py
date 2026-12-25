@@ -96,6 +96,11 @@ if TYPE_CHECKING:
         GlossaryRemoveResult,
         GlossarySuggestion,
     )
+    from podcast_mcp.services.media.guest_proxy import (
+        guest_chunk_path,
+        guest_manifest,
+        guest_manifest_payload,
+    )
     from podcast_mcp.services.media.import_staging import (
         PublishedStagedMedia,
         StagedMediaItem,
@@ -146,12 +151,6 @@ if TYPE_CHECKING:
         OpenH264ServiceStatus,
         OpenH264Transport,
         detect_openh264_platform,
-    )
-    from podcast_mcp.services.media.guest_proxy import (
-        guest_chunk_path,
-        guest_manifest,
-        guest_manifest_payload,
-        schedule_guest_object_prune,
     )
     from podcast_mcp.services.media.proxy_media import (
         delete_all_proxies_if_unused,
@@ -608,11 +607,6 @@ __all__ = [
     "cors_blocked_message",
     "cors_rule",
     "daw_format_blocker",
-    "guest_chunk_path",
-    "guest_manifest",
-    "guest_manifest_payload",
-    "schedule_guest_object_prune",
-    "guest_bucket_urls",
     "delete_all_proxies_if_unused",
     "delete_object_store_object_if_unused",
     "detect_openh264_platform",
@@ -633,7 +627,11 @@ __all__ = [
     "find_landed_segment",
     "freeable_paths",
     "freed_sound_paths",
+    "guest_bucket_urls",
     "guest_check",
+    "guest_chunk_path",
+    "guest_manifest",
+    "guest_manifest_payload",
     "gui_media_chunk_max_bytes",
     "gui_media_max_bytes",
     "hold_freed_originals",

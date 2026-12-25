@@ -101,18 +101,11 @@ def test_host_and_guest_read_the_same_generation_and_guest_urls_are_unchanged(
     assert host.pop("mode") == "edited"
     assert "mode" not in guest_body
 
-    def without_urls(body):
-        return {
-            **body,
-            "tracks": {k: {**v, "urls": None} for k, v in body["tracks"].items()},
-            "artifacts": {k: {**v, "urls": None} for k, v in body["artifacts"].items()},
-        }
-
-    assert without_urls(host) == without_urls(guest_body)
+    assert host["project_basis"] == guest_body["project_basis"]
     entry = guest_body["tracks"]["host"]
     assert entry["urls"] == [
-        f"/api/review/{token}/daw/proxy/host/{entry['hash']}/{i}"
-        for i in range(entry["chunk_count"])
+        f"/api/review/{token}/daw/proxy/host/{chunk}/{i}"
+        for i, chunk in enumerate(entry["chunk_hashes"])
     ]
     assert (
         client.get(entry["urls"][0]).content

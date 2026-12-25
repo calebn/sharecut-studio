@@ -634,7 +634,7 @@ class DocumentSyncService:
             frozen_snapshot=frozen_snapshot,
         )
         get_hub().publish(self._project_key, published)
-        from podcast_mcp.services.media import schedule_guest_object_prune
+        from podcast_mcp.services.media.guest_proxy import schedule_guest_object_prune
 
         schedule_guest_object_prune(self.ws.path, self.project)
         return event

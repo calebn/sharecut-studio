@@ -1464,6 +1464,7 @@ export interface GuestProxyDescriptorResponse {
   chunk_count: number;
   duration_sec: number;
   urls: Array<string>;
+  chunk_hashes?: Array<string> | null;
 }
 
 /** Wire payload for ``GET /api/review/{token}/daw/proxy/manifest``. */

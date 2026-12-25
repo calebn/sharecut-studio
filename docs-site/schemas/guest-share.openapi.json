@@ -9509,6 +9509,20 @@
             "title": "Chunk Count",
             "type": "integer"
           },
+          "chunk_hashes": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chunk Hashes"
+          },
           "chunk_sec": {
             "title": "Chunk Sec",
             "type": "number"
