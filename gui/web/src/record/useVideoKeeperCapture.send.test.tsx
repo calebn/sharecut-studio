@@ -795,3 +795,34 @@ describe("guest video copies", () => {
     expect(await listed(hook)).toEqual([]);
   });
 });
+
+describe("guest video copies of page-only pieces", () => {
+  const signal = () => new AbortController().signal;
+
+  it("offers a piece held in memory and keeps its copy across reads", async () => {
+    vi.stubGlobal("navigator", { locks: commandLocks() });
+    const host = server();
+    host.onStep(() => new Promise<never>(() => undefined));
+    const hook = mount(createFakeSyncOpfs(), host.make(), {
+      opfsRoot: undefined,
+      sessionId: undefined,
+      keepSegmentRecords: false,
+    });
+    await act(async () => {
+      await hook.result.current.startRecording();
+      await hook.result.current.pushFragment({
+        data: new Uint8Array([1, 2, 3]),
+        durationSec: 2,
+        ptsSec: 2,
+      });
+      await hook.result.current.stopRecording();
+    });
+    await waitFor(() => expect(states(hook)).toEqual(["queued"]));
+
+    const first = await hook.result.current.copies.load(signal());
+    const second = await hook.result.current.copies.load(signal());
+
+    expect(first.copies).toMatchObject([{ key: "0:0", where: "page" }]);
+    expect(second.copies[0]).toBe(first.copies[0]);
+  });
+});
