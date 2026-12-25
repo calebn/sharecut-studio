@@ -199,7 +199,12 @@ async function devicePiece(
       );
       const record = JSON.parse(await (await read("video-0.json")).text());
       return {
-        record: record as { state: string; bytes: number; sha256: string },
+        record: record as {
+          state: string;
+          startSec: number;
+          bytes: number;
+          sha256: string;
+        },
         size: video.size,
         sha256: [...new Uint8Array(digest)]
           .map((byte) => byte.toString(16).padStart(2, "0"))
@@ -210,14 +215,16 @@ async function devicePiece(
   );
 }
 
-async function downloadFirstPart(guest: Page) {
+async function downloadFirstPart(guest: Page, startSec: number) {
+  const start = Math.floor(startSec);
+  const two = (value: number) => String(value).padStart(2, "0");
   const started = guest.waitForEvent("download");
   await guest
     .getByRole("button", { name: "Save a copy of take 1, part 1" })
     .click();
   const download = await started;
   expect(download.suggestedFilename()).toBe(
-    "video-take-1-part-1-from-00m00s.mp4",
+    `video-take-1-part-1-from-${two(Math.floor(start / 60))}m${two(start % 60)}s.mp4`,
   );
   const bytes = await readFile(await download.path());
   await expect(
@@ -498,7 +505,7 @@ test("a guest saves a copy of unsent video from the room and after leaving", asy
       expect(before.record.state).toBe("sealed");
       expect(before.sha256).toBe(before.record.sha256);
 
-      const fromRoom = await downloadFirstPart(guest);
+      const fromRoom = await downloadFirstPart(guest, before.record.startSec);
       expect(fromRoom).toEqual({
         size: before.record.bytes,
         sha256: before.record.sha256,
@@ -528,7 +535,7 @@ test("a guest saves a copy of unsent video from the room and after leaving", asy
         guest.getByRole("heading", { name: /^Unsent video on this device/ }),
       ).toBeVisible();
 
-      const fromCover = await downloadFirstPart(guest);
+      const fromCover = await downloadFirstPart(guest, before.record.startSec);
       expect(fromCover).toEqual(fromRoom);
       expect(await piece()).toEqual(before);
       expect(await removals(guest)).toEqual([]);

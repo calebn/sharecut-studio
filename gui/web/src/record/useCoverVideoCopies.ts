@@ -1,18 +1,31 @@
 import { useMemo } from "react";
 import { listDeviceVideo, type VideoCopyList } from "./keeper/videoCopies";
-import { openOpfsRoot } from "./keeper/videoKeeperWriterHelpers";
+import {
+  hasBrowserOpfsDirectory,
+  openOpfsRoot,
+} from "./keeper/videoKeeperWriterHelpers";
 import type { KeeperIdentity } from "./useGuestRoom";
+import type { VideoSendSummary } from "./videoSendStatus";
 
 export function useCoverVideoCopies(
   identity: KeeperIdentity | null,
+  { phase, onDevice }: VideoSendSummary,
 ): ((signal: AbortSignal) => Promise<VideoCopyList>) | null {
   const sessionId = identity?.sessionId ?? null;
   const participantId = identity?.participantId ?? null;
+  const mayBeOnDevice = onDevice || phase === "checking";
   return useMemo(() => {
     if (sessionId === null || participantId === null) return null;
     return async (signal) => {
       const root = await openOpfsRoot();
-      if (!root) return { copies: [], sent: new Set(), complete: true };
+      if (!root) {
+        const refused = hasBrowserOpfsDirectory();
+        return {
+          copies: [],
+          sent: new Set(),
+          complete: !(refused && mayBeOnDevice),
+        };
+      }
       return listDeviceVideo({
         root,
         sessionId,
@@ -21,5 +34,5 @@ export function useCoverVideoCopies(
         signal,
       });
     };
-  }, [sessionId, participantId]);
+  }, [sessionId, participantId, mayBeOnDevice]);
 }

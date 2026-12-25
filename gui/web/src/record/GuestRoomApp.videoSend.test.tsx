@@ -263,7 +263,7 @@ function summary(over: Partial<VideoSendSummary>): VideoSendSummary {
   return { ...NO_VIDEO_SEND, ...over };
 }
 
-const unsent = { unsentCount: 1, percent: 40 };
+const unsent = { unsentCount: 1, percent: 40, onDevice: true };
 
 const SUMMARIES = {
   never: null,
@@ -276,8 +276,9 @@ const SUMMARIES = {
   gone: summary({
     phase: "held",
     reason: "gone",
-    pageOnly: true,
     ...unsent,
+    pageOnly: true,
+    onDevice: false,
   }),
   none: NO_VIDEO_SEND,
   discarded: summary({ phase: "stopped", reason: "discarded" }),
@@ -661,6 +662,53 @@ describe("GuestRoomApp offers a copy of unsent video on the covers", () => {
     await vi.waitFor(() => expect(h.getDirectory).toHaveBeenCalled());
     expect(screen.queryByText(HEADING)).toBeNull();
     expect(screen.queryByText(/We couldn't read/)).toBeNull();
+  });
+
+  const UNREAD = "We couldn't read all the video on this device.";
+  const refusal = () => new DOMException("refused", "SecurityError");
+
+  it.each([
+    ["left", { left: true }],
+    ["session ended", { accessEnded: true }],
+  ])("on the %s cover says refused storage was not read", async (_, over) => {
+    const h = device("sealed");
+    h.getDirectory.mockRejectedValueOnce(refusal());
+    await cover(over, SUMMARIES.held!);
+
+    expect(await screen.findByText(UNREAD)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Check again" }));
+
+    expect(
+      await screen.findByRole("heading", { name: HEADING }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(UNREAD)).toBeNull();
+  });
+
+  it("says refused storage was not read when the send was never checked", async () => {
+    const h = device(null);
+    h.getDirectory.mockRejectedValue(refusal());
+    await cover({ accessEnded: true }, SUMMARIES.checking!);
+
+    expect(await screen.findByText(UNREAD)).toBeInTheDocument();
+  });
+
+  it("says nothing about refused storage when video is only on the page", async () => {
+    const h = device(null);
+    h.getDirectory.mockRejectedValue(refusal());
+    await cover({ left: true }, SUMMARIES.gone!);
+
+    await vi.waitFor(() => expect(h.getDirectory).toHaveBeenCalled());
+    expect(screen.queryByText(UNREAD)).toBeNull();
+  });
+
+  it("says nothing in a browser without device storage", async () => {
+    Object.defineProperty(navigator, "storage", {
+      configurable: true,
+      value: {},
+    });
+    await cover({ left: true }, SUMMARIES.held!);
+
+    expect(screen.queryByText(UNREAD)).toBeNull();
   });
 
   it("waits for a part still being written, then offers it", async () => {
