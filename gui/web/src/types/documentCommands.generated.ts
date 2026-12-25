@@ -1720,9 +1720,6 @@ export interface WriteFeedPayload {
   /** The episode's show when asked; approval refuses another. */
   show_id: string;
   show_title: string;
-  file_name: string;
-  /** A feed file of this name existed when it was asked for. */
-  replaces: boolean;
 }
 
 /** The payload each command carries, by wire name. */

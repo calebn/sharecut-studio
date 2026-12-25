@@ -100,10 +100,13 @@ describe("a held agent command in the Review Queue", () => {
   it("lists a held feed write's details without the pipeline run's stop note", () => {
     const { content } = entryOf({
       command_type: "WriteFeed",
-      details: ["New file: ep12.feed.xml.", "Uploads nothing."],
+      details: [
+        "Writes ep12.feed.xml, replacing the one there if there is one.",
+        "Uploads nothing.",
+      ],
     });
     expect(content.card.notes).toEqual([
-      "New file: ep12.feed.xml.",
+      "Writes ep12.feed.xml, replacing the one there if there is one.",
       "Uploads nothing.",
     ]);
   });

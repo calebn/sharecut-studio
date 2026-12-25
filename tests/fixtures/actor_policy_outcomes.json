@@ -596,5 +596,5 @@
   "WriteFeed|guest_commenter": "refused:share_capability_required",
   "WriteFeed|guest_editor": "refused:share_capability_required",
   "WriteFeed|guest_viewer": "refused:share_capability_required",
-  "WriteFeed|host_person": "handler_error:feed_show_changed"
+  "WriteFeed|host_person": "handler_error:feed_blocked"
 }

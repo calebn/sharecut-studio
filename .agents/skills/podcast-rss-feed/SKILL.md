@@ -20,7 +20,7 @@ The listing is computed on every read from the project, `export/` and the episod
 | `feed_read(project_path, view)` | `podcast feed show -p P [--json \| --xml \| --item \| --notes \| --check]` | `facts` (default) is JSON; `notes_html`, `item_xml`, `feed_xml` and `show` are the other views |
 | `feed_set(project_path, field, value)` | `podcast feed set -p P KEY VALUE` | Pin one value. Empty or blank text unsets. A number or true/false is read as text |
 | `feed_unset(project_path, field)` | `podcast feed unset -p P KEY` | Go back to the automatic value |
-| `feed_write(project_path)` | `podcast feed write -p P` | Write `<name>.feed.xml` next to the exported audio. Refused while a blocker stands; a second call writes nothing. An agent's call waits for the host by default |
+| `feed_write(project_path)` | `podcast feed write -p P` | Write `<name>.feed.xml` next to the exported audio. Refused while a blocker stands; a second call writes nothing. An agent's `feed_write` tool call waits for the host by default; use the tool, not the CLI |
 | | `podcast feed fields` | Every key, how it is edited and which feed tags it feeds |
 
 Each episode edit is one undo step the host can reverse in Studio or the CLI; an agent's `feed_set` of an `item.*` key is held for the host by default (applied at once at agent review `off`), and of `show` is held only when it links an existing show (creating a show is the host's). Show values (`channel.*`) are saved in the show file, are not part of the episode's history, and `feed_set` and `feed_unset` refuse them for an agent.

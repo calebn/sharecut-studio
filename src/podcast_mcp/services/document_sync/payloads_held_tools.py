@@ -289,8 +289,6 @@ class WriteFeedPayload(BaseModel):
         description="The episode's show when asked; approval refuses another.",
     )
     show_title: str
-    file_name: str = Field(min_length=1, max_length=_TEXT_MAX)
-    replaces: bool = Field(description="A feed file of this name existed when it was asked for.")
 
 
 class WriteFeedCommand(DocumentCommandEnvelope):
