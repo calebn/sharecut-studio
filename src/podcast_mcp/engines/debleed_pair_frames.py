@@ -33,6 +33,7 @@ _MID_LOW_HZ = 300.0
 _MID_HIGH_HZ = 3000.0
 _HF_LOW_HZ = 6000.0
 _HF_HIGH_HZ = 16000.0
+_CORR_ROWS = 256
 
 
 def _frame_count(size: int, hop: int, win: int) -> int:
@@ -206,22 +207,36 @@ def _band_correlation_rows(
     """
     w = _correlation_window(window_frames, n_total)
     n_frames = vp.shape[0] - 2 * (w // 2)
-    v_win = np.lib.stride_tricks.sliding_window_view(vp, w, axis=0)[:n_frames]
-    p_win = np.lib.stride_tricks.sliding_window_view(pp, w, axis=0)[:n_frames]
-    # v_win, p_win shape: (n_frames, n_bands, w)
-    v_c = v_win - np.mean(v_win, axis=2, keepdims=True)
-    p_c = p_win - np.mean(p_win, axis=2, keepdims=True)
-    num = np.sum(v_c * p_c, axis=2)
-    v_var = np.sum(v_c * v_c, axis=2)
-    p_var = np.sum(p_c * p_c, axis=2)
-    denom = np.sqrt(np.maximum(v_var * p_var, 0.0)) + NUM_GUARD
-    corr_fb = np.clip(num / denom, -1.0, 1.0)
-    # Weight bands by local peer modulation energy so quiet/noise bands never dilute speech.
-    weights = p_var
-    w_sum = np.sum(weights, axis=1)
-    active = w_sum > NUM_GUARD
     out = np.zeros(n_frames, dtype=np.float64)
-    out[active] = np.sum(corr_fb[active] * weights[active], axis=1) / w_sum[active]
+    dtype = np.result_type(vp, pp)
+    for lo in range(0, n_frames, _CORR_ROWS):
+        rows = min(_CORR_ROWS, n_frames - lo)
+        v = vp[lo : lo + rows + w - 1]
+        p = pp[lo : lo + rows + w - 1]
+        shape = (rows, vp.shape[1])
+        # The bytes depend on one add per window frame, k ascending. einsum, matmul, cumsum
+        # and np.add.reduce may reorder or fuse. Buffers are per call: room tone is threaded.
+        mv, mp, num, v_var, p_var = (np.zeros(shape, dtype=dtype) for _ in range(5))
+        a, b, prod = (np.empty(shape, dtype=dtype) for _ in range(3))
+        for k in range(w):
+            mv += v[k : k + rows]
+            mp += p[k : k + rows]
+        mv /= w
+        mp /= w
+        for k in range(w):
+            np.subtract(v[k : k + rows], mv, out=a)
+            np.subtract(p[k : k + rows], mp, out=b)
+            num += np.multiply(a, b, out=prod)
+            v_var += np.multiply(a, a, out=prod)
+            p_var += np.multiply(b, b, out=prod)
+        denom = np.sqrt(np.maximum(v_var * p_var, 0.0)) + NUM_GUARD
+        corr_fb = np.clip(num / denom, -1.0, 1.0)
+        # Weight bands by local peer modulation energy so quiet/noise bands never dilute speech.
+        weights = p_var
+        w_sum = np.sum(weights, axis=1)
+        active = w_sum > NUM_GUARD
+        block = out[lo : lo + rows]
+        block[active] = np.sum(corr_fb[active] * weights[active], axis=1) / w_sum[active]
     return np.clip(out, -1.0, 1.0)
 
 
