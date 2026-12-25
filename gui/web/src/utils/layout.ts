@@ -19,12 +19,23 @@ const DEFAULT_ROOT_FONT_PX = 16;
 export function markerRowHeight(rootFontPx = DEFAULT_ROOT_FONT_PX): number {
   return (MARKER_ROW_HEIGHT / DEFAULT_ROOT_FONT_PX) * rootFontPx;
 }
-/** Height of the row of camera shots in CSS px at a 16 px root (2.5 rem). */
-const SHOT_LANE_HEIGHT = 40;
-
-/** {@link SHOT_LANE_HEIGHT} scaled to the live root font size. */
-export function shotLaneHeight(rootFontPx = DEFAULT_ROOT_FONT_PX): number {
-  return (SHOT_LANE_HEIGHT / DEFAULT_ROOT_FONT_PX) * rootFontPx;
+/**
+ * Heights in CSS px of the row of camera shots and of one line of overlays, whose items are
+ * buttons: under a finger a row holds the touch floor (`--touch-min`) inside its edges. Three
+ * lines share the room of two there, or a phone would have none left for the tracks.
+ * shot-lane.css has the same.
+ */
+export function pictureRowHeights(
+  touch: boolean,
+  overlayLines: number,
+  rootFontPx = DEFAULT_ROOT_FONT_PX,
+): { shots: number; overlayLine: number } {
+  return touch
+    ? {
+        shots: 3 * rootFontPx,
+        overlayLine: (overlayLines > 2 ? 2 : 3) * rootFontPx,
+      }
+    : { shots: 2.5 * rootFontPx, overlayLine: 1.5 * rootFontPx };
 }
 /** Tallest a lane grows when few tracks fill the stage. */
 export const MAX_FIT_LANE_HEIGHT = 240;

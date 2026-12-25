@@ -3,12 +3,27 @@
    counts them too. */
 :root:has(.shot-lane) {
   --shot-row-height: 2.5rem;
+  --overlay-line-height: 1.5rem;
   --overlay-lines: 0;
   --shot-lane-height: calc(
     var(--shot-row-height) +
     var(--overlay-lines) *
-    1.5rem
+    var(--overlay-line-height)
   );
+}
+
+/* The shots and overlays are buttons, so under a finger a row holds the touch floor inside
+   its edges; three lines of overlays share the room of two. The same heights as
+   pictureRowHeights (utils/layout.ts). */
+@media (pointer: coarse) {
+  :root:has(.shot-lane) {
+    --shot-row-height: 3rem;
+    --overlay-line-height: 3rem;
+  }
+
+  :root:has(.overlay-lane[data-lines="3"]) {
+    --overlay-line-height: 2rem;
+  }
 }
 
 :root:has(.overlay-lane[data-lines="1"]) {
@@ -138,6 +153,13 @@
   position: absolute;
   padding-block: 1px;
   box-sizing: border-box;
+}
+
+/* Its own edge and the lane's leave a finger one pixel less than the touch floor otherwise. */
+@media (pointer: coarse) {
+  .overlay-lane-item {
+    padding-block-start: 0;
+  }
 }
 
 .overlay-lane-time {

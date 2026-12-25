@@ -1,10 +1,14 @@
-import { expect, type Page, test } from "@playwright/test";
+import { devices, expect, type Page, test } from "@playwright/test";
 import { openHostProject } from "../e2e/overlayReachability";
+import { openPhoneTimeline } from "../e2e/phoneTimeline";
 import type { ProgramView } from "../src/types/project.generated";
 import {
   DEFAULT_STUDIO_PROGRAM,
   enableVideoCapabilityAndStubApi,
 } from "./videoStudioFixtures";
+
+// The phone's viewport and touch, without its engine: each project pins its own.
+const { defaultBrowserType: _engine, ...phone } = devices["iPhone 13"];
 
 const SHOW: ProgramView = {
   ...DEFAULT_STUDIO_PROGRAM,
@@ -235,5 +239,26 @@ test.describe("video in Edit across browsers", () => {
       camera_id: "cam-a",
     });
     expect(pageErrors).toEqual([]);
+  });
+
+  test.describe("on a phone", () => {
+    test.use(phone);
+
+    test("gives shots and overlays on the timeline the touch floor on Chromium and WebKit", async ({
+      page,
+    }) => {
+      await enableVideoCapabilityAndStubApi(page, { programVideo: SHOW });
+      await openHostProject(page);
+      await openPhoneTimeline(page);
+      for (const row of ["Camera shots", "Overlays"]) {
+        const item = page
+          .getByRole("group", { name: row })
+          .getByRole("button")
+          .first();
+        await expect(item).toBeVisible();
+        const box = await item.boundingBox();
+        expect(box?.height, row).toBeGreaterThanOrEqual(44);
+      }
+    });
   });
 });
