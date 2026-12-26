@@ -18,6 +18,7 @@ import { flushSync } from "react-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { expectNoA11yViolations } from "../test/a11y";
 import { BottomSheet } from "./BottomSheet";
+import { Button } from "./Button";
 import { Dialog } from "./Dialog";
 import { registerFocusHold } from "./focusHold";
 import { closeOverlay, openOverlay } from "./modalGate";
@@ -1056,5 +1057,29 @@ describe("useDialogModal remount close restore", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+function GatedFirst() {
+  const panelRef = useRef<HTMLDivElement>(null);
+  useDialogModal({ open: true, onClose: () => undefined, panelRef });
+  return (
+    <div role="dialog" aria-modal="true" aria-label="Gated first">
+      <div ref={panelRef}>
+        <Button disabledReason="Pick a file first.">Upload</Button>
+        <button type="button">Choose file</button>
+      </div>
+    </div>
+  );
+}
+
+describe("useDialogModal with a gated control first", () => {
+  it("starts past it, and Tab still reaches it", async () => {
+    const user = userEvent.setup();
+    render(<GatedFirst />);
+    const choose = screen.getByRole("button", { name: "Choose file" });
+    await waitFor(() => expect(choose).toHaveFocus());
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Upload" })).toHaveFocus();
   });
 });
