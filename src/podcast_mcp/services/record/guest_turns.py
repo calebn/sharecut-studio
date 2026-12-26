@@ -21,6 +21,7 @@ from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.rate_limit import allow_all
 
 _INVITE_CLOSED_FRAME = {"plane": "record", "type": "Error", "code": "invite_closed"}
+_REMOVED_FRAME = {"plane": "record", "type": "Error", "code": "participant_removed"}
 
 
 class GuestLine(Protocol):
@@ -56,9 +57,12 @@ class CommandFailure(Protocol):
     def close_reason(self) -> str: ...
 
 
-def closed_invite_frame(
+def closing_frame(
     attachment: GuestRecordAttachment, share_valid: Callable[[], bool]
 ) -> Mapping[str, Any] | None:
+    """What a socket that may no longer be served hears before it closes."""
+    if attachment.was_removed():
+        return dict(_REMOVED_FRAME)
     refused = attachment.refused_by_closed_invite(share_valid)
     return dict(_INVITE_CLOSED_FRAME) if refused else None
 

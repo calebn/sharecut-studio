@@ -44,13 +44,29 @@ class StoredSegment:
     """None while only parts are here."""
     part_sha256: Mapping[int, Sha256]
     landed: bool
+    received: bool = False
+    """The file is whole here and not held for pickup, so it lands whatever its envelope says."""
+
+
+@dataclass(frozen=True)
+class Removal:
+    """The host's removal of the one participant an envelope names."""
+
+    at_ms: int | None
+    """None: removed by a build that kept no time."""
+    until_ms: int | None
+    """When the time to finish an upload ends."""
+    cut: tuple[int, int] | None
+    """This take's ``(end_ms, total_ms)``; None when nothing of it may still be sent."""
+    refused: bool = False
+    """The host takes no more audio from this person."""
 
 
 @dataclass(frozen=True)
 class HostFacts:
     capability: InboxCapability | None
     known_sessions: frozenset[str]
-    removed_participants: frozenset[str]
+    removal: Removal | None
     tombstoned_takes: frozenset[tuple[str, int]]
     consented: frozenset[tuple[str, int, str]]
     revocations: tuple[Revocation, ...]
@@ -94,7 +110,9 @@ MISMATCH_FETCHES_TO_REFUSE = 2
 
 @dataclass(frozen=True)
 class Accept:
-    pass
+    cut: tuple[int, int] | None = None
+    """Set for a removed person's file completed after the removal: store it only if the whole
+    file fits."""
 
 
 @dataclass(frozen=True)
@@ -162,21 +180,63 @@ def _scope_ok(header: InboxHeader, room_tone: bool, cap: InboxCapability) -> boo
     return header.segment_index == 0 and pcm_bytes <= ROOM_TONE_MAX_PCM_BYTES
 
 
-def _policy_refusal(
-    header: InboxHeader, take: tuple[str, int], participant_id: str, facts: HostFacts
+def _completed_after(removal: Removal, completed_ns: int) -> bool:
+    return removal.at_ms is not None and completed_ns // 1_000_000 >= removal.at_ms
+
+
+def _removal_refusal(
+    removal: Removal, take_index: int, completed_ns: int
 ) -> Refuse | Review | None:
-    if participant_id in facts.removed_participants:
+    """What a removal does to a file the episode does not already hold.
+
+    One the broker had whole before it goes on like anyone's. A later one needs the time to
+    finish not to be over and a take with something still to send, and is then bounded.
+    """
+    if removal.at_ms is None or removal.until_ms is None:
+        # A refusal deletes, and nothing says when this person was removed.
+        return Review("unknown_refusal")
+    if not _completed_after(removal, completed_ns):
+        return None
+    if (
+        completed_ns // 1_000_000 >= removal.until_ms
+        or removal.cut is None
+        or take_index == ROOM_TONE_TAKE_INDEX
+    ):
         return Refuse("participant_removed")
+    return None
+
+
+def _policy_refusal(
+    header: InboxHeader,
+    take: tuple[str, int],
+    facts: HostFacts,
+    completed_ns: int,
+    landed: bool,
+    received: bool,
+) -> Refuse | Review | None:
+    """``landed`` says the episode already holds this exact file, ``received`` that this
+    computer does: neither is told to the guest as not accepted for their removal."""
+    kept = landed or received
     if take in facts.tombstoned_takes:
         return Refuse("take_discarded")
+    if facts.removal is not None and facts.removal.refused and not kept:
+        return Refuse("participant_removed")
     unknown = False
     for revocation in facts.revocations:
         if revocation.kind == "link" or not revocation_applies(revocation, header.take_ref):
             continue
+        if revocation.kind == "removed" and (
+            received or revocation_spares(completed_ns, revocation)
+        ):
+            continue
         if isinstance(revocation.kind, str) and revocation.kind in _FACT_REFUSAL:
             return Refuse(_FACT_REFUSAL[revocation.kind])
         unknown = True
-    return Review("unknown_refusal") if unknown else None
+    if unknown:
+        return Review("unknown_refusal")
+    if facts.removal is None or kept:
+        return None
+    return _removal_refusal(facts.removal, take[1], completed_ns)
 
 
 def _admission(
@@ -186,18 +246,26 @@ def _admission(
     participant_id: str,
     cap: InboxCapability | None,
     facts: HostFacts,
+    completed_ns: int,
+    landed: bool,
+    received: bool,
 ) -> Refuse | Review | None:
     """Scope, host policy, recovery, session and consent, in that order."""
     room_tone = take_index == ROOM_TONE_TAKE_INDEX
     if cap is not None and not _scope_ok(header, room_tone, cap):
         return Refuse("scope_mismatch")
-    refusal = _policy_refusal(header, (session_id, take_index), participant_id, facts)
+    refusal = _policy_refusal(
+        header, (session_id, take_index), facts, completed_ns, landed, received
+    )
     if refusal:
         return refusal
     if cap is None:
         return Review("recovered")
     if session_id not in facts.known_sessions:
         return Review("unknown_session")
+    # A removal that kept no time cannot say what was agreed, and the file is in the episode.
+    if landed and facts.removal is not None and facts.removal.at_ms is None:
+        return None
     if (session_id, take_index, participant_id) not in facts.consented:
         return Refuse("consent_withdrawn")
     return None
@@ -235,26 +303,33 @@ def held_file(
     """Prove from the header, the capability row and stored digests that the file is here.
 
     None when the stored audio does not prove this envelope. ``completed_ns`` is 0 for an
-    envelope the broker lists without one, which no link revocation can then revoke.
+    envelope the broker lists without one, which no link revocation or removal can then revoke.
     """
     take_index = scope_take_index(header, scope, link_root)
     if take_index is None:
         return None
     secret = link_secret_for(link_root, header.capability_id, scope.participant_id)
+    key = (scope.session_id, take_index, scope.participant_id, header.segment_index)
+    stored = facts.stored.get(key)
+    digest = None if stored is None else stored.file_sha256
+    exact = digest is not None and (
+        envelope_id_for(secret, header.take_ref, header.segment_index, digest) == header.envelope_id
+        and saved_commit_for(secret, header.envelope_id, digest) == header.saved_commit
+    )
     refusal = _admission(
-        header, scope.session_id, take_index, scope.participant_id, scope.capability, facts
+        header,
+        scope.session_id,
+        take_index,
+        scope.participant_id,
+        scope.capability,
+        facts,
+        completed_ns,
+        exact and stored is not None and stored.landed,
+        exact and stored is not None and stored.received,
     )
     if refusal:
         return refusal
-    key = (scope.session_id, take_index, scope.participant_id, header.segment_index)
-    stored = facts.stored.get(key)
-    if stored is None or stored.file_sha256 is None:
-        return None
-    digest = stored.file_sha256
-    if (
-        envelope_id_for(secret, header.take_ref, header.segment_index, digest) != header.envelope_id
-        or saved_commit_for(secret, header.envelope_id, digest) != header.saved_commit
-    ):
+    if stored is None or digest is None or not exact:
         return None
     if not stored.landed and _link_revoked(header, facts, completed_ns):
         return Refuse("link_revoked")
@@ -290,6 +365,11 @@ def pickup_verdict(
         if observed.mismatched_fetches < MISMATCH_FETCHES_TO_REFUSE:
             return Review("refetch")
         return Refuse("bad_digest")
+    key = (manifest.session_id, manifest.take_index, manifest.participant_id, header.segment_index)
+    stored = facts.stored.get(key)
+    same = stored is not None and stored.file_sha256 == manifest.file_sha256
+    landed = same and stored is not None and stored.landed
+    received = same and stored is not None and stored.received
     refusal = _admission(
         header,
         manifest.session_id,
@@ -297,16 +377,19 @@ def pickup_verdict(
         manifest.participant_id,
         cap,
         facts,
+        completed_ns,
+        landed,
+        received,
     )
     if refusal:
         return refusal
     secret = link_secret_for(root, header.capability_id, manifest.participant_id)
-    key = (manifest.session_id, manifest.take_index, manifest.participant_id, header.segment_index)
-    stored = facts.stored.get(key)
-    if stored is not None and stored.landed and stored.file_sha256 == manifest.file_sha256:
+    if landed:
         return AlreadyLanded(saved_mac_for(secret, header.envelope_id, manifest.file_sha256))
     if _link_revoked(header, facts, completed_ns):
         return Refuse("link_revoked")
     if stored is not None and _differs(stored, manifest):
         return Review("landed_different")
-    return Accept()
+    removal = facts.removal
+    bounded = not received and removal is not None and _completed_after(removal, completed_ns)
+    return Accept(removal.cut if removal is not None and bounded else None)

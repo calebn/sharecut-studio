@@ -6,7 +6,7 @@ from podcast_mcp.mcp.actor_boundary import refuse_host_agent
 from podcast_mcp.mcp.serialize import to_json
 from podcast_mcp.models.actor import agent_is_held
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.record import RecordControlService
+from podcast_mcp.services.record import RecordControlService, refuse_removed_audio
 
 
 def _ctrl(project_path: str) -> RecordControlService:
@@ -104,6 +104,19 @@ def record_discard_take_tool(project_path: str, take_index: int) -> str:
     return to_json(ctrl.discard_take(take_index))
 
 
+def record_refuse_removed_audio_tool(
+    project_path: str, session_id: str, participant_id: str
+) -> str:
+    """Accept no more audio from a guest the host removed, for one recording session, open or ended. What is already in the episode stays; audio still uploading or in temporary storage is never added. A complete file their page already sent to this computer still lands. It can't be undone. Camera video already sent can still be added; their page can send no more of it. At agent review `required` (the default) an assistant is refused (`actor_not_permitted`)."""
+    ws = ProjectWorkspace.open(project_path)
+    if agent_is_held(ws.project):
+        refuse_host_agent(
+            "record_refuse_removed_audio_tool",
+            "ask the host to run `podcast record refuse-removed-audio` for this session and participant",
+        )
+    return to_json(refuse_removed_audio(ws.project, session_id, participant_id))
+
+
 def record_tracks_tool(project_path: str) -> str:
     """Show which track each recorded person lands on (matched by name to an existing track, new, or ambiguous, which also covers a track already used by someone else: reason track_in_use), with a plain-words reason. Read-only; never sent to guests."""
     return to_json(_ctrl(project_path).tracks())
@@ -141,5 +154,6 @@ def register(mcp: MCPServer) -> None:
     mcp.tool()(record_marker_tool)
     mcp.tool()(record_land_tool)
     mcp.tool()(record_discard_take_tool)
+    mcp.tool()(record_refuse_removed_audio_tool)
     mcp.tool()(record_tracks_tool)
     mcp.tool()(record_assign_track_tool)

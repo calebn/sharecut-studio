@@ -14,6 +14,7 @@ from typing_extensions import TypedDict
 from podcast_mcp.engines.guest_inbox_pickup import SegmentKey, StoredSegment
 from podcast_mcp.engines.guest_inbox_wire import WAV_HEADER_LEN, Sha256
 from podcast_mcp.services.record.segment_index import parse_segment_index
+from podcast_mcp.services.record.state import RemovedCut
 from podcast_mcp.services.record.upload import (
     RECORD_UPLOAD_MAX_ASSEMBLED,
     RECORD_UPLOAD_MAX_PARTS,
@@ -63,6 +64,8 @@ class VerifiedFileSpec:
     clipping: str | None = None
     clipping_truncated: bool = False
     input_device: str | None = None
+    cut: RemovedCut | None = None
+    """The bound of a removed person's file that the broker had whole after the removal."""
 
 
 @dataclass(frozen=True)
@@ -90,7 +93,17 @@ class BedRevoked:
     pass
 
 
-StoreOutcome = Stored | AlreadyStored | StoreConflict | TakeDiscarded | BedRevoked
+@dataclass(frozen=True)
+class PastRemoval:
+    """The file runs past the removal; nothing was changed."""
+
+
+StoreOutcome = Stored | AlreadyStored | StoreConflict | TakeDiscarded | BedRevoked | PastRemoval
+
+
+def refused_people(uploader: RecordUploadService, session_id: str) -> set[str]:
+    """The removed people of this session the host takes no more audio from."""
+    return uploader._store.refused_people(parse_session_id(session_id))
 
 
 def stored_segment(uploader: RecordUploadService, key: SegmentKey) -> StoredSegment | None:
@@ -122,6 +135,7 @@ def stored_segment(uploader: RecordUploadService, key: SegmentKey) -> StoredSegm
             int(part["part_seq"]): Sha256(bytes.fromhex(part["sha256"])) for part in parts
         },
         landed=bool(row and row["landed"]),
+        received=row is not None and not row["held"],
     )
 
 
@@ -263,6 +277,21 @@ def discard_dead_holds(uploader: RecordUploadService, live: set[str]) -> None:
         discard_held(uploader, envelope)
 
 
+def file_past_removal(
+    uploader: RecordUploadService,
+    key: SegmentKey,
+    pcm_bytes: int,
+    join_offset_ms: int | None,
+    cut: RemovedCut,
+) -> bool:
+    """Whether storing this file would be refused, asked before it is downloaded.
+
+    ``store_verified_file`` asks again under the ingest lock, so a direct part that arrived
+    meanwhile is counted and that answer decides.
+    """
+    return uploader._store.file_past_removal(key, pcm_bytes, join_offset_ms, cut)
+
+
 def _publish(staged: Path, dest: Path) -> None:
     """Rename the 0600 staged file into place with the mode a direct upload's file gets.
 
@@ -318,6 +347,10 @@ def store_verified_file(
             if staged.stat().st_size != byte_length:
                 raise RecordUploadError("staged file has the wrong length")
             dest.parent.mkdir(parents=True, exist_ok=True)
+            if spec.cut is not None and file_past_removal(
+                uploader, spec.key, byte_length - WAV_HEADER_LEN, spec.join_offset_ms, spec.cut
+            ):
+                return PastRemoval()
             # Rows first: a withdrawal finds the file by its held row.
             _write_rows(uploader, spec, regions, byte_length)
             _publish(staged, dest)

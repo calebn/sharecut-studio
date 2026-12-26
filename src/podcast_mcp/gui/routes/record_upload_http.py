@@ -46,6 +46,7 @@ from podcast_mcp.services.record import (
     parse_input_device,
     parse_participant_id,
     parse_upload_kind,
+    removed_and_refused,
     removed_send,
     room_tone_waiting_reason,
 )
@@ -161,6 +162,11 @@ def require_guest_or_removed_sender(
         return pid, None
     send = removed_send(svc, pid, lease, share_id=share_id) if lease else None
     if send is None:
+        if lease and removed_and_refused(svc, pid, lease, share_id=share_id):
+            raise CodedPermissionError(
+                "the host accepts no more recordings from this person",
+                code="record_removed_refused",
+            )
         raise CodedPermissionError("invalid lease", code="invalid_lease")
     return pid, send
 

@@ -2644,6 +2644,32 @@
       }
     },
     {
+      "id": "daw.record.refuseRemovedAudio",
+      "label": "Stop adding a removed guest's recordings",
+      "effect": "project",
+      "service": "refuse_removed_audio",
+      "industry_standard_key": false,
+      "gates": [
+        "canManageProjects"
+      ],
+      "surfaces": {
+        "cli": "podcast record refuse-removed-audio",
+        "mcp": [
+          "record_refuse_removed_audio_tool"
+        ],
+        "skill": "podcast-record-session"
+      },
+      "omit": {
+        "keyboard_reason": "button on the removed person's row",
+        "guest": true
+      },
+      "tooltip": "Accept no more audio from a removed guest",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
       "id": "daw.record.listTracks",
       "label": "Show who lands on which track",
       "effect": "session",

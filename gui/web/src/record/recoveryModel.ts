@@ -4,9 +4,10 @@ import {
   countsForBadge,
   inboxTakes,
   liveItems,
+  sessionInboxItems,
 } from "./inboxItems";
 import { participantName } from "./participantName";
-import { sessionOwesVideo } from "./sessionVideo";
+import { removedName, sessionOwesVideo } from "./sessionVideo";
 import type {
   InboxItem,
   RecordSessionParticipant,
@@ -209,7 +210,7 @@ export function newestEnded(
 /**
  * Ended sessions that belong on the Record stage:
  * - While a newer room is open: only ended sessions still owing audio or camera video,
- *   or with a recording in temporary storage.
+ *   or with a recording in temporary storage, plus those in ``kept``.
  * - When no room is open: every such session plus the newest ended session worth
  *   summarising, deduplicated.
  */
@@ -217,15 +218,15 @@ export function endedSessionsToDisplay(
   sessions: readonly RecordSessionSummary[],
   roomOpen: boolean,
   now: number,
+  kept: ReadonlySet<string> = new Set(),
 ): RecordSessionSummary[] {
   const owing = sessions.filter(
     (session) =>
+      kept.has(session.session_id) ||
       sessionOwesAudio(session) ||
       sessionOwesVideo(session) ||
       (session.state === "ended" &&
-        session.participants.some(
-          (person) => liveItems(person.inbox, now).length > 0,
-        )),
+        liveItems(sessionInboxItems(session), now).length > 0),
   );
   if (roomOpen) {
     return owing;
@@ -428,6 +429,17 @@ function attentionItems(
           name: recoveryName(person),
         },
         person,
+      );
+    }
+    for (const gone of session.removed_people ?? []) {
+      add(
+        gone.inbox,
+        {
+          sessionId: session.session_id,
+          participantId: gone.participant_id,
+          name: removedName(gone),
+        },
+        null,
       );
     }
   }

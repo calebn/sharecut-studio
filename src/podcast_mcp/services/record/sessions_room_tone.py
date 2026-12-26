@@ -16,6 +16,7 @@ from podcast_mcp.services.record.upload import (
     RecordUploadService,
 )
 from podcast_mcp.services.record.upload_marks import InboxSegment
+from podcast_mcp.services.record.upload_verified import refused_people
 
 log = logging.getLogger(__name__)
 
@@ -59,6 +60,15 @@ def session_upload_facts(
         if key in held:
             row["held"] = True
     return tombstones, segments, room_tone, noted
+
+
+def session_refused_people(uploader: RecordUploadService, session_id: str) -> frozenset[str]:
+    """The people whose audio the host refused; empty when unreadable."""
+    try:
+        return frozenset(refused_people(uploader, session_id))
+    except Exception:
+        log.debug("Could not read refusals for record session %s", session_id, exc_info=True)
+        return frozenset()
 
 
 def _another_bed_holds(

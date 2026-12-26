@@ -24,6 +24,9 @@ from podcast_mcp.gui.response_schemas_record import (
     RecordUploadRevokedResponse,
     RecordUploadStatusResponse,
 )
+from podcast_mcp.gui.response_schemas_record_removed_send import (
+    RecordRefuseRemovedAudioResponse,
+)
 from podcast_mcp.gui.routes.deps import (
     coded_exception_error,
     coded_http_error,
@@ -47,6 +50,7 @@ from podcast_mcp.services.collaboration import (
 from podcast_mcp.services.record import (
     HOST_PARTICIPANT_ID,
     UPLOAD_KIND_ROOM_TONE,
+    LandBusyError,
     LandConflictMode,
     RecordAuthzError,
     RecordControlService,
@@ -62,6 +66,7 @@ from podcast_mcp.services.record import (
     list_record_sessions,
     parse_upload_kind,
     read_view,
+    refuse_removed_audio,
     with_inbox,
     with_unsaved_takes,
 )
@@ -125,6 +130,32 @@ def get_record_sessions(
     view = read_view(record_artifacts_dir(ws.project.workspace_dir), time.time_ns())
     sessions = list_record_sessions(ws.project, public_base_url=origin)
     return dict(with_inbox(sessions, view))
+
+
+class RecordRefuseAudioBody(BaseModel):
+    path: str
+    participant_id: str
+
+
+@router.post(
+    "/api/record/sessions/{session_id}/refuse-removed-audio",
+    response_model=RecordRefuseRemovedAudioResponse,
+)
+def post_record_session_refuse_removed_audio(
+    session_id: str,
+    body: RecordRefuseAudioBody,
+    request: Request,
+) -> dict[str, Any]:
+    ws = ProjectWorkspace.open(resolve_project(body.path, request))
+    try:
+        return dict(refuse_removed_audio(ws.project, session_id, body.participant_id))
+    except CodedKeyError as exc:
+        raise coded_exception_error(404, exc, code="record_session_not_found") from exc
+    except LandBusyError as exc:
+        raise coded_exception_error(409, exc, code="record_land_refused") from exc
+    except (CodedValueError, RecordUploadError) as exc:
+        status = 409 if exc.code == "record_participant_not_removed" else 400
+        raise coded_exception_error(status, exc, code="invalid_record_request") from exc
 
 
 class RecordRecoveryLinkBody(BaseModel):

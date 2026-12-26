@@ -74,13 +74,13 @@ class RemovedPerson(TypedDict):
     video: SessionVideo | None
 
 
-def _bucket(total: VideoSegmentTotal, *, ended: bool) -> _Bucket | None:
+def _bucket(total: VideoSegmentTotal, *, ended: bool, refused: bool) -> _Bucket | None:
     match total.state:
         case _S.LANDED:
             return "saved_sec"
         case _S.OPEN:
-            # Nobody can ask for new part URLs once the room has ended.
-            return "unfinished_sec" if ended and total.lapsed else "arriving_sec"
+            # Nobody can ask for new part URLs once the room has ended or they were refused.
+            return "unfinished_sec" if refused or (ended and total.lapsed) else "arriving_sec"
         case _S.COMPLETING | _S.UPLOADED | _S.STAGED:
             return "arriving_sec"
         case _S.EXPIRED:
@@ -98,12 +98,12 @@ def _bucket(total: VideoSegmentTotal, *, ended: bool) -> _Bucket | None:
 
 
 def summarize_video(
-    totals: Sequence[VideoSegmentTotal], *, ended: bool
+    totals: Sequence[VideoSegmentTotal], *, ended: bool, refused: Set[str] = frozenset()
 ) -> Mapping[str, SessionVideo]:
     out: dict[str, SessionVideo] = {}
     held: dict[str, dict[str, float]] = {}
     for total in totals:
-        bucket = _bucket(total, ended=ended)
+        bucket = _bucket(total, ended=ended, refused=total.participant_id in refused)
         if bucket is None:
             continue
         video = out.setdefault(
@@ -130,7 +130,12 @@ def summarize_video(
 
 
 def session_videos(
-    project: EpisodeProject, session_id: str, *, ended: bool, tombstoned: Set[int]
+    project: EpisodeProject,
+    session_id: str,
+    *,
+    ended: bool,
+    tombstoned: Set[int],
+    refused: Set[str] = frozenset(),
 ) -> Mapping[str, SessionVideo]:
     """Camera video by participant; empty while video is off or when the ledger can't be read."""
     if not video_enabled():
@@ -144,7 +149,7 @@ def session_videos(
             for total in store.session_totals(session_id)
             if total.take_index not in tombstoned
         ]
-        return summarize_video(totals, ended=ended)
+        return summarize_video(totals, ended=ended, refused=refused)
     except Exception:
         log.debug("Could not read video for record session %s", session_id, exc_info=True)
         return {}

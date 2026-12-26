@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from tests.guest_inbox_fixtures import (
@@ -46,6 +46,7 @@ from podcast_mcp.engines.guest_inbox_pickup import (
     ObservedPlaintext,
     PickupVerdict,
     Refuse,
+    Removal,
     Review,
     StoredSegment,
     cipher_failure_verdict,
@@ -65,6 +66,9 @@ from podcast_mcp.engines.guest_inbox_wire import (
     sign_manifest,
     take_ref_for,
 )
+
+LONG_GONE = Removal(0, 1, None)
+"""Removed so long before the upload finished that nothing of it may still be sent."""
 
 
 def _verdict(
@@ -111,7 +115,7 @@ def test_guest_cannot_sign_as_another_participant() -> None:
         forged = make_manifest(header, participant=claimed, secret=LINK_SECRET)
         envelope = InboxEnvelope(header, forged)
         assert _verdict(case, envelope=envelope, facts=victim_consented) == Refuse("bad_origin")
-    removed = replace(victim_consented, removed_participants=frozenset({PARTICIPANT}))
+    removed = replace(victim_consented, removal=LONG_GONE)
     swapped = InboxEnvelope(
         header, make_manifest(header, participant=OTHER_PARTICIPANT, secret=LINK_SECRET)
     )
@@ -167,9 +171,7 @@ def test_pickup_applies_host_policy() -> None:
     case = make_pickup_case()
     take = (SESSION, TAKE_INDEX)
     base = case.facts
-    assert _verdict(
-        case, facts=replace(base, removed_participants=frozenset({PARTICIPANT}))
-    ) == Refuse("participant_removed")
+    assert _verdict(case, facts=replace(base, removal=LONG_GONE)) == Refuse("participant_removed")
     assert _verdict(case, facts=replace(base, tombstoned_takes=frozenset({take}))) == Refuse(
         "take_discarded"
     )
@@ -193,7 +195,6 @@ def test_pickup_verdict_precedence() -> None:
     foreign = replace(
         base, capability=replace(case.capability, take_refs=frozenset({OTHER_TAKE_REF}))
     )
-    removed = frozenset({PARTICIPANT})
     landed_same = {_landed_key(case): _stored(manifest.file_sha256)}
     landed_other = {_landed_key(case): _stored(sha256(b"other file"))}
     link_before = (Revocation("link", NOW - 1, 1),)
@@ -211,14 +212,12 @@ def test_pickup_verdict_precedence() -> None:
         ),
         (
             "scope beats policy",
-            _verdict(
-                case, facts=replace(foreign, removed_participants=removed, stored=landed_same)
-            ),
+            _verdict(case, facts=replace(foreign, removal=LONG_GONE, stored=landed_same)),
             Refuse("scope_mismatch"),
         ),
         (
             "policy beats recovery",
-            _verdict(case, facts=replace(base, capability=None, removed_participants=removed)),
+            _verdict(case, facts=replace(base, capability=None, removal=LONG_GONE)),
             Refuse("participant_removed"),
         ),
         (
@@ -237,9 +236,30 @@ def test_pickup_verdict_precedence() -> None:
             Refuse("consent_withdrawn"),
         ),
         (
-            "removal beats already landed",
-            _verdict(case, facts=replace(base, removed_participants=removed, stored=landed_same)),
-            Refuse("participant_removed"),
+            "already landed outlives a removal",
+            _verdict(case, facts=replace(base, removal=LONG_GONE, stored=landed_same)),
+            AlreadyLanded(saved_mac_for(LINK_SECRET, header.envelope_id, manifest.file_sha256)),
+        ),
+        (
+            "consent beats already landed after a removal",
+            _verdict(
+                case,
+                facts=replace(base, removal=LONG_GONE, consented=frozenset(), stored=landed_same),
+            ),
+            Refuse("consent_withdrawn"),
+        ),
+        (
+            "already landed outlives a removal that kept no time",
+            _verdict(
+                case,
+                facts=replace(
+                    base,
+                    removal=Removal(None, None, None),
+                    consented=frozenset(),
+                    stored=landed_same,
+                ),
+            ),
+            AlreadyLanded(saved_mac_for(LINK_SECRET, header.envelope_id, manifest.file_sha256)),
         ),
         (
             "already landed beats link revoked",
@@ -469,10 +489,156 @@ def test_held_file_applies_scope_policy_consent_and_link_revocation_first() -> N
     pending = _with_stored(case, _stored(digest, landed=False))
     narrow = replace(case.capability, take_refs=frozenset({OTHER_TAKE_REF}))
     assert _held(case, landed, capability=narrow) == Refuse("scope_mismatch")
-    removed = replace(landed, removed_participants=frozenset({PARTICIPANT}))
-    assert _held(case, removed) == Refuse("participant_removed")
+    assert isinstance(_held(case, replace(landed, removal=LONG_GONE)), HeldFile)
+    assert _held(case, replace(pending, removal=LONG_GONE)) == Refuse("participant_removed")
     assert _held(case, replace(landed, consented=frozenset())) == Refuse("consent_withdrawn")
     assert _held(case, replace(landed, known_sessions=frozenset())) == Review("unknown_session")
     revoked = (Revocation("link", NOW - 1, 1),)
     assert isinstance(_held(case, replace(landed, revocations=revoked)), HeldFile)
     assert _held(case, replace(pending, revocations=revoked)) == Refuse("link_revoked")
+
+
+REMOVED_MS = NOW // 1_000_000
+UNTIL_MS = REMOVED_MS + 24 * 60 * 60 * 1_000
+CUT = (60_000, 60_500)
+GRANT = Removal(REMOVED_MS, UNTIL_MS, CUT)
+NO_GRANT = Removal(REMOVED_MS, UNTIL_MS, None)
+
+
+def _ns(ms: int) -> int:
+    return ms * 1_000_000
+
+
+BEFORE, AT, LAST, OVER = (_ns(ms) for ms in (REMOVED_MS - 1, REMOVED_MS, UNTIL_MS - 1, UNTIL_MS))
+REMOVED = Refuse("participant_removed")
+
+
+@pytest.mark.parametrize(
+    ("removal", "completed_ns", "expected"),
+    [
+        pytest.param(GRANT, BEFORE, Accept(), id="whole_before_the_removal"),
+        pytest.param(GRANT, AT - 1, Accept(), id="within_the_last_millisecond_before"),
+        pytest.param(GRANT, AT, Accept(CUT), id="at_the_removal"),
+        pytest.param(GRANT, LAST, Accept(CUT), id="last_millisecond"),
+        pytest.param(GRANT, OVER, REMOVED, id="time_is_up"),
+        pytest.param(NO_GRANT, BEFORE, Accept(), id="no_grant_before"),
+        pytest.param(NO_GRANT, AT, REMOVED, id="no_grant_after"),
+        pytest.param(Removal(None, None, None), BEFORE, Review("unknown_refusal"), id="no_time"),
+    ],
+)
+def test_a_removed_persons_file_by_when_the_broker_had_it(
+    removal: Removal, completed_ns: int, expected: PickupVerdict
+) -> None:
+    case = make_pickup_case()
+    facts = replace(case.facts, removal=removal)
+    assert _verdict(case, facts=facts, completed_ns=completed_ns) == expected
+
+
+@pytest.mark.parametrize("completed_ns", [BEFORE, AT, OVER])
+def test_a_file_already_in_the_episode_is_proved_whenever_it_finished(completed_ns: int) -> None:
+    case = make_pickup_case()
+    manifest, header = case.envelope.manifest, case.envelope.header
+    stored = {_landed_key(case): _stored(manifest.file_sha256)}
+    proof = AlreadyLanded(saved_mac_for(LINK_SECRET, header.envelope_id, manifest.file_sha256))
+    for removal in (GRANT, NO_GRANT, Removal(None, None, None)):
+        facts = replace(case.facts, removal=removal, stored=stored)
+        assert _verdict(case, facts=facts, completed_ns=completed_ns) == proof
+
+
+@pytest.mark.parametrize(("completed_ns", "after"), [(BEFORE, False), (AT, True)])
+def test_a_removed_person_who_had_not_agreed_to_the_take(completed_ns: int, after: bool) -> None:
+    case = make_pickup_case()
+    facts = replace(case.facts, removal=NO_GRANT, consented=frozenset())
+    expected = REMOVED if after else Refuse("consent_withdrawn")
+    assert _verdict(case, facts=facts, completed_ns=completed_ns) == expected
+
+
+@pytest.mark.parametrize(("completed_ns", "has_grant"), [(BEFORE, True), (AT, True), (AT, False)])
+def test_a_recovered_envelope_of_a_removed_person(completed_ns: int, has_grant: bool) -> None:
+    case = make_pickup_case()
+    facts = replace(case.facts, capability=None, removal=GRANT if has_grant else NO_GRANT)
+    refused = completed_ns == AT and not has_grant
+    expected = REMOVED if refused else Review("recovered")
+    assert _verdict(case, facts=facts, completed_ns=completed_ns) == expected
+
+
+def test_a_discarded_take_beats_a_grant() -> None:
+    case = make_pickup_case()
+    facts = replace(case.facts, removal=GRANT, tombstoned_takes=frozenset({(SESSION, TAKE_INDEX)}))
+    assert _verdict(case, facts=facts, completed_ns=BEFORE) == Refuse("take_discarded")
+
+
+REFUSED_PERSON = replace(GRANT, refused=True)
+
+
+@pytest.mark.parametrize(
+    ("changes", "completed_ns", "expected"),
+    [
+        pytest.param({}, AT - 1, REMOVED, id="whole_before_the_removal"),
+        pytest.param({}, AT, REMOVED, id="at_the_removal"),
+        pytest.param({"removal": Removal(None, None, None, True)}, AT, REMOVED, id="no_time"),
+        pytest.param(
+            {"revocations": (Revocation(cast(Any, "new_kind"), 0, 1),)},
+            AT,
+            REMOVED,
+            id="beats_an_unknown_revocation",
+        ),
+        pytest.param({"capability": None}, AT, REMOVED, id="no_capability_row"),
+        pytest.param(
+            {"tombstoned_takes": frozenset({(SESSION, TAKE_INDEX)})},
+            AT,
+            Refuse("take_discarded"),
+            id="a_discarded_take_says_so",
+        ),
+    ],
+)
+def test_a_refused_persons_file_that_is_not_in_the_episode(
+    changes: dict[str, Any], completed_ns: int, expected: PickupVerdict
+) -> None:
+    case = make_pickup_case()
+    facts = replace(case.facts, **{"removal": REFUSED_PERSON, **changes})
+    assert _verdict(case, facts=facts, completed_ns=completed_ns) == expected
+
+
+def test_a_refused_persons_file_in_the_episode_is_still_proved() -> None:
+    case = make_pickup_case()
+    manifest, header = case.envelope.manifest, case.envelope.header
+    stored = {_landed_key(case): _stored(manifest.file_sha256)}
+    facts = replace(case.facts, removal=REFUSED_PERSON, stored=stored)
+    proof = saved_mac_for(LINK_SECRET, header.envelope_id, manifest.file_sha256)
+    assert _verdict(case, facts=facts, completed_ns=AT) == AlreadyLanded(proof)
+
+
+def test_a_dated_removal_revocation_spares_what_was_complete_before_it() -> None:
+    case = make_pickup_case()
+    dated = (Revocation("removed", OVER, 1),)
+    facts = replace(case.facts, removal=GRANT, revocations=dated)
+    assert _verdict(case, facts=facts, completed_ns=AT) == Accept(CUT)
+    assert _verdict(case, facts=facts, completed_ns=OVER) == REMOVED
+    # A spared removal does not hide an unknown kind beside it.
+    unknown: Any = "new_kind"
+    both = replace(facts, revocations=(*dated, Revocation(unknown, 0, 2)))
+    assert _verdict(case, facts=both, completed_ns=AT) == Review("unknown_refusal")
+
+
+@pytest.mark.parametrize(("completed_ns", "expected"), [(BEFORE, Accept()), (AT, REMOVED)])
+def test_a_removed_persons_room_tone(completed_ns: int, expected: PickupVerdict) -> None:
+    take_ref = take_ref_for(LINK_SECRET, SESSION, ROOM_TONE_TAKE_INDEX)
+    cap = make_capability(take_refs=frozenset({take_ref}))
+    case = make_pickup_case()
+    header = plain_header(take_ref=take_ref)
+    manifest = make_manifest(header, take_index=ROOM_TONE_TAKE_INDEX, kind="room_tone")
+    facts = replace(
+        case.facts,
+        capability=cap,
+        removal=GRANT,
+        consented=frozenset({(SESSION, ROOM_TONE_TAKE_INDEX, PARTICIPANT)}),
+    )
+    verdict = _verdict(
+        case,
+        envelope=InboxEnvelope(header, manifest),
+        facts=facts,
+        observed=ObservedPlaintext(manifest.part_sha256, manifest.file_sha256),
+        completed_ns=completed_ns,
+    )
+    assert verdict == expected

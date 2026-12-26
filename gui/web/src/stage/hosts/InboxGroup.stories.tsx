@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, within } from "storybook/test";
+import { expect, fn, userEvent, within } from "storybook/test";
 import { groupRows, type RecordSessionSummary } from "../../record";
 import {
   studioViewports,
@@ -59,13 +59,14 @@ const meta: Meta<typeof InboxGroup> = {
     docs: {
       description: {
         component:
-          "Recordings in temporary storage that no ended session's card carries: people of an open room, and what no listed person matches. It has no buttons. Nothing is drawn without a row.\n\n**Motion.** None.",
+          "Recordings in temporary storage that no ended session's card carries: people of an open room, and what no listed person matches. With no line to show it is headed Removed guests, for the people the host has stopped. Its only button is on the row of a guest the host removed. Nothing is drawn without a row.\n\n**Motion.** None.",
       },
     },
   },
   args: {
     rows: groupRows([open("Ava Lindgren")], OTHER, Date.now()),
     checkedAt: CHECKED_AT,
+    onStopAddingAudio: fn(),
   },
 };
 
@@ -89,4 +90,97 @@ export const LongName: Story = {
 export const Phone: Story = {
   ...LongName,
   globals: { viewport: { value: "mobile360", isRotated: false } },
+};
+
+export const RemovedPerson: Story = {
+  args: {
+    rows: groupRows(
+      [
+        {
+          ...open("Ava Lindgren"),
+          removed_people: [
+            {
+              participant_id: "p_noor",
+              display_name: "Noor",
+              recorded_until: [],
+              video: null,
+              audio: "can_refuse",
+              inbox: [
+                storedItem({
+                  envelope_id: "d",
+                  state: "needs_attention",
+                  reason: "past_removal",
+                  session_id: "s3",
+                }),
+              ],
+            },
+          ],
+        },
+      ],
+      [],
+      Date.now(),
+    ),
+  },
+  play: async ({ canvasElement }) => {
+    await expect(
+      within(canvasElement).getByText("Noor (removed), Session 3"),
+    ).toBeVisible();
+    await expect(
+      within(canvasElement).getByRole("button", {
+        name: "Stop adding recordings from Noor",
+      }),
+    ).toBeVisible();
+  },
+};
+
+/** The question, at the narrowest width. */
+export const RemovedPersonConfirm: Story = {
+  ...RemovedPerson,
+  globals: { viewport: { value: "mobile360", isRotated: false } },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      within(canvasElement).getByRole("button", {
+        name: "Stop adding recordings from Noor",
+      }),
+    );
+    await expect(
+      within(canvasElement).getByRole("button", { name: "Keep adding" }),
+    ).toHaveFocus();
+  },
+};
+
+/** Nothing is stored: only a removed guest the host has stopped. */
+export const OnlyStopped: Story = {
+  args: {
+    rows: groupRows(
+      [
+        {
+          ...open("Ava Lindgren"),
+          participants: [],
+          removed_people: [
+            {
+              participant_id: "p_noor",
+              display_name: "Noor",
+              recorded_until: [],
+              video: null,
+              audio: "refused",
+              inbox: [],
+            },
+          ],
+        },
+      ],
+      [],
+      Date.now(),
+    ),
+  },
+  play: async ({ canvasElement }) => {
+    const group = within(canvasElement).getByRole("region", {
+      name: "Removed guests",
+    });
+    await expect(group).toHaveTextContent(
+      "ShareCut won't accept any more audio from Noor.",
+    );
+    await expect(group).not.toHaveTextContent("temporary");
+    await expect(group).not.toHaveTextContent("Last checked");
+  },
 };

@@ -3,7 +3,6 @@ import {
   addTrackCommand,
   landHostRecordSession,
   mintRecordRecoveryLink,
-  revokeRecordRecoveryLink,
   setRecordSessionNameCommand,
 } from "../../api";
 import {
@@ -28,7 +27,6 @@ import {
   deviceMic,
   deviceTone,
   END_ROOM_UNCHECKED_REASON,
-  endedSessionsToDisplay,
   filterRosterAnnouncement,
   HEARING_COPY,
   HOST_MIC_STILL_WAITING_COPY,
@@ -54,6 +52,7 @@ import {
   staleLinkNames,
   startPromptFor,
   takeInputs,
+  useDisplayedSessions,
   useEndRoom,
   useGoneGuestNotices,
   useHostRoomContext,
@@ -108,6 +107,7 @@ import {
 import { ANOTHER_CHANGE, Flow, type ShareFlow } from "./shareFlowContext";
 import { useCloseHiddenStartPrompt } from "./useCloseHiddenStartPrompt";
 import { usePendingRecordTarget } from "./usePendingRecordTarget";
+import { useRecoveryRowActions } from "./useRecoveryRowActions";
 import { useRereadMovedSessions } from "./useRereadMovedSessions";
 import { useSoloRoomStart } from "./useSoloRoomStart";
 import { useTunnelStatus } from "./useTunnelStatus";
@@ -206,13 +206,7 @@ function RecordStageBody({
     snapshot?.session_id ?? null,
     snapshot?.state,
   );
-  const displayedSessions = useMemo(
-    () =>
-      lookup === "none" || lookup === "found"
-        ? endedSessionsToDisplay(allSessions, lookup === "found", now)
-        : [],
-    [allSessions, lookup, now],
-  );
+  const displayedSessions = useDisplayedSessions(allSessions, lookup, now);
   const tunnelOffered = useHasFeature(FEATURE_TUNNEL_STATUS);
   const needsTunnel =
     tunnelOffered &&
@@ -236,6 +230,13 @@ function RecordStageBody({
     project?.history?.head_id ?? null,
     refreshLastSession,
   );
+  const { revokeRecoveryLink, stopAddingAudio } = useRecoveryRowActions({
+    projectPath,
+    busyKey: recoveryBusyKey,
+    setBusyKey: setRecoveryBusyKey,
+    setManualCopies,
+    refresh: refreshLastSession,
+  });
   const announceError = (message: string) =>
     announceStatus(message, { tone: "error" });
   const errText = (e: unknown) =>
@@ -392,41 +393,6 @@ function RecordStageBody({
     } catch {
       setManualCopies((current) => ({ ...current, [key]: text }));
       announceError(toastCopy("record.recoveryLinkCopyBlocked", name));
-    } finally {
-      setRecoveryBusyKey(null);
-    }
-  };
-  const revokeRecoveryLink = async (
-    targetSession: RecordSessionSummary,
-    participantId: string,
-  ) => {
-    const person = targetSession.participants.find(
-      (p) => p.participant_id === participantId,
-    );
-    const key = `${targetSession.session_id}:${participantId}`;
-    if (!person || !projectPath || recoveryBusyKey === key) {
-      return;
-    }
-    const name = recoveryName(person);
-    setRecoveryBusyKey(key);
-    try {
-      await revokeRecordRecoveryLink(
-        projectPath,
-        targetSession.session_id,
-        participantId,
-      );
-      setManualCopies((current) => {
-        if (!(key in current)) return current;
-        const next = { ...current };
-        delete next[key];
-        return next;
-      });
-      refreshLastSession();
-      announceStatus(toastCopy("record.recoveryLinkRevoked", name));
-    } catch (e) {
-      announceError(
-        toastCopy("record.recoveryLinkRevokeFailed", name, errText(e)),
-      );
     } finally {
       setRecoveryBusyKey(null);
     }
@@ -967,6 +933,7 @@ function RecordStageBody({
     onCopyRecoveryLink: copyRecoveryLink,
     onRevokeRecoveryLink: revokeRecoveryLink,
     onResolveConflict: resolveConflict,
+    onStopAddingAudio: stopAddingAudio,
   });
 
   return (
@@ -982,7 +949,11 @@ function RecordStageBody({
       lastSession={lastSession}
       now={now}
       endedCards={endedCards}
-      inbox={inbox}
+      inbox={{
+        ...inbox,
+        busyKey: recoveryBusyKey,
+        onStopAddingAudio: stopAddingAudio,
+      }}
       storage={
         <RecordStorageNotes
           projectPath={projectPath}

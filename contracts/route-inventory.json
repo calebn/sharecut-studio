@@ -822,6 +822,12 @@
     },
     {
       "gate": "host",
+      "handler": "podcast_mcp.gui.routes.record_host:post_record_session_refuse_removed_audio",
+      "method": "POST",
+      "path": "/api/record/sessions/{session_id}/refuse-removed-audio"
+    },
+    {
+      "gate": "host",
       "handler": "podcast_mcp.gui.routes.record_host:get_record_state",
       "method": "GET",
       "path": "/api/record/state"

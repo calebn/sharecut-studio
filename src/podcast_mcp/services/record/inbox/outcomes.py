@@ -21,6 +21,7 @@ DeferredFor = Literal[
     "capability_unreadable",
     "key_unreadable",
     "proof_rejected",
+    "past_removal",
 ]
 
 

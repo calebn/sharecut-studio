@@ -334,6 +334,32 @@ class LandMarks:
             "DELETE FROM record_inbox_segments WHERE session_id = ? AND take_index = ?", key
         )
 
+    def refuse_person(self, session_id: str, participant_id: str) -> None:
+        with store_access(self._workspace_ref, self._lock):
+            self._conn.execute(
+                "INSERT OR IGNORE INTO record_refused_people "
+                "(session_id, participant_id, refused_ns) VALUES (?, ?, ?)",
+                (session_id, participant_id, time.time_ns()),
+            )
+
+    def refused_people(self, session_id: str) -> set[str]:
+        with store_access(self._workspace_ref, self._lock):
+            rows = self._conn.execute(
+                "SELECT participant_id FROM record_refused_people WHERE session_id = ?",
+                (session_id,),
+            ).fetchall()
+        return {str(row[0]) for row in rows}
+
+    def held_envelopes_of(self, session_id: str, participant_id: str) -> set[str]:
+        """The envelopes holding an unlanded file of this person in this session."""
+        with store_access(self._workspace_ref, self._lock):
+            rows = self._conn.execute(
+                "SELECT inbox_hold FROM record_upload_files WHERE session_id = ? "
+                "AND participant_id = ? AND inbox_hold IS NOT NULL AND landed_ns IS NULL",
+                (session_id, participant_id),
+            ).fetchall()
+        return {str(row[0]) for row in rows}
+
     def note_room_tone_revoked(self, session_id: str, participant_id: str) -> None:
         with store_access(self._workspace_ref, self._lock):
             self._conn.execute(

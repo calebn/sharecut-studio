@@ -82,6 +82,14 @@ CREATE TABLE IF NOT EXISTS record_take_tombstones (
   tombstoned_ns INTEGER NOT NULL,
   PRIMARY KEY (session_id, take_index)
 );
+
+-- A removed person the host takes no more audio from. Never cleared.
+CREATE TABLE IF NOT EXISTS record_refused_people (
+  session_id TEXT NOT NULL,
+  participant_id TEXT NOT NULL,
+  refused_ns INTEGER NOT NULL,
+  PRIMARY KEY (session_id, participant_id)
+);
 """
 
 FILE_COLUMN_MIGRATIONS: dict[str, str] = {

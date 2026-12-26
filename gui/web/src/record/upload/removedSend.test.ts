@@ -155,6 +155,29 @@ describe("sendRemovedRecording", () => {
     expect(refused.puts).toEqual([]);
   });
 
+  it.each(["a part", "the status"])(
+    "throws when %s says the host refused them, rather than call it unsent",
+    async (where) => {
+      const sink = new MemorySink();
+      await seedKeeper(sink, { pcmLength: second });
+      const refusal = new ApiError("no", "record_removed_refused", 403);
+      const host = removedGuestHost(
+        grant([0, 1_000, 1_000]),
+        where === "a part" ? () => refusal : undefined,
+      );
+      if (where === "the status") {
+        const status = host.transport.status;
+        let reads = 0;
+        host.transport.status = async () => {
+          reads += 1;
+          if (reads > 1) throw refusal;
+          return status();
+        };
+      }
+      await expect(run(sink, host.transport).result).rejects.toBe(refusal);
+    },
+  );
+
   it("sends the other takes past a refused file and a take with no grant", async () => {
     const sink = new MemorySink();
     for (const takeIndex of [0, 1, 2]) {
@@ -395,6 +418,21 @@ describe("a removed guest's video beside the audio", () => {
       second + 100,
       second + 100,
     );
+  });
+
+  it("asks whether the host refused them when only a video part is turned down", async () => {
+    const refusal = new ApiError("no", "record_removed_refused", 403);
+    const transport = host();
+    const status = transport.status;
+    let reads = 0;
+    transport.status = async () => {
+      reads += 1;
+      if (reads > 1) throw refusal;
+      return status();
+    };
+    await expect(
+      run(new MemorySink(), transport, deviceVideo(oneSegment, false)).result,
+    ).rejects.toBe(refusal);
   });
 
   it("is saved with the end cut when a part of the video went", async () => {
