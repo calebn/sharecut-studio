@@ -21,6 +21,7 @@ HOST_ONLY_COMMANDS = frozenset(
         "WriteFeed",
         "ExportTranscript",
         "ExportSocialClips",
+        "TransferOriginals",
     }
 )
 """Held commands whose summary names reviewers or host choices no share link reads."""

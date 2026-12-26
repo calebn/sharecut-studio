@@ -1107,6 +1107,16 @@ CASES: dict[str, Case] = {
     "ClearReviewApproval": _once(
         lambda r, t: {"approvals": LiveApprovalService.active_approvals(r.ws)}, _approval
     ),
+    "TransferOriginals": _once(
+        lambda r, t: {
+            "direction": "copy",
+            "profile": "missing",
+            "bucket_id": "missing",
+            "files": 0,
+            "bytes": 0,
+        },
+        seams=_as_the_runs_own_job,
+    ),
     "StampReviewGate": _once(
         lambda r, t: {
             "gate": "refine",
@@ -1436,6 +1446,7 @@ CANNOT_MOVE_AUDIO: dict[str, Cannot] = {
     "WriteFeed": Cannot("writes the feed file in export/; no audio artifact reads it"),
     "ExportTranscript": Cannot("writes transcript files in export/; no audio artifact reads them"),
     "ExportSocialClips": Cannot("writes clip files in export/clips/; no audio artifact reads them"),
+    "TransferOriginals": Cannot("starts a copy or get-back job; the episode is not edited"),
     "SetAgentReview": Cannot("a host setting the agent gate reads; no artifact reads it"),
     "SetJoinFadeLimit": Cannot("caps only fades the automatic join writers pick later"),
     "SetTrackFader": Cannot("the player applies the mix fader"),

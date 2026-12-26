@@ -20542,6 +20542,159 @@
       "title": "TrackRole",
       "type": "string"
     },
+    "TransferOriginalsCommand": {
+      "properties": {
+        "causation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Causation Id"
+        },
+        "client_id": {
+          "title": "Client Id",
+          "type": "string"
+        },
+        "client_seq": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Seq"
+        },
+        "command_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "payload": {
+          "$ref": "#/$defs/TransferOriginalsPayload"
+        },
+        "role": {
+          "default": "viewer",
+          "enum": [
+            "agent",
+            "viewer",
+            "cli",
+            "guest"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "structural_mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Structural Mode"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token"
+        },
+        "type": {
+          "const": "TransferOriginals",
+          "default": "TransferOriginals",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "payload"
+      ],
+      "title": "TransferOriginalsCommand",
+      "type": "object"
+    },
+    "TransferOriginalsPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "bucket_id": {
+          "description": "The bucket's digest, never its address; approval refuses another.",
+          "maxLength": 1000,
+          "minLength": 1,
+          "title": "Bucket Id",
+          "type": "string"
+        },
+        "bytes": {
+          "description": "Counted when asked, for the card only.",
+          "minimum": 0,
+          "title": "Bytes",
+          "type": "integer"
+        },
+        "direction": {
+          "enum": [
+            "copy",
+            "fetch"
+          ],
+          "title": "Direction",
+          "type": "string"
+        },
+        "files": {
+          "description": "Counted when asked, for the card only.",
+          "minimum": 0,
+          "title": "Files",
+          "type": "integer"
+        },
+        "profile": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "title": "Profile",
+          "type": "string"
+        }
+      },
+      "required": [
+        "direction",
+        "profile",
+        "bucket_id",
+        "files",
+        "bytes"
+      ],
+      "title": "TransferOriginalsPayload",
+      "type": "object"
+    },
     "TrimClipEdgeCommand": {
       "properties": {
         "causation_id": {
@@ -22889,6 +23042,7 @@
       "SuggestPendingEdit": "#/$defs/SuggestPendingEditCommand",
       "SuppressBleed": "#/$defs/SuppressBleedCommand",
       "SuppressLowAudibility": "#/$defs/SuppressLowAudibilityCommand",
+      "TransferOriginals": "#/$defs/TransferOriginalsCommand",
       "TrimClipEdge": "#/$defs/TrimClipEdgeCommand",
       "TrimOverlay": "#/$defs/TrimOverlayCommand",
       "UndeleteSnapshot": "#/$defs/UndeleteSnapshotCommand",
@@ -23275,6 +23429,9 @@
     },
     {
       "$ref": "#/$defs/ExportSocialClipsCommand"
+    },
+    {
+      "$ref": "#/$defs/TransferOriginalsCommand"
     },
     {
       "$ref": "#/$defs/SetAgentReviewCommand"

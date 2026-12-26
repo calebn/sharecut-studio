@@ -165,6 +165,29 @@ def _last_run(project_path: str) -> dict[str, Any] | None:
     }
 
 
+def _held_runs(project_path: str) -> list[dict[str, Any]]:
+    """The newest Studio job of each approved item."""
+    from podcast_mcp.services.jobs import studio_job_manager
+
+    manager = studio_job_manager()
+    if manager is None:
+        return []
+    runs: dict[str, dict[str, Any]] = {}
+    for job in manager.status(project_path)["jobs"]:
+        item = str(job.get("item_id") or "")
+        if not item or item in runs:
+            continue
+        runs[item] = {key: job.get(key) for key in ("item_id", "kind", "status", "error")}
+        runs[item]["error_code"] = job.get("error_code")
+        if job["kind"] in ("storage_sync", "storage_restore"):
+            result = job.get("result") or {}
+            runs[item]["result"] = result
+            if result.get("stopped_for_recording"):
+                runs[item]["status"] = "stopped"
+                runs[item]["error_code"] = "stopped_for_recording"
+    return list(runs.values())
+
+
 def _studio_run(
     jobs: JobManager,
     ws: ProjectWorkspace,
@@ -339,11 +362,24 @@ def pipeline_get_config_tool(project_path: str) -> str:
     carries out, so ``run`` is yours only when that is your proposal id; a retry after a
     model download keeps it. It is null after a Studio restart, and a later run replaces it;
     ``history_list`` still shows the finished steps.
+
+    ``held_runs`` lists the newest Studio job of each approved item, of any kind, as ``{item_id,
+    kind, status, error, error_code}``; storage jobs add ``result``. A copy can end ``ok`` with
+    files that failed (``result.failed``) and a get-back with files still in the bucket
+    (``result.remaining``); one that a recording stopped has status ``stopped``. It is empty when
+    this server is not Studio's, and after a Studio restart.
     """
     from podcast_mcp.services.pipeline import build_config_payload
 
     ws = ProjectWorkspace.open(project_path)
-    return to_json({**build_config_payload(ws.path), "run": _last_run(str(ws.path))})
+    project = str(ws.path)
+    return to_json(
+        {
+            **build_config_payload(ws.path),
+            "run": _last_run(project),
+            "held_runs": _held_runs(project),
+        }
+    )
 
 
 def pipeline_set_config_tool(

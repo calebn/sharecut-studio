@@ -167,6 +167,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `SuggestPendingEdit` | `end` (number), `start` (number), `track_id` (string) | `edit_type` (remove \| mute), `reason` (string \| null) |
 | `SuppressBleed` | — | `end_sec` (number \| null), `exclude_words` (array \| null), `speaker` (string \| null), `start_sec` (number \| null), `track_id` (string \| null), `words` (array \| null) |
 | `SuppressLowAudibility` | — | `speaker` (string \| null), `track_id` (string \| null), `words` (array \| null) |
+| `TransferOriginals` | `bucket_id` (string), `bytes` (integer), `direction` (copy \| fetch), `files` (integer), `profile` (string) | — |
 | `TrimClipEdge` | `clip_id` (string), `edge` (in \| out), `expected_token` (string), `mode` (ripple \| gap), `source_sec` (number) | `override_audio_checks` (boolean) |
 | `TrimOverlay` | `overlay_id` (string) | `end` (number \| null), `start` (number \| null) |
 | `UndeleteSnapshot` | `snapshot_id` (string) | — |
@@ -182,7 +183,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `VerifyTranscript` | `corrections` (array[object]), `track_id` (string) | — |
 | `WriteFeed` | `show_id` (string), `show_title` (string) | — |
 
-_Generated 150 command types._
+_Generated 151 command types._
 
 - Regenerate: `make schema-export`
 - CI / pre-commit: `make generated-check`
