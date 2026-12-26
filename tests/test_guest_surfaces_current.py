@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import io
 import json
 import subprocess
+import zipfile
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -17,8 +19,8 @@ from aligned_share_world import (
 )
 from podcast_mcp.clips import export_social_clips
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
+from podcast_mcp.export.episode import export_episode_deliverables
 from podcast_mcp.export.names import sanitize_export_stem
-from podcast_mcp.export.render_record import write_export_render
 from podcast_mcp.models import load_project
 from podcast_mcp.models.social import SocialClipCandidate
 from podcast_mcp.project.store import WriteGrantKind, write_grant
@@ -263,12 +265,21 @@ def _assert_refused(world: AlignedShareWorld, file_id: str) -> None:
 
 
 def _export_master(world: AlignedShareWorld) -> str:
-    project = load_project(world.path)
-    name = f"{sanitize_export_stem(project.name)}.wav"
-    path = _export_dir(world) / name
-    path.write_bytes((project.artifacts_dir() / "premix.wav").read_bytes())
-    write_export_render(project, project.history.edit_head_id(), [path])
-    return name
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws = ProjectWorkspace.open(world.path)
+        _export_dir(world)
+        export_episode_deliverables(
+            ws.project,
+            FFmpegEngine(),
+            ws.project.artifacts_dir() / "premix.wav",
+            ws.effective_config(),
+        )
+    return f"{sanitize_export_stem(load_project(world.path).name)}.wav"
+
+
+def _downloadable(world: AlignedShareWorld, file_id: str) -> bool:
+    [row] = [row for row in _listed(world)["files"] if row["id"] == file_id]
+    return row["downloadable"]
 
 
 def test_editor_cannot_download_an_export_older_than_a_cut(world: AlignedShareWorld) -> None:
@@ -278,8 +289,8 @@ def test_editor_cannot_download_an_export_older_than_a_cut(world: AlignedShareWo
     _cut(world)
 
     assert _current(world, name) is False
+    assert _downloadable(world, name) is False
     _assert_refused(world, name)
-    assert _listed(world)["archive"] is None
     host = world.client.get(f"/api/export/files/{name}?path={world.path}")
     assert host.status_code == 200
     _undo(world)
@@ -290,11 +301,23 @@ def test_editor_cannot_download_an_export_that_cannot_be_checked(world: AlignedS
     name = f"{sanitize_export_stem(load_project(world.path).name)}.mp3"
     (_export_dir(world) / name).write_bytes(b"ID3 older export")
 
-    assert _current(world, name) is False
+    assert _current(world, name) is True
+    assert _downloadable(world, name) is False
     _assert_refused(world, name)
+    assert _listed(world)["archive"] is None or name not in _archived(world)
+    assert world.client.get(f"/api/export/files/{name}?path={world.path}").status_code == 200
 
 
-def _export_clip(world: AlignedShareWorld) -> str:
+def _archived(world: AlignedShareWorld) -> list[str]:
+    res = _get(world, "editor", "daw/export/archive")
+    assert res.status_code == 200, res.text
+    with zipfile.ZipFile(io.BytesIO(res.content)) as packed:
+        return packed.namelist()
+
+
+def _export_clip(
+    world: AlignedShareWorld, start: float = 0.0, end: float = 5.0, clip_id: str = "clip-a"
+) -> str:
     with write_grant(WriteGrantKind.DISPATCHER):
         ws = ProjectWorkspace.open(world.path)
         source = ws.project.artifacts_dir() / "premix.wav"
@@ -302,12 +325,12 @@ def _export_clip(world: AlignedShareWorld) -> str:
         with ws.transaction() as project:
             project.social_clip_candidates.append(
                 SocialClipCandidate(
-                    id="clip-a", track_id="reference", start=0.0, end=5.0, approved=True
+                    id=clip_id, track_id="reference", start=start, end=end, approved=True
                 )
             )
-            export_social_clips(project, ws.effective_config(), source, ids=["clip-a"])
+            export_social_clips(project, ws.effective_config(), source, ids=[clip_id])
             ws.save()
-    [path] = (_export_dir(world) / "clips").glob("*.wav")
+    [path] = (_export_dir(world) / "clips").glob(f"*_{clip_id}.wav")
     return f"clips/{path.name}"
 
 
@@ -319,8 +342,87 @@ def test_editor_cannot_download_a_clip_holding_audio_muted_since(world: AlignedS
     res = world.host("SetTrackMute", {"track_id": "reference", "muted": True})
     assert res.status_code == 200, res.text
 
-    assert _current(world, clip) is False
+    assert _downloadable(world, clip) is False
     _assert_refused(world, clip)
+    assert clip not in [f"clips/{name}" for name in _archived_or_none(world)]
+
+
+def _archived_or_none(world: AlignedShareWorld) -> list[str]:
+    return [] if _listed(world)["archive"] is None else _archived(world)
+
+
+@pytest.mark.parametrize(
+    ("command", "payload"),
+    [
+        ("DeleteSocialClip", {"id": "clip-a"}),
+        ("UpdateSocialClip", {"id": "clip-a", "start": 1.0, "end": 4.0}),
+        ("AddComment", {"body": "Tighten this.", "time": 1.0}),
+    ],
+    ids=["clip_removed", "clip_retimed", "comment"],
+)
+def test_editor_keeps_a_clip_whose_audio_is_all_still_shared(
+    world: AlignedShareWorld, command: str, payload: dict[str, Any]
+) -> None:
+    clip = _export_clip(world)
+    before = _download(world, clip)
+    assert before.status_code == 200
+
+    res = world.host(command, payload)
+    assert res.status_code == 200, res.text
+
+    after = _download(world, clip)
+    assert after.status_code == 200, after.text
+    assert after.content == before.content
+    assert _downloadable(world, clip) is True
+
+
+def test_a_cut_refuses_only_the_files_that_hold_the_cut_audio(world: AlignedShareWorld) -> None:
+    word = _word(world)
+    holding = _export_clip(world, round(word.start - 0.2, 3), round(word.end + 0.2, 3), "holding")
+    later = _export_clip(world, word.end + 1.0, word.end + 3.0, "later")
+    master = _export_master(world)
+
+    _cut(world)
+
+    _assert_refused(world, holding)
+    _assert_refused(world, master)
+    assert _download(world, later).status_code == 200
+    assert _downloadable(world, later) is True
+
+
+def test_editor_cannot_download_an_export_of_a_mix_that_missed_the_edit(
+    world: AlignedShareWorld,
+) -> None:
+    _cut(world)
+
+    clip = _export_clip(world)
+    master = _export_master(world)
+
+    for name in (clip, master):
+        assert _downloadable(world, name) is False
+        _assert_refused(world, name)
+
+
+def test_editor_cannot_download_a_file_rewritten_after_it_was_recorded(
+    world: AlignedShareWorld,
+) -> None:
+    clip = _export_clip(world)
+    path = _export_dir(world) / clip
+    path.write_bytes(path.read_bytes() + b"\0\0")
+
+    assert _downloadable(world, clip) is False
+    _assert_refused(world, clip)
+
+
+def test_paused_editor_link_keeps_the_exports_of_its_paused_timeline(
+    world: AlignedShareWorld,
+) -> None:
+    clip = _export_clip(world)
+    _pause(world, "editor")
+
+    _cut(world)
+
+    assert _download(world, clip).status_code == 200
 
 
 @pytest.mark.parametrize(
