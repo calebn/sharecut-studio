@@ -236,18 +236,24 @@ def _privacy_failure(exc: BaseException) -> OutboxError:
     )
 
 
-def _existing_control_names(root: Path) -> tuple[str, ...]:
-    return tuple(
-        name for name in (OUTBOX_MANIFEST_NAME, OUTBOX_LOCK_NAME) if os.path.lexists(root / name)
-    )
+def _verify_existing_root(root: Path, *, locked: bool = True) -> None:
+    """Verify an existing outbox directory and control files fail-closed (never tightens).
 
-
-def _verify_existing_root(root: Path) -> None:
-    """Verify an existing outbox directory and control files fail-closed (never tightens)."""
+    Without the lock the manifest is left to the reader that takes it: a save that replaces the
+    manifest during the check reads as a file somebody swapped, and Windows deletes the lock file
+    each time a holder lets go of it.
+    """
+    names = (OUTBOX_MANIFEST_NAME, OUTBOX_LOCK_NAME) if locked else (OUTBOX_LOCK_NAME,)
     try:
-        names = _existing_control_names(root)
-        with registry_privacy(root, names, create=False):
-            pass
+        existing = tuple(name for name in names if os.path.lexists(root / name))
+        try:
+            with registry_privacy(root, existing, create=False):
+                pass
+        except FileNotFoundError:
+            if locked:
+                raise
+            with registry_privacy(root, (), create=False):
+                pass
     except (RegistryPrivacyError, OSError) as exc:
         raise _privacy_failure(exc) from None
 
@@ -255,7 +261,7 @@ def _verify_existing_root(root: Path) -> None:
 def _ensure_private_root(root: Path, *, create_lock: bool = True) -> None:
     """Verify existing outbox storage or initialize a new private directory + lock file."""
     if os.path.lexists(root):
-        _verify_existing_root(root)
+        _verify_existing_root(root, locked=False)
         if create_lock and not os.path.lexists(root / OUTBOX_LOCK_NAME):
             try:
                 with registry_privacy(root, (OUTBOX_LOCK_NAME,), create=True):
@@ -598,22 +604,22 @@ class DiagnosticsOutboxService:
         root = self._root()
         if not os.path.lexists(root):
             return 0
-        _verify_existing_root(root)
-        manifest_path = root / OUTBOX_MANIFEST_NAME
-        if not os.path.lexists(manifest_path):
-            return 0
+        manifest = self._read_manifest(root)
         now = self._now()
-        lock_path = self._lock_path(root)
-        if os.path.lexists(lock_path):
-            with hold_shared_file_lock(lock_path, timeout=OUTBOX_LOCK_TIMEOUT_SEC):
-                manifest = _load_manifest_unlocked(root)
-        else:
-            manifest = _load_manifest_unlocked(root)
         return sum(
             1
             for entry in manifest.entries
             if entry.state in PENDING_OUTBOX_STATES and now < entry.expires_at
         )
+
+    def _read_manifest(self, root: Path) -> _OutboxManifestModel:
+        """The manifest of an existing outbox, without creating a lock file that isn't there."""
+        _verify_existing_root(root, locked=False)
+        lock_path = self._lock_path(root)
+        if not os.path.lexists(lock_path):
+            return _load_manifest_unlocked(root)
+        with hold_shared_file_lock(lock_path, timeout=OUTBOX_LOCK_TIMEOUT_SEC):
+            return _load_manifest_unlocked(root)
 
     def is_known_status_url(self, status_url: str) -> bool:
         """Return True when *status_url* belongs to a durable outbox record."""
@@ -621,10 +627,9 @@ class DiagnosticsOutboxService:
         if not os.path.lexists(root) or not os.path.lexists(root / OUTBOX_MANIFEST_NAME):
             return False
         try:
-            _verify_existing_root(root)
-        except OutboxError:
+            manifest = self._read_manifest(root)
+        except (OutboxError, OSError):
             return False
-        manifest = _load_manifest_unlocked(root)
         return any(entry.status_url == status_url for entry in manifest.entries)
 
     def list_entries(self) -> OutboxListSnapshot:

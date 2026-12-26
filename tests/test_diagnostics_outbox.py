@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import io
 import json
+import os
 import stat
 import threading
 import zipfile
@@ -30,16 +31,21 @@ from podcast_mcp.services.support import (
     RelayCapabilities,
     ReportReceipt,
     ReportSubmissionError,
+    diagnostics_outbox,
     report_submission,
 )
 from podcast_mcp.services.support.diagnostics import bundle_filename
 from podcast_mcp.services.support.diagnostics_outbox import (
+    OUTBOX_LOCK_NAME,
     OUTBOX_MANIFEST_NAME,
     OUTBOX_PAYLOADS_DIR_NAME,
     ClaimedOutboxEntry,
+    _load_manifest_unlocked,
+    _save_manifest_unlocked,
     outbox_root,
 )
-from podcast_mcp.util import host_platform
+from podcast_mcp.util import host_platform, registry_backup_posix
+from podcast_mcp.util.file_locks import hold_shared_file_lock
 from podcast_relay import reports
 from polling import wait_for
 
@@ -692,6 +698,76 @@ def test_bounds_overflow_refusal_and_privacy_fail_closed(
                 probe_relay=False,
             )
         assert exc_sym.value.code == "outbox_storage_not_private"
+
+
+@pytest.mark.skipif(not host_platform.current().is_posix, reason="the POSIX check is interrupted")
+@pytest.mark.parametrize("read", ["pending_count", "list_entries", "sweep", "is_known_status_url"])
+def test_a_save_during_the_storage_check_does_not_read_as_unsafe_storage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, read: str
+) -> None:
+    monkeypatch.setenv("PODCAST_REPORT_RELAY_URL", RELAY_URL)
+    service = DiagnosticsOutboxService(root=tmp_path / "outbox")
+    service.enqueue(
+        _make_bundle(tmp_path / "bundle.zip"),
+        description="Report that waits while it is read",
+        consent=True,
+        deferred_consent=True,
+        probe_relay=False,
+    )
+    root = service._root()
+    status_url = f"{RELAY_URL}/status/known"
+    manifest = _load_manifest_unlocked(root)
+    manifest.entries[0].status_url = status_url
+    _save_manifest_unlocked(root, manifest)
+
+    def save() -> None:
+        with hold_shared_file_lock(service._lock_path(root), timeout=10):
+            _save_manifest_unlocked(root, manifest)
+
+    check, savers = registry_backup_posix._check_file_state, []
+
+    def interrupted(info: os.stat_result, path: Path, acl_target: int | str) -> None:
+        check(info, path, acl_target)
+        if path.name == OUTBOX_MANIFEST_NAME and not savers:
+            savers.append(threading.Thread(target=save))
+            savers[0].start()
+            savers[0].join(timeout=0.3)  # A reader that holds the lock makes the save wait.
+
+    monkeypatch.setattr(registry_backup_posix, "_check_file_state", interrupted)
+    if read == "is_known_status_url":
+        assert service.is_known_status_url(status_url)
+    elif read == "list_entries":
+        assert service.list_entries().pending_count == 1
+    else:
+        assert getattr(service, read)() == 1
+    savers[0].join()
+
+
+def test_a_lock_file_that_goes_during_the_storage_check_is_not_unsafe_storage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Windows deletes the lock file when the other holder releases it."""
+    monkeypatch.setenv("PODCAST_REPORT_RELAY_URL", RELAY_URL)
+    service = DiagnosticsOutboxService(root=tmp_path / "outbox")
+    service.enqueue(
+        _make_bundle(tmp_path / "bundle.zip"),
+        description="Report that waits while it is read",
+        consent=True,
+        deferred_consent=True,
+        probe_relay=False,
+    )
+    service._lock_path(service._root()).touch(mode=0o600)  # Windows already deleted it.
+    verify, released = diagnostics_outbox.registry_privacy, []
+
+    def let_go(root: Path, names: tuple[str, ...], *, create: bool):
+        if names == (OUTBOX_LOCK_NAME,) and not released:
+            released.append(True)
+            (root / OUTBOX_LOCK_NAME).unlink()
+        return verify(root, names, create=create)
+
+    monkeypatch.setattr(diagnostics_outbox, "registry_privacy", let_go)
+    assert service.pending_count() == 1
+    assert released
 
 
 def test_relay_origin_changed_and_payload_tampered_mark_needs_attention(
