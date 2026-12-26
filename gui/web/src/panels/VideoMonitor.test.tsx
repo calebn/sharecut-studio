@@ -370,7 +370,6 @@ describe("VideoMonitor", () => {
               index: 0,
               start_sec: 0,
               end_sec: 60,
-              sha256: "hc540",
               byte_size: 512_000,
               asset_key: "proxies/fp-cam-a/proxy_540p/0000.mp4",
             },
@@ -545,7 +544,6 @@ describe("VideoMonitor", () => {
         stills: [
           {
             pts_ms: 4000,
-            sha256: `still-${fp}`,
             byte_size: 12_000,
             asset_key: `stills/${fp}/4000.jpg`,
           },
@@ -700,7 +698,6 @@ describe("VideoMonitor", () => {
       stills: [
         {
           pts_ms: 4000,
-          sha256: "still-fp-cam-a",
           byte_size: 12_000,
           asset_key: "stills/fp-cam-a/4000.jpg",
         },

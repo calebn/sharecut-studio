@@ -236,10 +236,10 @@ for _mod, _syms in (
     ),
     (
         "video_clip_previews",
-        "preview_file_seconds project_clip_files project_clip_quick_fps "
+        "preview_places project_clip_files project_clip_quick_fps "
         "project_preview_quick_fps project_preview_sources resolve_preview_source",
     ),
-    ("camera_timeline", "camera_file_seconds camera_timelines picture_rows"),
+    ("camera_timeline", "camera_places camera_timelines picture_rows"),
     (
         "video_prepare",
         "PrepareState VideoPrepareQueue video_prepare_queue",

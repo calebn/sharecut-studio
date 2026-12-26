@@ -35,7 +35,6 @@ from podcast_mcp.engines.video_cache import (
     evict_lru,
     inspect_cache_storage,
     limits_playback,
-    missing_free_bytes,
     resolve_cache_bucket_path,
     resolve_video_cache_location,
     touch_entry,
@@ -70,12 +69,19 @@ from podcast_mcp.engines.video_proxy_plan import (
 from podcast_mcp.engines.video_reframe import PixelCrop
 from podcast_mcp.models.episode import EpisodeProject
 from podcast_mcp.services.media._video_file_check import require_same_file
+from podcast_mcp.services.media._video_preview_room import (
+    PreviewRoom,
+    PreviewRoomKeeper,
+    PreviewWish,
+    previews_dropped,
+)
 from podcast_mcp.services.media._video_proxies_build import (
     MAX_PREVIEW_FPS,
     _default_runner,
     _invalid,
     _plain_path,
     _published_size,
+    _published_stat,
     _run_and_publish,
     execute_proxy_build_queue,
     run_proxy_job,
@@ -107,10 +113,9 @@ from podcast_mcp.services.media._video_proxies_build import (
 )
 from podcast_mcp.util.atomic_file import publish_completed_file
 from podcast_mcp.util.binaries import FFmpegPairResolutionError
-from podcast_mcp.util.bounded_cache import BoundedCache
 from podcast_mcp.util.coded_error import CodedValueError
-from podcast_mcp.util.fingerprint import FileStamp, file_stamp
-from podcast_mcp.util.hashing import sha256_file
+from podcast_mcp.util.fingerprint import file_stamp
+from podcast_mcp.util.hashing import short_digest
 from podcast_mcp.util.progress import ProgressReporter
 
 if TYPE_CHECKING:
@@ -137,13 +142,6 @@ _ASSET_MIME_TYPES: Mapping[str, str] = MappingProxyType(
         ".webp": "image/webp",
     }
 )
-CACHE_FULL = "video_cache_full"
-DISK_LOW = "video_disk_low"
-NO_ROOM_CODES = frozenset({CACHE_FULL, DISK_LOW})
-
-# The monitor re-reads a manifest while previews are being built; hashing a long camera's
-# published segments again each time would read gigabytes.
-_ASSET_SHA256: BoundedCache[tuple[str, FileStamp], str] = BoundedCache(maxsize=32_768)
 _ENTRY_LOCKS: dict[tuple[str, str, str], threading.Lock] = {}
 _ENTRY_LOCKS_GUARD = threading.Lock()
 
@@ -192,8 +190,13 @@ class VideoProxyStorageStatus:
 class _Published:
     index: int
     name: str
-    path: Path
     size: int
+    mtime_ns: int
+
+    @property
+    def revision(self) -> str:
+        """Another one once the file is made again; nothing has to read the file for it."""
+        return short_digest(f"{self.size}:{self.mtime_ns}")
 
 
 def _entry_lock(
@@ -215,15 +218,6 @@ def _limits_playback(loc: VideoCacheLocation, quick_fp: str) -> bool:
         return limits_playback(loc.cache_root, quick_fp, workspace_root=loc.workspace_root)
 
 
-def _asset_sha256(path: Path) -> str:
-    key = (str(path), file_stamp(path))
-    digest = _ASSET_SHA256.get(key)
-    if digest is None:
-        digest = sha256_file(path)
-        _ASSET_SHA256.put(key, digest)
-    return digest
-
-
 def _scan_bucket(
     directory: Path, pattern: re.Pattern[str], max_bytes: int | None = None
 ) -> list[_Published]:
@@ -236,10 +230,10 @@ def _scan_bucket(
     found: list[_Published] = []
     for name in names:
         match = pattern.fullmatch(name)
-        size = _published_size(directory / name) if match else 0
-        if match is None or size == 0 or (max_bytes is not None and size > max_bytes):
+        info = _published_stat(directory / name) if match else None
+        if match is None or info is None or (max_bytes is not None and info.size > max_bytes):
             continue
-        found.append(_Published(int(match.group(1)), name, directory / name, size))
+        found.append(_Published(int(match.group(1)), name, info.size, info.mtime_ns))
     return found
 
 
@@ -581,9 +575,10 @@ class VideoProxyService:
     def build_camera_manifest(
         self, source: CameraVideoSource, audience: ManifestAudience
     ) -> VideoManifest:
-        """Hash the published assets into an audience-scoped manifest (never lists 1080p to guests)."""
+        """List the published assets for one audience (never 1080p to guests)."""
         fp = _require_source(source)
         loc = self.cache_location()
+        dropped = previews_dropped(loc, fp)  # first: one that goes meanwhile makes the list old
         duration = source.duration_sec
         tiers: dict[ProxyTier, tuple[ManifestSegment, ...]] = {}
         for spec in PROXY_TIER_SPECS.values():
@@ -596,29 +591,27 @@ class VideoProxyService:
                     continue
                 end = min(duration, start + spec.segment_duration_sec)
                 key = _asset_key(spec.cache_bucket, item.name)
-                segments.append(
-                    ManifestSegment(
-                        item.index, start, end, _asset_sha256(item.path), item.size, key
-                    )
-                )
+                segments.append(ManifestSegment(item.index, start, end, item.size, key))
             if segments:
                 tiers[spec.tier] = tuple(segments)
         sheet_count = len(plan_sprite_sheets(fp, duration).sheets)
         sprites = tuple(
-            ManifestSpriteEntry(
-                item.index, _asset_sha256(item.path), item.size, _asset_key("sprites", item.name)
-            )
+            ManifestSpriteEntry(item.index, item.size, _asset_key("sprites", item.name))
             for item in _scan_bucket(_bucket_dir(loc, fp, "sprites"), _SHEET_RE)
             if item.index < sheet_count
         )
         stills = tuple(
-            ManifestStillEntry(
-                item.index, _asset_sha256(item.path), item.size, _asset_key("stills", item.name)
-            )
+            ManifestStillEntry(item.index, item.size, _asset_key("stills", item.name))
             for item in _scan_bucket(_bucket_dir(loc, fp, "stills"), _STILL_RE)
         )
         return build_video_manifest(
-            audience, fp, duration, segments_by_tier=tiers, sprites=sprites, stills=stills
+            audience,
+            fp,
+            duration,
+            segments_by_tier=tiers,
+            sprites=sprites,
+            stills=stills,
+            dropped=dropped,
         )
 
     def evict_video_cache(
@@ -655,28 +648,33 @@ class VideoProxyService:
         with _entry_lock(loc.cache_root, quick_fp, "previews"):
             drop_everywhere(loc, quick_fp)
 
-    def make_room(self, keep_quick_fps: Iterable[str], *, keep_1080p: bool = True) -> str | None:
-        """Evict old entries until there is room to build; an error code when there is none.
+    def _room_keeper(self) -> PreviewRoomKeeper:
+        loc = self.cache_location()
+        return PreviewRoomKeeper(
+            loc,
+            self._disk_usage,
+            lambda fp: _cached_assets(loc, fp),
+            lambda target, in_use: self.evict_video_cache(
+                target_bytes=target, active_quick_fps=in_use
+            ),
+        )
 
-        ``video_cache_full`` when *keep_quick_fps* alone fill the budget, and ``video_disk_low``
-        when building on would leave the disk too full for recording and saving. Pass
-        ``keep_1080p=False`` to build smaller previews, which every screen needs first.
+    def make_room(self, wish: PreviewWish, *, files_ahead: int) -> PreviewRoom:
+        """Make room for the next *files_ahead* previews of *wish* near its playhead.
+
+        The answer names the ones to leave out: ``video_cache_full`` when the files in use fill
+        the budget, and ``video_disk_low`` when more would leave the disk too full for recording
+        and saving.
         """
-        result = self.evict_video_cache(active_quick_fps=keep_quick_fps, keep_1080p=keep_1080p)
-        if result.bytes_after >= result.budget_bytes:
-            return CACHE_FULL
-        missing = self._missing_free_bytes()
-        if missing > 0:
-            self.evict_video_cache(
-                target_bytes=max(0, result.bytes_after - missing),
-                active_quick_fps=keep_quick_fps,
-                keep_1080p=keep_1080p,
-            )
-            missing = self._missing_free_bytes()
-        return DISK_LOW if missing > 0 else None
+        return self._room_keeper().make(wish, files_ahead=files_ahead)
 
-    def _missing_free_bytes(self) -> int:
-        return missing_free_bytes(self.cache_location().cache_root, disk_usage=self._disk_usage)
+    def has_better_previews(self, wish: PreviewWish, *, files_ahead: int) -> bool:
+        """Whether a build that ran out of room should go on, after a move or with new space."""
+        return self._room_keeper().has_better(wish, files_ahead=files_ahead)
+
+    def previews_dropped(self, quick_fp: str) -> int:
+        """How many previews of *quick_fp* made room for others since Studio started."""
+        return previews_dropped(self.cache_location(), quick_fp)
 
     def inspect_video_cache_storage(
         self,

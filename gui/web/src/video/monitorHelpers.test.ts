@@ -63,6 +63,14 @@ describe("needsNewManifest", () => {
     },
   );
 
+  it("sees that previews made room for others, whatever the count", () => {
+    const row = videoPrepareRow({ state: "building", dropped: 20 });
+    expect(needsNewManifest(videoManifest(), row, 30)).toBe(true);
+    const newer = videoManifest({ dropped: 20 });
+    expect(needsNewManifest(newer, row, 30)).toBe(false);
+    expect(needsNewManifest(newer, videoPrepareRow(), 30)).toBe(true);
+  });
+
   it("takes the last segment for a playhead past the camera's end", () => {
     const { tiers } = videoManifest();
     const row = videoPrepareRow({ state: "building", done: 4 });

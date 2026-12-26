@@ -8,6 +8,9 @@ remembers what is running and what stopped, so a restart loses nothing.
 A camera or b-roll that the project no longer shows is dropped before its next asset, whatever
 took it out.
 
+When there is no room for every preview, the ones near the playhead win: the queue leaves out what
+there is no room for, and goes on once the playhead has moved (``_video_preview_room.py``).
+
 Each asset holds the workspace lease and the camera's lock on previews for that asset alone. A
 full-resolution still has a lock of its own and waits for none of them. A cancel, a Move (`drain`) and a Duplicate
 (`paused`) end that run instead of waiting for it.
@@ -21,16 +24,18 @@ import time
 from collections import Counter, OrderedDict
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Literal
 
+from podcast_mcp.engines.video_preview_room import PreviewPlace
 from podcast_mcp.models import load_project
 from podcast_mcp.models.episode import project_file_path
 from podcast_mcp.services.app import is_workspace_warmup_suspended, normalize_workspace_path
+from podcast_mcp.services.media._video_preview_room import NO_ROOM_CODES, PreviewRoom, PreviewWish
 from podcast_mcp.services.media._video_proxies_build import CameraVideoSource
 from podcast_mcp.services.media.video_clip_previews import project_preview_quick_fps
-from podcast_mcp.services.media.video_proxies import NO_ROOM_CODES, VideoProxyService
+from podcast_mcp.services.media.video_proxies import VideoProxyService
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.fingerprint import FileStamp, file_stamp
 from podcast_mcp.util.process import low_priority
@@ -49,11 +54,13 @@ log = logging.getLogger(__name__)
 PrepareState = Literal["idle", "building", "ready", "failed", "cancelled"]
 
 MAX_CONSECUTIVE_FAILURES = 3  # a missing file or encoder fails every asset; do not try them all
-ROOM_CHECK_EVERY = 20  # built assets between cache budget checks
+ROOM_CHECK_EVERY = 20  # built assets of a project between cache budget checks
 LEASE_TIMEOUT_SEC = 1.0
 BUSY_RETRY_SEC = 1.0
 STOP_JOIN_SEC = 10.0
 PAUSE_WAIT_SEC = 10.0
+#: An open screen says where its playhead is at least once a minute while previews lack room.
+SCREEN_GONE_SEC = 150.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,7 +72,38 @@ class CameraPrepareStatus:
     done: int
     total: int
     failed: int
+    #: Why it stopped, or while it builds, why some previews are left out.
     error_code: str | None
+    #: How many previews made room for others. A list read at another count is an old one.
+    dropped: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class _Screen:
+    """Where the playhead of one window or phone was, and when it said so."""
+
+    name: str
+    places: Mapping[str, PreviewPlace]
+    heard_at: float = field(default_factory=time.monotonic)
+
+
+@dataclass(slots=True, eq=False)
+class _Asked:
+    """What the screens of one workspace asked for last, and what there is room for."""
+
+    wish: PreviewWish
+    room: PreviewRoom
+    #: Files made since the last look at the room; None before the first one.
+    built: int | None = None
+    #: The camera files that were there at a cancel. They stay as they are until a retry.
+    cancelled: frozenset[str] = frozenset()
+    screens: tuple[_Screen, ...] = ()
+
+    def other_screens(self, name: str) -> tuple[_Screen, ...]:
+        since = time.monotonic() - SCREEN_GONE_SEC
+        return tuple(
+            screen for screen in self.screens if screen.name != name and screen.heard_at > since
+        )
 
 
 @dataclass(slots=True, eq=False)
@@ -73,14 +111,11 @@ class _Preparation:
     source: CameraVideoSource
     service: VideoProxyService
     workspace: WorkspaceRef | Path
-    keep_quick_fps: tuple[str, ...]
-    playhead_sec: float
     include_1080p: bool
     state: Literal["building", "failed", "cancelled"] = "building"
     failed_keys: set[str] = field(default_factory=set)
     error_code: str | None = None
     consecutive_failures: int = 0
-    built: int = 0
     #: The project file that the last look for this source read.
     project_stamp: FileStamp | None = None
     #: The path and stamp of the file that the last build read.
@@ -110,6 +145,7 @@ class VideoPrepareQueue:
     def __init__(self) -> None:
         self._cond = threading.Condition()
         self._items: OrderedDict[_Key, _Preparation] = OrderedDict()
+        self._asked: dict[Path, _Asked] = {}
         self._active: Path | None = None
         self._paused: Counter[Path] = Counter()
         self._thread: threading.Thread | None = None
@@ -121,27 +157,41 @@ class VideoPrepareQueue:
         *,
         workspace: WorkspaceRef | Path,
         playhead_sec: float = 0.0,
-        file_sec: Mapping[str, float] | None = None,
+        places: Mapping[str, PreviewPlace] | None = None,
         include_1080p: bool = False,
         retry: bool = False,
         also_keep: Iterable[str] = (),
+        screen: str = "",
     ) -> None:
         """Prepare what *sources* still miss. Safe to repeat.
 
-        *file_sec* gives, by ``quick_fp``, the second of a camera file to build outward from; a
-        file it leaves out uses *playhead_sec*.
+        *places* gives, by ``quick_fp``, where the playhead is for a camera file, to build outward
+        from; a file it leaves out uses *playhead_sec*.
         *include_1080p* adds those files, last; another screen that does not ask for them leaves
         them in the queue, and `leave_out_1080p` takes them out.
         A camera already building only follows the new playhead, and b-roll what it shows by
         now. One that failed or was cancelled stays stopped until *retry*, so reopening the
-        monitor never restarts it. One that ran out of room is tried again, because room may
-        have appeared since, and so is one that failed on another file than it has now.
-        *also_keep* names camera files outside *sources* whose previews making room must spare.
+        monitor never restarts it. One that ran out of room goes on when there is room for a
+        preview that is worth more here than one that is there. So does one that failed on another
+        file than it has now. *also_keep* names the camera files that review links show: making
+        room leaves those a picture. *screen* tells the windows and phones that show the project
+        apart: what is near the playhead of one is not removed for another.
         """
         ws = _workspace_path(workspace)
         if is_workspace_warmup_suspended(ws):
             return
-        keep = (*(source.quick_fp for source in sources), *also_keep)
+        given = places or {}
+        here = {
+            source.quick_fp: given.get(source.quick_fp, PreviewPlace(playhead_sec))
+            for source in sources
+        }
+        wish = PreviewWish(
+            tuple(sources), here, linked=frozenset(also_keep), include_1080p=include_1080p
+        )
+        with self._cond:
+            last = self._asked.get(ws)
+            if last is not None and not retry:
+                wish = self._with_others_locked(ws, wish, last, screen)
         newest = {source.quick_fp: source for source in sources}
         missing = []
         for source in sources:
@@ -152,31 +202,64 @@ class VideoPrepareQueue:
             source.quick_fp: (source.source_path, _stamp_of(source.source_path))
             for source in missing
         }
+        goes_on = (
+            retry
+            or last is None
+            or not last.room.left_out
+            or service.has_better_previews(wish, files_ahead=ROOM_CHECK_EVERY)
+        )
         with self._cond:
             for (item_ws, fp), item in self._items.items():
                 if item_ws == ws:
-                    item.keep_quick_fps = keep
                     item.source = newest.get(fp, item.source)  # b-roll may show other parts by now
+            # Again, since another screen may have asked or pressed Cancel meanwhile.
+            asked = self._asked.get(ws) or _Asked(wish, PreviewRoom())
+            if retry:
+                asked.cancelled = frozenset()
             for source in missing:
                 key = (ws, source.quick_fp)
-                near = (file_sec or {}).get(source.quick_fp, playhead_sec)
                 current = self._items.get(key)
                 if current is not None and current.state == "building":
-                    current.playhead_sec = near
                     current.include_1080p |= include_1080p
                 elif (
-                    current is None
-                    or retry
-                    or current.error_code in NO_ROOM_CODES
-                    or (current.state == "failed" and current.read != files[source.quick_fp])
-                ):
-                    self._items[key] = _Preparation(
-                        source, service, workspace, keep, near, include_1080p
+                    retry
+                    or (
+                        goes_on
+                        and source.quick_fp not in asked.cancelled
+                        and (current is None or current.error_code in NO_ROOM_CODES)
                     )
+                    or (
+                        current is not None
+                        and current.state == "failed"
+                        and current.read != files[source.quick_fp]
+                    )
+                ):
+                    self._items[key] = _Preparation(source, service, workspace, include_1080p)
+                    if current is not None and current.error_code in NO_ROOM_CODES and not retry:
+                        self._items[key].failed_keys = current.failed_keys
+                    asked.cancelled -= {source.quick_fp}
+            self._asked[ws] = _Asked(
+                self._with_others_locked(ws, wish, asked, screen),
+                asked.room,
+                cancelled=asked.cancelled,
+                screens=(*asked.other_screens(screen), _Screen(screen, here)),
+            )
             if self._thread is None and self._building_locked():
                 self._thread = threading.Thread(target=self._run, name="video-prepare", daemon=True)
                 self._thread.start()
             self._cond.notify_all()  # the worker may be waiting out another workspace's pause
+
+    def _with_others_locked(
+        self, ws: Path, wish: PreviewWish, asked: _Asked, screen: str
+    ) -> PreviewWish:
+        """*wish* with the other screens of *ws*, and without what won't be made."""
+        failed = {
+            fp: frozenset(item.failed_keys)
+            for (item_ws, fp), item in self._items.items()
+            if item_ws == ws and item.failed_keys
+        }
+        others = tuple(other.places for other in asked.other_screens(screen))
+        return replace(wish, other_places=others, cancelled=asked.cancelled, failed=failed)
 
     def status(
         self,
@@ -199,11 +282,22 @@ class VideoPrepareQueue:
                 state: PrepareState = item.state if item is not None else "idle"
                 failed = len(item.failed_keys) if item is not None else 0
                 error_code = item.error_code if item is not None else None
+                asked = self._asked.get(ws)
+                if asked is not None and state in ("building", "idle"):
+                    no_room = asked.room.code_for(source.quick_fp, include_1080p=include_1080p)
+                    error_code = no_room or error_code
+                    if item is None and source.quick_fp in asked.cancelled:
+                        state, error_code = "cancelled", None
+                    elif no_room and item is None:
+                        state = "failed"  # it had them all until another camera needed the room
+            dropped = service.previews_dropped(source.quick_fp)
             done, total = service.preview_counts(source, include_1080p_local=include_1080p)
             if done == total:
                 state, failed, error_code = "ready", 0, None
             rows.append(
-                CameraPrepareStatus(source.quick_fp, state, done, total, failed, error_code)
+                CameraPrepareStatus(
+                    source.quick_fp, state, done, total, failed, error_code, dropped
+                )
             )
         return tuple(rows)
 
@@ -212,9 +306,14 @@ class VideoPrepareQueue:
         ws = _workspace_path(workspace)
         with self._cond:
             for (item_ws, _fp), item in self._items.items():
-                if item_ws == ws and item.state == "building":
+                out_of_room = item.error_code in NO_ROOM_CODES  # it would go on by itself
+                if item_ws == ws and (item.state == "building" or out_of_room):
                     item.state = "cancelled"
+                    item.error_code = None
                     item.stop.set()
+            asked = self._asked.get(ws)
+            if asked is not None:  # also those that are ready, and may lose previews later
+                asked.cancelled = frozenset(source.quick_fp for source in asked.wish.sources)
             self._cond.notify_all()
 
     def leave_out_1080p(self) -> None:
@@ -274,6 +373,8 @@ class VideoPrepareQueue:
     def _forget_locked(self, matches: Callable[[_Key], bool]) -> None:
         for key in [key for key in self._items if matches(key)]:
             self._items.pop(key).stop.set()
+        for workspace in [ws for ws in self._asked if not any(key[0] == ws for key in self._items)]:
+            del self._asked[workspace]
         self._cond.notify_all()
 
     def _building_locked(self) -> list[_Key]:
@@ -290,12 +391,12 @@ class VideoPrepareQueue:
                 if key is None:
                     self._cond.wait()
                     continue
-                item = self._items[key]
+                item, asked = self._items[key], self._asked[key[0]]
                 self._items.move_to_end(key)
                 self._active = key[0]
             busy = False
             try:
-                self._step(key, item)
+                self._step(key, item, asked)
             except WorkspaceBusyError:
                 busy = True
             except (StaleWorkspaceError, WorkspaceAuthorityError):
@@ -321,23 +422,20 @@ class VideoPrepareQueue:
         error_code: str | None,
         *,
         gone: bool = False,
-        asked_1080p: bool = True,
-        asked_source: CameraVideoSource | None = None,
+        asked: _Asked | None = None,
     ) -> None:
         """End *item*: remember a failure, forget a finished camera (the cache now shows it).
 
-        *gone* means that the project was read without this source. *asked_1080p* and
-        *asked_source* are what the last look for missing files went by.
+        *gone* means that the project was read without this source. *asked* is what the last look
+        for missing files went by.
         """
         with self._cond:
             if self._items.get(key) is not item or item.state != "building":
                 return
             if gone and _stamp_of(project_file_path(key[0])) != item.project_stamp:
                 return  # saved since then, such as by an undo, so look again
-            if item.include_1080p and not asked_1080p:
-                return  # switched on since then, so look again
-            if asked_source is not None and item.source != asked_source:
-                return  # other parts of the file are shown since then, so look again
+            if asked is not None and self._asked.get(key[0]) is not asked:
+                return  # the playhead, the parts shown or 1080p changed since then, so look again
             if error_code is None:
                 del self._items[key]
             else:
@@ -356,7 +454,7 @@ class VideoPrepareQueue:
             return quick_fp in project_preview_quick_fps(project, workspace)
         return True
 
-    def _step(self, key: _Key, item: _Preparation) -> None:
+    def _step(self, key: _Key, item: _Preparation, asked: _Asked) -> None:
         """Build the next missing asset of *item*."""
         include_1080p, source = item.include_1080p, item.source
         item.read = (source.source_path, _stamp_of(source.source_path))
@@ -371,27 +469,27 @@ class VideoPrepareQueue:
             if not self._still_shown(key, item):
                 self._settle(key, item, None, gone=True)
                 return
-            if item.built % ROOM_CHECK_EVERY == 0:
-                done, total = item.service.preview_counts(source)
-                no_room = item.service.make_room(item.keep_quick_fps, keep_1080p=done == total)
-                if no_room is not None:
-                    self._settle(key, item, no_room)
-                    return
+            if asked.built is None or asked.built >= ROOM_CHECK_EVERY:
+                wish = replace(asked.wish, include_1080p=include_1080p)
+                asked.room = item.service.make_room(wish, files_ahead=ROOM_CHECK_EVERY)
+                asked.built = 0
+            left_out = asked.room.left_out.get(key[1], frozenset())
             result = item.service.build_camera_proxies(
                 source,
-                playhead_sec=item.playhead_sec,
+                playhead_sec=asked.wish.places.get(key[1], PreviewPlace()).sec,
                 include_1080p_local=include_1080p,
                 max_jobs=1,
-                skip_keys=item.failed_keys,
+                skip_keys=item.failed_keys | left_out,
             )
         if result.cancelled:
             return
         outcome = next((o for o in result.outcomes if o.status != "cached"), None)
         if outcome is None:
+            no_room = asked.room.code_for(key[1], include_1080p=include_1080p)
             error_code = item.error_code if item.failed_keys else None
-            self._settle(key, item, error_code, asked_1080p=include_1080p, asked_source=source)
+            self._settle(key, item, no_room or error_code, asked=asked)
         elif outcome.status == "built":
-            item.built += 1
+            asked.built += 1
             item.consecutive_failures = 0
         else:
             with self._cond:

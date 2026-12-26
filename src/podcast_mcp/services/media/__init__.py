@@ -68,7 +68,7 @@ if TYPE_CHECKING:
         sync_camera_to_track,
     )
     from podcast_mcp.services.media.camera_timeline import (
-        camera_file_seconds,
+        camera_places,
         camera_timelines,
         picture_rows,
     )
@@ -287,7 +287,7 @@ if TYPE_CHECKING:
         program_caption_timing,
     )
     from podcast_mcp.services.media.video_clip_previews import (
-        preview_file_seconds,
+        preview_places,
         project_clip_files,
         project_clip_quick_fps,
         project_preview_quick_fps,
@@ -577,8 +577,8 @@ __all__ = [
     "cached_guest_cors",
     "cached_guest_put_cors",
     "camera_file_name",
-    "camera_file_seconds",
     "camera_file_state",
+    "camera_places",
     "camera_syncs",
     "camera_timelines",
     "cameras_in_folder",
@@ -670,7 +670,7 @@ __all__ = [
     "plan_vendor_video_folder",
     "presigned_proxy_urls",
     "presigned_review_audio_url",
-    "preview_file_seconds",
+    "preview_places",
     "preview_report",
     "probe_guest_put_cors",
     "program_caption_timing",

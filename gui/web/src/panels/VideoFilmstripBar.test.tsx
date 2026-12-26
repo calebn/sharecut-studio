@@ -18,13 +18,11 @@ describe("VideoFilmstripBar", () => {
       sprites: [
         {
           sheet_index: 0,
-          sha256: "spr000",
           byte_size: 64_000,
           asset_key: "/api/video/sprites/fp-cam-a/0000.jpg",
         },
         {
           sheet_index: 1,
-          sha256: "bad",
           byte_size: 64_000,
           asset_key: "javascript:alert(1)",
         },

@@ -65,6 +65,7 @@ STAMPED = {
     "podcast_mcp/services/jobs/auto_copy.py",
     "podcast_mcp/services/media/_camera_files.py",
     "podcast_mcp/services/media/_video_file_check.py",
+    "podcast_mcp/services/media/_video_proxies_build.py",
     "podcast_mcp/services/media/camera_use_changed.py",
     "podcast_mcp/services/media/proxy_original.py",
     "podcast_mcp/services/media/storage_collect.py",

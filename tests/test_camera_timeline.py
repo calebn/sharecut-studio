@@ -13,7 +13,7 @@ from tests.video_fixtures import (
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.video import MediaStorage, Shot
-from podcast_mcp.services.media import camera_file_seconds, camera_timelines, picture_rows
+from podcast_mcp.services.media import camera_places, camera_timelines, picture_rows
 
 
 def _name_files(project: EpisodeProject) -> EpisodeProject:
@@ -35,9 +35,12 @@ def test_a_cut_moves_the_camera_file_past_the_removed_part() -> None:
         pytest.approx((2.0, 1.0)),
         pytest.approx((12.0, 1.0)),
     ]
-    assert dict(camera_file_seconds(project, 3.0)) == {row.files[0]: pytest.approx(5.0)}
-    assert dict(camera_file_seconds(project, 5.0)) == {row.files[0]: pytest.approx(13.0)}
-    assert dict(camera_file_seconds(project, 99.0)) == {}
+    places = [camera_places(project, sec)[row.files[0]] for sec in (3.0, 5.0, 99.0)]
+    assert [(place.sec, place.away_sec) for place in places] == [
+        pytest.approx((5.0, 0.0)),
+        pytest.approx((13.0, 0.0)),
+        pytest.approx((22.0, 85.0)),
+    ]
 
 
 def test_the_file_second_starts_at_the_first_picture() -> None:
@@ -45,7 +48,7 @@ def test_the_file_second_starts_at_the_first_picture() -> None:
     project = _name_files(lane_project([lane_clip("a", 0.0, 0.0, 10.0)], cameras=[camera]))
     (row,) = camera_timelines(project)
     assert row.spans[0][3] == pytest.approx(0.5)
-    assert dict(camera_file_seconds(project, 1.0)) == {row.files[0]: pytest.approx(1.5)}
+    assert camera_places(project, 1.0)[row.files[0]].sec == pytest.approx(1.5)
 
 
 def test_chapters_name_their_own_file_and_an_unsynced_camera_has_no_spans() -> None:
@@ -66,6 +69,13 @@ def test_chapters_name_their_own_file_and_an_unsynced_camera_has_no_spans() -> N
         (300.0, 600.0, first.files[1]),
     ]
     assert (second.synced, second.spans) == (False, ())
+    # The other chapter is as far away as the show is from it; nothing says where a loose file is.
+    places = camera_places(project, 200.0)
+    assert [(places[fp].sec, places[fp].away_sec) for fp in first.files] == [
+        pytest.approx((200.0, 0.0)),
+        pytest.approx((0.0, 100.0)),
+    ]
+    assert set(places) == set(first.files)
 
 
 def test_the_picture_follows_shots_grids_and_a_fallback_angle() -> None:

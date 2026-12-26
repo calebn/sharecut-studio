@@ -310,7 +310,6 @@ describe("usePhoneVideoControls", () => {
               index: 0,
               start_sec: 0,
               end_sec: 60,
-              sha256: "h540",
               byte_size: 1000,
               asset_key: "proxies/fp-cam-a/proxy_540p/0000.mp4",
             },
@@ -375,7 +374,6 @@ describe("usePhoneVideoControls", () => {
               index: 0,
               start_sec: 0,
               end_sec: 60,
-              sha256: "h360b",
               byte_size: 500,
               asset_key: "proxies/fp-cam-b/proxy_360p/0000.mp4",
             },
@@ -630,18 +628,16 @@ describe("usePhoneVideoControls", () => {
       }),
     );
     vi.mocked(fetchVideoManifest).mockResolvedValue(
-      videoManifest({ manifest_version: "newer" }),
+      videoManifest({ dropped: 2 }),
     );
     vi.mocked(startVideoPrepare).mockResolvedValue([videoPrepareRow()]);
     const { result } = renderHook(() =>
       usePhoneVideoControls({ enabled: true, projectPath: PROJECT_A }),
     );
-    const shownVersion = () => result.current.activeManifest?.manifest_version;
-    await waitFor(() => expect(shownVersion()).toBe("newer"));
-    await act(async () =>
-      answerFirst(videoManifest({ manifest_version: "older" })),
-    );
-    expect(shownVersion()).toBe("newer");
+    const shown = () => result.current.activeManifest?.dropped;
+    await waitFor(() => expect(shown()).toBe(2));
+    await act(async () => answerFirst(videoManifest({ dropped: 0 })));
+    expect(shown()).toBe(2);
   });
 
   it("shows each camera's saved framing and follows Undo and other windows", async () => {

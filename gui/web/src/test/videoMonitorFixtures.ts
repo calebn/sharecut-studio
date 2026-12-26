@@ -69,7 +69,6 @@ export function videoManifest(
           index: 0,
           start_sec: 0,
           end_sec: 60,
-          sha256: "abc123",
           byte_size: 512_000,
           asset_key: "proxies/fp-cam-a/540p/0000.mp4",
         },
@@ -79,7 +78,6 @@ export function videoManifest(
           index: 0,
           start_sec: 0,
           end_sec: 60,
-          sha256: "def456",
           byte_size: 256_000,
           asset_key: "proxies/fp-cam-a/360p/0000.mp4",
         },
@@ -88,13 +86,12 @@ export function videoManifest(
     sprites: [
       {
         sheet_index: 0,
-        sha256: "spr000",
         byte_size: 64_000,
         asset_key: "sprites/fp-cam-a/0000.jpg",
       },
     ],
     stills: [],
-    manifest_version: "v1",
+    dropped: 0,
     ...overrides,
   };
 }
@@ -123,6 +120,7 @@ export function videoPrepareRow(
     total: 3,
     failed: 0,
     error_code: null,
+    dropped: 0,
     ...overrides,
   };
 }

@@ -1138,8 +1138,12 @@ cameras still miss in `VideoPrepareQueue` (`services/media/video_prepare.py`):
   queue. Duplicating one pauses it, and the build carries on after the copy.
 - **Progress:** `GET /api/video/prepare` counts files in the cache, so progress
   survives a restart. The web app asks every 1 to 4 seconds and loads a camera's
-  manifest again when there is video at the playhead that it does not list yet, and
-  after that each time the list has grown by half. Counts include the 1080p files only
+  manifest again when there is video at the playhead that it does not list yet, when
+  previews made room for others since (`dropped`, in the answer and in the manifest), and
+  after that each time the list has grown by half. A manifest is made from the folder's
+  listing alone: nothing reads the preview files, which would keep the first picture waiting
+  for gigabytes. `quick_fp` in every address tells one camera file from another, and a review
+  link's `segmentHash` changes with a file's size and time. Counts include the 1080p files only
   for a request with `include_1080p`, so a phone never waits for them.
 - **Stopping:** `POST /api/video/prepare/cancel` ends the running FFmpeg process
   and keeps finished files. A cancelled or failed camera starts again only with
@@ -1148,13 +1152,24 @@ cameras still miss in `VideoPrepareQueue` (`services/media/video_prepare.py`):
   that the project no longer has is dropped after the file being made, also when an undo or
   another program took it out. With `only_1080p=true` it only
   takes the 1080p files out of the queue, for every project.
-- **Disk budget:** before the first file and then every 20 files, the queue removes
-  the least recently used previews of cameras the project no longer has, to stay
-  inside the cache budget. While a camera still misses its smaller files, the 1080p files
-  of the project's cameras go next. If the project's own cameras fill it, preparation stops
-  with `video_cache_full`. It also keeps 5 GiB (5% of a small disk) free, giving up
-  old previews first, and stops with `video_disk_low` when that is not enough.
-  Opening the monitor again tries both of these again. Making room and **Clear unused cache**
+- **Disk budget:** the previews of a workspace get 20 GiB or a tenth of the disk, whichever is
+  less. There is no setting for it. Before the first file and then every 20 files, the queue
+  removes the least recently used previews of cameras the project no longer has, to stay
+  inside that. It also leaves 5 GiB (5% of a small disk) free.
+- **When there is no room for all (`engines/video_preview_room.py`):** the previews near the
+  playhead win. The 540p and 360p files up to two minutes from it come first, then the 360p files of
+  the whole show, then the 540p files outward from the playhead, then the 1080p files. The queue
+  goes by the size of the files made so far, leaves out what won't fit, and makes room by
+  removing this project's own files from the other end of that list, no more than the next 20
+  files need. What is within the two minutes stays, and so do filmstrips, the 1080p files beside the
+  playhead, the previews of a camera file that isn't here to make them from, and one file for
+  each place that a review link shows. A file takes the room of another only when it is a
+  minute closer, so small steps back and forth change nothing. A camera recorded in several
+  files counts from where the show uses each of them.
+  A camera that lacks some has `video_cache_full` as its `error_code`, or `video_disk_low` when
+  the disk is what is full, also while it still builds. The web app then keeps telling the
+  host when the playhead moves 10 seconds or more, and the build goes on once a preview within
+  a minute is missing or 20 files are worth making. Making room and **Clear unused cache**
   also remove the half made files (`part-*`) that a killed build left more than an hour ago.
   They only ever touch a folder whose `manifest.json` has the folder's name as its `quick_fp`.
 - **Synced folders:** when a cloud drive syncs the project folder, previews are kept in this

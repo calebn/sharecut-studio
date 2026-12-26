@@ -126,9 +126,6 @@ SHARED: dict[str, str] = {
     "podcast_mcp.services.media._video_file_check:_QUICK_FP": (
         "Keyed by path and the full stat identity (device, inode, size, mtime, ctime)."
     ),
-    "podcast_mcp.services.media.video_proxies:_ASSET_SHA256": (
-        "Keyed by path and the full stat identity (device, inode, size, mtime, ctime)."
-    ),
     "podcast_mcp.services.record.live_place:_PLACES": (
         "Keyed by the workspace, the takes' places, every clip and the edits of the log."
     ),

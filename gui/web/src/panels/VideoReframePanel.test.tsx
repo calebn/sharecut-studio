@@ -358,7 +358,6 @@ describe("VideoReframePanel", () => {
           stills: [
             {
               pts_ms: 0,
-              sha256: "still0",
               byte_size: 40_000,
               asset_key: "stills/fp-cam-a/0.jpg",
             },
@@ -374,7 +373,6 @@ describe("VideoReframePanel", () => {
               index: 0,
               start_sec: 0,
               end_sec: 60,
-              sha256: "abc123",
               byte_size: 512_000,
               asset_key: "proxies/fp-cam-b/540p/0000.mp4",
             },
@@ -428,7 +426,6 @@ describe("VideoReframePanel", () => {
               index: 0,
               start_sec: 0,
               end_sec: 60,
-              sha256: fp,
               byte_size: 1,
               asset_key: `proxies/${fp}/540p/0000.mp4`,
             },
