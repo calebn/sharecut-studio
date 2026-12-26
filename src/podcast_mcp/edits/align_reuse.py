@@ -51,7 +51,7 @@ log = logging.getLogger(__name__)
 
 # Bump whenever the planner, apply or artifact writer changes what they produce from the
 # same inputs, so a sidecar an older build wrote never skips a run of the new one.
-ALGO_VERSION = 21
+ALGO_VERSION = 22
 REUSE_SUMMARY = "reused alignment (inputs unchanged)"
 
 # Track fields later pipeline steps or the mixer write and the planner never reads.
@@ -123,6 +123,7 @@ def align_input_key(project: EpisodeProject, defaults: EffectiveConfig) -> str |
         "align": {k: v for k, v in cfg.items() if k != "accept"},
         **audio,
         "cut_lanes": sorted(cut_lanes(project)),
+        "accepted_takes": sorted(project.editorial.accepted_take_sources()),
         "ingest_alignment": {
             k: v.model_dump(mode="json")
             for k, v in sorted((project.meta.ingest_alignment or {}).items())

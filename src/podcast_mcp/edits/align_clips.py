@@ -10,6 +10,7 @@ from podcast_mcp.engines.alignment_key import (
     ingest_alignment_key,
     speaker_key_unique,
 )
+from podcast_mcp.engines.off_record import RECORD_SOURCE_ID
 from podcast_mcp.engines.session_timeline import shift_at
 from podcast_mcp.engines.transcript_align import WordToken
 from podcast_mcp.models import Clip, EpisodeProject, Track, TrackRole
@@ -60,8 +61,18 @@ def reference_for(tracks: list[Track], reference_id: str | None) -> Track:
 
 
 def _equal_duration_units(
-    units: list[tuple[Track, Clip, list[WordToken], float]],
+    project: EpisodeProject, units: list[tuple[Track, Clip, list[WordToken], float]]
 ) -> tuple[list[str], float] | None:
+    """Tracks whose files share one length, whatever the record room added to them since."""
+    own = {i: project.equivalent_source_ids(i, None) for i in {unit[0].id for unit in units}}
+    plays_own = {t.id for t, clip, _tok, _d in units if clip.source_id in own[t.id]}
+    units = [
+        (track, clip, tokens, length)
+        for track, clip, tokens, length in units
+        if track.id not in plays_own
+        or clip.source_id in own[track.id]
+        or not RECORD_SOURCE_ID.match(clip.source_id or "")
+    ]
     track_ids = sorted({t.id for t, _c, _tok, _d in units})
     if len(track_ids) < 2:
         return None

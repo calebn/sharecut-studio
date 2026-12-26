@@ -24,7 +24,11 @@ from podcast_mcp.edits.align_acoustic import (
     resolve_clip_wav,
 )
 from podcast_mcp.edits.align_apply import apply_alignment_plans
-from podcast_mcp.edits.align_artifact import align_artifact_path, write_alignment_artifact
+from podcast_mcp.edits.align_artifact import (
+    align_artifact_path,
+    without_accepted_takes,
+    write_alignment_artifact,
+)
 from podcast_mcp.edits.align_clips import (
     _equal_duration_units,
     _lock_plan,
@@ -299,7 +303,11 @@ def plan_with_steadier_reference(
     *,
     defaults: EffectiveConfig,
 ) -> AlignResult:
-    """:func:`_plan_with_steadier_reference`, then say what drift and latency steps were left."""
+    """:func:`_plan_with_steadier_reference`, then say what drift and latency steps were left.
+
+    An accepted take gets no plan: it stays where the person put it.
+    """
+    project = without_accepted_takes(project)
     result = _plan_with_steadier_reference(project, defaults=defaults)
     result.lane_rates = {
         c.track_id: c.timing.drift_ppm for c in project.clips if c.timing and c.timing.drift_ppm
@@ -409,7 +417,7 @@ def plan_conversation_alignment(
             skipped_reason="skipped (<2 dialogue clips)", large_move_sec=large_move_sec
         )
 
-    pre_aligned = _equal_duration_units(units) is not None
+    pre_aligned = _equal_duration_units(project, units) is not None
     clip_total = max(1, len(units) * 2)
 
     all_durs = [d for _t, _c, _tok, d in units]

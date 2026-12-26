@@ -15,6 +15,7 @@ from podcast_mcp.edits.align_apply import (
     restore_clip_geometry,
     snapshot_clip_geometry,
 )
+from podcast_mcp.edits.align_artifact import without_accepted_takes
 from podcast_mcp.edits.align_clips import (
     DURATION_EPS_SEC,
     _equal_duration_units,
@@ -123,7 +124,8 @@ def equal_duration_dialogue(project: EpisodeProject) -> tuple[list[str], float] 
 
     The lanes of a speaker split are one file.
     """
-    return _equal_duration_units(dialogue_align_units(fold_split_lanes(project).view))
+    view = without_accepted_takes(fold_split_lanes(project).view)
+    return _equal_duration_units(view, dialogue_align_units(view))
 
 
 def _loose(project: EpisodeProject, clips: list[Clip]) -> LooseSplit:
