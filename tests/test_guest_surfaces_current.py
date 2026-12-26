@@ -105,10 +105,14 @@ def test_live_waveform_tiles_hold_no_cut_audio_until_undo(
     world: AlignedShareWorld, link: str
 ) -> None:
     old_key, before = _bins(world, link, "track:reference")
-    assert _peak_in_word(world, link) > 5000
+    top = len(_status(world, link, "track:reference")["levels"]) - 1
+    assert top > 1
+    for level in (0, 1, top):
+        assert _peak_in_word(world, link, level) > 5000
 
     _cut(world)
-    assert _peak_in_word(world, link) == 0
+    for level in (0, 1, top):
+        assert _peak_in_word(world, link, level) == 0
     new_key, after = _bins(world, link, "track:reference")
     assert new_key != old_key
     assert after.shape == before.shape
@@ -360,8 +364,18 @@ def _archived_or_none(world: AlignedShareWorld) -> list[str]:
         ("DeleteSocialClip", {"id": "clip-a"}),
         ("UpdateSocialClip", {"id": "clip-a", "start": 1.0, "end": 4.0}),
         ("AddComment", {"author": "Host", "body": "Tighten this.", "timeline_start": 1.0}),
+        ("UpdateSocialClipDetails", {"id": "clip-a", "title": "Cold open"}),
+        ("SetTrackMeta", {"track_id": "reference", "label": "Uncle"}),
+        ("RenameProject", {"name": "Another name"}),
     ],
-    ids=["clip_removed", "clip_retimed", "comment"],
+    ids=[
+        "clip_removed",
+        "clip_retimed",
+        "comment",
+        "clip_retitled",
+        "track_renamed",
+        "project_renamed",
+    ],
 )
 def test_editor_keeps_a_clip_whose_audio_is_all_still_shared(
     world: AlignedShareWorld, command: str, payload: dict[str, Any]
