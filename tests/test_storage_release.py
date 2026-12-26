@@ -1527,10 +1527,19 @@ def test_a_restored_original_that_goes_missing_is_rejected(
 
 
 def _path_resolves(project: EpisodeProject) -> int:
-    """Filesystem path resolutions one seal of ``host`` costs."""
-    with patch.object(Path, "resolve", autospec=True, side_effect=Path.resolve) as resolve:
+    """Filesystem path resolutions one seal of ``host`` costs on the calling thread."""
+    caller = threading.get_ident()
+    resolve = Path.resolve
+    calls = 0
+
+    def counted(path: Path, strict: bool = False) -> Path:
+        nonlocal calls
+        calls += threading.get_ident() == caller
+        return resolve(path, strict=strict)
+
+    with patch.object(Path, "resolve", counted):
         range_media_seal(project, "host")
-    return resolve.call_count
+    return calls
 
 
 def test_a_recorded_original_resolves_once_however_many_clips_use_it(
