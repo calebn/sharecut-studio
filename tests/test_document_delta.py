@@ -171,7 +171,6 @@ def test_a_full_load_leaves_the_shell_predecessor_cached(minimal_project):
     svc = DocumentSyncService.open(minimal_project)
     shell = svc.document_snapshot()
     full = svc.document_snapshot(projection="full")
-    # Room for either snapshot, not for both.
     sizes = [len(json.dumps(snap, separators=(",", ":"))) for snap in (shell, full)]
     cache = SnapshotCache(bytes_limit=sum(sizes) - 1)
     hits = []
