@@ -199,6 +199,7 @@ PATH_RULES: tuple[tuple[Glob, Scope], ...] = tuple(
         ("tests/fixtures/feed/**", Scope.GUI),
         ("tests/fixtures/person_names.json", Scope.GUI),
         ("tests/fixtures/guest_inbox/**", Scope.GUI),
+        ("tests/fixtures/video_segments/**", Scope.GUI),
         ("tests/**", Scope.OTHER),
         # This planner (and the glob it borrows), then scripts gui/web or the
         # frontend job runs.

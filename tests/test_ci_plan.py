@@ -56,6 +56,7 @@ GUI_PATTERNS = [
     "tests/fixtures/feed/**",
     "tests/fixtures/person_names.json",
     "tests/fixtures/guest_inbox/**",
+    "tests/fixtures/video_segments/**",
     "scripts/ci_plan.py",
     "scripts/docs_sync.py",
     "scripts/e2e_shards.py",
