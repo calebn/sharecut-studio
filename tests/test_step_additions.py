@@ -30,6 +30,7 @@ from podcast_mcp.models import (
     EpisodeProject,
     Overlay,
     ProcessingChain,
+    Program,
     RecordSessionRecord,
     SessionSuggestion,
     Shot,
@@ -357,6 +358,62 @@ def _edit(path: Path) -> Any:
     return data
 
 
+def _title(name: str, start: float) -> Overlay:
+    return Overlay(id=name, kind="lower_third", ref="track-0", start=start, end=start + 1.0)
+
+
+def _add_title(project: EpisodeProject) -> None:
+    program = project.timeline.program
+    program.overlays = [*program.overlays, _title("new", 100.0)]
+
+
+def _exact_suggestion(project: EpisodeProject) -> None:
+    exact = build_range_target(project, [RangeInterval(start=60.0, end=64.0)], TRACKS)
+    project.edit_decisions = [_suggestion("exact", 60.0, 64.0, exact_range=exact)]
+
+
+@pytest.mark.parametrize(
+    ("there", "meanwhile"),
+    [
+        pytest.param(
+            lambda p: setattr(p.timeline.program, "overlays", [_title("only", 11.0)]),
+            _add_title,
+            id="a title added while the cuts take the only one",
+        ),
+        pytest.param(
+            lambda p: setattr(p.timeline, "program", Program(overlays=[_title("only", 11.0)])),
+            _add_title,
+            id="the same in a program with nothing else",
+        ),
+        pytest.param(
+            _exact_suggestion,
+            lambda p: setattr(p, "edit_decisions", []),
+            id="a suggestion on an exact range taken out",
+        ),
+        pytest.param(
+            lambda p: None,
+            lambda p: p.review.comments.pop(0),
+            id="a comment deleted before one that a cut took",
+        ),
+        pytest.param(
+            lambda p: p.review.comments.append(_note("in the first cut", 41.0, None)),
+            lambda p: p.review.comments.append(_note("in the next one", 30.0, None)),
+            id="a comment added after one that an earlier cut took",
+        ),
+    ],
+)
+def test_what_changes_during_a_step_is_as_if_changed_before_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, there: Change, meanwhile: Change
+) -> None:
+    first, during = _show(tmp_path / "first"), _show(tmp_path / "during")
+    for path in (first, during):
+        _change(path, there)
+    _change(first, meanwhile)
+    _step(monkeypatch, first)
+    _step(monkeypatch, during, lambda: _change(during, meanwhile))
+    assert _edit(during) == _edit(first)
+
+
 @pytest.mark.parametrize("name", [*ADDITIONS, "all"])
 def test_what_is_added_during_a_step_is_as_if_added_before_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
@@ -525,6 +582,21 @@ def test_what_cannot_be_moved_stops_the_step_and_says_what_it_was(
     assert (log.status, log.message) == ("error", str(stopped.value))
     assert log.finished_at is not None
     assert after.last_completed_step is None
+
+
+def test_an_exact_suggestion_that_the_step_cut_stops_it_when_someone_took_it_out(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def cut(project: EpisodeProject) -> None:
+        _cuts(project)
+        project.editorial.edit_log[-1].decision_ids = ["exact"]
+        project.edit_decisions = []
+
+    path = _show(tmp_path / "show")
+    _change(path, _exact_suggestion)
+    with pytest.raises(ProjectMergeConflict, match="The suggested edits changed"):
+        _step(monkeypatch, path, lambda: _change(path, _reject), cut)
+    assert load_project(path).editorial.edit_log == []
 
 
 def test_a_clip_that_the_step_left_whole_keeps_a_volume_set_meanwhile(

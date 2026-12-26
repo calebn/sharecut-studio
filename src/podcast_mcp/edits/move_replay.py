@@ -56,7 +56,8 @@ class Additions:
         """From the two projects in the shape they are merged in (``project_merge_data``)."""
 
         def program(side: _Row, name: str) -> list[_Row]:
-            return (side["timeline"].get("program") or {}).get(name) or []
+            rows: list[_Row] = side["timeline"]["program"][name]
+            return rows
 
         lists = {
             "comments": lambda side: side["review"]["comments"],
@@ -278,18 +279,7 @@ def replay_moves(
             side.project, plain, [(moved_tracks(project, m, speakers), m) for m in moves]
         ),
     ]
-    where = {
-        item_id: index
-        for ids in (
-            [comment.id for comment in project.review.comments],
-            [row.id for row in project.editorial.session_suggestions],
-        )
-        for index, item_id in enumerate(ids)
-    }
-    return Replayed(
-        _put_back(project, additions, side.project, decisions),
-        [_placed(cut, where) for cut in side.cuts],
-    )
+    return Replayed(_put_back(project, additions, side.project, decisions), side.cuts)
 
 
 def _put_back(
@@ -346,14 +336,6 @@ def _put_back(
     return project.model_copy(update=fields)
 
 
-def _placed(cut: RippledSpan, where: Mapping[str, int]) -> RippledSpan:
-    """``cut`` with each comment's and session's place among all that the project has."""
-    if cut.inverse is not None:
-        for anchor in cut.inverse.anchors:
-            anchor.index = where.get(anchor.id or "", anchor.index)
-    return cut
-
-
 def _anchor_key(anchor: AnchorBefore) -> Hashable:
     if anchor.chapter is None:
         return anchor.kind, anchor.id
@@ -379,13 +361,37 @@ def _amended(
     ]
 
 
+def _places(project: EpisodeProject) -> dict[tuple[str, str], int]:
+    """The place of each comment and waiting session among the others."""
+    comments, sessions = project.review.comments, project.editorial.session_suggestions
+    return {
+        **{("comment", row.id): index for index, row in enumerate(comments)},
+        **{("session", row.id): index for index, row in enumerate(sessions)},
+    }
+
+
 def add_to_restore(
-    records: Sequence[AppliedEditRecord], base: Sequence[RippledSpan], theirs: Sequence[RippledSpan]
+    records: Sequence[AppliedEditRecord],
+    base: Sequence[RippledSpan],
+    theirs: Sequence[RippledSpan],
+    project: EpisodeProject,
 ) -> None:
     """Let the ``records`` of the cuts put back what someone added meanwhile (mutates them).
 
     ``base`` and ``theirs`` say what the cuts took of the two sides, in the order they were made.
+    ``project`` is their side before the cuts, which tells the place of what each cut took.
     """
+    places = _places(project)
+    # The places of the comments that the cuts so far took away.
+    gone: list[int] = []
+
+    def placed(anchor: AnchorBefore) -> AnchorBefore:
+        place = places.get((anchor.kind, anchor.id or ""))
+        if place is None:
+            return anchor
+        before = sum(at < place for at in gone) if anchor.kind == "comment" else 0
+        return anchor.model_copy(update={"index": place - before})
+
     left = 0
     for was, now in zip(base, theirs, strict=True):
         found = next(
@@ -401,11 +407,17 @@ def add_to_restore(
             continue
         left = found + 1
         inverse, old, new = records[found].inverse, was.inverse, now.inverse
-        if old == new or old is None or new is None or not isinstance(inverse, ReinsertClips):
+        if old is None or new is None or not isinstance(inverse, ReinsertClips):
             continue
+        anchors = [
+            placed(anchor)
+            for anchor in _amended(inverse.anchors, old.anchors, new.anchors, _anchor_key)
+        ]
+        taken = [("comment", a.comment.id) for a in anchors if a.comment is not None]
+        gone += [places[key] for key in taken if key in places]
         records[found].inverse = inverse.model_copy(
             update={
-                "anchors": _amended(inverse.anchors, old.anchors, new.anchors, _anchor_key),
+                "anchors": anchors,
                 "levels": _amended(
                     inverse.levels or [], old.levels or [], new.levels or [], _levels_key
                 ),

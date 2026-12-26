@@ -12,6 +12,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    SerializationInfo,
     SerializerFunctionWrapHandler,
     StringConstraints,
     field_validator,
@@ -50,9 +51,18 @@ def _defaults(model: type[BaseModel]) -> tuple[tuple[str, Any], ...]:
     )
 
 
-def _drop_defaults(model: BaseModel, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+#: The context of a dump in which empty lists and parts are written out, and shots with their ends.
+#: A merge needs them: an empty list that is left out can't be told from one that isn't there.
+WHOLE = {"whole": True}
+
+
+def _drop_defaults(
+    model: BaseModel, handler: SerializerFunctionWrapHandler, info: SerializationInfo
+) -> dict[str, Any]:
     data: dict[str, Any] = handler(model)
     for name, default in _defaults(type(model)):
+        if info.context == WHOLE and isinstance(default, list | BaseModel):
+            continue
         if name in data and getattr(model, name) == default:
             del data[name]
     return data
@@ -60,14 +70,14 @@ def _drop_defaults(model: BaseModel, handler: SerializerFunctionWrapHandler) -> 
 
 class SparseModel(BaseModel):
     _serialize_sparse = model_serializer(mode="wrap")(
-        lambda self, handler: _drop_defaults(self, handler)
+        lambda self, handler, info: _drop_defaults(self, handler, info)
     )
 
 
 class VideoSource(BaseModel):
     _serialize_video_source = model_serializer(mode="wrap")(
-        lambda self, handler: (
-            _drop_defaults(self, handler)
+        lambda self, handler, info: (
+            _drop_defaults(self, handler, info)
             if getattr(self, "video", None) is not None
             else handler(self)
         )
@@ -391,7 +401,11 @@ class Program(SparseModel):
     outputs: list[ProgramOutput] = Field(default_factory=list)
 
     _serialize_wire = model_serializer(mode="wrap")(
-        lambda self, handler: program_to_wire(_drop_defaults(self, handler))
+        lambda self, handler, info: (
+            _drop_defaults(self, handler, info)
+            if info.context == WHOLE
+            else program_to_wire(_drop_defaults(self, handler, info))
+        )
     )
 
     @model_validator(mode="before")
