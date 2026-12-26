@@ -15,6 +15,7 @@ import {
   markSharecutE2e,
   openHostRecordRoom,
   recordParticipantId,
+  removeGuest,
   startHostTake,
   stopHostTake,
   waitForSegmentsAcked,
@@ -240,6 +241,44 @@ const heldCopies = (sizes: Record<string, number>, rows: Row[]) =>
   rows.filter(
     (row) => sizes[`video-${row.segment_index}.mp4`] === row.byte_length,
   ).length;
+
+type Recorded = { bytes: number; sha256: string; state: string };
+
+async function installRecorderTap(guest: Page) {
+  await guest.addInitScript(() => {
+    const blobs: Blob[] = [];
+    let recorder: MediaRecorder | null = null;
+    const Real = window.MediaRecorder;
+    window.MediaRecorder = class extends Real {
+      constructor(stream: MediaStream, options?: MediaRecorderOptions) {
+        super(stream, options);
+        recorder = this;
+        this.addEventListener("dataavailable", (event) => {
+          if (event.data.size > 0) blobs.push(event.data);
+        });
+      }
+    };
+    (window as unknown as { __recorded: unknown }).__recorded = async () => {
+      const whole = new Blob(blobs);
+      const digest = await crypto.subtle.digest(
+        "SHA-256",
+        await whole.arrayBuffer(),
+      );
+      return {
+        bytes: whole.size,
+        sha256: [...new Uint8Array(digest)]
+          .map((byte) => byte.toString(16).padStart(2, "0"))
+          .join(""),
+        state: recorder?.state ?? "none",
+      };
+    };
+  });
+}
+
+const recorded = (guest: Page): Promise<Recorded> =>
+  guest.evaluate(() =>
+    (window as unknown as { __recorded: () => Promise<Recorded> }).__recorded(),
+  );
 
 test.beforeAll(async ({ browser }) => {
   const page = await browser.newPage();
@@ -551,3 +590,64 @@ test("a guest saves a copy of unsent video from the room and after leaving", asy
     });
   }, switchE2eProject);
 });
+
+// Chromium hands over MP4 in pieces seconds apart, so a removal can land before
+// any of the take is on disk.
+for (const [when, onDisk] of [
+  ["before any video reached the disk", false],
+  ["after video reached the disk", true],
+] as const) {
+  test(`removing a guest ${when} keeps every byte their camera recorded`, async ({
+    browser,
+  }) => {
+    test.setTimeout(300_000);
+    await withShareableProject(async (projectPath) => {
+      await withBrowserPages(browser, [LAPTOP, LAPTOP], async (pages) => {
+        const [host, guest] = pages as [Page, Page];
+        await markSharecutE2e(host);
+        await openProject(host, projectPath, { query: "&e2e=1" });
+        const room = await createRecordRoom(host, projectPath, undefined, {
+          withVideo: true,
+        });
+        const roomDlg = await openHostRecordRoom(host);
+        await markSharecutE2e(guest);
+        await installRecorderTap(guest);
+        await joinAsGuest(guest, room.guest.token, "Ava");
+        const guestId = await recordParticipantId(host, projectPath, "Ava");
+        const size = async () =>
+          (await videoSizes(guest, room.session_id, guestId))["video-0.mp4"] ??
+          0;
+
+        await guest.getByRole("button", { name: "Enable camera" }).click();
+        await startHostTake(host, roomDlg, projectPath);
+        await expect
+          .poll(async () => (onDisk ? size() : (await recorded(guest)).bytes), {
+            timeout: 60_000,
+          })
+          .toBeGreaterThan(0);
+        const beforeRemoval = await recorded(guest);
+        await removeGuest(host, projectPath, guestId);
+
+        await expect
+          .poll(async () => (await recorded(guest)).state, { timeout: 60_000 })
+          .toBe("inactive");
+        const whole = await recorded(guest);
+        expect(whole.bytes).toBeGreaterThan(beforeRemoval.bytes);
+        await expect.poll(size, { timeout: 30_000 }).toBe(whole.bytes);
+        await expect
+          .poll(
+            async () =>
+              (await devicePiece(guest, room.session_id, guestId)).record.state,
+            { timeout: 30_000 },
+          )
+          .toBe("sealed");
+        const piece = await devicePiece(guest, room.session_id, guestId);
+        expect(piece.sha256).toBe(whole.sha256);
+        expect(piece.record).toMatchObject({
+          bytes: whole.bytes,
+          sha256: whole.sha256,
+        });
+      });
+    }, switchE2eProject);
+  });
+}

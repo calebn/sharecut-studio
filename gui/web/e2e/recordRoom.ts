@@ -769,3 +769,18 @@ export async function expectRemintRefused(
   const text = await res.text();
   expect(text).toContain("Stop it before minting a new room");
 }
+
+export async function removeGuest(
+  host: Page,
+  projectPath: string,
+  participantId: string,
+) {
+  const removed = await host.request.post("/api/record/command", {
+    data: {
+      path: projectPath,
+      command_type: "RemoveParticipant",
+      payload: { participant_id: participantId },
+    },
+  });
+  expect(removed.ok(), await removed.text()).toBeTruthy();
+}
