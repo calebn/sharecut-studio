@@ -8,6 +8,7 @@ from typing import Any
 
 from podcast_mcp.services.record import live_request_id
 from podcast_mcp.services.remote_mcp import get_host_limiters
+from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.rate_limit import Spend
 from podcast_mcp.util.ws_limits import (
     GUEST_FRAME_MAX_BYTES,
@@ -34,21 +35,21 @@ def parse_guest_frame(text: str, *, joined: bool = True) -> tuple[Any, int]:
     nothing but a Join is taken then."""
     most = RECORD_GUEST_FRAME_MAX_BYTES if joined else GUEST_FRAME_MAX_BYTES
     if len(text) > most:  # every character is at least a byte
-        raise ValueError("frame too large")
+        raise CodedValueError("frame too large", code="invalid_record_request")
     size = len(text) if text.isascii() else len(text.encode("utf-8"))
     if size > most:
-        raise ValueError("frame too large")
+        raise CodedValueError("frame too large", code="invalid_record_request")
     try:
         msg = json.loads(text)
     except RecursionError as exc:
-        raise ValueError("frame nested too deeply") from exc
+        raise CodedValueError("frame nested too deeply", code="invalid_record_request") from exc
     limit = GUEST_FRAME_MAX_BYTES
     if isinstance(msg, dict) and msg.get("type") == "Record":
         command_type = msg.get("command_type")
         if isinstance(command_type, str):
             limit = _FRAME_MAX_BYTES.get(command_type, GUEST_FRAME_MAX_BYTES)
     if size > limit:
-        raise ValueError("frame too large")
+        raise CodedValueError("frame too large", code="invalid_record_request")
     return msg, size
 
 
