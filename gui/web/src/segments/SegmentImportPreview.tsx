@@ -85,7 +85,6 @@ function Waiting({
       </div>
     </div>
   );
-  // The outcome line names the file, so buttons in the body follow it, ahead of the card.
   return (
     <>
       {buttons ? null : card}

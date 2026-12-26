@@ -256,7 +256,6 @@ async function expectReachable(sheet: Locator, names: string[]): Promise<void> {
   }
 }
 
-/** What the person sees when the preview arrives, before they touch the sheet. */
 async function expectShownAtOpen(sheet: Locator, text: string): Promise<void> {
   await settled(sheet);
   for (const target of [
@@ -277,7 +276,7 @@ async function expectShownAtOpen(sheet: Locator, text: string): Promise<void> {
               ? "shown"
               : `${rect.top}..${rect.bottom} outside ${view.top}..${view.bottom}`;
           }),
-        { message: `shown without scrolling the sheet` },
+        { message: "shown without scrolling the sheet" },
       )
       .toBe("shown");
   }
