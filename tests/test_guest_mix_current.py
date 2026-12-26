@@ -9,7 +9,12 @@ from urllib.parse import quote
 import numpy as np
 import pytest
 
-from aligned_share_world import UNCLE, AlignedShareWorld, build_aligned_share_world
+from aligned_share_world import (
+    UNCLE,
+    AlignedShareWorld,
+    build_aligned_share_world,
+    render_stems,
+)
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.models import load_project
 from podcast_mcp.project.store import WriteGrantKind, write_grant
@@ -18,7 +23,7 @@ from podcast_mcp.services.collaboration.review import ReviewService
 from podcast_mcp.services.collaboration.share import resolve_share_audio_redirect
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
 from podcast_mcp.services.collaboration.share_page import render_share_spa_html
-from podcast_mcp.services.document import PlayService
+from podcast_mcp.services.document import PlayRequest, PlayService
 from test_share_frozen_timeline import _api, _cut
 
 RATE = 48_000
@@ -212,3 +217,58 @@ def test_link_paused_after_a_cut_refuses_the_older_mixes(world: AlignedShareWorl
     assert _refusal(world, "viewer", "audio") == STALE_REVIEW
     assert _refusal(world, "viewer", "daw/audio?kind=review") == STALE_REVIEW
     assert _refusal(world, "viewer", "daw/audio?kind=premix") == STALE_REVIEW
+
+
+def _audition_every_track(world: AlignedShareWorld) -> None:
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws = ProjectWorkspace.open(world.path)
+        for track in ws.project.tracks:
+            PlayService(ws).play(
+                PlayRequest(f"processed:{track.id}", 0.0, 2.0, rerender=True),
+                dry_run=True,
+                publish_audition=False,
+            )
+
+
+def _master_only(world: AlignedShareWorld) -> None:
+    artifacts = load_project(world.path).artifacts_dir()
+    (artifacts / "premix.wav").rename(artifacts / "mastered.wav")
+
+
+@pytest.mark.parametrize("unverifiable", [_audition_every_track, _master_only])
+def test_version_published_from_an_unverifiable_mix_is_not_shared_live(
+    world: AlignedShareWorld, tmp_path: Path, unverifiable: Any
+) -> None:
+    render_stems(world)
+    _cut(world)
+    unverifiable(world)
+    version = _publish(world)
+
+    for route in ("audio", "daw/audio?kind=review", f"daw/audio?kind=review&v={version}"):
+        assert _refusal(world, "viewer", route) == STALE_REVIEW
+    assert _get(world, "viewer", "peaks").json() == []
+
+
+def test_pending_preview_does_not_cut_the_current_side_from_an_unverifiable_premix(
+    world: AlignedShareWorld, tmp_path: Path
+) -> None:
+    render_stems(world)
+    word = load_project(world.path).transcripts[0].words[UNCLE]
+    res = world.host(
+        "SuggestPendingEdit",
+        {"track_id": "reference", "start": word.end + 1.0, "end": word.end + 1.5},
+    )
+    assert res.status_code == 200, res.text
+    edit_id = load_project(world.path).edit_decisions[-1].id
+    _cut(world)
+    _audition_every_track(world)
+
+    res = _get(world, "editor", f"daw/pending-preview?edit_id={edit_id}&mode=current&pad_sec=8")
+    assert res.status_code == 200, res.text
+    path = tmp_path / "preview.wav"
+    path.write_bytes(res.content)
+    samples = FFmpegEngine().decode_full_f32(path, sample_rate=RATE, layout=["-ac", "1"]) * 32768
+    start = max(0.0, word.end + 1.0 - 8.0)
+    part = samples[int((word.start + 0.05 - start) * RATE) : int((word.end - 0.05 - start) * RATE)]
+    assert part.size
+    assert float(np.sqrt(np.mean(np.square(part)))) < 3000
