@@ -33,8 +33,7 @@ test.afterEach(async () => {
   if (workspaceDir) removeRelocatedE2eProject(workspaceDir);
 });
 
-/** Controls whose visible part the toast crosses or takes the press from. */
-function covered(history: Locator) {
+function coveredByToast(history: Locator) {
   return history.evaluate((root) => {
     const card = document.querySelector(".ui-toast-region--app .ui-toast");
     if (!card) return ["no toast"];
@@ -63,7 +62,6 @@ function covered(history: Locator) {
           bottom = Math.min(bottom, box.bottom);
         }
       }
-      // Scrolled out of the dialog's body: reached by scrolling, not covered.
       if (bottom - top < 1 || right - left < 1) return [];
       const name = el.getAttribute("aria-label") ?? el.textContent ?? "";
       const crosses =
@@ -98,7 +96,6 @@ for (const { name, width, height, touch } of LAYOUTS) {
           ? target.tap({ timeout: 5_000 })
           : target.click({ timeout: 5_000 });
       await openProject(page, projectPath);
-      // One edit, so History has its earlier row and Undo can open the sheet.
       await postDocumentCommand(
         page,
         "e2e-history-toast",
@@ -128,19 +125,24 @@ for (const { name, width, height, touch } of LAYOUTS) {
         await press(history.getByRole("button", { name: "Save", exact: true }));
         await expect(toast).toContainText(`Snapshot "${snapshot}" saved.`);
       }
-      await expect.poll(() => covered(history), { timeout: 3_000 }).toEqual([]);
+      await expect
+        .poll(() => coveredByToast(history), { timeout: 3_000 })
+        .toEqual([]);
       await proof(page, `history-toast-${width}x${height}`);
 
-      // The end of the list scrolls clear of the toast too.
       await body.evaluate((el) => el.scrollTo(0, el.scrollHeight));
-      await expect.poll(() => covered(history), { timeout: 3_000 }).toEqual([]);
+      await expect
+        .poll(() => coveredByToast(history), { timeout: 3_000 })
+        .toEqual([]);
 
       const more = history.getByRole("button", {
         name: "More actions for one",
       });
       await press(more);
       await expect(page.getByRole("menuitem").first()).toBeVisible();
-      await expect.poll(() => covered(history), { timeout: 3_000 }).toEqual([]);
+      await expect
+        .poll(() => coveredByToast(history), { timeout: 3_000 })
+        .toEqual([]);
       await proof(page, `history-toast-menu-${width}x${height}`);
       await page.keyboard.press("Escape");
 
@@ -148,12 +150,13 @@ for (const { name, width, height, touch } of LAYOUTS) {
       await expect(
         history.getByRole("textbox", { name: "Snapshot name" }),
       ).toBeVisible();
-      await expect.poll(() => covered(history), { timeout: 3_000 }).toEqual([]);
+      await expect
+        .poll(() => coveredByToast(history), { timeout: 3_000 })
+        .toEqual([]);
 
       await press(toast.getByRole("button", { name: "Dismiss" }));
       await expect(toast).toHaveCount(0);
       await press(history.getByRole("button", { name: "Cancel" }));
-      // The room is given back when the toast goes.
       if (touch) await expect.poll(bottom).toBe(resting);
       await expect(page.locator('[style*="--toast-dialog-room"]')).toHaveCount(
         0,

@@ -79,7 +79,6 @@ function shownSheetScroll(): HTMLElement | null {
   );
 }
 
-/** The dialog that declares it hosts the toast (History on tablet and desktop). */
 function hostingDialog(region: HTMLElement): HTMLElement | null {
   const host = document.getElementById(region.dataset.modalActionOrigin ?? "");
   return host?.hasAttribute("data-hosts-toast")
@@ -292,16 +291,6 @@ export function useToastDock(
     let frame = 0;
     const writeSheetClearance = insetWriter(SHEET_CLEARANCE);
     const writeDialogRoom = insetWriter(DIALOG_ROOM);
-    // The dialog ends a gap above the card, wherever the card is placed.
-    const reserveDialogRoom = (dialog: HTMLElement | null) => {
-      if (!dialog) return writeDialogRoom(null);
-      const rootStyle = getComputedStyle(document.documentElement);
-      const rootPx = Number.parseFloat(rootStyle.fontSize) || 16;
-      const gapRem =
-        Number.parseFloat(rootStyle.getPropertyValue("--space-3")) || 0.5;
-      const top = region.getBoundingClientRect().top;
-      writeDialogRoom(dialog, (window.innerHeight - top) / rootPx + gapRem);
-    };
     const layout = () => {
       frame = window.requestAnimationFrame(layout);
       const phone = document.documentElement.dataset.shell === "phone";
@@ -311,17 +300,23 @@ export function useToastDock(
         document.querySelector(".stage-frame-player");
       const card = region.firstElementChild;
       const dialog = card ? hostingDialog(region) : null;
-      if (!(rest instanceof HTMLElement) || !card) {
-        region.style.removeProperty("--toast-dock-bottom");
-        writeSheetClearance(null);
-        reserveDialogRoom(dialog);
-        return;
-      }
       const rootStyle = getComputedStyle(document.documentElement);
       const rootPx = Number.parseFloat(rootStyle.fontSize) || 16;
       // The same gap the CSS placement uses: var(--space-3), in rem.
       const gapRem =
         Number.parseFloat(rootStyle.getPropertyValue("--space-3")) || 0.5;
+      const reserveDialogRoom = () =>
+        writeDialogRoom(
+          dialog,
+          (window.innerHeight - region.getBoundingClientRect().top) / rootPx +
+            gapRem,
+        );
+      if (!(rest instanceof HTMLElement) || !card) {
+        region.style.removeProperty("--toast-dock-bottom");
+        writeSheetClearance(null);
+        reserveDialogRoom();
+        return;
+      }
       const cardRect = card.getBoundingClientRect();
       const pressed = phone ? pressedExtent() : null;
       const dockTops = phone
@@ -339,17 +334,14 @@ export function useToastDock(
             pinnedPx: spansAcrossCard(visibleRects(PINNED_SELECTORS), cardRect),
           }
         : { ceilingPx: 0, floorTopsPx: [], pressedPx: null };
+      const reachableProtected = dialog ? [] : PROTECT_SELECTORS;
       const bottomPx = toastDockBottomPx({
         viewportHeight: window.innerHeight,
         restTopPx: restTopWithDock(restTop(rest), dockTops),
         toastHeightPx: cardRect.height,
         gapPx: gapRem * rootPx,
         ...phoneOnly,
-        // Nothing behind a hosting dialog can be reached, so nothing there
-        // moves the card (and with it the dialog).
-        protectPx: dialog
-          ? []
-          : spansAcrossCard(visibleRects(PROTECT_SELECTORS), cardRect),
+        protectPx: spansAcrossCard(visibleRects(reachableProtected), cardRect),
       });
       const value = `${bottomPx / rootPx}rem`;
       if (region.style.getPropertyValue("--toast-dock-bottom") !== value) {
@@ -373,7 +365,7 @@ export function useToastDock(
           )
         : 0;
       writeSheetClearance(scroll, clearance / rootPx);
-      reserveDialogRoom(dialog);
+      reserveDialogRoom();
     };
     layout();
     return () => {

@@ -1,6 +1,5 @@
 /* Command cheatsheet / palette */
 :root {
-  /* feedback/toastDock sets this on a dialog that hosts the app toast. */
   --toast-dialog-room: 0rem;
 }
 
@@ -10,7 +9,6 @@
   z-index: var(--z-command-palette);
   display: grid;
   place-items: center;
-  /* A dialog that keeps the app toast usable ends above it. */
   padding-block-end: var(--toast-dialog-room);
 }
 
