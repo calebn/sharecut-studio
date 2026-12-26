@@ -264,8 +264,9 @@ def _start_video(jobs: JobManager, project: Path) -> Any:
         (_start_video, "A video export"),
         (lambda jobs, path: jobs.start_video_sync(path, {}), "A camera sync"),
         (lambda jobs, path: jobs.start_video_import(path, {}), "A camera import"),
+        (lambda jobs, path: jobs.start_video_relink(path, {}), "A camera file check"),
     ],
-    ids=["copy", "video", "camera-sync", "camera-import"],
+    ids=["copy", "video", "camera-sync", "camera-import", "camera-check"],
 )
 def test_freeing_and_the_jobs_that_read_originals_refuse_each_other(
     project: Path,

@@ -216,6 +216,8 @@ class VideoPreflightInput:
     size_bytes: int
     duration_sec: float | None = None
     stream: VideoStreamDescriptor | None = None
+    #: The project has a file with these bytes, so none are copied.
+    in_project: bool = False
 
 
 @dataclass(frozen=True)
@@ -238,15 +240,12 @@ class VideoIngestPreflight:
     """Aggregated storage-mode and disk-space preflight summary for video ingest."""
 
     items: tuple[VideoPreflightItem, ...]
-    accepted_count: int
-    refused_count: int
     total_source_bytes: int
     total_copy_bytes: int
     total_preview_bytes: int
     total_additional_bytes: int
     destination_free_bytes: int | None
     has_sufficient_space: bool | None
-    warnings: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -537,7 +536,7 @@ def plan_video_ingest_preflight(
             mode, reason = "copy", "This volume cannot clone files, so the file is copied."
         elif requested_mode is not None:
             mode, reason = requested_mode, "Chosen for this import."
-        copy_bytes = item.size_bytes if mode == "copy" else 0
+        copy_bytes = item.size_bytes if mode == "copy" and not item.in_project else 0
         preview_bytes = estimate_preview_disk_bytes(
             duration_sec=item.duration_sec, size_bytes=item.size_bytes
         )
@@ -558,34 +557,20 @@ def plan_video_ingest_preflight(
     if dest_free is None and volume_probe is None:
         dest_free = _safe_disk_free(destination_dir)
 
-    accepted_count = sum(1 for row in planned_items if row.accepted)
-    refused_count = len(planned_items) - accepted_count
     total_source_bytes = sum(row.size_bytes for row in planned_items if row.accepted)
     total_copy_bytes = sum(row.copy_bytes for row in planned_items)
     total_preview_bytes = sum(row.preview_bytes for row in planned_items)
     total_additional_bytes = total_copy_bytes + total_preview_bytes
     has_sufficient_space = None if dest_free is None else dest_free >= total_additional_bytes
 
-    warnings: list[str] = []
-    if has_sufficient_space is False and dest_free is not None:
-        warnings.append(
-            f"Insufficient disk space at destination: need {total_additional_bytes} bytes, "
-            f"only {dest_free} bytes free."
-        )
-    if refused_count > 0:
-        warnings.append(f"{refused_count} file(s) refused by video codec policy.")
-
     return VideoIngestPreflight(
         items=tuple(planned_items),
-        accepted_count=accepted_count,
-        refused_count=refused_count,
         total_source_bytes=total_source_bytes,
         total_copy_bytes=total_copy_bytes,
         total_preview_bytes=total_preview_bytes,
         total_additional_bytes=total_additional_bytes,
         destination_free_bytes=dest_free,
         has_sufficient_space=has_sufficient_space,
-        warnings=tuple(warnings),
     )
 
 

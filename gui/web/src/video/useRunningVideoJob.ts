@@ -9,7 +9,7 @@ import { useStableCallback } from "../utils/useStableCallback";
  * visit started. *onEnded* runs once it is over.
  */
 export function useRunningVideoJob(
-  kind: "video_collect" | "video_sync" | "video_import",
+  kind: "video_collect" | "video_sync" | "video_import" | "video_relink",
   projectPath: string | undefined,
   onEnded: () => void,
 ): PipelineJobSnapshot | null {

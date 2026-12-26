@@ -296,7 +296,7 @@ describe("a selected shot", () => {
 
   it.each([
     ["video_sync", "Finding where the cameras fit."],
-    ["video_import", "Adding cameras, then finding where they fit."],
+    ["video_import", "Adding camera files, then finding where they fit."],
   ])("never asks for a sync while a %s job runs", async (kind, doing) => {
     mount();
     useDawStore.setState({

@@ -292,8 +292,8 @@ def test_relink_collision_disambiguation_duplicates_and_missing(tmp_path: Path) 
     (different,) = relink_by_quick_fp([unhashed], [dir_a])
     assert (different.status, different.matched_path) == ("ambiguous", None)
     assert different.reason == (
-        "cam.mp4 could be any of these different files: dir_a/clip1.mp4, dir_a/clip2.mp4. "
-        "Search a folder that holds only the right one."
+        "Search a folder that holds only the right file. It could be any of these different files: "
+        "dir_a/clip1.mp4, dir_a/clip2.mp4."
     )
 
     # Any of the same copies will do: first the one with the old name, then the one least deep.
@@ -436,14 +436,12 @@ def test_preview_estimate_and_preflight_summary(tmp_path: Path) -> None:
         tmp_path,
         volume_probe=fake_probe,
     )
-    assert summary.accepted_count == 1
-    assert summary.refused_count == 1
+    assert [row.accepted for row in summary.items] == [True, False]
     assert summary.total_source_bytes == 500_000_000
     assert summary.total_copy_bytes == 500_000_000
     assert summary.total_preview_bytes > 0
     assert summary.total_additional_bytes == summary.total_copy_bytes + summary.total_preview_bytes
     assert summary.has_sufficient_space is False
-    assert len(summary.warnings) == 2
 
     sufficient = plan_video_ingest_preflight(
         [
@@ -461,7 +459,6 @@ def test_preview_estimate_and_preflight_summary(tmp_path: Path) -> None:
     )
     assert sufficient.total_copy_bytes == 0
     assert sufficient.has_sufficient_space is True
-    assert sufficient.warnings == ()
 
 
 @pytest.mark.parametrize(

@@ -72,7 +72,7 @@ if TYPE_CHECKING:
         camera_timelines,
         picture_rows,
     )
-    from podcast_mcp.services.media.camera_use_changed import use_changed_file
+    from podcast_mcp.services.media.camera_use_changed import check_changed_file, use_changed_file
     from podcast_mcp.services.media.daw_session import (
         daw_format_blocker,
         export_aaf_session,
@@ -315,6 +315,8 @@ if TYPE_CHECKING:
         CAMERA_FILE_TYPES,
         ImportVideoCameraResult,
         VideoImportOptions,
+        check_camera_import,
+        check_relink,
         import_video_camera,
         relink_camera_media,
     )
@@ -584,9 +586,12 @@ __all__ = [
     "ceiling_for",
     "check_bucket_cors",
     "check_bucket_lifecycle",
+    "check_camera_import",
     "check_camera_paths",
     "check_can_release",
+    "check_changed_file",
     "check_profile",
+    "check_relink",
     "check_video_export",
     "check_video_export_readiness",
     "cleanup_staged_batch_best_effort",

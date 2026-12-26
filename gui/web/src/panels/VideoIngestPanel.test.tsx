@@ -13,14 +13,14 @@ import {
   discoverVideoCameraFolder,
   fetchVideoCameras,
   followJobToOk,
-  importVideoCameras,
   JobCancelledError,
   pickVideoPaths,
   planVideoCollect,
   planVideoImport,
-  relinkVideoCamera,
   removeVideoCamera,
+  startCameraImport,
   startVideoImport,
+  startVideoRelink,
   startVideoSync,
   syncVideoCameras,
   type VideoCamerasSnapshot,
@@ -38,8 +38,7 @@ import {
 import { programCamera } from "../test/programFixtures";
 import { modelStatus, modelsApi, registryRows } from "../test/renderWithModels";
 import {
-  videoCameraImportResult,
-  videoCameraRelinkResult,
+  cameraImportResult,
   videoCameraSyncResult,
   videoFolderDiscoveryResult,
   videoImportPlan,
@@ -53,14 +52,14 @@ vi.mock("../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api")>()),
   discoverVideoCameraFolder: vi.fn(),
   fetchVideoCameras: vi.fn(),
-  importVideoCameras: vi.fn(),
+  startCameraImport: vi.fn(),
   pickVideoPaths: vi.fn(),
   planVideoCollect: vi.fn(),
   planVideoImport: vi.fn(),
-  relinkVideoCamera: vi.fn(),
   removeVideoCamera: vi.fn(),
   syncVideoCameras: vi.fn(),
   startVideoImport: vi.fn(),
+  startVideoRelink: vi.fn(),
   startVideoSync: vi.fn(),
   followJobToOk: vi.fn(),
   cancelPipelineRun: vi.fn(),
@@ -83,6 +82,30 @@ function models(video: boolean): ModelsApi {
     ...modelsApi({ status: modelStatus(registryRows()) }),
     video,
   };
+}
+
+const RELINKED = pipelineJobSnapshot({
+  id: "r1",
+  kind: "video_relink",
+  status: "ok",
+  result: { path: "ann.mov" },
+});
+
+function relinksAtOnce() {
+  vi.mocked(startVideoRelink).mockResolvedValue(RELINKED);
+  vi.mocked(followJobToOk).mockResolvedValue(RELINKED);
+}
+
+const IMPORTED = pipelineJobSnapshot({
+  id: "i1",
+  kind: "video_import",
+  status: "ok",
+  result: cameraImportResult(),
+});
+
+function importsAtOnce() {
+  vi.mocked(startCameraImport).mockResolvedValue(IMPORTED);
+  vi.mocked(followJobToOk).mockResolvedValue(IMPORTED);
 }
 
 function setHostProject() {
@@ -156,8 +179,7 @@ describe("VideoIngestPanel", () => {
       .mockResolvedValueOnce({ visible: false, cameras: [] })
       .mockResolvedValue({ visible: true, cameras: [importedCam] });
     vi.mocked(planVideoImport).mockResolvedValue(videoImportPlan());
-    vi.mocked(importVideoCameras).mockResolvedValue(videoCameraImportResult());
-    vi.mocked(relinkVideoCamera).mockResolvedValue(videoCameraRelinkResult());
+    importsAtOnce();
     vi.mocked(syncVideoCameras).mockResolvedValue(videoCameraSyncResult());
 
     const user = userEvent.setup();
@@ -190,7 +212,7 @@ describe("VideoIngestPanel", () => {
         storageMode: "clone",
       }),
     );
-    expect(importVideoCameras).not.toHaveBeenCalled();
+    expect(startCameraImport).not.toHaveBeenCalled();
     // Cancel hands the keyboard back to the button that opened the card.
     await user.click(within(card).getByRole("button", { name: "Cancel" }));
     const importButton = within(panel).getByRole("button", {
@@ -203,7 +225,7 @@ describe("VideoIngestPanel", () => {
     );
 
     await waitFor(() =>
-      expect(importVideoCameras).toHaveBeenCalledWith(
+      expect(startCameraImport).toHaveBeenCalledWith(
         expect.objectContaining({
           projectPath: PROJECT_PATH,
           sourcePaths: ["cameras/cam-a.mp4"],
@@ -236,10 +258,11 @@ describe("VideoIngestPanel", () => {
       "/media/roots",
     );
     expect(relinkBtn).toBeEnabled();
+    relinksAtOnce();
     await user.click(relinkBtn);
 
     await waitFor(() =>
-      expect(relinkVideoCamera).toHaveBeenCalledWith(
+      expect(startVideoRelink).toHaveBeenCalledWith(
         expect.objectContaining({
           cameraId: "cam-a",
           mediaId: "media-a",
@@ -375,7 +398,7 @@ describe("VideoIngestPanel", () => {
       cameras: [videoCamera({ camera_id: "cam-a", label: "Wide" })],
     });
     vi.mocked(planVideoImport).mockResolvedValue(videoImportPlan());
-    vi.mocked(importVideoCameras).mockResolvedValue(videoCameraImportResult());
+    importsAtOnce();
     const user = userEvent.setup();
     const { container } = renderPanel(true);
     const panel = await screen.findByRole("region", { name: "Video cameras" });
@@ -405,8 +428,8 @@ describe("VideoIngestPanel", () => {
       await pick.findByRole("group", { name: "Check before import" }),
     ).toHaveAccessibleDescription(/Added to Wide\.$/);
     await user.click(pick.getByRole("button", { name: "Import 1 file" }));
-    await waitFor(() => expect(importVideoCameras).toHaveBeenCalled());
-    const sent = first(vi.mocked(importVideoCameras).mock.calls)[0];
+    await waitFor(() => expect(startCameraImport).toHaveBeenCalled());
+    const sent = first(vi.mocked(startCameraImport).mock.calls)[0];
     expect(sent).toMatchObject({
       cameraId: "cam-a",
       sourcePaths: ["/cards/C0002.MP4"],
@@ -563,14 +586,14 @@ describe("VideoIngestPanel", () => {
         }),
       ],
     });
-    vi.mocked(relinkVideoCamera).mockResolvedValue(videoCameraRelinkResult());
+    relinksAtOnce();
     renderPanel();
     await userEvent.click(
       await screen.findByRole("button", {
         name: "Use changed file ann.mov of Ann",
       }),
     );
-    const sent = vi.mocked(relinkVideoCamera).mock.lastCall?.[0];
+    const sent = vi.mocked(startVideoRelink).mock.lastCall?.[0];
     expect(sent).toMatchObject({ cameraId: "cam-a", mediaId: "m-other" });
     expect(sent?.searchRoots).toBeUndefined();
   });
@@ -616,7 +639,7 @@ describe("VideoIngestPanel", () => {
 
   it("drops what came of the last action as soon as another one starts", async () => {
     changedFile();
-    vi.mocked(relinkVideoCamera).mockResolvedValue(videoCameraRelinkResult());
+    relinksAtOnce();
     vi.mocked(removeVideoCamera).mockRejectedValue(new Error("Disk gone"));
     const user = userEvent.setup();
     renderPanel();
@@ -662,11 +685,230 @@ describe("VideoIngestPanel", () => {
     expect(screen.queryByText(/^The show uses the changed file/)).toBeNull();
   });
 
+  it("shows how far a file is read, with a Cancel, and nothing for one that is read at once", async () => {
+    changedFile();
+    const running = pipelineJobSnapshot({
+      id: "r1",
+      kind: "video_relink",
+      status: "running",
+      project_path: PROJECT_PATH,
+      message: "Reading ann.mov, 12 of 40 GB",
+      current: 30,
+      total: 100,
+    });
+    const ended = deferredPromise<PipelineJobSnapshot>();
+    const following: { signal?: AbortSignal } = {};
+    vi.mocked(startVideoRelink).mockResolvedValue(running);
+    vi.mocked(followJobToOk).mockImplementation((_job, _label, options) => {
+      following.signal = options?.signal;
+      return ended.promise;
+    });
+    const { container } = renderPanel();
+    const use = await screen.findByRole("button", {
+      name: "Use changed file ann.mov of Ann",
+    });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      await user.click(use);
+      expect(use).toBeDisabled();
+      expect(screen.queryByText("Checking the camera file")).toBeNull();
+      act(() => {
+        vi.advanceTimersByTime(500);
+      });
+      expect(screen.getByText("Checking the camera file")).toBeInTheDocument();
+      expect(
+        screen.getByText(/^Reading ann\.mov, 12 of 40 GB · 30% · Elapsed/),
+      ).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(cancelPipelineRun).toHaveBeenCalledWith("r1");
+    } finally {
+      vi.useRealTimers();
+    }
+    await expectNoA11yViolations(container);
+
+    // The job goes on without the tab, and shows in one that is opened later.
+    cleanup();
+    expect(following.signal?.aborted).toBe(false);
+    renderPanel();
+    expect(
+      await screen.findByText("Checking the camera file"),
+    ).toBeInTheDocument();
+    const reads = vi.mocked(fetchVideoCameras).mock.calls.length;
+    act(() => useDawStore.setState({ videoJob: null }));
+    expect(fetchVideoCameras).toHaveBeenCalledTimes(reads + 1);
+    expect(screen.queryByText("Checking the camera file")).toBeNull();
+    await act(async () => ended.resolve({ ...running, status: "ok" }));
+  });
+
+  it("shows how far the import of one camera is, with a Cancel, and nothing for a small file", async () => {
+    setHostProject();
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: false,
+      cameras: [],
+    });
+    vi.mocked(planVideoImport).mockResolvedValue(videoImportPlan());
+    const running = pipelineJobSnapshot({
+      id: "i1",
+      kind: "video_import",
+      status: "running",
+      project_path: PROJECT_PATH,
+      message: "Copying ann.mov, 12 of 40 GB",
+      current: 30,
+      total: 100,
+    });
+    const ended = deferredPromise<PipelineJobSnapshot>();
+    const following: { signal?: AbortSignal } = {};
+    vi.mocked(startCameraImport).mockResolvedValue(running);
+    vi.mocked(followJobToOk).mockImplementation((_job, _label, options) => {
+      following.signal = options?.signal;
+      return ended.promise;
+    });
+    const { container } = renderPanel();
+    const box = await screen.findByLabelText("Camera files (one per line)");
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      await user.type(box, "/cards/ann.mov");
+      await user.click(screen.getByRole("button", { name: "Import camera" }));
+      await user.click(
+        await screen.findByRole("button", { name: "Import 1 file" }),
+      );
+      expect(screen.getByRole("button", { name: "Working…" })).toBeDisabled();
+      expect(screen.queryByText("Adding camera files")).toBeNull();
+      act(() => {
+        vi.advanceTimersByTime(500);
+      });
+      expect(screen.getByText("Adding camera files")).toBeInTheDocument();
+      expect(
+        screen.getByText(/^Copying ann\.mov, 12 of 40 GB · 30% · Elapsed/),
+      ).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(cancelPipelineRun).toHaveBeenCalledWith("i1");
+      // It is followed on until the job says what came of the cancel.
+      expect(following.signal?.aborted).toBe(false);
+      // Someone who types elsewhere meanwhile stays there.
+      await user.click(box);
+      box.blur();
+      const folder = screen.getByLabelText("Recording folder");
+      await user.click(folder);
+      act(() => useDawStore.setState({ videoJob: null }));
+      await act(async () =>
+        ended.reject(new JobCancelledError(running, "Cancelled")),
+      );
+      expect(
+        await screen.findByText("Cancelled. The cameras stay as they were."),
+      ).toBeInTheDocument();
+      expect(folder).toHaveFocus();
+      expect(box).toHaveValue("/cards/ann.mov");
+      expect(
+        screen.getByRole("button", { name: "Import camera" }),
+      ).toBeEnabled();
+    } finally {
+      vi.useRealTimers();
+    }
+    await expectNoA11yViolations(container);
+  });
+
+  it("keeps the check away once its import ran, until it is known to have failed", async () => {
+    setHostProject();
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: false,
+      cameras: [],
+    });
+    vi.mocked(planVideoImport).mockResolvedValue(videoImportPlan());
+    vi.mocked(startCameraImport).mockResolvedValue(
+      pipelineJobSnapshot({
+        id: "i1",
+        kind: "video_import",
+        status: "running",
+        project_path: PROJECT_PATH,
+      }),
+    );
+    const user = userEvent.setup();
+    renderPanel();
+    await user.type(
+      await screen.findByLabelText("Camera files (one per line)"),
+      "/cards/ann.mov",
+    );
+    const check = () =>
+      screen.queryByRole("group", { name: "Check before import" });
+    const runIt = async () => {
+      const ended = deferredPromise<PipelineJobSnapshot>();
+      vi.mocked(followJobToOk).mockReturnValue(ended.promise);
+      await user.click(
+        await screen.findByRole("button", { name: "Import 1 file" }),
+      );
+      await waitFor(() =>
+        expect(useDawStore.getState().videoJob?.id).toBe("i1"),
+      );
+      expect(check()).toBeNull();
+      // The job leaves the list of jobs before the import hears of its end.
+      act(() => useDawStore.setState({ videoJob: null }));
+      expect(check()).toBeNull();
+      return ended;
+    };
+    await user.click(screen.getByRole("button", { name: "Import camera" }));
+    const failing = await runIt();
+    await act(async () => failing.reject(new Error("The disk is full.")));
+    expect(await screen.findByText("The disk is full.")).toBeInTheDocument();
+    expect(check()).toBeInTheDocument();
+
+    const working = await runIt();
+    await act(async () => working.resolve(IMPORTED));
+    await screen.findByText(/^Imported 1 file/);
+    expect(check()).toBeNull();
+  });
+
+  it("goes on with the import of one camera after the tab was closed", async () => {
+    setHostProject();
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: false,
+      cameras: [],
+    });
+    vi.mocked(planVideoImport).mockResolvedValue(videoImportPlan());
+    const running = pipelineJobSnapshot({
+      id: "i1",
+      kind: "video_import",
+      status: "running",
+      project_path: PROJECT_PATH,
+    });
+    const following: { signal?: AbortSignal } = {};
+    vi.mocked(startCameraImport).mockResolvedValue(running);
+    const ended = deferredPromise<PipelineJobSnapshot>();
+    vi.mocked(followJobToOk).mockImplementation((_job, _label, options) => {
+      following.signal = options?.signal;
+      return ended.promise;
+    });
+    const user = userEvent.setup();
+    renderPanel();
+    await user.type(
+      await screen.findByLabelText("Camera files (one per line)"),
+      "/cards/ann.mov",
+    );
+    await user.click(screen.getByRole("button", { name: "Import camera" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Import 1 file" }),
+    );
+    await waitFor(() => expect(followJobToOk).toHaveBeenCalled());
+    cleanup();
+    expect(following.signal?.aborted).toBe(false);
+
+    // It shows in one that is opened later, which reads the cameras once it is over.
+    renderPanel();
+    expect(await screen.findByText("Adding camera files")).toBeInTheDocument();
+    const reads = vi.mocked(fetchVideoCameras).mock.calls.length;
+    act(() => useDawStore.setState({ videoJob: null }));
+    expect(fetchVideoCameras).toHaveBeenCalledTimes(reads + 1);
+    expect(screen.queryByText("Adding camera files")).toBeNull();
+    await act(async () => ended.resolve(IMPORTED));
+  });
+
   it("gives the pressed button its focus back once it works again", async () => {
     changedFile();
-    const relink =
-      deferredPromise<Awaited<ReturnType<typeof relinkVideoCamera>>>();
-    vi.mocked(relinkVideoCamera).mockReturnValue(relink.promise);
+    const relink = deferredPromise<PipelineJobSnapshot>();
+    vi.mocked(startVideoRelink).mockResolvedValue(RELINKED);
+    vi.mocked(followJobToOk).mockReturnValue(relink.promise);
     const user = userEvent.setup();
     renderPanel();
     await user.type(
@@ -678,7 +920,7 @@ describe("VideoIngestPanel", () => {
     const find = screen.getByRole("button", { name: "Find ann.mov of Ann" });
     await user.click(find);
     const focus = vi.spyOn(HTMLElement.prototype, "focus");
-    await letFocusGo(() => relink.resolve(videoCameraRelinkResult()));
+    await letFocusGo(() => relink.resolve(RELINKED));
     expect(find).toHaveFocus();
     // Someone who scrolled on to read meanwhile stays there.
     expect(focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
@@ -694,9 +936,9 @@ describe("VideoIngestPanel", () => {
 
   it("leaves the keyboard alone for someone who went elsewhere meanwhile", async () => {
     changedFile();
-    const relink =
-      deferredPromise<Awaited<ReturnType<typeof relinkVideoCamera>>>();
-    vi.mocked(relinkVideoCamera).mockReturnValue(relink.promise);
+    const relink = deferredPromise<PipelineJobSnapshot>();
+    vi.mocked(startVideoRelink).mockResolvedValue(RELINKED);
+    vi.mocked(followJobToOk).mockReturnValue(relink.promise);
     const user = userEvent.setup();
     renderPanel();
     await user.click(
@@ -705,7 +947,7 @@ describe("VideoIngestPanel", () => {
       }),
     );
     await user.click(document.body);
-    await letFocusGo(() => relink.resolve(videoCameraRelinkResult()));
+    await letFocusGo(() => relink.resolve(RELINKED));
     expect(document.body).toHaveFocus();
   });
 
@@ -718,9 +960,9 @@ describe("VideoIngestPanel", () => {
     async (_where, folder, files, next) => {
       changedFile(files);
       const { cameras } = await fetchVideoCameras(PROJECT_PATH);
-      const relink =
-        deferredPromise<Awaited<ReturnType<typeof relinkVideoCamera>>>();
-      vi.mocked(relinkVideoCamera).mockReturnValue(relink.promise);
+      const relink = deferredPromise<PipelineJobSnapshot>();
+      vi.mocked(startVideoRelink).mockResolvedValue(RELINKED);
+      vi.mocked(followJobToOk).mockReturnValue(relink.promise);
       const user = userEvent.setup();
       renderPanel();
       const folders = await screen.findByLabelText(
@@ -740,7 +982,7 @@ describe("VideoIngestPanel", () => {
           })),
         })),
       });
-      await letFocusGo(() => relink.resolve(videoCameraRelinkResult()));
+      await letFocusGo(() => relink.resolve(RELINKED));
       await waitFor(() =>
         expect(screen.getByRole("button", { name: next })).toHaveFocus(),
       );
@@ -1081,12 +1323,7 @@ describe("VideoIngestPanel", () => {
         }),
       );
     vi.mocked(planVideoImport).mockResolvedValue(videoImportPlan());
-    vi.mocked(importVideoCameras).mockResolvedValue(
-      videoCameraImportResult({
-        label: "Alice",
-        follows_track_id: "track-alice",
-      }),
-    );
+    importsAtOnce();
 
     const user = userEvent.setup();
     const { container } = renderPanel(true);
@@ -1167,7 +1404,7 @@ describe("VideoIngestPanel", () => {
       await screen.findByRole("button", { name: "Import 1 file" }),
     );
     await waitFor(() =>
-      expect(importVideoCameras).toHaveBeenCalledWith(
+      expect(startCameraImport).toHaveBeenCalledWith(
         expect.objectContaining({
           projectPath: PROJECT_PATH,
           sourcePaths: [
@@ -1261,9 +1498,9 @@ describe("VideoIngestPanel", () => {
       videoFolderDiscoveryResult(),
     );
     vi.mocked(planVideoImport).mockResolvedValue(videoImportPlan());
-    const importing =
-      deferredPromise<Awaited<ReturnType<typeof importVideoCameras>>>();
-    vi.mocked(importVideoCameras).mockReturnValue(importing.promise);
+    const importing = deferredPromise<PipelineJobSnapshot>();
+    vi.mocked(startCameraImport).mockResolvedValue(IMPORTED);
+    vi.mocked(followJobToOk).mockReturnValue(importing.promise);
     const files = deferredPromise<{ paths: string[] }>();
     const folder = deferredPromise<{ paths: string[] }>();
     vi.mocked(pickVideoPaths).mockImplementation((what) =>
@@ -1286,7 +1523,7 @@ describe("VideoIngestPanel", () => {
     });
     expect(box).toHaveValue("/shoot/A.MOV\n/shoot/B.MOV");
     expect(discoverVideoCameraFolder).not.toHaveBeenCalled();
-    await act(async () => importing.resolve(videoCameraImportResult()));
+    await act(async () => importing.resolve(IMPORTED));
     await waitFor(() =>
       expect(discoverVideoCameraFolder).toHaveBeenCalledTimes(1),
     );
@@ -1518,12 +1755,14 @@ describe("VideoIngestPanel", () => {
           kind: "video_import",
           status: "running",
           project_path: PROJECT_PATH,
-          message: "Importing Ann, 1 of 2",
+          message: "Ann, 1 of 2: Copying ann.mov, 12 of 40 GB",
         }),
       }),
     );
-    expect(screen.getByText("Adding cameras")).toBeInTheDocument();
-    expect(screen.getByText(/Importing Ann, 1 of 2/)).toBeInTheDocument();
+    expect(await screen.findByText("Adding camera files")).toBeInTheDocument();
+    expect(
+      screen.getByText(/^Ann, 1 of 2: Copying ann\.mov, 12 of 40 GB/),
+    ).toBeInTheDocument();
     act(() => {
       useDawStore.setState({ videoJob: null });
       useDawStore.getState().hydrate(
