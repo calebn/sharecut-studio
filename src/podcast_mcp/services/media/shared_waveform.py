@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from pathlib import Path
 
-from podcast_mcp.engines.waveform_mask import Bins, kept_bins, masked_key, write_masked_pyramid
+from podcast_mcp.engines.waveform_mask import kept_bins, masked_key, write_masked_pyramid
 from podcast_mcp.engines.waveform_media import REASON_NO_MEDIA
 from podcast_mcp.engines.waveform_pyramid import pyramid_path, read_meta, ref_slug
 from podcast_mcp.services.media.results import (
@@ -77,7 +77,7 @@ def shared_tile_bytes(
             raise _missing() from exc
         except (OSError, ValueError) as exc:
             raise WaveformDecodeError("waveform pyramid could not be read") from exc
-        bins: Bins = kept_bins(
+        bins = kept_bins(
             spans.get(ref, ()),
             sample_rate=meta.sample_rate,
             total_frames=meta.total_frames,

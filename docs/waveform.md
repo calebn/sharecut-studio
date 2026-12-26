@@ -407,7 +407,8 @@ Guest routes (`gui/routes/review_share.py`, services
   key ([share-tokens.md § Guest waveforms and audition images](share-tokens.md#guest-waveforms-and-audition-images)).
   Masked copies live in `artifacts/peaks/shared/`.
 - `GET /api/review/{token}/daw/waveform/tiles/{key}?ref=&level=&start=&count=`:
-  only `track:` / `source:` refs, and only the ref's live key (404 otherwise).
+  only `track:` / `source:` refs, and only the key the status lists for that link
+  (404 otherwise).
   Audio rate class on the relay and the host (no RPM; the request takes an
   audio concurrency slot before any disk work and holds it until the response is sent).
   Each request checks the live share registry and sidecar access policy. Review

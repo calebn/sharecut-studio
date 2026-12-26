@@ -299,16 +299,13 @@ def _export_clip(world: AlignedShareWorld) -> str:
         ws = ProjectWorkspace.open(world.path)
         source = ws.project.artifacts_dir() / "premix.wav"
 
-        def mutate(project: Any) -> None:
+        with ws.transaction() as project:
             project.social_clip_candidates.append(
                 SocialClipCandidate(
                     id="clip-a", track_id="reference", start=0.0, end=5.0, approved=True
                 )
             )
             export_social_clips(project, ws.effective_config(), source, ids=["clip-a"])
-
-        with ws.transaction() as project:
-            mutate(project)
             ws.save()
     [path] = (_export_dir(world) / "clips").glob("*.wav")
     return f"clips/{path.name}"

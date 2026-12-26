@@ -100,16 +100,14 @@ def heard_spans(project: EpisodeProject) -> dict[str, list[Span]]:
 def recording_spans(
     project: EpisodeProject, heard: Mapping[str, Iterable[Sequence[float]]]
 ) -> dict[str, tuple[Span, ...]]:
-    recordings: list[tuple[str, str | None]] = [
-        (f"track:{track.id}", None) for track in project.tracks if track.media
+    track_ids = [track.id for track in project.tracks]
+    recordings: list[tuple[str, list[str], str | None]] = [
+        (f"track:{track.id}", [track.id], None) for track in project.tracks if track.media
     ]
-    recordings += [(f"source:{source.id}", source.id) for source in project.sources]
+    recordings += [(f"source:{source.id}", track_ids, source.id) for source in project.sources]
     out: dict[str, tuple[Span, ...]] = {}
-    for ref, source_id in recordings:
-        keys = {
-            source_key(project, track.id if source_id else ref.partition(":")[2], source_id)
-            for track in project.tracks
-        }
+    for ref, owners, source_id in recordings:
+        keys = {source_key(project, track_id, source_id) for track_id in owners}
         out[ref] = merge_spans((start, end) for key in keys for start, end in heard.get(key, ()))
     return out
 
