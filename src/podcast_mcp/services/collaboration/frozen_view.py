@@ -311,18 +311,6 @@ def refuse_if_frozen(row: Mapping[str, Any], ws: Any, what: str) -> None:
         )
 
 
-def _without_words(transcript: Any) -> Any:
-    if not isinstance(transcript, dict) or not isinstance(transcript.get("utterances"), list):
-        return transcript
-    return {
-        **transcript,
-        "utterances": [
-            {k: v for k, v in u.items() if k != "words"} if isinstance(u, dict) else u
-            for u in transcript["utterances"]
-        ],
-    }
-
-
 # Projections that carry the live history head and the live comments.
 LIVE_HISTORY = frozenset({ViewProjection.FULL, ViewProjection.SHELL})
 LIVE_COMMENTS = LIVE_HISTORY | {ViewProjection.COMMENTS}
@@ -345,12 +333,14 @@ def frozen_projection(snapshot: Mapping[str, Any], projection: ViewProjection) -
 
     Mirrors ``dump_project_projection`` for a guest: patches carry only their own keys.
     """
+    from podcast_mcp.gui.mapper import guest_transcript
+
     view: Mapping[str, Any] = snapshot["view"]
     if projection is ViewProjection.FULL:
         return dict(view)
     if projection is ViewProjection.SHELL:
         out = dict(view)
-        out["transcript"] = _without_words(out.get("transcript"))
+        out["transcript"] = guest_transcript(out.get("transcript"))
         meta = dict(out.get("meta") or {})
         meta["hydration"] = dict(_NO_WORDS_HYDRATION)
         out["meta"] = meta
