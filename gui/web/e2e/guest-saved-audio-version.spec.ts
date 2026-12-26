@@ -24,11 +24,21 @@ type Occurrences = Record<
   }
 >;
 
+type Artifacts = Record<string, { chunk_hashes: string[] }>;
+
 async function savedOccurrences(page: Page, token: string) {
   const saved = (await guestSavedCopy(page, token)) as {
     manifest?: { occurrences: Occurrences };
   } | null;
   return Object.values(saved?.manifest?.occurrences ?? {});
+}
+
+/** The chunk id a guest's URL carries for an artifact's first chunk. */
+async function savedFirstChunk(page: Page, token: string, artifactId: string) {
+  const saved = (await guestSavedCopy(page, token)) as {
+    manifest: { artifacts: Artifacts };
+  };
+  return saved.manifest.artifacts[artifactId]!.chunk_hashes[0]!;
 }
 
 async function removeSavedOccurrenceMuteFlags(page: Page, token: string) {
@@ -117,12 +127,17 @@ for (const [role, phone] of [
                 )
                 .toContain(false);
               const [occurrence] = await savedOccurrences(page, token);
+              const firstChunk = await savedFirstChunk(
+                page,
+                token,
+                occurrence!.artifactId,
+              );
               await playButton(page).click();
               await expect
                 .poll(
                   () =>
                     chunkResponses.find((r) =>
-                      r.pathname.endsWith(`/${occurrence!.artifactId}/0`),
+                      r.pathname.endsWith(`/${firstChunk}/0`),
                     )?.ok,
                 )
                 .toBe(true);
