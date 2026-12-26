@@ -1,10 +1,13 @@
 import { useDawStore } from "../state/dawStore";
 import type { ToastKind } from "../state/types";
+import type { ProjectView } from "../types/project";
+import { followedSec } from "../utils/followedTimes";
 import { camerasFitting } from "./cameraSync";
 import type { ProgramCommand, ProgramReply } from "./programCommands";
 import {
   type ProgramStep,
   reduceEndLivePin,
+  reduceFollowLivePin,
   reduceSwitchIntent,
 } from "./programEpisodeState";
 import type { ProgramSwitchKeyIntent } from "./programSwitchState";
@@ -51,6 +54,23 @@ export function runEndLivePin(endSec?: number): ProgramOpResult | null {
   if (!programSession?.livePin) return null;
   return commit(
     reduceEndLivePin(programSession, endSec ?? readPlayheadSec()),
+    programSession.hostPath,
+  );
+}
+
+/** Keeps an open live switch on its words after an edit made *now* of *before*. */
+export function runFollowLivePin(
+  before: ProjectView | null,
+  now: ProjectView | null,
+): ProgramOpResult | null {
+  const { programSession } = useDawStore.getState();
+  if (!programSession?.livePin) return null;
+  return commit(
+    reduceFollowLivePin(
+      programSession,
+      (sec) => followedSec(before, now, sec),
+      readPlayheadSec(),
+    ),
     programSession.hostPath,
   );
 }

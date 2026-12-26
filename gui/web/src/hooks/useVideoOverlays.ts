@@ -10,6 +10,7 @@ import { errorMessage, isAbortError } from "../utils/apiError";
 import { toastCopy } from "../utils/toastCatalog";
 import {
   lowerThirdTextPayload,
+  overlayCommandAt,
   overlayEditCommand,
 } from "../video/overlayCommands";
 import {
@@ -17,6 +18,7 @@ import {
   copyOverlayFile,
   useOverlayFileCopyId,
 } from "../video/overlayFileCopy";
+import { placeAfterCopy } from "../video/overlayPlace";
 import {
   CLIP_BEGINNING,
   chosenEndText,
@@ -554,13 +556,20 @@ export function useVideoOverlays(
     }
     const { startSec, endSec, z, sourceStartSec } = addValidation;
     const { kind } = draft;
-    const times = { start: startSec, end: endSec, z };
+    const before = useDawStore.getState().projectEditBasis();
     await sendCommand(async (targetPath, signal) => {
       if (kind === "lower_third") {
         const text = lowerThirdTextPayload(draft);
         return {
           kind: "add",
-          payload: { kind, ref: draft.ref.trim(), ...times, ...text },
+          payload: {
+            kind,
+            ref: draft.ref.trim(),
+            start: startSec,
+            end: endSec,
+            z,
+            ...text,
+          },
         };
       }
       const { ref, media_path } = await copyOverlayFile(
@@ -572,12 +581,20 @@ export function useVideoOverlays(
         },
         signal,
       );
+      const at = await placeAfterCopy(
+        targetPath,
+        before,
+        { startSec, endSec },
+        signal,
+      );
       return {
         kind: "add",
         payload: {
           kind,
           ref,
-          ...times,
+          start: at.startSec,
+          end: at.endSec,
+          z,
           media_path,
           ...(sourceStartSec > 0 ? { source_start: sourceStartSec } : {}),
         },
@@ -604,6 +621,7 @@ export function useVideoOverlays(
     const { kind } = overlay;
     const file = editDraft.mediaPath.trim();
     if (kind !== "lower_third" && file !== seedEditDraft(overlay).mediaPath) {
+      const before = useDawStore.getState().projectEditBasis();
       await sendCommand(async (targetPath, signal) => {
         const kept = await copyOverlayFile(
           { projectPath: targetPath, path: file, kind, overlayId: overlay.id },
@@ -611,11 +629,18 @@ export function useVideoOverlays(
         );
         // The file it has already, by another path, goes on from where it was.
         const same = kept.ref === overlay.ref && !next.sourceStartTyped;
-        return overlayEditCommand(overlay, {
+        const command = overlayEditCommand(overlay, {
           ...next,
           ...kept,
           ...(same ? { sourceStartSec: overlay.source_start ?? 0 } : {}),
         });
+        return (
+          command &&
+          overlayCommandAt(
+            command,
+            await placeAfterCopy(targetPath, before, next, signal),
+          )
+        );
       });
       return;
     }

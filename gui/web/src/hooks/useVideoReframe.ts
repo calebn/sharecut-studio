@@ -444,21 +444,31 @@ export function useVideoReframe(
       const found = toastCopy("framing.autoFound", result);
       const framing = clampFramingDraft(result);
       flushCrop();
-      // A crop changed while this ran is newer, so it stays.
-      const stays =
-        noFace ||
-        isSameCrop(result, at.crop) ||
-        newestSave(at.key) !== lastCrop ||
-        newestSave(at.cameraKey) !== lastCamera;
-      if (!stays && asWireAspect(at.crop.aspect)) {
+      const now = scopeOf(editsNow(), programNow(), at.shotId);
+      // A crop changed while this ran, here or in another window, is newer, so it stays. The
+      // host says so too, of a change that is not here yet, and of a shot that is gone.
+      const newer =
+        now.shotId === at.shotId &&
+        (!isSameCrop(now.crop, at.crop) ||
+          newestSave(at.key) !== lastCrop ||
+          newestSave(at.cameraKey) !== lastCamera);
+      const nothingNew = noFace || isSameCrop(result, at.crop);
+      if (!nothingNew && !newer && asWireAspect(at.crop.aspect)) {
         await saveCrop(path, at, at.shotId, framing, found);
         return;
       }
-      useDawStore.getState().announceStatus(found, {
-        toast: false,
-        tone: result.sampled_frames > 0 ? undefined : "error",
-      });
-      if (!stays) {
+      useDawStore
+        .getState()
+        .announceStatus(
+          newer && !nothingNew
+            ? `${found} ${toastCopy("framing.newerStays")}`
+            : found,
+          {
+            toast: false,
+            tone: result.sampled_frames > 0 ? undefined : "error",
+          },
+        );
+      if (!nothingNew && !newer) {
         previewCrop(at, framing);
       }
     });

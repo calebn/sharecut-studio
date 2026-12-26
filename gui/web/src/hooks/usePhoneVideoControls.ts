@@ -9,6 +9,7 @@ import { useDawStore } from "../state/dawStore";
 import { useDaw } from "../state/useDaw";
 import { DocumentCommand } from "../types/documentCommands.generated";
 import type { ProgramFramingView } from "../types/project.generated";
+import { isCropChanged } from "../utils/apiError";
 import { toastCopy } from "../utils/toastCatalog";
 import { cameraName } from "../video/cameraNames";
 import type { AspectRatio } from "../video/compositorLayout";
@@ -545,7 +546,14 @@ export function usePhoneVideoControls(
           const reply = await sendVideoEdit(
             targetPath,
             DocumentCommand.SetCameraFraming,
-            framing ? { camera_id, framing } : { camera_id, clear: aspect },
+            framing
+              ? {
+                  camera_id,
+                  framing,
+                  // The host keeps a crop that is newer than the one the faces were found over.
+                  ...(foundFace ? { instead_of: { ...ownCrop, aspect } } : {}),
+                }
+              : { camera_id, clear: aspect },
           );
           if (isCurrent()) {
             const over = useDawStore.getState().project?.video;
@@ -564,6 +572,14 @@ export function usePhoneVideoControls(
             }
           }
           return reply;
+        } catch (failure: unknown) {
+          if (!foundFace || !isCropChanged(failure)) throw failure;
+          if (isCurrent()) {
+            announceStatus(`${foundFace} ${toastCopy("framing.newerStays")}`, {
+              toast: false,
+            });
+          }
+          return null;
         } finally {
           setEditsByKey((prev) => ({
             ...prev,

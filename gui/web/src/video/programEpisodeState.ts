@@ -95,6 +95,33 @@ export function reduceEndLivePin(
   };
 }
 
+/**
+ * Keeps an open switch on the words that it began at when an edit moved them: *moved* tells
+ * where a moment of the show is now. The playhead stays at its time, so an edit that puts
+ * something in earlier takes the show back to before the switch. The part that was watched is
+ * then saved, and the switch goes on from the playhead.
+ */
+export function reduceFollowLivePin(
+  prev: ProgramSession,
+  moved: (sec: number) => number,
+  playheadSec: number,
+): ProgramStep {
+  const pin = prev.livePin;
+  const startedAtSec = pin ? moved(pin.startedAtSec) : 0;
+  if (!pin || startedAtSec === pin.startedAtSec) {
+    return { session: prev, send: null, notice: null };
+  }
+  const followed = { ...prev, livePin: { ...pin, startedAtSec } };
+  if (startedAtSec <= playheadSec) {
+    return { session: followed, send: null, notice: null };
+  }
+  const watched = reduceEndLivePin(followed, moved(playheadSec));
+  return {
+    ...watched,
+    session: { ...prev, livePin: { ...pin, startedAtSec: playheadSec } },
+  };
+}
+
 function refusal(
   reason: PickRefusal,
   intent: ProgramSwitchKeyIntent,

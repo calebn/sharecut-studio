@@ -116,6 +116,30 @@ export function overlayEditCommand(
   return { kind: "update", payload: { overlay_id, ...rest, ...times } };
 }
 
+/** *command* with the times it names, and no others, at *place*. */
+export function overlayCommandAt(
+  command: OverlayCommand,
+  { startSec, endSec }: { readonly startSec: number; readonly endSec: number },
+): OverlayCommand {
+  switch (command.kind) {
+    case "move":
+      return { ...command, payload: { ...command.payload, start: startSec } };
+    case "trim":
+    case "update": {
+      const { start, end } = command.payload;
+      const times = {
+        ...(start == null ? {} : { start: startSec }),
+        ...(end == null ? {} : { end: endSec }),
+      };
+      return command.kind === "trim"
+        ? { ...command, payload: { ...command.payload, ...times } }
+        : { ...command, payload: { ...command.payload, ...times } };
+    }
+    default:
+      return command;
+  }
+}
+
 export const sendOverlayCommand = (
   projectPath: string,
   command: OverlayCommand,
