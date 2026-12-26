@@ -10,13 +10,15 @@ from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME, EpisodeProject,
 from podcast_mcp.models.history import ProjectHistory
 from podcast_mcp.project.store import ProjectStore, TranscriptVocabularyState
 from podcast_mcp.util.atomic_file import read_text_shared, retry_windows_sharing
-from podcast_mcp.util.atomic_json import write_json_atomic
+from podcast_mcp.util.atomic_json import copy_file_atomic, write_json_atomic
 from podcast_mcp.util.coded_error import CodedFileNotFoundError, CodedValueError
 from podcast_mcp.util.workspace_admission import WorkspaceRef, copying, operation
 
 log = logging.getLogger(__name__)
 
 WORKSPACE_COPY_IGNORE = ("artifacts", "history", "_build", ".git")
+WORKSPACE_COPY_KEEP = ("artifacts/deliver/grounded_copy.json",)
+"""What a copy takes from an ignored folder, because nothing makes it again."""
 RETIRED_PROJECT_FILENAME = "episode.project.json"
 _WARNED_STRANDED: set[Path] = set()
 
@@ -165,6 +167,16 @@ def rewrite_workspace_dir(
         return path
 
 
+def _copy_plain_file(src_ws: Path, dest_ws: Path, relative: str) -> None:
+    """Copy one file of the episode, unless it is missing or reached through a link."""
+    source, dest = src_ws / relative, dest_ws / relative
+    parents = [src_ws / parent for parent in Path(relative).parents]
+    if source.is_symlink() or any(p.is_symlink() for p in parents) or not source.is_file():
+        return
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    copy_file_atomic(source, dest)
+
+
 def copy_relocated_workspace(
     src_project: Path | str,
     dest_workspace: Path,
@@ -197,6 +209,8 @@ def copy_relocated_workspace(
             symlinks=True,
             dirs_exist_ok=True,
         )
+        for kept in WORKSPACE_COPY_KEEP:
+            _copy_plain_file(src_ws, dest_ws, kept)
         # A copy without history/ starts with an empty history, as the index would
         # point at snapshot files that were not copied (#6580).
         return rewrite_workspace_dir(
