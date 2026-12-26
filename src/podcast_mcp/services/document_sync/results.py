@@ -107,6 +107,8 @@ DocumentCommandType = Literal[
     "MoveLaneSpan",
     "SetActiveReviewVersion",
     "WriteFeed",
+    "ExportTranscript",
+    "ExportSocialClips",
     "ClearReviewApproval",
     "AssignRecordTrack",
     "SetProgramMode",

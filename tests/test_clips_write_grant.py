@@ -16,6 +16,7 @@ from mcp.client import Client
 from mcp.server import MCPServer
 from typer.testing import CliRunner
 
+from actors import HOST_PERSON
 from podcast_mcp.cli.main import app
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.mcp.tools import clips as clip_tools
@@ -29,6 +30,7 @@ from podcast_mcp.models import (
     load_project,
     save_project,
 )
+from podcast_mcp.models.actor import acting_as
 from podcast_mcp.project.store import (
     WriteGrantKind,
     reset_write_counts_for_tests,
@@ -391,7 +393,11 @@ def test_export_social_clips_reexport_to_same_path_skips_redundant_project_write
         assert len(_journal_rows(seeded_clip_project)) == 2
 
         reset_write_counts_for_tests()
-        second = json.loads(mcp_server.export_social_clips_tool(seeded_clip_project, ids=[clip.id]))
+        # The host re-exports: an assistant's replacement would wait for approval.
+        with acting_as(HOST_PERSON):
+            second = json.loads(
+                mcp_server.export_social_clips_tool(seeded_clip_project, ids=[clip.id])
+            )
         assert second == first
         assert Path(second[0]["wav"]).read_bytes() == b"RIFF-2"
         assert write_counts() == {}

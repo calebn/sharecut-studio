@@ -38,6 +38,8 @@ export type DocumentCommandType =
   | "DeleteSocialClip"
   | "DuplicateSegment"
   | "EditSelectedRange"
+  | "ExportSocialClips"
+  | "ExportTranscript"
   | "ExtractRoomToneBed"
   | "FadeJoins"
   | "FillRoomTone"
@@ -189,6 +191,8 @@ export const DocumentCommand = {
   DeleteSocialClip: "DeleteSocialClip",
   DuplicateSegment: "DuplicateSegment",
   EditSelectedRange: "EditSelectedRange",
+  ExportSocialClips: "ExportSocialClips",
+  ExportTranscript: "ExportTranscript",
   ExtractRoomToneBed: "ExtractRoomToneBed",
   FadeJoins: "FadeJoins",
   FillRoomTone: "FillRoomTone",
@@ -742,6 +746,14 @@ export interface ExpectedEnvelopePoint {
   id: string;
   time: number;
   value: number;
+}
+
+export interface ExportSocialClipsPayload {
+  ids: Array<string>;
+}
+
+export interface ExportTranscriptPayload {
+  formats: Array<"txt" | "md" | "readable.txt" | "srt" | "vtt">;
 }
 
 export interface ExtractRoomToneBedPayload {
@@ -1761,6 +1773,8 @@ export type DocumentCommandPayloads = {
   DeleteSocialClip: DeleteSocialClipPayload;
   DuplicateSegment: DuplicateSegmentPayload;
   EditSelectedRange: EditSelectedRangePayload;
+  ExportSocialClips: ExportSocialClipsPayload;
+  ExportTranscript: ExportTranscriptPayload;
   ExtractRoomToneBed: ExtractRoomToneBedPayload;
   FadeJoins: FadeJoinsPayload;
   FillRoomTone: FillRoomTonePayload;

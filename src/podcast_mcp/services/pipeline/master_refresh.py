@@ -5,9 +5,10 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import TypeVar
+from typing import Any, TypeVar
 
 from podcast_mcp.engines.play_audit import mix_gains
+from podcast_mcp.models import EpisodeProject
 from podcast_mcp.pipeline import steps
 from podcast_mcp.project.merge import ProjectMergeConflict
 from podcast_mcp.services.app import ProjectWorkspace
@@ -44,6 +45,17 @@ class NoAudibleTrackError(CodedValueError):
     """Every track is muted or empty, so there is nothing to master."""
 
     code = "missing_media"
+
+
+def master_under_lock(project: EpisodeProject, defaults: dict[str, Any]) -> Path:
+    """``mastered.wav`` of ``project``, for a caller that holds the render and project locks.
+
+    The caller saves the project: no edit can land while it holds those locks.
+    """
+    if not mix_gains(project):
+        raise NoAudibleTrackError("The episode has no audible track to mix.")
+    with _mix_failure_said_plainly():
+        return steps.ensure_current_master(project, defaults)
 
 
 def refresh_master(

@@ -65,7 +65,7 @@ from podcast_mcp.engines.transcribe import (
     dialogue_transcribe_jobs,
 )
 from podcast_mcp.engines.transcript_sync import merge_transcripts_via_engine
-from podcast_mcp.export.names import sanitize_export_stem
+from podcast_mcp.export.names import refuse_existing, transcript_files
 from podcast_mcp.export.transcript import (
     READABLE_TRANSCRIPT_FORMAT,
     TRANSCRIPT_FORMATS,
@@ -300,6 +300,7 @@ class TranscriptService(WorkspaceService):
         dry_run: bool = False,
         with_text: bool = False,
         limits: CaptionLimits | None = None,
+        new_only: bool = False,
     ) -> TranscriptExport:
         """Write the edited episode's transcript in selected formats, or preview it.
 
@@ -308,6 +309,7 @@ class TranscriptService(WorkspaceService):
         takes no lock, writes nothing and returns the preview only; ``with_text`` adds the
         reading text. A real write of an episode with no turns raises ``transcript_empty``;
         a render held by another writer past the request timeout raises ``export_busy``.
+        ``new_only`` raises ``ExportFilesExistError`` if any of the files is already there.
         """
         wanted = _validated_formats(formats)
         if dry_run:
@@ -329,7 +331,7 @@ class TranscriptService(WorkspaceService):
                 render_lock(self.ws.project, timeout=REQUEST_RENDER_LOCK_TIMEOUT_SEC),
                 self.ws.transaction() as p,
             ):
-                result = self._write_files(p, wanted, with_text, limits)
+                result = self._write_files(p, wanted, with_text, limits, new_only)
         except RenderBusyError as exc:
             raise ExportBusyError(
                 "Another export of this project is running. Try again when it finishes."
@@ -342,6 +344,7 @@ class TranscriptService(WorkspaceService):
         formats: tuple[str, ...],
         with_text: bool,
         limits: CaptionLimits | None,
+        new_only: bool,
     ) -> TranscriptExport:
         defaults = self.ws.effective_config()
         limits = limits or _configured_limits(defaults)
@@ -354,14 +357,15 @@ class TranscriptService(WorkspaceService):
             and not rendered[READABLE_TRANSCRIPT_FORMAT].strip()
         ):
             raise ReadableTranscriptEmptyError("No readable transcript text remains to export.")
-        stem = p.export_dir() / sanitize_export_stem(p.name)
-        dests = [stem.with_name(f"{stem.name}.{fmt}") for fmt in rendered]
+        dests = transcript_files(p, rendered)
         blocked = next((d for d in dests if d.exists() and not d.is_file()), None)
         if blocked is not None:
             raise CodedValueError(
                 f"{blocked.name} in the export folder is not a file; move it and export again.",
                 code="export_target_not_file",
             )
+        if new_only:
+            refuse_existing(dests)
 
         def render(temps: list[Path]) -> None:
             for tmp, content in zip(temps, rendered.values(), strict=True):
@@ -416,11 +420,12 @@ class TranscriptService(WorkspaceService):
         inputs are unavailable and never reloads settings.
         """
         p = self.ws.project
-        stem = sanitize_export_stem(p.name)
         found = [
-            (fmt, p.export_dir() / f"{stem}.{fmt}")
-            for fmt in TRANSCRIPT_FORMATS
-            if (p.export_dir() / f"{stem}.{fmt}").is_file()
+            (fmt, path)
+            for fmt, path in zip(
+                TRANSCRIPT_FORMATS, transcript_files(p, TRANSCRIPT_FORMATS), strict=True
+            )
+            if path.is_file()
         ]
         if not found:
             return []

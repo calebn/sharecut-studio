@@ -296,6 +296,28 @@ class WriteFeedCommand(DocumentCommandEnvelope):
     payload: WriteFeedPayload
 
 
+class ExportTranscriptPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    formats: list[Literal["txt", "md", "readable.txt", "srt", "vtt"]] = Field(min_length=1)
+
+
+class ExportTranscriptCommand(DocumentCommandEnvelope):
+    type: Literal["ExportTranscript"] = "ExportTranscript"
+    payload: ExportTranscriptPayload
+
+
+class ExportSocialClipsPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ids: list[str] = Field(min_length=1, max_length=_LIST_MAX)
+
+
+class ExportSocialClipsCommand(DocumentCommandEnvelope):
+    type: Literal["ExportSocialClips"] = "ExportSocialClips"
+    payload: ExportSocialClipsPayload
+
+
 HeldToolCommand = (
     StampReviewGateCommand
     | SetTranscriptVocabularyCommand
@@ -312,4 +334,6 @@ HeldToolCommand = (
     | ClearReviewApprovalCommand
     | AssignRecordTrackCommand
     | WriteFeedCommand
+    | ExportTranscriptCommand
+    | ExportSocialClipsCommand
 )

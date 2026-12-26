@@ -1,6 +1,7 @@
 from podcast_mcp.clips.social import (
     add_manual_social_clip,
     approve_social_clips,
+    clip_outputs,
     export_social_clips,
     format_social_clip_report,
     list_social_clips,
@@ -15,6 +16,7 @@ from podcast_mcp.clips.social import (
 __all__ = [
     "add_manual_social_clip",
     "approve_social_clips",
+    "clip_outputs",
     "export_social_clips",
     "format_social_clip_report",
     "list_social_clips",

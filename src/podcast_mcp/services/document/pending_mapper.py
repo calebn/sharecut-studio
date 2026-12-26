@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -155,12 +155,18 @@ def _resolve_track_ids(
 
 
 def _held_details(project: EpisodeProject, held: CommandProposal) -> list[str] | None:
+    from podcast_mcp.export.held_exports import export_details
     from podcast_mcp.feed.writer import write_details
     from podcast_mcp.services.pipeline import run_details
 
-    if held.command_type == "WriteFeed":
-        return write_details(project)
-    return run_details(held.payload) if held.command_type == "RunPipeline" else None
+    details: dict[str, Callable[[], list[str]]] = {
+        "WriteFeed": lambda: write_details(project),
+        "RunPipeline": lambda: run_details(held.payload),
+        "ExportTranscript": lambda: export_details(project, held),
+        "ExportSocialClips": lambda: export_details(project, held),
+    }
+    build = details.get(held.command_type)
+    return build() if build else None
 
 
 def _proposal_fields(project: EpisodeProject, decision: EditDecision) -> _ProposalFields:

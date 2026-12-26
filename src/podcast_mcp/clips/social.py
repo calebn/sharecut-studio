@@ -7,6 +7,8 @@ import tempfile
 import time
 import unicodedata
 import uuid
+from collections.abc import Collection
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
@@ -460,7 +462,7 @@ def _sweep_stale_staging(out_dir: Path) -> None:
 
 
 def social_clips_to_export(
-    project: EpisodeProject, ids: list[str] | None = None
+    project: EpisodeProject, ids: Collection[str] | None = None
 ) -> list[SocialClipCandidate]:
     """The clips with these ids, or without ids every one that isn't waiting for review."""
     if ids:
@@ -471,6 +473,34 @@ def social_clips_to_export(
     ]
 
 
+@dataclass(frozen=True, slots=True)
+class ClipOutput:
+    """The two files an export writes for one clip."""
+
+    clip: SocialClipCandidate
+    wav: Path
+    sidecar: Path
+
+    @property
+    def files(self) -> tuple[Path, Path]:
+        return self.wav, self.sidecar
+
+
+def clip_outputs(project: EpisodeProject, ids: Collection[str] | None) -> list[ClipOutput]:
+    """What an export of ``ids`` writes."""
+    out_dir = project.export_dir() / "clips"
+    outputs: list[ClipOutput] = []
+    stems: set[str] = set()
+    for clip in social_clips_to_export(project, ids):
+        slug = re.sub(r"[^a-z0-9]+", "-", (clip.title_suggestion or clip.id).lower())[:40]
+        stem = f"{slug}_{re.sub(r'[^A-Za-z0-9_-]+', '-', clip.id)}"
+        if stem in stems:
+            raise ValueError(f"two social clips share the file name {stem!r}")
+        stems.add(stem)
+        outputs.append(ClipOutput(clip, out_dir / f"{stem}.wav", out_dir / f"{stem}.json"))
+    return outputs
+
+
 @with_export_marker
 def export_social_clips(
     project: EpisodeProject,
@@ -478,35 +508,35 @@ def export_social_clips(
     mastered: Path,
     *,
     ids: list[str] | None = None,
+    new_only: bool = False,
 ) -> list[dict[str, str]]:
     """Cut each clip out of ``mastered``, which must be the mix of this ``project``.
 
     A clip's times are on the edited timeline, so an older mix gives other words.
+    ``new_only`` raises ``ExportFilesExistError`` before writing if any file is already there.
     """
     cfg = defaults.get("social_clips", {})
     padding = float(cfg.get("padding_ms", 150)) / 1000.0
+    outputs = clip_outputs(project, ids)
+    if new_only:
+        from podcast_mcp.export.names import refuse_existing
+
+        refuse_existing(path for output in outputs for path in output.files)
     out_dir = project.export_dir() / "clips"
     out_dir.mkdir(parents=True, exist_ok=True)
     _sweep_stale_staging(out_dir)
     staging = Path(tempfile.mkdtemp(prefix=_STAGING_PREFIX, dir=out_dir))
     engine = FFmpegEngine()
     exported: list[dict[str, str]] = []
-    stems: set[str] = set()
 
     from podcast_mcp.feed.grounded_copy_store import read_accepted_clip_copy_by_clip_id
 
     accepted_copy = read_accepted_clip_copy_by_clip_id(project.workspace_path())
     try:
-        for clip in social_clips_to_export(project, ids):
+        for output in outputs:
+            clip, wav_out, json_out = output.clip, output.wav, output.sidecar
             start = max(0.0, clip.start - padding)
             end = clip.end + padding
-            slug = re.sub(r"[^a-z0-9]+", "-", (clip.title_suggestion or clip.id).lower())[:40]
-            stem = f"{slug}_{re.sub(r'[^A-Za-z0-9_-]+', '-', clip.id)}"
-            if stem in stems:
-                raise ValueError(f"two social clips share the file name {stem!r}")
-            stems.add(stem)
-            wav_out = out_dir / f"{stem}.wav"
-            json_out = out_dir / f"{stem}.json"
             staged = staging / wav_out.name
             engine.extract_segment(mastered, staged, start, end)
             publish_completed_file(staged, wav_out)

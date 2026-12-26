@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Iterable
 from pathlib import Path
 
 from podcast_mcp.export.audio import AUDIO_EXPORT_MEDIA
 from podcast_mcp.export.transcript import TRANSCRIPT_FORMATS
+from podcast_mcp.models import EpisodeProject
 from podcast_mcp.util.coded_error import CodedFileExistsError, CodedValueError
 from podcast_mcp.util.hashing import short_digest
 
@@ -284,3 +286,21 @@ def classify_part_name(export_dir: Path, episode_name: str, stem: str) -> list[P
             )
         found.append(path)
     return found
+
+
+class ExportFilesExistError(CodedValueError):
+    """An export asked to write new files only would replace one."""
+
+
+def refuse_existing(paths: Iterable[Path]) -> None:
+    taken = [path.name for path in paths if path.exists()]
+    if taken:
+        raise ExportFilesExistError(
+            f"Already in the export folder: {', '.join(taken)}.", code="export_files_exist"
+        )
+
+
+def transcript_files(project: EpisodeProject, formats: Iterable[str]) -> list[Path]:
+    """The files a transcript export of ``formats`` writes."""
+    stem = sanitize_export_stem(project.name)
+    return [project.export_dir() / f"{stem}.{fmt}" for fmt in formats]

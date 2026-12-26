@@ -6010,6 +6010,262 @@
       "title": "ExpectedEnvelopePoint",
       "type": "object"
     },
+    "ExportSocialClipsCommand": {
+      "properties": {
+        "causation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Causation Id"
+        },
+        "client_id": {
+          "title": "Client Id",
+          "type": "string"
+        },
+        "client_seq": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Seq"
+        },
+        "command_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "payload": {
+          "$ref": "#/$defs/ExportSocialClipsPayload"
+        },
+        "role": {
+          "default": "viewer",
+          "enum": [
+            "agent",
+            "viewer",
+            "cli",
+            "guest"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "structural_mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Structural Mode"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token"
+        },
+        "type": {
+          "const": "ExportSocialClips",
+          "default": "ExportSocialClips",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "payload"
+      ],
+      "title": "ExportSocialClipsCommand",
+      "type": "object"
+    },
+    "ExportSocialClipsPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 500,
+          "minItems": 1,
+          "title": "Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "ids"
+      ],
+      "title": "ExportSocialClipsPayload",
+      "type": "object"
+    },
+    "ExportTranscriptCommand": {
+      "properties": {
+        "causation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Causation Id"
+        },
+        "client_id": {
+          "title": "Client Id",
+          "type": "string"
+        },
+        "client_seq": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Seq"
+        },
+        "command_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "payload": {
+          "$ref": "#/$defs/ExportTranscriptPayload"
+        },
+        "role": {
+          "default": "viewer",
+          "enum": [
+            "agent",
+            "viewer",
+            "cli",
+            "guest"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "structural_mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Structural Mode"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token"
+        },
+        "type": {
+          "const": "ExportTranscript",
+          "default": "ExportTranscript",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "payload"
+      ],
+      "title": "ExportTranscriptCommand",
+      "type": "object"
+    },
+    "ExportTranscriptPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "formats": {
+          "items": {
+            "enum": [
+              "txt",
+              "md",
+              "readable.txt",
+              "srt",
+              "vtt"
+            ],
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Formats",
+          "type": "array"
+        }
+      },
+      "required": [
+        "formats"
+      ],
+      "title": "ExportTranscriptPayload",
+      "type": "object"
+    },
     "ExtractRoomToneBedCommand": {
       "properties": {
         "causation_id": {
@@ -22515,6 +22771,8 @@
       "DeleteSocialClip": "#/$defs/DeleteSocialClipCommand",
       "DuplicateSegment": "#/$defs/DuplicateSegmentCommand",
       "EditSelectedRange": "#/$defs/EditSelectedRangeCommand",
+      "ExportSocialClips": "#/$defs/ExportSocialClipsCommand",
+      "ExportTranscript": "#/$defs/ExportTranscriptCommand",
       "ExtractRoomToneBed": "#/$defs/ExtractRoomToneBedCommand",
       "FadeJoins": "#/$defs/FadeJoinsCommand",
       "FillRoomTone": "#/$defs/FillRoomToneCommand",
@@ -22992,6 +23250,12 @@
     },
     {
       "$ref": "#/$defs/WriteFeedCommand"
+    },
+    {
+      "$ref": "#/$defs/ExportTranscriptCommand"
+    },
+    {
+      "$ref": "#/$defs/ExportSocialClipsCommand"
     },
     {
       "$ref": "#/$defs/SetAgentReviewCommand"
