@@ -127,6 +127,63 @@ def _quick_config() -> Any:
     )
 
 
+class StoredObjects(Protocol):
+    """Whole objects that can be read in ranges and deleted."""
+
+    def head_object(self, object_key: str) -> ObjectHead | None: ...
+
+    def get_range(
+        self, object_key: str, start: int, end: int, *, if_match: str, into: memoryview
+    ) -> ObjectRange: ...
+
+    def delete_object(self, object_key: str) -> None: ...
+
+
+class PartStore(StoredObjects, Protocol):
+    """Multipart uploads, wherever the parts are kept.
+
+    The video upload services go through this: a bucket (``ObjectStoreClient``) and the
+    host's own folder (``services/record/video_peer_store.py``, #6041) both have it.
+    """
+
+    def probe_part_checksum_mode(self) -> PartChecksumMode: ...
+
+    def create_multipart(
+        self,
+        object_key: str,
+        *,
+        content_type: str = ...,
+        checksum: PartChecksumMode = ...,
+    ) -> str: ...
+
+    def list_multipart_uploads(self, prefix: str) -> list[MultipartUploadRef]: ...
+
+    def presign_upload_part(
+        self,
+        object_key: str,
+        upload_id: str,
+        part_number: int,
+        *,
+        expires_in: int,
+        content_length: int,
+        checksum_sha256_b64: str | None = None,
+        content_md5_b64: str | None = None,
+    ) -> str: ...
+
+    def list_parts(self, object_key: str, upload_id: str) -> list[MultipartPart]: ...
+
+    def complete(
+        self,
+        object_key: str,
+        upload_id: str,
+        parts: list[MultipartPart],
+        *,
+        expected_size: int | None = None,
+    ) -> str: ...
+
+    def abort(self, object_key: str, upload_id: str) -> None: ...
+
+
 class ObjectStoreClient:
     """Thin S3-compatible boto3 wrapper for upload, presign, and delete."""
 
@@ -483,7 +540,7 @@ class ObjectStoreClient:
         *,
         expected_size: int | None = None,
     ) -> str:
-        ordered = _validated_parts(parts, expected_size)
+        ordered = validated_parts(parts, expected_size)
         payload = []
         for part in ordered:
             entry: dict[str, Any] = {"PartNumber": part.part_number, "ETag": part.etag}
@@ -594,7 +651,7 @@ def is_transient(exc: BaseException) -> bool:
     return status == 429 or status >= 500
 
 
-def _validated_parts(parts: list[MultipartPart], expected_size: int | None) -> list[MultipartPart]:
+def validated_parts(parts: list[MultipartPart], expected_size: int | None) -> list[MultipartPart]:
     ordered = sorted(parts, key=lambda p: p.part_number)
     if not ordered:
         raise MultipartIncompleteError([1])
@@ -665,12 +722,15 @@ __all__ = [
     "ObjectStoreConfig",
     "ObjectTooLargeError",
     "PartChecksumMode",
+    "PartStore",
     "RangeReadError",
     "RangeRejectedError",
+    "StoredObjects",
     "is_transient",
     "load_object_store_config",
     "part_checksum_b64",
     "resolve_object_store_client",
     "s3_client_config",
     "upload_part_headers",
+    "validated_parts",
 ]

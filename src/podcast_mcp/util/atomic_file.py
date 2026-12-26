@@ -191,7 +191,7 @@ def publish_completed_file(
         if before_replace is not None:
             before_replace()
         _replace_with_windows_retry(temp, dest)
-        _fsync_directory(dest.parent)
+        fsync_directory(dest.parent)
         return dest
     finally:
         with contextlib.suppress(OSError):
@@ -244,7 +244,7 @@ def publish_no_clobber(staged: Path, dest: Path, *, claim: bool = False) -> Path
                 raise NoClobberUnsupported(exc.errno, "hard links unsupported") from exc
             _claim_and_replace(staged, dest)
         staged.unlink(missing_ok=True)
-        _fsync_directory(dest.parent)
+        fsync_directory(dest.parent)
         return dest
     finally:
         with contextlib.suppress(OSError):
@@ -267,7 +267,7 @@ def atomic_create_new(
     return publish_no_clobber(staged, dest, claim=claim)
 
 
-def _fsync_directory(directory: Path) -> None:
+def fsync_directory(directory: Path) -> None:
     if not host_platform.current().is_posix:
         return
     with contextlib.suppress(OSError):

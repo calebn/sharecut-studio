@@ -41,8 +41,9 @@ from podcast_mcp.util.object_store import (
     MultipartPart,
     MultipartPartSizeError,
     MultipartUploadGoneError,
-    ObjectStoreClient,
     PartChecksumMode,
+    PartStore,
+    StoredObjects,
 )
 from podcast_mcp.util.write_failure import is_disk_full
 
@@ -192,7 +193,8 @@ def video_staging_path(
     return record_artifacts_dir(root) / STAGING_DIR_NAME / name
 
 
-def _make_parents(directory: Path) -> None:
+def make_parents(directory: Path) -> None:
+    """Create the folder and what is missing above it, so that a power loss keeps them."""
     missing: list[Path] = []
     cursor = directory
     while not cursor.exists() and cursor != cursor.parent:
@@ -215,7 +217,7 @@ def _cleanup_staging_files(staged_dest: Path) -> None:
 
 
 def presign_video_multipart_parts(
-    client: ObjectStoreClient,
+    client: PartStore,
     *,
     target: VideoMultipartSegmentTarget,
     object_key: str,
@@ -292,7 +294,7 @@ def presign_video_multipart_parts(
 
 
 def _install_staged(staged_path: Path, final_path: Path, expected_sha256: str) -> bool:
-    _make_parents(final_path.parent)
+    make_parents(final_path.parent)
     try:
         os.link(staged_path, final_path)
     except FileExistsError:
@@ -334,7 +336,7 @@ def _require_same_bytes(final_path: Path, expected_sha256: str) -> None:
         raise VideoSegmentConflictError("a staged video segment with other bytes already exists")
 
 
-def _delete_object(client: ObjectStoreClient, object_key: str) -> None:
+def _delete_object(client: StoredObjects, object_key: str) -> None:
     try:
         client.delete_object(object_key)
     except Exception as exc:
@@ -343,7 +345,7 @@ def _delete_object(client: ObjectStoreClient, object_key: str) -> None:
 
 def stage_video_segment(
     root: Path,
-    client: ObjectStoreClient,
+    client: StoredObjects,
     *,
     target: VideoMultipartSegmentTarget,
     object_key: str,
@@ -447,7 +449,7 @@ def sweep_video_staging(root: Path) -> int:
 
 
 def video_upload_ready(
-    client: ObjectStoreClient,
+    client: PartStore,
     *,
     target: VideoMultipartSegmentTarget,
     object_key: str,
@@ -470,7 +472,7 @@ def video_upload_ready(
 
 
 def complete_video_multipart(
-    client: ObjectStoreClient,
+    client: PartStore,
     *,
     target: VideoMultipartSegmentTarget,
     object_key: str,
@@ -503,7 +505,7 @@ def complete_video_multipart(
 
 
 def discard_rejected_upload(
-    client: ObjectStoreClient,
+    client: PartStore,
     *,
     target: VideoMultipartSegmentTarget,
     object_key: str,
@@ -523,7 +525,7 @@ def discard_rejected_upload(
 
 
 def abort_video_multipart(
-    client: ObjectStoreClient,
+    client: PartStore,
     *,
     session_id: str,
     participant_id: str,
@@ -555,6 +557,7 @@ __all__ = [
     "abort_video_multipart",
     "complete_video_multipart",
     "discard_rejected_upload",
+    "make_parents",
     "presign_video_multipart_parts",
     "purge_video_segment_files",
     "stage_video_segment",

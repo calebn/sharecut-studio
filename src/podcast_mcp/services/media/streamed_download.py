@@ -19,9 +19,9 @@ from podcast_mcp.util.file_locks import flock_exclusive_nonblocking
 from podcast_mcp.util.object_store import (
     ObjectChangedError,
     ObjectRange,
-    ObjectStoreClient,
     RangeReadError,
     RangeRejectedError,
+    StoredObjects,
 )
 from podcast_mcp.util.write_failure import is_disk_full
 
@@ -249,7 +249,7 @@ def stream_object(
 
 
 def _stream_to_partial(
-    client: ObjectStoreClient,
+    client: StoredObjects,
     object_key: str,
     fd: int,
     size: int,
@@ -278,7 +278,7 @@ def _stream_to_partial(
 
 
 def download_object_to_file(
-    client: ObjectStoreClient,
+    client: StoredObjects,
     object_key: str,
     dest: Path,
     *,
@@ -361,7 +361,7 @@ def download_object_to_file(
         _release_download_lock(lock_fd, lock_path)
 
 
-def _delete_staged(client: ObjectStoreClient, object_key: str) -> None:
+def _delete_staged(client: StoredObjects, object_key: str) -> None:
     try:
         client.delete_object(object_key)
     except Exception as exc:

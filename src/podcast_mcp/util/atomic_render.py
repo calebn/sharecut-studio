@@ -13,7 +13,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, cast
 
-from podcast_mcp.util.atomic_file import _fsync_directory, publish_completed_file
+from podcast_mcp.util.atomic_file import fsync_directory, publish_completed_file
 from podcast_mcp.util.atomic_json import write_json_atomic
 from podcast_mcp.util.coded_error import CodedPermissionError
 
@@ -149,7 +149,7 @@ def render_atomic_replace_all(
                 }
                 journal = _journal_file(directory, journal_stem, "swapping")
                 write_json_atomic(journal, payload)
-                _fsync_directory(directory)
+                fsync_directory(directory)
             _swap_checkpoint("journal")
             for index, (old, backup) in enumerate(backups):
                 try:
@@ -162,7 +162,7 @@ def render_atomic_replace_all(
                     ) from exc
                 renamed.append((old, backup))
                 _swap_checkpoint(f"renamed[{index}]")
-            _fsync_directory(directory)
+            fsync_directory(directory)
             if journal is not None:
                 journal = _advance_journal(journal, "linking")
             _swap_checkpoint("linking")
@@ -170,7 +170,7 @@ def render_atomic_replace_all(
                 _link_new(tmp, dest)
                 published.append(dest)
                 _swap_checkpoint(f"linked[{index}]")
-            _fsync_directory(directory)
+            fsync_directory(directory)
             if journal is not None:
                 journal = _advance_journal(journal, "published")
         except BaseException:
@@ -210,7 +210,7 @@ def render_atomic_replace_all(
                             backup.rename(old)
                         except OSError:
                             restored = False
-                _fsync_directory(directory)
+                fsync_directory(directory)
                 if journal is not None and restored:
                     with contextlib.suppress(OSError):
                         journal.unlink()
@@ -224,11 +224,11 @@ def render_atomic_replace_all(
             except OSError:
                 leftover = True
             _swap_checkpoint(f"backup_deleted[{index}]")
-        _fsync_directory(directory)
+        fsync_directory(directory)
         if journal is not None and not leftover:
             with contextlib.suppress(OSError):
                 journal.unlink()
-                _fsync_directory(directory)
+                fsync_directory(directory)
     finally:
         for tmp in temps:
             tmp.unlink(missing_ok=True)
@@ -263,7 +263,7 @@ def _advance_journal(journal: Path, state: str) -> Path:
     assert parsed is not None
     target = _journal_file(journal.parent, parsed[0], state)
     os.replace(journal, target)
-    _fsync_directory(journal.parent)
+    fsync_directory(journal.parent)
     return target
 
 
@@ -358,7 +358,7 @@ def _recover_journal(export_dir: Path, journal: Path, stem: str, state: str) -> 
                     and not path.is_symlink()
                 ):
                     path.unlink(missing_ok=True)
-            _fsync_directory(export_dir)
+            fsync_directory(export_dir)
             # Once the new files are gone a rerun must only restore, never delete again.
             journal = _advance_journal(journal, "swapping")
         for backup, original in pairs:
@@ -375,7 +375,7 @@ def _recover_journal(export_dir: Path, journal: Path, stem: str, state: str) -> 
     for path in entries:
         if path.name.startswith(journal_names) and path.name.endswith(".tmp"):
             path.unlink(missing_ok=True)
-    _fsync_directory(export_dir)
+    fsync_directory(export_dir)
 
 
 def _read_journal(journal: Path) -> dict[str, Any] | None:
