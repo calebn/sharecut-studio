@@ -350,7 +350,6 @@ async def test_a_held_agents_export_writes_no_feed_and_takes_no_number(
     (artifacts / "premix.wav").write_bytes(sample_wav.read_bytes())
     (artifacts / "mastered.wav").write_bytes(sample_wav.read_bytes())
     _edit(project, lambda p: setattr(p.meta, "agent_review", review))
-    # Over an export already there, a held agent's call waits instead (test_held_av_exports.py).
     (episode.export_dir() / f"{sanitize_export_stem(episode.name)}.mp3").unlink()
 
     reply = await _call(project, tool)

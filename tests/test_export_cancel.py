@@ -327,7 +327,6 @@ def test_cli_export_without_ctrl_c_replaces_the_previous_wav(slow_export) -> Non
 async def test_mcp_cancel_mid_encode_stops_the_export_and_keeps_the_previous_one(
     slow_export, mode
 ) -> None:
-    # An assistant the host reviews would wait before replacing the earlier export.
     episode = load_project(slow_export.project)
     episode.meta.agent_review = "off"
     save_project(episode)
