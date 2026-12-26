@@ -911,6 +911,22 @@
       "note": "Edit head and file stamps of the last canonical export; never copied with a workspace."
     },
     {
+      "id": "export-held-audio",
+      "scope": "project",
+      "paths": [
+        "artifacts/export_held_audio.json"
+      ],
+      "owner": "src/podcast_mcp/export/held_audio.py",
+      "role": "derived",
+      "deletable": true,
+      "copied_on_duplicate": false,
+      "copied_on_move": true,
+      "literals": [
+        "export_held_audio.json"
+      ],
+      "note": "Which recording spans each exported audio file holds; a guest downloads a file only when its spans are still shared."
+    },
+    {
       "id": "export-parts",
       "scope": "project",
       "paths": [

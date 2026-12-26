@@ -75,7 +75,12 @@ def source_key(project: EpisodeProject, track_id: str, source_id: str | None) ->
     return short_digest(json.dumps([track_id, path]), 64)
 
 
-def heard_spans(project: EpisodeProject) -> dict[str, list[Span]]:
+def _within_window(clip: Clip, span: Span, window: Span) -> Span:
+    low, high = (clip.source_start + (at - clip.timeline_start) / clip.time_scale for at in window)
+    return max(span[0], low), min(span[1], high)
+
+
+def heard_spans(project: EpisodeProject, window: Span | None = None) -> dict[str, list[Span]]:
     spans: dict[str, list[Span]] = {}
     with batch_scope():
         origin = origin_resolver(project)
@@ -89,11 +94,13 @@ def heard_spans(project: EpisodeProject) -> dict[str, list[Span]]:
             if not clips:
                 if track.media and not track.timeline_empty and track.id not in origins:
                     key = source_key(project, track.id, None)
-                    spans.setdefault(key, []).append((0.0, _WHOLE_RECORDING_SEC))
+                    whole = (0.0, _WHOLE_RECORDING_SEC) if window is None else window
+                    spans.setdefault(key, []).append(whole)
                 continue
             for clip, span in lane_spans(project, clips, mutes, ignored):
                 key = source_key(project, origin(clip), clip.source_id)
-                spans.setdefault(key, []).append(span)
+                heard = span if window is None else _within_window(clip, span, window)
+                spans.setdefault(key, []).append(heard)
     return {key: list(merge_spans(found)) for key, found in spans.items()}
 
 

@@ -75,9 +75,14 @@ describe("useExportedFiles", () => {
     expect(reveal.result.current.files[0]?.href).toBeUndefined();
   });
 
-  it("gives a guest no link for out-of-date audio", async () => {
+  it.each([
+    { current: true, downloadable: false, linked: false },
+    { current: false, downloadable: true, linked: true },
+  ])("links a guest only what the server will serve: %o", async (row) => {
     listed.guest.mockResolvedValue({
-      ...inventory([{ ...ENTRY, current: false }]),
+      ...inventory([
+        { ...ENTRY, current: row.current, downloadable: row.downloadable },
+      ]),
       revision: "first",
     });
     const { result } = renderHook(() =>
@@ -87,7 +92,7 @@ describe("useExportedFiles", () => {
       }),
     );
     await waitFor(() => expect(result.current.load).toBe("ready"));
-    expect(result.current.files[0]?.href).toBeUndefined();
+    expect(result.current.files[0]?.href !== undefined).toBe(row.linked);
   });
 
   it("links the archive with its ticket for a host download and leaves it out for a reveal", async () => {

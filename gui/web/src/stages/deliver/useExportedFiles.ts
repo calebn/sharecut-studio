@@ -7,7 +7,6 @@ import {
   readGuestExportedFiles,
 } from "../../api";
 import type { FileAccess } from "../../services/hostFileAccess";
-import { shareTokenFromKey } from "../../shareMode";
 import { isAbortError } from "../../utils/apiError";
 import type { ExportArchive, ExportedFile } from "./exportedFileModel";
 
@@ -42,17 +41,6 @@ export type ExportedFilesOptions = {
   refreshKey?: string;
   watchGuestPublication?: boolean;
 };
-
-function withheldFromGuest(
-  projectPath: string,
-  file: Pick<ExportedFile, "kind" | "current">,
-): boolean {
-  return (
-    shareTokenFromKey(projectPath) !== null &&
-    file.kind === "audio" &&
-    !file.current
-  );
-}
 
 /**
  * What the export folder holds for one project path or share key, read from the server's
@@ -154,7 +142,7 @@ export function useExportedFiles(
         ({ ticket, ...file }): ExportedFile =>
           access === "download" &&
           projectPath !== null &&
-          !withheldFromGuest(projectPath, file)
+          file.downloadable !== false
             ? {
                 ...file,
                 href: exportedFileHref(projectPath, { id: file.id, ticket }),

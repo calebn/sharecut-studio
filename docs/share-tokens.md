@@ -922,12 +922,21 @@ Editor past the cap gets 429 `rate_limited` and a `Retry-After`. Transcript, cha
 downloads take no slot. Every guest of the link shares that cap, so a Viewer's audio can be
 refused while an Editor's downloads are open.
 
-An Editor downloads audio only when the file can be shown to match the current edit. Otherwise the
-download answers `409 export_out_of_date`, the row is listed as not current and the archive leaves
-it out. An edit, a cut or a mute after the export does that.
-A mastered file with no export record, and a clip whose sidecar does not name the edit it was cut
-from (any clip exported before this was recorded), count as not current. Export again to download
-them. The host's own listing and downloads are unchanged.
+An Editor downloads an audio file only while what it holds is still shared, by the same rule as a
+[published mix](#guest-mix-downloads). Each export that runs from a mix of the
+current edit records in `artifacts/export_held_audio.json` which spans of which recordings the file
+holds. A clip records the spans inside its own window, padding included. A download, and each audio
+member of the archive, is served only when every recorded span is still on the shared timeline and
+its track is not muted. A cut or mute of that audio refuses it, and Undo allows it again. A change
+that leaves the audio alone does not: a rename, a comment, or removing or retiming the social clip
+candidate. A refused download answers `409 export_out_of_date`, the listing sends
+`downloadable: false`, the page offers no link and the archive leaves the file out.
+
+A file has no record when the mix did not match the edit as it was written, when it was exported
+before this was recorded, or when it changed on disk since. Editors are refused those. Export again
+to download them. The `current` flag keeps its own meaning, so a file listed as out of date can
+still download. The archive holds the files that are both current and downloadable. The host's own
+listing and downloads are unchanged.
 
 An Editor's export is the host's export (an Editor can do what the host can on the episode),
 and nothing is suppressed. It masters the project if the master is stale, then writes the

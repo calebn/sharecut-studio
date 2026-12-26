@@ -12,6 +12,7 @@ from podcast_mcp.engines.heard_audio import (
     recording_spans,
 )
 from podcast_mcp.engines.play_audit import premix_path, stem_is_fresh
+from podcast_mcp.export.held_audio import held_audio
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.frozen_view import (
@@ -29,6 +30,7 @@ from podcast_mcp.services.collaboration.share_pause import (
     paused_snapshot_for,
     snapshot_for_share,
 )
+from podcast_mcp.services.document import ListedFiles, ServedFile
 from podcast_mcp.services.media import review_guest_audio_path
 from podcast_mcp.util.bounded_cache import BoundedCache
 from podcast_mcp.util.coded_error import CodedValueError
@@ -74,9 +76,25 @@ def review_mix_is_shareable(row: Mapping[str, Any], ws: Any, version_id: str) ->
         )
     if published is None or "heard" not in published:
         return False
-    paused = paused_snapshot_for(row, ws)
-    shared = heard_spans(ws.project) if paused is None else paused.get("heard")
+    shared = shared_heard(row, ws)
     return shared is not None and heard_within(published["heard"], shared)
+
+
+def shared_heard(row: Mapping[str, Any], ws: Any) -> Mapping[str, Any] | None:
+    paused = paused_snapshot_for(row, ws)
+    return heard_spans(ws.project) if paused is None else paused.get("heard")
+
+
+def shared_export_files(row: Mapping[str, Any], ws: Any, listed: ListedFiles) -> ListedFiles:
+    shared = shared_heard(row, ws)
+
+    def servable(found: ServedFile) -> bool:
+        if found.kind != "audio":
+            return True
+        held = held_audio(ws.project, found.id, (found.size, found.mtime_ns))
+        return held is not None and shared is not None and heard_within(held, shared)
+
+    return [(entry, found) for entry, found in listed if servable(found)]
 
 
 def shared_review_audio_path(row: Mapping[str, Any], ws: Any, version_id: str) -> Path:

@@ -216,12 +216,20 @@ PipelineCancelScope = Annotated[
 ]
 ExportStartActor = Annotated[GuestActor, Depends(guest_actor_route("export_start"))]
 ExportStatusWorkspace = Annotated[ProjectWorkspace, Depends(guest_route("export_status"))]
-ExportFilesWorkspace = Annotated[ProjectWorkspace, Depends(guest_route("export_files"))]
-ExportFileWorkspace = Annotated[ProjectWorkspace, Depends(guest_route("export_file"))]
-ExportArchiveWorkspace = Annotated[ProjectWorkspace, Depends(guest_route("export_archive"))]
-ExportFileHeadWorkspace = Annotated[ProjectWorkspace, Depends(guest_route("export_file_head"))]
-ExportArchiveHeadWorkspace = Annotated[
-    ProjectWorkspace, Depends(guest_route("export_archive_head"))
+ExportFilesScope = Annotated[
+    tuple[dict[str, Any], ProjectWorkspace], Depends(guest_scope_route("export_files"))
+]
+ExportFileScope = Annotated[
+    tuple[dict[str, Any], ProjectWorkspace], Depends(guest_scope_route("export_file"))
+]
+ExportArchiveScope = Annotated[
+    tuple[dict[str, Any], ProjectWorkspace], Depends(guest_scope_route("export_archive"))
+]
+ExportFileHeadScope = Annotated[
+    tuple[dict[str, Any], ProjectWorkspace], Depends(guest_scope_route("export_file_head"))
+]
+ExportArchiveHeadScope = Annotated[
+    tuple[dict[str, Any], ProjectWorkspace], Depends(guest_scope_route("export_archive_head"))
 ]
 ExportJobScope = Annotated[
     GuestJobScope, Depends(guest_job_route("export_job_status", GUEST_EXPORT_KINDS))
@@ -413,58 +421,67 @@ def get_daw_export_status(request: Request, ws: ExportStatusWorkspace) -> GuestJ
 def get_daw_export_files(
     request: Request,
     token: str,
-    ws: ExportFilesWorkspace,
+    scope: ExportFilesScope,
     after: Annotated[str | None, Query(max_length=64)] = None,
 ) -> dict[str, Any]:
     """List exports, whether one is running and whether this link may start one, or only a revision."""
+    row, ws = scope
     with guest_boundary(log, "review export files"):
         exporting = request.app.state.jobs.export_running(ws)
         guest_render = guest_render_enabled()
         flags = {"exporting": exporting, "guest_render": guest_render}
         if after is None:
-            return {**list_exported_files(ws), **flags}
+            return {**list_exported_files(ws, guest_row=row), **flags}
         stamp = ExportFilesService(ws).publication_stamp()
         revision = hashlib.sha256(
             repr((token, ws.path, stamp, exporting, guest_render)).encode()
         ).hexdigest()
         if after == revision:
             return {"revision": revision}
-        return {"revision": revision, **list_exported_files(ws), **flags}
+        return {"revision": revision, **list_exported_files(ws, guest_row=row), **flags}
 
 
 @router.get("/api/review/{token}/daw/export/files/{file_id:path}")
 def get_daw_export_file(
-    request: Request, token: str, file_id: str, ws: ExportFileWorkspace
+    request: Request, token: str, file_id: str, scope: ExportFileScope
 ) -> Response:
     """An attachment for one listed file; the id is checked against the listing, never joined."""
+    row, ws = scope
     with guest_boundary(log, "review export file"):
-        return download_exported_file(request, ws, file_id, acquire_slot=lambda: audio_slot(token))
+        return download_exported_file(
+            request, ws, file_id, acquire_slot=lambda: audio_slot(token), guest_row=row
+        )
 
 
 @router.get("/api/review/{token}/daw/export/archive")
-def get_daw_export_archive(request: Request, token: str, ws: ExportArchiveWorkspace) -> Response:
+def get_daw_export_archive(request: Request, token: str, scope: ExportArchiveScope) -> Response:
+    row, ws = scope
     with guest_boundary(log, "review export archive"):
         return download_export_archive(
-            request, ws, acquire_slot=lambda: audio_slot(token), guest=True
+            request, ws, acquire_slot=lambda: audio_slot(token), guest_row=row
         )
 
 
 @router.head("/api/review/{token}/daw/export/files/{file_id:path}")
 def head_daw_export_file(
-    request: Request, token: str, file_id: str, ws: ExportFileHeadWorkspace
+    request: Request, token: str, file_id: str, scope: ExportFileHeadScope
 ) -> Response:
     """Headers only for one listed file; the helper takes no stream slot for a HEAD."""
+    row, ws = scope
     with guest_boundary(log, "review export file head"):
-        return download_exported_file(request, ws, file_id, acquire_slot=lambda: audio_slot(token))
+        return download_exported_file(
+            request, ws, file_id, acquire_slot=lambda: audio_slot(token), guest_row=row
+        )
 
 
 @router.head("/api/review/{token}/daw/export/archive")
 def head_daw_export_archive(
-    request: Request, token: str, ws: ExportArchiveHeadWorkspace
+    request: Request, token: str, scope: ExportArchiveHeadScope
 ) -> Response:
+    row, ws = scope
     with guest_boundary(log, "review export archive head"):
         return download_export_archive(
-            request, ws, acquire_slot=lambda: audio_slot(token), guest=True
+            request, ws, acquire_slot=lambda: audio_slot(token), guest_row=row
         )
 
 

@@ -492,6 +492,7 @@ class GuestExportedFileRowResponse(BaseModel):
     label: str
     bytes: int
     current: bool
+    downloadable: bool
     format: str | None = None
 
 
