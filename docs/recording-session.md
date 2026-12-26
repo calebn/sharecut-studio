@@ -2719,10 +2719,10 @@ The browser treats a 4403 close or explicit removed-participant error as termina
 and keeps that identity on reload; it does not automatically join as a new
 participant. An expired or otherwise invalid lease can rejoin with a fresh
 identity, unless the token's invite is closed (below). A page that hears of a removal stops
-local microphone capture and, after capture settles, sends the audio recorded before the
-removal; the full-quality recording stays on the device
-([Removed guests](#removed-guests-6521)). The removal confirmation says that audio can
-still arrive. A 4403 close alone does not say who was removed (End room sends it too), so the
+local microphone capture and, after capture settles, sends the audio and camera video
+recorded before the removal; the full-quality recording stays on the device
+([Removed guests](#removed-guests-6521)). The removal confirmation says that what they
+recorded can still arrive. A 4403 close alone does not say who was removed (End room sends it too), so the
 ended page treats the guest as removed only after a `participant_removed` error or a status
 reply that grants the send. Until then it shows the recovery-link notice.
 Join validates saved leases under the same room authority as removal, so a
