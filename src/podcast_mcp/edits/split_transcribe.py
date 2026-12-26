@@ -68,7 +68,11 @@ def lane_transcripts(
         for job in lanes[transcript.key]:
             # The silence flags were read for the whole file; the next check reads the lane's.
             own = transcript.model_copy(
-                update={"track_id": job.track_id, "silence_filter_fingerprint": None}
+                update={
+                    "track_id": job.track_id,
+                    "silence_filter_fingerprint": None,
+                    "archived_words": [],
+                }
             )
             words = zip(transcript.words, owners, strict=True)
             set_words(own, [w.model_copy(deep=True) for w, lane in words if lane == job.track_id])

@@ -106,6 +106,7 @@ from podcast_mcp.engines.transcript_sync import (
     apply_batch_transcript_removes,
     apply_source_transcript_removes,
     timeline_removes_by_transcript,
+    words_come_back,
     words_follow_clips,
 )
 from podcast_mcp.models import (
@@ -1212,20 +1213,19 @@ def move_clips(
         if clip is None:
             raise CodedValueError(f"unknown clip_id: {cid!r}", code="clip_not_found")
         before[cid] = (clip.track_id, clip.timeline_start, clip.timeline_end)
-    moved = move_clips_bounds(project, clips)
+    joined = {str(c["track_id"]) for c in clips if c["track_id"] != before[str(c["clip_id"])][0]}
+    with words_come_back(project, joined):
+        moved = move_clips_bounds(project, clips)
     sync_comment_anchors(project)
     track_ids = sorted({c.track_id for c in moved} | {t for t, _, _ in before.values()})
-    tl_lo = min(c.timeline_start for c in moved)
-    tl_hi = max(c.timeline_end for c in moved)
-    for _tid, old_start, old_end in before.values():
-        tl_lo = min(tl_lo, old_start)
-        tl_hi = max(tl_hi, old_end)
+    spans = [(c.timeline_start, c.timeline_end) for c in moved]
+    spans += [old[1:] for old in before.values()]
     archive_timeline_op(
         project,
         operation="move_clips",
         track_ids=track_ids,
-        timeline_start=tl_lo,
-        timeline_end=tl_hi,
+        timeline_start=min(start for start, _ in spans),
+        timeline_end=max(end for _, end in spans),
         params={
             "clips": [
                 {

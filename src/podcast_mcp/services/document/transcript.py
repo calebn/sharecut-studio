@@ -226,7 +226,7 @@ class TranscriptService(WorkspaceService):
         return track_is_transcribed(self.ws.project, track_id)
 
     def transcribe(self, track_id: str | None = None) -> list[str]:
-        from podcast_mcp.edits.word_spans import trim_project_word_spans
+        from podcast_mcp.edits.word_spans import settle_new_words
         from podcast_mcp.services.pipeline import asr_options_for, run_defaults_for
 
         # Same transcribe.* settings as pipeline_run (staged working set, else defaults).
@@ -256,7 +256,7 @@ class TranscriptService(WorkspaceService):
                 language=self._engine.options.language,
             )
             # Word times are final here, as at the end of the transcribe_tracks step.
-            trim_project_word_spans(p, defaults)
+            settle_new_words(p, transcripts, defaults)
             return list(dict.fromkeys(t.track_id for t in transcripts))
 
         return self.ws.mutate("before transcribe", "after transcribe", mutate)

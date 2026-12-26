@@ -31,6 +31,7 @@ from podcast_mcp.edits.transcript_timing import WordTimingTarget
 from podcast_mcp.engines import off_record
 from podcast_mcp.engines.off_record import heard_transcript
 from podcast_mcp.engines.session_timeline import SessionTimeline
+from podcast_mcp.engines.transcript_sync import archive_unplayed_words
 from podcast_mcp.engines.utterance_runs import combined_transcript_rows, merge_project_transcripts
 from podcast_mcp.export.transcript import render_transcript_formats
 from podcast_mcp.gui.mapper import (
@@ -172,6 +173,12 @@ SURFACES = {
 
 @pytest.mark.parametrize("surface", SURFACES)
 def test_paused_words_stay_out(ws, surface):
+    assert SECRET not in json.dumps(SURFACES[surface](ws), default=str)
+
+
+@pytest.mark.parametrize("surface", SURFACES)
+def test_paused_words_stay_out_after_a_new_transcription(ws, surface):
+    archive_unplayed_words(ws.project, {t.key for t in ws.project.transcripts})
     assert SECRET not in json.dumps(SURFACES[surface](ws), default=str)
 
 
