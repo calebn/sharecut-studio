@@ -1589,7 +1589,8 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   first when the edit changed. It repeats that when an edit is saved meanwhile, and
   stops with `project_changed` after three tries, so sound and picture are always the
   same edit. A saved social clip that such an edit moved or shortened is exported where it is
-  now, also after a wait for files from a bucket. A typed range is only seconds, so when other
+  now, also after a wait for files from a bucket, and every check judges it there. The checks run
+  again after the mix. A typed range is only seconds, so when other
   sound plays there now the export stops with `project_changed` (`_video_clip_range.py`).
   Readiness blocks when no track is audible. The render holds its own link
   to that master (`.master-*.wav` in the chunk cache folder, a copy where links aren't

@@ -554,16 +554,22 @@ class VideoRenderService:
             )
 
         plan(opts.master_audio_path, (start_sec, end_sec))
-        ws_root = ws.path.parent.expanduser().resolve()
-        resolve_camera_sources(ws, ws_root, (start_sec, end_sec), to_fetch=True)
-        refusal = sync_refusal(ws.project, unsynced_cameras_in(ws.project, start_sec, end_sec))
-        if refusal is not None:
-            raise _err(refusal)
-        if black_parts(ws.project, start_sec, end_sec) == [(start_sec, end_sec)]:
-            raise _err("No synced camera recorded this part of the episode.", "missing_media")
-        _refuse_undrawn_clip_text(ws, self._probe(), opts, (start_sec, end_sec))
+        self._refuse_clip_picture(ws, opts, (start_sec, end_sec))
         check_master(ws, opts.master_audio_path, required=opts.require_master_audio)
         return _ClipRender(opts, plan)
+
+    def _refuse_clip_picture(
+        self, ws: ProjectWorkspace, opts: SocialClipRenderOptions, span: tuple[float, float]
+    ) -> None:
+        """Refuse a range whose picture or text can't be made in the edit that ``ws`` has now."""
+        ws_root = ws.path.parent.expanduser().resolve()
+        resolve_camera_sources(ws, ws_root, span, to_fetch=True)
+        refusal = sync_refusal(ws.project, unsynced_cameras_in(ws.project, *span))
+        if refusal is not None:
+            raise _err(refusal)
+        if black_parts(ws.project, *span) == [span]:
+            raise _err("No synced camera recorded this part of the episode.", "missing_media")
+        _refuse_undrawn_clip_text(ws, self._probe(), opts, span)
 
     def render_project_social_clip(
         self,
@@ -579,10 +585,12 @@ class VideoRenderService:
     ) -> SocialClipRenderResult:
         """Render a social clip MP4 (with optional burned-in ASS captions) and JSON sidecar.
 
-        ``asked`` is the range in the edit it was asked for in, by default the one ``ws`` has.
+        ``asked`` is the range in the edit it was asked for in, by default the one ``ws`` has. It
+        is rendered, and refused, where it is in the edit that ``ws`` has by then.
         """
-        if asked is None and isinstance(ws, ProjectWorkspace):
-            asked = AskedRange.of(ws.project, clip_id, start_sec, end_sec)
+        if isinstance(ws, ProjectWorkspace):
+            asked = asked or AskedRange.of(ws.project, clip_id, start_sec, end_sec)
+            start_sec, end_sec = asked.now(ws.project)
         choice = self.check_project_social_clip(ws, clip_id, start_sec, end_sec, options)
         opts = choice.opts
         cancel_cb = cancel_check if cancel_check is not None else current_cancel_check()
@@ -601,8 +609,8 @@ class VideoRenderService:
         ):
             # Mixing adopts an edit saved meanwhile: find the clip in it, and check that one too.
             span = asked.now(ws.project) if asked else (start_sec, end_sec)
-            _refuse_undrawn_clip_text(ws, self._probe(), opts, span)
             clip = (opts, choice.plan(master_audio, span))
+            self._refuse_clip_picture(ws, opts, span)
             return self._render_clip(ws, clip, master_audio, progress, cancel_cb)
 
     def _render_clip(
