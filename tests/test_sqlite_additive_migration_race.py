@@ -1,4 +1,7 @@
-"""Two openers of one database must not both add the same column (#6828)."""
+"""Additive column upgrades: two openers must not both add one column (#6828).
+
+An opener of an already-upgraded store takes no write lock.
+"""
 
 from __future__ import annotations
 
@@ -126,3 +129,25 @@ def test_store_upgrade_survives_a_second_opener(
     open_store(db).close()
 
     assert attempts
+
+
+@pytest.mark.parametrize(
+    "open_store",
+    [
+        SqliteShareRegistry,
+        RecordUploadStore,
+        RecordLiveCommentStore,
+        VideoSegmentStore,
+        ReviewApprovalStore,
+    ],
+)
+def test_opening_an_upgraded_store_does_not_wait_for_a_writer(
+    tmp_path: Path, open_store: Callable[[Path], _Store]
+) -> None:
+    db = tmp_path / "store.db"
+    open_store(db).close()
+
+    with closing(sqlite3.connect(db, isolation_level=None)) as writer:
+        writer.execute("BEGIN IMMEDIATE")
+
+        open_store(db).close()
