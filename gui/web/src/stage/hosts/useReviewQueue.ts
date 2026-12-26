@@ -164,7 +164,7 @@ export function useReviewQueue(guestShare = false) {
   const comments = useReviewComments(guest);
   const side = useDawStore((s) => auditionSideOf(s.auditionMode));
   const debleed = useDebleedJob();
-  const pipelineRun = useDawStore((s) => s.pipelineJob);
+  const itemRuns = useDawStore((s) => s.itemRuns);
   const attention = useReviewAttention(projectPath);
   const head = project?.history.head_id ?? null;
   const status = useHostTranscriptCheck(
@@ -307,7 +307,7 @@ export function useReviewQueue(guestShare = false) {
         };
       return withFailedRun(
         withDebleed(withHeld({ item, content }, held.get(item.id)), debleed),
-        pipelineRun,
+        itemRuns.get(editIdOf(found.id) ?? ""),
       );
     });
     const check = status && checkEntryOf(status, activeWordCount, utterances);
@@ -350,7 +350,7 @@ export function useReviewQueue(guestShare = false) {
     pending,
     held,
     debleed,
-    pipelineRun,
+    itemRuns,
     status,
     utterances,
     activeWordCount,

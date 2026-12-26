@@ -61,3 +61,13 @@ it.each([
 ])("%s", (message, shown) => {
   expect(plainError(message)).toBe(shown);
 });
+
+it("keeps the cause of a sentence that also names its machine code", () => {
+  expect(
+    plainError(
+      "Could not fetch from your bucket: the copy is gone from the bucket (missing_remote). Try again.",
+    ),
+  ).toBe(
+    "Could not fetch from your bucket: the copy is gone from the bucket. Try again.",
+  );
+});
