@@ -168,7 +168,6 @@ describe("useVideoKeeperCapture", () => {
         cameraGranted: true,
         cameraId: "cam-k3",
         takeIndex: 1,
-        bucketConfigured: false,
         adapter: makeAdapter({
           probeWorkerMediaStreamTrackProcessor: async () => false,
           wakeLock: { request: wakeRequest },

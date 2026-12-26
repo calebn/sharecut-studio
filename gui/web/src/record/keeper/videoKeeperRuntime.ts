@@ -1,18 +1,11 @@
 /**
- * Injectable browser video keeper runtime controller (`VID-13` Slice 3, `#6040`;
- * `VID-14` direct path, `#6041`).
+ * Injectable browser video keeper runtime controller (`VID-13` Slice 3, `#6040`).
  *
  * Composes the pure keeper modules behind one controller. Every effect (clock,
- * probe, writer, wake lock, storage persist, digest, pacer, peer connection)
- * arrives through `deps`; this file touches no browser global.
+ * probe, writer, wake lock, storage persist, digest, pacer) arrives through
+ * `deps`; this file touches no browser global.
  */
 
-import {
-  checkPeerDirectChannel,
-  type DataChannelLike,
-  type PeerConnectionLike,
-  sendGuardedDirectBytes,
-} from "./directChannelGuard";
 import { concatBytes } from "./fmp4";
 import * as Ladder from "./pressureLadder";
 import * as Capabilities from "./videoCapabilities";
@@ -20,7 +13,6 @@ import * as Journal from "./videoKeeperJournal";
 import type { SegmentRotationReason } from "./videoSegmentPolicy";
 import type { UploadTaskHandle, VideoUploadPacer } from "./videoUploadPacer";
 
-export const TURN_DECISION_ID = "D-video-keepers-never-transit-turn";
 const SHA256_HEX = /^[0-9a-f]{64}$/;
 const noop = () => undefined;
 const MAX_INT = Number.MAX_SAFE_INTEGER;
@@ -63,9 +55,7 @@ export type SealedSegmentDescriptor = Journal.SealedSegmentRecord & {
 
 export type KeeperNotice = {
   readonly code: string;
-  readonly audience: "guest" | "host";
   readonly message: string;
-  readonly decision?: string;
 };
 
 export type OpenedSegment = {
@@ -79,7 +69,6 @@ export type VideoKeeperRuntimeDeps = {
   readonly takeIndex: number;
   readonly initialSegmentIndex?: number;
   readonly initialTotalDurableBytes?: number;
-  readonly bucketConfigured: boolean;
   readonly rungInput: Omit<Capabilities.InitialRungInput, "capabilities">;
   readonly probeCapabilities: () => Promise<VideoKeeperProbe>;
   readonly nowMs: () => number;
@@ -94,8 +83,6 @@ export type VideoKeeperRuntimeDeps = {
   readonly requestStoragePersist: () => Promise<boolean>;
   readonly pacer: VideoUploadPacer;
   readonly rotateSec?: number;
-  readonly peer?: PeerConnectionLike;
-  readonly channel?: DataChannelLike;
   readonly onSegmentOpened?: (segment: OpenedSegment) => void;
   readonly onSegmentSealed?: (segment: SealedSegmentDescriptor) => void;
   readonly onStopped?: (bytesUnsealed: boolean) => void;
@@ -163,9 +150,6 @@ function parseDeps(raw: unknown): VideoKeeperRuntimeDeps {
       true,
     );
   }
-  if (typeof raw.bucketConfigured !== "boolean") {
-    fail("bucketConfigured must be boolean");
-  }
   if (
     !isRecord(raw.rungInput) ||
     !isRecord(raw.pacer) ||
@@ -215,13 +199,8 @@ class VideoKeeperRuntimeImpl {
     return run;
   }
 
-  private notify(
-    code: string,
-    audience: KeeperNotice["audience"],
-    message: string,
-    decision?: string,
-  ): void {
-    const notice = { code, audience, message, decision };
+  private notify(code: string, message: string): void {
+    const notice = { code, message };
     this.notices = [...this.notices, notice];
     this.deps.onNotice?.(notice);
   }
@@ -275,14 +254,14 @@ class VideoKeeperRuntimeImpl {
     if (caps.tier === "K4" || rung === "audio-only") {
       this.videoStopped = true;
       const message = caps.k4Message ?? "Only audio is recording.";
-      this.notify("audio_only_fallback", "guest", message);
+      this.notify("audio_only_fallback", message);
       return this.status();
     }
     try {
       this.wake = await this.deps.requestWakeLock();
     } catch {
       const message = "Keep this screen awake while recording video.";
-      this.notify("wake_lock_unavailable", "guest", message);
+      this.notify("wake_lock_unavailable", message);
     }
     try {
       await this.openFirstSegment(caps, rung as Journal.ActiveVideoRungId);
@@ -318,7 +297,7 @@ class VideoKeeperRuntimeImpl {
     if (caps.badge) {
       const message =
         "Reduced recovery: a crash could lose about the last 10 seconds.";
-      this.notify("reduced_recovery", "guest", message);
+      this.notify("reduced_recovery", message);
     }
   }
 
@@ -487,11 +466,7 @@ class VideoKeeperRuntimeImpl {
         if (stopVideo || sealed) {
           this.ladder = step.state;
           const code = stopVideo ? "video_stopped" : "rung_step_down";
-          this.notify(
-            code,
-            "guest",
-            step.visibleNotice ?? "Video was lowered.",
-          );
+          this.notify(code, step.visibleNotice ?? "Video was lowered.");
         }
       }
       return this.status();
@@ -565,41 +540,6 @@ class VideoKeeperRuntimeImpl {
       byteLength,
       run,
     });
-  }
-
-  async sendSealedSegmentDirect(index: number) {
-    const done = this.sealedOrThrow(index);
-    const held = (reason: string, bytesSent = 0) => ({
-      sent: false,
-      bytesSent,
-      reason,
-    });
-    const { peer, channel, writer } = this.deps;
-    if (this.deps.bucketConfigured) return held("bucket_configured");
-    if (!peer || !channel) return held("no_peer");
-    // Gate every byte: a relayed pair means nothing is read or sent.
-    if (!(await checkPeerDirectChannel(peer)).allowed) {
-      this.refuseDirect();
-      return held("guard_refused");
-    }
-    const bytes = await writer.read(index, 0, done.durableLenBytes);
-    const result = await sendGuardedDirectBytes({ channel, peer, bytes });
-    if (result.ok)
-      return { sent: true, bytesSent: result.bytesSent, reason: "sent" };
-    if (result.reason === "guard_refused") this.refuseDirect();
-    return held(result.reason, result.bytesSent);
-  }
-
-  private refuseDirect(): void {
-    const code = "direct_path_refused";
-    const guest =
-      this.deps.writer.durable === false
-        ? "Keep this page open. Your video is not saved on this device, and it uploads once a direct connection to the host is available."
-        : "Your video is safe on this device. It uploads once a direct connection to the host is available.";
-    const host =
-      "A guest's video is held on their device because their connection goes through a relay. It uploads when a direct connection or a storage bucket is available.";
-    this.notify(code, "guest", guest, TURN_DECISION_ID);
-    this.notify(code, "host", host, TURN_DECISION_ID);
   }
 
   recoverAfterCrash(

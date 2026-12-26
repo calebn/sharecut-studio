@@ -372,7 +372,6 @@ describe("RecordLiveVideoPanel", () => {
             notices: [
               {
                 code: "k3_reduced_recovery",
-                audience: "guest",
                 message: "Browser video recovery is reduced to ~4s segments.",
               },
             ],
