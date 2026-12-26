@@ -15,7 +15,7 @@ from podcast_mcp.edits.interval_remap import (
     remap_interval_for_cut,
     start_after_insert,
 )
-from podcast_mcp.edits.timeline_moves import CutOut, Opened, TimelineMove
+from podcast_mcp.edits.timeline_moves import CutOut, Moved, Opened, TimelineMove
 
 _EPS = 1e-9
 # Moves nearer than this to a stretch are looked at one by one.
@@ -131,6 +131,10 @@ def _zones(move: TimelineMove) -> list[_Zone]:
     if isinstance(move, Opened):
         first = move.at + min(move.duration, 0.0)
         return [_Zone(first, move.at, [opened(move.at, move.duration)], [move.duration])]
+    if isinstance(move, Moved):
+        length = move.end - move.start
+        first, last = min(move.start, move.insert_at), max(move.end, move.insert_at + length)
+        return [_Zone(first, last, [carried(move.start, move.end, move.insert_at)], [0.0])]
     longer = move.new_length - (move.end - move.start)
     swap = replaced(move.start, move.end, move.new_length)
     return [_Zone(move.start, move.end, [swap], [longer])]

@@ -113,6 +113,8 @@ class EpisodeProject(BaseModel):
     _workspace_incarnation: WorkspaceRef | None = PrivateAttr(default=None)
     # What an edit moved so far, while one is watched (edits/timeline_moves.py). Never saved.
     _timeline_moves: tuple[Any, ...] | None = PrivateAttr(default=None)
+    # What moved since the last step in History, which keeps it; None when that isn't known.
+    _step_moves: tuple[Any, ...] | None = PrivateAttr(default=())
 
     version: str = SUPPORTED_PROJECT_VERSION
     meta: ProjectMeta

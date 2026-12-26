@@ -7,6 +7,14 @@ from dataclasses import dataclass
 from typing import TypeVar
 
 from podcast_mcp.edits import interval_remap
+from podcast_mcp.edits.timeline_moves import (
+    CutOut,
+    Moved,
+    Opened,
+    Swapped,
+    TimelineMove,
+    note_moves,
+)
 from podcast_mcp.models import EpisodeProject, Overlay, Program, Shot
 
 _EPS = 1e-9
@@ -95,59 +103,46 @@ def remap_program_for_replace(
     return _apply(program, place)
 
 
-def _stored(project: EpisodeProject) -> Program | None:
+def moved_program(program: Program, move: TimelineMove) -> Program:
+    """*program* after one move of the timeline: every edit takes shots and overlays along here."""
+    if isinstance(move, CutOut):
+        for cut_start, cut_end in sorted(move.spans, key=lambda r: r[0], reverse=True):
+            program = remap_program_for_cut(program, cut_start, cut_end).program
+        return program
+    if isinstance(move, Opened):
+        return shift_program_for_insert(program, move.at, move.duration).program
+    if isinstance(move, Swapped):
+        return remap_program_for_replace(program, move.start, move.end, move.new_length).program
+    return _with_part_moved(program, move)
+
+
+def move_project_program(project: EpisodeProject, move: TimelineMove) -> None:
+    """Note *move* on the project, and take its shots and overlays along."""
+    note_moves(project, move)
     program = project.timeline.program
-    return program if program.shots or program.overlays else None
+    if program.shots or program.overlays:
+        project.timeline.program = moved_program(program, move)
 
 
-def remap_project_program_for_cuts(
-    project: EpisodeProject, cuts: list[tuple[float, float]]
-) -> None:
-    program = _stored(project)
-    if program is None:
-        return
-    for cut_start, cut_end in sorted(cuts, key=lambda r: r[0], reverse=True):
-        program = remap_program_for_cut(program, cut_start, cut_end).program
-    project.timeline.program = program
-
-
-def shift_project_program_for_insert(project: EpisodeProject, at: float, duration: float) -> None:
-    program = _stored(project)
-    if program is not None:
-        project.timeline.program = shift_program_for_insert(program, at, duration).program
-
-
-def remap_project_program_for_replace(
-    project: EpisodeProject, from_sec: float, to_sec: float, new_length: float
-) -> None:
-    program = _stored(project)
-    if program is not None:
-        project.timeline.program = remap_program_for_replace(
-            program, from_sec, to_sec, new_length
-        ).program
-
-
-def take_overlays_within(project: EpisodeProject, start: float, end: float) -> list[Overlay]:
-    """Take out the overlays that lie in ``[start, end)``, give or take a frame, before a move."""
-    program = project.timeline.program
+def _overlays_within(program: Program, start: float, end: float) -> tuple[Program, list[Overlay]]:
+    """*program* without the overlays in ``[start, end)``, give or take a frame, and those."""
     inside = [
         o
         for o in program.overlays
         if start - _FRAME <= o.start and o.end <= end + _FRAME and o.start < end and start < o.end
     ]
-    if inside:
-        rest = [o for o in program.overlays if o not in inside]
-        project.timeline.program = program.model_copy(update={"overlays": rest})
-    return [
+    if not inside:
+        return program, []
+    rest = [o for o in program.overlays if o not in inside]
+    return program.model_copy(update={"overlays": rest}), [
         o.model_copy(update={"start": max(start, o.start), "end": min(end, o.end)}) for o in inside
     ]
 
 
-def put_overlays_back(project: EpisodeProject, taken: list[Overlay], offset: float) -> None:
-    """Add what :func:`take_overlays_within` took, ``offset`` later."""
+def _with_overlays(program: Program, taken: list[Overlay], offset: float) -> Program:
+    """*program* with what :func:`_overlays_within` took, ``offset`` later."""
     if not taken:
-        return
-    program = project.timeline.program
+        return program
     there = program.overlays
     moved = [
         o.model_copy(update={"start": max(0.0, o.start + offset), "end": o.end + offset})
@@ -164,7 +159,7 @@ def put_overlays_back(project: EpisodeProject, taken: list[Overlay], offset: flo
         up += 1
     overlays = [*there, *(m.model_copy(update={"z": m.z + up}) for m in moved)]
     overlays.sort(key=lambda o: (o.z, o.start, o.end, o.id))
-    project.timeline.program = program.model_copy(update={"overlays": overlays})
+    return program.model_copy(update={"overlays": overlays})
 
 
 def new_shot_ids(shots: Sequence[Shot]) -> Iterator[str]:
@@ -179,7 +174,7 @@ def new_shot_ids(shots: Sequence[Shot]) -> Iterator[str]:
 
 
 @dataclass(frozen=True)
-class TakenShots:
+class _TakenShots:
     """The camera shots of a part of the timeline, before it moves."""
 
     start: float
@@ -190,15 +185,14 @@ class TakenShots:
     tails: set[str]
 
 
-def take_shots_within(project: EpisodeProject, start: float, end: float) -> TakenShots:
+def _shots_within(program: Program, start: float, end: float) -> _TakenShots:
     """The camera shots of ``[start, end)``, cut off at its ends, before a move.
 
     What a shot has outside stays under its own id, so a part of it gets a new one. The cut of
     the move takes the originals out.
     """
-    program = project.timeline.program
     ids = new_shot_ids(program.shots)
-    taken = TakenShots(start, end, [], set(), set())
+    taken = _TakenShots(start, end, [], set(), set())
     for shot in program.shots:
         first, last = max(start, shot.start), min(end, shot.end)
         if last <= first + _EPS:
@@ -217,7 +211,7 @@ def take_shots_within(project: EpisodeProject, start: float, end: float) -> Take
     return taken
 
 
-def _open(shots: list[Shot], start: float, end: float, moved: TakenShots) -> list[Shot]:
+def _open(shots: list[Shot], start: float, end: float, moved: _TakenShots) -> list[Shot]:
     """*shots* with nothing in ``[start, end)``; one across it becomes two."""
     ids = new_shot_ids([*shots, *moved.shots])
     out = []
@@ -261,11 +255,10 @@ def _without_slivers(shots: list[Shot], heads: set[str], tails: set[str]) -> lis
     return out
 
 
-def put_shots_back(project: EpisodeProject, taken: TakenShots, offset: float) -> None:
-    """Add what :func:`take_shots_within` took, ``offset`` later, in place of what is there."""
-    program = project.timeline.program
+def _with_shots(program: Program, taken: _TakenShots, offset: float) -> Program:
+    """*program* with what :func:`_shots_within` took, ``offset`` later, in place of what is there."""
     if not program.shots and not taken.shots:
-        return
+        return program
     moved = [
         s.model_copy(update={"start": max(0.0, s.start + offset), "end": s.end + offset})
         for s in taken.shots
@@ -273,4 +266,13 @@ def put_shots_back(project: EpisodeProject, taken: TakenShots, offset: float) ->
     there = _open(program.shots, max(0.0, taken.start + offset), taken.end + offset, taken)
     shots = sorted([*there, *moved], key=lambda s: (s.start, s.end))
     shots = _without_slivers(shots, taken.heads, taken.tails)
-    project.timeline.program = program.model_copy(update={"shots": shots})
+    return program.model_copy(update={"shots": shots})
+
+
+def _with_part_moved(program: Program, move: Moved) -> Program:
+    offset = move.insert_at - move.start
+    program, overlays = _overlays_within(program, move.start, move.end)
+    shots = _shots_within(program, move.start, move.end)
+    program = remap_program_for_cut(program, move.start, move.end).program
+    program = shift_program_for_insert(program, move.insert_at, move.end - move.start).program
+    return _with_shots(_with_overlays(program, overlays, offset), shots, offset)

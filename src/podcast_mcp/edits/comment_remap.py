@@ -22,9 +22,10 @@ from podcast_mcp.edits.ripple import TrimPlan
 from podcast_mcp.edits.timeline_follow import follow_cuts, follow_move, follow_opened_time
 from podcast_mcp.edits.timeline_moves import (
     CutOut,
+    Moved,
     Opened,
     Swapped,
-    note_moves,
+    TimelineMove,
 )
 from podcast_mcp.models import ChapterMarker, EditMode, EpisodeProject, TimelineComment
 from podcast_mcp.models.editorial import RangeInterval
@@ -111,6 +112,12 @@ def remap_chapters_for_cut(
     ]
 
 
+def _move_program(project: EpisodeProject, move: TimelineMove) -> None:
+    from podcast_mcp.edits.program_remap import move_project_program
+
+    move_project_program(project, move)
+
+
 def _named(track_ids: Collection[str] | None) -> tuple[str, ...] | None:
     return None if track_ids is None else tuple(track_ids)
 
@@ -134,10 +141,18 @@ def remap_review_anchors_for_cuts(
         if sync:
             sync_comment_anchors(project)
         return
-    from podcast_mcp.edits.program_remap import remap_project_program_for_cuts
+    _move_program(project, CutOut(tuple(cuts), collapse, _named(track_ids)))
+    _cut_anchors(project, cuts, collapse, track_ids)
+    if sync:
+        sync_comment_anchors(project)
 
-    note_moves(project, CutOut(tuple(cuts), collapse, _named(track_ids)))
-    remap_project_program_for_cuts(project, cuts)
+
+def _cut_anchors(
+    project: EpisodeProject,
+    cuts: list[tuple[float, float]],
+    collapse: bool = True,
+    track_ids: Collection[str] | None = (),
+) -> None:
     comments = list(project.review.comments)
     chapters = list(project.editorial.chapters)
     for cut_start, cut_end in sorted(cuts, key=lambda r: r[0], reverse=True):
@@ -146,8 +161,6 @@ def remap_review_anchors_for_cuts(
     project.review.comments = comments
     project.editorial.chapters = chapters
     follow_cuts(project, cuts, track_ids)
-    if sync:
-        sync_comment_anchors(project)
 
 
 def _shifted_range(
@@ -180,10 +193,18 @@ def shift_review_anchors_for_insert(
     ``sync=False`` leaves the last step to a caller that has more to move. ``track_ids``
     are the tracks that rippled (:mod:`timeline_follow`).
     """
-    from podcast_mcp.edits.program_remap import shift_project_program_for_insert
+    _move_program(project, Opened(at_time, duration_sec, _named(track_ids)))
+    _shift_anchors(project, at_time, duration_sec, track_ids)
+    if sync:
+        sync_comment_anchors(project)
 
-    note_moves(project, Opened(at_time, duration_sec, _named(track_ids)))
-    shift_project_program_for_insert(project, at_time, duration_sec)
+
+def _shift_anchors(
+    project: EpisodeProject,
+    at_time: float,
+    duration_sec: float,
+    track_ids: Collection[str] | None = (),
+) -> None:
     project.review.comments = [
         c.model_copy(
             update={
@@ -213,8 +234,6 @@ def shift_review_anchors_for_insert(
         for ch in project.editorial.chapters
     ]
     follow_opened_time(project, at_time, duration_sec, track_ids)
-    if sync:
-        sync_comment_anchors(project)
 
 
 def move_review_anchors_with_segment(
@@ -225,13 +244,6 @@ def move_review_anchors_with_segment(
     A chapter in the segment moves with it, and so does a comment, a waiting suggestion, a camera
     shot or an overlay on the picture.
     """
-    from podcast_mcp.edits.program_remap import (
-        put_overlays_back,
-        put_shots_back,
-        take_overlays_within,
-        take_shots_within,
-    )
-
     offset = insert_at - start
     if abs(offset) <= _EPS:
         follow_move(project, start, end, insert_at)
@@ -265,13 +277,10 @@ def move_review_anchors_with_segment(
     times = [landed(ch.time) for ch in chapters]
     dropped = collapse_shared_seconds(chapters, times)
     project.editorial.chapters = []
-    overlays = take_overlays_within(project, start, end)
-    shots = take_shots_within(project, start, end)
+    _move_program(project, Moved(start, end, insert_at))
     # What follows the audio itself goes in one step below, not through these two.
-    remap_review_anchors_for_cuts(project, [(start, end)], sync=False, track_ids=())
-    shift_review_anchors_for_insert(project, insert_at, end - start, sync=False, track_ids=())
-    put_overlays_back(project, overlays, offset)
-    put_shots_back(project, shots, offset)
+    _cut_anchors(project, [(start, end)])
+    _shift_anchors(project, insert_at, end - start)
     follow_move(project, start, end, insert_at)
     project.editorial.chapters = sorted(
         (
@@ -329,10 +338,7 @@ def remap_review_anchors_for_replace(
     latest stays. Returns the ids of comments that started inside the range and were moved to
     its start.
     """
-    from podcast_mcp.edits.program_remap import remap_project_program_for_replace
-
-    note_moves(project, Swapped(from_sec, to_sec, new_length))
-    remap_project_program_for_replace(project, from_sec, to_sec, new_length)
+    _move_program(project, Swapped(from_sec, to_sec, new_length))
     clamped: list[str] = []
     comments: list[TimelineComment] = []
     for comment in project.review.comments:

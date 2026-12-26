@@ -8,7 +8,7 @@ import pytest
 
 from podcast_mcp.edits import move_places
 from podcast_mcp.edits.move_places import Chain
-from podcast_mcp.edits.timeline_moves import CutOut, Opened, Swapped, TimelineMove
+from podcast_mcp.edits.timeline_moves import CutOut, Moved, Opened, Swapped, TimelineMove
 
 
 def _one_at_a_time(moves: list[TimelineMove]) -> list[move_places.Move]:
@@ -18,6 +18,8 @@ def _one_at_a_time(moves: list[TimelineMove]) -> list[move_places.Move]:
             out += [move_places.cut(*span) for span in sorted(move.spans, reverse=True)]
         elif isinstance(move, Opened):
             out.append(move_places.opened(move.at, move.duration))
+        elif isinstance(move, Moved):
+            out.append(move_places.carried(move.start, move.end, move.insert_at))
         else:
             out.append(move_places.replaced(move.start, move.end, move.new_length))
     return out
@@ -39,6 +41,8 @@ def _random_moves(rng: random.Random) -> list[TimelineMove]:
             moves.append(Opened(rng.uniform(1.0, 90.0), rng.choice([2.0, -0.7])))
         if rng.random() < 0.05:
             moves.append(Swapped(30.0, 33.0, rng.choice([1.0, 5.0])))
+        if rng.random() < 0.05:
+            moves.append(Moved(40.0, 45.0, rng.choice([10.0, 41.0, 60.0])))
         at = start
     return moves
 

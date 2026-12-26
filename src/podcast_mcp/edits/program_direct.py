@@ -5,7 +5,7 @@ from collections.abc import Iterator, Sequence
 from typing import Literal
 
 from podcast_mcp.edits.program_remap import new_shot_ids
-from podcast_mcp.edits.timeline_moves import TimelineMove, edited_spans
+from podcast_mcp.edits.timeline_moves import TimelineMove, edited_spans, keep_for_history
 from podcast_mcp.engines.camera_frame import CONTINUITY_TOL_SEC, PAD_SOURCE_PREFIXES, CameraSpan
 from podcast_mcp.engines.session_timeline import SessionTimeline, SourceSpanMapper
 from podcast_mcp.engines.utterance_runs import recording_span_mapper, transcript_word_runs
@@ -343,11 +343,12 @@ def redirect_after_edit(project: EpisodeProject, spans: list[tuple[float, float]
 
 
 def redirect_after_moves(project: EpisodeProject, moves: Sequence[TimelineMove]) -> None:
-    """In auto, cut the picture again around what an edit moved.
+    """Keep what an edit moved for History, and in auto cut the picture again around it.
 
     Every edit ends with this, by hand (``project/history/session.py``) or in a pipeline step
     (``pipeline/step_publish.py``).
     """
+    keep_for_history(project, moves)
     if moves and project.timeline.cameras and project.timeline.program.director.enabled:
         redirect_after_edit(project, edited_spans(moves))
 

@@ -8,6 +8,7 @@ from typing import Any, Literal, NotRequired, TypeVar
 
 from typing_extensions import TypedDict
 
+from podcast_mcp.edits.timeline_moves import keep_for_history
 from podcast_mcp.engines.history_stale import AudioStateBefore, mark_history_move_stale
 from podcast_mcp.models import EpisodeProject, HistoryEntry, SavedSnapshot
 from podcast_mcp.models.actor import agent_slug_of, is_guest_author
@@ -18,6 +19,7 @@ from podcast_mcp.project.history.manager import (
     apply_snapshot_to_project,
     require_edit_head,
 )
+from podcast_mcp.project.history.moves import moves_between
 from podcast_mcp.project.history.summary import format_history_group_title, summarize_diff
 from podcast_mcp.project.merge import ConflictAdvice, ProjectMergeConflict
 from podcast_mcp.project.object_store import ObjectUnavailableError
@@ -104,14 +106,14 @@ def _group_history_entries(entries: list[HistoryEntry]) -> list[HistoryGroup]:
                     after_id=after.id,
                     label=label,
                     operation=after.operation,
-                    params=after.params,
+                    params=after.asked,
                     created_at=after.created_at,
                     agent=agent_slug_of(after.author),
                     title=format_history_group_title(
                         kind="mutation",
                         label=label,
                         operation=after.operation,
-                        params=after.params or {},
+                        params=after.asked or {},
                     ),
                 )
             )
@@ -123,14 +125,14 @@ def _group_history_entries(entries: list[HistoryEntry]) -> list[HistoryGroup]:
                     id=entry.id,
                     label=entry.label,
                     operation=entry.operation,
-                    params=entry.params,
+                    params=entry.asked,
                     created_at=entry.created_at,
                     agent=agent_slug_of(entry.author),
                     title=format_history_group_title(
                         kind="snapshot",
                         label=entry.label,
                         operation=entry.operation,
-                        params=entry.params or {},
+                        params=entry.asked or {},
                     ),
                 )
             )
@@ -306,6 +308,9 @@ class HistoryService:
         def apply(current: EpisodeProject) -> None:
             before = AudioStateBefore.capture(current, defaults=defaults)
             self._apply_target(current, target, entry_id, snapshot_id)
+            now = current.history.head_id()
+            here = target.saved.entry_id if target.saved is not None else target.entry_id
+            keep_for_history(current, moves_between(current.history, now, here or ""))
             mark_history_move_stale(current, before, defaults=defaults)
 
         return RestorePlan(
@@ -421,7 +426,7 @@ class HistoryService:
                 label=e.label,
                 created_at=e.created_at,
                 operation=e.operation,
-                params=e.params,
+                params=e.asked,
                 agent=agent_slug_of(e.author),
                 current=i == status.cursor,
             )
@@ -469,12 +474,12 @@ class HistoryService:
             from_label=entries[from_idx].label,
             to_label=after_entry.label,
             operation=after_entry.operation,
-            params=after_entry.params,
+            params=after_entry.asked,
             diff=raw,
             summary=summarize_diff(
                 raw,
                 operation=after_entry.operation,
-                params=after_entry.params or {},
+                params=after_entry.asked or {},
                 label=after_entry.label,
             ),
         )
