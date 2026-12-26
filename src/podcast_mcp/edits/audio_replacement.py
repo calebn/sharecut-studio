@@ -20,6 +20,7 @@ from podcast_mcp.models import (
     CommentSourceAnchor,
     EdgeFade,
     EpisodeProject,
+    InsertAnchor,
     MediaAsset,
     ReinsertClips,
     RejoinSplit,
@@ -30,6 +31,7 @@ from podcast_mcp.models import (
     UnmuteSpan,
 )
 
+_Anchor = TypeVar("_Anchor", CommentSourceAnchor, InsertAnchor)
 _Part = TypeVar("_Part", EdgeFade, SourceEdge, SplitClipPair, UnmuteSpan)
 
 _SHORTEST_S = 0.01
@@ -56,11 +58,18 @@ def replace_track_audio(project: EpisodeProject, track: Track, media: MediaAsset
     track.media = media
     set_track_clips(project, track.id, [_playing(clip, own, end) for clip in clips])
     editorial = project.editorial
+    for waiting in editorial.session_suggestions:
+        waiting.anchor = waiting.anchor and _renamed_anchor(waiting.anchor, track.id, own)
+        waiting.end_anchor = waiting.end_anchor and _renamed_anchor(
+            waiting.end_anchor, track.id, own
+        )
     editorial.edit_log = [_renamed(record, track.id, own, end) for record in editorial.edit_log]
     for comment in project.review.comments:
-        comment.source_anchors = _renamed_anchors(comment.source_anchors, track.id, own)
+        comment.source_anchors = [_renamed_anchor(a, track.id, own) for a in comment.source_anchors]
         for mention in comment.time_mentions:
-            mention.source_anchors = _renamed_anchors(mention.source_anchors, track.id, own)
+            mention.source_anchors = [
+                _renamed_anchor(a, track.id, own) for a in mention.source_anchors
+            ]
     refresh_timeline_duration(project)
     register_media_sources(project)
 
@@ -125,15 +134,10 @@ def _last_second(clip: Clip, end: float) -> float:
     return end
 
 
-def _renamed_anchors(
-    anchors: list[CommentSourceAnchor], track_id: str, own: Collection[str | None]
-) -> list[CommentSourceAnchor]:
-    return [
-        a.model_copy(update={"source_id": None})
-        if a.track_id == track_id and a.source_id in own
-        else a
-        for a in anchors
-    ]
+def _renamed_anchor(anchor: _Anchor, track_id: str, own: Collection[str | None]) -> _Anchor:
+    if anchor.track_id != track_id or anchor.source_id not in own:
+        return anchor
+    return anchor.model_copy(update={"source_id": None})
 
 
 def _renamed(

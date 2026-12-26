@@ -10,6 +10,8 @@ from fastapi.testclient import TestClient
 
 from pause_policy_public_helpers import RATE, room, write_wav
 from podcast_mcp.edits.audio_replacement import replace_track_audio
+from podcast_mcp.edits.insert_anchor import capture_insert_anchor, capture_range_anchors
+from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import (
     AppliedEditRecord,
@@ -18,20 +20,29 @@ from podcast_mcp.models import (
     CommentTimeMention,
     EdgeFade,
     EpisodeProject,
+    InsertAnchor,
     MediaAsset,
     ReinsertClips,
+    SessionSuggestion,
     SourceEdge,
     SourceRecording,
+    StagedTake,
     TimelineComment,
     TrackSeam,
     UnmuteSource,
     UnmuteSpan,
+    save_project,
 )
 from podcast_mcp.models.clip_timing import ClipTiming, QuietSpan, TimingStep
 from podcast_mcp.models.timeline import ClipMuteRegion, RoomToneFill
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.document import EditService, EpisodeService, HistoryService
+from podcast_mcp.services.document import (
+    EditService,
+    EpisodeService,
+    HistoryService,
+    SessionSuggestionService,
+)
 from ripple_restore_helpers import build, cut, workspace
 from test_atomic_media_import import _stage_http
 
@@ -400,3 +411,87 @@ def test_a_file_dropped_on_the_track_keeps_its_cuts_too(tmp_path):
         ws.mutate("before", "cut", lambda project: setattr(project, "clips", cuts))
     now = drop(2, {"track_id": "guest", "replace_existing": True})
     assert _guest(now.project) == [(None, 0.0, 1.0, 0.0), (None, 2.0, 3.0, 1.0)]
+
+
+@pytest.mark.unscoped_ok
+@pytest.mark.parametrize("kind", ["insert", "replace"])
+@pytest.mark.parametrize("swapped", ["host", "guest"])
+def test_a_waiting_take_is_accepted_after_the_swap(tmp_path, swapped, kind):
+    """In an episode whose clips name their recordings, as the record room and ingest leave them."""
+    project = build(tmp_path)
+    length = project.timeline.duration_sec
+    assert length
+    for clip in project.clips:
+        track = project.track_by_id(clip.track_id)
+        assert track is not None and track.media is not None
+        clip.source_id = f"file {track.id}"
+        project.sources.append(
+            SourceRecording(id=clip.source_id, path=track.media.path, duration_sec=length)
+        )
+    write_wav(tmp_path / "raw" / "take.wav", room(2.0, seed=7))
+    project.sources.append(
+        SourceRecording(
+            id="take", path="raw/take.wav", duration_sec=2.0, sample_rate=RATE, channels=1
+        )
+    )
+    middle = length / 2
+    if kind == "insert":
+        place = {"at_sec": middle, "anchor": capture_insert_anchor(project, middle)}
+    else:
+        start, end = capture_range_anchors(project, middle, middle + 1, [swapped])
+        place = {"from_sec": middle, "to_sec": middle + 1, "track_ids": [swapped]}
+        place |= {"anchor": start, "end_anchor": end}
+    staged = StagedTake(
+        take_index=1,
+        segment_index=0,
+        track_id=swapped,
+        track_label=swapped,
+        source_id="take",
+        offset_s=0.0,
+        duration_s=2.0,
+    )
+    project.editorial.session_suggestions.append(
+        SessionSuggestion.model_validate(
+            {"id": "ss-1", "kind": kind, "session_id": "1", "session_number": 1, **place}
+            | {"takes": [staged]}
+        )
+    )
+    save_project(project)
+    REFINE_GATE.mark_done(project)
+    ws = ProjectWorkspace.open(project.workspace_path() / "episode.sharecut")
+    write_wav(tmp_path / "cleaned.wav", room(length, seed=5))
+    EpisodeService(ws).set_track_media(swapped, str(tmp_path / "cleaned.wav"))
+
+    accepted = SessionSuggestionService(ws).accept("ss-1", override_audio_checks=True)
+
+    assert "needs_confirmation" not in accepted
+    [take] = [clip for clip in ws.project.clips if clip.source_id == "take"]
+    assert (take.track_id, take.timeline_start) == (swapped, pytest.approx(middle))
+    others = {c.source_id for c in ws.project.clips if c.track_id != swapped}
+    assert others == {f"file {'host' if swapped == 'guest' else 'guest'}"}
+
+
+def test_only_the_swapped_recording_is_renamed_in_a_waiting_take(tmp_path):
+    project = build(tmp_path)
+    anchors = [
+        InsertAnchor(
+            kind="clip", at_sec=1.0, track_id=track, source_id=source, source_sec=1.0, side="before"
+        )
+        for track, source in (("guest", "other file"), ("host", None))
+    ]
+    project.editorial.session_suggestions.append(
+        SessionSuggestion(
+            id="ss-1",
+            kind="replace",
+            session_id="1",
+            session_number=1,
+            anchor=anchors[0],
+            end_anchor=anchors[1],
+        )
+    )
+    before = project.editorial.session_suggestions[0].model_copy(deep=True)
+    track = project.track_by_id("guest")
+    length = track.media.duration_sec
+    write_wav(tmp_path / "raw" / "new.wav", room(length, seed=5))
+    replace_track_audio(project, track, MediaAsset(path="raw/new.wav", duration_sec=length))
+    assert project.editorial.session_suggestions == [before]
