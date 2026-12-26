@@ -4,11 +4,11 @@ import { fmp4Fragment, fmp4Init } from "../test/fmp4Boxes";
 import { sendCounts, testUploader } from "../test/videoSend";
 import {
   createCrashableVideoStorage,
-  type MediaRecorderEventLike,
   useVideoKeeperCapture,
   type VideoPreflightBrowserAdapter,
   type VideoSegmentStorageBackend,
 } from "./index";
+import type { MediaRecorderLike } from "./keeper/browserVideoCapture";
 import { concatBytes } from "./keeper/fmp4";
 import type { VideoWriterSink } from "./keeper/videoKeeperRuntime";
 import type { PacerClock } from "./keeper/videoUploadPacer";
@@ -89,6 +89,33 @@ function makeAdapter(
     hasBackgroundFetch: () => false,
     ...overrides,
   };
+}
+
+function flushOnStopRecorder(recording: Uint8Array): MediaRecorderLike {
+  let state = "inactive";
+  const recorder: MediaRecorderLike = {
+    get state() {
+      return state;
+    },
+    ondataavailable: null,
+    onerror: null,
+    onstop: null,
+    start: () => {
+      state = "recording";
+    },
+    stop: () => {
+      state = "inactive";
+      recorder.ondataavailable?.({
+        data: {
+          size: recording.length,
+          arrayBuffer: async () => recording.slice().buffer,
+        },
+        timecode: 2_000,
+      });
+      recorder.onstop?.();
+    },
+  };
+  return recorder;
 }
 
 describe("useVideoKeeperCapture", () => {
@@ -397,15 +424,6 @@ describe("useVideoKeeperCapture", () => {
       fmp4Init(),
       fmp4Fragment({ startSec: 0, durationSec: 2 }),
     );
-    let rec!: {
-      state: string;
-      ondataavailable: ((ev: MediaRecorderEventLike) => void) | null;
-      onerror: ((ev: unknown) => void) | null;
-      onstop: (() => void) | null;
-      start(): void;
-      stop(): void;
-    };
-
     const { result } = renderHook(() =>
       useVideoKeeperCapture({
         enabled: true,
@@ -420,29 +438,7 @@ describe("useVideoKeeperCapture", () => {
         mediaStream: { getVideoTracks: () => [{ id: "live-cam" }] },
         captureFactories: {
           isMediaRecorderTypeSupported: (mime) => mime === "video/mp4",
-          createMediaRecorder: () => {
-            rec = {
-              state: "inactive",
-              ondataavailable: null,
-              onerror: null,
-              onstop: null,
-              start: () => {
-                rec.state = "recording";
-              },
-              stop: () => {
-                rec.state = "inactive";
-                rec.ondataavailable?.({
-                  data: {
-                    size: recording.length,
-                    arrayBuffer: async () => recording.slice().buffer,
-                  },
-                  timecode: 2_000,
-                });
-                rec.onstop?.();
-              },
-            };
-            return rec;
-          },
+          createMediaRecorder: () => flushOnStopRecorder(recording),
         },
         onSegmentSealed: (seg) => {
           sealedSizes.push(seg.durableLenBytes);
@@ -461,6 +457,44 @@ describe("useVideoKeeperCapture", () => {
     });
 
     expect(sealedSizes).toEqual([recording.length]);
+  });
+
+  it("seals the fragment the recorder emits while the view unmounts", async () => {
+    const sealedSizes: number[] = [];
+    const recording = concatBytes(
+      fmp4Init(),
+      fmp4Fragment({ startSec: 0, durationSec: 2 }),
+    );
+    const { result, unmount } = renderHook(() =>
+      useVideoKeeperCapture({
+        enabled: true,
+        cameraGranted: true,
+        adapter: makeAdapter({
+          probeWorkerMediaStreamTrackProcessor: async () => false,
+          hasVideoEncoder: () => false,
+        }),
+        writer: makeMemoryWriter(),
+        digestSha256: async () => "1".padStart(64, "0"),
+        pacerOptions: { clock: makeFakeClock() },
+        mediaStream: { getVideoTracks: () => [{ id: "live-cam" }] },
+        captureFactories: {
+          isMediaRecorderTypeSupported: (mime) => mime === "video/mp4",
+          createMediaRecorder: () => flushOnStopRecorder(recording),
+        },
+        onSegmentSealed: (seg) => {
+          sealedSizes.push(seg.durableLenBytes);
+        },
+      }),
+    );
+    await act(async () => {
+      await result.current.startRecording();
+    });
+
+    await act(async () => {
+      unmount();
+    });
+
+    await waitFor(() => expect(sealedSizes).toEqual([recording.length]));
   });
 
   it("clears runtimeRef and surfaces error if startBrowserVideoCapture throws during startRecording", async () => {
