@@ -247,7 +247,9 @@ def _check_truthful(
         key_refusal = any(
             r.reason in ("expired", "key_mismatch") or r.kind == "key_retired" for r in refusals
         )
-        assert retired or key_refusal
+        # A new link takes over an upload that expired before the old one was revoked.
+        expired = isinstance(state, Closed) and state.cause == "expired"
+        assert retired or key_refusal or (expired and any(r.kind == "link" for r in refusals))
     if receipt.hint == HINT_HOST_CANNOT_TAKE:
         assert local == "present"
         assert reason in PLAN_REASONS

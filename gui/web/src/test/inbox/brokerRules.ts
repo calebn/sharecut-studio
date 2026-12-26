@@ -55,6 +55,7 @@ export type Rejected = { kind: "rejected"; reason: string };
 
 export type Revocation = {
   kind: RevocationKind;
+  /** When it was made; for `removed`, when it takes effect, which may be later. */
   at_ms: number;
   seq: number;
   take_refs: string[] | null;
@@ -182,6 +183,23 @@ const REFUSAL_CLOSE: Record<string, [CloseCause, string | null]> = {
   undecryptable: ["damaged", "undecryptable"],
 };
 
+/** A final revocation goes before any other known one, and an unknown one last. */
+const FINAL: ReadonlySet<string> = new Set([
+  "removed",
+  "consent",
+  "tombstone",
+  "guest_withdrew",
+]);
+
+function known(kind: string): boolean {
+  return Object.hasOwn(REVOCATION_CLOSE, kind);
+}
+
+function rank(revocation: Revocation): number {
+  if (!known(revocation.kind)) return 2;
+  return FINAL.has(revocation.kind) ? 0 : 1;
+}
+
 function applies(revocation: Revocation, takeRef: Uint8Array): boolean {
   return (
     revocation.take_refs === null ||
@@ -194,6 +212,10 @@ function manifestLenOk(header: InboxHeader, ctLen: number): boolean {
     SALT_LEN + TAG_LEN < ctLen &&
     ctLen <= sealedManifestMaxLen(partCount(header.wavByteLength))
   );
+}
+
+function inEffect(revocation: Revocation, nowMs: number): boolean {
+  return revocation.kind !== "removed" || nowMs >= revocation.at_ms;
 }
 
 type Live = Extract<
@@ -252,10 +274,12 @@ function applyLive(
   if (gone) return gone;
   if (event.type === "host_landed") return rejected("bad_proof");
   if (event.type === "revoked") {
+    if (!known(event.kind)) return rejected("unknown_revocation");
     if (!applies(event, state.header.takeRef)) return state;
+    if (!inEffect(event, nowMs)) return state;
     const spared =
       state.kind !== "uploading" &&
-      event.kind === "link" &&
+      (event.kind === "link" || event.kind === "removed") &&
       state.completedMs < event.at_ms;
     if (spared) return state;
     return closed(state, ...REVOCATION_CLOSE[event.kind]);
@@ -346,18 +370,58 @@ export function reservationFor(header: InboxHeader): number {
   return ciphertext + headerLen(header.suiteId) + sealedManifestMaxLen(parts);
 }
 
+function firstRevocation(
+  cap: CapabilityState,
+  header: InboxHeader,
+  nowMs: number,
+): Revocation | null {
+  const applying = [...cap.revocations]
+    .sort((a, b) => a.at_ms - b.at_ms || a.seq - b.seq)
+    .filter(
+      (revocation) =>
+        applies(revocation, header.takeRef) && inEffect(revocation, nowMs),
+    );
+  return applying.sort((a, b) => rank(a) - rank(b))[0] ?? null;
+}
+
 function revocationRefusal(
   cap: CapabilityState,
   header: InboxHeader,
+  nowMs: number,
 ): Refusal | null {
-  const applying = [...cap.revocations]
-    .sort((a, b) => a.at_ms - b.at_ms || a.seq - b.seq)
-    .filter((revocation) => applies(revocation, header.takeRef));
-  /* One no new link can undo goes before an earlier one that it can. */
-  const first =
-    applying.find((r) => r.kind !== "link" && r.kind !== "key_retired") ??
-    applying[0];
+  const first = firstRevocation(cap, header, nowMs);
   return first ? refused("revoked", first.kind) : null;
+}
+
+/** The state an answer shows: after `tick` and any revocation now in effect. */
+export function settle(
+  cap: CapabilityState,
+  state: Envelope,
+  nowMs: number,
+): Envelope {
+  const ticked = apply(state, { type: "tick" }, nowMs);
+  if (ticked.kind === "rejected") return state;
+  if (ticked.kind !== "uploading") return ticked;
+  const revocation = firstRevocation(cap, ticked.header, nowMs);
+  if (!revocation) return ticked;
+  const revoked = apply(ticked, { type: "revoked", ...revocation }, nowMs);
+  return revoked.kind === "rejected" ? ticked : revoked;
+}
+
+/** A guest's `complete`: `settle`, then `completed`. */
+export function requestComplete(
+  cap: CapabilityState,
+  state: Envelope,
+  nowMs: number,
+): Envelope | Rejected {
+  const settled = settle(cap, state, nowMs);
+  if (
+    settled.kind === "uploading" &&
+    firstRevocation(cap, settled.header, nowMs)
+  ) {
+    return settled;
+  }
+  return apply(settled, { type: "completed" }, nowMs);
 }
 
 function entitlementRefusal(decision: Entitlement): Refusal | null {
@@ -414,7 +478,7 @@ export function decideIntent(
   nowMs: number,
 ): IntentAnswer {
   const early =
-    revocationRefusal(capState, header) ??
+    revocationRefusal(capState, header, nowMs) ??
     entitlementRefusal(decision) ??
     scopeRefusal(cap, capState, header, nowMs);
   if (early) return early;
@@ -454,7 +518,7 @@ export function decidePresign(
   if (state.kind !== "uploading") return refused("not_uploading");
   const { header } = state;
   const early =
-    revocationRefusal(capState, header) ??
+    revocationRefusal(capState, header, nowMs) ??
     entitlementRefusal(decision) ??
     scopeRefusal(cap, capState, header, nowMs);
   if (early) return early;

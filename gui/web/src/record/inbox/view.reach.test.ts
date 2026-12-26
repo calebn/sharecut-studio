@@ -8,7 +8,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import {
   BLAMES,
   claim,
-  FINAL_PHASE,
+  finalPhase,
   goesOn,
   sendsAgain,
 } from "../../test/inbox/claims";
@@ -285,7 +285,7 @@ function wrong(c: Case, row: InboxItem | undefined, heard: boolean): string[] {
     say(!mayReplace(attempt, NEWER.key, false), "a newer link moves nothing");
   }
   if (finals.length && !held(c) && !own && withdrawal !== "confirmed") {
-    const phases = finals.map((kind) => FINAL_PHASE[kind]);
+    const phases = finals.map((kind) => finalPhase(state, kind));
     say(!phases.includes(phase), "hides an ending that nothing undoes");
   }
   const blamed = BLAMES[hint];

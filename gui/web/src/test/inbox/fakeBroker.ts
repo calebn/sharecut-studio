@@ -50,6 +50,8 @@ import {
   newCapabilityState,
   type Revocation,
   renewCapability,
+  requestComplete,
+  settle,
   startEnvelope,
   stateView,
 } from "./brokerRules";
@@ -368,7 +370,8 @@ export class FakeBroker implements InboxBroker {
     const owner = this.authorize(auth);
     const stored = this.held(owner, attempt);
     this.reconcile(attempt);
-    this.advance(attempt, { type: "completed" });
+    const next = requestComplete(owner.state, stored.envelope, this.now());
+    if (next.kind !== "rejected") this.keep(attempt, stored, next);
     return this.reply(owner, attempt, stored.header, null);
   }
 
@@ -395,7 +398,6 @@ export class FakeBroker implements InboxBroker {
         return { kind: "ok", value: null, snapshot };
       }
       this.reconcile(attempt);
-      this.advance(attempt, { type: "tick" });
       return this.reply(owner, attempt, parsed, null);
     });
   }
@@ -488,7 +490,10 @@ export class FakeBroker implements InboxBroker {
     const stored = this.envelopes.get(attempt);
     if (!stored) return;
     const next = apply(stored.envelope, event, this.now());
-    if (next.kind === "rejected") return;
+    if (next.kind !== "rejected") this.keep(attempt, stored, next);
+  }
+
+  private keep(attempt: string, stored: Stored, next: Envelope): void {
     stored.envelope = next;
     if (next.kind === "closed" || next.kind === "saved") {
       stored.owner.state = {
@@ -537,6 +542,10 @@ export class FakeBroker implements InboxBroker {
     refusal?: Refusal,
   ): RawReply {
     const stored = this.envelopes.get(attempt);
+    if (stored) {
+      const settled = settle(stored.owner.state, stored.envelope, this.now());
+      this.keep(attempt, stored, settled);
+    }
     const view = stored ? stateView(stored.envelope) : null;
     const blank = new Uint8Array(wrapLen(header.suiteId));
     const fresh = encodeHeader({

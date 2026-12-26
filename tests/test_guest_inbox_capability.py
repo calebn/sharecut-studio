@@ -50,6 +50,7 @@ from podcast_mcp.engines.guest_inbox_capability import (
     release,
     renew,
     reservation,
+    revocation_refusal,
 )
 from podcast_mcp.engines.guest_inbox_ports import (
     DenyAllEntitlement,
@@ -537,6 +538,33 @@ def test_a_closed_attempt_never_gets_its_header_granted_again() -> None:
     assert isinstance(
         request_intent(FixedEntitlement(decision()), cap, freed, other, NOW), IntentGrant
     )
+
+
+def test_a_removal_not_yet_in_effect_is_not_refused_or_named() -> None:
+    header, cap = plain_header(), make_capability()
+    entitlement = FixedEntitlement(decision())
+    removed = add_revocation(make_cap_state(), Revocation("removed", NOW + 9, 1))
+    granted = request_intent(entitlement, cap, removed, header, NOW + 8)
+    assert isinstance(granted, IntentGrant)
+    arrival = part_arrival(header, 0)
+    signed = request_presign(
+        RecordingPresigner(),
+        entitlement,
+        cap,
+        granted.cap_state,
+        start_envelope(header, NOW),
+        PartTarget(0),
+        arrival.ct_len,
+        arrival.ct_sha256,
+        NOW + 8,
+    )
+    assert not isinstance(signed, Refused)
+    assert request_intent(entitlement, cap, removed, header, NOW + 9) == Refused(
+        "revoked", "removed"
+    )
+    linked = add_revocation(removed, Revocation("link", NOW, 2))
+    assert revocation_refusal(linked, header, NOW + 8) == Refused("revoked", "link")
+    assert revocation_refusal(linked, header, NOW + 9) == Refused("revoked", "removed")
 
 
 def test_revocation_is_checked_before_expiry_and_names_its_kind() -> None:

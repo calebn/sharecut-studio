@@ -8,10 +8,16 @@ from pathlib import Path
 import pytest
 from tests import guest_inbox_fixtures as fx
 from tests.guest_inbox_fake_broker import FakeBroker
-from tests.guest_inbox_traces import _event, _state_json
+from tests.guest_inbox_traces import _event, _revocation, _state_json
 
 from podcast_mcp.engines import guest_inbox as inbox
-from podcast_mcp.engines.guest_inbox_host_port import ObjectGone, SavedView
+from podcast_mcp.engines import guest_inbox_capability as capability
+from podcast_mcp.engines.guest_inbox_host_port import (
+    ClosedView,
+    ObjectGone,
+    SavedView,
+    UploadingView,
+)
 from podcast_mcp.engines.guest_inbox_wire import encode_header, part_object_name
 
 TRACES = json.loads(
@@ -28,6 +34,16 @@ def test_the_fake_follows_the_recorded_traces(trace: dict) -> None:
         if step["op"] == "intent" and "reservation" in step["expect"]:
             if step["header"] not in refs:
                 refs[step["header"]] = broker.start(bytes.fromhex(trace["headers"][step["header"]]))
+        elif step["op"] == "revoke":
+            capability_id = bytes.fromhex(trace["capability"]["capability_id"])
+            broker.register_revocation(capability_id, _revocation(step["revocation"]))
+        elif step["op"] == "status":
+            ref = refs[step["header"]]
+            assert _state_json(broker.state(ref)) == step["expect"]["state"]
+        elif step["op"] == "complete":
+            ref = refs[step["header"]]
+            broker.complete(ref)
+            assert _state_json(broker.attempts[ref].state) == step["expect"]["state"]
         elif step["op"] == "event":
             ref = refs[step["header"]]
             answer = broker.apply(ref, _event(step["event"]))
@@ -53,6 +69,24 @@ def test_a_saved_attempt_drops_its_objects_and_leaves_the_listing() -> None:
     assert [a.ref for a in broker.list_attempts().attempts] == [refs[1]]
     with pytest.raises(ObjectGone):
         broker.fetch(refs[0], part_object_name(0), 10)
+
+
+def test_the_host_list_shows_a_removal_closed_from_its_date() -> None:
+    broker = FakeBroker()
+    header = fx.plain_header()
+    ref = broker.start(encode_header(header))
+    broker.put(ref, part_object_name(0), b"x" * 2_880_016)
+    at = broker.now_ns + capability.NS_PER_DAY
+    broker.revoke(header.capability_id, capability.Revocation("removed", at, 1))
+
+    broker.now_ns = at - 1
+    assert broker.list_attempts().attempts[0].state == UploadingView()
+    broker.now_ns = at
+
+    assert broker.list_attempts().attempts[0].state == ClosedView("refused", "participant_removed")
+    assert ref.header_hash in broker.capabilities[header.capability_id].closed_attempts
+    with pytest.raises(ObjectGone):
+        broker.fetch(ref, part_object_name(0), 10)
 
 
 def test_a_landing_between_pages_skips_no_attempt() -> None:

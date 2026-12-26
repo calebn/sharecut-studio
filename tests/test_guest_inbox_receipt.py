@@ -292,7 +292,29 @@ def test_a_removed_or_withdrawn_guest_never_gets_send_again_on_a_damaged_upload(
     for state in (Closed("damaged", "bad_digest"), Closed("abandoned"), Closed("expired")):
         receipt = _own(state, local, next_attempt)
         assert not receipt.offers_retry
+        if state.cause == "expired" and kind == "removed":
+            assert receipt.text == (COPY_EXPIRED_KEPT if local == "present" else COPY_EXPIRED)
+        else:
+            assert receipt == _shown(next_attempt, local, next_attempt)
+
+
+@pytest.mark.parametrize("local", COPIES)
+@pytest.mark.parametrize("kind", list(get_args(RevocationKind)))
+def test_an_expired_upload_keeps_its_words_beside_a_removal_or_link_revocation(
+    kind: RevocationKind, local: LocalCopy
+) -> None:
+    next_attempt = Refused("revoked", kind)
+    receipt = _own(Closed("expired"), local, next_attempt)
+    assert not receipt.offers_retry
+    hints = {"link": HINT_NEW_LINK, "removed": HINT_KEEP}
+    if kind not in hints:
         assert receipt == _shown(next_attempt, local, next_attempt)
+        return
+    assert receipt.phase == "expired"
+    assert receipt.text == (COPY_EXPIRED_KEPT if local == "present" else COPY_EXPIRED)
+    assert receipt.offers_local_save is (local == "present")
+    copy_hints = {"present": hints[kind], "absent": HINT_NO_COPY, "unknown": HINT_ASK_HOST}
+    assert receipt.hint == copy_hints[local]
 
 
 @pytest.mark.parametrize("local", COPIES)
@@ -439,6 +461,9 @@ def _expected_row(cause: ReceiptCause) -> list[str]:
         "unknown_suite",
     )
     attempts = (_next(), *(Refused(reason) for reason in reasons), Unreachable())
+    if cause == "expired":
+        # The two revocations that leave its words; the others replace the cause.
+        attempts += (Refused("revoked", "link"), Refused("revoked", "removed"))
     texts: list[str] = []
     hints: list[str] = []
     local_save = retry = False
@@ -550,7 +575,9 @@ def test_the_doc_table_still_holds_when_the_next_attempt_is_revoked(
     for cause in get_args(ReceiptCause):
         receipt = receipt_for(cause, local, revoked)
         final = cause == "key_retired" and kind not in ("link", "key_retired")
-        if final or cause in ("damaged", "expired", "abandoned", "part_conflict", "waiting_host"):
+        if cause == "expired" and kind in ("link", "removed"):
+            assert receipt.text == (COPY_EXPIRED_KEPT if local == "present" else COPY_EXPIRED)
+        elif final or cause in ("damaged", "expired", "abandoned", "part_conflict", "waiting_host"):
             assert receipt == replacement
         else:
             assert receipt.text in rows[cause][1]
@@ -641,4 +668,4 @@ def test_the_broker_names_a_final_revocation_before_an_earlier_one_a_new_link_li
         state = add_revocation(state, Revocation(kind, NOW + seq, seq))
     lifts = {"link", "key_retired"}
     named = order[1] if order[0] in lifts and order[1] not in lifts else order[0]
-    assert revocation_refusal(state, HEADER) == Refused("revoked", named)
+    assert revocation_refusal(state, HEADER, NOW + 10) == Refused("revoked", named)

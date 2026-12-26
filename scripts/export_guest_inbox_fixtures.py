@@ -137,7 +137,12 @@ def receipts_fixture() -> str:
         ]
         for state_name, (_, state) in states.items()
         for local in COPIES
-        for name in next_names
+        for name in (
+            # An expired upload reads differently beside each revocation kind.
+            [*dict.fromkeys((*next_names, *(n for n in attempts if n.startswith("revoked:"))))]
+            if state_name == "expired"
+            else next_names
+        )
     ]
     answers = [name for name in attempts if name != "grant"]
     refusal = []

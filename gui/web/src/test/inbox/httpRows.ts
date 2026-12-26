@@ -36,6 +36,9 @@ export type Step = {
   len?: number;
   event?: Record<string, string>;
   reason?: string;
+  kind?: "link" | "removed";
+  inMs?: number;
+  ms?: number;
 };
 
 const values: Record<string, string> = fixture.values;

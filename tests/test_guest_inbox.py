@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, get_args
 
 import pytest
+from tests.guest_inbox_fake_broker import FakeBroker
 from tests.guest_inbox_fixtures import (
     LINK_SECRET,
     NOW,
@@ -55,6 +56,7 @@ from podcast_mcp.engines.guest_inbox import (
     expiry_of,
     may_delete_remote,
     may_release_local_copy,
+    request_complete,
     request_intent,
     request_presign,
     staged_bytes,
@@ -67,8 +69,11 @@ from podcast_mcp.engines.guest_inbox_capability import (
     IntentGrant,
     Refused,
     Revocation,
+    RevocationKind,
+    add_revocation,
     decide_intent,
 )
+from podcast_mcp.engines.guest_inbox_host_port import ClosedView
 from podcast_mcp.engines.guest_inbox_ports import PresignedPut
 from podcast_mcp.engines.guest_inbox_receipt import (
     COPY_DAMAGED,
@@ -87,7 +92,7 @@ from podcast_mcp.engines.guest_inbox_receipt import (
     disclosure_text,
     guest_receipt,
 )
-from podcast_mcp.engines.guest_inbox_wire import KeyId, Sha256, saved_mac_for, sha256
+from podcast_mcp.engines.guest_inbox_wire import KeyId, Sha256, encode_header, saved_mac_for, sha256
 from podcast_mcp.util.coded_error import CodedValueError
 
 HEADER = plain_header()
@@ -258,7 +263,7 @@ def test_revocation_rules() -> None:
     fetched = run(staged, [HostFetched()], NOW + 1)
     assert run(fetched, [Revoked(Revocation("link", NOW + 9, 3))], NOW + 9) == fetched
     for state in (live, staged, fetched, run(fetched, [HostNeedsReview("land_failed")])):
-        removed = run(state, [Revoked(Revocation("removed", NOW + 9, 4))], NOW + 9)
+        removed = run(state, [Revoked(Revocation("removed", NOW, 4))], NOW + 9)
         assert removed == Closed("refused", "participant_removed")
         assert may_delete_remote(removed)
     scoped = Revoked(Revocation("consent", NOW + 9, 5, frozenset({TAKE_REF})))
@@ -268,6 +273,63 @@ def test_revocation_rules() -> None:
     saved = run(staged, [HostLanded(MAC)])
     for revocation in (Revocation("removed", NOW + 9, 7), Revocation("tombstone", NOW + 9, 8)):
         assert run(saved, [Revoked(revocation)], NOW + 9) == saved
+
+
+def test_a_removal_takes_effect_at_its_date_and_spares_what_was_complete() -> None:
+    at = NOW + NS_PER_DAY
+    removal = Revoked(Revocation("removed", at, 1))
+    live = start_envelope(HEADER, NOW)
+    staged = _staged()
+    for state in (live, staged):
+        assert run(state, [removal], at - 1) == state
+    assert run(live, [removal], at) == Closed("refused", "participant_removed")
+    fetched = run(staged, [HostFetched()], NOW + 1)
+    for state in (staged, fetched, run(fetched, [HostNeedsReview("land_failed")])):
+        assert run(state, [removal], at) == state
+    for completed_ns in (at, at + 1):
+        late = staged_state(HEADER, completed_ns)
+        assert run(late, [removal], completed_ns) == Closed("refused", "participant_removed")
+
+
+@pytest.mark.parametrize("kind", ["link", "consent", "tombstone", "guest_withdrew", "key_retired"])
+def test_no_other_revocation_waits_for_its_date(kind: RevocationKind) -> None:
+    ahead = Revoked(Revocation(kind, NOW + NS_PER_DAY, 1))
+    assert isinstance(run(start_envelope(HEADER, NOW), [ahead], NOW), Closed)
+    # A link revocation spares what was complete before its date; the others spare nothing.
+    assert isinstance(run(_staged(), [ahead], NOW), Staged if kind == "link" else Closed)
+
+
+def test_complete_first_meets_a_removal_now_in_effect() -> None:
+    at = NOW + NS_PER_DAY
+    cap_state = add_revocation(make_cap_state(HEADER), Revocation("removed", at, 1))
+    uploaded = run(start_envelope(HEADER, NOW), stage_events(HEADER)[:-1], NOW)
+    in_time = request_complete(cap_state, uploaded, at - 1)
+    assert isinstance(in_time, Staged) and in_time.completed_ns == at - 1
+    late = request_complete(cap_state, uploaded, at)
+    assert late == Closed("refused", "participant_removed")
+    assert request_complete(cap_state, in_time, at) == in_time
+
+
+@pytest.mark.parametrize("kind", ["new_kind", None, ["link"]])
+def test_an_unknown_revocation_kind_never_stages_and_never_rejects_complete(kind: Any) -> None:
+    cap_state = add_revocation(make_cap_state(HEADER), Revocation(kind, NOW, 1))
+    uploaded = run(start_envelope(HEADER, NOW), stage_events(HEADER)[:-1], NOW)
+    gap = start_envelope(HEADER, NOW)
+    for state in (uploaded, gap):
+        assert request_complete(cap_state, state, NOW) == state
+    known = add_revocation(cap_state, Revocation("link", NOW + 1, 2))
+    assert request_complete(known, uploaded, NOW) == Closed("refused", "link_revoked")
+
+
+def test_the_fake_broker_applies_a_removal_at_complete() -> None:
+    at = NOW + NS_PER_DAY
+    broker = FakeBroker()
+    ref = broker.start(encode_header(HEADER))
+    broker.revoke(HEADER.capability_id, Revocation("removed", at, 1))
+    for event in stage_events(HEADER)[:-1]:
+        broker.apply(ref, event)
+    broker.now_ns = at
+    assert broker.complete(ref) == ClosedView("refused", "participant_removed")
 
 
 def test_expiry_rules() -> None:

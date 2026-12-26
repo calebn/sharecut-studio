@@ -4,6 +4,7 @@ import type {
   ReceiptPhase,
   RefusalReason,
   RevocationKind,
+  WireState,
 } from "../../record/inbox/policy";
 import {
   COPY_UPLOADING,
@@ -57,6 +58,15 @@ export const FINAL_PHASE: Partial<Record<RevocationKind, ReceiptPhase>> = {
   consent: "not_agreed",
   guest_withdrew: "withdrawn",
 };
+
+/** A removal does not refuse a completed upload, so an expired one keeps Expired. */
+export function finalPhase(
+  state: WireState | null | undefined,
+  kind: RevocationKind,
+): ReceiptPhase | undefined {
+  const expired = state?.kind === "closed" && state.cause === "expired";
+  return expired && kind === "removed" ? "expired" : FINAL_PHASE[kind];
+}
 
 /** An outage may only change how a row says that it goes on, or can again. */
 export function claim(row: InboxItem | undefined): string {
