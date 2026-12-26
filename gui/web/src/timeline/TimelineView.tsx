@@ -605,6 +605,8 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
     if (useDawStore.getState().followingClientId) {
       return;
     }
+    // A hidden timeline still has the store fit the estimated width: refit once shown.
+    if (timeWidth <= 0) fittedRef.current = null;
     const fitted = fittedRef.current;
     if (
       !userZoomed &&

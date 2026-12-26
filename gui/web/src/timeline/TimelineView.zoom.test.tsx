@@ -4,6 +4,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { useDawStore } from "../state/dawStore";
 import { deferred } from "../test/deferred";
 import { minimalProject } from "../test/fixtures";
+import { FakeResizeObserver, stubResizeObserver } from "../test/resizeObserver";
 import { TimelineView } from "./TimelineView";
 import { attachTimelineZoomGestures } from "./timelineZoomGestures";
 
@@ -114,4 +115,31 @@ it("keeps the committed zoom delegate through an attempted suspended layout", as
   act(() => delegate(100, 350));
   expect(zoom.ordinary).toHaveBeenCalledWith(100, 350);
   expect(zoom.fixed).not.toHaveBeenCalled();
+});
+
+it("refits once shown after a length change and its Undo while hidden", () => {
+  let width = 600;
+  const clientWidth = vi
+    .spyOn(HTMLElement.prototype, "clientWidth", "get")
+    .mockImplementation(() => width);
+  stubResizeObserver();
+  const project = (sec: number) =>
+    minimalProject({ timeline_duration_sec: sec });
+  useDawStore.getState().hydrate("/tmp/zoom-hidden.sharecut", project(100));
+  useDawStore.setState({ userZoomed: false, followingClientId: null });
+  const { container } = render(<TimelineView />);
+  const observer = FakeResizeObserver.of(
+    container.querySelector(".timeline-scroll") as Element,
+  );
+  const zoomPx = () => useDawStore.getState().zoomPxPerSec;
+  expect(zoomPx()).toBe(6);
+  width = 0; // Script focus hides the timeline column.
+  act(() => observer.fire());
+  act(() => useDawStore.getState().setProject(project(90)));
+  act(() => useDawStore.getState().setProject(project(100)));
+  width = 600;
+  act(() => observer.fire());
+  expect(zoomPx()).toBe(6);
+  clientWidth.mockRestore();
+  vi.unstubAllGlobals();
 });

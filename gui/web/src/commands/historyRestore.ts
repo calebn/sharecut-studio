@@ -280,6 +280,7 @@ export async function goBack(projectPath: string): Promise<ExecuteResult> {
     }
     const daw = useDawStore.getState();
     daw.setHistoryPreview(null);
+    daw.clearLandedCut();
     daw.announceStatus(toastCopy("history.wentBack", now.label), {
       undo: head,
     });
