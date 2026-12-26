@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import itertools
-import re
+import uuid
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import TypeVar
@@ -13,8 +13,6 @@ _EPS = 1e-9
 _FRAME = 0.02
 #: The lead-in of a shot (``DirectorParams.lead_in_sec``) and a frame.
 _SLIVER = 0.17
-
-_SHOT_NUMBER = re.compile(r"shot-(\d+)")
 
 _Timed = TypeVar("_Timed", Shot, Overlay)
 _Place = tuple[float, float | None] | None
@@ -170,10 +168,14 @@ def put_overlays_back(project: EpisodeProject, taken: list[Overlay], offset: flo
 
 
 def new_shot_ids(shots: Sequence[Shot]) -> Iterator[str]:
-    """Ids that none of *shots* has."""
-    found = (_SHOT_NUMBER.fullmatch(s.id) for s in shots)
-    first = 1 + max((int(m.group(1)) for m in found if m), default=0)
-    return (f"shot-{number:04d}" for number in itertools.count(first))
+    """Ids that none of *shots* has, and that no shot had before.
+
+    Not counted on from the ones there are: after an Undo the next shot would get the id of the
+    one that was undone, and a late command would change another shot.
+    """
+    taken = {shot.id for shot in shots}
+    made = (f"shot-{uuid.uuid4().hex[:8]}" for _ in itertools.count())
+    return (shot_id for shot_id in made if shot_id not in taken)
 
 
 @dataclass(frozen=True)

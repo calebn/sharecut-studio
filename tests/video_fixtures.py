@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import math
 import random
+import re
 from bisect import bisect_right
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from itertools import accumulate, cycle, islice, pairwise, takewhile
 
@@ -31,7 +32,15 @@ from podcast_mcp.project.snapshot_objects import snapshot_json_chunks
 from podcast_mcp.project.store import snapshot_from_project
 
 CHAPTER_SEC = 300.0
+_NEW_SHOT_ID = re.compile(r"shot-[0-9a-f]{8}")
 SHOTS_PER_HOUR = 400
+
+
+def alike(shots: Sequence[Shot]) -> list[Shot]:
+    """The shots with one id for all that an edit made, to compare two runs: such ids are random."""
+    return [
+        s.model_copy(update={"id": "made"}) if _NEW_SHOT_ID.fullmatch(s.id) else s for s in shots
+    ]
 
 
 @dataclass(frozen=True)
