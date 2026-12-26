@@ -1,11 +1,20 @@
 import { describe, expect, it, vi } from "vitest";
+import { commandLocks } from "../../test/commandLocks";
+import { createFakeSyncOpfs } from "../../test/fakeSyncOpfs";
+import { fmp4Fragment, fmp4Init } from "../../test/fmp4Boxes";
 import { PARTICIPANT, SESSION, seedKeeper } from "../../test/inbox/keeperRig";
-import { videoSource } from "../../test/videoSend";
+import { scriptedUpload, videoSource } from "../../test/videoSend";
 import { ApiError } from "../../utils/apiError";
+import { concatBytes } from "../keeper/fmp4";
 import { MemorySink } from "../keeper/store";
+import { videoSegmentLockName } from "../keeper/videoKeeperWriterHelpers";
 import { RECORD_UPLOAD_PART_PCM_BYTES } from "./chunker";
 import { planRemovedSend, sendRemovedRecording } from "./removedSend";
-import type { RemovedVideo, RemovedVideoPlan } from "./removedVideo";
+import {
+  createRemovedVideo,
+  type RemovedVideo,
+  type RemovedVideoPlan,
+} from "./removedVideo";
 import {
   memoryUploadTransport,
   type RecordUploadPutArgs,
@@ -24,6 +33,7 @@ function grant(...takes: [number, number, number][]): Grant {
       take_index,
       limit_ms,
       total_ms,
+      cut_running: true,
       pauses: [],
     })),
     discarded_takes: [],
@@ -423,5 +433,92 @@ describe("a removed guest's video beside the audio", () => {
       kind: "unsent",
       videoUnsent: false,
     });
+  });
+});
+
+describe("a video segment another holder has locked", () => {
+  function lockedSegment() {
+    const fs = createFakeSyncOpfs({ writable: true });
+    const locks = commandLocks();
+    const file = concatBytes(
+      fmp4Init(),
+      fmp4Fragment({ startSec: 0, durationSec: 2, fill: 1 }),
+    );
+    const base = `Sharecut Recordings/${SESSION}/0/${PARTICIPANT}/video-0`;
+    fs.seed(`${base}.mp4`, file);
+    fs.seed(
+      `${base}.json`,
+      new TextEncoder().encode(
+        JSON.stringify({
+          v: 1,
+          take: 0,
+          segment: 0,
+          rung: "1080p30",
+          startSec: 0,
+          state: "sealed",
+          bytes: file.byteLength,
+          durationSec: 2,
+          sha256: "a".repeat(64),
+        }),
+      ),
+    );
+    let release: () => void = () => undefined;
+    void locks.request(
+      videoSegmentLockName(SESSION, 0, PARTICIPANT, 0),
+      () => new Promise<void>((resolve) => (release = resolve)),
+    );
+    const video = createRemovedVideo({
+      participantId: PARTICIPANT,
+      uploader: {
+        handler: () =>
+          scriptedUpload(
+            async () => "done",
+            () => file.byteLength,
+          ),
+      },
+      openRoot: async () => fs.root,
+      locks,
+    });
+    return { video, bytes: file.byteLength, release: () => release() };
+  }
+
+  it("does not hold the audio back", async () => {
+    const h = lockedSegment();
+    const sink = new MemorySink();
+    await seedKeeper(sink, { pcmLength: second });
+    const { transport, puts } = removedGuestHost(grant([0, 9_000, 9_000]));
+    const { result, watch } = run(sink, transport, h.video);
+
+    await vi.waitFor(() => expect(puts).toHaveLength(1));
+    expect(watch.onFiles.mock.calls).toEqual([
+      [{ sessionId: SESSION, lastTakeIndex: 0, hasVideo: false }],
+    ]);
+    h.release();
+
+    expect(await result).toMatchObject({ kind: "saved" });
+    expect(watch.onFiles).toHaveBeenLastCalledWith({
+      sessionId: SESSION,
+      lastTakeIndex: 0,
+      hasVideo: true,
+    });
+    expect(watch.onProgress).toHaveBeenLastCalledWith(
+      second + h.bytes,
+      second + h.bytes,
+    );
+  });
+
+  it("says nothing is here only once the video has been read", async () => {
+    const h = lockedSegment();
+    const { transport } = removedGuestHost(grant([0, 9_000, 9_000]));
+    const { result, watch } = run(new MemorySink(), transport, h.video);
+    const settled = vi.fn();
+    void result.then(settled);
+
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(settled).not.toHaveBeenCalled();
+    expect(watch.onFiles).not.toHaveBeenCalled();
+    h.release();
+
+    expect(await result).toMatchObject({ kind: "saved" });
   });
 });

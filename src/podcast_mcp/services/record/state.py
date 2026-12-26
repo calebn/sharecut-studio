@@ -510,6 +510,8 @@ class RemovedCut(NamedTuple):
 
     end_ms: int
     total_ms: int
+    #: The removal cut running recording, so ``end_ms`` carries no overrun slack.
+    cut_running: bool
 
 
 class FinishedPause(NamedTuple):
@@ -567,10 +569,11 @@ def removed_send_limits(
                 and (entry.resume_wall_ms is None or removed_at < entry.resume_wall_ms)
                 for entry in take.pauses
             )
-            slack = REMOVED_SEND_SLACK_MS if paused else 0
-            end_ms = recording_ms_at(take, wall_ms=removed_at) + slack
+            cut_running = not paused
+            end_ms = recording_ms_at(take, wall_ms=removed_at)
         elif participant_id in take.consented_participant_ids and take.stopped_wall_ms is not None:
-            end_ms = take_recording_duration_ms(take) + REMOVED_SEND_SLACK_MS
+            cut_running = False
+            end_ms = take_recording_duration_ms(take)
         else:
             continue
         agreed_ms = sum(
@@ -581,7 +584,9 @@ def removed_send_limits(
             - recording_ms_at(take, wall_ms=window.start_wall_ms)
             for window in windows
         )
-        limits[take.take_index] = RemovedCut(end_ms, agreed_ms + REMOVED_SEND_SLACK_MS)
+        if not cut_running:
+            end_ms += REMOVED_SEND_SLACK_MS
+        limits[take.take_index] = RemovedCut(end_ms, agreed_ms + REMOVED_SEND_SLACK_MS, cut_running)
     return limits
 
 

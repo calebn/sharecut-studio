@@ -3278,8 +3278,10 @@ else. The server decides this; it needs the saved lease, the same link and the c
   removal, that started after it, that was discarded, or that has no consent windows has no
   limit. A producer, and a guest removed by a build that stored no `removed_wall_ms`, have none.
 - **Status.** `GET /api/rec/{token}/upload` answers with the guest's own upload rows plus
-  `removed_send: {expires_wall_ms, takes: [{take_index, limit_ms, total_ms, pauses}],
-  discarded_takes}`, where `total_ms` is all the audio the take accepts from them, `pauses` is
+  `removed_send: {expires_wall_ms, takes: [{take_index, limit_ms, total_ms, cut_running,
+  pauses}], discarded_takes}`, where `total_ms` is all the audio the take accepts from them,
+  `cut_running` is true when the removal cut running recording (so `limit_ms` carries none of the
+  500 ms), `pauses` is
   `[{at_ms, length_ms}]` (each pause that recording resumed from before the removal and the
   Stop) and `discarded_takes` lists the takes the host discarded. No roster, name or room
   state. With nothing to send it answers `403 invalid_lease`.
@@ -3335,14 +3337,17 @@ else. The server decides this; it needs the saved lease, the same link and the c
 - **Which pages send video.** A page that has not heard of the removal sends segments as
   before, and one that crosses the limit is refused whole and holds back no other. A page
   that heard of it, or was reloaded after it, sends video after the audio
-  (`upload/removedVideo.ts`), waiting for the lock of a segment still sealing. A segment
-  that ends 500 ms or more before `limit_ms` goes whole. Any other keeps its leading whole
-  fragments that end by then, so the last 0.5 s to about 2.5 s before the removal stays
-  behind, more in a browser with longer fragments. The margin covers this page's recording
-  clock running behind the host's. A file that runs more than 500 ms past a pause the page
-  missed is cut at that pause, and the rest is not sent. A file a crash left open is cut
-  from its whole fragments. The cut exists only in memory: the MP4 and `video-{n}.json` are
-  never written, nothing is queued, and nothing is freed.
+  (`upload/removedVideo.ts`), waiting for the lock of a segment still sealing. The audio does
+  not wait for that lock. When nothing was running at the removal (`cut_running` false) and
+  the page missed no pause, a segment that ends by `limit_ms` goes whole. A running cut, a
+  missed pause, or a segment past the limit keeps the leading whole fragments that end 500 ms
+  or more early, so the last 0.5 s to about 2.5 s before a mid-take removal stays behind, more
+  in a browser with longer fragments. The margin covers this page's recording clock running
+  behind the host's. A file that runs more than 500 ms past a pause the page missed is cut at
+  that pause. The rest of that recording is not sent, including each later segment that starts
+  within 500 ms of where the one before it ended. A file a crash left open is cut from its
+  whole fragments. The cut exists only in memory: the MP4 and `video-{n}.json` are never
+  written, nothing is queued, and nothing is freed.
 - **What the ended page says.** **Saved** when everything went. "Saved to project, except
   the end of your video, which is still on this device." when a segment was cut and some
   video went. Otherwise, when any video from before the removal stayed behind (refused, a

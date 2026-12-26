@@ -27,19 +27,34 @@ const upTo = (count: number) =>
   concatBytes(fmp4Init(), ...fragments.slice(0, count));
 const whole = upTo(5);
 const digest = (bytes: Uint8Array) => bytesToHex(sha256(bytes));
+const recording = (durationSec: number) =>
+  concatBytes(
+    fmp4Init(),
+    ...Array.from({ length: Math.ceil(durationSec / 2) }, (_, i) =>
+      fmp4Fragment({
+        startSec: i * 2,
+        durationSec: Math.min(2, durationSec - i * 2),
+        fill: 1,
+      }),
+    ),
+  );
 
 const path = (take: number, name: string) =>
   `Sharecut Recordings/s1/${String(take)}/p1/${name}`;
 
 function grant(
   limits: Record<number, number>,
-  over: Partial<Grant> & { pauses?: Grant["takes"][number]["pauses"] } = {},
+  over: Partial<Grant> & {
+    pauses?: Grant["takes"][number]["pauses"];
+    cut_running?: boolean;
+  } = {},
 ): Pick<Grant, "takes" | "discarded_takes"> {
   return {
     takes: Object.entries(limits).map(([take, limit_ms]) => ({
       take_index: Number(take),
       limit_ms,
       total_ms: limit_ms,
+      cut_running: over.cut_running ?? true,
       pauses: over.pauses ?? [],
     })),
     discarded_takes: over.discarded_takes ?? [],
@@ -195,6 +210,103 @@ describe("removed video plan", () => {
       expect(plan.unsent).toBe(0);
     },
   );
+
+  it.each([
+    ["goes whole when the recorder had stopped", false, 20_500, 20.05, 20.05],
+    ["keeps the margin under a running cut", true, 20_100, 20.05, 18],
+    ["ends 500 ms early when past the limit", false, 20_500, 24, 20],
+  ])("a file near the limit %s", async (_n, cut_running, limit, has, goes) => {
+    const h = setup();
+    h.seed(0, 0, recording(has), { durationSec: has });
+
+    const plan = await h.plan(grant({ 0: limit }, { cut_running }));
+
+    expect(plan.send.map((s) => s.segment.durationSec)).toEqual([goes]);
+    expect(plan.cutShort).toBe(goes !== has);
+    expect(plan.whole.has("0:0")).toBe(goes === has);
+  });
+
+  it("keeps the margin at a missed pause when nothing was running", async () => {
+    const h = setup();
+    h.seed(0, 0, whole);
+    const pauses = [{ at_ms: 6_000, length_ms: 4_000 }];
+    const plan = await h.plan(
+      grant({ 0: 60_000 }, { pauses, cut_running: false }),
+    );
+    expect(facts(plan)).toEqual([prefix("0:0", 2)]);
+  });
+
+  describe("after a missed pause", () => {
+    const pauses = [{ at_ms: 295_000, length_ms: 60_000 }];
+    const rolledOver = async (
+      first: { state?: string; durationSec: number; reclaimed?: boolean },
+      second: { startSec: number; durationSec: number },
+    ) => {
+      const h = setup();
+      h.seed(0, 0, recording(first.durationSec), first);
+      if (first.reclaimed) h.fs.seed(path(0, "video-0.mp4"), new Uint8Array(0));
+      h.seed(0, 1, recording(second.durationSec), second);
+      const plan = await h.plan(grant({ 0: 400_000 }, { pauses }));
+      return {
+        sent: plan.send.map(({ segment }) => [
+          segment.segment,
+          segment.durationSec,
+        ]),
+        unsent: plan.unsent,
+      };
+    };
+    const next = { startSec: 300, durationSec: 80 };
+
+    it("leaves the next segment of the same recording behind", async () => {
+      expect(await rolledOver({ durationSec: 300 }, next)).toEqual({
+        sent: [[0, 294]],
+        unsent: 2,
+      });
+    });
+
+    it.each([
+      ["was already sent", { state: "sent", durationSec: 300 }],
+      [
+        "was sent and freed",
+        { state: "sent", durationSec: 300, reclaimed: true },
+      ],
+      [
+        "stopped",
+        {
+          state: "stopped",
+          durationSec: 300,
+          code: "video_segment_conflict",
+        },
+      ],
+    ])("does so when the first segment %s", async (name, first) => {
+      expect(await rolledOver(first, next)).toEqual({
+        sent: [],
+        unsent: name === "stopped" ? 2 : 1,
+      });
+    });
+
+    it("sends a segment that began on a fresh clock", async () => {
+      const later = { startSec: 361, durationSec: 20 };
+      expect(await rolledOver({ durationSec: 300 }, later)).toEqual({
+        sent: [
+          [0, 294],
+          [1, 20],
+        ],
+        unsent: 1,
+      });
+    });
+
+    it("keeps both sides of a pause the page heard", async () => {
+      const after = { startSec: 295.1, durationSec: 80 };
+      expect(await rolledOver({ durationSec: 295.1 }, after)).toEqual({
+        sent: [
+          [0, 295.1],
+          [1, 80],
+        ],
+        unsent: 0,
+      });
+    });
+  });
 
   it("salvages the whole fragments of a file a reload left open", async () => {
     const h = setup();
