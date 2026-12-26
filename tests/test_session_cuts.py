@@ -764,3 +764,12 @@ def test_restore_doesn_t_go_into_a_copy_of_the_ending(tmp_path):
         project, [project.editorial.edit_log[0].id], defaults=DEFAULTS
     )
     assert not plans
+
+
+def test_a_late_guest_pauses_for_an_ad_while_the_others_were_away(tmp_path):
+    host = {"h0": [ClipSpan(0, 10, 0.0)], "h1": [ClipSpan(0, 20, 40.0)]}
+    guest = {"g0": [ClipSpan(0, 45, 15.0)]}
+    late = _session(tmp_path, ("host", host))
+    _edit(late, [("silence", 40.0, 45.0)])
+    assert _arrive(late, guest, ["g0"], host | guest)
+    assert _played(late, "guest") == [("g0", 0.0, 25.0, 15.0), ("g0", 25.0, 45.0, 45.0)]

@@ -55,8 +55,9 @@ _INSIDE = 2 * EPS
 
 
 class Opened(NamedTuple):
-    """Time put in, like an ad: everything from *at* on plays *sec* later."""
+    """Time put in at ``at``, or as early as ``since``: nobody who landed plays in between."""
 
+    since: float
     at: float
     sec: float
 
@@ -77,7 +78,7 @@ class SessionEdits:
         begins = ZERO - self.lead
         clock = Clock([Stretch(max(0.0, -self.lead), max(secs, default=0.0) + ZERO, ZERO)])
         for step in self.steps:
-            clock.make(step) if isinstance(step, Cut) else clock.open(*step)
+            clock.make(step) if isinstance(step, Cut) else clock.open(step.at, step.sec)
         return [
             next((max(s.begins, sec + s.shift) - begins for s in clock if s.last > sec + EPS), None)
             for sec in secs
@@ -125,8 +126,13 @@ class SessionEdits:
                     made,
                     *(side for side in ("pre", "post") if (step.record_id, side) in self.in_quiet),
                 )
-            else:
-                bench.open(*step)
+            else:  # Someone can begin the next take a hair before the others.
+                early = [
+                    clip.timeline_start
+                    for clip in bench.clips
+                    if step.since - EPS <= clip.timeline_start < step.at < clip.timeline_end
+                ]
+                bench.open(min(early, default=step.at), step.sec)
         # Rounded, or the first one may start a hair before 0.
         starts = [round(clip.timeline_start - begins, 9) + 0.0 for clip in bench.clips]
         return FollowedTake(_moved(bench.clips, starts), seams, own_edges)
@@ -275,6 +281,16 @@ def _overlap(a: _Piece, b: _Piece) -> float:
     return max(0.0, min(a.end, b.end) - max(a.start, b.start))
 
 
+def _opened(before: _Piece, after: _Piece, everybody: Sequence[_Piece]) -> Opened:
+    """The time put in between two pieces of one person, by what all who landed play there."""
+    halfway = (before.lag + after.lag) / 2
+    there = [piece for piece in everybody if piece.start < after.start]
+    since = max([before.end, *(min(p.end, after.start) for p in there if p.lag < halfway)])
+    at = min([after.start, *(p.start for p in there if p.lag > halfway and p.start >= since)])
+    # Longer than people start apart, and somebody had left: a late guest may talk in there.
+    return Opened(max(since, at - _TOGETHER_SEC), at, after.lag - before.lag)
+
+
 class _Point(NamedTuple):
     """A second of a cut, and where on the clock that was when it was made."""
 
@@ -388,13 +404,13 @@ class _Replay:
                 while len(kept) > back + 1 and abs(kept[-1].lag - piece.lag) > EPS:
                     kept.pop()
             kept.append(piece)
+        everybody = [piece for lane in self._lanes for _clip, piece in _pieces(lane, self.now)]
         for before, piece in pairwise(kept):
             change = piece.lag - before.lag
             if change > EPS:
-                steps.append(Opened(piece.start, change))
+                steps.append(_opened(before, piece, everybody))
             elif change < -EPS:
                 steps.append(self._closed(before.end, piece.start, -change))
-        everybody = [piece for lane in self._lanes for _clip, piece in _pieces(lane, self.now)]
         for step in reversed(steps):
             if isinstance(step, Cut):
                 gone = _Piece(step.start, step.start + step.duration, 0.0)
@@ -427,7 +443,7 @@ class _Replay:
             if isinstance(step, Cut):
                 clock.make(step)
             else:
-                clock.open(*step)
+                clock.open(step.at, step.sec)
         self.steps.append(step)
 
     def _points(self, inverse: ReinsertClips, source_ids: Sequence[str]) -> list[_Point]:
@@ -494,7 +510,7 @@ class _Replay:
                     self.in_quiet.add((record_id, "pre"))
                 elif point is None:
                     self.in_quiet.add((record_id, "post"))
-                self._do(Opened(at, missing))
+                self._do(Opened(at, at, missing))
                 moved += missing
         return start
 

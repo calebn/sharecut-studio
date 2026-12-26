@@ -209,6 +209,23 @@ def test_a_first_take_that_comes_last_keeps_its_place_before_the_next(room, at, 
     assert _origin(ws, session_id) == pytest.approx(origin + later)
 
 
+@pytest.mark.parametrize("early", [0.0, 0.2], ids=["together", "the guest first"])
+@pytest.mark.parametrize("late", [1, 2], ids=["one take", "and the next"])
+def test_a_take_stays_whole_after_an_ad_in_the_pause_before_it(room, early, late):
+    ws, session_id, guest = room(num_takes=3)
+    _send(ws, session_id, HOST_PARTICIPANT_ID)
+    origin = _origin(ws, session_id)
+    for take in (1, 2):
+        begins = {"start_ms": round(early * 1000), "seconds": 3.0 - early}
+        _send(ws, session_id, HOST_PARTICIPANT_ID, take=take, **begins)
+    _put_in(ws, origin + 4.0, 4.0)
+    for take in range(late + 1):
+        _send(ws, session_id, guest, take=take)
+    places = [(0.0, 3.0, pytest.approx(origin + at)) for at in (0.0, 9.0, 14.0)]
+    for take in range(late + 1):
+        assert _take_places(ws, session_id, take, guest) == [places[take]]
+
+
 def test_a_new_take_after_the_time_before_it_was_closed(room):
     ws, session_id, guest = room(num_takes=2)
     _send(ws, session_id, HOST_PARTICIPANT_ID, take=1)
