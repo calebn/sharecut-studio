@@ -11,7 +11,6 @@ from podcast_mcp.services.collaboration import (
     SHARE_KIND_REVIEW,
     ShareFrozenState,
     frozen_guest_document_state,
-    frozen_guest_event,
     lookup_share,
     sanitize_guest_document_event,
 )
@@ -114,7 +113,9 @@ async def run_guest_doc_pump(
                 continue
             frozen_now = await deps.run_in_threadpool(deps.frozen_state.is_frozen)
             last_frozen = frozen_now
-            shown = frozen_guest_event(event) if frozen_now else event
+            shown = event
+            if frozen_now:
+                shown = await deps.run_in_threadpool(deps.frozen_state.shown_event, event)
             await deps.send_json(sanitize_guest_document_event(shown, viewer=deps.viewer))
     except (asyncio.CancelledError, ws_quiescing_exc):
         return

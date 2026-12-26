@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from typing import NamedTuple
 
 from podcast_mcp.config.defaults import EffectiveConfig
-from podcast_mcp.edits.comment_anchors import comment_back_home, sync_comment_anchors
+from podcast_mcp.edits.comment_anchors import comments_back_home, sync_comment_anchors
 from podcast_mcp.edits.comment_remap import chapter_fates_for_cut, shift_review_anchors_for_insert
 from podcast_mcp.edits.envelope_ripple import cut_levels, restore_levels
 from podcast_mcp.edits.interval_remap import remap_interval_for_cut, span_back_home
@@ -556,9 +556,8 @@ def _restore_anchors(
         project, at, inverse.duration_sec, sync=False, track_ids=track_ids
     )
     sessions_back_home(project, moved_sessions, at)
-    for anchor, i in cut_whole:
-        start, end = span_back_home(at, anchor.start, anchor.end)
-        review.comments[i] = comment_back_home(project, review.comments[i], start, end)
+    homes = [(i, *span_back_home(at, anchor.start, anchor.end)) for anchor, i in cut_whole]
+    comments_back_home(project, homes)
     for anchor, i, start_here, end_here in moved_comments:
         start, end = span_back_home(at, anchor.start, anchor.end)
         update: dict[str, object] = {}

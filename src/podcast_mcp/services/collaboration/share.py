@@ -97,7 +97,7 @@ from podcast_mcp.services.collaboration.share_registry import (
     share_is_usable,
     utc_now,
 )
-from podcast_mcp.services.document import WaveformSnapWindow
+from podcast_mcp.services.document import GuestPost, WaveformSnapWindow
 from podcast_mcp.services.document_sync import (
     TrustedCommandContext,
     ViewProjection,
@@ -1913,7 +1913,9 @@ def share_project_view(token: str) -> _sr.ShareProjectView:
         "frozen_review_view": frozen is not None,
         "link_follows_latest": not pinned,
         "newer_version": newer,
-        "comments": guest_scope.guest_comments_for_view(project),
+        "comments": guest_scope.guest_comments_for_view(
+            project, guest_scope.heard_view(_sp.snapshot_for_share(row, ws))
+        ),
         "tracks": [],
         "capabilities": caps,
     }
@@ -1957,7 +1959,6 @@ def _frozen_project_view(
         return dumped, owners
     with operation(project_ref(ws.project)), document_submit_lock(ws.project):
         ws.reload()
-        dumped["comments"] = guest_scope.guest_comments_for_view(ws.project)
         if projection in LIVE_HISTORY:
             status = HistoryService(ws).status()
             dumped["history"] = {
@@ -1969,6 +1970,7 @@ def _frozen_project_view(
                 "groups": [],
             }
             owners = ws.history().step_owners(ws.project)
+    dumped["comments"] = guest_scope.guest_comments_for_view(ws.project, frozen["view"])
     return dumped, owners
 
 
@@ -1985,7 +1987,9 @@ def frozen_guest_document_state(
     if frozen is None:
         return svc.guest_document_state(projection=projection)
     state = svc.guest_document_state(projection=ViewProjection.COMMENTS.value)
-    return {**state, "snapshot": frozen_document_snapshot(frozen, projection, state["snapshot"])}
+    comments = guest_scope.guest_comments_for_view(ws.project, frozen["view"])
+    live = {**state["snapshot"], "comments": comments}
+    return {**state, "snapshot": frozen_document_snapshot(frozen, projection, live)}
 
 
 def share_daw_meta(token: str) -> _sr.ShareDawMeta:
@@ -2671,7 +2675,10 @@ def share_add_comment(
         guest_scope.refuse_unseen_edit(ws.project, edit_decision_id)
     stored_id = guest_post_id(row, comment_id)
     who = guest_display_name(author)
-    return submit_guest_comment_command(
+    heard = guest_scope.heard_view(_sp.snapshot_for_share(row, ws))
+    if heard is not None:
+        track_ids = guest_scope.without_removed_tracks(ws.project, track_ids or [], heard)
+    posted = submit_guest_comment_command(
         ws,
         row,
         "AddComment",
@@ -2687,10 +2694,11 @@ def share_add_comment(
         trusted_context=TrustedCommandContext(
             comment_id=stored_id,
             review_version_id=row["review_version_id"],
-            record_guest_receipt=stored_id is not None,
+            guest_post=GuestPost(receipt=stored_id is not None, heard=heard),
         ),
         author=who,
     )
+    return guest_scope.posted_comment(ws.project, posted, heard)
 
 
 def share_add_reply(
@@ -2707,7 +2715,8 @@ def share_add_reply(
         comment_id = f"g-{row['id']}-{comment_id[2:]}"
     stored_id = guest_post_id(row, reply_id)
     who = guest_display_name(author)
-    return submit_guest_comment_command(
+    heard = guest_scope.heard_view(_sp.snapshot_for_share(row, ws))
+    posted = submit_guest_comment_command(
         ws,
         row,
         "AddReply",
@@ -2718,10 +2727,11 @@ def share_add_reply(
         },
         trusted_context=TrustedCommandContext(
             reply_id=stored_id,
-            record_guest_receipt=stored_id is not None,
+            guest_post=GuestPost(receipt=stored_id is not None, heard=heard),
         ),
         author=who,
     )
+    return guest_scope.posted_reply(ws.project, posted, heard)
 
 
 def share_set_action_done(

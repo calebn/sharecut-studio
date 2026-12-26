@@ -246,6 +246,33 @@ use that descriptor, and object-store uploads use a pinned MP3 file object. A la
 workspace symlink swap cannot redirect bytes to an outside file; unsupported
 descriptor-relative platforms refuse the read.
 
+## Comments on a published or paused version
+
+A pinned Viewer or Commenter link and a paused link play an older cut of the episode, so their
+seconds are not the live ones once the host has edited. `edits/comment_versions.py` moves comments
+between the two cuts by the audio they are about:
+
+- **What such a guest posts** (`GuestPost.heard`, over HTTP and guest MCP) is anchored to the
+  recordings their version plays at that second, so the host sees it on the same words. Times typed
+  in the text (`3:05`) and in replies mean their version too. Audio the host has cut since gives
+  `audio_removed` at the seam, and Undo or Restore brings the comment back with the audio. A track
+  the host has removed since is left out of `track_ids`, and a passage only that track played
+  counts as cut. A track whose audio was replaced with a cleaned copy keeps its comments.
+- **What such a guest reads** (the review bootstrap, `daw/project`, `daw/document/state`, live
+  document events and the answer to their own post) is every live comment at the second where their
+  version plays its audio. The answer changes only times, never what is stored.
+- A passage that plays twice keeps the play the comment was on when both cuts play it as often. A
+  comment in a pause or on a passage recorded again keeps its distance to the nearest audio both play,
+  and an episode without clips keeps its seconds.
+- A comment holds at most 256 `source_anchors` and 1,000 `timeline_spans`. A longer range joins the
+  ones with the least between them.
+
+The names a clip can give its track's own recording (none, or a source id, as after a drag to
+another track and back) count as one recording, for every comment (`anchor_names`).
+
+A comment that was posted on an older version before this is stored at the live second of the same
+number, and stays there.
+
 ## Remap after ripple deletes
 
 Every ripple that removes time (`ripple_delete`, ripple trims) automatically remaps `review.comments[]` and `editorial.chapters[]` via `edits/comment_remap.py`:
