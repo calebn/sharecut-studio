@@ -168,7 +168,7 @@ describe("RecordRecoveryView", () => {
     ).toBeGreaterThan(0);
     expect(screen.getByText(/while this tab stays open/i)).toBeInTheDocument();
 
-    const liveRegion = container.querySelector('[aria-live="polite"]');
+    const liveRegion = container.querySelector('p[aria-live="polite"]');
     expect(liveRegion).toHaveTextContent("Waiting for connection");
 
     await act(async () => {

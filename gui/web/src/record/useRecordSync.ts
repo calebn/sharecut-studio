@@ -457,7 +457,7 @@ export function useRecordSync(
       setLinked(false);
       setEchoed(false);
       sendRef.current = null;
-      if (!joined && modeRef.current === "off") {
+      if (!everJoined && modeRef.current === "off") {
         setSnapshot(null);
       }
     };
