@@ -127,6 +127,16 @@ describe("a held agent command in the Review Queue", () => {
     ]);
   });
 
+  it("lists the files a held audio export removes and adds", () => {
+    const details = [
+      "Replaces ep12.md.",
+      "Removes ep12.chapters.json.",
+      "New: ep12.wav.",
+    ];
+    const { content } = entryOf({ command_type: "ExportAudio", details });
+    expect(content.card.notes).toEqual(details);
+  });
+
   it("says once that a clip is gone when the card already lists it", () => {
     const gone =
       "A clip in this request no longer exists. Reject it and ask again.";
