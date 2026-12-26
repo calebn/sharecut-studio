@@ -236,6 +236,7 @@ def build_phrase_replacement(
                 alignment_score=score,
                 suspect_hallucination=flag,
                 audibility_locked=locked,
+                ignored=all(word.ignored for word in old_words),
                 timing_edited=timed,
                 snapped_from=snaps.get(s),
                 suppressed=carry_suppression,

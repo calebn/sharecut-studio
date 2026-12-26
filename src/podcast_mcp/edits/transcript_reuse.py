@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
+from podcast_mcp.edits.muted_words import keep_muted_words
 from podcast_mcp.edits.split_transcribe import lane_transcripts, recording_job, recording_jobs
 from podcast_mcp.engines.asr_loops import drop_looped_words, guard_transcript
 from podcast_mcp.engines.asr_options import AsrOptions, normalize_language
@@ -407,6 +408,13 @@ def run_transcribe_plan(
         ctx = plan.context or load_transcript_context(project.workspace_path())
         vocabulary = ctx.transcription_vocabulary()
         engine = make_engine()
+        stored = {t.key: t for t in project.transcripts}
+        changed = {
+            job.key
+            for job in plan.run
+            if (old := stored.get(job.key)) is not None
+            and not _audio_matches(project, job, old, plan.audio_hashes[job.key])
+        }
         fallback_prompt = ctx.full_prompt_text() or None
         fallback_keys = {job.key for job in plan.retime_fallback}
         primed_jobs: list[TranscribeJob] = []
@@ -458,6 +466,7 @@ def run_transcribe_plan(
             t.vocabulary_revision = vocabulary.revision
         # A correction saved to one of these transcripts during ASR is not lost: the
         # runner's save_merged merges words as one value, so both changing them conflicts.
+        keep_muted_words(project, transcripts, changed=changed)
         merge_transcripts_by_key(project, transcripts)
     stamp_audio_identity(project, plan)
     return transcripts
