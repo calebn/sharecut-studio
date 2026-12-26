@@ -112,6 +112,19 @@ def cleanup_calls(monkeypatch):
     return calls
 
 
+@pytest.fixture
+def participants(monkeypatch):
+    registered: list[WsQuiesceParticipant] = []
+    register = WsQuiesceParticipant.register
+
+    def spy(self, path):
+        registered.append(self)
+        return register(self, path)
+
+    monkeypatch.setattr(WsQuiesceParticipant, "register", spy)
+    return registered
+
+
 def test_frames_before_join(room, cleanup_calls):
     workspace = room[0]
     with _connect(room) as socket:
@@ -337,15 +350,7 @@ def test_pump_sends_nothing_before_join(room):
         assert socket.receive_json() == JOIN_FIRST
 
 
-def test_room_move_is_refused_only_while_this_room_is_open(room, monkeypatch):
-    participants: list[WsQuiesceParticipant] = []
-    register = WsQuiesceParticipant.register
-
-    def spy(self, path):
-        participants.append(self)
-        return register(self, path)
-
-    monkeypatch.setattr(WsQuiesceParticipant, "register", spy)
+def test_room_move_is_refused_only_while_this_room_is_open(room, participants, monkeypatch):
     workspace, created, _client = room
     path = workspace.project.workspace_path()
     with _connect(room) as socket:
@@ -534,14 +539,15 @@ def test_invite_closed_command_ends_the_socket(room, one_slot, monkeypatch, clea
     assert _released(room)
 
 
-def test_quiescing_command_ends_the_loop_and_releases(room, one_slot, monkeypatch, cleanup_calls):
+def test_quiescing_command_ends_the_loop_and_releases(
+    room, one_slot, participants, monkeypatch, cleanup_calls
+):
     with _connect(room) as socket:
         echo = _joined(socket)
         _break_heartbeat(monkeypatch, WorkspaceQuiescingError("busy"))
         socket.send_json(_record("Heartbeat"))
-        deadline = time.monotonic() + 10
-        while not cleanup_calls and time.monotonic() < deadline:
-            time.sleep(0.01)
+        participant = participants[0]
+        assert participant.wait_drained(participant.token, time.monotonic() + 10)
         assert cleanup_calls == [("disconnect", echo["participant_id"], True)]
     assert _released(room)
 
@@ -572,15 +578,7 @@ def test_pump_crash_closes_1011_and_releases(room, one_slot, monkeypatch, cleanu
     assert _released(room)
 
 
-def test_workspace_drain_closes_1001_and_releases(room, one_slot, monkeypatch):
-    participants: list[WsQuiesceParticipant] = []
-    register = WsQuiesceParticipant.register
-
-    def spy(self, path):
-        participants.append(self)
-        return register(self, path)
-
-    monkeypatch.setattr(WsQuiesceParticipant, "register", spy)
+def test_workspace_drain_closes_1001_and_releases(room, one_slot, participants, monkeypatch):
     with _connect(room) as socket:
         _joined(socket)
         monkeypatch.setattr(RecordSessionService, "is_current_room", lambda _self: False)
