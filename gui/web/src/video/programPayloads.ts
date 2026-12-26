@@ -5,7 +5,11 @@ import type {
   SetShotAnglePayload,
   UnpinShotsPayload,
 } from "../types/documentCommands.generated";
-import type { PickWant, ProgramPick } from "../types/programSwitch";
+import type {
+  PickWant,
+  ProgramLivePin,
+  ProgramPick,
+} from "../types/programSwitch";
 import type {
   ProgramCameraView,
   ProgramShotView,
@@ -112,6 +116,34 @@ export function pinPayload(
     start,
     ...(end === undefined ? {} : { end }),
     ...(pick.also.length > 0 ? { also: [...pick.also] } : {}),
+  };
+}
+
+/**
+ * What was shown in a live switch up to *endSec*, or null when that is nothing. The playhead
+ * stays at its time when someone edits, so each stretch ends where the next one begins.
+ */
+export function livePinPayload(
+  { pick, startedAtSec, stretches = [] }: ProgramLivePin,
+  endSec: number,
+): PinShotPayload | null {
+  const shown = stretches.flatMap(({ fromSec, headId }, index) => {
+    const end = stretches[index + 1]?.fromSec ?? endSec;
+    return end > fromSec
+      ? [{ start: fromSec, end, times_head_id: headId }]
+      : [];
+  });
+  const last = shown.at(-1);
+  if (!last) {
+    return endSec > startedAtSec && stretches.length === 0
+      ? pinPayload(pick, startedAtSec, endSec)
+      : null;
+  }
+  const watched = shown.slice(0, -1);
+  return {
+    ...pinPayload(pick, last.start, last.end),
+    times_head_id: last.times_head_id,
+    ...(watched.length > 0 ? { watched } : {}),
   };
 }
 

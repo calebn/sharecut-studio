@@ -5,14 +5,14 @@ import {
   keepOverlayFile,
   submitDocumentCommand,
 } from "../api";
-import { refreshDocumentProject } from "../document/applyDocumentUpdate";
 import { useDawStore } from "../state/dawStore";
-import { cutShow } from "../test/cutFixtures";
+import { minimalProject } from "../test/fixtures";
 import {
   overlayCommandReply,
   overlayEntry,
   overlayListResponse,
 } from "../test/videoOverlaysFixtures";
+import type { HistoryEntryId } from "../types/project";
 import { useVideoOverlays } from "./useVideoOverlays";
 
 vi.mock("../api", async (importOriginal) => ({
@@ -21,13 +21,6 @@ vi.mock("../api", async (importOriginal) => ({
   endOverlayCopy: vi.fn(async () => undefined),
   keepOverlayFile: vi.fn(),
   submitDocumentCommand: vi.fn(),
-}));
-
-vi.mock("../document/applyDocumentUpdate", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../document/applyDocumentUpdate")>()),
-  refreshDocumentProject: vi.fn(async () => {
-    throw new Error("Offline");
-  }),
 }));
 
 const PROJECT_A = "/episodes/ep-a/episode.sharecut";
@@ -45,7 +38,6 @@ function serve(overlays: ReturnType<typeof overlayEntry>[]) {
 describe("useVideoOverlays", () => {
   beforeEach(() => {
     vi.mocked(submitDocumentCommand).mockResolvedValue(overlayCommandReply());
-    vi.mocked(refreshDocumentProject).mockRejectedValue(new Error("Offline"));
     useDawStore.setState({ announceStatus });
     // Away from where the tests add theirs.
     serve([overlayEntry({ start_sec: 60, end_sec: 64 })]);
@@ -475,32 +467,27 @@ describe("useVideoOverlays", () => {
   });
 
   describe("when someone cuts earlier in the show while the file is copied", () => {
-    const WHOLE = cutShow([[0, 900]], { project_path: PROJECT_A });
-    const CUT = cutShow(
-      [
-        [0, 30],
-        [60, 900],
-      ],
-      { project_path: PROJECT_A },
-    );
-    const KEPT = {
-      ref: "beach",
-      media_path: "raw/overlays/Beach.mov",
-      kind: "broll",
-    } as const;
+    const show = (head: string) =>
+      minimalProject({
+        project_path: PROJECT_A,
+        history: {
+          ...minimalProject().history,
+          head_id: head as HistoryEntryId,
+        },
+      });
 
     beforeEach(() => {
-      useDawStore.setState({ projectPath: PROJECT_A, project: WHOLE });
+      useDawStore.setState({
+        projectPath: PROJECT_A,
+        project: show("before"),
+      });
     });
     afterEach(() => {
       useDawStore.setState({ projectPath: "", project: null });
     });
 
     /** Presses the button, and lands the cut before the file is there. */
-    async function pressAndCut(
-      press: () => Promise<void>,
-      cut = () => useDawStore.setState({ project: CUT }),
-    ) {
+    async function pressAndCut(press: () => Promise<void>) {
       let kept!: (file: Awaited<ReturnType<typeof keepOverlayFile>>) => void;
       vi.mocked(keepOverlayFile).mockReturnValue(
         new Promise((resolve) => {
@@ -512,19 +499,23 @@ describe("useVideoOverlays", () => {
         done = press();
       });
       await waitFor(() => expect(keepOverlayFile).toHaveBeenCalled());
-      act(cut);
+      act(() => useDawStore.setState({ project: show("after") }));
       await act(async () => {
-        kept(KEPT);
+        kept({
+          ref: "beach",
+          media_path: "raw/overlays/Beach.mov",
+          kind: "broll",
+        });
         await done;
       });
     }
 
-    async function openWith(start: string) {
+    it("sends the times with the show that they were picked in", async () => {
       const { result } = renderHook(() =>
         useVideoOverlays({ enabled: true, projectPath: PROJECT_A }),
       );
       await waitFor(() => expect(result.current.loading).toBe(false));
-      act(() => result.current.setStartText(start));
+      act(() => result.current.setStartText("120"));
       act(() =>
         result.current.chooseFile({
           path: "/Users/ada/Beach.mov",
@@ -532,47 +523,27 @@ describe("useVideoOverlays", () => {
           durationSec: 6,
         }),
       );
-      return result;
-    }
-
-    it("adds the overlay at the same words", async () => {
-      const result = await openWith("120");
       await pressAndCut(() => result.current.addOverlay());
       expect(submitDocumentCommand).toHaveBeenCalledExactlyOnceWith(
         PROJECT_A,
         "AddOverlay",
-        expect.objectContaining({ start: 90, end: 96 }),
+        expect.objectContaining({
+          start: 120,
+          end: 126,
+          times_head_id: "before",
+        }),
       );
     });
 
-    it("asks the host for a cut that is not here yet", async () => {
-      const result = await openWith("120");
-      vi.mocked(refreshDocumentProject).mockImplementation(async () => {
-        useDawStore.setState({ project: CUT });
-        return CUT;
-      });
-      await pressAndCut(
-        () => result.current.addOverlay(),
-        () => undefined,
-      );
-      expect(submitDocumentCommand).toHaveBeenCalledExactlyOnceWith(
-        PROJECT_A,
-        "AddOverlay",
-        expect.objectContaining({ start: 90, end: 96 }),
-      );
-    });
-
-    it("adds nothing and says so when its own words were cut", async () => {
-      const result = await openWith("40");
-      await pressAndCut(() => result.current.addOverlay());
-      expect(submitDocumentCommand).not.toHaveBeenCalled();
-      expect(result.current.error).toBe(
-        "That part of the show was cut while the file was copied. Choose another time and try again.",
-      );
-      expect(result.current.draft.mediaPath).toBe("/Users/ada/Beach.mov");
-    });
-
-    it("saves an edit's typed time at the same words, and names no other", async () => {
+    const FILE_CHANGE = {
+      overlay_id: "ov",
+      ref: "beach",
+      media_path: "raw/overlays/Beach.mov",
+    };
+    it.each([
+      ["a typed time", "2:06", { end: 126, times_head_id: "before" }],
+      ["only another file, and no time", null, {}],
+    ])("saves an edit with %s", async (_, endText, times) => {
       serve([
         overlayEntry({
           id: "ov",
@@ -589,17 +560,12 @@ describe("useVideoOverlays", () => {
       await waitFor(() => expect(result.current.overlays).toHaveLength(1));
       act(() => result.current.startEditingOverlay("ov"));
       act(() => result.current.setEditMediaPath("/Users/ada/Beach.mov"));
-      act(() => result.current.setEditEndText("2:06"));
+      if (endText !== null) act(() => result.current.setEditEndText(endText));
       await pressAndCut(() => result.current.saveOverlayEdit());
       expect(submitDocumentCommand).toHaveBeenCalledExactlyOnceWith(
         PROJECT_A,
         "UpdateOverlay",
-        {
-          overlay_id: "ov",
-          ref: "beach",
-          media_path: "raw/overlays/Beach.mov",
-          end: 96,
-        },
+        { ...FILE_CHANGE, ...times },
       );
     });
   });

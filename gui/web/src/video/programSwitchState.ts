@@ -15,6 +15,7 @@ import type {
 import { gridSize } from "./programGrids";
 import {
   activeShotAt,
+  livePinPayload,
   nonEmpty,
   type PickRefusal,
   type PickWant,
@@ -218,13 +219,8 @@ export function closeLivePinAt(state: ProgramSwitchState, endSec: number) {
   if (!state.activeLivePin || started === null) return tr(state);
   if (end < started)
     fail(`endSec (${String(end)}) < startedAtSec (${String(started)})`);
-  const send: ProgramSend | null =
-    end > started
-      ? {
-          kind: "pin",
-          payload: pinPayload(state.activeLivePin.pick, started, end),
-        }
-      : null;
+  const payload = livePinPayload(state.activeLivePin, end);
+  const send: ProgramSend | null = payload && { kind: "pin", payload };
   return tr({ ...state, activeLivePin: null }, send);
 }
 

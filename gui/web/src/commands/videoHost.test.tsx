@@ -113,12 +113,39 @@ describe("video.switchAngle", () => {
     await run("video.endLivePin");
     expect(session()?.livePin).toBeNull();
     expect(commands()).toEqual([
-      { kind: "pin", payload: { cam: "cam-2", start: 8, end: 11 } },
+      {
+        kind: "pin",
+        payload: { cam: "cam-2", start: 8, end: 11, times_head_id: "root" },
+      },
     ]);
     expect(toast()).toMatchObject({
       message: "Switched to Guest from 0:08 to 0:11",
       undo: HEAD,
     });
+  });
+
+  it("says where the host put a switch that the show was cut under", async () => {
+    mount();
+    sent.mockResolvedValue({ ...REPLY, shotSpan: [5, 9] });
+    transport({ playheadSec: 8, isPlaying: true });
+    await run("video.switchAngle", { index: 1 });
+    transport({ playheadSec: 11 });
+    await run("video.endLivePin");
+    expect(toast()?.message).toBe("Switched to Guest from 0:05 to 0:09");
+  });
+
+  it("says so when all that was watched of a switch is gone", async () => {
+    mount();
+    sent.mockRejectedValue(
+      new ApiError("Pick another time.", "times_cut", 409),
+    );
+    transport({ playheadSec: 8, isPlaying: true });
+    await run("video.switchAngle", { index: 1 });
+    transport({ playheadSec: 11 });
+    await run("video.endLivePin");
+    expect(toast()?.message).toBe(
+      "That part of the show was cut in the meantime, so the switch isn't saved.",
+    );
   });
 
   it("pins from the playhead to the next cut when paused", async () => {

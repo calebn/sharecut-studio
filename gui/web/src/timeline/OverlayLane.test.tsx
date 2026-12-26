@@ -142,7 +142,11 @@ describe("OverlayLane", () => {
     drop(photo);
     await waitFor(() =>
       expect(sent()).toEqual([
-        [PATH, "MoveOverlay", { overlay_id: "photo", start: 14 }],
+        [
+          PATH,
+          "MoveOverlay",
+          { overlay_id: "photo", start: 14, times_head_id: "root" },
+        ],
       ]),
     );
     expect(selection()).toEqual({ kind: "overlay", id: "photo" });
@@ -172,7 +176,11 @@ describe("OverlayLane", () => {
     // Its clip has one second before the picture it starts on.
     await waitFor(() =>
       expect(sent()).toEqual([
-        [PATH, "TrimOverlay", { overlay_id: "clip", start: 1 }],
+        [
+          PATH,
+          "TrimOverlay",
+          { overlay_id: "clip", start: 1, times_head_id: "root" },
+        ],
       ]),
     );
     act(() =>
@@ -196,6 +204,7 @@ describe("OverlayLane", () => {
     expect(sent()[1]?.[2]).toEqual({
       overlay_id: "clip",
       end: expect.closeTo(6.2),
+      times_head_id: "root",
     });
   });
 
@@ -228,6 +237,7 @@ describe("OverlayLane", () => {
       expect(sent()[index]?.[2]).toEqual({
         overlay_id: "photo",
         end: expect.closeTo(at),
+        times_head_id: "root",
       });
       await act(async () => replies[index]?.());
       // The project catches up one edit at a time; the bar waits for the last.
@@ -338,7 +348,11 @@ describe("OverlayLane", () => {
     await act(async () => answer({ queued: true }));
     drop(photo);
     await waitFor(() => expect(sent()).toHaveLength(2));
-    expect(sent()[1]?.[2]).toEqual({ overlay_id: "photo", start: 16 });
+    expect(sent()[1]?.[2]).toEqual({
+      overlay_id: "photo",
+      start: 16,
+      times_head_id: "root",
+    });
   });
 
   it("ignores the arrow keys of a handle while its overlay is dragged", async () => {
@@ -355,7 +369,11 @@ describe("OverlayLane", () => {
     pull(photo, 360);
     drop(photo);
     await waitFor(() => expect(sent()).toHaveLength(1));
-    expect(sent()[0]?.[2]).toEqual({ overlay_id: "photo", start: 15 });
+    expect(sent()[0]?.[2]).toEqual({
+      overlay_id: "photo",
+      start: 15,
+      times_head_id: "root",
+    });
   });
 
   it("goes by the project when a saved edit doesn't show up in it", async () => {

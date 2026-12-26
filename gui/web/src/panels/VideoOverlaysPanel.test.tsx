@@ -268,6 +268,7 @@ describe("VideoOverlaysPanel", () => {
         z: 0,
         media_path: "broll/desk.mp4",
         source_start: 2.5,
+        times_head_id: "root",
       },
     );
 
@@ -656,7 +657,14 @@ describe("VideoOverlaysPanel", () => {
     expect(submitDocumentCommand).toHaveBeenCalledExactlyOnceWith(
       PROJECT_PATH,
       "UpdateOverlay",
-      { overlay_id: "ov-1", ref: "grace", start: 4.5, end: 9.5, z: 1 },
+      {
+        overlay_id: "ov-1",
+        ref: "grace",
+        start: 4.5,
+        end: 9.5,
+        z: 1,
+        times_head_id: "root",
+      },
     );
     expect(screen.queryByRole("form", { name: `Edit ${HOST}` })).toBeNull();
   });

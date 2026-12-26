@@ -18,7 +18,7 @@ import {
   copyOverlayFile,
   useOverlayFileCopyId,
 } from "../video/overlayFileCopy";
-import { placeAfterCopy } from "../video/overlayPlace";
+import { timesHead } from "../video/timesHead";
 import {
   CLIP_BEGINNING,
   chosenEndText,
@@ -556,7 +556,8 @@ export function useVideoOverlays(
     }
     const { startSec, endSec, z, sourceStartSec } = addValidation;
     const { kind } = draft;
-    const before = useDawStore.getState().projectEditBasis();
+    // Copying a large file takes minutes, and someone can cut the show meanwhile.
+    const readAt = timesHead();
     await sendCommand(async (targetPath, signal) => {
       if (kind === "lower_third") {
         const text = lowerThirdTextPayload(draft);
@@ -581,24 +582,19 @@ export function useVideoOverlays(
         },
         signal,
       );
-      const at = await placeAfterCopy(
-        targetPath,
-        before,
-        { startSec, endSec },
-        signal,
-      );
-      return {
+      const command = {
         kind: "add",
         payload: {
           kind,
           ref,
-          start: at.startSec,
-          end: at.endSec,
+          start: startSec,
+          end: endSec,
           z,
           media_path,
           ...(sourceStartSec > 0 ? { source_start: sourceStartSec } : {}),
         },
-      };
+      } as const;
+      return overlayCommandAt(command, readAt);
     });
   }, [active, addValidation, draft, projectPath, sendCommand, setError]);
 
@@ -621,7 +617,7 @@ export function useVideoOverlays(
     const { kind } = overlay;
     const file = editDraft.mediaPath.trim();
     if (kind !== "lower_third" && file !== seedEditDraft(overlay).mediaPath) {
-      const before = useDawStore.getState().projectEditBasis();
+      const readAt = timesHead();
       await sendCommand(async (targetPath, signal) => {
         const kept = await copyOverlayFile(
           { projectPath: targetPath, path: file, kind, overlayId: overlay.id },
@@ -634,13 +630,7 @@ export function useVideoOverlays(
           ...kept,
           ...(same ? { sourceStartSec: overlay.source_start ?? 0 } : {}),
         });
-        return (
-          command &&
-          overlayCommandAt(
-            command,
-            await placeAfterCopy(targetPath, before, next, signal),
-          )
-        );
+        return command && overlayCommandAt(command, readAt);
       });
       return;
     }

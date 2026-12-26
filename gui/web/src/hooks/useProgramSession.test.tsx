@@ -1,13 +1,13 @@
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useDawStore } from "../state/dawStore";
-import { cutShow } from "../test/cutFixtures";
 import { minimalProject } from "../test/fixtures";
 import {
   programCamera,
   programShot,
   programView,
 } from "../test/programFixtures";
+import type { HistoryEntryId } from "../types/project";
 import { sendProgramCommand } from "../video/programCommands";
 import { runSwitchIntent } from "../video/programSessionOps";
 import { useProgramSession } from "./useProgramSession";
@@ -141,72 +141,82 @@ describe("useProgramSession", () => {
   });
 
   describe("when someone edits the show while a live switch runs", () => {
-    /** The show, with 0:02 to 0:05 cut out, or with an intro of 30 s in front. */
-    const edits = {
-      whole: cutShow([[0, 900]], { video: VIDEO }),
-      cut: cutShow(
-        [
-          [0, 2],
-          [5, 900],
-        ],
-        { video: VIDEO },
-      ),
-      intro: cutShow([[0, 900]], { from: 30, video: VIDEO }),
-    };
+    const show = (head: string) =>
+      minimalProject({
+        video: VIDEO,
+        history: {
+          ...minimalProject().history,
+          head_id: head as HistoryEntryId,
+        },
+      });
     const start = () => {
-      useDawStore.setState({ project: edits.whole });
+      useDawStore.setState({ project: show("first") });
       renderHook(() => useProgramSession(PATH));
       act(() => {
-        useDawStore.getState().patchProgramSession({ livePin: LIVE_PIN });
+        runSwitchIntent({ kind: "pin_camera", cameraIndex: 1, digit: 2 });
       });
     };
-    const land = (project: typeof edits.whole) =>
-      act(() => useDawStore.getState().setProject(project));
-    const pause = () => act(() => useDawStore.setState({ isPlaying: false }));
-
-    it("goes on, and saves from the word it began at", () => {
-      start();
-      land(edits.cut);
-      expect(useDawStore.getState().programSession?.livePin).toEqual({
-        ...LIVE_PIN,
-        startedAtSec: 5,
+    const editAt = (playheadSec: number, head: string) =>
+      act(() => {
+        useDawStore.setState({ playheadSec });
+        useDawStore.getState().setProject(show(head));
       });
+    const pauseAt = (playheadSec: number) =>
+      act(() => {
+        useDawStore.setState({ playheadSec });
+        useDawStore.setState({ isPlaying: false });
+      });
+
+    it("goes on, and saves each stretch with the show that it was watched in", () => {
+      start();
+      editAt(20, "second");
+      editAt(25, "third");
       expect(sent).not.toHaveBeenCalled();
-      act(() => useDawStore.setState({ playheadSec: 14 }));
-      pause();
-      expect(sent).toHaveBeenCalledExactlyOnceWith(PATH, {
-        kind: "pin",
-        payload: { cam: "cam-2", start: 5, end: 14 },
-      });
-    });
-
-    it("saves what was watched where an intro moved it, and goes on from the playhead", () => {
-      start();
-      land(edits.intro);
-      expect(sent).toHaveBeenCalledExactlyOnceWith(PATH, {
-        kind: "pin",
-        payload: { cam: "cam-2", start: 38, end: 41 },
-      });
       expect(useDawStore.getState().programSession?.livePin?.startedAtSec).toBe(
         11,
       );
-      act(() => useDawStore.setState({ playheadSec: 13 }));
-      pause();
-      expect(sent).toHaveBeenLastCalledWith(PATH, {
+      pauseAt(31);
+      expect(sent).toHaveBeenCalledExactlyOnceWith(PATH, {
         kind: "pin",
-        payload: { cam: "cam-2", start: 11, end: 13 },
+        payload: {
+          cam: "cam-2",
+          start: 25,
+          end: 31,
+          times_head_id: "third",
+          watched: [
+            { start: 11, end: 20, times_head_id: "first" },
+            { start: 20, end: 25, times_head_id: "second" },
+          ],
+        },
       });
     });
 
-    it("switches again right after an edit without an error", () => {
+    it("saves what was watched when the edit itself ends the switch", () => {
       start();
-      land(edits.cut);
+      act(() => useDawStore.setState({ playheadSec: 20 }));
+      act(() =>
+        useDawStore.setState({
+          project: show("second"),
+          playheadSec: 15,
+          isPlaying: false,
+        }),
+      );
+      expect(sent).toHaveBeenCalledExactlyOnceWith(PATH, {
+        kind: "pin",
+        payload: { cam: "cam-2", start: 11, end: 20, times_head_id: "first" },
+      });
+    });
+
+    it("begins the next switch in the show as it is then", () => {
+      start();
+      editAt(20, "second");
       act(() => {
         runSwitchIntent({ kind: "pin_camera", cameraIndex: 0, digit: 1 });
       });
       expect(useDawStore.getState().programSession?.livePin).toMatchObject({
         pick: { cam: "cam-1" },
-        startedAtSec: 11,
+        startedAtSec: 20,
+        stretches: [{ fromSec: 20, headId: "second" }],
       });
     });
   });

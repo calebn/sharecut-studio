@@ -11,6 +11,7 @@ import type {
   SetShotAnglePayload,
   UnpinShots,
 } from "./programPayloads";
+import { atHead } from "./timesHead";
 import { resultOf } from "./videoEdits";
 
 export type ProgramCommand =
@@ -27,6 +28,8 @@ export type ProgramReply = {
   readonly stillLocked: readonly string[];
   readonly queued: boolean;
   readonly shotId: string | null;
+  /** Where the host put a pin, after the edits made since its times were read. */
+  readonly shotSpan?: readonly [startSec: number, endSec: number] | null;
   readonly historyHead: HistoryEntryId | null;
 };
 
@@ -52,6 +55,11 @@ export function parseProgramReply(
       : [],
     queued: reply.queued === true,
     shotId: typeof raw.shot_id === "string" ? raw.shot_id : null,
+    shotSpan:
+      typeof raw.shot_start_sec === "number" &&
+      typeof raw.shot_end_sec === "number"
+        ? [raw.shot_start_sec, raw.shot_end_sec]
+        : null,
     historyHead: parseHistoryEntryId(reply.history_head_id),
   };
 }
@@ -60,10 +68,12 @@ export async function sendProgramCommand(
   projectPath: string,
   command: ProgramCommand,
 ): Promise<ProgramReply> {
+  const payload =
+    command.kind === "pin" ? atHead(command.payload) : command.payload;
   const reply = await submitDocumentCommand(
     projectPath,
     TYPE_OF[command.kind],
-    { ...command.payload },
+    { ...payload },
   );
   return parseProgramReply(reply);
 }

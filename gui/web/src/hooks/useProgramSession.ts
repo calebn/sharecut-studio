@@ -6,8 +6,8 @@ import type { DawStore } from "../state/types";
 import { dispatchProgram } from "../video/programDispatch";
 import {
   dropLivePin,
+  followLivePin,
   runEndLivePin,
-  runFollowLivePin,
 } from "../video/programSessionOps";
 import { programShown } from "../video/videoProgramViewModel";
 
@@ -15,8 +15,9 @@ function endOpenPin(endSec?: number): void {
   void dispatchProgram(runEndLivePin(endSec));
 }
 
-/** The show as it is now, also while an earlier point of History is on screen. */
-const liveOf = (s: DawStore) => s.historyPreviewLive ?? s.project;
+/** The step of History that the show is at, also while an earlier point is on screen. */
+const headOf = (s: DawStore) =>
+  (s.historyPreviewLive ?? s.project)?.history.head_id;
 
 export function useProgramSession(hostPath: string): void {
   useEffect(() => {
@@ -42,17 +43,15 @@ export function useProgramSession(hostPath: string): void {
           dropLivePin();
           return;
         }
-        const edited =
-          s.projectPath === p.projectPath && liveOf(s) !== liveOf(p);
-        if (edited) {
-          void dispatchProgram(runFollowLivePin(liveOf(p), liveOf(s)));
+        const head = headOf(s);
+        if (head && head !== headOf(p) && s.projectPath === p.projectPath) {
+          followLivePin(p.playheadSec, head);
         }
         const broke =
           (p.isPlaying && !s.isPlaying) ||
           s.playheadSeekRevision !== p.playheadSeekRevision ||
           s.playheadSec < p.playheadSec;
-        // After an edit the times of before it are another moment.
-        if (broke) endOpenPin(edited ? s.playheadSec : p.playheadSec);
+        if (broke) endOpenPin(p.playheadSec);
       }),
     [],
   );

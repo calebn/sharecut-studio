@@ -313,7 +313,11 @@ test.describe("video studio cross-browser compatibility", () => {
     expect(stub.overlayCommandCalls).toEqual([
       {
         type: "TrimOverlay",
-        payload: { overlay_id: "ov-1", end: 8.5 },
+        payload: {
+          overlay_id: "ov-1",
+          end: 8.5,
+          times_head_id: expect.any(String),
+        },
       },
     ]);
     await expect(

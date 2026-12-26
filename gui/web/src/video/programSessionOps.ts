@@ -1,16 +1,16 @@
 import { useDawStore } from "../state/dawStore";
 import type { ToastKind } from "../state/types";
-import type { ProjectView } from "../types/project";
-import { followedSec } from "../utils/followedTimes";
 import { camerasFitting } from "./cameraSync";
 import type { ProgramCommand, ProgramReply } from "./programCommands";
 import {
   type ProgramStep,
+  reduceEditedLivePin,
   reduceEndLivePin,
-  reduceFollowLivePin,
+  reduceLivePinHead,
   reduceSwitchIntent,
 } from "./programEpisodeState";
 import type { ProgramSwitchKeyIntent } from "./programSwitchState";
+import { timesHead } from "./timesHead";
 
 export type ProgramOpResult = {
   readonly path: string;
@@ -21,7 +21,9 @@ export type ProgramOpResult = {
 };
 
 function commit(step: ProgramStep, path: string): ProgramOpResult {
-  useDawStore.getState().setProgramSession(step.session);
+  useDawStore
+    .getState()
+    .setProgramSession(reduceLivePinHead(step.session, timesHead()));
   return { path, send: step.send, notice: step.notice };
 }
 
@@ -58,21 +60,12 @@ export function runEndLivePin(endSec?: number): ProgramOpResult | null {
   );
 }
 
-/** Keeps an open live switch on its words after an edit made *now* of *before*. */
-export function runFollowLivePin(
-  before: ProjectView | null,
-  now: ProjectView | null,
-): ProgramOpResult | null {
-  const { programSession } = useDawStore.getState();
-  if (!programSession?.livePin) return null;
-  return commit(
-    reduceFollowLivePin(
-      programSession,
-      (sec) => followedSec(before, now, sec),
-      readPlayheadSec(),
-    ),
-    programSession.hostPath,
-  );
+/** Has an open live switch go on after an edit; its times up to now are of the show before. */
+export function followLivePin(playheadSec: number, headId: string): void {
+  const { programSession, setProgramSession } = useDawStore.getState();
+  if (programSession?.livePin) {
+    setProgramSession(reduceEditedLivePin(programSession, playheadSec, headId));
+  }
 }
 
 export function dropPreview(): void {

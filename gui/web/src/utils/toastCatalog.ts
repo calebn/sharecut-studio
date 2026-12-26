@@ -273,8 +273,6 @@ export const TOAST_COPY = {
   "overlay.removed": "Removed overlay",
   "overlay.saveFailed": (detail: string) =>
     `Could not save the overlay change: ${detail}`,
-  "overlay.timeCut":
-    "That part of the show was cut while the file was copied. Choose another time and try again.",
   "overlay.trimmed": "Trimmed overlay",
   "palette.shortcutConflict": (key: string, label: string) =>
     `${key} is already ${label}`,
@@ -606,6 +604,10 @@ export const TOAST_COPY = {
 
 export const PROGRAM_REFUSAL_COPY: Readonly<Record<string, string>> = {
   shot_not_found: "That shot changed after an edit. Pick it again.",
+  times_cut:
+    "That part of the show was cut in the meantime, so the switch isn't saved.",
+  times_unknown:
+    "The show changed too much in the meantime, so the switch isn't saved. Make it again.",
 };
 
 export type ToastKey = keyof typeof TOAST_COPY;

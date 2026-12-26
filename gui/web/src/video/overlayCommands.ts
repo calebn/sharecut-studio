@@ -8,6 +8,8 @@ import {
   type TrimOverlayPayload,
   type UpdateOverlayPayload,
 } from "../types/documentCommands.generated";
+import type { HistoryEntryId } from "../types/project";
+import { atHead, timesHead } from "./timesHead";
 import { sendVideoEdit, type VideoEditReply } from "./videoEdits";
 import type { LowerThirdTextDraft } from "./videoOverlaysDraft";
 
@@ -116,25 +118,20 @@ export function overlayEditCommand(
   return { kind: "update", payload: { overlay_id, ...rest, ...times } };
 }
 
-/** *command* with the times it names, and no others, at *place*. */
+/** *command* with the step of History that its times were read at, unless it has one already. */
 export function overlayCommandAt(
   command: OverlayCommand,
-  { startSec, endSec }: { readonly startSec: number; readonly endSec: number },
+  headId: HistoryEntryId | null = timesHead(),
 ): OverlayCommand {
   switch (command.kind) {
+    case "add":
+      return { ...command, payload: atHead(command.payload, headId) };
     case "move":
-      return { ...command, payload: { ...command.payload, start: startSec } };
+      return { ...command, payload: atHead(command.payload, headId) };
     case "trim":
-    case "update": {
-      const { start, end } = command.payload;
-      const times = {
-        ...(start == null ? {} : { start: startSec }),
-        ...(end == null ? {} : { end: endSec }),
-      };
-      return command.kind === "trim"
-        ? { ...command, payload: { ...command.payload, ...times } }
-        : { ...command, payload: { ...command.payload, ...times } };
-    }
+      return { ...command, payload: atHead(command.payload, headId) };
+    case "update":
+      return { ...command, payload: atHead(command.payload, headId) };
     default:
       return command;
   }
@@ -144,4 +141,8 @@ export const sendOverlayCommand = (
   projectPath: string,
   command: OverlayCommand,
 ): Promise<VideoEditReply> =>
-  sendVideoEdit(projectPath, TYPE_OF[command.kind], command.payload);
+  sendVideoEdit(
+    projectPath,
+    TYPE_OF[command.kind],
+    overlayCommandAt(command).payload,
+  );
