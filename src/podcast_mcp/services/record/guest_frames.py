@@ -6,7 +6,7 @@ import json
 from collections.abc import Mapping
 from typing import Any
 
-from podcast_mcp.services.record import RecordRole, live_request_id
+from podcast_mcp.services.record import live_request_id
 from podcast_mcp.services.remote_mcp import get_host_limiters
 from podcast_mcp.util.rate_limit import Spend
 from podcast_mcp.util.ws_limits import (
@@ -25,15 +25,6 @@ _FRAME_MAX_BYTES: dict[str, int] = {
 }
 #: Those commands also share the signaling rate limit.
 _SDP_COMMANDS = frozenset(_FRAME_MAX_BYTES)
-
-
-def parse_record_role(raw: object) -> RecordRole | None:
-    text = str(raw or "guest")
-    if text == "guest":
-        return "guest"
-    if text == "producer":
-        return "producer"
-    return None
 
 
 def parse_guest_frame(text: str, *, joined: bool = True) -> tuple[Any, int]:

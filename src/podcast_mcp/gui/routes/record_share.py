@@ -81,9 +81,9 @@ from podcast_mcp.services.collaboration import (
 from podcast_mcp.services.record import (
     UPLOAD_KIND_ROOM_TONE,
     GuestRecordAttachment,
+    RecordRole,
     RecordSessionService,
     RecordUploadService,
-    parse_record_role,
     parse_upload_kind,
 )
 from podcast_mcp.services.session_sync import get_hub
@@ -137,6 +137,15 @@ def _record_still_valid(token: str) -> bool:
     return has_capability(row.get("capabilities"), CAP_MONITOR)
 
 
+def _parse_record_role(raw: object) -> RecordRole | None:
+    text = str(raw or "guest")
+    if text == "guest":
+        return "guest"
+    if text == "producer":
+        return "producer"
+    return None
+
+
 async def _admit_record_socket(websocket: WebSocket, token: str) -> RecordAdmission | None:
     """Admit the guest, or reject the socket with its close code and return ``None``."""
     try:
@@ -146,7 +155,7 @@ async def _admit_record_socket(websocket: WebSocket, token: str) -> RecordAdmiss
         if not has_capability(row.get("capabilities"), CAP_MONITOR):
             await guest_ws_reject(websocket, 4403, "monitor capability required")
             return None
-        role = parse_record_role(row.get("role"))
+        role = _parse_record_role(row.get("role"))
         if role is None:
             await guest_ws_reject(websocket, 4403, "invalid record role")
             return None
