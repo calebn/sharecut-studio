@@ -406,6 +406,11 @@ def test_presign_falls_back_to_relay_when_unconfigured_or_cors_blocked(
     }
     headers = {"X-Record-Participant": pid, "X-Record-Lease": lease}
 
+    with monkeypatch.context() as half_set_up:
+        half_set_up.setenv("PODCAST_OBJECT_STORE_BUCKET", "takes")
+        half = client.post(f"/api/rec/{token}/upload/presign", json=payload, headers=headers)
+    assert (half.status_code, half.json()) == (200, {"mode": "relay"})
+
     monkeypatch.setattr(upload_direct_route, "_resolve_store_client", lambda: None)
     res_unconf = client.post(f"/api/rec/{token}/upload/presign", json=payload, headers=headers)
     assert res_unconf.status_code == 200

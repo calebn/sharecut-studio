@@ -14,6 +14,7 @@ from typing import Any
 from fastapi import APIRouter, Header, Request, Response
 from fastapi.responses import JSONResponse
 
+from podcast_mcp.config.runtime import RuntimeConfigError
 from podcast_mcp.gui.response_schemas_record import (
     RecordUploadCommitRequest,
     RecordUploadPartResponse,
@@ -73,7 +74,7 @@ log = logging.getLogger(__name__)
 def _resolve_store_client() -> ObjectStoreClient | None:
     try:
         return resolve_object_store_client(None)
-    except RuntimeError as exc:
+    except (RuntimeError, RuntimeConfigError) as exc:
         log.warning("object store client unavailable (%s)", type(exc).__name__)
         return None
 
