@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from mcp.server import MCPServer
@@ -45,12 +46,12 @@ def _held_for_host(project_path: str) -> bool:
     return agent_is_held(ProjectWorkspace.open(project_path, adopt=False).project)
 
 
-def _hold(project_path: str, request: dict[str, Any]) -> CallToolResult:
+def _hold(project_path: str, request: Mapping[str, Any]) -> CallToolResult:
     from podcast_mcp.services.document_sync import HeldForHost, submit_host_command_result
 
     try:
         reply = submit_host_command_result(
-            project_path, "TransferOriginals", request, client_id="mcp:host"
+            project_path, "TransferOriginals", dict(request), client_id="mcp:host"
         )
     except HeldForHost as held:
         held.envelope["message"] += _HELD_NOTE
