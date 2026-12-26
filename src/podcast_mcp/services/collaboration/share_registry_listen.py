@@ -44,7 +44,9 @@ class RepinOutcome(TypedDict):
     changed: bool
 
 
-_REPINS_SCHEMA = """
+# Separate statements: ``executescript`` would commit the caller's migration transaction.
+_REPINS_SCHEMA = (
+    """
 CREATE TABLE IF NOT EXISTS pending_repins (
   token TEXT PRIMARY KEY,
   project_workspace TEXT NOT NULL,
@@ -52,9 +54,10 @@ CREATE TABLE IF NOT EXISTS pending_repins (
   set_version_id TEXT NOT NULL,
   restorable_until TEXT NOT NULL,
   finalize_lease_until TEXT
-);
-CREATE INDEX IF NOT EXISTS pending_repins_workspace ON pending_repins (project_workspace);
-"""
+)
+""",
+    "CREATE INDEX IF NOT EXISTS pending_repins_workspace ON pending_repins (project_workspace)",
+)
 
 
 def apply_listen_schema(connection: sqlite3.Connection) -> None:
@@ -68,7 +71,8 @@ def apply_listen_schema(connection: sqlite3.Connection) -> None:
         connection.execute(
             "ALTER TABLE active_shares ADD COLUMN deliver_listen INTEGER NOT NULL DEFAULT 0"
         )
-    connection.executescript(_REPINS_SCHEMA)
+    for statement in _REPINS_SCHEMA:
+        connection.execute(statement)
 
 
 def require_no_live_listen(

@@ -302,8 +302,9 @@ class ShareRegistryProtocol(Protocol):
 def _apply_schema(connection: sqlite3.Connection) -> None:
     connection.execute("PRAGMA synchronous=NORMAL")
     connection.executescript(_SCHEMA)
-    _srl.apply_listen_schema(connection)
-    _srp.apply_pause_schema(connection)
+    with immediate_transaction(connection):  # else two openers both add a column (#6828)
+        _srl.apply_listen_schema(connection)
+        _srp.apply_pause_schema(connection)
 
 
 def _decode_workspace(stored: str) -> str | None:

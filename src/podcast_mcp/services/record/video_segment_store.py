@@ -101,15 +101,15 @@ _ADDED_COLUMNS = (
 
 
 def _add_missing_columns(conn: sqlite3.Connection) -> None:
-    present = {str(row[1]) for row in conn.execute("PRAGMA table_info(record_video_segments)")}
-    for name, definition in _ADDED_COLUMNS:
-        if name not in present:
-            conn.execute(f"ALTER TABLE record_video_segments ADD COLUMN {name} {definition}")
-            if name == "resumed_ns":
-                conn.execute("UPDATE record_video_segments SET resumed_ns = updated_ns")
-    for statement in _INDEXES:
-        conn.execute(statement)
-    conn.commit()
+    with immediate_transaction(conn):
+        present = {str(row[1]) for row in conn.execute("PRAGMA table_info(record_video_segments)")}
+        for name, definition in _ADDED_COLUMNS:
+            if name not in present:
+                conn.execute(f"ALTER TABLE record_video_segments ADD COLUMN {name} {definition}")
+                if name == "resumed_ns":
+                    conn.execute("UPDATE record_video_segments SET resumed_ns = updated_ns")
+        for statement in _INDEXES:
+            conn.execute(statement)
 
 
 _SHA256 = re.compile(r"[0-9a-f]{64}")
