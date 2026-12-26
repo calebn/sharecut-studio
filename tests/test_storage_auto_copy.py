@@ -10,12 +10,15 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from tests.polling import wait_for
+from tests.test_record_video_landing_worker import World, landed_world
+from tests.test_record_video_landing_worker import world as world
 from tests.test_storage_jobs import SlowStore
 from tests.test_storage_restore import ALPHA, BRAVO, _make, profiles
 
 from podcast_mcp.gui.routes import handoff
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import load_project, save_project
+from podcast_mcp.models.storage import ProjectStorage, ProjectStorageMode, StorageTarget
 from podcast_mcp.models.timeline import SourceRecording
 from podcast_mcp.services.app.recent_projects import record_recent
 from podcast_mcp.services.jobs import JobManager, storage_jobs
@@ -714,6 +717,29 @@ def test_moving_the_episode_is_not_refused_for_an_automatic_copy(
     assert moved.status_code == 200, moved.text
     assert automatic.status == "cancelled"
     store.hold.clear()
+
+
+def test_camera_video_that_lands_after_the_take_is_copied(
+    world: World, store: SlowStore, room: list[str]
+) -> None:
+    landed_world(world)
+    made = load_project(world.path)
+    made.storage = ProjectStorage(
+        mode=ProjectStorageMode.HYBRID, target=StorageTarget.BYO, byo_profile="studio"
+    )
+    save_project(made, world.path)
+    jobs = _served(world.path)
+    audio = _tick(jobs)
+    assert audio is not None and audio.status == "ok"
+    video = world.mp4(2.0)
+    assert video not in [data for data, _meta in store.objects.values()]
+
+    world.row(0, 0, video)
+    world.drain(world.worker())
+
+    job = _tick(jobs)
+    assert job is not None and job is not audio and job.status == "ok"
+    assert video in [data for data, _meta in store.objects.values()]
 
 
 def test_studio_looks_for_new_originals_while_it_runs(
