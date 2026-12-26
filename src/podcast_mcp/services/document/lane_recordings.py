@@ -6,13 +6,13 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from podcast_mcp.engines.clip_origin import lane_player
 from podcast_mcp.engines.main_play import main_line
 from podcast_mcp.engines.session_timeline import (
     SessionTimeline,
     SourceSpanMapper,
-    origin_resolver,
 )
-from podcast_mcp.models import Clip, EpisodeProject, Transcript
+from podcast_mcp.models import EpisodeProject, Transcript
 from podcast_mcp.util.timebase import TimelineSec
 
 
@@ -87,15 +87,20 @@ class LaneRecordings:
         self._project = project
         self._lanes: dict[str, list[LaneRecording]] = {}
         self._by_row_key: dict[tuple[str, Any], LaneRecording] = {}
-        self._origin_of = origin_resolver(project)
+        self._clip_plays_lane = lane_player(project)
+        self._played: dict[str, tuple[str | None, ...]] = {}
 
-    def _clip_plays_lane(self, clip: Clip, track_id: str) -> bool:
-        if self._origin_of(clip) == track_id:
-            return True
-        return clip.source_id is not None and any(
-            tr.track_id == track_id and tr.source_id == clip.source_id
-            for tr in self._project.transcripts
-        )
+    def _source_ids(self, track_id: str) -> tuple[str | None, ...]:
+        """The ``source_id`` spellings of the clips that play the lane's recordings."""
+        if track_id not in self._played:
+            self._played[track_id] = tuple(
+                dict.fromkeys(
+                    clip.source_id
+                    for clip in self._project.clips
+                    if self._clip_plays_lane(clip, track_id)
+                )
+            )
+        return self._played[track_id]
 
     def lane(self, track_id: str) -> list[LaneRecording]:
         cached = self._lanes.get(track_id)
@@ -104,14 +109,10 @@ class LaneRecordings:
             # moved to another lane still plays this lane's recording, so group the
             # clips that play it by the transcript they resolve to.
             placements: dict[int, tuple[Transcript, set[str | None]]] = {}
-            for clip in self._project.clips:
-                if not self._clip_plays_lane(clip, track_id):
-                    continue
-                transcript = self._project.transcript_for_source(track_id, clip.source_id)
+            for source_id in self._source_ids(track_id):
+                transcript = self._project.transcript_for_source(track_id, source_id)
                 if transcript is not None:
-                    placements.setdefault(id(transcript), (transcript, set()))[1].add(
-                        clip.source_id
-                    )
+                    placements.setdefault(id(transcript), (transcript, set()))[1].add(source_id)
             if len(placements) > 1:
                 cached = [
                     LaneRecording(track_id, transcript, frozenset(named), frozenset(named))
@@ -141,16 +142,15 @@ class LaneRecordings:
         elif (
             transcript is not None
             and transcript.source_id is None
-            and not any(self._clip_plays_lane(clip, track_id) for clip in self._project.clips)
+            and not self._source_ids(track_id)
         ):
             rec = LaneRecording(track_id, transcript)
         else:
             placements = frozenset(
-                clip.source_id
-                for clip in self._project.clips
+                played
+                for played in self._source_ids(track_id)
                 if transcript is not None
-                and self._clip_plays_lane(clip, track_id)
-                and self._project.transcript_for_source(track_id, clip.source_id) is transcript
+                and self._project.transcript_for_source(track_id, played) is transcript
             )
             rec = LaneRecording(track_id, transcript, placements, placements)
         self._by_row_key[cache_key] = rec

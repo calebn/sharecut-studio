@@ -351,9 +351,10 @@ class VideoRenderService:
         cancel_check: Callable[[], bool] | None = None,
     ) -> VideoRenderResult:
         """Render missing 60s IDR chunks (reusing cached chunks) and mux with master audio."""
+        cancel_cb = cancel_check if cancel_check is not None else current_cancel_check()
         choice = self.check_project_video(ws, options)
         opts = choice.opts
-        cancel_cb = cancel_check if cancel_check is not None else current_cancel_check()
+        raise_if_cancel_requested(cancel_cb, "Video render cancelled")
         drop_crashed_parts(ws.path.parent)
         with (
             disk_full_said_plainly(),
@@ -369,6 +370,7 @@ class VideoRenderService:
         ):
             # Mixing takes minutes and adopts an edit saved meanwhile, so check that one too.
             self._validate_readiness(ws, opts, choice.preset, self._probe())
+            raise_if_cancel_requested(cancel_cb, "Video render cancelled")
             return self._render_and_mux(ws, choice, master_audio, progress, cancel_cb)
 
     def _render_and_mux(
@@ -401,9 +403,11 @@ class VideoRenderService:
             lower_thirds,
             ws.project.timeline.program.colors,
         )
+        raise_if_cancel_requested(cancel_cb, "Video render cancelled")
         if ws.project.timeline.program.captions.enabled:
             captions = render_burned_captions(ws, preset, avail, lower_thirds=lower_thirds)
             target = replace(target, captions_ass=captions)
+            raise_if_cancel_requested(cancel_cb, "Video render cancelled")
         plan = plan_project_video_export(
             ws,
             preset_id=preset.id,

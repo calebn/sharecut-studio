@@ -29,8 +29,8 @@ from typing import Any, Literal
 
 from typing_extensions import TypedDict
 
+from podcast_mcp.engines.clip_origin import origin_resolver
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
-from podcast_mcp.engines.session_timeline import origin_resolver
 from podcast_mcp.models.episode import EpisodeProject
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import proxy_media

@@ -1303,7 +1303,11 @@ each one is up, with the times of the export's own script, and
 fonts (`services/media/video_caption_pictures.py`). So the text, its breaks, place and font
 match the export without a second text engine in the browser. Both use the fonts that come with ShareCut (`podcast_mcp/fonts/video`,
 `ass_filter`), so captions and name titles look the same on every computer; other scripts, such
-as Japanese, still use the computer's own fonts. The next caption is drawn before
+as Japanese, still use the computer's own fonts. The cues of a two hour show with 1,200 cuts
+through five tracks take about 1.4 seconds to work out, and the app asks for them again after every
+edit. So requests for the same saved show share one read, and while it runs one more waits, which
+reads the show as it is when it starts (`util/newest_read.py`). They run on a thread of their own,
+so a run of quick edits leaves the other routes free. The next caption is drawn before
 its moment, one at a time, and one that a drag only passed is skipped. **Overlays** in the monitor hides captions too.
 The Reframe tab shows one caption of the shot in the crop, drawn the same way with the
 settings in the panel, saved or not (`panels/ReframeCaptionPicture.tsx`): `style_id` and
@@ -1452,7 +1456,11 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   while a video renders; a second render is refused with 409. Status lists it beside the
   other job and never lets it stand in for one; Studio keeps it in the store's `videoJob`. The job's `result`
   is the render summary. Cancel stops FFmpeg itself (`_video_ffmpeg_run.py`) and keeps
-  the pieces already rendered in the cache, so the next export picks up from there. The
+  the pieces already rendered in the cache, so the next export picks up from there. It is also
+  heard between the steps before the first part: the checks, the captions, the plan and the look
+  for finished pieces. For a two hour show with 1,200 cuts through five tracks and one file for
+  each of nine cameras these take about 6 seconds. The plan maps the words once for the whole export, and each piece takes its own
+  (`CaptionWords`). The
   panel follows the job with `runVideoExport.ts` and shows it in a `JobProgressRow`.
 - **Getting to the file:** `GET /api/export/files` lists the `.mp4`, `.otio` and `.fcpxml` files in
   `export/`, the Reframe tab's caption files ("Captions, SRT", or "Captions, SRT, 9:16") and the `.mp4` files in

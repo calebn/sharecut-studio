@@ -197,8 +197,12 @@ def timeline_removes_by_transcript(
 ) -> dict[TranscriptKey, list[tuple[float, float]]]:
     """Map removed clip material to the transcript for each recording."""
     ranges: dict[TranscriptKey, list[tuple[float, float]]] = {}
+    recordings: dict[tuple[str, str | None], Transcript | None] = {}
     for clip in clips:
-        transcript = project.transcript_for_source(clip.track_id, clip.source_id)
+        recording = (clip.track_id, clip.source_id)
+        if recording not in recordings:
+            recordings[recording] = project.transcript_for_source(*recording)
+        transcript = recordings[recording]
         if transcript is None:
             continue
         key = (transcript.track_id, transcript.source_id)

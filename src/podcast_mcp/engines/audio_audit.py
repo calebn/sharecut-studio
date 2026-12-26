@@ -3,7 +3,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import math
-from collections.abc import Callable, Collection, Hashable
+from collections.abc import Callable, Collection, Hashable, Sequence
 from itertools import pairwise
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -194,7 +194,7 @@ def build_track_rms_caches(
     degraded = False
     caches: dict[str, TrackRmsCache] = {}
     sources: dict[Path, np.ndarray] = {}
-    raw_tracks: dict[str, tuple[list[TimelineClipSpan], list[Path]]] = {}
+    raw_tracks: dict[str, tuple[Sequence[TimelineClipSpan], list[Path]]] = {}
     timeline = SessionTimeline(project)
     wanted = list(dict.fromkeys(dialogue_track_ids(project) if track_ids is None else track_ids))
     chained = [tid for tid in wanted if unprocessed and has_active_chain(project, tid)]

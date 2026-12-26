@@ -22,6 +22,13 @@ from pathlib import Path
 from typing import Protocol
 
 from podcast_mcp.engines.camera_frame import CameraFrameMixin
+from podcast_mcp.engines.clip_origin import (
+    ClipOrigin,
+    LanePlayer,
+    clip_source_path,
+    lane_player,
+    origin_resolver,
+)
 from podcast_mcp.engines.frozen_lookup import FrozenLookups, frozen_cached
 from podcast_mcp.engines.split_lanes import clips_but_split_siblings
 from podcast_mcp.models import Clip, EpisodeProject
@@ -56,77 +63,10 @@ def word_source_span(start: float, end: float) -> tuple[SourceSec, SourceSec]:
     return SourceSec(s), SourceSec(e if e > s else s + ZERO_LENGTH_WORD_PAD_SEC)
 
 
-def _clip_source_path(project: EpisodeProject, clip: Clip) -> str | None:
-    """Path of the source recording ``clip.source_id`` names, else ``None``."""
-    src = project.source_by_id(clip.source_id) if clip.source_id else None
-    return src.path if src and src.path else None
-
-
 def _clip_path(project: EpisodeProject, clip: Clip) -> str | None:
     """Path of the recording ``clip`` plays: its source's, else its lane's."""
     lane = None if clip.source_id else project.track_by_id(clip.track_id)
-    return lane.media.path if lane and lane.media else _clip_source_path(project, clip)
-
-
-def origin_resolver(project: EpisodeProject) -> Callable[[Clip], str]:
-    """``origin_track_id_for_clip`` for many clips of one project state.
-
-    Each distinct source and each track's media is resolved once, so a pass over every
-    clip pays one path resolution per recording, not one per clip and track. The
-    resolver reads the project as it is when called; build a new one after a mutation.
-    """
-    by_source: dict[str, str | None] = {}
-    track_media: dict[str, Path] = {}
-
-    def media_of(track_id: str, stored: str) -> Path:
-        if track_id not in track_media:
-            track_media[track_id] = resolve_under_workspace(project, stored)
-        return track_media[track_id]
-
-    def origin_of_source(clip: Clip, source_id: str) -> str | None:
-        if source_id not in by_source:
-            path = _clip_source_path(project, clip)
-            if path is None:
-                by_source[source_id] = None
-                return None
-            media = resolve_under_workspace(project, path)
-            # Tracks are resolved in order and the scan stops at the first match, as the
-            # per-clip answer always did, so a later track's bad path is never reached.
-            by_source[source_id] = next(
-                (
-                    track.id
-                    for track in project.tracks
-                    if track.media is not None
-                    and same_recording(media_of(track.id, track.media.path), media)
-                ),
-                None,
-            )
-        return by_source[source_id]
-
-    def origin(clip: Clip) -> str:
-        if clip.source_id is None:
-            return clip.track_id
-        return origin_of_source(clip, clip.source_id) or clip.track_id
-
-    return origin
-
-
-def origin_track_id_for_clip(project: EpisodeProject, clip: Clip) -> str:
-    """Track whose media this clip plays (``source_id`` path, else current lane)."""
-    return origin_resolver(project)(clip)
-
-
-def clip_plays_lane(project: EpisodeProject, clip: Clip, track_id: str) -> bool:
-    """Whether ``clip`` plays ``track_id``'s recording, wherever the clip now sits.
-
-    A clip moved to another lane keeps playing the lane it came from: its source is
-    that lane's media, or a take with a transcript on that lane.
-    """
-    if origin_track_id_for_clip(project, clip) == track_id:
-        return True
-    return clip.source_id is not None and any(
-        tr.track_id == track_id and tr.source_id == clip.source_id for tr in project.transcripts
-    )
+    return lane.media.path if lane and lane.media else clip_source_path(project, clip)
 
 
 @dataclass(frozen=True)
@@ -468,7 +408,7 @@ def clip_media_key(project: EpisodeProject, clip: Clip) -> str:
     """Media file identity a clip reads: ``sources[source_id].path``, else the lane's media."""
     track = project.track_by_id(clip.track_id)
     lane_path = track.media.path if track is not None and track.media else None
-    return _clip_source_path(project, clip) or lane_path or f"track:{clip.track_id}"
+    return clip_source_path(project, clip) or lane_path or f"track:{clip.track_id}"
 
 
 @dataclass(frozen=True)
@@ -594,7 +534,7 @@ class SessionTimeline(CameraFrameMixin, FrozenLookups):
 
     A track with no clips maps identically (source == timeline), matching how
     ingest treats un-clipped tracks. ``frozen=True`` caches clip lookups
-    across threads, for a pass that leaves clips, sources and media as they are.
+    across threads, for a pass that leaves clips, sources, takes and media as they are.
     """
 
     def __init__(self, project: EpisodeProject, *, frozen: bool = False) -> None:
@@ -607,8 +547,13 @@ class SessionTimeline(CameraFrameMixin, FrozenLookups):
         return self._project
 
     @frozen_cached
+    def clip_origin(self) -> ClipOrigin:
+        """:func:`~podcast_mcp.engines.clip_origin.origin_resolver`, one for the pass when frozen."""
+        return origin_resolver(self._project)
+
+    @frozen_cached
     def _index(self, track_id: str) -> _TrackIndex | None:
-        origin = origin_resolver(self._project)
+        origin = self.clip_origin()
         keys = _clip_keys(c for c in self._project.clips if origin(c) == track_id)
         track = self._project.track_by_id(track_id)
         if not keys and track is not None and track.timeline_empty:
@@ -685,9 +630,14 @@ class SessionTimeline(CameraFrameMixin, FrozenLookups):
         return _build_index(keys) if keys else None
 
     @frozen_cached
+    def lane_player(self) -> LanePlayer:
+        return lane_player(self._project, self.clip_origin())
+
+    @frozen_cached
     def lane_clips(self, track_id: str) -> tuple[Clip, ...]:
-        """The clips that play ``track_id``'s recording (:func:`clip_plays_lane`)."""
-        return tuple(c for c in self._project.clips if clip_plays_lane(self._project, c, track_id))
+        """The clips that play ``track_id``'s recording."""
+        plays = self.lane_player()
+        return tuple(c for c in self._project.clips if plays(c, track_id))
 
     @frozen_cached
     def equivalent_source_ids(self, track_id: str, source_id: str | None) -> frozenset[str | None]:
@@ -923,7 +873,7 @@ class SessionTimeline(CameraFrameMixin, FrozenLookups):
                 continue
             if not _has_equal_clip(recording_clips, clip):
                 return None
-            if clip.source_id and _clip_source_path(self._project, clip) is None:
+            if clip.source_id and clip_source_path(self._project, clip) is None:
                 return None
             if abs(lo - placement_cursor) > _EPS or not same_recording(
                 resolve_under_workspace(self._project, clip_media_key(self._project, clip)), media
@@ -1015,10 +965,9 @@ class SessionTimeline(CameraFrameMixin, FrozenLookups):
 
         A clip moved to another lane keeps playing its origin lane's recording.
         """
+        plays = self.lane_player()
         keys = _clip_keys(
-            c
-            for c in self._project.clips
-            if c.source_id in source_ids and clip_plays_lane(self._project, c, track_id)
+            c for c in self._project.clips if c.source_id in source_ids and plays(c, track_id)
         )
         return _build_index(keys) if keys else None
 
@@ -1046,6 +995,20 @@ class SessionTimeline(CameraFrameMixin, FrozenLookups):
         """Map words through the clips naming any of ``source_ids``."""
         index = self._placements_index(track_id, frozenset(source_ids))
         return [[] for _ in words] if index is None else self._map_word_spans(index, words)
+
+    @classmethod
+    def map_clip_source_span(
+        cls, clip: Clip, start: SourceSec, end: SourceSec
+    ) -> list[tuple[TimelineSec, TimelineSec]]:
+        """Map a source span through one clip alone."""
+        return cls._map_source_span(_build_index(_clip_keys([clip])), start, end)
+
+    @classmethod
+    def map_clip_word_spans(
+        cls, clip: Clip, words: Sequence[tuple[float, float]]
+    ) -> list[list[tuple[TimelineSec, TimelineSec]]]:
+        """Map words through one clip alone."""
+        return cls._map_word_spans(_build_index(_clip_keys([clip])), words)
 
     def map_word_spans(
         self, track_id: str, words: Sequence[tuple[float, float]]
@@ -1145,9 +1108,10 @@ class SessionTimeline(CameraFrameMixin, FrozenLookups):
             )
         return out
 
-    def lane_clip_spans(self, track_id: str) -> list[TimelineClipSpan]:
+    @frozen_cached
+    def lane_clip_spans(self, track_id: str) -> tuple[TimelineClipSpan, ...]:
         """Clip placements on the current lane, retaining selected media identity."""
-        return [
+        return tuple(
             TimelineClipSpan(
                 TimelineSec(tl_a),
                 TimelineSec(tl_a + (src_b - src_a) * clip.time_scale),
@@ -1158,7 +1122,7 @@ class SessionTimeline(CameraFrameMixin, FrozenLookups):
             for clip in self._project.clips
             if clip.track_id == track_id
             for src_a, src_b, tl_a in clip.virtual_pieces()
-        ]
+        )
 
     def origin_placement_lanes(
         self, origin_track_id: str, start: TimelineSec, end: TimelineSec

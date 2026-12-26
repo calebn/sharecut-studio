@@ -51,6 +51,7 @@ from podcast_mcp.edits.cut_placement import (
 from podcast_mcp.edits.cut_quality import fade_reach_sec
 from podcast_mcp.edits.cut_speech import SourceExtent, _chosen_on_timeline
 from podcast_mcp.edits.tighten_reasons import is_pause_reason
+from podcast_mcp.engines.clip_origin import origin_resolver
 from podcast_mcp.engines.clips_ops import (
     MuteIndex,
     clips_for_track,
@@ -61,7 +62,6 @@ from podcast_mcp.engines.clips_ops import (
 from podcast_mcp.engines.session_timeline import (
     SessionTimeline,
     clip_timeline_overlap_to_source,
-    origin_resolver,
 )
 from podcast_mcp.engines.timed_pieces import expand_timed_clips
 from podcast_mcp.engines.timeline_render import shell_micro_fade_ms

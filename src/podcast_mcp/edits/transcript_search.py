@@ -36,7 +36,7 @@ class TranscriptMatch:
 
 
 def timeline_span_for_source(
-    project: EpisodeProject,
+    timeline: SessionTimeline,
     track_id: str,
     source_id: str | None,
     src_start: float,
@@ -44,18 +44,18 @@ def timeline_span_for_source(
 ) -> tuple[float | None, float | None]:
     """The one place that plays most of the span, so an edit there never takes in another."""
     bounds = main_play(
-        SessionTimeline(project),
+        timeline,
         track_id,
         src_start,
         src_end,
-        source_ids=placement_ids(project, track_id, source_id),
+        source_ids=placement_ids(timeline, track_id, source_id),
     )
     return (None, None) if bounds is None else bounds
 
 
-def _with_timeline_spans(project: EpisodeProject, match: TranscriptMatch) -> TranscriptMatch:
+def _with_timeline_spans(timeline: SessionTimeline, match: TranscriptMatch) -> TranscriptMatch:
     tl_start, tl_end = timeline_span_for_source(
-        project, match.track_id, match.source_id, match.start, match.end
+        timeline, match.track_id, match.source_id, match.start, match.end
     )
     if match.timeline_start is None:
         match.timeline_start = tl_start
@@ -110,6 +110,7 @@ def search_transcript(
 
     matches: list[TranscriptMatch] = []
     combined = derive_combined_transcript(project, defaults=defaults)
+    timeline = SessionTimeline(project, frozen=True)
     for idx, utt in enumerate(combined.utterances):
         if track_id and utt.track_id != track_id:
             continue
@@ -119,7 +120,7 @@ def search_transcript(
         if q in hay:
             matches.append(
                 _with_timeline_spans(
-                    project,
+                    timeline,
                     TranscriptMatch(
                         track_id=utt.track_id,
                         source_id=utt.source_id,
@@ -154,7 +155,7 @@ def search_transcript(
                     first = next(k for k in range(j, i - 1, -1) if q in heard(words[k : j + 1]))
                     matches.append(
                         _with_timeline_spans(
-                            project,
+                            timeline,
                             TranscriptMatch(
                                 track_id=transcript.track_id,
                                 source_id=transcript.source_id,

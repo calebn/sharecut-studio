@@ -8,10 +8,10 @@ from pathlib import Path
 import pytest
 
 from podcast_mcp.engines import session_timeline as module
+from podcast_mcp.engines.clip_origin import clip_source_path
 from podcast_mcp.engines.session_timeline import (
     SessionTimeline,
     _candidates_source,
-    _clip_source_path,
     clip_media_key,
     clip_source_at_timeline,
 )
@@ -87,7 +87,7 @@ def _frozen_exact_source_span(self, track_id, start, end):
             continue
         if clip not in recording_clips:
             return None
-        if clip.source_id and _clip_source_path(self._project, clip) is None:
+        if clip.source_id and clip_source_path(self._project, clip) is None:
             return None
         if abs(lo - placement_cursor) > _EPS or not same_recording(
             resolve_under_workspace(self._project, clip_media_key(self._project, clip)),
