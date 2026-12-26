@@ -28,10 +28,10 @@ from podcast_mcp.mcp.tools.record import record_refuse_removed_audio_tool
 from podcast_mcp.models import load_project, record_artifacts_dir
 from podcast_mcp.project.store import WriteGrantKind, save_project, write_grant
 from podcast_mcp.services.collaboration.share import ShareService
-from podcast_mcp.services.record import landing, removed_refusal
+from podcast_mcp.services.record import landing_lock, removed_refusal
 from podcast_mcp.services.record.inbox.outcomes import Refused, SavedToProject, Waiting
 from podcast_mcp.services.record.inbox.view import read_view
-from podcast_mcp.services.record.landing import RecordLandingService, record_land_lock_path
+from podcast_mcp.services.record.landing import RecordLandingService
 from podcast_mcp.services.record.landing_errors import LandBusyError
 from podcast_mcp.services.record.removed_refusal import refuse_removed_audio
 from podcast_mcp.services.record.sessions import list_record_sessions
@@ -40,6 +40,7 @@ from podcast_mcp.services.record.state import REMOVED_SEND_MS
 from podcast_mcp.services.record.upload import sha256_hex
 from podcast_mcp.services.record.upload_verified import refused_people
 from podcast_mcp.util.coded_error import CodedKeyError, CodedValueError
+from podcast_mcp.util.project_state import record_land_lock_path
 from test_record_landing import _cmd, _consent_room
 
 __all__ = ["inbox_transport"]
@@ -277,7 +278,7 @@ def test_what_cannot_be_refused_writes_nothing(
 
 def test_a_room_that_is_landing_refuses_for_now(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
     remove(rig, EARLY_REMOVAL)
-    monkeypatch.setattr(landing, "RECORD_LAND_LOCK_TIMEOUT_SEC", 0.05)
+    monkeypatch.setattr(landing_lock, "RECORD_LAND_LOCK_TIMEOUT_SEC", 0.05)
     path = record_land_lock_path(load_project(rig.project_file).workspace_path(), rig.session_id)
     path.parent.mkdir(parents=True, exist_ok=True)
     with FileLock(path), pytest.raises(LandBusyError):

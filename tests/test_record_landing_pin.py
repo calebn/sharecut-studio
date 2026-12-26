@@ -7,7 +7,7 @@ import logging
 import pytest
 
 from podcast_mcp.services.collaboration.share import ShareService
-from podcast_mcp.services.record import landing
+from podcast_mcp.services.record import landing_commit, landing_copy
 from podcast_mcp.services.record.landing import RecordLandingService
 from podcast_mcp.services.record.landing_errors import RecordTakeOpenError
 from podcast_mcp.services.record.upload import RecordUploadService
@@ -78,12 +78,13 @@ def test_a_keeper_placed_by_someone_else_during_the_copy_is_settled_not_clipped(
     minimal_project, sample_wav, tmp_workspace, monkeypatch, verdict, land_failed
 ):
     ws, sid, _guest = _room(minimal_project, sample_wav)
-    real = landing.detect_partial_conflict
+    real = landing_copy.detect_partial_conflict
 
     def under_lock_only(*args, **kwargs):
         return verdict if "existing_clip_ids" in kwargs else real(*args, **kwargs)
 
-    monkeypatch.setattr(landing, "detect_partial_conflict", under_lock_only)
+    for module in (landing_copy, landing_commit):
+        monkeypatch.setattr(module, "detect_partial_conflict", under_lock_only)
     result = RecordLandingService(ws).land(align=lambda _p: None)
     assert result["clips"] == []
     [row] = RecordUploadService(ws.project).status(session_id=sid)["segments"]

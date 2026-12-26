@@ -32,17 +32,18 @@ from podcast_mcp.services.record import landing_room_tone_beds
 from podcast_mcp.services.record.commands import RecordCommand
 from podcast_mcp.services.record.control import RecordControlService
 from podcast_mcp.services.record.landing import (
-    _LAND_LOCKS,
     RecordLandingError,
     RecordLandingService,
     RecordTakeOpenError,
-    measure_keeper_drifts,
+)
+from podcast_mcp.services.record.landing_deferred import rollback_retry_after_ns
+from podcast_mcp.services.record.landing_drift import measure_keeper_drifts, wav_pcm_info
+from podcast_mcp.services.record.landing_lock import (
+    _LAND_LOCKS,
     purge_session_land_rollbacks,
     release_session_land_lock,
     remove_session_land_lock_file,
-    rollback_retry_after_ns,
     room_land_lock,
-    wav_pcm_info,
 )
 from podcast_mcp.services.record.landing_math import (
     ALIGN_DRIFT_MS,
@@ -691,7 +692,7 @@ def test_land_late_join_clip_skips_ingest_suggest(
     aligns: list[int] = []
     waveforms: list[str] = []
     monkeypatch.setattr(
-        "podcast_mcp.services.record.landing.schedule_track_waveforms",
+        "podcast_mcp.services.record.landing_commit.schedule_track_waveforms",
         lambda _project, track, **_kw: waveforms.append(track.id),
     )
     result = RecordLandingService(ws).land(align=lambda _p: aligns.append(1))
@@ -1253,7 +1254,9 @@ def test_land_times_out_on_held_cross_process_land_lock(
         segment=0,
         join_offset_ms=0,
     )
-    monkeypatch.setattr("podcast_mcp.services.record.landing.RECORD_LAND_LOCK_TIMEOUT_SEC", 0.1)
+    monkeypatch.setattr(
+        "podcast_mcp.services.record.landing_lock.RECORD_LAND_LOCK_TIMEOUT_SEC", 0.1
+    )
     other = FileLock(
         str(record_land_lock_path(ws.project.workspace_path(), room["session_id"])),
         thread_local=False,
@@ -1464,7 +1467,7 @@ def test_land_keeps_commit_made_during_copy_phase(
 ):
     """Another writer committing between the raw copy and the land mutation is kept (#503)."""
     from podcast_mcp.edits.comments import add_comment
-    from podcast_mcp.services.record import landing as landing_module
+    from podcast_mcp.services.record import landing_copy as landing_module
 
     _isolate()
     ws = _seed(minimal_project, sample_wav)
@@ -1693,7 +1696,7 @@ def test_missing_acked_unreadable_source_marks_land_failed(
     def _boom(_path: Path) -> str:
         raise OSError("unreadable")
 
-    monkeypatch.setattr("podcast_mcp.services.record.landing.sha256_file", _boom)
+    monkeypatch.setattr("podcast_mcp.services.record.landing_sources.sha256_file", _boom)
     RecordLandingService(ws).land(align=lambda _p: None)
     row = next(
         r
@@ -1732,7 +1735,7 @@ def test_missing_acked_source_removed_during_hash_stays_failed(
         return digest
 
     monkeypatch.setattr(
-        "podcast_mcp.services.record.landing.sha256_file", remove_source_during_check
+        "podcast_mcp.services.record.landing_sources.sha256_file", remove_source_during_check
     )
     assert RecordLandingService(ws).land(align=lambda _p: None)["clips"] == []
     row = uploader.status(session_id=room["session_id"])["segments"][0]
@@ -1769,7 +1772,7 @@ def test_missing_acked_source_removed_by_another_writer_during_hash_stays_failed
         return digest
 
     monkeypatch.setattr(
-        "podcast_mcp.services.record.landing.sha256_file", remove_source_during_check
+        "podcast_mcp.services.record.landing_sources.sha256_file", remove_source_during_check
     )
     assert RecordLandingService(ws).land(align=lambda _p: None)["clips"] == []
     row = uploader.status(session_id=room["session_id"])["segments"][0]
@@ -1781,7 +1784,7 @@ def test_missing_acked_source_removed_by_another_writer_during_hash_stays_failed
 def test_reused_raw_source_removed_before_landed_mark_stays_failed(
     minimal_project, sample_wav, monkeypatch
 ):
-    import podcast_mcp.services.record.landing as landing_module
+    import podcast_mcp.services.record.landing_copy as landing_module
 
     _isolate()
     ws = _seed(minimal_project, sample_wav)
@@ -1820,7 +1823,7 @@ def test_reused_raw_source_removed_before_landed_mark_stays_failed(
 def test_new_raw_removed_before_registration_creates_no_clip(
     minimal_project, sample_wav, monkeypatch
 ):
-    import podcast_mcp.services.record.landing as landing_module
+    import podcast_mcp.services.record.landing_copy as landing_module
 
     _isolate()
     ws = _seed(minimal_project, sample_wav)
@@ -2886,7 +2889,7 @@ def test_land_skips_drift_when_pending_empty(
         calls.append(1)
         return real(**kwargs)
 
-    monkeypatch.setattr("podcast_mcp.services.record.landing.measure_keeper_drifts", wrapped)
+    monkeypatch.setattr("podcast_mcp.services.record.landing_copy.measure_keeper_drifts", wrapped)
     again = RecordLandingService(ws).land(align=lambda _p: None)
     assert again["clips"] == []
     assert calls == []
@@ -3377,7 +3380,7 @@ def test_segment_reack_during_project_commit_rolls_back_stale_clip(
     minimal_project, sample_wav, monkeypatch
 ):
     from podcast_mcp.engines.track_ids import slug_track_id
-    from podcast_mcp.services.record.landing import record_source_id
+    from podcast_mcp.services.record.landing_math import record_source_id
 
     _isolate()
     ws = _seed(minimal_project, sample_wav)
@@ -3435,7 +3438,7 @@ def test_segment_reack_during_commit_keeps_sibling_segment(
     minimal_project, sample_wav, monkeypatch
 ):
     from podcast_mcp.engines.track_ids import slug_track_id
-    from podcast_mcp.services.record.landing import record_source_id
+    from podcast_mcp.services.record.landing_math import record_source_id
 
     _isolate()
     ws = _seed(minimal_project, sample_wav)
@@ -3497,7 +3500,7 @@ def test_rollback_failure_keeps_confirmed_land(minimal_project, sample_wav, monk
     import logging
 
     from podcast_mcp.engines.track_ids import slug_track_id
-    from podcast_mcp.services.record.landing import record_source_id
+    from podcast_mcp.services.record.landing_math import record_source_id
 
     _isolate()
     ws = _seed(minimal_project, sample_wav)
@@ -3787,8 +3790,8 @@ def test_room_tone_newer_bed_on_disk_before_rollback_is_kept(
 def test_ack_replaced_before_registration_skips_project_media(
     minimal_project, sample_wav, monkeypatch
 ):
-    import podcast_mcp.services.record.landing as landing_module
-    from podcast_mcp.services.record.landing import record_source_id
+    import podcast_mcp.services.record.landing_copy as landing_module
+    from podcast_mcp.services.record.landing_math import record_source_id
 
     _isolate()
     ws = _seed(minimal_project, sample_wav)
@@ -3999,7 +4002,7 @@ def test_upsert_source_keeps_clipping_on_none_and_clears_on_empty(minimal_projec
 def test_land_hashes_each_keeper_once_outside_the_project_locks(
     minimal_project, sample_wav, tmp_workspace, monkeypatch
 ):
-    from podcast_mcp.services.record import landing as landing_mod
+    from podcast_mcp.services.record import landing_sources
     from podcast_mcp.util.file_locks import shared_file_lock
     from podcast_mcp.util.project_state import (
         project_commit_lock_path,
@@ -4026,7 +4029,7 @@ def test_land_hashes_each_keeper_once_outside_the_project_locks(
         )
     state_lock = project_state_lock(ws.project)
     file_lock = shared_file_lock(project_commit_lock_path(ws.project))
-    real_hash = landing_mod.sha256_file
+    real_hash = landing_sources.sha256_file
     observed: list[tuple[bool, bool]] = []
     snapshots: list[str] = []
 
@@ -4048,7 +4051,7 @@ def test_land_hashes_each_keeper_once_outside_the_project_locks(
         observed.append((got[0], file_lock.is_locked))
         return real_hash(path)
 
-    monkeypatch.setattr(landing_mod, "sha256_file", spy)
+    monkeypatch.setattr(landing_sources, "sha256_file", spy)
     result = RecordLandingService(ws).land(align=lambda _p: None)
     assert len(result["clips"]) == 3
     assert len(observed) == 3
@@ -4078,7 +4081,7 @@ def _history_labels(ws) -> list[str]:
 
 def _two_segment_room_with_stale_seg0(minimal_project, sample_wav, monkeypatch):
     from podcast_mcp.engines.track_ids import slug_track_id
-    from podcast_mcp.services.record.landing import record_source_id
+    from podcast_mcp.services.record.landing_math import record_source_id
 
     _isolate()
     ws = _seed(minimal_project, sample_wav)
@@ -4114,7 +4117,7 @@ def _two_segment_room_with_stale_seg0(minimal_project, sample_wav, monkeypatch):
 def test_failed_keeper_rollback_is_retried_before_next_land(
     minimal_project, sample_wav, monkeypatch
 ):
-    from podcast_mcp.services.record.landing import record_source_id
+    from podcast_mcp.services.record.landing_math import record_source_id
 
     ws, uploader, sid, guest, track_id, _orig = _two_segment_room_with_stale_seg0(
         minimal_project, sample_wav, monkeypatch
@@ -4271,7 +4274,7 @@ def test_rollback_runs_when_deferral_cannot_be_persisted(
     import logging
     import sqlite3
 
-    from podcast_mcp.services.record.landing import record_source_id
+    from podcast_mcp.services.record.landing_math import record_source_id
 
     ws, uploader, sid, guest, _track_id, _orig = _two_segment_room_with_stale_seg0(
         minimal_project, sample_wav, monkeypatch
@@ -4449,7 +4452,7 @@ def test_purge_waits_for_in_flight_land_lock(minimal_project, sample_wav):
 def test_crash_before_deferral_leaves_stale_registration(minimal_project, sample_wav, monkeypatch):
     """Documented window: a crash after the record_land commit but before the deferral
     loses the rollback; a later land neither retries nor reports it."""
-    from podcast_mcp.services.record.landing import record_source_id
+    from podcast_mcp.services.record.landing_math import record_source_id
 
     ws, uploader, sid, guest, _track_id, _orig = _two_segment_room_with_stale_seg0(
         minimal_project, sample_wav, monkeypatch
@@ -4479,7 +4482,7 @@ def test_retried_rollback_after_media_repair_restores_prior_media(
     minimal_project, sample_wav, monkeypatch
 ):
     from podcast_mcp.engines.track_ids import slug_track_id
-    from podcast_mcp.services.record.landing import record_source_id
+    from podcast_mcp.services.record.landing_math import record_source_id
 
     _isolate()
     ws = _seed(minimal_project, sample_wav)

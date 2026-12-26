@@ -46,7 +46,6 @@
     "services/media/proxy_variants.py": 892,
     "services/pipeline/config.py": 1082,
     "services/pipeline/export_variant.py": 1025,
-    "services/record/landing.py": 2452,
     "services/record/service.py": 1258,
     "services/record/upload.py": 1631,
     "services/remote_mcp/tools.py": 959,

@@ -18,7 +18,7 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.share import ShareService
-from podcast_mcp.services.record import landing, track_match
+from podcast_mcp.services.record import landing_tracks, track_match
 from podcast_mcp.services.record import track_match_results as results
 from podcast_mcp.services.record.commands import RecordCommand
 from podcast_mcp.services.record.control import RecordControlService
@@ -172,7 +172,7 @@ def test_matches_copies_each_row():
 
 def test_landing_track_matches_copies(monkeypatch):
     sent = {"p_a": MATCH}
-    monkeypatch.setattr(landing, "resolve_session_tracks", lambda *_a: sent)
+    monkeypatch.setattr(landing_tracks, "resolve_session_tracks", lambda *_a: sent)
     fake = SimpleNamespace(session_id="s", _room=SimpleNamespace(track_choices=dict))
     out = RecordLandingService._track_matches(fake, object(), SimpleNamespace(participants=[]))
     assert type(out) is dict

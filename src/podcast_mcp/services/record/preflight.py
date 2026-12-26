@@ -9,7 +9,7 @@ from typing import Any
 
 from podcast_mcp.edits.session_suggestions import session_suggestion_for
 from podcast_mcp.models import EpisodeProject
-from podcast_mcp.services.record.landing import STAGED_TARGET_KINDS
+from podcast_mcp.services.record.landing_base import STAGED_TARGET_KINDS
 from podcast_mcp.services.record.preflight_results import UnsavedFields
 from podcast_mcp.services.record.service import RecordSessionService, _store_for
 from podcast_mcp.services.record.state import (

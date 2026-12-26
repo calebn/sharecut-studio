@@ -610,7 +610,7 @@ def test_a_comment_at_the_end_of_the_session_stays_with_its_take(
 def test_only_the_last_take_of_a_start_session_can_be_discarded(
     minimal_project, sample_wav, tmp_workspace
 ):
-    from podcast_mcp.services.record.landing import TakeNotLastError
+    from podcast_mcp.services.record.landing_errors import TakeNotLastError
 
     ws = _seed(minimal_project, sample_wav)
     _episode(ws)
