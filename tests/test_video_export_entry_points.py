@@ -16,7 +16,7 @@ from typer.testing import CliRunner
 from podcast_mcp.cli.cancel import CANCELLED_EXIT_CODE
 from podcast_mcp.cli.main import app
 from podcast_mcp.mcp.tools.video import export_video_tool
-from podcast_mcp.models import load_project, save_project
+from podcast_mcp.models import EpisodeProject, load_project, save_project
 from podcast_mcp.models.social import SocialClipCandidate
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document_sync import submit_system_mutation
@@ -215,3 +215,29 @@ def test_a_saved_clip_cut_before_its_job_starts_is_exported_where_it_is_now(
     with pytest.raises(CodedValueError) as refused:
         render_video_export(ProjectWorkspace.open(show.path), VideoExportRequest(clip=typed))
     assert refused.value.code == "project_changed"
+
+
+def test_a_saved_clip_at_the_end_is_exported_after_a_cut_during_the_download(
+    show: ProjectWorkspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its old end is past the end of the show by then, which nobody asked for."""
+    total = max(c.timeline_end for c in show.project.clips)
+
+    def edit(change: Callable[[EpisodeProject], object]) -> None:
+        submit_system_mutation(ProjectWorkspace.open(show.path), "edit", change, client_id="test")
+
+    last = SocialClipCandidate(id="last", track_id="host", start=total - 3.0, end=total)
+    edit(lambda p: setattr(p.social, "clip_candidates", [last]))
+    asked = social_clip_request(ProjectWorkspace.open(show.path), "last")
+    cuts = iter([(0.5, 1.5)])
+
+    def download(ws: ProjectWorkspace, **_wanted: object) -> None:
+        for cut in cuts:
+            edit(lambda p, cut=cut: ripple_cut(p, *cut, use_inaudible_opt=False))
+            ws.reload()
+
+    monkeypatch.setattr(video_export_job, "restore_freed", download)
+    muxed = _Muxed(show)
+    monkeypatch.setattr(video_render, "_default_runner", muxed)
+    render_video_export(ProjectWorkspace.open(show.path), VideoExportRequest(clip=asked))
+    assert _clip_span(muxed) == pytest.approx((total - 4.0, total - 1.0))

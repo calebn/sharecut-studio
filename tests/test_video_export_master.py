@@ -486,6 +486,17 @@ def test_an_edit_saved_while_mixing_that_blocks_export_still_blocks_it(
     assert muxed.seconds == []
 
 
+def test_a_clip_whose_camera_loses_its_sync_while_mixing_is_not_exported(
+    episode: ProjectWorkspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _edit_while(monkeypatch, "master_loudness", iter([lambda: _save(episode, _unsync)]))
+    muxed = _Muxed(episode)
+    service = svc.VideoRenderService(probe=_PROBE, runner=muxed, ffmpeg_bin="ffmpeg")
+    with pytest.raises(CodedValueError, match=r"^First sync .+ in Cameras"):
+        service.render_project_social_clip(episode, clip_id="new", start_sec=1.0, end_sec=4.0)
+    assert muxed.argvs == []
+
+
 def test_a_fade_changed_while_the_mix_writes_fades_mixes_again(
     episode: ProjectWorkspace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
