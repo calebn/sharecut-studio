@@ -63,8 +63,6 @@ class HeldRunConfig:
 
 @dataclass(frozen=True)
 class HeldJob:
-    """The slot job an approved item starts."""
-
     kind: JobKind
     label: str
     config: dict[str, Any]
