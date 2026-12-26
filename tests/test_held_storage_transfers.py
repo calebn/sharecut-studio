@@ -18,6 +18,7 @@ from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.models import load_project, save_project
 from podcast_mcp.models.actor import without_actor
 from podcast_mcp.models.agent_policy import AgentReview
+from podcast_mcp.models.storage import ProjectStorageMode
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.collaboration.guest_scope import guest_applied_row, hidden_from_guests
 from podcast_mcp.services.document.pending_mapper import map_pending_edits_to_timeline
@@ -26,6 +27,7 @@ from podcast_mcp.services.jobs import manager as jobs_manager
 from podcast_mcp.services.jobs import shared_job_manager, storage_jobs
 from podcast_mcp.services.jobs.job import Job
 from podcast_mcp.services.media import storage_restore, storage_sync
+from podcast_mcp.services.media.storage_modes import set_mode
 from podcast_mcp.services.media.storage_profiles import (
     ByoCredentials,
     ByoProfile,
@@ -232,6 +234,40 @@ async def test_an_approved_copy_takes_over_from_the_automatic_copy(
 
     assert (job.status, job.message) == ("ok", "Copied 2 originals.")
     assert _pending(project) == []
+
+
+async def test_an_approval_crossing_a_storage_change_does_not_deadlock(
+    project: Path, jobs: jobs_manager.JobManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Studio's storage routes hold the automatic copy off and then take the project lock; an
+    approval holds the project lock first."""
+    item = await _hold(project, "storage_sync_tool")
+    held_off, approving = threading.Event(), threading.Event()
+    yielding = jobs.auto_copy.yielding
+    replies: list[dict[str, Any]] = []
+
+    def change_storage() -> None:
+        with yielding(project):
+            held_off.set()
+            assert approving.wait(10)
+            set_mode(str(project), ProjectStorageMode.LOCAL, apply=True)
+
+    def approval_yielding(*args: Any, **kwargs: Any) -> Any:
+        approving.set()
+        return yielding(*args, **kwargs)
+
+    changing = threading.Thread(target=change_storage, daemon=True)
+    approval = threading.Thread(target=lambda: replies.append(_approve(project, item)), daemon=True)
+    changing.start()
+    assert held_off.wait(10)
+    monkeypatch.setattr(jobs.auto_copy, "yielding", approval_yielding)
+    approval.start()
+    approval.join(20)
+    changing.join(20)
+
+    assert not approval.is_alive() and not changing.is_alive()
+    assert replies[0]["held"][0]["code"] == "job_slot_busy"
+    assert _pending(project) == [item]
 
 
 @pytest.mark.parametrize("tool", ["storage_sync_tool", "storage_restore_tool"])

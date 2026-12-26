@@ -175,7 +175,7 @@ def _start_transfer(
 
     if payload["direction"] == "copy":
         job = HeldJob("storage_sync", "Copy originals", {"verify_only": False})
-        with manager.auto_copy.yielding():
+        with manager.auto_copy.yielding(holds_project_lock=True):
             manager.start_held_run(svc.ws.path, held, job)
     else:
         job = HeldJob("storage_restore", "Fetch originals", {"everything": True})
