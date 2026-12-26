@@ -108,6 +108,23 @@ def test_matches_reference_bytes(
         assert got.tobytes() == want.tobytes()
 
 
+@pytest.mark.parametrize("bins", [33, 34, 65, 257, 513])
+@pytest.mark.parametrize("frames", [8192, 9000, 20000])
+def test_matches_reference_bytes_past_numpys_buffer_size(frames: int, bins: int) -> None:
+    """Past 8192 frames einsum sums a lone bin in another order than a bin among others."""
+    peer, victim = _spec("random", frames, bins, 1), _spec("random", frames, bins, 2)
+    adapt = np.ones(frames, dtype=bool)
+    taps = spectral._TapHistory.of(peer, 7, 1)
+    x_p = taps.frames(adapt)
+
+    if spectral._tap_pairs_match_einsum():
+        full = np.einsum("tfi,tfj->fij", np.conj(x_p), x_p)
+        assert spectral._covariance_by_tap_pair(x_p).tobytes() == full.tobytes()
+    got = spectral._solve_multitap_wiener(taps, victim, adapt, ridge_ratio=RIDGE)
+
+    assert got.tobytes() == _reference(taps, victim, adapt, ridge_ratio=RIDGE).tobytes()
+
+
 def test_uses_the_full_einsum_where_the_halves_are_not_mirrors(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

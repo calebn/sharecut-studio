@@ -87,6 +87,19 @@ def test_matches_reference_bytes(
     assert got.tobytes() == want.tobytes()
 
 
+@pytest.mark.parametrize("n_total", [8192, 8193, 20481])
+def test_matches_reference_bytes_for_many_frames(n_total: int) -> None:
+    """8193 and 20481 frames leave one row in the last block."""
+    pad = frames._correlation_window(13, n_total) // 2
+    vp = _bands("random", n_total + 2 * pad, 24, 1)
+    pp = _bands("random", n_total + 2 * pad, 24, 2)
+    kwargs = {"window_frames": 13, "n_total": n_total}
+
+    got = frames._band_correlation_rows(vp, pp, **kwargs)
+
+    assert got.tobytes() == _reference(vp, pp, **kwargs).tobytes()
+
+
 @pytest.mark.parametrize("n_total", [1, 2, 7, 257, 6000])
 @pytest.mark.parametrize("window_frames", [5, 13, 41])
 def test_one_band_matches_reference(window_frames: int, n_total: int) -> None:

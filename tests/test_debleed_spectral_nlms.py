@@ -157,3 +157,8 @@ def test_matches_reference_bytes_for_any_tap_count(
 ) -> None:
     for kind in ("random", "negative_zero", "real_bins"):
         _run(kind, 41, 17, num_taps, pre_taps, step_size, np.complex128)
+
+
+@pytest.mark.parametrize("bins", [1, 33])
+def test_matches_reference_bytes_past_numpys_buffer_size(bins: int) -> None:
+    _run("random", 8193, bins, 7, 1, 0.08, np.complex128)
