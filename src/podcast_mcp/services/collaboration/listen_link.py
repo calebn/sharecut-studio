@@ -25,6 +25,7 @@ from podcast_mcp.services.collaboration.frozen_view import (
     UNAVAILABLE_CODE,
     build_timeline_snapshot,
     only_verified_spans,
+    verified_premix_stamp,
 )
 from podcast_mcp.services.collaboration.review_shares import (
     create_listen_share,
@@ -58,6 +59,7 @@ from podcast_mcp.services.collaboration.share_registry_listen import (
 from podcast_mcp.services.collaboration.share_results import PresentedShare, ShareRegistryRow
 from podcast_mcp.services.document_sync import SystemHistorySpec, submit_system_mutation
 from podcast_mcp.util.coded_error import CodedFileNotFoundError, CodedKeyError, CodedValueError
+from podcast_mcp.util.fingerprint import FileStamp
 from podcast_mcp.util.project_state import project_commit_lock, project_state_lock
 from podcast_mcp.util.workspace_admission import operation, project_ref
 
@@ -121,7 +123,9 @@ def listen_link_is_older(project: EpisodeProject, version_id: str) -> bool:
     return True
 
 
-def _build_locked_timeline_snapshot(ws: ProjectWorkspace) -> TimelineSnapshot:
+def _build_locked_timeline_snapshot(
+    ws: ProjectWorkspace, staged: FileStamp | None
+) -> TimelineSnapshot:
     from podcast_mcp.services.document import HistoryListResult
     from podcast_mcp.services.document_sync import dump_projection_in_place
 
@@ -135,7 +139,7 @@ def _build_locked_timeline_snapshot(ws: ProjectWorkspace) -> TimelineSnapshot:
         snapshots=[],
     )
     dumped = dump_projection_in_place(ws, projection="full", audience="guest", history=no_history)
-    return only_verified_spans(build_timeline_snapshot(dumped, ws.project), ws)
+    return only_verified_spans(build_timeline_snapshot(dumped, ws.project), ws, staged)
 
 
 def _write_and_verify_stage_snapshot(stage_dir: Path, snapshot: TimelineSnapshot) -> None:
@@ -240,10 +244,11 @@ def _commit_staged_listen_version(
     recorded: tuple[Path, DirectoryIdentity],
     media_identity: MediaIdentity,
     current: ExportRenderEvidence,
+    staged: FileStamp | None,
     handle_failure: Callable[[RollbackOutcome], None],
     on_committed: Callable[[Path], None],
 ) -> ReviewMixVersion:
-    snapshot = _build_locked_timeline_snapshot(ws)
+    snapshot = _build_locked_timeline_snapshot(ws, staged)
     _write_and_verify_stage_snapshot(recorded[0], snapshot)
     stamped = ver.model_copy(
         update={"label": current.finished_at, "edit_head_id": current.edit_head_id}
@@ -331,6 +336,7 @@ def get_or_publish_listen_version(
             public = path
 
         with project_state_lock(project):
+            staged = verified_premix_stamp(ws)
             ver = stage_version(
                 project,
                 label=expected.finished_at,
@@ -378,6 +384,7 @@ def get_or_publish_listen_version(
                         recorded=recorded,
                         media_identity=media_identity,
                         current=current,
+                        staged=staged,
                         handle_failure=handle_failure,
                         on_committed=remember_public,
                     )

@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from podcast_mcp.engines.heard_audio import heard_spans, premix_matches_timeline
+from podcast_mcp.engines.play_audit import premix_path
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.collaboration.review_versions import (
     REVIEW_ARTIFACTS_RELDIR,
@@ -34,7 +35,7 @@ from podcast_mcp.services.collaboration.share_capabilities import (
 )
 from podcast_mcp.services.document_sync import ViewProjection
 from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
-from podcast_mcp.util.fingerprint import file_stamp
+from podcast_mcp.util.fingerprint import FileStamp, file_stamp
 from podcast_mcp.util.workspace_admission import WorkspaceRef, operation, project_ref
 
 log = logging.getLogger(__name__)
@@ -102,8 +103,16 @@ def build_timeline_snapshot(dumped: Mapping[str, Any], project: EpisodeProject) 
     )
 
 
-def only_verified_spans(snapshot: TimelineSnapshot, ws: Any) -> TimelineSnapshot:
+def verified_premix_stamp(ws: Any) -> FileStamp | None:
     if not premix_matches_timeline(ws.project, ws.effective_config()):
+        return None
+    return file_stamp(premix_path(ws.project))
+
+
+def only_verified_spans(
+    snapshot: TimelineSnapshot, ws: Any, staged: FileStamp | None
+) -> TimelineSnapshot:
+    if staged is None or verified_premix_stamp(ws) != staged:
         snapshot.pop("heard", None)
     return snapshot
 

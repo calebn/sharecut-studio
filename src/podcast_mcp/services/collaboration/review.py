@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -36,6 +37,7 @@ from podcast_mcp.services.collaboration.share_results import (
 )
 from podcast_mcp.services.document_sync import SystemHistorySpec, submit_system_mutation
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.fingerprint import FileStamp
 from podcast_mcp.util.project_state import project_commit_lock, project_state_lock
 from podcast_mcp.util.workspace_admission import operation, project_ref
 
@@ -94,6 +96,9 @@ class ReviewService:
                 # inside the in-process state lock: other threads on this workspace (mutations,
                 # render snapshots, GUI requests) wait for the encode, which keeps stage +
                 # attach atomic within this process.
+                from podcast_mcp.services.collaboration.frozen_view import verified_premix_stamp
+
+                staged = verified_premix_stamp(self.ws)
                 ver = stage_version(
                     project,
                     label=label,
@@ -101,7 +106,7 @@ class ReviewService:
                     on_media_created=remember_media,
                     on_media_ready=remember_ready,
                     defaults=self.ws.effective_config(),
-                    timeline_snapshot=self._timeline_snapshot,
+                    timeline_snapshot=partial(self._timeline_snapshot, staged),
                 )
                 recorded = created
 
@@ -192,7 +197,7 @@ class ReviewService:
                 files |= plan.quick_fps()
         return frozenset(files)
 
-    def _timeline_snapshot(self) -> TimelineSnapshot:
+    def _timeline_snapshot(self, staged: FileStamp | None) -> TimelineSnapshot:
         """The guest-sanitized timeline frozen with this version (#3605).
 
         Built under ``publish``'s state lock from the in-memory project the premix was staged
@@ -218,7 +223,9 @@ class ReviewService:
         dumped = dump_projection_in_place(
             self.ws, projection="full", audience="guest", history=no_history
         )
-        return only_verified_spans(build_timeline_snapshot(dumped, self.ws.project), self.ws)
+        return only_verified_spans(
+            build_timeline_snapshot(dumped, self.ws.project), self.ws, staged
+        )
 
     def _clean_uncommitted_media(
         self,
