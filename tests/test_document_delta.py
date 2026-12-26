@@ -165,6 +165,29 @@ def test_warm_submit_reuses_only_committed_certified_projection(minimal_project)
         assert get.call_args.args[0].projection != second.projection
 
 
+def test_a_full_load_leaves_the_shell_predecessor_cached(minimal_project):
+    from podcast_mcp.services.document_sync import service
+
+    svc = DocumentSyncService.open(minimal_project)
+    shell = svc.document_snapshot()
+    full = svc.document_snapshot(projection="full")
+    # Room for either snapshot, not for both.
+    sizes = [len(json.dumps(snap, separators=(",", ":"))) for snap in (shell, full)]
+    cache = SnapshotCache(bytes_limit=sum(sizes) - 1)
+    hits = []
+
+    def lookup(key):
+        value = SnapshotCache.get(cache, key)
+        hits.append((key.projection, value is not None))
+        return value
+
+    with patch.object(service, "snapshot_cache", cache), patch.object(cache, "get", lookup):
+        svc.document_snapshot()
+        assert svc.document_snapshot(projection="full")["state_token"] == full["state_token"]
+        svc.submit(command("AddChapter", {"time": 0, "title": "Chapter"}), actor=HOST_PERSON)
+    assert hits == [("shell", True)]
+
+
 def test_crash_saved_command_repairs_before_snapshot_and_next_delta(minimal_project):
     svc = DocumentSyncService.open(minimal_project)
     with patch.object(

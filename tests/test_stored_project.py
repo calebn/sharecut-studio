@@ -4,15 +4,24 @@ from __future__ import annotations
 
 import json
 import shutil
+import wave
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from typer.testing import CliRunner
 
+from actors import HOST_PERSON
+from history_helpers import history_move
 from podcast_mcp.cli.main import app
+from podcast_mcp.edits.range_target import build_range_target
+from podcast_mcp.edits.ripple import ripple_remove_clips
+from podcast_mcp.engines.transcript_sync import apply_batch_transcript_removes, words_come_back
 from podcast_mcp.models import episode as episode_model
-from podcast_mcp.models import load_project, save_project
+from podcast_mcp.models import load_project, save_project, stored_transcripts
+from podcast_mcp.models.editorial import RangeInterval
 from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME, ProjectUnreadableError
 from podcast_mcp.models.project_format import STEPS, migrate_document, pack_project
 from podcast_mcp.models.timeline import Clip, MediaAsset, Track, TrackRole
@@ -25,7 +34,7 @@ from podcast_mcp.models.transcript import (
 )
 from podcast_mcp.project.io import copy_relocated_workspace
 from podcast_mcp.project.object_store import OBJECTS_DIRNAME, ObjectStore
-from podcast_mcp.project.store import ProjectStore
+from podcast_mcp.project.store import ProjectStore, snapshot_from_project
 from podcast_mcp.project.transcript_objects import (
     MIGRATED_OBJECTS_KEY,
     hydrate_section,
@@ -34,6 +43,11 @@ from podcast_mcp.project.transcript_objects import (
 )
 from podcast_mcp.project.upgrade import upgrade_workspace
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.document_sync import (
+    INTERACTIVE_COMMAND,
+    DocumentCommand,
+    DocumentSyncService,
+)
 
 pytestmark = pytest.mark.unscoped_ok
 
@@ -330,3 +344,89 @@ def test_a_missing_blob_is_not_retried_when_the_file_did_not_change(
     with pytest.raises(ProjectUnreadableError):
         load_project(ws.path)
     assert len(calls) == 1
+
+
+def _assert_snapshot_is_a_fresh_pack(project) -> None:
+    snapshot = snapshot_from_project(project)
+    rows = snapshot.transcripts["per_track"]
+    for row, transcript in zip(rows, project.transcripts, strict=True):
+        fresh = stored_transcripts.pack_words(transcript.words, transcript.archived_words)
+        assert row["words_ref"] == fresh.ref.model_dump()
+        assert row["archived"] == [list(run) for run in fresh.archived]
+        assert snapshot.object_reader().get(fresh.ref.sha256) == fresh.data
+
+
+def test_snapshotting_a_loaded_project_encodes_no_word_blob(tmp_path: Path) -> None:
+    loaded = load_project(_workspace(tmp_path).path)
+    with patch.object(
+        stored_transcripts, "pack_words", wraps=stored_transcripts.pack_words
+    ) as pack:
+        snapshot_from_project(loaded)
+    assert pack.call_count == 0
+    _assert_snapshot_is_a_fresh_pack(loaded)
+
+
+def _edit_in_place(ws: ProjectWorkspace) -> None:
+    ws.project.transcripts[0].words[0].text = "edited"
+
+
+def _replace_word(ws: ProjectWorkspace) -> None:
+    words = ws.project.transcripts[0].words
+    words[0] = words[0].model_copy(update={"text": "replaced"})
+
+
+def _ripple_cut(ws: ProjectWorkspace) -> None:
+    before = ripple_remove_clips(
+        ws.project, [(1.0, 2.0)], ["host", "guest"], defaults=ws.effective_config()
+    )
+    apply_batch_transcript_removes(ws.project, [(1.0, 2.0)], before)
+
+
+def _restore_cut_words(ws: ProjectWorkspace) -> None:
+    with words_come_back(ws.project, {"host"}):
+        pass
+
+
+@pytest.mark.parametrize("change", [_edit_in_place, _replace_word, _ripple_cut, _restore_cut_words])
+def test_a_word_change_after_loading_is_packed_again(
+    tmp_path: Path, change: Callable[[ProjectWorkspace], None]
+) -> None:
+    ws = ProjectWorkspace.open(_workspace(tmp_path).path)
+    before = pack_section(ws.project.transcript_data).stored
+    change(ws)
+    assert pack_section(ws.project.transcript_data).stored != before
+    _assert_snapshot_is_a_fresh_pack(ws.project)
+
+
+def test_cut_undo_redo_and_reopen_agree(tmp_path: Path) -> None:
+    path = _workspace(tmp_path).path
+    for track_id in ("host", "guest"):
+        # The cut checks what it would remove, so the media must be there to hear.
+        with wave.open(str(path.parent / "raw" / f"{track_id}.wav"), "wb") as audio:
+            audio.setparams((1, 2, 8000, 0, "NONE", ""))
+            audio.writeframes(bytes(2 * 8000 * 10))
+
+    def submit(kind: str, payload: dict[str, Any], seq: int) -> list[Transcript]:
+        service = DocumentSyncService.open(path)
+        command = DocumentCommand(
+            type=kind, payload=payload, client_id="t", role="host", client_seq=seq
+        )
+        service.submit(
+            command, actor=HOST_PERSON, trusted_context=INTERACTIVE_COMMAND, intent="apply"
+        )
+        assert load_project(path).transcript_data == service.ws.project.transcript_data
+        _assert_snapshot_is_a_fresh_pack(service.ws.project)
+        return load_project(path).transcripts
+
+    original = load_project(path).transcripts
+    target = build_range_target(
+        load_project(path), [RangeInterval(start=1.0, end=2.0)], ["host", "guest"]
+    )
+    cut = submit(
+        "EditSelectedRange",
+        {"action": "cut", "mode": "ripple", "targets": [target.model_dump(mode="json")]},
+        1,
+    )
+    assert cut != original
+    assert submit("UndoHistory", history_move(path), 2) == original
+    assert submit("RedoHistory", history_move(path), 3) == cut

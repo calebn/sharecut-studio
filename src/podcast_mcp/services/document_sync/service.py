@@ -572,9 +572,9 @@ class DocumentSyncService:
             snapshot.update(server_seq=head, resync=True)
             return
         snapshot["state_token"] = state_token(key)
-        if self._writing:
+        if self._writing:  # never FULL, see projection_for_command
             self._pending_cache = key, snapshot
-        else:
+        elif key.projection != ViewProjection.FULL:  # nothing diffs against it
             snapshot_cache.put(key, snapshot)
 
     def comments_snapshot(self) -> sr.DocumentSnapshot:

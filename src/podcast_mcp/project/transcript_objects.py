@@ -35,6 +35,7 @@ from pydantic import BaseModel, Field, NonNegativeInt, StrictInt, TypeAdapter, V
 
 from podcast_mcp.models.stored_transcripts import (
     COMBINED,
+    ArchivedRun,
     ObjectRef,
     PackedCombined,
     PackedWords,
@@ -44,6 +45,7 @@ from podcast_mcp.models.stored_transcripts import (
     pack_combined_rows,
     pack_rows,
     pack_transcript,
+    remember_packed,
     unpack_combined,
     unpack_words,
 )
@@ -185,7 +187,10 @@ def hydrate_section(stored: Any, objects: ObjectReader) -> TranscriptsSection:
         data = _read(objects, row.words_ref, f"the words of transcript {position}")
         words, cut_words = unpack_words(data, row.archived, count=row.words_ref.count)
         scalars = {name: getattr(row, name) for name in SCALAR_FIELDS}
-        per_track.append(Transcript(**scalars, words=words, archived_words=cut_words))
+        transcript = Transcript(**scalars, words=words, archived_words=cut_words)
+        runs = tuple(ArchivedRun(*run) for run in row.archived)
+        remember_packed(transcript, PackedWords(data, row.words_ref, runs))
+        per_track.append(transcript)
     combined = None
     if model.combined is not None:
         data = _read(objects, model.combined, "the combined transcript")

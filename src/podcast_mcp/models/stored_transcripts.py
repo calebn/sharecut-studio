@@ -495,6 +495,24 @@ def pack_words(
     )
 
 
+def _archive_signature(
+    archive: Sequence[ArchivedTranscriptWord],
+) -> tuple[tuple[int, TranscriptWord], ...]:
+    return tuple((entry.ordinal, entry.word) for entry in archive)
+
+
+def remember_packed(transcript: Transcript, packed: PackedWords) -> None:
+    """Hand ``pack_transcript`` the packed form ``transcript`` was just decoded from.
+
+    Without this a load decodes a blob and the next snapshot encodes the same words again.
+    The same invalidation applies: an edited word or a changed archive packs afresh.
+    """
+    words = transcript.words
+    if isinstance(words, TranscriptWords):
+        signature = _archive_signature(transcript.archived_words)
+        words.memoized(_MEMO_KEY, lambda: (signature, packed))
+
+
 def pack_transcript(transcript: Transcript) -> PackedWords:
     """``pack_words`` for one transcript, reused until its words or its archive change.
 
@@ -506,7 +524,7 @@ def pack_transcript(transcript: Transcript) -> PackedWords:
     archive = transcript.archived_words
     if not isinstance(words, TranscriptWords):
         return pack_words(words, archive)
-    signature = tuple((entry.ordinal, entry.word) for entry in archive)
+    signature = _archive_signature(archive)
     cached_signature, packed = words.memoized(
         _MEMO_KEY, lambda: (signature, pack_words(words, archive))
     )
