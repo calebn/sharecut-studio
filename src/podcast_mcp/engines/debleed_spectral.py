@@ -147,8 +147,8 @@ def _istft(spec: np.ndarray, n_fft: int, hop: int, total_padded: int, out_len: i
 class _TapHistory:
     """Multi-tap STFT regressors ``x[t, f, k] = spec_x[t - (k - pre_taps), f]``, zero outside.
 
-    ``newest_first`` holds each bin's frames in one row, latest frame first, so the taps of a
-    frame are a slice of it and need no ``(n_frames, n_bins, num_taps)`` tensor.
+    ``newest_first`` is ``(columns, n_bins)``, latest frame first, so the taps of a frame are
+    consecutive rows of it and need no ``(n_frames, n_bins, num_taps)`` tensor.
     """
 
     newest_first: np.ndarray
@@ -160,28 +160,26 @@ class _TapHistory:
         n_frames, n_bins = spec_x.shape
         after = max(pre_taps, 0)
         before = max(num_taps - 1 - pre_taps, 0)
-        rows = np.zeros((n_bins, after + n_frames + before), dtype=np.complex128)
-        rows[:, after : after + n_frames] = spec_x[::-1].T
-        return cls(rows[:, after - pre_taps :], n_frames, num_taps)
+        rows = np.zeros((after + n_frames + before, n_bins), dtype=np.complex128)
+        rows[after : after + n_frames] = spec_x[::-1]
+        return cls(rows[after - pre_taps :], n_frames, num_taps)
 
     def start(self, frame: int) -> int:
-        """Column of tap 0 of ``frame``; its taps are the ``num_taps`` columns from there."""
+        """Row of tap 0 of ``frame``; its taps are the ``num_taps`` rows from there."""
         return self.n_frames - 1 - frame
 
     def frames(self, mask: np.ndarray) -> np.ndarray:
         """The regressors of the frames in ``mask``, as a contiguous ``(t, f, k)`` copy."""
-        windows = np.lib.stride_tricks.sliding_window_view(self.newest_first, self.num_taps, axis=1)
-        return np.ascontiguousarray(
-            windows[:, self.n_frames - 1 - np.flatnonzero(mask)].transpose(1, 0, 2)
-        )
+        windows = np.lib.stride_tricks.sliding_window_view(self.newest_first, self.num_taps, axis=0)
+        return np.ascontiguousarray(windows[self.n_frames - 1 - np.flatnonzero(mask)])
 
     def power(self) -> np.ndarray:
         """``sum(abs(x) ** 2)`` over the taps, per frame and bin."""
         tap_power = np.abs(self.newest_first) ** 2
-        total = np.zeros((tap_power.shape[0], self.n_frames), dtype=np.float64)
+        total = np.zeros((self.n_frames, tap_power.shape[1]), dtype=np.float64)
         for k in range(self.num_taps):
-            total += tap_power[:, k : k + self.n_frames]
-        return np.ascontiguousarray(total[:, ::-1].T)
+            total += tap_power[k : k + self.n_frames]
+        return np.ascontiguousarray(total[::-1])
 
 
 def _frame_activity_masks(
@@ -278,6 +276,27 @@ def _solve_multitap_wiener(
     return np.linalg.solve(cov_reg, rhs[:, :, None])[:, :, 0]
 
 
+def _sum_taps(products: np.ndarray, out: np.ndarray) -> None:
+    """Sum ``(num_taps, n_bins)`` into ``out`` and use ``products`` as scratch.
+
+    The order is that of ``np.add.reduce`` over up to 64 adjacent complex values (four running
+    sums, then the rest one by one). Another order would change the output bytes.
+    """
+    n_taps = products.shape[0]
+    paired = n_taps - n_taps % 4
+    if paired:
+        for k in range(4, paired):
+            products[k % 4] += products[k]
+        np.add(products[0], products[1], out=out)
+        products[2] += products[3]
+        out += products[2]
+    else:
+        out[:] = 0.0
+    for k in range(paired, n_taps):
+        out += products[k]
+    out += 0.0  # as np.add.reduce, never -0.0
+
+
 def _predict_with_nlms_tracking(
     taps: _TapHistory,
     spec_y: np.ndarray,
@@ -292,7 +311,7 @@ def _predict_with_nlms_tracking(
     ``step_size`` 0 keeps ``h_init`` for every frame.
     """
     n_taps = taps.num_taps
-    h = h_init.copy()
+    h = np.ascontiguousarray(h_init.T).copy()  # taps first: each ufunc loop runs over the bins
     pred = np.empty(spec_y.shape, dtype=np.complex128)
     power = taps.power()
     denom = power + np.maximum(ridge_ratio * np.mean(power, axis=0), _NUM_GUARD)
@@ -302,11 +321,11 @@ def _predict_with_nlms_tracking(
     adapts = adapt_mask & (step_size > 0.0)
     for t in range(taps.n_frames):
         now = slice(taps.start(t), taps.start(t) + n_taps)
-        np.multiply(h, history[:, now], out=products)
-        np.add.reduce(products, axis=1, out=pred[t])
+        np.multiply(h, history[now], out=products)
+        _sum_taps(products, pred[t])
         if adapts[t]:
             step = step_size * (spec_y[t] - pred[t]) / denom[t]
-            np.multiply(step[:, None], history_conj[:, now], out=products)
+            np.multiply(step, history_conj[now], out=products)
             h += products
     return pred
 
