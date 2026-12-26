@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { PARTICIPANT, SESSION, seedKeeper } from "../../test/inbox/keeperRig";
+import { videoSource } from "../../test/videoSend";
 import { ApiError } from "../../utils/apiError";
 import { MemorySink } from "../keeper/store";
 import { RECORD_UPLOAD_PART_PCM_BYTES } from "./chunker";
-import { planRemovedSend, sendRemovedAudio } from "./removedSend";
+import { planRemovedSend, sendRemovedRecording } from "./removedSend";
+import type { RemovedVideo, RemovedVideoPlan } from "./removedVideo";
 import {
   memoryUploadTransport,
   type RecordUploadPutArgs,
@@ -59,26 +61,55 @@ function removedGuestHost(
   };
 }
 
-function send(
+function deviceVideo(
+  over: Partial<RemovedVideoPlan> = {},
+  taken = true,
+): RemovedVideo {
+  return {
+    plan: async () => ({
+      send: [],
+      held: [],
+      whole: new Set(),
+      unsent: 0,
+      cutShort: false,
+      lastTakeIndex: -1,
+      ...over,
+    }),
+    send: async (source, _signal, onStored) => {
+      onStored(source.segment.bytes);
+      return taken;
+    },
+  };
+}
+
+function run(
   sink: MemorySink,
   transport: ReturnType<typeof removedGuestHost>["transport"],
+  video: RemovedVideo = deviceVideo(),
 ) {
   const watch = { onFiles: vi.fn(), onProgress: vi.fn() };
-  return sendRemovedAudio({
+  const result = sendRemovedRecording({
+    video,
     sink,
     transport,
     participantId: PARTICIPANT,
     signal: new AbortController().signal,
     watch,
   });
+  return { result, watch };
 }
+
+const send = async (
+  sink: MemorySink,
+  transport: ReturnType<typeof removedGuestHost>["transport"],
+) => (await run(sink, transport).result).kind;
 
 const bytesSent = (puts: RecordUploadPutArgs[], take = 0, segment = 0) =>
   puts
     .filter((p) => p.takeIndex === take && p.segmentIndex === segment)
     .reduce((sum, p) => sum + p.data.byteLength, 0);
 
-describe("sendRemovedAudio", () => {
+describe("sendRemovedRecording", () => {
   it("sends up to the cut and leaves the device file byte-identical", async () => {
     const sink = new MemorySink();
     const { wavPath, wav } = await seedKeeper(sink, {
@@ -311,5 +342,86 @@ describe("a take the guest has no grant for", () => {
     const { transport, puts } = removedGuestHost(grant([1, 1_000, 1_000]));
     expect(await send(sink, transport)).toBe("unsent");
     expect(puts.map((p) => p.takeIndex)).toEqual([1]);
+  });
+});
+
+describe("a removed guest's video beside the audio", () => {
+  const host = () => removedGuestHost(grant([0, 9_000, 9_000])).transport;
+  const part = videoSource(0, 0, { bytes: 100 });
+  const oneSegment = {
+    send: [part],
+    whole: new Set(["0:0"]),
+    lastTakeIndex: 0,
+  };
+
+  it("sends video when this device holds no audio", async () => {
+    const { result, watch } = run(
+      new MemorySink(),
+      host(),
+      deviceVideo(oneSegment),
+    );
+
+    expect(await result).toEqual({
+      kind: "saved",
+      videoCutShort: false,
+      videoHeld: new Set(["0:0"]),
+    });
+    expect(watch.onFiles).toHaveBeenCalledWith({
+      sessionId: SESSION,
+      lastTakeIndex: 0,
+      hasVideo: true,
+    });
+    expect(watch.onProgress).toHaveBeenLastCalledWith(100, 100);
+  });
+
+  it("counts both in one total", async () => {
+    const sink = new MemorySink();
+    await seedKeeper(sink, { pcmLength: second });
+    const { result, watch } = run(sink, host(), deviceVideo(oneSegment));
+
+    await result;
+
+    expect(watch.onProgress).toHaveBeenLastCalledWith(
+      second + 100,
+      second + 100,
+    );
+  });
+
+  it("is saved with the end cut when a part of the video went", async () => {
+    const video = deviceVideo({
+      send: [part],
+      cutShort: true,
+      lastTakeIndex: 0,
+    });
+    expect(await run(new MemorySink(), host(), video).result).toEqual({
+      kind: "saved",
+      videoCutShort: true,
+      videoHeld: new Set(),
+    });
+  });
+
+  it.each([
+    [
+      "none of it could be cut",
+      deviceVideo({ cutShort: true, lastTakeIndex: 0 }),
+    ],
+    ["the host refused it", deviceVideo(oneSegment, false)],
+    ["a part has no way out", deviceVideo({ unsent: 1, lastTakeIndex: 0 })],
+  ])("is unsent, though the audio went, when %s", async (_name, video) => {
+    const sink = new MemorySink();
+    await seedKeeper(sink, { pcmLength: second });
+    expect(await run(sink, host(), video).result).toMatchObject({
+      kind: "unsent",
+      videoUnsent: true,
+    });
+  });
+
+  it("says the video is not what is missing when only audio is", async () => {
+    const sink = new MemorySink();
+    await seedKeeper(sink, { pcmLength: second, takeIndex: 1 });
+    expect(await run(sink, host()).result).toMatchObject({
+      kind: "unsent",
+      videoUnsent: false,
+    });
   });
 });

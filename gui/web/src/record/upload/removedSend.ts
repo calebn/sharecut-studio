@@ -1,11 +1,13 @@
 /**
- * A removed guest's send of what this device recorded before the removal. The
- * host's status reply says how much of each take it still takes; the files on
- * the device are only read, apart from finishing one a crash left open.
+ * A removed guest's send of what this device recorded before the removal: the
+ * audio, then the video. The host's status reply says how much of each take it
+ * still takes; the files on the device are only read, apart from finishing an
+ * audio file a crash left open.
  */
 import { isPermanentRejection } from "../../utils/apiError";
 import { sliceClipRegions } from "../keeper/clipRegions";
 import type { ByteSink } from "../keeper/store";
+import { videoSendKey } from "../keeper/videoSendQueue";
 import { keeperPcmParts } from "./chunker";
 import { isSegmentRefusal } from "./http";
 import { uploadKeeperWav } from "./pump";
@@ -19,6 +21,7 @@ import {
   findRemoteRow,
   segmentPcmBytes,
 } from "./recoveryRows";
+import type { RemovedVideo } from "./removedVideo";
 import type { RecordUploadStatus, RecordUploadTransport } from "./transport";
 import {
   KEEPER_BYTES_PER_MS,
@@ -133,34 +136,45 @@ export function planRemovedSend(
   return plan;
 }
 
+type VideoOutcome = {
+  /** Segments the host holds whole. */
+  videoHeld: ReadonlySet<string>;
+};
+
 export type RemovedSendResult =
   /** The host grants nothing, or this device holds no recording. */
-  | "none"
-  | "saved"
+  | { kind: "none" }
+  /** `videoCutShort`: the end of the video before the removal stayed behind. */
+  | ({ kind: "saved"; videoCutShort: boolean } & VideoOutcome)
   /** Something here did not reach the host and will not by itself. */
-  | "unsent"
+  | ({ kind: "unsent"; videoUnsent: boolean } & VideoOutcome)
   /** Everything was sent; the host has not confirmed every file yet. */
-  | "pending";
+  | { kind: "pending" };
 
 export type RemovedSendWatch = {
   /** The host granted the send, and this device has recordings. */
-  onFiles: (found: { sessionId: string; lastTakeIndex: number }) => void;
+  onFiles: (found: {
+    sessionId: string;
+    lastTakeIndex: number;
+    hasVideo: boolean;
+  }) => void;
   onProgress: (sentBytes: number, totalBytes: number) => void;
 };
 
 /** One pass over this device's recordings. Throws when it is worth retrying, or the grant ended. */
-export async function sendRemovedAudio(args: {
+export async function sendRemovedRecording(args: {
+  video: RemovedVideo;
   sink: ByteSink;
   transport: RecordUploadTransport;
   participantId: string;
   signal: AbortSignal;
   watch: RemovedSendWatch;
 }): Promise<RemovedSendResult> {
-  const { sink, transport, participantId, signal, watch } = args;
+  const { video, sink, transport, participantId, signal, watch } = args;
   const remote = await transport.status(signal);
   const grant = remote.removed_send;
   const sessionId = remote.session_id;
-  if (!grant || !sessionId) return "none";
+  if (!grant || !sessionId) return { kind: "none" };
   const lastGranted = Math.max(-1, ...grant.takes.map((t) => t.take_index));
   await recoverLocalKeepers(sink, sessionId, participantId, lastGranted).catch(
     () => undefined,
@@ -178,8 +192,13 @@ export async function sendRemovedAudio(args: {
       file.state !== "pruned" &&
       file.state !== "reclaimed",
   );
-  if (!onDevice) return "none";
-  watch.onFiles({ sessionId, lastTakeIndex: scan.maxTakeIndex });
+  const videoPlan = await video.plan(sessionId, grant, signal);
+  if (!onDevice && videoPlan.lastTakeIndex < 0) return { kind: "none" };
+  watch.onFiles({
+    sessionId,
+    lastTakeIndex: Math.max(scan.maxTakeIndex, videoPlan.lastTakeIndex),
+    hasVideo: videoPlan.lastTakeIndex >= 0,
+  });
 
   const plan = planRemovedSend(
     scan.segments,
@@ -188,7 +207,9 @@ export async function sendRemovedAudio(args: {
     participantId,
   );
   let refused = plan.refused;
-  const totalBytes = plan.send.reduce((sum, item) => sum + item.bytes, 0);
+  const totalBytes =
+    plan.send.reduce((sum, item) => sum + item.bytes, 0) +
+    videoPlan.send.reduce((sum, source) => sum + source.segment.bytes, 0);
   let doneBytes = 0;
   const sent: RemovedSegment[] = [];
   for (const item of plan.send) {
@@ -234,13 +255,38 @@ export async function sendRemovedAudio(args: {
     doneBytes += bytes;
   }
 
+  const videoHeld = new Set(videoPlan.held);
+  let videoSent = videoHeld.size;
+  let videoUnsent = videoPlan.unsent;
+  for (const source of videoPlan.send) {
+    signal.throwIfAborted();
+    const taken = await video.send(source, signal, (stored) =>
+      watch.onProgress(doneBytes + stored, totalBytes),
+    );
+    if (taken) {
+      videoSent += 1;
+      const key = videoSendKey(source.segment.take, source.segment.segment);
+      if (videoPlan.whole.has(key)) videoHeld.add(key);
+    } else {
+      videoUnsent += 1;
+    }
+    doneBytes += source.segment.bytes;
+  }
+  // With no video at all sent, what was cut is not "the end" of anything sent.
+  if (videoPlan.cutShort && videoSent === 0) videoUnsent += 1;
+  const unsent = (): RemovedSendResult => ({
+    kind: "unsent",
+    videoUnsent: videoUnsent > 0,
+    videoHeld,
+  });
+
   if (sent.length > 0) {
     let verified: RecordUploadStatus;
     try {
       verified = await transport.status(signal);
     } catch (error) {
       if (!isPermanentRejection(error)) throw error;
-      return "unsent";
+      return unsent();
     }
     const unconfirmed = sent.some(({ file, segmentIndex }) => {
       const row = findRemoteRow(
@@ -251,7 +297,9 @@ export async function sendRemovedAudio(args: {
       );
       return !row?.file_ack;
     });
-    if (unconfirmed) return "pending";
+    if (unconfirmed) return { kind: "pending" };
   }
-  return refused > 0 ? "unsent" : "saved";
+  return refused > 0 || videoUnsent > 0
+    ? unsent()
+    : { kind: "saved", videoCutShort: videoPlan.cutShort, videoHeld };
 }

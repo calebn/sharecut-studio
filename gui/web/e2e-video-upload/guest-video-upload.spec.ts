@@ -1,5 +1,8 @@
+import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { promisify } from "node:util";
 import { expect, type Page, test } from "@playwright/test";
 import { postHistoryMove } from "../e2e/documentCommand";
 import {
@@ -650,4 +653,264 @@ for (const [when, onDisk] of [
       });
     }, switchE2eProject);
   });
+}
+
+/** Every video file and sidecar on the guest's device, by name. */
+async function deviceVideoFiles(
+  guest: Page,
+  sessionId: string,
+  participantId: string,
+) {
+  return guest.evaluate(
+    async (parts) => {
+      let dir = await navigator.storage.getDirectory();
+      for (const part of parts) dir = await dir.getDirectoryHandle(part);
+      const files: Record<
+        string,
+        { size: number; sha256: string; text: string }
+      > = {};
+      const listed = dir as unknown as { keys(): AsyncIterable<string> };
+      for await (const name of listed.keys()) {
+        if (!/^video-\d+\.(mp4|json)$/.test(name)) continue;
+        const file = await (await dir.getFileHandle(name)).getFile();
+        const digest = await crypto.subtle.digest(
+          "SHA-256",
+          await file.arrayBuffer(),
+        );
+        files[name] = {
+          size: file.size,
+          sha256: [...new Uint8Array(digest)]
+            .map((byte) => byte.toString(16).padStart(2, "0"))
+            .join(""),
+          text: name.endsWith(".json") ? await file.text() : "",
+        };
+      }
+      return files;
+    },
+    ["Sharecut Recordings", sessionId, "0", participantId],
+  );
+}
+
+async function devicePrefix(
+  guest: Page,
+  path: string[],
+  bytes: number,
+): Promise<Buffer> {
+  const base64 = await guest.evaluate(
+    async ({ parts, bytes }) => {
+      let dir = await navigator.storage.getDirectory();
+      for (const part of parts.slice(0, -1)) {
+        dir = await dir.getDirectoryHandle(part);
+      }
+      const file = await (await dir.getFileHandle(parts.at(-1)!)).getFile();
+      return new Promise<string>((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve((reader.result as string).split(",")[1]!);
+        reader.readAsDataURL(file.slice(0, bytes));
+      });
+    },
+    { parts: path, bytes },
+  );
+  return Buffer.from(base64, "base64");
+}
+
+/** The picture's length as the host measures it, from the packets. */
+async function videoSeconds(bytes: Buffer, file: string): Promise<number> {
+  await writeFile(file, bytes);
+  const { stdout } = await promisify(execFile)("ffprobe", [
+    "-v",
+    "error",
+    "-select_streams",
+    "v",
+    "-show_entries",
+    "packet=pts_time,duration_time",
+    "-of",
+    "csv=p=0",
+    file,
+  ]);
+  const packets = stdout
+    .trim()
+    .split("\n")
+    .map((line) => line.split(",").map(Number) as [number, number]);
+  return (
+    Math.max(...packets.map(([at, length]) => at + length)) -
+    Math.min(...packets.map(([at]) => at))
+  );
+}
+
+const asksBeforeClosing = (guest: Page) =>
+  guest.evaluate(() => {
+    const event = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+
+const CUT_LINE =
+  "Saved to project, except the end of your video, which is still on this device. You can close this page.";
+
+for (const [name, how] of [
+  ["as soon as it hears", "live"],
+  ["after a reload", "reload"],
+  ["when it hears only seconds later", "offline"],
+] as const) {
+  test(`a removed guest's page sends the video from before the removal ${name}`, async ({
+    browser,
+  }) => {
+    test.setTimeout(420_000);
+    await withShareableProject(async (projectPath) => {
+      await withBrowserPages(browser, [LAPTOP, LAPTOP], async (pages) => {
+        const [host, guest] = pages as [Page, Page];
+        await markSharecutE2e(host);
+        await openProject(host, projectPath, { query: "&e2e=1" });
+        const room = await createRecordRoom(host, projectPath, undefined, {
+          withVideo: true,
+        });
+        const roomDlg = await openHostRecordRoom(host);
+        await markSharecutE2e(guest);
+        await installGuestProbe(guest, "puts");
+        await guest.addInitScript(() => {
+          const Real = window.MediaRecorder;
+          window.MediaRecorder = class extends Real {
+            start(timeslice?: number) {
+              sessionStorage.setItem("e2e-recorder-at", String(Date.now()));
+              super.start(timeslice);
+            }
+          };
+        });
+        const net = await installNetworkOutage(guest, {
+          webSocket: /\/api\/rec\/[^/]+\/ws/,
+        });
+        await joinAsGuest(guest, room.guest.token, "Ava");
+        const guestId = await recordParticipantId(host, projectPath, "Ava");
+        const folder = ["Sharecut Recordings", room.session_id, "0", guestId];
+        const sizes = () => videoSizes(guest, room.session_id, guestId);
+        const files = () => deviceVideoFiles(guest, room.session_id, guestId);
+
+        await guest.getByRole("button", { name: "Enable camera" }).click();
+        await startHostTake(host, roomDlg, projectPath);
+        // One sealed six-second segment, and a second with video in it.
+        await expect
+          .poll(async () => (await sizes())["video-1.mp4"] ?? 0, {
+            timeout: 60_000,
+          })
+          .toBeGreaterThan(0);
+        await guest.waitForTimeout(1_000);
+        const recorderAt = Number(
+          await guest.evaluate(() => sessionStorage.getItem("e2e-recorder-at")),
+        );
+        if (how === "offline") await net.drop();
+        const removedAt = Date.now();
+        await removeGuest(host, projectPath, guestId);
+        if (how === "offline") {
+          await guest.waitForTimeout(7_000);
+          net.restore();
+        }
+
+        const removedCover = guest.getByRole("heading", {
+          name: /This session has ended|Your recording didn't finish saving/,
+        });
+        await expect(removedCover).toBeVisible({ timeout: 90_000 });
+        // Every part with video in it is sealed. A sidecar being rewritten
+        // can't be read, so read again.
+        await expect
+          .poll(
+            async () => {
+              const now = await files().catch(() => null);
+              return (
+                now !== null &&
+                Object.entries(now).every(
+                  ([name, file]) =>
+                    !name.endsWith(".mp4") ||
+                    file.size === 0 ||
+                    /"state":"sealed"/.test(
+                      now[name.replace(".mp4", ".json")]?.text ?? "",
+                    ),
+                )
+              );
+            },
+            { timeout: 90_000 },
+          )
+          .toBe(true);
+        const before = await files();
+        // Asked once the send has found the files, until it has ended.
+        await expect.poll(() => asksBeforeClosing(guest)).toBe(true);
+        await expect(guest.getByText(CLOSE_PAGE)).toHaveCount(0);
+
+        if (how === "reload") await guest.reload();
+        await guest.evaluate(() =>
+          sessionStorage.setItem("e2e-hold-puts", "0"),
+        );
+        await expect(guest.getByText(CUT_LINE)).toBeVisible({
+          timeout: 120_000,
+        });
+        expect(await asksBeforeClosing(guest)).toBe(false);
+        await expect(guest.getByText(/couldn't check/)).toHaveCount(0);
+        expect(await files()).toEqual(before);
+        expect(await removals(guest)).toEqual([]);
+
+        await stopHostTake(host, roomDlg, projectPath);
+        const landed = () => hostRows(host, guest, room.guest.token);
+        await expect
+          .poll(
+            async () => {
+              const states = (await landed()).map(
+                (row) => `${row.state} ${row.kept}`,
+              );
+              return states.length >= 2 ? [...new Set(states)] : states;
+            },
+            { timeout: 180_000, intervals: [2_000] },
+          )
+          .toEqual(["landed true"]);
+        expect(await files()).toEqual(before);
+
+        const rows = (await landed()).sort(
+          (a, b) => a.segment_index - b.segment_index,
+        );
+        let landedSec = 0;
+        for (const [index, row] of rows.entries()) {
+          expect(row.segment_index).toBe(index);
+          const file = `video-${index}.mp4`;
+          const prefix = await devicePrefix(
+            guest,
+            [...folder, file],
+            row.byte_length,
+          );
+          const sha = createHash("sha256").update(prefix).digest("hex");
+          expect(await landedDigests(path.dirname(projectPath))).toContain(sha);
+          // Every part but the last went whole.
+          if (index < rows.length - 1) expect(sha).toBe(before[file]!.sha256);
+          else expect(sha).not.toBe(before[file]!.sha256);
+          landedSec += await videoSeconds(prefix, test.info().outputPath(file));
+        }
+        let deviceSec = 0;
+        for (const [file, { size }] of Object.entries(before)) {
+          if (!file.endsWith(".mp4") || size === 0) continue;
+          deviceSec += await videoSeconds(
+            await devicePrefix(guest, [...folder, file], size),
+            test.info().outputPath(`device-${file}`),
+          );
+        }
+        const beforeRemovalSec = (removedAt - recorderAt) / 1000;
+        test.info().annotations.push({
+          type: "lengths",
+          description:
+            `removal ${beforeRemovalSec.toFixed(2)} s after the recorder started, ` +
+            `device ${deviceSec.toFixed(2)} s, landed ${landedSec.toFixed(2)} s`,
+        });
+        expect(landedSec).toBeLessThanOrEqual(beforeRemovalSec);
+        // One two-second fragment, the 500 ms margin, and half a second of jitter.
+        expect(landedSec).toBeGreaterThan(beforeRemovalSec - 3.05);
+      });
+    }, switchE2eProject);
+  });
+}
+
+async function landedDigests(dir: string): Promise<string[]> {
+  const found: string[] = [];
+  for (const entry of await readdir(dir, { recursive: true })) {
+    if (!entry.endsWith(".mp4")) continue;
+    const bytes = await readFile(path.join(dir, entry));
+    found.push(createHash("sha256").update(bytes).digest("hex"));
+  }
+  return found;
 }

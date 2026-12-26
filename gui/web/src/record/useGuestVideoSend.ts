@@ -1,8 +1,9 @@
-import { useLayoutEffect, useState } from "react";
+import { useState } from "react";
 import type { RoomPhase } from "../system/roomPhase";
 import type { RoomSaving } from "../system/roomTileModel";
 import { type OwnTakeOutcome, ownSaving } from "./guestTakeOutcome";
 import { UNSENT_RECORDING_TEXT } from "./LeaveUnsentDialog";
+import { useAskBeforeUnload } from "./useAskBeforeUnload";
 import {
   asksBeforeLeave,
   NO_VIDEO_SEND,
@@ -30,17 +31,7 @@ export function useGuestVideoSend({
   const summary = reported ?? (sends ? VIDEO_SEND_UNKNOWN : NO_VIDEO_SEND);
   const unsent = asksBeforeLeave(summary);
   const unloadAsks = unsent && !onAir;
-  useLayoutEffect(() => {
-    if (!unloadAsks) {
-      return;
-    }
-    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = true;
-    };
-    window.addEventListener("beforeunload", handleBeforeUnload);
-    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
-  }, [unloadAsks]);
+  useAskBeforeUnload(unloadAsks);
   return {
     summary,
     asks: unsent && (!onAir || summary.pageOnly),

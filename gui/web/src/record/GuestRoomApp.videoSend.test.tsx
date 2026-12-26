@@ -11,6 +11,7 @@ import { GuestRoomApp } from "./GuestRoomApp";
 import { roomToneClock } from "./roomTone";
 import type { RecordUploadProgress } from "./upload/useRecordUpload";
 import { NO_OUTPUT } from "./useOutputDevice";
+import type { RemovedSendPhase } from "./useRemovedSend";
 import {
   NO_VIDEO_SEND,
   parkedVideoSend,
@@ -97,7 +98,7 @@ type Over = {
   captureSettled?: boolean;
   error?: string;
   identity?: boolean;
-  removedSend?: { kind: "sending"; percent: number } | { kind: "saved" };
+  removedSend?: RemovedSendPhase;
 };
 
 const actions = {
@@ -106,6 +107,17 @@ const actions = {
   resumeVideo: vi.fn(),
   recover: vi.fn(),
 };
+
+function removedSaved(
+  over: { videoCutShort?: boolean } = {},
+): RemovedSendPhase {
+  return {
+    kind: "saved",
+    videoCutShort: false,
+    videoHeld: new Set(),
+    ...over,
+  };
+}
 
 function audioKeeper(audio: AudioState) {
   const unsent = audio === "failed";
@@ -708,7 +720,7 @@ describe("GuestRoomApp offers a copy of unsent video on the covers", () => {
     mount({
       accessEnded: true,
       identity: true,
-      removedSend: { kind: "saved" },
+      removedSend: removedSaved({ videoCutShort: true }),
     });
 
     expect(
@@ -717,9 +729,26 @@ describe("GuestRoomApp offers a copy of unsent video on the covers", () => {
       }),
     ).toBeInTheDocument();
     expect(page()).toContain(
-      "Saved to project. We couldn't check whether all your video was sent.",
+      "Saved to project, except the end of your video, which is still on this device.",
     );
-    expect(page()).not.toContain("close this page");
+    expect(page()).not.toContain("couldn't check");
+  });
+
+  it("lists no part the removed send put on the host whole", async () => {
+    const h = device("sealed");
+    mount({
+      accessEnded: true,
+      identity: true,
+      removedSend: {
+        kind: "unsent",
+        videoUnsent: false,
+        videoHeld: new Set(["0:0"]),
+      },
+    });
+
+    await vi.waitFor(() => expect(h.getDirectory).toHaveBeenCalled());
+    await act(async () => {});
+    expect(screen.queryByText(HEADING)).toBeNull();
   });
 
   it.each([
@@ -826,18 +855,16 @@ describe("GuestRoomApp offers a copy of unsent video on the covers", () => {
   });
 });
 
-describe("a removed guest's cover with video unsent", () => {
-  it("says only the audio is saved once the removed send finishes", () => {
+describe("a removed guest's cover with video on the device", () => {
+  it("takes the removed send's word over the room's video summary", () => {
     const view = mount({}, SUMMARIES.held);
-    view.change({ accessEnded: true, removedSend: { kind: "saved" } });
+    view.change({ accessEnded: true, removedSend: removedSaved() });
 
-    expect(page()).toContain(
-      "Your audio is saved to Hana's project. Some of your video is still on this device and hasn't been sent.",
-    );
-    expect(page()).not.toContain("close this page");
+    expect(page()).toContain("Saved to project. You can close this page.");
+    expect(page()).not.toContain("hasn't been sent");
   });
 
-  it("ends the sending line before the video sentence", () => {
+  it("shows the sending line alone while the removed send runs", () => {
     const view = mount({}, SUMMARIES.held);
     view.change({
       audio: "saving",
@@ -845,8 +872,7 @@ describe("a removed guest's cover with video unsent", () => {
       removedSend: { kind: "sending", percent: 40 },
     });
 
-    expect(page()).toContain(
-      "Saving · 40% · keep this page open. Some of your video is still on this device and hasn't been sent.",
-    );
+    expect(page()).toContain("Saving · 40% · keep this page open");
+    expect(page()).not.toContain("hasn't been sent");
   });
 });

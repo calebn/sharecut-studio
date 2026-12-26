@@ -146,6 +146,25 @@ describe("startBrowserVideoCapture (K3 MediaRecorder)", () => {
     ).toThrow(/No supported MP4 MediaRecorder mimeType/);
   });
 
+  it("asks for a keyframe, and so a fragment, every fragment interval", () => {
+    const asked: unknown[] = [];
+    expect(() =>
+      startBrowserVideoCapture({
+        tier: "K3",
+        stream: makeStream(),
+        onFragment: () => undefined,
+        factories: {
+          isMediaRecorderTypeSupported: () => true,
+          createMediaRecorder: (_stream, opts) => {
+            asked.push(opts.videoKeyFrameIntervalDuration);
+            throw new Error("enough");
+          },
+        },
+      }),
+    ).toThrow("enough");
+    expect(asked).toEqual([DEFAULT_FRAGMENT_DURATION_MS]);
+  });
+
   it("tracks rung updates via reconfigure and forwards recorder errors", async () => {
     let recorder!: MediaRecorderLike;
     const onError = vi.fn();

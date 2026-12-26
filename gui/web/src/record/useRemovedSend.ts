@@ -1,20 +1,27 @@
 import { useCallback, useEffect, useState } from "react";
 import { isPermanentRejection } from "../utils/apiError";
 import type { ByteSink } from "./keeper/store";
+import { openOpfsRoot } from "./keeper/videoKeeperWriterHelpers";
 import type { RecordSnapshot } from "./types";
 import { guestRecordUploadTransport } from "./upload/http";
-import { sendRemovedAudio } from "./upload/removedSend";
+import {
+  type RemovedSendResult,
+  sendRemovedRecording,
+} from "./upload/removedSend";
+import { createRemovedVideo } from "./upload/removedVideo";
+import { guestVideoTransport } from "./upload/videoHttp";
+import { createGuestVideoUploader } from "./upload/videoSegmentUpload";
 import type { RemovedSeat } from "./useRecordSync";
 
 const RETRY_MS = 4_000;
 const CONFIRM_MS = 1_500;
+const NO_PARTS: ReadonlySet<string> = new Set();
 
 export type RemovedSendPhase =
   /** Nothing to send, or not yet known: the ended page reads as before. */
   | { kind: "none" }
   | { kind: "sending"; percent: number }
-  | { kind: "saved" }
-  | { kind: "unsent" };
+  | Extract<RemovedSendResult, { kind: "saved" | "unsent" }>;
 
 export type RemovedSend = {
   phase: RemovedSendPhase;
@@ -24,6 +31,18 @@ export type RemovedSend = {
 };
 
 type RecordedTakes = { sessionId: string; lastTakeIndex: number };
+
+/**
+ * Whether closing now would stop or strand the send. A saved copy covers only
+ * the audio.
+ */
+export function removedSendAtRisk(
+  phase: RemovedSendPhase,
+  audioCopySaved: boolean,
+): boolean {
+  if (phase.kind === "sending") return true;
+  return phase.kind === "unsent" && (phase.videoUnsent || !audioCopySaved);
+}
 
 /** The session and take of the last snapshot this page had. */
 export function useLastSeenTake(
@@ -66,11 +85,20 @@ export function useRemovedSend({
     const abort = new AbortController();
     let timer: number | undefined;
     let running = false;
+    let hasVideo = false;
     const transport = guestRecordUploadTransport(
       token,
       seat.participantId,
       seat.lease,
     );
+    const video = createRemovedVideo({
+      participantId: seat.participantId,
+      uploader: createGuestVideoUploader(
+        guestVideoTransport(token, () => seat),
+      ),
+      openRoot: () => openOpfsRoot(),
+      locks: navigator.locks ?? null,
+    });
     const again = (ms: number) => {
       window.clearTimeout(timer);
       timer = window.setTimeout(() => void pass(), ms);
@@ -80,13 +108,15 @@ export function useRemovedSend({
       running = true;
       let firstSentBytes: number | null = null;
       try {
-        const result = await sendRemovedAudio({
+        const result = await sendRemovedRecording({
+          video,
           sink,
           transport,
           participantId: seat.participantId,
           signal: abort.signal,
           watch: {
-            onFiles: (next) => {
+            onFiles: ({ hasVideo: video, ...next }) => {
+              hasVideo = video;
               setFound(next);
               setPhase((current) =>
                 current.kind === "none"
@@ -107,9 +137,11 @@ export function useRemovedSend({
           },
         });
         if (abort.signal.aborted) return;
-        if (result === "pending") again(CONFIRM_MS);
-        else setPhase({ kind: result });
-        if (result === "saved") window.removeEventListener("online", online);
+        if (result.kind === "pending") again(CONFIRM_MS);
+        else setPhase(result);
+        if (result.kind === "saved") {
+          window.removeEventListener("online", online);
+        }
       } catch (error) {
         if (abort.signal.aborted) return;
         if (isPermanentRejection(error)) {
@@ -117,7 +149,9 @@ export function useRemovedSend({
           return;
         }
         setPhase((current) =>
-          current.kind === "none" ? current : { kind: "unsent" },
+          current.kind === "sending"
+            ? { kind: "unsent", videoUnsent: hasVideo, videoHeld: NO_PARTS }
+            : current,
         );
         again(RETRY_MS);
       } finally {
