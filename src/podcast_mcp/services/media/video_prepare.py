@@ -26,12 +26,17 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from podcast_mcp.engines.video_preview_room import PreviewPlace
 from podcast_mcp.models import load_project
 from podcast_mcp.models.episode import project_file_path
 from podcast_mcp.services.app import is_workspace_warmup_suspended, normalize_workspace_path
+from podcast_mcp.services.media._video_prepare_snapshot import (
+    LoadProjectFn,
+    VideoPrepareSnapshot,
+    VideoPrepareSnapshotCache,
+)
 from podcast_mcp.services.media._video_preview_room import NO_ROOM_CODES, PreviewRoom, PreviewWish
 from podcast_mcp.services.media._video_proxies_build import CameraVideoSource
 from podcast_mcp.services.media.video_clip_previews import project_preview_quick_fps
@@ -498,6 +503,26 @@ class VideoPrepareQueue:
                 item.consecutive_failures += 1
             if item.consecutive_failures >= MAX_CONSECUTIVE_FAILURES:
                 self._settle(key, item, outcome.reason)
+
+    def snapshot_for_state(
+        self,
+        app_state: Any,
+        project_path: Path,
+        *,
+        load_project_fn: LoadProjectFn,
+    ) -> VideoPrepareSnapshot:
+        """Return an app-scoped cached prepare snapshot for *project_path*."""
+        cache = getattr(app_state, "video_prepare_snapshot_cache", None)
+        if not isinstance(cache, VideoPrepareSnapshotCache):
+            with self._cond:
+                cache = getattr(app_state, "video_prepare_snapshot_cache", None)
+                if not isinstance(cache, VideoPrepareSnapshotCache):
+                    cache = VideoPrepareSnapshotCache()
+                    app_state.video_prepare_snapshot_cache = cache
+        return cache.get_or_load(
+            project_path,
+            load_project_fn=load_project_fn,
+        )
 
 
 _QUEUE = VideoPrepareQueue()

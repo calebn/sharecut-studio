@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import TypeVar
+from typing import Any, TypeVar
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr
@@ -25,11 +25,9 @@ from podcast_mcp.services.media import (
     draw_shown_frame,
     picture_rows,
     piece_storage,
-    preview_places,
     project_clip_quick_fps,
     project_has_cameras,
     project_preview_quick_fps,
-    project_preview_sources,
     resolve_preview_source,
     video_prepare_queue,
 )
@@ -230,6 +228,14 @@ def _shared_quick_fps(project: EpisodeProject, project_path: Path) -> frozenset[
     return ReviewService(ProjectWorkspace(project_path, project)).shared_picture_files()
 
 
+def _prepare_snapshot(request: Request, project_path: Path) -> Any:
+    return video_prepare_queue().snapshot_for_state(
+        request.app.state,
+        project_path,
+        load_project_fn=load_project,
+    )
+
+
 def _camera_context(
     request: Request, path: str | None, quick_fp: str
 ) -> tuple[VideoProxyService, CameraVideoSource]:
@@ -362,16 +368,16 @@ def _prepare_response(
     )
 
 
-def _prepare_answer(
-    request: Request, project: EpisodeProject, workspace: Path, include_1080p: bool
+def _prepare_answer_from_snapshot(
+    request: Request, snapshot: Any, workspace: Path, include_1080p: bool
 ) -> VideoPrepareResponse:
-    """How far each camera of *project* is; hidden once it has none."""
-    if not project_has_cameras(project):
+    """How far each camera of *snapshot* is; hidden once it has none."""
+    if not snapshot.has_cameras:
         return VideoPrepareResponse()
     return _prepare_response(
         _service(request, workspace),
-        project_preview_sources(project, workspace),
-        project_ref(project),
+        snapshot.sources,
+        snapshot.workspace_ref,
         include_1080p,
     )
 
@@ -386,7 +392,8 @@ def video_prepare_status(
     project_path = _active_project_path(request, path)
     if project_path is None:
         return VideoPrepareResponse()
-    return _prepare_answer(request, load_project(project_path), project_path.parent, include_1080p)
+    snapshot = _prepare_snapshot(request, project_path)
+    return _prepare_answer_from_snapshot(request, snapshot, project_path.parent, include_1080p)
 
 
 @router.post("/api/video/prepare", response_model=VideoPrepareResponse)
@@ -395,12 +402,15 @@ def video_prepare_start(
 ) -> VideoPrepareResponse:
     """Build the missing previews of every camera in the background, nearest the playhead first."""
     _require_video_enabled()
-    project, project_path = _load_active_project(request, path)
-    if not project_has_cameras(project):
+    project_path = _active_project_path(request, path)
+    if project_path is None:
+        raise coded_http_error(400, "No active project is open.", code="no_active_project")
+    snapshot = _prepare_snapshot(request, project_path)
+    if not snapshot.has_cameras:
         raise _coded_error(CodedValueError("This project has no video.", code="no_video"))
     svc = _service(request, project_path.parent)
-    sources = project_preview_sources(project, project_path.parent)
-    workspace = project_ref(project)
+    sources = snapshot.sources
+    workspace = snapshot.workspace_ref
     playhead_sec = float(body.playhead_sec)
     _call(
         lambda: video_prepare_queue().request(
@@ -408,10 +418,10 @@ def video_prepare_start(
             sources,
             workspace=workspace,
             playhead_sec=playhead_sec,
-            places=preview_places(project, project_path.parent, playhead_sec),
+            places=snapshot.places(playhead_sec),
             include_1080p=body.include_1080p,
             retry=body.retry,
-            also_keep=_shared_quick_fps(project, project_path),
+            also_keep=snapshot.shared_quick_fps,
             screen=body.screen,
         )
     )
@@ -427,13 +437,16 @@ def video_prepare_cancel(
 ) -> VideoPrepareResponse:
     """Stop building previews, or only 1080p ones (of every project), and keep finished files."""
     _require_video_enabled()
-    project, project_path = _load_active_project(request, path)
-    workspace = project_ref(project)
+    project_path = _active_project_path(request, path)
+    if project_path is None:
+        raise coded_http_error(400, "No active project is open.", code="no_active_project")
+    snapshot = _prepare_snapshot(request, project_path)
+    workspace = snapshot.workspace_ref
     if only_1080p:
         video_prepare_queue().leave_out_1080p()
     else:
         video_prepare_queue().cancel(workspace)
-    return _prepare_answer(request, project, project_path.parent, include_1080p)
+    return _prepare_answer_from_snapshot(request, snapshot, project_path.parent, include_1080p)
 
 
 @router.get("/api/video/still/{quick_fp}", response_model=VideoStillResponse)

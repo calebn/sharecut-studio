@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from podcast_mcp.edits.program_direct import duration_of
@@ -88,14 +88,12 @@ def picture_rows(project: EpisodeProject) -> tuple[PictureRow, ...]:
     return tuple(rows)
 
 
-def camera_places(project: EpisodeProject, show_sec: float) -> Mapping[str, PreviewPlace]:
-    """By ``quick_fp``, where each camera file stands when the show is at *show_sec*.
-
-    For a file that the show reads elsewhere it is the moment closest to that. A file that the
-    show never reads is left out.
-    """
+def camera_places_from_timelines(
+    timelines: Sequence[CameraTimeline], show_sec: float
+) -> Mapping[str, PreviewPlace]:
+    """Compute closest ``PreviewPlace`` per ``quick_fp`` from precomputed camera timelines."""
     places: dict[str, PreviewPlace] = {}
-    for camera in camera_timelines(project):
+    for camera in timelines:
         for start, end, index, at_start, rate in camera.spans:
             at = min(max(show_sec, start), end)
             away = abs(show_sec - at)
@@ -103,3 +101,12 @@ def camera_places(project: EpisodeProject, show_sec: float) -> Mapping[str, Prev
             if fp not in places or away < places[fp].away_sec:
                 places[fp] = PreviewPlace(at_start + (at - start) * rate, away)
     return places
+
+
+def camera_places(project: EpisodeProject, show_sec: float) -> Mapping[str, PreviewPlace]:
+    """By ``quick_fp``, where each camera file stands when the show is at *show_sec*.
+
+    For a file that the show reads elsewhere it is the moment closest to that. A file that the
+    show never reads is left out.
+    """
+    return camera_places_from_timelines(camera_timelines(project), show_sec)
