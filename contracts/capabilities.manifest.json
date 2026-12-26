@@ -3963,7 +3963,7 @@
     },
     {
       "id": "agent.storage",
-      "label": "Storage (an agent's apply is refused; its dry run and sync act at once)",
+      "label": "Storage (an agent's apply is refused; its dry run acts at once; its copy and restore wait for the host by default)",
       "effect": "project",
       "service": "storage_modes, storage_sync, storage_release, storage_restore, storage_collect",
       "industry_standard_key": false,
