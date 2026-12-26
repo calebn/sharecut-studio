@@ -235,7 +235,7 @@ Host/agent capabilities without a ShareCut Studio `command` id (pipeline, transc
 | Open ShareCut Studio GUI | session | `open_gui_tool` | `podcast gui` | `podcast-open-gui` | yes |
 | Segment library | project | `segment_list_tool`, `segment_show_tool`, `segment_save_tool`, `segment_insert_tool`, `segment_drift_tool`, `segment_update_tool` | `podcast segment` | — | yes |
 | Kits | project | `kit_list_tool`, `kit_show_tool`, `kit_save_tool`, `kit_apply_tool`, `kit_offer_tool` | `podcast kit` | — | yes |
-| Storage (an agent's apply is refused; its dry run and sync act at once) | project | `storage_status_tool`, `storage_set_mode_tool`, `storage_sync_tool`, `storage_release_tool`, `storage_restore_tool`, `storage_collect_tool`, +2 | `podcast storage` | — | yes |
+| Storage (an agent's apply is refused; its dry run acts at once; its copy and restore wait for the host by default) | project | `storage_status_tool`, `storage_set_mode_tool`, `storage_sync_tool`, `storage_release_tool`, `storage_restore_tool`, `storage_collect_tool`, +2 | `podcast storage` | — | yes |
 | Generic document commands | project | `document_command_schema_tool`, `submit_document_command_tool` | `podcast doc` | — | yes |
 | Correct transcript | project | `correct_transcript_tool`, `correct_transcript_phrase_tool` | `podcast transcript correct` | — | — |
 | Set longest automatic join fade | project | `set_join_fade_limit_tool` | `podcast episode set-join-fade-limit` | — | — |

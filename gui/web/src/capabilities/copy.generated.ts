@@ -434,7 +434,7 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
   "agent.kits": { label: "Kits" },
   "agent.storage": {
     label:
-      "Storage (an agent's apply is refused; its dry run and sync act at once)",
+      "Storage (an agent's apply is refused; its dry run acts at once; its copy and restore wait for the host by default)",
   },
   "agent.document": { label: "Generic document commands" },
   "daw.transcript.correct": {
