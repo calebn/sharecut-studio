@@ -34,7 +34,6 @@ import { refreshDocumentProject } from "../../document/applyDocumentUpdate";
 import { sourceMapOf } from "../../edit/pickupTarget";
 import { answerQuestion, useAskStore } from "../../feedback/ask";
 import { useDawKeymapListener } from "../../keymap/listener";
-import { ModelsContext } from "../../models/useModels";
 import { TAKE_REASON } from "../../record/deviceSheet";
 import { HostRoomProvider } from "../../record/hostRoomContext";
 import { useRecordHostStore } from "../../record/hostStore";
@@ -63,11 +62,6 @@ import {
   sessionSuggestionView,
 } from "../../test/fixtures";
 import { seedPendingKeeper } from "../../test/keepers";
-import {
-  modelStatus,
-  modelsApi,
-  registryRows,
-} from "../../test/renderWithModels";
 import { localPanel, storagePanel } from "../../test/storageFixtures";
 import { stubViewportShell } from "../../test/viewportShell";
 import { BUSY_REASON } from "../../ui/disabledReason";
@@ -5305,26 +5299,6 @@ describe("Record stage storage line (#6124)", () => {
   ])("says where recordings go for %s", async (_name, panel, line) => {
     vi.mocked(fetchProjectStorage).mockResolvedValue(panel);
     mount();
-    expect(await screen.findByText(line)).toBeVisible();
-    expect(screen.queryByText(line === HERE ? COPIED : HERE)).toBeNull();
-  });
-
-  it.each([
-    ["this computer has video on", true, HERE],
-    ["this computer has video off", false, COPIED],
-  ])("for a camera video room, where %s", async (_name, video, line) => {
-    vi.mocked(fetchProjectStorage).mockResolvedValue(storagePanel());
-    setRoom({ participants: [hostPerson()], video_enabled: true });
-    render(
-      <ModelsContext.Provider
-        value={{
-          ...modelsApi({ status: modelStatus(registryRows()) }),
-          video,
-        }}
-      >
-        <Harness />
-      </ModelsContext.Provider>,
-    );
     expect(await screen.findByText(line)).toBeVisible();
     expect(screen.queryByText(line === HERE ? COPIED : HERE)).toBeNull();
   });

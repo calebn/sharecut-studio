@@ -282,7 +282,6 @@ export {
   useRecordLiveVideo,
 } from "./useRecordLiveVideo";
 export { useRecordSessionFeed } from "./useRecordSessionFeed";
-export { useRoomLiveVideoCapable } from "./useRoomLiveVideoCapable";
 export {
   usePreRollAnnouncement,
   useRoomToneAnnouncement,
