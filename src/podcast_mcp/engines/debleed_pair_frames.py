@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from podcast_mcp.engines import debleed_kernels
 from podcast_mcp.engines.debleed_envelope import (
     envelope_to_db,
     normalized_frame_envelope,
@@ -207,7 +208,11 @@ def _band_correlation_rows(
     ``n_total`` is the length of the whole signal, which fixes the window size so a chunk
     matches the one-pass result.
     """
-    w = _correlation_window(window_frames, n_total)
+    return _correlate(vp, pp, _correlation_window(window_frames, n_total))
+
+
+def _band_correlation_numpy(vp: np.ndarray, pp: np.ndarray, w: int) -> np.ndarray:
+    """The reference for ``_debleed_ckernels.band_corr``; ``w`` is the odd window in frames."""
     n_frames = vp.shape[0] - 2 * (w // 2)
     out = np.zeros(n_frames, dtype=np.float64)
     dtype = np.result_type(vp, pp)
@@ -240,6 +245,11 @@ def _band_correlation_rows(
         block = out[lo : lo + rows]
         block[active] = np.sum(corr_fb[active] * weights[active], axis=1) / w_sum[active]
     return np.clip(out, -1.0, 1.0)
+
+
+_correlate = debleed_kernels.select_band_correlation(
+    _band_correlation_numpy, debleed_kernels.load_extension()
+)
 
 
 @dataclass(frozen=True)

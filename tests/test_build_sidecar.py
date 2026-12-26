@@ -1279,3 +1279,21 @@ def test_main_skips_the_arnndn_check_outside_the_freeze_paths(monkeypatch, tmp_p
     (tmp_path / "sharecut-runtime").mkdir()
     assert mod.main([mode, "--out", str(tmp_path), "--triple", "aarch64-apple-darwin"]) == 0
     assert "arnndn" not in order
+
+
+def test_the_project_install_ignores_an_exported_kernel_opt_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mod = _load_build_sidecar()
+    monkeypatch.setenv("PODCAST_BUILD_KERNELS", "1")
+    project_installs: list[str] = []
+
+    def fake_check_call(command, *, env=None, **_kwargs) -> None:
+        if command[-1] == str(mod.ROOT):
+            project_installs.append((env or os.environ)["PODCAST_BUILD_KERNELS"])
+
+    monkeypatch.setattr(mod.subprocess, "check_call", fake_check_call)
+
+    mod.install_locked_project("uv", tmp_path / "python")
+
+    assert project_installs == ["0"]

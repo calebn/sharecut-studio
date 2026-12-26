@@ -34,6 +34,9 @@ outputs:
   skip-native-payload:
     description: Digit 1 proves native payload work is unnecessary
     value: ${{ steps.plan.outputs.skip-native-payload }}
+  skip-native-kernels:
+    description: Digit 1 proves native de-bleed kernel work is unnecessary
+    value: ${{ steps.plan.outputs.skip-native-kernels }}
   skip-native-registry:
     description: Digit 1 proves native registry work is unnecessary
     value: ${{ steps.plan.outputs.skip-native-registry }}

@@ -520,7 +520,11 @@ def install_locked_project(uv: str, venv_py: Path) -> None:
         subprocess.check_call(
             [uv, "pip", "install", "--python", str(venv_py), "-r", str(requirements)]
         )
-    subprocess.check_call([uv, "pip", "install", "--python", str(venv_py), "--no-deps", str(ROOT)])
+    # Desktop payloads stay pure Python whatever the shell exports.
+    subprocess.check_call(
+        [uv, "pip", "install", "--python", str(venv_py), "--no-deps", str(ROOT)],
+        env={**os.environ, "PODCAST_BUILD_KERNELS": "0"},
+    )
 
 
 def locked_versions(lock_text: str, names: tuple[str, ...]) -> dict[str, set[str]]:

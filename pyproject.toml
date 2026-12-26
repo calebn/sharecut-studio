@@ -130,6 +130,15 @@ collaboration = "podcast_mcp.extensions.collaboration:create"
 # hatch_build.py adds the web build to the sdist and wheel when it has been built.
 # Runtime twin of wheel-web-dist: podcast_mcp.gui.static_assets.packaged_gui_dist().
 [tool.uv]
+# Without the env and .c entries uv would reuse a cached
+# pure wheel after PODCAST_BUILD_KERNELS=1, or a stale kernel after an edit.
+cache-keys = [
+    { file = "pyproject.toml" },
+    { file = "hatch_build.py" },
+    { file = "src/podcast_mcp/engines/_debleed_ckernels.c" },
+    { env = "PODCAST_BUILD_KERNELS" },
+    { dir = "src" },
+]
 # ONNX Runtime 1.23.2 is the last release with Intel macOS wheels, so Intel Macs
 # stay on it (docs/setup.md). This lives here rather than as an exact pin in
 # [project] dependencies so Dependabot's uv updates keep moving onnxruntime on
