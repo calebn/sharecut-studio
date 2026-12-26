@@ -1154,8 +1154,8 @@ how many are left, so the page treats the piece as not in the project until a
 status check reads `landed`.
 
 - **Device record.** The page adds `unplaced` to the piece's `sent` record, so a
-  reload, the recovery link page and the "This link doesn't open a room" cover
-  still offer it. A `landed` status removes the mark.
+  reload, the recovery link page, the "This link doesn't open a room" cover and
+  the relay page still offer it. A `landed` status removes the mark.
 - **Wording.** Its row ends "sent, not in the project yet" and the list is headed
   "Video to save from this device (N parts)", and the list opens by itself in the
   room. Once nothing else is being sent, held or stopped, the camera panel reads
@@ -1172,7 +1172,8 @@ status check reads `landed`.
   for a piece the host has not placed yet or has just failed to. A browser that
   slows or suspends the page makes this longer. A guest who closed the page
   before it learned of the failure is offered no copy of that piece on the
-  recovery link page or the dead-link cover, which cannot ask the host. The file
+  recovery link page, the dead-link cover or the relay page, which cannot ask
+  the host. The file
   stays on the device. Video held only on the page is not marked.
 
 ### Freeing the guest's video copy

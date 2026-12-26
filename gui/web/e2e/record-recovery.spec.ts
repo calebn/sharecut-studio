@@ -1260,6 +1260,7 @@ type SeededPiece = {
   segment: number;
   state: "open" | "sealed" | "sent" | "stopped";
   code?: string;
+  unplaced?: boolean;
   fileBytes: number;
   recordBytes?: number;
 };
@@ -1283,6 +1284,7 @@ function pieceRecord(piece: SeededPiece): string {
           sha256: "a".repeat(64),
           ...(piece.state === "sent" ? { atMs: 1 } : {}),
           ...(piece.code ? { code: piece.code } : {}),
+          ...(piece.unplaced ? { unplaced: true } : {}),
         },
   );
   expect(parseVideoSegmentRecord(text, piece.segment)?.state).toBe(piece.state);
@@ -1481,6 +1483,50 @@ test.describe("unsent video on the relay's offline page", () => {
     ).toBeVisible({ timeout: 15_000 });
     await page.getByRole("button", { name: "Reload page" }).click();
     await expect.poll(() => relay.loads).toBe(2);
+  });
+
+  test("a sent piece the host could not add is offered until it is in the project", async ({
+    page,
+  }) => {
+    const token = "rec-video-unplaced";
+    await routeOfflineRelay(page, token);
+    await page.goto("/api/health");
+    const unplaced = {
+      ...PIECE,
+      segment: 0,
+      state: "sent",
+      unplaced: true,
+    } as const;
+    await seedVideoPiece(page, unplaced);
+    await seedVideoPiece(page, { ...PIECE, segment: 1, state: "sent" });
+    const before = await opfsSnapshot(page);
+    await page.goto(`/rec/${token}`);
+    await expect(
+      page.getByRole("heading", {
+        name: "Video to save from this device (1 part)",
+      }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(
+        "Take 1, part 1 · 1:05 to 1:15 · 4 KiB · sent, not in the project yet",
+      ),
+    ).toBeVisible();
+    await expect(page.getByRole("listitem")).toHaveCount(1);
+
+    const saving = page.waitForEvent("download");
+    await page
+      .getByRole("button", { name: "Save a copy of take 1, part 1" })
+      .click();
+    await saving;
+    expect(await opfsSnapshot(page)).toEqual(before);
+
+    await seedVideoPiece(page, { ...unplaced, unplaced: false });
+    await page
+      .getByRole("button", { name: "Save again: take 1, part 1" })
+      .click();
+    await expect(
+      page.getByRole("listitem").getByText("This part has been sent."),
+    ).toBeVisible();
   });
 
   test("audio and video are both listed, and several recordings are numbered", async ({
