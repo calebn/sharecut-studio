@@ -24,7 +24,7 @@ description: >-
 4. `social_clip_report_tool` — present top candidates with score, timestamps, title/caption suggestions.
 5. The user picks clips and the host approves them in Studio or with `podcast clips approve`; approval is the host's decision, not an agent step.
 6. Optional: draft transcript-grounded clip titles and short posts for approved clips via `podcast-show-notes` (`propose_grounded_copy_tool`, then the host accepts in Studio or with `podcast feed copy accept`); accepted copy updates clip titles and enriches exported JSON sidecars.
-7. `export_social_clips_tool` → `export/clips/*.wav` + sidecar JSON per clip. After an edit it mixes the episode again first, which can take minutes on a long one.
+7. `export_social_clips_tool` → `export/clips/*.wav` + sidecar JSON per clip. After an edit it mixes the episode again first, which can take minutes on a long one. While `agent_review` is `required`, a call that would replace a file replies `pending_host_approval` and writes nothing: stop, do not retry, and tell the host it waits in Studio. Export clips that have no files yet in a separate call.
 
 ## Agent refinement
 

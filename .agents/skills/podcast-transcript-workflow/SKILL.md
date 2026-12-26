@@ -96,6 +96,10 @@ edited episode's transcript next to the audio (all files or none; `transcript_em
 nothing is left, `export_busy` while another export runs). Use `--dry-run` / `dry_run` to
 preview the turns and language first. `podcast transcript exports` / `list_exported_transcripts`
 list the files on disk with their `mime`, `language` and whether each is still `current`.
+While `agent_review` is `required`, an `export_transcript` call that would replace a file replies
+`pending_host_approval` and writes nothing: stop, do not retry, and tell the host it waits in
+Studio. Ask for formats that are not on disk yet in a separate call. The held reply has no text;
+use `dry_run` with `with_text` to read it.
 Full contract: [docs/transcript-workflow.md](../../docs/transcript-workflow.md#exporting-the-transcript).
 
 ## Handoffs
