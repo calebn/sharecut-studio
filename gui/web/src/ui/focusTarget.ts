@@ -13,17 +13,15 @@ export function releasePointerFocus(doc: Document = document): () => void {
   const onFocus = ({ target }: FocusEvent) => {
     watch?.disconnect();
     if (!(target instanceof HTMLButtonElement)) return;
-    watch = new MutationObserver(() =>
+    watch = new MutationObserver(() => {
+      // Read now: a short request can clear the gate before the next frame.
+      if (!isOff(target)) return;
       // A frame later, so a handoff that reads the focused element runs first.
       requestAnimationFrame(() => {
-        if (
-          doc.activeElement === target &&
-          isOff(target) &&
-          !target.matches(":focus-visible")
-        )
+        if (doc.activeElement === target && !target.matches(":focus-visible"))
           target.blur();
-      }),
-    );
+      });
+    });
     watch.observe(target, { attributeFilter: ["aria-disabled"] });
   };
   doc.addEventListener("focusin", onFocus);
