@@ -1,6 +1,8 @@
 __pycache__/
 *.py[cod]
 *$py.class
+src/podcast_mcp/engines/_debleed_ckernels*.so
+src/podcast_mcp/engines/_debleed_ckernels*.pyd
 .Python
 .venv/
 venv/

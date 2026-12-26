@@ -1189,6 +1189,49 @@ Open `http://127.0.0.1:5173/?project=/absolute/path/to/episode.sharecut` (or omi
 
 See [gui-integration.md](gui-integration.md) for layout, ingest, API details, and **local host MCP** (`http://127.0.0.1:8765/mcp`).
 
+### Compiled de-bleed kernel
+
+One de-bleed loop, the band correlation, has a C twin in
+`src/podcast_mcp/engines/_debleed_ckernels.c`. It is opt-in and needs a C
+compiler (gcc or clang; on Windows, MSVC build tools) and Python's headers:
+
+```bash
+PODCAST_BUILD_KERNELS=1 uv build --wheel                      # cp311-abi3-<platform> wheel
+PODCAST_BUILD_KERNELS=1 pip install --no-deps -e .            # binary lands beside the source
+PODCAST_BUILD_KERNELS=1 uv sync --extra dev --extra gui       # same, for a uv checkout
+```
+
+| Build | Result |
+|---|---|
+| `PODCAST_BUILD_KERNELS=1` | compiled, or the build fails |
+| unset (PyPI wheel, `install.sh`) | pure Python; numpy runs |
+| desktop and iOS payload scripts | pure Python; they set the variable to `0` |
+
+A pure wheel still carries the `.c` source, uncompiled. On Linux the opt-in
+wheel is tagged for the host (`linux_x86_64`, say), not `manylinux`, so it is for
+local use and PyPI would refuse it. On macOS the tag follows `ARCHFLAGS` and
+`MACOSX_DEPLOYMENT_TARGET`. Free-threaded CPython (3.13t) cannot compile the
+kernel, which uses the limited API, so an opt-in build fails there.
+
+The hook compiles with `-O3 -ffp-contract=off` (`/O2 /fp:precise` on MSVC) and no
+`-march`, with setuptools fetched only for an opt-in build. At import,
+`engines/debleed_kernels.py` runs the kernel and the numpy body on a probe and
+keeps the C one only if the bytes match. A missing module or an array it does not
+take means numpy, and so does a module that cannot load or does not match, with a
+warning in the log. The probe holds no NaN: when an input has NaN or infinity, a
+NaN in the output may differ from numpy's in its sign bit. To go back to numpy,
+reinstall a wheel install without the variable; in an editable checkout, delete
+`src/podcast_mcp/engines/_debleed_ckernels*.so` (`.pyd` on Windows). A plain
+reinstall or a `git pull` leaves that in-tree binary in place, stale if the `.c`
+changed, so delete it or rebuild with the variable.
+`[tool.uv] cache-keys` lists the variable and the `.c`
+file, so uv rebuilds when either changes. To check which one runs:
+
+```bash
+python -c "from podcast_mcp.engines import debleed_pair_frames as f; print(f._correlate.__name__)"
+# compiled, or _band_correlation_numpy
+```
+
 ### Public review share (optional)
 
 Default bind is loopback (`127.0.0.1`). Prefer the **host-online Docker relay** so you do not bind the laptop publicly — [host-online-relay.md](host-online-relay.md).

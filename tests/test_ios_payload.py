@@ -870,3 +870,23 @@ def test_concurrent_engine_wheel_builds_serialize_under_lock(
         "podcast_mcp-0.1.5-py3-none-any.whl"
     ]
     assert not _build_dirs(tmp_path)
+
+
+def test_the_engine_wheel_ignores_an_exported_kernel_opt_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fake_sidecar(monkeypatch)
+    monkeypatch.setenv("PODCAST_BUILD_KERNELS", "1")
+    seen: list[str] = []
+
+    def fake_run(command, *, env, **_kwargs):
+        seen.append(env["PODCAST_BUILD_KERNELS"])
+        target = Path(command[command.index("--out-dir") + 1])
+        (target / "podcast_mcp-0.1.5-py3-none-any.whl").write_bytes(b"new")
+        return ""
+
+    monkeypatch.setattr(payload, "run", fake_run)
+
+    payload.build_engine_wheel(tmp_path)
+
+    assert seen == ["0"]

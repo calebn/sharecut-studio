@@ -35,6 +35,12 @@ _GOOD_ENTRY_POINTS = (
 )
 
 
+@pytest.fixture(autouse=True)
+def _pure_wheel_builds(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These builds are pure Python; an exported opt-in must not reach them."""
+    monkeypatch.delenv("PODCAST_BUILD_KERNELS", raising=False)
+
+
 def _source_tree(root: Path, *, web_build: bool) -> Path:
     """A minimal checkout built with the real pyproject.toml and hatch_build.py."""
     root.mkdir()
