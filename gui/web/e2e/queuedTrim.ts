@@ -20,13 +20,13 @@ type Layout = string;
 type Sampled = { frames: Layout[]; releasedAt: number | null };
 
 /**
- * Every painted clip as `left|width|title`, per lane, so a ripple on another
- * lane counts too. The title carries the clip's length, which a timeline that
+ * Every painted clip as `left|width|tip`, per lane, so a ripple on another
+ * lane counts too. The clip button's tip carries the clip's length, which a timeline that
  * refits to a shorter episode does not hide in pixels.
  */
 const LAYOUT = `Array.from(document.querySelectorAll('.lane-row')).map((lane) =>
   Array.from(lane.querySelectorAll('[data-testid="timeline-clip"]'))
-    .map((el) => el.style.left + '|' + el.style.width + '|' + el.getAttribute('data-tip').split(' · ')[0])
+    .map((el) => el.style.left + '|' + el.style.width + '|' + el.querySelector('.clip-hit').getAttribute('data-tip').split(' · ')[0])
     .sort()
     .join(',')
 ).join(' / ')`;
