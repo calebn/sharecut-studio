@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { KitImportPreview as Preview } from "../api";
 import {
   ImportSheetFrame,
@@ -31,9 +32,11 @@ const ACTIONS = (preview: Preview): PreviewActions =>
 function Waiting({
   preview,
   notice,
+  buttons,
 }: {
   preview: Preview;
   notice: string | null;
+  buttons: ReactNode;
 }) {
   return (
     <>
@@ -45,6 +48,7 @@ function Waiting({
         <p className="kit-import-counts">{countsLine(preview)}</p>
       </div>
       <InlineError message={notice} />
+      {buttons}
       <KitImportEntries entries={preview.entries} />
     </>
   );
@@ -58,8 +62,8 @@ export function KitImportPreview({ state, ...handlers }: Props) {
       title={KIT_IMPORT_TITLE}
       {...handlers}
       actions={ACTIONS}
-      renderPreview={(preview, notice) => (
-        <Waiting preview={preview} notice={notice} />
+      renderPreview={(preview, notice, buttons) => (
+        <Waiting preview={preview} notice={notice} buttons={buttons} />
       )}
     />
   );
