@@ -1504,7 +1504,7 @@ export interface GuestReviewPictureResponse {
   egressExhausted?: boolean | null;
 }
 
-/** One content-addressed 10 s picture segment descriptor. */
+/** One 10 s picture segment descriptor. */
 export interface GuestReviewPictureSegmentResponse {
   index: number;
   hash: string;
@@ -4325,6 +4325,7 @@ export interface VideoCameraPrepareResponse {
   total: number;
   failed?: number;
   error_code?: string | null;
+  dropped?: number;
 }
 
 export interface VideoCameraRemoveResponse {
@@ -4470,28 +4471,25 @@ export interface VideoManifestResponse {
   tiers: Record<string, Array<VideoManifestSegmentResponse>>;
   sprites: Array<VideoManifestSpriteResponse>;
   stills: Array<VideoManifestStillResponse>;
-  manifest_version: string;
+  dropped: number;
 }
 
 export interface VideoManifestSegmentResponse {
   index: number;
   start_sec: number;
   end_sec: number;
-  sha256: string;
   byte_size: number;
   asset_key: string;
 }
 
 export interface VideoManifestSpriteResponse {
   sheet_index: number;
-  sha256: string;
   byte_size: number;
   asset_key: string;
 }
 
 export interface VideoManifestStillResponse {
   pts_ms: number;
-  sha256: string;
   byte_size: number;
   asset_key: string;
 }

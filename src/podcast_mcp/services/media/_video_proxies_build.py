@@ -36,6 +36,7 @@ from podcast_mcp.services.media._video_ffmpeg_run import run_video_ffmpeg
 from podcast_mcp.util import process
 from podcast_mcp.util.atomic_file import publish_completed_file
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.fingerprint import FileStamp, file_stamp
 from podcast_mcp.util.progress import (
     ProgressReporter,
     resolve_progress_task,
@@ -212,13 +213,19 @@ class ProxyBuildResult:
         return self._count("failed")
 
 
-def _published_size(path: Path) -> int:
-    """Byte size of a regular, non-symlink file; ``0`` for anything else (or a missing path)."""
+def _published_stat(path: Path) -> FileStamp | None:
+    """The stamp of a regular, non-symlink file with something in it."""
     try:
         info = path.lstat()
     except OSError:
-        return 0
-    return info.st_size if stat.S_ISREG(info.st_mode) else 0
+        return None
+    return file_stamp(info) if stat.S_ISREG(info.st_mode) and info.st_size else None
+
+
+def _published_size(path: Path) -> int:
+    """Byte size of a regular, non-symlink file; ``0`` for anything else (or a missing path)."""
+    stamp = _published_stat(path)
+    return 0 if stamp is None else stamp.size
 
 
 def _failure_reason(exc: Exception) -> str:

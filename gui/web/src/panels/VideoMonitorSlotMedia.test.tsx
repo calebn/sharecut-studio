@@ -185,7 +185,6 @@ describe("VideoMonitorSlotMedia", () => {
               index: 0,
               start_sec: 0,
               end_sec: 60,
-              sha256: "h0",
               byte_size: 1000,
               asset_key: "proxies/fp-cam-a/540p/0000.mp4",
             },
@@ -193,7 +192,6 @@ describe("VideoMonitorSlotMedia", () => {
               index: 1,
               start_sec: 60,
               end_sec: 120,
-              sha256: "h1",
               byte_size: 1000,
               asset_key: "proxies/fp-cam-a/540p/0001.mp4",
             },
@@ -238,13 +236,11 @@ describe("VideoMonitorSlotMedia", () => {
         stills: [
           {
             pts_ms: 2000,
-            sha256: "s1",
             byte_size: 100,
             asset_key: "stills/fp-cam-a/2000.jpg",
           },
           {
             pts_ms: 18000,
-            sha256: "s2",
             byte_size: 100,
             asset_key: "stills/fp-cam-a/18000.jpg",
           },
@@ -298,7 +294,6 @@ describe("VideoMonitorSlotMedia", () => {
         index,
         start_sec: index * 10,
         end_sec: index * 10 + 10,
-        sha256: `${size}-${index}`,
         byte_size: 1,
         asset_key: `proxies/${size}/seg_0000${index}.mp4`,
       }));
@@ -357,7 +352,6 @@ describe("VideoMonitorSlotMedia", () => {
             index,
             start_sec: index * 10,
             end_sec: index * 10 + 10,
-            sha256: `sha-${index}`,
             byte_size: 1,
             asset_key: `proxies/540p/seg_${index}.mp4`,
           })),
@@ -1094,7 +1088,6 @@ describe("VideoMonitorSlotMedia", () => {
               index: 0,
               start_sec: 0,
               end_sec: 60,
-              sha256: fp,
               byte_size: 1000,
               asset_key: `proxies/${fp}/540p/0000.mp4`,
             },

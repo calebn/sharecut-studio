@@ -199,13 +199,11 @@ describe("VideoMonitor filmstrip integration", () => {
       sprites: [
         {
           sheet_index: 0,
-          sha256: "s0",
           byte_size: 40_000,
           asset_key: "sprites/fp-cam-a/0000.jpg",
         },
         {
           sheet_index: 1,
-          sha256: "s1",
           byte_size: 40_000,
           asset_key: "../etc/passwd",
         },

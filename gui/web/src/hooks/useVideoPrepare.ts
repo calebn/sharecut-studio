@@ -12,6 +12,11 @@ const FIRST_POLL_MS = 1000;
 const MAX_POLL_MS = 4000;
 /** A playhead this far from where the build started is worth telling the host about. */
 const PLAYHEAD_MOVED_SEC = 10;
+/** The host makes room near each screen's playhead, and forgets a screen that is silent for
+ * more than two of these. */
+const STILL_HERE_MS = 60_000;
+/** Why the host leaves previews out; it makes them where the playhead goes. */
+const OUT_OF_ROOM: readonly string[] = ["video_cache_full", "video_disk_low"];
 const PREPARE_FAILED = "Couldn't prepare the video. Try again.";
 
 export type VideoPrepareModel = {
@@ -71,7 +76,9 @@ function pause(ms: number, signal: AbortSignal): Promise<void> {
 /**
  * Asks the host to build the project's missing video previews while a video
  * surface is open, and follows the build. The host keeps building after this
- * unmounts; opening the surface again picks the progress up.
+ * unmounts; opening the surface again picks the progress up. Where there is no
+ * room for every preview, the host hears of each larger move of the playhead. Once a
+ * minute it hears that this screen is still there, so that no other one takes its previews.
  */
 export function useVideoPrepare({
   enabled,
@@ -102,6 +109,7 @@ export function useVideoPrepare({
 
     const follow = async () => {
       let sentSec = latest.current.getTargetSec();
+      let sentAt = Date.now();
       let cameras: readonly VideoCameraPrepareResponse[] | null =
         await startVideoPrepare(
           projectPath,
@@ -111,6 +119,7 @@ export function useVideoPrepare({
       if (signal.aborted) return;
       retryKey.current = null;
       let waitMs = FIRST_POLL_MS;
+      let building = true;
       while (!signal.aborted) {
         if (cameras) {
           setRun({ key, cameras, error: null });
@@ -119,23 +128,37 @@ export function useVideoPrepare({
             // A manifest that will not load is retried by the next answer.
             await latest.current.onProgress(row, signal).catch(() => undefined);
           }
-          if (!cameras.some((row) => row.state === "building")) return;
+          building = cameras.some((row) => row.state === "building");
+          const outOfRoom = cameras.some((row) =>
+            OUT_OF_ROOM.includes(row.error_code ?? ""),
+          );
+          if (!building && !outOfRoom) return;
+          if (!building) waitMs = FIRST_POLL_MS;
         }
         await pause(waitMs, signal);
         if (signal.aborted) return;
-        waitMs = Math.min(waitMs * 2, MAX_POLL_MS);
         const targetSec = latest.current.getTargetSec();
-        const moved = Math.abs(targetSec - sentSec) >= PLAYHEAD_MOVED_SEC;
+        const tell: boolean =
+          Math.abs(targetSec - sentSec) >= PLAYHEAD_MOVED_SEC ||
+          (!document.hidden && Date.now() - sentAt >= STILL_HERE_MS);
+        if (!building && !tell) {
+          cameras = null; // The host has nothing to do until the playhead moves.
+          continue;
+        }
+        waitMs = Math.min(waitMs * 2, MAX_POLL_MS);
         const cancelsBefore = cancels.current;
         try {
-          const answer = moved
+          const answer: readonly VideoCameraPrepareResponse[] = tell
             ? await startVideoPrepare(
                 projectPath,
                 { playheadSec: targetSec, fullHd },
                 signal,
               )
             : await fetchVideoPrepare(projectPath, signal, { fullHd });
-          if (moved) sentSec = targetSec;
+          if (tell) {
+            sentSec = targetSec;
+            sentAt = Date.now();
+          }
           cameras = cancels.current === cancelsBefore ? answer : null;
         } catch {
           cameras = null; // The host builds on without us, so keep asking.

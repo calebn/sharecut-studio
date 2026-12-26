@@ -183,8 +183,26 @@ describe("videoMonitor API adapter", () => {
     ]);
     const url = `/api/video/prepare?${PATH_QUERY}`;
     expect(calls).toEqual([
-      ["POST", url, { playhead_sec: 18.5, retry: false, include_1080p: false }],
-      ["POST", url, { playhead_sec: 0, retry: true, include_1080p: true }],
+      [
+        "POST",
+        url,
+        {
+          playhead_sec: 18.5,
+          retry: false,
+          include_1080p: false,
+          screen: expect.any(String),
+        },
+      ],
+      [
+        "POST",
+        url,
+        {
+          playhead_sec: 0,
+          retry: true,
+          include_1080p: true,
+          screen: expect.any(String),
+        },
+      ],
       ["GET", url, null],
       ["POST", `/api/video/prepare/cancel?${PATH_QUERY}`, null],
       ["GET", `/api/video/prepare?include_1080p=true&${PATH_QUERY}`, null],

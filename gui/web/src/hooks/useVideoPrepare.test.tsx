@@ -138,6 +138,59 @@ describe("useVideoPrepare", () => {
     expect(start).toHaveBeenCalledTimes(2);
   });
 
+  it("says once a minute where its playhead is during a long build", async () => {
+    start.mockResolvedValue([building(3)]);
+    poll.mockResolvedValue([building(4)]);
+    renderPrepare();
+    await advance(59_000);
+    expect(start).toHaveBeenCalledTimes(1);
+    await advance(120_000);
+    expect(start).toHaveBeenCalledTimes(3);
+  });
+
+  it.each(["video_cache_full", "video_disk_low"])(
+    "has the host go on where the playhead goes when it ran out of room (%s)",
+    async (error_code) => {
+      const kept = videoPrepareRow({
+        state: "failed",
+        done: 6,
+        total: 12,
+        error_code,
+      });
+      start.mockResolvedValue([kept]);
+      const { result, target } = renderPrepare();
+      await advance(30_000);
+      target.sec = 14;
+      await advance(29_000);
+      expect(start).toHaveBeenCalledTimes(1);
+      start.mockResolvedValue([building(6)]);
+      poll.mockResolvedValueOnce([building(7)]).mockResolvedValue([kept]);
+      target.sec = 900;
+      await advance(1000);
+      expect(start).toHaveBeenLastCalledWith(
+        "/ep",
+        { playheadSec: 900 },
+        expect.any(AbortSignal),
+      );
+      expect(result.current.cameras).toEqual([building(6)]);
+      await advance(50_000);
+      expect(result.current.cameras).toEqual([kept]);
+      // Nothing is asked while nothing moves.
+      expect(poll).toHaveBeenCalledTimes(2);
+      expect(start).toHaveBeenCalledTimes(2);
+      // But once a minute it says that this screen is still there, while it can be seen.
+      start.mockResolvedValue([kept]);
+      const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+      await advance(120_000);
+      expect(start).toHaveBeenCalledTimes(2);
+      hidden.mockRestore();
+      await advance(1000);
+      expect(start).toHaveBeenCalledTimes(3);
+      await advance(61_000);
+      expect(start).toHaveBeenCalledTimes(4);
+    },
+  );
+
   it("keeps the last progress through a dropped poll and a manifest that will not load", async () => {
     start.mockResolvedValue([building(3)]);
     poll.mockRejectedValueOnce(new Error("offline")).mockResolvedValue([ready]);

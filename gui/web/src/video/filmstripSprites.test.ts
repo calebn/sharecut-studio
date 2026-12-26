@@ -45,13 +45,11 @@ describe("filmstripSprites", () => {
       sprites: [
         {
           sheet_index: 0,
-          sha256: "spr0",
           byte_size: 1000,
           asset_key: "/api/video/sprites/fp-cam-a/0000.jpg",
         },
         {
           sheet_index: 2,
-          sha256: "spr2",
           byte_size: 1000,
           asset_key: "javascript:alert(1)",
         },
@@ -136,7 +134,6 @@ describe("filmstripSprites", () => {
     const safeResolved = resolveSpriteSheet(
       {
         sheet_index: 0,
-        sha256: "abc",
         byte_size: 123,
         asset_key: "sprites/fp-cam-a/0000.jpg",
       },
@@ -149,7 +146,6 @@ describe("filmstripSprites", () => {
     const rejectedResolved = resolveSpriteSheet(
       {
         sheet_index: 0,
-        sha256: "abc",
         byte_size: 123,
         asset_key: "sprites/fp-cam-a/0000.jpg",
       },

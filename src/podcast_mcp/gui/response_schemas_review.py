@@ -156,7 +156,7 @@ class GuestReviewPictureManifestResponse(_DropNoneReviewModel):
 
 
 class GuestReviewPictureSegmentResponse(_DropNoneReviewModel):
-    """One content-addressed 10 s picture segment descriptor."""
+    """One 10 s picture segment descriptor."""
 
     index: int
     hash: str

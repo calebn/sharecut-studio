@@ -476,7 +476,7 @@ describe("VideoWorkspacePanel", () => {
             tiers: {},
             sprites: [],
             stills: [],
-            manifest_version: "v1",
+            dropped: 0,
           }),
           { status: 200, headers: { "Content-Type": "application/json" } },
         );

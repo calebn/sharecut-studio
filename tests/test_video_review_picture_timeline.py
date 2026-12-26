@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
@@ -21,7 +22,6 @@ from tests.video_fixtures import (
 from podcast_mcp.models import EpisodeProject, MediaStorage, Shot
 from podcast_mcp.models.clip_timing import ClipTiming
 from podcast_mcp.services.media import PicturePlan, VideoProxyService, plan_review_picture
-from podcast_mcp.services.media import video_proxies as video_proxies_module
 from podcast_mcp.util.coded_error import CodedValueError
 
 _FPS = {"m0": "aaaa0000bbbb0000", "m1": "aaaa1111bbbb1111"}
@@ -268,7 +268,7 @@ def test_an_edit_changes_the_manifest_version(service: VideoProxyService) -> Non
     assert before["manifest"]["manifestVersion"] != after["manifest"]["manifestVersion"]
 
 
-def test_an_unchanged_file_is_hashed_once(
+def test_a_link_notices_a_preview_that_was_made_again_without_reading_it(
     service: VideoProxyService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     media = media_file("m0", sync_to("m0", offset_sec=0.0), duration=20.0)
@@ -276,18 +276,18 @@ def test_an_unchanged_file_is_hashed_once(
         lane_project([lane_clip("a", 0.0, 0.0, 20.0)], cameras=[make_camera(CAMERA_ID, [media])])
     )
     _cache(service, "m0", _segments(2))
-    hashed: list[Path] = []
-    real = video_proxies_module.sha256_file
+    first_file = service.cache_location().cache_root / _FPS["m0"] / "proxies/540p/seg_00000.mp4"
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "open", lambda *_args, **_kwargs: pytest.fail("read a preview"))
+        before = _picture(service, project)
+        assert _picture(service, project) == before
+    os.utime(first_file, ns=(1, 1))
+    after = _picture(service, project)
 
-    def counted(path: Path) -> str:
-        hashed.append(path)
-        return real(path)
-
-    monkeypatch.setattr(video_proxies_module, "sha256_file", counted)
-    first = _picture(service, project)
-    assert len(hashed) == 2
-    assert _picture(service, project) == first
-    assert len(hashed) == 2
+    assert before is not None and after is not None
+    old, new = ([row["segmentHash"] for row in p["manifest"]["entries"]] for p in (before, after))
+    assert old[0] != new[0] and old[1] == new[1]
+    assert before["manifest"]["manifestVersion"] != after["manifest"]["manifestVersion"]
 
 
 def test_a_stored_plan_shows_the_same_picture(service: VideoProxyService) -> None:

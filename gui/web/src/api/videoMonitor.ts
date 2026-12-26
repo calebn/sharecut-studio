@@ -7,6 +7,7 @@ import type {
   VideoStillResponse,
   VideoTimelineResponse,
 } from "../types/api.generated";
+import { randomUuid } from "../utils/randomUuid";
 import { apiFetch } from "./http";
 
 export type {
@@ -130,7 +131,7 @@ function isValidManifest(body: unknown): body is VideoManifestResponse {
     isRecord(body.tiers) &&
     Array.isArray(body.sprites) &&
     Array.isArray(body.stills) &&
-    typeof body.manifest_version === "string"
+    isFiniteNonNeg(body.dropped)
   );
 }
 
@@ -359,10 +360,14 @@ export async function startVideoPrepare(
       playhead_sec: options.playheadSec,
       retry: Boolean(options.retry),
       include_1080p: Boolean(options.fullHd),
+      screen: SCREEN,
     }),
     signal,
   });
 }
+
+/** Tells this window's playhead from those of other open windows and phones. */
+const SCREEN = randomUuid();
 
 /** Stop building previews, or with `onlyFullHd` just the 1080p ones; the finished ones stay. */
 export async function cancelVideoPrepare(

@@ -25,9 +25,6 @@ from podcast_mcp.engines.video_proxy_plan import (
 from podcast_mcp.util.coded_error import CodedValueError
 
 _FP = "ab12cd34ef56"
-_SHA_A = "a" * 64
-_SHA_B = "b" * 64
-_SHA_C = "c" * 64
 
 
 class TestProxyTiersAndDimensions:
@@ -137,11 +134,11 @@ class TestFullResStillAndManifest:
     def test_audience_scoped_manifest_strips_1080p_and_host_hints_on_share_and_bucket(
         self,
     ) -> None:
-        seg_540 = ManifestSegment(0, 0.0, 10.0, _SHA_A, 2_500_000, "proxies/540p/seg_00000.mp4")
-        seg_360 = ManifestSegment(0, 0.0, 10.0, _SHA_B, 900_000, "proxies/360p/seg_00000.mp4")
-        seg_1080 = ManifestSegment(0, 0.0, 10.0, _SHA_C, 7_500_000, "proxies/1080p/seg_00000.mp4")
-        sp = ManifestSpriteEntry(0, _SHA_A, 48_000, "sprites/sheet_0000.jpg")
-        st = ManifestStillEntry(1000, _SHA_B, 220_000, "stills/still_0000001000.jpg")
+        seg_540 = ManifestSegment(0, 0.0, 10.0, 2_500_000, "proxies/540p/seg_00000.mp4")
+        seg_360 = ManifestSegment(0, 0.0, 10.0, 900_000, "proxies/360p/seg_00000.mp4")
+        seg_1080 = ManifestSegment(0, 0.0, 10.0, 7_500_000, "proxies/1080p/seg_00000.mp4")
+        sp = ManifestSpriteEntry(0, 48_000, "sprites/sheet_0000.jpg")
+        st = ManifestStillEntry(1000, 220_000, "stills/still_0000001000.jpg")
 
         tiers: dict[ProxyTier, tuple[ManifestSegment, ...]] = {
             "proxy_540p": (seg_540,),
@@ -183,18 +180,10 @@ class TestFullResStillAndManifest:
             assert "proxy_1080p_local" not in non_host.tiers
             assert set(non_host.tiers) == {"proxy_540p", "proxy_360p"}
             assert "host_media_hint" not in non_host.to_dict()
-            assert len(non_host.manifest_version) == 64
-
-        assert host_m.manifest_version != share_m.manifest_version
-        assert share_m.manifest_version != bucket_m.manifest_version
-        share_repeat = build_video_manifest(
-            "share", _FP, 10.0, segments_by_tier=tiers, sprites=(sp,), stills=(st,)
-        )
-        assert share_m.manifest_version == share_repeat.manifest_version
 
     def test_manifest_rejects_oversized_540p_segment_and_unsafe_asset_keys(self) -> None:
         too_big = ManifestSegment(
-            0, 0.0, 10.0, _SHA_A, RELAY_MAX_SEGMENT_BYTES + 1, "proxies/540p/seg_00000.mp4"
+            0, 0.0, 10.0, RELAY_MAX_SEGMENT_BYTES + 1, "proxies/540p/seg_00000.mp4"
         )
         with pytest.raises(CodedValueError) as exc:
             build_video_manifest("share", _FP, 10.0, segments_by_tier={"proxy_540p": (too_big,)})
@@ -226,7 +215,7 @@ class TestFullResStillAndManifest:
             lambda: plan_sprite_sheets("bad\nfp123456", 10.0),
             lambda: plan_sprite_sheets(_FP, math.nan),
             lambda: compute_proxy_dimensions(True, 1080, "proxy_540p"),
-            lambda: ManifestSegment(0, 0.0, 10.0, _SHA_A + "\n", 100, "proxies/540p/seg.mp4"),
+            lambda: ManifestSegment(0, 0.0, 10.0, 100, "proxies/540p/seg.mp4\n"),
             lambda: plan_full_res_still(_FP, 70.0, duration_sec=60.0),
         ],
     )
