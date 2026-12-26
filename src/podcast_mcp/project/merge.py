@@ -9,6 +9,7 @@ changes (base -> ours) with what other writers committed meanwhile
 from __future__ import annotations
 
 import copy
+import logging
 from dataclasses import dataclass
 from typing import Any
 
@@ -18,6 +19,8 @@ from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.video_wire import shots_from_wire
 from podcast_mcp.util.coded_error import CodedError
 from podcast_mcp.util.project_state import project_state_lock
+
+logger = logging.getLogger(__name__)
 
 # Lists of objects merge item by item when every item carries one of these keys
 # (first match wins) as strings, unique within each list. Other lists (e.g.
@@ -37,7 +40,7 @@ _UNDO_REDO_CONFLICTS = frozenset({HISTORY_LINEAGE_CONFLICT, HISTORY_CURSOR_CONFL
 class ConflictAdvice:
     """What a ``ProjectMergeConflict`` message tells the caller to do next."""
 
-    retry: str = "re-run it"
+    retry: str = "Run it again."
     # Replaces ``retry`` for an undo/redo conflict (``history.lineage`` / ``history.cursor``).
     undo_redo: str | None = None
 
@@ -58,24 +61,42 @@ class _Missing:
 _MISSING: Any = _Missing()
 
 
+# What each part of the project is called in a message; the first that a path begins with counts.
+_CALLED = (
+    ("timeline.program", "The video"),
+    ("timeline.cameras", "The video"),
+    ("timeline.tracks", "A track's settings"),
+    ("timeline", "The cuts"),
+    ("transcripts", "The transcript"),
+    ("editorial.edit_decisions", "The suggested edits"),
+    ("editorial.chapters", "The chapters"),
+    ("mix", "The volume or the music"),
+    ("review", "The comments"),
+)
+
+
+def _what_changed(paths: list[str]) -> str:
+    if _UNDO_REDO_CONFLICTS.intersection(paths):
+        return "An undo or redo changed the project"
+    names = {
+        next((called for start, called in _CALLED if path.startswith(start)), "The project")
+        for path in paths
+    }
+    return f"{names.pop() if len(names) == 1 else 'The project'} changed"
+
+
 class ProjectMergeConflict(CodedError, RuntimeError):
     """Another writer changed a value this job changed too; nothing was saved."""
 
     code = "merge_conflict"
 
     def __init__(self, paths: list[str], *, advice: ConflictAdvice = RERUN_ADVICE) -> None:
-        """``advice`` ends the message: what the caller should do next."""
+        """``paths`` say where, for the log. ``advice`` ends the message: a sentence on what to do."""
         self.paths = paths
-        shown = ", ".join(paths[:5])
-        if len(paths) > 5:
-            shown += f" and {len(paths) - 5} more"
-        what = (
-            "an undo or redo changed the project"
-            if _UNDO_REDO_CONFLICTS.intersection(paths)
-            else "project changed"
-        )
+        logger.warning("project merge conflict at %s", ", ".join(paths[:20]))
         super().__init__(
-            f"{what} while this job ran, conflicting at {shown}; {advice.for_paths(paths)}"
+            f"{_what_changed(paths)} while this was running, so its result wasn't saved. "
+            f"{advice.for_paths(paths)}"
         )
 
 
@@ -232,7 +253,7 @@ def _cursor_id(history: dict[str, Any]) -> str | None:
     return entries[cursor]["id"] if 0 <= cursor < len(entries) else None
 
 
-def _descends_from_base(base: dict[str, Any], side: dict[str, Any]) -> bool:
+def descends_from_base(base: dict[str, Any], side: dict[str, Any]) -> bool:
     """True when ``side``'s current state still builds on base's: base's cursor entry
     is kept and sits at or before ``side``'s cursor (no undo past it, no truncation)."""
     base_id = _cursor_id(base)
@@ -261,8 +282,8 @@ def _merge_history(
     base_ids = {e["id"] for e in base_entries}
     ours_added = any(e["id"] not in base_ids for e in ours.get("entries") or [])
     theirs_added = any(e["id"] not in base_ids for e in theirs.get("entries") or [])
-    if (ours_added and not _descends_from_base(base, theirs)) or (
-        theirs_added and not _descends_from_base(base, ours)
+    if (ours_added and not descends_from_base(base, theirs)) or (
+        theirs_added and not descends_from_base(base, ours)
     ):
         # One side undid/redid back past the base state while the other recorded on
         # top of it: interleaving the entries would put undone edits back in the lineage.

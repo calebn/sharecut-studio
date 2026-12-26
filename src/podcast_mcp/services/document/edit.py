@@ -38,6 +38,7 @@ from podcast_mcp.edits.range_edits import RangeAction, RangeEditResult
 from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
 from podcast_mcp.edits.suggested_actions import reject_and_remember
 from podcast_mcp.edits.tighten.propose import with_audio_check as with_audio_check
+from podcast_mcp.edits.timeline_moves import note_moves, take_moves, watching_moves
 from podcast_mcp.edits.timeline_ops import plan_ripple_delete, plan_ripple_delete_text
 from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
 from podcast_mcp.edits.transcript_search import TranscriptMatch
@@ -554,13 +555,16 @@ class EditService(StagedCutsServiceMixin, PendingOpsServiceMixin, CutMutatingSer
         with self.ws.transaction() as project:
             self._require_refine_clear()
             staged = cut_copy(project)
-            applied = apply_auto_edits(staged, defaults=self.ws.effective_config())
+            with watching_moves(staged):
+                applied = apply_auto_edits(staged, defaults=self.ws.effective_config())
+                moves = take_moves(staged)
             if applied == 0:
                 return 0
             snapshot = snapshot_from_project(staged)
 
             def mutate(p: EpisodeProject) -> int:
                 apply_snapshot_to_project(p, snapshot)
+                note_moves(p, *moves)
                 return applied
 
             return self.ws.mutate(

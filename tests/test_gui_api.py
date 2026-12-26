@@ -1936,7 +1936,7 @@ def test_api_audio_rerender_merge_conflict_is_409(minimal_project, monkeypatch) 
         "/api/audio", params={"path": str(minimal_project), "rerender": "true"}
     )
     assert res.status_code == 409
-    assert "re-run it" in res.json()["detail"]
+    assert "Run it again" in res.json()["detail"]
 
 
 def test_api_audio_render_busy_is_503(minimal_project, monkeypatch) -> None:
@@ -2931,7 +2931,7 @@ def test_api_export_deliverables_reports_merge_conflict(minimal_project, monkeyp
     job_id = res.json()["job_id"]
     job = _finished_pipeline_status(client, job_id)
     assert job["status"] == "error"
-    assert "re-run it" in job["error"]
+    assert "Run it again" in job["error"]
     assert "Traceback" not in job["error"]
 
 

@@ -79,7 +79,12 @@ from podcast_mcp.util.progress import (
     raise_if_cancel_requested,
     resolve_progress_task,
 )
-from podcast_mcp.util.project_state import FileRevision, render_cancel_scope, render_lock
+from podcast_mcp.util.project_state import (
+    FileRevision,
+    project_file_revision,
+    render_cancel_scope,
+    render_lock,
+)
 from podcast_mcp.util.text import count_noun, signed_number
 
 log = logging.getLogger(__name__)
@@ -353,6 +358,10 @@ class PipelineService:
             if before is not None and before != transcript_target():
                 targets_unchanged = False
 
+        def catch_up() -> None:
+            if project_file_revision(self.ws.project) != revision:
+                save_progress()
+
         try:
             ensure_word_aligner_override_supported_for_run(
                 defaults,
@@ -397,6 +406,7 @@ class PipelineService:
                 on_step_complete=lambda step: save_progress(f"after {step}"),
                 on_step_reuse=on_step_reuse,
                 persist=save_progress,
+                catch_up=catch_up,
                 progress=progress,
                 unattended=unattended,
                 cancel_check=cancel_check,

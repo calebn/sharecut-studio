@@ -3,11 +3,16 @@ from __future__ import annotations
 import logging
 import uuid
 from collections.abc import Callable
+from contextlib import ExitStack
 from datetime import UTC, datetime
 from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
+from podcast_mcp.edits.comment_anchors import sync_comment_anchors
+from podcast_mcp.edits.comment_remap import replay_moves
+from podcast_mcp.edits.program_direct import redirect_after_moves
 from podcast_mcp.edits.timeline_follow import seal_waiting_ranges, waiting_range_media
+from podcast_mcp.edits.timeline_moves import TimelineMove, take_moves, watching_moves
 from podcast_mcp.engines.audibility_reuse import audibility_run_scope
 from podcast_mcp.engines.reconciliation_state import (
     mark_reconciliation_stale,
@@ -25,7 +30,11 @@ from podcast_mcp.models import (
 from podcast_mcp.pipeline import steps as pipeline_steps
 from podcast_mcp.pipeline.results import StepOutcome, StepReuseReporter
 from podcast_mcp.project.merge import (
+    HISTORY_LINEAGE_CONFLICT,
     ProjectMergeConflict,
+    adopt_project_state,
+    descends_from_base,
+    merged_project,
     project_merge_data,
     publish_project_changes,
 )
@@ -52,12 +61,61 @@ logger = logging.getLogger(__name__)
 StepFn = Callable[[EpisodeProject, dict[str, Any]], str | StepOutcome | None]
 
 
+def _placed_anew(before: dict[str, Any], after: dict[str, Any]) -> set[str]:
+    """The tracks whose clips sit elsewhere, or play something else, than ``before``."""
+    old, new = (
+        {
+            (c["track_id"], c["id"], c["timeline_start"], c["source_start"], c["source_end"])
+            for c in side["timeline"]["clips"]
+        }
+        for side in (before, after)
+    )
+    return {track_id for track_id, *_ in old ^ new}
+
+
+def _publish_step(
+    project: EpisodeProject,
+    base: dict[str, Any],
+    work: EpisodeProject,
+    moves: tuple[TimelineMove, ...],
+) -> None:
+    """Put a step's changes since ``base`` into ``project``; the caller holds its state lock.
+
+    What was added to ``project`` meanwhile (a pinned shot, a title, a comment) has the times
+    from before the step's cuts (``moves``), so it moves with them, as it would have had it
+    been there when the step began.
+    """
+    if not moves:
+        publish_project_changes(project, base, work)
+        return
+    theirs = project_merge_data(project)
+    if theirs == base:
+        adopt_project_state(project, work)
+    elif not descends_from_base(base["history"], theirs["history"]):
+        raise ProjectMergeConflict([HISTORY_LINEAGE_CONFLICT])
+    else:
+        made = project_merge_data(work)
+        # Two cuts can give the same lane new clips each, which a merge by id would lay over
+        # one another.
+        if lanes := _placed_anew(base, made) & _placed_anew(base, theirs):
+            raise ProjectMergeConflict([f"timeline.clips[{lane}]" for lane in sorted(lanes)])
+        sides = [EpisodeProject.model_validate(side) for side in (base, theirs)]
+        for side in sides:
+            replay_moves(side, moves)
+        moved_base, moved_theirs = (project_merge_data(side) for side in sides)
+        merged = merged_project(moved_base, made, moved_theirs)
+        sync_comment_anchors(merged)
+        adopt_project_state(project, merged)
+    redirect_after_moves(project, moves)
+
+
 def _run_step_published(
     project: EpisodeProject,
     name: str,
     fn: StepFn,
     step_defaults: dict[str, Any],
     persist: Callable[[], object] | None = None,
+    catch_up: Callable[[], object] | None = None,
 ) -> str | StepOutcome | None:
     """Run ``fn`` on a private copy of ``project``; publish its changes in one locked swap (#357).
 
@@ -73,6 +131,9 @@ def _run_step_published(
     ``persist`` reaches the step as ``defaults["_pipeline_persist"]``: it publishes the
     step's changes so far, then saves, for a step that makes something public from state it
     just minted (the feed's identity) and must not rely on the save after the step.
+
+    ``catch_up`` brings ``project`` up to date with the saved file. Only a step that cut
+    something needs it: what others saved meanwhile has to move with the cuts.
     """
     with project_state_lock(project):
         work = project.model_copy(deep=True)
@@ -81,11 +142,14 @@ def _run_step_published(
     base = project_merge_data(work)
     ranges = waiting_range_media(work)
 
-    def publish() -> None:
+    def publish(catch_up: Callable[[], object] | None = None) -> None:
         seal_waiting_ranges(work, ranges)
+        moves = take_moves(work)
+        if moves and catch_up is not None:
+            catch_up()
         with project_state_lock(project):
             inputs_before = combined_inputs_key(project)
-            publish_project_changes(project, base, work)
+            _publish_step(project, base, work, moves)
             rebuild_combined_if_inputs_moved(project, inputs_before, defaults=step_defaults)
 
     def persist_step() -> None:
@@ -98,27 +162,28 @@ def _run_step_published(
 
     if persist is not None:
         step_defaults = {**step_defaults, "_pipeline_persist": persist_step}
-    try:
-        with step_copy(project, work):
-            summary = fn(work, step_defaults)
-    except BaseException:
+    with watching_moves(work):
         try:
-            publish()
-        except ProjectMergeConflict:
-            logger.warning(
-                "pipeline step %s failed; its partial changes conflict with a concurrent "
-                "edit and were dropped",
-                name,
-            )
-        except Exception:
-            logger.exception(
-                "pipeline step %s failed, and publishing its partial changes failed too", name
-            )
-        raise
-    # A conflict here drops the step's project changes; stems, premix or master it already
-    # wrote stay on disk. Each .hash names the snapshot it was built from, so freshness
-    # judges them against the live project, and the re-run the conflict asks for reconciles.
-    publish()
+            with step_copy(project, work):
+                summary = fn(work, step_defaults)
+        except BaseException:
+            try:
+                publish()
+            except ProjectMergeConflict:
+                logger.warning(
+                    "pipeline step %s failed; its partial changes conflict with a concurrent "
+                    "edit and were dropped",
+                    name,
+                )
+            except Exception:
+                logger.exception(
+                    "pipeline step %s failed, and publishing its partial changes failed too", name
+                )
+            raise
+        # A conflict here drops the step's project changes; stems, premix or master it already
+        # wrote stay on disk. Each .hash names the snapshot it was built from, so freshness
+        # judges them against the live project, and the re-run the conflict asks for reconciles.
+        publish(catch_up)
     return summary
 
 
@@ -252,6 +317,20 @@ def select_pipeline_steps(
     return steps_list
 
 
+def _held_catch_up(
+    project: EpisodeProject, held: ExitStack, catch_up: Callable[[], object] | None
+) -> Callable[[], object] | None:
+    """``catch_up`` under the commit lock, which stays with ``held``: nothing saves in between."""
+    if catch_up is None:
+        return None
+
+    def run() -> None:
+        held.enter_context(project_commit_lock(project))
+        catch_up()
+
+    return run
+
+
 def _complete_step(
     project: EpisodeProject, name: str, on_step_complete: Callable[[str], None]
 ) -> None:
@@ -291,10 +370,17 @@ class PipelineRunner:
         on_step_complete: Callable[[str], None] | None = None,
         on_step_reuse: StepReuseReporter | None = None,
         persist: Callable[[], object] | None = None,
+        catch_up: Callable[[], object] | None = None,
         progress: ProgressReporter | None = None,
         unattended: bool = False,
         cancel_check: Callable[[], bool] | None = None,
     ) -> PipelineRun:
+        """Run the selected steps on ``project``.
+
+        ``catch_up`` merges what others saved meanwhile into ``project``. It is called for a
+        step that cut something, before the cuts are put on it, and no other save lands
+        between that and ``on_step_complete``.
+        """
         run = PipelineRun(
             id=uuid.uuid4().hex[:12],
             started_at=datetime.now(UTC).isoformat(),
@@ -355,22 +441,32 @@ class PipelineRunner:
                     reporter.message("pipeline", f"Running {name}")
                     step_prog.set_phase("running", title)
                     try:
-                        outcome = _run_step_published(project, name, fn, step_defaults, persist)
-                        summary = outcome.summary if isinstance(outcome, StepOutcome) else outcome
-                        log = _current_log(project, run, log)
-                        log.status = "ok"
-                        if summary:
-                            log.message = summary
-                        log.finished_at = datetime.now(UTC).isoformat()
-                        if name in AUDIO_AFFECTING_STEPS and (
-                            not pipeline_steps.stem_render_was_noop(name, summary)
-                            or reconciliation_is_stale(project, defaults=self.defaults)
-                        ):
-                            mark_reconciliation_stale(project)
-                        if on_step_complete is None:
-                            project.last_completed_step = name
-                        else:
-                            _complete_step(project, name, on_step_complete)
+                        with ExitStack() as held:
+                            outcome = _run_step_published(
+                                project,
+                                name,
+                                fn,
+                                step_defaults,
+                                persist,
+                                _held_catch_up(project, held, catch_up),
+                            )
+                            summary = (
+                                outcome.summary if isinstance(outcome, StepOutcome) else outcome
+                            )
+                            log = _current_log(project, run, log)
+                            log.status = "ok"
+                            if summary:
+                                log.message = summary
+                            log.finished_at = datetime.now(UTC).isoformat()
+                            if name in AUDIO_AFFECTING_STEPS and (
+                                not pipeline_steps.stem_render_was_noop(name, summary)
+                                or reconciliation_is_stale(project, defaults=self.defaults)
+                            ):
+                                mark_reconciliation_stale(project)
+                            if on_step_complete is None:
+                                project.last_completed_step = name
+                            else:
+                                _complete_step(project, name, on_step_complete)
                         if (
                             on_step_reuse is not None
                             and isinstance(outcome, StepOutcome)

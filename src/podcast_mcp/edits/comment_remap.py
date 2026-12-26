@@ -20,6 +20,13 @@ from podcast_mcp.edits.interval_remap import (
 )
 from podcast_mcp.edits.ripple import TrimPlan
 from podcast_mcp.edits.timeline_follow import follow_cuts, follow_move, follow_opened_time
+from podcast_mcp.edits.timeline_moves import (
+    CutOut,
+    Opened,
+    Swapped,
+    TimelineMove,
+    note_moves,
+)
 from podcast_mcp.models import ChapterMarker, EditMode, EpisodeProject, TimelineComment
 from podcast_mcp.models.editorial import RangeInterval
 
@@ -105,6 +112,10 @@ def remap_chapters_for_cut(
     ]
 
 
+def _named(track_ids: Collection[str] | None) -> tuple[str, ...] | None:
+    return None if track_ids is None else tuple(track_ids)
+
+
 def remap_review_anchors_for_cuts(
     project: EpisodeProject,
     cuts: list[tuple[float, float]],
@@ -126,6 +137,7 @@ def remap_review_anchors_for_cuts(
         return
     from podcast_mcp.edits.program_remap import remap_project_program_for_cuts
 
+    note_moves(project, CutOut(tuple(cuts), collapse, _named(track_ids)))
     remap_project_program_for_cuts(project, cuts)
     comments = list(project.review.comments)
     chapters = list(project.editorial.chapters)
@@ -171,6 +183,7 @@ def shift_review_anchors_for_insert(
     """
     from podcast_mcp.edits.program_remap import shift_project_program_for_insert
 
+    note_moves(project, Opened(at_time, duration_sec, _named(track_ids)))
     shift_project_program_for_insert(project, at_time, duration_sec)
     project.review.comments = [
         c.model_copy(
@@ -319,6 +332,7 @@ def remap_review_anchors_for_replace(
     """
     from podcast_mcp.edits.program_remap import remap_project_program_for_replace
 
+    note_moves(project, Swapped(from_sec, to_sec, new_length))
     remap_project_program_for_replace(project, from_sec, to_sec, new_length)
     clamped: list[str] = []
     comments: list[TimelineComment] = []
@@ -368,3 +382,25 @@ def remap_review_anchors_for_replace(
         if index not in drop
     ]
     return clamped
+
+
+def replay_moves(project: EpisodeProject, moves: Sequence[TimelineMove]) -> None:
+    """Move everything a time is written on as ``moves`` did, leaving the clips (mutates project).
+
+    For what was added to the project while the moves were made on a copy of it.
+    """
+    for move in moves:
+        if isinstance(move, CutOut):
+            remap_review_anchors_for_cuts(
+                project,
+                list(move.spans),
+                collapse=move.collapse,
+                sync=False,
+                track_ids=move.track_ids,
+            )
+        elif isinstance(move, Opened):
+            shift_review_anchors_for_insert(
+                project, move.at, move.duration, sync=False, track_ids=move.track_ids
+            )
+        else:
+            remap_review_anchors_for_replace(project, move.start, move.end, move.new_length)

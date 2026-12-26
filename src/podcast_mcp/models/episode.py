@@ -111,6 +111,8 @@ class EpisodeProject(BaseModel):
     # words (names, transcript text). The setting reaches every nested model.
     model_config = {"hide_input_in_errors": True}
     _workspace_incarnation: WorkspaceRef | None = PrivateAttr(default=None)
+    # What an edit moved so far, while one is watched (edits/timeline_moves.py). Never saved.
+    _timeline_moves: tuple[Any, ...] | None = PrivateAttr(default=None)
 
     version: str = SUPPORTED_PROJECT_VERSION
     meta: ProjectMeta

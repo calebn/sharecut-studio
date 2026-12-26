@@ -448,8 +448,9 @@ def test_save_merged_conflicts_when_another_writer_undid_during_the_job(minimal_
     other = ProjectWorkspace.open(minimal_project)
     other.undo()
     ws.project.track_by_id("guest").gain_db = 1.0
-    with pytest.raises(ProjectMergeConflict, match=r"history\.lineage"):
+    with pytest.raises(ProjectMergeConflict) as exc:
         ws.save_merged(history_label="after step")
+    assert exc.value.paths == ["history.lineage"]
     _index_matches_file(minimal_project)
 
 
@@ -484,8 +485,9 @@ def test_save_merged_conflicts_when_its_base_cursor_was_pruned(minimal_project):
     }
 
     ws.project.name = "long job edit"
-    with pytest.raises(ProjectMergeConflict, match=r"history\.lineage"):
+    with pytest.raises(ProjectMergeConflict) as exc:
         ws.save_merged(history_label="after step")
+    assert exc.value.paths == ["history.lineage"]
     saved = load_project(minimal_project)
     assert saved.name != "long job edit"
     assert entries[0].id not in {entry.id for entry in saved.history.entries}
@@ -564,8 +566,9 @@ def test_save_merged_invalid_merge_rolls_back_history(minimal_project, monkeypat
         "merge_project_data",
         lambda _base, _ours, theirs, **_advice: {**theirs, "history": 5},
     )
-    with pytest.raises(ProjectMergeConflict, match="merged project is invalid"):
+    with pytest.raises(ProjectMergeConflict, match="Run it again") as exc:
         ws.save_merged(history_label="after step")
+    assert exc.value.paths == ["(merged project is invalid)"]
     assert load_json_object(index_path) == index_before
     assert ws.project.history == history_before
     assert _snapshots(ws) == snaps_before
@@ -595,7 +598,7 @@ def test_pipeline_run_reports_an_undo_before_the_first_step(minimal_project, mon
         PipelineService(ws).run(only_step="merge_transcript")
     assert "history.lineage" in exc.value.paths
     assert ran == []
-    assert "re-run it" in (short_fail_message(str(exc.value)) or "")
+    assert "Run it again" in (short_fail_message(str(exc.value)) or "")
     _index_matches_file(minimal_project)
 
 
@@ -697,12 +700,12 @@ def test_history_move_rerender_conflict_keeps_the_move_and_says_not_to_repeat_it
 
     with patch("podcast_mcp.services.document.history.rerender_preview", fake_render):
         with pytest.raises(
-            ProjectMergeConflict, match=f"the {move} is saved; .*instead of repeating the {move}"
+            ProjectMergeConflict, match=f"The {move} is saved. .*instead of repeating the {move}"
         ) as exc:
             _move_history_with_rerender(ws, move)
 
     assert "timeline.tracks[host].fader_db" in exc.value.paths
-    assert "re-run it" not in str(exc.value)
+    assert "Run it again" not in str(exc.value)
     saved = load_project(minimal_project)
     assert saved.track_by_id("guest").gain_db == guest_gain
     assert saved.track_by_id("host").fader_db == -6.0
@@ -784,11 +787,11 @@ def test_history_move_rerender_cursor_clash_says_to_check_history_status(
         _other_sets_volume(minimal_project)  # the file moves, so save_merged merges
 
     with patch("podcast_mcp.services.document.history.rerender_preview", fake_render):
-        with pytest.raises(ProjectMergeConflict, match="check history_status") as exc:
+        with pytest.raises(ProjectMergeConflict, match="Check history_status") as exc:
             HistoryService(ws).undo(rerender=True)
 
     assert "is saved" not in str(exc.value)
-    assert str(exc.value).startswith("an undo or redo changed the project")
+    assert str(exc.value).startswith("An undo or redo changed the project")
 
 
 def test_history_move_saves_its_stale_marks_before_another_commit(minimal_project):

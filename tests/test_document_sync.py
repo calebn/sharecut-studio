@@ -219,7 +219,7 @@ def test_document_history_move_merge_conflict_is_a_conflict_with_the_advice(mini
     svc = _undoable_rejection(minimal_project)
     with patch("podcast_mcp.services.document_sync.handlers.history.HistoryService") as history:
         history.return_value.undo.side_effect = ProjectMergeConflict(["tracks[host].gain_db"])
-        with pytest.raises(DocumentConflictError, match="re-run it"):
+        with pytest.raises(DocumentConflictError, match="Run it again"):
             svc.submit(
                 DocumentCommand(
                     type="UndoHistory",
