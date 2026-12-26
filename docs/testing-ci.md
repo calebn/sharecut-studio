@@ -626,6 +626,9 @@ with axe before the collected results are asserted.
 | scales PhoneVideoControls cleanly at 200% text with zero overflow and 44px tap targets on Chromium and WebKit | `gui/web/e2e-compat/video-phone-ergonomics-compat.spec.ts` | CSS / layout | Pass | Pass | Not run |
 | renders long camera names cleanly at 200% text on 320x568 narrow phone with zero overflow and 44px tap targets on Chromium and WebKit | `gui/web/e2e-compat/video-phone-ergonomics-compat.spec.ts` | CSS / layout | Pass | Pass | Not run |
 | renders long camera names cleanly at 200% text on 390x844 across PhoneVideoControls and phone VideoMonitor with zero overflow on Chromium and WebKit | `gui/web/e2e-compat/video-phone-ergonomics-compat.spec.ts` | CSS / layout | Pass | Pass | Not run |
+| renders 5-up, 6-up, and 9-up grid layouts in VideoMonitor with expected row geometry, zero overflow, and axe clean on Chromium and WebKit | `gui/web/e2e-compat/video-grid-9up-compat.spec.ts` | CSS / layout | Pass | Pass | Not run |
+| advances 9-up grid playback across a proxy piece boundary with early-next-piece fetch, zero slates, and zero blank tiles on Chromium and WebKit | `gui/web/e2e-compat/video-grid-9up-compat.spec.ts` | Core flow | Pass | Pass | Not run |
+| wraps 6-up and 9-up grids and toolbar controls cleanly on a 390x844 phone viewport with zero overflow and axe clean on Chromium and WebKit | `gui/web/e2e-compat/video-grid-9up-compat.spec.ts` | CSS / layout | Pass | Pass | Not run |
 
 Two compat Chromium specs have exact main Chromium owners:
 
