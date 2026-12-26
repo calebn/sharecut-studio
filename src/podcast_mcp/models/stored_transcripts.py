@@ -504,8 +504,7 @@ def _archive_signature(
 def remember_packed(transcript: Transcript, packed: PackedWords) -> None:
     """Hand ``pack_transcript`` the packed form ``transcript`` was just decoded from.
 
-    Without this a load decodes a blob and the next snapshot encodes the same words again.
-    The same invalidation applies: an edited word or a changed archive packs afresh.
+    An edited word or a changed archive packs afresh.
     """
     words = transcript.words
     if isinstance(words, TranscriptWords):

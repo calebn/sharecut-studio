@@ -398,13 +398,16 @@ def test_a_word_change_after_loading_is_packed_again(
     _assert_snapshot_is_a_fresh_pack(ws.project)
 
 
-def test_cut_undo_redo_and_reopen_agree(tmp_path: Path) -> None:
-    path = _workspace(tmp_path).path
-    for track_id in ("host", "guest"):
-        # The cut checks what it would remove, so the media must be there to hear.
-        with wave.open(str(path.parent / "raw" / f"{track_id}.wav"), "wb") as audio:
+def _write_media_the_cut_will_listen_to(raw: Path, track_ids: list[str]) -> None:
+    for track_id in track_ids:
+        with wave.open(str(raw / f"{track_id}.wav"), "wb") as audio:
             audio.setparams((1, 2, 8000, 0, "NONE", ""))
             audio.writeframes(bytes(2 * 8000 * 10))
+
+
+def test_cut_undo_redo_and_reopen_agree(tmp_path: Path) -> None:
+    path = _workspace(tmp_path).path
+    _write_media_the_cut_will_listen_to(path.parent / "raw", ["host", "guest"])
 
     def submit(kind: str, payload: dict[str, Any], seq: int) -> list[Transcript]:
         service = DocumentSyncService.open(path)

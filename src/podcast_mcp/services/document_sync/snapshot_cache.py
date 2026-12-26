@@ -10,6 +10,7 @@ from pathlib import Path
 from threading import RLock
 from typing import Any, Protocol
 
+from podcast_mcp.services.document_sync.projection_types import ViewProjection
 from podcast_mcp.util.fingerprint import file_stamp
 
 FileCertificate = tuple[int, int, int, int, int]
@@ -112,6 +113,8 @@ class SnapshotCache:
         return value
 
     def put(self, key: SnapshotKey, snapshot: dict[str, Any]) -> bool:
+        if key.projection == ViewProjection.FULL:
+            return False
         encoded = json.dumps(snapshot, separators=(",", ":")).encode()
         if key.revision is None or len(encoded) > self._bytes_limit:
             return False
