@@ -1185,8 +1185,9 @@ piece as not in the project until a status check reads `landed`.
   line, if it has one. The dock reads "Video not in the project yet · still on
   this device" once the audio is saved and no other video line applies, also
   while the send is unchecked. No page that reads the mark says it can close. A
-  pressed row that stays in an open list once the page learns the host has the
-  piece drops "sent, not in the project yet" and says "This part has been sent."
+  pressed row that stays in an open list once the page learns the piece was
+  placed drops "sent, not in the project yet" and says "This part has been
+  sent."
 - **Kept.** Only a `landed` piece is ever [freed](#freeing-the-guests-video-copy).
 - **Removed guests.** A piece already marked counts as video that was not saved.
 - **Limit.** Only a live room page learns of the failure, or that the piece was

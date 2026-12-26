@@ -129,7 +129,46 @@ describe("RecordLiveVideoSend", () => {
       />,
     );
     expect(screen.getByText(/Some video hasn't been sent yet/)).toBeVisible();
-    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByRole("status").textContent).toBe("");
+  });
+
+  it.each<[string, Partial<VideoSendSummary>]>([
+    ["a piece is placed", { phase: "sent", inProject: true }],
+    ["held video sends again", { phase: "sending", unsentCount: 1 }],
+  ])("fills the same status node when %s", (_, next) => {
+    const send = (summary: Partial<VideoSendSummary>, quiet: boolean) => (
+      <RecordLiveVideoSend
+        summary={{ ...NO_VIDEO_SEND, ...summary }}
+        takeLive={false}
+        quiet={quiet}
+      />
+    );
+    const view = render(send({ phase: "held", reason: "other" }, true));
+    const status = screen.getByRole("status");
+    expect(status.textContent).toBe("");
+
+    view.rerender(send(next, false));
+
+    expect(screen.getByRole("status")).toBe(status);
+    expect(status.textContent).toMatch(/^(Your|Sending your) video/);
+    expect(view.container.textContent).toBe(status.textContent);
+  });
+
+  it("keeps the status node while there is nothing to say", () => {
+    const send = (phase: VideoSendSummary["phase"]) => (
+      <RecordLiveVideoSend
+        summary={{ ...NO_VIDEO_SEND, phase }}
+        takeLive={false}
+      />
+    );
+    const view = render(send("checking"));
+    const status = screen.getByRole("status");
+    expect(status.textContent).toBe("");
+
+    view.rerender(send("sent"));
+
+    expect(screen.getByRole("status")).toBe(status);
+    expect(status.textContent).toBe("Your video has been sent.");
   });
 
   it.each<[string, Partial<VideoSendSummary>, boolean]>([

@@ -14,12 +14,18 @@ export function RecordLiveVideoSend({
   readonly quiet?: boolean;
 }) {
   const copy = videoSendRowCopy(summary, takeLive);
-  if (copy === null) return null;
+  const spoken = copy !== null && !quiet;
   return (
     <>
-      <p className="record-live-video-meta" role={quiet ? undefined : "status"}>
-        {copy}
+      <p
+        className={spoken ? "record-live-video-meta" : "sr-only"}
+        role="status"
+      >
+        {spoken ? copy : null}
       </p>
+      {copy !== null && quiet ? (
+        <p className="record-live-video-meta">{copy}</p>
+      ) : null}
       {summary.phase === "held" && onRetry ? (
         <div className="record-live-video-row">
           <Button onClick={onRetry}>Try again</Button>
