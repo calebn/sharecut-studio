@@ -247,3 +247,41 @@ def test_a_retake_inside_a_sentence_keeps_its_own_caption(project):
         ]
         assert not plays_out_of_order(project)
         assert captions_match(utterances_to_srt(project), project), hole
+
+
+def test_a_word_cut_in_two_whose_halves_play_at_other_times_is_said_once(project):
+    """The second half of the recording was dragged over the first, which cuts a word in two."""
+    first, second = project.timeline.clips[0], project.timeline.clips[0].model_copy(deep=True)
+    first.source_end = 4.25  # "echo" goes from 4.0 to 4.4
+    second.id, second.source_start, second.timeline_start = "d", 4.25, 1.0
+    project.timeline.clips = [first, second]
+    found = {
+        word.word.text: (round(word.start, 3), round(word.end, 3))
+        for _, words in heard_word_runs(project)
+        for word in words
+    }
+    assert found["echo"] == (4.0, 4.25)
+    assert found["foxtrot"] == (1.25, 1.65)
+    assert len(found) == len(WORDS) == len(_timeline_caption_words(project))
+
+
+def test_captions_work_with_a_part_copied_over_the_words_it_comes_from(project):
+    """A repeat elsewhere and a word whose halves play the other way round, as one more drag
+    makes it: captions refused the whole show."""
+    clip = project.timeline.clips[0]
+    first, second, copy = (clip.model_copy(deep=True) for _ in range(3))
+    first.source_end = 4.25
+    second.id, second.source_start, second.timeline_start = "d", 4.25, 1.0
+    copy.id, copy.source_start, copy.source_end, copy.timeline_start = "e", 3.0, 4.0, 40.0
+    project.timeline.clips = [first, second, copy]
+    words = _timeline_caption_words(project)
+    assert all(word.start_sec < word.end_sec < word.start_sec + 1 for word in words)
+    assert sorted(word.text for word in words) == sorted([*WORDS, "charlie", "delta"])
+
+
+def test_a_word_across_two_clips_that_blend_into_each_other_stays_whole(project):
+    first, second = project.timeline.clips[0], project.timeline.clips[0].model_copy(deep=True)
+    first.source_end = 4.2
+    second.id, second.source_start, second.timeline_start = "d", 4.2, 4.16
+    project.timeline.clips = [first, second]
+    assert _stretches(project) == [(2.0, 5.86, " ".join(WORDS))]
