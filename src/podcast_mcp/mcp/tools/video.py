@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from mcp.server import MCPServer
 
@@ -217,7 +217,7 @@ def export_video_tool(
         raise CodedValueError(
             "start_s, end_s and burn_captions need clip_id", code="invalid_arguments"
         )
-    asked = {
+    asked: dict[str, Any] = {
         "preset": preset or ("youtube_1080p" if clip_id is None else "social_vertical"),
         "clip_id": clip_id,
         "start_s": start_s,

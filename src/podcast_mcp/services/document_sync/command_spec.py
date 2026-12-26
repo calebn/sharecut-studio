@@ -151,7 +151,9 @@ class CommandSpec:
     agent_off: AgentRule | None = field(default=None, kw_only=True)
     render_lock: bool = field(default=False, kw_only=True)
     reads_originals: bool = field(default=False, kw_only=True)
-    background: Literal["debleed", "pipeline", "storage"] | None = field(default=None, kw_only=True)
+    background: Literal["debleed", "export", "pipeline", "storage"] | None = field(
+        default=None, kw_only=True
+    )
     guest_capability: GuestCapability | None = field(default=None, kw_only=True)
     card_only: frozenset[str] = field(default=frozenset(), kw_only=True)
     commenter_own_only: bool = field(default=False, kw_only=True)
