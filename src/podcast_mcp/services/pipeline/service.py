@@ -32,8 +32,6 @@ from podcast_mcp.export.part import (
 from podcast_mcp.export.part_record import write_export_part
 from podcast_mcp.models import (
     EpisodeProject,
-    PipelineRun,
-    PipelineStepLog,
 )
 from podcast_mcp.pipeline import PipelineRunner
 from podcast_mcp.pipeline import steps as pipeline_steps
@@ -64,7 +62,8 @@ from podcast_mcp.services.pipeline.reconcile_background import (
     start_reserved_reconcile,
 )
 from podcast_mcp.services.pipeline.run_intent import PipelineRetryUnavailable, PipelineRunIntent
-from podcast_mcp.services.pipeline.service_results import AudioExportJobResult, PipelineRunJobResult
+from podcast_mcp.services.pipeline.run_result import PipelineRunResult, run_result
+from podcast_mcp.services.pipeline.service_results import AudioExportJobResult
 from podcast_mcp.util.atomic_render import recover_replace_journals
 from podcast_mcp.util.coded_error import (
     CodedFileExistsError,
@@ -85,7 +84,7 @@ from podcast_mcp.util.project_state import (
     render_cancel_scope,
     render_lock,
 )
-from podcast_mcp.util.text import count_noun, signed_number
+from podcast_mcp.util.text import signed_number
 
 log = logging.getLogger(__name__)
 
@@ -138,64 +137,6 @@ def validate_part_request(
 def stale_stream_notices(project: EpisodeProject) -> list[str]:
     """Notice lines for multi-stream media analyzed before analysis read the first stream."""
     return stale_stream_lines(project, stale_stream_files(project))
-
-
-def format_export_qc_lines(
-    export_qc: Mapping[str, Any] | None, qc_path: Path | str | None
-) -> list[str]:
-    """`Export QC: ok|FAILED (N issue[s]), M warning[s] (<path>)` plus one `  - issue` line each; [] if no export ran."""
-    if export_qc is None:
-        return []
-    verdict = "ok" if export_qc.get("ok") else "FAILED"
-    issues = list(export_qc.get("issues") or [])
-    warnings = list(export_qc.get("warnings") or [])
-    lines = [
-        f"Export QC: {verdict} ({count_noun(len(issues), 'issue')}), "
-        f"{count_noun(len(warnings), 'warning')} ({qc_path})"
-    ]
-    lines.extend(f"  - {issue}" for issue in issues)
-    return lines
-
-
-def format_step_lines(steps: Sequence[PipelineStepLog]) -> list[str]:
-    """One `  <status> <step>[: <summary>]` line per step this run logged, as CLI `pipeline run` prints."""
-    lines = []
-    for log in steps:
-        line = f"  {log.status:<5} {log.step}"
-        lines.append(f"{line}: {log.message}" if log.message else line)
-    return lines
-
-
-@dataclass(frozen=True)
-class PipelineRunResult:
-    """Outcome of a `PipelineService.run()` call: the last step and this run's QC verdict."""
-
-    last_step: str
-    steps: list[PipelineStepLog]
-    export_qc: dict[str, Any] | None = None
-    export_qc_path: Path | None = None
-
-    @property
-    def ok(self) -> bool:
-        """True when this run exported no QC (nothing to fail), or its QC verdict is ok."""
-        return self.export_qc is None or bool(self.export_qc.get("ok"))
-
-    def qc_report_lines(self) -> list[str]:
-        """This run's export QC verdict lines (empty when the run did not export)."""
-        return format_export_qc_lines(self.export_qc, self.export_qc_path)
-
-    def job_result(self) -> PipelineRunJobResult | None:
-        """Compact QC verdict for a Studio job's terminal `result`; None when the run did not export."""
-        if self.export_qc is None:
-            return None
-        return {
-            "export_qc": {
-                "ok": bool(self.export_qc.get("ok")),
-                "issues": list(self.export_qc.get("issues") or []),
-                "warnings": list(self.export_qc.get("warnings") or []),
-            },
-            "export_qc_path": str(self.export_qc_path) if self.export_qc_path else None,
-        }
 
 
 @dataclass(frozen=True)
@@ -431,37 +372,7 @@ class PipelineService:
                     )
                 on_model_wait(state)
             raise
-        return self._run_result(pipeline_run)
-
-    def _run_result(self, pipeline_run: PipelineRun) -> PipelineRunResult:
-        last_step = self.ws.project.last_completed_step or ""
-        exported_ok = any(
-            log.step == "export_deliverables" and log.status == "ok" for log in pipeline_run.steps
-        )
-        export_qc: dict[str, Any] | None = None
-        qc_path: Path | None = None
-        if exported_ok:
-            qc_path = pipeline_steps.export_qc_path(self.ws.project)
-            try:
-                export_qc = pipeline_steps.read_export_qc(self.ws.project)
-            except ValueError as exc:
-                export_qc = {
-                    "ok": False,
-                    "issues": [f"export_qc.json unreadable: {exc}"],
-                    "warnings": [],
-                }
-            if export_qc is None:
-                export_qc = {
-                    "ok": False,
-                    "issues": ["export_qc.json missing after export"],
-                    "warnings": [],
-                }
-        return PipelineRunResult(
-            last_step=last_step,
-            steps=list(pipeline_run.steps),
-            export_qc=export_qc,
-            export_qc_path=qc_path,
-        )
+        return run_result(self.ws.project, pipeline_run)
 
     def set_envelope(self, track_id: str, points: list[dict[str, Any]]) -> int:
         return self.set_envelopes({track_id: points})[track_id]

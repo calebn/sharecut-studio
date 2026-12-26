@@ -93,12 +93,14 @@ if TYPE_CHECKING:
     from podcast_mcp.services.pipeline.preview import render_preview_result, rerender_preview
     from podcast_mcp.services.pipeline.reconcile_background import reconcile_pending
     from podcast_mcp.services.pipeline.run_intent import PipelineRetryUnavailable, PipelineRunIntent
-    from podcast_mcp.services.pipeline.service import (
-        AudioExportResult,
+    from podcast_mcp.services.pipeline.run_result import (
         PipelineRunResult,
-        PipelineService,
         format_export_qc_lines,
         format_step_lines,
+    )
+    from podcast_mcp.services.pipeline.service import (
+        AudioExportResult,
+        PipelineService,
         stale_stream_notices,
         validate_part_request,
     )
@@ -228,11 +230,11 @@ _MODULE_BY_NAME = {
     "export_config_snapshot": "export_config",
     "read_export_settings": "export_config",
     "transcript_comparison_limits": "export_config",
-    "PipelineRunResult": "service",
+    "PipelineRunResult": "run_result",
     "PipelineService": "service",
     "deliver_export_status": "export_config",
-    "format_export_qc_lines": "service",
-    "format_step_lines": "service",
+    "format_export_qc_lines": "run_result",
+    "format_step_lines": "run_result",
     "stale_stream_notices": "service",
     "validate_part_request": "service",
     "check_steps": "step_selection",
