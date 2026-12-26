@@ -790,7 +790,7 @@ def test_a_removal_after_stop_ends_video_at_the_takes_length(videos: VideoRoom) 
 
 def test_a_removal_during_a_pause_allows_the_recorder_overrun(videos: VideoRoom) -> None:
     started = _take(videos, 10_000, ("Pause", 3_000))
-    _remove(videos)
+    _remove(videos, started + 9_900)
     _host_cmd(videos.service(), "Stop", now=started + 9_950)
     _assert_taken(videos, 1.0, 2.4)
     _assert_past(videos, 1.0, 2.6)
