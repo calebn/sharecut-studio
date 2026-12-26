@@ -65,7 +65,10 @@ def export_details(project: EpisodeProject, held: CommandProposal) -> list[str]:
 
 
 def held_export_files(project: EpisodeProject) -> set[Path]:
-    """The files the held exports' cards read, so a snapshot is rebuilt when one appears or goes."""
+    """The files the held exports' cards read, for the snapshot key.
+
+    The key follows links, so a link to a missing file that appears or goes does not change it.
+    """
     paths: set[Path] = set()
     for decision in project.edit_decisions:
         held = decision.command_proposal
