@@ -3,7 +3,7 @@
 One person in one session, and final. What is in the episode stays, and so does a complete file
 the direct route stored, whose page may already have let go of the local copy. The guest's own
 copy is untouched, since only a Saved proof releases it. Camera video already sent can still be
-added; their page can send no more of it.
+added.
 """
 
 from __future__ import annotations
