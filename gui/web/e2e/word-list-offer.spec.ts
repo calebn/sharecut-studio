@@ -18,7 +18,7 @@ import { setWordConfidence, setWordText } from "./projectWords";
 import { setRootFontSize } from "./rootFontSize";
 import { switchE2eProject, withShareableProject } from "./shareableProject";
 import { openGuestShare } from "./shareNavigation";
-import { openPanel, openProject, phone } from "./stageNav";
+import { openHistorySheet, openPanel, openProject, phone } from "./stageNav";
 import { openScript, selectWord } from "./transcriptEdit";
 
 const LAYOUTS = [
@@ -298,6 +298,31 @@ for (const { name, width, height, touch } of LAYOUTS) {
     });
   });
 }
+
+test.describe("Add to word list after Go back in History", () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test("the Remove offer is pressable over the History dialog", async ({
+    page,
+  }) => {
+    const script = await openFix(page, false);
+    await fixWord(script, FIRST, "Wazzu", false);
+    await toastButton(page, ADD).click();
+    await expect(toast(page)).toContainText("Added “Wazzu”");
+
+    const history = await openHistorySheet(page);
+    await history.locator(".history-list .history-row").first().click();
+    await history.getByRole("button", { name: "Go back to this" }).click();
+    await expect(toast(page)).toContainText("stays in the word list");
+
+    await toastButton(page, REMOVE).click({ timeout: 5_000 });
+    await expect(toast(page)).toContainText(
+      "Removed “Wazzu” from the word list",
+    );
+    await expect(history).toBeVisible();
+    expect(await list(page)).toEqual([]);
+  });
+});
 
 test.describe("Add to word list with a keyboard", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
