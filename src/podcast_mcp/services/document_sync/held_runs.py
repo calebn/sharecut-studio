@@ -5,10 +5,12 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-from collections.abc import Collection, Iterable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import asdict, dataclass
 from pathlib import Path
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, cast
 
 from podcast_mcp.edits.tighten.propose import keep_on_reproposal
@@ -27,6 +29,7 @@ from podcast_mcp.util.project_state import REQUEST_RENDER_LOCK_TIMEOUT_SEC, rend
 
 if TYPE_CHECKING:
     from podcast_mcp.services.document_sync.service import DocumentSyncService
+    from podcast_mcp.services.jobs import HeldApproval, JobManager
 
 log = logging.getLogger(__name__)
 
@@ -111,38 +114,96 @@ def _background(command_type: str) -> str | None:
     return COMMANDS[command_type].background
 
 
+@dataclass(frozen=True)
+class _HeldRun:
+    """How Studio starts and words one ``CommandSpec.background`` kind."""
+
+    doing: Callable[[Mapping[str, Any]], str]
+    stopping: str
+    failed_code: str
+    start: Callable[
+        [JobManager, DocumentSyncService, EditDecision, Mapping[str, Any], HeldApproval], None
+    ]
+
+
+def _start_pipeline(
+    manager: JobManager,
+    svc: DocumentSyncService,
+    item: EditDecision,
+    payload: Mapping[str, Any],
+    held: HeldApproval,
+) -> None:
+    from podcast_mcp.services.jobs import JobOrigin
+
+    manager.start(
+        svc.ws.path,
+        from_step=payload["from_step"],
+        only_step=payload["only_step"],
+        skip_steps=list(payload["skip_steps"]),
+        origin=JobOrigin(author=item.author, held=held),
+    )
+
+
+def _start_debleed(
+    manager: JobManager,
+    svc: DocumentSyncService,
+    item: EditDecision,
+    payload: Mapping[str, Any],
+    held: HeldApproval,
+) -> None:
+    from podcast_mcp.services.jobs import HeldJob, HeldRunConfig
+
+    assert item.command_proposal is not None
+    cfg = HeldRunConfig(
+        command_type=item.command_proposal.command_type,
+        payload=dict(payload),
+        switched_off=debleed_switch(svc.ws.project, payload),
+    )
+    manager.start_held_run(svc.ws.path, held, HeldJob("debleed", cfg.label, asdict(cfg)))
+
+
+def _pipeline_doing(payload: Mapping[str, Any]) -> str:
+    from podcast_mcp.services.pipeline import run_doing
+
+    return run_doing(payload)
+
+
+def _debleed_doing(payload: Mapping[str, Any]) -> str:
+    return "Removing bleed" if payload.get("enabled", True) else "Turning off bleed removal"
+
+
+_RUNS: Mapping[str, _HeldRun] = MappingProxyType(
+    {
+        "debleed": _HeldRun(_debleed_doing, "Bleed removal", "debleed_failed", _start_debleed),
+        "pipeline": _HeldRun(_pipeline_doing, "The run", "pipeline_failed", _start_pipeline),
+    }
+)
+
+
 def start_held_run(
     svc: DocumentSyncService, item: EditDecision, approve: DocumentCommand, actor: SubmitActor
 ) -> HeldEditSummary:
     """Start, or join, the job for an approved item; the reply says why it is still pending."""
     from podcast_mcp.services.jobs import (
         HeldApproval,
-        HeldRunConfig,
-        JobOrigin,
         JobSlotBusyError,
         hosted_job_manager,
         live_held_run,
     )
-    from podcast_mcp.services.pipeline import run_doing
 
     proposal = item.command_proposal
     assert proposal is not None
-    pipeline = _background(proposal.command_type) == "pipeline"
-    failed = "pipeline_failed" if pipeline else "debleed_failed"
-
-    doing = "Running the pipeline"
+    run = _RUNS[cast(str, _background(proposal.command_type))]
     try:
         payload = validate_payload(proposal.command_type, proposal.payload)
-        if pipeline:
-            doing = run_doing(payload)
+        doing = run.doing(payload)
         manager = hosted_job_manager()
         assert manager is not None and isinstance(actor, HostPerson)
         live = live_held_run(manager, svc.ws.path, item.id)
         if live is not None and live.cancel_requested:
-            stopping = "The run" if pipeline else "Bleed removal"
             return _stays(
                 item,
-                f"{stopping} is still stopping; approve it again in a moment",
+                f"{run.stopping} is still stopping; approve it again in a moment",
                 "job_slot_busy",
             )
         if live is None:
@@ -153,33 +214,14 @@ def start_held_run(
                 surface=actor.surface,
                 approve_command_id=approve.command_id,
             )
-            if pipeline:
-                manager.start(
-                    svc.ws.path,
-                    from_step=payload["from_step"],
-                    only_step=payload["only_step"],
-                    skip_steps=list(payload["skip_steps"]),
-                    origin=JobOrigin(author=item.author, held=held),
-                )
-            else:
-                manager.start_held_run(
-                    svc.ws.path,
-                    held,
-                    HeldRunConfig(
-                        command_type=proposal.command_type,
-                        payload=dict(payload),
-                        switched_off=debleed_switch(svc.ws.project, payload),
-                    ),
-                )
+            run.start(manager, svc, item, payload, held)
     except JobSlotBusyError:
         return _stays(
             item, "Another job is running; approve it again when it finishes", "job_slot_busy"
         )
     except Exception as exc:
         log.warning("held command %s could not start its job", item.id, exc_info=True)
-        return _stays(item, str(exc), getattr(exc, "code", None) or failed)
-    if not pipeline:
-        doing = "Removing bleed" if payload.get("enabled", True) else "Turning off bleed removal"
+        return _stays(item, str(exc), getattr(exc, "code", None) or run.failed_code)
     return _stays(item, f"{doing} in the background", "running")
 
 
@@ -272,13 +314,13 @@ def _mix_for_clips(svc: DocumentSyncService, item: EditDecision) -> HeldEditSumm
 def prepare_held(svc: DocumentSyncService, item: EditDecision) -> HeldEditSummary | None:
     """Prepare an approved item with no project lock held; why it stays pending if that fails.
 
-    A pipeline run has nothing to prepare here: only Studio's job runs it.
+    Every other background kind has nothing to prepare here: only Studio's job runs it.
     """
     proposal = item.command_proposal
     assert proposal is not None
     if proposal.command_type == _MIXED_FIRST:
         return _mix_for_clips(svc, item)
-    if _background(proposal.command_type) == "pipeline":
+    if _background(proposal.command_type) != "debleed":
         return _stays(item, NEEDS_STUDIO, "approval_needs_studio")
     try:
         payload = validate_payload(proposal.command_type, proposal.payload)

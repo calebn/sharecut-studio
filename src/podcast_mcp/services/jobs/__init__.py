@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     )
     from podcast_mcp.services.jobs.held_run_job import (
         HeldApproval,
+        HeldJob,
         HeldRunConfig,
         live_held_run,
     )
@@ -61,6 +62,7 @@ __all__ = [
     "GuestJob",
     "GuestJobsStatus",
     "HeldApproval",
+    "HeldJob",
     "HeldRunConfig",
     "Job",
     "JobKind",
@@ -128,6 +130,7 @@ _MODULE_BY_NAME = {
     "studio_job_manager": "manager",
     "hosted_job_manager": "manager",
     "HeldApproval": "held_run_job",
+    "HeldJob": "held_run_job",
     "HeldRunConfig": "held_run_job",
     "live_held_run": "held_run_job",
 }
