@@ -251,6 +251,19 @@ def cloud_only_paths(project: EpisodeProject, profiles: ByoProfileStore) -> set[
     return {path for path, o in originals.items() if o.state is FileState.CLOUD_ONLY}
 
 
+def uncopied(project: EpisodeProject, profiles: ByoProfileStore) -> FileTally:
+    """The originals here that have no current copy in the bucket."""
+    states = (FileState.HERE, FileState.CHANGED, FileState.FAILED)
+    return _tally(o for o in _originals(project, profiles)[0].values() if o.state in states)
+
+
+def tally_of(
+    project: EpisodeProject, profiles: ByoProfileStore, paths: Collection[str]
+) -> FileTally:
+    originals = _originals(project, profiles)[0]
+    return _tally(originals[path] for path in paths if path in originals)
+
+
 def freeable_paths(project: EpisodeProject, profiles: ByoProfileStore | None = None) -> list[str]:
     """The originals "Free up space" deletes: copied, inside the project, and not linked."""
     originals = _originals(project, profiles or ByoProfileStore(), to_free=True)[0]

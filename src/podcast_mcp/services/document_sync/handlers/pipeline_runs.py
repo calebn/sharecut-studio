@@ -1,4 +1,5 @@
-"""Document-plane approval of an assistant's pipeline run: settle the item, run nothing."""
+"""Document-plane approval of an assistant's pipeline run or storage transfer: settle the
+item, run nothing."""
 
 from __future__ import annotations
 
@@ -15,12 +16,27 @@ NEEDS_STUDIO = (
 )
 
 
-def settle_run(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
+TRANSFER_NEEDS_STUDIO = (
+    "Open ShareCut Studio and approve it there, or reject it and do it yourself "
+    "(`podcast storage sync` or `podcast storage restore-local`)."
+)
+
+
+def _settle(ws: ProjectWorkspace, needs_studio: str) -> None:
     from podcast_mcp.services.document_sync.held_runs import owns_a_run
 
     if not owns_a_run():
-        raise CodedValueError(NEEDS_STUDIO, code="approval_needs_studio")
+        raise CodedValueError(needs_studio, code="approval_needs_studio")
     with ws.transaction() as project:
         run_pending_epilogue(project)
         ws.save()
-    return {"steps": list(p["steps"])} if "steps" in p else {}
+
+
+def settle_run(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
+    _settle(ws, NEEDS_STUDIO)
+    return {"steps": list(p["steps"])}
+
+
+def settle_transfer(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
+    _settle(ws, TRANSFER_NEEDS_STUDIO)
+    return {"direction": p["direction"]}

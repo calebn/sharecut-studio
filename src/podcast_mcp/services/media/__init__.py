@@ -7,9 +7,7 @@ if TYPE_CHECKING:
         CameraImportPlan,
         plan_camera_import,
     )
-    from podcast_mcp.services.media._video_ingest_folder import (
-        plan_vendor_video_folder,
-    )
+    from podcast_mcp.services.media._video_ingest_folder import plan_vendor_video_folder
     from podcast_mcp.services.media._video_piece_cache import (
         clear_pieces,
         piece_storage,
@@ -101,6 +99,7 @@ if TYPE_CHECKING:
         guest_manifest,
         schedule_guest_object_prune,
     )
+    from podcast_mcp.services.media.held_transfer import HeldTransfer
     from podcast_mcp.services.media.import_staging import (
         PublishedStagedMedia,
         StagedMediaItem,
@@ -472,6 +471,7 @@ __all__ = [
     "GlossaryNotLearnableError",
     "GlossaryRemoveResult",
     "GlossarySuggestion",
+    "HeldTransfer",
     "ImportVideoCameraResult",
     "IngestService",
     "LandVideoSegmentResult",

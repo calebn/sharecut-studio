@@ -23,7 +23,7 @@ const HELD_COPY: Readonly<Record<string, string>> = {
   replay_not_applied:
     "There was nothing to change, so it is still waiting. Reject it, or change what it needs and approve again.",
   approval_needs_studio:
-    "Open ShareCut Studio and approve it there, or reject it and run the pipeline yourself.",
+    "Open ShareCut Studio and approve it there, or reject it and do it yourself.",
   align_accept_required:
     "The lineup of the tracks isn't accepted yet. Check it, then approve again.",
   transcript_refine_required:

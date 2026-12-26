@@ -157,11 +157,13 @@ def _resolve_track_ids(
 def _held_details(project: EpisodeProject, held: CommandProposal) -> list[str] | None:
     from podcast_mcp.export.held_exports import export_details
     from podcast_mcp.feed.writer import write_details
+    from podcast_mcp.services.media import HeldTransfer
     from podcast_mcp.services.pipeline import run_details
 
     details: dict[str, Callable[[], list[str]]] = {
         "WriteFeed": lambda: write_details(project),
         "RunPipeline": lambda: run_details(held.payload),
+        "TransferOriginals": lambda: HeldTransfer.details(held.payload),
         "ExportTranscript": lambda: export_details(project, held),
         "ExportSocialClips": lambda: export_details(project, held),
     }

@@ -1223,6 +1223,7 @@ enforced-by:
 - tests/test_agent_pipeline_limits.py::test_an_agent_cannot_change_what_the_gates_and_speaker_count_read
 - tests/test_held_pipeline_run.py::test_a_held_call_runs_nothing_and_downloads_nothing
 - tests/test_held_transcribe_track.py::test_a_named_track_alone_is_transcribed_after_approval_in_one_undo_step
+- tests/test_held_storage_transfers.py::test_a_held_copy_uploads_nothing_until_approved
 - tests/test_agent_pipeline_limits.py::test_an_agent_cannot_open_studio_off_loopback
 - tests/test_agent_pipeline_limits.py::test_an_agent_cannot_replace_a_hand_edited_transcript
 - tests/test_agent_share_record_limits.py::test_an_agent_makes_and_ends_links
@@ -1408,25 +1409,22 @@ so it is not held a second time; its `replace_pending` drops only agent-authored
 
 `feed_write` submits `WriteFeed`, held for an agent by default, also for a feed file that does not exist yet. A call that would change nothing is answered at once, and a blocker refuses (`feed_blocked`) before anything waits. The item pins the show: approval writes the episode as it is then, and stays pending if the episode now belongs to another show (`feed_show_changed`), a blocker appeared or the file could not be written. It runs in the approval itself, needs no Studio job and takes no History step. An agent's own audio export at `required` (`export_audio_tool` for the episode, or `render_final`) writes no feed file, gives the episode no ID and takes no episode number; the reply says to call `feed_write`.
 
+`storage_sync_tool` and `storage_restore_tool` submit `TransferOriginals`, held for an assistant at `agent_review` `required`. A `verify_only` call is answered at once. A sync without `verify_only` waits also when every original is already copied. A restore waits only when an original is in the bucket and not here (what Get originals back fetches); otherwise the tool answers with the `verify_only` result, which writes nothing. A project with no usable bucket is refused before anything waits. The item pins the direction, the profile and the bucket's digest; the file and byte counts on its card are from when it was asked. Approving in Studio starts the copy or fetch job, which settles the item when it starts and then works on the originals as they are then. The item stays if the profile or bucket differs (`storage_target_changed`), if the recording room is in use when a copy starts (`storage_recording_open`), or while another job is in the way (`job_slot_busy`, `source_restoring`). After the item settles, the job is the record: a failed copy or fetch, or a copy that a recording stopped, needs a new request. Without a Studio job manager the item stays with `approval_needs_studio`. It takes no History step. The downloads that play, bounce and export make on their own for freed originals stay direct.
+
 For an assistant at `agent_review` `required`, `export_transcript` and `export_social_clips_tool`
 write new files at once. If any file the call would write is already in the export folder, even with identical content, the whole call waits and writes nothing, and the tool submits `ExportTranscript` or `ExportSocialClips`. Other formats, clips not selected and files left under an earlier title do not count, and a transcript `dry_run` never waits. The item pins the formats or the clip ids, and the file names. Approval replaces only files with those names, and still writes a name that is free. If another file is now in the way, for example after a rename or a retitle, nothing is written and the item stays (`export_names_changed`). The transcript is exported from the episode as it is at approval. Clips use the clip times and titles as they are then, and are cut from the mix of the episode at approval, made again first when it changed. That mix is made before the approval takes the project lock, so other saves go through while it runs. If the project changes meanwhile, the item stays (`pending_edit_changed`), and approving again cuts from the new episode. Approval takes no History step and needs no Studio job. The card lists which of those files are on disk and which are new, read when Studio loads the queue. It shows at most 8 names per line, then "and N more". If a name the request did not include is now taken, the card says only that the request would replace a file it was not asked for. A file changed after the host read the card is replaced too, and Undo does not bring it back. A clip that no longer exists keeps the item (`social_clip_not_found`), as does a failed write, so it can be approved again. An assistant's episode audio export (`export_audio_tool`, `render_final`) still writes the episode's `md` and `srt`, and rewrites a `txt` or `vtt` already there, without waiting.
 
 The tools below are not
 yet held and stay open to an agent, apart from the `pipeline_set_config_tool` refusals above.
-PR 9 still decides jobs, publication,
-landing and storage sync:
+PR 9 still decides jobs, publication
+and landing:
 `render_final`, `render_preview`, `export_audio_tool`,
 `bounce_audio_tool`, `audio_diagnostics_tool`,
 `ingest_verify_alignment_tool`, `ingest_import_folder_tool`,
 `episode_create`, `model_download`, `pipeline_set_config_tool`,
 `export_video_tool`, `kit_save_tool`, `segment_save_tool`,
-`record_target_tool`, `record_land_tool`,
-`storage_sync_tool` and `storage_restore_tool`. `record_target_tool` with `target="start"` makes
-the room's session, when it lands, move everything already in the episode later. `storage_sync_tool` is an outward upload of
-the originals that writes its ledger under `artifacts/` (and, to re-adopt a freed original,
-the project's `storage.remote` record), and `storage_restore_tool` puts back originals this
-computer lacks and clears `released` on the record of a freed one, so both are jobs and not
-document edits. The record is a fact about the bucket, not an edit, and neither tool deletes a file.
+`record_target_tool` and `record_land_tool`. `record_target_tool` with `target="start"` makes
+the room's session, when it lands, move everything already in the episode later.
 The CLI acts as the host person unless `PODCAST_ACTOR` is set (PR 10). A named
 agent slug is asserted by the client, so one agent can withdraw another
 agent's pending items and never a host's or a guest's; this is accepted.

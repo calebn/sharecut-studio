@@ -324,6 +324,25 @@ class ExportSocialClipsCommand(DocumentCommandEnvelope):
     payload: ExportSocialClipsPayload
 
 
+class TransferOriginalsPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    direction: Literal["copy", "fetch"]
+    profile: str = Field(min_length=1, max_length=_TEXT_MAX)
+    bucket_id: str = Field(
+        min_length=1,
+        max_length=_TEXT_MAX,
+        description="The bucket's digest, never its address; approval refuses another.",
+    )
+    files: int = Field(ge=0, description="Counted when asked, for the card only.")
+    bytes: int = Field(ge=0, description="Counted when asked, for the card only.")
+
+
+class TransferOriginalsCommand(DocumentCommandEnvelope):
+    type: Literal["TransferOriginals"] = "TransferOriginals"
+    payload: TransferOriginalsPayload
+
+
 HeldToolCommand = (
     StampReviewGateCommand
     | SetTranscriptVocabularyCommand
@@ -342,4 +361,5 @@ HeldToolCommand = (
     | WriteFeedCommand
     | ExportTranscriptCommand
     | ExportSocialClipsCommand
+    | TransferOriginalsCommand
 )
