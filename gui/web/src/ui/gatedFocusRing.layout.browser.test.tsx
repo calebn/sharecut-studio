@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 import "../styles/daw.css";
 
-/** Every gate style that dims with opacity, in the context its rule needs. */
 const GATES: [name: string, wrapper: string, className: string][] = [
   ["control", "", "ui-control"],
   ["primary control", "", "ui-control primary"],
@@ -22,7 +21,6 @@ afterEach(() => {
   document.documentElement.removeAttribute("data-theme");
 });
 
-/** sRGB channels of any CSS color, as the canvas paints it. */
 function rgb(color: string): number[] {
   const context = document.createElement("canvas").getContext("2d");
   if (!context) throw new Error("no canvas");
@@ -40,7 +38,6 @@ function luminance(channels: number[]): number {
   return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
 }
 
-/** WCAG contrast of the outline on `surface`, after every opacity over it. */
 function ringContrast(element: HTMLElement, surface: string): number {
   let alpha = 1;
   for (let node: Element | null = element; node; node = node.parentElement) {

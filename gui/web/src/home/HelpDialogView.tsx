@@ -246,8 +246,6 @@ export function HelpDialogView({
             : stepRef.current === "reports"
               ? (reportsEmptyActionRef.current ?? backButtonRef.current)
               : firstRowRef.current;
-        // A busy Export button is gated and starts no focus; null lets
-        // the Dialog fall back to Close instead of leaving focus on body.
         return target && isOff(target) ? null : target;
       },
     }),

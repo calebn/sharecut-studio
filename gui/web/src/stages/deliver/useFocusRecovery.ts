@@ -7,17 +7,17 @@ type Lost = {
   then: string | null;
   list: string | null;
   index: number;
-  /** Whether it was off at the last look: a gate that keeps focus is not lost. */
-  off: boolean;
+  wasOff: boolean;
 };
 
 const FOCUSABLE = "input, button, [tabindex]";
 
 /**
  * Keeps keyboard focus inside the stage when the focused control goes away,
- * disables, or turns into a gate while it holds focus. It lands on an element with the same `data-focus-key`, else the
- * first enabled one named by its `data-focus-then`, else the item now at the
- * same place in the same `data-focus-list`, else the stage root.
+ * disables, or turns into a gate while it holds focus. It lands on an element
+ * with the same `data-focus-key`, else the first enabled one named by its
+ * `data-focus-then`, else the item now at the same place in the same
+ * `data-focus-list`, else the stage root.
  */
 export function useFocusRecovery(root: HTMLElement | null): void {
   const last = useRef<Lost | null>(null);
@@ -43,7 +43,7 @@ export function useFocusRecovery(root: HTMLElement | null): void {
           null,
         list: list?.getAttribute("data-focus-list") ?? null,
         index: item && list ? [...list.children].indexOf(item) : 0,
-        off: isOff(el),
+        wasOff: isOff(el),
       };
     };
     const clearPending = () => {
@@ -107,11 +107,11 @@ export function useFocusRecovery(root: HTMLElement | null): void {
     const gone =
       !lost.el.isConnected ||
       lost.el.matches(":disabled") ||
-      (off && !lost.off);
+      (off && !lost.wasOff);
     const stranded =
       !active || active === root.ownerDocument.body || active === lost.el;
     if (!gone || !stranded) {
-      lost.off = off;
+      lost.wasOff = off;
       return;
     }
     last.current = null;
