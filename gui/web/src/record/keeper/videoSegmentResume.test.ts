@@ -185,6 +185,21 @@ describe("resumeVideoSegments", () => {
     expect(h.sources).toEqual([]);
   });
 
+  it("keeps a sent piece the host could not add offered after a reload", async () => {
+    const h = setup();
+    h.seed(0, 0, bytes, {
+      ...opened(0, 0),
+      ...facts,
+      state: "sent",
+      atMs: 1,
+      unplaced: true,
+    });
+    await h.resume();
+    expect(h.queue.entries()).toMatchObject([
+      { key: "0:0", state: "sent", landed: false, unplaced: true },
+    ]);
+  });
+
   it("leaves a segment the queue already has", async () => {
     const h = setup();
     h.seed(0, 0, bytes, { ...opened(0, 0), ...facts, state: "sealed" });

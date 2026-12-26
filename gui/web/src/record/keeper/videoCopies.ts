@@ -34,6 +34,7 @@ export type VideoCopy = {
     readonly durationSec: number;
   } | null;
   readonly writing: boolean;
+  readonly unplaced?: boolean;
   open(): Promise<OpenedCopy>;
 };
 
@@ -100,6 +101,9 @@ async function writersOf(locks: LockManager | null): Promise<Set<string>> {
   );
 }
 
+const hostHas = (record: VideoSegmentRecord | null | undefined): boolean =>
+  record?.state === "sent" && record.unplaced !== true;
+
 async function pieceIn(
   dir: FileSystemDirectoryHandle,
   take: number,
@@ -110,7 +114,7 @@ async function pieceIn(
     stored.kind === "record" && stored.record.take === take
       ? stored.record
       : null;
-  if (record?.state === "sent") return { record, file: null, whole: null };
+  if (hostHas(record)) return { record, file: null, whole: null };
   const file = await orMissing(fileIn(dir, videoSegmentFileName(segment)));
   const whole =
     record && record.state !== "open" && file && file.size >= record.bytes
@@ -143,6 +147,7 @@ export async function listDeviceVideo(params: {
     segment: number,
     bytes: number,
     span: VideoCopy["span"],
+    unplaced: boolean,
   ): VideoCopy => {
     const lockName = videoSegmentLockName(
       sessionId,
@@ -157,6 +162,7 @@ export async function listDeviceVideo(params: {
       bytes,
       span,
       writing: writers.has(lockName),
+      ...(unplaced ? { unplaced } : {}),
       async open() {
         let unlock: () => void = () => undefined;
         if (locks) {
@@ -167,7 +173,7 @@ export async function listDeviceVideo(params: {
         try {
           const dir = await openTake(take);
           const piece = dir ? await pieceIn(dir, take, segment) : null;
-          if (piece?.record?.state === "sent") {
+          if (hostHas(piece?.record)) {
             unlock();
             return { kind: "sent" };
           }
@@ -196,7 +202,7 @@ export async function listDeviceVideo(params: {
       for (const segment of await names(dir, SEGMENT_FILE)) {
         try {
           const { record, file, whole } = await pieceIn(dir, take, segment);
-          if (record?.state === "sent") {
+          if (hostHas(record)) {
             sent.add(videoSendKey(take, segment));
           } else if (
             file?.size &&
@@ -213,6 +219,7 @@ export async function listDeviceVideo(params: {
                       durationSec: whole.durationSec,
                     }
                   : null,
+                record?.state === "sent",
               ),
             );
           }

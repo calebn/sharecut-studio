@@ -71,6 +71,37 @@ const of = (
   checking = false,
 ) => videoSendSummary({ entries, checking }, paused);
 
+describe("a sent piece the host could not add", () => {
+  const unplaced = (): SendEntry => ({
+    ...(sent() as SendEntry & { state: "sent" }),
+    unplaced: true,
+  });
+
+  it("keeps the page from saying it may close", () => {
+    const summary = of([unplaced()]);
+    expect(summary.unplacedCount).toBe(1);
+    expect(videoAllowsClose(summary)).toBe(false);
+    expect(videoDockLine(summary, "Sam")).toBe(
+      "Video not in the project yet · still on this device",
+    );
+    expect(
+      videoCover(
+        { children: "You can close this page." },
+        summary,
+        "Sam",
+        false,
+      ).children,
+    ).toBe(
+      "Some of your video was sent but isn't in the project yet. It is still on this device.",
+    );
+  });
+
+  it("claims no device copy of a piece only the page held", () => {
+    const entry = { ...unplaced(), durable: false };
+    expect(of([entry]).unplacedCount).toBe(0);
+  });
+});
+
 describe("videoSendSummary", () => {
   it.each<[string, SendEntry[], boolean, "all" | "some" | "none"]>([
     ["nothing", [], false, "all"],
