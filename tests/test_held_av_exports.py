@@ -38,6 +38,7 @@ from podcast_mcp.services.jobs import manager as jobs_manager
 from podcast_mcp.services.jobs import shared_job_manager
 from podcast_mcp.services.jobs.job import Job
 from podcast_mcp.services.media import video_render
+from podcast_mcp.services.pipeline import service as pipeline_service
 from polling import wait_for
 
 CLAUDE = Implementation(name="claude-code", version="1")
@@ -205,7 +206,10 @@ async def test_without_studio_the_item_stays(project: Path, monkeypatch) -> None
     item = await _held_episode_export(project)
     monkeypatch.setattr(jobs_manager, "_SHARED_JOBS", None)
 
-    assert _approve(project, item)["held"][0]["code"] == "approval_needs_studio"
+    (kept,) = _approve(project, item)["held"]
+    assert kept["code"] == "approval_needs_studio"
+    assert "`--start --end --name --overwrite`" in str(kept)
+    assert "`podcast video clip`" in str(kept)
     assert [e.id for e in _pending(project)] == [item]
     assert _file(project, "wav").read_bytes() == b"hand made"
 
@@ -345,3 +349,196 @@ async def test_a_video_name_taken_while_rendering_is_not_replaced(
     assert reply["status"] == "pending_host_approval"
     assert out.read_bytes() == b"someone else"
     assert [p.name for p in out.parent.iterdir() if ".partial." in p.name] == []
+
+
+def _writes_outside(path: Path) -> tuple[Path, list[dict[str, Any]]]:
+    """A file outside ``export/`` and formats whose ``extra_args`` overwrite it."""
+    victim = path.parent / "notes.wav"
+    victim.write_bytes(b"keep me")
+    return victim, [{"ext": "wav", "codec": "pcm_s16le", "extra_args": [str(victim)]}]
+
+
+async def _stage_while_off(path: Path, formats: list[dict[str, Any]]) -> None:
+    _review(path, "off")
+    await _ok(path, "pipeline_set_config_tool", config={"export": {"formats": formats}})
+    _review(path, "required")
+
+
+async def _assert_refused(path: Path, victim: Path, tool: str, **arguments: Any) -> None:
+    reply = await _call(path, tool, **arguments)
+    assert reply.is_error, reply.content
+    assert "extra_args in export formats is the host's" in reply.content[0].text
+    assert victim.read_bytes() == b"keep me"
+    assert not _pending(path)
+
+
+_SPAN = {"start_s": 0.0, "end_s": 1.5}
+
+
+@pytest.mark.parametrize("span", [{}, {**_SPAN, "name": "new"}], ids=["episode", "part"])
+async def test_an_assistant_cannot_pass_extra_args(project: Path, span: dict[str, Any]) -> None:
+    victim, formats = _writes_outside(project)
+
+    await _assert_refused(project, victim, "export_audio_tool", formats=formats, **span)
+
+    assert not _export_dir(project).exists() or not _snapshot(project)
+
+
+async def test_an_export_to_be_held_with_extra_args_is_refused(project: Path) -> None:
+    await _ok(project, "export_audio_tool")
+    victim, formats = _writes_outside(project)
+
+    await _assert_refused(project, victim, "export_audio_tool", formats=formats)
+
+
+@pytest.mark.parametrize("tool", ["pipeline_set_config_tool", "pipeline_run"])
+async def test_an_assistant_cannot_configure_extra_args(project: Path, tool: str) -> None:
+    victim, formats = _writes_outside(project)
+
+    await _assert_refused(project, victim, tool, config={"export": {"formats": formats}})
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [("export_audio_tool", {}), ("export_audio_tool", _SPAN), ("render_final", {})],
+    ids=["episode", "part", "render_final"],
+)
+async def test_staged_extra_args_do_not_run_for_an_assistant(
+    project: Path, tool: str, arguments: dict[str, Any]
+) -> None:
+    victim, formats = _writes_outside(project)
+    await _stage_while_off(project, formats)
+
+    await _assert_refused(project, victim, tool, **arguments)
+
+
+async def test_an_assistants_own_formats_run_past_staged_extra_args(project: Path) -> None:
+    victim, formats = _writes_outside(project)
+    await _stage_while_off(project, formats)
+
+    await _ok(project, "export_audio_tool", formats=[{"ext": "mp3"}])
+
+    assert _file(project, "mp3").is_file()
+    assert victim.read_bytes() == b"keep me"
+
+
+async def test_agent_review_off_keeps_extra_args(project: Path) -> None:
+    victim, formats = _writes_outside(project)
+    _review(project, "off")
+
+    await _ok(project, "export_audio_tool", formats=formats)
+
+    assert victim.read_bytes() != b"keep me"
+
+
+@pytest.mark.parametrize("span", [{}, {**_SPAN, "name": "intro", "overwrite": True}])
+async def test_the_card_prints_the_formats_asked_for(project: Path, span: dict[str, Any]) -> None:
+    formats = [{"ext": "mp3", "bitrate_kbps": 8}]
+    await _ok(project, "export_audio_tool", formats=formats, **span)
+    await _ok(project, "export_audio_tool", formats=formats, **span)
+
+    (item,) = _pending(project)
+
+    (line,) = [d for d in _details(project, item.id) if "export.formats" in d]
+    assert "'bitrate_kbps': 8" in line or '"bitrate_kbps": 8' in line
+
+
+async def test_the_card_names_everything_the_episode_export_refreshes(project: Path) -> None:
+    item = await _held_episode_export(project)
+
+    assert (
+        "Refreshes the feed file and the show's artwork copy too, if the listing is ready."
+        in _details(project, item)
+    )
+
+
+@pytest.mark.parametrize(
+    ("asked", "expected"),
+    [
+        ({}, []),
+        (
+            {"start_s": 0.0, "end_s": 9.0, "burn_captions": True},
+            ["Starts at 0 s.", "Ends at 9 s.", "Burns in captions."],
+        ),
+        (
+            {"burn_captions": True, "mark_word": False},
+            ["Burns in captions, without marking the word being said."],
+        ),
+    ],
+    ids=["saved", "range", "captions"],
+)
+async def test_the_clip_card_says_what_was_asked(
+    show: ProjectWorkspace, asked: dict[str, Any], expected: list[str]
+) -> None:
+    first = await _reply(show.path, "export_video_tool", clip_id="best")
+    (show.path.parent / first["video_relpath"]).write_bytes(b"hand made")
+    await _reply(show.path, "export_video_tool", clip_id="best", **asked)
+
+    (item,) = _pending(show.path)
+    details = _details(show.path, item.id)
+
+    assert details[1:-1] == expected
+
+
+async def test_a_part_whose_range_no_longer_fits_stays(
+    project: Path, jobs: jobs_manager.JobManager
+) -> None:
+    span = {**_SPAN, "name": "intro", "overwrite": True}
+    await _ok(project, "export_audio_tool", **span)
+    await _ok(project, "export_audio_tool", **span)
+    (item,) = _pending(project)
+    _edit(project, lambda p: setattr(p.tracks[-1].media, "duration_sec", 1.2))
+    _edit(project, lambda p: setattr(p.timeline, "duration_sec", 1.2))
+
+    job = _run(project, jobs, item.id)
+
+    assert (job.status, job.error_code) == ("error", "export_range_invalid"), job.error
+    assert [e.id for e in _pending(project)] == [item.id]
+
+
+async def test_a_part_that_names_no_file_it_could_replace_is_not_held(project: Path) -> None:
+    _export_dir(project).mkdir(parents=True, exist_ok=True)
+    taken = _export_dir(project) / "intro.mka"
+    taken.write_bytes(b"mine")
+
+    reply = await _call(
+        project,
+        "export_audio_tool",
+        formats=[{"ext": "mka", "codec": "flac"}],
+        name="intro",
+        overwrite=True,
+        **_SPAN,
+    )
+
+    assert reply.is_error and "intro.mka" in reply.content[0].text, reply.content
+    assert not _pending(project)
+    assert taken.read_bytes() == b"mine"
+
+
+async def test_a_name_taken_after_the_item_settled_says_to_ask_again(
+    project: Path, jobs: jobs_manager.JobManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    span = {**_SPAN, "name": "intro", "overwrite": True}
+    await _ok(project, "export_audio_tool", **span)
+    await _ok(project, "export_audio_tool", **span)
+    (item,) = _pending(project)
+    later = _export_dir(project) / "intro.flac"
+    later.unlink(missing_ok=True)
+    real = pipeline_service.restore_freed
+
+    def taken_meanwhile(*args: Any, **kwargs: Any) -> Any:
+        later.write_bytes(b"added later")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(pipeline_service, "restore_freed", taken_meanwhile)
+    wav = _export_dir(project) / "intro.wav"
+    before = wav.read_bytes()
+
+    job = _run(project, jobs, item.id)
+
+    assert job.error_code == "export_names_changed", job.error
+    assert job.error == (
+        "Another file now has one of these names. Nothing was replaced. Ask for the export again."
+    )
+    assert not _pending(project)
+    assert wav.read_bytes() == before

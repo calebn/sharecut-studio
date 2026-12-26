@@ -8,9 +8,11 @@ from pathlib import Path
 from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig, load_defaults
+from podcast_mcp.engines.timeline_render import timeline_duration_sec
 from podcast_mcp.export.episode import episode_destinations
 from podcast_mcp.export.held_exports import NAMES_CHANGED, USES_NOW, names_line
 from podcast_mcp.export.names import classify_part_name, on_disk, validate_part_name
+from podcast_mcp.export.part import validate_part_range
 from podcast_mcp.models import CommandProposal, EditDecisionType, EpisodeProject
 from podcast_mcp.services.media import video_export_file
 from podcast_mcp.services.pipeline.agent_runs import config_diff, settings_lines
@@ -19,7 +21,7 @@ from podcast_mcp.services.pipeline.export_config import canonical_export_default
 from podcast_mcp.util.coded_error import CodedValueError
 
 EXPORT_COMMANDS = ("ExportAudio", "ExportPart", "ExportVideo")
-_FEED = "Refreshes the feed file too, if the listing is ready."
+_FEED = "Refreshes the feed file and the show's artwork copy too, if the listing is ready."
 
 
 def _settings(defaults: EffectiveConfig, formats: list[dict[str, Any]] | None) -> Mapping[str, Any]:
@@ -86,9 +88,22 @@ def _unasked(paths: list[Path], asked: Collection[str]) -> bool:
 
 def admit_export(project: EpisodeProject, payload: Mapping[str, Any], *, command_type: str) -> None:
     """Keep the item if the export would now replace a file it was not asked for."""
+    if command_type == "ExportPart":
+        validate_part_range(payload["start_s"], payload["end_s"], timeline_duration_sec(project))
     written, removed = _outputs(project, command_type, payload)
     if _unasked([*written, *removed], payload["files"]):
         raise CodedValueError(NAMES_CHANGED, code="export_names_changed")
+
+
+def _clip_lines(payload: Mapping[str, Any]) -> list[str]:
+    """What a clip video was asked for beyond its file."""
+    start, end = payload["start_s"], payload["end_s"]
+    lines = [f"Starts at {start:g} s."] if start is not None else []
+    lines += [f"Ends at {end:g} s."] if end is not None else []
+    if payload["burn_captions"]:
+        mark = "" if payload["mark_word"] else ", without marking the word being said"
+        lines.append(f"Burns in captions{mark}.")
+    return lines
 
 
 def export_run_details(project: EpisodeProject, held: CommandProposal) -> list[str]:
@@ -107,10 +122,9 @@ def export_run_details(project: EpisodeProject, held: CommandProposal) -> list[s
         ("New:", [path for path in written if path not in taken]),
     )
     lines = [names_line(verb, paths) for verb, paths in rows if paths]
-    settings = payload.get("settings", {})
-    export = {k: v for k, v in settings.get("export", {}).items() if k != "formats"}
-    shown = {k: v for k, v in {**settings, "export": export}.items() if v != {}}
-    lines += settings_lines(shown)
+    lines += settings_lines(payload.get("settings", {}))
+    if held.command_type == "ExportVideo":
+        lines += _clip_lines(payload)
     if held.command_type == "ExportAudio":
         lines.append(_FEED)
     return [*lines, USES_NOW]

@@ -11,7 +11,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from podcast_mcp.export.held_exports import NAMES_CHANGED
+from podcast_mcp.export.held_exports import NAMES_TAKEN
 from podcast_mcp.export.names import ExportFilesExistError
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.jobs.held_run_job import settle_approval
@@ -94,4 +94,4 @@ def run_held_export(job: Job) -> tuple[str, dict[str, Any]]:
         )
         return "Export complete", dict(done.job_result())
     except ExportFilesExistError as exc:
-        raise CodedValueError(NAMES_CHANGED, code="export_names_changed") from exc
+        raise CodedValueError(NAMES_TAKEN, code="export_names_changed") from exc

@@ -581,7 +581,7 @@ void     sc_ffmpeg_cancel(int64_t session);
 
   This is hygiene against accidental fd and stdin use for argv built by the app's engines. It is not
   a security boundary against free-form argv: `export` `extra_args` from MCP or the CLI is the one
-  free-form route, and the user's own agent controls it. `unix:` and `tcp:` URLs and global options
+  free-form route. The host controls it: an assistant at agent review `required` is refused them. `unix:` and `tcp:` URLs and global options
   such as `-protocol_whitelist`, `-safe`, `-allowed_extensions` and `-report` are not policed, so
   the glue must never widen ffmpeg's defaults. A blocking read on `fd:N` / `pipe:N` is woken by the
   `SIGUSR2` kick of `cancel` (best effort, see Sessions); the bridge still closes the writer. A

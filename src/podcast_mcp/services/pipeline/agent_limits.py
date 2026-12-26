@@ -50,6 +50,21 @@ def _overridden(overrides: Mapping[str, Any], path: str) -> tuple[bool, Any]:
     return True, cur
 
 
+def _extra_args(config: Mapping[str, Any]) -> list[Any]:
+    formats = get_by_path(config, "export.formats")
+    rows = formats if isinstance(formats, list) else []
+    return [r["extra_args"] for r in rows if isinstance(r, Mapping) and r.get("extra_args")]
+
+
+def refuse_held_agent_extra_args(config: Mapping[str, Any]) -> None:
+    """Refuse an export with raw FFmpeg arguments: they can name, and replace, any file."""
+    if _extra_args(config):
+        raise _refuse(
+            "extra_args in export formats is the host's to use: it can write any file. "
+            "Export with formats that have no extra_args"
+        )
+
+
 def held_agent_config(
     overrides: Mapping[str, Any], current: Mapping[str, Any]
 ) -> Mapping[str, Any]:
@@ -58,6 +73,8 @@ def held_agent_config(
     Refuses an override that would change one of them; repeating the current value is fine.
     """
     merged = dict(merge_pipeline_config(overrides))
+    if _extra_args(merged) != _extra_args(current):
+        refuse_held_agent_extra_args(merged)
     given, value = _overridden(overrides, _OVERWRITE_EDITED_PATH)
     if given and value and value != get_by_path(current, _OVERWRITE_EDITED_PATH):
         raise _refuse(
