@@ -94,6 +94,8 @@ const KEYDOWN_LISTENER_ALLOWLIST = new Set([
 ]);
 
 const ON_KEY_DOWN_ALLOWLIST = new Set([
+  // Cancels a repeat Enter, so one press is one click (#6763).
+  "ui/disabledReason.tsx",
   // Escape with focus inside the message card dismisses it.
   "ui/Toast.tsx",
   "system/Player.tsx",

@@ -1,5 +1,7 @@
 import {
   type ButtonHTMLAttributes,
+  type KeyboardEvent,
+  type KeyboardEventHandler,
   type MouseEvent,
   type ReactNode,
   useId,
@@ -49,12 +51,21 @@ function swallow(event: MouseEvent) {
   event.stopPropagation();
 }
 
+/** Holding Enter is one press. A native button would click on every repeat. */
+const oncePerPress =
+  (onKeyDown?: KeyboardEventHandler<HTMLButtonElement>) =>
+  (event: KeyboardEvent<HTMLButtonElement>) => {
+    if (event.repeat && event.key === "Enter") event.preventDefault();
+    onKeyDown?.(event);
+  };
+
 /**
  * A button's props with its reason applied. Spread the result last. A
  * `selfWait` renders native `disabled` and leaves the handlers alone. A gate
  * renders `aria-disabled`, swallows the click and drops the handlers a press
  * would reach. Pointer release, keydown, focus and blur stay, so a hold can end
  * and arrows and Escape work.
+ * An enabled button clicks once however long Enter is held.
  *
  * `tip` is the control's tip while it can run. `shown` is its visible text, which
  * a reason that repeats it does not describe twice. `own` is the control's own
@@ -70,7 +81,13 @@ export function gateProps<P extends ButtonHTMLAttributes<HTMLButtonElement>>(
   }: { tip?: TipSpec; shown?: string; own?: Described } = {},
 ): P {
   const text = unavailableReason(reason);
-  if (text === undefined) return { ...props, ...tip(idle, own) };
+  if (text === undefined) {
+    return {
+      ...props,
+      ...tip(idle, own),
+      onKeyDown: oncePerPress(props.onKeyDown),
+    };
+  }
   const said = tipUnless(text, shown, own);
   if (typeof reason !== "string") {
     return { ...props, disabled: true, ...said };
