@@ -380,6 +380,11 @@ export function GroundedCopyTray({ copy, onPlayAt, onCopyText }: Props) {
                   <span className="fd-copy-tag">
                     {item.status === "accepted" ? "Accepted" : "Rejected"}
                   </span>
+                  {item.removed ? (
+                    <span className="fd-copy-tag fd-copy-tag--warn">
+                      Passage cut
+                    </span>
+                  ) : null}
                 </div>
                 <p className="fd-copy-text">{item.text}</p>
               </li>

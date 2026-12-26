@@ -11,6 +11,7 @@ from typing import Any
 from typing_extensions import TypedDict
 
 from podcast_mcp.clips.social import _clean_clip_title
+from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.timeline_render import timeline_duration_sec
 from podcast_mcp.export.transcript import TimelineUtterance, format_clock, timeline_utterances
 from podcast_mcp.feed.grounded_copy import (
@@ -22,13 +23,18 @@ from podcast_mcp.feed.grounded_copy import (
     GroundedCopyDocument,
     GroundingIssue,
     ProposalStatus,
-    ShowNoteBulletProposal,
+    StoredShowNote,
     check_bullet_grounding,
     check_clip_copy_grounding,
     clean_plain_copy,
     detect_link_callouts,
     extract_link_callout_bullets,
     make_proposal_id,
+)
+from podcast_mcp.feed.grounded_copy_places import (
+    bullets_where_they_play,
+    passage_audio,
+    with_new_notes,
 )
 from podcast_mcp.feed.grounded_copy_store import mutate_grounded_copy, read_grounded_copy
 from podcast_mcp.feed.notes import INTRO_KEY, NOTES_KEY
@@ -172,11 +178,12 @@ class GroundedCopyService:
         raw: Mapping[str, Any],
         utterances: Sequence[TimelineUtterance],
         *,
+        timeline: SessionTimeline,
         duration_sec: float,
         allowed_names: Sequence[str],
         author: str,
         now: str,
-    ) -> ShowNoteBulletProposal:
+    ) -> StoredShowNote:
         raw_kind = str(raw.get("kind", "bullet")).strip()
         if raw_kind not in ("bullet", "link_callout"):
             raise CodedValueError(
@@ -206,7 +213,7 @@ class GroundedCopyService:
         )
         at_rounded = round(at_sec, 2)
         prop_id = make_proposal_id("sn", kind, f"{at_rounded:.2f}", text.lower())
-        return ShowNoteBulletProposal(
+        return StoredShowNote(
             id=prop_id,
             kind=kind,
             at_sec=at_rounded,
@@ -218,6 +225,7 @@ class GroundedCopyService:
             grounded=len(issues) == 0,
             created_at=now,
             author=author,
+            passage=passage_audio(timeline, at_rounded),
         )
 
     def _validated_clip_copy(
@@ -287,8 +295,8 @@ class GroundedCopyService:
             self.ws.reload()
             doc = read_grounded_copy(self.ws.project.workspace_path())
             show_notes = [
-                b.model_dump(mode="json")
-                for b in doc.show_notes
+                b.wire()
+                for b in bullets_where_they_play(self.ws.project, doc.show_notes)
                 if status is None or b.status == status
             ]
             clip_copy = [
@@ -344,21 +352,27 @@ class GroundedCopyService:
             utterances = self._utterances()
             duration_sec = self._duration_sec(utterances)
             allowed_names = self._allowed_names()
+            timeline = SessionTimeline(self.ws.project, frozen=True)
             now = _now_iso()
 
-            def owned(item: ShowNoteBulletProposal | ClipCopyProposal) -> bool:
+            def owned(item: StoredShowNote | ClipCopyProposal) -> bool:
                 return author == "person" or item.author == author
 
-            def replaced(item: ShowNoteBulletProposal | ClipCopyProposal) -> bool:
+            def replaced(item: StoredShowNote | ClipCopyProposal) -> bool:
                 return replace_pending and item.status == "pending" and owned(item)
 
             existing_doc = read_grounded_copy(self.ws.project.workspace_path())
-            stored_note_times = [n.at_sec for n in existing_doc.show_notes if not replaced(n)]
+            stored_note_times = [
+                n.at_sec
+                for n in bullets_where_they_play(self.ws.project, existing_doc.show_notes)
+                if not replaced(n) and not n.removed
+            ]
 
             new_notes = [
                 self._validated_show_note(
                     raw,
                     utterances,
+                    timeline=timeline,
                     duration_sec=duration_sec,
                     allowed_names=allowed_names,
                     author=author,
@@ -375,6 +389,7 @@ class GroundedCopyService:
                     self._validated_show_note(
                         raw,
                         utterances,
+                        timeline=timeline,
                         duration_sec=duration_sec,
                         allowed_names=allowed_names,
                         author=author,
@@ -393,27 +408,19 @@ class GroundedCopyService:
                 for raw in clip_rows
             ]
 
-            saved_notes: list[ShowNoteBulletProposal] = []
+            saved_notes: list[StoredShowNote] = []
             saved_clips: list[ClipCopyProposal] = []
 
             def _apply(doc: GroundedCopyDocument) -> GroundedCopyDocument:
                 saved_notes.clear()
                 saved_clips.clear()
-                kept_notes = [n for n in doc.show_notes if not replaced(n)]
-                by_note_id = {n.id: n for n in kept_notes}
-                for note_item in new_notes:
-                    prior = by_note_id.get(note_item.id)
-                    if prior is not None and (prior.status != "pending" or not owned(prior)):
-                        # Never demote an already-accepted or already-rejected proposal back to pending.
-                        saved_notes.append(prior)
-                        continue
-                    if prior is not None:
-                        kept_notes = [note_item if n.id == note_item.id else n for n in kept_notes]
-                    else:
-                        kept_notes.append(note_item)
-                    by_note_id[note_item.id] = note_item
-                    saved_notes.append(note_item)
-                kept_notes.sort(key=lambda n: (n.at_sec, n.id))
+                kept_notes = [
+                    n
+                    for n in bullets_where_they_play(self.ws.project, doc.show_notes)
+                    if not replaced(n)
+                ]
+                kept_notes, notes = with_new_notes(kept_notes, new_notes, owned)
+                saved_notes.extend(notes)
 
                 kept_clips = [c for c in doc.clip_copy if not replaced(c)]
                 by_clip_id = {c.id: c for c in kept_clips}
@@ -434,7 +441,7 @@ class GroundedCopyService:
 
             mutate_grounded_copy(self.ws.project.workspace_path(), _apply)
             return {
-                "proposed_show_notes": [n.model_dump(mode="json") for n in saved_notes],
+                "proposed_show_notes": [n.wire() for n in saved_notes],
                 "proposed_clip_copy": [c.model_dump(mode="json") for c in saved_clips],
                 "ungrounded_count": sum(1 for n in saved_notes if not n.grounded)
                 + sum(1 for c in saved_clips if not c.grounded),
@@ -452,9 +459,11 @@ class GroundedCopyService:
             id_filter = set(ids) if ids else None
 
             def _recheck(doc: GroundedCopyDocument) -> GroundedCopyDocument:
-                next_notes: list[ShowNoteBulletProposal] = []
-                for note_item in doc.show_notes:
-                    if id_filter is not None and note_item.id not in id_filter:
+                next_notes: list[StoredShowNote] = []
+                for note_item in bullets_where_they_play(self.ws.project, doc.show_notes):
+                    if note_item.removed or (
+                        id_filter is not None and note_item.id not in id_filter
+                    ):
                         next_notes.append(note_item)
                         continue
                     issues = check_bullet_grounding(
@@ -521,7 +530,7 @@ class GroundedCopyService:
             notes = [n for n in updated.show_notes if id_filter is None or n.id in id_filter]
             clips = [c for c in updated.clip_copy if id_filter is None or c.id in id_filter]
             return {
-                "show_notes": [n.model_dump(mode="json") for n in notes],
+                "show_notes": [n.wire() for n in notes],
                 "clip_copy": [c.model_dump(mode="json") for c in clips],
                 "ungrounded_count": sum(1 for n in notes if not n.grounded)
                 + sum(1 for c in clips if not c.grounded),
@@ -529,7 +538,7 @@ class GroundedCopyService:
 
     def _decide_show_notes(
         self,
-        items: Sequence[ShowNoteBulletProposal],
+        items: Sequence[StoredShowNote],
         *,
         accept_set: set[str],
         reject_set: set[str],
@@ -538,18 +547,22 @@ class GroundedCopyService:
         allowed_names: Sequence[str],
         allow_ungrounded: bool,
         now: str,
-    ) -> tuple[list[ShowNoteBulletProposal], list[str], list[str]]:
-        next_notes: list[ShowNoteBulletProposal] = []
+    ) -> tuple[list[StoredShowNote], list[str], list[str]]:
+        next_notes: list[StoredShowNote] = []
         accepted: list[str] = []
         rejected: list[str] = []
         for item in items:
             if item.id in accept_set:
-                issues = check_bullet_grounding(
-                    item.text,
-                    item.at_sec,
-                    utterances,
-                    duration_sec=duration_sec,
-                    allowed_names=allowed_names,
+                issues = (
+                    item.grounding_issues
+                    if item.removed
+                    else check_bullet_grounding(
+                        item.text,
+                        item.at_sec,
+                        utterances,
+                        duration_sec=duration_sec,
+                        allowed_names=allowed_names,
+                    )
                 )
                 if issues and not allow_ungrounded:
                     raise CodedValueError(
@@ -710,7 +723,7 @@ class GroundedCopyService:
                         code="proposal_not_found",
                     )
                 next_notes, note_acc, note_rej = self._decide_show_notes(
-                    doc.show_notes,
+                    bullets_where_they_play(self.ws.project, doc.show_notes),
                     accept_set=accept_set,
                     reject_set=reject_set,
                     utterances=utterances,

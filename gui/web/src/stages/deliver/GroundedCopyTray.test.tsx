@@ -26,6 +26,7 @@ const SAMPLE_LIST: GroundedCopyList = {
       created_at: "2026-12-17T00:00:00Z",
       decided_at: null,
       author: "agent",
+      removed: false,
     },
     {
       id: "sn_link",
@@ -41,6 +42,7 @@ const SAMPLE_LIST: GroundedCopyList = {
       created_at: "2026-12-17T00:00:00Z",
       decided_at: null,
       author: "agent",
+      removed: false,
     },
     {
       id: "sn_bad",
@@ -67,6 +69,7 @@ const SAMPLE_LIST: GroundedCopyList = {
       created_at: "2026-12-17T00:00:00Z",
       decided_at: null,
       author: "agent",
+      removed: false,
     },
   ],
   clip_copy: [
@@ -359,6 +362,36 @@ describe("GroundedCopyTray", () => {
     expect(
       within(listing).queryByText("Links mentioned"),
     ).not.toBeInTheDocument();
+  });
+
+  it("leaves an accepted note out of FeedListing once its passage is cut, and says so in the tray", () => {
+    const note = SAMPLE_LIST.show_notes[0];
+    if (!note) throw new Error("no sample note");
+    const feed = serve(READY);
+    render(
+      <FeedSection
+        view={feed.view}
+        itemXml={feed.itemXml}
+        access="host"
+        onAction={vi.fn()}
+        onOpenSource={vi.fn()}
+        groundedCopy={makeCopy({
+          data: {
+            ...SAMPLE_LIST,
+            show_notes: [
+              { ...note, status: "accepted", removed: true },
+              { ...note, id: "sn_kept", text: "Kept.", status: "accepted" },
+            ],
+          },
+        })}
+      />,
+    );
+    const listing = screen.getByRole("article", {
+      name: "How it will look in a podcast app",
+    });
+    expect(within(listing).getByText("Kept.")).toBeInTheDocument();
+    expect(within(listing).queryByText(note.text)).not.toBeInTheDocument();
+    expect(screen.getAllByText("Passage cut")).toHaveLength(1);
   });
 
   it("excludes ambiguous duplicate clip_id proposals from Accept all grounded", async () => {

@@ -11,7 +11,7 @@ description: >-
 
 # Grounded show notes and clip copy
 
-Every proposed bullet links to a timeline timestamp and is checked against the audible timeline transcript. Proposals stay `pending` in `artifacts/deliver/grounded_copy.json` until the host accepts them, and accepted bullets feed the podcast listing (`feed_read(..., "notes_html")` / `feed_write`) without overwriting pinned `item.intro` or `item.notes`.
+Every proposed bullet links to a timeline timestamp and is checked against the audible timeline transcript. Proposals stay `pending` in `artifacts/deliver/grounded_copy.json` until the host accepts them, and accepted bullets feed the podcast listing (`feed_read(..., "notes_html")` / `feed_write`) without overwriting pinned `item.intro` or `item.notes`. A bullet's time follows its audio through later cuts, so read `at_sec` again after an edit; do not propose a moved bullet again.
 
 ## Tools
 
