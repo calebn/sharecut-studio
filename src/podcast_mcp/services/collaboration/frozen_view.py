@@ -157,7 +157,6 @@ class ShareFrozenState:
         self._paused = bool(row.get("paused"))
         self._lock = threading.Lock()
         self._cached_rev: Any = None
-        self._cached_row: Mapping[str, Any] = self._base_row
         self._cached_holder = _ProjectHolder(ws.project)
 
     def is_frozen(self) -> bool:
@@ -178,21 +177,48 @@ class ShareFrozenState:
         return self._paused
 
     def _is_pinned_frozen_now(self) -> bool:
-        from podcast_mcp.project.io import open_project
-        from podcast_mcp.util.project_state import file_revision
-
         try:
             with operation(self._workspace), self._lock:
-                rev = file_revision(self._project_path)
-                if rev != self._cached_rev:
-                    _, project = open_project(self._project_path)
-                    self._cached_rev = rev
-                    self._cached_row = self._base_row
-                    self._cached_holder = _ProjectHolder(project)
-                return frozen_snapshot_for(self._cached_row, self._cached_holder) is not None
+                return frozen_snapshot_for(self._base_row, self._current()) is not None
         except (CodedValueError, OSError, KeyError, ValueError, RuntimeError):
             # Damaged timeline or project read errors fail closed for frozen roles.
             return True
+
+    def _current(self) -> _ProjectHolder:
+        """The project as saved, read again when its file changed. Call under the lock."""
+        from podcast_mcp.project.io import open_project
+        from podcast_mcp.util.project_state import file_revision
+
+        rev = file_revision(self._project_path)
+        if rev != self._cached_rev:
+            _, project = open_project(self._project_path)
+            self._cached_rev = rev
+            self._cached_holder = _ProjectHolder(project)
+        return self._cached_holder
+
+    def shown_event(self, event: Mapping[str, Any]) -> Mapping[str, Any]:
+        """:func:`frozen_guest_event`, its comments at the seconds of the timeline shown here."""
+        out = frozen_guest_event(event)
+        snap = out.get("snapshot")
+        if not isinstance(snap, Mapping) or "comments" not in snap:
+            return out
+        try:
+            return {**out, "snapshot": {**snap, "comments": self._heard_comments()}}
+        except (CodedValueError, OSError, KeyError, ValueError, RuntimeError):
+            # The page learns on its own that the timeline it shows is gone.
+            log.debug("comments could not be placed in the frozen timeline", exc_info=True)
+            return out
+
+    def _heard_comments(self) -> list[dict[str, Any]]:
+        from podcast_mcp.services.collaboration.guest_scope import guest_comments_for_view
+        from podcast_mcp.services.collaboration.share_pause import snapshot_for_share
+
+        row = self._base_row if self._frozen_role else {**self._base_row, "paused": True}
+        with operation(self._workspace), self._lock:
+            holder = self._current()
+            snapshot = snapshot_for_share(row, holder)
+            view = None if snapshot is None else snapshot["view"]
+            return guest_comments_for_view(holder.project, view)
 
 
 def frozen_snapshot_for(row: Mapping[str, Any], ws: Any) -> TimelineSnapshot | None:

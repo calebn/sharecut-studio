@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
-from podcast_mcp.edits.comments import comments_for_view
+from podcast_mcp.edits.comment_versions import comments_in_version
+from podcast_mcp.edits.comments import get_comment, list_comments
 from podcast_mcp.edits.edit_reasons import GUEST_HOST_EDIT_REASON
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.actor import agent_slug_of
@@ -56,8 +57,48 @@ def unlink_hidden_edits(comments: Any, hidden: frozenset[str]) -> Any:
     ]
 
 
-def guest_comments_for_view(project: EpisodeProject) -> list[dict[str, Any]]:
-    return unlink_hidden_edits(comments_for_view(project), hidden_edit_ids(project))
+def heard_view(snapshot: Mapping[str, Any] | None) -> Mapping[str, Any] | None:
+    """The published ``ProjectView`` of a frozen or paused link's snapshot; None on a live link."""
+    return None if snapshot is None else snapshot["view"]
+
+
+def guest_comments_for_view(
+    project: EpisodeProject, heard: Mapping[str, Any] | None = None
+) -> list[dict[str, Any]]:
+    """The live comments, at the seconds of the *heard* view where the guest's link plays one."""
+    comments = list_comments(project)
+    if heard is not None:
+        comments = comments_in_version(project, comments, heard)
+    return unlink_hidden_edits([c.model_dump() for c in comments], hidden_edit_ids(project))
+
+
+def without_removed_tracks(
+    project: EpisodeProject, track_ids: Sequence[str], heard: Mapping[str, Any]
+) -> list[str]:
+    """*track_ids* but the ones that only the *heard* view still has."""
+    shown = {track["id"] for track in heard["tracks"]}
+    return [tid for tid in track_ids if tid not in shown or project.track_by_id(tid)]
+
+
+def posted_comment(
+    project: EpisodeProject, posted: Mapping[str, Any], heard: Mapping[str, Any] | None
+) -> Mapping[str, Any]:
+    """A comment a guest just *posted*, at the seconds of the view they hear."""
+    if heard is None:
+        return posted
+    [placed] = comments_in_version(project, [get_comment(project, posted["id"])], heard)
+    return placed.model_dump()
+
+
+def posted_reply(
+    project: EpisodeProject, posted: Mapping[str, Any], heard: Mapping[str, Any] | None
+) -> Mapping[str, Any]:
+    """A reply a guest just *posted*, its typed times at the seconds of the view they hear."""
+    if heard is None:
+        return posted
+    [placed] = comments_in_version(project, [get_comment(project, posted["comment_id"])], heard)
+    mentions = [m for m in placed.time_mentions if m.reply_id == posted["reply"]["id"]]
+    return {**posted, "time_mentions": [mention.model_dump() for mention in mentions]}
 
 
 def unlink_hidden_edits_in_snapshot(snapshot: Mapping[str, Any], hidden: frozenset[str]) -> Any:

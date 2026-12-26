@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import builtins
+from collections.abc import Mapping
+from typing import Any, NamedTuple
 
 from podcast_mcp.edits.comment_anchors import resolve_comment_from_anchors
+from podcast_mcp.edits.comment_versions import anchor_reply_to_version, anchor_to_version
 from podcast_mcp.edits.comments import (
     add_action_item,
     add_comment,
@@ -25,6 +28,15 @@ from podcast_mcp.services.document.comment_results import (
     CommentReplyResult,
 )
 from podcast_mcp.util.coded_error import CodedKeyError
+
+
+class GuestPost(NamedTuple):
+    """What a share link's post adds to a comment or reply."""
+
+    receipt: bool = False
+    """Remember the id, so that a repeat after a deletion is refused."""
+    heard: Mapping[str, Any] | None = None
+    """The published ``ProjectView`` the guest hears, when their link does not play the live edit."""
 
 
 class CommentService:
@@ -63,8 +75,10 @@ class CommentService:
         timeline_spans: builtins.list[RangeInterval] | None = None,
         comment_id: str | None = None,
         review_version_id: str | None = None,
-        record_guest_receipt: bool = False,
+        guest: GuestPost | None = None,
     ) -> TimelineComment:
+        receipt, heard = guest or GuestPost()
+
         def mutate(p: EpisodeProject) -> TimelineComment:
             comment = add_comment(
                 p,
@@ -79,7 +93,9 @@ class CommentService:
                 comment_id=comment_id,
                 review_version_id=review_version_id,
             )
-            if record_guest_receipt:
+            if heard is not None:
+                comment = anchor_to_version(p, comment, heard)
+            if receipt:
                 p.document_sync.guest_post_receipts[f"comment:{comment.id}"] = True
             return comment
 
@@ -170,11 +186,15 @@ class CommentService:
         body: str,
         author: str,
         reply_id: str | None = None,
-        record_guest_receipt: bool = False,
+        guest: GuestPost | None = None,
     ) -> CommentReplyResult:
+        receipt, heard = guest or GuestPost()
+
         def mutate(p: EpisodeProject) -> CommentReplyResult:
             reply = add_reply(p, comment_id, body=body, author=author, reply_id=reply_id)
-            if record_guest_receipt:
+            if heard is not None:
+                anchor_reply_to_version(p, get_comment(p, comment_id), reply, heard)
+            if receipt:
                 p.document_sync.guest_post_receipts[f"reply:{reply.id}"] = True
             resolved = resolve_comment_from_anchors(p, get_comment(p, comment_id))
             return CommentReplyResult(

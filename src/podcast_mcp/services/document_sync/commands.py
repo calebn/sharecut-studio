@@ -17,6 +17,7 @@ from podcast_mcp.services.document_sync.results import (
 from podcast_mcp.services.session_sync import ClientRole
 
 if TYPE_CHECKING:
+    from podcast_mcp.services.document import GuestPost
     from podcast_mcp.services.document_sync.expected_file import FileStampWire
 
 
@@ -53,7 +54,7 @@ class TrustedCommandContext:
     comment_id: str | None = None
     reply_id: str | None = None
     review_version_id: str | None = None
-    record_guest_receipt: bool = False
+    guest_post: GuestPost | None = None
     allow_unguarded_history_move: bool = False
     share_checked_comment: bool = False
 

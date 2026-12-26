@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
+from itertools import pairwise
 
 from podcast_mcp.edits.comment_anchor_points import (
     anchor_interval_to_sources,
@@ -21,7 +22,7 @@ from podcast_mcp.util.intervals import merge_intervals
 
 __all__ = [
     "anchor_interval_to_sources",
-    "comment_back_home",
+    "comments_back_home",
     "comments_with_resolved_anchors",
     "current_project_revision",
     "reanchor_comments_for_replace",
@@ -34,6 +35,16 @@ __all__ = [
 _EPS = 1e-6
 _MERGE_EPS = 1e-6
 _HOME_EPS = 2e-3
+_MAX_SPANS = 1000
+"""What a comment stores at most (``TimelineComment.timeline_spans``)."""
+
+
+def _fewer_spans(spans: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """*spans*, its shortest gaps closed when there are more than a comment can hold."""
+    if len(spans) <= _MAX_SPANS:
+        return spans
+    gaps = sorted(b[0] - a[1] for a, b in pairwise(spans))
+    return merge_intervals(spans, gap=gaps[len(spans) - _MAX_SPANS - 1])
 
 
 def resolve_comment_from_anchors(
@@ -46,7 +57,7 @@ def resolve_comment_from_anchors(
     if not comment.source_anchors and not comment.time_mentions:
         return comment
 
-    tl = timeline or SessionTimeline(project)
+    tl = timeline or SessionTimeline(project, frozen=True)
     mention_patch: dict[str, object] = {}
     if comment.time_mentions:
         resolved_mentions = resolve_comment_time_mentions(
@@ -80,7 +91,7 @@ def resolve_comment_from_anchors(
         )
 
     if span_hits:
-        merged = merge_intervals(span_hits, gap=_MERGE_EPS)
+        merged = _fewer_spans(merge_intervals(span_hits, gap=_MERGE_EPS))
         merged_clean = [(round(s, 6), round(e, 6)) for s, e in merged]
         new_start = merged_clean[0][0]
         new_end = merged_clean[-1][1]
@@ -120,19 +131,32 @@ def resolve_comment_from_anchors(
     )
 
 
-def comment_back_home(
-    project: EpisodeProject, comment: TimelineComment, start: float, end: float | None
+def comments_back_home(
+    project: EpisodeProject, homes: Sequence[tuple[int, float, float | None]]
+) -> None:
+    """Put comments, by index, back at the start and end a cut took them from."""
+    timeline = SessionTimeline(project, frozen=True)
+    comments = project.review.comments
+    for i, start, end in homes:
+        comments[i] = _comment_back_home(project, comments[i], start, end, timeline)
+
+
+def _comment_back_home(
+    project: EpisodeProject,
+    comment: TimelineComment,
+    start: float,
+    end: float | None,
+    timeline: SessionTimeline,
 ) -> TimelineComment:
     """A comment whose own place a cut took whole, back at ``start`` to ``end``.
 
     Meanwhile it was pinned at the seam, or it followed another play of its audio, and so did the
     times typed in it. It stays as it is if someone changed its times.
     """
-    tl = SessionTimeline(project)
 
     def mention_home(mention: CommentTimeMention) -> CommentTimeMention:
         sec = mention.timeline_sec + start - comment.timeline_start
-        hit = resolve_point_anchors(tl, mention.source_anchors, sec)
+        hit = resolve_point_anchors(timeline, mention.source_anchors, sec)
         if hit is None or abs(hit - sec) > _HOME_EPS:
             return mention
         return mention.model_copy(update={"timeline_sec": hit})
@@ -147,7 +171,7 @@ def comment_back_home(
                 "time_mentions": [mention_home(m) for m in comment.time_mentions],
             }
         ),
-        timeline=tl,
+        timeline=timeline,
     )
     back = (
         abs(home.timeline_start - start) <= _HOME_EPS
