@@ -1,7 +1,7 @@
 import type {
   AutoReframeResponse,
+  CaptionFileResponse,
   CropReframeAspect,
-  RenderedCaptionsResponse,
   VideoCameraResponse,
   VideoCamerasSnapshot,
   WireReframeAspect,
@@ -20,8 +20,8 @@ import {
 } from "./localEdits";
 
 /** A caption file, and the edit that the show was at when it was made. */
-export type MadeCaptions = {
-  readonly file: RenderedCaptionsResponse;
+export type MadeCaptionFile = {
+  readonly file: CaptionFileResponse;
   readonly editHead: string | undefined;
 };
 
@@ -30,7 +30,7 @@ export type ReframeSnapshot = {
   readonly visible: boolean;
   readonly cameras: readonly VideoCameraResponse[];
   readonly autoResult: AutoReframeResponse | null;
-  readonly madeCaptions: MadeCaptions | null;
+  readonly madeCaptionFile: MadeCaptionFile | null;
 };
 
 export function buildCameraLoadSnapshot(
@@ -44,7 +44,7 @@ export function buildCameraLoadSnapshot(
     visible: camResp.visible && camResp.cameras.length > 0,
     cameras: camResp.visible ? camResp.cameras : [],
     autoResult: same ? prev.autoResult : null,
-    madeCaptions: same ? prev.madeCaptions : null,
+    madeCaptionFile: same ? prev.madeCaptionFile : null,
   };
 }
 

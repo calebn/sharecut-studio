@@ -27,7 +27,6 @@ from podcast_mcp.engines.video_captions import (
     CaptionWord,
     KeepClear,
     build_caption_cues,
-    captions_digest,
     default_caption_style,
     raised_margins,
     render_ass,
@@ -126,16 +125,8 @@ class AutoFraming:
 class RenderedCaptionsResult:
     fmt: CaptionFormat
     aspect: AspectRatio
-    width: int
-    height: int
-    highlight_active_word: bool
     cue_count: int
-    word_count: int
-    captions_digest: str
     text: str
-
-    def to_dict(self) -> Mapping[str, Any]:
-        return asdict(self)
 
 
 def _refuse(message: str, code: str = _INVALID) -> CodedValueError:
@@ -489,15 +480,4 @@ def render_project_captions(
         text = render_srt(cues)
     else:
         text = render_vtt(cues)
-    digest = captions_digest(cues, style, fmt=fmt)
-    return RenderedCaptionsResult(
-        fmt=fmt,
-        aspect=style.aspect,
-        width=style.play_res_x,
-        height=style.play_res_y,
-        highlight_active_word=highlight_active_word,
-        cue_count=len(cues),
-        word_count=len(words),
-        captions_digest=digest,
-        text=text,
-    )
+    return RenderedCaptionsResult(fmt=fmt, aspect=style.aspect, cue_count=len(cues), text=text)

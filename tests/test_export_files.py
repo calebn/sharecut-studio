@@ -25,7 +25,7 @@ from fastapi.testclient import TestClient
 from tests.polling import wait_for
 
 from podcast_mcp.export.chapters import render_chapters_json
-from podcast_mcp.export.names import MAX_EXPORT_STEM_BYTES, sanitize_export_stem
+from podcast_mcp.export.names import MAX_EXPORT_STEM_BYTES, caption_file_name, sanitize_export_stem
 from podcast_mcp.gui.host_reveal import reveal_in_file_manager
 from podcast_mcp.gui.routes import export_files as export_files_routes
 from podcast_mcp.gui.routes import export_ticket, review_editor
@@ -328,6 +328,34 @@ def test_a_video_export_stays_with_the_host_and_out_of_the_archive(ws, folder) -
     plan = plan_archive(host.listed(), stem="x")
     assert plan is not None
     assert "episode.mp4" not in {member.name for member in plan.members}
+
+
+@pytest.mark.parametrize(
+    ("fmt", "aspect", "shape"),
+    [("srt", "16:9", ""), ("vtt", "9:16", ", 9:16"), ("ass", "1:1", ", 1:1")],
+)
+def test_the_host_reveals_a_caption_file_that_the_archive_leaves_out(
+    ws, folder, local, monkeypatch, fmt, aspect, shape
+) -> None:
+    name = caption_file_name(ws.project.name, fmt, aspect)
+    (folder / name).write_text("Hello", encoding="utf-8")
+    (folder / f"other captions.{fmt}").write_text("not made by an export", encoding="utf-8")
+    host = ExportFilesService(ws, host_files=True)
+
+    rows = [(row.id, row.label) for row in host.list() if row.kind == "video"]
+    assert rows == [(name, f"Captions, {fmt.upper()}{shape}")]
+    plan = plan_archive(host.listed(), stem="x")
+    assert plan is not None
+    assert name not in {member.name for member in plan.members}
+
+    shown: list[Path] = []
+    monkeypatch.setattr(
+        "podcast_mcp.gui.routes.export_files.reveal_in_file_manager",
+        lambda path: shown.append(path) or True,
+    )
+    asked = {"path": str(ws.path), "id": name}
+    assert local.post("/api/export/files/reveal", json=asked).status_code == 200
+    assert shown == [(folder / name).resolve()]
 
 
 @pytest.mark.parametrize(
@@ -843,6 +871,19 @@ def test_an_editor_lists_and_downloads_without_the_render_opt_in(world, monkeypa
     assert (file.status_code, file.content) == (206, MP3[:10])
     assert file.headers["content-disposition"].startswith("attachment;")
     assert (clip.status_code, clip.content) == (200, WAV[:512])
+
+
+@pytest.mark.parametrize("fmt", ["srt", "vtt", "ass"])
+def test_a_guest_neither_sees_nor_fetches_the_video_caption_file(world, fmt) -> None:
+    base = GUEST.format(token=world.tokens["editor"])
+    name = caption_file_name(world.ws.project.name, fmt)
+    (world.ws.project.export_dir() / name).write_text("Hello", encoding="utf-8")
+    assert name in {row.id for row in ExportFilesService(world.ws, host_files=True).list()}
+
+    listed = world.client.get(base)
+    assert listed.status_code == 200 and name not in _ids(listed.json()["files"])
+    for refused in (world.client.get(f"{base}/{name}"), world.client.head(f"{base}/{name}")):
+        assert (refused.status_code, refused.headers[CODE]) == (404, "export_file_gone")
 
 
 @pytest.mark.parametrize("container", [".", "clips", "variants"])

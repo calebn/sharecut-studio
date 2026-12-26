@@ -41,9 +41,9 @@ from podcast_mcp.services.media import (
     check_video_export_readiness,
     draw_caption_picture,
     program_caption_timing,
-    render_project_captions,
     video_render,
 )
+from podcast_mcp.services.media.video_reframe import render_project_captions
 from podcast_mcp.util import process
 from podcast_mcp.util.coded_error import CodedValueError
 
@@ -82,11 +82,7 @@ def test_captions_off_shows_none(project_path: Path) -> None:
 def test_the_cues_match_the_script_an_export_burns_in(project_path: Path) -> None:
     _with_captions(project_path)
     body = _client(project_path).get(CUES, params={"aspect": "9:16"}).json()
-    ass = (
-        _client(project_path)
-        .post("/api/video/captions/render", json={"fmt": "ass", "aspect": "9:16"})
-        .json()["text"]
-    )
+    ass = render_project_captions(ProjectWorkspace.open(project_path), aspect="9:16").text
     shown = [line.split(",", 9) for line in ass.splitlines() if line.startswith("Dialogue:")]
     assert [
         (cue["start_sec"], cue["end_sec"], "\\N".join(cue["lines"])) for cue in body["cues"]

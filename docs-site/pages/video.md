@@ -17,7 +17,7 @@ Video is off by default. Start Studio with `PODCAST_VIDEO=1`, open an episode th
 3. **Let the show pick its cameras.** Transcribe the episode first, because the switches follow who is talking. With two synced cameras or more, press **Direct the show** above the Edit timeline. Press **Review switches** to go through them one by one: 1 to 9 picks another camera, W the one that shows everyone and G a grid. To switch less or more often, press **Calm** or **Quick** in the Video studio's **Program** tab. That cuts the show again and keeps the shots you picked or reviewed.
 4. **Edit the words as usual.** The picture follows every cut and move, so there is nothing to line up again. On a computer it plays above the Script in Edit. Shift+V hides it, and in a browser you can open it in a window of its own, for a second screen.
 5. **Frame the shots.** In **Reframe**, pick the shape first, like 16:9 for the show or 9:16 for upright clips, because each shape has its own crop. Drag the crop frame to frame that one shot, and use **Zoom in** if the frame can't move. To frame every shot from that camera at once, press **Whole camera** first. **Auto-frame** finds the face for you. Every change is saved as you make it.
-6. **Turn captions on.** In the same tab, turn **Captions on** and pick their style. **Make caption file** gives you the captions as a file of their own.
+6. **Turn captions on.** In the same tab, turn **Captions on** and pick their style. **Make caption file** puts the captions in the show's export folder as a file of their own, one for each shape, and **Download** or **Show in folder** gets you to it.
 7. **Add pictures, b-roll and name titles.** Use **Overlays**, then drag them on the Edit timeline to move or trim them.
 8. **Export.** In **Export**, fix what is listed under **To export, fix this**, then press **Export video**. When it is done, **Download** or **Show in folder** gets you to the file. Clips and files for DaVinci Resolve or Final Cut Pro are in the same tab. The next export in the same format makes only what you changed.
 
@@ -84,7 +84,7 @@ All `/api/video/*` routes are host-scoped (not mounted on `/api/review/{token}/â
 | Method | Route | Gate | Purpose |
 |---|---|---|---|
 | `POST` | `/api/video/cameras/{camera_id}/auto-reframe` | `host_gate` | Compute automated framing (`FrameBox`) from face detection (`video_face_yunet`) and write nothing |
-| `POST` | `/api/video/captions/render` | `host_gate` | Render burned/ASS caption output for video |
+| `POST` | `/api/video/captions/file` | `host_gate` | Write the captions to the export folder as SRT, VTT or ASS |
 | `GET` | `/api/video/captions/cues` | `host_gate` | List when an export of the show has which captions |
 | `POST` | `/api/video/captions/picture` | `host_gate` | Draw one caption as a see-through PNG, as an export burns it in |
 

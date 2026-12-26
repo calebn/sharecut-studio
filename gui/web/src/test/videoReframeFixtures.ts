@@ -1,7 +1,7 @@
 import { useDawStore } from "../state/dawStore";
 import type {
   AutoReframeResponse,
-  RenderedCaptionsResponse,
+  CaptionFileResponse,
 } from "../types/api.generated";
 import type {
   SetCameraFramingPayload,
@@ -53,19 +53,14 @@ export function autoReframeResult(
   };
 }
 
-export function renderedCaptions(
-  overrides: Partial<RenderedCaptionsResponse> = {},
-): RenderedCaptionsResponse {
+export function captionFile(
+  overrides: Partial<CaptionFileResponse> = {},
+): CaptionFileResponse {
   return {
     fmt: "ass",
     aspect: "9:16",
-    width: 1080,
-    height: 1920,
-    highlight_active_word: false,
+    output_relpath: "export/Tea captions 9x16.ass",
     cue_count: 14,
-    word_count: 68,
-    captions_digest: "deadbeef1234",
-    text: "[Script Info]\nTitle: ShareCut Captions\n",
     ...overrides,
   };
 }

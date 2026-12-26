@@ -480,7 +480,7 @@ export function useVideoReframe(
     projectPath,
     aspect,
     program,
-    madeCaptions: scoped?.madeCaptions ?? null,
+    madeCaptionFile: scoped?.madeCaptionFile ?? null,
     runAction,
     clearErrors,
     reportSaveError,

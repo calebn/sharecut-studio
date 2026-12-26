@@ -280,6 +280,7 @@ if TYPE_CHECKING:
         TranscriptGateMovedError,
         TranscriptRefineService,
     )
+    from podcast_mcp.services.media.video_caption_file import CaptionFileResult, export_caption_file
     from podcast_mcp.services.media.video_caption_pictures import (
         ProgramCaptionCue,
         draw_caption_picture,
@@ -370,7 +371,6 @@ if TYPE_CHECKING:
         FaceLandmarks,
         Point2D,
         ReframeConfig,
-        RenderedCaptionsResult,
         SampledFrameDetections,
         apply_camera_framing,
         apply_captions,
@@ -379,7 +379,6 @@ if TYPE_CHECKING:
         apply_outputs,
         auto_reframe_camera,
         find_auto_framing,
-        render_project_captions,
     )
     from podcast_mcp.services.media.video_render import (
         SocialClipRenderOptions,
@@ -444,6 +443,7 @@ __all__ = [
     "CameraToImport",
     "CameraVideoSource",
     "CamerasImportResult",
+    "CaptionFileResult",
     "CollectResult",
     "CorsStatus",
     "DownloadBusy",
@@ -497,7 +497,6 @@ __all__ = [
     "ReframeConfig",
     "ReleaseResult",
     "ReleaseStep",
-    "RenderedCaptionsResult",
     "RestoreResult",
     "RestoreUnderLockError",
     "SampledFrameDetections",
@@ -612,6 +611,7 @@ __all__ = [
     "ensure_track_proxy",
     "export_aaf_session",
     "export_audition_session",
+    "export_caption_file",
     "export_daw_archive",
     "export_reaper_session",
     "export_video_handoff",
@@ -687,7 +687,6 @@ __all__ = [
     "relink_camera_media",
     "remove_camera",
     "remove_profile",
-    "render_project_captions",
     "render_project_social_clip",
     "render_project_video",
     "render_range_audio",

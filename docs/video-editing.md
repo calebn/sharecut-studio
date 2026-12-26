@@ -832,9 +832,17 @@ and 0 move, zoom and reset the crop. It is saved like a drag once they rest for 
 tab, camera, shot or aspect changes. Undo waits for that save too. Each save is spoken once,
 with the crop, and an auto-frame's with what it found. The caption switch, style and lines are
 one command and one undo step per press (`hooks/useReframeCaptions.ts`). **Make caption file**
-offers the file as a download; the desktop window can't save downloads, so it copies the text.
-The offer goes with the next edit or Undo, here or in another window, since the file may no longer
-match the show.
+writes the captions of the finished show to the export folder as `<Episode> captions.srt` (or `.vtt`,
+`.ass`), atomically and over the one made before (`export_caption_file` in
+`services/media/video_caption_file.py`), and offers it like a finished video (see **Getting to the
+file**). Another shape breaks its lines elsewhere, so it has a file of its own,
+`<Episode> captions 9x16.srt`. Where a Part exported by an earlier version, or before the episode was
+renamed, has the file of that name, the captions go to `<Episode> captions (2).srt`
+(`caption_file_names` in `export/part_record.py`). A file that can't be written is refused in words
+(`disk_full` or `caption_file_write_failed`), and the one from before stays. Only an ASS file can
+mark the word being said, so the switch is off for the other formats. The offer goes with the next edit or Undo, here or in another window, since the file may no
+longer match the show; the file stays. Without words nothing is written, and the tab says so
+(`no_caption_words`). `podcast video captions --file srt` writes the same file.
 Auto-frame needs the face finder (`video-faces`, 0.2 MB,
 [setup.md](setup.md)). Without it the route answers `model_needed`, and the tab and the phone
 show the row with **Get** and frame by themselves once it is there (`panels/FaceModelNeed.tsx`).
@@ -1066,7 +1074,7 @@ Video follows the `models/` → `engines/` → `services/` → adapters (`cli/`,
 | Models | `src/podcast_mcp/models/video.py` | `FrameBox`, `VideoStreamInfo`, `RemoteCopy`, `MediaStorage`, `SyncStep`, `CameraSync`, `CameraMedia`, `Camera`, `Shot`, `Overlay`, `Director`, `CaptionSettings`, `ProgramOutput`, `Program` |
 | Feature gate | `src/podcast_mcp/settings.py`, `src/podcast_mcp/util/video_gate.py` | `PODCAST_VIDEO` env flag via `video_enabled()` |
 | Engines | `src/podcast_mcp/engines/camera_frame.py`, `media_seek.py`, `video_*.py`, `engines/ffmpeg/video_args.py`, `video_composite_args.py`, `_video_args_common.py` | Frame geometry (`HoleSpan`), `MediaSeek`, proxy/sprite planning, Yunet face detection (`video_face_yunet`), director, captions, overlays, OpenH264 & encoder-tier probing, non-GPL FFmpeg args |
-| Services (media) | `src/podcast_mcp/services/media/video_render.py`, `_video_render_chunks.py`, `_video_render_fallback.py`, `_video_render_sources.py`, `_video_render_overlays.py`, `_video_render_captions.py`, `video_ingest.py`, `camera_sync.py`, `camera_sound_sync.py`, `video_proxies.py`, `video_prepare.py`, `video_program.py`, `video_reframe.py`, `video_overlays.py`, `video_export.py`, `video_segment_landing.py`, `video_review_picture.py`, `review_picture_plan.py` | Chunked render (`RenderTarget`), mid-export encoder tier fallback, proxy/still cache, background preview preparation, ingest/sync/relink, program/director, segment landing, export handoff/social-clip, review picture |
+| Services (media) | `src/podcast_mcp/services/media/video_render.py`, `_video_render_chunks.py`, `_video_render_fallback.py`, `_video_render_sources.py`, `_video_render_overlays.py`, `_video_render_captions.py`, `video_ingest.py`, `camera_sync.py`, `camera_sound_sync.py`, `video_proxies.py`, `video_prepare.py`, `video_program.py`, `video_reframe.py`, `video_caption_file.py`, `video_overlays.py`, `video_export.py`, `video_segment_landing.py`, `video_review_picture.py`, `review_picture_plan.py` | Chunked render (`RenderTarget`), mid-export encoder tier fallback, proxy/still cache, background preview preparation, ingest/sync/relink, program/director, segment landing, export handoff/social-clip, review picture |
 | Services (sync / record) | `services/document/video_probe.py`, `services/document_sync/payloads_video.py`, `handlers/video.py`, `registry_video.py`, `services/record/video_upload_caps.py` | Typed `SetProgramMode` / `SetDirectorParams` / `PinShot` / `UnpinShots` / `SetShotAngle` / `MarkShotsReviewed`, `AddOverlay` / `MoveOverlay` / `TrimOverlay` / `UpdateOverlay` / `RemoveOverlay` and `SetShotFraming` / `SetCameraFraming` / `SetCaptions` / `SetOutputs` commands and record upload caps |
 | Adapters | `src/podcast_mcp/cli/video*.py`, `src/podcast_mcp/mcp/tools/video*.py`, `src/podcast_mcp/gui/routes/video_*.py` | `podcast video` CLI, `video_cameras_tool` / `camera_frame_tool` / `video_program_tool` / `video_overlay_tool` / `video_picture_tool` / `export_video_tool` MCP tools, `/api/video/*` FastAPI routers |
 | Web UI | `gui/web/src/panels/`, `gui/web/src/video/`, `gui/web/src/hooks/useVideoWorkspace.ts`, `gui/web/src/record/keeper/videoCapabilities.ts` | Studio workspace, audio-clock sync, Phone Edit controls, Record room live video, Guest Review with Picture |
@@ -1401,10 +1409,12 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   the pieces already rendered in the cache, so the next export picks up from there. The
   panel follows the job with `runVideoExport.ts` and shows it in a `JobProgressRow`.
 - **Getting to the file:** `GET /api/export/files` lists the `.mp4`, `.otio` and `.fcpxml` files in
-  `export/` and the `.mp4` files in `export/clips/` as kind `video`, for the host only and never in
-  the archive of all files. The Export panel and the message after an export show one in its folder
-  in the desktop app and download it in a browser (`video/exportedVideo.ts`), through the same
-  routes and checks as Deliver's files.
+  `export/`, the Reframe tab's caption files ("Captions, SRT", or "Captions, SRT, 9:16") and the `.mp4` files in
+  `export/clips/` as kind `video`, for the host only and never in
+  the archive of all files. The Export panel, the message after an export and the Reframe tab show
+  one in its folder in the desktop app and download it in a browser (`video/exportedVideo.ts`),
+  through the same routes and checks as Deliver's files. Deliver leaves the kind out of its own
+  list, which has the episode's exports.
 - **Piece cache (#6038):** rendered pieces stay in `cache/video_chunks`, so an export after
   an edit renders only what changed. After each export of the whole program,
   `_video_piece_cache.py` drops the pieces unused for longest until the folder fits the
@@ -1518,7 +1528,7 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
 | `POST` | `/api/video/cameras/{camera_id}/remove` | `host_gate` | `video_ingest:video_camera_remove` |
 | `POST` | `/api/video/cameras/{camera_id}/relink` | `host_gate` | `video_ingest:video_camera_relink` |
 | `POST` | `/api/video/cameras/{camera_id}/auto-reframe` | `host_gate` | `video_reframe:video_camera_auto_reframe` |
-| `POST` | `/api/video/captions/render` | `host_gate` | `video_reframe:video_captions_render` |
+| `POST` | `/api/video/captions/file` | `host_gate` | `video_reframe:video_captions_file` |
 | `GET` | `/api/video/captions/cues` | `host_gate` | `video_reframe:video_captions_cues` |
 | `POST` | `/api/video/captions/picture` | `host_gate` | `video_reframe:video_captions_picture` |
 | `GET` | `/api/video/export/readiness` | `host_gate` | `video_export:video_export_readiness_get` |

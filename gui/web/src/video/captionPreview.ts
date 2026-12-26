@@ -16,6 +16,9 @@ export type CaptionRenderOptions = {
   readonly highlightActiveWord: boolean;
 };
 
+/** SRT and VTT files hold plain lines, with no way to mark a word. */
+export const canMarkWord = (fmt: CaptionFormat): boolean => fmt === "ass";
+
 export type CaptionsDraft = CaptionSettingsDraft & CaptionRenderOptions;
 
 const DEFAULT_CAPTIONS: CaptionSettingsDraft = {

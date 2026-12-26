@@ -29,7 +29,6 @@ export const TOAST_COPY = {
   "approval.failed": (detail: string) => `Couldn't update approval. ${detail}`,
   "approval.hostCleared": "Cleared live approval.",
   "approval.reapproved": "Re-approved the updated cut.",
-  "captions.copied": "Captions copied. Paste them into a text file.",
   "captions.lines": (lines: number) =>
     `Captions take up to ${lines} ${plural(lines, "line")}`,
   "captions.queued": "Caption change queued. Reconnect to send it.",

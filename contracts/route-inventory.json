@@ -1704,15 +1704,15 @@
     },
     {
       "gate": "host",
-      "handler": "podcast_mcp.gui.routes.video_reframe:video_captions_picture",
+      "handler": "podcast_mcp.gui.routes.video_reframe:video_captions_file",
       "method": "POST",
-      "path": "/api/video/captions/picture"
+      "path": "/api/video/captions/file"
     },
     {
       "gate": "host",
-      "handler": "podcast_mcp.gui.routes.video_reframe:video_captions_render",
+      "handler": "podcast_mcp.gui.routes.video_reframe:video_captions_picture",
       "method": "POST",
-      "path": "/api/video/captions/render"
+      "path": "/api/video/captions/picture"
     },
     {
       "gate": "host",

@@ -4,7 +4,7 @@ import {
   autoReframeCamera,
   fetchCameraTimelines,
   fetchVideoCameras,
-  renderVideoCaptions,
+  makeCaptionFile,
   submitDocumentCommand,
   undoHistory,
   type VideoCamerasSnapshot,
@@ -23,11 +23,11 @@ import {
 } from "../test/videoMonitorFixtures";
 import {
   autoReframeResult,
+  captionFile,
   FACE_MODEL,
   faceModelMissing,
   moveProgram,
   pictureHost,
-  renderedCaptions,
   showEpisode,
   shownProgram,
 } from "../test/videoReframeFixtures";
@@ -43,7 +43,7 @@ vi.mock("../api", async (importOriginal) => {
     fetchVideoCameras: vi.fn(),
     fetchCameraTimelines: vi.fn(async () => ({ cameras: {}, picture: [] })),
     autoReframeCamera: vi.fn(),
-    renderVideoCaptions: vi.fn(),
+    makeCaptionFile: vi.fn(),
     submitDocumentCommand: vi.fn(),
     undoHistory: vi.fn(),
   };
@@ -766,9 +766,7 @@ describe("useVideoReframe", () => {
     showEpisode(PATH, {
       captions: { enabled: false, style_id: "bold_gold", max_lines: 8 },
     });
-    vi.mocked(renderVideoCaptions).mockResolvedValue(
-      renderedCaptions({ fmt: "srt" }),
-    );
+    vi.mocked(makeCaptionFile).mockResolvedValue(captionFile({ fmt: "srt" }));
     const result = await openPanel();
     expect(result.current.captions).toEqual({
       enabled: false,
@@ -824,21 +822,26 @@ describe("useVideoReframe", () => {
       styleId: "bold",
       maxLines: 4,
       fmt: "srt",
-      highlightActiveWord: true,
+      highlightActiveWord: false,
     });
 
     await act(() => result.current.makeCaptionFile());
-    expect(renderVideoCaptions).toHaveBeenCalledWith(
-      expect.objectContaining({ fmt: "srt", highlightActiveWord: true }),
+    expect(makeCaptionFile).toHaveBeenCalledWith(
+      expect.objectContaining({ fmt: "srt", highlightActiveWord: false }),
     );
     expect(result.current.captionFile?.fmt).toBe("srt");
+    // The choice is back with the format that can hold it.
+    act(() => result.current.setCaptionsFormat("ass"));
+    expect(result.current.captions.highlightActiveWord).toBe(true);
+    act(() => result.current.setCaptionsFormat("srt"));
+    await act(() => result.current.makeCaptionFile());
     await act(async () => result.current.stepCaptionsMaxLines(-1));
     expect(result.current.captionFile).toBeNull();
   });
 
   it("offers a caption file only while the show is as it was when the file was made", async () => {
     const result = await openPanel();
-    vi.mocked(renderVideoCaptions).mockResolvedValue(renderedCaptions());
+    vi.mocked(makeCaptionFile).mockResolvedValue(captionFile());
     await act(async () => result.current.stepCaptionsMaxLines(1));
     await act(() => result.current.makeCaptionFile());
     expect(result.current.captionFile).not.toBeNull();
@@ -852,8 +855,8 @@ describe("useVideoReframe", () => {
     });
     expect(result.current.captionFile).toBeNull();
 
-    const file = deferred<ReturnType<typeof renderedCaptions>>();
-    vi.mocked(renderVideoCaptions).mockReturnValueOnce(file.promise);
+    const file = deferred<ReturnType<typeof captionFile>>();
+    vi.mocked(makeCaptionFile).mockReturnValueOnce(file.promise);
     let made!: Promise<void>;
     await act(async () => {
       made = result.current.makeCaptionFile();
@@ -863,7 +866,7 @@ describe("useVideoReframe", () => {
       moveProgram({});
     });
     await act(async () => {
-      file.resolve(renderedCaptions());
+      file.resolve(captionFile());
       await made;
     });
     expect(result.current.captionFile).toBeNull();

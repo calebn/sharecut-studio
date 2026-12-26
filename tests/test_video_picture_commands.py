@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+import click
 import pytest
 from tests.video_fixtures import strip_video, talk_project
 from typer.testing import CliRunner
@@ -397,7 +398,7 @@ def test_the_mcp_tool_refuses_a_field_the_action_does_not_take(tmp_path: Path) -
 def _cli(path: Path, *args: str, exit_code: int = 0) -> str:
     result = CliRunner().invoke(app, ["video", *args, "--project", str(path)])
     assert result.exit_code == exit_code, result.output
-    return result.output
+    return click.unstyle(result.output)
 
 
 def test_the_cli_changes_the_picture(tmp_path: Path) -> None:
@@ -430,6 +431,25 @@ def test_the_cli_changes_the_picture(tmp_path: Path) -> None:
     ]
     assert _cli(path, "outputs", "--clear") == "outputs changed\n"
     assert load_project(path).timeline.program.outputs == []
+
+
+def test_the_cli_writes_a_caption_file_and_changes_nothing(tmp_path: Path) -> None:
+    path = _episode(tmp_path)
+    before = path.read_bytes()
+    reply = json.loads(_cli(path, "captions", "--file", "srt", "--aspect", "9:16", "--json"))
+    made = path.parent / reply["output_relpath"]
+    assert made.parent == path.parent / "export" and made.name.endswith(" captions 9x16.srt")
+    assert made.read_text(encoding="utf-8").count("-->") == reply["cue_count"] > 0
+    said = _cli(path, "captions", "--file", "vtt")
+    assert said.startswith("Wrote export/") and " captions.vtt (" in said
+    assert path.read_bytes() == before
+
+    for args in (["--file", "srt", "--on"], ["--aspect", "9:16"], ["--on", "--mark-word"]):
+        assert "--file" in _cli(path, "captions", *args, exit_code=2)
+    for fmt in ("srt", "vtt"):
+        said = _cli(path, "captions", "--file", fmt, "--mark-word", exit_code=2)
+        assert "--mark-word goes with --file ass" in said
+    assert path.read_bytes() == before
 
 
 @pytest.mark.parametrize("args", [[], ["16:9"], ["16:9=fast"], ["16:9=30", "--clear"]])

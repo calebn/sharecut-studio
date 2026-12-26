@@ -7,7 +7,7 @@ import logging
 import os
 import re
 import shutil
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -19,8 +19,9 @@ from podcast_mcp.export.chapters import render_chapters_json
 from podcast_mcp.export.daw_format import DawFormat
 from podcast_mcp.export.names import (
     BOUNCES_DIRNAME,
+    CAPTION_FILE_ASPECTS,
     PARTIAL_TEMP,
-    episode_file_names,
+    episode_audio_file_names,
     is_plain_file_name,
     name_key,
     parse_part_file,
@@ -30,7 +31,7 @@ from podcast_mcp.export.names import (
     sanitize_export_stem,
     stem_of,
 )
-from podcast_mcp.export.part_record import read_export_parts
+from podcast_mcp.export.part_record import caption_file_names, read_export_parts
 from podcast_mcp.export.render_record import read_export_render
 from podcast_mcp.export.transcript import (
     TRANSCRIPT_FORMATS,
@@ -88,6 +89,7 @@ _VIDEO_EXPORT_MEDIA = {
     "otio": "application/json",
     "fcpxml": "application/xml",
 }
+_CAPTION_FILE_MEDIA = {**TRANSCRIPT_MIME, "ass": "text/plain"}
 
 
 @dataclass(frozen=True)
@@ -260,6 +262,8 @@ class ExportFilesService:
             (f"{stem}.{ext}", "audio", media, None) for ext, media in AUDIO_EXPORT_MEDIA.items()
         ]
 
+        labels: dict[str, str] = {}
+
         def children(dirname: str, kind: ExportedFileKind, media: Mapping[str, str]) -> None:
             folder = export_root / dirname
             if not folder.is_dir() or folder.is_symlink():
@@ -278,6 +282,11 @@ class ExportFilesService:
             children(BOUNCES_DIRNAME, "bounce", AUDIO_EXPORT_MEDIA)
             children("", "video", _VIDEO_EXPORT_MEDIA)
             children(CLIPS_DIRNAME, "video", {"mp4": _VIDEO_MEDIA})
+            captions = caption_file_names(project)
+            for (aspect, fmt), name in captions.items():
+                wanted.append((name, "video", _CAPTION_FILE_MEDIA[fmt], None))
+                shape = "" if aspect == CAPTION_FILE_ASPECTS[0] else f", {aspect}"
+                labels[name] = f"Captions, {fmt.upper()}{shape}"
         wanted.extend(
             (f"{stem}.{fmt}", "transcript", TRANSCRIPT_MIME[fmt], fmt) for fmt in TRANSCRIPT_FORMATS
         )
@@ -286,10 +295,11 @@ class ExportFilesService:
         found = [
             found
             for relative, kind, media_type, format in wanted
-            if (found := served(relative, kind, media_type, format)) is not None
+            if (found := served(relative, kind, media_type, format, labels.get(relative)))
+            is not None
         ]
         if self.host_files and export_root.is_dir() and not export_root.is_symlink():
-            found.extend(self._part_files(project, served))
+            found.extend(self._part_files(project, served, captions.values()))
             packages = []
             for directory in export_root.glob("daw-*"):
                 if directory.is_symlink() or not re.fullmatch(r"daw-[0-9a-f]{12}", directory.name):
@@ -320,18 +330,21 @@ class ExportFilesService:
 
     @staticmethod
     def _part_files(
-        project: EpisodeProject, served: Callable[..., ServedFile | None]
+        project: EpisodeProject,
+        served: Callable[..., ServedFile | None],
+        captions: Iterable[str],
     ) -> list[ServedFile]:
         """The files of every Part export, numbered Parts first; host only, like bounces.
 
         A Part is a stem: a recorded name, or ``<Episode> - Part <N>`` found on disk. Its files are
         the plain regular files named ``<stem>.<ext>`` for each extension an export writes. The
-        label carries the Part's range when the record has it. The episode's own file names are
-        never a Part, so a renamed episode does not turn its files into one.
+        label carries the Part's range when the record has it. The episode's own files are never
+        a Part's, so a renamed episode does not turn its files into one, and neither is a file
+        of *captions*.
         """
         parts = read_export_parts(project)
         export_dir = project.export_dir()
-        reserved = {name_key(name) for name in episode_file_names(project.name)}
+        reserved = {name_key(name) for name in (*episode_audio_file_names(project.name), *captions)}
         stems: dict[str, str] = {key: part["name"] for key, part in parts.items()}
         for path in export_dir.iterdir():
             parsed = parse_part_file(project.name, path.name)
@@ -342,9 +355,6 @@ class ExportFilesService:
         for key, stem in stems.items():
             if "/" in stem or "\\" in stem or stem.startswith(".") or not is_plain_file_name(stem):
                 continue
-            files = part_file_names(stem)
-            if reserved & {name_key(name) for name in files}:
-                continue
             recorded = parts.get(key)
             number = recorded["number"] if recorded is not None else None
             if number is None:
@@ -354,7 +364,9 @@ class ExportFilesService:
                 start, end = format_clock(recorded["start_s"]), format_clock(recorded["end_s"])
                 label += f" \u00b7 {start}\u2013{end}"
             order = (0, number, key) if number is not None else (1, 0, key)
-            for file_name in files:
+            for file_name in part_file_names(stem):
+                if name_key(file_name) in reserved:
+                    continue
                 extension = file_name[len(stem) + 1 :]
                 media = AUDIO_EXPORT_MEDIA.get(extension)
                 if extension == _CHAPTERS_EXTENSION:

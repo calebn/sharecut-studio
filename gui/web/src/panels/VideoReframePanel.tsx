@@ -36,6 +36,7 @@ import { cropPlace, toastCopy } from "../utils/toastCatalog";
 import { cameraName } from "../video/cameraNames";
 import {
   CAPTION_STYLES,
+  canMarkWord,
   MAX_CAPTION_LINES,
   MIN_CAPTION_LINES,
 } from "../video/captionPreview";
@@ -71,6 +72,7 @@ const FORMAT_OPTIONS: readonly {
   { id: "srt", label: "SRT" },
   { id: "vtt", label: "VTT" },
 ];
+const NO_MARK_REASON = "SRT and VTT files can't mark a word. Choose ASS.";
 const FOUR_FIVE_REASON = "4:5 uses the 9:16 crop. Change that one instead.";
 
 /** Why no shot can be framed, or undefined when one can. */
@@ -684,6 +686,9 @@ export function VideoReframePanelView({
           </SegmentedControl>
           <ToggleButton
             pressed={model.captions.highlightActiveWord}
+            disabledReason={
+              canMarkWord(model.captions.fmt) ? undefined : NO_MARK_REASON
+            }
             onClick={() =>
               model.setHighlightActiveWord(!model.captions.highlightActiveWord)
             }
@@ -699,7 +704,10 @@ export function VideoReframePanelView({
             Make caption file
           </Button>
         </div>
-        <ReframeCaptionFile file={model.captionFile} />
+        <ReframeCaptionFile
+          projectPath={projectPath}
+          file={model.captionFile}
+        />
 
         <VideoFontField />
         <VideoColorsField />

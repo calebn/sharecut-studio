@@ -2,14 +2,12 @@
 
 Composes with :mod:`podcast_mcp.engines.video_reframe` so the picture in the app and the
 burned-in export (both ``libass``), and sidecar SRT/WebVTT deliverables share one deterministic
-word-to-cue chunker, aspect-aware safe-area geometry, injection-safe escaping,
-overflow-safe timestamp formatters, and a content digest for ``VID-04`` hashed render plans.
+word-to-cue chunker, aspect-aware safe-area geometry, injection-safe escaping and
+overflow-safe timestamp formatters.
 """
 
 from __future__ import annotations
 
-import hashlib
-import json
 import math
 import re
 from bisect import bisect_left
@@ -730,41 +728,6 @@ def render_vtt(cues: Sequence[CaptionCue]) -> str:
     return "\n\n".join(blocks) + "\n"
 
 
-def captions_digest(
-    cues: Sequence[CaptionCue],
-    style: CaptionStyle | None = None,
-    *,
-    fmt: CaptionFormat = "ass",
-) -> str:
-    """Return a deterministic SHA-256 hex digest for hashed video render plans (VID-04)."""
-    if fmt == "ass":
-        rendered = render_ass(cues, style)
-    elif fmt == "srt":
-        rendered = render_srt(cues)
-    elif fmt == "vtt":
-        rendered = render_vtt(cues)
-    else:
-        raise _invalid(f"unsupported caption format {fmt!r}; expected 'ass', 'srt', or 'vtt'")
-    cue_rows = []
-    for cue in cues:
-        w_rows = [
-            [[w.text, _to_ticks(w.start_sec, 1000), _to_ticks(w.end_sec, 1000)] for w in ln.words]
-            for ln in cue.lines
-        ]
-        cue_rows.append(
-            [
-                cue.index,
-                _to_ticks(cue.start_sec, 1000),
-                _to_ticks(cue.end_sec, 1000),
-                cue.speaker_id,
-                w_rows,
-            ]
-        )
-    envelope = {"fmt": fmt, "rendered": rendered, "cues": cue_rows}
-    raw = json.dumps(envelope, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
-
-
 __all__ = [
     "DEFAULT_MAX_CHARS_PER_LINE",
     "DEFAULT_MAX_CUE_DURATION_SEC",
@@ -778,7 +741,6 @@ __all__ = [
     "CaptionStyle",
     "CaptionWord",
     "build_caption_cues",
-    "captions_digest",
     "default_caption_style",
     "format_ass_timestamp",
     "format_srt_timestamp",
