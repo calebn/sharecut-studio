@@ -350,6 +350,9 @@ SAMPLES: dict[str, Sample] = {
     "WriteFeed": _static(show_id="missing", show_title="Missing"),
     "ExportTranscript": _static(formats=["md"], files=["missing.md"]),
     "ExportSocialClips": _static(ids=["missing"], files=["missing.wav"]),
+    "TransferOriginals": _static(
+        direction="copy", profile="missing", bucket_id="missing", files=1, bytes=1
+    ),
     "ClearReviewApproval": _static(
         approvals=[
             {"share_id": "missing", "approved_at": "2026-01-01T00:00:00Z", "reviewer": "Dana"}

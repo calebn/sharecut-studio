@@ -9,7 +9,10 @@ from mcp.types import CallToolResult, TextContent
 
 from podcast_mcp.mcp.actor_boundary import refuse_host_agent
 from podcast_mcp.mcp.serialize import to_json
+from podcast_mcp.models.actor import agent_is_held
+from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import (
+    HeldTransfer,
     check_profile,
     collect_media,
     list_profiles,
@@ -29,6 +32,30 @@ def _outcome(wire: Any, failures: int) -> CallToolResult:
         structured_content=wire,
         is_error=failures > 0,
     )
+
+
+_HELD_NOTE = (
+    " It starts when the host approves. An assistant connected through ShareCut Studio can then "
+    "see how it went in `held_runs` of pipeline_get_config_tool; storage_status_tool shows where "
+    "the files are."
+)
+
+
+def _held_for_host(project_path: str) -> bool:
+    return agent_is_held(ProjectWorkspace.open(project_path, adopt=False).project)
+
+
+def _hold(project_path: str, request: dict[str, Any]) -> CallToolResult:
+    from podcast_mcp.services.document_sync import HeldForHost, submit_host_command_result
+
+    try:
+        reply = submit_host_command_result(
+            project_path, "TransferOriginals", request, client_id="mcp:host"
+        )
+    except HeldForHost as held:
+        held.envelope["message"] += _HELD_NOTE
+        raise
+    return _outcome(reply, 0)
 
 
 def storage_status_tool(project_path: str) -> str:
@@ -101,7 +128,15 @@ def storage_sync_tool(project_path: str, verify_only: bool = False) -> CallToolR
     ``storage_restore_tool``. A failed file keeps its ``error`` code; run again to retry.
     Errors: ``storage_sync_local``, ``storage_hosted_unavailable``, ``storage_sync_running``
     (a sync or release of this project is running), ``project_not_found``.
+
+    At agent review ``required`` (the default) an assistant's call without ``verify_only`` waits
+    for the host: the reply is ``pending_host_approval`` and nothing is uploaded or written until
+    the host approves it in ShareCut Studio, so stop and do not retry.
     """
+    if not verify_only and _held_for_host(project_path):
+        request = HeldTransfer.plan(project_path, "copy")
+        assert request is not None
+        return _hold(project_path, request)
     wire = sync_project(project_path, verify_only=verify_only).wire()
     return _outcome(wire, wire["failed"])
 
@@ -125,7 +160,17 @@ def storage_restore_tool(project_path: str, verify_only: bool = False) -> CallTo
     with no ``stored`` ledger entry and no remote copy record. The result comes as text content
     and has ``isError`` set when ``failures`` is above zero. Errors: ``storage_sync_local``, ``storage_hosted_unavailable``,
     ``project_not_found``.
+
+    At agent review ``required`` (the default) an assistant's call without ``verify_only`` waits
+    for the host when an original is only in the bucket: the reply is ``pending_host_approval``
+    and nothing is downloaded or written until the host approves it in ShareCut Studio, so stop
+    and do not retry. When nothing is only in the bucket, it answers with the ``verify_only``
+    result instead, which writes nothing.
     """
+    if not verify_only and _held_for_host(project_path):
+        if (request := HeldTransfer.plan(project_path, "fetch")) is not None:
+            return _hold(project_path, request)
+        verify_only = True
     wire = restore_local(project_path, verify_only=verify_only).wire()
     return _outcome(wire, wire["failures"])
 

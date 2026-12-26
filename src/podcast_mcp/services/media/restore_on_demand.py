@@ -152,13 +152,16 @@ def _restore_missing(
             raise _failure(reason)
 
 
+def fetchable_paths(project: EpisodeProject, profiles: ByoProfileStore) -> set[str]:
+    """What Get originals back fetches: every original that is only in the bucket."""
+    return cloud_only_paths(project, profiles) | _missing(project, released_paths(project))
+
+
 def _restore_all(ws: ProjectWorkspace, cancel_check: Callable[[], bool] | None) -> None:
     """Every original that is only in the bucket, freed or merely absent: Get originals back."""
     with _locked(ws.project, cancel_check):
         project = ws.reload()
-        paths = cloud_only_paths(project, ByoProfileStore()) | _missing(
-            project, released_paths(project)
-        )
+        paths = fetchable_paths(project, ByoProfileStore())
         if not paths:
             return
         reason = _restore(ws.path, paths, cancel_check)

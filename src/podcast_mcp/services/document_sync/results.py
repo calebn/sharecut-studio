@@ -109,6 +109,7 @@ DocumentCommandType = Literal[
     "WriteFeed",
     "ExportTranscript",
     "ExportSocialClips",
+    "TransferOriginals",
     "ClearReviewApproval",
     "AssignRecordTrack",
     "SetProgramMode",

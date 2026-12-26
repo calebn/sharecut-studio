@@ -22,7 +22,10 @@ from podcast_mcp.services.document import DebleedCommand, debleed_switch, prepar
 from podcast_mcp.services.document_sync.actor_policy import verdict
 from podcast_mcp.services.document_sync.commands import DocumentCommand
 from podcast_mcp.services.document_sync.edit_handler_results import HeldEditSummary
-from podcast_mcp.services.document_sync.handlers.pipeline_runs import NEEDS_STUDIO
+from podcast_mcp.services.document_sync.handlers.pipeline_runs import (
+    NEEDS_STUDIO,
+    TRANSFER_NEEDS_STUDIO,
+)
 from podcast_mcp.services.document_sync.payloads import validate_payload
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.project_state import REQUEST_RENDER_LOCK_TIMEOUT_SEC, render_lock
@@ -124,6 +127,8 @@ class _HeldRun:
     start: Callable[
         [JobManager, DocumentSyncService, EditDecision, Mapping[str, Any], HeldApproval], None
     ]
+    #: What an approval outside Studio is told; ``None`` prepares and replays it instead.
+    needs_studio: str | None = None
 
 
 def _start_pipeline(
@@ -162,6 +167,28 @@ def _start_debleed(
     manager.start_held_run(svc.ws.path, held, HeldJob("debleed", cfg.label, asdict(cfg)))
 
 
+def _start_transfer(
+    manager: JobManager,
+    svc: DocumentSyncService,
+    item: EditDecision,
+    payload: Mapping[str, Any],
+    held: HeldApproval,
+) -> None:
+    from podcast_mcp.services.jobs import HeldJob
+
+    if payload["direction"] == "copy":
+        job = HeldJob("storage_sync", "Copy originals", {"verify_only": False})
+        with manager.auto_copy.yielding():
+            manager.start_held_run(svc.ws.path, held, job)
+    else:
+        job = HeldJob("storage_restore", "Fetch originals", {"everything": True})
+        manager.start_held_run(svc.ws.path, held, job)
+
+
+def _transfer_doing(payload: Mapping[str, Any]) -> str:
+    return "Copying originals" if payload["direction"] == "copy" else "Fetching originals"
+
+
 def _pipeline_doing(payload: Mapping[str, Any]) -> str:
     from podcast_mcp.services.pipeline import run_doing
 
@@ -175,7 +202,16 @@ def _debleed_doing(payload: Mapping[str, Any]) -> str:
 _RUNS: Mapping[str, _HeldRun] = MappingProxyType(
     {
         "debleed": _HeldRun(_debleed_doing, "Bleed removal", "debleed_failed", _start_debleed),
-        "pipeline": _HeldRun(_pipeline_doing, "The run", "pipeline_failed", _start_pipeline),
+        "pipeline": _HeldRun(
+            _pipeline_doing, "The run", "pipeline_failed", _start_pipeline, NEEDS_STUDIO
+        ),
+        "storage": _HeldRun(
+            _transfer_doing,
+            "The transfer",
+            "storage_transfer_failed",
+            _start_transfer,
+            TRANSFER_NEEDS_STUDIO,
+        ),
     }
 )
 
@@ -320,8 +356,8 @@ def prepare_held(svc: DocumentSyncService, item: EditDecision) -> HeldEditSummar
     assert proposal is not None
     if proposal.command_type == _MIXED_FIRST:
         return _mix_for_clips(svc, item)
-    if _background(proposal.command_type) != "debleed":
-        return _stays(item, NEEDS_STUDIO, "approval_needs_studio")
+    if needs_studio := _RUNS[cast(str, _background(proposal.command_type))].needs_studio:
+        return _stays(item, needs_studio, "approval_needs_studio")
     try:
         payload = validate_payload(proposal.command_type, proposal.payload)
         idle = prepare_debleed(svc.ws, cast(DebleedCommand, proposal.command_type), payload)
