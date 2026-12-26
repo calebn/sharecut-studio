@@ -668,6 +668,8 @@ export function guestCoverProps(
     ) &&
     (room.localRecording || (room.local.kind !== "read" && room.recordedHere));
   const sendHoldsDeviceFile =
+    (room.removedSend?.phase.kind === "closed" &&
+      room.removedSend.phase.takes !== null) ||
     room.removedSend?.phase.kind === "sending" ||
     room.removedSend?.phase.kind === "unsent";
   const keeperActions =
@@ -705,8 +707,26 @@ export function bootRecoveryNotice(
   failure: BootFailure,
   hasUnsentFiles: boolean,
   unreadable: boolean,
+  removal: { refused: boolean } | null = null,
 ): { readonly heading: string; readonly detail: string } | null {
   if (failure !== "not-found") return null;
+  if (removal) {
+    // The host refuses a removed guest a recovery link.
+    if (hasUnsentFiles) {
+      return {
+        heading: "Your recording is in this browser",
+        detail: removal.refused
+          ? "You can save it to your device."
+          : "If the host doesn't have it, save it and send it to them.",
+      };
+    }
+    return unreadable
+      ? {
+          heading: "Your recording",
+          detail: "Browser storage couldn't be read on this device.",
+        }
+      : null;
+  }
   if (hasUnsentFiles) {
     return {
       heading: "Recordings to send",

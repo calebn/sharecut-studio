@@ -23,7 +23,7 @@ const meta: Meta<typeof Cover> = {
       ...viewportStoryParameters.docs,
       description: {
         component:
-          'The one "nothing to show here" layout: a 48 px case glyph, a 20/24 title, one sentence, at most one primary and one text button. Page size adds the 32 px symbol; on phone the text block starts at 30% of the height and the primary is pinned in the thumb zone. Renders a `<section>`, never `<main>`. Never server JSON. The Record covers (Invalid, InviteClosed, Full, Ended, EndedWithLocalRecording, EndedDownloaded and their phone forms) speak plainly about a link that opens no room, a room that is full and a session that has ended.\n\n**Motion.** The block fades in with `--motion-state` after the Skeleton hands over; not implemented in this slice.',
+          'The one "nothing to show here" layout: a 48 px case glyph, a 20/24 title, one sentence, at most one primary and one text button. Page size adds the 32 px symbol; on phone the text block starts at 30% of the height and the primary is pinned in the thumb zone. Renders a `<section>`, never `<main>`. Never server JSON. The Record covers (Invalid, InviteClosed, Full, Ended, EndedWithLocalRecording, EndedDownloaded, RemovedAndRefused and their phone forms) speak plainly about a link that opens no room, a room that is full and a session that has ended.\n\n**Motion.** The block fades in with `--motion-state` after the Skeleton hands over; not implemented in this slice.',
       },
     },
   },
@@ -369,6 +369,37 @@ const RECORD_LOCAL: Story = {
 
 export const EndedWithLocalRecording: Story = { ...RECORD_LOCAL };
 export const EndedPhone: Story = { ...RECORD_LOCAL };
+
+const RECORD_REFUSED: Story = {
+  args: {
+    glyph: "door-open",
+    headingLevel: "h1",
+    title: "The host removed you",
+    children:
+      "The host isn't accepting more recordings from you. Your copy stays in this browser. You can save it to your device.",
+    primary: { label: "Save my recording", onClick: fn() },
+    secondary: undefined,
+  },
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Save my recording" }),
+    );
+    await expect(args.primary?.onClick).toHaveBeenCalledTimes(1);
+  },
+};
+
+export const RemovedAndRefused: Story = { ...RECORD_REFUSED };
+export const RemovedAndRefusedPhone: Story = { ...RECORD_REFUSED };
+
+export const RemovedSendClosed: Story = {
+  args: {
+    ...RECORD_REFUSED.args,
+    children:
+      "This page can't send your recording any more. Your copy stays in this browser. If Maya doesn't have it, save it and send it to them.",
+    title: "Maya removed you",
+  },
+};
 
 export const LeftWithLocalRecording: Story = {
   args: {

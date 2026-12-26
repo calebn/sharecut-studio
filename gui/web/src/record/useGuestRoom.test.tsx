@@ -6,7 +6,11 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { loadRecordParticipant } from "../services/offlineQueue/offlineStore";
+import {
+  loadRecordParticipant,
+  saveRecordParticipant,
+} from "../services/offlineQueue/offlineStore";
+import { expectNoA11yViolations } from "../test/a11y";
 import { at, first } from "../test/at";
 import { deferred } from "../test/deferred";
 import { createFakeSyncOpfs, loopbackSyncWriter } from "../test/fakeSyncOpfs";
@@ -152,6 +156,7 @@ const snapshotOf = (over: Record<string, unknown> = {}) => ({
 });
 
 let joinedAs: Partial<RecordParticipant> = {};
+let firstReply: "join" | "silent" = "join";
 
 class FakeSocket {
   static OPEN = 1;
@@ -160,7 +165,7 @@ class FakeSocket {
   onmessage: ((ev: { data: string }) => void) | null = null;
   onclose: ((ev: { code: number }) => void) | null = null;
   sent: string[] = [];
-  reply: "join" | "full" | "silent" = "join";
+  reply: "join" | "full" | "silent" = firstReply;
 
   send(data: string) {
     this.sent.push(data);
@@ -268,6 +273,7 @@ describe("useGuestRoom", () => {
 
   beforeEach(() => {
     joinedAs = {};
+    firstReply = "join";
     holdOpen = false;
     window.location.hash = "";
     sockets = [];
@@ -2228,6 +2234,66 @@ describe("useGuestRoom", () => {
       expect(result.current.accessEnded).toBe(false);
       act(() => result.current.clearError());
       expect(result.current.error).toBeNull();
+    });
+  });
+
+  describe("a removed guest whose recordings the host refused", () => {
+    const refusal = () =>
+      new Response("{}", {
+        status: 403,
+        headers: { "X-Sharecut-Error-Code": "record_removed_refused" },
+      });
+
+    async function removedPage(withSnapshot: boolean) {
+      stubFetch(guestBootstrap, (async (_input, init) => {
+        if (init?.method === "POST") return new Response("", { status: 500 });
+        return refusal();
+      }) as typeof fetch);
+      const sink = new MemorySink();
+      await seedKeeper(sink, { sessionId: "room1", participantId: "p_g" });
+      vi.mocked(createOpfsSink).mockResolvedValue(sink);
+      vi.mocked(loadRecordParticipant).mockResolvedValue({
+        participant_id: "p_g",
+        lease: "saved",
+      });
+      // A reloaded page is answered participant_removed to its Join, before any snapshot.
+      if (!withSnapshot) firstReply = "silent";
+      else joinedAs = { consented: true };
+      render(<GuestRoomApp token="guest-tok" />);
+      await waitFor(() => expect(sockets).toHaveLength(1));
+      await waitFor(() => expect(sockets[0]?.commands("Join")).toHaveLength(1));
+      act(() =>
+        sockets[0]?.emit({ type: "Error", code: "participant_removed" }),
+      );
+      act(() => sockets[0]?.onclose?.({ code: 4403 }));
+      return sink;
+    }
+
+    it.each([
+      ["at the removal", true],
+      ["after a reload", false],
+    ])("says so and offers their copy %s", async (_when, withSnapshot) => {
+      await removedPage(withSnapshot);
+
+      expect(
+        await screen.findByRole("heading", { name: "The host removed you" }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          "The host isn't accepting more recordings from you. Your copy stays in this browser. You can save it to your device.",
+        ),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Save my recording" }),
+      ).toBeEnabled();
+      expect(screen.queryByText(/recovery link/)).toBeNull();
+      expect(saveRecordParticipant).toHaveBeenCalledWith("guest-tok", {
+        participant_id: "p_g",
+        lease: "saved",
+        removed: true,
+        refused: true,
+      });
+      await expectNoA11yViolations(document.body);
     });
   });
 

@@ -58,7 +58,7 @@ if TYPE_CHECKING:
         RecordStateError,
         RoomFullError,
     )
-    from podcast_mcp.services.record.removed_access import removed_send
+    from podcast_mcp.services.record.removed_access import removed_and_refused, removed_send
     from podcast_mcp.services.record.removed_refusal import RefusedAudio, refuse_removed_audio
     from podcast_mcp.services.record.room_tone_replace import (
         SessionBedReplace,
@@ -382,6 +382,7 @@ __all__ = [
     "refuse_removed_audio",
     "release_session_land_lock",
     "remove_session_land_lock_file",
+    "removed_and_refused",
     "removed_send",
     "replace_session_bed",
     "room_in_use",
@@ -505,6 +506,7 @@ _MODULE_BY_NAME = {
     "RecordSnapshot": "state",
     "RemovedCut": "state",
     "RemovedSend": "state",
+    "removed_and_refused": "removed_access",
     "removed_send": "removed_access",
     "refuse_removed_audio": "removed_refusal",
     "RefusedAudio": "removed_refusal",

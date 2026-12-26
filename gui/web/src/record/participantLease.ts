@@ -1,4 +1,8 @@
-import type { RecordParticipantLease } from "../services/offlineQueue/offlineStore";
+import {
+  loadRecordParticipant,
+  type RecordParticipantLease,
+  saveRecordParticipant,
+} from "../services/offlineQueue/offlineStore";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -40,4 +44,25 @@ export function stampLease(
       : { ...minted, issuedAt: cached.issuedAt };
   }
   return { ...minted, issuedAt: now };
+}
+
+/**
+ * Keeps on this device that the host removed this link's participant, for when
+ * the link has ended and nothing can say so. Losing it only loses that line.
+ */
+export async function rememberRemoval(
+  token: string,
+  removal: { refused?: boolean } = {},
+): Promise<void> {
+  try {
+    const entry = await loadRecordParticipant(token);
+    if (!entry) return;
+    await saveRecordParticipant(token, {
+      ...entry,
+      removed: true,
+      ...(removal.refused ? { refused: true as const } : {}),
+    });
+  } catch {
+    // Storage that won't write leaves the general cover.
+  }
 }

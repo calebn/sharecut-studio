@@ -107,6 +107,7 @@ router = APIRouter()
 log = logging.getLogger(__name__)
 
 _INVITE_CLOSED_FRAME = {"plane": "record", "type": "Error", "code": "invite_closed"}
+_REMOVED_FRAME = {"plane": "record", "type": "Error", "code": "participant_removed"}
 _KEEPALIVE_FRAME = {"plane": "record", "type": "Keepalive"}
 
 RECORD_KEEPALIVE_S = 3.0
@@ -313,7 +314,9 @@ async def record_ws(
     def _connection_valid() -> bool:
         return attachment.connection_valid(lambda: _record_still_valid(token))
 
-    def _closed_invite_frame() -> dict[str, Any] | None:
+    def _closing_frame() -> dict[str, Any] | None:
+        if attachment.was_removed():
+            return dict(_REMOVED_FRAME)
         refused = attachment.refused_by_closed_invite(lambda: _record_still_valid(token))
         return dict(_INVITE_CLOSED_FRAME) if refused else None
 
@@ -324,7 +327,7 @@ async def record_ws(
         guard = await conn.start(
             _connection_valid,
             send_gate=attachment.participant_runtime_valid,
-            invalid_frame=_closed_invite_frame,
+            invalid_frame=_closing_frame,
         )
         # No cross-process lease (#695): only this GUI process writes record state (WebRTC
         # signaling); `podcast record land` writes the session journal, which the session

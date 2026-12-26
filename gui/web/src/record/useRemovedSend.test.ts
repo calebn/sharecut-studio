@@ -1,5 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { seedKeeper } from "../test/inbox/keeperRig";
 import { ApiError } from "../utils/apiError";
 import { MemorySink } from "./keeper/store";
 import type { RecordSnapshot } from "./types";
@@ -23,6 +24,7 @@ const saved = { kind: "saved", videoCutShort: false, videoHeld } as const;
 const unsent = { kind: "unsent", videoUnsent: false, videoHeld } as const;
 const pending = { kind: "pending" } as const;
 const args = {
+  removedByHost: false,
   token: "tok",
   seat: { participantId: "p_g", lease: "saved" },
   settled: true,
@@ -118,6 +120,30 @@ describe("useRemovedSend", () => {
     const { result } = renderHook(() => useRemovedSend(args));
     await turn(60_000);
     expect(result.current.phase).toEqual({ kind: "none" });
+    expect(pass).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["the grant is over and the host removed them", "invalid_lease", true],
+    ["the host refused them", "record_removed_refused", false],
+  ])("closes with this device's take once %s", async (_how, code, told) => {
+    pass.mockRejectedValue(new ApiError("gone", code, 403));
+    const sink = new MemorySink();
+    await seedKeeper(sink, {
+      sessionId: "s1",
+      participantId: "p_g",
+      takeIndex: 2,
+    });
+    const { result } = renderHook(() =>
+      useRemovedSend({ ...args, sink, removedByHost: told }),
+    );
+    await turn(60_000);
+    expect(result.current.phase).toEqual({
+      kind: "closed",
+      refused: !told,
+      takes: { sessionId: "s1", lastTakeIndex: 2 },
+    });
+    expect(result.current.found).toBeNull();
     expect(pass).toHaveBeenCalledTimes(1);
   });
 

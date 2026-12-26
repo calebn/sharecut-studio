@@ -18,6 +18,24 @@ from podcast_mcp.services.record.upload_verified import refused_people
 from podcast_mcp.util.workspace_admission import operation
 
 
+def removed_and_refused(
+    room: RecordSessionService, participant_id: str, lease: str, *, share_id: str
+) -> bool:
+    """Whether this lease is a removed guest's whom the host accepts no more recordings from.
+
+    It opens nothing: it only lets the upload routes say so to that guest.
+    """
+    with operation(room._workspace):
+        if not room._participants.matches(
+            participant_id, lease, share_id=share_id, session_id=room.session_id
+        ):
+            return False
+        if not room.participant_removed(participant_id):
+            return False
+    uploader = RecordUploadService(room.project)
+    return participant_id in refused_people(uploader, room.session_id)
+
+
 def removed_send(
     room: RecordSessionService, participant_id: str, lease: str, *, share_id: str
 ) -> RemovedSend | None:

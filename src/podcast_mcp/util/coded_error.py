@@ -124,6 +124,7 @@ _GUEST_MESSAGES = {
     "project_write_failed": "Your change could not be saved on the host's computer. Ask the host to check that its disk has space and is not read-only, then try again.",
     "readable_timing_unavailable": "This reading copy needs word timings after a partial cut. Choose Text or Markdown instead.",
     "record_consent_required": "Confirm your consent for this take before uploading.",
+    "record_removed_refused": "The host isn't accepting more recordings from you.",
     "record_video_required": "This link does not include video. Ask the host for a link with video.",
     "registry_backup_integrity_changed": "The host's sharing setup needs attention; ask the host to check it.",
     "registry_backup_invalid_path": "The host's sharing setup needs attention; ask the host to check it.",

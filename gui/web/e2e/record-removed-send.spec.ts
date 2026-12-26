@@ -48,6 +48,47 @@ async function blockUploads(guest: Page) {
   return upload;
 }
 
+async function removeWithTheDialog({ roomDlg, host }: LiveTake) {
+  await roomDlg.getByRole("button", { name: "Options for Ava" }).click();
+  await host.getByRole("menuitem", { name: "Remove from room" }).click();
+  const ask = host.getByRole("dialog", { name: "Remove Ava from the room?" });
+  await ask
+    .getByRole("checkbox", {
+      name: "Also stop adding recordings they already made",
+    })
+    .check();
+  await ask.getByRole("button", { name: "Remove", exact: true }).click();
+}
+
+async function endRoom({ host, projectPath, room }: LiveTake) {
+  const ended = await host.request.post(
+    `/api/shares/rooms/${room.session_id}/revoke`,
+    { data: { path: projectPath } },
+  );
+  expect(ended.ok(), await ended.text()).toBeTruthy();
+}
+
+async function expectRemovedCopy(guest: Page, keeper: KeeperRef) {
+  await expect(
+    guest.getByRole("heading", { name: "The host removed you" }),
+  ).toBeVisible({ timeout: 60_000 });
+  await expect(guest.getByText(/recovery link/)).toHaveCount(0);
+  const before = await deviceFileHash(guest, keeper);
+  const download = guest.waitForEvent("download");
+  await guest.getByRole("button", { name: "Save my recording" }).click();
+  expect((await download).suggestedFilename()).toMatch(/\.(zip|wav)$/);
+  expect(await deviceFileHash(guest, keeper)).toBe(before);
+}
+
+/** Nothing leaves the page, so its copy is still unsent; status answers are real. */
+async function blockStatusAndUploads(guest: Page) {
+  await guest.route(/\/api\/rec\/[^/]+\/upload/, (route) =>
+    route.request().method() === "GET"
+      ? route.fallback()
+      : route.abort("failed"),
+  );
+}
+
 async function removeGuestMidTake({ host, projectPath, guestId }: LiveTake) {
   await removeGuest(host, projectPath, guestId);
   const snapshot = (await hostRecordSnapshot(host, projectPath)) as unknown as {
@@ -231,6 +272,56 @@ test.describe("a guest the host removes mid-take", () => {
         ),
       ).toBeLessThan(0.1);
       expect(await deviceFileHash(guest, guestKeeper)).toBe(before);
+    });
+  });
+});
+
+test.describe("a removed guest this page can send nothing more for", () => {
+  test("is told the host refused their recordings: at once, reloaded, and after End room", async ({
+    browser,
+  }) => {
+    test.setTimeout(300_000);
+    await withLiveTake(browser, LAPTOP, async (take) => {
+      const { guest, host, projectPath, guestKeeper } = take;
+      await blockStatusAndUploads(guest);
+      await removeWithTheDialog(take);
+      const refusal = guest.getByText(
+        /isn't accepting more recordings from you\./,
+      );
+      await expectRemovedCopy(guest, guestKeeper);
+      await expect(refusal).toBeVisible();
+      await ensureHostRecordCommand(host, projectPath, "Stop", "stopped");
+
+      await guest.reload();
+      await expectRemovedCopy(guest, guestKeeper);
+      await expect(refusal).toBeVisible();
+
+      await endRoom(take);
+      await guest.reload();
+      await expectRemovedCopy(guest, guestKeeper);
+      await expect(refusal).toBeVisible();
+    });
+  });
+
+  test("asks an ordinary removed guest for no recovery link after End room", async ({
+    browser,
+  }) => {
+    test.setTimeout(300_000);
+    await withLiveTake(browser, LAPTOP, async (take) => {
+      const { guest, host, projectPath, guestKeeper } = take;
+      await blockStatusAndUploads(guest);
+      await removeGuestMidTake(take);
+      await expect(
+        guest.getByRole("button", { name: "Save my recording" }),
+      ).toBeVisible({ timeout: 60_000 });
+      await ensureHostRecordCommand(host, projectPath, "Stop", "stopped");
+      await endRoom(take);
+
+      await guest.reload();
+      await expectRemovedCopy(guest, guestKeeper);
+      await expect(
+        guest.getByText(/isn't accepting more recordings/),
+      ).toHaveCount(0);
     });
   });
 });

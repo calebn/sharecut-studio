@@ -628,6 +628,14 @@ class RecordSessionService(LeaveGrace, leaves=_LEAVES):
         with self._authority_lock:
             return (self.session_id, participant_id) not in self._removed_ids
 
+    def participant_removed(self, participant_id: str) -> bool:
+        """Whether the host removed this participant of this room."""
+        with operation(self._workspace), self._authority_lock:
+            if (self.session_id, participant_id) in self._removed_ids:
+                return True
+            person = find_participant(self._model(), participant_id)
+            return person is not None and person.removed
+
     def invite_closed(self, share_id: str) -> InviteClosure | None:
         """Why the invite of ``share_id`` is closed, or ``None`` while it is open.
 

@@ -140,6 +140,7 @@ export function GuestRoomApp({
   if (boot.failure !== null) {
     return (
       <GuestBootFailureCover
+        token={token}
         failure={boot.failure}
         onRetry={onRetry}
         onlineMissed={onlineMissed}
@@ -453,6 +454,7 @@ function GuestRoomSession({
   });
   const removedPhase = room.removedSend.phase;
   const removedVideoLeft =
+    removedPhase.kind === "closed" ||
     removedPhase.kind === "unsent" ||
     (removedPhase.kind === "saved" && removedPhase.videoCutShort);
   const loadCoverCopies = useCoverVideoCopies(

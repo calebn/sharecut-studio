@@ -480,6 +480,7 @@ def test_removed_guest_ws_closes_when_idle_without_room_event(
                 },
             )
             assert response.status_code == 200, response.text
+            assert removed.receive_json()["code"] == "participant_removed"
             with pytest.raises(WebSocketDisconnect) as closed:
                 removed.receive_json()
             assert closed.value.code == 4403
@@ -487,6 +488,38 @@ def test_removed_guest_ws_closes_when_idle_without_room_event(
                 {"type": "Record", "command_type": "Heartbeat", "payload": {}, "client_seq": 2}
             )
             _drain_until(other, lambda m: m.get("command_type") == "Heartbeat")
+
+
+@pytest.mark.parametrize("on", ["their_frame", "room_event"])
+def test_a_removed_guests_socket_hears_the_removal_before_it_closes(
+    on, minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    ws, room, client = _room(minimal_project, sample_wav, tmp_workspace, monkeypatch)
+    token = room["guest"]["token"]
+    with client.websocket_connect(f"/api/rec/{token}/ws") as removed:
+        _join(removed, name="Ava")
+        echo = _drain_until(removed, lambda m: m.get("type") == "Echo")
+        _drain_until(removed, lambda m: m.get("type") == "Snapshot")
+        response = client.post(
+            "/api/record/command",
+            json={
+                "path": str(ws.path),
+                "command_type": "RemoveParticipant",
+                "payload": {"participant_id": echo["participant_id"]},
+            },
+        )
+        assert response.status_code == 200, response.text
+        if on == "their_frame":
+            removed.send_json(
+                {"type": "Record", "command_type": "Heartbeat", "payload": {}, "client_seq": 2}
+            )
+        frames = []
+        with pytest.raises(WebSocketDisconnect) as closed:
+            for _ in range(20):
+                frames.append(removed.receive_json())
+        assert closed.value.code == 4403
+        assert frames[-1] == {"plane": "record", "type": "Error", "code": "participant_removed"}
+        assert [f["type"] for f in frames].count("Error") == 1
 
 
 def test_review_token_on_record_ws_rejected(

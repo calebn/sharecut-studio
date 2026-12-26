@@ -92,6 +92,11 @@ class GuestRecordAttachment:
             return False
         return share_valid() and record.invite_closed(self._share_id) is not None
 
+    def was_removed(self) -> bool:
+        """Whether this socket's own participant was removed by the host."""
+        record, pid = self.record, self._participant_id
+        return record is not None and pid is not None and record.participant_removed(pid)
+
     def participant_runtime_valid(self) -> bool:
         record = self.record
         return record is not None and (
