@@ -20,6 +20,7 @@ import {
 } from "../video/slotBuffers";
 import {
   attachVideoElementClockSync,
+  releaseVideoOnceGone,
   type VideoClockSyncOptions,
 } from "./videoElementSync";
 
@@ -72,6 +73,16 @@ export function BufferedVideo({
     null,
     null,
   ]);
+  // The same functions for good, so that a ref ends only with its element.
+  const [videoRefAt] = useState(() =>
+    PLACES.map((index) => (element: HTMLVideoElement) => {
+      videoRefs.current[index] = element;
+      return () => {
+        videoRefs.current[index] = null;
+        releaseVideoOnceGone(element);
+      };
+    }),
+  );
   const [lastBuffers, setBuffers] = useState(() =>
     emptySlotBuffers(reloadEpoch),
   );
@@ -190,9 +201,7 @@ export function BufferedVideo({
       <video
         // Each keeps its place, because a video that moves starts over.
         key={[reloadEpoch, index, item.element].join("-")}
-        ref={(element) => {
-          videoRefs.current[index] = element;
-        }}
+        ref={videoRefAt[index]}
         {...drawn}
         src={srcOf(url)}
         data-media-kind="video"
