@@ -18,6 +18,8 @@ HOST_ONLY_COMMANDS = frozenset(
         "AssignRecordTrack",
         "RunPipeline",
         "WriteFeed",
+        "ExportTranscript",
+        "ExportSocialClips",
     }
 )
 """Held commands whose summary names reviewers or host choices no share link reads."""

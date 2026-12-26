@@ -68,6 +68,8 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `DeleteSocialClip` | `id` (string) | — |
 | `DuplicateSegment` | `insert_at` (number), `source_end` (number), `source_start` (number) | — |
 | `EditSelectedRange` | `action` (cut \| mute), `targets` (array[object]) | `mode` (ripple \| gap), `override_audio_checks` (boolean) |
+| `ExportSocialClips` | `ids` (array[string]) | — |
+| `ExportTranscript` | `formats` (array[txt \| md \| readable.txt \| srt \| vtt]) | — |
 | `ExtractRoomToneBed` | `track_id` (string) | — |
 | `FadeJoins` | — | `dry_run` (boolean \| null), `fade_ms` (integer \| null), `speaker` (string \| null), `track_id` (string \| null) |
 | `FillRoomTone` | — | `end_sec` (number \| null), `speaker` (string \| null), `start_sec` (number \| null), `track_id` (string \| null) |
@@ -180,7 +182,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `VerifyTranscript` | `corrections` (array[object]), `track_id` (string) | — |
 | `WriteFeed` | `show_id` (string), `show_title` (string) | — |
 
-_Generated 148 command types._
+_Generated 150 command types._
 
 - Regenerate: `make schema-export`
 - CI / pre-commit: `make generated-check`

@@ -1100,6 +1100,8 @@ CASES: dict[str, Case] = {
         lambda r, t: ReviewService.version_plan(r.ws.project, None),
     ),
     "WriteFeed": _once(_feed_write_payload, _feed_show),
+    "ExportTranscript": _once(lambda r, t: {"formats": ["md"]}),
+    "ExportSocialClips": _once(lambda r, t: {"ids": [_first_social_clip(r)]}, _add_social_clip),
     "ClearReviewApproval": _once(
         lambda r, t: {"approvals": LiveApprovalService.active_approvals(r.ws)}, _approval
     ),
@@ -1430,6 +1432,8 @@ CANNOT_MOVE_AUDIO: dict[str, Cannot] = {
     "SetActiveReviewVersion": Cannot("chooses a frozen review mix; no artifact reads it"),
     "ClearReviewApproval": Cannot("approvals are a sidecar record; no artifact reads them"),
     "WriteFeed": Cannot("writes the feed file in export/; no audio artifact reads it"),
+    "ExportTranscript": Cannot("writes transcript files in export/; no audio artifact reads them"),
+    "ExportSocialClips": Cannot("writes clip files in export/clips/; no audio artifact reads them"),
     "SetAgentReview": Cannot("a host setting the agent gate reads; no artifact reads it"),
     "SetJoinFadeLimit": Cannot("caps only fades the automatic join writers pick later"),
     "SetTrackFader": Cannot("the player applies the mix fader"),

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from pathlib import Path
 from typing import Any, TypeVar
 
 from podcast_mcp.models import EpisodeProject
@@ -49,3 +50,25 @@ def write_feed_file(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any
 
     result = write_then_settle(ws, write)
     return {"written": [path.name for path in result.written]}
+
+
+def export_transcript_files(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
+    from podcast_mcp.services.document import TranscriptService
+
+    result = write_then_settle(ws, lambda _: TranscriptService(ws).export(p["formats"]))
+    return {"written": [file.name for file in result.files]}
+
+
+def export_clip_files(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
+    from podcast_mcp.clips import export_social_clips
+    from podcast_mcp.export.held_exports import CLIP_GONE, missing_clips
+    from podcast_mcp.services.pipeline import master_under_lock, run_defaults_for
+
+    def write(project: EpisodeProject) -> list[dict[str, str]]:
+        if missing_clips(project, p["ids"]):
+            raise DocumentConflictError(CLIP_GONE, code="social_clip_not_found")
+        mastered = master_under_lock(project, dict(run_defaults_for(ws.path)))
+        return export_social_clips(project, ws.effective_config(), mastered, ids=p["ids"])
+
+    written = write_then_settle(ws, write)
+    return {"written": [Path(row[kind]).name for row in written for kind in ("wav", "json")]}

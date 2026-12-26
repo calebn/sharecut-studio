@@ -40,6 +40,8 @@ REFUSED = {
     "ClearReviewApproval",
     "AssignRecordTrack",
     "WriteFeed",
+    "ExportTranscript",
+    "ExportSocialClips",
 }
 
 
@@ -77,6 +79,8 @@ def test_every_registry_type_is_submittable_or_has_a_reasoned_refusal() -> None:
                 "RunPipeline": "pipeline_run",
                 "SetActiveReviewVersion": "set_active_review_version_tool",
                 "WriteFeed": "feed_write",
+                "ExportTranscript": "export_transcript",
+                "ExportSocialClips": "export_social_clips_tool",
                 "ClearReviewApproval": "clear_review_approval_tool",
                 "AssignRecordTrack": "record_assign_track_tool",
             }[command_type] in row.refusal

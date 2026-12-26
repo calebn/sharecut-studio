@@ -22,6 +22,7 @@ from typer.testing import CliRunner
 from hold_support import held_items
 from hold_support import host as host_command
 from podcast_mcp.cli.main import app
+from podcast_mcp.clips import clip_outputs
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.range_target import RangeInterval, build_range_target
 from podcast_mcp.edits.speaker_split import SplitMediaIdentity
@@ -214,6 +215,27 @@ def _social(call: Callable[[Path], Any]) -> Callable[[Path], Any]:
         assert list((path.parent / "export" / "clips").glob("*.wav"))
 
     return run
+
+
+def test_a_held_clip_export_downloads_nothing_until_it_is_approved(
+    freed: Freed, store: MemStore
+) -> None:
+    path = freed[0]
+    _approved_social_clip(path)
+    (output,) = clip_outputs(load_project(path), None)
+    output.sidecar.parent.mkdir(parents=True, exist_ok=True)
+    output.sidecar.write_text("earlier", encoding="utf-8")
+
+    with acting_as(HostAgent("claude-code", "cli")), pytest.raises(HeldForHost):
+        export_social_clips_tool(str(path))
+
+    _untouched(freed, store)
+    ids = [e.id for e in held_items(DocumentSyncService.open(path))]
+    with acting_as(HostPerson("cli", "test")):
+        result = submit_host_command_result(path, "ApproveEdits", {"ids": ids})
+    assert result["approved_ids"] == ids, result
+    _restored(freed, store)
+    assert output.wav.is_file()
 
 
 def _speaker_words(path: Path) -> None:

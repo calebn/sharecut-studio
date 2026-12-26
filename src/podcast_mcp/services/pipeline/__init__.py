@@ -68,7 +68,11 @@ if TYPE_CHECKING:
         NetworkCause,
         unexpected_text,
     )
-    from podcast_mcp.services.pipeline.master_refresh import NoAudibleTrackError, refresh_master
+    from podcast_mcp.services.pipeline.master_refresh import (
+        NoAudibleTrackError,
+        master_under_lock,
+        refresh_master,
+    )
     from podcast_mcp.services.pipeline.models import (
         DEFAULT_WHISPER_MODEL,
         MODELS,
@@ -149,6 +153,7 @@ __all__ = [
     "held_agent_run_config",
     "held_agent_skip_steps",
     "install_model",
+    "master_under_lock",
     "merge_pipeline_config",
     "model_spec",
     "model_status",
@@ -249,6 +254,7 @@ _MODULE_BY_NAME = {
     "reconcile_pending": "reconcile_background",
     "NoAudibleTrackError": "master_refresh",
     "refresh_master": "master_refresh",
+    "master_under_lock": "master_refresh",
     "component_status": "bootstrap",
     "run_bootstrap": "bootstrap",
     "uninstall_model": "bootstrap",

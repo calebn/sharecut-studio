@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import subprocess
 import wave
 from collections.abc import Callable
@@ -10,16 +11,22 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from mcp.client import Client
+from mcp.types import Implementation
 from typer.testing import CliRunner
 
+from hold_support import host
 from podcast_mcp.cli.cancel import CANCELLED_EXIT_CODE
 from podcast_mcp.cli.main import app
+from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.models import Clip, EpisodeProject, MediaAsset, Track, TrackRole, save_project
+from podcast_mcp.models.actor import without_actor
 from podcast_mcp.models.editorial import EditMode
 from podcast_mcp.models.episode import SourceRecording
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import ClipService, EditService
+from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.services.pipeline import PipelineService
 
 _RATE = 48_000
@@ -104,6 +111,28 @@ def test_a_clip_made_after_a_cut_holds_what_plays_there_now(
     assert _pitch(written["wav"]) == pytest.approx(700.0, abs=5)
     episode.reload()
     assert episode.project.social_clip_candidates[-1].exported_path
+
+
+@pytest.mark.asyncio
+async def test_an_approved_clip_export_holds_what_plays_at_approval(
+    episode: ProjectWorkspace,
+) -> None:
+    clip_id = _clip(episode, 5.0, 7.0)
+    (written,) = ClipService(episode).export([clip_id])
+    with without_actor():
+        async with Client(
+            mcp_server.mcp, client_info=Implementation(name="claude-code", version="1")
+        ) as client:
+            reply = await client.call_tool(
+                "export_social_clips_tool", {"project_path": str(episode.path), "ids": [clip_id]}
+            )
+    [item_id] = json.loads(reply.content[0].text)["proposal_ids"]
+    _cut(ProjectWorkspace.open(episode.path, adopt=False), 0.0, 4.0)
+
+    result = host(DocumentSyncService.open(episode.path), "ApproveEdits", ids=[item_id])
+
+    assert result["held"] == []
+    assert _pitch(written["wav"]) == pytest.approx(700.0, abs=5)
 
 
 def _retime(ws: ProjectWorkspace) -> None:

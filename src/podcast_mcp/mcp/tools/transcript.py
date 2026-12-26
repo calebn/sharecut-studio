@@ -6,6 +6,8 @@ from typing import Literal
 from mcp.server import MCPServer
 
 from podcast_mcp.edits.transcript_timing import WordTimingTarget
+from podcast_mcp.export.names import ExportFilesExistError
+from podcast_mcp.export.transcript import TRANSCRIPT_FORMATS
 from podcast_mcp.mcp.args import JsonObject, JsonObjectList
 from podcast_mcp.mcp.serialize import to_json
 from podcast_mcp.mcp.tools.pipeline import hold_run
@@ -77,16 +79,26 @@ def export_transcript(
     the preview only; with_text adds the full reading text. Result keys: language, turns,
     duration_sec, preview, cue_sample, files (format, path, name, bytes, language, written,
     current), text. Errors: export_busy (another export is running), transcript_empty.
+    For an assistant at ``agent_review`` ``required``, a write that would replace a file waits
+    whole (``pending_host_approval``, no text): stop, do not retry. New formats: ask separately.
     """
     ws = ProjectWorkspace.open(project_path)
-    with export_slot(guest=False, active=not dry_run):
-        return to_json(
-            TranscriptService(ws).export(
-                formats if formats is not None else ["md", "srt"],
-                dry_run=dry_run,
-                with_text=with_text,
+    wanted = formats if formats is not None else ["md", "srt"]
+    try:
+        with export_slot(guest=False, active=not dry_run):
+            return to_json(
+                TranscriptService(ws).export(
+                    wanted,
+                    dry_run=dry_run,
+                    with_text=with_text,
+                    new_only=agent_is_held(ws.project),
+                )
             )
-        )
+    except ExportFilesExistError:
+        request = {"formats": [f for f in TRANSCRIPT_FORMATS if f in wanted]}
+    return to_json(
+        submit_host_command_result(project_path, "ExportTranscript", request, client_id="mcp:host")
+    )
 
 
 def list_exported_transcripts(project_path: str) -> str:

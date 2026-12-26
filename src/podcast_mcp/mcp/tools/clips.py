@@ -2,7 +2,10 @@ from __future__ import annotations
 
 from mcp.server import MCPServer
 
+from podcast_mcp.clips import clip_outputs
+from podcast_mcp.export.names import ExportFilesExistError
 from podcast_mcp.mcp.serialize import to_json
+from podcast_mcp.models.actor import agent_is_held
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import ClipService
 from podcast_mcp.services.document_sync import submit_host_command_result
@@ -59,10 +62,21 @@ def social_clip_report_tool(project_path: str) -> str:
 
 
 def export_social_clips_tool(project_path: str, ids: list[str] | None = None) -> str:
-    """Export specified clips, or all approved and non-review-required drafts when IDs are omitted."""
+    """Export specified clips, or all approved and non-review-required drafts when IDs are omitted.
+
+    While the host's ``agent_review`` is ``required``, an assistant's call writes new files at
+    once. If any file it would write is already there, the whole call waits: the reply is
+    ``pending_host_approval``, nothing is written until the host approves it in Studio, so stop
+    and do not retry. Ask for new clips in a separate call.
+    """
     ws = ProjectWorkspace.open(project_path)
-    exported = ClipService(ws).export(ids)
-    return to_json(exported)
+    try:
+        return to_json(ClipService(ws).export(ids, new_only=agent_is_held(ws.project)))
+    except ExportFilesExistError:
+        request = {"ids": [output.clip.id for output in clip_outputs(ws.project, ids)]}
+    return to_json(
+        submit_host_command_result(project_path, "ExportSocialClips", request, client_id="mcp:host")
+    )
 
 
 def register(mcp: MCPServer) -> None:

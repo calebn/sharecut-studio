@@ -111,6 +111,22 @@ describe("a held agent command in the Review Queue", () => {
     ]);
   });
 
+  it("lists the files a held transcript export replaces and writes", () => {
+    const { content } = entryOf({
+      command_type: "ExportTranscript",
+      details: [
+        "Replaces ep12.md.",
+        "New: ep12.srt.",
+        "Uses the episode as it is when you approve.",
+      ],
+    });
+    expect(content.card.notes).toEqual([
+      "Replaces ep12.md.",
+      "New: ep12.srt.",
+      "Uses the episode as it is when you approve.",
+    ]);
+  });
+
   it("says why a held run failed before it took its item, on that card only", () => {
     const job = {
       id: "j1",

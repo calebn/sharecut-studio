@@ -91,6 +91,8 @@ AGENT_HELD_TOOLS = (
     "pipeline_run",
     "transcribe_track",
     "feed_write",
+    "export_transcript",
+    "export_social_clips_tool",
 )
 
 AGENT_UNGATED_TOOLS = {
@@ -99,7 +101,6 @@ AGENT_UNGATED_TOOLS = {
             "render_final",
             "render_preview",
             "export_audio_tool",
-            "export_transcript",
             "audio_diagnostics_tool",
             "ingest_verify_alignment_tool",
             "bounce_audio_tool",
@@ -107,7 +108,6 @@ AGENT_UNGATED_TOOLS = {
             "episode_create",
             "model_download",
             "pipeline_set_config_tool",
-            "export_social_clips_tool",
             "export_video_tool",
             "kit_save_tool",
             "segment_save_tool",

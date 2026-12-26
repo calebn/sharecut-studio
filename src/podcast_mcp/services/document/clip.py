@@ -8,6 +8,7 @@ from typing import Literal
 from podcast_mcp.clips import (
     add_manual_social_clip,
     approve_social_clips,
+    clip_outputs,
     export_social_clips,
     format_social_clip_report,
     list_social_clips,
@@ -19,6 +20,7 @@ from podcast_mcp.clips import (
     update_social_clip_times,
 )
 from podcast_mcp.engines.waveform_media import ensure_project_waveforms
+from podcast_mcp.export.names import refuse_existing
 from podcast_mcp.models import EpisodeProject, SocialClipCandidate
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import restore_freed
@@ -143,7 +145,11 @@ class ClipService:
     # builtins.list because the `list` method above shadows the builtin in
     # this class's annotation scope.
     def export(
-        self, ids: Sequence[str] | None = None, *, cancel_check: Callable[[], bool] | None = None
+        self,
+        ids: Sequence[str] | None = None,
+        *,
+        new_only: bool = False,
+        cancel_check: Callable[[], bool] | None = None,
     ) -> builtins.list[dict[str, str]]:
         """Write clips as audio, cut from a master mix of the episode as it is edited now."""
         from podcast_mcp.services.document_sync import submit_system_mutation
@@ -152,12 +158,18 @@ class ClipService:
         requested = list(ids) if ids is not None else None
         if not social_clips_to_export(self.ws.project, requested):
             return []
+        if new_only:
+            # Before the restore and the mix, so a call that will be refused does neither.
+            outputs = clip_outputs(self.ws.project, requested)
+            refuse_existing(path for output in outputs for path in output.files)
         restore_freed(self.ws, cancel_check=cancel_check)
 
         def write(mastered: Path) -> _Written:
             clips = [clip.model_copy() for clip in self.ws.project.social_clip_candidates]
             project = self.ws.project.model_copy(update={"social_clip_candidates": clips})
-            files = export_social_clips(project, self._defaults, mastered, ids=requested)
+            files = export_social_clips(
+                project, self._defaults, mastered, ids=requested, new_only=new_only
+            )
             return files, social_clips_to_export(project, requested)
 
         files, written = refresh_master(self.ws, write, cancel_check=cancel_check)

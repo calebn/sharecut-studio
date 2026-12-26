@@ -6542,6 +6542,250 @@
         "title": "ExpectedEnvelopePoint",
         "type": "object"
       },
+      "ExportSocialClipsCommand": {
+        "properties": {
+          "causation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Causation Id"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_seq": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Seq"
+          },
+          "command_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payload": {
+            "$ref": "#/components/schemas/ExportSocialClipsPayload"
+          },
+          "role": {
+            "default": "viewer",
+            "enum": [
+              "agent",
+              "viewer",
+              "cli",
+              "guest"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "structural_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structural Mode"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          },
+          "type": {
+            "const": "ExportSocialClips",
+            "default": "ExportSocialClips",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "payload"
+        ],
+        "title": "ExportSocialClipsCommand",
+        "type": "object"
+      },
+      "ExportSocialClipsPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "title": "ExportSocialClipsPayload",
+        "type": "object"
+      },
+      "ExportTranscriptCommand": {
+        "properties": {
+          "causation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Causation Id"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_seq": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Seq"
+          },
+          "command_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payload": {
+            "$ref": "#/components/schemas/ExportTranscriptPayload"
+          },
+          "role": {
+            "default": "viewer",
+            "enum": [
+              "agent",
+              "viewer",
+              "cli",
+              "guest"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "structural_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structural Mode"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          },
+          "type": {
+            "const": "ExportTranscript",
+            "default": "ExportTranscript",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "payload"
+        ],
+        "title": "ExportTranscriptCommand",
+        "type": "object"
+      },
+      "ExportTranscriptPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "formats": {
+            "items": {
+              "enum": [
+                "txt",
+                "md",
+                "readable.txt",
+                "srt",
+                "vtt"
+              ],
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Formats",
+            "type": "array"
+          }
+        },
+        "required": [
+          "formats"
+        ],
+        "title": "ExportTranscriptPayload",
+        "type": "object"
+      },
       "ExtractRoomToneBedCommand": {
         "properties": {
           "causation_id": {
@@ -31940,6 +32184,8 @@
                     "DeleteSocialClip": "#/components/schemas/DeleteSocialClipCommand",
                     "DuplicateSegment": "#/components/schemas/DuplicateSegmentCommand",
                     "EditSelectedRange": "#/components/schemas/EditSelectedRangeCommand",
+                    "ExportSocialClips": "#/components/schemas/ExportSocialClipsCommand",
+                    "ExportTranscript": "#/components/schemas/ExportTranscriptCommand",
                     "ExtractRoomToneBed": "#/components/schemas/ExtractRoomToneBedCommand",
                     "FadeJoins": "#/components/schemas/FadeJoinsCommand",
                     "FillRoomTone": "#/components/schemas/FillRoomToneCommand",
@@ -32417,6 +32663,12 @@
                   },
                   {
                     "$ref": "#/components/schemas/WriteFeedCommand"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ExportTranscriptCommand"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ExportSocialClipsCommand"
                   },
                   {
                     "$ref": "#/components/schemas/SetAgentReviewCommand"
