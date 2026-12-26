@@ -31,7 +31,7 @@ import {
 } from "./selectionSlice";
 import { shotFollowPatch } from "./shotFollow";
 import { stageProjectInitial } from "./stageSlice";
-import { zoomReclampPatch } from "./storeMath";
+import { fitZoomPatch, zoomReclampPatch } from "./storeMath";
 import { timelineViewportRegistry } from "./timelineViewportRegistry";
 import { transportProjectInitial } from "./transportSlice";
 import type { DawStore } from "./types";
@@ -161,7 +161,8 @@ export const createProjectSlice: StateCreator<
           ...transcriptSelectionFollowPatch(state, project),
           ...appliedMuteFollowPatch(state, project),
           ...shotFollowPatch(state, project),
-          ...zoomReclampPatch(state, sessionSecOf({ project })),
+          ...(fitZoomPatch(state, project) ??
+            zoomReclampPatch(state, sessionSecOf({ project }))),
         };
       });
       if (truncatedToEnd) {

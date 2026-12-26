@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { minimalProject } from "../test/fixtures";
 import { MAX_CONTENT_PX } from "../utils/timelineZoom.generated";
 import { MAX_ZOOM_PX_PER_SEC, ZOOM_STEP } from "../utils/zoom";
 import { noteZoomPointerClientX } from "../utils/zoomPointer";
@@ -433,5 +434,74 @@ describe("applyAnchoredZoom", () => {
       anchorSec,
       5,
     );
+  });
+});
+
+describe("setProject in fit mode", () => {
+  const session = (sec: number) =>
+    minimalProject({ timeline_duration_sec: sec });
+
+  function seed(over: Partial<ReturnType<typeof useDawStore.getState>> = {}) {
+    useDawStore.setState({
+      ...testTimelineElement(fakeTimelineEl()),
+      projectPath: "/tmp/ep",
+      project: session(100),
+      historyPreviewLive: null,
+      followingClientId: null,
+      userZoomed: false,
+      timelineViewportWidth: 400,
+      zoomPxPerSec: 4,
+      scrollLeft: 30,
+      ...over,
+    });
+  }
+
+  afterEach(() => {
+    useDawStore.setState({
+      ...testTimelineElement(null),
+      project: null,
+      historyPreviewLive: null,
+      followingClientId: null,
+    });
+  });
+
+  it("writes a shorter session and its fit in one store write", () => {
+    seed();
+    const writes: [number, number, number | undefined][] = [];
+    const stop = useDawStore.subscribe((s) =>
+      writes.push([
+        s.zoomPxPerSec,
+        s.scrollLeft,
+        s.project?.timeline_duration_sec,
+      ]),
+    );
+    useDawStore.getState().setProject(session(80));
+    stop();
+    expect(writes).toEqual([[5, 0, 80]]);
+  });
+
+  it.each([
+    ["the person zoomed", { userZoomed: true }, 80],
+    ["this tab follows someone", { followingClientId: "peer" }, 80],
+    ["the length is the same", {}, 100],
+  ])("keeps the view when %s", (_why, over, sec) => {
+    seed(over);
+    useDawStore.getState().setProject(session(sec));
+    const s = useDawStore.getState();
+    expect([s.zoomPxPerSec, s.scrollLeft]).toEqual([4, 30]);
+  });
+
+  it("keeps the view when no timeline is shown", () => {
+    seed();
+    testTimelineElement(null);
+    useDawStore.getState().setProject(session(80));
+    expect(useDawStore.getState().zoomPxPerSec).toBe(4);
+  });
+
+  it("keeps the zoom when the same project is hydrated during a preview", () => {
+    const preview = session(100);
+    seed({ project: preview, historyPreviewLive: session(100) });
+    useDawStore.getState().hydrate("/tmp/ep", session(80));
+    expect(useDawStore.getState().zoomPxPerSec).toBe(4);
   });
 });
