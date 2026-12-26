@@ -362,6 +362,10 @@ class ExportVideoPayload(_HeldRunExport):
     end_s: float | None = Field(allow_inf_nan=False)
     burn_captions: bool
     mark_word: bool
+    range: dict[str, JsonValue] | None = Field(
+        description="The clip's range as asked for and what played in it then; null renders "
+        "the show. Approval finds it again, or refuses it with project_changed."
+    )
 
 
 class ExportVideoCommand(DocumentCommandEnvelope):

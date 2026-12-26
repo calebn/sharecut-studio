@@ -359,6 +359,7 @@ SAMPLES: dict[str, Sample] = {
         end_s=None,
         burn_captions=False,
         mark_word=True,
+        range=None,
         files=["missing.mp4"],
     ),
     "TransferOriginals": _static(

@@ -14,7 +14,11 @@ from podcast_mcp.export.held_exports import NAMES_CHANGED, USES_NOW, names_line
 from podcast_mcp.export.names import classify_part_name, on_disk, validate_part_name
 from podcast_mcp.export.part import validate_part_range
 from podcast_mcp.models import CommandProposal, EditDecisionType, EpisodeProject
-from podcast_mcp.services.media import video_export_file
+from podcast_mcp.services.media import (
+    VideoExportRequest,
+    check_held_range,
+    video_export_file,
+)
 from podcast_mcp.services.pipeline.agent_runs import config_diff, settings_lines
 from podcast_mcp.services.pipeline.config import merge_pipeline_config
 from podcast_mcp.services.pipeline.export_config import canonical_export_defaults
@@ -65,10 +69,15 @@ def held_part_request(
     }
 
 
-def held_video_request(project: EpisodeProject, asked: Mapping[str, Any]) -> Mapping[str, Any]:
-    """The ``ExportVideo`` payload: what ``export_video_tool`` was asked, and the file."""
+def held_video_request(
+    project: EpisodeProject, asked: Mapping[str, Any], request: VideoExportRequest
+) -> Mapping[str, Any]:
+    """The ``ExportVideo`` payload: what ``export_video_tool`` was asked, what played in its
+    range then, and the file."""
     out = video_export_file(project, asked["preset"], asked["clip_id"])
-    return {**asked, "files": [out.name]}
+    clip = request.clip
+    span = None if clip is None or clip.asked is None else clip.asked.record()
+    return {**asked, "range": span, "files": [out.name]}
 
 
 def _outputs(
@@ -90,6 +99,8 @@ def admit_export(project: EpisodeProject, payload: Mapping[str, Any], *, command
     """Keep the item if the export would now replace a file it was not asked for."""
     if command_type == "ExportPart":
         validate_part_range(payload["start_s"], payload["end_s"], timeline_duration_sec(project))
+    if command_type == "ExportVideo":
+        check_held_range(project, payload)
     written, removed = _outputs(project, command_type, payload)
     if _unasked([*written, *removed], payload["files"]):
         raise CodedValueError(NAMES_CHANGED, code="export_names_changed")
@@ -110,6 +121,8 @@ def export_run_details(project: EpisodeProject, held: CommandProposal) -> list[s
     """Which files the export replaces, removes and adds now, and the settings it runs with."""
     payload = held.payload
     try:
+        if held.command_type == "ExportVideo":
+            check_held_range(project, payload)
         written, removed = _outputs(project, held.command_type, payload)
     except (ValueError, OSError) as exc:
         return [str(exc)]

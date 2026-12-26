@@ -235,7 +235,7 @@ def export_video_tool(
         )
         return to_json(done.to_dict())
     except ExportFilesExistError:
-        held = held_video_request(ws.project, asked)
+        held = held_video_request(ws.project, asked, request)
     return to_json(
         submit_host_command_result(project_path, "ExportVideo", held, client_id="mcp:host")
     )

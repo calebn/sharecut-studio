@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from typing import Any
 
 from podcast_mcp.engines.video_export_presets import get_export_preset
 from podcast_mcp.export.names import refuse_existing
@@ -97,6 +98,22 @@ def video_export_request(
     return VideoExportRequest(clip=clip)
 
 
+def held_video_export(ws: ProjectWorkspace, payload: Mapping[str, Any]) -> VideoExportRequest:
+    """The render an ``ExportVideo`` request approves, with its range as it was asked for."""
+    asked = {k: v for k, v in payload.items() if k not in ("files", "range")}
+    request = video_export_request(ws, **asked)
+    if request.clip is None:
+        return request
+    span = AskedRange.from_record(payload["range"])
+    return replace(request, clip=replace(request.clip, asked=span))
+
+
+def check_held_range(project: EpisodeProject, payload: Mapping[str, Any]) -> None:
+    """Refuse an ``ExportVideo`` request whose range plays other sound by now."""
+    if payload["range"] is not None:
+        AskedRange.from_record(payload["range"]).now(project)
+
+
 def video_export_file(project: EpisodeProject, preset: str, clip_id: str | None) -> Path:
     """The MP4 a render of the show, or of ``clip_id``, writes."""
     if clip_id is None:
@@ -111,9 +128,10 @@ def check_video_export(ws: ProjectWorkspace, request: VideoExportRequest) -> Non
     if clip is None:
         service.check_project_video(ws, request.program)
     else:
-        service.check_project_social_clip(
-            ws, clip.clip_id, clip.start_sec, clip.end_sec, clip.options
-        )
+        span = (clip.start_sec, clip.end_sec)
+        if clip.asked is not None:
+            span = clip.asked.now(ws.project)
+        service.check_project_social_clip(ws, clip.clip_id, *span, clip.options)
 
 
 def _shown(ws: ProjectWorkspace, clip: AskedRange | None) -> set[str]:

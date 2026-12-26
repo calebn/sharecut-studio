@@ -14,6 +14,7 @@ from mcp.client import Client
 from mcp.types import Implementation
 from tests.test_video_export_entry_points import episode as episode
 from tests.test_video_export_entry_points import show as show
+from tests.test_video_export_master import _clip_span, _Muxed
 
 from hold_support import held_items, host, host_reply
 from podcast_mcp.export import episode as episode_export
@@ -33,13 +34,14 @@ from podcast_mcp.models.actor import without_actor
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document.pending_mapper import map_pending_edits_to_timeline
-from podcast_mcp.services.document_sync import DocumentSyncService
+from podcast_mcp.services.document_sync import DocumentSyncService, submit_system_mutation
 from podcast_mcp.services.jobs import manager as jobs_manager
 from podcast_mcp.services.jobs import shared_job_manager
 from podcast_mcp.services.jobs.job import Job
 from podcast_mcp.services.media import video_render
 from podcast_mcp.services.pipeline import service as pipeline_service
 from polling import wait_for
+from ripple_helpers import ripple_cut
 
 CLAUDE = Implementation(name="claude-code", version="1")
 pytestmark = pytest.mark.asyncio
@@ -542,3 +544,50 @@ async def test_a_name_taken_after_the_item_settled_says_to_ask_again(
     )
     assert not _pending(project)
     assert wav.read_bytes() == before
+
+
+def _cut(path: Path, at: float) -> None:
+    submit_system_mutation(
+        ProjectWorkspace.open(path),
+        "cut",
+        lambda p: ripple_cut(p, at, at + 0.5, use_inaudible_opt=False),
+        client_id="test",
+    )
+
+
+async def _held_clip(show: ProjectWorkspace, **asked: Any) -> tuple[Any, Path]:
+    first = await _reply(show.path, "export_video_tool", **asked)
+    out = show.path.parent / first["video_relpath"]
+    out.write_bytes(b"hand made")
+    await _reply(show.path, "export_video_tool", **asked)
+    (item,) = _pending(show.path)
+    return item, out
+
+
+async def test_a_typed_clip_range_that_plays_other_sound_by_now_is_not_rendered(
+    show: ProjectWorkspace, jobs: jobs_manager.JobManager
+) -> None:
+    item, out = await _held_clip(show, clip_id="fresh", start_s=2.0, end_s=5.0)
+    _cut(show.path, 0.5)
+
+    assert any("other sound plays" in line for line in _details(show.path, item.id))
+    job = _run(show.path, jobs, item.id)
+
+    assert (job.status, job.error_code) == ("error", "project_changed"), job.error
+    assert out.read_bytes() == b"hand made"
+    assert [e.id for e in _pending(show.path)] == [item.id]
+
+
+async def test_a_saved_clip_cut_while_it_waited_is_rendered_where_it_is_now(
+    show: ProjectWorkspace, jobs: jobs_manager.JobManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    item, out = await _held_clip(show, clip_id="best", start_s=2.0, end_s=5.0)
+    _cut(show.path, 0.5)
+    muxed = _Muxed(show)
+    monkeypatch.setattr(video_render, "_default_runner", muxed)
+
+    job = _run(show.path, jobs, item.id)
+
+    assert job.status == "ok", job.error
+    assert _clip_span(muxed) == pytest.approx((1.5, 4.5))
+    assert out.exists()
