@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import math
 import uuid
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -342,6 +342,39 @@ def _waiting_lanes(
     ]
 
 
+def _share_decided_sounds(
+    project: EpisodeProject, lane: str, lanes: Iterable[str], *, within: Span = (0.0, math.inf)
+) -> None:
+    """Let ``lanes`` know which of ``lane``'s sounds were lowered or kept, so no run asks again."""
+    own = project.equivalent_source_ids(lane, None)
+    rows = project.editorial.sound_actions
+    for row in [row for row in rows if row.track_id == lane and row.source_id in own]:
+        if row.start_s < within[1] and within[0] < row.end_s:
+            copies = [row.model_copy(update={"track_id": to}) for to in lanes if to != lane]
+            rows.extend(copy for copy in copies if copy not in rows)
+
+
+def _lowered(
+    project: EpisodeProject, clips: Iterable[Clip], start: float, end: float
+) -> list[ClipMuteRegion]:
+    """What ``clips`` of a split play lowered, not silent, between two seconds of the recording."""
+    found: list[ClipMuteRegion] = []
+    for clip in clips:
+        if clip.source_id not in project.equivalent_source_ids(clip.track_id, None):
+            continue
+        for region in clip.mute_regions:
+            if region.gain_db is None or region.start_s >= end or region.end_s <= start:
+                continue
+            inside = {
+                "start_s": max(region.start_s, start),
+                "end_s": min(region.end_s, end),
+                "fade_out_ms": 0 if region.start_s < start else region.fade_out_ms,
+                "fade_in_ms": 0 if region.end_s > end else region.fade_in_ms,
+            }
+            found.append(region.model_copy(update=inside))
+    return found
+
+
 def _share_waiting(
     project: EpisodeProject,
     lane: str,
@@ -531,22 +564,34 @@ def move_lane_span(
     duration = _lane_media_duration(project, move.from_lane)
     region = _mute_region((start, end), duration, fade_ms)
     to_cut = _cut_clips(project, move.to_lane)
-    has = _source_spans([*clips_for_track(project, move.to_lane), *to_cut])
-    for clip in clips_for_track(project, move.from_lane):
+    to_live = clips_for_track(project, move.to_lane)
+    from_cut = _cut_clips(project, move.from_lane)
+    from_live = clips_for_track(project, move.from_lane)
+    has = _source_spans([*to_live, *to_cut])
+    # What a cut took out stays lowered as it was then, whatever happened to what still plays.
+    lowered = [
+        (to_live, _lowered(project, [*to_live, *from_live], start, end)),
+        (to_cut, _lowered(project, [*to_cut, *from_cut], start, end)),
+    ]
+    for clip in from_live:
         add_source_mute(clip, region)
-    for clip in _cut_clips(project, move.from_lane):
+    for clip in from_cut:
         # A lane that was split before splits shared their cuts can't play what this one lost.
         moved = intersect_intervals([(start, end)], [(clip.source_start, clip.source_end)])
         if not subtract_intervals(moved, has, epsilon=1e-6):
             add_source_mute(clip, region)
-    for clip in [*clips_for_track(project, move.to_lane), *to_cut]:
-        _rebuild_leftover_mutes(project, clip, start, end, duration, fade_ms)
+    for clips, regions in lowered:
+        for clip in clips:
+            _rebuild_leftover_mutes(project, clip, start, end, duration, fade_ms)
+            for soft in regions:
+                add_source_mute(clip, soft)
     ends = max(duration, end)
     stays = subtract_intervals([(0.0, ends)], [(start, end)])
     _share_unmutes(project, move.from_lane, {move.from_lane: stays, move.to_lane: [(start, end)]})
     words_moved = _transfer_transcript_words(project, move.from_lane, move.to_lane, start, end)
     split.turns = _moved_turns(split, move)
     _share_waiting(project, move.from_lane, owned_spans(split), within=(start, end))
+    _share_decided_sounds(project, move.from_lane, [move.to_lane], within=(start, end))
     record_invalidation(project, track_ids=[move.from_lane, move.to_lane])
     return {
         "from_lane": move.from_lane,
@@ -695,6 +740,7 @@ def split_track_by_speaker(
                 add_source_mute(clip, region)
     _split_transcripts(project, split, track_id)
     _share_waiting(project, track_id, owned)
+    _share_decided_sounds(project, track_id, owned)
     project.editorial.speaker_splits.append(split)
     record_invalidation(project, track_ids=[*lanes, *([crosstalk_lane] if crosstalk_lane else [])])
     crosstalk = split.crosstalk_spans()
