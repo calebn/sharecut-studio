@@ -3732,6 +3732,7 @@ export interface ShowNoteBulletProposal {
   created_at: string;
   decided_at?: string | null;
   author?: string;
+  removed?: boolean;
 }
 
 export interface ShowSuggestion {

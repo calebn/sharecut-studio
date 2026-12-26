@@ -118,8 +118,6 @@ def gather_inputs(
         show_problems=tuple(dict.fromkeys(problems)),
         show_unreadable=unreadable,
         show_note_bullets=(
-            read_accepted_show_note_entries(project.workspace_path())
-            if include_grounded_notes
-            else ()
+            read_accepted_show_note_entries(project) if include_grounded_notes else ()
         ),
     )

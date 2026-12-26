@@ -20,6 +20,8 @@ from podcast_mcp.feed.grounded_copy import (
     GroundedCopyDocument,
     ShowNoteEntry,
 )
+from podcast_mcp.feed.grounded_copy_places import bullets_where_they_play
+from podcast_mcp.models import EpisodeProject
 from podcast_mcp.util.atomic_json import write_text_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.project_state import (
@@ -93,8 +95,12 @@ def mutate_grounded_copy(
         return updated
 
 
-def read_accepted_show_note_entries(workspace: Path) -> tuple[ShowNoteEntry, ...]:
-    """Read accepted show-note bullets ordered by timestamp for ``feed.inputs`` (best-effort)."""
+def read_accepted_show_note_entries(project: EpisodeProject) -> tuple[ShowNoteEntry, ...]:
+    """The accepted show-note bullets in the order they play, for ``feed.inputs`` (best-effort).
+
+    One whose passage was cut from the episode is left out, and is back when the cut is undone.
+    """
+    workspace = project.workspace_path()
     try:
         _, path = _validate_store_ancestry(workspace)
         if not path.is_file():
@@ -103,7 +109,13 @@ def read_accepted_show_note_entries(workspace: Path) -> tuple[ShowNoteEntry, ...
     except CodedValueError:
         log.warning("Ignoring unsafe or unreadable grounded copy store in %s", workspace)
         return ()
-    accepted = [b for b in doc.show_notes if b.status == "accepted"]
+    accepted = [
+        b
+        for b in bullets_where_they_play(
+            project, (b for b in doc.show_notes if b.status == "accepted")
+        )
+        if not b.removed
+    ]
     accepted.sort(key=lambda b: (b.at_sec, b.id))
     return tuple(ShowNoteEntry(at=b.at_sec, text=b.text, kind=b.kind) for b in accepted)
 

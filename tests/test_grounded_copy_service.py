@@ -432,7 +432,7 @@ def test_parent_symlink_traversal_fails_closed_before_lock_creation(tmp_path: Pa
     with pytest.raises(CodedValueError) as read_exc:
         read_grounded_copy(root)
     assert read_exc.value.code == "grounded_copy_unsafe_path"
-    assert read_accepted_show_note_entries(root) == ()
+    assert read_accepted_show_note_entries(ws.project) == ()
 
     with pytest.raises(CodedValueError) as mut_exc:
         mutate_grounded_copy(root, lambda doc: doc)

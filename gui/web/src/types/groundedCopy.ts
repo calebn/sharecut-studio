@@ -31,6 +31,8 @@ export type ShowNoteBulletProposal = {
   created_at: string;
   decided_at: string | null;
   author: string;
+  /** The passage it is about was cut, so it is not in the show notes. */
+  removed: boolean;
 };
 
 export type ClipCopyProposal = {

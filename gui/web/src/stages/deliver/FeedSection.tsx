@@ -426,7 +426,7 @@ export function FeedSection({
               isHostFeed(access) &&
               Array.isArray(groundedCopy?.data?.show_notes)
                 ? groundedCopy.data.show_notes.filter(
-                    (n) => n.status === "accepted",
+                    (n) => n.status === "accepted" && !n.removed,
                   )
                 : []
             }

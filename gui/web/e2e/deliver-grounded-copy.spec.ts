@@ -58,6 +58,7 @@ test("host reviews, rejects ungrounded, and accepts grounded show notes and clip
               created_at: "2026-12-17T00:00:00Z",
               decided_at: null,
               author: "agent",
+              removed: false,
             },
             {
               id: "sn_sky",
@@ -73,6 +74,7 @@ test("host reviews, rejects ungrounded, and accepts grounded show notes and clip
               created_at: "2026-12-17T00:00:00Z",
               decided_at: null,
               author: "agent",
+              removed: false,
             },
             {
               id: "sn_fake",
@@ -99,6 +101,7 @@ test("host reviews, rejects ungrounded, and accepts grounded show notes and clip
               created_at: "2026-12-17T00:00:00Z",
               decided_at: null,
               author: "agent",
+              removed: false,
             },
           ],
           clip_copy: [

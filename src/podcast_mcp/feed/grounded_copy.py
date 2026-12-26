@@ -7,7 +7,7 @@ import re
 import unicodedata
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -76,6 +76,34 @@ class ShowNoteBulletProposal(BaseModel):
     created_at: str
     decided_at: str | None = None
     author: str = "agent"
+    removed: bool = False
+    """Whether the passage it is about was cut, which keeps it out of the show notes."""
+
+
+class PassageAudio(BaseModel):
+    """Recorded audio that plays *lead* seconds after a bullet's time."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    track_id: str
+    source_id: str | None = None
+    """None for the track's own recording, so the name holds when a cleaned copy replaces it."""
+    path: str | None = None
+    """The recording's file, which finds it under another name or on another track."""
+    source_start: float = Field(ge=0, allow_inf_nan=False)
+    source_end: float = Field(ge=0, allow_inf_nan=False)
+    lead: float = Field(ge=0, allow_inf_nan=False)
+
+
+class StoredShowNote(ShowNoteBulletProposal):
+    """A bullet as the store keeps it."""
+
+    passage: list[PassageAudio] = Field(default_factory=list)
+    """The audio the note is about, which its time is read from."""
+    removed: bool = Field(default=False, exclude=True)
+
+    def wire(self) -> dict[str, Any]:
+        return self.model_dump(mode="json", exclude={"passage"}) | {"removed": self.removed}
 
 
 class ClipCopyProposal(BaseModel):
@@ -111,7 +139,7 @@ class GroundedCopyDocument(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     schema_version: Literal[1] = 1
-    show_notes: list[ShowNoteBulletProposal] = Field(default_factory=list)
+    show_notes: list[StoredShowNote] = Field(default_factory=list)
     clip_copy: list[ClipCopyProposal] = Field(default_factory=list)
 
 
