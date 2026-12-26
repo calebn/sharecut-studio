@@ -310,6 +310,10 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     label: "Discard recording take",
     tooltip: "Discard recording take",
   },
+  "daw.record.refuseRemovedAudio": {
+    label: "Stop adding a removed guest's recordings",
+    tooltip: "Accept no more recordings from a removed guest",
+  },
   "daw.record.listTracks": {
     label: "Show who lands on which track",
     tooltip:

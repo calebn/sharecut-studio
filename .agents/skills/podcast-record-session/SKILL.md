@@ -78,12 +78,13 @@ sessions on its own; a refusal is `actor_not_permitted`):
 | `keep_room_tone_bed_tool` | Answer the ask a later session's room tone raised by keeping the current bed (`session_id`, `participant_id`); host only, no project change and no undo. Replies `kept` true, or false with `reason` `no_bed` or `not_waiting`. A recorded bed is never swapped silently: a later session's bed waits (`room_tone` state `ask`, and `room_tone_asks` in the land result) until the host calls `replace_room_tone_bed_tool` or this |
 | `record_marker_tool` | Stamp the open take now (`body` default `"Marker"`); lands as a timeline comment |
 | `record_land_tool` | Land saved full-quality recordings into `raw/` + clips (idempotent; also runs on file ACK). Refused with "Stop the take to land it on the timeline." while a take is recording or paused |
+| `record_refuse_removed_audio_tool` | Accept no more recordings from a guest the host removed, for one `session_id` (open or ended; no active room needed). What is already in the episode stays; recordings still uploading or in temporary storage are never added. A complete file their page already sent to this computer still lands. Camera video already sent can still be added; their page can send no more of it. Final. Ask the host first. Refused to an assistant at agent review `required` |
 | `record_discard_take_tool` | Delete a terminal take (refused while its recordings are still saving; in a session that starts the episode only the last take, else `take_not_last`). Refused to an assistant at agent review `required` |
 | `revoke_record_room_tool` | End both links |
 
 **CLI:**
 
-The CLI does not yet refuse an assistant `podcast record guests-see-notes --on` or `podcast record discard-take`, although the matching tools do. If a tool refused you, ask the host; do not run the command instead.
+The CLI does not yet refuse an assistant `podcast record guests-see-notes --on` or `podcast record discard-take` or `podcast record refuse-removed-audio`, although the matching tools do. If a tool refused you, ask the host; do not run the command instead.
 
 ```bash
 podcast review share --kind record --project episode.sharecut   # optional: --target end, --land-first
@@ -106,6 +107,7 @@ podcast review accept-session-suggestion --project episode.sharecut --id ss-<ses
 podcast record marker --project episode.sharecut --body "Retake intro"
 podcast record land --project episode.sharecut
 podcast record discard-take --project episode.sharecut --take-index 0
+podcast record refuse-removed-audio --project episode.sharecut --session-id <id> --participant-id <id>
 podcast record tracks --project episode.sharecut   # who lands on which track (returning people match by name)
 podcast record assign-track --project episode.sharecut --participant p_ab12cd34 --track new   # or an existing track id
 ```

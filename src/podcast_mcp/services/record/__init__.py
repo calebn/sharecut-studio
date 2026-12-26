@@ -30,6 +30,7 @@ if TYPE_CHECKING:
         release_session_land_lock,
         remove_session_land_lock_file,
     )
+    from podcast_mcp.services.record.landing_errors import LandBusyError
     from podcast_mcp.services.record.landing_results import RoomToneAsk
     from podcast_mcp.services.record.landing_room_tone import room_tone_waits_on_host
     from podcast_mcp.services.record.live_media import live_request_id
@@ -58,6 +59,7 @@ if TYPE_CHECKING:
         RoomFullError,
     )
     from podcast_mcp.services.record.removed_access import removed_send
+    from podcast_mcp.services.record.removed_refusal import RefusedAudio, refuse_removed_audio
     from podcast_mcp.services.record.room_tone_replace import (
         SessionBedReplace,
         SessionBedTarget,
@@ -98,7 +100,11 @@ if TYPE_CHECKING:
         persist_session_summary,
         validate_recovery_eligibility,
     )
-    from podcast_mcp.services.record.sessions_inbox import SessionsWithInbox, with_inbox
+    from podcast_mcp.services.record.sessions_inbox import (
+        RemovedAudio,
+        SessionsWithInbox,
+        with_inbox,
+    )
     from podcast_mcp.services.record.sessions_video import (
         RecordedUntil,
         RemovedPerson,
@@ -257,6 +263,7 @@ __all__ = [
     "InviteClosure",
     "ItemReason",
     "ItemState",
+    "LandBusyError",
     "LandConflictEntry",
     "LandConflictMode",
     "LandFailed",
@@ -284,6 +291,8 @@ __all__ = [
     "RecordedUntil",
     "RecoveryLinkSummary",
     "RecoveryStatus",
+    "RefusedAudio",
+    "RemovedAudio",
     "RemovedCut",
     "RemovedPerson",
     "RemovedSend",
@@ -370,6 +379,7 @@ __all__ = [
     "recorded_cap",
     "recording_ms_at",
     "refuse_land_first",
+    "refuse_removed_audio",
     "release_session_land_lock",
     "remove_session_land_lock_file",
     "removed_send",
@@ -468,6 +478,7 @@ _MODULE_BY_NAME = {
     "list_record_sessions": "sessions",
     "SessionsWithInbox": "sessions_inbox",
     "with_inbox": "sessions_inbox",
+    "RemovedAudio": "sessions_inbox",
     "ItemReason": "inbox.view",
     "ItemState": "inbox.view",
     "read_view": "inbox.view",
@@ -495,6 +506,9 @@ _MODULE_BY_NAME = {
     "RemovedCut": "state",
     "RemovedSend": "state",
     "removed_send": "removed_access",
+    "refuse_removed_audio": "removed_refusal",
+    "RefusedAudio": "removed_refusal",
+    "LandBusyError": "landing_errors",
     "apply_record_ws_message": "service",
     "measure_keeper_drifts": "landing",
     "record_source_id": "landing",

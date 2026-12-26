@@ -20,16 +20,21 @@ from podcast_mcp.services.collaboration import (
     list_shares,
     share_is_usable,
 )
+from podcast_mcp.services.record.inbox.private_json import inbox_keys_present
 from podcast_mcp.services.record.landing_math import (
     record_session_number,
     record_source_prefix,
     session_landed_before,
 )
-from podcast_mcp.services.record.names import named_wall, with_labels
+from podcast_mcp.services.record.names import named_wall, removed_labels, with_labels
 from podcast_mcp.services.record.recovery_results import RecoveryLinkSummary
 from podcast_mcp.services.record.service import RecordSessionService
-from podcast_mcp.services.record.sessions_inbox import InboxFactsBuilder
-from podcast_mcp.services.record.sessions_room_tone import session_upload_facts, with_room_tone
+from podcast_mcp.services.record.sessions_inbox import InboxFactsBuilder, refusable_people
+from podcast_mcp.services.record.sessions_room_tone import (
+    session_refused_people,
+    session_upload_facts,
+    with_room_tone,
+)
 from podcast_mcp.services.record.sessions_uploads import (
     classify_upload_rows,
     recovery_status,
@@ -678,6 +683,7 @@ def list_record_sessions(
     summaries = _load_summaries(project.workspace_path())
     numbers = {row.session_id: row for row in project.editorial.record_sessions}
     uploader = RecordUploadService(project)
+    keyed, now_ms = inbox_keys_present(), int(time.time() * 1000)
     out: list[tuple[tuple[str, int], dict[str, Any]]] = []
     for sid in rows.keys() | landed_ids:
         snap, choices = _snapshot(project, sid)
@@ -711,13 +717,14 @@ def list_record_sessions(
             typed_snap, _ = _snapshot_from_summary(sid, saved)
         base_people = with_labels(base_people, typed_snap)
         consented_by_pid = _consented_takes_by_participant(snap, saved, tombstoned)
+        refused = session_refused_people(uploader, sid)
         inbox = InboxFactsBuilder(
             noted,
             tombstoned,
-            frozenset(p.participant_id for p in typed_snap.participants if p.removed)
-            if typed_snap
-            else frozenset(),
+            removed_labels(typed_snap),
             room_tone_rows,
+            refused=refused,
+            refusable=refusable_people(typed_snap, tombstoned, now_ms) if keyed else frozenset(),
         )
         people = with_room_tone(
             _attach_recovery_fields(
@@ -737,7 +744,7 @@ def list_record_sessions(
             sid,
         )
         ended = not any(share_is_usable(row) for row in live_rows)
-        videos = session_videos(project, sid, ended=ended, tombstoned=tombstoned)
+        videos = session_videos(project, sid, ended=ended, tombstoned=tombstoned, refused=refused)
         target = (
             stored.target_kind
             if stored

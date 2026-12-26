@@ -22,6 +22,7 @@ from podcast_mcp.services.record.state import (
     take_recording_duration_ms,
 )
 from podcast_mcp.services.record.upload import RecordUploadService
+from podcast_mcp.services.record.upload_verified import refused_people
 from podcast_mcp.services.record.video_segment_probe import VideoSegmentFacts
 from podcast_mcp.services.record.video_segment_store import (
     VideoSegmentReason,
@@ -182,11 +183,13 @@ def segment_agreed(
 def decide(project: EpisodeProject, row: VideoSegmentRow) -> Verdict:
     wait = Verdict(VerdictKind.WAIT)
     try:
-        if row.take_index in RecordUploadService(project).tombstoned_takes(row.session_id):
+        uploads = RecordUploadService(project)
+        if row.take_index in uploads.tombstoned_takes(row.session_id):
             return Verdict(VerdictKind.DISCARDED)
         if take_live(project):
             return Verdict(VerdictKind.LIVE)
         snap = _roster(project, row.session_id)
+        refused = row.participant_id in refused_people(uploads, row.session_id)
     except Exception as exc:
         log.warning("video authority unreadable (%s)", type(exc).__name__)
         return wait
@@ -208,7 +211,8 @@ def decide(project: EpisodeProject, row: VideoSegmentRow) -> Verdict:
         return Verdict(VerdictKind.REFUSED, VideoSegmentReason.CONSENT_WITHDRAWN)
     until = None
     cut = removed_cut(snap, person, take.take_index)
-    if cut is not None and person.removed_wall_ms is not None:
+    # Someone the host accepts no more from can send nothing: only what is all stored lands.
+    if cut is not None and person.removed_wall_ms is not None and not refused:
         until = person.removed_wall_ms + REMOVED_SEND_MS
     return Verdict(VerdictKind.GO, take=take, person=person, send_until_wall_ms=until)
 

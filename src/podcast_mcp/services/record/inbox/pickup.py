@@ -105,6 +105,7 @@ from podcast_mcp.services.record.inbox.private_json import guest_inbox_dir
 from podcast_mcp.services.record.inbox.view import InboxView, ViewItem, shown_as, write_view
 from podcast_mcp.services.record.landing import room_land_lock
 from podcast_mcp.services.record.landing_errors import LandBusyError
+from podcast_mcp.services.record.state import RemovedCut
 from podcast_mcp.services.record.upload import (
     ROOM_TONE_SEGMENT_INDEX,
     UPLOAD_KIND_ROOM_TONE,
@@ -113,11 +114,13 @@ from podcast_mcp.services.record.upload import (
 )
 from podcast_mcp.services.record.upload_verified import (
     BedRevoked,
+    PastRemoval,
     StoreConflict,
     TakeDiscarded,
     VerifiedFileSpec,
     discard_dead_holds,
     discard_held,
+    file_past_removal,
     forget_inbox_segment,
     note_inbox_segment,
     store_verified_file,
@@ -147,6 +150,12 @@ class _KeyUnreadable(Exception):
     """One envelope names a key generation that cannot be read."""
 
 
+def _completed_ns(listed: ListedAttempt) -> int:
+    """When the broker had the whole envelope; 0 when it is not staged."""
+    state = listed.state
+    return state.completed_ns if isinstance(state, _STAGED) else 0
+
+
 @dataclass(frozen=True)
 class _Attempt:
     """A listed envelope whose header has been checked, with the pass's workspace."""
@@ -162,8 +171,7 @@ class _Attempt:
 
     @property
     def completed_ns(self) -> int:
-        state = self.listed.state
-        return state.completed_ns if isinstance(state, _STAGED) else 0
+        return _completed_ns(self.listed)
 
 
 @dataclass(frozen=True)
@@ -244,7 +252,9 @@ class InboxPickup:
         self._lock_dir = lock_dir
 
     def pickup_once(self, workspace: ProjectWorkspace) -> PassResult:
-        """One pass over every listed attempt, keepers before room tone.
+        """One pass over every listed attempt: keepers before room tone, in the order completed.
+
+        So a file from before a removal is counted before a later one, which has the limit.
 
         Broker outages and refusals, and unreadable keys or project stores, raise and end the
         pass with nothing reported for the envelope they struck.
@@ -259,7 +269,7 @@ class InboxPickup:
                 return NotSetUp()
             sweep_staging(record_artifacts_dir(workspace.project.workspace_dir))
             uploader = RecordUploadService(workspace.project)
-            listed = sorted(_pages(self._broker), key=self._is_room_tone)
+            listed = sorted(_pages(self._broker), key=self._order)
             self._drop_dead_holds(uploader, listed)
             results = tuple((item, self._pick_up(item, workspace, uploader)) for item in listed)
             self._write_view(workspace, results)
@@ -339,6 +349,9 @@ class InboxPickup:
             discard_dead_holds(uploader, live)
         except RecordUploadError as exc:
             log.warning("inbox pickup left a held file for the next pass: %s", exc)
+
+    def _order(self, listed: ListedAttempt) -> tuple[bool, int]:
+        return self._is_room_tone(listed), _completed_ns(listed)
 
     def _is_room_tone(self, listed: ListedAttempt) -> bool:
         header = _checked_header(listed)
@@ -561,6 +574,8 @@ class InboxPickup:
         if not isinstance(verdict, Accept):
             return self._act(attempt, verdict)
         header, manifest = attempt.header, opened.envelope.manifest
+        if self._past_removal(attempt, opened, verdict):
+            return Deferred("past_removal")
         if not has_room(attempt.record_dir, header.wav_byte_length):
             return Deferred("disk_full")
         staged = staged_path(attempt.record_dir, attempt.listed.ref.header_hash)
@@ -580,12 +595,25 @@ class InboxPickup:
             verdict = self._verdict(attempt, scope, opened, observed)
             if not isinstance(verdict, Accept | AlreadyLanded):
                 return self._act(attempt, verdict)
+            # Asked again, so a segment that arrived meanwhile is not reported as fetched.
+            if isinstance(verdict, Accept) and self._past_removal(attempt, opened, verdict):
+                return Deferred("past_removal")
             if self._stopped(attempt):
                 return Deferred("not_staged")
             stopped = self._commit(attempt, scope, opened, observed, staged)
         finally:
             staged.unlink(missing_ok=True)
         return stopped or self._land(attempt, scope, opened.generation, opened.key)
+
+    def _past_removal(self, attempt: _Attempt, opened: _Opened, verdict: Accept) -> bool:
+        """``store_verified_file`` asks again under the ingest lock, and that answer decides."""
+        return verdict.cut is not None and file_past_removal(
+            attempt.uploader,
+            opened.key,
+            attempt.header.wav_byte_length - WAV_HEADER_LEN,
+            opened.envelope.manifest.join_offset_ms,
+            RemovedCut(*verdict.cut),
+        )
 
     def _commit(
         self,
@@ -610,10 +638,12 @@ class InboxPickup:
                     return self._act(attempt, verdict)
                 if self._take_open(attempt, session_id):
                     return Deferred("take_open")
-                spec = _file_spec(opened, attempt.completed_ns)
+                spec = _file_spec(opened, attempt.completed_ns, verdict.cut)
                 stored = store_verified_file(attempt.uploader, spec, staged)
         except LandBusyError:
             return Deferred("land_busy")
+        if isinstance(stored, PastRemoval):
+            return Deferred("past_removal")
         if isinstance(stored, StoreConflict):
             return self._review(attempt, "landed_different")
         if isinstance(stored, TakeDiscarded):
@@ -660,9 +690,14 @@ class InboxPickup:
                 held.file_sha256.hex(),
                 UPLOAD_KIND_ROOM_TONE if room_tone else "keeper",
             )
+            if isinstance(outcome, LandFailed) and outcome.busy:
+                return Deferred("land_busy")
+            if not isinstance(outcome, Landed):
+                # The host may have refused it since it was stored, which deletes the file.
+                again = self._held(attempt, scope, generation)
+                if isinstance(again, Refuse):
+                    return self._act(attempt, again)
             if isinstance(outcome, LandFailed):
-                if outcome.busy:
-                    return Deferred("land_busy")
                 return self._review(attempt, "land_failed")
             if not isinstance(outcome, Landed):
                 first_take = outcome.reason is None
@@ -707,7 +742,7 @@ class InboxPickup:
         return InReview(reason)
 
 
-def _file_spec(opened: _Opened, completed_ns: int) -> VerifiedFileSpec:
+def _file_spec(opened: _Opened, completed_ns: int, cut: tuple[int, int] | None) -> VerifiedFileSpec:
     header, manifest = opened.envelope.header, opened.envelope.manifest
     key = opened.key
     if manifest.kind == "room_tone":
@@ -729,4 +764,5 @@ def _file_spec(opened: _Opened, completed_ns: int) -> VerifiedFileSpec:
         clipping=manifest.clipping,
         clipping_truncated=manifest.clipping_truncated,
         input_device=manifest.input_device,
+        cut=None if cut is None else RemovedCut(*cut),
     )

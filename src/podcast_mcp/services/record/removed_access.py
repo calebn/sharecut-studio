@@ -14,6 +14,7 @@ from podcast_mcp.services.record.state import (
     removed_send_limits,
 )
 from podcast_mcp.services.record.upload import RecordUploadService
+from podcast_mcp.services.record.upload_verified import refused_people
 from podcast_mcp.util.workspace_admission import operation
 
 
@@ -32,7 +33,10 @@ def removed_send(
     limits = removed_send_limits(snap, participant_id, now_wall_ms=time.time_ns() // 1_000_000)
     if not limits:
         return None
-    discarded = RecordUploadService(room.project).tombstoned_takes(room.session_id)
+    uploader = RecordUploadService(room.project)
+    if participant_id in refused_people(uploader, room.session_id):
+        return None
+    discarded = uploader.tombstoned_takes(room.session_id)
     takes = {index: limit for index, limit in limits.items() if index not in discarded}
     person = find_participant(snap, participant_id)
     if not takes or person is None or person.removed_wall_ms is None:

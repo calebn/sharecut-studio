@@ -12,12 +12,41 @@ from typing import Any, Literal
 
 from typing_extensions import TypedDict
 
+from podcast_mcp.engines.guest_inbox_capability import STAGING_TTL_NS
 from podcast_mcp.engines.guest_inbox_wire import ROOM_TONE_TAKE_INDEX
 from podcast_mcp.services.record.inbox.view import InboxView, ItemReason, ItemState, ViewItem
+from podcast_mcp.services.record.state import (
+    REMOVED_SEND_MS,
+    RecordSnapshot,
+    removed_send_limits,
+)
 from podcast_mcp.services.record.upload_marks import InboxSegment
 
 Segment = tuple[int, int]
 """``(take_index, segment_index)``."""
+RemovedAudio = Literal["can_refuse", "refused"]
+"""Whether the host can still refuse a removed person's audio, or has."""
+#: A file finished within the send time can then wait out its temporary storage.
+_REFUSABLE_MS = REMOVED_SEND_MS + STAGING_TTL_NS // 1_000_000
+
+
+def refusable_people(
+    snap: RecordSnapshot | None, tombstoned: set[int], now_ms: int
+) -> frozenset[str]:
+    """The removed people whose agreed take could still arrive through temporary storage."""
+    if snap is None:
+        return frozenset()
+    found: set[str] = set()
+    for person in snap.participants:
+        at = person.removed_wall_ms
+        if not person.removed or at is None or now_ms >= at + _REFUSABLE_MS:
+            continue
+        pid = person.participant_id
+        agreed = {t.take_index for t in snap.takes if pid in t.consented_participant_ids}
+        agreed |= removed_send_limits(snap, pid, now_wall_ms=at).keys()
+        if agreed - tombstoned:
+            found.add(pid)
+    return frozenset(found)
 
 
 @dataclass(frozen=True)
@@ -26,13 +55,16 @@ class InboxFacts:
 
     settled: frozenset[str]
     """Envelopes whose exact segment is landed with the digest pickup noted."""
-    removed: frozenset[str]
-    """Participants the host removed."""
+    removed: Mapping[str, str]
+    """The label of each person the host removed, by participant."""
     tombstoned: frozenset[int]
     owed: Mapping[str, Mapping[int, int]]
     """By participant and take: how many segments, from index 0, are expected."""
     arrived: Mapping[str, frozenset[Segment]]
     """By participant: segments landed, held, failed or sending."""
+    refused: frozenset[str] = frozenset()
+    refusable: frozenset[str] = frozenset()
+    """Removed people who could still send audio the host has not seen."""
 
 
 @dataclass
@@ -41,8 +73,10 @@ class InboxFactsBuilder:
 
     noted: Sequence[InboxSegment]
     tombstoned: set[int]
-    removed: frozenset[str]
+    removed: Mapping[str, str]
     room_tone_rows: Sequence[Mapping[str, Any]]
+    refused: frozenset[str] = frozenset()
+    refusable: frozenset[str] = frozenset()
     _digests: dict[tuple[str, int, int], str] = field(default_factory=dict)
     _owed: dict[str, Mapping[int, int]] = field(default_factory=dict)
     _arrived: dict[str, frozenset[Segment]] = field(default_factory=dict)
@@ -86,10 +120,12 @@ class InboxFactsBuilder:
             tombstoned=frozenset(self.tombstoned),
             owed=self._owed,
             arrived=self._arrived,
+            refused=self.refused,
+            refusable=self.refusable,
         )
 
 
-_NO_FACTS = InboxFacts(frozenset(), frozenset(), frozenset(), {}, {})
+_NO_FACTS = InboxFacts(frozenset(), {}, frozenset(), {}, {})
 
 
 class InboxItemWire(TypedDict):
@@ -143,7 +179,7 @@ def _settled(item: ViewItem, facts: InboxFacts) -> bool:
     about = item.about
     return item.envelope_id in facts.settled or (
         about is not None
-        and (about.take_index in facts.tombstoned or about.participant_id in facts.removed)
+        and (about.take_index in facts.tombstoned or about.participant_id in facts.refused)
     )
 
 
@@ -161,6 +197,37 @@ def _absent_takes(
     return sorted(left - some), sorted(left & some)
 
 
+def _removed_audio(pid: str, facts: InboxFacts, waiting: bool) -> RemovedAudio | None:
+    if pid in facts.refused:
+        return "refused"
+    return "can_refuse" if waiting or pid in facts.refusable else None
+
+
+def _removed_people(
+    session: Mapping[str, Any],
+    facts: InboxFacts,
+    by_person: Mapping[tuple[str, str], list[InboxItemWire]],
+) -> list[dict[str, Any]]:
+    """The session's removed people with their items, adding a row for one who has items or
+    whose audio the host can refuse or has refused."""
+    rows = [dict(row) for row in session.get("removed_people", ())]
+    listed = {row["participant_id"] for row in rows}
+    sid = session["session_id"]
+    rows += [
+        {"participant_id": pid, "display_name": label, "recorded_until": [], "video": None}
+        for pid, label in facts.removed.items()
+        if pid not in listed
+        and ((sid, pid) in by_person or _removed_audio(pid, facts, False) is not None)
+    ]
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        pid = row["participant_id"]
+        items = by_person.get((sid, pid), [])
+        audio = _removed_audio(pid, facts, bool(items))
+        out.append({**row, "inbox": items, "audio": audio})
+    return out
+
+
 def with_inbox(sessions: Sequence[dict[str, Any]], view: InboxView | None) -> SessionsWithInbox:
     """Each listed person gets their ``inbox`` items; the rest go to ``inbox_other``."""
     facts = {s["session_id"]: s.get("inbox_facts", _NO_FACTS) for s in sessions}
@@ -168,7 +235,7 @@ def with_inbox(sessions: Sequence[dict[str, Any]], view: InboxView | None) -> Se
         (session["session_id"], person["participant_id"])
         for session in sessions
         for person in session["participants"]
-    }
+    } | {(sid, pid) for sid, known in facts.items() for pid in known.removed}
     by_person: dict[tuple[str, str], list[InboxItemWire]] = {}
     stored: dict[tuple[str, str], set[Segment]] = {}
     other: list[InboxItemWire] = []
@@ -203,7 +270,8 @@ def with_inbox(sessions: Sequence[dict[str, Any]], view: InboxView | None) -> Se
                 }
             )
         body = {k: v for k, v in session.items() if k != "inbox_facts"}
-        listed_sessions.append({**body, "participants": participants})
+        gone = _removed_people(session, facts[session["session_id"]], by_person)
+        listed_sessions.append({**body, "participants": participants, "removed_people": gone})
     return {
         "sessions": listed_sessions,
         "inbox_other": other,

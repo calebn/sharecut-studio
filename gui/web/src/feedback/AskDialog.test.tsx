@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { expectNoA11yViolations } from "../test/a11y";
 import { AskDialog } from "./AskDialog";
-import { askConfirm } from "./ask";
+import { askConfirm, askConfirmWithOption } from "./ask";
 
 const REMOVE = {
   title: "Remove the Host track?",
@@ -37,6 +37,43 @@ describe("AskDialog", () => {
     await user.click(remove);
     await expect(answer).resolves.toBe(true);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("offers an unticked checkbox and says whether it was ticked", async () => {
+    const user = userEvent.setup();
+    const { baseElement } = render(<AskDialog />);
+    const option = { label: "Also delete its files", hint: "Gone for good." };
+    const ask = () => {
+      let answer!: ReturnType<typeof askConfirmWithOption>;
+      act(() => {
+        answer = askConfirmWithOption({ ...REMOVE, option });
+      });
+      return answer;
+    };
+    const box = () =>
+      screen.getByRole("checkbox", {
+        name: "Also delete its files",
+        description: "Gone for good.",
+      });
+    const press = (name: string) =>
+      user.click(screen.getByRole("button", { name }));
+
+    const unticked = ask();
+    expect(box()).not.toBeChecked();
+    await expectNoA11yViolations(baseElement);
+    await press("Remove track");
+    await expect(unticked).resolves.toEqual({ ticked: false });
+
+    const ticked = ask();
+    await user.click(box());
+    await press("Remove track");
+    await expect(ticked).resolves.toEqual({ ticked: true });
+
+    const kept = ask();
+    expect(box()).not.toBeChecked();
+    await user.click(box());
+    await press("Keep track");
+    await expect(kept).resolves.toBeNull();
   });
 
   it("keeps on Escape", async () => {

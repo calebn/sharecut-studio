@@ -671,10 +671,24 @@ class RecordLandingService:
                 )
         return conflicts
 
-    def room_tone_waits_for_first_take(self) -> bool:
-        """An insert or replace session has nowhere to hold a bed until a take is staged."""
+    def room_tone_waits_for_first_take(self, participant_id: str) -> bool:
+        """A bed that nothing can hold until a take is here.
+
+        An insert or replace session holds it on a staged take. A removed person's lands only
+        beside a take of theirs that is kept (``pending_rows``).
+        """
+        snap = self._snapshot()
+        if any(p.participant_id == participant_id and p.removed for p in snap.participants):
+            gone = set(self._upload.tombstoned_takes(self.session_id))
+            if not any(
+                str(row["participant_id"]) == participant_id
+                and row.get("file_ack")
+                and int(row["take_index"]) not in gone
+                for row in self._upload.status(session_id=self.session_id)["segments"]
+            ):
+                return True
         return (
-            self._snapshot().target.kind in STAGED_TARGET_KINDS
+            snap.target.kind in STAGED_TARGET_KINDS
             and session_suggestion_for(self.workspace.project, self.session_id) is None
         )
 

@@ -241,7 +241,7 @@ def test_room_tone_waits_for_the_first_take_without_an_event(
 ) -> None:
     rig.stage(take_index=ROOM_TONE_TAKE_INDEX)
     monkeypatch.setattr(RecordLandingService, "land", lambda *_a, **_k: {"clips": []})
-    monkeypatch.setattr(RecordLandingService, "room_tone_waits_for_first_take", lambda _s: True)
+    monkeypatch.setattr(RecordLandingService, "room_tone_waits_for_first_take", lambda _s, _p: True)
 
     assert rig.pickup() == [Waiting("room_tone_first_take")]
     assert not any(isinstance(e, HostLanded | HostNeedsReview) for _r, e in rig.broker.reports)

@@ -65,7 +65,7 @@ const meta: Meta<typeof EndedSessionCard> = {
     docs: {
       description: {
         component:
-          "The previous session on the Record stage, drawn as the Session group: the title (the saved name, else Session N · date), a stats line like 2 people · 3 takes · 12:04, one row per person, and the hand-off in the footer. It shows no transcription ring or target chip, since a recorded session has neither. Once a session has landed, each person's track is a menu of the project's tracks, ending in New track; picking a track moves all of that person's clips of the session there, keeping their start times, as one undo step. New track first adds a track named for the person. A landed session with clips on the timeline has the primary Edit Session N in the footer, which opens Edit at the session start with its clips selected. A person whose clips sit on several tracks reads Several tracks. A landed, numbered session has a Rename button beside the title: it opens a text field (Enter or leaving saves, Escape cancels, 80 characters at most), the name replaces the Session N · date heading, and an emptied field clears it. A person with camera video has a line on how much is saved, still to arrive, dropped or unusable; someone the host removed has a row of their own with only that and when they stopped being recorded. Without a landing, with one track or with no clips found, the row is plain text.\n\n**Motion.** None beyond the shared Menu drop-in.",
+          "The previous session on the Record stage, drawn as the Session group: the title (the saved name, else Session N · date), a stats line like 2 people · 3 takes · 12:04, one row per person, and the hand-off in the footer. It shows no transcription ring or target chip, since a recorded session has neither. Once a session has landed, each person's track is a menu of the project's tracks, ending in New track; picking a track moves all of that person's clips of the session there, keeping their start times, as one undo step. New track first adds a track named for the person. A landed session with clips on the timeline has the primary Edit Session N in the footer, which opens Edit at the session start with its clips selected. A person whose clips sit on several tracks reads Several tracks. A landed, numbered session has a Rename button beside the title: it opens a text field (Enter or leaving saves, Escape cancels, 80 characters at most), the name replaces the Session N · date heading, and an emptied field clears it. A person with camera video has a line on how much is saved, still to arrive, dropped or unusable; someone the host removed has a row of their own with only that, when they stopped being recorded, their recordings in temporary storage and, while more of their recordings could arrive, Stop adding recordings (asked in place), which then reads that no more will be accepted. Without a landing, with one track or with no clips found, the row is plain text.\n\n**Motion.** None beyond the shared Menu drop-in.",
       },
     },
   },
@@ -337,6 +337,76 @@ const says = (...texts: string[]): Story["play"] =>
       await expect(within(canvasElement).getByText(text)).toBeVisible();
     }
   };
+
+export const StorageRemovedPersonHeld: Story = {
+  args: {
+    ...storageArgs,
+    session: {
+      ...stored({ ...received, inbox: [] }),
+      removed_people: [
+        {
+          participant_id: "p_noor",
+          display_name: LONG_NAME,
+          recorded_until: [{ take_index: 1, recording_ms: 124_000 }],
+          video: null,
+          inbox: [
+            storedItem({
+              state: "needs_attention",
+              reason: "past_removal",
+              take_index: 1,
+            }),
+          ],
+        },
+      ],
+    },
+  },
+  play: async ({ canvasElement }) => {
+    await expect(
+      within(canvasElement).getByText(/had recorded when you removed them\./),
+    ).toBeVisible();
+  },
+};
+
+const refusable = (audio: "can_refuse" | "refused"): Story["args"] => ({
+  ...storageArgs,
+  onStopAddingAudio: fn(),
+  session: {
+    ...stored({ ...received, inbox: [] }),
+    removed_people: [
+      {
+        participant_id: "p_noor",
+        display_name: "Noor",
+        recorded_until: [{ take_index: 1, recording_ms: 124_000 }],
+        video: null,
+        audio,
+      },
+    ],
+  },
+});
+
+export const RemovedPersonCanRefuse: Story = {
+  args: refusable("can_refuse"),
+  globals: { viewport: { value: "mobile360", isRotated: false } },
+};
+
+export const RemovedPersonConfirm: Story = {
+  ...RemovedPersonCanRefuse,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      within(canvasElement).getByRole("button", {
+        name: "Stop adding recordings from Noor",
+      }),
+    );
+    await expect(
+      within(canvasElement).getByRole("button", { name: "Keep adding" }),
+    ).toHaveFocus();
+  },
+};
+
+export const RemovedPersonRefused: Story = {
+  args: refusable("refused"),
+  play: says("ShareCut won't accept any more recordings from Noor."),
+};
 
 export const StorageNotConfirmed: Story = {
   args: {

@@ -103,6 +103,9 @@ type RecordHostState = {
   ) => void;
   setRecoveryFeedActive: (active: boolean) => void;
   bumpRecoveryRefresh: () => void;
+  /** Sessions where the host stopped a removed guest here: their card stays, to say so. */
+  stoppedSessionIds: ReadonlySet<string>;
+  keepStoppedSession: (sessionId: string) => void;
 };
 
 export const NO_RECORD_ROOM_REASON = "Create a record room first.";
@@ -309,4 +312,9 @@ export const useRecordHostStore = create<RecordHostState>((set) => ({
   setRecoveryFeedActive: (recoveryFeedActive) => set({ recoveryFeedActive }),
   bumpRecoveryRefresh: () =>
     set((state) => ({ recoveryRefreshTick: state.recoveryRefreshTick + 1 })),
+  stoppedSessionIds: new Set(),
+  keepStoppedSession: (sessionId) =>
+    set((state) => ({
+      stoppedSessionIds: new Set(state.stoppedSessionIds).add(sessionId),
+    })),
 }));

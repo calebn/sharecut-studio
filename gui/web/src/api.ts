@@ -367,6 +367,7 @@ export {
   startStorageFetch,
   startStorageFree,
 } from "./api/projectStorage";
+export { refuseRemovedAudio } from "./api/refuseRemovedAudio";
 export {
   cachedReviewPeaks,
   clearReviewPeaksCache,

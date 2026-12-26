@@ -49,6 +49,7 @@ ItemReason = Literal[
     "no_key",
     "record_damaged",
     "upload_refused",
+    "past_removal",
     "unknown_session",
     "recovered",
     "unverified",
@@ -113,7 +114,7 @@ def shown_as(outcome: PickupOutcome) -> tuple[ItemState, ItemReason] | None:
                     return "waiting", "queued"
                 case "take_open" | "unchecked":
                     return "waiting", deferred
-                case "disk_full" | "upload_refused":
+                case "disk_full" | "upload_refused" | "past_removal":
                     return "needs_attention", deferred
                 case "key_unreadable" | "capability_unreadable":
                     return "needs_attention", "record_damaged"

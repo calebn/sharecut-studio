@@ -58,3 +58,30 @@ export const Confirm: Story = {
     });
   },
 };
+
+const REMOVE_PERSON: ConfirmQuestion = {
+  kind: "confirm",
+  title: "Remove Dara from the room?",
+  message:
+    "They leave the room and can't rejoin with their link. Recordings they made before this can still reach the project if they keep their page open; ticking the box below stops what this computer hasn't received yet. Nothing they record after this will.",
+  keepLabel: "Keep in room",
+  actionLabel: "Remove",
+  danger: true,
+  option: {
+    label: "Also stop adding recordings they already made",
+    hint: "Anything still uploading or in temporary storage won't be added. Recordings already in the episode, or already received from their page, stay. You can't undo this.",
+  },
+};
+
+export const ConfirmWithCheckbox: Story = {
+  render: (args) => (
+    <Launched question={REMOVE_PERSON} onAnswer={args.onAnswer} />
+  ),
+  play: async ({ canvasElement, viewMode }) => {
+    if (viewMode === "docs") return;
+    await openDialogByLauncher(canvasElement, {
+      launcherName: "Ask",
+      dialogName: REMOVE_PERSON.title,
+    });
+  },
+};

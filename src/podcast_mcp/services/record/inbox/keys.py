@@ -17,6 +17,7 @@ from podcast_mcp.engines.guest_inbox_wire import XWING_PK_LEN, KeyId, key_id
 from podcast_mcp.services.record.inbox.cipher import is_xwing_public_key, xwing_public_key
 from podcast_mcp.services.record.inbox.private_json import (
     FILE_MODE,
+    KEYS_FILENAME,
     checksum,
     guest_inbox_dir,
     private_dir,
@@ -26,7 +27,6 @@ from podcast_mcp.util.atomic_json import write_json_atomic
 from podcast_mcp.util.coded_error import HostSetupError
 from podcast_mcp.util.file_locks import hold_shared_file_lock
 
-KEYS_FILENAME = "keys.json"
 # Version 2: X-Wing keys. Version 1 held X25519 keys; no build ever wrote one.
 _VERSION = 2
 _PREFIX = "inbox_keys"

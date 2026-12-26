@@ -216,6 +216,17 @@ async def test_an_agent_discards_a_take_only_with_agent_review_off(room: Path) -
 
 
 @pytest.mark.asyncio
+async def test_an_agent_refuses_removed_audio_only_with_agent_review_off(room: Path) -> None:
+    args = {"session_id": "s-none", "participant_id": "p_00000000"}
+    reply = await _call(room, "record_refuse_removed_audio_tool", args)
+    assert reply.structured_content["error_code"] == "actor_not_permitted"
+    assert "podcast record refuse-removed-audio" in reply.content[0].text
+    _review(room, "off")
+    reply = await _call(room, "record_refuse_removed_audio_tool", args)
+    assert reply.structured_content["error_code"] == "record_session_not_found"
+
+
+@pytest.mark.asyncio
 async def test_an_agent_repins_a_listen_link_only_with_agent_review_off(
     minimal_project: Path, sample_wav: Path
 ) -> None:

@@ -3,6 +3,7 @@
 import { clockText } from "../system/roomPhase";
 import { asksAttention, cannotTell, liveItems } from "./inboxItems";
 import { canOfferLink, recoveryName } from "./recoveryModel";
+import { removedName, removedPersonLabel } from "./sessionVideo";
 import type {
   InboxItem,
   RecordSessionParticipant,
@@ -24,9 +25,24 @@ export type InboxLine = {
   plural: boolean;
 };
 
-export type GroupRow = { key: string; title: string; lines: InboxLine[] };
+/** The removed person a row is about, when the host can refuse their audio or has. */
+export type RefusableRow = {
+  sessionId: string;
+  participantId: string;
+  name: string;
+  audio: "can_refuse" | "refused";
+};
+
+export type GroupRow = {
+  key: string;
+  title: string;
+  lines: InboxLine[];
+  removed?: RefusableRow;
+};
 
 export const GROUP_HEADING = "Recordings in temporary storage";
+/** The group when nothing is stored: only people the host accepts no more from. */
+export const REMOVED_GUESTS_HEADING = "Removed guests";
 
 /** "Sat 9 Jan, 14:05" in the host's time zone. */
 export function inboxDate(iso: string, timeZone?: string): string {
@@ -47,12 +63,15 @@ export function deletedByLead(line: InboxLine): string {
     : "Temporary copy deleted by";
 }
 
+type Removed = NonNullable<RecordSessionSummary["removed_people"]>[number];
+
 type Who = {
   /** Null when nothing says whose the recording is. */
   name: string | null;
   isHost: boolean;
   linkOffered: boolean;
   person: RecordSessionParticipant | null;
+  removed: boolean;
 };
 
 const UNKNOWN: Who = {
@@ -60,6 +79,7 @@ const UNKNOWN: Who = {
   isHost: false,
   linkOffered: false,
   person: null,
+  removed: false,
 };
 
 function whoIs(person: RecordSessionParticipant, linkOffered: boolean): Who {
@@ -68,6 +88,7 @@ function whoIs(person: RecordSessionParticipant, linkOffered: boolean): Who {
     isHost: person.role !== "guest",
     linkOffered,
     person,
+    removed: false,
   };
 }
 
@@ -93,6 +114,7 @@ const COPY_REASONS = new Set<InboxItem["reason"]>([
   "unknown_session",
   "unverified",
   "unmatched",
+  "past_removal",
 ]);
 
 function listed(numbers: readonly number[]): string {
@@ -133,7 +155,10 @@ function sentence(items: readonly InboxItem[], who: Who): string {
     case "unchecked":
       return "A recording is in temporary storage. ShareCut couldn't check it because a take was recording.";
     case "first_take":
-      return "Room tone is in temporary storage. It can be added once a take from this session has arrived.";
+      // A removed person may have no take that will ever be added.
+      return who.removed
+        ? `Room tone is in temporary storage. It's added only if a take of ${who.name}'s is added.`
+        : "Room tone is in temporary storage. It can be added once a take from this session has arrived.";
     case "room_tone_exists":
       return "Room tone is in temporary storage. It wasn't added because this track already has room tone.";
     case "refetch":
@@ -146,6 +171,8 @@ function sentence(items: readonly InboxItem[], who: Who): string {
       return kind === "room_tone"
         ? `${stored}. It wasn't added because this episode has different room tone for ${who.name ?? "this person"}.`
         : `${stored}. ${It} ${wasnt} added because this episode has different audio for the same ${many ? "takes" : "take"}.`;
+    case "past_removal":
+      return `${stored}. ${It} ${wasnt} added because with ${many ? "them the takes" : "it the take"} would run past what ${who.name ?? "this person"} had recorded when you removed them.`;
     case "no_key":
     case "record_damaged":
       return `${stored}, but this computer can't open ${many ? "them" : "it"}.`;
@@ -255,6 +282,15 @@ export function inboxLines(
   return linesFor(person.inbox, whoIs(person, canOfferLink(person, now)), now);
 }
 
+/** The lines on the row of someone the host removed, who gets no recovery link. */
+export function removedInboxLines(gone: Removed, now: number): InboxLine[] {
+  return linesFor(
+    gone.inbox,
+    { ...UNKNOWN, name: removedName(gone), removed: true },
+    now,
+  );
+}
+
 function sessionTitle(session: RecordSessionSummary): string {
   return session.name || `Session ${session.number ?? session.planned_number}`;
 }
@@ -267,13 +303,26 @@ export function groupRows(
 ): GroupRow[] {
   const rows: GroupRow[] = sessions
     .filter((session) => session.state === "open")
-    .flatMap((session) =>
-      session.participants.map((person) => ({
+    .flatMap((session) => [
+      ...session.participants.map((person) => ({
         key: `${session.session_id}:${person.participant_id}`,
         title: `${recoveryName(person)}, ${sessionTitle(session)}`,
         lines: linesFor(person.inbox, whoIs(person, false), now),
       })),
-    );
+      ...(session.removed_people ?? []).map((gone) => ({
+        key: `${session.session_id}:${gone.participant_id}`,
+        title: `${removedPersonLabel(gone)}, ${sessionTitle(session)}`,
+        lines: removedInboxLines(gone, now),
+        removed: gone.audio
+          ? {
+              sessionId: session.session_id,
+              participantId: gone.participant_id,
+              name: removedName(gone),
+              audio: gone.audio,
+            }
+          : undefined,
+      })),
+    ]);
   const byId = new Map(sessions.map((s) => [s.session_id, s]));
   // Nothing names these, so each is told apart by when it was sent and how long it is.
   for (const item of liveItems(inboxOther, now)) {
@@ -289,11 +338,16 @@ export function groupRows(
       lines: linesFor([item], UNKNOWN, now),
     });
   }
+  const refused = (row: GroupRow) => row.removed?.audio === "refused";
+  // A refused person's row has no line left; it stays to say so, after the rest.
   return rows
-    .filter((row) => row.lines.length > 0)
-    .sort((a, b) =>
-      byUrgency(a.lines[0] as InboxLine, b.lines[0] as InboxLine),
-    );
+    .filter((row) => row.lines.length > 0 || refused(row))
+    .sort((a, b) => {
+      const [first, second] = [a.lines[0], b.lines[0]];
+      return first && second
+        ? byUrgency(first, second)
+        : Number(!first) - Number(!second);
+    });
 }
 
 /** "Last checked Thu 24 Dec, 14:05." */

@@ -34,6 +34,7 @@ from podcast_mcp.services.record import (
 )
 from podcast_mcp.services.record.commands import RecordCommand
 from podcast_mcp.services.record.preflight import UPLOAD_GRACE_MS
+from podcast_mcp.services.record.removed_refusal import refuse_removed_audio
 from podcast_mcp.services.record.service import RecordSessionService, next_record_client_seq
 from podcast_mcp.services.record.state import (
     REMOVED_SEND_MS,
@@ -310,6 +311,22 @@ def test_an_empty_final_completes_a_held_segment(send: _Send) -> None:
     res = send.post(b"", final=True, file_sha=sha256_hex(pcm_wav_header(len(data)) + data))
     assert res.status_code == 200, res.text
     assert res.json()["file_ack"] is True
+
+
+def test_a_refused_persons_next_part_is_refused_and_end_room_is_not_told_to_wait(
+    send: _Send,
+) -> None:
+    removed_at = _cut_at(send, 2_000)
+    _host_cmd(send.svc, "Stop", now=removed_at + 50)
+    first = send.post(_pcm(100), parts=2)
+    assert first.status_code == 200, first.text
+    assert unsaved_takes(send.ws.project).stalled == 0
+
+    refuse_removed_audio(send.ws.project, send.sid, send.pid)
+
+    reply = send.post(_pcm(100, 1), seq=1, final=True)
+    assert reply.status_code == 403, reply.text
+    assert unsaved_takes(send.ws.project).stalled == 1
 
 
 def test_room_tone_is_refused(send: _Send) -> None:
