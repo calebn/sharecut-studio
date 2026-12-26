@@ -66,7 +66,7 @@ describe("classifyVideoUploadFault", () => {
     ["404", refused("record_room_not_found", 404), 0, hold("room")],
     ["video disabled", refused("video_disabled", 403), 0, hold("room")],
     ["unknown 403", refused("something", 403), 0, hold("room")],
-    ["consent", refused("record_consent_required", 403), 0, hold("take")],
+    ["consent", refused("record_consent_required", 403), 0, hold("segment")],
     [
       "take discarded",
       refused("take_discarded", 409),
@@ -664,22 +664,22 @@ describe("guest video upload gate", () => {
     expect(server.presigns).toHaveLength(53);
   });
 
-  it("leaves another take running during a consent hold", async () => {
+  it("holds only the segment the host refuses for consent", async () => {
     const server = fakeTransport({
       answer: (body) => {
-        if (body.take_index === 0) {
+        if (body.take_index === 0 && body.segment_index === 1) {
           throw refused("record_consent_required", 403);
         }
         return { state: "uploaded" };
       },
     });
     const h = harness(server);
-    h.add(0, 0);
     h.add(0, 1);
+    h.add(0, 0);
     h.add(1, 0);
     await h.time.settle();
-    expect(h.done).toEqual(["1:0"]);
-    expect(server.presigns.map((p) => p.take_index)).toEqual([0, 1]);
+    expect(h.done).toEqual(["0:0", "1:0"]);
+    expect(server.presigns).toHaveLength(3);
   });
 
   it("lets a half-sent segment finish when a later one is over quota", async () => {
