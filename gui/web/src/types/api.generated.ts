@@ -283,6 +283,14 @@ export interface CaptionCuesResponse {
   cues: Array<CaptionCueResponse>;
 }
 
+/** The caption file in the export folder; ``output_relpath`` starts at the project folder. */
+export interface CaptionFileResponse {
+  fmt: "ass" | "srt" | "vtt";
+  aspect: "16:9" | "9:16" | "1:1" | "4:5";
+  output_relpath: string;
+  cue_count: number;
+}
+
 export interface ChooseShow {
   kind?: "choose";
   shows: Array<ShowChoice>;
@@ -3237,18 +3245,6 @@ export interface RemovedPerson {
   video: SessionVideo | null;
 }
 
-export interface RenderedCaptionsResponse {
-  fmt: "ass" | "srt" | "vtt";
-  aspect: "16:9" | "9:16" | "1:1" | "4:5";
-  width: number;
-  height: number;
-  highlight_active_word: boolean;
-  cue_count: number;
-  word_count: number;
-  captions_digest: string;
-  text: string;
-}
-
 /** Wire payload for ``GET /api/review/{token}/peaks`` (512 loudness values 0..1, or ``[]``). */
 export type ReviewPeaksResponse = Array<number>;
 
@@ -4975,7 +4971,7 @@ export interface ApiRouteResponses {
   readonly "POST /api/video/cameras/{camera_id}/auto-reframe": AutoReframeResponse;
   readonly "POST /api/video/cameras/{camera_id}/relink": VideoCameraRelinkResponse;
   readonly "POST /api/video/cameras/{camera_id}/remove": VideoCameraRemoveResponse;
-  readonly "POST /api/video/captions/render": RenderedCaptionsResponse;
+  readonly "POST /api/video/captions/file": CaptionFileResponse;
   readonly "POST /api/video/export/handoff": VideoHandoffExportResponse;
   readonly "POST /api/video/export/render": ExportJobStartedResponse;
   readonly "POST /api/video/export/social-clip/render": ExportJobStartedResponse;

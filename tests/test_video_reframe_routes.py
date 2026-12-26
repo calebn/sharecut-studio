@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import errno
 import json
+import os
 from pathlib import Path
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
+from podcast_mcp.export.part_record import write_export_part
 from podcast_mcp.gui.routes import video_reframe as vr_routes
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import (
@@ -23,9 +26,11 @@ from podcast_mcp.models import (
     Transcript,
     TranscriptWord,
     VideoStreamInfo,
+    load_project,
     save_project,
 )
 from podcast_mcp.models.timeline import MediaAsset
+from podcast_mcp.services.media import video_caption_file
 from podcast_mcp.util import host_platform
 from podcast_mcp.util.coded_error import CodedValueError
 
@@ -54,9 +59,11 @@ def _detection_dict(
     }
 
 
-def _save_project_fixture(workspace: Path, *, with_video: bool) -> Path:
+def _save_project_fixture(
+    workspace: Path, *, with_video: bool, name: str = "Reframe Route Ep"
+) -> Path:
     workspace.mkdir(parents=True, exist_ok=True)
-    proj = EpisodeProject.create("Reframe Route Ep", str(workspace))
+    proj = EpisodeProject.create(name, str(workspace))
     proj.sources = [
         SourceRecording(
             id="lead", path="raw/lead.wav", speaker="Host", duration_sec=10.0, channels=1
@@ -147,9 +154,10 @@ def _make_client(*, served_project: Path | None = None) -> TestClient:
     return TestClient(app)
 
 
+CAPTION_FILE = "/api/video/captions/file"
 _ALL_ROUTE_SPECS: tuple[tuple[str, str, dict[str, Any] | None], ...] = (
     ("POST", "/api/video/cameras/cam1/auto-reframe", {"detections": []}),
-    ("POST", "/api/video/captions/render", {"fmt": "ass"}),
+    ("POST", CAPTION_FILE, {"fmt": "ass"}),
 )
 
 
@@ -185,9 +193,7 @@ def test_no_open_project_and_audio_only_sovereignty(
         assert str(tmp_path) not in res.text
 
 
-def test_auto_reframe_and_caption_render_only_compute(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_auto_reframe_only_computes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PODCAST_VIDEO", "1")
     proj_path = _save_project_fixture(tmp_path / "vid_ep", with_video=True)
     # Unpinned app works with explicit ?path= as well as served_project.
@@ -216,30 +222,150 @@ def test_auto_reframe_and_caption_render_only_compute(
     assert dry_body["face_frames"] == 3
     assert dry_body["pixel_crop"]["width"] % 2 == 0
 
-    ass = client.post(
-        "/api/video/captions/render",
-        params=params,
-        json={
-            "fmt": "ass",
-            "aspect": "9:16",
-            "width": 1080,
-            "height": 1920,
-            "highlight_active_word": True,
-        },
-    )
-    assert ass.status_code == 200
-    ass_body = ass.json()
-    assert ass_body["word_count"] == 2
-    assert ass_body["width"] == 1080
-    assert len(ass_body["captions_digest"]) == 64
-    assert "Trimmed" not in ass_body["text"]
-    assert r"{\1c&H" in ass_body["text"]
-
-    srt = client.post("/api/video/captions/render", params=params, json={"fmt": "srt"})
-    assert srt.status_code == 200 and "-->" in srt.json()["text"]
-    vtt = client.post("/api/video/captions/render", params=params, json={"fmt": "vtt"})
-    assert vtt.status_code == 200 and vtt.json()["text"].startswith("WEBVTT\n")
     assert proj_path.read_bytes() == before
+
+
+def test_the_caption_file_lands_in_the_export_folder_and_is_listed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PODCAST_VIDEO", "1")
+    proj_path = _save_project_fixture(tmp_path / "ep", with_video=True, name="Tea: part 1/2")
+    # Unpinned app works with explicit ?path= as well as served_project.
+    client, params = _make_client(), {"path": str(proj_path)}
+    before = proj_path.read_bytes()
+    made = client.post(
+        CAPTION_FILE,
+        params=params,
+        json={"fmt": "ass", "aspect": "9:16", "highlight_active_word": True},
+    )
+    assert made.status_code == 200, made.text
+    assert made.json() == {
+        "fmt": "ass",
+        "aspect": "9:16",
+        "output_relpath": "export/Tea_part_1_2 captions 9x16.ass",
+        "cue_count": 2,
+    }
+    export = proj_path.parent / "export"
+    ass = (export / "Tea_part_1_2 captions 9x16.ass").read_text(encoding="utf-8")
+    assert "PlayResX: 1080" in ass and r"{\1c&H" in ass and "Trimmed" not in ass
+
+    srt = export / "Tea_part_1_2 captions.srt"
+    srt.write_text("an earlier file", encoding="utf-8")
+    assert client.post(CAPTION_FILE, params=params, json={}).status_code == 200
+    assert "-->" in srt.read_text(encoding="utf-8")
+    client.post(CAPTION_FILE, params=params, json={"fmt": "vtt"})
+    wide = srt.read_text(encoding="utf-8")
+    client.post(CAPTION_FILE, params=params, json={"aspect": "9:16"})
+    # Another shape has a file of its own, and nothing but the finished files stays there.
+    assert srt.read_text(encoding="utf-8") == wide
+    assert sorted(path.name for path in export.iterdir()) == [
+        "Tea_part_1_2 captions 9x16.ass",
+        "Tea_part_1_2 captions 9x16.srt",
+        "Tea_part_1_2 captions.srt",
+        "Tea_part_1_2 captions.vtt",
+    ]
+    listed = client.get("/api/export/files", params=params).json()["files"]
+    assert [(row["id"], row["kind"], row["label"]) for row in listed] == [
+        ("Tea_part_1_2 captions.srt", "video", "Captions, SRT"),
+        ("Tea_part_1_2 captions.vtt", "video", "Captions, VTT"),
+        ("Tea_part_1_2 captions 9x16.srt", "video", "Captions, SRT, 9:16"),
+        ("Tea_part_1_2 captions 9x16.ass", "video", "Captions, ASS, 9:16"),
+    ]
+    assert proj_path.read_bytes() == before
+
+
+def test_a_caption_file_never_replaces_a_file_of_a_part(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PODCAST_VIDEO", "1")
+    proj_path = _save_project_fixture(tmp_path / "ep", with_video=True, name="Tea")
+    part = proj_path.parent / "export" / "Tea captions.srt"
+    part.parent.mkdir()
+    part.write_text("the part's", encoding="utf-8")
+    write_export_part(load_project(proj_path), "Tea captions", None, "head", 0.0, 2.0, [part])
+    client = _make_client(served_project=proj_path)
+    for _ in range(2):
+        made = client.post(CAPTION_FILE, json={})
+        assert made.json()["output_relpath"] == "export/Tea captions (2).srt"
+    assert part.read_text(encoding="utf-8") == "the part's"
+    assert len(list(part.parent.iterdir())) == 2
+
+
+def test_no_words_write_no_caption_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PODCAST_VIDEO", "1")
+    proj_path = _save_project_fixture(tmp_path / "ep", with_video=True)
+    project = load_project(proj_path)
+    project.transcript_data.per_track = []
+    save_project(project, proj_path)
+    refused = _make_client(served_project=proj_path).post(CAPTION_FILE, json={})
+    assert refused.status_code == 409
+    assert refused.headers["X-Sharecut-Error-Code"] == "no_caption_words"
+    assert refused.json()["detail"] == (
+        "There are no words to caption yet. Transcribe the episode first."
+    )
+    assert not (proj_path.parent / "export").exists()
+
+
+@pytest.mark.parametrize("linked", ["folder", "file"])
+def test_a_caption_file_is_never_written_through_a_link(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, linked: str
+) -> None:
+    monkeypatch.setenv("PODCAST_VIDEO", "1")
+    proj_path = _save_project_fixture(tmp_path / "ep", with_video=True, name="Tea")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "mine.srt").write_text("mine", encoding="utf-8")
+    export = proj_path.parent / "export"
+    if linked == "folder":
+        export.symlink_to(outside, target_is_directory=True)
+    else:
+        export.mkdir()
+        (export / "Tea captions.srt").symlink_to(outside / "mine.srt")
+    refused = _make_client(served_project=proj_path).post(CAPTION_FILE, json={})
+    assert refused.status_code == 400
+    assert refused.headers["X-Sharecut-Error-Code"] == "invalid_path"
+    assert str(tmp_path) not in refused.text
+    assert [path.name for path in outside.iterdir()] == ["mine.srt"]
+    assert (outside / "mine.srt").read_text(encoding="utf-8") == "mine"
+
+
+@pytest.mark.parametrize(
+    ("number", "status", "code", "said"),
+    [
+        (
+            errno.ENOSPC,
+            507,
+            "disk_full",
+            "The disk is full, so Tea captions.srt could not be written. "
+            "Free some space, then try again.",
+        ),
+        (
+            errno.EACCES,
+            500,
+            "caption_file_write_failed",
+            "Couldn't write Tea captions.srt. Close it in other programs, or check the disk, "
+            "then try again.",
+        ),
+    ],
+)
+def test_a_caption_file_that_cannot_be_written_says_what_to_do(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    number: int,
+    status: int,
+    code: str,
+    said: str,
+) -> None:
+    monkeypatch.setenv("PODCAST_VIDEO", "1")
+    proj_path = _save_project_fixture(tmp_path / "ep", with_video=True, name="Tea")
+
+    def refused_write(path: Path, *_args: object, **_kwargs: object) -> Path:
+        raise OSError(number, os.strerror(number), str(path))
+
+    monkeypatch.setattr(video_caption_file, "write_text_atomic", refused_write)
+    refused = _make_client(served_project=proj_path).post(CAPTION_FILE, json={})
+    assert (refused.status_code, refused.headers["X-Sharecut-Error-Code"]) == (status, code)
+    assert refused.json()["detail"] == said
 
 
 def test_error_mapping_and_host_path_scrubbing(
@@ -289,12 +415,12 @@ def test_error_mapping_and_host_path_scrubbing(
         ),
         (
             "POST",
-            "/api/video/captions/render",
+            CAPTION_FILE,
             json.dumps({"fmt": "ttml"}),
         ),
         (
             "POST",
-            "/api/video/captions/render",
+            CAPTION_FILE,
             json.dumps({"highlight_active_word": 1}),
         ),
     ],
@@ -347,18 +473,18 @@ def test_host_binding_authz_untrusted_session_and_project_pinning(
     monkeypatch.setenv("PODCAST_SESSION_TOKEN", "host-secret-token")
     remote_client = TestClient(client.app, client=("203.0.113.10", 50000))
 
-    no_tok = remote_client.post("/api/video/captions/render", json={})
+    no_tok = remote_client.post(CAPTION_FILE, json={})
     assert no_tok.status_code == 403
     assert no_tok.headers["X-Sharecut-Error-Code"] == "authz_denied"
 
     guest_tok = remote_client.post(
-        "/api/video/captions/render", json={}, headers={"X-Podcast-Token": "guest-share-token"}
+        CAPTION_FILE, json={}, headers={"X-Podcast-Token": "guest-share-token"}
     )
     assert guest_tok.status_code == 403
     assert guest_tok.headers["X-Sharecut-Error-Code"] == "authz_denied"
 
     host_tok = remote_client.post(
-        "/api/video/captions/render", json={}, headers={"X-Podcast-Token": "host-secret-token"}
+        CAPTION_FILE, json={}, headers={"X-Podcast-Token": "host-secret-token"}
     )
     assert host_tok.status_code == 200
 
@@ -373,7 +499,7 @@ def test_host_binding_authz_untrusted_session_and_project_pinning(
     )()
     monkeypatch.setattr(host_platform, "current", lambda: untrusted_platform)
     untrusted_client = _make_client(served_project=proj_a)
-    no_cookie = untrusted_client.post("/api/video/captions/render", json={"fmt": "ass"})
+    no_cookie = untrusted_client.post(CAPTION_FILE, json={"fmt": "ass"})
     assert no_cookie.status_code == 403
     assert no_cookie.headers["X-Sharecut-Error-Code"] == "authz_denied"
 

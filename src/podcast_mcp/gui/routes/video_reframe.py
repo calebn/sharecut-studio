@@ -1,4 +1,4 @@
-"""Host-only HTTP adapter that computes auto framing and caption text.
+"""Host-only HTTP adapter for auto framing, caption pictures and the caption file.
 
 Framing and caption settings change through the document commands (``SetShotFraming``,
 ``SetCameraFraming`` and ``SetCaptions``).
@@ -25,8 +25,8 @@ from podcast_mcp.services.media import (
     SampledFrameDetections,
     auto_reframe_camera,
     draw_caption_picture,
+    export_caption_file,
     program_caption_timing,
-    render_project_captions,
 )
 from podcast_mcp.services.pipeline import OnnxOverrideUnsupportedError
 from podcast_mcp.util.coded_error import CodedValueError
@@ -37,7 +37,10 @@ router = APIRouter()
 _USUAL_LINES = CaptionSettings().max_lines
 _T = TypeVar("_T")
 
-_CONFLICT_CODES = frozenset({"no_video", "source_released", "video_metadata_missing"})
+_CONFLICT_CODES = frozenset(
+    {"no_caption_words", "no_video", "source_released", "video_metadata_missing"}
+)
+_WRITE_FAILED = {"disk_full": 507, "caption_file_write_failed": 500}
 CropAspect = Literal["16:9", "9:16", "1:1", "4:5"]
 CaptionFmt = Literal["ass", "srt", "vtt"]
 
@@ -109,11 +112,9 @@ def _tried_captions(
     return CaptionSettings(enabled=True, style_id=style_id, max_lines=max_lines)
 
 
-class CaptionsRenderRequest(_StrictInput):
-    fmt: CaptionFmt = "ass"
+class CaptionFileRequest(_StrictInput):
+    fmt: CaptionFmt = "srt"
     aspect: CropAspect = "16:9"
-    width: StrictInt | None = None
-    height: StrictInt | None = None
     highlight_active_word: StrictBool = False
 
 
@@ -162,22 +163,19 @@ class AutoReframeResponse(_FromAttr):
     confidence: float
 
 
-class RenderedCaptionsResponse(_FromAttr):
+class CaptionFileResponse(_FromAttr):
+    """The caption file in the export folder; ``output_relpath`` starts at the project folder."""
+
     fmt: CaptionFmt
     aspect: CropAspect
-    width: int
-    height: int
-    highlight_active_word: bool
+    output_relpath: str
     cue_count: int
-    word_count: int
-    captions_digest: str
-    text: str
 
 
 def _coded_error(exc: CodedValueError) -> HTTPException:
     raw = str(exc)
     detail = "Request failed" if mentions_host_path(raw) else raw
-    status = 409 if exc.code in _CONFLICT_CODES else 400
+    status = 409 if exc.code in _CONFLICT_CODES else _WRITE_FAILED.get(exc.code, 400)
     return coded_http_error(status, detail, code=exc.code)
 
 
@@ -284,24 +282,23 @@ def video_camera_auto_reframe(
     return _call(_run)
 
 
-@router.post("/api/video/captions/render", response_model=RenderedCaptionsResponse)
-def video_captions_render(
-    body: CaptionsRenderRequest,
+@router.post("/api/video/captions/file", response_model=CaptionFileResponse)
+def video_captions_file(
+    body: CaptionFileRequest,
     request: Request,
     path: str | None = Query(None),
-) -> RenderedCaptionsResponse:
+) -> CaptionFileResponse:
+    """Write the captions to the export folder, over a file of the same shape made before."""
     ws = _require_video_workspace(request, path)
     result = _call(
-        lambda: render_project_captions(
+        lambda: export_caption_file(
             ws,
             fmt=body.fmt,
             aspect=body.aspect,
-            width=body.width,
-            height=body.height,
             highlight_active_word=body.highlight_active_word,
         )
     )
-    return RenderedCaptionsResponse.model_validate(result)
+    return CaptionFileResponse.model_validate(result)
 
 
 @router.get("/api/video/captions/cues", response_model=CaptionCuesResponse)

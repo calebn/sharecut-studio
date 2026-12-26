@@ -23,7 +23,6 @@ from podcast_mcp.engines.video_captions import (
     CaptionStyle,
     CaptionWord,
     build_caption_cues,
-    captions_digest,
     default_caption_style,
     format_ass_timestamp,
     format_srt_timestamp,
@@ -428,24 +427,8 @@ class TestInjectionSafeEmitters:
         assert render_vtt(()) == "WEBVTT\n"
 
 
-class TestDigestAndInvalidContracts:
-    def test_captions_digest_is_deterministic_and_sensitive_to_changes(self) -> None:
-        cues = build_caption_cues(_words_from_sentence("Deterministic render plan hash"))
-        s16 = default_caption_style("16:9")
-        s9 = default_caption_style("9:16")
-
-        d1 = captions_digest(cues, s16, fmt="ass")
-        d2 = captions_digest(cues, s16, fmt="ass")
-        assert d1 == d2
-        assert len(d1) == 64
-        assert d1 != captions_digest(cues, s9, fmt="ass")
-        assert d1 != captions_digest(cues, s16, fmt="srt")
-        assert d1 != captions_digest(cues, s16, fmt="vtt")
-
-        edited_words = _words_from_sentence("Deterministic render plan hash!")
-        assert d1 != captions_digest(build_caption_cues(edited_words), s16, fmt="ass")
-
-    def test_invalid_models_and_formats_raise_coded_value_error(self) -> None:
+class TestInvalidContracts:
+    def test_invalid_models_raise_coded_value_error(self) -> None:
         with pytest.raises(CodedValueError) as exc:
             CaptionWord("bad", 2.0, 1.0)
         assert exc.value.code == "invalid_arguments"
@@ -473,11 +456,6 @@ class TestDigestAndInvalidContracts:
 
         with pytest.raises(CodedValueError) as exc:
             CaptionLine((CaptionWord("   ", 0.0, 1.0),))
-        assert exc.value.code == "invalid_arguments"
-
-        bad_fmt: Any = "sbv"
-        with pytest.raises(CodedValueError) as exc:
-            captions_digest((), fmt=bad_fmt)
         assert exc.value.code == "invalid_arguments"
 
     def test_sub_centisecond_manual_cues_stay_non_overlapping_in_ass(self) -> None:

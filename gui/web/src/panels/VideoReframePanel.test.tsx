@@ -16,7 +16,7 @@ import {
   fetchCaptionCues,
   fetchVideoCameras,
   fetchVideoManifest,
-  renderVideoCaptions,
+  makeCaptionFile,
   submitDocumentCommand,
 } from "../api";
 import { type ModelsApi, ModelsContext } from "../models/useModels";
@@ -35,9 +35,9 @@ import {
 } from "../test/videoMonitorFixtures";
 import {
   autoReframeResult,
+  captionFile,
   moveProgram,
   pictureHost,
-  renderedCaptions,
   showEpisode,
   shownProgram,
 } from "../test/videoReframeFixtures";
@@ -50,7 +50,7 @@ vi.mock("../api", async (importOriginal) => ({
   fetchVideoManifest: vi.fn(),
   submitDocumentCommand: vi.fn(),
   autoReframeCamera: vi.fn(),
-  renderVideoCaptions: vi.fn(),
+  makeCaptionFile: vi.fn(),
   drawCaptionPicture: vi.fn(async () => new Blob(["png"])),
   fetchCaptionCues: vi.fn(async () => [
     {
@@ -142,8 +142,12 @@ describe("VideoReframePanel", () => {
     vi.mocked(autoReframeCamera).mockResolvedValue(
       autoReframeResult({ camera_id: "cam-b", split_recommended: true }),
     );
-    vi.mocked(renderVideoCaptions).mockResolvedValue(
-      renderedCaptions({ fmt: "vtt", cue_count: 8, word_count: 42 }),
+    vi.mocked(makeCaptionFile).mockResolvedValue(
+      captionFile({
+        fmt: "vtt",
+        output_relpath: "export/Tea captions 9x16.vtt",
+        cue_count: 8,
+      }),
     );
 
     const user = userEvent.setup();
@@ -228,7 +232,15 @@ describe("VideoReframePanel", () => {
     expect(
       within(capGroup).getByRole("button", { name: "Captions on" }),
     ).toHaveAttribute("aria-pressed", "true");
+    const markWord = within(capGroup).getByRole("button", {
+      name: "Mark the word being said",
+    });
+    await user.click(markWord);
+    expect(markWord).toHaveAttribute("aria-pressed", "true");
     await user.click(within(capGroup).getByRole("button", { name: "VTT" }));
+    expect(markWord).toHaveAttribute("aria-pressed", "false");
+    expect(markWord).toBeDisabled();
+    expectTip(markWord, "SRT and VTT files can't mark a word. Choose ASS.");
     const makeFile = within(capGroup).getByRole("button", {
       name: "Make caption file",
     });
@@ -238,7 +250,9 @@ describe("VideoReframePanel", () => {
     );
     expect(ready).toHaveAttribute("role", "status");
     expect(
-      within(capGroup).getByRole("button", { name: "Download" }),
+      within(capGroup).getByRole("button", {
+        name: "Download: Tea captions 9x16.vtt",
+      }),
     ).toBeInTheDocument();
 
     const aspectGroup = within(panel).getByRole("group", {

@@ -784,6 +784,10 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     label: "Caption settings",
     tooltip: "Turn burned-in captions on or off and set their style and lines",
   },
+  "daw.video.captionFile": {
+    label: "Make caption file",
+    tooltip: "Write the show's captions to a file in the export folder",
+  },
   "daw.video.colors": {
     label: "Title and caption colors",
     tooltip: "Pick the colors of the show's name titles and captions",

@@ -1,13 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  autoReframeResult,
-  renderedCaptions,
-} from "../test/videoReframeFixtures";
+import { autoReframeResult, captionFile } from "../test/videoReframeFixtures";
 import {
   autoReframeCamera,
   drawCaptionPicture,
   fetchCaptionCues,
-  renderVideoCaptions,
+  makeCaptionFile,
 } from "./videoReframe";
 
 const PROJECT_PATH = "/episodes/ep-12/episode.sharecut";
@@ -45,8 +42,11 @@ describe("videoReframe API adapter", () => {
       }),
     ).rejects.toThrow(/shared view/i);
     await expect(
-      renderVideoCaptions({
+      makeCaptionFile({
         projectPath: "share:guest-token",
+        fmt: "srt",
+        aspect: "9:16",
+        highlightActiveWord: false,
       }),
     ).rejects.toThrow(/shared view/i);
     expect(spy).not.toHaveBeenCalled();
@@ -85,27 +85,28 @@ describe("videoReframe API adapter", () => {
     ).rejects.toThrow(/unreadable/);
   });
 
-  it("renders project captions and rejects malformed payloads", async () => {
-    const rendered = renderedCaptions();
-    const spy = reply(rendered);
-    await expect(
-      renderVideoCaptions({
-        projectPath: PROJECT_PATH,
-        fmt: "ass",
-        aspect: "9:16",
-        highlightActiveWord: true,
-      }),
-    ).resolves.toEqual(rendered);
+  it("makes a caption file and rejects an unreadable answer", async () => {
+    const made = captionFile();
+    const spy = reply(made);
+    const asked = {
+      projectPath: PROJECT_PATH,
+      fmt: "ass",
+      aspect: "9:16",
+      highlightActiveWord: true,
+    } as const;
+    await expect(makeCaptionFile(asked)).resolves.toEqual(made);
 
-    expect(spy.mock.calls[0]![0]).toBe(
-      `/api/video/captions/render?${PATH_QUERY}`,
-    );
-    expect(spy.mock.calls[0]![1]?.method).toBe("POST");
+    const [url, init] = spy.mock.calls[0]!;
+    expect(url).toBe(`/api/video/captions/file?${PATH_QUERY}`);
+    expect(init?.method).toBe("POST");
+    expect(JSON.parse(init?.body as string)).toEqual({
+      fmt: "ass",
+      aspect: "9:16",
+      highlight_active_word: true,
+    });
 
-    reply({ fmt: "bad", aspect: "9:16" });
-    await expect(
-      renderVideoCaptions({ projectPath: PROJECT_PATH }),
-    ).rejects.toThrow(/unreadable/);
+    reply({ ...made, output_relpath: "" });
+    await expect(makeCaptionFile(asked)).rejects.toThrow(/unreadable/);
   });
 
   it("reads when the show has which captions", async () => {

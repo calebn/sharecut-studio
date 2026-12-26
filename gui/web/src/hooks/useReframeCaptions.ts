@@ -1,10 +1,10 @@
 import { useRef, useState } from "react";
 import {
+  type CaptionFileResponse,
   type CaptionFormat,
   type CaptionStyleId,
   type CropReframeAspect,
-  type RenderedCaptionsResponse,
-  renderVideoCaptions,
+  makeCaptionFile as writeCaptionFile,
 } from "../api";
 import { useDawStore } from "../state/dawStore";
 import { editSavesInFlight } from "../state/documentSendOrder";
@@ -21,6 +21,7 @@ import {
   type CaptionRenderOptions,
   type CaptionSettingsDraft,
   type CaptionsDraft,
+  canMarkWord,
   clampNextCaptionLines,
   DEFAULT_CAPTION_RENDER,
   shownCaptionSettings,
@@ -36,7 +37,10 @@ import {
   takeBackEdits,
 } from "../video/localEdits";
 import { announceVideoEdit, sendVideoEdit } from "../video/videoEdits";
-import type { MadeCaptions, ReframeSnapshot } from "../video/videoReframeMath";
+import type {
+  MadeCaptionFile,
+  ReframeSnapshot,
+} from "../video/videoReframeMath";
 import {
   programNow,
   programOf,
@@ -45,8 +49,8 @@ import {
 
 export type ReframeCaptions = {
   readonly captions: CaptionsDraft;
-  /** The caption file made with the settings on screen, until the show is edited. */
-  readonly captionFile: RenderedCaptionsResponse | null;
+  /** The file made with the settings on screen, until the show is edited. It stays on disk. */
+  readonly captionFile: CaptionFileResponse | null;
   readonly setCaptionsEnabled: (enabled: boolean) => void;
   readonly setCaptionsStyleId: (styleId: CaptionStyleId) => void;
   readonly stepCaptionsMaxLines: (delta: number) => void;
@@ -68,7 +72,7 @@ export function useReframeCaptions(options: {
   readonly projectPath: string;
   readonly aspect: CropReframeAspect;
   readonly program: ProgramView | null;
-  readonly madeCaptions: MadeCaptions | null;
+  readonly madeCaptionFile: MadeCaptionFile | null;
   readonly runAction: RunReframeAction;
   readonly clearErrors: () => void;
   readonly reportSaveError: (path: string, message: string) => void;
@@ -82,7 +86,7 @@ export function useReframeCaptions(options: {
     projectPath,
     aspect,
     program,
-    madeCaptions,
+    madeCaptionFile,
     runAction,
     clearErrors,
     reportSaveError,
@@ -100,8 +104,13 @@ export function useReframeCaptions(options: {
     Readonly<Record<string, CaptionRenderOptions>>
   >({});
 
-  const captionRender =
+  const chosenRender =
     ownGet(captionRenderByPath, projectPath) ?? DEFAULT_CAPTION_RENDER;
+  const captionRender: CaptionRenderOptions = {
+    ...chosenRender,
+    highlightActiveWord:
+      chosenRender.highlightActiveWord && canMarkWord(chosenRender.fmt),
+  };
   const captions: CaptionsDraft = {
     ...shownCaptionSettings(program?.captions ?? null),
     ...shownEdits(edits, projectPath, program),
@@ -115,7 +124,7 @@ export function useReframeCaptions(options: {
 
   const dropFile = (path: string) => {
     changes.current += 1;
-    patchSnapshot(path, { madeCaptions: null });
+    patchSnapshot(path, { madeCaptionFile: null });
   };
 
   /** Sends one setting at once. The document queue keeps the saves in order. */
@@ -233,7 +242,7 @@ export function useReframeCaptions(options: {
         // The file is written from the saved settings.
         await editSavesInFlight(targetPath);
         const editHead = editHeadOf(useDawStore.getState());
-        const file = await renderVideoCaptions({
+        const file = await writeCaptionFile({
           projectPath: targetPath,
           fmt,
           aspect,
@@ -244,7 +253,7 @@ export function useReframeCaptions(options: {
       },
       (targetPath, made) => {
         if (changes.current === before) {
-          patchSnapshot(targetPath, { madeCaptions: made });
+          patchSnapshot(targetPath, { madeCaptionFile: made });
         }
       },
     );
@@ -253,10 +262,10 @@ export function useReframeCaptions(options: {
   return {
     captions,
     captionFile:
-      madeCaptions?.editHead === editHead &&
-      madeCaptions?.file.fmt === fmt &&
-      madeCaptions.file.aspect === aspect
-        ? madeCaptions.file
+      madeCaptionFile?.editHead === editHead &&
+      madeCaptionFile?.file.fmt === fmt &&
+      madeCaptionFile.file.aspect === aspect
+        ? madeCaptionFile.file
         : null,
     setCaptionsEnabled,
     setCaptionsStyleId,

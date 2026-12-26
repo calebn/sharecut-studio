@@ -248,7 +248,12 @@ def test_auto_reframe_headroom_outliers_and_two_face_split(tmp_path: Path) -> No
     assert fit.aspect == "4:5" and not fit.split_recommended
 
 
-def test_captions_render_ass_srt_vtt_and_digest(tmp_path: Path) -> None:
+def _caption_words(srt: str) -> int:
+    """How many words *srt* shows: every line after a cue's number and times."""
+    return sum(len(" ".join(cue.splitlines()[2:]).split()) for cue in srt.split("\n\n"))
+
+
+def test_captions_render_ass_srt_and_vtt(tmp_path: Path) -> None:
     ws = _workspace(tmp_path)
     default_ass = render_project_captions(ws, fmt="ass", aspect="16:9")
     assert "Style: Default," in default_ass.text and "RedactedSecret" not in default_ass.text
@@ -266,7 +271,7 @@ def test_captions_render_ass_srt_vtt_and_digest(tmp_path: Path) -> None:
     vtt = render_project_captions(ws, fmt="vtt")
 
     # Source clip kept [1.0, 6.0) -> "Trimmed" & "away" (0.2..0.9) and ignored word dropped!
-    assert ass_plain.word_count == 4 and ass_plain.cue_count >= 1
+    assert _caption_words(srt.text) == 4 and srt.cue_count >= 1
     assert "hello" in ass_plain.text and "Trimmed" not in ass_plain.text
     assert "RedactedSecret" not in ass_plain.text
     assert "RedactedSecret" not in srt.text and "RedactedSecret" not in vtt.text
@@ -274,8 +279,6 @@ def test_captions_render_ass_srt_vtt_and_digest(tmp_path: Path) -> None:
     assert r"{\1c&H" in ass_kar.text
     assert "-->" in srt.text and "world" in srt.text
     assert vtt.text.startswith("WEBVTT\n") and "ShareCut" in vtt.text
-    assert len(ass_plain.captions_digest) == 64
-    assert ass_plain.to_dict()["fmt"] == "ass"
 
     # Also cover transcript run mapped via track timeline clips fallback (source_id=None)
     def add_untagged_transcript(project: EpisodeProject) -> None:
@@ -283,8 +286,7 @@ def test_captions_render_ass_srt_vtt_and_digest(tmp_path: Path) -> None:
         project.transcripts[0].source_id = None
 
     submit_system_mutation(ws, "untag", add_untagged_transcript, mode="mutate", client_id="t")
-    res_fallback = render_project_captions(ws, fmt="vtt")
-    assert res_fallback.word_count == 6
+    assert _caption_words(render_project_captions(ws, fmt="srt").text) == 6
 
 
 def test_reframe_and_captions_hostile_inputs_fail_cleanly(tmp_path: Path) -> None:

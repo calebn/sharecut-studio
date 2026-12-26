@@ -601,13 +601,13 @@ export type {
   AutoReframeCameraOptions,
   AutoReframeResponse,
   CaptionCueResponse,
+  CaptionFileResponse,
   CaptionFormat,
   CaptionPicture,
   CaptionStyleId,
   CropReframeAspect,
+  MakeCaptionFileOptions,
   PixelCropResponse,
-  RenderedCaptionsResponse,
-  RenderVideoCaptionsOptions,
   TriedCaptions,
   WireReframeAspect,
 } from "./api/videoReframe";
@@ -615,7 +615,7 @@ export {
   autoReframeCamera,
   drawCaptionPicture,
   fetchCaptionCues,
-  renderVideoCaptions,
+  makeCaptionFile,
 } from "./api/videoReframe";
 export type {
   EvictVideoStorageOptions,

@@ -548,7 +548,9 @@ def _dir(tmp_path: Path, *names: str) -> Path:
     return tmp_path
 
 
-@pytest.mark.parametrize("stem", ["Ep", "ep", "Ep.readable", "e\u0070".upper()])
+@pytest.mark.parametrize(
+    "stem", ["Ep", "ep", "Ep captions", "Ep captions 9x16", "Ep.readable", "e\u0070".upper()]
+)
 def test_the_episodes_own_names_are_reserved(tmp_path, stem) -> None:
     with pytest.raises(CodedFileExistsError) as refused:
         classify_part_name(tmp_path, EP, stem)
@@ -743,6 +745,36 @@ def test_a_record_stem_equal_to_the_episode_stem_is_not_listed(ws, premix) -> No
 
     assert _listed(ws, host=True) == {}
     assert [f.kind for f in ExportFilesService(ws, host_files=True).list()] == ["audio"]
+
+
+def test_a_caption_file_and_a_part_of_its_name_keep_apart(ws, premix, monkeypatch) -> None:
+    from podcast_mcp.export.part_record import caption_file_names, write_export_part
+
+    folder = ws.project.export_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    stem = f"{sanitize_export_stem(ws.project.name)} captions"
+    # Exported before the name was the episode's own.
+    mine = [folder / f"{stem}.mp3", folder / f"{stem}.srt"]
+    for path in mine:
+        path.write_bytes(b"PART")
+    write_export_part(ws.project, stem, None, ws.project.history.edit_head_id(), 1.0, 5.0, mine)
+
+    names = caption_file_names(ws.project)
+    assert names["16:9", "srt"] == f"{stem} (2).srt"
+    assert names["16:9", "vtt"] == f"{stem}.vtt"
+    for fmt in ("srt", "vtt"):
+        (folder / names["16:9", fmt]).write_bytes(b"CAPTIONS")
+
+    label = f"{stem} \u00b7 0:01\u20130:05"
+    assert _listed(ws, host=True) == {
+        f"{stem}.mp3": ("part", label, True),
+        f"{stem}.srt": ("part", label, True),
+    }
+    video = [f for f in ExportFilesService(ws, host_files=True).list() if f.kind == "video"]
+    assert [(f.id, f.label) for f in video] == [
+        (f"{stem} (2).srt", "Captions, SRT"),
+        (f"{stem}.vtt", "Captions, VTT"),
+    ]
 
 
 class _Killed(BaseException):
