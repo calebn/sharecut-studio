@@ -466,7 +466,9 @@ function GuestRoomSession({
   const videoLine =
     roomPhase === phase ? undefined : videoDockLine(video.summary, host);
   const spokenVideoLine =
-    video.summary.phase === "held" || video.summary.phase === "stopped"
+    video.summary.phase === "held" ||
+    video.summary.phase === "stopped" ||
+    video.summary.unplacedCount > 0
       ? videoLine
       : undefined;
   const lostTake = producer ? null : lostTakeDockLine(phase, host);

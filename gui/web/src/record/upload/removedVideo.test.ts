@@ -79,6 +79,7 @@ function setup(handler: VideoSegmentUploadHandler = () => done()) {
       startSec?: number;
       durationSec?: number;
       code?: string;
+      unplaced?: boolean;
     } = {},
   ) => {
     const { state = "sealed", startSec = 0, durationSec = 10 } = record;
@@ -102,6 +103,7 @@ function setup(handler: VideoSegmentUploadHandler = () => done()) {
               }),
           ...(state === "sent" ? { atMs: 1 } : {}),
           ...(record.code ? { code: record.code } : {}),
+          ...(record.unplaced ? { unplaced: true } : {}),
         }),
       ),
     );
@@ -374,6 +376,17 @@ describe("removed video plan", () => {
     expect(plan.held).toEqual(["1:0"]);
     expect(plan.unsent).toBe(2);
     expect(plan.lastTakeIndex).toBe(2);
+  });
+
+  it("does not count a piece the host could not add as held", async () => {
+    const h = setup();
+    h.seed(1, 0, whole, { state: "sent", unplaced: true });
+
+    const plan = await h.plan(grant({ 1: 60_000 }));
+
+    expect(plan.send).toEqual([]);
+    expect(plan.held).toEqual([]);
+    expect(plan.unsent).toBe(1);
   });
 
   it("finds no video without an empty file or a session folder", async () => {

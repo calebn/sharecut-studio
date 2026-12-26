@@ -135,6 +135,20 @@ describe("listDeviceVideo", () => {
     expect(result.complete).toBe(true);
   });
 
+  it("offers a sent piece the host could not add", async () => {
+    const fs = createFakeSyncOpfs();
+    seed(fs, 0, 0, record(0, 0, "sent", { unplaced: true }));
+
+    const result = await list(fs.root);
+
+    expect(keys(result.copies)).toEqual(["0:0"]);
+    expect(result.copies[0]?.unplaced).toBe(true);
+    expect([...result.sent]).toEqual([]);
+    const opened = await ready(result.copies[0] as VideoCopy);
+    expect(await bytesOf(opened.blob)).toEqual(data);
+    opened.release();
+  });
+
   it("is empty and complete with no folder", async () => {
     const result = await list(createFakeSyncOpfs().root);
 

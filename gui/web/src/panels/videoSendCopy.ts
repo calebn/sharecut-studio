@@ -18,6 +18,10 @@ export function videoSendRowCopy(
   takeLive: boolean,
 ): string | null {
   const { phase, reason, totalBytes, sentBytes, pageOnly } = summary;
+  const settled = phase === "sent" || reason === "discarded";
+  if (settled && summary.unplacedCount > 0) {
+    return "Some of your video was sent but isn't in the project yet. It is still on this device.";
+  }
   switch (phase) {
     case "sending":
       if (reason === "open" && takeLive) return null;

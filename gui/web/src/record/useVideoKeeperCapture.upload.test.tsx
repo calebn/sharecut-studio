@@ -240,6 +240,7 @@ describe("video segment upload runner", () => {
           });
         },
         stopped: async () => undefined,
+        unplaced: async () => undefined,
         sealed: async () => undefined,
         reopen: async () => null,
         reclaim: async () => "later",

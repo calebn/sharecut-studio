@@ -172,15 +172,19 @@ function RecordRoomLiveVideoActive({
     keeper.pacerSnapshot?.videoPausedReason ?? null,
   );
   const [offered, setOffered] = useState(false);
-  if (sendSummary.unsentCount > 0 && !offered) setOffered(true);
+  const offers = sendSummary.unsentCount > 0 || sendSummary.unplacedCount > 0;
+  if (offers && !offered) setOffered(true);
   const sendReportRef = useRef({ summary: sendSummary, onSendSummary });
   const {
     phase,
     reason,
     sentBytes,
     totalBytes,
+    percent,
     unsentCount,
+    unplacedCount,
     pageOnly,
+    onDevice,
     inProject,
     deviceCopy,
   } = sendSummary;
@@ -194,8 +198,11 @@ function RecordRoomLiveVideoActive({
     reason,
     sentBytes,
     totalBytes,
+    percent,
     unsentCount,
+    unplacedCount,
     pageOnly,
+    onDevice,
     inProject,
     deviceCopy,
   ]);
@@ -434,7 +441,11 @@ function RecordRoomLiveVideoActive({
               place="room"
               load={keeper.copies.load}
               version={keeper.copies.version}
-              startOpen={phase === "held" || phase === "stopped"}
+              startOpen={
+                phase === "held" ||
+                phase === "stopped" ||
+                sendSummary.unplacedCount > 0
+              }
             />
           ) : undefined,
       }}

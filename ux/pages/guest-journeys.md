@@ -390,7 +390,12 @@ flowchart TD
   page stays in the stopped room, and the line adds "The copy on this device was
   removed to free space." once none is left. The size line drops "on this device"
   as soon as one is gone. A guest who leaves before the host has placed the video
-  keeps the copy on the device. A browser with
+  keeps the copy on the device. If the host holds a
+  piece but could not add it to the project, then once the page has checked and
+  nothing else is being sent, held or stopped, the panel reads "Some of your video
+  was sent but isn't in the project yet. It is still on this device.", the page
+  does not say it can close, and **Save a copy** is offered for that piece until
+  the host has it in the project. A browser with
   reduced recovery warns "Reduced recovery: a crash could lose about the last
   10 seconds." of video. While your full-quality recording is being written, a refresh
    or navigation asks for the browser's native leave confirmation; dismissing
@@ -501,8 +506,10 @@ flowchart TD
    Video that has not been sent and is stored on the device can be copied off it;
    video held only on the page cannot. Under the
    room's send line, between takes, a list headed "Unsent video on this device
-   (2 parts)" opens when the send is held or stopped, and stays closed
-   while it sends or waits; on the left and ended covers it is open. After the
+   (2 parts)" opens when the send is held or stopped, or a sent piece could
+   not be added to the project (it is then headed "Video to save from this
+   device"), and otherwise stays closed while it sends or waits; on the left
+   and ended covers it is open. After the
    room has ended, reopening a link that still reaches Studio shows "This link
    doesn't open a room", which lists the unsent video stored for this site in
    this browser with the same **Save a copy** and says a recovery link sends

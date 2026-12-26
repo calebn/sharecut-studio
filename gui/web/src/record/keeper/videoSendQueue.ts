@@ -40,6 +40,7 @@ export type SendEntry = SendSegment &
         readonly landed: boolean;
         readonly kept: boolean;
         readonly device: DeviceCopy;
+        readonly unplaced?: boolean;
       } & SegmentFacts)
     | { readonly state: "stopped"; readonly code: string }
   );
@@ -73,6 +74,7 @@ export function offersCopy(entry: SendEntry): boolean {
   return (
     entry.state === "queued" ||
     entry.state === "held" ||
+    (entry.state === "sent" && entry.unplaced === true) ||
     (entry.state === "stopped" && !isDiscardedCode(entry.code))
   );
 }
@@ -314,8 +316,19 @@ export function createVideoSendQueue(deps: {
         if (row?.file_sha256 !== entry.sha256) continue;
         const landed = entry.landed || row.state === "landed";
         const kept = hostKeeps(row, entry);
-        if (landed !== entry.landed || kept !== entry.kept) {
-          put({ ...entry, landed, kept });
+        const wasUnplaced = entry.unplaced === true;
+        const unplaced =
+          !landed && (wasUnplaced || row.state === "land_failed");
+        if (unplaced !== wasUnplaced) {
+          await backings.get(entry.key)?.record?.unplaced(unplaced);
+          if (entries.get(entry.key) !== entry) continue;
+        }
+        if (
+          landed !== entry.landed ||
+          kept !== entry.kept ||
+          unplaced !== wasUnplaced
+        ) {
+          put({ ...entry, landed, kept, unplaced });
         }
         if (landed) continue;
         if (row.state === "refused" || row.state === "discarded") {
