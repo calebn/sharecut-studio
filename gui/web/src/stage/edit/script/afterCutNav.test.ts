@@ -45,7 +45,7 @@ const name = (trackId: string, start: number, text: string) =>
 const cut = (extra: Partial<AfterCut> = {}): AfterCut => ({
   words: "you know",
   cutNames: [name("host", 10, "you"), name("host", 10.5, "know")],
-  from: 10,
+  fromSec: 10,
   head: null,
   baseHead: null,
   epoch: 1,
@@ -58,7 +58,6 @@ const cut = (extra: Partial<AfterCut> = {}): AfterCut => ({
   ...extra,
 });
 
-/** The first word of each "you know" left to visit. */
 const HOST = name("host", 12, "you");
 const GUEST = name("guest", 20, "you");
 

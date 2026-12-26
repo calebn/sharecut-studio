@@ -34,48 +34,44 @@ vi.mock("../../../api/documentEdits", async (orig) => ({
 }));
 vi.mock("../../../commands/seek", () => ({ seekTransport: vi.fn() }));
 
-/** One speaker turn: words at timeline seconds, `offset` earlier in its recording. */
 type Turn = {
   track: "host" | "guest";
   source?: string;
-  offset?: number;
+  recordedEarlierBy?: number;
   words: [string, number][];
 };
 type Span = [start: number, end: number];
 
-/** "you know" at `at` and half a second later. */
 const youKnow = (at: number): [string, number][] => [
   ["you", at],
   ["know", at + 0.5],
 ];
 
-/**
- * The server's view after ripple cuts, given as spans of the uncut timeline: cut
- * words leave the transcript for the join's preview, the words left are numbered
- * anew per recording and play earlier, the clips split around the cuts, and
- * recording times stay as they were.
- */
 function serverView(turns: Turn[], cuts: Span[]): Partial<ProjectView> {
   const cutBefore = (at: number) =>
     cuts.reduce((sum, [a, b]) => sum + (b <= at ? b - a : 0), 0);
   const isCut = (at: number) => cuts.some(([a, b]) => at >= a && at < b);
   const next = new Map<string, number>();
-  const utterances = turns.flatMap(({ track, source, offset = 0, words }) => {
-    const lane = `${track} ${source ?? ""}`;
-    const kept = words
-      .filter(([, at]) => !isCut(at))
-      .map(([text, at]) => {
-        const index = next.get(lane) ?? 0;
-        next.set(lane, index + 1);
-        const timeline = at - cutBefore(at);
-        return scriptWord(text, index, at - offset, {
-          timeline_start: timeline,
-          timeline_end: timeline + 0.4,
+  const utterances = turns.flatMap(
+    ({ track, source, recordedEarlierBy = 0, words }) => {
+      const lane = `${track} ${source ?? ""}`;
+      const kept = words
+        .filter(([, at]) => !isCut(at))
+        .map(([text, at]) => {
+          const index = next.get(lane) ?? 0;
+          next.set(lane, index + 1);
+          const timeline = at - cutBefore(at);
+          return scriptWord(text, index, at - recordedEarlierBy, {
+            timeline_start: timeline,
+            timeline_end: timeline + 0.4,
+          });
         });
-      });
-    if (kept.length === 0) return [];
-    return [scriptUtterance(track, track, kept, { source_id: source ?? null })];
-  });
+      if (kept.length === 0) return [];
+      return [
+        scriptUtterance(track, track, kept, { source_id: source ?? null }),
+      ];
+    },
+  );
   const boundaries: EditBoundaryView[] = cuts.map(([a, b], at) => ({
     id: `eb:${at}`,
     track_id: "host",
@@ -103,7 +99,6 @@ function serverView(turns: Turn[], cuts: Span[]): Partial<ProjectView> {
   };
 }
 
-/** One clip per recording over the stretch its turns cover, split around the cuts. */
 function clipsAround(
   turns: Turn[],
   cuts: Span[],
@@ -117,7 +112,7 @@ function clipsAround(
   const tracks: ProjectView["clips"]["tracks"] = {};
   let count = 0;
   for (const lane of lanes.values()) {
-    const { track, source = null, offset = 0 } = lane[0]!;
+    const { track, source = null, recordedEarlierBy = 0 } = lane[0]!;
     const times = lane.flatMap((t) => t.words.map(([, at]) => at));
     let from = Math.min(...times);
     const until = Math.max(...times) + 0.5;
@@ -131,8 +126,8 @@ function clipsAround(
             id: `${track}-${count++}`,
             track_id: track,
             source_id: source,
-            source_start: from - offset,
-            source_end: to - offset,
+            source_start: from - recordedEarlierBy,
+            source_end: to - recordedEarlierBy,
             timeline_start: from - cutBefore(from),
             timeline_end: to - cutBefore(from),
           }),
@@ -177,8 +172,7 @@ function Harness() {
 
 const state = () => useDawStore.getState();
 const toast = () => state().feedbackToast?.message;
-/** The recording and recording time of the selected match's first word. */
-function selected() {
+function selectedRecordingWord() {
   const s = state().selection;
   if (s?.kind !== "transcriptRange") return null;
   const word = state()
@@ -208,8 +202,7 @@ async function mount(of: Turn[]) {
   return user;
 }
 
-/** Cut the host words `from`..`to` as numbered now, then let the server's view land. */
-async function cut(
+async function cutHostWords(
   user: ReturnType<typeof userEvent.setup>,
   from: number,
   to: number,
@@ -250,8 +243,7 @@ function tab() {
   return event;
 }
 
-/** Timeline intervals of the last command sent. */
-function sentIntervals() {
+function sentStarts() {
   const [, , payload] = vi.mocked(submitDocumentCommand).mock.lastCall!;
   const { targets } = payload as {
     targets: { intervals: { start: number; end: number }[] }[];
@@ -309,28 +301,28 @@ withTooltips();
 describe("after a ripple cut renumbers the transcript", () => {
   it("Tab goes to the next match, not the one after", async () => {
     const user = await mount(threeInOneTurn);
-    await cut(user, 0, 1, [10, 11]);
+    await cutHostWords(user, 0, 1, [10, 11]);
     tab();
-    expect(selected()).toEqual(["host", null, 12]);
+    expect(selectedRecordingWord()).toEqual(["host", null, 12]);
     expect(state().statusAnnouncement).toBe('"you know", 1 of 2');
   });
 
   it("Tab starts from where the cut was", async () => {
     const user = await mount(threeInOneTurn);
-    await cut(user, 3, 4, [12, 13]);
+    await cutHostWords(user, 3, 4, [12, 13]);
     tab();
-    expect(selected()).toEqual(["host", null, 14]);
+    expect(selectedRecordingWord()).toEqual(["host", null, 14]);
     tab();
-    expect(selected()).toEqual(["host", null, 10]);
+    expect(selectedRecordingWord()).toEqual(["host", null, 10]);
   });
 
   it("Cut all cuts every match the toast counted, where each now plays", async () => {
     const user = await mount(threeInOneTurn);
-    await cut(user, 0, 1, [10, 11]);
+    await cutHostWords(user, 0, 1, [10, 11]);
     expect(toast()).toContain("2 more like it");
     await user.click(screen.getByRole("button", { name: "Cut all" }));
     await waitFor(() => expect(submitDocumentCommand).toHaveBeenCalledTimes(2));
-    expect(sentIntervals()).toEqual([11, 13]);
+    expect(sentStarts()).toEqual([11, 13]);
   });
 
   it("Tab takes another speaker's match before a later one of the same speaker", async () => {
@@ -339,9 +331,9 @@ describe("after a ripple cut renumbers the transcript", () => {
       { track: "guest", words: youKnow(11) },
       { track: "host", words: youKnow(14) },
     ]);
-    await cut(user, 1, 2, [10, 11]);
+    await cutHostWords(user, 1, 2, [10, 11]);
     tab();
-    expect(selected()).toEqual(["guest", null, 11]);
+    expect(selectedRecordingWord()).toEqual(["guest", null, 11]);
   });
 
   it("counts right after several cuts", async () => {
@@ -357,35 +349,40 @@ describe("after a ripple cut renumbers the transcript", () => {
         ],
       },
     ]);
-    await cut(user, 0, 1, [10, 11]);
+    await cutHostWords(user, 0, 1, [10, 11]);
     expect(toast()).toContain("4 more like it");
-    await cut(user, 0, 1, [11, 12]);
+    await cutHostWords(user, 0, 1, [11, 12]);
     expect(toast()).toContain("3 more like it");
-    await cut(user, 2, 3, [13, 14]);
+    await cutHostWords(user, 2, 3, [13, 14]);
     expect(toast()).toContain("2 more like it");
     tab();
-    expect(selected()).toEqual(["host", null, 14]);
+    expect(selectedRecordingWord()).toEqual(["host", null, 14]);
   });
 
   it("keeps a match from another take recorded at the same times", async () => {
     const user = await mount([
       { track: "host", words: youKnow(10) },
-      { track: "host", source: "take-2", offset: 20, words: youKnow(30) },
+      {
+        track: "host",
+        source: "take-2",
+        recordedEarlierBy: 20,
+        words: youKnow(30),
+      },
     ]);
-    await cut(user, 0, 1, [10, 11]);
+    await cutHostWords(user, 0, 1, [10, 11]);
     expect(toast()).toContain("1 more like it");
     tab();
-    expect(selected()).toEqual(["host", "take-2", 10]);
+    expect(selectedRecordingWord()).toEqual(["host", "take-2", 10]);
   });
 
   it("after Undo leaves Tab alone, and the next cut counts the words that came back", async () => {
     const user = await mount(threeInOneTurn);
     const before = state().project!.history!.head_id!;
-    await cut(user, 0, 1, [10, 11]);
+    await cutHostWords(user, 0, 1, [10, 11]);
     cuts = [];
     act(() => publish({ head: before, canRedo: true }));
     expect(tab().defaultPrevented).toBe(false);
-    await cut(user, 3, 4, [12, 13]);
+    await cutHostWords(user, 3, 4, [12, 13]);
     expect(toast()).toContain("2 more like it");
   });
 });

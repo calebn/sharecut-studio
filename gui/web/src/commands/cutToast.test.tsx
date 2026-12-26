@@ -22,7 +22,6 @@ vi.mock("../api/documentEdits", async (orig) => ({
 
 const head = (id: string) => id as HistoryEntryId;
 
-/** The stored name of a word of `knows()`: its recording, start and text. */
 const name = (trackId: string, start: number, text: string) =>
   JSON.stringify([trackId, null, start, text]);
 
@@ -231,7 +230,7 @@ describe("cut toast after a words cut", () => {
       afterCut: {
         words: "you know",
         cutNames: [name("host", 10, "you"), name("host", 10.5, "know")],
-        from: 10,
+        fromSec: 10,
         head,
         baseHead: head,
         epoch,
