@@ -431,7 +431,7 @@ import it was typed for, or the next **Sync** of one camera or file
 (`POST /api/video/cameras/sync`, which refuses it without a camera). It is used once and wins over
 the sound. **Sync all cameras** always listens, and leaves a file that has an offset where it is.
 An offset that someone sets while the files are listened to stays, for one camera as for all: the
-result lists that file under `changed`, and a line says so.
+result lists that file under `changed`, also when its sound matched nothing, and a line says so.
 The search is a `video_sync` job in the slot of the video exports, with progress and **Cancel**,
 and the panel's other camera actions wait for it.
 

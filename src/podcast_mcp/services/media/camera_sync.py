@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
-from typing import Any, TypeVar
+from typing import Any, Literal, TypeVar
 
 from podcast_mcp.edits.program_direct import camera_media_spans, redirect_after_media
 from podcast_mcp.engines.camera_frame import PAD_SOURCE_PREFIXES
@@ -361,15 +361,25 @@ def followed_recording(project: EpisodeProject, camera: Camera) -> SourceRecordi
 
 
 @dataclass(frozen=True)
+class ListenedFile:
+    """A camera file as it was when ShareCut began to listen to it."""
+
+    camera_id: str
+    media_id: str
+    #: The recording that was heard. An id can be that of another file by now.
+    source: SourceRecording
+    #: The recording that the camera followed, if it had one.
+    lead_id: str | None
+    #: Its sync to that recording.
+    before: CameraSync | None
+
+
+@dataclass(frozen=True)
 class HeardFile:
     """What the sound of one camera file said."""
 
-    camera_id: str
-    #: The recording that was heard. An id can be that of another file by now.
-    source: SourceRecording
+    file: ListenedFile
     measured: CameraSyncMeasurement
-    #: The file's sync to that recording when the listening began.
-    before: CameraSync | None
 
 
 @dataclass(frozen=True)
@@ -389,6 +399,24 @@ def _same_file(now: SourceRecording | None, heard: SourceRecording) -> bool:
     return now.path == heard.path
 
 
+def state_since(project: EpisodeProject, file: ListenedFile) -> Literal["same", "changed", "gone"]:
+    """What became of *file* in *project* meanwhile.
+
+    Changed is one that someone lined up, or that follows another recording now.
+    """
+    camera = next((c for c in project.timeline.cameras if c.id == file.camera_id), None)
+    media = next((m for m in camera.media if m.id == file.media_id), None) if camera else None
+    if camera is None or media is None:
+        return "gone"
+    if not _same_file(project.source_by_id(media.source_id), file.source):
+        return "gone"
+    lead = followed_recording(project, camera)
+    if lead is None or lead.id != file.lead_id:
+        return "changed"
+    row = media.sync_for(lead.id)
+    return "changed" if row is not None and row.usable and row != file.before else "same"
+
+
 def save_sound_syncs(ws: ProjectWorkspace, found: Sequence[HeardFile]) -> SavedSyncs:
     """Save what the sounds said in one undo step.
 
@@ -399,29 +427,16 @@ def save_sound_syncs(ws: ProjectWorkspace, found: Sequence[HeardFile]) -> SavedS
     def apply(project: EpisodeProject) -> SavedSyncs:
         saved: set[str] = set()
         changed: set[str] = set()
-        before = camera_media_spans(project, {heard.measured.media_id for heard in found})
+        before = camera_media_spans(project, {heard.file.media_id for heard in found})
         for heard in found:
-            measured = heard.measured
-            camera = next((c for c in project.timeline.cameras if c.id == heard.camera_id), None)
-            media = (
-                next((m for m in camera.media if m.id == measured.media_id), None)
-                if camera
-                else None
-            )
-            if camera is None or media is None:
-                continue
-            if not _same_file(project.source_by_id(media.source_id), heard.source):
-                continue
-            lead = followed_recording(project, camera)
-            if lead is None or lead.id != measured.lead_source_id:
-                changed.add(media.id)
-                continue
-            row = media.sync_for(lead.id)
-            if row is not None and row.usable and row != heard.before:
-                changed.add(media.id)
-                continue
-            _put_row(project, SyncEvidence(sound=measured), camera.id, media.id)
-            saved.add(media.id)
+            file = heard.file
+            state = state_since(project, file)
+            if state == "changed":
+                changed.add(file.media_id)
+            elif state == "same":
+                evidence = SyncEvidence(sound=heard.measured)
+                _put_row(project, evidence, file.camera_id, file.media_id)
+                saved.add(file.media_id)
         if saved:
             redirect_after_media(project, saved, before)
         return SavedSyncs(frozenset(saved), frozenset(changed))
