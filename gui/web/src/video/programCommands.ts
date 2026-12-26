@@ -11,7 +11,7 @@ import type {
   SetShotAnglePayload,
   UnpinShots,
 } from "./programPayloads";
-import { atHead } from "./timesHead";
+import { atHead, timesHead } from "./timesHead";
 import { resultOf } from "./videoEdits";
 
 export type ProgramCommand =
@@ -64,12 +64,15 @@ export function parseProgramReply(
   };
 }
 
+/** Call it in the same turn as the press: a pin's times are read at the step that shows now. */
 export async function sendProgramCommand(
   projectPath: string,
   command: ProgramCommand,
 ): Promise<ProgramReply> {
   const payload =
-    command.kind === "pin" ? atHead(command.payload) : command.payload;
+    command.kind === "pin"
+      ? atHead(command.payload, timesHead())
+      : command.payload;
   const reply = await submitDocumentCommand(
     projectPath,
     TYPE_OF[command.kind],

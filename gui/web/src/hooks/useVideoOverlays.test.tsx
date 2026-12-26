@@ -1,10 +1,20 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 import {
   fetchVideoOverlays,
   keepOverlayFile,
   submitDocumentCommand,
 } from "../api";
+import { resetDocumentAuthority } from "../document/authorityState";
+import { beginDocumentDraft } from "../document/pendingDrafts";
 import { useDawStore } from "../state/dawStore";
 import { minimalProject } from "../test/fixtures";
 import {
@@ -532,6 +542,41 @@ describe("useVideoOverlays", () => {
           end: 126,
           times_head_id: "before",
         }),
+      );
+    });
+
+    it.each([
+      ["", false],
+      [" that the host has, also while an own trim is on its way", true],
+    ])("sends the times with the show at the press%s", async (_, trimming) => {
+      if (trimming) {
+        resetDocumentAuthority(PROJECT_A);
+        beginDocumentDraft("trim", "TrimClipEdge", {
+          clip_id: "c1",
+          edge: "out",
+          source_sec: 5,
+          mode: "ripple",
+        });
+        onTestFinished(() => {
+          resetDocumentAuthority(PROJECT_A);
+        });
+      }
+      serve([overlayEntry({ id: "ov", start_sec: 120, end_sec: 130 })]);
+      const { result } = renderHook(() =>
+        useVideoOverlays({ enabled: true, projectPath: PROJECT_A }),
+      );
+      await waitFor(() => expect(result.current.overlays).toHaveLength(1));
+      act(() => result.current.startEditingOverlay("ov"));
+      act(() => result.current.setEditEndText("2:06"));
+      await act(async () => {
+        const saved = result.current.saveOverlayEdit();
+        useDawStore.setState({ project: show("after") });
+        await saved;
+      });
+      expect(submitDocumentCommand).toHaveBeenCalledExactlyOnceWith(
+        PROJECT_A,
+        "TrimOverlay",
+        { overlay_id: "ov", end: 126, times_head_id: "before" },
       );
     });
 

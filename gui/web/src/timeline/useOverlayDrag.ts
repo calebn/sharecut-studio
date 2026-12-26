@@ -1,12 +1,18 @@
 import { useEffect, useRef, useState } from "react";
+import { currentDocumentSeq } from "../document/cursor";
 import { useDawStore } from "../state/dawStore";
 import type { ClipDrag, ClipGrip, ClipHandle } from "../system/Clip";
+import { TIME_EPS_SEC } from "../types/limits.generated";
+import type { HistoryEntryId } from "../types/project";
 import type {
   ProgramOverlayView,
   ProgramView,
 } from "../types/project.generated";
 import { useStableCallback } from "../utils/useStableCallback";
+import { overlayCommandAt } from "../video/overlayCommands";
 import { editOverlay } from "../video/overlayEdits";
+import { timesHead } from "../video/timesHead";
+import type { VideoEditReply } from "../video/videoEdits";
 import {
   draggedOverlay,
   overlayAfter,
@@ -16,7 +22,7 @@ import {
 import { selectOnTimeline } from "./selectOnTimeline";
 import { snapActive, uniqueTicks } from "./snapOverlay";
 
-/** How long a saved overlay waits for the project to show it. */
+/** How long a saved overlay waits for the project to show it, when the reply doesn't say. */
 const CATCH_UP_MS = 2000;
 
 /** A drag or a held arrow key: the overlay before it, and where it is now. */
@@ -25,7 +31,9 @@ type Gesture = {
   readonly grip: ClipGrip;
   readonly origin: ProgramOverlayView;
   readonly now: ProgramOverlayView;
-  /** The overlay in the project when it began. */
+  /** The step of History that the times of `origin` are of, and so those of `now`. */
+  readonly head: HistoryEntryId | null;
+  /** The overlay in the project when it began, or as the edit it began from left it there. */
   readonly saved: ProgramOverlayView;
   /** How many edits of the overlay had failed when it began. */
   readonly failures: number;
@@ -34,11 +42,14 @@ type Gesture = {
 /** An overlay as an edit on its way leaves it. */
 type Pending = {
   readonly result: ProgramOverlayView;
-  readonly answered: boolean;
+  readonly head: HistoryEntryId | null;
+  readonly answer: VideoEditReply | null;
 };
 
+/** Whether the two have the same times, but for what the host and the app round differently. */
 const sameSpan = (a: ProgramOverlayView, b: ProgramOverlayView) =>
-  a.start === b.start && a.end === b.end;
+  Math.abs(a.start - b.start) < TIME_EPS_SEC &&
+  Math.abs(a.end - b.end) < TIME_EPS_SEC;
 
 /** The overlay at the times of an edit of it, if there is one. */
 const withTimes = (
@@ -72,7 +83,8 @@ function snapTicksFor(
 
 /**
  * Moves and trims overlays, one command for each gesture. An overlay stands where the last
- * gesture left it until the project shows that, and the next gesture starts from there.
+ * gesture left it until the project has the host's answer, which can be elsewhere when someone
+ * cut the show, and the next gesture starts from there.
  */
 export function useOverlayDrag(
   projectPath: string,
@@ -115,9 +127,14 @@ export function useOverlayDrag(
   useEffect(() => {
     for (const [id, edit] of pending) {
       if (pendingRef.current.get(id) !== edit) continue;
-      const { result, answered } = edit;
+      const { result, answer } = edit;
+      if (!answer) continue;
       const now = overlays.find((overlay) => overlay.id === id);
-      if (answered && (!now || sameSpan(now, result))) putPending(id, null);
+      const isIn = answer.seq !== null && currentDocumentSeq() >= answer.seq;
+      if (now && !isIn && !sameSpan(now, result)) continue;
+      putPending(id, null);
+      const made = gestureRef.current;
+      if (now && made?.origin.id === id) holdGesture({ ...made, saved: now });
     }
   });
 
@@ -128,12 +145,14 @@ export function useOverlayDrag(
   ): Gesture | null => {
     const saved = overlays.find((overlay) => overlay.id === id);
     if (!saved) return null;
-    const origin = pendingRef.current.get(id)?.result ?? saved;
+    const before = pendingRef.current.get(id);
+    const origin = before?.result ?? saved;
     const next = {
       by,
       grip,
       origin,
       now: origin,
+      head: before ? before.head : timesHead(),
       saved,
       failures: failuresOf(id),
     };
@@ -156,11 +175,12 @@ export function useOverlayDrag(
     holdGesture({ ...from, now: overlayAfter(origin, grip, span) });
   };
 
-  const send = async ({ origin, grip, now }: Gesture) => {
+  const send = async ({ origin, grip, now, head }: Gesture) => {
     const { id } = origin;
-    const command = overlayDragCommand(origin, grip, now);
-    if (!command) return;
-    const mine = { result: now, answered: false };
+    const change = overlayDragCommand(origin, grip, now);
+    if (!change) return;
+    const command = overlayCommandAt(change, head);
+    const mine: Pending = { result: now, head, answer: null };
     const isLast = (edit: Pending) => pendingRef.current.get(id) === edit;
     const failedBefore = failuresOf(id);
     putPending(id, mine);
@@ -172,7 +192,7 @@ export function useOverlayDrag(
         putPending(id, null);
       } else if (isLast(mine)) {
         if (reply.queued || !reply.changed) return putPending(id, null);
-        const answered = { ...mine, answered: true };
+        const answered = { ...mine, answer: reply };
         putPending(id, answered);
         setTimeout(() => isLast(answered) && putPending(id, null), CATCH_UP_MS);
       }

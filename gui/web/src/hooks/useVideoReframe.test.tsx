@@ -252,6 +252,7 @@ describe("useVideoReframe", () => {
       PATH,
       "SetShotFraming",
       { shot_id: "shot-1", camera_id: "cam-a", framing, instead_of },
+      { refusalInline: "crop_changed" },
     );
     expect(announceStatus).toHaveBeenCalledExactlyOnceWith(
       "Found a face in 22 of 24 frames. Crop at 44% across, 38% down, zoom 1.5x. Saved for this shot, which is now pinned.",
@@ -267,6 +268,7 @@ describe("useVideoReframe", () => {
       PATH,
       "SetCameraFraming",
       { camera_id: "cam-a", framing, instead_of },
+      { refusalInline: "crop_changed" },
     );
     expect(result.current.autoResult).not.toBeNull();
 
@@ -435,6 +437,7 @@ describe("useVideoReframe", () => {
       PATH,
       "SetShotFraming",
       expect.objectContaining({ shot_id: "shot-1", camera_id: "cam-a" }),
+      { refusalInline: "crop_changed" },
     );
     expect(result.current.error).toBe(
       "Couldn't save the crop, so it is back as it was. That shot changed after an edit. Pick it again.",

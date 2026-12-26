@@ -9,7 +9,7 @@ import {
   beginDocumentDraft,
   finishDocumentDraft,
 } from "../document/pendingDrafts";
-import { snapshotFromResult } from "../document/projectPatch";
+import { serverSeqOf } from "../document/projectPatch";
 /** Persisted command order, replay, conflict, and result-application policy. */
 
 import {
@@ -317,8 +317,8 @@ function noteOwnHeadIfSeq(
   head: HistoryEntryId,
   result: Record<string, unknown>,
 ): void {
-  const seq = snapshotFromResult(result)?.server_seq ?? result.server_seq;
-  if (typeof seq !== "number" || !Number.isSafeInteger(seq) || seq <= 0) return;
+  const seq = serverSeqOf(result);
+  if (seq === null) return;
   const { projectPath: openPath, project } = useDawStore.getState();
   if (openPath !== projectPath) return;
   noteOwnCommandHead(scope, {

@@ -63,9 +63,11 @@ export function runEndLivePin(endSec?: number): ProgramOpResult | null {
 /** Has an open live switch go on after an edit; its times up to now are of the show before. */
 export function followLivePin(playheadSec: number, headId: string): void {
   const { programSession, setProgramSession } = useDawStore.getState();
-  if (programSession?.livePin) {
-    setProgramSession(reduceEditedLivePin(programSession, playheadSec, headId));
-  }
+  const pin = programSession?.livePin;
+  if (!pin) return;
+  // It began over an own trim, and other steps can land before that one.
+  if (!pin.stretches && timesHead() === null) return;
+  setProgramSession(reduceEditedLivePin(programSession, playheadSec, headId));
 }
 
 export function dropPreview(): void {

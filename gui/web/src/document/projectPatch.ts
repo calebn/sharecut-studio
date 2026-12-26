@@ -657,6 +657,14 @@ export function snapshotFromResult(
   return snap as DocumentSnapshot;
 }
 
+/** The server's sequence number of the save that a command reply is about. */
+export function serverSeqOf(result: Record<string, unknown>): number | null {
+  const seq = snapshotFromResult(result)?.server_seq ?? result.server_seq;
+  return typeof seq === "number" && Number.isSafeInteger(seq) && seq > 0
+    ? seq
+    : null;
+}
+
 export function commentFromCommandResult(
   result: Record<string, unknown>,
 ): TimelineComment | null {

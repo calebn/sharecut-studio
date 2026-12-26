@@ -524,6 +524,10 @@ describe("usePhoneVideoControls", () => {
       new ApiError("The crop was changed.", "crop_changed", 409),
     );
     await act(() => result.current.stepReframe({ type: "auto_frame_face" }));
+    // Else the command queue files it under Needs attention.
+    expect(vi.mocked(submitDocumentCommand).mock.lastCall?.[3]).toEqual({
+      refusalInline: "crop_changed",
+    });
     expect(result.current.error).toBeNull();
     expect(result.current.reframeState.focalX).toBe(0.5);
     expect(announceStatus).toHaveBeenCalledExactlyOnceWith(

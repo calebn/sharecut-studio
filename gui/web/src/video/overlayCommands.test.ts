@@ -184,17 +184,19 @@ describe("sendOverlayCommand", () => {
       payload: { overlay_id: "ov-1" },
     };
     vi.mocked(submitDocumentCommand)
-      .mockResolvedValueOnce(overlayCommandReply())
+      .mockResolvedValueOnce({ ...overlayCommandReply(), server_seq: 7 })
       .mockResolvedValueOnce({ queued: true });
     expect(await sendOverlayCommand(PATH, command)).toEqual({
       changed: true,
       queued: false,
       historyHead: "head-2",
+      seq: 7,
     });
     expect(await sendOverlayCommand(PATH, command)).toEqual({
       changed: false,
       queued: true,
       historyHead: null,
+      seq: null,
     });
   });
 });

@@ -1,7 +1,9 @@
 import { submitDocumentCommand } from "../api";
+import { serverSeqOf } from "../document/projectPatch";
 import { useDawStore } from "../state/dawStore";
 import type { DocumentCommandPayloads } from "../types/documentCommands.generated";
 import { type HistoryEntryId, parseHistoryEntryId } from "../types/project";
+import { CROP_CHANGED_CODE } from "../utils/apiError";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -18,6 +20,8 @@ export type VideoEditReply = {
   readonly changed: boolean;
   readonly queued: boolean;
   readonly historyHead: HistoryEntryId | null;
+  /** `currentDocumentSeq` reaches it when the project shows the edit. */
+  readonly seq: number | null;
 };
 
 export async function sendVideoEdit<Type extends keyof DocumentCommandPayloads>(
@@ -25,11 +29,18 @@ export async function sendVideoEdit<Type extends keyof DocumentCommandPayloads>(
   type: Type,
   payload: DocumentCommandPayloads[Type],
 ): Promise<VideoEditReply> {
-  const reply = await submitDocumentCommand(projectPath, type, { ...payload });
+  const reply = await submitDocumentCommand(
+    projectPath,
+    type,
+    { ...payload },
+    // Whoever sends an auto-frame says that the newer crop stays, so nothing needs attention.
+    ...("instead_of" in payload ? [{ refusalInline: CROP_CHANGED_CODE }] : []),
+  );
   return {
     changed: resultOf(reply).changed === true,
     queued: reply.queued === true,
     historyHead: parseHistoryEntryId(reply.history_head_id),
+    seq: serverSeqOf(reply),
   };
 }
 
