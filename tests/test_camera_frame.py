@@ -5,6 +5,7 @@ from bisect import bisect_right
 from fractions import Fraction
 
 import pytest
+from tests import video_fixtures
 from tests.video_fixtures import (
     CAMERA_ID,
     LEAD_SOURCE,
@@ -27,7 +28,7 @@ from podcast_mcp.engines.camera_frame import (
     output_frame_time,
 )
 from podcast_mcp.engines.session_timeline import SessionTimeline
-from podcast_mcp.models import EpisodeProject, Shot
+from podcast_mcp.models import CameraMedia, CameraSync, EpisodeProject, Shot
 from podcast_mcp.models.clip_timing import ClipTiming
 from podcast_mcp.models.timeline import ClipMuteRegion
 
@@ -585,3 +586,23 @@ def test_picture_spans_drop_the_also_cameras_on_another_angle() -> None:
         PictureSpan(20.0, 28.0, "frame", "cam1", (CAMERA_ID,)),
         PictureSpan(28.0, 40.0, "angle", CAMERA_ID),
     ]
+
+
+def test_a_camera_with_many_files_is_lined_up_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A two hour recording can be 24 files, and every look at the picture went through them."""
+    monkeypatch.setattr(video_fixtures, "CHAPTER_SEC", 60.0)
+    project = video_fixtures.video_project("many", hours=0.5, cams=2)
+    files = sum(len(camera.media) for camera in project.timeline.cameras)
+    assert files >= 60
+    asked: list[str] = []
+    real = CameraMedia.sync_for
+
+    def sync_for(self: CameraMedia, lead: str) -> CameraSync | None:
+        asked.append(lead)
+        return real(self, lead)
+
+    monkeypatch.setattr(CameraMedia, "sync_for", sync_for)
+    timeline = SessionTimeline(project, frozen=True)
+    assert timeline.picture_spans(0.0, 1800.0)[0].camera_id == "cam0"
+    assert timeline.camera_frame_at("cam1", 1000.0) == timeline.camera_frame_at("cam1", 1000.0)
+    assert len(asked) == files

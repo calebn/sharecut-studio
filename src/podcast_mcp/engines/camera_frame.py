@@ -3,9 +3,9 @@ from __future__ import annotations
 import math
 from bisect import bisect_right
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
-from itertools import islice, pairwise
+from itertools import accumulate, chain, islice, pairwise
 from typing import TYPE_CHECKING, Literal
 
 from podcast_mcp.models import Camera, CameraMedia, CameraSync, EpisodeProject, Shot
@@ -19,6 +19,8 @@ MIN_PIECE_FRAMES = 2
 CONTINUITY_TOL_SEC = 1e-6
 PAD_SOURCE_PREFIXES = ("room-tone-", "synth-room-tone-")
 _EDGE = 1e-9
+#: More than any rounding of a time in a show.
+_WIDER_SEC = 1e-3
 
 HoleReason = Literal["no_lead_clip", "no_lead_source", "unsynced", "outside_media", "long_gap"]
 FrameHow = Literal["mapped", "continuity", "hold"]
@@ -122,12 +124,35 @@ class _Map:
         return self.src + (t - self.start) * self.rate
 
 
+@dataclass(frozen=True, slots=True)
+class _SyncedFile:
+    """One file of a camera, lined up with one recording of its lane."""
+
+    media: CameraMedia
+    row: CameraSync
+    window: tuple[float, float]
+    pauses: tuple[tuple[float, float], ...]
+    #: It plays nothing outside these seconds of the recording. They are a little wide.
+    first: float
+    last: float
+
+
+@dataclass(frozen=True, slots=True)
+class _SyncedFiles:
+    rows: tuple[CameraSync, ...]
+    usable: tuple[_SyncedFile, ...]
+    unsynced: bool
+
+
 @dataclass(frozen=True)
 class _Lane:
     camera: Camera
     pieces: tuple[_Piece, ...]
     starts: tuple[float, ...]
     ranges: dict[str, tuple[float, float]]
+    #: By recording. A camera can have a file for every few minutes, and every look at the
+    #: picture asks for them.
+    files: dict[str, _SyncedFiles] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -358,9 +383,29 @@ def _maps_in(lane: _Lane, lo: float, hi: float) -> list[_Map]:
         gap += 1
 
 
-def _rows(lane: _Lane, lead: str) -> list[tuple[CameraMedia, CameraSync]]:
-    found = ((media, media.sync_for(lead)) for media in lane.camera.media)
-    return [(media, row) for media, row in found if row is not None]
+def _synced_files(lane: _Lane, lead: str) -> _SyncedFiles:
+    found = lane.files.get(lead)
+    if found is None:
+        found = lane.files[lead] = _line_up(lane, lead)
+    return found
+
+
+def _line_up(lane: _Lane, lead: str) -> _SyncedFiles:
+    rows: list[CameraSync] = []
+    usable: list[_SyncedFile] = []
+    for media in lane.camera.media:
+        row = media.sync_for(lead)
+        if row is None:
+            continue
+        rows.append(row)
+        window = lane.ranges.get(media.id)
+        if not row.unsynced and window is not None:
+            moved = [0.0, *accumulate(step.delta_sec for step in row.steps)]
+            rate, zero = 1.0 + row.drift_ppm / 1e6, _row_pts(row, 0.0, 0.0)
+            first = (window[0] - zero) / rate - max(moved) - _WIDER_SEC
+            last = (window[1] - zero) / rate - min(moved) + _WIDER_SEC
+            usable.append(_SyncedFile(media, row, window, tuple(_pauses(row)), first, last))
+    return _SyncedFiles(tuple(rows), tuple(usable), all(row.unsynced for row in rows))
 
 
 def _step_sum(row: CameraSync, lead_t: float) -> float:
@@ -392,21 +437,20 @@ def _pauses(row: CameraSync) -> list[tuple[float, float]]:
 
 
 def _pick(lane: _Lane, lead: str, lead_t: float) -> _Pick | HoleReason:
-    rows = _rows(lane, lead)
     if not lane.camera.media:
         return "outside_media"
-    if not rows or all(row.unsynced for _, row in rows):
+    files = _synced_files(lane, lead)
+    if files.unsynced:
         return "unsynced"
-    for media, row in rows:
-        window = lane.ranges.get(media.id)
-        if row.unsynced or window is None:
+    for file in files.usable:
+        if not file.first <= lead_t <= file.last:
             continue
-        if any(start <= lead_t < end for start, end in _pauses(row)):
+        if any(start <= lead_t < end for start, end in file.pauses):
             continue
-        steps = _step_sum(row, lead_t)
-        pts = _row_pts(row, lead_t, steps)
-        if window[0] <= pts < window[1]:
-            return _Pick(media, row, steps, pts)
+        steps = _step_sum(file.row, lead_t)
+        pts = _row_pts(file.row, lead_t, steps)
+        if file.window[0] <= pts < file.window[1]:
+            return _Pick(file.media, file.row, steps, pts)
     return "outside_media"
 
 
@@ -425,22 +469,22 @@ def _breaks(lane: _Lane, m: _Map, lo: float, hi: float) -> list[float]:
     points = {lo, hi}
     if m.lead is None or m.rate == 0.0:
         return sorted(points)
-    rows = _rows(lane, m.lead)
+    files = _synced_files(lane, m.lead)
     span = (m.lead_at(lo), m.lead_at(hi))
-    for _, row in rows:
+    for row in files.rows:
         for at in (*(step.at_sec for step in row.steps), *(start for start, _ in _pauses(row))):
             if span[0] < at < span[1]:
                 points.add(m.start + (at - m.src) / m.rate)
     pieces = sorted(points)
     for left, right in pairwise(pieces):
-        mid = m.lead_at((left + right) / 2.0)
-        for media, row in rows:
-            window = lane.ranges.get(media.id)
-            if row.unsynced or window is None:
+        begin, mid, end = (m.lead_at(at) for at in (left, (left + right) / 2.0, right))
+        for file in files.usable:
+            if file.last < begin or file.first > end:
                 continue
+            row = file.row
             slope = m.rate * (1.0 + row.drift_ppm / 1e6)
-            base = _row_pts(row, m.lead_at(left), _step_sum(row, mid))
-            for bound in window:
+            base = _row_pts(row, begin, _step_sum(row, mid))
+            for bound in file.window:
                 cross = left + (bound - base) / slope if slope else None
                 if cross is not None and left < cross < right:
                     points.add(cross)
@@ -572,12 +616,21 @@ class CameraFrameMixin:
 
     def _angle_order(self, current: Shot | None, shots: Sequence[Shot], t: float) -> list[str]:
         cameras = self._project.timeline.cameras
-        order: list[str] = [] if current is None else [current.cam]
-        order.extend(s.cam for s in shots if s.start > t + _EDGE and s is not current)
-        order.extend(c.id for c in cameras if c.wide)
-        order.extend(c.id for c in cameras)
-        known = {c.id for c in cameras}
-        return [cam for cam in dict.fromkeys(order) if cam in known]
+        left = {c.id for c in cameras}
+        coming = islice(shots, bisect_right(shots, t + _EDGE, key=lambda s: s.start), None)
+        order: list[str] = []
+        for cam in chain(
+            () if current is None else (current.cam,),
+            (s.cam for s in coming if s is not current),
+            (c.id for c in cameras if c.wide),
+            (c.id for c in cameras),
+        ):
+            if not left:  # a long show has thousands of shots, and a few cameras
+                break
+            if cam in left:
+                left.remove(cam)
+                order.append(cam)
+        return order
 
     def picture_spans(self, start: float, end: float) -> list[PictureSpan]:
         points = {start, end}
