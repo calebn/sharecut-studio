@@ -473,6 +473,28 @@ describe("listOriginVideo", () => {
     expect(copy?.recording).toBeUndefined();
   });
 
+  it("leaves the only unsent recording unnumbered beside sent ones", async () => {
+    const fs = createFakeSyncOpfs();
+    seed(fs, 0, 0, record(0, 0, "sent"));
+    seed(fs, 0, 0, record(0, 0, "sealed"), data, "p2");
+
+    const result = await origin(fs.root);
+
+    expect(result.copies.map((copy) => copy.recording)).toEqual([undefined]);
+    expect([...result.sent]).toEqual(["s1/p1/0:0"]);
+  });
+
+  it("numbers only the recordings with unsent pieces", async () => {
+    const fs = createFakeSyncOpfs();
+    seed(fs, 0, 0, record(0, 0, "sealed"));
+    seed(fs, 0, 0, record(0, 0, "sent"), data, "p2");
+    seed(fs, 0, 0, record(0, 0, "sealed"), data, "p3");
+
+    const result = await origin(fs.root);
+
+    expect(result.copies.map((copy) => copy.recording)).toEqual([1, 2]);
+  });
+
   it("reads an empty device as complete", async () => {
     const result = await origin(createFakeSyncOpfs().root);
 
