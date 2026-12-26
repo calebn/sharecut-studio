@@ -11,8 +11,13 @@ from podcast_mcp.config.defaults import EffectiveConfig, load_defaults
 from podcast_mcp.engines.timeline_render import timeline_duration_sec
 from podcast_mcp.export.episode import episode_destinations
 from podcast_mcp.export.held_exports import NAMES_CHANGED, USES_NOW, names_line
-from podcast_mcp.export.names import classify_part_name, on_disk, validate_part_name
-from podcast_mcp.export.part import validate_part_range
+from podcast_mcp.export.names import (
+    classify_part_name,
+    on_disk,
+    transcript_files,
+    validate_part_name,
+)
+from podcast_mcp.export.part import part_files, validate_part_range
 from podcast_mcp.models import CommandProposal, EditDecisionType, EpisodeProject
 from podcast_mcp.services.media import (
     VideoExportRequest,
@@ -83,11 +88,18 @@ def held_video_request(
 def _outputs(
     project: EpisodeProject, command_type: str, payload: Mapping[str, Any]
 ) -> tuple[list[Path], list[Path]]:
-    """The files the export writes, and those it only removes."""
+    """The files the export writes, and those it only removes.
+
+    A Part overwrite removes every earlier file of its name that it does not write again.
+    """
     if command_type == "ExportVideo":
         return [video_export_file(project, payload["preset"], payload["clip_id"])], []
     if command_type == "ExportPart":
-        return classify_part_name(project.export_dir(), project.name, payload["name"]), []
+        name = payload["name"]
+        export_cfg = held_run_defaults(payload).get("export", {})
+        written = part_files(project, export_cfg, name, payload["start_s"], payload["end_s"]).paths
+        earlier = classify_part_name(project.export_dir(), project.name, name)
+        return written, [path for path in earlier if path not in written]
     return episode_destinations(project, held_run_defaults(payload).get("export", {}))
 
 
@@ -106,11 +118,19 @@ def admit_export(project: EpisodeProject, payload: Mapping[str, Any], *, command
         raise CodedValueError(NAMES_CHANGED, code="export_names_changed")
 
 
+def _range_lines(payload: Mapping[str, Any]) -> list[str]:
+    """The range a clip video asked for by its times is rendered from."""
+    if payload["start_s"] is None and payload["end_s"] is None:
+        return []
+    span = payload["range"]
+    if span["saved_clip_id"] is not None:
+        return [f"Follows the saved clip '{span['saved_clip_id']}', at its times when you approve."]
+    return [f"Starts at {span['start_sec']:g} s.", f"Ends at {span['end_sec']:g} s."]
+
+
 def _clip_lines(payload: Mapping[str, Any]) -> list[str]:
     """What a clip video was asked for beyond its file."""
-    start, end = payload["start_s"], payload["end_s"]
-    lines = [f"Starts at {start:g} s."] if start is not None else []
-    lines += [f"Ends at {end:g} s."] if end is not None else []
+    lines = _range_lines(payload)
     if payload["burn_captions"]:
         mark = "" if payload["mark_word"] else ", without marking the word being said"
         lines.append(f"Burns in captions{mark}.")
@@ -146,6 +166,8 @@ def export_run_details(project: EpisodeProject, held: CommandProposal) -> list[s
 def held_export_run_files(project: EpisodeProject) -> set[Path]:
     """The files these cards read, for the snapshot key."""
     paths: set[Path] = set()
+    # Whether an export writes vtt and txt again depends on the episode's own being there.
+    sidecars = transcript_files(project, ("vtt", "txt"))
     for decision in project.edit_decisions:
         held = decision.command_proposal
         if decision.type != EditDecisionType.COMMAND or held is None:
@@ -156,7 +178,7 @@ def held_export_run_files(project: EpisodeProject) -> set[Path]:
             written, removed = _outputs(project, held.command_type, held.payload)
         except (ValueError, OSError):
             continue
-        paths.update(written, removed)
+        paths.update(written, removed, sidecars)
         if held.command_type == "ExportPart":
             paths.update(project.export_dir() / name for name in held.payload["files"])
     return paths

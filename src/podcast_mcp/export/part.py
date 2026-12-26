@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import math
 import tempfile
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -28,7 +28,7 @@ from podcast_mcp.export.transcript import (
     render_transcript_formats,
     resolve_caption_limits,
 )
-from podcast_mcp.models import EpisodeProject
+from podcast_mcp.models import ChapterMarker, EpisodeProject
 from podcast_mcp.util.atomic_json import write_text_atomic
 from podcast_mcp.util.atomic_render import render_atomic_replace_all
 from podcast_mcp.util.coded_error import CodedFileExistsError, CodedValueError
@@ -170,6 +170,42 @@ def part_sidecar_formats(project: EpisodeProject) -> tuple[str, ...]:
     )
 
 
+@dataclass(frozen=True)
+class PartFiles:
+    """The files one Part export writes."""
+
+    audio: Mapping[Path, ExportFormatSpec]
+    #: File to transcript format.
+    transcripts: Mapping[Path, str]
+    #: The chapters file and its chapters, when the range has any.
+    chapters: Mapping[Path, Sequence[ChapterMarker]]
+
+    @property
+    def paths(self) -> list[Path]:
+        return [*self.audio, *self.transcripts, *self.chapters]
+
+
+def part_files(
+    project: EpisodeProject,
+    export_cfg: dict[str, Any],
+    stem: str,
+    start_s: float,
+    end_s: float,
+) -> PartFiles:
+    """What ``export_part`` writes as *stem*. The export and the held request's card both ask here."""
+
+    def at(extension: str) -> Path:
+        return project.export_dir() / f"{stem}.{extension}"
+
+    formats = part_sidecar_formats(project) if project.transcripts else ()
+    chapters = window_chapters(project.chapters, start_s, end_s)
+    return PartFiles(
+        {at(spec.ext): spec for spec in part_audio_plan(export_cfg)},
+        {at(fmt): fmt for fmt in formats},
+        {at("chapters.json"): chapters} if chapters else {},
+    )
+
+
 def master_part(
     eng: FFmpegEngine,
     premix: Path,
@@ -233,24 +269,22 @@ def export_part(
     ``recover_replace_journals`` rolls it back (or finishes it) on the next export or listing.
     """
     export_cfg = defaults.get("export", {})
-    stem_path = project.export_dir() / stem
-    specs = part_audio_plan(export_cfg)
     window = (start_s, end_s)
+    files = part_files(project, export_cfg, stem, start_s, end_s)
+    specs = list(files.audio.values())
     sidecars: dict[Path, str] = {}
-    if project.transcripts:
+    if files.transcripts:
         rendered = render_transcript_formats(
             project,
             defaults,
-            part_sidecar_formats(project),
+            tuple(files.transcripts.values()),
             resolve_caption_limits(export_cfg),
             window=window,
         )
-        for fmt, content in rendered.items():
-            sidecars[stem_path.with_name(f"{stem}.{fmt}")] = content
-    chapters = window_chapters(project.chapters, start_s, end_s)
-    if chapters:
-        sidecars[stem_path.with_name(f"{stem}.chapters.json")] = render_chapters_json(chapters)
-    destinations = [stem_path.with_name(f"{stem}.{spec.ext}") for spec in specs] + list(sidecars)
+        sidecars = {path: rendered[fmt] for path, fmt in files.transcripts.items()}
+    for path, chapters in files.chapters.items():
+        sidecars[path] = render_chapters_json(chapters)
+    destinations = files.paths
     workroot = project.artifacts_dir() / PARTS_WORKDIR
     workroot.mkdir(parents=True, exist_ok=True)
     mastering: list[PartMastering] = []
