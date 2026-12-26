@@ -3843,7 +3843,9 @@ The band represents the aggregate take clock, not participant media or a wavefor
 
 The record snapshot derives nullable `timeline_start_sec` using Land's
 `take_offsets_s` (with the same `session_placement` origin) and upload tombstones, so deleted
-takes and pause spans consume exactly the same timeline space as landing. `recording_ms` and `server_time_ns`
+takes and pause spans consume exactly the same timeline space as landing. Edits made to the
+earlier takes move it the way they move the landing (`live_place.py`, worked out once per
+state of the clips). `recording_ms` and `server_time_ns`
 use one wall-clock sample. The host store pairs accepted snapshots with a
 monotonic receipt time; the timeline leaf projects elapsed time via
 `recordingClockMs` and writes only its own geometry per frame. Missing/invalid

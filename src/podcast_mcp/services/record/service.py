@@ -46,8 +46,6 @@ from podcast_mcp.services.record.event_filter import (
 )
 from podcast_mcp.services.record.landing_math import (
     check_target_for_project,
-    session_end_origin_s,
-    session_take_offsets_s,
 )
 from podcast_mcp.services.record.leave_grace import LeaveGrace, PendingLeaves, guest_key
 from podcast_mcp.services.record.live_comments import (
@@ -56,6 +54,7 @@ from podcast_mcp.services.record.live_comments import (
     upsert_live_comment,
 )
 from podcast_mcp.services.record.live_media_results import LiveEcho
+from podcast_mcp.services.record.live_place import live_take_start_s
 from podcast_mcp.services.record.names import with_labels
 from podcast_mcp.services.record.participants import (
     RecordParticipantStore,
@@ -745,7 +744,6 @@ class RecordSessionService(LeaveGrace, leaves=_LEAVES):
         out["timeline_start_sec"] = None
         # One tombstone read serves the take flag and the recording clock. The flag is
         # derived here and never stored: the tombstone row is the only authority.
-        tombstoned: set[int] = set()
         if snap.takes:
             upload_store = cached_record_upload_store(
                 self._store.db_path, workspace_ref=self._workspace
@@ -753,26 +751,10 @@ class RecordSessionService(LeaveGrace, leaves=_LEAVES):
             tombstoned = upload_store.tombstoned_takes(parse_session_id(self.session_id))
             for take in out["takes"]:
                 take["discarded"] = take["take_index"] in tombstoned
-        if snap.state in ("recording", "paused"):
-            from podcast_mcp.services.record.sessions import load_session_landed_origin_s
-
-            end_origin_s = (
-                session_end_origin_s(
-                    self.project,
-                    self.session_id,
-                    stored_origin_s=load_session_landed_origin_s(self.project, self.session_id),
+            if snap.state in ("recording", "paused"):
+                out["timeline_start_sec"] = live_take_start_s(
+                    self.project, self.session_id, snap, upload_store, tombstoned
                 )
-                if snap.target.kind == "end"
-                else None
-            )
-            out["timeline_start_sec"] = session_take_offsets_s(
-                snap.takes,
-                self.project.clips,
-                self.session_id,
-                snap.target,
-                tombstoned=tombstoned,
-                origin_override_s=end_origin_s,
-            ).get(snap.take_index)
         out["comments"] = [
             {
                 "id": row["comment_id"],

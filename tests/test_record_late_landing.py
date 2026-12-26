@@ -167,6 +167,48 @@ def test_a_new_take_lands_after_the_edits_of_the_one_before(room):
     assert _take_places(ws, session_id, 2, *people) == [(0.0, 3.0, pytest.approx(origin + 17.0))]
 
 
+def test_silence_left_at_the_end_of_a_take_stays_before_the_next(room):
+    ws, session_id, guest = room(num_takes=2)
+    _send(ws, session_id, HOST_PARTICIPANT_ID)
+    origin = _origin(ws, session_id)
+
+    def leave_a_gap(project):
+        [clip] = [c for c in project.clips if c.source_id.startswith("rec-")]
+        clip.source_end = 1.5
+
+    _edit(ws, leave_a_gap)
+    _send(ws, session_id, HOST_PARTICIPANT_ID, take=1)
+    _send(ws, session_id, guest)
+    assert _take_places(ws, session_id, 1, HOST_PARTICIPANT_ID) == [
+        (0.0, 3.0, pytest.approx(origin + 5.0))
+    ]
+    assert _take_places(ws, session_id, 0, guest) == [(0.0, 3.0, pytest.approx(origin))]
+
+
+@pytest.mark.parametrize(
+    ("at", "seconds", "later"), [(4.0, 16.0, 0.0), (5.0, 4.0, 4.0)], ids=["music under it", "ad"]
+)
+def test_a_first_take_that_comes_last_keeps_its_place_before_the_next(room, at, seconds, later):
+    ws, session_id, _guest = room(num_takes=2)
+    _send(ws, session_id, HOST_PARTICIPANT_ID, take=1)
+    second = record_source_id(session_id, 1, HOST_PARTICIPANT_ID, 0)
+    [(_start, _end, begins)] = _places(ws, second)
+    origin = begins - 5.0
+    if later:
+        _put_in(ws, origin + at, later)
+
+    def add(project):
+        source = TakeSource("other", "raw/other.wav", 60.0, KEEPER_SAMPLE_RATE, 1)
+        spans = [ClipSpan(0.0, seconds, origin + at)]
+        place_take_clips(
+            project, track_id="other", label="Other", source=source, spans=spans, previous_rel=None
+        )
+
+    _edit(ws, add)
+    _send(ws, session_id, HOST_PARTICIPANT_ID)
+    assert _origin(ws, session_id) == pytest.approx(origin + later)
+
+
 def test_a_new_take_after_the_time_before_it_was_closed(room):
     ws, session_id, guest = room(num_takes=2)
     _send(ws, session_id, HOST_PARTICIPANT_ID, take=1)
@@ -599,4 +641,23 @@ def test_a_discarded_take_takes_only_its_own_chapters(room):
         ("Two", 0.0),
         ("Three", 5.0),
         ("Outro", 8.5),
+    ]
+
+
+def test_the_room_shows_a_take_where_it_will_land(room):
+    ws, session_id, _guest = room()
+    _send(ws, session_id, HOST_PARTICIPANT_ID)
+    origin = _origin(ws, session_id)
+    _put_in(ws, 0.0, 8.0)
+    service = RecordSessionService(ws.project, session_id=session_id)
+    service.submit(_cmd("Start"), now_wall_ms=20_000)
+    assert service.snapshot()["timeline_start_sec"] == pytest.approx(origin + 13.0)
+    _cut(ws, origin + 9.0, origin + 10.0)
+    service = RecordSessionService(ws.project, session_id=session_id)
+    shown = service.snapshot()["timeline_start_sec"]
+    assert shown == pytest.approx(origin + 12.0)
+    service.submit(_cmd("Stop"), now_wall_ms=23_000)
+    _send(ws, session_id, HOST_PARTICIPANT_ID, take=1)
+    assert _places(ws, record_source_id(session_id, 1, HOST_PARTICIPANT_ID, 0)) == [
+        (0.0, 3.0, pytest.approx(shown))
     ]

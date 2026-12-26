@@ -12,19 +12,25 @@ from podcast_mcp.services.record.recovery_results import LandConflictMode
 from podcast_mcp.services.record.state import RecordSnapshot
 
 
-@dataclass(frozen=True)
-class LandInputs:
+@dataclass(frozen=True, kw_only=True)
+class RecordedTakes:
+    """What was recorded, and where each take that wasn't discarded would be without edits."""
+
     snap: RecordSnapshot
+    offsets: Mapping[int, float]
+    segments: list[dict[str, Any]]
+
+
+@dataclass(frozen=True, kw_only=True)
+class LandInputs(RecordedTakes):
     tombstoned: set[int]
     at_start: bool
     landed_before_planning: bool
     stored_origin_s: float | None
     end_origin_s: float | None
     anchor_s: float
-    offsets: Mapping[int, float]
     names: Mapping[str, str]
     roles: Mapping[str, str]
-    segments: list[dict[str, Any]]
 
 
 @dataclass(frozen=True)
