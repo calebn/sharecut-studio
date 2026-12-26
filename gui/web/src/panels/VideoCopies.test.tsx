@@ -83,6 +83,18 @@ afterEach(() => {
 });
 
 describe("VideoCopies", () => {
+  it("says a sent piece the host could not add is not in the project", async () => {
+    await mount({
+      load: loading(listOf([copyOf({ unplaced: true }).copy])),
+    });
+    expect(screen.getByRole("heading")).toHaveTextContent(
+      "Video to save from this device (1 part)",
+    );
+    expect(rows()).toEqual([
+      "Take 2, part 1 · 0:00 to 5:00 · 357.6 MiB · sent, not in the project yet",
+    ]);
+  });
+
   it("shows the heading, the two lines and a row a piece", async () => {
     const view = await mount({
       load: loading(listOf([copyOf().copy, second().copy])),

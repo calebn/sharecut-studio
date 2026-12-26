@@ -13,13 +13,13 @@ import type { VideoSendSummary } from "./videoSendStatus";
 
 export function useCoverVideoCopies(
   identity: Pick<KeeperIdentity, "sessionId" | "participantId"> | null,
-  { phase, onDevice }: VideoSendSummary,
+  { phase, onDevice, unplacedCount }: VideoSendSummary,
   /** Parts the host holds that their files on the device don't record. */
   held: ReadonlySet<string> | null,
 ): ((signal: AbortSignal) => Promise<VideoCopyList>) | null {
   const sessionId = identity?.sessionId ?? null;
   const participantId = identity?.participantId ?? null;
-  const mayBeOnDevice = onDevice || phase === "checking";
+  const mayBeOnDevice = onDevice || unplacedCount > 0 || phase === "checking";
   return useMemo(() => {
     if (sessionId === null || participantId === null) return null;
     return async (signal) => {

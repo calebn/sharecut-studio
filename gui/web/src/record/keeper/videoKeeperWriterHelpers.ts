@@ -61,6 +61,7 @@ export type OwnedOpfsWriter = {
 
 export type SegmentOutcomeRecord = {
   sent(): Promise<void>;
+  unplaced(unplaced: boolean): Promise<void>;
   stopped(code: string): Promise<void>;
   sealed(): Promise<void>;
   reopen(signal: AbortSignal): Promise<UploadSource | null>;
@@ -344,6 +345,8 @@ export function createSegmentOutcomeRecord(params: {
   const written = params.written ?? Promise.resolve();
   return {
     sent: () => written.then(() => recorder().sent(identity, facts)),
+    unplaced: (unplaced) =>
+      written.then(() => recorder().sent(identity, facts, unplaced)),
     stopped: (code) =>
       written.then(() => recorder().stopped(identity, facts, code)),
     sealed: () => written.then(() => recorder().sealed(identity, facts)),
