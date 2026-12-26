@@ -38,17 +38,20 @@ export function CameraFollowsField({
       state.project?.video?.cameras.find(({ id }) => id === cameraId)
         ?.follows_track_id ?? followsTrackId,
   );
+  // A track that is no person's any more, such as music now, still has a name.
+  const savedName = useDaw(
+    (state) =>
+      trackOptions.find(({ id }) => id === saved)?.label ??
+      (state.project?.tracks.find(({ id }) => id === saved)?.label.trim() ||
+        "No one"),
+  );
   const { picked, pick, busy, error, projectPath } = useVideoPick<string>(
     `camera-follows:${cameraId}`,
   );
   const known = trackOptions.some(({ id }) => id === saved);
   const others = trackOptions.some(({ id }) => id !== saved);
   if (!others) {
-    return (
-      <span className="video-ingest-meta">
-        {`Follows ${resolveTrackDisplayName(saved, trackOptions)}`}
-      </span>
-    );
+    return <span className="video-ingest-meta">{`Follows ${savedName}`}</span>;
   }
 
   const save = (trackId: string) =>
@@ -85,7 +88,7 @@ export function CameraFollowsField({
         {known ? null : (
           // Its track is no dialogue track any more: say so rather than show another person.
           <option value={saved} disabled>
-            {saved}
+            {savedName}
           </option>
         )}
         {trackOptions.map(({ id, label }) => (

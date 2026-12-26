@@ -184,6 +184,8 @@ describe("gesture package governance", () => {
 const SURFACE_GESTURES: Record<string, string> = {
   "commands/focusOrigin.ts":
     "records whether the last press was a pointer or a key so a command counts keyboard focus only; it starts no gesture",
+  "hooks/useKeepPanelKeyboard.ts":
+    "remembers the last control pressed in a panel so it gets its focus back after an action; it starts no gesture",
   "hooks/useLongPress.ts":
     "one long-press timing for track headers, transcript words and the rail's icon-only labels (gestureConstants)",
   "hooks/useTwoFingerTap.ts":
@@ -205,7 +207,7 @@ const SURFACE_GESTURES: Record<string, string> = {
   "panels/VideoImportPlan.tsx":
     "a press while the import check is on its way tells it to leave focus where the person moved it; it starts no gesture and captures no pointer",
   "panels/VideoReframePanel.tsx":
-    "crop drag: a pointer drag on the crop frame (useGrab) moves the crop and saves once on release, to the shot or with Shift to the camera; Escape, a cancel or a lost capture put it back, and the arrow keys with the two Save buttons do the same by key; it is not a timeline target",
+    "crop drag: a pointer drag on the crop frame (useGrab) moves the crop and saves once on release, to the shot or with Shift to the camera; Escape, a cancel or a lost capture put it back, and the arrow keys with This shot / Whole camera do the same by key; it is not a timeline target",
   "ui/tooltip.ts":
     "a press closes the tooltip and a hover opens it for a mouse or pen, never a touch; it starts no gesture and takes no capture",
   "ui/useOutsidePointerDown.ts":

@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  formatClock,
-  formatCutsSaved,
-  formatSeconds,
-  formatSpan,
-} from "./seconds";
+import { formatSpan } from "../utils/formatSpan";
+import { formatClock, formatCutsSaved, formatSeconds } from "./seconds";
 
 describe("formatCutsSaved", () => {
   it.each([

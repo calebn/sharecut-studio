@@ -1,8 +1,8 @@
 """Pure video overlays and lower thirds engine (VID-18, #6045).
 
 Composes with :mod:`podcast_mcp.engines.video_reframe` for ``broll``, ``still``, and
-``lower_third`` overlays: aspect-aware even-aligned layout, deterministic z-order and
-fade alpha, add/move/trim checks, Phone single-row enforcement, and SHA-256 digest.
+``lower_third`` overlays: aspect-aware even-aligned layout, add/move/trim checks and
+SHA-256 digest.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ import hashlib
 import json
 import math
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, replace
 from typing import Literal
 
@@ -24,7 +24,6 @@ LowerThirdAlign = Literal["left", "center", "right"]
 
 DEFAULT_LOWER_THIRD_DURATION_SEC = 4.0
 DEFAULT_MIN_OVERLAY_DURATION_SEC = 0.05
-PHONE_MAX_OVERLAY_ROWS = 1
 
 _EPS = 1e-9
 _CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]")
@@ -179,16 +178,6 @@ class OverlayRect:
     height: int
 
 
-@dataclass(frozen=True, slots=True)
-class ActiveOverlayRender:
-    """Resolved render instruction for one active overlay at timestamp ``t``."""
-
-    overlay: VideoOverlay
-    rect: OverlayRect
-    alpha: float
-    z_index: int
-
-
 def build_speaker_lower_third(
     speaker_id: str,
     display_name: str,
@@ -264,68 +253,7 @@ def resolve_overlay_rect(
     return OverlayRect(cx, cy, w, h)
 
 
-def compute_overlay_alpha(overlay: VideoOverlay, t_sec: float) -> float:
-    """Compute effective opacity in ``[0.0, 1.0]`` for ``overlay`` at ``t_sec``."""
-    t = _flt(t_sec, "t_sec")
-    if t < overlay.start_sec or t >= overlay.end_sec:
-        return 0.0
-    content = overlay.content
-    base_opacity = content.opacity if isinstance(content, MediaOverlayContent) else 1.0
-    fi, fo = content.fade_in_sec, content.fade_out_sec
-    in_a = 1.0 if fi <= 0.0 else min(1.0, (t - overlay.start_sec) / fi)
-    out_a = 1.0 if fo <= 0.0 else min(1.0, (overlay.end_sec - t) / fo)
-    return max(0.0, min(1.0, base_opacity * min(in_a, out_a)))
-
-
-def plan_overlay_frame(
-    overlays: Sequence[VideoOverlay],
-    t_sec: float,
-    *,
-    aspect: AspectRatio | str,
-    canvas_width: int,
-    canvas_height: int,
-    source_dims: Mapping[str, tuple[int, int]] | None = None,
-) -> tuple[ActiveOverlayRender, ...]:
-    """Resolve active overlays at ``t_sec`` in deterministic ``(row, start_sec, overlay_id)`` z-order."""
-    t = _flt(t_sec, "t_sec")
-    parsed = parse_aspect_ratio(aspect)
-    _int(canvas_width, "canvas_width", minimum=2)
-    _int(canvas_height, "canvas_height", minimum=2)
-
-    active = sorted(
-        (ov for ov in overlays if ov.start_sec <= t < ov.end_sec),
-        key=lambda ov: (ov.row, ov.start_sec, ov.overlay_id),
-    )
-    renders: list[ActiveOverlayRender] = []
-    for z_idx, ov in enumerate(active):
-        c = ov.content
-        fit: ImageFitMode = "cover" if isinstance(c, LowerThirdContent) else c.fit_mode
-        align: LowerThirdAlign = c.alignment if isinstance(c, LowerThirdContent) else "left"
-        dims = (
-            None
-            if isinstance(c, LowerThirdContent) or not source_dims
-            else source_dims.get(c.asset_id)
-        )
-        sw, sh = dims if dims is not None else (None, None)
-        rect = resolve_overlay_rect(
-            ov.kind,
-            aspect=parsed,
-            canvas_width=canvas_width,
-            canvas_height=canvas_height,
-            fit_mode=fit,
-            source_width=sw,
-            source_height=sh,
-            alignment=align,
-        )
-        renders.append(ActiveOverlayRender(ov, rect, compute_overlay_alpha(ov, t), z_idx))
-    return tuple(renders)
-
-
-def _validate_overlays(
-    overlays: Sequence[VideoOverlay], *, max_rows: int | None = None
-) -> tuple[VideoOverlay, ...]:
-    if max_rows is not None:
-        _int(max_rows, "max_rows", minimum=1)
+def _validate_overlays(overlays: Sequence[VideoOverlay]) -> tuple[VideoOverlay, ...]:
     ordered = sorted(overlays, key=lambda ov: (ov.row, ov.start_sec, ov.end_sec, ov.overlay_id))
     seen_ids: set[str] = set()
     last_by_row: dict[int, VideoOverlay] = {}
@@ -333,8 +261,6 @@ def _validate_overlays(
         if ov.overlay_id in seen_ids:
             raise _invalid(f"duplicate overlay_id {ov.overlay_id!r}")
         seen_ids.add(ov.overlay_id)
-        if max_rows is not None and ov.row >= max_rows:
-            raise _invalid(f"overlay row {ov.row} exceeds max_rows={max_rows}")
         prev = last_by_row.get(ov.row)
         if prev is not None and ov.start_sec < prev.end_sec - _EPS:
             raise _invalid(
@@ -405,26 +331,6 @@ def trim_overlay(
     return _validate_overlays(updated)
 
 
-def enforce_phone_single_row(
-    overlays: Sequence[VideoOverlay], *, drop_conflicts: bool = False
-) -> tuple[VideoOverlay, ...]:
-    """Project overlays onto Phone Edit's single overlay row (``row == 0``)."""
-    _bool(drop_conflicts, "drop_conflicts")
-    projected: list[VideoOverlay] = []
-    for ov in _validate_overlays(overlays):
-        cand = replace(ov, row=0)
-        conflict = any(
-            cand.start_sec < ex.end_sec - _EPS and ex.start_sec < cand.end_sec - _EPS
-            for ex in projected
-        )
-        if conflict:
-            if drop_conflicts:
-                continue
-            raise _invalid(f"overlay {ov.overlay_id!r} conflicts on single phone row (row=0)")
-        projected.append(cand)
-    return _validate_overlays(projected, max_rows=PHONE_MAX_OVERLAY_ROWS)
-
-
 def overlays_digest(
     overlays: Sequence[VideoOverlay],
     aspect_ratio: AspectRatio | str,
@@ -450,8 +356,6 @@ def overlays_digest(
 __all__ = [
     "DEFAULT_LOWER_THIRD_DURATION_SEC",
     "DEFAULT_MIN_OVERLAY_DURATION_SEC",
-    "PHONE_MAX_OVERLAY_ROWS",
-    "ActiveOverlayRender",
     "ImageFitMode",
     "LowerThirdAlign",
     "LowerThirdContent",
@@ -461,11 +365,8 @@ __all__ = [
     "VideoOverlay",
     "add_overlay",
     "build_speaker_lower_third",
-    "compute_overlay_alpha",
-    "enforce_phone_single_row",
     "move_overlay",
     "overlays_digest",
-    "plan_overlay_frame",
     "resolve_overlay_rect",
     "trim_overlay",
 ]

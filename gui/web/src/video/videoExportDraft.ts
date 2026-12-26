@@ -1,14 +1,19 @@
 import type { SocialClipView } from "../types/project";
+import { formatTimeShort, parseTimecode } from "../utils/time";
+import { END_BEFORE_START, noTimeReason, timeFieldText } from "./timeField";
 
 /** Matches backend `_CLIP_ID_RE = re.compile(r"\\A[A-Za-z0-9][A-Za-z0-9_-]{0,79}\\Z")`. */
 const CLIP_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
 
+const UNTITLED_CLIP = "Untitled clip";
 const DEFAULT_SOCIAL_DURATION_SEC = 30;
 const MIN_RANGE_STEP_SEC = 0.1;
 
 export type VideoExportSocialClipOption = {
   readonly id: string;
   readonly label: string;
+  /** What to call its file. No two clips have the same one. */
+  readonly name: string;
   readonly startSec: number;
   readonly endSec: number;
   readonly approved: boolean;
@@ -42,7 +47,7 @@ export function extractSocialClipOptions(
 ): readonly VideoExportSocialClipOption[] {
   if (!clips || clips.length === 0) return [];
 
-  const valid: VideoExportSocialClipOption[] = [];
+  const valid: Omit<VideoExportSocialClipOption, "name">[] = [];
   for (const clip of clips) {
     if (typeof clip.id !== "string") continue;
     const id = clip.id.trim();
@@ -61,7 +66,7 @@ export function extractSocialClipOptions(
         : "";
     valid.push({
       id,
-      label: rawTitle || id,
+      label: rawTitle || UNTITLED_CLIP,
       startSec: clip.start,
       endSec: clip.end,
       approved: clip.approved === true,
@@ -75,13 +80,88 @@ export function extractSocialClipOptions(
   });
 
   const seen = new Set<string>();
+  const names = new Set<string>();
   const deduped: VideoExportSocialClipOption[] = [];
   for (const option of valid) {
     if (seen.has(option.id)) continue;
     seen.add(option.id);
-    deduped.push(option);
+    // A Mac or Windows disk takes "Hook.mp4" and "hook.mp4" for one file.
+    const wanted = clipFileStem(option.label).toLowerCase();
+    const name =
+      wanted === "" || names.has(wanted)
+        ? `${option.id} ${option.label}`
+        : option.label;
+    names.add(wanted);
+    deduped.push({ ...option, name });
   }
   return deduped;
+}
+
+/** The file name, without its ending, that a clip called *name* gets. Empty when it has none. */
+export function clipFileStem(name: string): string {
+  return name
+    .normalize("NFKD")
+    .replace(/\p{M}+/gu, "")
+    .replace(/[^A-Za-z0-9_-]+/g, "-")
+    .replace(/^[-_]+/, "")
+    .slice(0, 80)
+    .replace(/-+$/, "");
+}
+
+/** Why the episode's file can't have this name, or null. An empty one takes the usual name. */
+export function outputNameReason(name: string): string | null {
+  const clean = name.trim();
+  if (/[/\\:]/.test(clean)) return "Use a file name without /, \\ or :.";
+  if (clean.startsWith("~")) return "Don't start the file name with ~.";
+  return clean.startsWith(".") ? "Don't start the file name with a dot." : null;
+}
+
+/** The name with its .mp4, which people may leave out. */
+export const videoFileName = (name: string): string =>
+  /\.mp4$/i.test(name) ? name : `${name}.mp4`;
+
+export type SocialClipValidation =
+  | {
+      readonly ok: true;
+      readonly clipId: string;
+      readonly startSec: number;
+      readonly endSec: number;
+    }
+  | { readonly ok: false; readonly reason: string };
+
+/** The fields show tenths, so a clip up to the end can read that much past it. */
+const SHOWN_STEP_SEC = 0.1;
+
+/** Checks the clip's name and times. *episodeSec* is 0 while the length isn't known. */
+export function validateSocialClip(
+  draft: {
+    readonly socialClipName: string;
+    readonly socialStartText: string;
+    readonly socialEndText: string;
+  },
+  episodeSec: number,
+): SocialClipValidation {
+  const no = (reason: string) => ({ ok: false, reason }) as const;
+  const clipId = clipFileStem(draft.socialClipName);
+  if (!clipId) {
+    return no(
+      draft.socialClipName.trim()
+        ? "The clip name names its file, so it needs a letter from A to Z or a number."
+        : "Give the clip a name.",
+    );
+  }
+  const startSec = parseTimecode(draft.socialStartText);
+  if (startSec === null) return no(noTimeReason("Start"));
+  const typedEnd = parseTimecode(draft.socialEndText);
+  if (typedEnd === null) return no(noTimeReason("End"));
+  if (typedEnd <= startSec) return no(END_BEFORE_START);
+  if (episodeSec > 0 && typedEnd > episodeSec + SHOWN_STEP_SEC) {
+    return no(`The episode is only ${formatTimeShort(episodeSec)} long.`);
+  }
+  const endSec = episodeSec > 0 ? Math.min(typedEnd, episodeSec) : typedEnd;
+  return endSec > startSec
+    ? { ok: true, clipId, startSec, endSec }
+    : no(END_BEFORE_START);
 }
 
 /**
@@ -110,14 +190,14 @@ export function formatSocialPlayheadRange(
   if (!hasCap) {
     const start = roundTenth(safePlayhead);
     const end = Math.max(start + MIN_RANGE_STEP_SEC, roundTenth(start + dur));
-    return { startText: start.toFixed(1), endText: end.toFixed(1) };
+    return { startText: timeFieldText(start), endText: timeFieldText(end) };
   }
 
   const capTenth = Math.floor(episodeDurationSec * 10 + 1e-9) / 10;
   if (capTenth < MIN_RANGE_STEP_SEC) {
     const microEnd = Math.round(episodeDurationSec * 1000) / 1000;
     return {
-      startText: "0.0",
+      startText: timeFieldText(0),
       endText: microEnd > 0 ? String(microEnd) : "0.1",
     };
   }
@@ -134,5 +214,5 @@ export function formatSocialPlayheadRange(
       end = capTenth;
     }
   }
-  return { startText: start.toFixed(1), endText: end.toFixed(1) };
+  return { startText: timeFieldText(start), endText: timeFieldText(end) };
 }

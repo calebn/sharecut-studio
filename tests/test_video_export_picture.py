@@ -105,9 +105,7 @@ def _program(ws: ProjectWorkspace) -> list[ResolvedSlice]:
 
 
 def _clip(ws: ProjectWorkspace, start: float, end: float) -> list[ResolvedSlice]:
-    plan = plan_project_social_clip(
-        ws, clip_id="c", start_sec=start, end_sec=end, write_sidecar=False, probe=_PROBE
-    )
+    plan = plan_project_social_clip(ws, clip_id="c", start_sec=start, end_sec=end, probe=_PROBE)
     sources = resolve_camera_sources(ws, ws.path.parent.resolve())
     timeline = SessionTimeline(ws.project, frozen=True)
     return list(resolve_social_shot_slices(ws.project, sources, timeline, plan, _FPS))

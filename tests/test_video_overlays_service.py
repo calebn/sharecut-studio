@@ -1,4 +1,4 @@
-"""Tests for overlay media registration, listing and layout planning (VID-18, #6194, #6045).
+"""Tests for overlay media registration and listing (VID-18, #6194, #6045).
 
 ``tests/test_video_overlay_commands.py`` covers the edits through their document commands.
 """
@@ -31,14 +31,10 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document_sync import submit_system_mutation
 from podcast_mcp.services.media.video_overlays import (
     OverlayEditOutcome,
-    OverlayLayoutItemView,
-    OverlayLayoutPlanResult,
     OverlayListResult,
-    OverlayPlanOptions,
     apply_add_overlay,
     apply_update_overlay,
     list_project_overlays,
-    plan_project_overlay_layout,
 )
 from podcast_mcp.util import process
 from podcast_mcp.util.binaries import FFmpegPairResolutionError
@@ -173,15 +169,10 @@ def _edit(ws: ProjectWorkspace, edit: Any, **payload: Any) -> OverlayEditOutcome
 
 def test_audio_only_project_is_refused(tmp_path: Path) -> None:
     ws = _workspace(tmp_path, include_video=False)
-    calls: list[Any] = [
-        lambda: list_project_overlays(ws),
-        lambda: plan_project_overlay_layout(ws, t_sec=1.0),
-    ]
-    for call in calls:
-        with pytest.raises(CodedValueError) as exc:
-            call()
-        assert exc.value.code == "project_has_no_video"
-        assert str(exc.value) == "This project has no video."
+    with pytest.raises(CodedValueError) as exc:
+        list_project_overlays(ws)
+    assert exc.value.code == "project_has_no_video"
+    assert str(exc.value) == "This project has no video."
 
 
 def test_list_project_overlays_empty_sorting_counts_and_digest(tmp_path: Path) -> None:
@@ -260,93 +251,6 @@ def test_add_overlay_keeps_media_inside_the_project_folder(tmp_path: Path) -> No
         assert exc.value.code == "invalid_path", f"Expected invalid_path for {bad!r}"
 
 
-def test_plan_project_overlay_layout_rects_rotation_phone_and_validation(tmp_path: Path) -> None:
-    ws = _workspace(tmp_path)
-
-    # broll_city has 1080x1920 with rotation=90 -> effective display 1920x1080. still_slide1 is a
-    # 1000x1000 square; all three are active at t=3.0.
-    def seed(project: EpisodeProject) -> None:
-        project.timeline.program.overlays = [
-            Overlay(id="ov_broll", kind="broll", start=0.0, end=10.0, ref="broll_city", z=0),
-            Overlay(id="ov_still", kind="still", start=2.0, end=6.0, ref="still_slide1", z=1),
-            Overlay(
-                id="ov_lt",
-                kind="lower_third",
-                start=2.9,
-                end=7.0,
-                ref="host",
-                z=2,
-                name="Dr. Alice Rivera",
-                subtitle="Host",
-                align="right",
-            ),
-        ]
-
-    submit_system_mutation(ws, "seed overlays", seed, mode="mutate", client_id="system:test")
-    plan = plan_project_overlay_layout(
-        ws,
-        t_sec=3.0,
-        aspect="16:9",
-        width=1920,
-        height=1080,
-        options=OverlayPlanOptions(fit_mode="contain"),
-    )
-    assert isinstance(plan, OverlayLayoutPlanResult)
-    assert plan.active_count == 3
-    assert [it.overlay_id for it in plan.items] == ["ov_broll", "ov_still", "ov_lt"]
-    assert [it.z_index for it in plan.items] == [0, 1, 2]
-    for it in plan.items:
-        assert isinstance(it, OverlayLayoutItemView)
-        assert it.rect.x % 2 == 0 and it.rect.y % 2 == 0
-        assert it.rect.width % 2 == 0 and it.rect.height % 2 == 0
-        assert 0 <= it.rect.x <= 1920 and 0 <= it.rect.y <= 1080
-    # Square still (1000x1000) contained inside 1920x1080 -> 1080x1080 centered at x=420
-    still_item = plan.items[1]
-    assert (still_item.rect.width, still_item.rect.height) == (1080, 1080)
-    assert still_item.rect.x == 420 and still_item.rect.y == 0
-    # Lower third at t=3.0 (0.1s into 0.25s default fade-in) has partial alpha 0.4
-    lt_item = plan.items[2]
-    assert lt_item.alpha == pytest.approx(0.4)
-    assert lt_item.display_name == "Dr. Alice Rivera"
-    assert lt_item.subtitle == "Host"
-    serialized = json.loads(json.dumps(plan.to_dict()))
-    assert serialized["items"][1]["rect"] == {"x": 420, "y": 0, "width": 1080, "height": 1080}
-
-    # Phone single-row without drop_conflicts refuses overlapping rows
-    with pytest.raises(CodedValueError) as phone_conflict:
-        plan_project_overlay_layout(
-            ws, t_sec=3.0, options=OverlayPlanOptions(phone_single_row=True)
-        )
-    assert phone_conflict.value.code == "invalid_arguments"
-
-    # Phone single-row with drop_phone_conflicts=True projects cleanly to row 0
-    phone_plan = plan_project_overlay_layout(
-        ws,
-        t_sec=3.0,
-        aspect="9:16",
-        width=1080,
-        height=1920,
-        options=OverlayPlanOptions(phone_single_row=True, drop_phone_conflicts=True),
-    )
-    assert phone_plan.phone_single_row is True
-    assert phone_plan.active_count == 1
-    assert phone_plan.items[0].overlay_id == "ov_broll"
-    assert phone_plan.items[0].row == 0
-
-    # Validation refusals
-    any_bad: Any = "bad"
-    any_y: Any = "y"
-    bad_plan_calls: list[Any] = [
-        lambda: plan_project_overlay_layout(ws, options=any_bad),
-        lambda: plan_project_overlay_layout(ws, options=OverlayPlanOptions(phone_single_row=any_y)),
-        lambda: plan_project_overlay_layout(ws, t_sec=-1.0),
-    ]
-    for fn in bad_plan_calls:
-        with pytest.raises(CodedValueError) as exc:
-            fn()
-        assert exc.value.code == "invalid_arguments"
-
-
 def _png_bytes(w: int, h: int) -> bytes:
     ihdr = struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)
     return b"\x89PNG\r\n\x1a\n" + struct.pack(">I", len(ihdr)) + b"IHDR" + ihdr + b"\x00" * 4
@@ -382,7 +286,7 @@ def _webp_vp8x_bytes(w: int, h: int) -> bytes:
     )
 
 
-def test_still_auto_probe_and_update_produce_exact_layout_rects(tmp_path: Path) -> None:
+def test_a_still_registers_its_size_when_added_and_when_replaced(tmp_path: Path) -> None:
     ws = _workspace(tmp_path)
     ws_root = ws.path.parent
     _touch_media(ws_root, "raw/stills/portrait.png", _png_bytes(400, 800))
@@ -438,26 +342,8 @@ def test_still_auto_probe_and_update_produce_exact_layout_rects(tmp_path: Path) 
         codec="webp", width=500, height=500, fps_num=1, fps_den=1, duration_sec=0.0
     )
 
-    p_png = plan_project_overlay_layout(
-        ws, t_sec=1.0, options=OverlayPlanOptions(fit_mode="contain")
-    )
-    assert (p_png.items[0].rect.width, p_png.items[0].rect.height) == (540, 1080)
-    assert p_png.items[0].rect.x == 690
 
-    p_jpg = plan_project_overlay_layout(
-        ws, t_sec=4.0, options=OverlayPlanOptions(fit_mode="contain")
-    )
-    assert (p_jpg.items[0].rect.width, p_jpg.items[0].rect.height) == (720, 1080)
-    assert p_jpg.items[0].rect.x == 600
-
-    p_webp = plan_project_overlay_layout(
-        ws, t_sec=7.0, options=OverlayPlanOptions(fit_mode="contain")
-    )
-    assert (p_webp.items[0].rect.width, p_webp.items[0].rect.height) == (1080, 1080)
-    assert p_webp.items[0].rect.x == 420
-
-
-def test_real_ffmpeg_broll_auto_probe_and_rotated_layout(tmp_path: Path) -> None:
+def test_real_ffmpeg_broll_auto_probe_keeps_its_rotation(tmp_path: Path) -> None:
     try:
         eng = FFmpegEngine()
     except FFmpegPairResolutionError:
@@ -512,26 +398,11 @@ def test_real_ffmpeg_broll_auto_probe_and_rotated_layout(tmp_path: Path) -> None
     assert src.duration_sec == pytest.approx(src.video.duration_sec)
     assert src.video.codec
 
-    plan = plan_project_overlay_layout(
-        ws,
-        t_sec=2.0,
-        aspect="16:9",
-        width=1920,
-        height=1080,
-        options=OverlayPlanOptions(fit_mode="contain"),
-    )
-    rect = plan.items[0].rect
-    assert rect.height == 1080
-    assert rect.width < rect.height  # portrait 180x320 pillarboxed inside 16:9
 
-
-def test_dummy_bytes_graceful_fallback_and_legacy_still_layout_containment(tmp_path: Path) -> None:
+def test_a_still_that_is_no_picture_registers_no_size(tmp_path: Path) -> None:
     ws = _workspace(tmp_path)
     ws_root = ws.path.parent
     _touch_media(ws_root, "raw/stills/corrupt.png", b"not-valid-png")
-    _touch_media(ws_root, "raw/stills/legacy.png", _png_bytes(400, 800))
-    outside_png = tmp_path / "outside.png"
-    outside_png.write_bytes(_png_bytes(400, 800))
 
     _edit(
         ws,
@@ -544,27 +415,3 @@ def test_dummy_bytes_graceful_fallback_and_legacy_still_layout_containment(tmp_p
     )
     bad_src = ws.project.source_by_id("still_bad")
     assert bad_src is not None and bad_src.video is None
-
-    # Seed legacy video=None sources and verify disk fallback + containment blocking
-    def seed_legacy(project: EpisodeProject) -> None:
-        project.sources.append(SourceRecording(id="still_legacy", path="raw/stills/legacy.png"))
-        project.sources.append(SourceRecording(id="still_outside", path="../outside.png"))
-        project.timeline.program.overlays.append(
-            Overlay(id="ov_legacy", kind="still", start=4.0, end=6.0, ref="still_legacy", z=0)
-        )
-        project.timeline.program.overlays.append(
-            Overlay(id="ov_outside", kind="still", start=7.0, end=9.0, ref="still_outside", z=0)
-        )
-
-    submit_system_mutation(ws, "seed legacy", seed_legacy, mode="mutate", client_id="system:test")
-
-    legacy_plan = plan_project_overlay_layout(
-        ws, t_sec=5.0, options=OverlayPlanOptions(fit_mode="contain")
-    )
-    assert (legacy_plan.items[0].rect.width, legacy_plan.items[0].rect.height) == (540, 1080)
-
-    outside_plan = plan_project_overlay_layout(
-        ws, t_sec=8.0, options=OverlayPlanOptions(fit_mode="contain")
-    )
-    # Blocked outside-workspace path never probes ../outside.png, falling back to canvas dims
-    assert (outside_plan.items[0].rect.width, outside_plan.items[0].rect.height) == (1920, 1080)

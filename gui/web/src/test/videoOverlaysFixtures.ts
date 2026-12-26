@@ -1,8 +1,4 @@
-import type {
-  OverlayEntryResponse,
-  OverlayLayoutPlanResponse,
-  OverlayListResponse,
-} from "../api";
+import type { OverlayEntryResponse, OverlayListResponse } from "../api";
 
 export function overlayEntry(
   overrides: Partial<OverlayEntryResponse> = {},
@@ -45,36 +41,6 @@ export function overlayCommandReply(
   return {
     command: { payload: { result: { changed: true, overlay_id: "ov-1" } } },
     history_head_id: "head-2",
-    ...overrides,
-  };
-}
-
-export function overlayLayoutPlanResponse(
-  overrides: Partial<OverlayLayoutPlanResponse> = {},
-): OverlayLayoutPlanResponse {
-  return {
-    t_sec: 3.0,
-    aspect: "16:9",
-    width: 1920,
-    height: 1080,
-    phone_single_row: false,
-    active_count: 1,
-    items: [
-      {
-        overlay_id: "ov-1",
-        kind: "lower_third",
-        ref: "speaker-1",
-        row: 0,
-        start_sec: 2.0,
-        end_sec: 6.0,
-        z_index: 0,
-        alpha: 1.0,
-        rect: { x: 96, y: 820, width: 844, height: 118 },
-        display_name: "Ada Lovelace",
-        subtitle: "Host",
-      },
-    ],
-    overlays_digest: "digest-overlays-1",
     ...overrides,
   };
 }

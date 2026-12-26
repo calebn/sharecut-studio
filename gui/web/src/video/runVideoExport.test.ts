@@ -30,7 +30,7 @@ it("follows the render to its result and says so", async () => {
     result,
   );
   expect(useDawStore.getState().jobFeedback.get("v1")).toMatchObject({
-    outcome: { copy: "Video exported." },
+    outcome: { copy: "Video exported.", action: { label: "Download" } },
   });
 });
 

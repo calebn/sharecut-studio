@@ -599,7 +599,7 @@ describe("VideoWorkspacePanel", () => {
 
     await user.click(
       await screen.findByRole("button", {
-        name: "Preview overlay ov-jump in Monitor",
+        name: "Preview lower third Someone not in this episode, 0:15 to 0:19",
       }),
     );
 

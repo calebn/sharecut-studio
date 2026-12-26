@@ -10,6 +10,7 @@ import {
 } from "../../utils/programReview";
 import { formatTimeShort } from "../../utils/time";
 import {
+  cameraNameOf,
   directorStateText,
   reviewLine,
   summaryText,
@@ -24,6 +25,7 @@ import {
 } from "../../video/videoProgramViewModel";
 import { ProgramBarMore } from "./ProgramBarMore";
 import { ShotAngleChips } from "./ShotAngleChips";
+import { StudioPlayButton } from "./StudioPlay";
 
 const SAVING = "Saving…";
 const NOT_NOW_NOTICE = "Direct the show is in Commands and shortcuts any time.";
@@ -44,7 +46,6 @@ export function ProgramBar({
 }) {
   const session = useDawStore((s) => s.programSession);
   const video = useDawStore((s) => s.project?.video);
-  const isPlaying = useDawStore((s) => s.isPlaying);
   const tracks = useDawStore((s) => s.project?.tracks);
   const [dismissedHere, setDismissedHere] = useState<Readonly<
     Record<string, boolean>
@@ -61,24 +62,13 @@ export function ProgramBar({
   const cams = video.cameras;
   const pin = session.livePin;
 
-  const play = withPlay ? (
-    <CommandButton
-      commandId="transport.togglePlay"
-      args={{ episodeOnly: true }}
-      aria-pressed={isPlaying}
-    >
-      {isPlaying ? "Pause" : "Play"}
-    </CommandButton>
-  ) : null;
-
   let body: React.ReactNode;
   let label = "Program";
   if (pin) {
-    const cam = cams.find((c) => c.id === pin.pick.cam);
     body = (
       <>
         <Pill tone="warning">
-          {`Live · ${cam?.label.trim() || "camera"} since ${formatTimeShort(pin.startedAtSec)}`}
+          {`Live · ${cameraNameOf(video, pin.pick.cam)} since ${formatTimeShort(pin.startedAtSec)}`}
         </Pill>
         <CommandButton commandId="video.endLivePin" {...SPACE_PLAYS}>
           End <Cap keys="Esc" />
@@ -205,7 +195,7 @@ export function ProgramBar({
       aria-label={withPlay ? `${label} in Video studio` : label}
       data-state={pin ? "live" : review ? "review" : "idle"}
     >
-      {play}
+      {withPlay ? <StudioPlayButton /> : null}
       {body}
     </section>
   );

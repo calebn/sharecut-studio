@@ -168,7 +168,7 @@ test.describe("PhoneVideoControls ergonomics compat (Chromium & WebKit)", () => 
       for (const regionName of [
         "Phone monitor layout",
         "Camera angle sheet",
-        "Compact reframe controls",
+        "Reframe controls",
       ]) {
         await expect(
           panel

@@ -17,6 +17,8 @@ import {
 } from "../../commands/bounceRunnerHandle";
 import type { ExecuteResult } from "../../commands/types";
 import type { BounceRequest } from "../../edit/exportRange";
+import { bounceResultAction } from "../../services/bounceResultAction";
+import * as fileAccess from "../../services/hostFileAccess";
 import { useDawStore } from "../../state/dawStore";
 import { uiProjectInitial } from "../../state/uiSlice";
 import { deferred } from "../../test/deferred";
@@ -37,7 +39,6 @@ import {
   type ExportPresetScope,
   Flow,
 } from "./exportFlowContext";
-import * as deliverFiles from "./useDeliverFiles";
 
 vi.mock("../../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../api")>()),
@@ -150,7 +151,7 @@ describe("BounceRunnerProvider", () => {
     vi.mocked(cancelPipelineRun).mockReset().mockResolvedValue(started);
     vi.mocked(revealExportedFile).mockReset().mockResolvedValue(undefined);
     vi.mocked(listExportedFiles).mockReset();
-    vi.spyOn(deliverFiles, "hostFileAccess").mockReturnValue("reveal");
+    vi.spyOn(fileAccess, "hostFileAccess").mockReturnValue("reveal");
   });
 
   it("posts the full mix as one WAV request and ends with a Reveal toast", async () => {
@@ -196,7 +197,7 @@ describe("BounceRunnerProvider", () => {
   });
 
   it("offers Download in a browser and clicks one ticketed link per file", async () => {
-    vi.spyOn(deliverFiles, "hostFileAccess").mockReturnValue("download");
+    vi.spyOn(fileAccess, "hostFileAccess").mockReturnValue("download");
     vi.mocked(listExportedFiles).mockResolvedValue({
       files: [
         {
@@ -247,6 +248,26 @@ describe("BounceRunnerProvider", () => {
       "/api/export/files/bounces/mix.mp3?path=%2Ftmp%2Fep%2Fepisode.sharecut&ticket=t2",
     ]);
     click.mockRestore();
+  });
+
+  it("says that a file which is gone can't be downloaded", async () => {
+    vi.mocked(listExportedFiles).mockResolvedValue({
+      files: [],
+      archive: null,
+      folder: null,
+      lastExportedAt: null,
+    });
+    const announce = vi.spyOn(useDawStore.getState(), "announceStatus");
+    await bounceResultAction(
+      "/tmp/ep/episode.sharecut",
+      ["episode.mp4"],
+      "download",
+    )?.run();
+    expect(announce).toHaveBeenCalledWith(
+      "That export file is gone. Export it again.",
+      { tone: "error" },
+    );
+    announce.mockRestore();
   });
 
   it("ignores a second start while one runs, so one request is posted", async () => {

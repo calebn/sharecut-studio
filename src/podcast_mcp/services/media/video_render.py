@@ -282,7 +282,7 @@ class VideoRenderService:
             master_audio_path=opts.master_audio_path,
         )
         if readiness.encoder_tier == "none":
-            raise _err("No compatible video encoder available.", "no_encoder")
+            raise _err(_vp.NO_ENCODER, "no_encoder")
         if readiness.episode_blockers:
             code = "no_text_drawing"
             if readiness.unsynced_cameras > 0:
@@ -412,7 +412,7 @@ class VideoRenderService:
         timeline = SessionTimeline(ws.project, frozen=True)
         with resolve_progress_task(
             "video_render",
-            "Rendering project video",
+            "Exporting the video",
             total=len(plan.chunks) + 1,
             progress=progress,
         ) as prog:
@@ -429,7 +429,7 @@ class VideoRenderService:
                 cancel_cb,
             )
             run = render_chunks_with_fallback(plan.chunks, ladder, ctx)
-            prog.set_phase("mux", "Concatenating and muxing audio")
+            prog.set_phase("mux", "Joining the parts and adding the sound")
             raise_if_cancel_requested(cancel_cb, "Video render cancelled")
             size, mux_digest, muxed = mux_chunks_to_dest(
                 self._runner,
@@ -444,7 +444,7 @@ class VideoRenderService:
             with contextlib.suppress(OSError):
                 prune_pieces(cache_dir, run.chunk_paths)
                 drop_left_behind(ws_root)
-            prog.advance(1, message="Video render ready")
+            prog.advance(1, message="Video ready")
         chunk_hashes = "|".join(
             _veo.compute_chunk_subplan_hash(c, run.candidate) for c in plan.chunks
         )
@@ -539,7 +539,6 @@ class VideoRenderService:
                 start_sec=start_sec,
                 end_sec=end_sec,
                 preset_id=opts.preset_id,
-                write_sidecar=False,
                 probe=self._probe,
                 allow_hevc_hardware=opts.allow_hevc_hardware,
                 master_audio_path=master_audio_path,
@@ -620,7 +619,7 @@ class VideoRenderService:
             target = replace(target, captions_ass=captions)
         with resolve_progress_task(
             "video_social_clip_render",
-            "Rendering social clip",
+            "Exporting the clip",
             total=2,
             progress=progress,
         ) as prog:

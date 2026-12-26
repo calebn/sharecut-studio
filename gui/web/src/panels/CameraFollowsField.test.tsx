@@ -117,6 +117,6 @@ describe("CameraFollowsField", () => {
   it("never shows another person for a track that isn't dialogue any more", () => {
     follow("music");
     render(field([ANN]));
-    expect(picker()).toHaveDisplayValue("music");
+    expect(picker()).toHaveDisplayValue("No one");
   });
 });

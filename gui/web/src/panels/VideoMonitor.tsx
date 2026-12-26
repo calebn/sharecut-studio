@@ -7,18 +7,19 @@ import {
 } from "../hooks/useVideoMonitor";
 import { useVideoMonitorOverlays } from "../hooks/useVideoMonitorOverlays";
 import { withSessionTokenQuery } from "../sessionAuth";
+import { PlayWithoutProgramRow } from "../stage/edit/StudioPlay";
 import { useDawStore } from "../state/dawStore";
 import { useDaw } from "../state/useDaw";
 import {
   Button,
   InlineError,
   Pill,
-  type PillTone,
   SegmentedControl,
   ToggleButton,
 } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
-import type { AspectRatio, FitMode } from "../video/compositorLayout";
+import { cameraName } from "../video/cameraNames";
+import type { AspectRatio } from "../video/compositorLayout";
 import { useFullHdPreviews } from "../video/fullHdPreviewPref";
 import type { MonitorLayout } from "../video/monitorHelpers";
 import {
@@ -27,13 +28,12 @@ import {
 } from "../video/monitorOverlays";
 import {
   buildMonitorAssetUrl,
-  resolveSlotSurfaceAt,
-  type SlotBadge,
   slotBadgeAt,
   slotFileTime,
 } from "../video/monitorSlotMedia";
 import { pictureRuns, pictureSec } from "../video/pictureClock";
 import { gridLabel, gridsFor } from "../video/programGrids";
+import { SLOT_BADGES } from "../video/slotBadges";
 import { MonitorStage } from "./MonitorStage";
 import { PictureSyncControls } from "./PictureSyncControls";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
@@ -66,21 +66,6 @@ function layoutOptions({
   ];
 }
 
-const BADGE_META: Record<
-  SlotBadge,
-  { readonly label: string; readonly tone: PillTone }
-> = {
-  full_res_still: { label: "Still frame", tone: "ok" },
-  sprite_scrub: { label: "Scrub sprites", tone: "neutral" },
-  proxy_360p: { label: "360p proxy", tone: "neutral" },
-  proxy_540p: { label: "540p proxy", tone: "ok" },
-  proxy_1080p_local: { label: "1080p local", tone: "ok" },
-  no_camera_slate: { label: "No camera", tone: "warning" },
-  offline_slate: { label: "Offline", tone: "warning" },
-  no_video: { label: "No video yet", tone: "neutral" },
-  no_picture: { label: "No picture here", tone: "neutral" },
-};
-
 function createSpriteUrlResolver(
   quickFp: string | null,
 ): (safeAssetKey: string) => string | null {
@@ -90,14 +75,6 @@ function createSpriteUrlResolver(
   };
 }
 
-function slotAsset(entry: CameraMonitorState, showSec: number): string | null {
-  const surface = resolveSlotSurfaceAt(entry, showSec);
-  if (surface.kind === "none") return null;
-  return surface.kind === "still"
-    ? `${surface.assetKey} (${Math.round(surface.ptsMs)} ms)`
-    : surface.assetKey;
-}
-
 type LiveSlotProps = {
   readonly entry: CameraMonitorState;
   readonly readTargetSec: () => number;
@@ -105,15 +82,8 @@ type LiveSlotProps = {
 
 function SlotBadgePill({ entry, readTargetSec }: LiveSlotProps) {
   const { tone, label } =
-    BADGE_META[useDaw(() => slotBadgeAt(entry, readTargetSec()))];
+    SLOT_BADGES[useDaw(() => slotBadgeAt(entry, readTargetSec()))];
   return <Pill tone={tone}>{label}</Pill>;
-}
-
-function SlotAsset({ entry, readTargetSec }: LiveSlotProps) {
-  const asset = useDaw(() => slotAsset(entry, readTargetSec()));
-  return asset ? (
-    <span className="video-monitor-asset-key">{asset}</span>
-  ) : null;
 }
 
 function CaptureFrameButton({
@@ -138,7 +108,7 @@ function CaptureFrameButton({
         model.busy
           ? BUSY_REASON
           : !entry?.quickFp
-            ? "Select a camera with video media first."
+            ? "This camera has no video yet."
             : hasPicture
               ? undefined
               : noPicture
@@ -151,41 +121,42 @@ function CaptureFrameButton({
   );
 }
 
-/** The name and badges over one camera on screen. */
+const nameOf = (
+  { cameras }: VideoMonitorModel,
+  entry: CameraMonitorState,
+): string =>
+  cameraName(
+    entry.camera,
+    cameras.map((other) => other.camera),
+  );
+
+/** The name and badge over one camera on screen. */
 function CameraSlotLabels({
   model,
   entry,
-  fit,
 }: {
   readonly model: VideoMonitorModel;
   readonly entry: CameraMonitorState;
-  readonly fit: FitMode;
 }) {
-  const { camera_id: cameraId, label } = entry.camera;
-  const name = label.trim() || cameraId;
+  const cameraId = entry.camera.camera_id;
+  const name = nameOf(model, entry);
   return (
-    <>
-      <div className="video-monitor-slot-top">
-        {model.layout === "program" ? (
-          // A button here would drop the keyboard focus at the next cut.
-          <span>{name}</span>
-        ) : (
-          <ToggleButton
-            className="video-monitor-cam-select"
-            quiet
-            pressed={cameraId === model.selectedCameraId}
-            onClick={() => model.setSelectedCameraId(cameraId)}
-          >
-            {name}
-          </ToggleButton>
-        )}
-        <SlotBadgePill entry={entry} readTargetSec={model.readTargetSec} />
-      </div>
-      <div className="video-monitor-slot-meta">
-        <span>{fit}</span>
-        <SlotAsset entry={entry} readTargetSec={model.readTargetSec} />
-      </div>
-    </>
+    <div className="video-monitor-slot-top">
+      {model.layout === "program" ? (
+        // A button here would drop the keyboard focus at the next cut.
+        <span>{name}</span>
+      ) : (
+        <ToggleButton
+          className="video-monitor-cam-select"
+          quiet
+          pressed={cameraId === model.selectedCameraId}
+          onClick={() => model.setSelectedCameraId(cameraId)}
+        >
+          {name}
+        </ToggleButton>
+      )}
+      <SlotBadgePill entry={entry} readTargetSec={model.readTargetSec} />
+    </div>
   );
 }
 
@@ -295,7 +266,7 @@ export function VideoMonitorPanel({
                     model.setSelectedCameraId(entry.camera.camera_id)
                   }
                 >
-                  {entry.camera.label.trim() || entry.camera.camera_id}
+                  {nameOf(model, entry)}
                 </ToggleButton>
               ))}
             </SegmentedControl>
@@ -357,24 +328,24 @@ export function VideoMonitorPanel({
       </div>
 
       <MonitorStage
+        label="Picture"
         model={model}
         overlays={hasOverlays && showOverlays ? overlayBundle : null}
         projectPath={projectPath}
         captions={captions && showOverlays}
         playheadSec={playheadSec}
       >
-        {(entry, slot) => (
-          <CameraSlotLabels model={model} entry={entry} fit={slot.fit} />
-        )}
+        {(entry) => <CameraSlotLabels model={model} entry={entry} />}
       </MonitorStage>
 
       {selectedEntry && selectedEntry.timeline !== null ? (
         <ConnectedVideoFilmstripBar
           cameraId={selectedEntry.camera.camera_id}
-          cameraLabel={
-            selectedEntry.camera.label.trim() || selectedEntry.camera.camera_id
-          }
+          cameraLabel={nameOf(model, selectedEntry)}
           manifest={selectedEntry.manifest}
+          preparing={model.prepare.cameras.some(
+            ({ state }) => state === "building",
+          )}
           explicitPlayheadSec={playheadSec}
           getInitialSec={getPlayheadSec}
           resolveSpriteUrl={resolveSpriteUrl}
@@ -394,6 +365,7 @@ export function VideoMonitorPanel({
         <PictureSyncControls />
 
         <div className="video-monitor-actions">
+          <PlayWithoutProgramRow />
           <CaptureFrameButton model={model} entry={selectedEntry} />
         </div>
       </div>

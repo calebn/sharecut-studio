@@ -175,7 +175,7 @@ def test_files_that_no_shot_can_use_are_still_named_when_all_are_away(
     assert _missing(ws) == 0
     (ws.path.parent / "raw/video/cam2.mp4").unlink()
     assert _missing(ws) == 2
-    with pytest.raises(CodedValueError, match="Relink them"):
+    with pytest.raises(CodedValueError, match="Find them again in Cameras"):
         resolve_camera_sources(ws, ws.path.parent)
 
 

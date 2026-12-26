@@ -2,11 +2,11 @@ import {
   exportedFileHref,
   listExportedFiles,
   revealExportedFile,
-} from "../../api";
-import type { FileAccess } from "../../stages/deliver/exportedFileModel";
-import { useDawStore } from "../../state/dawStore";
-import type { ToastAction } from "../../state/types";
-import { errorMessage } from "../../utils/apiError";
+} from "../api";
+import { useDawStore } from "../state/dawStore";
+import type { ToastAction } from "../state/types";
+import { errorMessage } from "../utils/apiError";
+import type { FileAccess } from "./hostFileAccess";
 
 const fail = (error: unknown) =>
   useDawStore.getState().announceStatus(errorMessage(error), { tone: "error" });
@@ -47,9 +47,12 @@ export function bounceResultAction(
     run: async () => {
       try {
         const listed = await listExportedFiles(projectPath);
-        for (const id of fileIds) {
-          const file = listed.files.find((entry) => entry.id === id);
-          if (file) download(exportedFileHref(projectPath, file), file.name);
+        const files = listed.files.filter(({ id }) => fileIds.includes(id));
+        if (files.length === 0) {
+          throw new Error("That export file is gone. Export it again.");
+        }
+        for (const file of files) {
+          download(exportedFileHref(projectPath, file), file.name);
         }
       } catch (error) {
         fail(error);

@@ -1,4 +1,4 @@
-"""Video overlay edits, listing and layout planning (VID-18, #6194, #6045).
+"""Video overlay edits and listing (VID-18, #6194, #6045).
 
 The ``apply_*`` functions change one project in place; the document command handlers wrap them
 in a single undo step. A project with no cameras is refused with ``project_has_no_video``.
@@ -7,10 +7,9 @@ Overlays move with cuts and inserts in ``edits/program_remap.py``.
 
 from __future__ import annotations
 
-import math
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass, fields, replace
+from dataclasses import dataclass, fields, replace
 from pathlib import Path
 from typing import Any
 
@@ -44,16 +43,9 @@ class _DictResult:
                 return {str(k): p(x) for k, x in v.items()}
             if isinstance(v, tuple):
                 return [p(x) for x in v]
-            return asdict(v) if isinstance(v, _vo.OverlayRect) else v
+            return v
 
         return {f.name: p(getattr(self, f.name)) for f in fields(self)}
-
-
-@dataclass(frozen=True)
-class OverlayPlanOptions:
-    phone_single_row: bool = False
-    drop_phone_conflicts: bool = False
-    fit_mode: _vo.ImageFitMode = "cover"
 
 
 @dataclass(frozen=True)
@@ -93,33 +85,6 @@ class OverlayEditOutcome:
     source_id: str | None = None
 
 
-@dataclass(frozen=True)
-class OverlayLayoutItemView(_DictResult):
-    overlay_id: str
-    kind: OverlayKind
-    ref: str
-    row: int
-    start_sec: float
-    end_sec: float
-    z_index: int
-    alpha: float
-    rect: _vo.OverlayRect
-    display_name: str | None = None
-    subtitle: str | None = None
-
-
-@dataclass(frozen=True)
-class OverlayLayoutPlanResult(_DictResult):
-    t_sec: float
-    aspect: AspectRatio
-    width: int
-    height: int
-    phone_single_row: bool
-    active_count: int
-    items: tuple[OverlayLayoutItemView, ...]
-    overlays_digest: str
-
-
 def _err(msg: str, code: str = "invalid_arguments") -> CodedValueError:
     return CodedValueError(msg, code=code)
 
@@ -133,14 +98,6 @@ def _safe_id(value: object, name: str) -> str:
     if not isinstance(value, str) or _CTRL_RE.search(value) or not value.strip():
         raise _err(f"{name} must be a non-empty string without control characters.")
     return value.strip()
-
-
-def _finite_sec(value: object, name: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
-        raise _err(f"{name} must be a finite number >= 0.")
-    if (out := float(value)) < 0.0:
-        raise _err(f"{name} must be a finite number >= 0.")
-    return 0.0 if out == 0.0 else out
 
 
 def _checked_aspect(aspect: object) -> AspectRatio:
@@ -249,9 +206,8 @@ def _entry_view(project: EpisodeProject, ov: Overlay) -> OverlayEntryView:
 
 
 def _to_engine(
-    project: EpisodeProject, overlays: Sequence[Overlay], opts: OverlayPlanOptions | None = None
+    project: EpisodeProject, overlays: Sequence[Overlay]
 ) -> tuple[_vo.VideoOverlay, ...]:
-    cfg = opts if opts is not None else OverlayPlanOptions()
     out: list[_vo.VideoOverlay] = []
     for ov in sorted(overlays, key=_sort_key):
         if ov.kind == "lower_third":
@@ -259,7 +215,7 @@ def _to_engine(
                 ov.ref, lower_third_name(project, ov), ov.subtitle or "", ov.align
             )
         else:
-            c = _vo.MediaOverlayContent(ov.ref, ov.source_start, cfg.fit_mode)
+            c = _vo.MediaOverlayContent(ov.ref, ov.source_start)
         out.append(_vo.VideoOverlay(ov.id, ov.kind, ov.z, ov.start, ov.end, c))
     return tuple(out)
 
@@ -293,7 +249,7 @@ def _find_overlay(project: EpisodeProject, overlay_id: str) -> Overlay:
     for overlay in project.timeline.program.overlays:
         if overlay.id == overlay_id:
             return overlay
-    raise _err(f"No overlay {overlay_id!r}.", "overlay_not_found")
+    raise _err("That overlay isn't in the show any more.", "overlay_not_found")
 
 
 def _store(
@@ -446,68 +402,3 @@ def apply_remove_overlay(
     target = _find_overlay(project, payload["overlay_id"])
     _store(project, [o for o in project.timeline.program.overlays if o.id != target.id])
     return OverlayEditOutcome(target.id)
-
-
-def _overlay_source_dims(
-    project: EpisodeProject, ws_root: Path, overlays: Sequence[_vo.VideoOverlay]
-) -> Mapping[str, tuple[int, int]]:
-    sdims: dict[str, tuple[int, int]] = {
-        s.id: s.video.shown_size for s in project.sources if s.video is not None
-    }
-    for ov in overlays:
-        if ov.kind != "still" or not isinstance(ov.content, _vo.MediaOverlayContent):
-            continue
-        aid = ov.content.asset_id
-        if aid in sdims:
-            continue
-        src = project.source_by_id(aid)
-        if src is None:
-            continue
-        try:
-            contained = _resolve_contained_path(ws_root, src.path, label=f"source {src.id!r}")
-        except CodedValueError:
-            continue
-        info = probe_image_file(contained)
-        if info is not None and info.codec in ("png", "jpeg", "webp"):
-            sdims[aid] = (info.width, info.height)
-    return sdims
-
-
-def plan_project_overlay_layout(
-    ws: ProjectWorkspace,
-    *,
-    t_sec: float = 0.0,
-    aspect: Aspect = "16:9",
-    width: int = 1920,
-    height: int = 1080,
-    options: OverlayPlanOptions | None = None,
-) -> OverlayLayoutPlanResult:
-    """Plan active overlay render rectangles, alpha, and z-order at ``t_sec``."""
-    _require_video(ws.project)
-    if options is not None and not isinstance(options, OverlayPlanOptions):
-        raise _err("options must be OverlayPlanOptions or None.")
-    o = options if options is not None else OverlayPlanOptions()
-    if not isinstance(o.phone_single_row, bool) or not isinstance(o.drop_phone_conflicts, bool):
-        raise _err("phone_single_row and drop_phone_conflicts must be bools.")
-    asp = _checked_aspect(aspect)
-    ct = _finite_sec(t_sec, "t_sec")
-    eng = _to_engine(ws.project, ws.project.timeline.program.overlays, o)
-    if o.phone_single_row:
-        eng = _vo.enforce_phone_single_row(eng, drop_conflicts=o.drop_phone_conflicts)
-    sdims = _overlay_source_dims(ws.project, ws.path.parent, eng)
-    renders = _vo.plan_overlay_frame(
-        eng, ct, aspect=asp, canvas_width=width, canvas_height=height, source_dims=sdims
-    )
-    dig = _vo.overlays_digest(eng, asp, width, height)
-    items: list[OverlayLayoutItemView] = []
-    for r in renders:
-        ov, c = r.overlay, r.overlay.content
-        if isinstance(c, _vo.LowerThirdContent):
-            ref, dn, sub = c.speaker_id, c.display_name, c.subtitle
-        else:
-            ref, dn, sub = c.asset_id, None, None
-        head = (ov.overlay_id, ov.kind, ref, ov.row, ov.start_sec, ov.end_sec, r.z_index)
-        items.append(OverlayLayoutItemView(*head, r.alpha, r.rect, dn, sub))
-    return OverlayLayoutPlanResult(
-        ct, asp, width, height, o.phone_single_row, len(items), tuple(items), dig
-    )

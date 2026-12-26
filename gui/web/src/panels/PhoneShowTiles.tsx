@@ -1,4 +1,5 @@
 import type { CSSProperties } from "react";
+import type { VideoCameraResponse } from "../api";
 import type {
   CameraMonitorState,
   MonitorFrame,
@@ -7,6 +8,7 @@ import { useVideoMonitorOverlays } from "../hooks/useVideoMonitorOverlays";
 import type { VideoPrepareModel } from "../hooks/useVideoPrepare";
 import { useDawStore } from "../state/dawStore";
 import { useDaw } from "../state/useDaw";
+import { cameraName } from "../video/cameraNames";
 import type { AspectRatio } from "../video/compositorLayout";
 import { slotPlaceVars } from "../video/monitorFrame";
 import { type SlotBadge, slotBadgeAt } from "../video/monitorSlotMedia";
@@ -24,17 +26,18 @@ const NO_PICTURE_NOTES: Partial<Record<SlotBadge, string>> = {
 /** Names a camera on screen while its tile has no picture. */
 function TileSlate({
   entry,
+  cameras,
   loading,
 }: {
   readonly entry: CameraMonitorState;
+  readonly cameras: readonly VideoCameraResponse[];
   readonly loading: boolean;
 }) {
   const note = useDaw(() => NO_PICTURE_NOTES[slotBadgeAt(entry, pictureSec())]);
   if (note === undefined) return null;
-  const { camera_id: cameraId, label } = entry.camera;
   return (
     <div className="phone-video-tile-slate">
-      <span>{label.trim() || cameraId}</span>
+      <span>{cameraName(entry.camera, cameras)}</span>
       <span>{loading ? "Loading…" : note}</span>
     </div>
   );
@@ -48,6 +51,7 @@ export function PhoneShowTiles({
   projectPath,
   frame,
   aspect,
+  cameras,
   loadingCameraIds,
   prepare,
   reloadEpoch,
@@ -55,6 +59,7 @@ export function PhoneShowTiles({
   readonly projectPath: string;
   readonly frame: MonitorFrame;
   readonly aspect: AspectRatio;
+  readonly cameras: readonly VideoCameraResponse[];
   readonly loadingCameraIds: readonly string[];
   readonly prepare: VideoPrepareModel;
   readonly reloadEpoch: number;
@@ -69,6 +74,7 @@ export function PhoneShowTiles({
   const slateOf = (entry: CameraMonitorState) => (
     <TileSlate
       entry={entry}
+      cameras={cameras}
       loading={loadingCameraIds.includes(entry.camera.camera_id)}
     />
   );

@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react";
+import { type ReactNode, useCallback, useMemo } from "react";
 import { executePointerCommand } from "../commands/pointer";
 import { seekTransport } from "../commands/seek";
 import {
@@ -14,31 +14,62 @@ import {
   SegmentedControl,
   ToggleButton,
 } from "../ui";
-import { formatTimecodeCompact } from "../utils/time";
+import { spanLabels } from "../utils/time";
+import { camerasFitting, camerasOutOfSync } from "../video/cameraSync";
 import { ProgramAngleStrip } from "./ProgramAngleStrip";
 import { ProgramPaceControl } from "./ProgramPaceControl";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 
 const SECTION_LABEL = "Program director";
+const ONE_CAMERA =
+  "This show has one camera. Add a second one in Cameras, and ShareCut can switch between them as people talk.";
 
 function runVideo(id: string, args: Record<string, unknown> = {}): void {
   void executePointerCommand(id, args);
 }
 
 export type VideoProgramPanelProps = {
+  /** What to show for a show without cameras. */
+  readonly emptyFallback?: ReactNode;
+  readonly onOpenCameras?: () => void;
   readonly onOpenReframe?: (shotId: string, cameraId?: string) => void;
   readonly onOpenMonitor?: (cameraId: string) => void;
 };
 
+/** What keeps the show from switching between its cameras, and where to fix it. */
+function CamerasNotice({
+  cameras,
+  onOpenCameras,
+}: Pick<VideoProgramModel, "cameras"> &
+  Pick<VideoProgramPanelProps, "onOpenCameras">) {
+  const fitting = useDaw(camerasFitting);
+  const unsynced = cameras.filter((cam) => !cam.synced).length;
+  const text =
+    unsynced > 0
+      ? (fitting ?? camerasOutOfSync(unsynced))
+      : cameras.length === 1
+        ? ONE_CAMERA
+        : null;
+  if (text === null) return null;
+  return (
+    <div className="video-program-cameras-notice">
+      <p className="video-program-status" role="status">
+        {text}
+      </p>
+      {onOpenCameras ? (
+        <Button onClick={onOpenCameras}>Open Cameras</Button>
+      ) : null}
+    </div>
+  );
+}
+
 export function VideoProgramPanelView({
   model,
+  emptyFallback,
+  onOpenCameras,
   onOpenReframe,
   onOpenMonitor,
-}: {
-  readonly model: VideoProgramModel;
-  readonly onOpenReframe?: (shotId: string, cameraId?: string) => void;
-  readonly onOpenMonitor?: (cameraId: string) => void;
-}) {
+}: VideoProgramPanelProps & { readonly model: VideoProgramModel }) {
   const handlers = useMemo(
     () =>
       onOpenReframe
@@ -49,7 +80,8 @@ export function VideoProgramPanelView({
         : undefined,
     [onOpenReframe],
   );
-  if (!model.visible) {
+  const shotTimes = useMemo(() => spanLabels(model.shots), [model.shots]);
+  if (!model.visible || model.cameras.length === 0) {
     if (model.error) {
       return (
         <section className="video-program-panel" aria-label={SECTION_LABEL}>
@@ -57,22 +89,10 @@ export function VideoProgramPanelView({
         </section>
       );
     }
-    return (
-      <section className="video-program-panel" aria-label={SECTION_LABEL}>
-        <p className="video-program-status">
-          Add video cameras to enable multi-camera program directing.
-        </p>
-      </section>
-    );
+    return emptyFallback ? <>{emptyFallback}</> : null;
   }
 
   const activeShot = model.activeShot;
-  const singleOrUnsyncedNotice =
-    model.cameras.length === 1
-      ? "Single camera connected. Add a second synced camera for automatic director cuts."
-      : model.directShowCard.hiddenReason === "waiting_for_sync"
-        ? model.directShowCard.summary
-        : null;
 
   return (
     <section className="video-program-panel" aria-label={SECTION_LABEL}>
@@ -122,11 +142,7 @@ export function VideoProgramPanelView({
         <ProgramAngleStrip model={model} />
       </div>
 
-      {singleOrUnsyncedNotice ? (
-        <p className="video-program-status" role="status">
-          {singleOrUnsyncedNotice}
-        </p>
-      ) : null}
+      <CamerasNotice cameras={model.cameras} onOpenCameras={onOpenCameras} />
 
       {model.shots.length > 0 ? (
         <div
@@ -143,7 +159,7 @@ export function VideoProgramPanelView({
                 pressed={selected}
                 onClick={() => model.selectShot(shot.id)}
               >
-                {`${formatTimecodeCompact(shot.start)}–${formatTimecodeCompact(shot.end)} · ${shot.source === "pinned" ? "Pinned" : "Auto"}`}
+                {`${shotTimes.get(shot) ?? ""} · ${shot.source === "pinned" ? "Pinned" : "Auto"}`}
               </ToggleButton>
             );
           })}
@@ -213,13 +229,8 @@ export function VideoProgramPanelView({
 
 function VideoProgramPanelHost({
   projectPath,
-  onOpenReframe,
-  onOpenMonitor,
-}: {
-  readonly projectPath: string;
-  readonly onOpenReframe?: (shotId: string, cameraId?: string) => void;
-  readonly onOpenMonitor?: (cameraId: string) => void;
-}) {
+  ...props
+}: VideoProgramPanelProps & { readonly projectPath: string }) {
   const projectTracks = useDaw((s) => s.project?.tracks);
   const program = useDaw((s) => s.project?.video);
   const handleSeek = useCallback((sec: number) => {
@@ -247,29 +258,16 @@ function VideoProgramPanelHost({
     onSeek: handleSeek,
   });
 
-  return (
-    <VideoProgramPanelView
-      model={model}
-      onOpenReframe={onOpenReframe}
-      onOpenMonitor={onOpenMonitor}
-    />
-  );
+  return <VideoProgramPanelView model={model} {...props} />;
 }
 
 /**
  * Host-only Video Program Director & Live Switching panel: renders nothing
  * when video is disabled, for guests, or on Home.
  */
-export function VideoProgramPanel({
-  onOpenReframe,
-  onOpenMonitor,
-}: VideoProgramPanelProps = {}) {
+export function VideoProgramPanel(props: VideoProgramPanelProps) {
   const hostPath = useHostVideoProjectPath();
   return hostPath !== null ? (
-    <VideoProgramPanelHost
-      projectPath={hostPath}
-      onOpenReframe={onOpenReframe}
-      onOpenMonitor={onOpenMonitor}
-    />
+    <VideoProgramPanelHost projectPath={hostPath} {...props} />
   ) : null;
 }

@@ -39,7 +39,7 @@ export function pipelineUnitsLabel(
   return `${job.current}/${job.total} ${unit}`;
 }
 
-/** Unit noun for a job's `current/total`: Analyze counts dialogue tracks, Split speakers embedded windows, Collect media megabytes, a camera import or sync percent, everything else steps. */
+/** Unit noun for a job's `current/total`: Analyze counts dialogue tracks, Split speakers embedded windows, Collect media megabytes, a camera import, a sync or a video export percent, everything else steps. */
 export function pipelineUnitNoun(
   kind: PipelineJobSnapshot["kind"] | undefined,
 ): string {
@@ -47,7 +47,13 @@ export function pipelineUnitNoun(
     return "windows";
   }
   if (kind === "video_collect") return "MB";
-  if (kind === "video_sync" || kind === "video_import") return "%";
+  if (
+    kind === "video_sync" ||
+    kind === "video_import" ||
+    kind === "video_export"
+  ) {
+    return "%";
+  }
   return isAnalyzeJob({ kind }) ? "tracks" : "steps";
 }
 

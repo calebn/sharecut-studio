@@ -17,7 +17,7 @@ from podcast_mcp.engines.video_probe_parser import (
     video_stream_info_from_probe,
 )
 from podcast_mcp.models import EpisodeProject, MediaStorage
-from podcast_mcp.models.video import VideoStreamInfo
+from podcast_mcp.models.video import VideoStreamInfo, camera_name
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media.camera_sync import locate_camera_media, submit_camera_mutation
 from podcast_mcp.services.media.video_ingest import (
@@ -60,7 +60,7 @@ def _holder(project: EpisodeProject, digest: str, path: str) -> str | None:
             if other is None or other.storage is None or other.path == path:
                 continue
             if other.storage.quick_fp == digest:
-                return camera.label.strip() or camera.id
+                return camera_name(camera, project.timeline.cameras)
     return None
 
 

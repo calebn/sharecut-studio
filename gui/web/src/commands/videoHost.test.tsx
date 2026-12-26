@@ -4,7 +4,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { makeRangeTarget } from "../edit/rangeSelection";
 import { useProgramSession } from "../hooks/useProgramSession";
 import { useDawStore } from "../state/dawStore";
-import { minimalProject, sampleTrack } from "../test/fixtures";
+import {
+  minimalProject,
+  pipelineJobSnapshot,
+  sampleTrack,
+} from "../test/fixtures";
 import {
   programCamera,
   programShot,
@@ -161,13 +165,13 @@ describe("video.switchAngle", () => {
     expect(toast()).toBeNull();
   });
 
-  it("says a camera is still syncing and sends nothing", async () => {
+  it("says a camera is not in sync and sends nothing", async () => {
     mount();
     transport({ playheadSec: 8, isPlaying: true });
     await run("video.switchAngle", { index: 2 });
     expect(session()?.livePin).toBeNull();
     expect(useDawStore.getState().statusAnnouncement).toBe(
-      "Third is still syncing.",
+      "Third isn't in sync yet. Sync it in Video, Cameras.",
     );
     expect(sent).not.toHaveBeenCalled();
   });
@@ -209,12 +213,12 @@ describe("video.previewAngle", () => {
     expect(sent).not.toHaveBeenCalled();
   });
 
-  it("says an unsynced camera is still syncing", async () => {
+  it("says where to sync a camera that isn't in sync", async () => {
     mountInStudio();
     await run("video.previewAngle", { index: 2, on: true });
     expect(session()?.previewIndex).toBeNull();
     expect(useDawStore.getState().statusAnnouncement).toBe(
-      "Third is still syncing.",
+      "Third isn't in sync yet. Sync it in Video, Cameras.",
     );
   });
 });
@@ -286,8 +290,31 @@ describe("a selected shot", () => {
     await click("video.setShotAngle", { shotId: "shot-1", cam: "cam-3" });
     expect(sent).not.toHaveBeenCalled();
     expect(useDawStore.getState().statusAnnouncement).toBe(
-      "Third is still syncing.",
+      "Third isn't in sync yet. Sync it in Video, Cameras.",
     );
+  });
+
+  it.each([
+    ["video_sync", "Finding where the cameras fit."],
+    ["video_import", "Adding cameras, then finding where they fit."],
+  ])("never asks for a sync while a %s job runs", async (kind, doing) => {
+    mount();
+    useDawStore.setState({
+      videoJob: pipelineJobSnapshot({ kind, project_path: PATH }),
+      statusAnnouncement: "",
+    });
+    const said = () => useDawStore.getState().statusAnnouncement;
+    const waits = `Third isn't in sync yet. ${doing}`;
+    await run("video.switchAngle", { index: 2 });
+    expect(said()).toBe(waits);
+    useDawStore.setState({ statusAnnouncement: "" });
+    select("shot-1");
+    await run("video.switchAngle", { index: 2 });
+    expect(said()).toBe(waits);
+    useDawStore.setState({ statusAnnouncement: "" });
+    await click("video.setShotAngle", { shotId: "shot-1", cam: "cam-3" });
+    expect(said()).toBe(waits);
+    useDawStore.setState({ videoJob: null });
   });
 
   it("video.togglePin pins an auto shot and gives a pinned one back", async () => {

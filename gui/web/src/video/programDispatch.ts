@@ -3,6 +3,7 @@ import type { ExecuteResult } from "../types/executeResult";
 import type { ProgramView } from "../types/project.generated";
 import { formatTimeShort } from "../utils/time";
 import { toastCopy } from "../utils/toastCatalog";
+import { cameraNameOf } from "./programBarCopy";
 import type { ProgramCommand, ProgramReply } from "./programCommands";
 import { replyNotice } from "./programEpisodeState";
 import { sendProgram } from "./programSend";
@@ -14,9 +15,7 @@ function cameraLabel(
   grid: number,
 ): string {
   if (grid > 1) return `a ${String(grid)}-up grid`;
-  const index = view?.cameras.findIndex((c) => c.id === id) ?? -1;
-  const cam = index >= 0 ? view?.cameras[index] : undefined;
-  return cam?.label.trim() || `Camera ${String(index + 1)}`;
+  return cameraNameOf(view ?? { cameras: [] }, id);
 }
 
 function announceReply(

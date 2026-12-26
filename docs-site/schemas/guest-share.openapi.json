@@ -9229,7 +9229,8 @@
               "feed",
               "bounce",
               "part",
-              "daw"
+              "daw",
+              "video"
             ],
             "title": "Kind",
             "type": "string"

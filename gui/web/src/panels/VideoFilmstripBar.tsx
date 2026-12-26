@@ -11,8 +11,7 @@ import {
 } from "react";
 import type { VideoManifestResponse } from "../api";
 import { useDawStore } from "../state/dawStore";
-import { Pill } from "../ui";
-import { formatTimecodeCompact, formatTimeShort } from "../utils/time";
+import { formatTimecodeCompact } from "../utils/time";
 import {
   type CameraTimeline,
   nearestFileSec,
@@ -20,7 +19,6 @@ import {
 } from "../video/cameraTimeline";
 import {
   buildCameraFilmstrip,
-  filmstripTileAtSec,
   type ResolvedFilmstripTile,
   scrubSecFromRatio,
 } from "../video/filmstripSprites";
@@ -29,6 +27,8 @@ export type VideoFilmstripBarProps = {
   readonly cameraId: string | null;
   readonly cameraLabel: string;
   readonly manifest: VideoManifestResponse | null;
+  /** The host is making previews now. */
+  readonly preparing?: boolean;
   readonly playheadSec?: number;
   /** Where the show reads this file; the strip then takes and gives show seconds. */
   readonly timeline?: CameraTimeline;
@@ -102,14 +102,6 @@ function pointerSecFromEvent(
   return scrubSecFromRatio(ratio, durationSec);
 }
 
-function frameBadgeText(tile: ResolvedFilmstripTile | null): string | null {
-  if (!tile) return null;
-  if (!tile.hasSpriteSheet) {
-    return `Frame #${tile.spriteIndex + 1} (pending sprite)`;
-  }
-  return `Sheet #${tile.sheetIndex} · Frame #${tile.spriteIndex + 1}`;
-}
-
 type HeldFile = Pick<
   VideoFilmstripBarProps,
   "cameraId" | "cameraLabel" | "manifest" | "timeline" | "resolveSpriteUrl"
@@ -119,6 +111,7 @@ export function VideoFilmstripBar({
   cameraId: shownCameraId,
   cameraLabel: shownCameraLabel,
   manifest: shownManifest,
+  preparing = false,
   playheadSec: showPlayheadSec,
   timeline: shownTimeline,
   initialSec = 0,
@@ -204,6 +197,9 @@ export function VideoFilmstripBar({
             track.durationSec,
           );
 
+  const noPictures = preparing
+    ? "Pictures are still being made."
+    : "No pictures yet.";
   if (track.durationSec <= 0) {
     return (
       <div
@@ -211,21 +207,17 @@ export function VideoFilmstripBar({
         role="region"
         aria-label={`${cameraLabel} filmstrip`}
       >
-        <span className="video-filmstrip-empty-note">
-          Filmstrip timeline unavailable until camera duration is loaded.
-        </span>
+        <span className="video-filmstrip-empty-note">{noPictures}</span>
       </div>
     );
   }
 
   const displaySec = hoverSec !== null ? hoverSec : baselineSec;
-  const activeTile = filmstripTileAtSec(track, displaySec);
   const currentCode = formatTimecodeCompact(displaySec, track.durationSec);
   const durationCode = formatTimecodeCompact(
     track.durationSec,
     track.durationSec,
   );
-  const frameBadge = frameBadgeText(activeTile);
 
   const toShowSec = (fileSec: number, direction = 0) => {
     if (!timeline) return fileSec;
@@ -363,15 +355,7 @@ export function VideoFilmstripBar({
         <span className="video-filmstrip-title">Filmstrip · {cameraLabel}</span>
         <div className="video-filmstrip-meta">
           {track.spriteSheetCount === 0 ? (
-            <Pill tone="warning">Sprites pending</Pill>
-          ) : null}
-          {track.capped ? (
-            <Pill tone="neutral">
-              Capped ({formatTimeShort(track.tileStrideSec)} step)
-            </Pill>
-          ) : null}
-          {frameBadge ? (
-            <span className="video-filmstrip-frame">{frameBadge}</span>
+            <span className="video-filmstrip-empty-note">{noPictures}</span>
           ) : null}
           <output className="video-filmstrip-readout" aria-live="off">
             {hoverSec !== null ? `Preview ${currentCode}` : currentCode} /{" "}

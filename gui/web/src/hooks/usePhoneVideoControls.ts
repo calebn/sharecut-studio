@@ -10,6 +10,7 @@ import { useDaw } from "../state/useDaw";
 import { DocumentCommand } from "../types/documentCommands.generated";
 import type { ProgramFramingView } from "../types/project.generated";
 import { toastCopy } from "../utils/toastCatalog";
+import { cameraName } from "../video/cameraNames";
 import type { AspectRatio } from "../video/compositorLayout";
 import type {
   FrameSourceTierDecision,
@@ -153,12 +154,6 @@ function stripControlChars(raw: string): string {
   return out.trim();
 }
 
-function sanitizeDisplayText(raw: string, fallback: string): string {
-  const cleaned = stripControlChars(raw);
-  if (cleaned) return cleaned;
-  return stripControlChars(fallback) || "camera";
-}
-
 function asWireAspect(aspect: string): WireReframeAspect {
   return WIRE_ASPECTS.has(aspect) ? (aspect as WireReframeAspect) : "16:9";
 }
@@ -254,10 +249,10 @@ export function usePhoneVideoControls(
   const angleTiles = useMemo(
     () =>
       cameras.map((cam): PhoneAngleTile => {
-        const label = sanitizeDisplayText(cam.label, cam.camera_id);
+        const label = stripControlChars(cameraName(cam, cameras));
         const synced = cameraHasSyncedMedia(cam);
         const active = cam.camera_id === fixedCameraId;
-        const state = synced ? (active ? ", active" : "") : ", syncing";
+        const state = !synced ? ", not in sync" : active ? ", active" : "";
         return {
           cameraId: cam.camera_id,
           label,
@@ -493,7 +488,10 @@ export function usePhoneVideoControls(
       const targetKey = cropKey(targetPath, targetCameraId, aspect);
 
       await runAction(async (signal, isCurrent) => {
+        const { announceStatus } = useDawStore.getState();
         let framing: ProgramFramingView | null = null;
+        /** What Auto-frame found, to say with the crop it gave. */
+        let foundFace: string | null = null;
         if (action.type === "auto_frame_face") {
           const found = await findFaces(
             {
@@ -513,7 +511,15 @@ export function usePhoneVideoControls(
             // Without a face the line goes with the crop it leaves alone.
             [cameraKey]: noFace ? { ...found, ...ownCrop } : found,
           }));
-          if (noFace) return;
+          const said = toastCopy("framing.autoFound", found);
+          if (noFace) {
+            announceStatus(said, {
+              toast: false,
+              tone: found.sampled_frames > 0 ? undefined : "error",
+            });
+            return;
+          }
+          foundFace = said;
           framing = { aspect, ...clampFramingDraft(found) };
         } else if (action.type !== "reset") {
           const next = applyCompactReframeAction(reframeState, action);
@@ -544,12 +550,18 @@ export function usePhoneVideoControls(
           if (isCurrent()) {
             const over = useDawStore.getState().project?.video;
             if (reply.queued && over) queued = { values: sent, over };
+            const done = framing
+              ? toastCopy("framing.crop", framing.cx, framing.cy, framing.zoom)
+              : toastCopy("framing.cameraCleared");
+            const said = foundFace ? `${foundFace} ${done}` : done;
             announceVideoEdit(reply, {
-              done: toastCopy(
-                framing ? "framing.cameraSaved" : "framing.cameraCleared",
-              ),
+              done: said,
               queued: toastCopy("framing.queued"),
             });
+            // The same crop again saves nothing, which would say nothing.
+            if (foundFace && !reply.changed && !reply.queued) {
+              announceStatus(said, { toast: false });
+            }
           }
           return reply;
         } finally {

@@ -216,6 +216,13 @@
   padding-block-start: var(--space-1);
 }
 
+.video-program-cameras-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
 .video-program-status,
 .video-program-notice {
   margin: 0;

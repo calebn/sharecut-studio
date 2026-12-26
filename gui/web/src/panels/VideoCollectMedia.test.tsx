@@ -274,10 +274,14 @@ describe("VideoCollectMedia", () => {
     );
     renderCollect();
     await user.click(screen.getByRole("button", { name: "Collect media" }));
-    await user.click(await screen.findByRole("button", { name: "Cancel" }));
-    expect(
-      screen.getByRole("button", { name: "Collect media" }),
-    ).toBeInTheDocument();
+    // The question takes the place of the button, and has the keyboard.
+    const question = await screen.findByRole("group", {
+      name: "Check before copying",
+    });
+    expect(question).toHaveFocus();
+    expect(question).toHaveAccessibleDescription(/^Copy 1 file \(10 B\)/);
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByRole("button", { name: "Collect media" })).toHaveFocus();
     expect(planVideoCollect).toHaveBeenCalledTimes(1);
   });
 
@@ -296,7 +300,7 @@ describe("VideoCollectMedia", () => {
     await user.click(screen.getByRole("button", { name: "Collect media" }));
     expect(
       await screen.findByText(
-        /Skipped: 1 file offline \(relink first\), 1 file changed since import\.$/,
+        /Skipped: 1 file missing \(find it first\), 1 file changed since import\.$/,
       ),
     ).toBeInTheDocument();
   });
@@ -333,6 +337,17 @@ describe("VideoCollectMedia", () => {
         "The files to collect changed since the plan was shown.",
       ),
     ).toBeInTheDocument();
+  });
+
+  it("drops what a copy said once another camera action runs", async () => {
+    const user = userEvent.setup();
+    const copy = holdCopy();
+    const view = renderCollect();
+    await confirmCopy(user);
+    await copy.end({ status: "cancelled" });
+    expect(screen.getByRole("status")).toHaveTextContent(/^Cancelled\./);
+    view.rerender({ busy: true });
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
   });
 
   it("has no accessibility violations inside the panel's section", async () => {

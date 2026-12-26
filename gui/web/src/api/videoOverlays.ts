@@ -3,10 +3,7 @@ import type {
   OverlayEntryResponse,
   OverlayFileResponse,
   OverlayFrameBoxResponse,
-  OverlayLayoutItemResponse,
-  OverlayLayoutPlanResponse,
   OverlayListResponse,
-  OverlayRectResponse,
 } from "../types/api.generated";
 import { withAbortTimeout } from "../utils/abortTimeout";
 import { apiFetch, HOST_KEY } from "./http";
@@ -15,17 +12,13 @@ import { HOST_PICKER_TIMEOUT_MS } from "./project";
 export type {
   OverlayEntryResponse,
   OverlayFrameBoxResponse,
-  OverlayLayoutItemResponse,
-  OverlayLayoutPlanResponse,
   OverlayListResponse,
-  OverlayRectResponse,
 } from "../types/api.generated";
 
 export type OverlayKindWire = OverlayEntryResponse["kind"];
 export type OverlayCanvasAspect = NonNullable<OverlayListResponse["aspect"]>;
 export type OverlayWireAspect = OverlayFrameBoxResponse["aspect"];
 export type LowerThirdAlignWire = NonNullable<OverlayEntryResponse["align"]>;
-export type OverlayFitModeWire = "contain" | "cover";
 
 export type FetchVideoOverlaysOptions = {
   readonly projectPath: string;
@@ -35,26 +28,12 @@ export type FetchVideoOverlaysOptions = {
   readonly signal?: AbortSignal;
 };
 
-export type PlanVideoOverlayLayoutOptions = {
-  readonly projectPath: string;
-  readonly tSec?: number;
-  readonly aspect?: OverlayCanvasAspect;
-  readonly width?: number;
-  readonly height?: number;
-  readonly phoneSingleRow?: boolean;
-  readonly dropPhoneConflicts?: boolean;
-  readonly fitMode?: OverlayFitModeWire;
-  readonly signal?: AbortSignal;
-};
-
 const OVERLAYS_PATH = "/api/video/overlays";
-const LAYOUT_PATH = "/api/video/overlays/layout";
 
 const OVERLAY_KINDS = new Set<string>(["broll", "still", "lower_third"]);
 const CANVAS_ASPECTS = new Set<string>(["16:9", "9:16", "1:1", "4:5"]);
 const WIRE_ASPECTS = new Set<string>(["16:9", "9:16", "1:1"]);
 const ALIGNMENTS = new Set<string>(["left", "center", "right"]);
-const FIT_MODES = new Set<string>(["contain", "cover"]);
 
 function requireProjectPath(projectPath: string): string {
   const clean = projectPath.trim();
@@ -177,34 +156,6 @@ function isValidOverlayEntry(value: unknown): value is OverlayEntryResponse {
   return true;
 }
 
-function isValidOverlayRect(value: unknown): value is OverlayRectResponse {
-  return (
-    isRecord(value) &&
-    isFiniteNum(value.x) &&
-    isFiniteNum(value.y) &&
-    isFiniteNum(value.width) &&
-    isFiniteNum(value.height)
-  );
-}
-
-function isValidLayoutItem(value: unknown): value is OverlayLayoutItemResponse {
-  return (
-    isRecord(value) &&
-    typeof value.overlay_id === "string" &&
-    typeof value.kind === "string" &&
-    OVERLAY_KINDS.has(value.kind) &&
-    typeof value.ref === "string" &&
-    isFiniteNum(value.row) &&
-    isFiniteNum(value.start_sec) &&
-    isFiniteNum(value.end_sec) &&
-    isFiniteNum(value.z_index) &&
-    isFiniteNum(value.alpha) &&
-    isValidOverlayRect(value.rect) &&
-    isTextOrNone(value.display_name) &&
-    isTextOrNone(value.subtitle)
-  );
-}
-
 function isValidCountsByKind(value: unknown): boolean {
   if (!isRecord(value)) return false;
   return Object.values(value).every((count) => isFiniteNum(count));
@@ -256,27 +207,6 @@ function parseOverlayListResponse(body: unknown): OverlayListResponse {
   return body as OverlayListResponse;
 }
 
-function parseOverlayLayoutPlanResponse(
-  body: unknown,
-): OverlayLayoutPlanResponse {
-  if (
-    !isRecord(body) ||
-    !isFiniteNum(body.t_sec) ||
-    typeof body.aspect !== "string" ||
-    !CANVAS_ASPECTS.has(body.aspect) ||
-    !isFiniteNum(body.width) ||
-    !isFiniteNum(body.height) ||
-    typeof body.phone_single_row !== "boolean" ||
-    !isFiniteNum(body.active_count) ||
-    !Array.isArray(body.items) ||
-    !body.items.every(isValidLayoutItem) ||
-    typeof body.overlays_digest !== "string"
-  ) {
-    throw new Error("Invalid video overlay layout response.");
-  }
-  return body as unknown as OverlayLayoutPlanResponse;
-}
-
 /**
  * Fetch host-only video overlays for an episode.
  */
@@ -293,51 +223,6 @@ export async function fetchVideoOverlays(
   const res = await apiFetch(clean, { host: url }, { signal: options.signal });
   const body: unknown = await res.json();
   return parseOverlayListResponse(body);
-}
-
-/**
- * Preview active video overlays and computed rectangles at timestamp `tSec`.
- */
-export async function planVideoOverlayLayout(
-  options: PlanVideoOverlayLayoutOptions,
-): Promise<OverlayLayoutPlanResponse> {
-  const clean = requireProjectPath(options.projectPath);
-  const tSec = options.tSec ?? 0;
-  if (!Number.isFinite(tSec) || tSec < 0) {
-    throw new Error("Preview timestamp must be zero or greater.");
-  }
-  const fitMode = options.fitMode ?? "cover";
-  if (!FIT_MODES.has(fitMode)) {
-    throw new Error(`Unsupported fit mode: ${fitMode}`);
-  }
-  const { aspect, width, height } = resolveCanvasDims(
-    options.aspect,
-    options.width,
-    options.height,
-  );
-
-  const payload: Record<string, unknown> = {
-    t_sec: tSec,
-    aspect,
-    width,
-    height,
-    phone_single_row: options.phoneSingleRow === true,
-    drop_phone_conflicts: options.dropPhoneConflicts === true,
-    fit_mode: fitMode,
-  };
-
-  const res = await apiFetch(
-    clean,
-    { host: withProjectPath(LAYOUT_PATH, clean) },
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-      signal: options.signal,
-    },
-  );
-  const body: unknown = await res.json();
-  return parseOverlayLayoutPlanResponse(body);
 }
 
 /** One overlay alone in the frame, as an export draws it (`GET /api/video/overlays/{id}/picture`). */

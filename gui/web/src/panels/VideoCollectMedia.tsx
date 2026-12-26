@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   JobCancelledError,
   planVideoCollect,
@@ -7,6 +14,7 @@ import {
 } from "../api";
 import { JobProgressRow } from "../feedback/JobProgressRow";
 import { useProjectMutation } from "../hooks/useProjectMutation";
+import { focusWasDropped } from "../hooks/useRestoreButtonFocus";
 import { formatBytes } from "../models";
 import { Button, InlineError } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
@@ -34,7 +42,10 @@ function skippedLine(result: VideoCollectCountsResponse): string {
   const { offline, no_space: noSpace, changed } = result;
   const other = result.failures - offline - noSpace - changed;
   const parts: string[] = [];
-  if (offline > 0) parts.push(`${filesLabel(offline)} offline (relink first)`);
+  if (offline > 0)
+    parts.push(
+      `${filesLabel(offline)} missing (find ${offline === 1 ? "it" : "them"} first)`,
+    );
   if (noSpace > 0) {
     parts.push(`${filesLabel(noSpace)} too big for the free disk space`);
   }
@@ -101,6 +112,7 @@ export function VideoCollectMedia({
   const {
     busy: asking,
     error,
+    setError,
     run: runMutation,
   } = useProjectMutation("video-collect");
   const abortRef = useRef<AbortController | null>(null);
@@ -125,6 +137,28 @@ export function VideoCollectMedia({
     tellWorking(true);
     return () => tellWorking(false);
   }, [tellWorking, working]);
+
+  // What a copy said is old once another camera action runs.
+  useEffect(() => {
+    if (!busy) return;
+    setMessage("");
+    setError(null);
+  }, [busy, setError]);
+
+  // The plan takes the place of the button that asked for it, and Cancel the other way round.
+  const collectButton = useRef<HTMLButtonElement>(null);
+  const planCard = useRef<HTMLDivElement>(null);
+  const planText = useId();
+  const cancelled = useRef(false);
+  const planShown = shownPlan !== null;
+  useLayoutEffect(() => {
+    if (planShown) {
+      if (focusWasDropped()) planCard.current?.focus();
+    } else if (cancelled.current) {
+      collectButton.current?.focus();
+    }
+    cancelled.current = false;
+  }, [planShown]);
 
   const look = async () => {
     const controller = new AbortController();
@@ -188,14 +222,28 @@ export function VideoCollectMedia({
             <span className="video-ingest-meta">
               {`${filesLabel(outside.length)} kept outside the project folder.`}
             </span>
-            <Button disabledReason={disabledReason} onClick={() => void look()}>
+            <Button
+              ref={collectButton}
+              disabledReason={disabledReason}
+              onClick={() => void look()}
+            >
               Collect media
             </Button>
           </div>
         ) : null
       ) : (
-        <div className="video-ingest-row">
-          <span className="video-ingest-meta">{planLine(shownPlan)}</span>
+        <div
+          key="plan"
+          ref={planCard}
+          className="video-ingest-row"
+          role="group"
+          aria-label="Check before copying"
+          aria-describedby={planText}
+          tabIndex={-1}
+        >
+          <span id={planText} className="video-ingest-meta">
+            {planLine(shownPlan)}
+          </span>
           {shownPlan.would_collect > 0 ? (
             <Button
               variant="primary"
@@ -207,7 +255,10 @@ export function VideoCollectMedia({
           ) : null}
           <Button
             disabledReason={working ? BUSY_REASON : undefined}
-            onClick={() => setPlan(null)}
+            onClick={() => {
+              cancelled.current = true;
+              setPlan(null);
+            }}
           >
             {shownPlan.would_collect > 0 ? "Cancel" : "Close"}
           </Button>

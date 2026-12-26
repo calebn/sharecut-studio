@@ -53,6 +53,9 @@ describe("pipelineProgress", () => {
     expect(hasDeterminateProgress(determinate)).toBe(true);
     expect(pipelineProgressPercent(determinate)).toBe(25);
     expect(pipelineUnitsLabel(determinate)).toBe("1/4 steps");
+    expect(
+      pipelineUnitsLabel(determinate, pipelineUnitNoun("video_export")),
+    ).toBe("25%");
   });
 
   it("truncates headlines", () => {

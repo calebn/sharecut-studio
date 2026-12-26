@@ -49,6 +49,6 @@ def require_same_file(path: Path, quick_fp: str) -> None:
     if is_another_file(path, quick_fp):
         raise CodedValueError(
             "This video file changed since it was imported. Press Use changed file "
-            "in Cameras if it is the same recording, or relink the original.",
+            "in Cameras if it is the same recording, or find the original there.",
             code=VIDEO_FILE_CHANGED,
         )

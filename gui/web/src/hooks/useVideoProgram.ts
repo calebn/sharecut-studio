@@ -17,7 +17,6 @@ import { USUAL_VIDEO_COLORS } from "../video/videoColors";
 import {
   type AngleStripItem,
   buildAngleStripItems,
-  buildDirectTheShowCard,
   buildProgramToolbarState,
   buildShotInspectorModel,
   layoutOf,
@@ -90,7 +89,6 @@ export type VideoProgramModel = {
   readonly syncedCameraCount: number;
   readonly shots: readonly ProgramShotView[];
   readonly activeShot: ProgramShotView | null;
-  readonly directShowCard: ReturnType<typeof buildDirectTheShowCard>;
   readonly toolbar: ReturnType<typeof buildProgramToolbarState>;
   readonly modeOptions: readonly ProgramModeOption[];
   readonly angleStrip: {
@@ -207,16 +205,6 @@ export function useVideoProgram(
   const selectedId = useDawStore((s) =>
     s.selection?.kind === "shot" ? s.selection.id : null,
   );
-  const directShowCard = useMemo(
-    () =>
-      buildDirectTheShowCard({
-        hasVideo: visible,
-        program: view,
-        cardDismissed: false,
-      }),
-    [view, visible],
-  );
-
   const playheadShotId = usePlayheadShotId();
   const activeShot = useMemo(
     () => shots.find((s) => s.id === (selectedId ?? playheadShotId)) ?? null,
@@ -309,7 +297,6 @@ export function useVideoProgram(
     syncedCameraCount: cameras.filter((c) => c.synced).length,
     shots,
     activeShot,
-    directShowCard,
     toolbar,
     modeOptions: toolbar.modeOptions,
     angleStrip,

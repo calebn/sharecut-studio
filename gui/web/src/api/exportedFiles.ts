@@ -2,7 +2,14 @@ import { reviewApiBase, shareTokenFromKey } from "../shareMode";
 import { apiFetch, HOST_KEY } from "./http";
 
 export type ExportedFileKind =
-  "audio" | "transcript" | "chapters" | "feed" | "bounce" | "part" | "daw";
+  | "audio"
+  | "transcript"
+  | "chapters"
+  | "feed"
+  | "bounce"
+  | "part"
+  | "daw"
+  | "video";
 export type ExportedTranscriptFormat =
   "txt" | "md" | "readable.txt" | "srt" | "vtt";
 

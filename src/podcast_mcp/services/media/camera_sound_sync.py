@@ -19,7 +19,7 @@ from podcast_mcp.engines.ffmpeg.probe import AudioTrack
 from podcast_mcp.engines.video_sound_sync import sync_from_sound
 from podcast_mcp.engines.video_sync import CameraSyncMeasurement, FloatArray
 from podcast_mcp.models import EpisodeProject, SourceRecording
-from podcast_mcp.models.video import MAX_SYNC_STEPS
+from podcast_mcp.models.video import MAX_SYNC_STEPS, camera_name
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media._video_export_paths import camera_source_path
 from podcast_mcp.services.media.camera_sync import (
@@ -115,12 +115,9 @@ def _files(
             if source is None or media_id not in (None, media.id):
                 continue
             if remeasure or lead is None or media.unsynced_for(lead.id):
-                several = len(camera.media) > 1
-                name = (
-                    f"{camera.label} ({camera_file_name(camera, media)})"
-                    if several
-                    else camera.label
-                )
+                name = camera_name(camera, project.timeline.cameras)
+                if len(camera.media) > 1:
+                    name = f"{camera_file_name(camera, media)} of {name}"
                 files.append(_File(camera.id, name, media.id, source, lead))
     return files
 

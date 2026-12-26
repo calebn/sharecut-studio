@@ -1,6 +1,6 @@
 import type { ProgramShotView, ProgramView } from "../types/project.generated";
 import { formatTimeShort } from "../utils/time";
-import { cameraName } from "./programEpisodeState";
+import { cameraName } from "./cameraNames";
 import { explainShotAngle, shotReason } from "./programSwitchState";
 
 const plural = (n: number, one: string, many: string) =>
@@ -12,8 +12,7 @@ export function reviewLine(
   position: { readonly index: number; readonly total: number } | null,
   speakerName: string | null,
 ): string {
-  const at = video.cameras.findIndex((cam) => cam.id === shot.cam);
-  const label = video.cameras[at]?.label.trim() || `Camera ${String(at + 1)}`;
+  const label = cameraNameOf(video, shot.cam);
   const camera =
     speakerName && speakerName !== label ? `${label} (${speakerName})` : label;
   const why = explainShotAngle(shotReason(shot)).title;
@@ -33,9 +32,8 @@ export function cameraNameOf(
   video: Pick<ProgramView, "cameras">,
   cameraId: string | null,
 ): string {
-  const at = video.cameras.findIndex((cam) => cam.id === cameraId);
-  const camera = video.cameras[at];
-  return camera ? cameraName(camera, at) : "No camera";
+  const camera = video.cameras.find((cam) => cam.id === cameraId);
+  return camera ? cameraName(camera, video.cameras) : "No camera";
 }
 
 export function shotName(

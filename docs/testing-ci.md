@@ -586,9 +586,9 @@ with axe before the collected results are asserted.
 | keeps phone strictly audio-only with zero /api/video requests when PODCAST_VIDEO is off | `gui/web/e2e-compat/video-studio-compat.spec.ts` | CSS / layout | Pass | Pass | Not run |
 | renders PhoneVideoControls and exercises Off -> Mini and Workspace toggles on Chromium and WebKit | `gui/web/e2e-compat/video-studio-compat.spec.ts` | CSS / layout | Pass | Pass | Not run |
 | exercises Monitor preview preparation, live lower-third overlay, and Reframe crop, captions, and arrow keys on Chromium and WebKit | `gui/web/e2e-compat/video-studio-compat.spec.ts` | Core flow | Pass | Pass | Not run |
-| fills overlay playhead/speaker quick-picks, saves an inline edit, and jumps to Monitor on Chromium and WebKit | `gui/web/e2e-compat/video-studio-compat.spec.ts` | Core flow | Pass | Pass | Not run |
+| fills overlay times from the playhead, picks a person, saves an inline edit, and jumps to Monitor on Chromium and WebKit | `gui/web/e2e-compat/video-studio-compat.spec.ts` | Core flow | Pass | Pass | Not run |
 | scans Riverside folder, shows Cameras badges, Monitor framing/filmstrip sprites, and hydrates Reframe framing and captions on Chromium and WebKit | `gui/web/e2e-compat/video-studio-compat.spec.ts` | Core flow | Pass | Pass | Not run |
-| renders Export video and social clip with Burn captions, then opens Monitor on Chromium and WebKit | `gui/web/e2e-compat/video-studio-compat.spec.ts` | Core flow | Pass | Pass | Not run |
+| exports the episode and a clip with Burn captions, then opens Monitor on Chromium and WebKit | `gui/web/e2e-compat/video-studio-compat.spec.ts` | Core flow | Pass | Pass | Not run |
 | Auto-frame crops the show in the Phone preview, and a picked camera shows its crop box on Chromium and WebKit | `gui/web/e2e-compat/video-studio-compat.spec.ts` | CSS / layout | Pass | Pass | Not run |
 | opens the show's picture in its own window, takes keys there, and comes back on Chromium and WebKit | `gui/web/e2e-compat/video-edit-compat.spec.ts` | Core flow | Pass | Pass | Not run |
 | moves and trims an overlay on the timeline with the mouse on Chromium and WebKit | `gui/web/e2e-compat/video-edit-compat.spec.ts` | Core flow | Pass | Pass | Not run |
@@ -606,8 +606,8 @@ with axe before the collected results are asserted.
 | keeps InviteSheet audio-only with zero Record video checkbox or Video badge when PODCAST_VIDEO is off | `gui/web/e2e-compat/video-record-compat.spec.ts` | Core flow | Pass | Pass | Not run |
 | shows unchecked Record video opt-in on InviteSheet when PODCAST_VIDEO is on, forwards with_video only when checked, and renders Video room pill on Chromium and WebKit | `gui/web/e2e-compat/video-record-compat.spec.ts` | Core flow | Pass | Pass | Not run |
 | pauses Live room video preview cleanly with Camera paused in Audio-only mode and resumes on Camera on across Chromium and WebKit | `gui/web/e2e-compat/video-record-compat.spec.ts` | getUserMedia | Pass | Pass | Not run |
-| enforces single overlay row on phone viewports with Single row pill, hidden z inputs, and row-0 edit move hint on Chromium and WebKit | `gui/web/e2e-compat/video-overlays-review-compat.spec.ts` | CSS / layout | Pass | Pass | Not run |
-| recovers Export readiness via Retry and forwards optional output_path on Render video on Chromium and WebKit | `gui/web/e2e-compat/video-overlays-review-compat.spec.ts` | Core flow | Pass | Pass | Not run |
+| enforces single overlay row on phone viewports with Single row pill, no Row field, and a hint that Save moves an overlay to row 1 on Chromium and WebKit | `gui/web/e2e-compat/video-overlays-review-compat.spec.ts` | CSS / layout | Pass | Pass | Not run |
+| recovers Export readiness via Retry and forwards optional output_path on Export video on Chromium and WebKit | `gui/web/e2e-compat/video-overlays-review-compat.spec.ts` | Core flow | Pass | Pass | Not run |
 | renders Guest Review portrait 9:16 stage and recovers still image via Retry picture on Chromium and WebKit | `gui/web/e2e-compat/video-overlays-review-compat.spec.ts` | Core flow | Pass | Pass | Not run |
 | recovers Settings -> Video cache via Retry and updates usage via Refresh on Chromium and WebKit | `gui/web/e2e-compat/video-overlays-review-compat.spec.ts` | Core flow | Pass | Pass | Not run |
 | recovers VideoMonitor via Retry after initial cameras failure and refreshes cameras via toolbar Refresh on Chromium and WebKit | `gui/web/e2e-compat/video-monitor-consent-compat.spec.ts` | Core flow | Pass | Pass | Not run |

@@ -55,7 +55,7 @@ from podcast_mcp.services.media._video_shown_camera import (
     sync_refusal,
     unsynced_cameras,
 )
-from podcast_mcp.util.atomic_json import write_json_atomic, write_text_atomic
+from podcast_mcp.util.atomic_json import write_text_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.hashing import sha256_file
 
@@ -137,8 +137,6 @@ class SocialVideoClipPlanResult(_DictResult):
     duration_sec: float
     video_relpath: str
     sidecar_relpath: str
-    sidecar_written: bool
-    sidecar_path: str | None
     plan: _vo.SocialClipExportPlan
 
 
@@ -455,17 +453,14 @@ def plan_project_social_clip(
     start_sec: float,
     end_sec: float,
     preset_id: _vp.PresetId | str = "social_vertical",
-    write_sidecar: bool = False,
     probe: EncoderProbeInput = None,
     allow_hevc_hardware: bool = False,
     master_audio_path: Path | str | None = None,
 ) -> SocialVideoClipPlanResult:
-    """Plan a social video clip export and optionally publish its JSON sidecar atomically."""
+    """Plan a social video clip export."""
     project, preset = _require_video(ws), _resolve_preset(preset_id)
     if not isinstance(clip_id, str) or not _CLIP_ID_RE.fullmatch(clip_id):
         raise _invalid(f"Invalid social clip_id: {clip_id!r}")
-    if not isinstance(write_sidecar, bool):
-        raise _invalid("write_sidecar must be a bool.")
     nums = (start_sec, end_sec)
     if any(isinstance(v, bool) or not isinstance(v, int | float) for v in nums):
         raise _invalid("Clip start_sec and end_sec must be finite numbers.")
@@ -484,7 +479,6 @@ def plan_project_social_clip(
     fps, cdur = _program_fps(project, preset), s1 - s0
     nf = max(1, round(Fraction(str(cdur)) * fps.fraction))
     chunk = _build_window_chunk(project, (0, s0, s1, nf), preset, fps)
-    ws_root = ws.path.parent
     mfile = planned_master(ws, master_audio_path)
     cfmt: Literal["none", "burned_in"] = (
         "burned_in" if project.timeline.program.captions.enabled else "none"
@@ -498,13 +492,5 @@ def plan_project_social_clip(
         encoder=enc,
         captions_format=cfmt,
     )
-    sc_str: str | None = None
-    if write_sidecar:
-        sub = Path("export") / "clips"
-        sc_path = _resolve_contained_path(
-            ws_root, f"{clip_id}.json", sub_rel=sub, label="sidecar_path"
-        )
-        write_json_atomic(sc_path, plan.sidecar)
-        sc_str = str(sc_path)
     head = (clip_id, preset.id, s0, s1, cdur, plan.video_relpath, plan.sidecar_relpath)
-    return SocialVideoClipPlanResult(*head, write_sidecar, sc_str, plan)
+    return SocialVideoClipPlanResult(*head, plan)

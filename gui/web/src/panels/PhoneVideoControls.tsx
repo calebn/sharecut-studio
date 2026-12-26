@@ -4,6 +4,7 @@ import {
   type PhoneVideoControlsModel,
   usePhoneVideoControls,
 } from "../hooks/usePhoneVideoControls";
+import { PlayWithoutProgramRow } from "../stage/edit/StudioPlay";
 import { useDawStore } from "../state/dawStore";
 import { useDaw } from "../state/useDaw";
 import {
@@ -15,8 +16,10 @@ import {
 } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
 import { toastCopy } from "../utils/toastCatalog";
+import { cameraName } from "../video/cameraNames";
+import { camerasFitting, notInSync } from "../video/cameraSync";
 import { ASPECT_RATIOS, type AspectRatio } from "../video/compositorLayout";
-import { type SlotBadge, slotBadgeAt } from "../video/monitorSlotMedia";
+import { slotBadgeAt } from "../video/monitorSlotMedia";
 import type {
   CompactReframeAction,
   CompactReframeButton,
@@ -24,6 +27,7 @@ import type {
 } from "../video/phoneEditControls";
 import { pictureRuns, pictureSec } from "../video/pictureClock";
 import { openStudioFor } from "../video/programShotActions";
+import { SLOT_BADGES } from "../video/slotBadges";
 import { programShown } from "../video/videoProgramViewModel";
 import {
   deriveSourceAspect,
@@ -31,7 +35,11 @@ import {
   type NormalizedFrameBox,
 } from "../video/videoReframeMath";
 import { FaceModelNeed } from "./FaceModelNeed";
-import { PhoneFramedCamera, PhoneProgramTiles } from "./PhoneProgramTiles";
+import {
+  PhoneFramedCamera,
+  PhoneProgramTiles,
+  PhoneRefusal,
+} from "./PhoneProgramTiles";
 import { PhoneShowTiles } from "./PhoneShowTiles";
 import { PictureSyncControls } from "./PictureSyncControls";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
@@ -39,6 +47,7 @@ import { VideoMonitorSlotMedia } from "./VideoMonitorSlotMedia";
 import { VideoPrepareStatus } from "./VideoPrepareStatus";
 
 const SECTION_LABEL = "Phone video controls";
+const NO_CAMERA_HERE = "The show has no camera here.";
 
 const MONITOR_SIZE_OPTIONS: readonly {
   readonly id: PhoneMonitorSize;
@@ -48,16 +57,6 @@ const MONITOR_SIZE_OPTIONS: readonly {
   { id: "mini", label: "Mini" },
   { id: "full", label: "Full" },
 ];
-
-function tierLabel(tier: SlotBadge): string {
-  if (tier === "proxy_360p") return "360p mobile";
-  if (tier === "full_res_still") return "Full-res still";
-  if (tier === "sprite_scrub") return "Sprite scrub";
-  if (tier === "offline_slate") return "Offline slate";
-  if (tier === "no_picture") return "No picture here";
-  if (tier === "no_video") return "No video yet";
-  return "No camera slate";
-}
 
 function actionForReframeButton(
   btn: CompactReframeButton,
@@ -73,15 +72,19 @@ function actionForReframeButton(
 function buttonDisabledReason(
   btn: CompactReframeButton,
   busy: boolean,
-  hasSyncedCamera: boolean,
+  outOfSync: string | undefined,
   hasCamera: boolean,
 ): string | undefined {
   // The shape is only how the show is looked at.
   if (btn.kind === "aspect") return undefined;
   if (busy) return BUSY_REASON;
-  if (!hasCamera) return "The show has no camera here.";
-  if (!hasSyncedCamera) return "Wait for camera sync to finish.";
-  if (btn.disabled) return "Already at framing limit.";
+  if (!hasCamera) return NO_CAMERA_HERE;
+  if (outOfSync) return outOfSync;
+  if (btn.disabled) {
+    return btn.kind === "reset"
+      ? "Nothing to reset."
+      : "The crop can't go further.";
+  }
   return undefined;
 }
 
@@ -104,9 +107,9 @@ function PhoneVideoControlsView({
   const switchesProgram = useDawStore(
     (s) => s.programSession !== null && programShown(s.project?.video),
   );
-  const activeCameraLabel = model.activeCamera
-    ? model.activeCamera.label.trim() || model.activeCamera.camera_id
-    : "None";
+  const activeCameraLabel =
+    model.activeCamera && cameraName(model.activeCamera, model.cameras);
+  const outOfSync = notInSync(useDaw(camerasFitting), "Workspace");
   const hasSyncedActiveCamera =
     model.activeCamera !== null &&
     model.activeCamera.media.some((media) => media.synced);
@@ -176,6 +179,7 @@ function PhoneVideoControlsView({
                   projectPath={projectPath}
                   frame={model.showFrame}
                   aspect={model.reframeState.aspectRatio}
+                  cameras={model.cameras}
                   loadingCameraIds={model.loadingCameraIds}
                   prepare={model.prepare}
                   reloadEpoch={model.reloadEpoch}
@@ -199,9 +203,7 @@ function PhoneVideoControlsView({
               )}
             </div>
             <div className="phone-video-preview-overlay">
-              <Pill tone="neutral">
-                {model.activeCamera ? activeCameraLabel : "No camera"}
-              </Pill>
+              <Pill tone="neutral">{activeCameraLabel ?? "No camera"}</Pill>
               {model.manifestLoading ? (
                 <span className="phone-video-meta">Loading preview…</span>
               ) : model.activeCamera && model.activeManifest === null ? (
@@ -211,6 +213,7 @@ function PhoneVideoControlsView({
           </div>
         ) : null}
         <div className="phone-video-row">
+          <PlayWithoutProgramRow />
           <SegmentedControl label="Phone monitor size" role="radiogroup">
             {MONITOR_SIZE_OPTIONS.map((option) => (
               <ToggleButton
@@ -232,43 +235,56 @@ function PhoneVideoControlsView({
       <div className="phone-video-section" aria-label="Camera angle sheet">
         <h3 className="phone-video-section-title">Camera angles</h3>
         {switchesProgram ? (
-          <PhoneProgramTiles onSwitch={model.followShow} />
+          <PhoneProgramTiles
+            onSwitch={model.followShow}
+            outOfSync={outOfSync}
+          />
         ) : (
-          <div className="phone-video-angles-grid">
-            {model.angleTiles.map((tile) => (
-              <ToggleButton
-                key={tile.cameraId}
-                className="phone-video-angle-tile"
-                aria-label={tile.ariaLabel}
-                pressed={tile.active}
-                disabledReason={
-                  model.busy
-                    ? BUSY_REASON
-                    : tile.synced
-                      ? undefined
-                      : "Camera media is still syncing."
-                }
-                onClick={() => model.selectCamera(tile.cameraId)}
-              >
-                {tile.label}
-              </ToggleButton>
-            ))}
-          </div>
+          <>
+            <div className="phone-video-angles-grid">
+              {model.angleTiles.map((tile) => (
+                <ToggleButton
+                  key={tile.cameraId}
+                  className="phone-video-angle-tile"
+                  aria-label={tile.ariaLabel}
+                  pressed={tile.active}
+                  disabledReason={
+                    model.busy
+                      ? BUSY_REASON
+                      : tile.synced
+                        ? undefined
+                        : outOfSync
+                  }
+                  onClick={() => model.selectCamera(tile.cameraId)}
+                >
+                  {tile.label}
+                </ToggleButton>
+              ))}
+            </div>
+            {model.angleTiles.map((tile) =>
+              tile.synced ? null : (
+                <PhoneRefusal
+                  key={tile.cameraId}
+                  label={tile.label}
+                  reason={outOfSync}
+                />
+              ),
+            )}
+          </>
         )}
       </div>
 
-      <div
-        className="phone-video-section"
-        aria-label="Compact reframe controls"
-      >
-        <h3 className="phone-video-section-title">Compact reframe</h3>
-        {switchesProgram ? <PhoneFramedCamera model={model} /> : null}
+      <div className="phone-video-section" aria-label="Reframe controls">
+        <h3 className="phone-video-section-title">Reframe</h3>
+        {switchesProgram ? (
+          <PhoneFramedCamera model={model} outOfSync={outOfSync} />
+        ) : null}
         <div className="phone-video-row">
           {model.reframeButtons.map((btn) => {
             const disabledReason = buttonDisabledReason(
               btn,
               model.busy,
-              hasSyncedActiveCamera,
+              hasSyncedActiveCamera ? undefined : outOfSync,
               model.activeCamera !== null,
             );
             const isToggle = btn.kind === "aspect" || btn.kind === "auto_frame";
@@ -303,8 +319,23 @@ function PhoneVideoControlsView({
           })}
         </div>
         <div className="phone-video-row">
-          <p className="phone-video-meta" role="status">
-            {`Camera: ${activeCameraLabel} · Aspect: ${model.reframeState.aspectRatio} · Center (${model.reframeState.focalX.toFixed(2)}, ${model.reframeState.focalY.toFixed(2)}) · Zoom ${model.reframeState.zoom.toFixed(2)}x${model.lastAutoReframe ? ` · ${toastCopy("framing.autoFound", model.lastAutoReframe)}` : ""}`}
+          {/* Changes at every cut, so it is no live region: a press speaks its own result. */}
+          <p className="phone-video-meta">
+            {activeCameraLabel === null
+              ? NO_CAMERA_HERE
+              : [
+                  activeCameraLabel,
+                  model.reframeState.aspectRatio,
+                  toastCopy(
+                    "framing.crop",
+                    model.reframeState.focalX,
+                    model.reframeState.focalY,
+                    model.reframeState.zoom,
+                  ),
+                  ...(model.lastAutoReframe
+                    ? [toastCopy("framing.autoFound", model.lastAutoReframe)]
+                    : []),
+                ].join(" · ")}
           </p>
         </div>
         <FaceModelNeed ask={model.faceModelAsk} />
@@ -330,7 +361,9 @@ function PhoneVideoControlsView({
       </div>
 
       <div className="phone-video-header">
-        <Pill tone="ok">{tierLabel(badge)}</Pill>
+        {previewOn ? (
+          <Pill tone={SLOT_BADGES[badge].tone}>{SLOT_BADGES[badge].label}</Pill>
+        ) : null}
         <Button
           disabledReason={
             model.busy || model.loading ? "Refreshing cameras." : undefined

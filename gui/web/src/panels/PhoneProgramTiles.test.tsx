@@ -270,7 +270,7 @@ describe("PhoneProgramTiles", () => {
       }),
     );
     for (const [name, reason] of [
-      ["Third", "Still syncing"],
+      ["Third", "Not in sync yet. Sync it in Workspace, Cameras."],
       ["Wide", "No camera shows everyone yet. Set one in Video, Cameras."],
       ["Grid (2-up)", "Needs more synced cameras"],
     ] as const) {

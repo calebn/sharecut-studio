@@ -13,11 +13,8 @@ from podcast_mcp.engines.video_overlays import (
     VideoOverlay,
     add_overlay,
     build_speaker_lower_third,
-    compute_overlay_alpha,
-    enforce_phone_single_row,
     move_overlay,
     overlays_digest,
-    plan_overlay_frame,
     resolve_overlay_rect,
     trim_overlay,
 )
@@ -111,7 +108,7 @@ class TestModels:
         assert exc.value.code == "invalid_arguments"
 
 
-class TestLayoutGeometryAndFramePlanning:
+class TestLayoutGeometry:
     @pytest.mark.parametrize("aspect", tuple(ASPECT_RATIO_VALUES))
     def test_all_four_aspects_produce_even_in_bounds_rects(self, aspect: AspectRatio) -> None:
         dims = {
@@ -160,33 +157,8 @@ class TestLayoutGeometryAndFramePlanning:
         assert r_4k.width == pytest.approx(r_hd.width * 2, abs=4)
         assert r_4k.height == pytest.approx(r_hd.height * 2, abs=4)
 
-    def test_plan_overlay_frame_z_order_and_fade_alpha(self) -> None:
-        b = _broll("b1", 1.0, 5.0, row=0, opacity=0.8)
-        lt = build_speaker_lower_third(
-            "alice", "Alice", start_sec=1.0, duration_sec=4.0, overlay_id="lt1", row=1
-        )
-        s = _still("s1", 5.0, 8.0, row=0)
 
-        frame_mid = plan_overlay_frame(
-            (lt, b, s), 2.5, aspect="16:9", canvas_width=1920, canvas_height=1080
-        )
-        assert [r.overlay.overlay_id for r in frame_mid] == ["b1", "lt1"]
-        assert [r.z_index for r in frame_mid] == [0, 1]
-        assert frame_mid[0].alpha == pytest.approx(0.8)
-        assert frame_mid[1].alpha == pytest.approx(1.0)
-
-        # Fade-in midpoint & short trimmed fade clamping
-        assert compute_overlay_alpha(lt, 1.125) == pytest.approx(0.5)
-        assert compute_overlay_alpha(lt, 4.875) == pytest.approx(0.5)
-        assert compute_overlay_alpha(lt, 5.0) == 0.0  # half-open end boundary
-
-        short_lt = build_speaker_lower_third(
-            "bob", "Bob", start_sec=0.0, duration_sec=0.2, fade_sec=0.25
-        )
-        assert 0.0 < compute_overlay_alpha(short_lt, 0.1) <= 1.0
-
-
-class TestCrudAndPhoneSingleRow:
+class TestEdits:
     def test_add_move_trim_and_overlap_guard(self) -> None:
         o1 = _broll("o1", 0.0, 4.0, row=0, src_start=10.0)
         o2 = _still("o2", 6.0, 9.0, row=0)
@@ -207,20 +179,6 @@ class TestCrudAndPhoneSingleRow:
         o1_trimmed = next(o for o in trimmed if o.overlay_id == "o1")
         assert isinstance(o1_trimmed.content, MediaOverlayContent)
         assert o1_trimmed.content.source_start_sec == pytest.approx(11.5)
-
-    def test_enforce_phone_single_row_projects_or_rejects_conflicts(self) -> None:
-        r0 = _broll("r0", 0.0, 4.0, row=0)
-        r1_ok = _still("r1_ok", 5.0, 8.0, row=1)
-        r1_conflict = _still("r1_conflict", 2.0, 5.0, row=1)
-
-        projected = enforce_phone_single_row((r0, r1_ok))
-        assert all(o.row == 0 for o in projected)
-        assert [o.overlay_id for o in projected] == ["r0", "r1_ok"]
-
-        with pytest.raises(CodedValueError):
-            enforce_phone_single_row((r0, r1_conflict))
-        dropped = enforce_phone_single_row((r0, r1_conflict), drop_conflicts=True)
-        assert [o.overlay_id for o in dropped] == ["r0"]
 
 
 class TestDigest:

@@ -633,9 +633,7 @@ def test_chunked_video_render_cache_and_social_clip_with_mock_runner(
 
     empty_win = vcap.shift_ass_text(sample_ass, start_sec=100.0, end_sec=105.0)
     assert "Dialogue:" not in empty_win and "[Events]" in empty_win
-    cp_gap = ve.plan_project_social_clip(
-        ws, clip_id="clip_gap_fb", start_sec=85.0, end_sec=86.0, write_sidecar=False
-    )
+    cp_gap = ve.plan_project_social_clip(ws, clip_id="clip_gap_fb", start_sec=85.0, end_sec=86.0)
     ws.project.timeline.program.shots.clear()
     gap_slices = vsrc.resolve_social_shot_slices(
         ws.project,
@@ -1060,9 +1058,7 @@ def test_video_render_fps_level_and_session_timeline_sync_pts(
 
     ws_unsynced.project.timeline.program.shots.clear()
     ws_unsynced.project.timeline.cameras.clear()
-    cp_nocam = ve.plan_project_social_clip(
-        ws, clip_id="clip_nc", start_sec=0.0, end_sec=1.0, write_sidecar=False
-    )
+    cp_nocam = ve.plan_project_social_clip(ws, clip_id="clip_nc", start_sec=0.0, end_sec=1.0)
     no_cam_slices = vsrc.resolve_social_shot_slices(
         ws_unsynced.project,
         {"src_cam_a": Path("/nc")},
@@ -1259,9 +1255,7 @@ def test_multicam_multishot_sync_cache_start_pts_and_xx5_ass(
     ]
     tl = SessionTimeline(ws.project)
     srcs = vsrc.resolve_camera_sources(ws, ws_dir)
-    cplan = ve.plan_project_social_clip(
-        ws, clip_id="clip_gap", start_sec=0.0, end_sec=2.0, write_sidecar=False
-    )
+    cplan = ve.plan_project_social_clip(ws, clip_id="clip_gap", start_sec=0.0, end_sec=2.0)
     gap_slices = vsrc.resolve_social_shot_slices(ws.project, srcs, tl, cplan, _vp.FrameRate(30, 1))
     # A gap shows the next shot's camera, as the preview does: one run of cam_b, 60f
     assert [sl.source_id for sl in gap_slices] == ["src_cam_b"]
@@ -1283,9 +1277,7 @@ def test_multicam_multishot_sync_cache_start_pts_and_xx5_ass(
         Shot(id="ng1", start=0.004, end=0.51, cam="cam_a"),
         Shot(id="ng2", start=0.51, end=1.0, cam="cam_b"),
     ]
-    cplan_ng = ve.plan_project_social_clip(
-        ws, clip_id="clip_ng", start_sec=0.0, end_sec=1.0, write_sidecar=False
-    )
+    cplan_ng = ve.plan_project_social_clip(ws, clip_id="clip_ng", start_sec=0.0, end_sec=1.0)
     ng_slices = vsrc.resolve_social_shot_slices(
         ws.project, srcs, tl, cplan_ng, _vp.FrameRate(30, 1)
     )

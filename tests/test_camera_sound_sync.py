@@ -20,6 +20,7 @@ from podcast_mcp.models import Clip, EpisodeProject, SourceRecording, Track, sav
 from podcast_mcp.models.timeline import MediaAsset
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.document import EpisodeService
 from podcast_mcp.services.document_sync import submit_system_mutation
 from podcast_mcp.services.jobs import JobManager
 from podcast_mcp.services.media import (
@@ -27,6 +28,7 @@ from podcast_mcp.services.media import (
     remove_camera,
     sync_cameras_from_sound,
 )
+from podcast_mcp.services.media._video_shown_camera import sync_refusal, unsynced_cameras
 from podcast_mcp.services.media.camera_sync import SyncEvidence, sync_camera_to_track
 from podcast_mcp.services.media.video_ingest import import_video_camera
 from podcast_mcp.util.coded_error import CodedValueError
@@ -217,6 +219,22 @@ def test_only_what_was_heard_is_saved_in_one_undo_step(
     assert sync_cameras_from_sound(ws.path, camera_id=other).not_heard == ("Other talk",)
 
 
+def test_cameras_that_share_a_name_are_told_apart(ws: ProjectWorkspace, tmp_path: Path) -> None:
+    for n, sound in enumerate((heard(lead_part(10.0, 50.0)), speech(30.0, seed=60))):
+        _import(ws, _camera(tmp_path / f"C000{n}.MOV", sound), "Ann")
+    ws = ProjectWorkspace.open(ws.path)
+    blocked = sync_refusal(ws.project, unsynced_cameras(ws.project))
+    assert blocked == "First sync Ann (camera 1) and Ann (camera 2) in Cameras."
+    with pytest.raises(CodedValueError, match=r"cameras Ann \(camera 1\), Ann \(camera 2\) follow"):
+        EpisodeService(ws).remove_track("host")
+    with pytest.raises(CodedValueError, match=r"C0001\.MOV is already in Ann \(camera 2\)\."):
+        again = [tmp_path / "C0001.MOV"]
+        import_video_camera(ws, source_paths=again, camera_id="cam2", storage_mode="reference")
+    result = sync_cameras_from_sound(ws.path)
+    assert result.synced == ("Ann (camera 1)",)
+    assert result.not_heard == ("Ann (camera 2)",)
+
+
 def test_each_file_of_a_camera_has_its_own_place(ws: ProjectWorkspace, tmp_path: Path) -> None:
     """The first of three was recorded before the show started."""
     early = _camera(tmp_path / "GX010001.MOV", speech(30.0, seed=60))
@@ -226,13 +244,13 @@ def test_each_file_of_a_camera_has_its_own_place(ws: ProjectWorkspace, tmp_path:
     ]
     camera = _import(ws, [early, *parts], "Wide")
     result = sync_cameras_from_sound(ws.path)
-    assert result.not_heard == ("Wide (GX010001.MOV)",)
-    assert result.synced == ("Wide (GX020001.MOV)", "Wide (GX030001.MOV)")
+    assert result.not_heard == ("GX010001.MOV of Wide",)
+    assert result.synced == ("GX020001.MOV of Wide", "GX030001.MOV of Wide")
     media = ProjectWorkspace.open(ws.path).project.timeline.cameras[0].media
     offsets = [m.sync[0].offset_sec for m in media[1:]]
     assert offsets == pytest.approx([-10.0, -50.0], abs=0.005)
     one = sync_cameras_from_sound(ws.path, camera_id=camera, media_id=media[2].id, remeasure=True)
-    assert one.synced == ("Wide (GX030001.MOV)",)
+    assert one.synced == ("GX030001.MOV of Wide",)
 
 
 def test_a_damaged_file_does_not_stop_the_others(ws: ProjectWorkspace, tmp_path: Path) -> None:

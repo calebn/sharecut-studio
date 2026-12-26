@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { VideoStorageMode } from "../api";
 import { JobProgressRow } from "../feedback/JobProgressRow";
+import { useKeepPanelKeyboard } from "../hooks/useKeepPanelKeyboard";
 import { useVideoIngest } from "../hooks/useVideoIngest";
 import type { VideoIngestModel } from "../hooks/videoIngestModel";
 import { useDaw } from "../state/useDaw";
@@ -12,6 +13,7 @@ import {
   ToggleButton,
 } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
+import { cameraFileName, cameraName, fileOfCamera } from "../video/cameraNames";
 import { useRunningVideoJob } from "../video/useRunningVideoJob";
 import {
   extractDialogueTrackOptions,
@@ -28,26 +30,26 @@ import { VideoImportPlan } from "./VideoImportPlan";
 import {
   addPaths,
   buildCandidateGroups,
-  cameraName,
   filesInShow,
   folderCameras,
   framingBadgeLabel,
   mediaSummary,
   rotationBadgeLabel,
+  scanSummary,
   syncSummaryLabel,
   vendorBadgeLabel,
 } from "./videoIngestLabels";
 
 const SECTION_LABEL = "Video cameras";
 const REFRESH_BUSY_REASON = "Refreshing cameras.";
+/** Copying clones where the disk can, which takes no time and no space, and copies elsewhere. */
 const STORAGE_OPTIONS: readonly {
   readonly id: VideoStorageMode;
   readonly label: string;
 }[] = [
-  { id: "auto", label: "Auto" },
-  { id: "reference", label: "Reference" },
-  { id: "clone", label: "Clone" },
-  { id: "copy", label: "Copy" },
+  { id: "auto", label: "Automatic" },
+  { id: "reference", label: "Where they are" },
+  { id: "clone", label: "Copy into the project" },
 ];
 
 export type VideoIngestPanelProps = {
@@ -99,6 +101,8 @@ function VideoIngestPanelView({
     model.cameras,
     trackOptions,
   );
+  const vendor =
+    model.folderDiscovery && vendorBadgeLabel(model.folderDiscovery.vendor);
   const inShow = filesInShow(model.cameras);
   const addTo = model.cameras.find(
     (camera) => camera.camera_id === model.importDraft.cameraId,
@@ -131,17 +135,8 @@ function VideoIngestPanelView({
     });
   }, [planShown]);
 
-  // The pressed button goes with what it removed: keep the keyboard in the panel.
   const panel = useRef<HTMLElement>(null);
-  const removeButton = useRef<HTMLButtonElement | null>(null);
-  useEffect(() => {
-    if (model.busy) return;
-    const gone = removeButton.current?.isConnected === false;
-    removeButton.current = null;
-    if (gone && document.activeElement === document.body) {
-      panel.current?.focus({ preventScroll: true });
-    }
-  }, [model.busy]);
+  useKeepPanelKeyboard(model.busy || model.loading, panel);
   // Chosen while something else ran, which a scan has to wait for.
   const scanLater = useRef<{ projectPath: string; folder: string } | null>(
     null,
@@ -155,14 +150,6 @@ function VideoIngestPanelView({
       void discoverFolder(later.folder);
     }
   }, [busy, discoverFolder, projectPath]);
-  const remove = (
-    button: HTMLButtonElement,
-    cameraId: string,
-    mediaId?: string,
-  ) => {
-    removeButton.current = button;
-    void model.removeCamera(cameraId, mediaId);
-  };
 
   return (
     <section
@@ -219,7 +206,7 @@ function VideoIngestPanelView({
         <>
           <div className="video-ingest-row">
             <label className="video-ingest-field" htmlFor={searchRootsId}>
-              <span>Relink search folders (one per line)</span>
+              <span>Folders to search for moved files (one per line)</span>
               <textarea
                 id={searchRootsId}
                 className="video-ingest-input"
@@ -290,14 +277,14 @@ function VideoIngestPanelView({
                     <Button
                       aria-label={`Remove ${title}`}
                       disabledReason={model.busy ? BUSY_REASON : undefined}
-                      onClick={(event) =>
-                        remove(event.currentTarget, cam.camera_id)
-                      }
+                      onClick={() => void model.removeCamera(cam.camera_id)}
                     >
                       Remove
                     </Button>
                   </div>
                   {cam.media.map((media) => {
+                    const file = cameraFileName(cam, media);
+                    const whose = fileOfCamera(cam, media, model.cameras);
                     const rotationBadge = rotationBadgeLabel(media);
                     return (
                       <div key={media.media_id} className="video-ingest-row">
@@ -305,7 +292,7 @@ function VideoIngestPanelView({
                           {mediaSummary(media)}
                         </span>
                         {media.file_state === "missing" ? (
-                          <Pill tone="warning">Offline: relink to use</Pill>
+                          <Pill tone="warning">Can't find this file</Pill>
                         ) : media.file_state === "changed" ? (
                           <Pill tone="warning">Changed on disk</Pill>
                         ) : media.file_state === "released" ? (
@@ -319,6 +306,7 @@ function VideoIngestPanelView({
                         ) : null}
                         {cam.media.length > 1 ? (
                           <Button
+                            aria-label={`Sync ${whose}`}
                             disabledReason={
                               model.busy ? BUSY_REASON : undefined
                             }
@@ -329,12 +317,12 @@ function VideoIngestPanelView({
                               )
                             }
                           >
-                            {`Sync ${media.label?.trim() || media.media_id}`}
+                            {`Sync ${file}`}
                           </Button>
                         ) : null}
                         {media.file_state === "changed" ? (
                           <Button
-                            aria-label={`Use the changed ${media.label?.trim() || media.media_id}`}
+                            aria-label={`Use changed file ${whose}`}
                             disabledReason={
                               model.busy ? BUSY_REASON : undefined
                             }
@@ -350,6 +338,8 @@ function VideoIngestPanelView({
                           </Button>
                         ) : null}
                         <Button
+                          data-next
+                          aria-label={`Find ${whose}`}
                           disabledReason={
                             model.busy
                               ? BUSY_REASON
@@ -364,17 +354,16 @@ function VideoIngestPanelView({
                             )
                           }
                         >
-                          {`Relink ${media.media_id}`}
+                          {`Find ${file}`}
                         </Button>
                         {cam.media.length > 1 ? (
                           <Button
-                            aria-label={`Remove ${media.label?.trim() || media.media_id} from ${title}`}
+                            aria-label={`Remove ${file} from ${title}`}
                             disabledReason={
                               model.busy ? BUSY_REASON : undefined
                             }
-                            onClick={(event) =>
-                              remove(
-                                event.currentTarget,
+                            onClick={() =>
+                              void model.removeCamera(
                                 cam.camera_id,
                                 media.media_id,
                               )
@@ -395,15 +384,16 @@ function VideoIngestPanelView({
             projectPath={projectPath}
             cameras={model.cameras}
             busy={ingest.busy || job !== null}
-            onWorkingChange={(working) =>
+            onWorkingChange={(working) => {
+              if (working) ingest.dropResult();
               setCollectingPath((current) =>
                 working
                   ? projectPath
                   : current === projectPath
                     ? null
                     : current,
-              )
-            }
+              );
+            }}
             onCollected={ingest.reload}
           />
         </>
@@ -418,11 +408,11 @@ function VideoIngestPanelView({
       <div
         className="video-ingest-form"
         role="group"
-        aria-label="Discover vendor folder"
+        aria-label="Scan a recording folder"
       >
         <div className="video-ingest-row">
           <label className="video-ingest-field" htmlFor={folderPathId}>
-            <span>Vendor folder</span>
+            <span>Recording folder</span>
             <input
               id={folderPathId}
               className="video-ingest-input"
@@ -454,24 +444,14 @@ function VideoIngestPanelView({
         {model.folderDiscovery ? (
           <div className="video-ingest-card">
             <div className="video-ingest-row" role="status">
-              <Pill tone="ok">
-                {vendorBadgeLabel(model.folderDiscovery.vendor)}
-              </Pill>
+              {vendor ? <Pill tone="ok">{vendor}</Pill> : null}
               <span className="video-ingest-meta">
-                {`Scanned ${model.folderDiscovery.scanned_files} files (${model.folderDiscovery.people.length} speakers).`}
+                {scanSummary(model.folderDiscovery)}
               </span>
-              {model.folderDiscovery.truncated ? (
-                <Pill tone="warning">Truncated</Pill>
-              ) : null}
-              {model.folderDiscovery.unmatched_paths.length > 0 ? (
-                <span className="video-ingest-meta">
-                  {`${model.folderDiscovery.unmatched_paths.length} unmatched`}
-                </span>
-              ) : null}
             </div>
             {!hasVideoCandidates ? (
               <p className="video-ingest-empty">
-                No camera candidates found in this folder.
+                No camera files in this folder.
               </p>
             ) : (
               <>
@@ -633,7 +613,7 @@ function VideoIngestPanelView({
         ) : null}
 
         <div className="video-ingest-row">
-          <SegmentedControl label="Storage mode">
+          <SegmentedControl label="Keep files">
             {STORAGE_OPTIONS.map((option) => (
               <ToggleButton
                 key={option.id}
@@ -697,23 +677,14 @@ function VideoIngestPanelView({
         ) : null}
       </div>
 
-      {model.lastImport ? (
-        <p className="video-ingest-meta" role="status">
-          {`Imported ${model.lastImport.media.length === 1 ? "1 file" : `${model.lastImport.media.length} files`} for ${model.lastImport.label.trim() || model.lastImport.camera_id}.`}
-        </p>
-      ) : null}
-      {model.lastRelink ? (
-        <p className="video-ingest-meta" role="status">
-          {model.lastRelink.verified_by === "recording"
-            ? "The show uses the changed file now. Its sync and shots stay. If the picture is off, press Sync."
-            : `Relinked ${model.lastRelink.media_id} (${model.lastRelink.verified_by}).`}
-        </p>
-      ) : null}
-      {model.lastSync ? (
-        <p className="video-ingest-meta" role="status">
-          {model.lastSync}
-        </p>
-      ) : null}
+      {/* Each line is spoken as it comes, not again with the next one. */}
+      <div role="status" aria-atomic="false">
+        {model.result.map((line) => (
+          <p key={line} className="video-ingest-meta">
+            {line}
+          </p>
+        ))}
+      </div>
 
       <InlineError
         message={
@@ -763,7 +734,7 @@ function VideoIngestPanelHost({
 }
 
 /**
- * Host-only Video Cameras panel (Import, Relink & Sync): renders nothing when
+ * Host-only Video Cameras panel (Import, Find & Sync): renders nothing when
  * video is disabled, for guests, or on Home.
  */
 export function VideoIngestPanel({

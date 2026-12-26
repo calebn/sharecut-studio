@@ -21,7 +21,7 @@ import { QueueRow, type QueueRowProps } from "../system/QueueRow";
 import { Skeleton } from "../system/Skeleton";
 import { StatusRow } from "../system/StatusRow";
 import { SystemIcon } from "../system/SystemIcon";
-import { formatSpan, hasCutsSaved } from "../system/seconds";
+import { hasCutsSaved } from "../system/seconds";
 import type { TakeSwitcherProps } from "../system/TakeSwitcher";
 import { hintOf, iconOf, verbOf } from "../system/verbDisplay";
 import {
@@ -36,6 +36,7 @@ import {
 import { isUnavailable, useDisabledReasonNote } from "../ui/disabledReason";
 import { tip } from "../ui/tip";
 import type { ModelNeeded } from "../utils/apiError";
+import { formatSpan } from "../utils/formatSpan";
 import { useStableCallback } from "../utils/useStableCallback";
 import type { ConflictSuggestion } from "./conflictRows";
 import { OpenRow } from "./OpenRow";
