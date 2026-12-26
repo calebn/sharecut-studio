@@ -1169,7 +1169,10 @@ cameras still miss in `VideoPrepareQueue` (`services/media/video_prepare.py`):
   A camera that lacks some has `video_cache_full` as its `error_code`, or `video_disk_low` when
   the disk is what is full, also while it still builds. The web app then keeps telling the
   host when the playhead moves 10 seconds or more, and the build goes on once a preview within
-  a minute is missing or 20 files are worth making. Making room and **Clear unused cache**
+  a minute is missing or 20 files are worth making. Every window and phone that shows the
+  project counts with its own playhead; one that wasn't heard for two and a half minutes no longer does,
+  so an open one says at least once a minute where it is. **Cancel** also holds for a camera
+  that had all its previews and lost some to another, until **Prepare video**. Making room and **Clear unused cache**
   also remove the half made files (`part-*`) that a killed build left more than an hour ago.
   They only ever touch a folder whose `manifest.json` has the folder's name as its `quick_fp`.
 - **Synced folders:** when a cloud drive syncs the project folder, previews are kept in this
@@ -1271,6 +1274,10 @@ together for that, the video that plays seeks at the cut. After a jump the last 
 up to a second, until there is a new one. So a camera's picture does not go blank from one
 file to the next. It still can after a jump to another recording, or where the next one has
 not loaded in time.
+
+A `<video>` that leaves the page lets go of its file at once (`releaseVideoOnceGone`), in the
+monitor, the picture window, a review link and b-roll alike. Browsers allow only so many players,
+and a show can have thousands of cuts.
 
 While paused, the monitor shows the playback file at the exact frame. Once the playhead has
 rested for 250 ms, the original's full-resolution frame takes its place, for up to four cameras
@@ -1465,6 +1472,27 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   were not used for 30 days, because they don't go with a project that is deleted.
   Settings, Video cache shows the space they take, and **Clear unused cache** removes them
   too, unless a render in any process counts on them (`video_pieces_marker`).
+- **What a killed export left (#6038):** a crash while the parts are joined leaves a half made file
+  as large as the show in `export/`, or a clip's in `export/clips/` (`.part-…mp4`,
+  `.clipchunk-…mp4` and the like). The next export of a show or clip removes them before it
+  starts, and **Clear unused cache** does too (`drop_crashed_parts`). Settings counts them with the
+  export parts, and readiness counts their space as free. They go only by the names that a
+  render gives, never through a link, only when nothing was written to them for a minute, and
+  only while no export of the project holds a `video_pieces_marker`, which a clip takes too.
+  A cloud drive brings such a file from another computer without its marker, so in a synced
+  project they go after a day.
+- **Sleep (`util/keep_awake.py`, #6038):** the computer doesn't go to sleep by itself during a
+  video export, from Studio, the command line or an agent, nor during any other Studio job, such
+  as an audio export or a camera import. The screen may turn off. It uses `caffeinate` on macOS,
+  `SetThreadExecutionState` on Windows, and on Linux `gnome-session-inhibit` under GNOME or else
+  `systemd-inhibit`, and lets go when the job ends or the app dies. A person who picks Suspend is
+  not refused, except where GNOME runs on systemd 257 or later. Where none is there the job runs as before, and a copy to the bucket that starts
+  by itself doesn't ask. There is no setting. The tests use stand-ins for all of them, so none
+  was tried on a real computer yet. Closing the lid still puts a laptop to sleep,
+  and the export goes on afterwards: a piece's time limit counts only time awake
+  (`_video_ffmpeg_run.py`), and a piece that ran into it, or failed, in a run during which the
+  computer slept is made once more with the same encoder before the next encoder makes the whole
+  show again.
 - **Free disk space (#6038):** readiness blocks when the file itself has no room, and
   warns when the pieces may not have any. It takes the pieces in the folder as usable, so
   that part is a guess. A disk that fills up during a render, a hand-off or their mix stops
