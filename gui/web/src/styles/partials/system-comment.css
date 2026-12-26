@@ -150,7 +150,8 @@ button.sys-composer-chip {
   background: var(--color-hover);
 }
 
-.ui-control.sys-composer-submit:disabled {
+.ui-control.sys-composer-submit:disabled,
+.ui-control.sys-composer-submit[aria-disabled="true"] {
   opacity: 1;
   color: var(--color-text-secondary);
   background: var(--color-bg-sunken);

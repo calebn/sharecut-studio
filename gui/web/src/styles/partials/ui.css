@@ -725,7 +725,12 @@ html[data-shell="phone"] .ui-menu-shortcut {
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .ui-menu-panel .ui-control--quiet:hover:not(:disabled, [aria-checked="true"]),
+  .ui-menu-panel
+    .ui-control--quiet:hover:not(
+      :disabled,
+      [aria-disabled="true"],
+      [aria-checked="true"]
+    ),
   .ui-menu-panel
     button[role="menuitem"]:hover:not(:disabled, [aria-disabled="true"]) {
     background: var(--color-hover);
