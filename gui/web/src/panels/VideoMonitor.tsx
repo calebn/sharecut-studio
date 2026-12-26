@@ -144,7 +144,7 @@ function CameraSlotLabels({
     <div className="video-monitor-slot-top">
       {model.layout === "program" ? (
         // A button here would drop the keyboard focus at the next cut.
-        <span>{name}</span>
+        <span className="video-monitor-slot-label">{name}</span>
       ) : (
         <ToggleButton
           className="video-monitor-cam-select"

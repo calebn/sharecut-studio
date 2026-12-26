@@ -17,6 +17,8 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
+  min-inline-size: 0;
+  max-inline-size: 100%;
 }
 
 .video-monitor-title {
@@ -24,6 +26,7 @@
   font-size: var(--font-size-small);
   font-weight: 600;
   color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
 }
 
 .video-monitor-toolbar {
@@ -31,6 +34,8 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
+  min-inline-size: 0;
+  max-inline-size: 100%;
 }
 
 /* Nine cameras make both rows of choices wider than a phone. */
@@ -39,6 +44,30 @@
   max-inline-size: 100%;
   block-size: auto;
   min-block-size: var(--control-height);
+}
+
+.video-monitor-toolbar .ui-control,
+.video-monitor-footer .ui-control,
+.video-monitor-actions .ui-control {
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.video-monitor-toolbar .ui-segmented > .ui-control {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+html[data-shell="phone"] .video-monitor .ui-control {
+  min-block-size: var(--touch-min);
+  min-inline-size: var(--touch-min);
+}
+
+html[data-shell="phone"] .video-monitor-toolbar .ui-segmented {
+  min-block-size: var(--touch-min);
 }
 
 /* A row that wraps no longer stretches its buttons. Touch has its own, larger size. */
@@ -149,12 +178,23 @@
   justify-content: space-between;
   gap: var(--space-3);
   min-inline-size: 0;
+  max-inline-size: 100%;
 }
 
+.video-monitor-slot-label,
 .video-monitor-cam-select {
+  flex: 0 1 auto;
   min-inline-size: 0;
   max-inline-size: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   text-align: start;
+}
+
+.video-monitor-slot-top > .pill {
+  flex: 0 0 auto;
+  max-inline-size: 100%;
 }
 
 .video-monitor-footer {
@@ -163,6 +203,8 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
+  min-inline-size: 0;
+  max-inline-size: 100%;
 }
 
 .video-monitor-sync-group {
@@ -170,6 +212,8 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
+  min-inline-size: 0;
+  max-inline-size: 100%;
 }
 
 .video-monitor-sync-check {
@@ -211,6 +255,8 @@
   align-items: center;
   gap: var(--space-3);
   margin-inline-start: auto;
+  min-inline-size: 0;
+  max-inline-size: 100%;
 }
 
 .video-filmstrip {
@@ -240,12 +286,17 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
+  min-inline-size: 0;
+  max-inline-size: 100%;
 }
 
 .video-filmstrip-title {
   font-size: var(--font-size-small);
   font-weight: 600;
   color: var(--color-text-secondary);
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
 }
 
 .video-filmstrip-meta {
@@ -253,6 +304,8 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
+  min-inline-size: 0;
+  max-inline-size: 100%;
 }
 
 .video-filmstrip-readout {

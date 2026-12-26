@@ -2,11 +2,47 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 import { expectPageAxeClean } from "../e2e/axe";
 import { openHostProject } from "../e2e/overlayReachability";
 import { ownsStudioAxe } from "../e2e/studioAxeOwnership";
-import { enableVideoCapabilityAndStubApi } from "./videoStudioFixtures";
+import {
+  DEFAULT_STUDIO_PROGRAM,
+  enableVideoCapabilityAndStubApi,
+  STUDIO_CAMERAS,
+} from "./videoStudioFixtures";
 
 const SUBPIXEL_TOLERANCE = 1;
 const MIN_TOUCH_PX = 43.5;
 const MIN_ANGLE_TILE_WIDTH_PX = 55.5;
+const LONG_SPACED_CAMERA =
+  "Main Host 4K Overhead Sony FX30 Wide Angle Camera (Channel 1)";
+const LONG_UNBROKEN_CAMERA =
+  "GuestCamera_Unbroken48CharacterChannelFilename01Label";
+
+async function stubLongNameCameras(page: Page): Promise<void> {
+  await enableVideoCapabilityAndStubApi(page, {
+    programVideo: {
+      ...DEFAULT_STUDIO_PROGRAM,
+      cameras: [
+        { ...DEFAULT_STUDIO_PROGRAM.cameras[0], label: LONG_SPACED_CAMERA },
+        { ...DEFAULT_STUDIO_PROGRAM.cameras[1], label: LONG_UNBROKEN_CAMERA },
+      ],
+    },
+  });
+  await page.route(
+    (url) => url.pathname === "/api/video/cameras",
+    async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          visible: true,
+          cameras: [
+            { ...STUDIO_CAMERAS[0], label: LONG_SPACED_CAMERA },
+            { ...STUDIO_CAMERAS[1], label: LONG_UNBROKEN_CAMERA },
+          ],
+        }),
+      });
+    },
+  );
+}
 
 async function expectNoHorizontalOverflow(page: Page): Promise<void> {
   const dims = await page.evaluate(() => ({
@@ -87,6 +123,58 @@ test.describe("PhoneVideoControls ergonomics compat (Chromium & WebKit)", () => 
       await expect
         .poll(async () => (await stage.boundingBox())?.height ?? 0)
         .toBeGreaterThan(mini?.height ?? Number.POSITIVE_INFINITY);
+
+      await expectTapTargetsMin(panel);
+      await expectNoHorizontalOverflow(page);
+      if (ownsStudioAxe({ suite: "compat", engine: browserName })) {
+        await expectPageAxeClean(page);
+      }
+      expect(pageErrors).toEqual([]);
+    });
+
+    test("renders long camera names cleanly at 200% text on 320x568 narrow phone with zero overflow and 44px tap targets on Chromium and WebKit", async ({
+      page,
+      browserName,
+    }) => {
+      const pageErrors: Error[] = [];
+      page.on("pageerror", (error) => pageErrors.push(error));
+
+      await stubLongNameCameras(page);
+      await openHostProject(page);
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = "200%";
+      });
+
+      await page.getByRole("button", { name: "Video", exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: "Video studio" });
+      await expect(dialog).toBeVisible();
+      const panel = dialog.getByRole("region", {
+        name: "Phone video controls",
+      });
+      await expect(panel).toBeVisible();
+      await expect(
+        panel.locator(".phone-video-angle-tile", {
+          hasText: LONG_SPACED_CAMERA,
+        }),
+      ).toBeVisible();
+      await expect(
+        panel.locator(".phone-video-angle-tile", {
+          hasText: LONG_UNBROKEN_CAMERA,
+        }),
+      ).toBeVisible();
+
+      await dialog.getByRole("radio", { name: "Mini", exact: true }).click();
+      const preview = panel.getByRole("region", {
+        name: "Phone video preview",
+      });
+      await expect(preview).toBeVisible();
+      const pill = preview.locator(".phone-video-preview-overlay .pill");
+      await expect(pill).toBeVisible();
+      const pillBox = await pill.boundingBox();
+      expect(pillBox).not.toBeNull();
+      expect(pillBox!.x + pillBox!.width).toBeLessThanOrEqual(
+        320 + SUBPIXEL_TOLERANCE,
+      );
 
       await expectTapTargetsMin(panel);
       await expectNoHorizontalOverflow(page);
@@ -194,6 +282,68 @@ test.describe("PhoneVideoControls ergonomics compat (Chromium & WebKit)", () => 
       await angleTile.click();
 
       await expectTapTargetsMin(panel);
+      await expectNoHorizontalOverflow(page);
+      if (ownsStudioAxe({ suite: "compat", engine: browserName })) {
+        await expectPageAxeClean(page);
+      }
+      expect(pageErrors).toEqual([]);
+    });
+
+    test("renders long camera names cleanly at 200% text on 390x844 across PhoneVideoControls and phone VideoMonitor with zero overflow on Chromium and WebKit", async ({
+      page,
+      browserName,
+    }) => {
+      const pageErrors: Error[] = [];
+      page.on("pageerror", (error) => pageErrors.push(error));
+
+      await stubLongNameCameras(page);
+      await openHostProject(page);
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = "200%";
+      });
+
+      await page.getByRole("button", { name: "Video", exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: "Video studio" });
+      await expect(dialog).toBeVisible();
+      const panel = dialog.getByRole("region", {
+        name: "Phone video controls",
+      });
+      await expect(panel).toBeVisible();
+
+      await dialog.getByRole("radio", { name: "Mini", exact: true }).click();
+      const preview = panel.getByRole("region", {
+        name: "Phone video preview",
+      });
+      await expect(preview).toBeVisible();
+      const pill = preview.locator(".phone-video-preview-overlay .pill");
+      await expect(pill).toBeVisible();
+      const pillBox = await pill.boundingBox();
+      expect(pillBox).not.toBeNull();
+      expect(pillBox!.x + pillBox!.width).toBeLessThanOrEqual(
+        390 + SUBPIXEL_TOLERANCE,
+      );
+
+      await expectTapTargetsMin(panel);
+      await expectNoHorizontalOverflow(page);
+
+      await dialog
+        .getByRole("radio", { name: "Workspace", exact: true })
+        .click();
+      const monitor = dialog.getByRole("region", { name: "Video monitor" });
+      await expect(monitor).toBeVisible();
+      const slot = monitor.locator(".video-monitor-slot").first();
+      await expect(slot).toBeVisible();
+      const slotPill = slot.locator(".video-monitor-slot-top > .pill");
+      await expect(slotPill).toBeVisible();
+      const slotBox = await slot.boundingBox();
+      const slotPillBox = await slotPill.boundingBox();
+      expect(slotBox).not.toBeNull();
+      expect(slotPillBox).not.toBeNull();
+      expect(slotPillBox!.x + slotPillBox!.width).toBeLessThanOrEqual(
+        slotBox!.x + slotBox!.width + SUBPIXEL_TOLERANCE,
+      );
+
+      await expectTapTargetsMin(monitor);
       await expectNoHorizontalOverflow(page);
       if (ownsStudioAxe({ suite: "compat", engine: browserName })) {
         await expectPageAxeClean(page);
