@@ -7,6 +7,7 @@ import logging
 from collections.abc import Iterable
 
 from podcast_mcp.config.defaults import EffectiveConfig
+from podcast_mcp.edits.align_artifact import reference_clips
 from podcast_mcp.edits.align_clips import (
     DURATION_EPS_SEC,
     _base_shift,
@@ -27,7 +28,6 @@ from podcast_mcp.edits.align_plan import (
 )
 from podcast_mcp.edits.align_settle import cut_lanes
 from podcast_mcp.edits.align_speech import _weighted_median
-from podcast_mcp.engines.clips_ops import clips_for_track
 from podcast_mcp.engines.session_timeline import clip_media_key, same_source_timeline_overlaps
 from podcast_mcp.engines.track_media import clip_media_duration, refresh_timeline_duration
 from podcast_mcp.models import Clip, EpisodeProject, SpeakerIngestAlignment, Track, TrackRole
@@ -129,7 +129,7 @@ def apply_alignment_plans(
     align_meta: dict[str, SpeakerIngestAlignment] = dict(project.meta.ingest_alignment or {})
 
     ref_clips = (
-        clips_for_track(project, result.reference_track_id) if result.reference_track_id else []
+        reference_clips(project, result.reference_track_id) if result.reference_track_id else []
     )
     # Plans are file-time offsets against the reference file; each clip is rebased onto
     # the reference clip it overlaps most (an ingest lead-in keeps reference file L at 0).

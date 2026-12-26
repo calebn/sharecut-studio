@@ -7,6 +7,7 @@ few hundredths of a second away, or unsure, where it was right before.
 
 from __future__ import annotations
 
+from podcast_mcp.edits.align_artifact import reference_clips
 from podcast_mcp.edits.align_clips import _base_shift, _reference_shift_at, beside_reference
 from podcast_mcp.edits.align_plan import (
     BLEED_LAG_METHOD,
@@ -40,7 +41,7 @@ def keep_cut_lanes(project: EpisodeProject, result: AlignResult) -> None:
     """Plan each lane of a cut where it is now, unless it is clearly elsewhere."""
     if result.reference_track_id is None:
         return
-    references = clips_for_track(project, result.reference_track_id)
+    references = reference_clips(project, result.reference_track_id)
     for track_id in cut_lanes(project):
         plans = {p.clip_id: p for p in result.plans if p.track_id == track_id and _scored(p)}
         now: dict[str | None, tuple[list[float], list[float]]] = {}

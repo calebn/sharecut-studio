@@ -426,6 +426,19 @@ class EditorialSection(BaseModel):
     def _clean_deliver_skip(cls, value: Any) -> Any:
         return clean_deliver_skip(value)
 
+    def accepted_take_sources(self) -> frozenset[str]:
+        """The recordings of takes a person accepted into the episode.
+
+        Accept placed them where the person wanted them, and their seconds say nothing about
+        the clock of the recording they were put in.
+        """
+        return frozenset(
+            take.source_id
+            for row in self.session_suggestions
+            if row.status == "accepted"
+            for take in row.takes
+        )
+
     # Omit return annotation so Pydantic keeps EditorialSection's schema.
     _serialize_deliver_skip = model_serializer(mode="wrap")(
         lambda self, handler: omit_empty_deliver_skip(self, handler)
