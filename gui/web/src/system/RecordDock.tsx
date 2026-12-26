@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useId, useRef } from "react";
 import { Button } from "../ui";
 import {
   BUSY_REASON,
+  gateProps,
   unavailableReason,
   useDisabledReasonNote,
 } from "../ui/disabledReason";
@@ -234,10 +235,11 @@ export function RecordDock({
             className="sys-dock-btn"
             size={20}
             caption={labelled ? "Stop" : undefined}
-            {...(record.busy
-              ? { disabled: true, tip: BUSY_REASON, ...reasonNote.describedBy }
-              : {})}
-            onClick={onStop}
+            {...gateProps(record.busy ? BUSY_REASON : undefined, {
+              onClick: onStop,
+              ...(record.busy ? reasonNote.describedBy : {}),
+            })}
+            tip={record.busy ? BUSY_REASON : undefined}
           />
         ) : null}
         {notes}

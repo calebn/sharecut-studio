@@ -4,7 +4,7 @@ import { expectNoA11yViolations } from "../test/a11y";
 import { UNAVAILABLE_REASON } from "../utils/disabledReason";
 import { Button } from "./Button";
 import {
-  disabledAttrs,
+  gateProps,
   isUnavailable,
   unavailableReason,
   useDisabledReasonNote,
@@ -68,7 +68,7 @@ describe("unavailableReason and isUnavailable", () => {
   ])("normalizes %j to %j (unavailable=%s)", (input, expected, unavailable) => {
     expect(unavailableReason(input)).toBe(expected);
     expect(isUnavailable(input)).toBe(unavailable);
-    expect(disabledAttrs(input)).toEqual(
+    expect(gateProps(input, {})).toEqual(
       expected === undefined
         ? {}
         : {

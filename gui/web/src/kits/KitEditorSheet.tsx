@@ -17,6 +17,7 @@ import type {
 import { useViewportClass } from "../hooks/useViewportClass";
 import { Sheet } from "../system/Sheet";
 import { Button, Field, InlineError } from "../ui";
+import { type DisabledReason, selfWait } from "../ui/disabledReason";
 import { KitEntryRow } from "./KitEntryRow";
 import { KitSegmentPicker } from "./KitSegmentPicker";
 import {
@@ -164,8 +165,8 @@ export function KitEditorSheet({
   const match = matchKitName(name, kits);
   const full = entries.length >= MAX_ENTRIES;
 
-  let saveReason: string | undefined;
-  if (saving) saveReason = SAVING_TEXT;
+  let saveReason: DisabledReason | undefined;
+  if (saving) saveReason = selfWait(SAVING_TEXT);
   else if (editBlock !== undefined) saveReason = editBlock;
   else if (entries.length === 0) saveReason = NO_ENTRIES_REASON;
   else if (gone) saveReason = GONE_REASON;

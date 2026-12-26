@@ -12,7 +12,7 @@ import {
 import { Button, Menu, MenuItem, SegmentedControl, ToggleButton } from "../ui";
 import type { AnchorRect, PanelPlacer } from "../ui/anchoredPlacement";
 import {
-  disabledAttrs,
+  gateProps,
   isUnavailable,
   useDisabledReasonNote,
 } from "../ui/disabledReason";
@@ -115,19 +115,19 @@ function LookButton({ look, item, ...rest }: LookButtonProps) {
   const label = labelOf(item);
   const letter = AB_LETTER[item.id];
   const glyph = item.icon ?? display.icon;
-  const common = {
-    type: "button",
-    "data-verb": item.id,
-    ...tipUnless(titleOf(item), look === "floating" ? undefined : label, {
-      "aria-describedby": item.describedBy,
-    }),
-    "aria-keyshortcuts": display.shortcut,
-    "aria-pressed": item.pressed,
-    ...disabledAttrs(item.disabledReason, {
-      "aria-describedby": item.describedBy,
-    }),
-    ...rest,
-  } as const;
+  const own = { "aria-describedby": item.describedBy };
+  const common = gateProps(
+    item.disabledReason,
+    {
+      type: "button",
+      "data-verb": item.id,
+      ...tipUnless(titleOf(item), look === "floating" ? undefined : label, own),
+      "aria-keyshortcuts": display.shortcut,
+      "aria-pressed": item.pressed,
+      ...rest,
+    } as const,
+    { own },
+  );
   if (look === "inline") {
     return (
       <Button
@@ -267,11 +267,14 @@ function SplitItem({
         aria-label={split.label}
         aria-haspopup="dialog"
         aria-expanded={open && !gated}
-        {...tip(split.label, { "aria-describedby": item.describedBy })}
-        {...disabledAttrs(item.disabledReason, {
-          "aria-describedby": item.describedBy,
-        })}
-        onClick={() => setOpen((was) => !was)}
+        {...gateProps(
+          item.disabledReason,
+          { onClick: () => setOpen((was) => !was) },
+          {
+            tip: split.label,
+            own: { "aria-describedby": item.describedBy },
+          },
+        )}
       >
         <SystemIcon name="chevron-down" size={12} />
       </button>

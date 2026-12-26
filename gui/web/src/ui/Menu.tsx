@@ -11,7 +11,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { placeAnchored, tokenPx, visualViewportBox } from "./anchoredPlacement";
-import { type DisabledReasonProps, unavailableReason } from "./disabledReason";
+import { unavailableReason } from "./disabledReason";
 import { MenuCloseContext } from "./menuClose";
 import { type TipSpec, tip } from "./tip";
 import { popoverSupported, showInTopLayer } from "./topLayerFloor";
@@ -336,7 +336,9 @@ export function Menu({
   );
 }
 
-type MenuItemProps = DisabledReasonProps & {
+type MenuItemProps = {
+  /** A menu row is always a gate, never a `selfWait`. */
+  disabledReason?: string;
   children: ReactNode;
   onSelect?: () => void;
   className?: string;

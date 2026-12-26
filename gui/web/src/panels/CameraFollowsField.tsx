@@ -3,7 +3,8 @@ import { useVideoPick } from "../hooks/useVideoPick";
 import { useDaw } from "../state/useDaw";
 import { DocumentCommand } from "../types/documentCommands.generated";
 import { InlineError } from "../ui";
-import { disabledAttrs } from "../ui/disabledReason";
+import { unavailableReason } from "../ui/disabledReason";
+import { tip } from "../ui/tip";
 import { toastCopy } from "../utils/toastCatalog";
 import { sendVideoEdit } from "../video/videoEdits";
 import {
@@ -29,6 +30,7 @@ export function CameraFollowsField({
   readonly trackOptions: readonly VideoIngestTrackOption[];
   readonly disabledReason: string | undefined;
 }) {
+  const reason = unavailableReason(disabledReason);
   const selectId = useId();
   const errorId = useId();
   const saved = useDaw(
@@ -76,9 +78,8 @@ export function CameraFollowsField({
         aria-label={`${name} follows`}
         value={picked ?? saved}
         aria-busy={busy || undefined}
-        {...disabledAttrs(disabledReason, {
-          "aria-describedby": error ? errorId : undefined,
-        })}
+        disabled={reason !== undefined}
+        {...tip(reason, { "aria-describedby": error ? errorId : undefined })}
         onChange={(event) => save(event.target.value)}
       >
         {known ? null : (

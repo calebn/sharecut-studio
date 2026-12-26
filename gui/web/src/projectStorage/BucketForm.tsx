@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Button, Field, InlineError } from "../ui";
+import { selfWait } from "../ui/disabledReason";
 import {
   type BucketInput,
   regionFor,
@@ -198,7 +199,7 @@ export function BucketForm({
         <Button
           type="submit"
           variant="primary"
-          disabledReason={checking ? "Checking." : undefined}
+          disabledReason={checking ? selfWait("Checking.") : undefined}
           aria-busy={checking || undefined}
         >
           {replacing ? "Replace key" : "Connect"}

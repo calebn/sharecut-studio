@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { waiveTranscriptRefine } from "../api";
 import { markTranscriptCheckWaivedLocally } from "../review/transcriptCheckCache";
 import { Button } from "../ui";
-import { BUSY_REASON } from "../ui/disabledReason";
+import { BUSY_REASON, selfWait } from "../ui/disabledReason";
 import {
   errorMessage,
   REFINE_GATE_GUI_MESSAGE,
@@ -77,7 +77,7 @@ export function TranscriptRefineRecovery({
     >
       {formError ? <p role="alert">{formError}</p> : null}
       <Button
-        disabledReason={busy ? BUSY_REASON : undefined}
+        disabledReason={busy ? selfWait(BUSY_REASON) : undefined}
         onClick={() => void submit()}
       >
         Cut anyway

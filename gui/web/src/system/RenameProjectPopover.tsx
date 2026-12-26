@@ -1,5 +1,6 @@
 import { type FormEvent, type RefObject, useRef, useState } from "react";
 import { Button, Dialog, Field } from "../ui";
+import { selfWait } from "../ui/disabledReason";
 import { errorMessage } from "../utils/apiError";
 
 const NAME_REQUIRED = "Enter a project name.";
@@ -87,7 +88,7 @@ function RenameForm({
         <Button
           type="submit"
           variant="primary"
-          disabledReason={busy ? "Renaming the project." : undefined}
+          disabledReason={busy ? selfWait("Renaming the project.") : undefined}
         >
           Rename
         </Button>

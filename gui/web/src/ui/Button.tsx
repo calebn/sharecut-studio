@@ -1,6 +1,6 @@
 import { type ButtonHTMLAttributes, forwardRef, type ReactNode } from "react";
-import { type DisabledReasonProps, unavailableReason } from "./disabledReason";
-import { type TipSpec, tip, tipUnless } from "./tip";
+import { type DisabledReasonProps, gateProps } from "./disabledReason";
+import type { TipSpec } from "./tip";
 
 export type ButtonVariant = "default" | "primary" | "danger" | "link";
 
@@ -40,21 +40,15 @@ export const Button = forwardRef<HTMLButtonElement, Props>(function Button(
   ref,
 ) {
   const base = classForVariant(variant);
-  const reason = unavailableReason(disabledReason);
   return (
     <button
       ref={ref}
       type={type}
       className={className ? `${base} ${className}` : base}
-      {...rest}
-      {...(reason === undefined ? {} : { disabled: true })}
-      {...(reason === undefined
-        ? tip(tipProp, rest)
-        : tipUnless(
-            reason,
-            typeof children === "string" ? children : undefined,
-            rest,
-          ))}
+      {...gateProps(disabledReason, rest, {
+        tip: tipProp,
+        shown: typeof children === "string" ? children : undefined,
+      })}
     >
       {children}
     </button>
