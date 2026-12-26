@@ -82,7 +82,7 @@ describe("unavailableReason and isUnavailable", () => {
     expect(isUnavailable(input)).toBe(unavailable);
     expect(gateProps(input, {})).toEqual(
       expected === undefined
-        ? {}
+        ? { onKeyDown: expect.any(Function) }
         : {
             "aria-disabled": true,
             onClick: expect.any(Function),

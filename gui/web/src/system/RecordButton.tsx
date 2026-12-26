@@ -257,7 +257,8 @@ export function RecordButton({
     }
     if (face === "live" && (event.key === "Enter" || event.key === " ")) {
       event.preventDefault();
-      if (reason === undefined) {
+      // A repeat is the press that started the take, still held.
+      if (reason === undefined && !event.repeat) {
         setConfirming(true);
       }
     }
