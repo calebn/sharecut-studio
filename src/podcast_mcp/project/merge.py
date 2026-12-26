@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import copy
 import logging
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -23,11 +24,17 @@ from podcast_mcp.util.project_state import project_state_lock
 logger = logging.getLogger(__name__)
 
 # Lists of objects merge item by item when every item carries one of these keys
-# (first match wins) as strings, unique within each list. Other lists (e.g.
-# transcript words) merge as one value, so changes on both sides conflict.
-_IDENTITY_KEYS: tuple[tuple[str, ...], ...] = (("id",), ("track_id", "parameter"), ("track_id",))
+# (first match wins) as strings, unique within each list; an item can be without a
+# source_id, which is then its track's own recording. Other lists (e.g. transcript
+# words) merge as one value, so changes on both sides conflict.
+_IDENTITY_KEYS: tuple[tuple[str, ...], ...] = (
+    ("id",),
+    ("track_id", "parameter"),
+    ("track_id", "source_id"),
+)
 # Lists of rows nobody edits, only added or taken away, and that have no key of their own.
 _ROW_LISTS = frozenset({"editorial.sound_actions"})
+_Ident = tuple[str | None, ...]
 _HISTORY = "history"
 # Conflict path: one side undid/redid past the checkpoint state while the other recorded.
 HISTORY_LINEAGE_CONFLICT = "history.lineage"
@@ -61,17 +68,25 @@ class _Missing:
 _MISSING: Any = _Missing()
 
 
-# What each part of the project is called in a message; the first that a path begins with counts.
-_CALLED = (
-    ("timeline.program", "The video"),
-    ("timeline.cameras", "The video"),
-    ("timeline.tracks", "A track's settings"),
-    ("timeline", "The cuts"),
-    ("transcripts", "The transcript"),
-    ("editorial.edit_decisions", "The suggested edits"),
-    ("editorial.chapters", "The chapters"),
-    ("mix", "The volume or the music"),
-    ("review", "The comments"),
+# What each part of the project is called in a message; the first that a path matches counts.
+_CALLED = tuple(
+    (re.compile(path), called)
+    for path, called in (
+        (r"timeline\.(program|cameras)", "The video"),
+        (r"timeline\.tracks\[[^]]*\]$", "The tracks"),
+        (r"timeline\.tracks", "A track's settings"),
+        (
+            r"timeline\.clips\[[^]]*\]"
+            r"\.(?!timeline_start|source_start|source_end|source_id|track_id|timing)",
+            "A clip's settings",
+        ),
+        (r"timeline", "The cuts"),
+        (r"transcripts", "The transcript"),
+        (r"editorial\.edit_decisions", "The suggested edits"),
+        (r"editorial\.chapters", "The chapters"),
+        (r"mix", "The volume or the music"),
+        (r"review", "The comments"),
+    )
 )
 
 
@@ -79,7 +94,7 @@ def _what_changed(paths: list[str]) -> str:
     if _UNDO_REDO_CONFLICTS.intersection(paths):
         return "An undo or redo changed the project"
     names = {
-        next((called for start, called in _CALLED if path.startswith(start)), "The project")
+        next((called for part, called in _CALLED if part.match(path)), "The project")
         for path in paths
     }
     return f"{names.pop() if len(names) == 1 else 'The project'} changed"
@@ -168,7 +183,16 @@ def _merge(base: Any, ours: Any, theirs: Any, path: str, conflicts: list[str]) -
         # Both added a recording to the lane. Neither seal fits what the lane plays now, so
         # approval asks to select this range again; that is no reason to drop either edit.
         return ours
-    conflicts.append(path or "(project)")
+    kept = theirs if ours is _MISSING else ours
+    one_gone = ours is _MISSING or theirs is _MISSING
+    if one_gone and isinstance(base, dict) and isinstance(kept, dict):
+        # One side took out what the other changed: say what that was.
+        names = dict.fromkeys([*kept, *base])
+        conflicts += [
+            f"{path}.{n}" for n in names if kept.get(n, _MISSING) != base.get(n, _MISSING)
+        ]
+    else:
+        conflicts.append(path or "(project)")
     return ours
 
 
@@ -206,16 +230,20 @@ def _identity_key(*lists: list[Any]) -> tuple[str, ...] | None:
     return None
 
 
+def _ident(item: Any, key: tuple[str, ...]) -> _Ident | None:
+    if not isinstance(item, dict):
+        return None
+    values = tuple(item.get(name) for name in key)
+    known = all(
+        isinstance(value, str) or (value is None and name == "source_id")
+        for name, value in zip(key, values, strict=True)
+    )
+    return values if known else None
+
+
 def _keyed_uniquely(items: list[Any], key: tuple[str, ...]) -> bool:
-    seen: set[tuple[str, ...]] = set()
-    for item in items:
-        if not isinstance(item, dict) or not all(isinstance(item.get(k), str) for k in key):
-            return False
-        ident = tuple(item[k] for k in key)
-        if ident in seen:
-            return False
-        seen.add(ident)
-    return True
+    idents = [_ident(item, key) for item in items]
+    return None not in idents and len(set(idents)) == len(idents)
 
 
 def _merge_keyed_lists(
@@ -226,8 +254,8 @@ def _merge_keyed_lists(
     path: str,
     conflicts: list[str],
 ) -> list[Any]:
-    def index(items: list[dict[str, Any]]) -> dict[tuple[str, ...], dict[str, Any]]:
-        return {tuple(item[k] for k in key): item for item in items}
+    def index(items: list[dict[str, Any]]) -> dict[_Ident, dict[str, Any]]:
+        return {tuple(item.get(k) for k in key): item for item in items}
 
     b, o, t = index(base), index(ours), index(theirs)
     # Keep theirs' order (e.g. a track reorder) unless this job reordered too.
@@ -239,11 +267,13 @@ def _merge_keyed_lists(
             b.get(ident, _MISSING),
             o.get(ident, _MISSING),
             t.get(ident, _MISSING),
-            f"{path}[{'/'.join(ident)}]",
+            f"{path}[{'/'.join(filter(None, ident))}]",
             conflicts,
         )
         if value is not _MISSING:
             out.append(value)
+    if path.endswith(".points"):  # a volume curve, drawn in this order
+        out.sort(key=lambda point: point["time"])
     return out
 
 
@@ -364,18 +394,21 @@ def _unique_snapshot_names(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return rows
 
 
-def adopt_project_state(target: EpisodeProject, source: EpisodeProject) -> None:
+def adopt_project_state(
+    target: EpisodeProject, source: EpisodeProject, *, keeps_source: bool = True
+) -> None:
     """Copy ``source``'s sections into ``target`` in place, so holders of ``target`` see them.
 
     Not ``history.manager.apply_snapshot_to_project``: that copies only
     ``EDITABLE_FIELDS``, and a merge also changes history and ``pipeline_runs``.
     Changed sections are deep-copied, so ``target`` never shares mutable state with
-    ``source`` (a pipeline step's private copy may outlive the publish).
+    ``source`` (a pipeline step's private copy may outlive the publish). ``keeps_source`` False
+    is for one that nothing else holds, such as a merge just made: its sections are taken.
     """
     for name in type(target).model_fields:
         value = getattr(source, name)
         if getattr(target, name) != value:
-            setattr(target, name, copy.deepcopy(value))
+            setattr(target, name, copy.deepcopy(value) if keeps_source else value)
 
 
 def publish_project_changes(
@@ -399,4 +432,4 @@ def publish_project_changes(
             adopt_project_state(project, work)
             return
         adopted = merged_project(base, project_merge_data(work), theirs, advice=advice)
-        adopt_project_state(project, adopted)
+        adopt_project_state(project, adopted, keeps_source=False)
