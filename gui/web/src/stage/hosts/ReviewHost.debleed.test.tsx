@@ -388,6 +388,14 @@ it.each([
   },
 );
 
+it("keeps the reason on the card when an export fails before it takes the item", async () => {
+  await open();
+  const error = "An original could not be fetched";
+  await setJob(job({ kind: "export", status: "error", error, message: error }));
+  expect(card().textContent).toContain(error);
+  expect(button("Approve")).toBeEnabled();
+});
+
 it("drops the running card on a project switch without a toast", async () => {
   await open();
   await setJob(job());
