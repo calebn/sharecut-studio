@@ -10,7 +10,6 @@ from dataclasses import dataclass
 
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.social import SocialClipCandidate
-from podcast_mcp.services.pipeline import changed_while_mixing
 from podcast_mcp.util.coded_error import CodedValueError
 
 _SAME_SEC = 1e-3
@@ -74,5 +73,9 @@ class AskedRange:
                 )
             return clip.start, clip.end
         if not _same(list(self.playing), _playing(project, self.start_sec, self.end_sec)):
-            raise changed_while_mixing()
+            raise CodedValueError(
+                "Someone edited the episode, and other sound plays in that range now. "
+                "Pick the range again.",
+                code="project_changed",
+            )
         return self.start_sec, self.end_sec

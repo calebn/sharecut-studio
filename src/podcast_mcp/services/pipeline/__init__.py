@@ -70,7 +70,6 @@ if TYPE_CHECKING:
     )
     from podcast_mcp.services.pipeline.master_refresh import (
         NoAudibleTrackError,
-        changed_while_mixing,
         master_under_lock,
         refresh_master,
     )
@@ -138,7 +137,6 @@ __all__ = [
     "analyze_working_set",
     "asr_options_for",
     "build_config_payload",
-    "changed_while_mixing",
     "check_steps",
     "completed_variant_files",
     "component_status",
@@ -258,7 +256,6 @@ _MODULE_BY_NAME = {
     "reconcile_pending": "reconcile_background",
     "NoAudibleTrackError": "master_refresh",
     "refresh_master": "master_refresh",
-    "changed_while_mixing": "master_refresh",
     "master_under_lock": "master_refresh",
     "component_status": "bootstrap",
     "run_bootstrap": "bootstrap",

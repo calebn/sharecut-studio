@@ -315,7 +315,7 @@ def test_a_typed_range_is_refused_when_other_sound_plays_there_now(
         render()
         assert _clip_span(muxed) == pytest.approx((5.0, 8.0))
         return
-    with pytest.raises(CodedValueError, match="kept changing while its audio was mixed") as refused:
+    with pytest.raises(CodedValueError, match="other sound plays in that range now") as refused:
         render()
     assert refused.value.code == "project_changed"
     assert muxed.argvs == []
