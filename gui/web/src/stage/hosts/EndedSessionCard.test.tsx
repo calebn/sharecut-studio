@@ -99,6 +99,87 @@ describe("EndedSessionCard", () => {
     await expectNoA11yViolations(container);
   });
 
+  it("offers to stop adding a removed person's recordings, or says it was stopped", async () => {
+    const user = userEvent.setup();
+    const onStopAddingAudio = vi.fn();
+    const gone = {
+      display_name: "Sam",
+      recorded_until: [],
+      video: null,
+      inbox: [],
+    };
+    const { container } = render(
+      <EndedSessionCard
+        now={Date.now()}
+        trackNames={new Map()}
+        onStopAddingAudio={onStopAddingAudio}
+        session={{
+          ...base,
+          participants: [person()],
+          removed_people: [
+            { ...gone, participant_id: "p_sam", audio: "can_refuse" },
+            {
+              ...gone,
+              participant_id: "p_noor",
+              display_name: "Noor",
+              audio: "refused",
+            },
+          ],
+        }}
+      />,
+    );
+    expect(
+      screen.getByText("ShareCut won't accept any more audio from Noor."),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", {
+        name: "Stop adding recordings from Noor",
+      }),
+    ).toBeNull();
+    await user.click(
+      screen.getByRole("button", { name: "Stop adding recordings from Sam" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Stop adding" }));
+    expect(onStopAddingAudio).toHaveBeenCalledWith("p_sam", "Sam");
+    await expectNoA11yViolations(container);
+  });
+
+  it("lists a removed person's held recording, with no button", async () => {
+    const { container } = mount({
+      participants: [person()],
+      removed_people: [
+        {
+          participant_id: "p_sam",
+          display_name: "Sam",
+          recorded_until: [],
+          video: null,
+          inbox: [
+            {
+              envelope_id: "e1",
+              state: "needs_attention",
+              reason: "past_removal",
+              kind: "take",
+              take_index: 1,
+              session_id: "s1",
+              sent_at: "2026-10-25T12:00:00+00:00",
+              delete_by: "2999-01-01T00:00:00+00:00",
+              duration_ms: 60_000,
+            },
+          ],
+        },
+      ],
+    });
+    const removed = at(screen.getAllByRole("listitem"), 1);
+    expect(removed).toHaveTextContent(
+      "Sam (removed)Needs attention: Take 2 is in temporary storage. It wasn't added because with it the take would run past what Sam had recorded when you removed them.",
+    );
+    expect(removed).toHaveTextContent(
+      "Ask Sam to keep their copy and send it to you.",
+    );
+    expect(within(removed).queryByRole("button")).toBeNull();
+    await expectNoA11yViolations(container);
+  });
+
   it("says Not recorded for a guest whose browser reported no audio for a take, and keeps the recovery link", () => {
     render(
       <EndedSessionCard

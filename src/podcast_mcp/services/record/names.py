@@ -38,6 +38,14 @@ def display_labels(people: Iterable[ParticipantState]) -> Mapping[str, str]:
     return labels
 
 
+def removed_labels(snap: RecordSnapshot | None) -> Mapping[str, str]:
+    """The label of each person the host removed."""
+    if snap is None:
+        return {}
+    labels = display_labels(snap.participants)
+    return {p.participant_id: labels[p.participant_id] for p in snap.participants if p.removed}
+
+
 def with_labels(
     rows: Sequence[Mapping[str, Any]], snap: RecordSnapshot | None
 ) -> list[dict[str, Any]]:

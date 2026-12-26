@@ -60,6 +60,7 @@ class GuestWsGuard:
     ) -> None:
         self.websocket = websocket
         self._invalid_frame = invalid_frame
+        self._parting: Mapping[str, Any] | None = None
         self._still_valid = still_valid
         self._send_gate = send_gate
         self._revoked_reason = revoked_reason
@@ -83,10 +84,25 @@ class GuestWsGuard:
     async def _send_json(self, payload: Mapping[str, Any]) -> None:
         if isinstance(self._validation, GuestWsClose):
             return
-        if self._send_gate is not None and not self._send_gate():
+        if payload is not self._parting and self._send_gate and not self._send_gate():
+            await self._say_why()
             await self.close(4403, "participant removed")
             return
         await self.websocket.send_json(payload)
+
+    async def _say_why(self) -> None:
+        """The one frame a socket the gate has shut may still get: why. Nothing of the room."""
+        try:
+            frame = await self._closing_frame()
+            if frame is not None:
+                await self.websocket.send_json(frame)
+        except Exception:
+            log.exception("closing frame failed")
+
+    async def _closing_frame(self) -> dict[str, Any] | None:
+        if self._invalid_frame is None:
+            return None
+        return await run_in_threadpool(self._invalid_frame)
 
     async def send_json(self, payload: Mapping[str, Any]) -> None:
         await self._writer.send(payload)
@@ -99,10 +115,10 @@ class GuestWsGuard:
             await self.close(self._validation.code, self._validation.reason)
             return
         try:
-            if self._invalid_frame is not None:
-                frame = await run_in_threadpool(self._invalid_frame)
-                if frame is not None:
-                    await self.send_json(frame)
+            frame = await self._closing_frame()
+            if frame is not None:
+                self._parting = frame
+                await self.send_json(frame)
         except Exception:
             log.exception("closing frame failed")
         await self.close(4403, reason)

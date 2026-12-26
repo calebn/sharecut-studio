@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { isPermanentRejection } from "../utils/apiError";
 import type { ByteSink } from "./keeper/store";
+import { lastUnsentVideoTake } from "./keeper/videoCopies";
 import { openOpfsRoot } from "./keeper/videoKeeperWriterHelpers";
+import { rememberRemoval } from "./participantLease";
 import type { RecordSnapshot } from "./types";
-import { guestRecordUploadTransport } from "./upload/http";
+import { guestRecordUploadTransport, isRemovedRefusal } from "./upload/http";
+import { scanAllOriginKeepers } from "./upload/recovery";
 import {
   type RemovedSendResult,
   sendRemovedRecording,
@@ -21,7 +24,18 @@ export type RemovedSendPhase =
   /** Nothing to send, or not yet known: the ended page reads as before. */
   | { kind: "none" }
   | { kind: "sending"; percent: number }
-  | Extract<RemovedSendResult, { kind: "saved" | "unsent" }>;
+  | Extract<RemovedSendResult, { kind: "saved" | "unsent" }>
+  /**
+   * The host removed this guest and takes nothing more from this page.
+   * `takes` says where this device's audio or unsent video is, null when
+   * neither was found; `audio` that it holds audio.
+   */
+  | {
+      kind: "closed";
+      refused: boolean;
+      takes: RecordedTakes | null;
+      audio: boolean;
+    };
 
 export type RemovedSend = {
   phase: RemovedSendPhase;
@@ -42,6 +56,41 @@ export function removedSendAtRisk(
 ): boolean {
   if (phase.kind === "sending") return true;
   return phase.kind === "unsent" && (phase.videoUnsent || !audioCopySaved);
+}
+
+/** Where this participant's audio or unsent video is on this device. */
+async function takesOnDevice(
+  sink: ByteSink,
+  participantId: string,
+): Promise<{ takes: RecordedTakes | null; audio: boolean }> {
+  const files = await scanAllOriginKeepers(sink).catch(() => []);
+  const audio = files
+    .filter((file) => file.participantId === participantId)
+    .map(({ sessionId, takeIndex }) => ({ sessionId, takeIndex }));
+  const video = await openOpfsRoot()
+    .then((root) =>
+      root
+        ? lastUnsentVideoTake({
+            root,
+            participantId,
+            locks: navigator.locks ?? null,
+            signal: new AbortController().signal,
+          })
+        : null,
+    )
+    .catch(() => null);
+  const found = video ? [...audio, video] : audio;
+  const sessionId = found.at(-1)?.sessionId;
+  const takes = found.filter((entry) => entry.sessionId === sessionId);
+  return {
+    takes: sessionId
+      ? {
+          sessionId,
+          lastTakeIndex: Math.max(...takes.map((entry) => entry.takeIndex)),
+        }
+      : null,
+    audio: audio.length > 0,
+  };
 }
 
 /** The session and take of the last snapshot this page had. */
@@ -70,9 +119,12 @@ export function useRemovedSend({
   seat,
   settled,
   sink,
+  removedByHost,
 }: {
   token: string;
   seat: RemovedSeat | null;
+  /** The server said the host removed them, not only that access ended. */
+  removedByHost: boolean;
   settled: boolean;
   sink: ByteSink | null;
 }): RemovedSend {
@@ -151,7 +203,17 @@ export function useRemovedSend({
         if (abort.signal.aborted) return;
         if (isPermanentRejection(error)) {
           grantEnded = true;
-          setPhase({ kind: "none" });
+          const refused = isRemovedRefusal(error);
+          if (!refused && !removedByHost) {
+            setPhase({ kind: "none" });
+            return;
+          }
+          if (refused) void rememberRemoval(token, { refused });
+          window.removeEventListener("online", online);
+          const held = await takesOnDevice(sink, seat.participantId);
+          if (!abort.signal.aborted) {
+            setPhase({ kind: "closed", refused, ...held });
+          }
           return;
         }
         setPhase((current) =>
@@ -172,7 +234,7 @@ export function useRemovedSend({
       window.clearTimeout(timer);
       window.removeEventListener("online", online);
     };
-  }, [token, seat, settled, sink, run]);
+  }, [token, seat, settled, sink, removedByHost, run]);
 
   const retry = useCallback(() => {
     setPhase({ kind: "sending", percent: 0 });

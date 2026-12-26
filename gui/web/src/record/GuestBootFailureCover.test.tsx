@@ -1,8 +1,14 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { loadRecordParticipant } from "../services/offlineQueue/offlineStore";
+import { expectNoA11yViolations } from "../test/a11y";
 import { commandLocks } from "../test/commandLocks";
 import { createFakeSyncOpfs, type FakeSyncOpfs } from "../test/fakeSyncOpfs";
 import { GuestBootFailureCover } from "./GuestBootFailureCover";
+
+vi.mock("../services/offlineQueue/offlineStore", () => ({
+  loadRecordParticipant: vi.fn(async () => undefined),
+}));
 
 const ROOT = "Sharecut Recordings";
 const data = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
@@ -15,6 +21,7 @@ function open(storage: unknown) {
   vi.stubGlobal("navigator", { storage, locks: commandLocks() });
   return render(
     <GuestBootFailureCover
+      token="tok"
       failure="not-found"
       onRetry={() => undefined}
       onlineMissed={() => false}
@@ -100,4 +107,45 @@ describe("GuestBootFailureCover video", () => {
       await screen.findByText("We couldn't read all the video on this device."),
     ).toBeInTheDocument();
   });
+});
+
+describe("GuestBootFailureCover for a removed guest", () => {
+  it.each([
+    [
+      "removed",
+      {},
+      "This link doesn't open a room any more.",
+      "If the host doesn't have it, save it and send it to them.",
+    ],
+    [
+      "refused",
+      { refused: true as const },
+      "The host isn't accepting more recordings from you. This link doesn't open a room any more.",
+      "You can save it to your device.",
+    ],
+  ])(
+    "says they were %s and asks for no recovery link",
+    async (_how, extra, cover, notice) => {
+      vi.mocked(loadRecordParticipant).mockResolvedValue({
+        participant_id: "p1",
+        lease: "saved",
+        removed: true,
+        ...extra,
+      });
+      const fs = createFakeSyncOpfs();
+      fs.seed(`${ROOT}/s1/0/p1/0.wav`, new Uint8Array(96));
+      open(fs.storage);
+
+      expect(
+        await screen.findByRole("heading", { name: "The host removed you" }),
+      ).toBeInTheDocument();
+      expect(screen.getByText(cover)).toBeInTheDocument();
+      expect(await screen.findByText(notice)).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Save my recording" }),
+      ).toBeEnabled();
+      expect(screen.queryByText(/recovery link/)).toBeNull();
+      await expectNoA11yViolations(document.body);
+    },
+  );
 });

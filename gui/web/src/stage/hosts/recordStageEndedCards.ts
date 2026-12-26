@@ -46,6 +46,11 @@ export type BuildEndedSessionCardsInput = {
     participantId: string,
     mode: LandConflictMode,
   ) => Promise<void> | void;
+  readonly onStopAddingAudio: (
+    sessionId: string,
+    participantId: string,
+    name: string,
+  ) => Promise<void> | void;
 };
 
 /** Maps displayed ended sessions into `EndedSessionCard` view props. */
@@ -121,6 +126,12 @@ export function buildEndedSessionCards(
         void input.onRevokeRecoveryLink(cardSession, participantId),
       onResolveConflict: (participantId, mode) =>
         void input.onResolveConflict(cardSession, participantId, mode),
+      onStopAddingAudio: (participantId, name) =>
+        void input.onStopAddingAudio(
+          cardSession.session_id,
+          participantId,
+          name,
+        ),
     };
   });
 }

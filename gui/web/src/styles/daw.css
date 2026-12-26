@@ -14,6 +14,7 @@
 @import "./partials/command-palette-rows.css";
 @import "./partials/export-presets.css";
 @import "./partials/ui.css";
+@import "./partials/ask-dialog.css";
 @import "./partials/system-loudness.css";
 @import "./partials/tooltip.css";
 @import "./partials/toast-progress.css";

@@ -441,6 +441,7 @@ type CoverSource = {
   leaseStillFresh?: () => boolean;
   onRetry?: () => void;
   removedSend?: RemovedSend;
+  recordingSaved?: boolean;
 };
 
 function guardedJoinAgain(
@@ -495,7 +496,12 @@ export function guestCovers(source: CoverSource): CoverProps | null {
     source.removedSend &&
     source.removedSend.phase.kind !== "none"
   ) {
-    return removedSendCover(source, source.removedSend, host);
+    return removedSendCover(
+      source,
+      source.removedSend,
+      host,
+      source.recordingSaved,
+    );
   }
   if (
     source.accessEnded &&
@@ -652,6 +658,8 @@ export function guestCoverProps(
     onRetry: () => void;
     phase: RoomPhase;
     outcome: OwnTakeOutcome | null;
+    /** Everything this page knows this guest recorded is in the project. */
+    recordingSaved?: boolean;
   },
 ): CoverProps | null {
   // Before the first take, or once the server has acknowledged every segment
@@ -668,6 +676,8 @@ export function guestCoverProps(
     ) &&
     (room.localRecording || (room.local.kind !== "read" && room.recordedHere));
   const sendHoldsDeviceFile =
+    (room.removedSend?.phase.kind === "closed" &&
+      room.removedSend.phase.audio) ||
     room.removedSend?.phase.kind === "sending" ||
     room.removedSend?.phase.kind === "unsent";
   const keeperActions =
@@ -698,6 +708,7 @@ export function guestCoverProps(
     leaseStillFresh: room.leaseStillFresh,
     onRetry: options.onRetry,
     removedSend: room.removedSend,
+    recordingSaved: options.recordingSaved,
   });
 }
 
@@ -705,8 +716,26 @@ export function bootRecoveryNotice(
   failure: BootFailure,
   hasUnsentFiles: boolean,
   unreadable: boolean,
+  removal: { refused: boolean } | null = null,
 ): { readonly heading: string; readonly detail: string } | null {
   if (failure !== "not-found") return null;
+  if (removal) {
+    // The host refuses a removed guest a recovery link.
+    if (hasUnsentFiles) {
+      return {
+        heading: "Your recording is in this browser",
+        detail: removal.refused
+          ? "You can save it to your device."
+          : "If the host doesn't have it, save it and send it to them.",
+      };
+    }
+    return unreadable
+      ? {
+          heading: "Your recording",
+          detail: "Browser storage couldn't be read on this device.",
+        }
+      : null;
+  }
   if (hasUnsentFiles) {
     return {
       heading: "Recordings to send",

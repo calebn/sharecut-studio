@@ -282,7 +282,9 @@ There are three overlay primitives.
    layer, and closes when a modal opens.
 7. **Confirms say the consequence.** The primary names the outcome ("Remove
    track"), the secondary is "Keep", and the body names what is lost. A
-   `window.confirm` fails lint (`no-alert`).
+   `window.confirm` fails lint (`no-alert`). When the action can also do
+   one related thing, `askConfirmWithOption` adds one unticked checkbox with its
+   consequence under it (removing a person from a recording room).
 
 ## Feedback
 

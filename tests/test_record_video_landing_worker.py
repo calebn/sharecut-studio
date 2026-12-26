@@ -30,8 +30,10 @@ from podcast_mcp.services.document import HistoryService
 from podcast_mcp.services.document_sync import submit_system_mutation
 from podcast_mcp.services.record import VideoLandingWorker
 from podcast_mcp.services.record.landing import RecordLandingService, room_land_lock
+from podcast_mcp.services.record.removed_refusal import refuse_removed_audio
 from podcast_mcp.services.record.service import apply_record_ws_message
 from podcast_mcp.services.record.sessions import saved_session_snapshot
+from podcast_mcp.services.record.sessions_video import SessionVideo, session_videos
 from podcast_mcp.services.record.state import (
     REMOVED_SEND_MS,
     ConsentWindow,
@@ -745,6 +747,32 @@ def test_unfinished_video_of_a_take_with_no_limit_is_refused_at_once(world: Worl
     world.drain(world.worker())
     row = world.get(key)
     assert (row.state, row.reason) == (_S.REFUSED, "person_removed")
+
+
+@pytest.mark.parametrize(("stored", "state"), [(True, _S.LANDED), (False, _S.REFUSED)])
+def test_a_refused_guest_keeps_only_the_video_already_stored(
+    world: World, stored: bool, state: VideoSegmentState
+) -> None:
+    _removed_after_stop(world)
+    key = world.row(0, 0, world.mp4(2.0), state=_S.OPEN, upload=stored)
+
+    refuse_removed_audio(world.project(), world.sid, world.guest)
+    before = _video(world)
+    world.drain(world.worker())
+
+    assert (before["arriving_sec"], before["unfinished_sec"]) == (0.0, 2.0)
+    assert world.get(key).state is state
+    assert (_video(world)["saved_sec"] > 0) is stored
+
+
+def _video(world: World) -> SessionVideo:
+    return session_videos(
+        world.project(),
+        world.sid,
+        ended=False,
+        tombstoned=set(),
+        refused={world.guest},
+    )[world.guest]
 
 
 @pytest.mark.parametrize(

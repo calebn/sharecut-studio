@@ -1,4 +1,4 @@
-import { useId, useRef } from "react";
+import { useId, useRef, useState } from "react";
 import { Button, Dialog } from "../ui";
 import type { Answer, ConfirmQuestion } from "./ask";
 
@@ -28,6 +28,10 @@ function ConfirmView({
 }) {
   const keepRef = useRef<HTMLButtonElement>(null);
   const messageId = useId();
+  const labelId = useId();
+  const hintId = useId();
+  const [ticked, setTicked] = useState(false);
+  const { option } = question;
   return (
     <Dialog
       open
@@ -43,7 +47,7 @@ function ConfirmView({
           </Button>
           <Button
             variant={question.danger ? "danger" : "primary"}
-            onClick={() => onAnswer(true)}
+            onClick={() => onAnswer(option && ticked ? "with-option" : true)}
           >
             {question.actionLabel}
           </Button>
@@ -53,6 +57,21 @@ function ConfirmView({
       <p id={messageId} className="ui-ask-message">
         {question.message}
       </p>
+      {option ? (
+        <div className="ui-ask-option">
+          <label>
+            <input
+              type="checkbox"
+              checked={ticked}
+              aria-labelledby={labelId}
+              aria-describedby={hintId}
+              onChange={(event) => setTicked(event.currentTarget.checked)}
+            />
+            <span id={labelId}>{option.label}</span>
+          </label>
+          <p id={hintId}>{option.hint}</p>
+        </div>
+      ) : null}
     </Dialog>
   );
 }

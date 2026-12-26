@@ -90,4 +90,18 @@ export function useLastEndedSession(
   return { session, sessions, recoverySessions, now, inbox, refresh };
 }
 
-export { endedSessionsToDisplay };
+/** The ended sessions with a card; none until the room lookup has answered. */
+export function useDisplayedSessions(
+  sessions: readonly RecordSessionSummary[],
+  lookup: "checking" | "failed" | "none" | "found",
+  now: number,
+): RecordSessionSummary[] {
+  const kept = useRecordHostStore((s) => s.stoppedSessionIds);
+  return useMemo(
+    () =>
+      lookup === "none" || lookup === "found"
+        ? endedSessionsToDisplay(sessions, lookup === "found", now, kept)
+        : [],
+    [sessions, lookup, now, kept],
+  );
+}

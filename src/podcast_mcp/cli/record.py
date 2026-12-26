@@ -10,8 +10,15 @@ from pydantic import BaseModel
 
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import RecordStaleLinksError, ShareService
-from podcast_mcp.services.record import RecordControlService, RecordLandingError, RecordStateError
-from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.services.record import (
+    LandBusyError,
+    RecordControlService,
+    RecordLandingError,
+    RecordStateError,
+    RecordUploadError,
+    refuse_removed_audio,
+)
+from podcast_mcp.util.coded_error import CodedKeyError, CodedValueError
 
 record_app = typer.Typer(help="Host control of a live recording room.")
 
@@ -172,6 +179,23 @@ def record_discard_take(
 ) -> None:
     """Delete a terminal take before landing; refused while its recordings are still saving."""
     _invoke(project, lambda ctrl: ctrl.discard_take(take_index))
+
+
+@record_app.command("refuse-removed-audio")
+def record_refuse_removed_audio(
+    project: Path = typer.Option(..., "--project"),
+    session_id: str = typer.Option(..., "--session-id"),
+    participant_id: str = typer.Option(..., "--participant-id"),
+) -> None:
+    """Accept no more audio from a removed guest; what this computer already received stays, and camera video already sent can still be added. Can't be undone."""
+    try:
+        out = refuse_removed_audio(
+            ProjectWorkspace.open(project).project, session_id, participant_id
+        )
+    except (CodedValueError, CodedKeyError, LandBusyError, RecordUploadError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(json.dumps(out, indent=2))
 
 
 @record_app.command("tracks")

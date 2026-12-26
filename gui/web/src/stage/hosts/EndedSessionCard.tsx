@@ -17,6 +17,8 @@ import {
   recordedUntilLines,
   recoveryDetail,
   recoveryName,
+  removedInboxLines,
+  removedName,
   removedPersonLabel,
   roomToneAskOf,
   type ShownStatus,
@@ -43,6 +45,7 @@ import { BUSY_REASON } from "../../ui/disabledReason";
 import { RoomToneAskRow } from "../edit/RoomToneAskRow";
 import { localOnlyNoteOf } from "../frame/invite/inviteLogic";
 import { InboxCheckedLine, InboxLines } from "./InboxLines";
+import { StopAddingAudio } from "./StopAddingAudio";
 
 const DATE = new Intl.DateTimeFormat("en-GB", {
   weekday: "short",
@@ -176,6 +179,8 @@ export type EndedSessionCardProps = {
   onCopyRecoveryLink?: (participantId: string) => void;
   onRevokeRecoveryLink?: (participantId: string) => void;
   onResolveConflict?: (participantId: string, mode: LandConflictMode) => void;
+  /** Adds no more audio from a removed guest. */
+  onStopAddingAudio?: (participantId: string, name: string) => void;
 };
 
 const NO_TRACKS: readonly { id: string; label: string }[] = [];
@@ -273,6 +278,7 @@ export function EndedSessionCard({
   onCopyRecoveryLink,
   onRevokeRecoveryLink,
   onResolveConflict,
+  onStopAddingAudio,
 }: EndedSessionCardProps) {
   const [reviewOpenId, setReviewOpenId] = useState<string | null>(null);
   const [confirmReplaceId, setConfirmReplaceId] = useState<string | null>(null);
@@ -301,6 +307,10 @@ export function EndedSessionCard({
     !tunnelPending &&
     session.participants.some((p) => participantIsLocalOnly(p, tunnel, now));
   const stored = session.participants.map((p) => inboxLines(p, now));
+  const removed = (session.removed_people ?? []).map((gone) => ({
+    gone,
+    lines: removedInboxLines(gone, now),
+  }));
 
   return (
     <div className="stage-host-record-empty">
@@ -546,7 +556,7 @@ export function EndedSessionCard({
               </li>
             );
           })}
-          {(session.removed_people ?? []).map((gone) => (
+          {removed.map(({ gone, lines }) => (
             <li
               key={gone.participant_id}
               className="stage-host-note stage-host-participant"
@@ -554,14 +564,32 @@ export function EndedSessionCard({
               <div className="stage-host-participant-head">
                 <span>{removedPersonLabel(gone)}</span>
               </div>
+              <InboxLines
+                lines={lines}
+                idFor={(index) =>
+                  `${baseId}-inbox-${gone.participant_id}-${index}`
+                }
+              />
               <PersonLines
                 recorded_until={gone.recorded_until}
                 video={gone.video}
               />
+              {gone.audio && onStopAddingAudio ? (
+                <StopAddingAudio
+                  name={removedName(gone)}
+                  audio={gone.audio}
+                  busy={busy || recoveryBusyId === gone.participant_id}
+                  onStop={() =>
+                    onStopAddingAudio(gone.participant_id, removedName(gone))
+                  }
+                />
+              ) : null}
             </li>
           ))}
         </ul>
-        {stored.some((lines) => lines.length > 0) ? (
+        {[...stored, ...removed.map((row) => row.lines)].some(
+          (lines) => lines.length > 0,
+        ) ? (
           <InboxCheckedLine at={inboxCheckedAt} />
         ) : null}
         {localOnly ? (

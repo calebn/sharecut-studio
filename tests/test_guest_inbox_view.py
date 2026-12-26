@@ -68,6 +68,7 @@ DEFERRED = {
     "object_gone": None,
     "proof_rejected": None,
     "listing_damaged": None,
+    "past_removal": ("needs_attention", "past_removal"),
 }
 
 

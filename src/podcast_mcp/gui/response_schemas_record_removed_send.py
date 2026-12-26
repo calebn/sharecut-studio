@@ -1,4 +1,4 @@
-"""Wire shape of a removed guest's open send (``removed_send`` in the upload status reply)."""
+"""Wire shapes around a removed guest: their open send, and the host's refusal of their audio."""
 
 from __future__ import annotations
 
@@ -28,3 +28,11 @@ class RecordRemovedSendResponse(BaseModel):
     expires_wall_ms: int
     takes: list[RecordRemovedSendTakeResponse]
     discarded_takes: list[int]
+
+
+class RecordRefuseRemovedAudioResponse(BaseModel):
+    """Wire payload for ``POST /api/record/sessions/{session_id}/refuse-removed-audio``."""
+
+    session_id: str
+    participant_id: str
+    refused: bool

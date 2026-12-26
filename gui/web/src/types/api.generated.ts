@@ -2900,6 +2900,7 @@ export interface RecordInboxItemResponse {
     | "no_key"
     | "record_damaged"
     | "upload_refused"
+    | "past_removal"
     | "unknown_session"
     | "recovered"
     | "unverified"
@@ -3027,6 +3028,13 @@ export interface RecordRecoveryLinkResponse {
 export interface RecordRecoveryWarningResponse {
   code: string;
   message: string;
+}
+
+/** Wire payload for ``POST /api/record/sessions/{session_id}/refuse-removed-audio``. */
+export interface RecordRefuseRemovedAudioResponse {
+  session_id: string;
+  participant_id: string;
+  refused: boolean;
 }
 
 /** A finished pause: where it falls on the recording clock, and how long it lasted. */
@@ -3344,13 +3352,15 @@ export interface RecoveryLinkSummary {
   expires_at: string | null;
 }
 
-/** Someone the host removed, who is not in ``participants``. */
+/** A removed person's row as the route answers it. */
 export interface RemovedPerson {
   participant_id: string;
   display_name: string;
   display_label?: string;
   recorded_until: Array<RecordedUntil>;
   video: SessionVideo | null;
+  inbox?: Array<RecordInboxItemResponse>;
+  audio?: "can_refuse" | "refused" | null;
 }
 
 export interface RenderedCaptionsResponse {
@@ -5062,6 +5072,7 @@ export interface ApiRouteResponses {
   readonly "POST /api/record/land": RecordLandResultSummary;
   readonly "POST /api/record/sessions/{session_id}/land": SessionLandResult;
   readonly "POST /api/record/sessions/{session_id}/recovery-link": RecordRecoveryLinkResponse;
+  readonly "POST /api/record/sessions/{session_id}/refuse-removed-audio": RecordRefuseRemovedAudioResponse;
   readonly "POST /api/record/upload": RecordUploadPartResponse;
   readonly "POST /api/review/{token}/approval": GuestLiveApprovalResponse;
   readonly "POST /api/review/{token}/comments": CommentResponse;

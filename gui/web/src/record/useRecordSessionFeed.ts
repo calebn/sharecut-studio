@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { loadHostRecordFeed } from "../api";
+import { liveItems, sessionInboxItems } from "./inboxItems";
 import {
   LIVE_POLL_MS,
   RECOVERY_POLL_MS,
@@ -21,13 +22,28 @@ function nextDeletion(
   { sessions, inboxOther }: Loaded,
   now: number,
 ): number | null {
-  const later = [
-    ...sessions.flatMap((s) => s.participants.flatMap((p) => p.inbox ?? [])),
-    ...inboxOther,
-  ]
+  const later = [...sessions.flatMap(sessionInboxItems), ...inboxOther]
     .map((item) => Date.parse(item.delete_by))
     .filter((at) => at > now);
   return later.length > 0 ? Math.min(...later) : null;
+}
+
+/**
+ * Something a later pass can still move: a recording in temporary storage on an
+ * ended session, or one nothing names that is waiting. An unmatched one that
+ * needs attention shows in every episode for up to 14 days, so it never polls.
+ */
+function stillStored(
+  sessions: readonly RecordSessionSummary[],
+  inboxOther: readonly InboxItem[],
+  now: number,
+): boolean {
+  return (
+    sessions.some(
+      (s) =>
+        s.state === "ended" && liveItems(sessionInboxItems(s), now).length > 0,
+    ) || liveItems(inboxOther, now).some((item) => item.state === "waiting")
+  );
 }
 
 /** A longer delay makes ``setTimeout`` fire at once. */
@@ -77,10 +93,11 @@ export function useRecordSessionFeed(
       ({ sessions, inboxOther, inboxCheckedAt }) => {
         if (stale) return;
         owing.current = sessionsOwingAudio(sessions).length > 0;
-        live.current = sessions.some(
-          (s) => s.state === "open" || sessionOwesVideo(s),
-        );
-        setNow(Date.now());
+        const read = Date.now();
+        live.current =
+          sessions.some((s) => s.state === "open" || sessionOwesVideo(s)) ||
+          stillStored(sessions, inboxOther, read);
+        setNow(read);
         setState({
           projectPath,
           sessions,

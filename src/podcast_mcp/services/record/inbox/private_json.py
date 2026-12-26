@@ -16,10 +16,16 @@ from podcast_mcp.util.coded_error import HostSetupError
 
 FILE_MODE = 0o600
 FOLDER_MODE = 0o700
+KEYS_FILENAME = "keys.json"
 
 
 def guest_inbox_dir() -> Path:
     return settings.config_dir() / "guest-inbox"
+
+
+def inbox_keys_present() -> bool:
+    """Whether this computer has an inbox key file, asked without loading the cipher."""
+    return (guest_inbox_dir() / KEYS_FILENAME).is_file()
 
 
 def private_dir(path: Path) -> Path:

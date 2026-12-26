@@ -1330,7 +1330,8 @@ this decision do not apply there.
 
 Some limits remain, and are a default the owner can still change. At `required` an agent is refused
 (`actor_not_permitted`) `record_guests_see_notes_tool` with `enabled=true`, `cancel_export_tool`,
-`record_discard_take_tool`, `update_listen_link_tool`, and `publish_review_version_tool` unless
+`record_discard_take_tool`, `record_refuse_removed_audio_tool`, `update_listen_link_tool`, and
+`publish_review_version_tool` unless
 `set_active=false` and existing links that follow the latest version would not play the new one,
 which takes an active version, or an episode with no versions yet; at `off` those run. It may turn
 guest notes off. A marker's `body` is free text, and guests see an agent's own wording while

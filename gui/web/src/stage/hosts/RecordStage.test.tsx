@@ -25,6 +25,7 @@ import {
   loadHostRecordSessions,
   loadHostRecordState,
   mintRecordRecoveryLink,
+  postHostRecordCommand,
   revokeRecordRecoveryLink,
   setRecordSessionNameCommand,
 } from "../../api";
@@ -52,6 +53,7 @@ import {
   storageLowCopy,
 } from "../../record/types";
 import { type HostRoomCapture, useHostRoom } from "../../record/useHostRoom";
+import { shareProjectKey } from "../../shareMode";
 import { useDawStore } from "../../state/dawStore";
 import { expectNoA11yViolations } from "../../test/a11y";
 import { first } from "../../test/at";
@@ -68,7 +70,9 @@ import { BUSY_REASON } from "../../ui/disabledReason";
 import { takeAutoRoom, writeOpenIntent } from "../../utils/openIntent";
 import { toastCopy } from "../../utils/toastCatalog";
 import { FrameAlerts } from "../frame/FrameAlerts";
+import { storedItem } from "./inboxStoryData";
 import { RecordStage } from "./RecordStage";
+import { confirmRemovePerson } from "./recordStageConfirms";
 import { Flow, type ShareFlow } from "./shareFlowContext";
 
 const { exec, roomTone } = vi.hoisted(() => ({
@@ -121,6 +125,7 @@ vi.mock("../../record/hostWire", () => ({
 }));
 
 const postTransport = vi.fn();
+const refuse = vi.fn();
 
 vi.mock("../../record/hostTransport", () => ({
   submitHostRecordTransport: (...args: unknown[]) => postTransport(...args),
@@ -152,6 +157,8 @@ vi.mock("../../api", () => ({
   revokeRecordRecoveryLink: vi.fn(async () => undefined),
   landHostRecordSession: vi.fn(async () => ({ clips: [], conflicts: [] })),
   revokeHostRoom: vi.fn(async () => undefined),
+  postHostRecordCommand: vi.fn(),
+  refuseRemovedAudio: (...args: unknown[]) => refuse(...args),
   hostRecordUploadTransport: () => ({
     status: () => uploadStatus(),
     put: async () => ({
@@ -590,7 +597,7 @@ describe("Record stage", () => {
     const asked = useAskStore.getState().pending;
     expect(asked?.question.title).toBe("Remove Ava from the room?");
     expect(asked?.question.message).toContain(
-      "recorded before this can still reach the project",
+      "What they recorded before this can still reach the project",
     );
     answerQuestion(asked?.id as number, false);
     await waitFor(() => expect(useAskStore.getState().pending).toBeNull());
@@ -612,6 +619,60 @@ describe("Record stage", () => {
         participant_id: avaGuest().participant_id,
       }),
     );
+  });
+
+  it.each([
+    ["succeeds", "ShareCut won't accept any more audio from Ava."],
+    [
+      "fails",
+      "Removed Ava, but couldn't confirm that their recordings were stopped.",
+    ],
+    ["is not removed", "Couldn't confirm that Ava was removed"],
+  ])(
+    "with the checkbox ticked, refuses after the removal and says when it %s",
+    async (outcome, said) => {
+      setRoom({ participants: [hostPerson(), avaGuest()] });
+      mount();
+      await waitFor(() => expect(record()).toBeEnabled());
+      const order: string[] = [];
+      vi.mocked(postHostRecordCommand).mockImplementation(async () => {
+        order.push("remove");
+        if (outcome === "is not removed") throw new Error("offline");
+        const room = useRecordHostStore.getState().snapshot;
+        if (!room) throw new Error("no room");
+        return room;
+      });
+      refuse.mockReset();
+      refuse.mockImplementation(async () => {
+        order.push("refuse");
+        if (outcome === "fails") throw new Error("busy");
+      });
+      act(() => confirmRemovePerson("p_a", "Ava"));
+      const asked = useAskStore.getState().pending;
+      expect(asked?.question.option?.label).toBe(
+        "Also stop adding recordings they already made",
+      );
+      await act(async () => answerQuestion(asked?.id as number, "with-option"));
+      await waitFor(() =>
+        expect(useDawStore.getState().statusAnnouncement).toContain(said),
+      );
+      expect(order).toEqual(
+        outcome === "is not removed" ? ["remove"] : ["remove", "refuse"],
+      );
+      expect(send).not.toHaveBeenCalledWith(
+        "RemoveParticipant",
+        expect.anything(),
+      );
+    },
+  );
+
+  it("offers no checkbox on a share page, where refusing audio is not allowed", () => {
+    useDawStore.setState({ projectPath: shareProjectKey("tok") });
+    act(() => confirmRemovePerson("p_a", "Ava"));
+    const asked = useAskStore.getState().pending;
+    expect(asked?.question.option).toBeUndefined();
+    expect(asked?.question.message).not.toContain("unless you stop");
+    answerQuestion(asked?.id as number, false);
   });
 
   it.each([
@@ -2085,6 +2146,51 @@ describe("Record stage", () => {
       expect(
         screen.queryByRole("region", { name: /^Session 2/ }),
       ).not.toBeInTheDocument();
+    });
+
+    it("keeps the card that says a removed guest was stopped, under a new room", async () => {
+      const older = (audio: "can_refuse" | "refused") => ({
+        ...ended,
+        session_id: "stopped",
+        removed_people: [
+          {
+            participant_id: "p_noor",
+            display_name: "Noor",
+            recorded_until: [],
+            video: null,
+            audio,
+            inbox:
+              audio === "refused"
+                ? []
+                : [storedItem({ envelope_id: "d", session_id: "stopped" })],
+          },
+        ],
+      });
+      vi.mocked(loadHostRecordSessions).mockResolvedValue([
+        older("can_refuse"),
+        { ...ended, session_id: "newer", number: 2, planned_number: 2 },
+      ]);
+      refuse.mockImplementation(async () => {
+        vi.mocked(loadHostRecordSessions).mockResolvedValue([
+          older("refused"),
+          { ...ended, session_id: "newer", number: 2, planned_number: 2 },
+        ]);
+      });
+      setRoom();
+      mount();
+      await userEvent.click(
+        await screen.findByRole("button", {
+          name: "Stop adding recordings from Noor",
+        }),
+      );
+      await userEvent.click(
+        screen.getByRole("button", { name: "Stop adding" }),
+      );
+      const said = await screen.findByText(
+        "ShareCut won't accept any more audio from Noor.",
+      );
+      expect(said).toBeVisible();
+      await waitFor(() => expect(said).toHaveFocus());
     });
 
     it("mints and copies a recovery link with instructions, then revokes it", async () => {

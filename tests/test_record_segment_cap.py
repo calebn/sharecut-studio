@@ -120,7 +120,7 @@ def test_a_row_stored_past_the_cap_owes_no_more_than_the_cap(rig: Rig) -> None:
 def test_placing_items_never_walks_the_owed_count() -> None:
     facts = InboxFacts(
         settled=frozenset(),
-        removed=frozenset(),
+        removed={},
         tombstoned=frozenset(),
         owed={"p": {0: 10**15, 1: 10**15}},
         arrived={"p": frozenset({(1, 0)})},

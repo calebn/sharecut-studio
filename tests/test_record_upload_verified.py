@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import random
 import stat
 import subprocess
 import sys
@@ -11,6 +12,7 @@ import pytest
 
 from podcast_mcp.models import EpisodeProject, save_project
 from podcast_mcp.services.record import upload_lock, upload_verified
+from podcast_mcp.services.record.state import RemovedCut
 from podcast_mcp.services.record.upload import (
     ROOM_TONE_TAKE_INDEX,
     RecordUploadError,
@@ -19,6 +21,7 @@ from podcast_mcp.services.record.upload import (
 )
 from podcast_mcp.services.record.upload_verified import (
     AlreadyStored,
+    PastRemoval,
     StoreConflict,
     Stored,
     TakeDiscarded,
@@ -324,3 +327,101 @@ def test_publish_renames_the_staged_file_with_a_new_file_mode(tmp_path: Path) ->
     assert dest.stat().st_ino == inode
     assert stat.S_IMODE(dest.stat().st_mode) == stat.S_IMODE(plain.stat().st_mode)
     assert list(dest.parent.iterdir()) == [dest]
+
+
+PCM_BYTES = sum(len(part) for part in PARTS)
+FILE_MS = PCM_BYTES // 96
+"""``PARTS`` are 50 000 bytes, so the file ends inside millisecond ``FILE_MS``."""
+
+
+@pytest.mark.parametrize(
+    ("end_ms", "total_ms", "past"),
+    [
+        (FILE_MS, FILE_MS + 1, False),
+        (FILE_MS - 1, FILE_MS + 1, True),
+        (FILE_MS, FILE_MS, True),
+    ],
+    ids=["fits", "ends_after_the_cut", "more_than_agreed"],
+)
+def test_a_file_past_the_removal_writes_nothing(
+    uploader, tmp_path: Path, end_ms: int, total_ms: int, past: bool
+) -> None:
+    put_part(uploader, 0, PARTS[0])
+    held = list(uploader._root.rglob("*.part"))
+    staged = staged_file(tmp_path)
+
+    outcome = store_verified_file(
+        uploader, spec_for(cut=RemovedCut(end_ms, total_ms, False)), staged
+    )
+
+    assert outcome == (PastRemoval() if past else Stored())
+    assert uploader.acked_wav(*KEY).exists() is not past
+    assert list(uploader._root.rglob("*.part")) == (held if past else [])
+    assert staged.exists() is past
+
+
+def test_a_direct_segment_stored_meanwhile_counts(uploader, tmp_path: Path) -> None:
+    cut = RemovedCut(FILE_MS, FILE_MS + 1, False)
+    assert not uploader._store.file_past_removal(KEY, PCM_BYTES, None, cut)
+    put_part(uploader, 0, OTHER)
+    later = ("room1", 0, "p_aa", 1)
+
+    assert (
+        store_verified_file(uploader, spec_for(key=later, cut=cut), staged_file(tmp_path))
+        == PastRemoval()
+    )
+
+
+def test_without_an_offset_the_file_sits_at_the_stored_one(uploader) -> None:
+    cut = RemovedCut(FILE_MS + 10, 10 * FILE_MS, False)
+    put_part(uploader, 0, PARTS[0], join_offset_ms=11)
+
+    assert uploader._store.file_past_removal(KEY, PCM_BYTES, None, cut)
+    assert not uploader._store.file_past_removal(KEY, PCM_BYTES, 0, cut)
+
+
+def _direct_refuses(uploader: RecordUploadService, key, lengths, offset: int, cut) -> bool:
+    """Whether the direct route's bound stops the same file sent part by part."""
+    session_id, take_index, participant_id, segment_index = key
+    for seq, length in enumerate(lengths):
+        try:
+            uploader._store.refuse_past_removal(key, seq, length, offset, cut)
+        except RecordUploadError:
+            return True
+        uploader._store.put_part(
+            session_id=session_id,
+            take_index=take_index,
+            participant_id=participant_id,
+            segment_index=segment_index,
+            part_seq=seq,
+            digest="ab" * 32,
+            byte_length=length,
+        )
+    return False
+
+
+def test_the_whole_file_bound_agrees_with_the_direct_one(uploader) -> None:
+    rnd = random.Random(5268)
+    outcomes = set()
+    for case in range(300):
+        key = (f"room{case}", 0, "p_aa", rnd.randrange(3))
+        for other in {0, 1, 2} - {key[3]}:
+            if rnd.random() < 0.5:
+                uploader._store.put_part(
+                    session_id=key[0],
+                    take_index=0,
+                    participant_id="p_aa",
+                    segment_index=other,
+                    part_seq=0,
+                    digest="cd" * 32,
+                    byte_length=rnd.randrange(1, 2_000),
+                )
+        lengths = [rnd.randrange(1, 1_000) for _ in range(rnd.randrange(1, 4))]
+        offset = rnd.randrange(30)
+        cut = RemovedCut(rnd.randrange(60), rnd.randrange(60), False)
+
+        whole = uploader._store.file_past_removal(key, sum(lengths), offset, cut)
+
+        assert whole == _direct_refuses(uploader, key, lengths, offset, cut), (key, offset, cut)
+        outcomes.add(whole)
+    assert outcomes == {True, False}

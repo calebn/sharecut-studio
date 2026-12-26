@@ -34,6 +34,7 @@ from podcast_mcp.services.record import (
 )
 from podcast_mcp.services.record.commands import RecordCommand
 from podcast_mcp.services.record.preflight import UPLOAD_GRACE_MS
+from podcast_mcp.services.record.removed_refusal import refuse_removed_audio
 from podcast_mcp.services.record.service import RecordSessionService, next_record_client_seq
 from podcast_mcp.services.record.state import (
     REMOVED_SEND_MS,
@@ -46,6 +47,7 @@ from podcast_mcp.services.remote_mcp.limits import reset_host_limiters_for_tests
 from podcast_mcp.util.wav import pcm_wav_header
 
 _BYTES_PER_MS = 96
+_CODE = "X-Sharecut-Error-Code"
 _REFUSED = "Your recording access is no longer valid. Ask the host to reconnect you."
 
 
@@ -310,6 +312,22 @@ def test_an_empty_final_completes_a_held_segment(send: _Send) -> None:
     res = send.post(b"", final=True, file_sha=sha256_hex(pcm_wav_header(len(data)) + data))
     assert res.status_code == 200, res.text
     assert res.json()["file_ack"] is True
+
+
+def test_a_refused_persons_next_part_is_refused_and_end_room_is_not_told_to_wait(
+    send: _Send,
+) -> None:
+    removed_at = _cut_at(send, 2_000)
+    _host_cmd(send.svc, "Stop", now=removed_at + 50)
+    first = send.post(_pcm(100), parts=2)
+    assert first.status_code == 200, first.text
+    assert unsaved_takes(send.ws.project).stalled == 0
+
+    refuse_removed_audio(send.ws.project, send.sid, send.pid)
+
+    reply = send.post(_pcm(100, 1), seq=1, final=True)
+    assert reply.status_code == 403, reply.text
+    assert unsaved_takes(send.ws.project).stalled == 1
 
 
 def test_room_tone_is_refused(send: _Send) -> None:
@@ -587,6 +605,34 @@ def test_the_send_ends_with_the_room_or_the_link(send: _Send, how: str) -> None:
     assert res.status_code in (403, 404), res.text
     assert send.status().status_code in (403, 404)
     assert send.stored() == []
+
+
+def test_a_refused_guest_is_told_so_only_with_their_own_lease(send: _Send) -> None:
+    _cut_at(send, 3_000)
+    _host_cmd(send.svc, "Stop", now=_now())
+    refuse_removed_audio(load_project(send.ws.path), send.sid, send.pid)
+
+    for res in (send.status(), send.post(_pcm(100), final=True)):
+        assert res.status_code == 403, res.text
+        assert res.headers[_CODE] == "record_removed_refused"
+        assert set(res.json()) == {"detail"}
+    assert send.stored() == []
+    for headers in (
+        send.headers(lease="nope"),
+        send.headers(lease=send.other_lease),
+        send.headers(pid=send.other_pid),
+        {"X-Record-Participant": send.pid},
+    ):
+        res = send.status(headers)
+        assert res.status_code == 403, res.text
+        assert res.headers[_CODE] == "invalid_lease"
+    present = send.status(send.headers(send.other_pid, send.other_lease))
+    assert present.status_code == 200
+
+    ShareService(send.ws).revoke_room(send.sid)
+    gone = send.status()
+    assert gone.status_code in (403, 404)
+    assert gone.headers[_CODE] != "record_removed_refused"
 
 
 def _refused_command(send: _Send, ctype: str, payload: dict[str, Any]) -> None:

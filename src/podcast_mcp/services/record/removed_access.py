@@ -14,7 +14,26 @@ from podcast_mcp.services.record.state import (
     removed_send_limits,
 )
 from podcast_mcp.services.record.upload import RecordUploadService
+from podcast_mcp.services.record.upload_verified import refused_people
 from podcast_mcp.util.workspace_admission import operation
+
+
+def removed_and_refused(
+    room: RecordSessionService, participant_id: str, lease: str, *, share_id: str
+) -> bool:
+    """Whether this lease is a removed guest's whom the host accepts no more recordings from.
+
+    It opens nothing: it only lets the upload routes say so to that guest.
+    """
+    with operation(room._workspace):
+        if not room._participants.matches(
+            participant_id, lease, share_id=share_id, session_id=room.session_id
+        ):
+            return False
+        if not room.participant_removed(participant_id):
+            return False
+    uploader = RecordUploadService(room.project)
+    return participant_id in refused_people(uploader, room.session_id)
 
 
 def removed_send(
@@ -32,7 +51,10 @@ def removed_send(
     limits = removed_send_limits(snap, participant_id, now_wall_ms=time.time_ns() // 1_000_000)
     if not limits:
         return None
-    discarded = RecordUploadService(room.project).tombstoned_takes(room.session_id)
+    uploader = RecordUploadService(room.project)
+    if participant_id in refused_people(uploader, room.session_id):
+        return None
+    discarded = uploader.tombstoned_takes(room.session_id)
     takes = {index: limit for index, limit in limits.items() if index not in discarded}
     person = find_participant(snap, participant_id)
     if not takes or person is None or person.removed_wall_ms is None:

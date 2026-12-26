@@ -1,0 +1,41 @@
+/* AskDialog: the app's confirm prompt (feedback/AskDialogView). */
+.command-palette-panel.ui-ask {
+  width: min(28rem, calc(100vw - 2rem));
+}
+
+.ui-ask-message {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.ui-ask-option {
+  margin-block-start: var(--space-3);
+  line-height: 1.5;
+}
+
+.ui-ask-option > label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-block-size: var(--touch-min);
+}
+
+.ui-ask-option > p {
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+
+.ui-ask-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-3);
+}
+
+.ui-ask-actions > .ui-control {
+  min-block-size: var(--touch-min);
+}
+
+html[data-shell="phone"] .ui-ask-actions > .ui-control {
+  flex: 1 1 0;
+}

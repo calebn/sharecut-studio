@@ -15,9 +15,11 @@ from tests.guest_inbox_host import (
     write_session,
 )
 
+from podcast_mcp.engines.guest_inbox_pickup import Removal
 from podcast_mcp.engines.guest_inbox_wire import ROOM_TONE_TAKE_INDEX, CapabilityId
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.record.inbox.facts import FactsUnreadable, load_facts, session_state
+from podcast_mcp.services.record.state import REMOVED_SEND_MS
 from podcast_mcp.services.record.upload import RecordUploadService
 
 
@@ -41,7 +43,7 @@ def test_an_ended_session_gives_consent_for_its_takes(project: EpisodeProject) -
     got = facts(project)
     assert got.known_sessions == {SESSION}
     assert got.consented == {(SESSION, 0, GUEST)}
-    assert got.stored == {} and got.removed_participants == frozenset()
+    assert got.stored == {} and got.removal is None
 
 
 @pytest.mark.parametrize("missing", ["session", "person", "take"])
@@ -66,9 +68,58 @@ def test_room_tone_needs_a_consented_take_that_still_exists(project: EpisodeProj
     assert after.tombstoned_takes == {(SESSION, 0)}
 
 
-def test_a_removed_person_is_reported(project: EpisodeProject) -> None:
+REMOVED_AT = 40_000
+"""Thirty seconds into take 0 of ``take()``, which starts at 10 000."""
+
+
+def _agreed_until_removed(index: int = 0, **extra: object) -> dict:
+    """A take whose roster the removal stripped, keeping the guest's consent window."""
+    window = {"start_wall_ms": 10_000 + index * 100_000, "end_wall_ms": REMOVED_AT}
+    return {**take(index, consented=()), "consent_windows": {GUEST: [window]}, **extra}
+
+
+def test_a_removed_persons_grant_comes_from_the_saved_summary(project: EpisodeProject) -> None:
+    write_session(
+        project,
+        participants=[participant(removed=True, removed_wall_ms=REMOVED_AT)],
+        takes=[_agreed_until_removed()],
+    )
+    got = facts(project)
+    assert got.removal == Removal(REMOVED_AT, REMOVED_AT + REMOVED_SEND_MS, (30_000, 30_500))
+    assert got.consented == {(SESSION, 0, GUEST)}
+    assert (SESSION, ROOM_TONE_TAKE_INDEX, GUEST) in facts(project, ROOM_TONE_TAKE_INDEX).consented
+
+
+def test_a_pause_at_the_removal_widens_the_cut(project: EpisodeProject) -> None:
+    pauses = [{"seq": 1, "pause_wall_ms": 20_000}]
+    write_session(
+        project,
+        participants=[participant(removed=True, removed_wall_ms=REMOVED_AT)],
+        takes=[_agreed_until_removed(stopped_wall_ms=None, pauses=pauses)],
+    )
+    assert facts(project).removal == Removal(
+        REMOVED_AT, REMOVED_AT + REMOVED_SEND_MS, (10_500, 10_500)
+    )
+
+
+@pytest.mark.parametrize("who", ["producer", "declined"])
+def test_a_removed_person_with_nothing_to_send_has_no_grant(
+    project: EpisodeProject, who: str
+) -> None:
+    extra = {"role": "producer"} if who == "producer" else {}
+    write_session(
+        project,
+        participants=[participant(removed=True, removed_wall_ms=REMOVED_AT, **extra)],
+        takes=[_agreed_until_removed() if who == "producer" else take(0, consented=())],
+    )
+    got = facts(project)
+    assert got.removal == Removal(REMOVED_AT, REMOVED_AT + REMOVED_SEND_MS, None)
+    assert got.consented == frozenset()
+
+
+def test_a_removal_without_a_time_says_so(project: EpisodeProject) -> None:
     write_session(project, participants=[participant(removed=True)])
-    assert facts(project).removed_participants == {GUEST}
+    assert facts(project).removal == Removal(None, None, None)
 
 
 def test_unreadable_summaries_raise(project: EpisodeProject) -> None:

@@ -85,7 +85,14 @@ export function recordedUntilLines(
 export function removedPersonLabel(
   person: NonNullable<RecordSessionSummary["removed_people"]>[number],
 ): string {
-  return `${participantName(person).trim() || "Guest"} (removed)`;
+  return `${removedName(person)} (removed)`;
+}
+
+/** The name a sentence about a removed person uses. */
+export function removedName(
+  person: NonNullable<RecordSessionSummary["removed_people"]>[number],
+): string {
+  return participantName(person).trim() || "Guest";
 }
 
 /** An ended session with camera video that can still come in, a removed person's included. */

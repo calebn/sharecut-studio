@@ -140,6 +140,7 @@ export function GuestRoomApp({
   if (boot.failure !== null) {
     return (
       <GuestBootFailureCover
+        token={token}
         failure={boot.failure}
         onRetry={onRetry}
         onlineMissed={onlineMissed}
@@ -453,6 +454,7 @@ function GuestRoomSession({
   });
   const removedPhase = room.removedSend.phase;
   const removedVideoLeft =
+    removedPhase.kind === "closed" ||
     removedPhase.kind === "unsent" ||
     (removedPhase.kind === "saved" && removedPhase.videoCutShort);
   const loadCoverCopies = useCoverVideoCopies(
@@ -608,9 +610,16 @@ function GuestRoomSession({
         }
       : null;
 
+  const recordingSaved =
+    outcome?.kind === "saved" &&
+    !snapshot?.takes?.some((take) => take.discarded) &&
+    room.captureSettled &&
+    room.local.kind === "read" &&
+    coversLocalTakes(upload, room.local) &&
+    videoAllowsClose(video.summary);
   const baseCover = guestCoverProps(
     { ...room, upload },
-    { onRetry, phase, outcome },
+    { onRetry, phase, outcome, recordingSaved },
   );
   const audioSaved =
     outcome?.kind === "saved" && room.captureSettled && !room.inviteClosed;
