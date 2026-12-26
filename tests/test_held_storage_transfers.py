@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import sys
 import threading
 from collections.abc import Iterator, Mapping
 from pathlib import Path
@@ -24,7 +25,7 @@ from podcast_mcp.services.collaboration.guest_scope import guest_applied_row, hi
 from podcast_mcp.services.document.pending_mapper import map_pending_edits_to_timeline
 from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.services.jobs import manager as jobs_manager
-from podcast_mcp.services.jobs import shared_job_manager, storage_jobs
+from podcast_mcp.services.jobs import restore_job, shared_job_manager, storage_jobs
 from podcast_mcp.services.jobs.job import Job
 from podcast_mcp.services.media import storage_restore, storage_sync
 from podcast_mcp.services.media.storage_modes import set_mode
@@ -302,6 +303,27 @@ async def test_a_changed_bucket_keeps_the_item(
     assert job.error is not None
     assert "Reject it and ask again" in job.error
     assert "studio" not in job.error
+    assert _pending(project) == [item]
+    assert (store.uploads, store.downloads) == (uploads, [])
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows ignores the mode bits")
+@pytest.mark.parametrize("tool", ["storage_sync_tool", "storage_restore_tool"])
+async def test_an_unprivate_key_file_keeps_the_item_and_says_it_could_not_run(
+    project: Path, store: GatedStore, jobs: jobs_manager.JobManager, tool: str
+) -> None:
+    if tool == "storage_restore_tool":
+        _sync_then_remove(project)
+    uploads = store.uploads
+    item = await _hold(project, tool)
+    secrets = ByoProfileStore().secrets_path
+    secrets.chmod(0o644)
+
+    job = _run(project, jobs, item)
+
+    assert (job.status, job.error_code) == ("error", "storage_secrets_not_private")
+    failed = storage_jobs.COPY_FAILED if tool == "storage_sync_tool" else restore_job.FETCH_FAILED
+    assert job.error == failed
     assert _pending(project) == [item]
     assert (store.uploads, store.downloads) == (uploads, [])
 

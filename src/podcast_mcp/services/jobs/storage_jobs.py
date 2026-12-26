@@ -102,11 +102,12 @@ _SAID_TO_THE_HOST = frozenset(
 def settle_held_transfer(job: Job, failed: str) -> None:
     """Settle an approved copy or get-back against the same profile and bucket.
 
-    A refusal that names no file, bucket or profile keeps its words; any other says ``failed``.
+    A refusal for another bucket, an open recording room or a busy project keeps its words. Any
+    other coded refusal says ``failed``, since its words can name a file, bucket or profile.
     """
     try:
         settle_approval(job, HeldTransfer.check_target)
-    except CodedValueError as exc:
+    except CodedError as exc:
         if exc.code in _SAID_TO_THE_HOST:
             raise
         raise CodedValueError(failed, code=exc.code) from None
