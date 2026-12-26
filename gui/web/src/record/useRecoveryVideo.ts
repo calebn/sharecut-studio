@@ -14,6 +14,7 @@ export function useRecoveryVideo(sessionId: string, participantId: string) {
   const read = useCoverVideoCopies(
     { sessionId, participantId },
     VIDEO_SEND_UNKNOWN,
+    null,
   );
   const [video, setVideo] = useState<RecoveryVideo>("checking");
   const load = useCallback(
