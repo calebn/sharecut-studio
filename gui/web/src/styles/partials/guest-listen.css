@@ -77,6 +77,6 @@
 
 .sys-listen-dock .sys-listen-dock-comment[aria-disabled="true"] {
   background: transparent;
-  opacity: 0.4;
+  opacity: var(--gate-opacity, 0.4);
   cursor: default;
 }

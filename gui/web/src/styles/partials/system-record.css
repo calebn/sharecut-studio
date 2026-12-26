@@ -27,7 +27,7 @@
 
 .sys-record-btn:disabled,
 .sys-record-btn[aria-disabled="true"] {
-  opacity: 0.5;
+  opacity: var(--gate-opacity, 0.5);
   cursor: not-allowed;
 }
 
@@ -252,7 +252,7 @@
 
 .sys-dock-btn:disabled,
 .sys-dock-btn[aria-disabled="true"] {
-  opacity: 0.5;
+  opacity: var(--gate-opacity, 0.5);
   cursor: not-allowed;
 }
 
