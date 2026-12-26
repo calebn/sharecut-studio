@@ -56,7 +56,9 @@ export function DeclinedScrim({
     const panel = panelRef.current;
     if (!panel) return;
     (
-      panel.querySelector<HTMLElement>("button:not(:disabled)") ?? panel
+      panel.querySelector<HTMLElement>(
+        "button:not(:disabled, [aria-disabled='true'])",
+      ) ?? panel
     ).focus();
   }, []);
   return (

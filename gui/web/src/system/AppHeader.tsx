@@ -557,7 +557,9 @@ export function AppHeader({
     const target =
       root.querySelector<HTMLElement>(".sys-header-project") ??
       Array.from(
-        root.querySelectorAll<HTMLElement>("button:not(:disabled), a[href]"),
+        root.querySelectorAll<HTMLElement>(
+          "button:not(:disabled, [aria-disabled='true']), a[href]",
+        ),
       ).find((node) => !node.closest(".sys-save"));
     target?.focus({ preventScroll: true });
   };

@@ -14,6 +14,7 @@ import {
   unavailableReason,
   useDisabledReasonNote,
 } from "../../ui/disabledReason";
+import { isOff } from "../../ui/focusTarget";
 import { InlineError } from "../../ui/InlineError";
 import { tip } from "../../ui/tip";
 import { findCountText, replacementOk } from "./findMatches";
@@ -178,7 +179,7 @@ export const FindBar = forwardRef<FindBarHandle, FindBarProps>(function FindBar(
       !active ||
       active === document.body ||
       !active.isConnected ||
-      (active instanceof HTMLButtonElement && active.disabled);
+      (active instanceof HTMLButtonElement && isOff(active));
     if (!lost && !root.current?.contains(active)) return;
     if (settled.bulk && returnFocusRef.current) {
       returnFocusRef.current();

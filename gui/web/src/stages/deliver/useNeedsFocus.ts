@@ -1,6 +1,5 @@
 import { type RefObject, useLayoutEffect, useRef } from "react";
-
-const isOff = (el: Element) => el instanceof HTMLButtonElement && el.disabled;
+import { isOff } from "../../ui/focusTarget";
 
 export function useNeedsFocus(
   root: RefObject<HTMLElement | null>,
@@ -26,7 +25,9 @@ export function useNeedsFocus(
           ),
         )
         .find((candidate) => candidate !== undefined) ??
-      scope.querySelector<HTMLElement>(".fd-actions button:not(:disabled)");
+      scope.querySelector<HTMLElement>(
+        ".fd-actions button:not(:disabled, [aria-disabled='true'])",
+      );
     target?.focus({ preventScroll: true });
   });
   return (el) => {

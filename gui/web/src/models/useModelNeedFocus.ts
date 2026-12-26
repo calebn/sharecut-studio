@@ -23,7 +23,7 @@ export function useModelNeedFocus(asking: boolean): RefCallback<HTMLElement> {
     };
     const handOff = () => {
       const first = panel.querySelector<HTMLButtonElement>(
-        'button:not([aria-label="Manage models"]):not(:disabled)',
+        'button:not([aria-label="Manage models"]):not(:disabled, [aria-disabled="true"])',
       );
       if (!first?.isConnected) return false;
       handedOff.current = true;

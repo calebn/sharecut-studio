@@ -1,9 +1,17 @@
+/** Turned off, natively or as a gate. A gate takes focus but does nothing. */
+export const isOff = (el: Element) =>
+  el.matches(":disabled, [aria-disabled='true']");
+
+/** The first control that can act, else the first: where focus starts. */
+export const firstOn = <T extends Element>(controls: readonly T[]) =>
+  controls.find((el) => !isOff(el)) ?? controls[0];
+
 export function isValidFocusTarget(
   target: HTMLElement | null,
 ): target is HTMLElement {
   if (
     !target?.isConnected ||
-    target.matches(":disabled, [aria-disabled='true']") ||
+    isOff(target) ||
     target.closest("[inert], [hidden]")
   )
     return false;

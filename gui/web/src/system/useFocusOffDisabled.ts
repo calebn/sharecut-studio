@@ -1,4 +1,5 @@
 import { type RefObject, useEffect } from "react";
+import { isOff } from "../ui/focusTarget";
 
 /**
  * A control that has focus and then turns disabled would leave the keyboard
@@ -15,8 +16,12 @@ export function useFocusOffDisabled(
     if (!disabled || !root || !(active instanceof HTMLButtonElement)) {
       return;
     }
-    if (root.contains(active) && active.disabled) {
-      root.querySelector<HTMLElement>("button:not(:disabled)")?.focus();
+    if (root.contains(active) && isOff(active)) {
+      root
+        .querySelector<HTMLElement>(
+          "button:not(:disabled, [aria-disabled='true'])",
+        )
+        ?.focus();
     }
   }, [container, disabled]);
 }

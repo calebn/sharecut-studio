@@ -8,6 +8,7 @@ import {
 } from "react";
 import { useLongPress } from "../hooks/useLongPress";
 import { Button, Menu, MenuItem } from "../ui";
+import { isOff } from "../ui/focusTarget";
 import { OverviewStrip } from "./OverviewStrip";
 import { StatusPill } from "./StatusPill";
 import { SystemIcon } from "./SystemIcon";
@@ -317,7 +318,7 @@ export function ProjectCardList({
       ?.querySelector<HTMLButtonElement>("[data-project-remove]");
     const ownsFocus = document.activeElement === refused.fallback;
     refused.guard.abort();
-    if (ownsFocus && remove && !remove.disabled) remove.focus();
+    if (ownsFocus && remove && !isOff(remove)) remove.focus();
   }, [projects, refused]);
 
   const found = projects.findIndex((project) => project.id === activeId);

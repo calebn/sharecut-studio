@@ -169,7 +169,9 @@ function useFocusFallback(): Pick<
     const { surface } = held.current;
     held.current = null;
     surface
-      ?.querySelector<HTMLElement>("button:not(:disabled)")
+      ?.querySelector<HTMLElement>(
+        "button:not(:disabled, [aria-disabled='true'])",
+      )
       ?.focus({ preventScroll: true });
   });
   return {

@@ -20,6 +20,7 @@ import type { SystemIconName } from "../system/icons";
 import { SystemIcon } from "../system/SystemIcon";
 import { Button, Dialog, InlineError, tip } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
+import { isOff } from "../ui/focusTarget";
 
 export type { HelpStep };
 
@@ -195,7 +196,7 @@ export function HelpDialogView({
     } else if (step === "reports") {
       target =
         reportsListRef.current?.querySelector<HTMLElement>(
-          "button:not([disabled]), a[href]",
+          "button:not([disabled], [aria-disabled='true']), a[href]",
         ) ??
         reportsEmptyActionRef.current ??
         backButtonRef.current;
@@ -203,7 +204,7 @@ export function HelpDialogView({
       target =
         prev.step === "reports" ? reportsRowRef.current : reportRowRef.current;
     }
-    if (target && !(target instanceof HTMLButtonElement && target.disabled)) {
+    if (target && !isOff(target)) {
       target.focus();
     }
   }, [open, step]);
@@ -227,7 +228,7 @@ export function HelpDialogView({
     }
     const nextItem = items[Math.min(deletedIndex, items.length - 1)];
     const focusable = nextItem?.querySelector<HTMLElement>(
-      "button:not([disabled]), a[href]",
+      "button:not([disabled], [aria-disabled='true']), a[href]",
     );
     (focusable ?? backButtonRef.current)?.focus();
   }, [open, step, entryCount]);
@@ -245,11 +246,9 @@ export function HelpDialogView({
             : stepRef.current === "reports"
               ? (reportsEmptyActionRef.current ?? backButtonRef.current)
               : firstRowRef.current;
-        // A busy Export button is disabled and cannot take focus; null lets
+        // A busy Export button is gated and starts no focus; null lets
         // the Dialog fall back to Close instead of leaving focus on body.
-        return target instanceof HTMLButtonElement && target.disabled
-          ? null
-          : target;
+        return target && isOff(target) ? null : target;
       },
     }),
     [],
