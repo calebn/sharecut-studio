@@ -280,6 +280,16 @@
   border-block-end: 0;
 }
 
+/* A status line with nothing to say stays for screen readers but takes no room. */
+.stage-host-record-notices > p:empty {
+  margin: 0;
+}
+
+/* A short screen keeps the storage line and gives its height to the room's tiles. */
+html[data-frame-short] .stage-host-record-notices:not(:empty) {
+  padding-block: var(--space-1);
+}
+
 .stage-host-record-notices > .stage-host-note {
   display: flex;
   flex-wrap: wrap;
