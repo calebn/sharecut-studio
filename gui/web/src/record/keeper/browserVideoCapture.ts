@@ -114,6 +114,7 @@ export type BrowserVideoCaptureFactories = {
     options: {
       readonly mimeType: string;
       readonly videoBitsPerSecond?: number;
+      readonly videoKeyFrameIntervalDuration?: number;
     },
   ) => MediaRecorderLike;
   readonly createTrackProcessor?: (
@@ -161,13 +162,15 @@ function defaultIsMediaRecorderSupported(mime: string): boolean {
 
 function defaultCreateMediaRecorder(
   stream: MediaStreamLike,
-  options: { readonly mimeType: string; readonly videoBitsPerSecond?: number },
+  options: Parameters<
+    NonNullable<BrowserVideoCaptureFactories["createMediaRecorder"]>
+  >[1],
 ): MediaRecorderLike {
   const Ctor = (
     globalThis as unknown as {
       MediaRecorder?: new (
         s: MediaStreamLike,
-        opts: { mimeType: string; videoBitsPerSecond?: number },
+        opts: typeof options,
       ) => MediaRecorderLike;
     }
   ).MediaRecorder;
@@ -266,9 +269,12 @@ function startK3Capture(
   const createRecorder =
     factories.createMediaRecorder ?? defaultCreateMediaRecorder;
 
+  // Chromium starts an MP4 fragment at each keyframe, by default every 100
+  // frames; only whole fragments survive a crash or a removal cut.
   const recorder = createRecorder(options.stream, {
     mimeType,
     videoBitsPerSecond: VIDEO_RUNG_SPECS[currentRung].targetBitrateBps,
+    videoKeyFrameIntervalDuration: fragmentMs,
   });
 
   let fifo: Promise<void> = Promise.resolve();

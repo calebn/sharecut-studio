@@ -970,7 +970,7 @@ it supports:
 | --- | --- | --- | --- | --- |
 | K1 native | The ShareCut iOS app, or the desktop app's own camera | Native writer, CMAF fMP4 in 2 s fragments, straight to disk | 4K60 | 2 s or less |
 | K2 WebCodecs | `MediaStreamTrackProcessor` in a dedicated worker, and `VideoEncoder` | The worker encodes H.264 (2 s closed GOP, no B-frames), muxes fMP4, and writes to OPFS through `gui/web/src/record/keeper/syncWriter.worker.ts` | 4K30, 4K60 as a desktop opt-in | 2 s plus a queue of 0.5 s or less |
-| K3 MediaRecorder | MediaRecorder with an MP4 and H.264 type, and no K2 | Browser fragments through the same writer, with the badge "Reduced recovery" | 1080p | One fragment (about 5 s in Chrome with a 20 fps camera) |
+| K3 MediaRecorder | MediaRecorder with an MP4 and H.264 type, and no K2 | Browser fragments through the same writer, with the badge "Reduced recovery" | 1080p | One fragment (about 2 s in Chrome, which is asked for a keyframe every 2 s) |
 | K4 none | None of the above, or the camera is denied | Audio only, with a reason | none | none |
 
 K2 needs both `MediaStreamTrackProcessor` in a dedicated worker and
@@ -1000,8 +1000,8 @@ enforced-by:
 - docs-sync: decision-video
 -->
 
-A video keeper writes fMP4 fragments (2 s in K1 and K2; in K3 the browser sets
-the length) and starts a new segment every 5 min, and also on a rung change, a
+A video keeper writes fMP4 fragments (2 s in K1 and K2; K3 asks the browser for
+2 s) and starts a new segment every 5 min, and also on a rung change, a
 pause or a rejoin. Each
 segment is a playable fMP4 file on its own. It lands as one `CameraMedia` with
 its own `CameraSync` rows. Nothing is remuxed per take, so a rung change in the

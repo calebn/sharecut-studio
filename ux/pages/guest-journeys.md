@@ -581,8 +581,13 @@ flowchart TD
    "Saving · 40% · keep this page open", then "Saved to project. You can close
    this page." A page that has not heard of it (left with
    **Leave and finish later**, or cut off from the room) keeps sending what it
-   has finished. The server accepts only audio recorded before the removal, and
-   the file on the device is never changed. Each take has an explicit
+   has finished. A page that heard of the removal sends the audio, then the
+   camera video. The video is sent in whole fragments, so up to a few seconds
+   before the removal can stay behind, and the page then reads "Saved to project,
+   except the end of your video, which is still on this device. You can close
+   this page." with the copies to save. The server accepts only what was recorded
+   before the removal, and the files on the device are never changed. While the
+   send runs or something is unsent, closing the page asks first. Each take has an explicit
    consent roster. A guest can save a full-quality recording only for a take
    whose roster includes them. Time between a guest's Not now and their next
    Join recording in the same take is theirs, not missing audio, so it never

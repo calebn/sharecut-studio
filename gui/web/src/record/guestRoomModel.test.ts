@@ -738,19 +738,33 @@ describe("guestCovers", () => {
         ...over,
       });
 
+    const savedPhase = {
+      kind: "saved",
+      videoCutShort: false,
+      videoHeld: new Set<string>(),
+    } as const;
+
     it("says the saving and saved lines", () => {
       expect(coverFor({ kind: "sending", percent: 40 })).toMatchObject({
         title: "This session has ended",
         children: "Saving · 40% · keep this page open",
       });
-      expect(coverFor({ kind: "saved" })).toMatchObject({
+      expect(coverFor(savedPhase)).toMatchObject({
         title: "This session has ended",
         children: "Saved to project. You can close this page.",
+      });
+      expect(coverFor({ ...savedPhase, videoCutShort: true })).toMatchObject({
+        children:
+          "Saved to project, except the end of your video, which is still on this device. You can close this page.",
       });
     });
 
     it("sends again from Try saving again when something did not arrive", () => {
-      const cover = coverFor({ kind: "unsent" });
+      const cover = coverFor({
+        kind: "unsent",
+        videoUnsent: false,
+        videoHeld: new Set(),
+      });
       expect(cover).toMatchObject({
         title: "Your recording didn't finish saving",
         primary: { label: "Save my recording" },
@@ -764,12 +778,9 @@ describe("guestCovers", () => {
       expect(coverFor({ kind: "none" })).toMatchObject({
         title: "Your recording didn't finish saving",
       });
-      expect(coverFor({ kind: "saved" }, { stake: "finishing" })).toMatchObject(
-        {
-          children:
-            "Finishing your full-quality recording… Keep this page open.",
-        },
-      );
+      expect(coverFor(savedPhase, { stake: "finishing" })).toMatchObject({
+        children: "Finishing your full-quality recording… Keep this page open.",
+      });
     });
   });
 

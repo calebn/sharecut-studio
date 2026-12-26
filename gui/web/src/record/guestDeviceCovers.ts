@@ -14,6 +14,9 @@ const SAVING_LABEL = "Saving…";
 
 const JOIN_AGAIN_COPY = "Or join again from this page.";
 
+const SAVED_BUT_VIDEO_END =
+  "Saved to project, except the end of your video, which is still on this device. You can close this page.";
+
 const UNREADABLE_DEVICE_COPY =
   "We couldn't check this device. Try saving it again, or save a copy.";
 
@@ -92,7 +95,8 @@ export function removedSendCover(
   send: RemovedSend,
   host: string,
 ): CoverProps {
-  if (send.phase.kind === "unsent") {
+  const { phase } = send;
+  if (phase.kind === "unsent") {
     return unsentRecordingCover(
       {
         ...source,
@@ -113,8 +117,10 @@ export function removedSendCover(
     glyph: "door-open",
     title: "This session has ended",
     children:
-      send.phase.kind === "sending"
-        ? savingPercentLine(send.phase.percent)
-        : SAVED_DOCK_LINE,
+      phase.kind === "sending"
+        ? savingPercentLine(phase.percent)
+        : phase.kind === "saved" && phase.videoCutShort
+          ? SAVED_BUT_VIDEO_END
+          : SAVED_DOCK_LINE,
   };
 }

@@ -69,26 +69,37 @@ export async function fileIn(
   return handle ? handle.getFile() : null;
 }
 
-async function wholeFragments(
-  file: File,
+/**
+ * The header and the leading whole fragments that end by `maxSec` of media,
+ * as a prefix of the file. Null when not one fragment does.
+ */
+export async function wholeFragments(
+  file: Blob,
   signal: AbortSignal,
+  maxSec = Number.POSITIVE_INFINITY,
 ): Promise<SegmentFacts | null> {
   const split = createFmp4Splitter();
   const hash = sha256.create();
   let bytes = 0;
   let durationSec = 0;
-  for (let at = 0; at < file.size; at += VIDEO_UPLOAD_PART_BYTES) {
+  let firstStartSec: number | null = null;
+  let past = false;
+  for (let at = 0; !past && at < file.size; at += VIDEO_UPLOAD_PART_BYTES) {
     const slice = file.slice(at, at + VIDEO_UPLOAD_PART_BYTES);
     const chunk = new Uint8Array(await slice.arrayBuffer());
     signal.throwIfAborted();
     for (const fragment of split(chunk)) {
+      firstStartSec ??= fragment.startSec;
+      const endSec = fragment.startSec - firstStartSec + fragment.durationSec;
+      past = endSec > maxSec;
+      if (past) break;
       if (bytes === 0) {
         hash.update(fragment.init);
         bytes = fragment.init.byteLength;
       }
       hash.update(fragment.data);
       bytes += fragment.data.byteLength;
-      durationSec += fragment.durationSec;
+      durationSec = endSec;
     }
   }
   return durationSec > 0

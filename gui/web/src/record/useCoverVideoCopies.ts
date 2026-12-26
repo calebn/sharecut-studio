@@ -14,6 +14,8 @@ import type { VideoSendSummary } from "./videoSendStatus";
 export function useCoverVideoCopies(
   identity: Pick<KeeperIdentity, "sessionId" | "participantId"> | null,
   { phase, onDevice }: VideoSendSummary,
+  /** Parts the host holds that their files on the device don't record. */
+  held: ReadonlySet<string> | null,
 ): ((signal: AbortSignal) => Promise<VideoCopyList>) | null {
   const sessionId = identity?.sessionId ?? null;
   const participantId = identity?.participantId ?? null;
@@ -30,15 +32,22 @@ export function useCoverVideoCopies(
           complete: !(refused && mayBeOnDevice),
         };
       }
-      return listDeviceVideo({
+      const list = await listDeviceVideo({
         root,
         sessionId,
         participantId,
         locks: navigator.locks ?? null,
         signal,
       });
+      return held
+        ? {
+            ...list,
+            copies: list.copies.filter((copy) => !held.has(copy.key)),
+            sent: new Set([...list.sent, ...held]),
+          }
+        : list;
     };
-  }, [sessionId, participantId, mayBeOnDevice]);
+  }, [sessionId, participantId, mayBeOnDevice, held]);
 }
 
 export function useOriginVideoCopies(enabled: boolean) {

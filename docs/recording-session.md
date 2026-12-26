@@ -975,9 +975,13 @@ and the bucket already holds most of the take if the device loses its copy.
   start of every segment (first, five-minute cap, rung change).
 - **Times.** Fragment starts and lengths come from the MP4 boxes (`tfdt` and
   `trun`), not from the blob `timecode`, and the header counts as no time. A
-  browser emits one fragment per keyframe interval (about 5 s in Chrome with a
-  20 fps camera), whatever the 2 s timeslice asks. A recording that is not
-  fragmented MP4 reports an error instead of saving unplayable bytes.
+  browser emits one fragment per keyframe, whatever the 2 s timeslice asks, so
+  the recorder also asks for a keyframe every 2 s
+  (`videoKeyFrameIntervalDuration`). Chrome then gives fragments of about 2 s,
+  the first ones about 4 s after the start (with its own interval and a 20 fps
+  camera: 5 s and 10 s). A browser that ignores the option keeps its own
+  interval. A recording that is not fragmented MP4 reports an error instead of
+  saving unplayable bytes.
 - **Never overwritten.** Opening a segment takes the next index that is free. It
   skips one that already holds bytes, so a reload or a camera restart during a
   take keeps the earlier files. A room with device storage also skips an index
@@ -1127,8 +1131,8 @@ browser as an MP4 (`panels/VideoCopies.tsx`, `keeper/videoCopies.ts`).
   a copy in memory could get the tab killed and lose the only copy. The
   recovery link page offers copies of video but sends none. The "This link
   doesn't open a room" cover cannot tell which stored piece belongs to the link.
-  A removed guest's reloaded page learns the
-  session only when the host grants a send and the device holds audio of theirs
+  A removed guest's reloaded page learns the session when the host grants a send
+  and the device holds audio or video of theirs
   ([Removed guests](#removed-guests-6521)); it then lists the unsent video too,
   and otherwise offers none. A piece whose
   `sent` record failed to write is offered although it was sent.
@@ -3328,8 +3332,25 @@ else. The server decides this; it needs the saved lease, the same link and the c
   saving and saved lines, or **Save my recording** and **Try saving again** when something did
   not arrive. A guest who is only offline when the host removes them keeps
   **Save my recording** when the page hears, if the send does not finish.
-  Video is not cut by the page: only a page that has not heard of the removal keeps sending
-  it, and a segment that crosses the limit is refused whole.
+- **Which pages send video.** A page that has not heard of the removal sends segments as
+  before, and one that crosses the limit is refused whole and holds back no other. A page
+  that heard of it, or was reloaded after it, sends video after the audio
+  (`upload/removedVideo.ts`), waiting for the lock of a segment still sealing. A segment
+  that ends 500 ms or more before `limit_ms` goes whole. Any other keeps its leading whole
+  fragments that end by then, so the last 0.5 s to about 2.5 s before the removal stays
+  behind, more in a browser with longer fragments. The margin covers this page's recording
+  clock running behind the host's. A file that runs more than 500 ms past a pause the page
+  missed is cut at that pause, and the rest is not sent. A file a crash left open is cut
+  from its whole fragments. The cut exists only in memory: the MP4 and `video-{n}.json` are
+  never written, nothing is queued, and nothing is freed.
+- **What the ended page says.** **Saved** when everything went. "Saved to project, except
+  the end of your video, which is still on this device." when a segment was cut and some
+  video went. Otherwise, when any video from before the removal stayed behind (refused, a
+  take with no grant, a missed pause, or nothing left after the cut), it reads as unsent.
+  Unsent and cut-short covers list the copies to save, without the parts that went whole.
+  The room's own video summary is not shown beside them. While the send runs, and while
+  something is unsent, the page asks before closing, until **Save my recording** has
+  completed for a shortfall of audio only.
 - **Ends** at the first of: 24 hours after the removal, End room, the link expiring or being
   revoked, a new room, or (for one take) the host discarding it. Undoing End room while the
   room can still be restored reopens the send until the 24 hours are up. Discard works while
@@ -3656,7 +3677,7 @@ physical-device or relay listening proof.
 | Area | How |
 |------|-----|
 | Consent vs Join sheet | Explicit **Allow microphone** before the meter (`useMicPermission`; one `getUserMedia` path). Join and record disabled with `aria-describedby` until the name, mic, storage and headphones rows are done (on a phone the headphones row is done once answered). WAV tap + keeper chunks **and** room-tone PUT **zero bytes** to the host until consent (the room-tone bed is captured only after consent, on the host's countdown); Start refused while any **recorded** in-room client lacks consent unless the host skips them (`tests/test_record_start_without.py`); producers skip the gate and never call `getUserMedia`. Host Start does not require any room tone. The upload route re-checks server-side: a keeper chunk requires the uploader in that take's `consented_participant_ids`, room tone requires current `consented is True`, both returning `403 consent required` (`tests/test_record_upload.py::test_guest_keeper_upload_requires_take_consent`, `::test_guest_room_tone_upload_rejected_after_decline`, `::test_guest_keeper_upload_rechecks_consent_after_body_read`). |
-| Removed guest | A removed guest sends only audio and video from before the removal ([Removed guests](#removed-guests-6521)). Limits: `tests/test_record_removed_send_limits.py`. Routes, refusals, landing and preflight: `tests/test_record_removed_send.py`. That file covers the video routes too; video settle and the probed bound: `tests/test_record_video_landing_worker.py`. The page: `gui/web/src/record/upload/removedSend.test.ts`, `trimKeeperWav.test.ts`, `useRemovedSend.test.ts` and, in a real browser, `gui/web/e2e/record-removed-send.spec.ts`. Roster: `tests/test_record_reducer.py::test_remove_participant_revokes_stopped_and_current_take_upload_consent`; an expired send stays `403 invalid lease`: `tests/test_record_upload.py::test_removed_guest_cannot_upload_stopped_take_after_next_take_starts`. |
+| Removed guest | A removed guest sends only audio and video from before the removal ([Removed guests](#removed-guests-6521)). Limits: `tests/test_record_removed_send_limits.py`. Routes, refusals, landing and preflight: `tests/test_record_removed_send.py`. That file covers the video routes too; video settle and the probed bound: `tests/test_record_video_landing_worker.py`. The page: `gui/web/src/record/upload/removedSend.test.ts`, `removedVideo.test.ts`, `trimKeeperWav.test.ts`, `useRemovedSend.test.ts` and, in a real browser, `gui/web/e2e/record-removed-send.spec.ts` and, for video, `gui/web/e2e-video-upload/guest-video-upload.spec.ts`. Roster: `tests/test_record_reducer.py::test_remove_participant_revokes_stopped_and_current_take_upload_consent`; an expired send stays `403 invalid lease`: `tests/test_record_upload.py::test_removed_guest_cannot_upload_stopped_take_after_next_take_starts`. |
 | Room tone | A new `room_tone.round` starts one minute of keeper-constraint PCM→WAV on named, consenting devices that are ready, including the host with the mic on when the room has no host bed (`useRoomToneRound`; a round already in the first snapshot is ignored, #2490); RMS > −35 dBFS warns "Too loud: is something playing?" and does not upload; guest PUT `kind=room_tone` only after consent (403 before consent), 403 for producer, sent as 30 s parts, rejected above 70 s of 48 kHz mono (`ROOM_TONE_MAX_DURATION_SEC`, the minute plus slack); Retry replaces the prior ACK; landing sets `track.room_tone` under the land lock; `filler_pad_mode: room_tone` prefers the bed then stem-steal; undo restores and re-lands. Producers never record it. |
 | Late-join pad | Joiner at T+10 s → clip at `join_offset_ms` = 10 s ± 1 frame (default, no in-file pad). Optional origin encoding of **segment 0 only**: leading zeros 10 s ± 1 frame at 48 kHz. Later segments never padded in-file. |
 | Progressive upload | Fake transport + HTTP resume; keys `(session_id, take, participant, segment, part_seq)`; chunk hashes; current clients declare `expected_parts` and older open tabs infer it at finalization; kill mid-session; resume on same token completes; incomplete/stalled and zero-sample keepers expose a ZIP of retained local segments and upload retry; host GET lists all participants and segments, and the host list reads "Saving to project… N of M chunks" while saving and "Saved to project" after the file ACK; only explicit `complete: true` segments upload, pending WAVs are never read during REC, Leave is held while Stop finalizes a lone segment, and **Recover partial take** (host + guest) patches the header once, re-polls upload, and reports failures outside the storage error channel. `useRecordUpload` publishes each segment as saving when its upload starts and again per chunk, not once per pass (gated-transport test); the live region announces starts and finishes only, and no chunk count sits inside any live region (`expectOutsideLiveRegions` in `GuestRoomApp.room.test.tsx`, `RecordStage.test.tsx`, `UploadStatus.test.tsx`). |

@@ -35,6 +35,7 @@ import {
   keeperCaptureSettled,
   useRecordUpload,
 } from "./upload/useRecordUpload";
+import { useAskBeforeUnload } from "./useAskBeforeUnload";
 import { useGuestVideoUploader } from "./useGuestVideoUploader";
 import { useLeaseFreshWhileLeft } from "./useLeaseFreshWhileLeft";
 import { useMicPermission } from "./useMicPermission";
@@ -47,7 +48,11 @@ import {
   type RecordSocketMode,
   useRecordSync,
 } from "./useRecordSync";
-import { useLastSeenTake, useRemovedSend } from "./useRemovedSend";
+import {
+  removedSendAtRisk,
+  useLastSeenTake,
+  useRemovedSend,
+} from "./useRemovedSend";
 import { useRoomToneCapture } from "./useRoomToneCapture";
 import { usePastTakeClipping, useTakeClipping } from "./useTakeClipping";
 
@@ -341,14 +346,6 @@ export function useGuestRoom(
     reportSegments: (takeIndex, segments) =>
       send("SegmentReport", { take_index: takeIndex, segments }),
   });
-  useDesktopCloseGuard(
-    keeper.recordingLocally ||
-      keeper.finalizing ||
-      (captureEnabled &&
-        (snapshot?.state === "recording" || snapshot?.state === "paused")),
-    "guest",
-    snapshot !== null,
-  );
   const liveBootstrap =
     bootstrap && !isRecordRecoveryBootstrap(bootstrap) ? bootstrap : null;
   const liveMedia = liveBootstrap?.room.live_media ?? "mesh";
@@ -529,6 +526,21 @@ export function useGuestRoom(
     onRecovered: () => setUploadRetryNonce((value) => value + 1),
     onRunEnd: () => setKeeperRuns((value) => value + 1),
   });
+  const removedAtRisk = removedSendAtRisk(
+    removedSend.phase,
+    keeperActions.downloaded,
+  );
+  useAskBeforeUnload(removedAtRisk);
+  useDesktopCloseGuard(
+    removedAtRisk ||
+      keeper.recordingLocally ||
+      keeper.finalizing ||
+      (captureEnabled &&
+        (snapshot?.state === "recording" || snapshot?.state === "paused")),
+    "guest",
+    // A reloaded removed page has no snapshot, only its send.
+    snapshot !== null || removedSend.phase.kind !== "none",
+  );
   const roomTone = useRoomToneCapture({
     enabled:
       !!bootstrap?.build.upload &&

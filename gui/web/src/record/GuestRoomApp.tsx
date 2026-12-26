@@ -451,7 +451,18 @@ function GuestRoomSession({
     sends: Boolean(room.videoUploader) && videoCapable,
     onAir,
   });
-  const loadCoverCopies = useCoverVideoCopies(keeperIdentity, video.summary);
+  // A removed page's own send says what is left, in place of the room's summary.
+  const removedPhase = room.removedSend.phase;
+  const removedVideoLeft =
+    removedPhase.kind === "unsent" ||
+    (removedPhase.kind === "saved" && removedPhase.videoCutShort);
+  const loadCoverCopies = useCoverVideoCopies(
+    keeperIdentity,
+    video.summary,
+    removedPhase.kind === "saved" || removedPhase.kind === "unsent"
+      ? removedPhase.videoHeld
+      : null,
+  );
   const roomPhase = videoRoomPhase(phase, video.summary);
   const videoLine =
     roomPhase === phase ? undefined : videoDockLine(video.summary, host);
@@ -603,10 +614,9 @@ function GuestRoomSession({
     { onRetry, phase, outcome },
   );
   const audioSaved =
-    room.removedSend.phase.kind === "saved" ||
-    (outcome?.kind === "saved" && room.captureSettled && !room.inviteClosed);
+    outcome?.kind === "saved" && room.captureSettled && !room.inviteClosed;
   const cover =
-    baseCover && (room.left || room.accessEnded)
+    baseCover && (room.left || room.accessEnded) && removedPhase.kind === "none"
       ? videoCover(baseCover, video.summary, host, audioSaved)
       : baseCover;
   useDocumentTitle(
@@ -634,7 +644,9 @@ function GuestRoomSession({
         videoCopies={
           (room.left || room.accessEnded) &&
           loadCoverCopies &&
-          !videoAllowsClose(video.summary) ? (
+          (removedPhase.kind === "none"
+            ? !videoAllowsClose(video.summary)
+            : removedVideoLeft) ? (
             <VideoCopies load={loadCoverCopies} version="" place="cover" />
           ) : undefined
         }
