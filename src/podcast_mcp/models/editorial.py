@@ -321,8 +321,9 @@ class SeamLevels(BaseModel):
     """One track's volume curve over the span a ripple cut took out.
 
     ``points`` lay inside it, times relative to the cut, and ``first`` and ``last`` are the
-    levels at its two ends. ``level_out`` and ``level_in`` are the levels of the audio just
-    outside it, before and after. ``after`` names the points at the seam that came from the cut's end.
+    levels at its two ends. ``level_out`` and ``level_in`` are the levels just outside it, before
+    and after, without the dips under speech. ``after`` names the points at the
+    seam that came from the cut's end, a generated one as if it were at time zero.
     With ``decision_id`` it is the curve of a volume change that was waiting for approval.
     """
 
