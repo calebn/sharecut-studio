@@ -1623,7 +1623,7 @@ def sanitize_guest_project_view(
         out["edit_boundaries"] = guest_scope.guest_edit_boundaries(
             out["edit_boundaries"], cut_words=cut_words
         )
-    if isinstance(out.get("transcript"), dict):
+    if out.get("transcript") is not None:
         out["transcript"] = guest_transcript(out["transcript"], words=words, cut_words=cut_words)
         if words is GuestWords.NONE:
             meta = dict(out.get("meta") or {})

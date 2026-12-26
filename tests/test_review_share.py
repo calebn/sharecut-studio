@@ -495,6 +495,48 @@ def test_guest_transcript_fails_closed_on_a_non_enum_words_value(bad):
     assert "unsure_words" not in out["pending_edits"][0]
 
 
+def _transcript_on_every_sanitizer(transcript, mode):
+    """The guest's transcript from the three sanitizers that take one."""
+    from podcast_mcp.services.collaboration.frozen_view import frozen_projection
+    from podcast_mcp.services.collaboration.share import (
+        guest_words,
+        sanitize_guest_document_event,
+        sanitize_guest_project_view,
+    )
+    from podcast_mcp.services.collaboration.share_capabilities import GuestWords
+    from podcast_mcp.services.document_sync import ViewProjection
+
+    words = GuestWords[mode]
+    role = {"READING": "viewer", "SELECTABLE": "commenter"}.get(mode)
+    reading = capabilities_for_role(role) if role else []
+    assert guest_words(reading) is words
+    view = {"transcript": transcript}
+    event = sanitize_guest_document_event({"snapshot": {"project": view}}, reading=reading)
+    shell = frozen_projection({"view": view}, ViewProjection.SHELL)
+    return (
+        sanitize_guest_project_view(view, words=words)["transcript"],
+        event["snapshot"]["project"]["transcript"],
+        shell["transcript"],
+    )
+
+
+@pytest.mark.parametrize("mode", ["NONE", "READING", "SELECTABLE"])
+def test_guest_transcript_object_is_an_allowlist(mode):
+    planted = {"utterances": [{"text": "hello", "extra": "x"}], "extra": "x"}
+    for shown in _transcript_on_every_sanitizer(planted, mode):
+        assert shown == {"utterances": [{"text": "hello"}]}
+
+
+@pytest.mark.parametrize(
+    "transcript",
+    [["secret"], "secret", {"utterances": "secret"}, {"extra": "secret"}],
+    ids=["list", "string", "utterances-not-a-list", "no-utterances"],
+)
+@pytest.mark.parametrize("mode", ["NONE", "READING", "SELECTABLE"])
+def test_guest_gets_no_transcript_from_a_malformed_one(mode, transcript):
+    assert _transcript_on_every_sanitizer(transcript, mode) == (None, None, None)
+
+
 @pytest.mark.parametrize("mode", ["NONE", "READING", "SELECTABLE"])
 def test_guest_utterance_rows_carry_only_allowlisted_keys(mode):
     from podcast_mcp.gui.mapper import guest_transcript

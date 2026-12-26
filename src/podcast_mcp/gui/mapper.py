@@ -391,8 +391,10 @@ def guest_transcript(
     words: GuestWords = GuestWords.NONE,
     cut_words: bool = False,
 ) -> dict[str, Any] | None:
-    """A combined-transcript dict for guests.
+    """A combined-transcript dict for guests: exactly ``{"utterances": [...]}``.
 
+    The transcript and its rows are allowlists, so no other key crosses. Anything
+    that is not a dict with an ``utterances`` list gives None.
     Keeps the utterance fields the guest reads or compares across projections.
     ``text`` leaves out the host's struck (ignored) words (``text_without_ignored``).
     Drops view-only ``suppressed_only`` rows (#758): their text is suppressed words,
@@ -401,11 +403,9 @@ def guest_transcript(
     Both timed modes omit suppressed and struck words, preserving source indices
     for the remaining words.
     """
-    if transcript is None:
-        return None
-    utterances = transcript.get("utterances")
+    utterances = transcript.get("utterances") if isinstance(transcript, dict) else None
     if not isinstance(utterances, list):
-        return transcript
+        return None
     words = GuestWords.of(words)
     slim: list[dict[str, Any]] = []
     for utterance in utterances:
@@ -444,7 +444,7 @@ def guest_transcript(
                 ]
             )
         slim.append(row)
-    return {**transcript, "utterances": slim}
+    return {"utterances": slim}
 
 
 def _mapped_row(
