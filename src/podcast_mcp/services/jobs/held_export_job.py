@@ -18,10 +18,10 @@ from podcast_mcp.services.jobs.held_run_job import settle_approval
 from podcast_mcp.services.jobs.job import Job
 from podcast_mcp.services.media import (
     check_video_export,
+    held_video_export,
     render_video_export,
     restore_freed,
     restore_video_originals,
-    video_export_request,
 )
 from podcast_mcp.services.pipeline import (
     PipelineService,
@@ -62,7 +62,7 @@ def run_held_export(job: Job) -> tuple[str, dict[str, Any]]:
 
     video = None
     if command_type == "ExportVideo":
-        video = video_export_request(ws, **{k: v for k, v in payload.items() if k != "files"})
+        video = held_video_export(ws, payload)
         check_video_export(ws, video)
         restore_video_originals(ws, video, cancel_check=cancel_check)
     else:

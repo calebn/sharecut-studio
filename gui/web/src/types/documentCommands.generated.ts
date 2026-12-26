@@ -799,6 +799,8 @@ export interface ExportVideoPayload {
   end_s: number | null;
   burn_captions: boolean;
   mark_word: boolean;
+  /** The clip's range as asked for and what played in it then; null renders the show. Approval finds it again, or refuses it with project_changed. */
+  range: Record<string, JsonValue> | null;
 }
 
 export interface ExtractRoomToneBedPayload {

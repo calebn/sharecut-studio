@@ -7240,6 +7240,21 @@
             "title": "Preset",
             "type": "string"
           },
+          "range": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The clip's range as asked for and what played in it then; null renders the show. Approval finds it again, or refuses it with project_changed.",
+            "title": "Range"
+          },
           "start_s": {
             "anyOf": [
               {
@@ -7259,7 +7274,8 @@
           "start_s",
           "end_s",
           "burn_captions",
-          "mark_word"
+          "mark_word",
+          "range"
         ],
         "title": "ExportVideoPayload",
         "type": "object"

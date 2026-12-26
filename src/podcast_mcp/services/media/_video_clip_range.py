@@ -6,7 +6,9 @@ when other sound plays there now, nobody asked for that.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import asdict, dataclass
+from typing import Any
 
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.social import SocialClipCandidate
@@ -61,6 +63,24 @@ class AskedRange:
             abs(clip.start - start) <= _SAME_SEC and abs(clip.end - end) <= _SAME_SEC
         )
         return cls(start, end, clip_id if saved else None, tuple(_playing(project, start, end)))
+
+    def record(self) -> Mapping[str, Any]:
+        """As JSON, for a request that waits for the host."""
+        return {**asdict(self), "playing": [list(piece) for piece in self.playing]}
+
+    @classmethod
+    def from_record(cls, record: Mapping[str, Any]) -> AskedRange:
+        playing = tuple(
+            (str(track), None if source is None else str(source), float(a), float(b), float(lag))
+            for track, source, a, b, lag in record["playing"]
+        )
+        saved = record["saved_clip_id"]
+        return cls(
+            float(record["start_sec"]),
+            float(record["end_sec"]),
+            None if saved is None else str(saved),
+            playing,
+        )
 
     def now(self, project: EpisodeProject) -> tuple[float, float]:
         """Where it is in ``project``, a later state of the one it was asked in."""
