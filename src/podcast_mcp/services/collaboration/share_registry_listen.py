@@ -13,6 +13,7 @@ from typing_extensions import TypedDict
 from podcast_mcp.services.collaboration.share_registry_pause import pause_fields_from_row
 from podcast_mcp.services.collaboration.share_results import ShareRegistryRow
 from podcast_mcp.util.coded_error import CodedKeyError, CodedValueError
+from podcast_mcp.util.sqlite_tx import add_missing_columns
 
 
 class ListenConflictsError(CodedValueError):
@@ -44,9 +45,7 @@ class RepinOutcome(TypedDict):
     changed: bool
 
 
-# Separate statements: ``executescript`` would commit the caller's migration transaction.
-_REPINS_SCHEMA = (
-    """
+_REPINS_SCHEMA = """
 CREATE TABLE IF NOT EXISTS pending_repins (
   token TEXT PRIMARY KEY,
   project_workspace TEXT NOT NULL,
@@ -54,25 +53,19 @@ CREATE TABLE IF NOT EXISTS pending_repins (
   set_version_id TEXT NOT NULL,
   restorable_until TEXT NOT NULL,
   finalize_lease_until TEXT
-)
-""",
-    "CREATE INDEX IF NOT EXISTS pending_repins_workspace ON pending_repins (project_workspace)",
-)
+);
+CREATE INDEX IF NOT EXISTS pending_repins_workspace ON pending_repins (project_workspace);
+"""
 
 
 def apply_listen_schema(connection: sqlite3.Connection) -> None:
     """Apply additive column migrations (``participant_id``, ``deliver_listen``) and ``pending_repins``."""
-    cols = {
-        row["name"] for row in connection.execute("PRAGMA table_info(active_shares)").fetchall()
-    }
-    if "participant_id" not in cols:
-        connection.execute("ALTER TABLE active_shares ADD COLUMN participant_id TEXT")
-    if "deliver_listen" not in cols:
-        connection.execute(
-            "ALTER TABLE active_shares ADD COLUMN deliver_listen INTEGER NOT NULL DEFAULT 0"
-        )
-    for statement in _REPINS_SCHEMA:
-        connection.execute(statement)
+    add_missing_columns(
+        connection,
+        "active_shares",
+        {"participant_id": "TEXT", "deliver_listen": "INTEGER NOT NULL DEFAULT 0"},
+    )
+    connection.executescript(_REPINS_SCHEMA)
 
 
 def require_no_live_listen(

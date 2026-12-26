@@ -19,7 +19,7 @@ from podcast_mcp.services.session_sync import (
 )
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.sqlite_open import close_sqlite_connection, sqlite_connection_finalizer
-from podcast_mcp.util.sqlite_tx import immediate_transaction
+from podcast_mcp.util.sqlite_tx import add_missing_columns, immediate_transaction
 from podcast_mcp.util.workspace_admission import WorkspaceRef, project_ref
 
 _SCHEMA = """
@@ -99,19 +99,9 @@ class ReviewApprovalStore:
         register_workspace_store(self, self._workspace_ref)
 
     def _ensure_basis_column(self, *, create: bool) -> bool:
-        if self._basis_column_present():
+        if create:
+            add_missing_columns(self._conn, "review_approvals", {"approved_basis_json": "TEXT"})
             return True
-        if not create:
-            return False
-        with immediate_transaction(self._conn):
-            # Checked again under the write lock: another opener may have added it.
-            if not self._basis_column_present():
-                self._conn.execute(
-                    "ALTER TABLE review_approvals ADD COLUMN approved_basis_json TEXT"
-                )
-        return True
-
-    def _basis_column_present(self) -> bool:
         rows = self._conn.execute("PRAGMA table_info(review_approvals)").fetchall()
         return any(str(r["name"]) == "approved_basis_json" for r in rows)
 

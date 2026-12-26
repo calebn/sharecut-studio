@@ -60,7 +60,7 @@ from podcast_mcp.util.atomic_file import atomic_write
 from podcast_mcp.util.body_limits import record_upload_max_part_bytes
 from podcast_mcp.util.progress import progress_task
 from podcast_mcp.util.sqlite_open import close_sqlite_connection, sqlite_connection_finalizer
-from podcast_mcp.util.sqlite_tx import immediate_transaction
+from podcast_mcp.util.sqlite_tx import add_missing_columns
 from podcast_mcp.util.wav import pcm_wav_header
 from podcast_mcp.util.workspace_admission import WorkspaceRef, operation, project_ref
 
@@ -317,16 +317,8 @@ class RecordUploadStore(LandMarks, PartRows):
                 self, self._conn, lock=self._lock
             )
             try:
-                with self._lock, immediate_transaction(self._conn):
-                    existing = {
-                        str(row["name"])
-                        for row in self._conn.execute("PRAGMA table_info(record_upload_files)")
-                    }
-                    for name, ddl in FILE_COLUMN_MIGRATIONS.items():
-                        if name not in existing:
-                            self._conn.execute(
-                                f"ALTER TABLE record_upload_files ADD COLUMN {name} {ddl}"
-                            )
+                with self._lock:
+                    add_missing_columns(self._conn, "record_upload_files", FILE_COLUMN_MIGRATIONS)
             except BaseException:
                 with contextlib.suppress(BaseException):
                     self.close()

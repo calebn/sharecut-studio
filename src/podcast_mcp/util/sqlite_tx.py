@@ -6,7 +6,7 @@ import contextlib
 import os
 import sqlite3
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 
 from podcast_mcp.util import host_platform
@@ -142,3 +142,32 @@ def immediate_transaction(conn: sqlite3.Connection) -> Iterator[None]:
         with contextlib.suppress(sqlite3.Error):
             conn.execute("ROLLBACK")
         raise
+
+
+def _missing_columns(conn: sqlite3.Connection, table: str, names: Mapping[str, str]) -> list[str]:
+    present = {str(row[1]) for row in conn.execute(f"PRAGMA table_info({table})")}
+    return [name for name in names if name not in present]
+
+
+def add_missing_columns(
+    conn: sqlite3.Connection,
+    table: str,
+    columns: Mapping[str, str],
+    *,
+    backfills: Mapping[str, str] | None = None,
+) -> None:
+    """Add whichever of *columns* (name to definition) *table* does not have yet.
+
+    A complete table is only read, so opening it never waits for a writer. Otherwise the
+    columns are read again under the write lock before each ``ALTER``, so two openers
+    cannot both add one (#6828). The ``backfills`` statement for an added column commits
+    with it. *table*, *columns* and *backfills* are interpolated or run as SQL: pass
+    constants only. *conn* must not already be in a transaction.
+    """
+    if not _missing_columns(conn, table, columns):
+        return
+    with immediate_transaction(conn):
+        for name in _missing_columns(conn, table, columns):
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {columns[name]}")
+            if backfills and name in backfills:
+                conn.execute(backfills[name])
