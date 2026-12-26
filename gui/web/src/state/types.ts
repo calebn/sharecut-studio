@@ -448,7 +448,6 @@ export interface DawState extends HistoryPreviewSliceState {
   /** The latest video render. It runs beside the other jobs, so it has a field of its own. */
   videoJob: PipelineJobSnapshot | null;
   debleedJob: PipelineJobSnapshot | null;
-  /** The latest run of each approved item, for its Review card. */
   itemRuns: ReadonlyMap<string, PipelineJobSnapshot>;
   activityRunningCount: number;
   isPlaying: boolean;
