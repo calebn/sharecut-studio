@@ -26,9 +26,11 @@ from podcast_mcp.services.document import (
     EditService,
     HistoryListResult,
     HistoryService,
+    LaneRecordings,
     TimelineService,
     TranscriptService,
     deliver_outputs_empty,
+    heard_project,
     program_view,
 )
 from podcast_mcp.services.document_sync import (
@@ -267,8 +269,10 @@ def _assemble_project_view_fields(
         "timeline_duration_sec": duration,
         "clips": clips,
         "chapters": chapters,
-        "pending_edits": map_pending_edits_to_timeline(
-            project, pending, unsure_words=TranscriptService(ws).unsure_words_for(pending)
+        "pending_edits": LaneRecordings(heard_project(project)).mark_unheard(
+            map_pending_edits_to_timeline(
+                project, pending, unsure_words=TranscriptService(ws).unsure_words_for(pending)
+            ),
         ),
         "session_suggestions": session_suggestions_for_view(project),
         "edit_boundaries": map_edit_boundaries(project),

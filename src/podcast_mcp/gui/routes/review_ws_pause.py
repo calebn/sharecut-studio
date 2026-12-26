@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -30,6 +30,7 @@ class GuestDocPumpDeps:
     run_in_threadpool: Callable[..., Awaitable[Any]]
     send_json: Callable[[Mapping[str, Any]], Awaitable[None]]
     build_session_frame: Callable[..., Mapping[str, Any]]
+    capabilities: Sequence[str] | None = None
 
 
 def spawn_guest_doc_pump(
@@ -71,6 +72,7 @@ async def _push_pause_transition(deps: GuestDocPumpDeps, *, frozen_now: bool) ->
                 "paused_at": paused_at,
                 **snap,
             },
+            capabilities=deps.capabilities,
             viewer=deps.viewer,
         )
     )
@@ -116,7 +118,11 @@ async def run_guest_doc_pump(
             shown = event
             if frozen_now:
                 shown = await deps.run_in_threadpool(deps.frozen_state.shown_event, event)
-            await deps.send_json(sanitize_guest_document_event(shown, viewer=deps.viewer))
+            await deps.send_json(
+                sanitize_guest_document_event(
+                    shown, capabilities=deps.capabilities, viewer=deps.viewer
+                )
+            )
     except (asyncio.CancelledError, ws_quiescing_exc):
         return
     except Exception:

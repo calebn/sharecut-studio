@@ -546,8 +546,22 @@ Clip gain, fades, the volume envelope and a Lower mute leave the audio in, becau
 The audio a blending crossfade borrows past a clip edge is kept too. A paused link holds the chunks
 of its snapshot; a link paused before guest chunks were masked answers
 `409 paused_review_view_unavailable` until the host resumes and pauses it again. Audio a guest
-already downloaded cannot be recalled. Transcript text and camera video are not audio and are not
-covered by this rule.
+already downloaded cannot be recalled. Camera video is not audio and is not covered by this rule.
+Transcript words have their own rule below.
+
+### Guest transcript words
+
+A Viewer or Commenter link reads only the words the shared timeline plays. A word is played when
+more than half of its source span is in a span a clip plays, by the guest proxy audio rule above.
+So a cut or deleted word, an unused take, a fully muted word, a struck (ignored) word and a muted
+track's words are left out of utterance text, `words[]`, cutaway word references, unsure-word
+detail, transcript search and audition context, on HTTP, WebSocket and guest MCP alike. Undo, or a
+restored cut, brings them back. A published version and a paused link hold the filtered words of
+their timeline for every role; a link published or paused before this rule answers that its view is
+unavailable until the host publishes again, or resumes and pauses it again.
+
+An Editor link's editing views keep cut and muted words, because an Editor can restore any cut and
+needs its words to choose what to restore. Words a guest already received cannot be recalled.
 
 ### Guest waveforms and audition images
 
@@ -641,8 +655,9 @@ receives each heard word's text and timing, so its Script follows playback and
 a tap on a word seeks; it receives no confidence or unsure-word detail, and
 selecting words, commenting and suggesting stay with the roles that hold them.
 Suppressed words never reach a guest of any role, and a share that holds no
-review role reads no words. Guest document snapshots and edit updates preserve
-the cut boundary and visible cutaway words. Their word references carry only
+review role reads no words. Cut and muted words reach only an Editor (see
+[Guest transcript words](#guest-transcript-words)). Guest document snapshots and edit updates preserve
+the cut boundary, and an Editor's also the visible cutaway words. Their word references carry only
 track and source IDs, preview index, text, and source times. The host preview
 retains its words and marks suppressed references so the guest projection can
 drop them before building an update. A Viewer's `ignored` flag is kept because the

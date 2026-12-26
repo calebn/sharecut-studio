@@ -183,6 +183,7 @@ class GuestSocket:
         await self.guard.send_json(
             sanitize_guest_document_event(
                 {"type": "Snapshot", "plane": "document", **document},
+                capabilities=self.admission.row.get("capabilities"),
                 viewer=self.admission.viewer,
             )
         )
@@ -206,6 +207,7 @@ class GuestSocket:
                 self.participant.run_in_threadpool,
                 self.guard.send_json,
                 self.ports.session_frame,
+                self.admission.row.get("capabilities"),
             ),
             close_ws=self.guard.close,
             ws_quiescing_exc=WorkspaceQuiescingError,
