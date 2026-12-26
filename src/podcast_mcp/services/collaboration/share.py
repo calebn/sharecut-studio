@@ -2282,7 +2282,7 @@ def share_pending_preview_wav(
     if not premix.is_file():
         raise CodedFileNotFoundError("premix.wav not found", code="no_mix")
     restore_freed(ws, wait=False, guest=True)
-    result = PlayService(ws).play_pending_preview(
+    result = PlayService(ws, records_renders=False).play_pending_preview(
         edit_id,
         mode=kind,
         pad_sec=pad_sec,

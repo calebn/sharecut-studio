@@ -96,7 +96,8 @@ def _with_workspace(
 
 
 class _PlayCache:
-    def __init__(self, workspace: ProjectWorkspace) -> None:
+    def __init__(self, workspace: ProjectWorkspace, *, records_renders: bool = True) -> None:
+        self._records_renders = records_renders
         self.ws = workspace
         self.project = workspace.project
         self._defaults = workspace.effective_config()
