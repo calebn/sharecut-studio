@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { loadCorrectionReport, waiveTranscriptRefine } from "../api";
@@ -76,7 +76,9 @@ describe("a control waiting on its own request stays natively disabled", () => {
         onClose={vi.fn()}
       />,
     );
-    await userEvent.type(screen.getByRole("textbox"), "New{Enter}");
+    const name = screen.getByRole("textbox");
+    await waitFor(() => expect(name).toHaveFocus());
+    await userEvent.type(name, "New{Enter}");
     expectNativeOff(button("Rename"), "Renaming the project.");
   });
 
@@ -122,10 +124,9 @@ describe("a control waiting on its own request stays natively disabled", () => {
         open
       />,
     );
-    await userEvent.type(
-      screen.getByRole("textbox", { name: "Name" }),
-      "Intro{Enter}",
-    );
+    const name = screen.getByRole("textbox", { name: "Name" });
+    await waitFor(() => expect(name).toHaveFocus());
+    await userEvent.type(name, "Intro{Enter}");
     expectNativeOff(button("Save"), "Saving to your library.");
     expectNativeOff(button("Cancel"), "Saving to your library.");
   });
@@ -141,8 +142,10 @@ describe("a control waiting on its own request stays natively disabled", () => {
         send={forever}
       />,
     );
+    const name = screen.getByLabelText("Name");
+    await waitFor(() => expect(name).toHaveFocus());
     await userEvent.click(button(`Add ${HEALTHY.name}`));
-    await userEvent.type(screen.getByLabelText("Name"), "Weekly");
+    await userEvent.type(name, "Weekly");
     await userEvent.click(button("Save kit"));
     expectNativeOff(button("Save kit"), SAVING_TEXT);
     expectNativeOff(button("Cancel"), SAVING_TEXT);

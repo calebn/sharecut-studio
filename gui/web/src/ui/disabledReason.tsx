@@ -32,9 +32,9 @@ export type DisabledReasonProps = {
 export const BUSY_REASON = "Wait for the current action to finish.";
 
 /**
- * A button's props with its reason applied. Spread the result last, and pass the
- * handlers through it, so the reason decides what the control does. A gate and a
- * `selfWait` both render native `disabled` with the reason as the tip.
+ * A button's props with its reason applied. Spread the result last. A gate and a
+ * `selfWait` both render native `disabled` with the reason as the tip. Handlers
+ * are returned unchanged; native `disabled` is what keeps them from firing.
  *
  * `tip` is the control's tip while it can run. `shown` is its visible text, which
  * a reason that repeats it does not describe twice. `own` is the control's own
