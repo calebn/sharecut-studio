@@ -597,7 +597,7 @@ describe("Record stage", () => {
     const asked = useAskStore.getState().pending;
     expect(asked?.question.title).toBe("Remove Ava from the room?");
     expect(asked?.question.message).toContain(
-      "made before this can still reach the project",
+      "What they recorded before this can still reach the project",
     );
     answerQuestion(asked?.id as number, false);
     await waitFor(() => expect(useAskStore.getState().pending).toBeNull());
