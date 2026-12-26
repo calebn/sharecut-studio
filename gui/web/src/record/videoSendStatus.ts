@@ -213,11 +213,12 @@ export function videoDockLine(
         ? "Video not sent yet · keep this page open"
         : `Saving video · ${percent}% · keep this page open`;
     case "held":
-      return reason === "no_bucket" && !pageOnly
+      if (pageOnly) return "Video only on this page · keep it open";
+      return reason === "no_bucket"
         ? "Video not sent · still on this device"
         : "Video not sent yet · keep this page open";
     case "stopped":
-      return `Video couldn't be sent · let ${host || "the host"} know`;
+      return `${pageOnly ? "Video only on this page" : "Video couldn't be sent"} · let ${host || "the host"} know`;
     case "none":
     case "checking":
     case "sent":

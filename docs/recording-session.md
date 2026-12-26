@@ -1062,7 +1062,10 @@ segments from the records on device storage.
   the page offline,
   `Video not sent · still on this device` while the host is not set up to
   receive video and every unsent piece is on the device, and
-  `Video couldn't be sent · let {host} know` when it stopped. Screen readers
+  `Video couldn't be sent · let {host} know` when it stopped. While any unsent
+  piece is only on this page, a held video reads
+  `Video only on this page · keep it open` and a stopped one
+  `Video only on this page · let {host} know`. Screen readers
   hear the held, on-device and stopped lines from the room's polite region; the
   dock's visible copy is hidden from them and the panel's send line is not
   announced while the dock line is spoken. The dock's sending and offline lines

@@ -728,7 +728,7 @@
       status.setAttribute("role", "status");
       status.textContent = "Waiting for host to come online";
       const detail = document.createElement("p");
-      detail.textContent = `${count} full-quality audio ${count === 1 ? "file" : "files"} (${formatMb(totalBytes)} MB) ${count === 1 ? "is" : "are"} on this device. Keep this tab open to send automatically when the host is online, or ${count === 1 ? "save a local copy now" : "choose a file to save now"}.`;
+      detail.textContent = `${count} full-quality audio ${count === 1 ? "file" : "files"} (${formatMb(totalBytes)} MB) ${count === 1 ? "is" : "are"} on this device. Keep this tab open: if this link still works, sending starts when the host is online. Or ${count === 1 ? "save a local copy now" : "choose a file to save now"}.`;
       if (count > 1) {
         detail.textContent += " While Studio is offline, this page can't tell which of these local recordings belongs to this link. File modified times describe local files and may match. File numbers also appear in download names.";
       }

@@ -210,7 +210,7 @@ export function VideoCopies({
   };
 
   const rows = rowsOf(list, pressed);
-  if (rows.length === 0 && !unread && !refocus) return null;
+  const idle = rows.length === 0 && !unread && !refocus;
 
   const outcomeOf = (copy: VideoCopy): Outcome =>
     list?.sent.has(copy.key)
@@ -280,7 +280,7 @@ export function VideoCopies({
   );
 
   return (
-    <div className="video-copies">
+    <div className={idle ? "sr-only" : "video-copies"}>
       {rows.length === 0 ? null : place === "room" ? (
         <details
           open={open}
@@ -299,9 +299,11 @@ export function VideoCopies({
           {body}
         </section>
       )}
-      <p className="sr-only" role="status">
-        {saidRow ? MESSAGES[outcomeOf(saidRow)] : ""}
-      </p>
+      {idle ? null : (
+        <p className="sr-only" role="status">
+          {saidRow ? MESSAGES[outcomeOf(saidRow)] : ""}
+        </p>
+      )}
       <div className={unread ? "video-copies-unread" : "sr-only"}>
         <div aria-live="polite">
           {unread ? (
@@ -322,7 +324,7 @@ export function VideoCopies({
           </Button>
         ) : null}
       </div>
-      {rows.length === 0 && !unread ? (
+      {rows.length === 0 && !unread && refocus ? (
         <p ref={land} tabIndex={-1} className="video-copies-text">
           There's no video to save from this device.
         </p>

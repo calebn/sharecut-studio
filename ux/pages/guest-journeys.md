@@ -496,7 +496,9 @@ flowchart TD
    "Recording ended." The dock then reads "Video not sent yet · keep this page
    open" while it is held, "Video not sent · still on this device" while the host
    is not set up to receive video, or "Video couldn't be sent · let {host} know"
-   when it stopped. Leave stays available when only video is left. After the
+   when it stopped. While any unsent piece is only on this page, a held video
+   reads "Video only on this page · keep it open" and a stopped one "Video only
+   on this page · let {host} know". Leave stays available when only video is left. After the
    take, while video is sending or waiting, is held for any reason other than a
    host that is not set up to receive it, or exists only on the page, it asks first, "Some of your video is
    still on this device. The host doesn’t have it yet." or "Some of your video is

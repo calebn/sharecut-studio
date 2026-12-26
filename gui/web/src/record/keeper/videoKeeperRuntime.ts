@@ -244,7 +244,10 @@ class VideoKeeperRuntimeImpl {
       pausedReason: this.deps.pacer.snapshot().videoPausedReason,
       wakeLockHeld: this.wake !== null,
       storagePersisted: this.persisted,
-      notices: this.notices,
+      notices:
+        this.phase === "stopped"
+          ? this.notices.filter((n) => n.code !== "wake_lock_unavailable")
+          : this.notices,
     };
   }
 
