@@ -341,7 +341,7 @@ def _predict_with_nlms_tracking(
     ``step_size`` 0 keeps ``h_init`` for every frame.
     """
     n_taps = taps.num_taps
-    h = np.ascontiguousarray(h_init.T).copy()  # taps first: each ufunc loop runs over the bins
+    h = np.ascontiguousarray(h_init.T).copy()
     pred = np.empty(spec_y.shape, dtype=np.complex128)
     power = taps.power()
     denom = power + np.maximum(ridge_ratio * np.mean(power, axis=0), _NUM_GUARD)
