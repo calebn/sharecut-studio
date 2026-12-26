@@ -1100,8 +1100,10 @@ CASES: dict[str, Case] = {
         lambda r, t: ReviewService.version_plan(r.ws.project, None),
     ),
     "WriteFeed": _once(_feed_write_payload, _feed_show),
-    "ExportTranscript": _once(lambda r, t: {"formats": ["md"]}),
-    "ExportSocialClips": _once(lambda r, t: {"ids": [_first_social_clip(r)]}, _add_social_clip),
+    "ExportTranscript": _once(lambda r, t: {"formats": ["md"], "files": ["missing.md"]}),
+    "ExportSocialClips": _once(
+        lambda r, t: {"ids": [_first_social_clip(r)], "files": ["missing.wav"]}, _add_social_clip
+    ),
     "ClearReviewApproval": _once(
         lambda r, t: {"approvals": LiveApprovalService.active_approvals(r.ws)}, _approval
     ),

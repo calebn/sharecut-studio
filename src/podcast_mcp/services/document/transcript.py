@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from enum import Enum
@@ -300,7 +300,7 @@ class TranscriptService(WorkspaceService):
         dry_run: bool = False,
         with_text: bool = False,
         limits: CaptionLimits | None = None,
-        new_only: bool = False,
+        replaceable: Collection[str] | None = None,
     ) -> TranscriptExport:
         """Write the edited episode's transcript in selected formats, or preview it.
 
@@ -309,7 +309,8 @@ class TranscriptService(WorkspaceService):
         takes no lock, writes nothing and returns the preview only; ``with_text`` adds the
         reading text. A real write of an episode with no turns raises ``transcript_empty``;
         a render held by another writer past the request timeout raises ``export_busy``.
-        ``new_only`` raises ``ExportFilesExistError`` if any of the files is already there.
+        ``replaceable`` names the files the write may replace; it raises
+        ``ExportFilesExistError`` if another of its files is already there. ``None`` replaces any.
         """
         wanted = _validated_formats(formats)
         if dry_run:
@@ -331,7 +332,7 @@ class TranscriptService(WorkspaceService):
                 render_lock(self.ws.project, timeout=REQUEST_RENDER_LOCK_TIMEOUT_SEC),
                 self.ws.transaction() as p,
             ):
-                result = self._write_files(p, wanted, with_text, limits, new_only)
+                result = self._write_files(p, wanted, with_text, limits, replaceable)
         except RenderBusyError as exc:
             raise ExportBusyError(
                 "Another export of this project is running. Try again when it finishes."
@@ -344,7 +345,7 @@ class TranscriptService(WorkspaceService):
         formats: tuple[str, ...],
         with_text: bool,
         limits: CaptionLimits | None,
-        new_only: bool,
+        replaceable: Collection[str] | None,
     ) -> TranscriptExport:
         defaults = self.ws.effective_config()
         limits = limits or _configured_limits(defaults)
@@ -364,8 +365,8 @@ class TranscriptService(WorkspaceService):
                 f"{blocked.name} in the export folder is not a file; move it and export again.",
                 code="export_target_not_file",
             )
-        if new_only:
-            refuse_existing(dests)
+        if replaceable is not None:
+            refuse_existing(dests, replaceable)
 
         def render(temps: list[Path]) -> None:
             for tmp, content in zip(temps, rendered.values(), strict=True):

@@ -6119,18 +6119,27 @@
     "ExportSocialClipsPayload": {
       "additionalProperties": false,
       "properties": {
+        "files": {
+          "description": "The file names asked for; approval replaces no other file.",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Files",
+          "type": "array"
+        },
         "ids": {
           "items": {
             "type": "string"
           },
-          "maxItems": 500,
           "minItems": 1,
           "title": "Ids",
           "type": "array"
         }
       },
       "required": [
-        "ids"
+        "ids",
+        "files"
       ],
       "title": "ExportSocialClipsPayload",
       "type": "object"
@@ -6244,6 +6253,15 @@
     "ExportTranscriptPayload": {
       "additionalProperties": false,
       "properties": {
+        "files": {
+          "description": "The file names asked for; approval replaces no other file.",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Files",
+          "type": "array"
+        },
         "formats": {
           "items": {
             "enum": [
@@ -6261,7 +6279,8 @@
         }
       },
       "required": [
-        "formats"
+        "formats",
+        "files"
       ],
       "title": "ExportTranscriptPayload",
       "type": "object"

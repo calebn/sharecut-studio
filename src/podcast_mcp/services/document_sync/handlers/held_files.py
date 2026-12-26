@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, TypeVar
 
+from podcast_mcp.export.names import ExportFilesExistError
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.project.history.session import run_pending_epilogue
 from podcast_mcp.services.app import ProjectWorkspace
@@ -32,6 +34,17 @@ def write_then_settle(ws: ProjectWorkspace, write: Callable[[EpisodeProject], Re
     return result
 
 
+@contextmanager
+def _asked_names_only() -> Iterator[None]:
+    """Say a refused replacement the way the card does."""
+    from podcast_mcp.export.held_exports import NAMES_CHANGED
+
+    try:
+        yield
+    except ExportFilesExistError as exc:
+        raise DocumentConflictError(NAMES_CHANGED, code="export_names_changed") from exc
+
+
 def write_feed_file(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     from podcast_mcp.feed.inputs import linked_show_id
     from podcast_mcp.feed.writer import FeedWrite, write_feed
@@ -55,7 +68,10 @@ def write_feed_file(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any
 def export_transcript_files(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     from podcast_mcp.services.document import TranscriptService
 
-    result = write_then_settle(ws, lambda _: TranscriptService(ws).export(p["formats"]))
+    with _asked_names_only():
+        result = write_then_settle(
+            ws, lambda _: TranscriptService(ws).export(p["formats"], replaceable=p["files"])
+        )
     return {"written": [file.name for file in result.files]}
 
 
@@ -68,7 +84,10 @@ def export_clip_files(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, A
         if missing_clips(project, p["ids"]):
             raise DocumentConflictError(CLIP_GONE, code="social_clip_not_found")
         mastered = master_under_lock(project, dict(run_defaults_for(ws.path)))
-        return export_social_clips(project, ws.effective_config(), mastered, ids=p["ids"])
+        return export_social_clips(
+            project, ws.effective_config(), mastered, ids=p["ids"], replaceable=p["files"]
+        )
 
-    written = write_then_settle(ws, write)
+    with _asked_names_only():
+        written = write_then_settle(ws, write)
     return {"written": [Path(row[kind]).name for row in written for kind in ("wav", "json")]}
