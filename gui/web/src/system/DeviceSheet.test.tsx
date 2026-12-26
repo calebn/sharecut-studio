@@ -224,6 +224,10 @@ describe("DeviceSheet", () => {
       });
     }
     render(<Harness />);
+    // The sheet takes focus on the frame after it opens.
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Close" })).toHaveFocus(),
+    );
     await userEvent.click(screen.getByRole("button", { name: "Send again" }));
     expect(screen.queryByRole("button", { name: "Send again" })).toBeNull();
     const row = screen
