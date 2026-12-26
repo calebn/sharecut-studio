@@ -384,7 +384,7 @@
       "owner": "src/podcast_mcp/feed/grounded_copy_store.py",
       "role": "authoritative",
       "deletable": false,
-      "copied_on_duplicate": false,
+      "copied_on_duplicate": true,
       "copied_on_move": true,
       "literals": [
         "grounded_copy.json"

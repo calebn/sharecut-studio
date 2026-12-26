@@ -11,7 +11,11 @@ from typing import Any
 
 import pytest
 
-from podcast_mcp.project.io import WORKSPACE_COPY_IGNORE, copy_relocated_workspace
+from podcast_mcp.project.io import (
+    WORKSPACE_COPY_IGNORE,
+    WORKSPACE_COPY_KEEP,
+    copy_relocated_workspace,
+)
 from podcast_mcp.services.app import ProjectWorkspace, move_episode_folder, recent_projects
 from podcast_mcp.util.contracts import load_contract
 
@@ -297,7 +301,10 @@ def _survivors(rows: list[Row], planted: dict[str, list[str]], copy: Path) -> di
 def test_duplicate_flags_follow_the_ignore_names() -> None:
     for row in _project_rows():
         for path in row["paths"]:
-            ignored = PurePosixPath(path).parts[0] in WORKSPACE_COPY_IGNORE
+            ignored = (
+                PurePosixPath(path).parts[0] in WORKSPACE_COPY_IGNORE
+                and path not in WORKSPACE_COPY_KEEP
+            )
             assert row["copied_on_duplicate"] is (not ignored), f"{row['id']}: {path}"
 
 

@@ -23,6 +23,7 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.models.editorial import EditMode
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.app.recent_projects import duplicate_project
 from podcast_mcp.services.document import (
     EditService,
     FeedService,
@@ -53,12 +54,7 @@ def ws(tmp_path: Path) -> ProjectWorkspace:
         wav.setparams((1, 2, 8000, 0, "NONE", ""))
         wav.writeframes(bytes(2 * 8000 * 180))
     project.tracks.append(
-        Track(
-            id="maya",
-            label="Maya",
-            speaker="Maya",
-            media=MediaAsset(path=str(root / "maya.wav")),
-        )
+        Track(id="maya", label="Maya", speaker="Maya", media=MediaAsset(path="maya.wav"))
     )
     project.clips.append(
         Clip(id="c", track_id="maya", source_start=0.0, source_end=180.0, timeline_start=0.0)
@@ -486,3 +482,27 @@ def test_a_note_keeps_its_place_while_the_file_is_missing(ws: ProjectWorkspace) 
         project.clips[0].source_id = "own"
     assert _at(ws) == 100.0
     assert _listed(ws)[0]["removed"] is False
+
+
+@pytest.mark.unscoped_ok
+def test_a_duplicated_project_keeps_its_show_notes(ws: ProjectWorkspace) -> None:
+    _accepted(ws)
+    _cut(ws, 20.0, 50.0)
+    copy = ProjectWorkspace.open(duplicate_project(ws.path)[0])
+    assert "<li>1:10 Tested" in _html(copy)
+
+    _cut(copy, 0.0, 10.0)
+    assert "<li>1:00 Tested" in _html(copy)
+    assert "<li>1:10 Tested" in _html(ws)
+
+
+@pytest.mark.unscoped_ok
+def test_a_duplicate_does_not_follow_a_link_to_show_notes(
+    ws: ProjectWorkspace, tmp_path: Path
+) -> None:
+    _accepted(ws)
+    root = ws.project.workspace_path()
+    (root / "artifacts" / "deliver").rename(tmp_path / "elsewhere")
+    (root / "artifacts" / "deliver").symlink_to(tmp_path / "elsewhere")
+    copied = duplicate_project(ws.path)[0]
+    assert not (copied.parent / "artifacts" / "deliver").exists()
