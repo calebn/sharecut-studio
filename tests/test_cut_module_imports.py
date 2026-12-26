@@ -211,9 +211,9 @@ def _modules_calling(name: str) -> set[str]:
     return callers
 
 
-# #1813 wants the cut application modules to be the only users of both placement guards. These sets are the
-# modules that reference them today (a call, an attribute access, a value or an aliased import).
-# A new user fails the test; removing one fails it too, so shrink the set in the same change.
+# #1813 wants the cut application modules to be the only users of both placement guards. These
+# sets are the modules that reference them today (a call, an attribute access, a value or an aliased
+# import). A new user fails the test; removing one fails it too, so shrink the set in the same change.
 _PLACEMENT_GUARD_USERS = {
     "inspect_source_remove_placement": {
         "edits/cut_inspect",
