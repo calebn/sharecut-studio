@@ -31,7 +31,9 @@ from podcast_mcp.services.media.storage_profiles import (
     ByoProfile,
     ByoProfileStore,
 )
-from podcast_mcp.services.media.storage_sync import ledger_path, sync_project
+from podcast_mcp.services.media.storage_release import release_local
+from podcast_mcp.services.media.storage_restore import restore_local
+from podcast_mcp.services.media.storage_sync import ledger_path, sole_sync, sync_project
 from podcast_mcp.util.size_text import size_text
 from polling import wait_for
 from test_storage_restore import ALPHA, BRAVO, KEY_ID, SECRET, MemStore, _make
@@ -355,6 +357,67 @@ async def test_a_fetch_already_running_keeps_the_item(
     release.set()
 
     assert held["code"] == "job_slot_busy"
+    assert _pending(project) == [item]
+
+
+async def test_a_sync_held_elsewhere_keeps_the_copy_waiting(
+    project: Path, store: GatedStore, jobs: jobs_manager.JobManager
+) -> None:
+    item = await _hold(project, "storage_sync_tool")
+    locked, release = threading.Event(), threading.Event()
+
+    def hold_lock() -> None:
+        with sole_sync(load_project(project)):
+            locked.set()
+            release.wait(60)
+
+    other = threading.Thread(target=hold_lock)
+    other.start()
+    try:
+        assert locked.wait(10)
+        job = _run(project, jobs, item)
+    finally:
+        release.set()
+        other.join(60)
+
+    assert (job.status, job.error_code) == ("error", "storage_sync_running")
+    assert _pending(project) == [item]
+    assert store.uploads == 0
+
+    assert _run(project, jobs, item).status == "ok"
+    assert store.uploads == 2
+
+
+async def test_a_lost_ledger_still_holds_a_restore_of_a_copy_brought_back_before(
+    project: Path, store: GatedStore, jobs: jobs_manager.JobManager
+) -> None:
+    assert sync_project(str(project)).wire()["uploaded"] == 2
+    freed = release_local(str(project), apply=True, client_factory=lambda _config: store)
+    assert freed.wire()["released"] == 2
+    assert restore_local(str(project)).wire()["restored"] == 2
+    ledger_path(load_project(project)).unlink()
+    for original in _originals(project):
+        original.unlink()
+
+    item = await _hold(project, "storage_restore_tool")
+    job = _run(project, jobs, item)
+
+    assert job.status == "ok"
+    assert [p.name for p in _originals(project)] == ["a.wav", "b.wav"]
+
+
+async def test_asking_again_after_the_counts_move_is_the_same_item(
+    project: Path, store: GatedStore, jobs: jobs_manager.JobManager
+) -> None:
+    item = await _hold(project, "storage_sync_tool")
+    jobs.set_served_project(project)
+    jobs.auto_copy.tick()
+    automatic = jobs.auto_copy.job
+    assert automatic is not None
+    assert jobs.wait(automatic, timeout=60).status == "ok"
+    assert store.uploads == 2
+
+    assert await _hold(project, "storage_sync_tool") == item
     assert _pending(project) == [item]
 
 
