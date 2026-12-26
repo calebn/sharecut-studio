@@ -5,7 +5,7 @@ import itertools
 import math
 import threading
 from collections import Counter
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Sequence
 from pathlib import Path
 
 import numpy as np
@@ -309,7 +309,7 @@ def load_channels_full(path: Path, *, sample_rate: int = 8000) -> np.ndarray:
 
 
 def raw_samples_on_timeline(
-    spans: list[TimelineClipSpan],
+    spans: Sequence[TimelineClipSpan],
     paths: list[Path],
     *,
     sources: dict[Path, np.ndarray],
@@ -523,7 +523,7 @@ def load_wav_channels_window(
 
 
 def raw_tracks_on_timeline(
-    raw_tracks: dict[str, tuple[list[TimelineClipSpan], list[Path]]],
+    raw_tracks: dict[str, tuple[Sequence[TimelineClipSpan], list[Path]]],
     *,
     sources: dict[Path, np.ndarray],
 ) -> Generator[tuple[str, np.ndarray], None, None]:

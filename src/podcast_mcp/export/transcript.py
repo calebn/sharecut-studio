@@ -128,15 +128,15 @@ def timeline_utterances(
     if window is not None:
         return _windowed_utterances(project, window)
     combined = derive_combined_transcript(project, defaults=defaults)
-    st = SessionTimeline(project)
+    st = SessionTimeline(project, frozen=True)
     out: list[TimelineUtterance] = []
     mappers: dict[tuple[str, str | None], SourceSpanMapper] = {}
     if combined.utterances:
-        require_clip_media(project)
+        require_clip_media(st)
     for u in combined.utterances:
         key = (u.track_id, u.source_id)
         if key not in mappers:
-            mappers[key] = recording_span_mapper(st, project, *key)
+            mappers[key] = recording_span_mapper(st, *key)
         spans = mappers[key](SourceSec(u.start), SourceSec(u.end))
         if not spans:
             continue
@@ -235,7 +235,7 @@ def readable_transcript_entries(project: EpisodeProject) -> tuple[ReadableEntry,
     """
     entries: list[ReadableEntry] = []
     if project.transcripts:
-        placements = ReadablePlacements(project)
+        placements = ReadablePlacements(SessionTimeline(project, frozen=True))
         for run in transcript_word_runs(project):
             groups: dict[tuple[str, int], list[WordPlay]] = {}
             breaks: dict[str, list[float]] = {}
@@ -259,19 +259,17 @@ def readable_transcript_entries(project: EpisodeProject) -> tuple[ReadableEntry,
 def _combined_readable_entries(project: EpisodeProject) -> list[ReadableEntry]:
     entries: list[ReadableEntry] = []
     if project.combined_transcript:
-        placements = ReadablePlacements(project)
+        placements = ReadablePlacements(SessionTimeline(project, frozen=True))
         for utterance in project.combined_transcript.utterances:
             fragments: list[tuple[float, float, float]] = []
-            for clip, timeline in placements.near(
+            for clip in placements.near(
                 utterance.track_id, utterance.source_id, utterance.start, utterance.end
             ):
                 bounds = SourceSec(utterance.start), SourceSec(utterance.end)
                 spans = (
-                    timeline.map_source_span(utterance.track_id, *bounds)
+                    placements.timeline.map_source_span(utterance.track_id, *bounds)
                     if clip is None
-                    else timeline.map_placements_source_span(
-                        utterance.track_id, {clip.source_id}, *bounds
-                    )
+                    else SessionTimeline.map_clip_source_span(clip, *bounds)
                 )
                 if not spans:
                     continue
@@ -406,7 +404,9 @@ def _windowed_utterances(project: EpisodeProject, window: TimeWindow) -> list[Ti
             start=words[0].start,
             end=words[-1].end,
         )
-        for speaker, _, run in _timeline_runs(placed_word_runs(project))
+        for speaker, _, run in _timeline_runs(
+            placed_word_runs(SessionTimeline(project, frozen=True))
+        )
         if (words := window_words(run, window))
     ]
     out.sort(key=lambda u: u.start)

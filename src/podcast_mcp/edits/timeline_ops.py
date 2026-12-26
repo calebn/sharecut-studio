@@ -57,6 +57,7 @@ from podcast_mcp.edits.transcript_search import (
     search_transcript,
     timeline_span_for_source,
 )
+from podcast_mcp.engines.clip_origin import origin_resolver
 from podcast_mcp.engines.clips_ops import (
     JOIN_GAP_TOLERANCE_SEC,
     MuteIndex,
@@ -96,11 +97,7 @@ from podcast_mcp.engines.room_tone_synth import (
     room_tone_for_gap,
 )
 from podcast_mcp.engines.room_tone_tiles import CROSSFADE_MS, tile_span
-from podcast_mcp.engines.session_timeline import (
-    SessionTimeline,
-    origin_track_id_for_clip,
-    shift_at,
-)
+from podcast_mcp.engines.session_timeline import SessionTimeline, shift_at
 from podcast_mcp.engines.track_media import full_span_clip
 from podcast_mcp.engines.transcript_sync import (
     apply_batch_transcript_removes,
@@ -505,6 +502,7 @@ def _exact_phrase_match(project: EpisodeProject, query: str) -> TranscriptMatch 
         return None
     best: TranscriptMatch | None = None
     best_len = float("inf")
+    timeline = SessionTimeline(project, frozen=True)
     for transcript in project.transcripts:
         words = [w for w in transcript.words if not w.suppressed]
         if len(words) < len(q_words):
@@ -518,7 +516,7 @@ def _exact_phrase_match(project: EpisodeProject, query: str) -> TranscriptMatch 
             src_start = float(words[i].start)
             src_end = float(words[i + len(q_words) - 1].end)
             tl_start, tl_end = timeline_span_for_source(
-                project, transcript.track_id, transcript.source_id, src_start, src_end
+                timeline, transcript.track_id, transcript.source_id, src_start, src_end
             )
             if tl_start is None or tl_end is None:
                 continue
@@ -1332,6 +1330,7 @@ def list_clips(
     sources = {s.id: s for s in project.sources}
     prev_by_track: dict[str, Clip] = {}
     mutes = MuteIndex(project)
+    origin = origin_resolver(project)
     recordings: dict[tuple[str, str | None], tuple[float | None, str | None]] = {}
     ignored_words = IgnoredWordRegions(project)
     micro_fade_ms = (
@@ -1371,7 +1370,7 @@ def list_clips(
                 "source_id": c.source_id,
                 "source_duration_sec": duration,
                 "recording_key": key,
-                "origin_track_id": origin_track_id_for_clip(project, c),
+                "origin_track_id": origin(c),
                 "mute_regions": mute_regions_payload(c.mute_regions),
                 **clip_ar.clip_auto_reduction_payload(c),
                 # Transcript-ignored words render as mutes without being stored on the clip.
@@ -1588,7 +1587,7 @@ def _project_pad_lane(
         duration = track.media.duration_sec
         if duration is None or not math.isfinite(duration) or duration <= 0:
             return LaneUnavailable(tid, "media_extent_unavailable")
-        if any(origin_track_id_for_clip(project, c) == tid for c in project.clips):
+        if tid in map(origin_resolver(project), project.clips):
             return LaneUnavailable(tid, "implicit_playback_with_parked_source")
         clips = [full_span_clip(tid, duration)]
     if removal:

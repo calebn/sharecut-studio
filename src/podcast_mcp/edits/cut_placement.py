@@ -16,15 +16,14 @@ from podcast_mcp.edits.pending_ops import require_track_id
 from podcast_mcp.edits.ripple import ripple_track_ids
 from podcast_mcp.edits.session_air import GeometricPause, MeasuredPause
 from podcast_mcp.edits.tighten_reasons import is_pause_reason
+from podcast_mcp.engines.clip_origin import origin_resolver
 from podcast_mcp.engines.clips_ops import uses_crossfade_join
 from podcast_mcp.engines.mute_regions import IgnoredWordRegions
 from podcast_mcp.engines.room_tone import room_tone_source_id
 from podcast_mcp.engines.session_timeline import (
     SessionTimeline,
     TimelineClipSpan,
-    clip_plays_lane,
     clip_timeline_overlap_to_source,
-    origin_track_id_for_clip,
 )
 from podcast_mcp.engines.split_lanes import is_sibling_copy, split_siblings, without_given
 from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
@@ -119,7 +118,6 @@ class CutScopeHold:
 
 
 def source_remove_lanes(
-    project: EpisodeProject,
     timeline: SessionTimeline,
     edit: EditDecision,
     start: TimelineSec,
@@ -128,11 +126,12 @@ def source_remove_lanes(
     track_id = require_track_id(edit)
     if edit.source_timeline_span is not None:
         source_ids = timeline.equivalent_source_ids(track_id, edit.source_id)
+        plays = timeline.lane_player()
         selected = frozenset(
             clip.track_id
             for clip in timeline.clips_near(float(start), float(end))
             if clip.source_id in source_ids
-            and clip_plays_lane(project, clip, track_id)
+            and plays(clip, track_id)
             and min(float(end), clip.timeline_end) > max(float(start), clip.timeline_start) + 1e-9
         )
         if selected:
@@ -193,7 +192,7 @@ def inspect_source_remove_placement(
             if check_witness and expected is not None
             else (spans[0][0], spans[0][1])
         )
-        if _witnessed_source_span_has_unsafe_overlap(project, st, edit, *span):
+        if _witnessed_source_span_has_unsafe_overlap(st, edit, *span):
             return CutScopeHold(edit.id, (), "source_geometry")
     else:
         if edit.source_id is not None:
@@ -201,19 +200,17 @@ def inspect_source_remove_placement(
         span = st.exact_source_span(track_id, SourceSec(edit.start), SourceSec(edit.end))
     if span is None:
         track = project.track_by_id(track_id)
+        origin = origin_resolver(project)
         if (
             track
             and track.media
             and not track.timeline_empty
-            and not any(
-                c.track_id == track_id or origin_track_id_for_clip(project, c) == track_id
-                for c in project.clips
-            )
+            and not any(c.track_id == track_id or origin(c) == track_id for c in project.clips)
             and (track.media.duration_sec is None or not math.isfinite(track.media.duration_sec))
         ):
             return CutScopeHold(edit.id, (), "media_extent_unavailable")
         return CutScopeHold(edit.id, (), "source_geometry")
-    lanes = source_remove_lanes(project, st, edit, *span)
+    lanes = source_remove_lanes(st, edit, *span)
     allowed = (
         {track_id}
         if edit.scope == "track" or edit.type == EditDecisionType.MUTE
@@ -227,7 +224,6 @@ def inspect_source_remove_placement(
 
 
 def _witnessed_source_span_has_unsafe_overlap(
-    project: EpisodeProject,
     timeline: SessionTimeline,
     edit: EditDecision,
     start: TimelineSec,
@@ -236,6 +232,7 @@ def _witnessed_source_span_has_unsafe_overlap(
     track_id = require_track_id(edit)
     source_ids = timeline.equivalent_source_ids(track_id, edit.source_id)
     lo_window, hi_window = float(start), float(end)
+    plays = timeline.lane_player()
     clips = timeline.clips_near(lo_window, hi_window)
     selected_pieces = []
     for clip in clips:
@@ -244,7 +241,7 @@ def _witnessed_source_span_has_unsafe_overlap(
         if (
             hi <= lo + SOURCE_GEOMETRY_TOLERANCE_SEC
             or clip.source_id not in source_ids
-            or not clip_plays_lane(project, clip, track_id)
+            or not plays(clip, track_id)
         ):
             continue
         selected_pieces.append((clip, lo, hi))
@@ -258,7 +255,7 @@ def _witnessed_source_span_has_unsafe_overlap(
         hi = min(hi_window, clip.timeline_end)
         if hi <= lo + SOURCE_GEOMETRY_TOLERANCE_SEC:
             continue
-        if clip.source_id not in source_ids or not clip_plays_lane(project, clip, track_id):
+        if clip.source_id not in source_ids or not plays(clip, track_id):
             return True
         expected_lo = edit.start + (lo - lo_window)
         expected_hi = edit.start + (hi - lo_window)
@@ -423,9 +420,9 @@ def original_pause_support(
         media = resolve_under_workspace(project, origin.media.path).resolve()
     except (CodedError, OSError, ValueError):
         return CutRejected("source_geometry")
-    images = []
+    images: list[TimelineClipSpan] = []
     for track in project.tracks:
-        lane = st.lane_clip_spans(track.id)
+        lane: Sequence[TimelineClipSpan] = st.lane_clip_spans(track.id)
         if not lane and (
             not track.timeline_empty
             and track.media is not None

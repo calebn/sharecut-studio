@@ -20,6 +20,7 @@ from podcast_mcp.engines.bleed_restore import (
     RESTORE_RENDER_REV,
     active_restore_regions,
 )
+from podcast_mcp.engines.clip_origin import origin_track_id_for_clip
 from podcast_mcp.engines.debleed_pipeline import (
     current_debleed_path,
     debleed_payload,
@@ -31,7 +32,6 @@ from podcast_mcp.engines.mute_regions import (
     IgnoredWordRegions,
     mute_spans_for_source_window,
 )
-from podcast_mcp.engines.session_timeline import origin_track_id_for_clip
 from podcast_mcp.engines.timeline_render import (
     SourceChainProcessing,
     _room_tone_under_mutes,

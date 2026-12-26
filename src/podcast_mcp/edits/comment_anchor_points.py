@@ -47,7 +47,7 @@ def _candidate_track_groups(project: EpisodeProject, track_ids: Sequence[str]) -
 @frozen_cached
 def _comment_lane(
     tl: SessionTimeline, track_id: str
-) -> tuple[list[TimelineClipSpan], HalfOpenIntervalIndex]:
+) -> tuple[tuple[TimelineClipSpan, ...], HalfOpenIntervalIndex]:
     spans = tl.lane_clip_spans(track_id)
     index = HalfOpenIntervalIndex.build(
         (float(span.timeline_start) - _EPS, float(span.timeline_end) + 2 * _EPS) for span in spans

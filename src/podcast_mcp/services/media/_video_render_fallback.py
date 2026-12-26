@@ -151,6 +151,7 @@ def _index_tier_cache(
     rel_by_idx: dict[int, str] = {}
     cached: dict[str, str] = {}
     for spec in base_chunks:
+        raise_if_cancel_requested(ctx.cancel_check, "Video render cancelled")
         subhash = _veo.compute_chunk_subplan_hash(spec, cand)
         entry = _veo.IncrementalChunkEntry(
             index=spec.index,

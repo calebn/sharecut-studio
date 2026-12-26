@@ -17,9 +17,7 @@ from podcast_mcp.edits.cut_policy import (
 from podcast_mcp.edits.cut_quality import LONG_FADE_SEC
 from podcast_mcp.edits.ripple import RippleRemoval, TrimPlan, ripple_track_ids
 from podcast_mcp.engines.audio import Audio, GainRamp, MuteSampleEnvelope, PlacedSource, SourceAudio
-from podcast_mcp.engines.session_timeline import (
-    clip_plays_lane,
-)
+from podcast_mcp.engines.clip_origin import lane_player
 from podcast_mcp.models import (
     AppliedEditRecord,
     Clip,
@@ -557,9 +555,10 @@ def _removed_source_still_present(
     ):
         return False
     source_ids = before.equivalent_source_ids(edit.track_id, edit.source_id)
+    plays = lane_player(candidate)
     return any(
         clip.source_id in source_ids
-        and clip_plays_lane(candidate, clip, edit.track_id)
+        and plays(clip, edit.track_id)
         and min(edit.end, clip.source_end) - max(edit.start, clip.source_start) > 1e-6
         and not _is_recorded_pad(clip, pad_origins, written_by_edit)
         for clip in candidate.clips

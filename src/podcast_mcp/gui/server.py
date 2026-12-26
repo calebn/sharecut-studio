@@ -341,6 +341,7 @@ async def _gui_lifespan(app: FastAPI) -> AsyncIterator[None]:
 
         await asyncio.to_thread(flush_pending_leaves)
         await asyncio.to_thread(video_prepare_queue().stop)
+        video_reframe.drop_waiting_caption_reads()
         await asyncio.to_thread(handoff.stopped, app)
         cross_process_bridge().stop_all()
 
