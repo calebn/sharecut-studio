@@ -1021,13 +1021,16 @@ step of History (`history.head_id`) that their times were read at. The app alway
 since, with the code that moves the overlays and shots that are there (`moved_program` in
 `edits/program_remap.py`, used by `services/media/_times_read_at.py`), so a late overlay or pin lands where
 one that was there all along is. A drag of a clip or a cut that leaves silence moves neither. A pin
-that a move took apart becomes two, and may lie across time without a picture, as a pin that was
-there can. Every step keeps what it moved ([history.md](history.md)), so Undo, Redo and going back
-to an earlier point count too. The command is refused with `times_cut` when less than 0.05 s of it is
-left, and with `times_unknown` when History no longer holds the step, or when one of the steps in
-between is from an older version of the app, which did not keep what moved. Without `times_head_id`
-the times are those of the show as it is now; `submit_document_command_tool` and `podcast doc submit`
-can send it. An overlay or pin that an assistant proposed carries the step it was proposed at.
+that a move took apart becomes two; the reply names the one it ended in. It may lie across time that
+was put in since, as a pin that was there can. Anywhere else its camera needs a picture, like for a pin
+made now. What lies past the end of a show that was cut shorter is left out. Every step keeps what it
+moved ([history.md](history.md)), so Undo, Redo and going back to an earlier point count too. The
+command is refused with `times_cut` when less than 0.05 s of it is left, and with `times_unknown` when
+History no longer holds the step, or when one of the steps in between is from an older version of the
+app, which did not keep what moved. Times that were wrong when they were read, as an end before its start,
+get the message they would get without an edit. Without `times_head_id` the times are
+those of the show as it is now; `submit_document_command_tool` and `podcast doc submit` can send it. An
+overlay or pin that an assistant proposed carries the step it was proposed at.
 
 ## Local recording
 

@@ -10,8 +10,9 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from podcast_mcp.edits.program_direct import duration_of
 from podcast_mcp.edits.program_remap import moved_program
-from podcast_mcp.edits.timeline_moves import TimelineMove, undone
+from podcast_mcp.edits.timeline_moves import Opened, Swapped, TimelineMove, undone
 from podcast_mcp.engines.video_overlays import DEFAULT_MIN_OVERLAY_DURATION_SEC as SHORTEST
 from podcast_mcp.models import EpisodeProject, Overlay, Program, Shot
 from podcast_mcp.project.history.moves import moves_between
@@ -72,8 +73,10 @@ def overlay_times(
     first = then[0] if start is None else start
     kept = first + then[1] - then[0] if keeps_length else then[1]
     last = kept if end is None else end
-    placed = _overlay_span((first, last), moves) if last > first else None
-    if placed is None or placed[1] - placed[0] < SHORTEST:
+    if last <= first:  # no span to follow: the check of an overlay's times says what is wrong
+        return {**payload, "start": first, "end": last, "times_head_id": None}
+    placed = _overlay_span((first, last), moves)
+    if placed is None or placed[1] - placed[0] < min(SHORTEST, last - first - _EPS):
         raise _cut_away()
     new = {"start": placed[0], "end": placed[1]}
     if start is None and abs(now[0] - placed[0]) <= _EPS:
@@ -94,10 +97,11 @@ def _shot_spans(project: EpisodeProject, span: Span, moves: _Moves) -> list[Span
     program = Program(shots=shots)
     for move in moves:
         program = moved_program(program, move)
-    return _joined([(s.start, s.end) for s in program.shots if s.cam == "it"])
+    return joined([(s.start, s.end) for s in program.shots if s.cam == "it"])
 
 
-def _joined(spans: Sequence[Span]) -> list[Span]:
+def joined(spans: Sequence[Span]) -> list[Span]:
+    """*spans* in order, those that touch or overlap as one."""
     out: list[Span] = []
     for start, end in sorted(spans):
         if out and start <= out[-1][1] + _EPS:
@@ -107,13 +111,38 @@ def _joined(spans: Sequence[Span]) -> list[Span]:
     return out
 
 
-def _last_part(parts: Sequence[Span], end: Span | None) -> Span | None:
-    """The one of *parts* that the show went on from: the one with the last moment watched."""
-    if end is not None:
-        for part in parts:
-            if part[0] - _EPS <= end[0] and end[1] <= part[1] + _EPS:
-                return part
-    return parts[-1] if parts else None
+def _within(inner: Span | None, outer: Span) -> bool:
+    return inner is not None and outer[0] - _EPS <= inner[0] and inner[1] <= outer[1] + _EPS
+
+
+def _watched_spans(project: EpisodeProject, payload: Mapping[str, Any]) -> list[Span]:
+    """Where all that was watched of a live switch is now, the part that it ended in last.
+
+    The playhead stays at its time when someone edits, so the switch goes on from there. What
+    that skipped belongs to the switch when it is too short for a shot of its own.
+    """
+    stretches = [*(payload.get("watched") or ()), payload]
+    shortest_shot = project.timeline.program.director.min_shot_sec
+    #: In the order they were watched in.
+    spans: list[Span] = []
+    for index, stretch in enumerate(stretches):
+        first, last = stretch["start"], stretch["end"]
+        if spans and spans[-1][0] <= first <= spans[-1][1] + shortest_shot:
+            begun, until = spans.pop()
+            first, last = begun, max(last, until)
+        until_head = stretches[index + 1]["times_head_id"] if index + 1 < len(stretches) else None
+        moves = _moves(project, stretch["times_head_id"], until_head)
+        ending = _overlay_span((max(first, last - SHORTEST), last), moves)
+        parts = _shot_spans(project, (first, last), moves)
+        spans = [moved for span in spans for moved in _shot_spans(project, span, moves)]
+        spans += sorted(parts, key=lambda part: _within(ending, part))
+    # The playhead can be past the end of a show that was cut meanwhile.
+    show_end = duration_of(project)
+    spans = [(start, min(end, show_end)) for start, end in spans if start < show_end]
+    return sorted(
+        joined(spans),
+        key=lambda span: max(i for i, part in enumerate(spans) if _within(part, span)),
+    )
 
 
 def pin_spans(
@@ -122,38 +151,32 @@ def pin_spans(
     """What the pin of *payload* covers now. A part of it that was moved away is a pin there.
 
     ``watched`` are the stretches of a live switch from before each edit made during it. The
-    playhead stays at its time when someone edits, so the switch goes on from there. What that
-    skipped belongs to the switch when it is too short for a shot of its own.
+    part that the pin ends in is the last one.
     """
     start, end, head = payload["start"], payload.get("end"), payload.get("times_head_id")
-    watched = payload.get("watched") or ()
-    if head is None or not (watched or (moves := _moves(project, head))):
+    if head is None or not (payload.get("watched") or (moves := _moves(project, head))):
         return [(start, end)]
     if end is None:
         place = _overlay_span((start, start + SHORTEST), moves)
         if place is None:
             raise _cut_away()
         return [(place[0], None)]
-    stretches = [*watched, {"start": start, "end": end, "times_head_id": head}]
-    shortest_shot = project.timeline.program.director.min_shot_sec
-    done: list[Span] = []
-    current: Span | None = None
-    for index, stretch in enumerate(stretches):
-        first, last = stretch["start"], stretch["end"]
-        if current is not None:
-            if current[0] <= first <= current[1] + shortest_shot:
-                first, last = current[0], max(last, current[1])
-            else:
-                done.append(current)
-        until = stretches[index + 1]["times_head_id"] if index + 1 < len(stretches) else None
-        moves = _moves(project, stretch["times_head_id"], until)
-        parts = _shot_spans(project, (first, last), moves)
-        done = [moved for span in done for moved in _shot_spans(project, span, moves)]
-        current = _last_part(parts, _overlay_span((max(first, last - SHORTEST), last), moves))
-        done += [part for part in parts if part != current]
-    spans = [
-        s for s in _joined([*done, *([current] if current else [])]) if s[1] - s[0] >= SHORTEST
-    ]
+    spans = [s for s in _watched_spans(project, payload) if s[1] - s[0] >= SHORTEST]
     if not spans:
         raise _cut_away()
     return list(spans)
+
+
+def time_put_in(project: EpisodeProject, payload: Mapping[str, Any]) -> list[Span]:
+    """Where time was put into the show since the pin of *payload* was watched or picked."""
+    if payload.get("times_head_id") is None:
+        return []
+    first = (payload.get("watched") or (payload,))[0]
+    spans: list[Span] = []
+    for move in _moves(project, first["times_head_id"]):
+        spans = [moved for span in spans for moved in _shot_spans(project, span, [move])]
+        if isinstance(move, Opened) and move.duration > 0:
+            spans.append((move.at, move.at + move.duration))
+        elif isinstance(move, Swapped):
+            spans.append((move.start, move.start + move.new_length))
+    return spans

@@ -691,7 +691,7 @@ def test_a_bad_pin_is_refused_and_changes_nothing(
     assert (_entries(path), _program(path).model_dump_json()) == (entries, program)
 
 
-def test_a_pin_running_past_the_camera_media_is_refused_naming_the_covered_part(
+def test_a_pin_running_past_the_camera_media_is_refused_naming_the_part_without(
     tmp_path: Path,
 ) -> None:
     path = _rich(tmp_path)
@@ -699,7 +699,7 @@ def test_a_pin_running_past_the_camera_media_is_refused_naming_the_covered_part(
     with pytest.raises(CodedError) as raised:
         _send(path, "PinShot", {"cam": "camShort", "start": 40.0, "end": 120.0})
     assert raised.value.code == "camera_has_no_media_here"
-    assert "camShort has media from 40s to 48s" in str(raised.value)
+    assert "camShort has no media from 48s to 120s." in str(raised.value)
     assert (_entries(path), _program(path).model_dump_json()) == (entries, program)
 
 
