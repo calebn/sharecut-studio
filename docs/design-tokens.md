@@ -113,7 +113,7 @@ an integer.
 | `51` | `--z-presence-ghost` | Remote presence cursors. |
 | `55` | `--z-sheet-docked` | The compact phone inspector (#1051), docked above the nav or status row beside it; its slot clips its slide so it never draws over them. |
 | `60` | `--z-menu` | Floating edit previews and API-unavailable Menu panels, which portal to the body. Native Menu panels use the browser top layer (see Top layer below). |
-| `70` | `--z-toast` | The app toast, over shell chrome and menus, under dialogs and Commands and shortcuts. |
+| `70` | `--z-toast` | The app toast, over shell chrome and menus, under dialogs and Commands and shortcuts. Over the History dialog, and for Invite's share Undo, it is raised above Commands and shortcuts so it stays pressable. |
 | `80` | `--z-command-palette` | Commands and shortcuts root. |
 
 ### Motion

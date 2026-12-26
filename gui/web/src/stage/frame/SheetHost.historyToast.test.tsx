@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FeedbackToast } from "../../feedback/FeedbackToast";
 import { useDawStore } from "../../state/dawStore";
 import { minimalProject } from "../../test/fixtures";
+import { closeOverlay, openOverlay } from "../../ui/modalGate";
 import { ShareFlowProvider } from "../hosts/shareFlow";
 import { SheetHost } from "./SheetHost";
 
@@ -69,5 +70,15 @@ describe("a toast raised over the History dialog", () => {
     await userEvent.keyboard("{Enter}");
     expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
     expect(dialog.contains(document.activeElement)).toBe(true);
+  });
+
+  it("is covered again while another dialog is open over History", () => {
+    let confirm: ReturnType<typeof openOverlay> | undefined;
+    act(() => {
+      confirm = openOverlay(true);
+    });
+    expect(isInert(action())).toBe(true);
+    act(() => closeOverlay(confirm!));
+    expect(isInert(action())).toBe(false);
   });
 });

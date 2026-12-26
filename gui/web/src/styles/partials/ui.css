@@ -830,7 +830,6 @@ html[data-shell="phone"] .ui-menu-shortcut {
   pointer-events: none;
 }
 
-/* The Invite dialog keeps its own share Undo above the scrim. */
 .ui-toast-region--app[data-modal-action-origin] {
   z-index: calc(var(--z-command-palette) + 1);
 }

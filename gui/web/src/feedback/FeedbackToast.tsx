@@ -48,8 +48,17 @@ const VISIBLE_RATIO = 0.95;
 const SHEET =
   ':is(.bottom-sheet[role="dialog"], .sys-inspector[role="dialog"])';
 
+function toastHost(panel: HTMLElement | null): HTMLElement | null {
+  return panel?.querySelector<HTMLElement>("[data-hosts-toast]") ?? null;
+}
+
 function currentSheetClose(host: HTMLElement | null): HTMLElement | null {
-  if (modalOpen()) return null;
+  if (modalOpen()) {
+    const panel = innermostModalPanel();
+    const close =
+      toastHost(panel) && panel?.querySelector<HTMLElement>(".dialog-close");
+    return close && isValidFocusTarget(close) ? close : null;
+  }
   const closes = host
     ? (host.closest(SHEET)?.querySelectorAll<HTMLElement>(".dialog-close") ??
       [])
@@ -106,7 +115,9 @@ export function FeedbackToast({ host = null }: { host?: HTMLElement | null }) {
   const share = toast?.reverse?.share;
   const origin = share ? (toast?.returnFocus?.() ?? null) : null;
   const modalActionOrigin =
-    origin?.isConnected && modalPanel?.contains(origin) ? origin.id : undefined;
+    origin?.isConnected && modalPanel?.contains(origin)
+      ? origin.id
+      : toastHost(modalPanel)?.id;
   useToastDock(regionRef, toast != null && host == null);
   const covered = modal && !modalActionOrigin;
   const floating = toast != null && host == null && !covered;
