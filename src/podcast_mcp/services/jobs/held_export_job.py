@@ -49,7 +49,8 @@ def _wait_for_reconcile(job: Job) -> None:
 
 
 def run_held_export(job: Job) -> tuple[str, dict[str, Any]]:
-    """Run the approved export. It replaces only the files its request named."""
+    """Run the approved export. It replaces only the files its request named, apart from the
+    feed file and artwork copy an episode export refreshes."""
     cfg = job.config or {}
     command_type: str = cfg["command_type"]
     payload: Mapping[str, Any] = cfg["payload"]

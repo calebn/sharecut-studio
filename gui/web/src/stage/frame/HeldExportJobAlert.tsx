@@ -10,8 +10,8 @@ import {
 import { FRAME_ALERT_PRIORITY, useFrameAlert } from "./useFrameAlert";
 
 /**
- * The export the host approved from a card. No export page owns the job and the card leaves
- * the queue when the render starts, so the frame shows its progress, Cancel and why it failed.
+ * The export the host approved from a card. The card leaves the queue when the render starts,
+ * so the frame shows its progress, Cancel and why it failed on every stage.
  */
 export function HeldExportJobAlert() {
   const job = useDawStore((s) => {

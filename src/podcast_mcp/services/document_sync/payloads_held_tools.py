@@ -328,7 +328,8 @@ class _HeldRunExport(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     files: list[str] = Field(
-        description="The file names asked for; approval replaces no other file."
+        description="The file names asked for; approval replaces no other file, apart from the "
+        "feed file and artwork copy an episode export refreshes."
     )
 
 
