@@ -307,7 +307,7 @@ export function useReviewQueue(guestShare = false) {
         };
       return withFailedRun(
         withDebleed(withHeld({ item, content }, held.get(item.id)), debleed),
-        itemRuns.get(editIdOf(found.id) ?? ""),
+        held.has(item.id) ? undefined : itemRuns.get(editIdOf(found.id) ?? ""),
       );
     });
     const check = status && checkEntryOf(status, activeWordCount, utterances);

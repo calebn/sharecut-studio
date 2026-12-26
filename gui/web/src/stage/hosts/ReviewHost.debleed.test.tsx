@@ -411,6 +411,22 @@ it("says a slot-busy refusal in words that stay true after the other job ends", 
   );
 });
 
+it("drops an older failure when a newer approval is refused", async () => {
+  await open({ code: "job_slot_busy", reason: "Another job is running" });
+  await setJob(
+    job({
+      kind: "storage_sync",
+      status: "error",
+      error_code: "storage_recording_open",
+      error: "Copy after the take stops.",
+    }),
+  );
+  expect(card().textContent).toContain("Copy after the take stops.");
+  await userEvent.click(screen.getByRole("button", { name: "Approve" }));
+  expect(card().textContent).toContain("a job was still running");
+  expect(card().textContent).not.toContain("Copy after the take stops.");
+});
+
 it("does not show a removed track's raw id", async () => {
   await open({ code: "track_not_found", reason: "Track 'gone' not found" });
   await userEvent.click(screen.getByRole("button", { name: "Approve" }));
