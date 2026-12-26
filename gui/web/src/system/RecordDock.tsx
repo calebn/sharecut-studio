@@ -28,7 +28,7 @@ export type LeaveExit = {
  */
 export type RecordDockMode =
   | ({ kind: "controls" } & LeaveExit)
-  | ({ kind: "status"; text: ReactNode } & LeaveExit)
+  | ({ kind: "status"; text: ReactNode; spoken?: boolean } & LeaveExit)
   | ({ kind: "done"; text: ReactNode } & LeaveExit);
 
 const CONTROLS: RecordDockMode = { kind: "controls" };
@@ -200,7 +200,12 @@ export function RecordDock({
   if (dock.kind !== "controls") {
     center = (
       <>
-        <div className="sys-dock-status">{dock.text}</div>
+        <div
+          className="sys-dock-status"
+          aria-hidden={(dock.kind === "status" && dock.spoken) || undefined}
+        >
+          {dock.text}
+        </div>
         {dock.kind === "done" ? notes : null}
       </>
     );

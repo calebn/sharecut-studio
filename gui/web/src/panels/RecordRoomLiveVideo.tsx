@@ -63,6 +63,7 @@ export type RecordRoomLiveVideoProps = {
   readonly storageBackend?: VideoSegmentStorageBackend;
   readonly uploader?: GuestVideoUploader;
   readonly onSendSummary?: (summary: VideoSendSummary) => void;
+  readonly quietSend?: boolean;
 };
 
 const PACER_OPTIONS = { preemptActiveVideo: true } as const;
@@ -93,6 +94,7 @@ function RecordRoomLiveVideoActive({
   storageBackend,
   uploader = null,
   onSendSummary,
+  quietSend,
   keepSegmentRecords = false,
   keepLocalVideo = true,
 }: RecordRoomLiveVideoActiveProps) {
@@ -429,6 +431,7 @@ function RecordRoomLiveVideoActive({
         storageMode: keeper.storageMode,
         pacerSnapshot: keeper.pacerSnapshot,
         sendSummary,
+        quietSend,
         audioUploadActive: keeper.audioUploadActive,
         error: keeper.error ?? lifecycleError,
         onRequestPersist: handleRequestPersist,

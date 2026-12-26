@@ -491,7 +491,8 @@ flowchart TD
    the file the dock reads "Saved to project. You can close this page." with
    **Done**, which leaves the room. In a room with video, that waits for the
    video too: while it sends or waits the pill reads "Saving · N%" and the dock
-   "Saving video · N% · keep this page open", and while it is held, stopped or not yet checked the pill reads
+   "Saving video · N% · keep this page open" ("Video not sent yet · keep this page open" while it is queued and the
+   page is offline), and while it is held, stopped or not yet checked the pill reads
    "Recording ended." The dock then reads "Video not sent yet · keep this page
    open" while it is held, "Video not sent · still on this device" while the host
    is not set up to receive video, or "Video couldn't be sent · let {host} know"
@@ -522,7 +523,10 @@ flowchart TD
    sound. The browser cannot confirm that a download finished, so the page says
    "Check your downloads. Keep this page open until the video has finished
    downloading." and never that the video is saved. A copy changes nothing about
-   what is sent. When a take stopped with no audio held on this
+   what is sent. **Check again**, shown when not all of the video could be read,
+   announces that line again if it still cannot, and otherwise, if it still has
+   focus, moves focus to the list's heading, or, with no row left, to "There's no video to
+   save from this device." When a take stopped with no audio held on this
    device (for example the microphone ended before it began), the dock reads "Take N
    wasn't recorded on this device. Let {host} know." with **Done**, the own tile reads
    "Not recorded" and the tab "Take not recorded"; an earlier take's Saved never

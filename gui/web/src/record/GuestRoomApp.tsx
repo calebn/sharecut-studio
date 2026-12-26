@@ -474,6 +474,9 @@ function GuestRoomSession({
       : undefined;
   const spokenUnplacedLine =
     roomPhase === phase ? undefined : videoUnplacedLine(video.summary);
+  const dockSpoken =
+    videoLine !== undefined &&
+    (videoLine === spokenVideoLine || videoLine === spokenUnplacedLine);
   const lostTake = producer ? null : lostTakeDockLine(phase, host);
   const alerts = guestRoomAlerts(
     {
@@ -753,6 +756,7 @@ function GuestRoomSession({
           finishing: !room.captureSettled,
           capturingTone: roomTone.status === "capturing",
           videoLine,
+          videoLineSpoken: dockSpoken,
         }}
         onLeave={handleLeave}
         onDone={handleDone}
@@ -781,6 +785,7 @@ function GuestRoomSession({
             bootstrapVideoEnabled={initialBootstrap.video_enabled}
             uploader={room.videoUploader}
             onSendSummary={video.onSendSummary}
+            quietSend={dockSpoken}
           />
         }
       />

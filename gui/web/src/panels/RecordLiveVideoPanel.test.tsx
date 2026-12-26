@@ -654,6 +654,35 @@ describe("RecordLiveVideoPanel", () => {
     await expectNoA11yViolations(container);
   });
 
+  it("keeps the held video line out of live regions when the dock says it", () => {
+    const panel = (quietSend: boolean) => (
+      <RecordLiveVideoPanel
+        videoEnabled={true}
+        roomCapabilityVideo={true}
+        participants={makeParticipants(2)}
+        preflightInput={null}
+        browserKeeper={{
+          preflight: null,
+          tier: "K2",
+          badge: null,
+          status: null,
+          storageMode: "opfs",
+          pacerSnapshot: null,
+          sendSummary: { ...NO_VIDEO_SEND, phase: "held", reason: "other" },
+          quietSend,
+          audioUploadActive: false,
+          error: null,
+        }}
+      />
+    );
+    const line = () => screen.getByText(/Some video hasn't been sent yet/);
+    const { rerender } = render(panel(false));
+    expect(line().closest("[role=status]")).not.toBeNull();
+
+    rerender(panel(true));
+    expect(line().closest("[role=status]")).toBeNull();
+  });
+
   it("reports effective live video mode via onEffectiveModeChange across toggles and host audio-only lock", async () => {
     const user = userEvent.setup();
     const modes: string[] = [];

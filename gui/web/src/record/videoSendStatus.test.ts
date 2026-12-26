@@ -291,7 +291,16 @@ describe("video send rules", () => {
 
   it.each<[string, VideoSendSummary, string | undefined]>([
     ["sending", summaries.sending, "Saving video · 50% · keep this page open"],
-    ["waiting", summaries.waiting, "Saving video · 0% · keep this page open"],
+    [
+      "waiting offline",
+      summaries.waiting,
+      "Video not sent yet · keep this page open",
+    ],
+    [
+      "waiting for audio",
+      of([queued()], "high_priority_active"),
+      "Saving video · 0% · keep this page open",
+    ],
     ["held", summaries.held, "Video not sent yet · keep this page open"],
     [
       "held on the page only",
