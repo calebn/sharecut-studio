@@ -662,7 +662,7 @@ class _PlayStems(_PlayCache):
                         max_workers=self._defaults.get("performance", {}).get("max_workers"),
                     )
                 finally:
-                    if published:
+                    if published and self._records_renders:
                         self._clear_stem_invalidations(
                             render_project, [tid for tid, _out in published]
                         )
