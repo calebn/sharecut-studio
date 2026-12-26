@@ -27,7 +27,6 @@ vi.mock("../api", async (importOriginal) => ({
   loadCorrectionReport: vi.fn(),
 }));
 
-/** A request that never settles, so the control stays in its own wait. */
 const forever = () => new Promise<never>(() => {});
 
 const button = (name: string | RegExp) => screen.getByRole("button", { name });

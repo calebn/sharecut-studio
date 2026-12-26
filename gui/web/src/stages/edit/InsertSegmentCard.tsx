@@ -34,7 +34,7 @@ import {
   versionTag,
 } from "../../segments/format";
 import { Button, Field } from "../../ui";
-import { selfWait } from "../../ui/disabledReason";
+import { type DisabledReason, selfWait } from "../../ui/disabledReason";
 import { InlineError } from "../../ui/InlineError";
 import { SEGMENT_TIMELINE_CHANGED_CODE } from "../../utils/apiError";
 import { newCommandId } from "../../utils/documentClient";
@@ -112,7 +112,7 @@ type FormState = {
   retryPreview: () => void;
   failure: string | null;
   inserting: boolean;
-  disabledReason: string | undefined;
+  disabledReason: DisabledReason | undefined;
   submit: (event: FormEvent) => Promise<void>;
 };
 
@@ -189,7 +189,7 @@ function useInsertForm(
   }, [segmentId, at, placement, key, loadPreview]);
 
   const disabledReason = inserting
-    ? INSERTING
+    ? selfWait(INSERTING)
     : !selected
       ? rows === null
         ? props.loadError
@@ -418,7 +418,7 @@ function InsertActions({
         type="submit"
         form={formId}
         variant="primary"
-        disabledReason={inserting ? selfWait(INSERTING) : state.disabledReason}
+        disabledReason={state.disabledReason}
       >
         Insert
       </Button>
