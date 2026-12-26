@@ -36,7 +36,7 @@ const refused = (code: string | null, status: number, retryAfter?: number) =>
 
 const retry: UploadFault = { kind: "retry" };
 const hold = (
-  scope: "segment" | "take" | "room",
+  scope: "segment" | "room",
   reason: "no_bucket" | "other" = "other",
 ): UploadFault => ({ kind: "hold", scope, reason });
 const stop = (code: string): UploadFault => ({ kind: "stop", code });

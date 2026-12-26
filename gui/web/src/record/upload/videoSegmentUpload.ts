@@ -66,7 +66,7 @@ export type UploadFault =
   | { readonly kind: "retry" }
   | {
       readonly kind: "hold";
-      readonly scope: "segment" | "take" | "room";
+      readonly scope: "segment" | "room";
       readonly reason: "no_bucket" | "other";
     }
   | { readonly kind: "stop"; readonly code: string };
@@ -90,7 +90,7 @@ export class VideoUploadFaultError extends Error {
 const RETRY: UploadFault = { kind: "retry" };
 
 function hold(
-  scope: "segment" | "take" | "room",
+  scope: "segment" | "room",
   reason: "no_bucket" | "other" = "other",
 ): UploadFault {
   return { kind: "hold", scope, reason };
@@ -118,7 +118,7 @@ export function classifyVideoUploadFault(
   if (status === null || status >= 500 || [408, 425, 429].includes(status)) {
     return RETRY;
   }
-  if (code === "record_consent_required") return hold("take");
+  if (code === "record_consent_required") return hold("segment");
   if (status === 403 || status === 404) return hold("room");
   return hold("segment");
 }
@@ -195,7 +195,7 @@ export function createGuestVideoUploader(
   nowMs: () => number = () => performance.now(),
   random: () => number = Math.random,
 ): { handler: VideoSegmentUploadHandler; retryNow(): void } {
-  const closed = new Map<"room" | number, Gate>();
+  let roomGate: Gate | null = null;
   let putTimeoutMs = FIRST_PUT_TIMEOUT_MS;
   let busyMs = FIRST_BUSY_MS;
   let generation = 0;
@@ -328,12 +328,9 @@ export function createGuestVideoUploader(
     return {
       storedBytes: () => storedBytes,
       async step(signal) {
-        for (const key of ["room", segment.take] as const) {
-          const gate = closed.get(key);
-          const leftMs = gate ? gate.untilMs - nowMs() : 0;
-          if (gate && leftMs > 0) {
-            throw new VideoUploadFaultError(gate.fault, leftMs);
-          }
+        const leftMs = roomGate ? roomGate.untilMs - nowMs() : 0;
+        if (roomGate && leftMs > 0) {
+          throw new VideoUploadFaultError(roomGate.fault, leftMs);
         }
         const startedIn = generation;
         try {
@@ -355,17 +352,14 @@ export function createGuestVideoUploader(
             (limited || error.retryAfterSec !== null)
           ) {
             const waitMs = busyWaitMs(error.retryAfterSec);
-            closed.set("room", { untilMs: nowMs() + waitMs, fault });
+            roomGate = { untilMs: nowMs() + waitMs, fault };
             throw new VideoUploadFaultError(fault, waitMs);
           }
           if (fault.kind !== "hold" || startedIn !== generation) {
             throw new VideoUploadFaultError(fault, null);
           }
-          if (fault.scope !== "segment") {
-            closed.set(fault.scope === "room" ? "room" : segment.take, {
-              untilMs: nowMs() + HOLD_MS,
-              fault,
-            });
+          if (fault.scope === "room") {
+            roomGate = { untilMs: nowMs() + HOLD_MS, fault };
           }
           throw new VideoUploadFaultError(fault, HOLD_MS);
         }
@@ -377,7 +371,7 @@ export function createGuestVideoUploader(
     handler,
     retryNow: () => {
       generation += 1;
-      closed.clear();
+      roomGate = null;
     },
   };
 }
