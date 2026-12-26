@@ -1239,7 +1239,7 @@ def test_record_ws_reject_paths(minimal_project, sample_wav, tmp_workspace, monk
 
 def test_record_ws_rate_limit_skips_frames(minimal_project, sample_wav, tmp_workspace, monkeypatch):
     from podcast_mcp.gui.routes import guest_ws_common as gwc
-    from podcast_mcp.gui.routes import record_share as rec_mod
+    from podcast_mcp.services.record import guest_frames, guest_turns
 
     class _Dec:
         def __init__(self, allowed: bool) -> None:
@@ -1263,8 +1263,8 @@ def test_record_ws_rate_limit_skips_frames(minimal_project, sample_wav, tmp_work
 
     _ws, room, client = _room(minimal_project, sample_wav, tmp_workspace, monkeypatch)
     token = room["guest"]["token"]
-    monkeypatch.setattr(rec_mod, "host_rate_limit_enabled", lambda: True)
-    monkeypatch.setattr(rec_mod, "get_host_limiters", lambda: _Limiters())
+    monkeypatch.setattr(guest_turns, "host_rate_limit_enabled", lambda: True)
+    monkeypatch.setattr(guest_frames, "get_host_limiters", lambda: _Limiters())
     monkeypatch.setattr(gwc, "host_rate_limit_enabled", lambda: True)
     monkeypatch.setattr(gwc, "get_host_limiters", lambda: _Limiters())
     try:
@@ -1304,7 +1304,7 @@ def test_record_ws_rate_limit_skips_frames(minimal_project, sample_wav, tmp_work
         guest_ws_record = _AllowThenDeny()
         guest_ws_record_token = _Always()
 
-    monkeypatch.setattr(rec_mod, "get_host_limiters", lambda: _SkipFirst())
+    monkeypatch.setattr(guest_frames, "get_host_limiters", lambda: _SkipFirst())
     monkeypatch.setattr(gwc, "get_host_limiters", lambda: _SkipFirst())
     with client.websocket_connect(f"/api/rec/{token}/ws") as sock:
         _join(sock, name="Skip")

@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     )
     from podcast_mcp.services.record.control import RecordControlService
     from podcast_mcp.services.record.guest_attach import GuestRecordAttachment
+    from podcast_mcp.services.record.guest_turns import GuestRecordTurns, closed_invite_frame
     from podcast_mcp.services.record.host_attach import HostRecordAttachment, HostRecordPorts
     from podcast_mcp.services.record.inbox.view import ItemReason, ItemState, read_view
     from podcast_mcp.services.record.landing import (
@@ -248,6 +249,7 @@ __all__ = [
     "VIDEO_START_MAX_SEC",
     "CompleteOutcome",
     "GuestRecordAttachment",
+    "GuestRecordTurns",
     "GuestVideoPart",
     "GuestVideoPresign",
     "GuestVideoStatus",
@@ -324,6 +326,7 @@ __all__ = [
     "begin_record_session",
     "cached_video_segment_store",
     "check_video_timing",
+    "closed_invite_frame",
     "complete_guest_video",
     "complete_video_multipart",
     "connection_holds",
@@ -503,6 +506,8 @@ _MODULE_BY_NAME = {
     "ingest_part_from_file": "upload_stream",
     "take_recording_duration_ms": "state",
     "GuestRecordAttachment": "guest_attach",
+    "GuestRecordTurns": "guest_turns",
+    "closed_invite_frame": "guest_turns",
     "HostRecordAttachment": "host_attach",
     "HostRecordPorts": "host_attach",
     "live_request_id": "live_media",

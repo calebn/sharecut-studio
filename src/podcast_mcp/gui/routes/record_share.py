@@ -3,17 +3,13 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
-import json
 import logging
 import secrets
 from typing import Any
 
-from anyio import CancelScope
-from fastapi import APIRouter, Header, Query, Request, Response, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Header, Query, Request, Response, WebSocket
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
-from starlette.websockets import WebSocketState
 
 from podcast_mcp.gui.response_schemas_ops import FeaturesManifestResponse
 from podcast_mcp.gui.response_schemas_record import (
@@ -25,7 +21,6 @@ from podcast_mcp.gui.response_schemas_record import (
 )
 from podcast_mcp.gui.routes.guest_errors import guest_boundary, guest_ws_error
 from podcast_mcp.gui.routes.guest_ws_common import (
-    GuestWsGuard,
     admit_guest_ws,
     guest_ws_reject,
     guest_ws_share_row,
@@ -49,6 +44,11 @@ from podcast_mcp.gui.routes.record_upload_http import (
 )
 from podcast_mcp.gui.routes.record_upload_http import (
     require_recovery_participant as _require_recovery_participant,
+)
+from podcast_mcp.gui.routes.record_ws_guest import (
+    GuestRecordSocket,
+    RecordAdmission,
+    RecordSocketPorts,
 )
 from podcast_mcp.gui.routes.share_common import (
     check_share_token,
@@ -79,35 +79,18 @@ from podcast_mcp.services.collaboration import (
     share_id_of,
 )
 from podcast_mcp.services.record import (
-    CLIENT_VISIBLE_AUTHZ_CODES,
     UPLOAD_KIND_ROOM_TONE,
     GuestRecordAttachment,
-    LeaseInUseError,
-    RecordAuthzError,
     RecordRole,
     RecordSessionService,
     RecordUploadService,
-    RoomFullError,
-    live_request_id,
     parse_upload_kind,
-    record_hub_key,
 )
-from podcast_mcp.services.remote_mcp import get_host_limiters, host_rate_limit_enabled
 from podcast_mcp.services.session_sync import get_hub
 from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
-from podcast_mcp.util.rate_limit import Spend, allow_all
-from podcast_mcp.util.ws_limits import (
-    GUEST_FRAME_MAX_BYTES,
-    RECORD_GUEST_FRAME_MAX_BYTES,
-    RECORD_LIVE_FRAME_MAX_BYTES,
-    RECORD_SIGNAL_FRAME_MAX_BYTES,
-)
 
 router = APIRouter()
 log = logging.getLogger(__name__)
-
-_INVITE_CLOSED_FRAME = {"plane": "record", "type": "Error", "code": "invite_closed"}
-_KEEPALIVE_FRAME = {"plane": "record", "type": "Keepalive"}
 
 RECORD_KEEPALIVE_S = 3.0
 
@@ -154,19 +137,6 @@ def _record_still_valid(token: str) -> bool:
     return has_capability(row.get("capabilities"), CAP_MONITOR)
 
 
-#: A guest page closes with this code when the person chose Leave: no reconnect hold.
-RECORD_LEFT_CLOSE_CODE = 4100
-#: Commands that carry a WebRTC description, with their own frame limit; every other guest
-#: frame keeps the plain guest limit. A media server description carries every track the
-#: person sends and receives, so ``Live`` takes the most.
-_FRAME_MAX_BYTES: dict[str, int] = {
-    "Signal": RECORD_SIGNAL_FRAME_MAX_BYTES,
-    "Live": RECORD_LIVE_FRAME_MAX_BYTES,
-}
-#: Those commands also share the signaling rate limit.
-_SDP_COMMANDS = frozenset(_FRAME_MAX_BYTES)
-
-
 def _parse_record_role(raw: object) -> RecordRole | None:
     text = str(raw or "guest")
     if text == "guest":
@@ -176,67 +146,36 @@ def _parse_record_role(raw: object) -> RecordRole | None:
     return None
 
 
-def _guest_frame(text: str, *, joined: bool = True) -> tuple[Any, int]:
-    """The parsed frame and its size in UTF-8 bytes. ``ValueError`` when it is malformed or over
-    the limit for its kind: only a joined socket's ``Record`` frame's ``Signal`` or ``Live`` may
-    pass the plain guest limit. Before Join every frame is refused unparsed past that limit, as
-    nothing but a Join is taken then."""
-    most = RECORD_GUEST_FRAME_MAX_BYTES if joined else GUEST_FRAME_MAX_BYTES
-    if len(text) > most:  # every character is at least a byte
-        raise ValueError("frame too large")
-    size = len(text) if text.isascii() else len(text.encode("utf-8"))
-    if size > most:
-        raise ValueError("frame too large")
+async def _admit_record_socket(websocket: WebSocket, token: str) -> RecordAdmission | None:
+    """Admit the guest, or reject the socket with its close code and return ``None``."""
     try:
-        msg = json.loads(text)
-    except RecursionError as exc:
-        raise ValueError("frame nested too deeply") from exc
-    limit = GUEST_FRAME_MAX_BYTES
-    if isinstance(msg, dict) and msg.get("type") == "Record":
-        command_type = msg.get("command_type")
-        if isinstance(command_type, str):
-            limit = _FRAME_MAX_BYTES.get(command_type, GUEST_FRAME_MAX_BYTES)
-    if size > limit:
-        raise ValueError("frame too large")
-    return msg, size
-
-
-def _refusal(code: str, msg: object, **detail: object) -> dict[str, Any]:
-    """An ``Error`` frame. A ``Live`` request's also names the command and its ``request_id``,
-    so the browser fails that request at once instead of waiting out its timeout."""
-    frame: dict[str, Any] = {"plane": "record", "type": "Error", "code": code, **detail}
-    if isinstance(msg, dict) and msg.get("command_type") == "Live":
-        request_id = live_request_id(msg.get("payload"))
-        if request_id is not None:
-            frame.update(command_type="Live", request_id=request_id)
-    return frame
-
-
-def _rate_spends(
-    command_type: str, token: str, conn_key: str, person: str | None, frame_bytes: int
-) -> list[Spend]:
-    """Every bucket a guest command needs, all spent or none: its connection's and its link's
-    message buckets, and for a ``Live`` frame its person's byte budget, shared by all their
-    sockets. A socket that has not joined spends no byte budget: its frame is refused unrun.
-    (Every record socket holds ``monitor``, which live media needs.)"""
-    lim = get_host_limiters()
-    if command_type not in _SDP_COMMANDS:
-        return [Spend(lim.guest_ws_record, conn_key), Spend(lim.guest_ws_record_token, token)]
-    spends = [
-        Spend(lim.guest_ws_record_signal, conn_key),
-        Spend(lim.guest_ws_record_signal_token, token),
-    ]
-    if command_type == "Live" and person is not None:
-        spends.append(Spend(lim.guest_ws_record_live_bytes, f"{token}:{person}", frame_bytes))
-    return spends
-
-
-async def _keepalive(guard: GuestWsGuard, send_lock: asyncio.Lock) -> None:
-    while not guard.closed:
-        await asyncio.sleep(RECORD_KEEPALIVE_S)
-        async with send_lock:
-            if not guard.sending:
-                await guard.send_json(_KEEPALIVE_FRAME)
+        row = await guest_ws_share_row(websocket, token, kind=SHARE_KIND_RECORD)
+        if row is None:
+            return None
+        if not has_capability(row.get("capabilities"), CAP_MONITOR):
+            await guest_ws_reject(websocket, 4403, "monitor capability required")
+            return None
+        role = _parse_record_role(row.get("role"))
+        if role is None:
+            await guest_ws_reject(websocket, 4403, "invalid record role")
+            return None
+        session_id = str(row.get("session_id") or "")
+        if not session_id:
+            await guest_ws_reject(websocket, 4403, "record room missing")
+            return None
+        ws_raw = row.get("project_workspace")
+        if ws_raw:
+            assert_workspace_admitted(str(ws_raw))
+        _row, ws_proj = await run_in_threadpool(open_share_workspace, token, kind=SHARE_KIND_RECORD)
+        share_id = share_id_of(row)
+        conn = await admit_guest_ws(websocket, token, share_id=share_id, log_label="record ws")
+        if conn is None:
+            return None
+    except Exception as exc:
+        failure = guest_ws_error(exc, logger=log, operation="record admission")
+        await guest_ws_reject(websocket, failure.close_code, failure.close_reason)
+        return None
+    return RecordAdmission(row, ws_proj, share_id, role, session_id, conn)
 
 
 @router.websocket("/api/rec/{token}/ws")
@@ -247,285 +186,54 @@ async def record_ws(
     name: str | None = Query(None),
     observe: str | None = Query(None),
 ) -> None:
-    try:
-        row = await guest_ws_share_row(websocket, token, kind=SHARE_KIND_RECORD)
-        if row is None:
-            return
-        if not has_capability(row.get("capabilities"), CAP_MONITOR):
-            await guest_ws_reject(websocket, 4403, "monitor capability required")
-            return
-        role = _parse_record_role(row.get("role"))
-        if role is None:
-            await guest_ws_reject(websocket, 4403, "invalid record role")
-            return
-        session_id = str(row.get("session_id") or "")
-        if not session_id:
-            await guest_ws_reject(websocket, 4403, "record room missing")
-            return
-        ws_raw = row.get("project_workspace")
-        if ws_raw:
-            assert_workspace_admitted(str(ws_raw))
-        _row, ws_proj = await run_in_threadpool(open_share_workspace, token, kind=SHARE_KIND_RECORD)
-        share_id = share_id_of(row)
-        conn = await admit_guest_ws(websocket, token, share_id=share_id, log_label="record ws")
-        if conn is None:
-            return
-    except Exception as exc:
-        failure = guest_ws_error(exc, logger=log, operation="record admission")
-        await guest_ws_reject(websocket, failure.close_code, failure.close_reason)
+    admission = await _admit_record_socket(websocket, token)
+    if admission is None:
         return
-
-    caps = list(row.get("capabilities") or [])
+    ws_proj, share_id = admission.ws_proj, admission.share_id
     hub = get_hub()
     ws_path = ws_proj.project.workspace_path()
-    hub_key = record_hub_key(ws_proj.project)
     connection_id = secrets.token_hex(8)
     attachment = GuestRecordAttachment(
         ws_proj.project,
-        session_id=session_id,
+        session_id=admission.session_id,
         share_id=share_id,
-        role=role,
+        role=admission.role,
         client_id=client_id or f"rec-{connection_id}",
         connection_id=connection_id,
         name=name,
-        capabilities=caps,
-        watching=observe == "1" and role == "producer",
+        capabilities=list(admission.row.get("capabilities") or []),
+        watching=observe == "1" and admission.role == "producer",
     )
-    left = False
     send_lock = asyncio.Lock()
-    q = None
-    guard = None
-    loop = asyncio.get_running_loop()
-
     participant = WsQuiesceParticipant(
         participant_id=f"record-ws:{share_id}:{connection_id}",
-        loop=loop,
+        loop=asyncio.get_running_loop(),
         pre_drain_check=attachment.refuse_move_while_open,
         threadpool_runner=lambda fn, *a, **kw: run_in_threadpool(fn, *a, **kw),
     )
     try:
         participant.register(ws_path)
     except WorkspaceQuiescingError:
-        conn.release()
+        admission.conn.release()
         await guest_ws_reject(websocket, WS_CLOSE_BUSY, WS_CLOSE_BUSY_REASON)
         return
-
-    def _connection_valid() -> bool:
-        return attachment.connection_valid(lambda: _record_still_valid(token))
-
-    def _closed_invite_frame() -> dict[str, Any] | None:
-        refused = attachment.refused_by_closed_invite(lambda: _record_still_valid(token))
-        return dict(_INVITE_CLOSED_FRAME) if refused else None
-
-    try:
-        attachment.record = await participant.run_in_threadpool(
-            RecordSessionService, ws_proj.project, session_id=session_id
-        )
-        guard = await conn.start(
-            _connection_valid,
-            send_gate=attachment.participant_runtime_valid,
-            invalid_frame=_closed_invite_frame,
-        )
-        # No cross-process lease (#695): only this GUI process writes record state (WebRTC
-        # signaling); `podcast record land` writes the session journal, which the session
-        # and daw sockets' watcher already follows.
-        q = hub.subscribe(hub_key, loop)
-        if attachment.watching:
-            refused = await attachment.watch(participant.run_in_threadpool)
-            if refused is not None:
-                if refused == "room_ended":
-                    await guard.close(4403, "record room ended")
-                elif refused == "invite_closed":
-                    await guard.send_json(dict(_INVITE_CLOSED_FRAME))
-                    await guard.close(4403, "invite closed")
-                else:
-                    await guard.close(4429, "too many looking in")
-                return
-
-        async def _pump() -> None:
-            assert q is not None and guard is not None
-            try:
-                while True:
-                    event = await q.get()
-                    # One hold of the send lock covers every check and the send. A Join holds
-                    # it from start to answer, so once it is ours `attachment.joined` is settled.
-                    async with send_lock:
-                        if await attachment.look_invite_closed(participant.run_in_threadpool):
-                            # The invite closed: a look gets what a Join gets, and never a
-                            # frame that shows the room after the closure.
-                            await guard.send_json(dict(_INVITE_CLOSED_FRAME))
-                            await guard.close(4403, "invite closed")
-                            return
-                        if (
-                            not await guard.share_ok_on_frame()
-                            or not attachment.participant_runtime_valid()
-                        ):
-                            await guard.close_invalid("participant removed or share revoked")
-                            return
-                        if attachment.from_other_room(event):
-                            # A remint swaps the room under an open socket: never relay the
-                            # new one.
-                            await guard.close(4403, "record room ended")
-                            return
-                        view = attachment.view_of(event)
-                        if view is None:
-                            continue
-                        await guard.send_json(view)
-                    if guard.closed:
-                        return
-            except (asyncio.CancelledError, WorkspaceQuiescingError):
-                return
-            except Exception:
-                log.exception("record pump failed share=%s", share_id)
-                with contextlib.suppress(Exception):
-                    await guard.close(1011, "record pump failed")
-                raise
-
-        conn.spawn(_pump())
-        conn.spawn(_keepalive(guard, send_lock))
-
-        while not guard.closed and not participant.is_draining and participant.is_admitting():
-            try:
-                text = await participant.receive(websocket.receive_text)
-            except WebSocketDisconnect as exc:
-                left = exc.code == RECORD_LEFT_CLOSE_CODE
-                break
-            except RuntimeError:
-                if guard.closed or participant.is_draining:
-                    break
-                raise
-            if (
-                text is None
-                or guard.closed
-                or participant.is_draining
-                or not participant.is_admitting()
-            ):
-                break
-            if not await guard.share_ok_on_frame() or not attachment.participant_runtime_valid():
-                await guard.close_invalid("participant removed or share revoked")
-                break
-            try:
-                msg, frame_bytes = _guest_frame(text, joined=attachment.joined)
-            except ValueError:
-                if guard.note_malformed():
-                    await guard.close(4400, "too many malformed frames")
-                    break
-                continue
-            if not isinstance(msg, dict) or msg.get("type") != "Record":
-                await guard.send_json({"plane": "record", "type": "Error", "code": "join_first"})
-                continue
-            command_type = str(msg.get("command_type") or "")
-            raw_payload = msg.get("payload")
-            payload: dict[str, Any] = raw_payload if isinstance(raw_payload, dict) else {}
-            if (
-                host_rate_limit_enabled()
-                and command_type not in ("Heartbeat", "HeadphonesAck")
-                and not allow_all(
-                    _rate_spends(
-                        command_type,
-                        token,
-                        f"{token}:{connection_id}",
-                        attachment.participant_id,
-                        frame_bytes,
-                    )
-                ).allowed
-            ):
-                await guard.send_json(_refusal("rate_limited", msg))
-                continue
-            try:
-                try:
-                    client_seq = int(msg.get("client_seq") or 1)
-                except (ValueError, TypeError, OverflowError) as exc:
-                    raise CodedValueError(
-                        "invalid client sequence", code="invalid_record_request"
-                    ) from exc
-                if not attachment.joined:
-                    if command_type != "Join":
-                        await guard.send_json(_refusal("join_first", msg))
-                        continue
-                    # The pump filters by who this socket is, so it waits out the Join:
-                    # nothing else goes out between the Join and the Snapshot that follows.
-                    async with send_lock:
-                        try:
-                            echo, snap = await attachment.join(
-                                participant.run_in_threadpool, payload, client_seq
-                            )
-                        except WorkspaceQuiescingError:
-                            break
-                        except Exception:
-                            if await attachment.look_dropped():
-                                # A refused Join could not put the count back: never leave
-                                # an uncounted looker.
-                                await guard.close(4403, "record room ended")
-                            raise
-                        snap_out = attachment.seat(echo, snap)
-                        await guard.send_json(
-                            {
-                                "plane": "record",
-                                "type": "Echo",
-                                **echo,
-                            }
-                        )
-                        await guard.send_json(
-                            {
-                                "plane": "record",
-                                "type": "Snapshot",
-                                "snapshot": snap_out,
-                            }
-                        )
-                    continue
-                await guard.send_json(
-                    await attachment.command(participant.run_in_threadpool, msg, client_seq)
-                )
-            except WorkspaceQuiescingError:
-                break
-            except LeaseInUseError:
-                await guard.send_json(_refusal("lease_in_use", msg))
-            except RecordAuthzError as exc:
-                code = str(exc)
-                if code not in CLIENT_VISIBLE_AUTHZ_CODES:
-                    code = "forbidden"
-                await guard.send_json(_refusal(code, msg))
-                if code == "invite_closed":
-                    # 4403 is the only close code every shipped client treats as
-                    # terminal; any other code makes an older bundle reconnect in a loop.
-                    await guard.close(4403, "invite closed")
-                    break
-            except RoomFullError:
-                await guard.send_json(_refusal("room_full", msg))
-            except Exception as exc:
-                failure = guest_ws_error(exc, logger=log, operation="record command")
-                if failure.close_code == 1011:
-                    await guard.close(1011, failure.close_reason)
-                    break
-                await guard.send_json(
-                    _refusal("invalid_state", msg, detail=failure.detail, error_code=failure.code)
-                )
-    except (WebSocketDisconnect, WorkspaceQuiescingError):
-        pass
-    except Exception as exc:
-        failure = guest_ws_error(exc, logger=log, operation="record socket")
-        with contextlib.suppress(Exception):
-            if websocket.application_state == WebSocketState.CONNECTING:
-                await guest_ws_reject(websocket, failure.close_code, failure.close_reason)
-            elif guard is not None:
-                await guard.close(failure.close_code, failure.close_reason)
-            else:
-                await websocket.close(code=failure.close_code, reason=failure.close_reason)
-    finally:
-        with CancelScope(shield=True):
-            try:
-                if q is not None:
-                    hub.unsubscribe(hub_key, q)
-                await participant.close_for_drain(guard)
-                await conn.stop_tasks()
-                await participant.wait_in_flight()
-            finally:
-                try:
-                    await attachment.release(left=left)
-                finally:
-                    conn.release()
-                    participant.mark_drained()
+    ports = RecordSocketPorts(
+        session_service=RecordSessionService,
+        share_valid=lambda: _record_still_valid(token),
+        hub=hub,
+        send_lock=send_lock,
+        keepalive_s=RECORD_KEEPALIVE_S,
+        log=log,
+    )
+    await GuestRecordSocket(
+        websocket,
+        participant,
+        admission,
+        attachment,
+        token=token,
+        connection_id=connection_id,
+        ports=ports,
+    ).serve()
 
 
 @router.get(

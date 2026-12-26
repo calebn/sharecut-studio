@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from podcast_mcp.gui.routes import record_share
+from podcast_mcp.gui.routes import record_ws_guest
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import load_project, save_project
 from podcast_mcp.services.app import ProjectWorkspace, WorkspaceQuiescingError
@@ -578,7 +578,7 @@ def test_a_chosen_leave_shows_left_at_once(minimal_project, sample_wav, captured
     sock, echo = _ws_join(client, room["guest"]["token"], name="Ava")
     pid = echo["participant_id"]
     svc = _svc(ws, room)
-    sock.close(code=record_share.RECORD_LEFT_CLOSE_CODE)
+    sock.close(code=record_ws_guest.RECORD_LEFT_CLOSE_CODE)
     _close(sock)
     assert captured_leaves.leaves == []
     person = _person(svc, pid)

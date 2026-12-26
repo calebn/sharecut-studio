@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
+from podcast_mcp.gui.routes import guest_ws_common, record_share
 from podcast_mcp.gui.routes.ws_quiescence import WsQuiesceParticipant
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import EpisodeProject, save_project
@@ -24,8 +26,11 @@ from podcast_mcp.services.record.service import (
     InviteClosure,
     reset_record_runtime_for_tests,
 )
+from podcast_mcp.services.remote_mcp import get_host_limiters
+from podcast_mcp.services.remote_mcp.limits import reset_host_limiters_for_tests
 from podcast_mcp.services.session_sync import get_hub
 from podcast_mcp.util.coded_error import GENERIC_GUEST_MESSAGE
+from podcast_mcp.util.rate_limit import RateLimitDecision
 
 JOIN_FIRST = {"plane": "record", "type": "Error", "code": "join_first"}
 INVITE_CLOSED = {"plane": "record", "type": "Error", "code": "invite_closed"}
@@ -105,6 +110,19 @@ def cleanup_calls(monkeypatch):
     monkeypatch.setattr(RecordSessionService, "disconnect", spy_disconnect)
     monkeypatch.setattr(RecordSessionService, "unwatch", spy_unwatch)
     return calls
+
+
+@pytest.fixture
+def participants(monkeypatch):
+    registered: list[WsQuiesceParticipant] = []
+    register = WsQuiesceParticipant.register
+
+    def spy(self, path):
+        registered.append(self)
+        return register(self, path)
+
+    monkeypatch.setattr(WsQuiesceParticipant, "register", spy)
+    return registered
 
 
 def test_frames_before_join(room, cleanup_calls):
@@ -332,15 +350,7 @@ def test_pump_sends_nothing_before_join(room):
         assert socket.receive_json() == JOIN_FIRST
 
 
-def test_room_move_is_refused_only_while_this_room_is_open(room, monkeypatch):
-    participants: list[WsQuiesceParticipant] = []
-    register = WsQuiesceParticipant.register
-
-    def spy(self, path):
-        participants.append(self)
-        return register(self, path)
-
-    monkeypatch.setattr(WsQuiesceParticipant, "register", spy)
+def test_room_move_is_refused_only_while_this_room_is_open(room, participants, monkeypatch):
     workspace, created, _client = room
     path = workspace.project.workspace_path()
     with _connect(room) as socket:
@@ -352,3 +362,255 @@ def test_room_move_is_refused_only_while_this_room_is_open(room, monkeypatch):
         RecordSessionService.active_session_id(workspace.project, bypass_cache=True)
         monkeypatch.setattr(RecordSessionService, "is_current_room", lambda _self: False)
         participants[0].check_drain_allowed(path)
+
+
+@pytest.fixture
+def one_slot(monkeypatch):
+    monkeypatch.setenv("PODCAST_GUEST_WS_CONCURRENT", "1")
+    reset_host_limiters_for_tests()
+    yield
+    reset_host_limiters_for_tests()
+
+
+def _slot_is_free(room, link: str = "guest") -> bool:
+    token = room[1][link]["token"]
+    gate = get_host_limiters().guest_ws_concurrent
+    if not gate.try_enter(token).allowed:
+        return False
+    gate.exit(token)
+    return True
+
+
+def _released(room, link: str = "guest") -> bool:
+    return (
+        _slot_is_free(room, link) and get_hub().listener_count(record_hub_key(room[0].project)) == 0
+    )
+
+
+def _joined(socket, **payload) -> dict:
+    echo, _snapshot = _join(socket, **payload)
+    _until(socket, lambda f: f.get("type") == "Applied")
+    return echo
+
+
+@pytest.mark.parametrize(
+    ("override", "reason"),
+    [
+        ({"capabilities": ["join"]}, "monitor capability required"),
+        ({"role": "host"}, "invalid record role"),
+        ({"session_id": ""}, "record room missing"),
+    ],
+)
+def test_admission_refusals(room, one_slot, monkeypatch, override, reason):
+    lookup = record_share.guest_ws_share_row
+
+    async def altered(websocket, token, *, kind):
+        return {**await lookup(websocket, token, kind=kind), **override}
+
+    monkeypatch.setattr(record_share, "guest_ws_share_row", altered)
+    with _connect(room) as socket:
+        assert _closed(socket) == (4403, reason)
+    assert _released(room)
+
+
+@pytest.mark.parametrize(
+    ("error", "close"),
+    [
+        (RuntimeError("boom"), (1011, "internal error")),
+        (RecordStateError("private reason"), (4403, GENERIC_GUEST_MESSAGE)),
+    ],
+)
+def test_admission_failure(room, one_slot, monkeypatch, error, close):
+    def fail(*_args, **_kwargs):
+        raise error
+
+    monkeypatch.setattr(record_share, "open_share_workspace", fail)
+    with _connect(room) as socket:
+        assert _closed(socket) == close
+    assert _released(room)
+
+
+def test_unknown_token_and_full_slot(room, one_slot):
+    client = room[2]
+    with client.websocket_connect("/api/rec/nope/ws") as socket:
+        assert _closed(socket) == (4403, "invalid or revoked share token")
+    with _connect(room):
+        with _connect(room) as second:
+            assert _closed(second) == (4429, "guest ws concurrency limit")
+    assert _released(room)
+
+
+def test_busy_workspace_at_registration_releases_the_slot(
+    room, one_slot, monkeypatch, cleanup_calls
+):
+    def busy(self, _path):
+        raise WorkspaceQuiescingError("busy")
+
+    monkeypatch.setattr(WsQuiesceParticipant, "register", busy)
+    with _connect(room) as socket:
+        assert _closed(socket) == (1013, "workspace busy")
+    assert cleanup_calls == []
+    assert _released(room)
+
+
+def test_setup_crash_after_accept_closes_1011_and_releases(room, one_slot, monkeypatch):
+    def fail(*_args, **_kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(type(get_hub()), "subscribe", fail)
+    with _connect(room) as socket:
+        assert _closed(socket) == (1011, "internal error")
+    assert _released(room)
+
+
+def test_too_many_malformed_frames(room, one_slot, cleanup_calls):
+    with _connect(room) as socket:
+        echo = _joined(socket)
+        for _ in range(guest_ws_common.GUEST_MALFORMED_LIMIT):
+            socket.send_text("not json")
+        socket.send_json(_record("Heartbeat"))
+        assert _until(socket, lambda f: f.get("command_type") == "Heartbeat")["type"] == "Echo"
+        socket.send_text("x" * 2_000_000)
+        assert _closed(socket) == (4400, "too many malformed frames")
+    assert cleanup_calls == [("disconnect", echo["participant_id"], True)]
+    assert _released(room)
+
+
+def test_live_refusals_name_the_request(room):
+    live = _record("Live", {"op": "list", "request_id": "r1"})
+    with _connect(room) as socket:
+        socket.send_json(live)
+        assert socket.receive_json() == {
+            **_error("join_first"),
+            "command_type": "Live",
+            "request_id": "r1",
+        }
+        socket.send_json({"type": "Other", "command_type": "Live", "payload": live["payload"]})
+        assert socket.receive_json() == JOIN_FIRST
+
+
+def test_rate_limit_refuses_all_but_heartbeats(room, monkeypatch):
+    def deny(_key, _n=1.0):
+        return RateLimitDecision(allowed=False, bucket="pin")
+
+    monkeypatch.setenv("PODCAST_RATE_LIMIT", "1")
+    with _connect(room) as socket:
+        _joined(socket)
+        limiters = get_host_limiters()
+        monkeypatch.setattr(limiters.guest_ws_record, "allow", deny)
+        monkeypatch.setattr(limiters.guest_ws_record_signal, "allow", deny)
+        socket.send_json(_record("Start"))
+        assert socket.receive_json() == _error("rate_limited")
+        socket.send_json(_record("Live", {"op": "list", "request_id": "r2"}))
+        assert socket.receive_json() == {
+            **_error("rate_limited"),
+            "command_type": "Live",
+            "request_id": "r2",
+        }
+        socket.send_json(_record("Heartbeat"))
+        assert _until(socket, lambda f: f.get("command_type") == "Heartbeat")["type"] == "Echo"
+
+
+@pytest.mark.parametrize(
+    ("error", "frame"),
+    [
+        (LeaseInUseError(), _error("lease_in_use")),
+        (RoomFullError("full"), _error("room_full")),
+        (RecordAuthzError("private reason"), _error("forbidden")),
+    ],
+)
+def test_command_refusals_keep_the_socket_open(room, monkeypatch, error, frame):
+    with _connect(room) as socket:
+        _joined(socket)
+        _break_heartbeat(monkeypatch, error)
+        for _ in range(2):
+            socket.send_json(_record("Heartbeat"))
+            assert socket.receive_json() == frame
+
+
+def test_invite_closed_command_ends_the_socket(room, one_slot, monkeypatch, cleanup_calls):
+    with _connect(room) as socket:
+        echo = _joined(socket)
+        _break_heartbeat(monkeypatch, RecordAuthzError("invite_closed"))
+        socket.send_json(_record("Heartbeat"))
+        assert socket.receive_json() == INVITE_CLOSED
+        assert _closed(socket) == (4403, "invite closed")
+    assert cleanup_calls == [("disconnect", echo["participant_id"], True)]
+    assert _released(room)
+
+
+def test_quiescing_command_ends_the_loop_and_releases(
+    room, one_slot, participants, monkeypatch, cleanup_calls
+):
+    with _connect(room) as socket:
+        echo = _joined(socket)
+        _break_heartbeat(monkeypatch, WorkspaceQuiescingError("busy"))
+        socket.send_json(_record("Heartbeat"))
+        participant = participants[0]
+        assert participant.wait_drained(participant.token, time.monotonic() + 10)
+        assert cleanup_calls == [("disconnect", echo["participant_id"], True)]
+    assert _released(room)
+
+
+def test_revoked_link_on_a_frame(room, one_slot, monkeypatch, cleanup_calls):
+    monkeypatch.setattr(guest_ws_common, "GUEST_SHARE_RECHECK_ON_FRAME_S", 0.0)
+    with _connect(room) as socket:
+        echo = _joined(socket)
+        monkeypatch.setattr(record_share, "_record_still_valid", lambda _token: False)
+        socket.send_json(_record("Heartbeat"))
+        assert _closed(socket) == (4403, "participant removed or share revoked")
+    assert cleanup_calls == [("disconnect", echo["participant_id"], True)]
+    assert _released(room)
+
+
+def test_pump_crash_closes_1011_and_releases(room, one_slot, monkeypatch, cleanup_calls):
+    def fail(*_args, **_kwargs):
+        raise RuntimeError("boom")
+
+    with _connect(room) as socket:
+        echo = _joined(socket)
+        monkeypatch.setattr(
+            "podcast_mcp.services.record.guest_attach.filter_record_event_for_guest", fail
+        )
+        _publish(room, {"plane": "record", "type": "Applied"})
+        assert _closed(socket) == (1011, "record pump failed")
+    assert cleanup_calls == [("disconnect", echo["participant_id"], True)]
+    assert _released(room)
+
+
+def test_workspace_drain_closes_1001_and_releases(room, one_slot, participants, monkeypatch):
+    with _connect(room) as socket:
+        _joined(socket)
+        monkeypatch.setattr(RecordSessionService, "is_current_room", lambda _self: False)
+        participant = participants[0]
+        deadline = time.monotonic() + 10
+        participant.request_drain(participant.token, deadline)
+        assert _closed(socket) == (1001, "workspace relocating")
+        assert participant.wait_drained(participant.token, deadline)
+    assert _released(room)
+
+
+def test_teardown_waits_for_workers_before_freeing_the_seat_and_slot(room, monkeypatch):
+    calls: list[str] = []
+    wait = WsQuiesceParticipant.wait_in_flight
+    release = guest_ws_common.GuestWsConnection.release
+    disconnect = RecordSessionService.disconnect
+
+    async def spy_wait(self):
+        calls.append("wait_in_flight")
+        await wait(self)
+
+    def spy_release(self):
+        calls.append("slot")
+        release(self)
+
+    def spy_disconnect(self, *args, **kwargs):
+        calls.append("seat")
+        return disconnect(self, *args, **kwargs)
+
+    monkeypatch.setattr(WsQuiesceParticipant, "wait_in_flight", spy_wait)
+    monkeypatch.setattr(guest_ws_common.GuestWsConnection, "release", spy_release)
+    monkeypatch.setattr(RecordSessionService, "disconnect", spy_disconnect)
+    with _connect(room) as socket:
+        _joined(socket)
+    assert calls == ["wait_in_flight", "seat", "slot"]

@@ -56,7 +56,7 @@ class GuestWsGuard:
         malformed_limit: int = GUEST_MALFORMED_LIMIT,
         send_gate: Callable[[], bool] | None = None,
         revoked_reason: str = GUEST_WS_REVOKED_REASON,
-        invalid_frame: Callable[[], dict[str, Any] | None] | None = None,
+        invalid_frame: Callable[[], Mapping[str, Any] | None] | None = None,
     ) -> None:
         self.websocket = websocket
         self._invalid_frame = invalid_frame
@@ -240,7 +240,7 @@ class GuestWsConnection:
         still_valid: Callable[[], GuestWsValidation],
         *,
         send_gate: Callable[[], bool] | None = None,
-        invalid_frame: Callable[[], dict[str, Any] | None] | None = None,
+        invalid_frame: Callable[[], Mapping[str, Any] | None] | None = None,
     ) -> GuestWsGuard:
         """Accept, build the ``GuestWsGuard`` and start its periodic recheck."""
         await self.websocket.accept()
