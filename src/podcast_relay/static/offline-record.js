@@ -526,7 +526,7 @@
     const rows = new Map();
     let sent = new Set();
     let preparing = false;
-    let kept = false;
+    let keptUntil = 0;
     let rounds = 0;
     let rereadTimer = 0;
 
@@ -602,7 +602,7 @@
       row.outcome = sent.has(row.copy.key) ? "sent" : outcome;
       if (outcome === "downloaded" || outcome === "shared") {
         row.handed = true;
-        kept = true;
+        keptUntil = Date.now() + REVOKE_OBJECT_URL_DELAY_MS;
         onCopyKept();
       }
       paint();
@@ -656,11 +656,15 @@
     void read();
 
     return {
-      holdsReload: () => preparing || kept,
+      holdsReload: () => preparing || Date.now() < keptUntil,
       sayHost(online) {
-        const held = online && kept;
+        const held = online && keptUntil > 0;
+        const waiting = container.querySelector(
+          ":scope > .offline-recovery-status",
+        );
+        if (waiting) waiting.hidden = held;
         const text = held
-          ? "The host is online. Reload this page after your video has finished downloading."
+          ? "The host is online. This page will reload by itself shortly."
           : "";
         if (hostNote.textContent !== text) hostNote.textContent = text;
         reload.hidden = !held;
