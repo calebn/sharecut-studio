@@ -27,6 +27,9 @@ if (typeof document !== "undefined") {
 // axe color-contrast probes canvas; jsdom has no implementation.
 HTMLCanvasElement.prototype.getContext = vi.fn().mockReturnValue(null);
 
+// jsdom plays nothing and reports a missing feature for each video that leaves the page.
+HTMLMediaElement.prototype.load = () => undefined;
+
 // jsdom has no Popover API and its UA stylesheet hides every closed
 // [popover]: showing one drops the attribute so Menu panels render.
 HTMLElement.prototype.showPopover ??= function showPopover(this: HTMLElement) {

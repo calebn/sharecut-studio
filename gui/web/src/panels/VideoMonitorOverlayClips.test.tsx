@@ -140,8 +140,11 @@ describe("b-roll in the picture", () => {
     expect(
       vi.mocked(fetchVideoManifest).mock.calls.map(([, fp]) => fp),
     ).toEqual([FP]);
+    const played = video();
     await at(14.5, true);
     expect(video()).toBeNull();
+    // The browser gets its player back.
+    expect(played).not.toHaveAttribute("src");
   });
 
   it("plays on through an edit that leaves the clip as it is", async () => {
