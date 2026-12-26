@@ -13,7 +13,19 @@ from pydantic import BaseModel, ConfigDict
 from podcast_mcp.edits.chapter_rules import chapter_in_second, chapter_title
 from podcast_mcp.edits.segment_insert import SegmentAudio, check_layout
 from podcast_mcp.engines.track_media import media_asset_from_path
-from podcast_mcp.models import Clip, EpisodeProject, FadeCurve, SourceRecording, Track, TrackRole
+from podcast_mcp.models import (
+    AppliedEditRecord,
+    Clip,
+    EditDecision,
+    EditDecisionType,
+    EpisodeProject,
+    FadeCurve,
+    ReinsertClips,
+    SourceRecording,
+    Track,
+    TrackRole,
+    UnmuteSource,
+)
 from podcast_mcp.models.timeline import SegmentRef
 from podcast_mcp.segments.model import SegmentFile
 from podcast_mcp.segments.store import SegmentStore, sha256_file
@@ -63,25 +75,36 @@ def _span_touches(clip: Clip, start: float, end: float | None) -> bool:
     return start <= clip.timeline_end and (end if end is not None else start) >= clip.timeline_start
 
 
+def _suggestion_touches(clip: Clip, decision: EditDecision) -> bool:
+    if decision.type is EditDecisionType.ADD_CHAPTER:
+        return clip.timeline_start < decision.start < clip.timeline_end
+    tracks = [*(decision.track_ids or []), *([decision.track_id] if decision.track_id else [])]
+    return not tracks or clip.track_id in tracks
+
+
+def _edit_touched(clip: Clip, edit: AppliedEditRecord) -> bool:
+    """Whether the edit changed the clip. A cut names every track, also one it only moved."""
+    if not edit.track_ids and edit.timeline_start is not None:  # An approved chapter, say.
+        start, end = edit.timeline_start, edit.timeline_end or edit.timeline_start
+        return start < clip.timeline_end and end > clip.timeline_start
+    if clip.track_id not in edit.track_ids:
+        return False
+    if isinstance(edit.inverse, UnmuteSource):
+        return any(span.track_id == clip.track_id for span in edit.inverse.spans)
+    if not isinstance(edit.inverse, ReinsertClips):
+        return True
+    seams = [seam for seam in edit.inverse.tracks if seam.track_id == clip.track_id]
+    return any(seam.pre or seam.post or seam.removed for seam in seams) or any(
+        edge.track_id == clip.track_id for edge in edit.inverse.edges
+    )
+
+
 def _has_dependencies(project: EpisodeProject, clip: Clip) -> bool:
     track_id = clip.track_id
     editorial = project.editorial
     return (
-        any(
-            not (decision.track_ids or decision.track_id)
-            or decision.track_id == track_id
-            or track_id in (decision.track_ids or [])
-            for decision in editorial.edit_decisions
-        )
-        or any(
-            track_id in row.track_ids
-            or (
-                not row.track_ids
-                and row.timeline_start is not None
-                and _span_touches(clip, row.timeline_start, row.timeline_end)
-            )
-            for row in editorial.edit_log
-        )
+        any(_suggestion_touches(clip, decision) for decision in editorial.edit_decisions)
+        or any(_edit_touched(clip, row) for row in editorial.edit_log)
         or any(row.track_id == track_id for row in editorial.sound_actions)
         or any(
             track_id in row.lanes or track_id == row.crosstalk_lane
