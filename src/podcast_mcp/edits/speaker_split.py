@@ -122,10 +122,7 @@ def split_lane_audio_sec(
             return None
     except (OSError, ValueError):
         return None
-    source_ids = project.equivalent_source_ids(track.id, None)
-    return audible_source_duration(
-        clip for clip in clips_for_track(project, track.id) if clip.source_id in source_ids
-    )
+    return audible_source_duration(own_clips(project, track.id))
 
 
 def mute_spans(owned: Sequence[Span], duration: float) -> list[Span]:
@@ -204,6 +201,12 @@ def _unique_track_id(project: EpisodeProject, wanted: str, taken: set[str]) -> s
         candidate, n = f"{base}_{n}", n + 1
     taken.add(candidate)
     return candidate
+
+
+def own_clips(project: EpisodeProject, lane: str) -> list[Clip]:
+    """What plays of ``lane``'s own recording, not of a take accepted into it since."""
+    own = project.equivalent_source_ids(lane, None)
+    return [clip for clip in clips_for_track(project, lane) if clip.source_id in own]
 
 
 def _cuts(project: EpisodeProject) -> Iterator[ReinsertClips]:
@@ -500,7 +503,7 @@ def _transfer_transcript_words(
         return 0
     moving: list[tuple[TranscriptWord, bool]] = []
     staying: list[tuple[TranscriptWord, bool]] = []
-    plays = _source_spans(clips_for_track(project, to_lane))
+    plays = _source_spans(own_clips(project, to_lane))
     has = merge_intervals([*plays, *_source_spans(_cut_clips(project, to_lane))])
     for word, cut in _all_words(from_transcript):
         at = _midpoint(word)
@@ -564,9 +567,9 @@ def move_lane_span(
     duration = _lane_media_duration(project, move.from_lane)
     region = _mute_region((start, end), duration, fade_ms)
     to_cut = _cut_clips(project, move.to_lane)
-    to_live = clips_for_track(project, move.to_lane)
+    to_live = own_clips(project, move.to_lane)
     from_cut = _cut_clips(project, move.from_lane)
-    from_live = clips_for_track(project, move.from_lane)
+    from_live = own_clips(project, move.from_lane)
     has = _source_spans([*to_live, *to_cut])
     # What a cut took out stays lowered as it was then, whatever happened to what still plays.
     lowered = [

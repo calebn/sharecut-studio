@@ -160,6 +160,7 @@ _GUEST_MESSAGES = {
     "speaker_move_lane_span_empty": "That range is empty. Select some audio to move.",
     "speaker_move_lane_span_not_sibling": "Both tracks must be lanes of the same speaker split.",
     "speaker_move_lane_span_same_lane": "Choose a different track to move this range to.",
+    "speaker_move_lane_span_take": "That part is a take added later, not part of the split. Drag its clip to the other track instead.",
     "speaker_move_lane_span_timeline": "That range isn't one continuous stretch of this track. Select a range within one stretch.",
     "speaker_names_count_mismatch": "Give one name for each speaker.",
     "speaker_names_invalid": "Speaker names must be different and not blank.",

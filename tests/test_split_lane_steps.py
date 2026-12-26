@@ -42,15 +42,22 @@ from podcast_mcp.models import (
     EditDecisionType,
     EpisodeProject,
     MediaAsset,
+    SessionSuggestion,
+    SourceRecording,
     SpeakerSplitCrosstalk,
+    StagedTake,
     Track,
     TrackRole,
     Transcript,
     TranscriptWord,
+    save_project,
 )
 from podcast_mcp.models.editorial import ReinsertClips
 from podcast_mcp.pipeline.steps import balance_tracks, transcribe_tracks
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media.speaker import SpeakerService
 from podcast_mcp.services.pipeline.config import transcribe_run_config
+from podcast_mcp.util.coded_error import CodedValueError
 
 SECONDS = 8.0
 ANA, BEN = "room", "room_ben"
@@ -348,3 +355,91 @@ def test_audio_that_joins_a_lowered_laugh_leaves_it_lowered(recording: EpisodePr
     move_lane_span(recording, LaneSpanMove(ANA, BEN, 3.4, 4.4))
     soft = [region for region in clips[BEN].mute_regions if region.gain_db is not None]
     assert [(region.start_s, region.end_s) for region in soft] == [(3.62, 4.2)]
+
+
+@pytest.mark.unscoped_ok
+def test_a_take_added_to_a_split_lane_is_left_out_of_a_moved_turn(
+    recording: EpisodeProject,
+) -> None:
+    _split(recording)
+    write_wav(recording.raw_dir() / "take.wav", room(6.0, seed=5))
+    recording.sources.append(SourceRecording(id="take", path="raw/take.wav", duration_sec=6.0))
+    take = Clip(
+        id="take",
+        track_id=ANA,
+        source_id="take",
+        source_start=0.0,
+        source_end=6.0,
+        timeline_start=SECONDS,
+    )
+    cough = ClipMuteRegion(start_s=0.6, end_s=0.9)
+    theirs = take.model_copy(
+        update={"id": "theirs", "track_id": BEN, "timeline_start": 14.0, "mute_regions": [cough]}
+    )
+    tone = take.model_copy(
+        update={"id": "tone", "source_id": "tone", "source_end": 1.0, "timeline_start": 20.0}
+    )
+    recording.sources.append(SourceRecording(id="tone", path="raw/take.wav", duration_sec=6.0))
+    recording.clips += [take, theirs, tone]
+    recording.editorial.session_suggestions.append(
+        SessionSuggestion(
+            id="ss-1",
+            kind="insert",
+            session_id="1",
+            session_number=1,
+            at_sec=SECONDS,
+            status="accepted",
+            takes=[
+                StagedTake(
+                    take_index=1,
+                    segment_index=0,
+                    track_id=ANA,
+                    track_label="Ana",
+                    source_id="take",
+                    offset_s=0.0,
+                    duration_s=6.0,
+                )
+            ],
+        )
+    )
+    save_project(recording)
+    ws = ProjectWorkspace.open(recording.workspace_path() / "episode.sharecut")
+    speakers = SpeakerService(ws)
+
+    speakers.move_lane_span(ANA, BEN, timeline_start=0.5, timeline_end=1.2)
+
+    clips = {clip.id: clip for clip in ws.project.clips}
+    assert (clips["take"], clips["theirs"], clips["tone"]) == (take, theirs, tone)
+    assert any(region.start_s <= 0.5 < region.end_s for region in clips[ANA].mute_regions)
+    before = ws.project.model_dump()
+    for start, end, code in (
+        (9.0, 9.7, "speaker_move_lane_span_take"),
+        (7.5, 9.0, "speaker_move_lane_span_take"),
+        (20.2, 20.8, "speaker_move_lane_span_timeline"),
+    ):
+        with pytest.raises(CodedValueError) as refused:
+            speakers.move_lane_span(ANA, BEN, timeline_start=start, timeline_end=end)
+        assert refused.value.code == code
+    assert ws.project.model_dump() == before
+
+
+def test_a_cut_word_stays_cut_when_its_turn_moves_to_a_lane_with_a_take(
+    recording: EpisodeProject, asr: Mock
+) -> None:
+    _split(recording)
+    _transcribe(recording)
+    removal = RippleRemoval.of([TrackExtent(lane, 0.4, 1.3) for lane in (ANA, BEN)])
+    _write_ripple_delete(recording, removal, defaults=load_defaults())
+    recording.sources.append(SourceRecording(id="take", path="raw/take.wav", duration_sec=6.0))
+    recording.clips.append(
+        Clip(
+            id="take",
+            track_id=BEN,
+            source_id="take",
+            source_start=0.0,
+            source_end=6.0,
+            timeline_start=20.0,
+        )
+    )
+    move_lane_span(recording, LaneSpanMove(ANA, BEN, 0.4, 2.3))
+    assert _words(recording) == {BEN: ["there", "both", "hi"]}
