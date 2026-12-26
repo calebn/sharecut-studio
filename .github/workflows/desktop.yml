@@ -55,6 +55,7 @@ jobs:
       skip-native-resolver: ${{ steps.plan.outputs.skip-native-resolver }}
       skip-native-lock: ${{ steps.plan.outputs.skip-native-lock }}
       skip-native-payload: ${{ steps.plan.outputs.skip-native-payload }}
+      skip-native-kernels: ${{ steps.plan.outputs.skip-native-kernels }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -219,6 +220,36 @@ jobs:
       - name: Isolated export platform refusal
         run: python -m pytest --no-cov -q -rs --basetemp "${{ env.SHARECUT_PROOF_ROOT }}/variant-pytest" tests/test_export_variant_integrity.py -k platform_refusal --timeout=180
       - *cleanup-windows-storage
+
+  debleed-kernels:
+    needs: changes
+    if: ${{ !cancelled() && github.event.pull_request.draft != true && (needs.changes.result != 'success' || needs.changes.outputs.skip-native-kernels != '1') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04, macos-15-intel, macos-15, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install Python deps and compile the kernel
+        uses: ./.github/actions/install-locked-python
+        env:
+          PODCAST_BUILD_KERNELS: "1"
+        with:
+          extras: dev
+      - name: The compiled kernel is the one in use
+        run: >-
+          python -c "from podcast_mcp.engines import debleed_pair_frames as f;
+          assert f._correlate is not f._band_correlation_numpy"
+      - name: Kernel equality tests
+        run: >-
+          python -m pytest -q --no-cov --noconftest
+          tests/test_debleed_kernels.py
+          tests/test_debleed_band_correlation.py
 
   ffmpeg-native-payload:
     needs: changes

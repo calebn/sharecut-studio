@@ -567,7 +567,7 @@ def test_workload_direct_sources_and_actions_select_their_consumers() -> None:
         (["src/podcast_mcp/edits/tighten/propose.py"], 4, 1),
         (["contracts/test-wait-allowlist.json"], 0, 0),
         (["contracts/ffmpeg-artifacts.json"], 7, 1),
-        ([], 12, 1),
+        ([], 17, 1),
     ],
 )
 def test_projected_matrix_expansion_counts(paths, desktop, registry) -> None:
