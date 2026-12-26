@@ -96,11 +96,9 @@ describe("unavailableReason and isUnavailable", () => {
 const REASON = "Pick a clip first.";
 
 type Case = {
-  /** Accessible name of the gated control. */
   name: string;
   reason?: string;
   draw: (reason: string | undefined, act: () => void) => ReactNode;
-  /** What the press would have done, when it is not `act`. */
   acted?: () => boolean;
 };
 
@@ -253,7 +251,6 @@ describe("a gated control", () => {
       const parent = vi.fn();
       const did = () => acted?.() ?? act.mock.calls.length > 0;
       const tree = (why?: string) => (
-        // A clickable row around the control.
         <div role="presentation" onClick={parent}>
           {draw(why, act)}
         </div>

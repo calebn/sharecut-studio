@@ -385,7 +385,6 @@ button.pill.pill--action:focus-visible {
   opacity: 0.5;
 }
 
-/* The switch has no label: its knob is the content. */
 .sys-adv-switch[aria-disabled="true"]:focus-visible::before {
   opacity: 0.5;
 }

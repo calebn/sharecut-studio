@@ -7,7 +7,6 @@ import { deliverPage, goToStage, openPanel } from "../e2e/stageNav";
 import { watchCommands } from "../e2e/touchTimeline";
 import { inspectTrack } from "../e2e/trackHeader";
 
-/** A gate: a keyboard reaches it, its bubble says why, and no press does anything. */
 async function expectGate(
   page: Page,
   control: Locator,
@@ -52,8 +51,6 @@ test.describe("gated controls take keyboard focus and do nothing", () => {
     await withShareableProject(async (projectPath) => {
       await openHostShare(page, projectPath);
       await waiveRefine(page, projectPath);
-      // One step to undo: the History sheet opens from the header's Undo, and
-      // Redo in it has nothing to redo.
       await postDocumentCommand(
         page,
         "e2e-gate-history",

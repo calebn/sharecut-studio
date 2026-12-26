@@ -907,7 +907,6 @@ describe("the start prompt", () => {
     expect(props.startPrompt.onStartWithout).toHaveBeenCalledTimes(1);
     const closed = { ...props.startPrompt, open: false };
     rerender(<RecordButton {...props} busy startPrompt={closed} />);
-    // Gated while the command runs, so it takes the keyboard back at once.
     expect(screen.getByRole("button", { name: "Record" })).toHaveFocus();
     expect(screen.getByRole("button", { name: "Record" })).toBeGated();
     rerender(<RecordButton {...props} face="countdown" startPrompt={closed} />);
