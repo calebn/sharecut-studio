@@ -54,7 +54,7 @@ from podcast_mcp.services.session_sync import (
     store_access,
 )
 from podcast_mcp.util.sqlite_open import close_sqlite_connection, sqlite_connection_finalizer
-from podcast_mcp.util.sqlite_tx import immediate_transaction
+from podcast_mcp.util.sqlite_tx import add_missing_columns, immediate_transaction
 from podcast_mcp.util.workspace_admission import WorkspaceRef
 
 _SCHEMA = """
@@ -93,23 +93,18 @@ _INDEXES = (
     "CREATE INDEX IF NOT EXISTS record_video_segments_purge ON record_video_segments (purge_owed)",
 )
 
-_ADDED_COLUMNS = (
-    ("resumed_ns", "INTEGER NOT NULL DEFAULT 0"),
-    ("purge_owed", "INTEGER NOT NULL DEFAULT 0"),
-    ("land_attempts", "INTEGER NOT NULL DEFAULT 0"),
-)
+_ADDED_COLUMNS = {
+    "resumed_ns": "INTEGER NOT NULL DEFAULT 0",
+    "purge_owed": "INTEGER NOT NULL DEFAULT 0",
+    "land_attempts": "INTEGER NOT NULL DEFAULT 0",
+}
+_BACKFILLS = {"resumed_ns": "UPDATE record_video_segments SET resumed_ns = updated_ns"}
 
 
-def _add_missing_columns(conn: sqlite3.Connection) -> None:
-    with immediate_transaction(conn):
-        present = {str(row[1]) for row in conn.execute("PRAGMA table_info(record_video_segments)")}
-        for name, definition in _ADDED_COLUMNS:
-            if name not in present:
-                conn.execute(f"ALTER TABLE record_video_segments ADD COLUMN {name} {definition}")
-                if name == "resumed_ns":
-                    conn.execute("UPDATE record_video_segments SET resumed_ns = updated_ns")
-        for statement in _INDEXES:
-            conn.execute(statement)
+def _migrate(conn: sqlite3.Connection) -> None:
+    add_missing_columns(conn, "record_video_segments", _ADDED_COLUMNS, backfills=_BACKFILLS)
+    for statement in _INDEXES:
+        conn.execute(statement)
 
 
 _SHA256 = re.compile(r"[0-9a-f]{64}")
@@ -346,7 +341,7 @@ class VideoSegmentStore:
             self._workspace_ref = admitted
             db_path.parent.mkdir(parents=True, exist_ok=True)
             self._lock = threading.RLock()
-            self._conn = connect_session_db(db_path, schema=_SCHEMA, migrate=_add_missing_columns)
+            self._conn = connect_session_db(db_path, schema=_SCHEMA, migrate=_migrate)
             self._connection_finalizer = sqlite_connection_finalizer(
                 self, self._conn, lock=self._lock
             )

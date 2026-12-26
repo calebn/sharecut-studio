@@ -23,7 +23,7 @@ from podcast_mcp.services.session_sync import (
     sync_db_path,
 )
 from podcast_mcp.util.sqlite_open import close_sqlite_connection, sqlite_connection_finalizer
-from podcast_mcp.util.sqlite_tx import immediate_transaction
+from podcast_mcp.util.sqlite_tx import add_missing_columns
 from podcast_mcp.util.workspace_admission import WorkspaceRef, project_ref
 
 RECORD_LIVE_COMMENT_MAX = 500
@@ -198,15 +198,8 @@ class RecordLiveCommentStore:
                 self, self._conn, lock=self._lock
             )
             try:
-                with self._lock, immediate_transaction(self._conn):
-                    existing = {
-                        str(row["name"])
-                        for row in self._conn.execute("PRAGMA table_info(record_live_comments)")
-                    }
-                    if "visibility" not in existing:
-                        self._conn.execute(
-                            "ALTER TABLE record_live_comments ADD COLUMN visibility TEXT"
-                        )
+                with self._lock:
+                    add_missing_columns(self._conn, "record_live_comments", {"visibility": "TEXT"})
             except BaseException:
                 with contextlib.suppress(BaseException):
                     self.close()

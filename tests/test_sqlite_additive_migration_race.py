@@ -111,12 +111,14 @@ def test_fresh_share_registry_survives_a_second_opener(
         (ReviewApprovalStore, "review_approvals", ("approved_basis_json",)),
     ],
 )
+@pytest.mark.parametrize("from_read", [1, 2], ids=["before_the_lock", "under_the_lock"])
 def test_store_upgrade_survives_a_second_opener(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     open_store: Callable[[Path], _Store],
     table: str,
     columns: tuple[str, ...],
+    from_read: int,
 ) -> None:
     db = tmp_path / "store.db"
     open_store(db).close()
@@ -124,7 +126,7 @@ def test_store_upgrade_survives_a_second_opener(
         older.execute("DROP INDEX IF EXISTS record_video_segments_purge")
         for column in columns:
             older.execute(f"ALTER TABLE {table} DROP COLUMN {column}")
-    attempts = _race_column_checks(monkeypatch, db, table, columns)
+    attempts = _race_column_checks(monkeypatch, db, table, columns, from_read)
 
     open_store(db).close()
 
