@@ -21,7 +21,6 @@ TRANSFER_NEEDS_STUDIO = (
     "(`podcast storage sync` or `podcast storage restore-local`)."
 )
 
-
 EXPORT_NEEDS_STUDIO = (
     "Open ShareCut Studio and approve it there, or reject it and export it yourself "
     "(`podcast pipeline export-audio` or `podcast video export`)."

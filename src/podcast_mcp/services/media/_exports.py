@@ -280,8 +280,8 @@ for _mod, _syms in (
     ),
     (
         "video_export_job",
-        "SocialClipRequest VideoExportRequest check_video_export render_video_export restore_video_originals video_export_file video_export_request "
-        "social_clip_request",
+        "SocialClipRequest VideoExportRequest check_video_export render_video_export "
+        "restore_video_originals social_clip_request video_export_file video_export_request",
     ),
     ("video_segment_files", "landed_segment_paths"),
     (
