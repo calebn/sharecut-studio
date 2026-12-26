@@ -190,6 +190,7 @@
           "src/podcast_mcp/services/collaboration/record_share.py",
           "src/podcast_mcp/gui/routes/record_host.py",
           "src/podcast_mcp/gui/routes/record_share.py",
+          "src/podcast_mcp/gui/routes/record_ws_guest.py",
           "src/podcast_mcp/gui/routes/record_upload_http.py",
           "src/podcast_mcp/mcp/tools/record.py",
           "src/podcast_mcp/cli/record.py",
