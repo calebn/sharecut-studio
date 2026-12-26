@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { expectPageAxeClean } from "../e2e/axe";
 import { openHostProject } from "../e2e/overlayReachability";
-import { ownsStudioAxe } from "../e2e/studioAxeOwnership";
+import { type BrowserName, ownsStudioAxe } from "../e2e/studioAxeOwnership";
 import {
   DEFAULT_STUDIO_PROGRAM,
   enableVideoCapabilityAndStubApi,
@@ -45,13 +45,148 @@ async function stubLongNameCameras(page: Page): Promise<void> {
 }
 
 async function expectNoHorizontalOverflow(page: Page): Promise<void> {
-  const dims = await page.evaluate(() => ({
-    scrollWidth: document.documentElement.scrollWidth,
-    clientWidth: document.documentElement.clientWidth,
+  const dims = await page.evaluate(() => {
+    const targets = [
+      {
+        name: "documentElement",
+        scrollWidth: document.documentElement.scrollWidth,
+        clientWidth: document.documentElement.clientWidth,
+      },
+    ];
+    const sheetScroll =
+      document.querySelector<HTMLElement>(".sys-sheet-scroll");
+    if (sheetScroll) {
+      targets.push({
+        name: "sys-sheet-scroll",
+        scrollWidth: sheetScroll.scrollWidth,
+        clientWidth: sheetScroll.clientWidth,
+      });
+    }
+    return targets;
+  });
+  for (const dim of dims) {
+    expect(
+      dim.scrollWidth,
+      `${dim.name} scrollWidth <= clientWidth`,
+    ).toBeLessThanOrEqual(dim.clientWidth + SUBPIXEL_TOLERANCE);
+  }
+}
+
+async function expectSlotTopContained(slot: Locator): Promise<void> {
+  const slotBox = await slot.boundingBox();
+  expect(slotBox).not.toBeNull();
+  const scrollOverflow = await slot.evaluate((el) => ({
+    scrollWidth: el.scrollWidth,
+    clientWidth: el.clientWidth,
   }));
-  expect(dims.scrollWidth).toBeLessThanOrEqual(
-    dims.clientWidth + SUBPIXEL_TOLERANCE,
+  expect(scrollOverflow.scrollWidth).toBeLessThanOrEqual(
+    scrollOverflow.clientWidth + SUBPIXEL_TOLERANCE,
   );
+  const slotPill = slot.locator(".video-monitor-slot-top > .pill");
+  await expect(slotPill).toBeVisible();
+  const pillBox = await slotPill.boundingBox();
+  expect(pillBox).not.toBeNull();
+  expect(pillBox!.x).toBeGreaterThanOrEqual(slotBox!.x - SUBPIXEL_TOLERANCE);
+  expect(pillBox!.x + pillBox!.width).toBeLessThanOrEqual(
+    slotBox!.x + slotBox!.width + SUBPIXEL_TOLERANCE,
+  );
+}
+
+async function expectLongNamePhoneStudioClean(
+  page: Page,
+  browserName: BrowserName,
+  viewportWidth: number,
+): Promise<void> {
+  const pageErrors: Error[] = [];
+  page.on("pageerror", (error) => pageErrors.push(error));
+
+  await stubLongNameCameras(page);
+  await openHostProject(page);
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = "200%";
+  });
+
+  await page.getByRole("button", { name: "Video", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Video studio" });
+  await expect(dialog).toBeVisible();
+  const panel = dialog.getByRole("region", { name: "Phone video controls" });
+  await expect(panel).toBeVisible();
+
+  await expect(
+    panel.locator(".phone-video-angle-tile", { hasText: LONG_SPACED_CAMERA }),
+  ).toBeVisible();
+  const unbrokenTile = panel.locator(".phone-video-angle-tile", {
+    hasText: LONG_UNBROKEN_CAMERA,
+  });
+  await expect(unbrokenTile).toBeVisible();
+  await unbrokenTile.click();
+  await expectNoHorizontalOverflow(page);
+
+  const reviewBtn = dialog.getByRole("button", { name: /Review switches/i });
+  if ((await reviewBtn.count()) > 0) {
+    await reviewBtn.first().click();
+    await expectNoHorizontalOverflow(page);
+  }
+
+  await dialog.getByRole("radio", { name: "Mini", exact: true }).click();
+  const preview = panel.getByRole("region", { name: "Phone video preview" });
+  await expect(preview).toBeVisible();
+  const pill = preview.locator(".phone-video-preview-overlay .pill");
+  await expect(pill).toBeVisible();
+  const pillBox = await pill.boundingBox();
+  expect(pillBox).not.toBeNull();
+  expect(pillBox!.x + pillBox!.width).toBeLessThanOrEqual(
+    viewportWidth + SUBPIXEL_TOLERANCE,
+  );
+
+  await expectTapTargetsMin(panel);
+  await expectNoHorizontalOverflow(page);
+
+  await dialog.getByRole("radio", { name: "Workspace", exact: true }).click();
+  const monitor = dialog.getByRole("region", { name: "Video monitor" });
+  await expect(monitor).toBeVisible();
+
+  const programSlot = monitor.locator(".video-monitor-slot").first();
+  await expect(programSlot).toBeVisible();
+  await expectSlotTopContained(programSlot);
+  const slotLabelBox = await programSlot
+    .locator(".video-monitor-slot-label")
+    .boundingBox();
+  expect(slotLabelBox).not.toBeNull();
+  expect(slotLabelBox!.width).toBeGreaterThanOrEqual(20);
+
+  const layoutGroup = monitor.getByRole("group", { name: "Monitor layout" });
+  await layoutGroup
+    .getByRole("button", { name: "Single", exact: true })
+    .click();
+  const singleSlot = monitor.locator(".video-monitor-slot").first();
+  await expect(singleSlot).toBeVisible();
+  await expectSlotTopContained(singleSlot);
+  const camSelect = singleSlot.locator(".video-monitor-cam-select");
+  await expect(camSelect).toBeVisible();
+  const singleSlotBox = await singleSlot.boundingBox();
+  const camSelectBox = await camSelect.boundingBox();
+  expect(singleSlotBox).not.toBeNull();
+  expect(camSelectBox).not.toBeNull();
+  expect(camSelectBox!.height).toBeGreaterThanOrEqual(MIN_TOUCH_PX);
+  expect(camSelectBox!.x + camSelectBox!.width).toBeLessThanOrEqual(
+    singleSlotBox!.x + singleSlotBox!.width + SUBPIXEL_TOLERANCE,
+  );
+
+  await layoutGroup.getByRole("button", { name: "Split", exact: true }).click();
+  const splitSlot = monitor.locator(".video-monitor-slot").first();
+  await expect(splitSlot).toBeVisible();
+  await expectSlotTopContained(splitSlot);
+
+  await layoutGroup
+    .getByRole("button", { name: "Program", exact: true })
+    .click();
+  await expectTapTargetsMin(monitor);
+  await expectNoHorizontalOverflow(page);
+  if (ownsStudioAxe({ suite: "compat", engine: browserName })) {
+    await expectPageAxeClean(page);
+  }
+  expect(pageErrors).toEqual([]);
 }
 
 async function expectTapTargetsMin(panel: Locator): Promise<void> {
@@ -136,52 +271,7 @@ test.describe("PhoneVideoControls ergonomics compat (Chromium & WebKit)", () => 
       page,
       browserName,
     }) => {
-      const pageErrors: Error[] = [];
-      page.on("pageerror", (error) => pageErrors.push(error));
-
-      await stubLongNameCameras(page);
-      await openHostProject(page);
-      await page.evaluate(() => {
-        document.documentElement.style.fontSize = "200%";
-      });
-
-      await page.getByRole("button", { name: "Video", exact: true }).click();
-      const dialog = page.getByRole("dialog", { name: "Video studio" });
-      await expect(dialog).toBeVisible();
-      const panel = dialog.getByRole("region", {
-        name: "Phone video controls",
-      });
-      await expect(panel).toBeVisible();
-      await expect(
-        panel.locator(".phone-video-angle-tile", {
-          hasText: LONG_SPACED_CAMERA,
-        }),
-      ).toBeVisible();
-      await expect(
-        panel.locator(".phone-video-angle-tile", {
-          hasText: LONG_UNBROKEN_CAMERA,
-        }),
-      ).toBeVisible();
-
-      await dialog.getByRole("radio", { name: "Mini", exact: true }).click();
-      const preview = panel.getByRole("region", {
-        name: "Phone video preview",
-      });
-      await expect(preview).toBeVisible();
-      const pill = preview.locator(".phone-video-preview-overlay .pill");
-      await expect(pill).toBeVisible();
-      const pillBox = await pill.boundingBox();
-      expect(pillBox).not.toBeNull();
-      expect(pillBox!.x + pillBox!.width).toBeLessThanOrEqual(
-        320 + SUBPIXEL_TOLERANCE,
-      );
-
-      await expectTapTargetsMin(panel);
-      await expectNoHorizontalOverflow(page);
-      if (ownsStudioAxe({ suite: "compat", engine: browserName })) {
-        await expectPageAxeClean(page);
-      }
-      expect(pageErrors).toEqual([]);
+      await expectLongNamePhoneStudioClean(page, browserName, 320);
     });
   });
 
@@ -293,62 +383,7 @@ test.describe("PhoneVideoControls ergonomics compat (Chromium & WebKit)", () => 
       page,
       browserName,
     }) => {
-      const pageErrors: Error[] = [];
-      page.on("pageerror", (error) => pageErrors.push(error));
-
-      await stubLongNameCameras(page);
-      await openHostProject(page);
-      await page.evaluate(() => {
-        document.documentElement.style.fontSize = "200%";
-      });
-
-      await page.getByRole("button", { name: "Video", exact: true }).click();
-      const dialog = page.getByRole("dialog", { name: "Video studio" });
-      await expect(dialog).toBeVisible();
-      const panel = dialog.getByRole("region", {
-        name: "Phone video controls",
-      });
-      await expect(panel).toBeVisible();
-
-      await dialog.getByRole("radio", { name: "Mini", exact: true }).click();
-      const preview = panel.getByRole("region", {
-        name: "Phone video preview",
-      });
-      await expect(preview).toBeVisible();
-      const pill = preview.locator(".phone-video-preview-overlay .pill");
-      await expect(pill).toBeVisible();
-      const pillBox = await pill.boundingBox();
-      expect(pillBox).not.toBeNull();
-      expect(pillBox!.x + pillBox!.width).toBeLessThanOrEqual(
-        390 + SUBPIXEL_TOLERANCE,
-      );
-
-      await expectTapTargetsMin(panel);
-      await expectNoHorizontalOverflow(page);
-
-      await dialog
-        .getByRole("radio", { name: "Workspace", exact: true })
-        .click();
-      const monitor = dialog.getByRole("region", { name: "Video monitor" });
-      await expect(monitor).toBeVisible();
-      const slot = monitor.locator(".video-monitor-slot").first();
-      await expect(slot).toBeVisible();
-      const slotPill = slot.locator(".video-monitor-slot-top > .pill");
-      await expect(slotPill).toBeVisible();
-      const slotBox = await slot.boundingBox();
-      const slotPillBox = await slotPill.boundingBox();
-      expect(slotBox).not.toBeNull();
-      expect(slotPillBox).not.toBeNull();
-      expect(slotPillBox!.x + slotPillBox!.width).toBeLessThanOrEqual(
-        slotBox!.x + slotBox!.width + SUBPIXEL_TOLERANCE,
-      );
-
-      await expectTapTargetsMin(monitor);
-      await expectNoHorizontalOverflow(page);
-      if (ownsStudioAxe({ suite: "compat", engine: browserName })) {
-        await expectPageAxeClean(page);
-      }
-      expect(pageErrors).toEqual([]);
+      await expectLongNamePhoneStudioClean(page, browserName, 390);
     });
   });
 });

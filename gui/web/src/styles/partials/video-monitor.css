@@ -63,7 +63,11 @@
 
 html[data-shell="phone"] .video-monitor .ui-control {
   min-block-size: var(--touch-min);
-  min-inline-size: var(--touch-min);
+  min-inline-size: min(var(--touch-min), 100%);
+}
+
+html[data-shell="phone"] .video-monitor-slot {
+  padding: var(--space-1);
 }
 
 html[data-shell="phone"] .video-monitor-toolbar .ui-segmented {
@@ -174,16 +178,16 @@ html[data-shell="phone"] .video-monitor-toolbar .ui-segmented {
   position: relative;
   z-index: 1;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-3);
+  gap: var(--space-1) var(--space-3);
   min-inline-size: 0;
   max-inline-size: 100%;
 }
 
-.video-monitor-slot-label,
-.video-monitor-cam-select {
-  flex: 0 1 auto;
+.video-monitor-slot-label {
+  flex: 1 1 4rem;
   min-inline-size: 0;
   max-inline-size: 100%;
   overflow: hidden;
@@ -192,9 +196,23 @@ html[data-shell="phone"] .video-monitor-toolbar .ui-segmented {
   text-align: start;
 }
 
-.video-monitor-slot-top > .pill {
-  flex: 0 0 auto;
+.video-monitor-cam-select {
+  flex: 0 1 auto;
+  min-inline-size: 0;
   max-inline-size: 100%;
+  block-size: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.video-monitor-slot-top > .pill {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
 }
 
 .video-monitor-footer {

@@ -11,6 +11,7 @@
   background: var(--color-bg-surface);
   color: var(--color-text-primary);
   min-inline-size: 0;
+  max-inline-size: 100%;
 }
 
 .video-workspace-header {
@@ -136,6 +137,12 @@ html:not([data-shell="phone"])
   flex-direction: column;
   gap: var(--space-3);
   min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.video-studio-sheet-body > * {
+  min-inline-size: 0;
+  max-inline-size: 100%;
 }
 
 .video-studio-sheet-body > .ui-segmented {
