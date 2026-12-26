@@ -5,6 +5,7 @@ import type {
   SetShotAnglePayload,
   UnpinShotsPayload,
 } from "../types/documentCommands.generated";
+import { TIME_EPS_SEC as EPS } from "../types/limits.generated";
 import type {
   PickWant,
   ProgramLivePin,
@@ -14,6 +15,12 @@ import type {
   ProgramCameraView,
   ProgramShotView,
 } from "../types/project.generated";
+import {
+  redoPendingRipplePoint,
+  redoPendingRippleSpan,
+  undoPendingRippleTimes,
+} from "../utils/ripplePreview";
+import type { OverlayTimesBase } from "./timesHead";
 
 export type {
   MarkShotsReviewedPayload,
@@ -145,6 +152,127 @@ export function livePinPayload(
     times_head_id: last.times_head_id,
     ...(watched.length > 0 ? { watched } : {}),
   };
+}
+
+function clippedLivePinPayload(
+  pin: ProgramLivePin,
+  endSec: number,
+): PinShotPayload | null {
+  const stretches = pin.stretches ?? [];
+  if (stretches.length === 0) return livePinPayload(pin, endSec);
+  const kept = stretches.filter((s) => s.fromSec < endSec - EPS);
+  if (kept.length === 0) return null;
+  return livePinPayload({ ...pin, stretches: kept }, endSec);
+}
+
+/**
+ * Rebase a closing live switch onto `base.headId` when an unanswered own
+ * ripple trim shifted `endSec` (and any post-trim stretch) on screen.
+ */
+export function livePinPayloadAt(
+  pin: ProgramLivePin,
+  endSec: number,
+  base: OverlayTimesBase,
+): PinShotPayload | null {
+  if (base.rippleSteps.length === 0) return livePinPayload(pin, endSec);
+  const { pick, startedAtSec, stretches = [], pendingFromSec } = pin;
+  if (stretches.length === 0) {
+    if (endSec <= startedAtSec) return null;
+    const rebased =
+      base.headId === null
+        ? null
+        : undoPendingRippleTimes(base.rippleSteps, {
+            start: startedAtSec,
+            end: endSec,
+            spanStart: startedAtSec,
+            spanEnd: endSec,
+          });
+    if (rebased?.start != null && rebased.end != null && base.headId !== null) {
+      return {
+        ...pinPayload(pick, rebased.start, rebased.end),
+        times_head_id: base.headId,
+      };
+    }
+    return pinPayload(pick, startedAtSec, endSec);
+  }
+  if (pendingFromSec !== undefined) {
+    const splitSec = Math.max(stretches.at(-1)!.fromSec, pendingFromSec);
+    if (endSec <= splitSec) {
+      return livePinPayload(
+        { kind: pin.kind, pick, startedAtSec, stretches },
+        endSec,
+      );
+    }
+    const pre =
+      splitSec > startedAtSec
+        ? livePinPayload(
+            { kind: pin.kind, pick, startedAtSec, stretches },
+            splitSec,
+          )
+        : null;
+    const rebased =
+      base.headId === null
+        ? null
+        : undoPendingRippleTimes(base.rippleSteps, {
+            start: splitSec,
+            end: endSec,
+            spanStart: splitSec,
+            spanEnd: endSec,
+          });
+    if (rebased?.start != null && rebased.end != null && base.headId !== null) {
+      const preWatched =
+        pre?.end != null && pre.times_head_id != null
+          ? [
+              ...(pre.watched ?? []),
+              {
+                start: pre.start,
+                end: pre.end,
+                times_head_id: pre.times_head_id,
+              },
+            ]
+          : [];
+      return {
+        ...pinPayload(pick, rebased.start, rebased.end),
+        times_head_id: base.headId,
+        ...(preWatched.length > 0 ? { watched: preWatched } : {}),
+      };
+    }
+    const movedPre =
+      pre?.end != null
+        ? redoPendingRippleSpan(base.rippleSteps, pre.start, pre.end)
+        : null;
+    if (
+      movedPre &&
+      movedPre.start <= endSec + EPS &&
+      splitSec <= movedPre.end + EPS
+    ) {
+      return pinPayload(
+        pick,
+        Math.min(movedPre.start, splitSec),
+        Math.max(movedPre.end, endSec),
+      );
+    }
+    return pinPayload(pick, splitSec, endSec);
+  }
+  const postStarts = stretches.map((s) =>
+    redoPendingRipplePoint(base.rippleSteps, s.fromSec),
+  );
+  const anchor =
+    postStarts.filter((start) => start < endSec - EPS).at(-1) ?? postStarts[0]!;
+  const rebased =
+    base.headId === null
+      ? null
+      : undoPendingRippleTimes(base.rippleSteps, {
+          end: endSec,
+          spanStart: anchor,
+          spanEnd: endSec,
+        });
+  if (rebased?.end != null) {
+    return clippedLivePinPayload(pin, rebased.end);
+  }
+  const nextStart = postStarts.filter((start) => start < endSec - EPS).at(-1);
+  if (nextStart === undefined) return null;
+  return pinPayload(pick, Math.max(0, nextStart), endSec);
 }
 
 export function anglePayload(

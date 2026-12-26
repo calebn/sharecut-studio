@@ -26,6 +26,9 @@ from podcast_mcp.models.history import (
     baseline_entry_id,
 )
 
+_RESTORE_OP = "restore_history"
+_START_TITLE = "the start of the episode"
+
 #: How often steps can be undone and done differently at one place before the oldest is forgotten.
 _UNDONE_KEPT = 50
 
@@ -82,6 +85,42 @@ def _place(history: ProjectHistory, step_id: str) -> tuple[int, _Moves]:
     raise _Unknown
 
 
+def _restore_target_id(history: ProjectHistory, entry: HistoryEntry) -> str | None:
+    if entry.operation != _RESTORE_OP or not entry.params:
+        return None
+    if "to_entry_id" in entry.params:
+        target = entry.params["to_entry_id"]
+        return HISTORY_ROOT_ID if target is None else str(target)
+    if "snapshot_id" in entry.params:
+        snap_id = entry.params["snapshot_id"]
+        saved = next((s for s in history.snapshots if s.id == snap_id), None)
+        return saved.entry_id if saved is not None else None
+    if entry.params.get("to_label") == _START_TITLE:
+        return HISTORY_ROOT_ID
+    return None
+
+
+def _step_moves(history: ProjectHistory, first: int, last: int) -> _Moves:
+    if first == last:
+        return ()
+    if last < first:
+        return undone(_step_moves(history, last, first))
+    entries = history.entries
+    for r in range(last, first, -1):
+        target_id = _restore_target_id(history, entries[r])
+        if target_id is None:
+            continue
+        try:
+            t_idx, into = _place(history, target_id)
+        except _Unknown:
+            continue
+        if not into and t_idx < r:
+            # Keep older-version missing-moves refusal across any restored step.
+            _made_by(entries[min(first, t_idx) + 1 : r + 1])
+            return (*_step_moves(history, first, t_idx), *_made_by(entries[r + 1 : last + 1]))
+    return _made_by(entries[first + 1 : last + 1])
+
+
 def moves_between(history: ProjectHistory, start_id: str, end_id: str) -> _Moves | None:
     """What moved from one step to another, over Undo and Redo too; None when that is not known."""
     if start_id == end_id:
@@ -89,11 +128,7 @@ def moves_between(history: ProjectHistory, start_id: str, end_id: str) -> _Moves
     try:
         first, out = _place(history, start_id)
         last, into = _place(history, end_id)
-        if last >= first:
-            way = _made_by(history.entries[first + 1 : last + 1])
-        else:
-            way = undone(_made_by(history.entries[last + 1 : first + 1]))
-        return (*undone(out), *way, *into)
+        return (*undone(out), *_step_moves(history, first, last), *into)
     except _Unknown:
         return None
 

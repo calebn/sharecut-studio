@@ -1,12 +1,16 @@
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  applyDocumentSnapshot,
+  redisplayDrafts,
+} from "../document/applyDocumentUpdate";
 import { resetDocumentAuthority } from "../document/authorityState";
 import {
   beginDocumentDraft,
   finishDocumentDraft,
 } from "../document/pendingDrafts";
 import { useDawStore } from "../state/dawStore";
-import { minimalProject } from "../test/fixtures";
+import { clipRow, minimalProject } from "../test/fixtures";
 import {
   programCamera,
   programShot,
@@ -14,6 +18,7 @@ import {
 } from "../test/programFixtures";
 import type { HistoryEntryId } from "../types/project";
 import { sendProgramCommand } from "../video/programCommands";
+import { dispatchProgram } from "../video/programDispatch";
 import { runSwitchIntent } from "../video/programSessionOps";
 import { useProgramSession } from "./useProgramSession";
 
@@ -252,6 +257,182 @@ describe("useProgramSession", () => {
         startedAtSec: 20,
         stretches: [{ fromSec: 20, headId: "second" }],
       });
+    });
+
+    it("keeps the switch end aligned when a mid-switch ripple trim is still pending at close", async () => {
+      const preTrimProject = minimalProject({
+        project_path: PATH,
+        video: VIDEO,
+        history: {
+          ...minimalProject().history,
+          head_id: "first" as HistoryEntryId,
+        },
+        clips: {
+          tracks: {
+            host: [
+              clipRow({
+                id: "c1",
+                track_id: "host",
+                source_start: 0,
+                source_end: 8,
+                timeline_start: 0,
+                timeline_end: 8,
+                source_duration_sec: 30,
+              }),
+              clipRow({
+                id: "c2",
+                track_id: "host",
+                source_start: 10,
+                source_end: 40,
+                timeline_start: 8,
+                timeline_end: 38,
+                source_duration_sec: 40,
+              }),
+            ],
+          },
+          clip_count: 2,
+        },
+      });
+      const setup = () => {
+        resetDocumentAuthority(PATH);
+        useDawStore.setState({
+          projectPath: PATH,
+          project: preTrimProject,
+          playheadSec: 11,
+          isPlaying: true,
+        });
+        applyDocumentSnapshot({ server_seq: 1, project: preTrimProject });
+      };
+
+      // Case 1: unanswered pending ripple trim mid-switch before pause.
+      setup();
+      const first = renderHook(() => useProgramSession(PATH));
+      act(() => {
+        runSwitchIntent({ kind: "pin_camera", cameraIndex: 1, digit: 2 });
+        useDawStore.setState({ playheadSec: 15 });
+        beginDocumentDraft("trim", "TrimClipEdge", {
+          clip_id: "c1",
+          edge: "out",
+          source_sec: 5,
+          mode: "ripple",
+        });
+        redisplayDrafts();
+        useDawStore.setState({ playheadSec: 20 });
+      });
+      pauseAt(20);
+      expect(sent).toHaveBeenCalledExactlyOnceWith(PATH, {
+        kind: "pin",
+        payload: {
+          cam: "cam-2",
+          start: 18,
+          end: 23,
+          times_head_id: "first",
+          watched: [{ start: 11, end: 15, times_head_id: "first" }],
+        },
+      });
+      finishDocumentDraft("trim");
+      first.unmount();
+
+      // Case 2: collaborator edit lands while pending trim waits, then pending trim finishes.
+      sent.mockClear();
+      setup();
+      const second = renderHook(() => useProgramSession(PATH));
+      act(() => {
+        runSwitchIntent({ kind: "pin_camera", cameraIndex: 1, digit: 2 });
+        useDawStore.setState({ playheadSec: 15 });
+        beginDocumentDraft("trim", "TrimClipEdge", {
+          clip_id: "c1",
+          edge: "out",
+          source_sec: 5,
+          mode: "ripple",
+        });
+        redisplayDrafts();
+      });
+      editAt(17, "other");
+      finishDocumentDraft("trim");
+      editAt(18, "trimmed");
+      pauseAt(20);
+      expect(sent).toHaveBeenCalledExactlyOnceWith(PATH, {
+        kind: "pin",
+        payload: {
+          cam: "cam-2",
+          start: 15,
+          end: 20,
+          times_head_id: "trimmed",
+          watched: [{ start: 11, end: 15, times_head_id: "first" }],
+        },
+      });
+      second.unmount();
+
+      // Case 3: pending trim fails/rolls back without advancing head, then switch closes.
+      sent.mockClear();
+      setup();
+      const third = renderHook(() => useProgramSession(PATH));
+      act(() => {
+        runSwitchIntent({ kind: "pin_camera", cameraIndex: 1, digit: 2 });
+        useDawStore.setState({ playheadSec: 15 });
+        beginDocumentDraft("trim", "TrimClipEdge", {
+          clip_id: "c1",
+          edge: "out",
+          source_sec: 5,
+          mode: "ripple",
+        });
+        redisplayDrafts();
+        finishDocumentDraft("trim");
+        redisplayDrafts();
+        useDawStore.setState({ playheadSec: 20 });
+      });
+      pauseAt(20);
+      expect(sent).toHaveBeenCalledExactlyOnceWith(PATH, {
+        kind: "pin",
+        payload: {
+          cam: "cam-2",
+          start: 11,
+          end: 20,
+          times_head_id: "first",
+        },
+      });
+      third.unmount();
+
+      // Case 4: pressing another camera key mid-switch while trim waits closes first switch cleanly.
+      sent.mockClear();
+      setup();
+      const fourth = renderHook(() => useProgramSession(PATH));
+      await act(async () => {
+        runSwitchIntent({ kind: "pin_camera", cameraIndex: 1, digit: 2 });
+        useDawStore.setState({ playheadSec: 15 });
+        beginDocumentDraft("trim", "TrimClipEdge", {
+          clip_id: "c1",
+          edge: "out",
+          source_sec: 5,
+          mode: "ripple",
+        });
+        redisplayDrafts();
+        useDawStore.setState({ playheadSec: 20 });
+        await dispatchProgram(
+          runSwitchIntent({ kind: "pin_camera", cameraIndex: 0, digit: 1 }),
+        );
+      });
+      expect(sent).toHaveBeenCalledExactlyOnceWith(PATH, {
+        kind: "pin",
+        payload: {
+          cam: "cam-2",
+          start: 18,
+          end: 23,
+          times_head_id: "first",
+          watched: [{ start: 11, end: 15, times_head_id: "first" }],
+        },
+      });
+      expect(useDawStore.getState().programSession?.livePin).toMatchObject({
+        pick: { cam: "cam-1" },
+        startedAtSec: 20,
+      });
+      expect(
+        useDawStore.getState().programSession?.livePin?.stretches,
+      ).toBeUndefined();
+      finishDocumentDraft("trim");
+      fourth.unmount();
+      resetDocumentAuthority(PATH);
     });
   });
 

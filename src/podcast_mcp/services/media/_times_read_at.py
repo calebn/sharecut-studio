@@ -118,24 +118,39 @@ def _within(inner: Span | None, outer: Span) -> bool:
 def _watched_spans(project: EpisodeProject, payload: Mapping[str, Any]) -> list[Span]:
     """Where all that was watched of a live switch is now, the part that it ended in last.
 
-    The playhead stays at its time when someone edits, so the switch goes on from there. What
-    that skipped belongs to the switch when it is too short for a shot of its own.
+    Each watched stretch moves straight from the step it was read at to now so an intermediate
+    cut that Undo or Go back restored cannot clip it on the way, while keeping short gaps
+    the playhead stepped across when an edit landed.
     """
     stretches = [*(payload.get("watched") or ()), payload]
     shortest_shot = project.timeline.program.director.min_shot_sec
     #: In the order they were watched in.
     spans: list[Span] = []
+    seen_at_next: list[Span] = []
     for index, stretch in enumerate(stretches):
         first, last = stretch["start"], stretch["end"]
-        if spans and spans[-1][0] <= first <= spans[-1][1] + shortest_shot:
-            begun, until = spans.pop()
-            first, last = begun, max(last, until)
-        until_head = stretches[index + 1]["times_head_id"] if index + 1 < len(stretches) else None
-        moves = _moves(project, stretch["times_head_id"], until_head)
-        ending = _overlay_span((max(first, last - SHORTEST), last), moves)
-        parts = _shot_spans(project, (first, last), moves)
-        spans = [moved for span in spans for moved in _shot_spans(project, span, moves)]
+        head = stretch["times_head_id"]
+        to_now = _moves(project, head, None)
+        ending = _overlay_span((max(first, last - SHORTEST), last), to_now)
+        if seen_at_next and seen_at_next[-1][0] <= first <= seen_at_next[-1][1] + shortest_shot:
+            begun, until = seen_at_next.pop()
+            if until < first:
+                spans.extend(_shot_spans(project, (until, first), to_now))
+            seen_lo, seen_hi = begun, max(last, until)
+        else:
+            seen_lo, seen_hi = first, last
+        parts = _shot_spans(project, (first, last), to_now)
         spans += sorted(parts, key=lambda part: _within(ending, part))
+        if index + 1 < len(stretches):
+            to_next = _moves(project, head, stretches[index + 1]["times_head_id"])
+            next_ending = _overlay_span((max(seen_lo, seen_hi - SHORTEST), seen_hi), to_next)
+            stepped = [
+                moved for span in seen_at_next for moved in _shot_spans(project, span, to_next)
+            ]
+            stepped_parts = _shot_spans(project, (seen_lo, seen_hi), to_next)
+            seen_at_next = stepped + sorted(
+                stepped_parts, key=lambda part: _within(next_ending, part)
+            )
     # The playhead can be past the end of a show that was cut meanwhile.
     show_end = duration_of(project)
     spans = [(start, min(end, show_end)) for start, end in spans if start < show_end]

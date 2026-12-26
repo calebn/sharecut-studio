@@ -8,6 +8,7 @@ import {
   dropLivePin,
   followLivePin,
   runEndLivePin,
+  syncLivePinPendingRipple,
 } from "../video/programSessionOps";
 import { programShown } from "../video/videoProgramViewModel";
 
@@ -46,6 +47,8 @@ export function useProgramSession(hostPath: string): void {
         const head = headOf(s);
         if (head && head !== headOf(p) && s.projectPath === p.projectPath) {
           followLivePin(p.playheadSec, head);
+        } else if (s.project !== p.project && s.projectPath === p.projectPath) {
+          syncLivePinPendingRipple(p.playheadSec);
         }
         const broke =
           (p.isPlaying && !s.isPlaying) ||
