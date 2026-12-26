@@ -1,13 +1,13 @@
 import ts from "typescript";
 
-/** A later `aria-describedby` overwrites the tip's own id; `tip()` and `disabledAttrs()` take it as `own`. */
+/** A later `aria-describedby` overwrites the tip's own id; `tip()` and `gateProps()` take it as `own`. */
 function writesDescription(attribute: ts.JsxAttributeLike): boolean {
   if (ts.isJsxAttribute(attribute)) {
     return attribute.name.getText() === "aria-describedby";
   }
   const spread = attribute.expression.getText();
   return (
-    !/^(tip|tipUnless|disabledAttrs)\(/.test(spread) &&
+    !/^(tip|tipUnless|gateProps)\(/.test(spread) &&
     /aria-describedby|[dD]escribedBy/.test(spread)
   );
 }
@@ -30,14 +30,14 @@ function spreadsTitle(node: ts.Expression): boolean {
   );
 }
 
-/** `disabledAttrs(reason)` without `own`: its tip's id and the element's describedby overwrite each other. */
+/** `gateProps(reason, props)` without the description: its tip's id and the element's describedby overwrite each other. */
 function dropsDescription(attribute: ts.JsxAttributeLike): boolean {
   if (!ts.isJsxSpreadAttribute(attribute)) return false;
   const spread = attribute.expression;
   return (
     ts.isCallExpression(spread) &&
-    spread.expression.getText() === "disabledAttrs" &&
-    spread.arguments.length === 1
+    spread.expression.getText() === "gateProps" &&
+    !/aria-describedby|[dD]escribedBy/.test(spread.getText())
   );
 }
 
@@ -75,10 +75,12 @@ export function tipViolations(rel: string, text: string): string[] {
         report(attribute, "tip() goes after any describedby");
       }
       if (described && dropsDescription(attribute)) {
-        report(attribute, "disabledAttrs() takes the describedby as own");
+        report(attribute, "gateProps() takes the describedby as own");
       }
       if (ts.isJsxSpreadAttribute(attribute)) {
-        if (/^(tip|tipUnless)\(/.test(attribute.expression.getText())) {
+        if (
+          /^(tip|tipUnless|gateProps)\(/.test(attribute.expression.getText())
+        ) {
           tipped = true;
         }
         if (host && tag !== "iframe" && spreadsTitle(attribute.expression)) {

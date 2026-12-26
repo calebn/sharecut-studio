@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "../ui";
+import { selfWait } from "../ui/disabledReason";
 import type { InboxItem } from "./inbox/inbox";
 import { WAV_HEADER_LEN } from "./inbox/wire";
 import { formatMegabytes, HELD_ELSEWHERE, rowLabel } from "./inboxSurface";
@@ -63,7 +64,7 @@ function ConsentCard({
         variant="primary"
         onClick={() => void accept()}
         aria-describedby={textId}
-        disabledReason={busy ? "Saving your choice" : undefined}
+        disabledReason={busy ? selfWait("Saving your choice") : undefined}
       >
         Send to temporary storage
       </Button>

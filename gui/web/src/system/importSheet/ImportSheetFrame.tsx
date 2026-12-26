@@ -2,6 +2,7 @@ import { type ReactNode, type RefObject, useEffect, useRef } from "react";
 import { useViewportClass } from "../../hooks/useViewportClass";
 import { opensFull, useCrampedSheet } from "../../stages/edit/useCrampedSheet";
 import { Button, InlineError } from "../../ui";
+import { selfWait } from "../../ui/disabledReason";
 import { Sheet } from "../Sheet";
 import {
   ADDING_LABEL,
@@ -97,7 +98,7 @@ function Footer<P extends Staged>({
         variant="primary"
         ref={primaryRef}
         onClick={onAdd}
-        disabledReason={committing ? ADDING_LABEL : undefined}
+        disabledReason={committing ? selfWait(ADDING_LABEL) : undefined}
       >
         {committing ? ADDING_LABEL : primary}
       </Button>

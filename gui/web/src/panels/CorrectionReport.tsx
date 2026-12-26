@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { loadCorrectionReport } from "../api";
 import { Button, InlineError } from "../ui";
+import { selfWait } from "../ui/disabledReason";
 
 type ReportView =
   | { kind: "closed" }
@@ -34,7 +35,9 @@ export function CorrectionReport({
     <div>
       <Button
         disabledReason={
-          view.kind === "loading" ? "Loading correction report." : undefined
+          view.kind === "loading"
+            ? selfWait("Loading correction report.")
+            : undefined
         }
         onClick={() =>
           view.kind === "available" ? setView({ kind: "closed" }) : void load()

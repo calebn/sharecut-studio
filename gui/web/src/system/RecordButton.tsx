@@ -1,5 +1,6 @@
 import {
   type KeyboardEvent,
+  type MouseEvent,
   type PointerEvent,
   useEffect,
   useId,
@@ -10,7 +11,7 @@ import { useInterruptCancel } from "../hooks/useInterruptCancel";
 import { InlineConfirm } from "../ui";
 import {
   BUSY_REASON,
-  disabledAttrs,
+  gateProps,
   unavailableReason,
 } from "../ui/disabledReason";
 import { usePressHint } from "./usePressHint";
@@ -267,15 +268,16 @@ export function RecordButton({
             ? `${NAMES.countdown}, ${numeral}`
             : NAMES[face]
         }
-        aria-describedby={described}
-        onClick={face === "live" ? undefined : onStart}
         data-numeral={countdown ? (numeral ?? "hold") : undefined}
-        onPointerDown={press}
-        onPointerUp={release}
-        onPointerCancel={release}
-        onKeyDown={key}
-        onContextMenu={(event) => event.preventDefault()}
-        {...disabledAttrs(reason, { "aria-describedby": described })}
+        {...gateProps(reason, {
+          "aria-describedby": described,
+          onClick: face === "live" ? undefined : onStart,
+          onPointerDown: press,
+          onPointerUp: release,
+          onPointerCancel: release,
+          onKeyDown: key,
+          onContextMenu: (event: MouseEvent) => event.preventDefault(),
+        })}
       >
         {countdown ? (
           <span className="sys-record-countdown" aria-hidden="true">

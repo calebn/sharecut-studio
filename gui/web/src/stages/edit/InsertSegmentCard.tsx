@@ -34,6 +34,7 @@ import {
   versionTag,
 } from "../../segments/format";
 import { Button, Field } from "../../ui";
+import { selfWait } from "../../ui/disabledReason";
 import { InlineError } from "../../ui/InlineError";
 import { SEGMENT_TIMELINE_CHANGED_CODE } from "../../utils/apiError";
 import { newCommandId } from "../../utils/documentClient";
@@ -417,7 +418,7 @@ function InsertActions({
         type="submit"
         form={formId}
         variant="primary"
-        disabledReason={state.disabledReason}
+        disabledReason={inserting ? selfWait(INSERTING) : state.disabledReason}
       >
         Insert
       </Button>

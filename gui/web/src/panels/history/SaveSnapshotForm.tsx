@@ -1,6 +1,6 @@
 import { type FormEvent, useLayoutEffect, useRef, useState } from "react";
 import { Button, Field } from "../../ui";
-import { BUSY_REASON } from "../../ui/disabledReason";
+import { BUSY_REASON, selfWait } from "../../ui/disabledReason";
 import { cleanName, freeSnapshotName, nameTaken } from "./snapshotNames";
 
 const NAME_MAX = 80;
@@ -61,7 +61,9 @@ export function SaveSnapshotForm({
         <Button
           type="submit"
           variant="primary"
-          disabledReason={reason ?? (sending ? BUSY_REASON : undefined)}
+          disabledReason={
+            reason ?? (sending ? selfWait(BUSY_REASON) : undefined)
+          }
         >
           {submitLabel}
         </Button>

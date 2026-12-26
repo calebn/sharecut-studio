@@ -10,6 +10,7 @@ import type { SegmentKind } from "../../api";
 import { segmentSaveMessage } from "../../edit/segmentSaveMessages";
 import { SEGMENT_KINDS } from "../../edit/segmentSelection";
 import { Button, Field } from "../../ui";
+import { selfWait } from "../../ui/disabledReason";
 import { InlineError } from "../../ui/InlineError";
 import { pyStrip } from "../../utils/pyStrip";
 import { SegmentCardFrame } from "./SegmentCardFrame";
@@ -147,7 +148,7 @@ function SaveActions({
         type="submit"
         form={formId}
         variant="primary"
-        disabledReason={saving ? SAVING : undefined}
+        disabledReason={saving ? selfWait(SAVING) : undefined}
       >
         Save
       </Button>

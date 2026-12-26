@@ -1,8 +1,16 @@
-import { type ReactNode, useId } from "react";
-import { unavailableReason } from "../utils/disabledReason";
-import { type Described, tip } from "./tip";
+import { type ButtonHTMLAttributes, type ReactNode, useId } from "react";
+import {
+  type DisabledReason,
+  unavailableReason,
+} from "../utils/disabledReason";
+import { type Described, type TipSpec, tip, tipUnless } from "./tip";
 
-export { isUnavailable, unavailableReason } from "../utils/disabledReason";
+export type { DisabledReason } from "../utils/disabledReason";
+export {
+  isUnavailable,
+  selfWait,
+  unavailableReason,
+} from "../utils/disabledReason";
 
 /**
  * A shared control is disabled only by giving the reason. Its props omit the
@@ -17,20 +25,34 @@ export { isUnavailable, unavailableReason } from "../utils/disabledReason";
  * hover).
  */
 export type DisabledReasonProps = {
-  disabledReason?: string;
+  disabledReason?: DisabledReason;
 };
 
 /** Reason for a control that waits on an action already running. */
 export const BUSY_REASON = "Wait for the current action to finish.";
 
-export function disabledAttrs(
-  reason: string | null | undefined,
-  own?: Described,
-) {
-  const normalized = unavailableReason(reason);
-  return normalized === undefined
-    ? tip(null, own)
-    : { disabled: true, ...tip(normalized, own) };
+/**
+ * A button's props with its reason applied. Spread the result last, and pass the
+ * handlers through it, so the reason decides what the control does. A gate and a
+ * `selfWait` both render native `disabled` with the reason as the tip.
+ *
+ * `tip` is the control's tip while it can run. `shown` is its visible text, which
+ * a reason that repeats it does not describe twice. `own` is the control's own
+ * description, for props whose `aria-describedby` already holds a tip's id.
+ */
+export function gateProps<P extends ButtonHTMLAttributes<HTMLButtonElement>>(
+  reason: DisabledReason | null | undefined,
+  props: P,
+  {
+    tip: idle,
+    shown,
+    own = props,
+  }: { tip?: TipSpec; shown?: string; own?: Described } = {},
+): P {
+  const text = unavailableReason(reason);
+  return text === undefined
+    ? { ...props, ...tip(idle, own) }
+    : { ...props, disabled: true, ...tipUnless(text, shown, own) };
 }
 
 /**
@@ -42,7 +64,7 @@ export function disabledAttrs(
  * that appears is announced, and is rendered after the control's row, not in it.
  */
 export function useDisabledReasonNote(
-  reason: string | null | undefined,
+  reason: DisabledReason | null | undefined,
   className = "export-dialog-note",
   live = false,
 ): {

@@ -5,8 +5,12 @@ import {
   type Ref,
 } from "react";
 import { Button, type ButtonVariant } from "./Button";
-import { type DisabledReasonProps, unavailableReason } from "./disabledReason";
-import { type TipSpec, tip } from "./tip";
+import {
+  type DisabledReasonProps,
+  gateProps,
+  isUnavailable,
+} from "./disabledReason";
+import type { TipSpec } from "./tip";
 import { useCommand } from "./useCommand";
 
 type WhenGate =
@@ -58,10 +62,9 @@ export function CommandButton({
   ...rest
 }: CommandButtonProps) {
   const { run, enabled, label, shortLabel } = useCommand(commandId);
-  const reason = unavailableReason(
-    disabledReason ?? (respectWhen && !enabled ? whenReason : undefined),
-  );
-  const isDisabled = reason !== undefined;
+  const reason =
+    disabledReason ?? (respectWhen && !enabled ? whenReason : undefined);
+  const isDisabled = isUnavailable(reason);
 
   const handleClick = (e: MouseEvent<HTMLButtonElement>) => {
     if (isDisabled) {
@@ -82,11 +85,12 @@ export function CommandButton({
     return (
       <button
         type="button"
-        {...rest}
-        {...(isDisabled ? { disabled: true } : {})}
-        {...tip(reason ?? tipProp, rest)}
+        {...gateProps(
+          reason,
+          { ...rest, onClick: handleClick },
+          { tip: tipProp },
+        )}
         className={bareClass}
-        onClick={handleClick}
       >
         {content}
       </button>
