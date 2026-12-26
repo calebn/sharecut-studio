@@ -374,7 +374,7 @@ def test_pool_written_under_the_old_name_is_not_read_for_several_streams(
 def test_pyramid_current_key_marks_several_streams_only(tmp_path: Path, mono_wav: Path) -> None:
     several = media.multistream(tmp_path, "two_b.mkv")
     for path, marked in ((mono_wav, False), (several, True)):
-        entry = SimpleNamespace(rel_path=path.name, abs_path=path)
+        entry = waveform_media.MediaEntry(kind="raw", rel_path=path.name, abs_path=path)
         plain = waveform_pyramid.media_key(path.name, *file_stamp(path).content)
         assert (waveform_media.current_key(entry) != plain) is marked
 

@@ -21,7 +21,7 @@ from __future__ import annotations
 import functools
 import logging
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
@@ -63,6 +63,8 @@ class MediaEntry:
     kind: MediaKind
     abs_path: Path
     rel_path: str
+    #: The pyramid key of a freed original, whose file is not here to take it from.
+    freed_key: str | None = None
 
 
 @dataclass(frozen=True)
@@ -71,6 +73,8 @@ class MediaRefs:
 
     refs: dict[str, MediaEntry]
     unavailable: dict[str, str]
+    #: The raw refs that are unavailable only because their file is not here.
+    missing: dict[str, MediaEntry] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -171,13 +175,17 @@ def _resolve(
             and (defaults is None or not stem_is_fresh(project, ref_id, defaults=defaults))
         ):
             continue
-        if not cand.path.is_file():
-            if cand.kind == "raw":
-                out.unavailable[cand.ref] = REASON_NO_MEDIA
+        present = cand.path.is_file()
+        if not present and cand.kind == "stem":
             continue
-        out.refs[cand.ref] = MediaEntry(
+        entry = MediaEntry(
             kind=cand.kind, abs_path=cand.path, rel_path=workspace_relpath(project, cand.path)
         )
+        if present:
+            out.refs[cand.ref] = entry
+        else:
+            out.unavailable[cand.ref] = REASON_NO_MEDIA
+            out.missing[cand.ref] = entry
     return out
 
 
@@ -232,6 +240,8 @@ def current_key(entry: MediaEntry) -> str:
     Request handlers call ``services.media.waveform.live_key`` instead: it turns a missing
     file into ``LookupError`` (404), where a bare ``OSError`` would become a 500.
     """
+    if entry.freed_key is not None:
+        return entry.freed_key
     stamp = file_stamp(entry.abs_path)
     return key_from_probe(entry, stamp, probe_media(entry.abs_path))
 

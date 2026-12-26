@@ -515,12 +515,15 @@ def apply_editable_snapshot(
     meta = snap.get("meta")
     if meta and "name" in meta:
         project.meta.name = meta["name"]
-    if meta and "ingest_alignment" in meta:
+    if meta:
         from podcast_mcp.models.episode import SpeakerIngestAlignment
 
-        project.meta.ingest_alignment = {
-            k: SpeakerIngestAlignment.model_validate(v) for k, v in meta["ingest_alignment"].items()
-        }
+        aligned = meta.get("ingest_alignment")
+        project.meta.ingest_alignment = (
+            None
+            if aligned is None
+            else {k: SpeakerIngestAlignment.model_validate(v) for k, v in aligned.items()}
+        )
 
 
 def _step_into(ann: Any, part: str | int) -> tuple[Any, bool]:

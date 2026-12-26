@@ -32,9 +32,14 @@ _PRIMARY_RANK: Mapping[JobKind, int] = MappingProxyType(
 
 
 # Jobs in different slots that still may not run together on one episode: freeing space deletes
-# originals that a copy or a video export reads.
+# originals that these jobs read.
 _EXCLUDED_BY_FREEING: Mapping[JobKind, str] = MappingProxyType(
-    {"storage_sync": "A copy to your bucket", "video_export": "A video export"}
+    {
+        "storage_sync": "A copy to your bucket",
+        "video_export": "A video export",
+        "video_sync": "A camera sync",
+        "video_import": "A camera import",
+    }
 )
 
 

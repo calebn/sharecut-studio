@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from tests.polling import wait_for
 from tests.test_storage_release import _release, _sync
 from tests.test_storage_restore import KEY_ID, SECRET, MemStore
 from typer.testing import CliRunner
@@ -479,6 +480,7 @@ def _waveforms(path: Path, kind: MediaKind = "raw") -> dict[str, WaveformEntry]:
 def _build_waveforms(path: Path) -> None:
     ws = ProjectWorkspace.open(path)
     ensure_project_waveforms(ws.project, defaults=ws.effective_config())
+    wait_for(lambda: all(e.status != "generating" for e in _waveforms(path).values()))
 
 
 def _key(entry: WaveformEntry) -> str:
@@ -508,7 +510,7 @@ def test_a_touched_original_keeps_its_waveform_when_freed_again(
 ) -> None:
     rel = _add(episode, "host", _wav(tmp_path, sample_wav, "host.wav"))
     _copy_and_free(episode, profiles, store)
-    _restore(episode)  # the file that comes back has another mtime than the one copied
+    _restore(episode)
     os.utime(_file(episode, rel), ns=(1_000_000_000, 1_000_000_000))
     _build_waveforms(episode)
     key = _key(_waveforms(episode)["track:host"])
@@ -518,7 +520,7 @@ def test_a_touched_original_keeps_its_waveform_when_freed_again(
     assert _key(_waveforms(episode)["track:host"]) == key
 
 
-@pytest.mark.parametrize("gone", ["never drawn", "deleted by hand"])
+@pytest.mark.parametrize("gone", ["freed with no pyramid", "deleted by hand"])
 def test_a_missing_original_has_no_waveform(
     gone: str,
     episode: Path,
@@ -528,10 +530,12 @@ def test_a_missing_original_has_no_waveform(
     store: MemStore,
 ) -> None:
     rel = _add(episode, "host", _wav(tmp_path, sample_wav, "host.wav"))
-    if gone == "never drawn":
+    _build_waveforms(episode)
+    if gone == "freed with no pyramid":
+        for pyramid in (load_project(episode).artifacts_dir() / "peaks").glob("*.wfpk"):
+            pyramid.unlink()
         _copy_and_free(episode, profiles, store)
     else:
-        _build_waveforms(episode)
         assert _sync(episode, profiles, store).wire()["failed"] == 0
         _file(episode, rel).unlink()
 

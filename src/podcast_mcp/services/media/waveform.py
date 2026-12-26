@@ -29,7 +29,7 @@ import logging
 import re
 import time
 import wave
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from threading import Lock
 from typing import Literal, cast
@@ -58,6 +58,7 @@ from podcast_mcp.engines.waveform_pyramid import (
     PYRAMID_LOCK_TIMEOUT_SEC,
     PcmSource,
     PyramidMeta,
+    media_key,
     probe_pcm_source,
     pyramid_build_failed,
     pyramid_build_pending,
@@ -68,7 +69,7 @@ from podcast_mcp.engines.waveform_pyramid import (
     ref_slug,
     schedule_pyramid_build,
 )
-from podcast_mcp.models import workspace_artifacts_dir
+from podcast_mcp.models import EpisodeProject, workspace_artifacts_dir
 from podcast_mcp.project.io import open_project
 from podcast_mcp.services.media.results import (
     GeneratingWaveformEntry,
@@ -78,6 +79,8 @@ from podcast_mcp.services.media.results import (
     WaveformLevel,
     WaveformStatusResult,
 )
+from podcast_mcp.services.media.storage_ledger import ledger_path, read_ledger
+from podcast_mcp.services.media.storage_record import released_paths
 from podcast_mcp.util.bounded_cache import BoundedCache
 from podcast_mcp.util.coded_error import CodedError, CodedKeyError, CodedValueError
 from podcast_mcp.util.file_locks import hold_shared_file_lock
@@ -205,6 +208,33 @@ def _watch_signature(paths: tuple[Path, ...]) -> _WatchSig:
     return tuple(out)
 
 
+def _freed_entries(
+    project: EpisodeProject, peaks_dir: Path, missing: dict[str, MediaEntry]
+) -> dict[str, MediaEntry]:
+    """The *missing* refs that Free up space deleted and whose pyramid is still here."""
+    freed = released_paths(project)
+    if not freed or not missing:
+        return {}
+    ledger, _warnings = read_ledger(ledger_path(project))
+    found: dict[str, MediaEntry] = {}
+    for ref, entry in missing.items():
+        row = ledger.get(entry.rel_path) if entry.rel_path in freed else None
+        if row is None or row.size_bytes is None or row.mtime_ns is None:
+            continue
+        slug = ref_slug(*parse_ref(ref))
+        for guessed_first_stream in (False, True):
+            key = media_key(
+                entry.rel_path,
+                row.size_bytes,
+                row.mtime_ns,
+                first_stream=guessed_first_stream,
+            )
+            if pyramid_path(peaks_dir, slug, key).is_file():
+                found[ref] = replace(entry, freed_key=key)
+                break
+    return found
+
+
 def media_index(project_path: Path) -> MediaIndex:
     """Refs of the project at *project_path* (LRU of 16 keyed by file revision).
 
@@ -222,10 +252,12 @@ def media_index(project_path: Path) -> MediaIndex:
     from podcast_mcp.services.pipeline import run_defaults_for
 
     refs = collect_media_refs(project, defaults=dict(run_defaults_for(project_path)))
+    artifacts_dir = _artifacts_dir(project_path)
+    freed = _freed_entries(project, artifacts_dir / "peaks", refs.missing)
     index = MediaIndex(
-        artifacts_dir=_artifacts_dir(project_path),
-        refs=refs.refs,
-        unavailable=refs.unavailable,
+        artifacts_dir=artifacts_dir,
+        refs=refs.refs | freed,
+        unavailable={ref: why for ref, why in refs.unavailable.items() if ref not in freed},
         watch_paths=watch_paths,
         watch_sig=watch_sig,
     )

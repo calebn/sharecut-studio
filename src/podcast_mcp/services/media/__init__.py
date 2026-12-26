@@ -231,6 +231,7 @@ if TYPE_CHECKING:
     from podcast_mcp.services.media.storage_record import freed_sound_paths, hold_freed_originals
     from podcast_mcp.services.media.storage_release import (
         ReleaseResult,
+        ReleaseStep,
         check_can_release,
         release_local,
     )
@@ -502,6 +503,7 @@ __all__ = [
     "ReadyWaveformEntry",
     "ReframeConfig",
     "ReleaseResult",
+    "ReleaseStep",
     "RenderedCaptionsResult",
     "RestoreResult",
     "RestoreUnderLockError",
