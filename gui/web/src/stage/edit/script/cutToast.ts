@@ -4,6 +4,7 @@ import {
   registerSelectedWords,
 } from "../../../commands/cutToastHost";
 import { findMatches } from "../../../stages/edit/findMatches";
+import type { RecordingName } from "../../../state/afterCutSlice";
 import { useDawStore } from "../../../state/dawStore";
 import type { ToastAction } from "../../../state/types";
 import { formatSeconds } from "../../../system/seconds";
@@ -28,11 +29,10 @@ export function shortWords(words: string): string {
     : `${words.slice(0, WORDS_MAX - 1)}…`;
 }
 
-/** Names a word by its recording time: the server renumbers word indices after a ripple cut. */
 export function recordingNameOf(
   { model, texts }: ScriptHostModel,
   index: number,
-): string {
+): RecordingName {
   const ref = model.refs[index];
   return JSON.stringify([
     ref?.trackId,
@@ -142,13 +142,12 @@ function buildCutToast(
   const words = picked.words;
   const cutNames = new Set<string>(picked.names);
   const previous = useDawStore.getState().afterCut;
+  const undone = project.history?.can_redo;
   const base = project.history?.head_id ?? null;
   if (
     previous &&
     previous.epoch === epoch &&
-    (base === previous.head ||
-      // Not after an Undo, which brought the earlier words back.
-      (base === previous.baseHead && !project.history?.can_redo))
+    (base === previous.head || (base === previous.baseHead && !undone))
   )
     for (const name of previous.cutNames) cutNames.add(name);
   const seconds = target.intervals.reduce(

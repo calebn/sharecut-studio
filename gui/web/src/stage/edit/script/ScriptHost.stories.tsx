@@ -102,13 +102,13 @@ export const AfterCutNextOccurrence: Story = {
     if (!store.project) throw new Error("Expected a project");
     const host = scriptModelFor(store.project);
     const index = host.model.refs.findIndex((ref) => wordKey(ref) === cut);
-    const from = host.model.seekSecOf(index);
-    if (from === null) throw new Error(`Unexpected word key: ${cut}`);
+    const fromSec = host.model.seekSecOf(index);
+    if (fromSec === null) throw new Error(`Unexpected word key: ${cut}`);
     store.setSelection(null, null);
     store.setAfterCut({
       words: "Let's",
       cutNames: [recordingNameOf(host, index)],
-      from,
+      fromSec,
       head: store.project?.history?.head_id ?? null,
       baseHead: store.project?.history?.head_id ?? null,
       epoch: store.projectEpoch,

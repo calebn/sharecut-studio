@@ -186,7 +186,7 @@ describe("a click in the Script", () => {
       state().setAfterCut({
         words: "you know",
         cutNames: [],
-        from: 10,
+        fromSec: 10,
         head: null,
         baseHead: null,
         epoch: 1,
@@ -319,7 +319,7 @@ describe("Backspace with only a caret", () => {
       state().setAfterCut({
         words: "stale",
         cutNames: ["stale"],
-        from: 12.5,
+        fromSec: 12.5,
         head: null,
         baseHead: null,
         epoch: 1,

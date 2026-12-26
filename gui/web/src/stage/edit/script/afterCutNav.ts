@@ -11,10 +11,8 @@ type Stop = Pick<AfterCutPick, "selection" | "at"> & {
   sec: number;
 };
 
-/** Float slack between the cut's start and the word the ripple moved there. */
-const JOIN_SLACK_SEC = 1e-3;
+const JOIN_FLOAT_SLACK_SEC = 1e-3;
 
-/** The other matches, in script order. */
 function stopsOf(project: ProjectView, afterCut: AfterCut): Stop[] {
   const host = scriptModelFor(project);
   const { refs, seekSecOf } = host.model;
@@ -53,7 +51,7 @@ function pickAfterCut(
   const stops = stopsOf(project, afterCut);
   if (stops.length === 0) return null;
   const here = stops.findIndex((stop) => stop.at === afterCut.at);
-  const edge = afterCut.from - JOIN_SLACK_SEC;
+  const edge = afterCut.fromSec - JOIN_FLOAT_SLACK_SEC;
   const found =
     direction === "next"
       ? stops.find((stop, i) => (here < 0 ? stop.sec >= edge : i > here))

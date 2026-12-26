@@ -11,12 +11,12 @@ type TranscriptRange = Extract<Selection, { kind: "transcriptRange" }>;
 
 export type AfterCutDirection = "next" | "prev";
 
+export type RecordingName = string;
+
 export type AfterCut = Readonly<{
   words: string;
-  /** Recording names of the words cut, which a ripple cut's renumbering leaves alone. */
-  cutNames: readonly string[];
-  /** Timeline seconds where the cut was. What followed it now starts there. */
-  from: number;
+  cutNames: readonly RecordingName[];
+  fromSec: number;
   head: HistoryEntryId | null;
   baseHead: HistoryEntryId | null;
   epoch: number;
@@ -24,9 +24,8 @@ export type AfterCut = Readonly<{
   holdUntil: number;
   holdTabOnly?: true;
   selected: TranscriptRange | null;
-  /** Recording names of the first word of the visited match and of the walk's first. */
-  at: string | null;
-  startedAt: string | null;
+  at: RecordingName | null;
+  startedAt: RecordingName | null;
   direction: AfterCutDirection | null;
 }>;
 
