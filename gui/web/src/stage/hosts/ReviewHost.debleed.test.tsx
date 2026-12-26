@@ -95,6 +95,7 @@ const setJob = (next: PipelineJobSnapshot) =>
     const store = useDawStore.getState();
     store.setActivityJob(next);
     if (next.kind === "debleed") store.setDebleedJob(next);
+    store.noteItemRuns([next]);
   });
 const toast = () => useDawStore.getState().feedbackToast?.message;
 const card = () => screen.getByRole("article");
@@ -128,6 +129,7 @@ beforeEach(() => {
     feedbackToast: null,
     activityJob: null,
     debleedJob: null,
+    itemRuns: new Map(),
     pipelineJob: null,
     stage: "review",
   });
@@ -417,3 +419,36 @@ it("does not show a removed track's raw id", async () => {
   );
   expect(card().textContent).not.toContain("gone'");
 });
+
+it.each([
+  "pipeline",
+  "storage_sync",
+  "storage_restore",
+  "debleed",
+  "a_kind_added_later",
+])(
+  "leaves the reason on the card of an approved %s job that failed",
+  async (kind) => {
+    await openPolled();
+    const failed = job({
+      id: "job-2",
+      kind,
+      status: "error",
+      error_code: "storage_recording_open",
+      error: "A recording is open. End it, then try again.",
+    });
+    // Behind a primary agent job and an older run of the same item.
+    reply(agentJob, [
+      failed,
+      agentJob,
+      job({ status: "error", error: "Older failure." }),
+    ]);
+    await tick(5100);
+    expect(card().textContent).toContain("A recording is open.");
+    expect(card().textContent).not.toContain("Older failure.");
+
+    reply(agentJob, [job({ id: "job-3", kind }), agentJob]);
+    await tick(5100);
+    expect(card().textContent).not.toContain("A recording is open.");
+  },
+);

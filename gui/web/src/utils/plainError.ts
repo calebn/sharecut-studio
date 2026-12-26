@@ -39,7 +39,10 @@ export function plainError(
   { nextStep = true }: { nextStep?: boolean } = {},
 ): string {
   if (!carriesInternals(message)) return message;
-  const sentences = message.split(/(?<=[.!?])\s+/);
+  // A machine code in parentheses repeats words the sentence already says.
+  const said = message.replace(/ \([a-z]+(?:_[a-z]+)+\)/g, "");
+  if (!carriesInternals(said)) return said;
+  const sentences = said.split(/(?<=[.!?])\s+/);
   const kept: string[] = [];
   let changed = false;
   let advice = false;

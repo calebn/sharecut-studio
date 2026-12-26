@@ -52,6 +52,18 @@ _REASONS = {
     "storage_restore_disk_full": "disk_full",
 }
 
+# Each reason in words, so the cause still reads where Studio drops the code.
+_WHY = {
+    "offline": "the bucket couldn't be reached",
+    "missing_remote": "the copy is gone from the bucket",
+    "checksum_mismatch": "the copy in the bucket doesn't match",
+    "profile_unavailable": "this computer has no profile for that bucket",
+    "local_changed": "the file on this computer has changed",
+    "disk_full": "this computer is out of space",
+    "failed": "the download failed",
+    "cancelled": "the fetch was stopped",
+}
+
 _LOCK_POLL_SEC = 0.25
 
 _guard = threading.Lock()
@@ -91,8 +103,9 @@ def _missing(
 
 def _failure(reason: str) -> SourceReleasedError:
     return SourceReleasedError(
-        "A freed original could not be fetched back from your bucket "
-        f"({reason}). Fix that and try again, or run: podcast storage restore-local PROJECT"
+        "A freed original could not be fetched back from your bucket: "
+        f"{_WHY[reason]} ({reason}). Fix that and try again, "
+        "or run: podcast storage restore-local PROJECT"
     )
 
 
