@@ -1,4 +1,4 @@
-"""Landing paths that fail or refuse quietly, pinned before landing.py was split."""
+"""Landing paths that fail or refuse quietly."""
 
 from __future__ import annotations
 

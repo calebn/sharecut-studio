@@ -1,4 +1,4 @@
-"""Per-room land lock and the cleanup that runs under it."""
+"""Per-room land lock, its removal and the purge of a revoked room's deferred rollbacks."""
 
 from __future__ import annotations
 
