@@ -1,5 +1,6 @@
-import { type RefObject, useId, useLayoutEffect, useRef } from "react";
+import { useId, useRef } from "react";
 import { cancelVideoPrepare } from "../api";
+import { useRestoreButtonFocus } from "../hooks/useRestoreButtonFocus";
 import { useHostVideoProjectPath } from "../panels/useHostVideoProjectPath";
 import { Button, InlineError, Pill, type PillTone } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
@@ -71,29 +72,6 @@ function evictionNotice(bytesFreed: number): string {
   return bytesFreed > 0
     ? `Cleared ${formatStorageBytes(bytesFreed)} of unused video cache.`
     : "No unused video cache was cleared.";
-}
-
-/** A disabled button drops focus to the page; give it back once cleanup ends. */
-function useRestoreButtonFocus(
-  working: boolean,
-  primary: RefObject<HTMLElement | null>,
-  fallback?: RefObject<HTMLElement | null>,
-) {
-  const was = useRef(false);
-  useLayoutEffect(() => {
-    const wasWorking = was.current;
-    was.current = working;
-    if (!wasWorking || working) return;
-    const active = document.activeElement;
-    if (
-      !active ||
-      active === document.body ||
-      active.closest(".dialog-close")
-    ) {
-      const target = primary.current ?? fallback?.current ?? null;
-      target?.focus();
-    }
-  }, [working, primary, fallback]);
 }
 
 function VideoStoragePanel({ projectPath }: { projectPath: string }) {
