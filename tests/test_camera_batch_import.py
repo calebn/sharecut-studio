@@ -107,10 +107,6 @@ def test_one_that_fails_leaves_the_others_in(
     [
         (ProjectBusyError("busy"), "The project was busy. Try again."),
         (
-            CodedValueError("need 13581149 bytes", code="insufficient_disk_space"),
-            "There isn't enough disk space.",
-        ),
-        (
             CodedValueError("ffprobe said no", code="probe_failed"),
             "Its file can't be read as video. It may be damaged or still copying.",
         ),

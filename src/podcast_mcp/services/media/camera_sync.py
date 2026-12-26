@@ -225,6 +225,29 @@ def locate_camera_media(
     return camera, media, source
 
 
+def locate_same_media(
+    project: EpisodeProject, camera_id: str, media_id: str, before: SourceRecording
+) -> tuple[CameraMedia, SourceRecording]:
+    """The camera file as it is in the show now, after its file on disk was read for minutes.
+
+    Refused unless it is still *before*: someone can have edited the show meanwhile, and a camera
+    that is removed leaves its id to the next one.
+    """
+    try:
+        _, media, now = locate_camera_media(project, camera_id, media_id)
+    except CodedValueError:
+        now = None
+    if now is None or _identity(now) != _identity(before):
+        raise _refuse("This camera file changed in the show meanwhile. Try again.")
+    return media, now
+
+
+def _identity(source: SourceRecording) -> tuple[str | None, ...]:
+    """Without its copy in a bucket, which can be made while the file is read."""
+    stored = source.storage
+    return source.path, *((stored.quick_fp, stored.sha256) if stored is not None else ())
+
+
 def _put_row(
     project: EpisodeProject, evidence: SyncEvidence | None, camera_id: str, media_id: str
 ) -> tuple[CameraSync, str]:

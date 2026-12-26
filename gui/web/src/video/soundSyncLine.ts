@@ -1,4 +1,9 @@
-import type { CameraSoundSyncResult, CamerasImportResult } from "../api";
+import type {
+  CameraImportResult,
+  CameraSoundSyncResult,
+  CamerasImportResult,
+} from "../api";
+import { plural } from "../utils/format";
 
 const names = new Intl.ListFormat("en", { type: "conjunction" });
 
@@ -24,11 +29,33 @@ export function soundSyncLine(result: CameraSoundSyncResult): string {
   return lines.join(" ") || "Every camera is already in sync.";
 }
 
+/** Whether a camera was lined up or not. None is when it was removed while it was listened to. */
+function saysOfSound(result: CameraSoundSyncResult): boolean {
+  const { synced, not_heard: notHeard, missing } = result;
+  return synced.length + notHeard.length + missing.length > 0;
+}
+
+/** What came of the import of one camera, then of lining it up, a line each. */
+export function cameraImportLines(result: CameraImportResult): string[] {
+  const { name, files, sound } = result;
+  const lines = [`Imported ${files} ${plural(files, "file")} for ${name}.`];
+  if (sound && saysOfSound(sound)) lines.push(soundSyncLine(sound));
+  if (result.sync_failed) {
+    lines.push(
+      "ShareCut couldn't line it up. Press its Sync button to try again.",
+    );
+  }
+  if (result.sync_cancelled) {
+    lines.push(
+      "Cancelled before it was lined up with the sound. Press its Sync button to do that.",
+    );
+  }
+  return lines;
+}
+
 /** What came of the cameras of a folder. */
 export function camerasImportLine(result: CamerasImportResult): string {
   const { imported, present, refused } = result;
-  const listened =
-    result.synced.length + result.not_heard.length + result.missing.length > 0;
   return [
     imported.length > 0 && `Imported ${names.format(imported)}.`,
     present.length > 0 &&
@@ -36,7 +63,7 @@ export function camerasImportLine(result: CamerasImportResult): string {
     ...refused.map(
       ({ label, reason }) => `${label} wasn't imported: ${reason}`,
     ),
-    listened && soundSyncLine(result),
+    saysOfSound(result) && soundSyncLine(result),
     result.sync_failed &&
       "ShareCut couldn't line them up. Press Sync all cameras to try again.",
   ]

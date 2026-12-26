@@ -15,6 +15,14 @@ const STORED = {
   copy: "copied into the project",
 } as const;
 
+/** Where the file is once it is in, or that the project has it already, as after a Remove. */
+function storedLine(file: VideoPreflightFileResponse): string | null {
+  if (file.refusal || !file.storage_mode) return null;
+  return file.storage_mode === "copy" && file.copy_bytes === 0
+    ? "in the project folder already"
+    : STORED[file.storage_mode];
+}
+
 const filesLabel = (count: number) =>
   count === 1 ? "1 file" : `${count} files`;
 
@@ -26,7 +34,7 @@ function fileLine(file: VideoPreflightFileResponse): string {
       ? `${file.display_width}x${file.display_height}`
       : null,
     file.duration_sec ? formatTimeShort(file.duration_sec) : null,
-    !file.refusal && file.storage_mode ? STORED[file.storage_mode] : null,
+    storedLine(file),
   ]
     .filter(Boolean)
     .join(" · ");

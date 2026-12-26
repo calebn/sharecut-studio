@@ -160,8 +160,9 @@ def test_a_copy_runs_beside_a_render_and_cancelling_one_leaves_the_other(
         lambda jobs, path: jobs.start_video_collect(path),
         lambda jobs, path: jobs.start_video_sync(path, {}),
         lambda jobs, path: jobs.start_video_import(path, {}),
+        lambda jobs, path: jobs.start_video_relink(path, {}),
     ],
-    ids=["collect", "sync", "import"],
+    ids=["collect", "sync", "import", "relink"],
 )
 def test_a_copy_runs_beside_every_video_job_and_the_status_names_the_video_job(
     project: Path,

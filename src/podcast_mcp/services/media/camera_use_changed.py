@@ -7,26 +7,36 @@ it is the same recording.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
 from podcast_mcp.engines.camera_frame import on_moved_clock
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.video_identity import compute_quick_fp, stream_sha256
 from podcast_mcp.engines.video_probe_parser import (
+    AudioStreamInfo,
     parse_video_probe_payload,
     video_stream_info_from_probe,
 )
-from podcast_mcp.models import EpisodeProject, MediaStorage
+from podcast_mcp.models import EpisodeProject, MediaStorage, SourceRecording
 from podcast_mcp.models.video import VideoStreamInfo, camera_name
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.media.camera_sync import locate_camera_media, submit_camera_mutation
+from podcast_mcp.services.media._camera_files import reading
+from podcast_mcp.services.media._whole_read import whole_read
+from podcast_mcp.services.media.camera_sync import (
+    locate_camera_media,
+    locate_same_media,
+    submit_camera_mutation,
+)
 from podcast_mcp.services.media.video_ingest import (
     RelinkVideoMediaResult,
     VideoProbeFn,
     checked_source_path,
 )
 from podcast_mcp.util.coded_error import CodedValueError
-from podcast_mcp.util.fingerprint import file_stamp
+from podcast_mcp.util.fingerprint import FileStamp, file_stamp
 
 #: Shapes this close are one: a copy at another size rounds its width.
 _SHAPE_TOLERANCE = 0.01
@@ -52,22 +62,37 @@ def _other_recording(was: VideoStreamInfo, now: VideoStreamInfo, *, room: bool =
     return abs(shapes[1] / shapes[0] - 1.0) > _SHAPE_TOLERANCE
 
 
-def _holder(project: EpisodeProject, digest: str, path: str) -> str | None:
-    """The camera that has these bytes from another file than *path*, which two cameras can share."""
+def _refuse_held(project: EpisodeProject, digest: str, path: str) -> None:
+    """Refuse bytes that a camera has from another file than *path*, which two cameras can share."""
     for camera in project.timeline.cameras:
         for media in camera.media:
             other = project.source_by_id(media.source_id)
             if other is None or other.storage is None or other.path == path:
                 continue
             if other.storage.quick_fp == digest:
-                return camera_name(camera, project.timeline.cameras)
-    return None
+                name = camera_name(camera, project.timeline.cameras)
+                raise _refuse(f"{Path(path).name} is already in {name}.")
 
 
-def use_changed_file(
+@dataclass(frozen=True)
+class ChangedFile:
+    """What the samples and the header of a changed file say. Reading those takes no time."""
+
+    path: Path
+    before: FileStamp
+    quick_fp: str
+    source: SourceRecording
+    stored: MediaStorage
+    video: VideoStreamInfo
+    audio: AudioStreamInfo | None
+    #: How much later its own clock starts than that of the imported file.
+    moved_sec: float
+
+
+def check_changed_file(
     ws: ProjectWorkspace, *, camera_id: str, media_id: str, probe: VideoProbeFn | None = None
-) -> RelinkVideoMediaResult:
-    """Take the file that is in the place of a camera file for it (undoable).
+) -> ChangedFile:
+    """The file that is in the place of a camera file.
 
     Refused when it is as imported, or when its length, shape or timecode says that it is
     another recording, or a camera has it already: shots and sync would be wrong.
@@ -82,8 +107,7 @@ def use_changed_file(
     print_ = compute_quick_fp(path)
     if (print_.digest, print_.size_bytes) == (stored.quick_fp, stored.size_bytes):
         raise _refuse(f"{path.name} is the imported file. There is nothing to change.")
-    if holder := _holder(ws.project, print_.digest, source.path):
-        raise _refuse(f"{path.name} is already in {holder}.")
+    _refuse_held(ws.project, print_.digest, source.path)
     meta = parse_video_probe_payload((probe or FFmpegEngine().probe_video_json)(path))
     room = media.kind == "segment"
     if meta.duration_sec is None or _other_recording(
@@ -96,28 +120,49 @@ def use_changed_file(
     audio = meta.audio_streams[0] if meta.audio_streams else None
     if source.channels and audio is None:
         raise _refuse(f"{path.name} has lost its sound, which keeps it in step. Import it again.")
-    whole = stream_sha256(path)
-    if file_stamp(path) != before:
-        raise _refuse(f"{path.name} is still changing. Try again when it is done.")
     if room:
         now = now.model_copy(update={"duration_sec": was.duration_sec})
     moved = now.start_pts_sec - was.start_pts_sec
+    return ChangedFile(path, before, print_.digest, source, stored, now, audio, moved)
+
+
+def use_changed_file(
+    ws: ProjectWorkspace,
+    *,
+    camera_id: str,
+    media_id: str,
+    probe: VideoProbeFn | None = None,
+    cancel_check: Callable[[], bool] | None = None,
+) -> RelinkVideoMediaResult:
+    """Take the file that is in the place of a camera file for it (undoable).
+
+    It is read in full for its hash. A cancel meanwhile changes nothing.
+    """
+    changed = check_changed_file(ws, camera_id=camera_id, media_id=media_id, probe=probe)
+    path, source, now, audio = changed.path, changed.source, changed.video, changed.audio
+    with whole_read(f"Reading {path.name}", cancel_check) as read:
+        with reading(path.name):
+            whole = stream_sha256(
+                path, on_progress=partial(read.on_read, path), should_cancel=read.stopped
+            )
+            if file_stamp(path) != changed.before:
+                raise _refuse(f"{path.name} is still changing. Try again when it is done.")
+        read.stopped()
     storage = MediaStorage(
-        mode=stored.mode,
-        quick_fp=print_.digest,
+        mode=changed.stored.mode,
+        quick_fp=changed.quick_fp,
         sha256=whole.sha256,
         size_bytes=whole.size_bytes,
     )
 
     def apply(project: EpisodeProject) -> None:
-        _, media, current = locate_camera_media(project, camera_id, media_id)
-        if current.path != source.path or current.storage != stored:
-            raise _refuse("This camera file changed in the show meanwhile. Try again.")
+        media, current = locate_same_media(project, camera_id, media_id, source)
+        _refuse_held(project, changed.quick_fp, source.path)
         current.video, current.storage = now, storage
         current.duration_sec = now.duration_sec
         current.sample_rate = audio.sample_rate if audio else None
         current.channels = audio.channels if audio else None
-        media.sync = [on_moved_clock(row, moved) for row in media.sync]
+        media.sync = [on_moved_clock(row, changed.moved_sec) for row in media.sync]
 
     submit_camera_mutation(
         ws,

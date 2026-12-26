@@ -1,5 +1,5 @@
 """What the jobs that write one set of files do: a bounce, an export, a DAW session, a video
-render, the copies of Collect media or a listen to the camera files."""
+render, the copies of Collect media, a listen to the camera files or a check of one."""
 
 from __future__ import annotations
 
@@ -112,11 +112,21 @@ def run_video_sync(job: Job) -> FileRun:
 
 
 def run_video_import(job: Job) -> FileRun:
-    from podcast_mcp.services.media import import_cameras
+    from podcast_mcp.services.media import import_camera, import_cameras
 
-    result = import_cameras(
-        job.project_path, cancel_check=lambda: job.cancel_requested, **(job.config or {})
-    )
+    cfg = job.config or {}
+    if "source_paths" in cfg:
+        done = import_camera(job.project_path, cancel_check=lambda: job.cancel_requested, **cfg)
+        with job._lock:
+            job.message = None  # the last file's, or a cancel that came once it was in
+        return "Camera imported", {
+            "name": done.camera.name,
+            "files": len(done.camera.media),
+            "sound": done.sound and done.sound.to_dict(),
+            "sync_failed": done.sync_failed,
+            "sync_cancelled": done.sync_cancelled,
+        }
+    result = import_cameras(job.project_path, cancel_check=lambda: job.cancel_requested, **cfg)
     with job._lock:
         job.message = None  # the last file's, or a cancel that came too late
     asked = len(result.imported) + len(result.present) + len(result.refused)
@@ -126,3 +136,23 @@ def run_video_import(job: Job) -> FileRun:
         else "Cameras imported"
     )
     return said, dict(result.to_dict())
+
+
+def run_video_relink(job: Job) -> FileRun:
+    from podcast_mcp.services.media import (
+        relink_camera_media,
+        shown_media_path,
+        use_changed_file,
+    )
+
+    ws, cfg = ProjectWorkspace.open(Path(job.project_path)), job.config or {}
+    take = relink_camera_media if "search_roots" in cfg else use_changed_file
+    done = take(ws, cancel_check=lambda: job.cancel_requested, **cfg)
+    with job._lock:
+        job.message = None  # the last file's, or a cancel that came too late
+    folder = ws.path.parent
+    return "Camera file in use", {
+        **done.to_dict(),
+        "previous_path": shown_media_path(done.previous_path, folder),
+        "path": shown_media_path(done.path, folder),
+    }

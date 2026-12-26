@@ -14,7 +14,7 @@ export function camerasFitting({
       return "Finding where the cameras fit";
     case "video_import":
       // One job copies them in and then lines them up, and this fits both.
-      return "Adding cameras, then finding where they fit";
+      return "Adding camera files, then finding where they fit";
     default:
       return null;
   }

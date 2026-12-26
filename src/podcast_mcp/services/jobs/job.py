@@ -285,6 +285,12 @@ KIND_META: dict[str, KindMeta] = {
         frozenset({"video_import", "video_sync"}),
         lands=True,
     ),
+    "video_relink": KindMeta(
+        "Camera file check cancelled",
+        "Check camera file",
+        frozenset({"video_relink"}),
+        lands=True,
+    ),
     "debleed": KindMeta(
         "Bleed removal stopped", "Remove bleed", frozenset({"debleed"}), lands=True
     ),

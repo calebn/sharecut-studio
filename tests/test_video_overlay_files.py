@@ -26,6 +26,7 @@ from podcast_mcp.services.media import (
     read_overlay_file,
     video_overlay_files,
 )
+from podcast_mcp.services.media._camera_files import HowFar
 from podcast_mcp.util import process
 from podcast_mcp.util.binaries import resolve_ffmpeg
 from podcast_mcp.util.coded_error import CodedValueError
@@ -294,9 +295,9 @@ def test_a_copy_says_how_far_it_is_and_ends_on_request(
         told.append(here.get(named).json())
         told.append(here.delete(named).json())
         with pytest.raises(CancelledProgress):
-            on_bytes(7)
+            on_bytes(HowFar("beach.png", False, 7, size, 7))
         told.append(here.get(named).json())
-        on_bytes(7)
+        on_bytes(HowFar("beach.png", False, 7, size, 7))
 
     monkeypatch.setattr(video_overlay_files, "ready_files", looks_in_the_middle)
     body = {"file": str(picture), "kind": "still", "copy_id": "copy-of-beach"}

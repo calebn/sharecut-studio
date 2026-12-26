@@ -20,11 +20,8 @@ type ImportDraftModel = Pick<
   | "setLipOffsetText"
   | "applyDiscoveredCandidate"
 > & {
-  /** Empties the form of what was imported from it. */
-  readonly clearImported: (
-    projectPath: string,
-    paths: readonly string[],
-  ) => void;
+  /** Empties the form of what was imported from it, and keeps what was typed since. */
+  readonly clearImported: (projectPath: string, imported: ImportDraft) => void;
 };
 
 /** What the import form of the Cameras tab holds, for each project of this visit. */
@@ -125,17 +122,21 @@ export function useImportDraft({
   );
 
   const clearImported = useCallback(
-    (path: string, paths: readonly string[]) =>
-      change(path, (draft) => ({
-        // Files can be added while these are imported.
-        sourcePathsText: splitLines(draft.sourcePathsText)
-          .filter((line) => !paths.includes(line))
-          .join("\n"),
-        cameraId: "",
-        label: "",
-        // It was for this camera; the next one is found by its sound.
-        manualOffsetText: "",
-      })),
+    (path: string, imported: ImportDraft) =>
+      change(path, (draft) => {
+        const files = splitLines(imported.sourcePathsText);
+        // An import takes minutes, and the next camera can be filled in meanwhile.
+        const left = (key: "cameraId" | "label" | "manualOffsetText") =>
+          draft[key] === imported[key] ? "" : draft[key];
+        return {
+          sourcePathsText: splitLines(draft.sourcePathsText)
+            .filter((line) => !files.includes(line))
+            .join("\n"),
+          cameraId: left("cameraId"),
+          label: left("label"),
+          manualOffsetText: left("manualOffsetText"),
+        };
+      }),
     [change],
   );
 

@@ -480,8 +480,8 @@ the list and the check. Adding, moving or removing media stays with the host.
 **Import camera** in the Cameras tab first checks the files and changes nothing
 (`panels/VideoImportPlan.tsx`, `POST /api/video/cameras/preflight`,
 `services/media/_video_import_plan.py`). It lists each file with its size, frame size, length and
-what happens to it (stays where it is, or is copied into the project, which takes no extra space
-where the disk can clone it), then the space the copies and previews need and what is free. A file
+what happens to it (stays where it is, is in the project folder already, or is copied into the
+project, which takes no extra space where the disk can clone it), then the space the copies and previews need and what is free. A file
 that can't be imported is listed with the reason. **Import files** on that card runs the import, and is missing while a file is refused or
 the disk is too full. A file changed in the form drops the check. Only file headers are read, so a
 100 GB file is checked as fast as a small one. The preview size is an estimate. What the
@@ -489,9 +489,22 @@ host picks under **Keep files** is what the check counts. **Copy into the projec
 (`storage_mode` `clone`), and one that this disk can't make counts as a copy; `copy` is only in the
 API and the command line. Camera files are one per line, since a file name can hold a comma.
 
+**Import files** starts a `video_import` job, the same kind as for everyone's cameras, in the slot of
+the video exports (`import_camera` in `services/media/camera_batch_import.py`, `camera` in
+`POST /api/video/cameras/import/run`). What the files' headers and samples can tell is refused before
+the job starts. After half a second the panel shows **Adding camera files** with "Copying ann.mov, 12 of
+40 GB", or "Reading …" for a file that stays where it is or is cloned, and **Cancel**, also in another tab
+or after this one was closed. A cancel stops within 8 MB, removes the copy and leaves the show as it was,
+also after the last byte, up to the moment the camera is saved. The import of everyone's cameras says
+whose file it is first: "Ann, 1 of 2: Copying ann.mov, 12 of 40 GB". The count ends the line, so a screen
+reader hears it once for each file. The camera is saved into the show as it is then; if the camera or
+track it was for was removed or replaced in it, or that camera follows another track now, the job is refused. The job then lines the camera up by its sound, unless an offset was
+typed. That is an undo step of its own, and a cancel or a failure there keeps the camera and says to press
+its **Sync** button. `podcast video camera import` shows the same progress, and Ctrl+C is its Cancel.
+
 One import is one camera, whatever its files are called: a recording that was stopped and started
 again, or the chapters a camera splits a long one into. **Add to** puts later files in a camera that
-is there, which keeps its track and label (`camera_id` in `POST /api/video/cameras/import`). Each
+is there, which keeps its track and label (`camera_id` in `POST /api/video/cameras/import/run`). Each
 file gets a sync of its own, so a typed offset is refused for files that started apart. At import
 it counts on from the first through the chapters of one recording, if none is missing. Later,
 `POST /api/video/cameras/sync` sets it for one file of a camera with several. When the clocks in the
@@ -528,7 +541,8 @@ its original is gone since, or the copy was freed to the bucket, going back to a
 the collect leaves the source at the copy (`models/storage_carry.py`).
 
 An import makes no second copy either: a file that `raw/` or `raw/video/` holds already, by size
-and quick fingerprint, is used from there.
+and quick fingerprint, is used from there. The check doesn't count it as a copy, so a removed camera
+can come back on a full disk.
 
 A track that a camera follows can't be deleted (`track_followed_by_camera`) until the camera
 follows another track or is removed.
@@ -548,7 +562,7 @@ this computer cannot read, shows **Can't find this file**. **Find**,
 with the file's name, looks for it in the folders that were typed or chosen. One whose place another
 file took shows **Changed on disk**, and one freed to your bucket shows **In your
 bucket**. **Use changed file** goes on with it (`search_roots` left out of
-`POST /api/video/cameras/{camera_id}/relink`, `services/media/camera_use_changed.py`), for a file that got a
+`POST /api/video/cameras/{camera_id}/relink/run`, `services/media/camera_use_changed.py`), for a file that got a
 title or a location: its sync, shots and crops stay, and previews are made again. A file with another
 length (by more than a frame, or 0.1 s), shape or timecode is another recording and is refused, as is
 one that lost its sound or that a camera already has. Two recordings that agree in all of that can't be
@@ -558,6 +572,16 @@ only the size, and an answer that this process already has, because reading the 
 download it from a cloud drive. A changed file gets no previews. One kept outside the project
 folder doesn't export either. A copy inside it does, since a tool that writes a title or a
 location changes the file too.
+
+**Find** and **Use changed file** tell most wrong files by their size, header and three samples of
+1 MB, which takes no time for a file of any size. The one that fits is then read in full, once, for
+its SHA-256, and 100 GB takes minutes. So both are a `video_relink` job in the slot of the video exports
+(`services/media/_whole_read.py`). A folder that can't be searched, or a changed file that is refused,
+gets its answer before a job starts. After half a second the panel shows **Checking the camera file**
+with "Reading ann.mov, 12 of 40 GB" and **Cancel**, also in another tab or after this one was closed. A
+cancel stops the reading and changes nothing. The show can be edited meanwhile, and what was found is
+saved into the show as it is then; if that camera file was removed or replaced in it, the job is
+refused. `podcast video camera relink` shows the same progress, and Ctrl+C is its Cancel.
 
 ## Encoding and 4K
 
@@ -1074,7 +1098,7 @@ Video follows the `models/` → `engines/` → `services/` → adapters (`cli/`,
 | Models | `src/podcast_mcp/models/video.py` | `FrameBox`, `VideoStreamInfo`, `RemoteCopy`, `MediaStorage`, `SyncStep`, `CameraSync`, `CameraMedia`, `Camera`, `Shot`, `Overlay`, `Director`, `CaptionSettings`, `ProgramOutput`, `Program` |
 | Feature gate | `src/podcast_mcp/settings.py`, `src/podcast_mcp/util/video_gate.py` | `PODCAST_VIDEO` env flag via `video_enabled()` |
 | Engines | `src/podcast_mcp/engines/camera_frame.py`, `media_seek.py`, `video_*.py`, `engines/ffmpeg/video_args.py`, `video_composite_args.py`, `_video_args_common.py` | Frame geometry (`HoleSpan`), `MediaSeek`, proxy/sprite planning, Yunet face detection (`video_face_yunet`), director, captions, overlays, OpenH264 & encoder-tier probing, non-GPL FFmpeg args |
-| Services (media) | `src/podcast_mcp/services/media/video_render.py`, `_video_render_chunks.py`, `_video_render_fallback.py`, `_video_render_sources.py`, `_video_render_overlays.py`, `_video_render_captions.py`, `video_ingest.py`, `camera_sync.py`, `camera_sound_sync.py`, `video_proxies.py`, `video_prepare.py`, `video_program.py`, `video_reframe.py`, `video_caption_file.py`, `video_overlays.py`, `video_export.py`, `video_segment_landing.py`, `video_review_picture.py`, `review_picture_plan.py` | Chunked render (`RenderTarget`), mid-export encoder tier fallback, proxy/still cache, background preview preparation, ingest/sync/relink, program/director, segment landing, export handoff/social-clip, review picture |
+| Services (media) | `src/podcast_mcp/services/media/video_render.py`, `_video_render_chunks.py`, `_video_render_fallback.py`, `_video_render_sources.py`, `_video_render_overlays.py`, `_video_render_captions.py`, `video_ingest.py`, `_whole_read.py`, `camera_sync.py`, `camera_sound_sync.py`, `video_proxies.py`, `video_prepare.py`, `video_program.py`, `video_reframe.py`, `video_caption_file.py`, `video_overlays.py`, `video_export.py`, `video_segment_landing.py`, `video_review_picture.py`, `review_picture_plan.py` | Chunked render (`RenderTarget`), mid-export encoder tier fallback, proxy/still cache, background preview preparation, ingest/sync/relink, program/director, segment landing, export handoff/social-clip, review picture |
 | Services (sync / record) | `services/document/video_probe.py`, `services/document_sync/payloads_video.py`, `handlers/video.py`, `registry_video.py`, `services/record/video_upload_caps.py` | Typed `SetProgramMode` / `SetDirectorParams` / `PinShot` / `UnpinShots` / `SetShotAngle` / `MarkShotsReviewed`, `AddOverlay` / `MoveOverlay` / `TrimOverlay` / `UpdateOverlay` / `RemoveOverlay` and `SetShotFraming` / `SetCameraFraming` / `SetCaptions` / `SetOutputs` commands and record upload caps |
 | Adapters | `src/podcast_mcp/cli/video*.py`, `src/podcast_mcp/mcp/tools/video*.py`, `src/podcast_mcp/gui/routes/video_*.py` | `podcast video` CLI, `video_cameras_tool` / `camera_frame_tool` / `video_program_tool` / `video_overlay_tool` / `video_picture_tool` / `export_video_tool` MCP tools, `/api/video/*` FastAPI routers |
 | Web UI | `gui/web/src/panels/`, `gui/web/src/video/`, `gui/web/src/hooks/useVideoWorkspace.ts`, `gui/web/src/record/keeper/videoCapabilities.ts` | Studio workspace, audio-clock sync, Phone Edit controls, Record room live video, Guest Review with Picture |
@@ -1520,13 +1544,12 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
 | `POST` | `/api/video/cameras/pick` | `host_gate` | `video_folders:video_cameras_pick` |
 | `POST` | `/api/video/cameras/import/run` | `host_gate` | `video_folders:video_cameras_import_run` |
 | `POST` | `/api/video/cameras/preflight` | `host_gate` | `video_ingest:video_cameras_preflight` |
-| `POST` | `/api/video/cameras/import` | `host_gate` | `video_ingest:video_cameras_import` |
 | `POST` | `/api/video/cameras/sync` | `host_gate` | `video_ingest:video_cameras_sync` |
 | `POST` | `/api/video/cameras/sync/run` | `host_gate` | `video_ingest:video_cameras_sync_run` |
 | `POST` | `/api/video/cameras/collect` | `host_gate` | `video_ingest:video_cameras_collect` |
 | `POST` | `/api/video/cameras/collect/run` | `host_gate` | `video_ingest:video_cameras_collect_run` |
 | `POST` | `/api/video/cameras/{camera_id}/remove` | `host_gate` | `video_ingest:video_camera_remove` |
-| `POST` | `/api/video/cameras/{camera_id}/relink` | `host_gate` | `video_ingest:video_camera_relink` |
+| `POST` | `/api/video/cameras/{camera_id}/relink/run` | `host_gate` | `video_ingest:video_camera_relink_run` |
 | `POST` | `/api/video/cameras/{camera_id}/auto-reframe` | `host_gate` | `video_reframe:video_camera_auto_reframe` |
 | `POST` | `/api/video/captions/file` | `host_gate` | `video_reframe:video_captions_file` |
 | `GET` | `/api/video/captions/cues` | `host_gate` | `video_reframe:video_captions_cues` |

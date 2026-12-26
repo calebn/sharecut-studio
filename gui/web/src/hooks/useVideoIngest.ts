@@ -2,10 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   discoverVideoCameraFolder,
   fetchVideoCameras,
-  importVideoCameras,
   JobCancelledError,
   planVideoImport,
-  relinkVideoCamera,
   removeVideoCamera,
   type StartVideoSyncOptions,
   syncVideoCameras,
@@ -15,10 +13,18 @@ import {
   type VideoFolderDiscoveryResponse,
 } from "../api";
 import { errorMessage, isAbortError } from "../utils/apiError";
-import { plural } from "../utils/format";
 import { cameraName, fileOfCamera } from "../video/cameraNames";
-import { runVideoImport, runVideoSync } from "../video/runVideoFilesJob";
-import { camerasImportLine, soundSyncLine } from "../video/soundSyncLine";
+import {
+  runCameraImport,
+  runVideoImport,
+  runVideoRelink,
+  runVideoSync,
+} from "../video/runVideoFilesJob";
+import {
+  cameraImportLines,
+  camerasImportLine,
+  soundSyncLine,
+} from "../video/soundSyncLine";
 import { cameraListKey, useCameraListRefresh } from "./useCameraListRefresh";
 import { useImportDraft } from "./useImportDraft";
 import { useProjectMutation } from "./useProjectMutation";
@@ -77,6 +83,14 @@ function listed(
     visible: answer.visible && answer.cameras.length > 0,
     cameras: answer.visible ? answer.cameras : EMPTY_CAMERAS,
   };
+}
+
+/** The line for a job that was cancelled before it changed anything. Throws what else it failed with. */
+function sayCancelled(failure: unknown): string {
+  if (failure instanceof JobCancelledError) {
+    return "Cancelled. The cameras stay as they were.";
+  }
+  throw failure;
 }
 
 /** What to call the camera, or its file *mediaId*, in a line about it. */
@@ -330,20 +344,13 @@ export function useVideoIngest(
         result: T,
         refreshed: VideoCamerasSnapshot | null,
       ) => void,
-      {
-        refreshCameras = true,
-        before = NO_RESULT,
-      }: {
-        readonly refreshCameras?: boolean;
-        /** What this goes on from, which stays on screen. */
-        readonly before?: readonly string[];
-      } = {},
+      { refreshCameras = true }: { readonly refreshCameras?: boolean } = {},
     ): Promise<void> => {
       if (!active || mutationControllerRef.current !== null) return;
       const controller = new AbortController();
       mutationControllerRef.current = controller;
       loadFailedRef.current = false;
-      showResult(before);
+      showResult(NO_RESULT);
       setBusyPath(projectPath);
       const targetPath = projectPath;
       try {
@@ -468,33 +475,22 @@ export function useVideoIngest(
   const syncBySound = useCallback(
     async (
       which: Pick<StartVideoSyncOptions, "cameraId" | "mediaId" | "remeasure">,
-      before: readonly string[] = NO_RESULT,
     ) => {
       await runAction(
         async (targetPath) => {
-          try {
-            const lipOffsetMs = parseLipOffset(importDraft.lipOffsetText);
-            return soundSyncLine(
-              await runVideoSync(
-                { projectPath: targetPath, ...which, lipOffsetMs },
-                soundSyncLine,
-              ),
-            );
-          } catch (failure) {
-            if (failure instanceof JobCancelledError) {
-              return "Cancelled. The cameras stay as they were.";
-            }
-            throw failure;
-          }
+          const lipOffsetMs = parseLipOffset(importDraft.lipOffsetText);
+          return runVideoSync(
+            { projectPath: targetPath, ...which, lipOffsetMs },
+            soundSyncLine,
+          ).then(soundSyncLine, sayCancelled);
         },
         (targetPath, line, refreshed) => {
           if (!refreshed) return;
           patchSnapshot(targetPath, {
             ...listed(refreshed),
-            result: [...before, line],
+            result: [line],
           });
         },
-        { before },
       );
     },
     [patchSnapshot, importDraft.lipOffsetText, runAction],
@@ -540,83 +536,75 @@ export function useVideoIngest(
 
   const importCamera = useCallback(async () => {
     if (importPlan?.people) return importPeople(importPlan.people);
-    const unsynced: { cameraId: string; before: readonly string[] }[] = [];
-    const imports = splitLines(importDraft.sourcePathsText);
     await runAction(
-      async (targetPath, signal) => {
-        // Without one the sound is to tell it.
-        const manualOffsetSec = importDraft.manualOffsetText.trim()
-          ? parseManualOffset(importDraft.manualOffsetText)
-          : null;
-        const lipOffsetMs = parseLipOffset(importDraft.lipOffsetText);
-        return importVideoCameras({
-          projectPath: targetPath,
-          sourcePaths: imports,
-          ...(importDraft.cameraId
-            ? { cameraId: importDraft.cameraId }
-            : {
-                followsTrackId: importDraft.followsTrackId,
-                label: importDraft.label.trim() || null,
-              }),
-          storageMode: importDraft.storageMode,
-          manualOffsetSec,
-          lipOffsetMs,
-          signal,
-        });
+      async (targetPath) => {
+        const lines = await runCameraImport(
+          {
+            projectPath: targetPath,
+            sourcePaths: splitLines(importDraft.sourcePathsText),
+            ...(importDraft.cameraId
+              ? { cameraId: importDraft.cameraId }
+              : {
+                  followsTrackId: importDraft.followsTrackId,
+                  label: importDraft.label,
+                }),
+            storageMode: importDraft.storageMode,
+            // Without one the sound is to tell it.
+            manualOffsetSec: importDraft.manualOffsetText.trim()
+              ? parseManualOffset(importDraft.manualOffsetText)
+              : null,
+            lipOffsetMs: parseLipOffset(importDraft.lipOffsetText),
+          },
+          (done) => cameraImportLines(done).join(" "),
+        ).then(
+          (done) => {
+            clearImported(targetPath, importDraft);
+            return cameraImportLines(done);
+          },
+          (failure: unknown) => [sayCancelled(failure)],
+        );
+        dropImportPlan();
+        return lines;
       },
-      (targetPath, imported, refreshed) => {
-        const files = imported.media.length;
-        const result = [
-          `Imported ${files} ${plural(files, "file")} for ${nameOf(refreshed?.cameras ?? [], imported.camera_id)}.`,
-        ];
-        if (imported.media.some((media) => !media.synced)) {
-          unsynced.push({ cameraId: imported.camera_id, before: result });
-        }
-        setImportPlan(null);
-        clearImported(targetPath, imports);
+      (targetPath, result, refreshed) => {
         if (!refreshed) return;
         patchSnapshot(targetPath, { ...listed(refreshed), result });
       },
     );
-    for (const { cameraId, before } of unsynced) {
-      await syncBySound({ cameraId }, before);
-    }
   }, [
     clearImported,
+    dropImportPlan,
     importDraft,
     importPeople,
     importPlan,
     patchSnapshot,
     runAction,
-    syncBySound,
   ]);
 
   const relinkMedia = useCallback(
     async (cameraId: string, mediaId: string, useChanged = false) => {
+      const name = nameOf(cameras, cameraId, mediaId);
+      const line = useChanged
+        ? `The show uses the changed file ${name} now. Its sync and shots stay. If the picture is off, press Sync.`
+        : `Found ${name} again. The show uses it.`;
       await runAction(
-        async (targetPath, signal) =>
-          relinkVideoCamera({
-            projectPath: targetPath,
-            cameraId,
-            mediaId,
-            searchRoots: useChanged ? undefined : splitLines(searchRootsText),
-            signal,
-          }),
-        (targetPath, _relinked, refreshed) => {
+        (targetPath) =>
+          runVideoRelink(
+            {
+              projectPath: targetPath,
+              cameraId,
+              mediaId,
+              searchRoots: useChanged ? undefined : splitLines(searchRootsText),
+            },
+            line,
+          ).catch(sayCancelled),
+        (targetPath, said, refreshed) => {
           if (!refreshed) return;
-          const name = nameOf(refreshed.cameras, cameraId, mediaId);
-          patchSnapshot(targetPath, {
-            ...listed(refreshed),
-            result: [
-              useChanged
-                ? `The show uses the changed file ${name} now. Its sync and shots stay. If the picture is off, press Sync.`
-                : `Found ${name} again. The show uses it.`,
-            ],
-          });
+          patchSnapshot(targetPath, { ...listed(refreshed), result: [said] });
         },
       );
     },
-    [patchSnapshot, runAction, searchRootsText],
+    [cameras, patchSnapshot, runAction, searchRootsText],
   );
 
   const removeCamera = useCallback(

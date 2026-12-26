@@ -1,28 +1,30 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { pipelineJobSnapshot } from "../test/fixtures";
 import {
-  videoCameraImportResult,
-  videoCameraRelinkResult,
+  cameraImportResult,
   videoCameraSyncResult,
   videoFolderDiscoveryResult,
   videoImportPlan,
 } from "../test/videoIngestFixtures";
 import {
   discoverVideoCameraFolder,
-  importVideoCameras,
+  parseCameraImport,
   parseCameraSoundSync,
   parseCamerasImport,
   pickVideoPaths,
   planVideoImport,
-  relinkVideoCamera,
   removeVideoCamera,
+  startCameraImport,
   startVideoImport,
+  startVideoRelink,
   startVideoSync,
   syncVideoCameras,
 } from "./videoIngest";
 
 const PROJECT_PATH = "/episodes/ep-12/episode.sharecut";
 const PATH_QUERY = `path=${encodeURIComponent(PROJECT_PATH)}`;
+
+const IMPORT_JOB = pipelineJobSnapshot({ id: "i1", kind: "video_import" });
 
 function reply(body: unknown, init?: ResponseInit) {
   return vi.spyOn(globalThis, "fetch").mockResolvedValue(
@@ -40,23 +42,22 @@ afterEach(() => {
 
 describe("videoIngest API adapter", () => {
   it("refuses blank or guest share project keys before issuing any request", async () => {
-    const spy = reply(videoCameraImportResult());
+    const spy = reply(cameraImportResult());
+    const camera = {
+      sourcePaths: ["cam.mp4"],
+      followsTrackId: "track-1",
+      storageMode: "auto",
+      manualOffsetSec: null,
+      lipOffsetMs: 0,
+    } as const;
     await expect(
-      importVideoCameras({
-        projectPath: "   ",
-        sourcePaths: ["cam.mp4"],
-        followsTrackId: "track-1",
-      }),
+      startCameraImport({ ...camera, projectPath: "   " }),
     ).rejects.toThrow(/episode path/);
     await expect(
-      importVideoCameras({
-        projectPath: "share:guest-token",
-        sourcePaths: ["cam.mp4"],
-        followsTrackId: "track-1",
-      }),
+      startCameraImport({ ...camera, projectPath: "share:guest-token" }),
     ).rejects.toThrow(/shared view/i);
     await expect(
-      relinkVideoCamera({
+      startVideoRelink({
         projectPath: "share:guest-token",
         cameraId: "cam-a",
         mediaId: "media-a",
@@ -123,80 +124,96 @@ describe("videoIngest API adapter", () => {
     await expect(removeVideoCamera(options)).rejects.toThrow("unreadable");
   });
 
-  it("imports video cameras with validated paths, track ID, and storage mode", async () => {
-    const expected = videoCameraImportResult();
-    const spy = reply(expected);
+  it("starts the import of one camera with validated paths and track ID", async () => {
+    const spy = reply({
+      job_id: "i1",
+      job: IMPORT_JOB,
+    });
     const controller = new AbortController();
-
-    await expect(
-      importVideoCameras({
-        projectPath: PROJECT_PATH,
-        sourcePaths: ["  cameras/cam-a.mp4  "],
-        followsTrackId: "track-1",
-        label: "  Host camera ",
-        storageMode: "copy",
-        manualOffsetSec: 0.25,
-        lipOffsetMs: -10,
-        signal: controller.signal,
-      }),
-    ).resolves.toEqual(expected);
+    const options = {
+      projectPath: PROJECT_PATH,
+      sourcePaths: ["  cameras/cam-a.mp4  "],
+      followsTrackId: "track-1",
+      label: "  Host camera ",
+      storageMode: "copy",
+      manualOffsetSec: 0.25,
+      lipOffsetMs: -10,
+      signal: controller.signal,
+    } as const;
+    await expect(startCameraImport(options)).resolves.toMatchObject({
+      id: "i1",
+      kind: "video_import",
+    });
 
     const [url, init] = spy.mock.calls[0]!;
-    expect(url as string).toBe(`/api/video/cameras/import?${PATH_QUERY}`);
+    expect(url as string).toBe(`/api/video/cameras/import/run?${PATH_QUERY}`);
     expect(init?.method).toBe("POST");
     expect(init?.signal).toBe(controller.signal);
     expect(JSON.parse(init?.body as string)).toEqual({
-      source_paths: ["cameras/cam-a.mp4"],
-      follows_track_id: "track-1",
-      label: "Host camera",
+      camera: {
+        source_paths: ["cameras/cam-a.mp4"],
+        follows_track_id: "track-1",
+        label: "Host camera",
+        manual_offset_sec: 0.25,
+      },
       storage_mode: "copy",
-      manual_offset_sec: 0.25,
       lip_offset_ms: -10,
     });
 
     spy.mockClear();
     await expect(
-      importVideoCameras({
-        projectPath: PROJECT_PATH,
-        sourcePaths: ["   "],
-        followsTrackId: "track-1",
-      }),
+      startCameraImport({ ...options, sourcePaths: ["   "] }),
     ).rejects.toThrow(/camera source/);
     await expect(
-      importVideoCameras({
-        projectPath: PROJECT_PATH,
-        sourcePaths: ["cam.mp4"],
-        followsTrackId: " ",
-      }),
+      startCameraImport({ ...options, followsTrackId: " " }),
     ).rejects.toThrow(/track ID/);
     expect(spy).not.toHaveBeenCalled();
 
-    reply({ camera_id: "" });
-    await expect(
-      importVideoCameras({
-        projectPath: PROJECT_PATH,
-        sourcePaths: ["cam.mp4"],
-        followsTrackId: "track-1",
-      }),
-    ).rejects.toThrow(/unreadable/);
+    // A camera that is there keeps its track and label.
+    const added = reply({ job_id: "i1", job: IMPORT_JOB });
+    await startCameraImport({
+      ...options,
+      cameraId: "cam-a",
+      manualOffsetSec: null,
+    });
+    expect(JSON.parse(added.mock.lastCall![1]?.body as string).camera).toEqual({
+      source_paths: ["cameras/cam-a.mp4"],
+      camera_id: "cam-a",
+      manual_offset_sec: null,
+    });
   });
 
-  it("relinks camera media via POST /api/video/cameras/{id}/relink", async () => {
-    const expected = videoCameraRelinkResult();
-    const spy = reply(expected);
+  it("reads what came of the import of one camera", () => {
+    const result = cameraImportResult();
+    expect(parseCameraImport(result)).toEqual(result);
+    const placed = cameraImportResult({ sound: null });
+    expect(parseCameraImport(placed)).toEqual(placed);
+    expect(() => parseCameraImport({ ...result, sound: {} })).toThrow(
+      /unreadable/,
+    );
+    expect(() => parseCameraImport({ name: "Ann" })).toThrow(/unreadable/);
+  });
 
-    await expect(
-      relinkVideoCamera({
-        projectPath: PROJECT_PATH,
-        cameraId: "cam/a",
-        mediaId: "media-a",
-        searchRoots: ["  /media/roots "],
-      }),
-    ).resolves.toEqual(expected);
+  it("starts the check of a camera file and rejects an answer without its job", async () => {
+    const options = {
+      projectPath: PROJECT_PATH,
+      cameraId: "cam/a",
+      mediaId: "media-a",
+      searchRoots: ["  /media/roots "],
+    };
+    const spy = reply({
+      job_id: "r1",
+      job: pipelineJobSnapshot({ id: "r1", kind: "video_relink" }),
+    });
+
+    await expect(startVideoRelink(options)).resolves.toMatchObject({
+      id: "r1",
+      kind: "video_relink",
+    });
 
     const [url, init] = spy.mock.calls[0]!;
     expect(url as string).toBe(
-      `/api/video/cameras/cam%2Fa/relink?${PATH_QUERY}`,
+      `/api/video/cameras/cam%2Fa/relink/run?${PATH_QUERY}`,
     );
     expect(init?.method).toBe("POST");
     expect(JSON.parse(init?.body as string)).toEqual({
@@ -206,14 +223,12 @@ describe("videoIngest API adapter", () => {
 
     spy.mockClear();
     await expect(
-      relinkVideoCamera({
-        projectPath: PROJECT_PATH,
-        cameraId: "cam-a",
-        mediaId: "media-a",
-        searchRoots: [],
-      }),
+      startVideoRelink({ ...options, searchRoots: [] }),
     ).rejects.toThrow(/search folder/);
     expect(spy).not.toHaveBeenCalled();
+
+    reply({ ok: true });
+    await expect(startVideoRelink(options)).rejects.toThrow();
   });
 
   it("syncs cameras via POST /api/video/cameras/sync and rejects malformed payloads", async () => {
@@ -312,7 +327,7 @@ describe("videoIngest API adapter", () => {
   it("starts the import of several people and reads what came of it", async () => {
     const spy = reply({
       job_id: "i1",
-      job: pipelineJobSnapshot({ id: "i1", kind: "video_import" }),
+      job: IMPORT_JOB,
     });
     await expect(
       startVideoImport({

@@ -41,6 +41,7 @@ from podcast_mcp.services.jobs.job_results import (
     SlotJobSnapshot,
     StepTimingView,
 )
+from podcast_mcp.util.coded_error import CodedValueError
 
 PIPELINE_SNAPSHOT_KEYS = {
     "id",
@@ -487,6 +488,26 @@ def test_pipeline_slot_job_failure_event_order(tmp_path, monkeypatch) -> None:
     assert events[-1]["job"]["status"] == "error"
     assert events[-1]["job"]["error"] == "explode at"
     assert events[-1]["job"]["message"] == "explode at"
+
+
+@pytest.mark.parametrize(
+    ("failure", "status"),
+    [
+        (RuntimeError("Pipeline cancelled"), "cancelled"),
+        (CodedValueError("cancelled tour.wav isn't there.", code="missing_media"), "error"),
+        (FileNotFoundError(2, "No such file or directory", "cancelled tour.wav"), "error"),
+    ],
+)
+def test_a_file_named_cancelled_does_not_make_a_failure_a_cancel(
+    tmp_path, monkeypatch, failure, status
+) -> None:
+    def fail(*_args) -> None:
+        raise failure
+
+    monkeypatch.setattr(JobManager, "_execute_job", fail)
+    job = Job(id="j1", project_path=str(tmp_path), kind="pipeline")
+    JobManager()._run_job(job)
+    assert job.status == status
 
 
 def test_finished_job_lookup_is_bounded_to_eight_oldest_first() -> None:

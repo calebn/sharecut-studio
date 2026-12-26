@@ -188,7 +188,7 @@ def _copy(
     size = fingerprint.size_bytes
     on_bytes(0, size)
     wanted = [FileToRead(path, "clone", size)]
-    with ready_files(wanted, folder, lambda read: on_bytes(read, size)) as [ready]:
+    with ready_files(wanted, folder, lambda now: on_bytes(now.done_bytes, size)) as [ready]:
         assert ready.staged is not None  # only a reference stays where it is
         on_bytes(size, size)
         dest = claim_path(root, names(), reserved_raw_paths(project))
