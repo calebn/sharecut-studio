@@ -166,7 +166,6 @@ def _last_run(project_path: str) -> dict[str, Any] | None:
 
 
 def _held_runs(project_path: str) -> list[dict[str, Any]]:
-    """The newest Studio job of each approved item."""
     from podcast_mcp.services.jobs import studio_job_manager
 
     manager = studio_job_manager()
@@ -177,8 +176,9 @@ def _held_runs(project_path: str) -> list[dict[str, Any]]:
         item = str(job.get("item_id") or "")
         if not item or item in runs:
             continue
-        runs[item] = {key: job.get(key) for key in ("item_id", "kind", "status", "error")}
-        runs[item]["error_code"] = job.get("error_code")
+        runs[item] = {
+            key: job.get(key) for key in ("item_id", "kind", "status", "error", "error_code")
+        }
         if job["kind"] in ("storage_sync", "storage_restore"):
             result = job.get("result") or {}
             runs[item]["result"] = result

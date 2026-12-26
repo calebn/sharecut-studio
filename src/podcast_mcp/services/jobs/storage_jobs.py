@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
@@ -34,7 +34,6 @@ from podcast_mcp.util.project_state import PROJECT_BUSY_CODE
 from podcast_mcp.util.size_text import size_text
 
 if TYPE_CHECKING:
-    from podcast_mcp.models import EpisodeProject
     from podcast_mcp.services.jobs.auto_copy import AutoCopy
     from podcast_mcp.services.jobs.catalog import JobCatalog
     from podcast_mcp.services.jobs.job import Job
@@ -104,12 +103,8 @@ def settle_held_transfer(job: Job, failed: str) -> None:
 
     A refusal that names no file, bucket or profile keeps its words; any other says ``failed``.
     """
-
-    def admit(project: EpisodeProject, payload: Mapping[str, Any]) -> None:
-        HeldTransfer.check_target(project, payload)
-
     try:
-        settle_approval(job, admit)
+        settle_approval(job, HeldTransfer.check_target)
     except CodedValueError as exc:
         if exc.code in _SAID_TO_THE_HOST:
             raise

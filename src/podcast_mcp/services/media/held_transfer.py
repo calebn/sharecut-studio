@@ -25,8 +25,6 @@ TARGET_CHANGED = (
 
 
 class HeldTransfer:
-    """The ``TransferOriginals`` payload, its check at approval and its card."""
-
     @staticmethod
     def plan(project_path: str, direction: TransferDirection) -> dict[str, Any] | None:
         """The ``TransferOriginals`` payload, or ``None`` when there is nothing to fetch.

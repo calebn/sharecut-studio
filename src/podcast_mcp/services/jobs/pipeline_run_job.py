@@ -29,8 +29,6 @@ if TYPE_CHECKING:
 
 
 def _settle_approval(job: Job) -> None:
-    """Fetch freed originals, then settle the item with the settings this computer admits now."""
-
     def admit(project: EpisodeProject, payload: Mapping[str, Any]) -> None:
         job.config = dict(admit_agent_run(project, payload))
 

@@ -119,16 +119,13 @@ def _background(command_type: str) -> str | None:
 
 @dataclass(frozen=True)
 class _HeldRun:
-    """How Studio starts and words one ``CommandSpec.background`` kind."""
-
     doing: Callable[[Mapping[str, Any]], str]
     stopping: str
     failed_code: str
     start: Callable[
         [JobManager, DocumentSyncService, EditDecision, Mapping[str, Any], HeldApproval], None
     ]
-    #: What an approval outside Studio is told; ``None`` prepares and replays it instead.
-    needs_studio: str | None = None
+    needs_studio_reason: str | None = None
 
 
 def _start_pipeline(
@@ -348,16 +345,13 @@ def _mix_for_clips(svc: DocumentSyncService, item: EditDecision) -> HeldEditSumm
 
 
 def prepare_held(svc: DocumentSyncService, item: EditDecision) -> HeldEditSummary | None:
-    """Prepare an approved item with no project lock held; why it stays pending if that fails.
-
-    Every other background kind has nothing to prepare here: only Studio's job runs it.
-    """
+    """Prepare an approved item with no project lock held; why it stays pending if that fails."""
     proposal = item.command_proposal
     assert proposal is not None
     if proposal.command_type == _MIXED_FIRST:
         return _mix_for_clips(svc, item)
-    if needs_studio := _RUNS[cast(str, _background(proposal.command_type))].needs_studio:
-        return _stays(item, needs_studio, "approval_needs_studio")
+    if reason := _RUNS[cast(str, _background(proposal.command_type))].needs_studio_reason:
+        return _stays(item, reason, "approval_needs_studio")
     try:
         payload = validate_payload(proposal.command_type, proposal.payload)
         idle = prepare_debleed(svc.ws, cast(DebleedCommand, proposal.command_type), payload)
