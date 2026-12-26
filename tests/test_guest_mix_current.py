@@ -337,10 +337,23 @@ def test_version_published_from_an_unverifiable_mix_is_not_shared_live(
     assert _get(world, "viewer", "peaks").json() == []
 
 
+def _drop_every_stem(world: AlignedShareWorld) -> None:
+    artifacts = load_project(world.path).artifacts_dir()
+    stems = [path for path in artifacts.rglob("*.wav") if path.name != "premix.wav"]
+    assert stems
+    for stem in stems:
+        stem.unlink()
+
+
+@pytest.mark.parametrize(
+    ("refresh", "unverifiable"),
+    [(_render, _audition_every_track), (lambda world: None, _drop_every_stem)],
+    ids=["auditioned_stems", "missing_stems_unrecorded_mix"],
+)
 def test_pending_preview_does_not_cut_the_current_side_from_an_unverifiable_premix(
-    world: AlignedShareWorld, tmp_path: Path
+    world: AlignedShareWorld, tmp_path: Path, refresh: Any, unverifiable: Any
 ) -> None:
-    _render(world)
+    refresh(world)
     word = load_project(world.path).transcripts[0].words[UNCLE]
     res = world.host(
         "SuggestPendingEdit",
@@ -349,7 +362,7 @@ def test_pending_preview_does_not_cut_the_current_side_from_an_unverifiable_prem
     assert res.status_code == 200, res.text
     edit_id = load_project(world.path).edit_decisions[-1].id
     _cut(world)
-    _audition_every_track(world)
+    unverifiable(world)
 
     res = _get(world, "editor", f"daw/pending-preview?edit_id={edit_id}&mode=current&pad_sec=8")
     assert res.status_code == 200, res.text
@@ -376,3 +389,33 @@ def test_listen_version_of_an_unverifiable_mix_is_not_shared_live(
     assert listen != project.review.active_version_id
 
     assert _refusal(world, "viewer", f"daw/audio?kind=review&v={listen}") == STALE_REVIEW
+
+
+def _publish_listen(world: AlignedShareWorld) -> str:
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws = ProjectWorkspace.open(world.path)
+        _record_current_export(ws, ws.project.artifacts_dir() / "premix.wav")
+        ShareService(ws).create_for_host(listen=True)
+    return load_project(world.path).review.versions[-1].id
+
+
+@pytest.mark.parametrize("publish", [_publish, _publish_listen])
+def test_mix_refreshed_while_publishing_is_not_shared_live(
+    world: AlignedShareWorld, publish: Any
+) -> None:
+    _cut(world)
+    _audition_every_track(world)
+    encode = FFmpegEngine.export_mp3
+    refreshed: list[bool] = []
+
+    def refresh_then_encode(engine: FFmpegEngine, *args: Any, **kwargs: Any) -> Any:
+        if not refreshed:
+            refreshed.append(True)
+            _render(world)
+        return encode(engine, *args, **kwargs)
+
+    with patch.object(FFmpegEngine, "export_mp3", refresh_then_encode):
+        version = publish(world)
+
+    assert refreshed
+    assert _refusal(world, "viewer", f"daw/audio?kind=review&v={version}") == STALE_REVIEW
