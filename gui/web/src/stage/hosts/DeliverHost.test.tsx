@@ -1639,7 +1639,7 @@ describe("Deliver host Find clips", () => {
     await waitFor(() =>
       expect(
         screen.getByRole("button", { name: "Find clips in this episode" }),
-      ).not.toBeDisabled(),
+      ).toBeEnabled(),
     );
   });
 
@@ -1654,7 +1654,7 @@ describe("Deliver host Find clips", () => {
     await waitFor(() =>
       expect(
         screen.getByRole("button", { name: "Find clips in this episode" }),
-      ).not.toBeDisabled(),
+      ).toBeEnabled(),
     );
     expect(await screen.findByDisplayValue("A line")).toBeInTheDocument();
   });

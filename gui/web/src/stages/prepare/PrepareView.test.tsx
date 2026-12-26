@@ -1260,7 +1260,7 @@ describe("advisory recording checks", () => {
       expect(onPause).toHaveBeenCalledOnce();
       expect(
         screen.getByRole("button", { name: view.handoff.label }),
-      ).not.toBeDisabled();
+      ).toBeEnabled();
     },
   );
 

@@ -497,7 +497,7 @@ describe("several clips: fade shape", () => {
       expect(field).not.toHaveAttribute("aria-readonly", "true");
       expect(field).toHaveAccessibleDescription("");
     }
-    for (const shape of shapes) expect(shape).not.toBeDisabled();
+    for (const shape of shapes) expect(shape).toBeEnabled();
   });
 
   it("keeps a permanently ignored edge's own reason during a gain save", async () => {
