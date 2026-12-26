@@ -349,16 +349,36 @@ def _fake_dsp(monkeypatch: pytest.MonkeyPatch) -> tuple[threading.Event, threadi
 
 
 def _snapshot_stays_fast(
-    svc: DocumentSyncService, run: Callable[[], Any], entered: Any, gate: Any
+    svc: DocumentSyncService,
+    run: Callable[[], Any],
+    entered: threading.Event,
+    gate: threading.Event,
+    *,
+    snapshot_timeout_sec: float = 5.0,
 ) -> None:
+    # Warm one-time lazy imports/Pydantic setup outside the concurrency window so
+    # cold-process startup (~0.66s) is not measured as snapshot lock contention.
+    svc.document_snapshot(projection="shell")
     with ThreadPoolExecutor(max_workers=1) as pool:
         future = pool.submit(run)
+        watchdog: threading.Timer | None = None
         try:
             assert entered.wait(30)
+            assert not gate.is_set()
+            assert not future.done()
+            watchdog = threading.Timer(snapshot_timeout_sec, gate.set)
+            watchdog.start()
             started = time.monotonic()
-            svc.document_snapshot(projection="shell")
-            assert time.monotonic() - started < 0.5
+            snapshot = svc.document_snapshot(projection="shell")
+            elapsed = time.monotonic() - started
+            watchdog.cancel()
+            assert not gate.is_set(), f"snapshot waited {elapsed:.2f}s until prepare gate released"
+            assert not future.done(), "background prepare finished before snapshot returned"
+            assert elapsed < snapshot_timeout_sec
+            assert "project" in snapshot
         finally:
+            if watchdog is not None:
+                watchdog.cancel()
             gate.set()
         future.result(60)
 
@@ -401,6 +421,30 @@ def test_studio_snapshots_stay_fast_while_the_cli_edit_prepares(
             AnalysisService(ProjectWorkspace.open(cell)).debleed_tracks()
 
     _snapshot_stays_fast(svc, run, entered, gate)
+
+
+def test_snapshot_concurrency_guard_fails_if_snapshot_waits_on_prepare_gate(
+    lab: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    svc = DocumentSyncService.open(_cell(lab, tmp_path, drop_plan=True))
+    entered, gate = threading.Event(), threading.Event()
+    snapshot_calls = 0
+    real_snapshot = svc.document_snapshot
+
+    def blocking_snapshot(*, projection: str = "shell") -> Any:
+        nonlocal snapshot_calls
+        snapshot_calls += 1
+        if snapshot_calls > 1:
+            assert gate.wait(5)
+        return real_snapshot(projection=projection)
+
+    def blocked_prepare() -> None:
+        entered.set()
+        assert gate.wait(5)
+
+    monkeypatch.setattr(svc, "document_snapshot", blocking_snapshot)
+    with pytest.raises(AssertionError, match="prepare gate"):
+        _snapshot_stays_fast(svc, blocked_prepare, entered, gate, snapshot_timeout_sec=0.05)
 
 
 def test_a_raw_submit_at_off_with_nothing_prepared_is_stale(lab: Path, tmp_path: Path) -> None:
