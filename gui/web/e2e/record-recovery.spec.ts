@@ -1552,7 +1552,9 @@ test.describe("unsent video on the relay's offline page", () => {
     }
     await page.goto(`/rec/${token}`);
     await expect(
-      page.getByText(/Keep this tab open to send automatically/),
+      page.getByText(
+        /Keep this tab open: if this link still works, sending starts when the host is online\./,
+      ),
     ).toBeVisible();
     await expect(page.getByText(CANNOT_SEND)).toBeVisible();
     await expect(

@@ -62,6 +62,59 @@ describe("useRecordSync", () => {
     expect(join.client_seq).not.toBe(41);
   });
 
+  it("keeps the room it joined when the guest leaves while reconnecting", async () => {
+    const { result, rerender } = renderHook(
+      ({ mode }: { mode: RecordSocketMode }) =>
+        useRecordSync("tok", "Ava", mode),
+      { initialProps: { mode: "join" as RecordSocketMode } },
+    );
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    vi.useFakeTimers();
+    const ws = at(FakeWebSocket.instances, 0);
+    await act(async () => {
+      ws.emit({
+        type: "Echo",
+        plane: "record",
+        participant_id: "p_g",
+        lease: "abc",
+      });
+      ws.emit({
+        type: "Snapshot",
+        plane: "record",
+        snapshot: {
+          session_id: "room1",
+          state: "stopped",
+          take_index: 0,
+          participants: [
+            {
+              participant_id: "p_g",
+              role: "guest",
+              display_name: "Ava",
+              connected: true,
+              consented: true,
+              muted: false,
+              headphones_ack: false,
+            },
+          ],
+          caps: { recorded: 4, producers: 2 },
+        },
+      });
+    });
+    await act(async () => {
+      ws.close(4001);
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(FakeWebSocket.instances.length).toBeGreaterThan(1);
+
+    rerender({ mode: "off" });
+
+    expect(result.current.snapshot?.session_id).toBe("room1");
+    expect(result.current.me?.participant_id).toBe("p_g");
+  });
+
   it("sends Join and caches the Echo lease", async () => {
     const { result } = renderHook(() => useRecordSync("tok", "Ava"));
     await act(async () => {
