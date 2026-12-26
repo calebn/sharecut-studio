@@ -1023,7 +1023,10 @@ stamps `times_head_id` (`overlayTimesBase` / `overlayCommandAt`), so even if ano
 the queued trim lands, the host remaps both edits in order; it omits `times_head_id` when the pending
 trim's span cannot be resolved, when an overlay has no exact preimage before a pending insert (including
 partial overlaps or boundary trims), or when a length-preserving move would cross a pending cut seam or
-resize its overlay, while `PinShot` sends none while an own ripple trim is on its way. When the show has moved on, the host takes the times through every edit made
+resize its overlay. A live switch across a pending own ripple trim records the pre-trim boundary and rebases
+its post-trim closing stretch back to `savedHead()` (`livePinPayloadAt`), or omits `times_head_id` when
+closing inside newly extended insert audio so a paused/switched end stays on its intended words; a switch
+that starts while an own ripple trim is already queued sends no `times_head_id` unless rebased cleanly. When the show has moved on, the host takes the times through every edit made
 since, with the code that moves the overlays and shots that are there (`moved_program` in
 `edits/program_remap.py`, used by `services/media/_times_read_at.py`), so a late overlay or pin lands where
 one that was there all along is. A drag of a clip or a cut that leaves silence moves neither. A pin

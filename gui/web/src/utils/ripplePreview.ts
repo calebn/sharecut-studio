@@ -27,6 +27,7 @@ import {
 } from "./clipTiming";
 import {
   endAfterInsert,
+  remapIntervalForCut,
   remapProgramForCut,
   shiftProgramForInsert,
   startAfterInsert,
@@ -563,7 +564,7 @@ function undoInsertBound(
   const cutEnd = step.at + step.duration;
   if (bound === "start") {
     if (value < step.at - EPS) return value;
-    if (value >= cutEnd - EPS) return value - step.duration;
+    if (value >= cutEnd - EPS) return Math.max(0, value - step.duration);
     return null;
   }
   if (value < step.at - EPS) return value;
@@ -580,7 +581,7 @@ function undoInsertBound(
       effectiveStart != null &&
       effectiveStart >= cutEnd - EPS)
   ) {
-    return value - step.duration;
+    return Math.max(0, value - step.duration);
   }
   return null;
 }
@@ -727,6 +728,54 @@ export function undoPendingRippleTimes(
     ...(span.start !== undefined ? { start } : {}),
     ...(span.end !== undefined ? { end } : {}),
   };
+}
+
+/**
+ * Forward-map a single timeline instant across pending ripple trim `steps`.
+ * An instant inside a cut collapses to the cut seam.
+ */
+export function redoPendingRipplePoint(
+  steps: readonly PendingRippleStep[],
+  point: number,
+): number {
+  let sec = point;
+  for (const step of steps) {
+    if (step.kind === "cut") {
+      if (sec > step.end) sec -= step.end - step.start;
+      else if (sec > step.start) sec = step.start;
+    } else {
+      sec = startAfterInsert(sec, step.at, step.duration);
+    }
+  }
+  return sec;
+}
+
+/**
+ * Forward-map `[start, end]` across pending ripple trim `steps` (in queue order)
+ * to the optimistic post-trim timeline. Returns null if the span is cut away.
+ */
+export function redoPendingRippleSpan(
+  steps: readonly PendingRippleStep[],
+  start: number,
+  end: number,
+): Span | null {
+  let lo = start;
+  let hi = end;
+  for (const step of steps) {
+    if (step.kind === "cut") {
+      const moved = remapIntervalForCut(lo, hi, step.start, step.end);
+      if (!moved || moved.end === null) return null;
+      lo = moved.start;
+      hi = moved.end;
+    } else {
+      const nextLo = startAfterInsert(lo, step.at, step.duration);
+      const nextHi = endAfterInsert(lo, hi, step.at, step.duration);
+      lo = nextLo;
+      hi = nextHi;
+      if (hi <= lo + EPS) return null;
+    }
+  }
+  return { start: lo, end: hi };
 }
 
 /** "later −6.7 s": how far a ripple moves the later clips. */

@@ -30,4 +30,6 @@ export type ProgramLivePin = {
   readonly startedAtSec: number;
   /** From its beginning on, one more for each edit since. The host places them. */
   readonly stretches?: readonly LiveStretch[];
+  /** Playhead where an unanswered own ripple trim shifted the timeline mid-switch. */
+  readonly pendingFromSec?: number;
 };

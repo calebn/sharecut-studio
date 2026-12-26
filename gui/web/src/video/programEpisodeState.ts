@@ -104,12 +104,38 @@ export function reduceEditedLivePin(
   const pin = prev.livePin;
   // It began over an own trim that was on its way, and that has landed by this step.
   if (!pin?.stretches) return reduceLivePinHead(prev, headId);
+  const { pendingFromSec, ...rest } = pin;
+  const minFrom = pin.stretches.at(-1)?.fromSec ?? pin.startedAtSec;
+  const rawFrom = pendingFromSec !== undefined ? pendingFromSec : playheadSec;
+  const fromSec = Math.max(minFrom, rawFrom);
   return {
     ...prev,
     livePin: {
-      ...pin,
-      stretches: [...pin.stretches, { fromSec: playheadSec, headId }],
+      ...rest,
+      stretches: [...pin.stretches, { fromSec, headId }],
     },
+  };
+}
+
+/** Marks or clears where an unanswered ripple trim began mid-switch. */
+export function reducePendingRippleLivePin(
+  prev: ProgramSession,
+  playheadSec: number,
+  active: boolean,
+): ProgramSession {
+  const pin = prev.livePin;
+  if (!pin?.stretches) return prev;
+  if (!active) {
+    if (pin.pendingFromSec === undefined) return prev;
+    const { pendingFromSec: _drop, ...rest } = pin;
+    return { ...prev, livePin: rest };
+  }
+  if (pin.pendingFromSec !== undefined) return prev;
+  const minFrom = pin.stretches.at(-1)?.fromSec ?? pin.startedAtSec;
+  const safeSec = Number.isFinite(playheadSec) ? playheadSec : 0;
+  return {
+    ...prev,
+    livePin: { ...pin, pendingFromSec: Math.max(minFrom, safeSec) },
   };
 }
 

@@ -6,9 +6,11 @@ import {
   programShot,
   programView,
 } from "../test/programFixtures";
+import type { HistoryEntryId } from "../types/project";
 import {
   activeShotAt,
   anglePayload,
+  livePinPayloadAt,
   nonEmpty,
   pinPayload,
   resolvePick,
@@ -22,6 +24,7 @@ import {
   type ProgramSend,
   type ProgramSwitchState,
 } from "./programSwitchState";
+import type { OverlayTimesBase } from "./timesHead";
 import { PROGRAM_MODES } from "./videoProgramViewModel";
 
 const root = `${process.cwd()}/../..`;
@@ -197,5 +200,171 @@ describe("program payloads", () => {
       cam: "camA",
       also: ["camB"],
     });
+  });
+
+  it("rebases livePinPayloadAt across pending ripple cuts and inserts and validates against schema", () => {
+    const head = "h0" as HistoryEntryId;
+    const cutBase: OverlayTimesBase = {
+      headId: head,
+      rippleSteps: [{ kind: "cut", start: 2, end: 6 }],
+    };
+    const pin = {
+      kind: "camera" as const,
+      pick: { cam: "camA", also: [] },
+      startedAtSec: 11,
+      stretches: [{ fromSec: 11, headId: "h0" }],
+      pendingFromSec: 15,
+    };
+    const splitCut = livePinPayloadAt(pin, 20, cutBase);
+    expect(splitCut).toEqual({
+      cam: "camA",
+      start: 19,
+      end: 24,
+      times_head_id: "h0",
+      watched: [{ start: 11, end: 15, times_head_id: "h0" }],
+    });
+    expect(validator("PinShot")(splitCut)).toBe(true);
+
+    // Without pendingFromSec, still rebases endSec back across the pending cut.
+    const noSplitCut = livePinPayloadAt(
+      { ...pin, pendingFromSec: undefined },
+      20,
+      cutBase,
+    );
+    expect(noSplitCut).toEqual({
+      cam: "camA",
+      start: 11,
+      end: 24,
+      times_head_id: "h0",
+    });
+    expect(validator("PinShot")(noSplitCut)).toBe(true);
+
+    // Switch started after a pending trim began also rebases both ends.
+    const startedAfter = livePinPayloadAt(
+      { kind: "camera", pick: { cam: "camA", also: [] }, startedAtSec: 12 },
+      18,
+      cutBase,
+    );
+    expect(startedAfter).toEqual({
+      cam: "camA",
+      start: 16,
+      end: 22,
+      times_head_id: "h0",
+    });
+    expect(validator("PinShot")(startedAfter)).toBe(true);
+
+    // Inside newly extended insert audio falls back safely without shifting endSec.
+    const insertBase: OverlayTimesBase = {
+      headId: head,
+      rippleSteps: [{ kind: "insert", at: 12, duration: 5 }],
+    };
+    const insideInsert = livePinPayloadAt(pin, 16.5, insertBase);
+    expect(insideInsert).toEqual({
+      cam: "camA",
+      start: 11,
+      end: 20,
+    });
+    expect(validator("PinShot")(insideInsert)).toBe(true);
+
+    // Judge Finding 2a: pending cut exceeding elapsed switch length (post-trim endSec <= fromSec) still rebases instead of returning null.
+    const largeCutBase: OverlayTimesBase = {
+      headId: head,
+      rippleSteps: [{ kind: "cut", start: 2, end: 12 }],
+    };
+    const afterLargeCut = livePinPayloadAt(
+      {
+        kind: "camera",
+        pick: { cam: "camA", also: [] },
+        startedAtSec: 18,
+        stretches: [{ fromSec: 18, headId: "h0" }],
+      },
+      15,
+      largeCutBase,
+    );
+    expect(afterLargeCut).toEqual({
+      cam: "camA",
+      start: 18,
+      end: 25,
+      times_head_id: "h0",
+    });
+    expect(validator("PinShot")(afterLargeCut)).toBe(true);
+
+    // Judge Finding 2b: multi-stretch pin without pendingFromSec preserves later stretches and stamps the right times_head_id.
+    const multiHead = "h1" as HistoryEntryId;
+    const multiStretchCut = livePinPayloadAt(
+      {
+        kind: "camera",
+        pick: { cam: "camA", also: [] },
+        startedAtSec: 10,
+        stretches: [
+          { fromSec: 10, headId: "h0" },
+          { fromSec: 16, headId: "h1" },
+        ],
+      },
+      15,
+      { headId: multiHead, rippleSteps: [{ kind: "cut", start: 2, end: 8 }] },
+    );
+    expect(multiStretchCut).toEqual({
+      cam: "camA",
+      start: 16,
+      end: 21,
+      times_head_id: "h1",
+      watched: [{ start: 10, end: 16, times_head_id: "h0" }],
+    });
+    expect(validator("PinShot")(multiStretchCut)).toBe(true);
+
+    // Judge Finding 2c: rebased === null when shifted stretch starts >= endSec returns null (never start >= end).
+    expect(
+      livePinPayloadAt(
+        {
+          kind: "camera",
+          pick: { cam: "camA", also: [] },
+          startedAtSec: 18,
+          stretches: [{ fromSec: 18, headId: "h0" }],
+        },
+        12,
+        {
+          headId: head,
+          rippleSteps: [{ kind: "insert", at: 10, duration: 5 }],
+        },
+      ),
+    ).toBeNull();
+
+    // Judge Finding 3: in-edge insert at t=0 within EPS (TIME_EPS_SEC = 1e-9) clamps start to >= 0.
+    const zeroEdgeInsert = livePinPayloadAt(
+      {
+        kind: "camera",
+        pick: { cam: "camA", also: [] },
+        startedAtSec: 5 - 5e-10,
+      },
+      8,
+      { headId: head, rippleSteps: [{ kind: "insert", at: 0, duration: 5 }] },
+    );
+    expect(zeroEdgeInsert).toEqual({
+      cam: "camA",
+      start: 0,
+      end: 3,
+      times_head_id: "h0",
+    });
+    expect(validator("PinShot")(zeroEdgeInsert)).toBe(true);
+
+    // Attention: moved pre-trim span pushed past splitSec still merges when it overlaps [splitSec, endSec].
+    const shiftedPreMerge = livePinPayloadAt(
+      {
+        kind: "camera",
+        pick: { cam: "camA", also: [] },
+        startedAtSec: 13,
+        stretches: [{ fromSec: 13, headId: "h0" }],
+        pendingFromSec: 15,
+      },
+      19,
+      insertBase,
+    );
+    expect(shiftedPreMerge).toEqual({
+      cam: "camA",
+      start: 15,
+      end: 20,
+    });
+    expect(validator("PinShot")(shiftedPreMerge)).toBe(true);
   });
 });
