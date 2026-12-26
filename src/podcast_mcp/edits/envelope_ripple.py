@@ -427,7 +427,8 @@ def _proposed(points: Iterable[EnvPoint]) -> list[EnvelopePoint]:
     return [EnvelopePoint(id=p.id, time=p.time, value=p.value) for p in points]
 
 
-def _curve_tracks(edit: EditDecision) -> list[str]:
+def curve_tracks(edit: EditDecision) -> list[str]:
+    """The tracks whose curve a waiting change was made against."""
     if edit.envelope_proposal is not None:
         return [edit.envelope_proposal.track_id]
     if edit.ducking_proposal is not None and edit.ducking_proposal.expected_points is not None:
@@ -474,7 +475,7 @@ def _change_curves(
         project.mix = project.mix.model_copy(update={"automation_envelopes": curves})
     project.editorial.edit_decisions = [
         _changed_proposal(edit, within_limit, times)
-        if not edit.applied and tracks.intersection(_curve_tracks(edit))
+        if not edit.applied and tracks.intersection(curve_tracks(edit))
         else edit
         for edit in project.editorial.edit_decisions
     ]

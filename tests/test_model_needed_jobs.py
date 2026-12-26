@@ -813,12 +813,12 @@ class _FakeRunner:
             type(self).fail_first = False
             if type(self).own_progress:
                 project.transcripts[0].words[0].text = "machine progress"
-                kwargs["persist"]()
+                kwargs["saved"].persist()
             if type(self).before_first_failure is not None:
-                type(self).before_first_failure(kwargs["persist"])
+                type(self).before_first_failure(kwargs["saved"].persist)
                 type(self).before_first_failure = None
             raise _missing_model()
-        kwargs["persist"]()
+        kwargs["saved"].persist()
         steps = list(type(self).steps_out)
         return type("RunResult", (), {"last_step": "transcribe_tracks", "steps": steps})()
 

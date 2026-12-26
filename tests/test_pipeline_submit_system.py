@@ -98,8 +98,8 @@ def test_pipeline_run_journals_system_mutations_and_publishes_to_hub(
 
         def run(self, project: Any, **kwargs: Any) -> PipelineRun:
             project.meta.name = "After Pipeline"
-            if (persist := kwargs.get("persist")) is not None:
-                persist()
+            if (saved := kwargs.get("saved")) is not None:
+                saved.persist()
             if (on_step := kwargs.get("on_step_complete")) is not None:
                 on_step("analyze_fillers_pauses")
             return PipelineRun(id="run-1", started_at="2026-01-01T00:00:00Z")
@@ -248,8 +248,8 @@ def test_render_final_and_export_audio_use_submit_system(
 
         def run(self, project: Any, **kwargs: Any) -> PipelineRun:
             project.meta.name = "Final Rendered"
-            if (persist := kwargs.get("persist")) is not None:
-                persist()
+            if (saved := kwargs.get("saved")) is not None:
+                saved.persist()
             return PipelineRun(id="run-final", started_at="2026-01-01T00:00:00Z")
 
     monkeypatch.setattr(svc_module, "PipelineRunner", _FakeFinalRunner)

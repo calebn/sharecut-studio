@@ -740,7 +740,8 @@ ends the same way, so it leaves the shots that the same cuts by hand do. The cut
 kept on the project copy they were made on (`edits/timeline_moves.py`), so one that was tried and
 held back moves no shot. A show without cameras skips all of it. In a two hour show with 1,000
 shots it takes about 0.02 s for one cut, and at most about a second for hundreds. A pin, title, B-roll or
-comment that someone adds while such a step runs moves with the step's cuts
+comment that someone adds while such a step runs moves with the step's cuts, and so does all else
+that has a time on the episode's clock
 ([pipeline.md § Edits during a run](pipeline.md#edits-during-a-run)). A camera file that comes in, or that
 gets another place against the sound, re-cuts where it is or was (`redirect_after_media`).
 Someone who talks without a camera of their own, or while it has no picture, is shown by the

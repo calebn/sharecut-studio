@@ -33,7 +33,7 @@ from podcast_mcp.export.part_record import write_export_part
 from podcast_mcp.models import (
     EpisodeProject,
 )
-from podcast_mcp.pipeline import PipelineRunner
+from podcast_mcp.pipeline import PipelineRunner, SavedProject
 from podcast_mcp.pipeline import steps as pipeline_steps
 from podcast_mcp.pipeline.helpers import ffmpeg
 from podcast_mcp.pipeline.results import StepReuseReporter
@@ -346,8 +346,7 @@ class PipelineService:
                 skip_steps=skip_steps,
                 on_step_complete=lambda step: save_progress(f"after {step}"),
                 on_step_reuse=on_step_reuse,
-                persist=save_progress,
-                catch_up=catch_up,
+                saved=SavedProject(save_progress, catch_up),
                 progress=progress,
                 unattended=unattended,
                 cancel_check=cancel_check,
@@ -527,7 +526,7 @@ class PipelineService:
         with merge_base_marker(self.ws.project), render_lock(self.ws.project):
             self.ws.checkpoint()
             PipelineRunner(defaults=self._run_defaults()).run(
-                self.ws.project, from_step="master_loudness", persist=persist
+                self.ws.project, from_step="master_loudness", saved=SavedProject(persist)
             )
             persist()
         from podcast_mcp.export.names import sanitize_export_stem
