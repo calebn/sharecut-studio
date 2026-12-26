@@ -197,9 +197,21 @@ class ShareFrozenState:
             self._cached_holder = _ProjectHolder(project)
         return self._cached_holder
 
+    def _paused_row(self) -> Mapping[str, Any]:
+        return self._base_row if self._frozen_role else {**self._base_row, "paused": True}
+
+    def _allowed_version_id(self) -> str:
+        row = self._paused_row()
+        with operation(self._workspace), self._lock:
+            return served_version_id(row, self._current())
+
     def shown_event(self, event: Mapping[str, Any]) -> Mapping[str, Any]:
         """:func:`frozen_guest_event`, its comments at the seconds of the timeline shown here."""
-        out = frozen_guest_event(event)
+        try:
+            allowed: str | None = self._allowed_version_id()
+        except (CodedValueError, OSError, KeyError, ValueError, RuntimeError):
+            allowed = None
+        out = frozen_guest_event(event, allowed_version_id=allowed)
         snap = out.get("snapshot")
         if not isinstance(snap, Mapping) or "comments" not in snap:
             return out
@@ -211,15 +223,13 @@ class ShareFrozenState:
             return out
 
     def _heard_comments(self) -> list[dict[str, Any]]:
-        from podcast_mcp.services.collaboration.guest_scope import guest_comments_for_view
         from podcast_mcp.services.collaboration.share_pause import snapshot_for_share
 
-        row = self._base_row if self._frozen_role else {**self._base_row, "paused": True}
+        row = self._paused_row()
         with operation(self._workspace), self._lock:
             holder = self._current()
             snapshot = snapshot_for_share(row, holder)
-            view = None if snapshot is None else snapshot["view"]
-            return guest_comments_for_view(holder.project, view)
+            return frozen_comments_for_share(row, holder, snapshot)
 
 
 def frozen_snapshot_for(row: Mapping[str, Any], ws: Any) -> TimelineSnapshot | None:
@@ -355,8 +365,60 @@ def frozen_projection(snapshot: Mapping[str, Any], projection: ViewProjection) -
     return out
 
 
+def served_version_id(row: Mapping[str, Any], ws: Any) -> str:
+    """The single review version id a pinned or paused guest share can actually open."""
+    if is_pinned_frozen(row):
+        return str(row.get("review_version_id") or "")
+    from podcast_mcp.services.collaboration.share_pause import is_share_paused, paused_meta_for
+
+    if is_share_paused(row):
+        meta = paused_meta_for(row, ws)
+        if meta is not None:
+            return str(meta.get("review_version_id") or "")
+    return str(row.get("review_version_id") or "")
+
+
+def sanitize_frozen_comment(comment: Any, allowed_version_id: str | None) -> Any:
+    """Strip ``review_version_id`` from *comment* when it names an unreachable version."""
+    if not isinstance(comment, Mapping):
+        return comment
+    vid = comment.get("review_version_id")
+    if not vid or (allowed_version_id is not None and vid == allowed_version_id):
+        return comment
+    return {**comment, "review_version_id": None}
+
+
+def _sanitize_comments_value(comments: Any, allowed_version_id: str | None) -> Any:
+    if not isinstance(comments, list):
+        return comments
+    return [sanitize_frozen_comment(c, allowed_version_id) for c in comments]
+
+
+def sanitize_frozen_comments(
+    comments: Sequence[dict[str, Any]], allowed_version_id: str | None
+) -> list[dict[str, Any]]:
+    """Return projected *comments* with unreachable ``review_version_id`` values cleared."""
+    return [sanitize_frozen_comment(c, allowed_version_id) for c in comments]
+
+
+def frozen_comments_for_share(
+    row: Mapping[str, Any], ws: Any, snapshot: Mapping[str, Any] | None
+) -> list[dict[str, Any]]:
+    """Project guest comments onto *snapshot*, clearing unreachable ``review_version_id`` values."""
+    from podcast_mcp.services.collaboration.guest_scope import guest_comments_for_view, heard_view
+
+    comments = guest_comments_for_view(ws.project, heard_view(snapshot))
+    if snapshot is None:
+        return comments
+    return sanitize_frozen_comments(comments, served_version_id(row, ws))
+
+
 def frozen_document_snapshot(
-    snapshot: Mapping[str, Any], projection: str, comments_snapshot: Mapping[str, Any]
+    snapshot: Mapping[str, Any],
+    projection: str,
+    comments_snapshot: Mapping[str, Any],
+    *,
+    allowed_version_id: str | None = None,
 ) -> Mapping[str, Any]:
     """A ``document_snapshot`` whose project or patch is the frozen view.
 
@@ -365,6 +427,8 @@ def frozen_document_snapshot(
     """
     # The live version can be one that this guest is not to hear of.
     out = {k: v for k, v in comments_snapshot.items() if k != "active_version_id"}
+    if "comments" in out:
+        out["comments"] = _sanitize_comments_value(out["comments"], allowed_version_id)
     history = out.get("history") if isinstance(out.get("history"), dict) else {}
     view: Mapping[str, Any] = snapshot["view"]
     if projection == ViewProjection.DETAIL.value:
@@ -383,7 +447,9 @@ def frozen_document_snapshot(
     return out
 
 
-def frozen_guest_event(event: Mapping[str, Any]) -> Mapping[str, Any]:
+def frozen_guest_event(
+    event: Mapping[str, Any], *, allowed_version_id: str | None = None
+) -> Mapping[str, Any]:
     """A live document event reduced for a frozen guest (WS pump).
 
     The live ``project``, ``patch`` and ``delta`` (and the guest delta beside them) are
@@ -396,5 +462,10 @@ def frozen_guest_event(event: Mapping[str, Any]) -> Mapping[str, Any]:
     if not isinstance(snap, dict):
         snap = out.get("snapshot")
     if isinstance(snap, dict):
-        out["snapshot"] = {k: snap[k] for k in _EVENT_SNAPSHOT_KEYS if k in snap}
+        filtered = {k: snap[k] for k in _EVENT_SNAPSHOT_KEYS if k in snap}
+        if "comments" in filtered:
+            filtered["comments"] = _sanitize_comments_value(
+                filtered["comments"], allowed_version_id
+            )
+        out["snapshot"] = filtered
     return out
