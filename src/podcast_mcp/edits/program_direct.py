@@ -9,14 +9,14 @@ from podcast_mcp.edits.timeline_moves import TimelineMove, edited_spans
 from podcast_mcp.engines.camera_frame import CONTINUITY_TOL_SEC, PAD_SOURCE_PREFIXES, CameraSpan
 from podcast_mcp.engines.session_timeline import SessionTimeline, SourceSpanMapper
 from podcast_mcp.engines.utterance_runs import recording_span_mapper, transcript_word_runs
-from podcast_mcp.engines.video_director import (
+from podcast_mcp.engines.video_director import redirect_window
+from podcast_mcp.engines.video_director_types import (
     AudioSeam,
     CameraAngle,
     DirectorConfig,
     DirectorShot,
     SpeechTurn,
     TimeSpan,
-    redirect_window,
 )
 from podcast_mcp.models import Director, EpisodeProject, Shot, TimelineComment
 from podcast_mcp.util.timebase import SourceSec

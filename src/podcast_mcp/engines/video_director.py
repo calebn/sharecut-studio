@@ -12,18 +12,22 @@ from __future__ import annotations
 import itertools
 import math
 from collections.abc import Sequence
-from dataclasses import dataclass, fields, replace
-from typing import Literal
+from dataclasses import dataclass, replace
 
-from podcast_mcp.util.coded_error import CodedValueError
-
-MIN_SHOT_SEC = 2.0
-MAX_SHOT_SEC = 12.0
-INTERJECTION_MAX_SEC = 0.8
-CUT_LEAD_SEC = 0.120
-HOLD_HOLE_MAX_SEC = 0.5
-WINDOW_HALF_SEC = 12.0
-MIN_SYNC_CONFIDENCE = 3.0
+from podcast_mcp.engines.video_director_types import (
+    AudioSeam,
+    CameraAngle,
+    CameraRole,
+    DirectorConfig,
+    DirectorPlan,
+    DirectorShot,
+    ShotKind,
+    SpeechTurn,
+    TimeSpan,
+    check,
+    require_finite,
+    round_t,
+)
 
 _EPS = 1e-6
 _CUTAWAY_SEC = 3.0
@@ -32,188 +36,6 @@ _CUTAWAY_SEC = 3.0
 _COVER_REST = 3.0
 _SEAM_COVER = "seam cover"
 _UNDER_A_FRAME_SEC = 1 / 60
-
-CameraRole = Literal["speaker", "wide", "cutaway"]
-ShotKind = Literal["camera", "hold", "no_camera"]
-ShotOrigin = Literal["auto", "pinned"]
-AudioSeamKind = Literal["cut", "pad", "mute"]
-
-
-def _round_t(value: float) -> float:
-    return round(float(value), 6)
-
-
-def _check(cond: bool, msg: str) -> None:
-    if not cond:
-        raise CodedValueError(msg, code="invalid_arguments")
-
-
-def _require_finite(value: float, name: str) -> float:
-    _check(
-        not isinstance(value, bool) and math.isfinite(value),
-        f"{name} must be finite, got {value!r}",
-    )
-    return float(value)
-
-
-def _set_attrs(obj: object, **pairs: object) -> None:
-    for key, val in pairs.items():
-        object.__setattr__(obj, key, val)
-
-
-def _validate_bounds(
-    start_sec: float, end_sec: float, *, strict: bool = False
-) -> tuple[float, float]:
-    s, e = _require_finite(start_sec, "start_sec"), _require_finite(end_sec, "end_sec")
-    _check(s >= 0.0 and (e > s if strict else e >= s), f"invalid bounds [{s!r}, {e!r})")
-    return _round_t(s), _round_t(e)
-
-
-@dataclass(frozen=True)
-class TimeSpan:
-    """Half-open timeline interval ``[start_sec, end_sec)``."""
-
-    start_sec: float
-    end_sec: float
-
-    def __post_init__(self) -> None:
-        s, e = _validate_bounds(self.start_sec, self.end_sec)
-        _set_attrs(self, start_sec=s, end_sec=e)
-
-    @property
-    def duration_sec(self) -> float:
-        return _round_t(self.end_sec - self.start_sec)
-
-
-@dataclass(frozen=True)
-class CameraAngle:
-    """Candidate camera angle and its measured sync/media availability."""
-
-    camera_id: str
-    role: CameraRole = "speaker"
-    follows_track_id: str | None = None
-    synced: bool = True
-    sync_confidence: float | None = None
-    available_spans: tuple[TimeSpan, ...] | None = None
-    priority: int = 0
-
-    def __post_init__(self) -> None:
-        _check(bool(self.camera_id.strip()), "camera_id must be non-empty")
-        if self.sync_confidence is not None:
-            _require_finite(self.sync_confidence, "sync_confidence")
-
-    def is_synced(self, min_confidence: float = MIN_SYNC_CONFIDENCE) -> bool:
-        return self.synced and (
-            self.sync_confidence is None or self.sync_confidence >= min_confidence
-        )
-
-
-@dataclass(frozen=True)
-class SpeechTurn:
-    """Timed dialogue turn on a track used to drive speaker switches."""
-
-    track_id: str
-    start_sec: float
-    end_sec: float
-    first_word_sec: float | None = None
-    confidence: float = 1.0
-
-    def __post_init__(self) -> None:
-        _check(bool(self.track_id.strip()), "track_id must be non-empty")
-        s, e = _validate_bounds(self.start_sec, self.end_sec)
-        fw = s if self.first_word_sec is None else _require_finite(self.first_word_sec, "fw")
-        _check(fw >= 0.0, f"first_word_sec must be >= 0, got {fw!r}")
-        _require_finite(self.confidence, "confidence")
-        _set_attrs(self, start_sec=s, end_sec=e, first_word_sec=_round_t(fw))
-
-    @property
-    def duration_sec(self) -> float:
-        return _round_t(self.end_sec - self.start_sec)
-
-
-@dataclass(frozen=True)
-class AudioSeam:
-    """Timeline marker for an edit seam, pad, or mute region."""
-
-    time_sec: float
-    track_id: str | None = None
-    kind: AudioSeamKind = "cut"
-
-    def __post_init__(self) -> None:
-        t = _require_finite(self.time_sec, "time_sec")
-        _check(t >= 0.0, f"time_sec must be >= 0, got {t!r}")
-        _set_attrs(self, time_sec=_round_t(t))
-
-
-@dataclass(frozen=True)
-class DirectorShot:
-    """One contiguous shot on the Program timeline."""
-
-    shot_id: str
-    start_sec: float
-    end_sec: float
-    kind: ShotKind = "camera"
-    camera_id: str | None = None
-    origin: ShotOrigin = "auto"
-    reviewed: bool = False
-    commented: bool = False
-    held_from_sec: float | None = None
-    reason: str = ""
-
-    def __post_init__(self) -> None:
-        s, e = _validate_bounds(self.start_sec, self.end_sec, strict=True)
-        _check(
-            not (self.kind == "no_camera" and self.camera_id is not None),
-            "no_camera shot must have camera_id=None",
-        )
-        _check(
-            self.kind == "no_camera" or bool(self.camera_id and self.camera_id.strip()),
-            f"{self.kind} shot requires camera_id",
-        )
-        _set_attrs(self, start_sec=s, end_sec=e)
-
-    @property
-    def duration_sec(self) -> float:
-        return _round_t(self.end_sec - self.start_sec)
-
-    @property
-    def is_locked(self) -> bool:
-        return self.origin == "pinned" or self.reviewed or self.commented
-
-
-@dataclass(frozen=True)
-class DirectorConfig:
-    """Director switch thresholds and picture-rule bounds."""
-
-    min_shot_sec: float = MIN_SHOT_SEC
-    max_shot_sec: float = MAX_SHOT_SEC
-    interjection_max_sec: float = INTERJECTION_MAX_SEC
-    cut_lead_sec: float = CUT_LEAD_SEC
-    hold_hole_max_sec: float = HOLD_HOLE_MAX_SEC
-    window_sec: float = WINDOW_HALF_SEC
-    min_sync_confidence: float = MIN_SYNC_CONFIDENCE
-
-    def __post_init__(self) -> None:
-        for f in fields(self):
-            _check(_require_finite(getattr(self, f.name), f.name) >= 0.0, f"{f.name} must be >= 0")
-        _check(
-            0.0 < self.min_shot_sec <= self.max_shot_sec, "require 0 < min_shot_sec <= max_shot_sec"
-        )
-
-
-@dataclass(frozen=True)
-class DirectorPlan:
-    """Deterministic Program output for an episode timeline."""
-
-    duration_sec: float
-    shots: tuple[DirectorShot, ...]
-    switch_count: int
-    no_camera_spans: tuple[TimeSpan, ...]
-    skipped_unsynced_camera_ids: tuple[str, ...]
-
-    def summary(self) -> str:
-        noun = "switch" if self.switch_count == 1 else "switches"
-        return f"Director made {self.switch_count} {noun}"
 
 
 @dataclass(frozen=True)
@@ -258,7 +80,7 @@ def _build_ctx(cameras: Sequence[CameraAngle], duration_sec: float, config: Dire
     spans_by_id: dict[str, tuple[TimeSpan, ...] | None] = {}
     seen: set[str] = set()
     for cam in cameras:
-        _check(cam.camera_id not in seen, f"Duplicate camera_id: {cam.camera_id!r}")
+        check(cam.camera_id not in seen, f"Duplicate camera_id: {cam.camera_id!r}")
         seen.add(cam.camera_id)
         if not cam.is_synced(config.min_sync_confidence):
             skipped.append(cam.camera_id)
@@ -270,7 +92,7 @@ def _build_ctx(cameras: Sequence[CameraAngle], duration_sec: float, config: Dire
                 else _merge_spans(cam.available_spans, duration_sec)
             )
     usable.sort(key=lambda c: (c.priority, c.camera_id))
-    return _Ctx(_round_t(duration_sec), tuple(usable), spans_by_id, tuple(sorted(skipped)), config)
+    return _Ctx(round_t(duration_sec), tuple(usable), spans_by_id, tuple(sorted(skipped)), config)
 
 
 def _has_media(spans: tuple[TimeSpan, ...] | None, a: float, b: float) -> bool:
@@ -334,13 +156,13 @@ def _build_intents(
     raw: list[tuple[float, float, SpeechTurn]] = []
     for turn in sorted(qual, key=lambda t: (t.start_sec, -t.confidence, t.track_id)):
         fw = turn.start_sec if turn.first_word_sec is None else turn.first_word_sec
-        lead = max(0.0, min(ctx.duration_sec, _round_t(fw - ctx.config.cut_lead_sec)))
+        lead = max(0.0, min(ctx.duration_sec, round_t(fw - ctx.config.cut_lead_sec)))
         s, e = max(rs, min(lead, turn.start_sec)), min(re, turn.end_sec)
         if e - s > _EPS:
             raw.append((s, e, turn))
     if not raw:
         return []
-    pts = sorted({_round_t(rs), _round_t(re), *(_round_t(p) for s, e, _ in raw for p in (s, e))})
+    pts = sorted({round_t(rs), round_t(re), *(round_t(p) for s, e, _ in raw for p in (s, e))})
     out: list[_IntentSegment] = []
     for a, b in itertools.pairwise(pts):
         if b - a <= _EPS:
@@ -359,7 +181,7 @@ def _build_intents(
         if (
             out
             and (out[-1].track_id, out[-1].camera_id) == (turn.track_id, cid)
-            and _round_t(out[-1].end_sec) == _round_t(a)
+            and round_t(out[-1].end_sec) == round_t(a)
         ):
             out[-1] = replace(out[-1], end_sec=b)
         else:
@@ -420,7 +242,7 @@ def _build_seam_covers(
             if cam_active is None or cam_active.follows_track_id != seam.track_id:
                 continue
         # Every camera jumps at the cut, so only a change of camera right there hides it.
-        c_start, c_end = _round_t(seam.time_sec), _round_t(seam.time_sec + cover_len)
+        c_start, c_end = round_t(seam.time_sec), round_t(seam.time_sec + cover_len)
         if c_end > re + _EPS:
             continue
         talker = eff_seg.track_id if eff_seg else None
@@ -439,19 +261,19 @@ def _split_long_shot(
     out: list[tuple[float, float, str, str]] = []
     shown_from = cur = start_sec
     while end_sec - cur > cfg.max_shot_sec + _EPS:
-        if _round_t(end_sec - cur) < 2.0 * cfg.min_shot_sec - _EPS:
+        if round_t(end_sec - cur) < 2.0 * cfg.min_shot_sec - _EPS:
             break
-        split_t = min(_round_t(cur + cfg.max_shot_sec), _round_t(end_sec - cfg.min_shot_sec))
+        split_t = min(round_t(cur + cfg.max_shot_sec), round_t(end_sec - cfg.min_shot_sec))
         if split_t >= end_sec - _EPS:
             break
-        rem_after = _round_t(end_sec - split_t)
+        rem_after = round_t(end_sec - split_t)
         # Back to the speaker after it, wherever a shot of them still fits.
         cutaway_len = (
-            max(cfg.min_shot_sec, min(_CUTAWAY_SEC, _round_t(rem_after - cfg.min_shot_sec)))
+            max(cfg.min_shot_sec, min(_CUTAWAY_SEC, round_t(rem_after - cfg.min_shot_sec)))
             if rem_after >= 2.0 * cfg.min_shot_sec - _EPS
             else rem_after
         )
-        cutaway_end = min(end_sec, _round_t(split_t + cutaway_len))
+        cutaway_end = min(end_sec, round_t(split_t + cutaway_len))
         away = {cam_id, _camera_on_screen(ctx, cam_id, split_t, cutaway_end)}
         if cutaway_end >= end_sec - _EPS:
             away.add(then)
@@ -508,11 +330,11 @@ def _apply_media_and_holes(
 ) -> list[DirectorShot]:
     if not ctx.usable:
         return [DirectorShot("tmp", rs, re, kind="no_camera", reason="no synced camera media")]
-    bounds = {rs, re, *(_round_t(p) for s, e, _, _ in raw_shots for p in (s, e))}
+    bounds = {rs, re, *(round_t(p) for s, e, _, _ in raw_shots for p in (s, e))}
     for spans in ctx.spans_by_id.values():
         if spans:
             bounds.update(
-                _round_t(p) for sp in spans for p in (sp.start_sec, sp.end_sec) if rs < p < re
+                round_t(p) for sp in spans for p in (sp.start_sec, sp.end_sec) if rs < p < re
             )
     last_frame: dict[str, float] = {}
     if rs > _EPS:
@@ -613,7 +435,7 @@ def _direct_interval(
         *covers,
         *(end for end, _ in covers.values()),
     ]
-    pts = sorted({_round_t(p) for p in raw_pts if rs - _EPS <= p <= re + _EPS})
+    pts = sorted({round_t(p) for p in raw_pts if rs - _EPS <= p <= re + _EPS})
     cur_cam, cur_reason = (covers[rs][1], _SEAM_COVER) if rs in covers else _intent_at(rs, *covered)
     cur_start, switched, idx = rs, [], 0
     while idx < len(pts) - 1:
@@ -634,7 +456,7 @@ def _direct_interval(
                     cover = (t0, covers[t0][0])
                 cur_cam, cur_reason, cur_start = t_cam, t_rsn, t0
             else:
-                earliest = _round_t(cur_start + ctx.config.min_shot_sec)
+                earliest = round_t(cur_start + ctx.config.min_shot_sec)
                 if (
                     earliest < pts[idx + 1] - _EPS
                     and re - earliest >= ctx.config.min_shot_sec - _EPS
@@ -709,8 +531,8 @@ def direct_episode(
     config: DirectorConfig | None = None,
 ) -> DirectorPlan:
     """Deterministically direct an entire episode timeline ``[0.0, duration_sec)``."""
-    dur = _require_finite(duration_sec, "duration_sec")
-    _check(dur >= 0.0, f"duration_sec must be >= 0, got {dur!r}")
+    dur = require_finite(duration_sec, "duration_sec")
+    check(dur >= 0.0, f"duration_sec must be >= 0, got {dur!r}")
     ctx = _build_ctx(cameras, dur, config or DirectorConfig())
     if dur <= _EPS:
         return DirectorPlan(0.0, (), 0, (), ctx.skipped)
@@ -757,11 +579,11 @@ def redirect_window(
     window_sec: float | None = None,
 ) -> DirectorPlan:
     """Re-direct only ``[seam_sec - window_sec, seam_sec + window_sec]`` while keeping outside and locked shots intact."""
-    dur = _require_finite(duration_sec, "duration_sec")
-    seam_t = _require_finite(seam_sec, "seam_sec")
+    dur = require_finite(duration_sec, "duration_sec")
+    seam_t = require_finite(seam_sec, "seam_sec")
     cfg = config or DirectorConfig()
-    half = cfg.window_sec if window_sec is None else _require_finite(window_sec, "window_sec")
-    _check(
+    half = cfg.window_sec if window_sec is None else require_finite(window_sec, "window_sec")
+    check(
         dur >= 0.0 and seam_t >= 0.0 and half >= 0.0,
         "duration_sec, seam_sec, and window_sec must be >= 0",
     )
@@ -769,7 +591,7 @@ def redirect_window(
     if dur <= _EPS:
         return DirectorPlan(0.0, (), 0, (), ctx.skipped)
     existing = existing_plan.shots if isinstance(existing_plan, DirectorPlan) else existing_plan
-    ws, we = max(0.0, _round_t(seam_t - half)), min(ctx.duration_sec, _round_t(seam_t + half))
+    ws, we = max(0.0, round_t(seam_t - half)), min(ctx.duration_sec, round_t(seam_t + half))
     preserved: list[DirectorShot] = []
     for sh in existing:
         if sh.start_sec >= dur - _EPS:

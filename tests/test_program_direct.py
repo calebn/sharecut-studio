@@ -18,13 +18,8 @@ from podcast_mcp.edits.program_direct import (
 from podcast_mcp.edits.program_remap import remap_program_for_cut
 from podcast_mcp.edits.timeline_ops import move_segment
 from podcast_mcp.engines.utterance_runs import utterance_runs
-from podcast_mcp.engines.video_director import (
-    AudioSeam,
-    CameraAngle,
-    SpeechTurn,
-    TimeSpan,
-    direct_episode,
-)
+from podcast_mcp.engines.video_director import direct_episode
+from podcast_mcp.engines.video_director_types import AudioSeam, CameraAngle, SpeechTurn, TimeSpan
 from podcast_mcp.models import (
     EditMode,
     EpisodeProject,

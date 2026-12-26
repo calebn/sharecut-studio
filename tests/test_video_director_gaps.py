@@ -4,15 +4,14 @@ from __future__ import annotations
 
 import pytest
 
-from podcast_mcp.engines.video_director import (
+from podcast_mcp.engines.video_director import direct_episode, redirect_window
+from podcast_mcp.engines.video_director_types import (
     AudioSeam,
     CameraAngle,
     DirectorConfig,
     DirectorShot,
     SpeechTurn,
     TimeSpan,
-    direct_episode,
-    redirect_window,
 )
 
 
