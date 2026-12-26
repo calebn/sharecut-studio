@@ -7,7 +7,14 @@ from pathlib import Path
 
 import pytest
 
+from podcast_mcp.config.defaults import load_defaults
+from podcast_mcp.edits.edit_log import apply_restores, plan_restores
+from podcast_mcp.edits.pending_ops import apply_pending_op, propose_chapter
+from podcast_mcp.edits.range_edits import edit_selected_range
+from podcast_mcp.edits.range_target import build_range_target
+from podcast_mcp.edits.record_placement import ClipSpan, TakeSource, place_take_clips
 from podcast_mcp.models import ChapterMarker, TrackRole
+from podcast_mcp.models.editorial import CutIntent, RangeInterval
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.segments.model import (
     SEGMENT_JSON,
@@ -27,6 +34,9 @@ from podcast_mcp.services.document.segment_update import (
 )
 from podcast_mcp.services.document_sync.handlers.edits import update_segment
 from podcast_mcp.util.coded_error import CodedValueError
+from test_late_recording import _range_cut
+
+DEFAULTS = load_defaults()
 
 
 def _version(
@@ -276,3 +286,95 @@ def test_update_is_refused_when_no_chapter_is_in_the_clip_start_second(titled) -
         preview_segment_update(ws, clip.id, new.version, store=store)
     assert caught.value.code == "segment_update_unsupported"
     assert "The segment's chapter has changed" in str(caught.value)
+
+
+@pytest.mark.parametrize("at", [0, 30], ids=["intro", "outro"])
+def test_a_cut_elsewhere_leaves_the_segment_updatable_and_restorable(inserted, at) -> None:
+    ws, store, _old, new = inserted
+    ws.mutate("before", "talk", lambda project: _talk(project, at))
+    ws.mutate("before", "cut", lambda project: _range_cut(project, "cut", 10.0, 12.0))
+    [clip] = [clip for clip in ws.project.clips if clip.segment_ref]
+    start = clip.timeline_start
+    assert start == (28 if at else 0)
+    preview = preview_segment_update(ws, clip.id, new.version, store=store)
+    _update(ws, clip.id, new.version, expected_revision=preview.revision, store=store)
+    [clip] = [clip for clip in ws.project.clips if clip.segment_ref]
+    assert (clip.segment_ref.version, clip.timeline_start) == (new.version, start)
+
+    [cut] = ws.project.editorial.edit_log
+    plans, conflicts = plan_restores(ws.project, [cut.id], defaults=DEFAULTS)
+    assert not conflicts
+    ws.mutate("before", "restore", lambda p: apply_restores(p, plans, defaults=DEFAULTS))
+    [clip] = [clip for clip in ws.project.clips if clip.segment_ref]
+    assert (clip.segment_ref.version, clip.timeline_start) == (new.version, at)
+
+
+@pytest.mark.parametrize(
+    ("start", "end"), [(0.5, 3.0), (1.0, 3.0)], ids=["a part of it", "right after it"]
+)
+def test_a_cut_that_met_the_segment_keeps_the_inserted_audio(inserted, start, end) -> None:
+    ws, store, _old, new = inserted
+    ws.mutate("before", "talk", lambda project: _talk(project, 0))
+    ws.mutate("before", "cut", lambda project: _range_cut(project, "cut", start, end))
+    [clip] = [clip for clip in ws.project.clips if clip.segment_ref]
+    with pytest.raises(CodedValueError, match="has changed"):
+        preview_segment_update(ws, clip.id, new.version, store=store)
+
+
+@pytest.mark.parametrize("approved", [False, True], ids=["suggested", "approved"])
+@pytest.mark.parametrize(("at", "kept"), [(0.5, True), (1.0, False), (8.0, False)])
+def test_a_chapter_counts_only_inside_the_segment(inserted, at, kept, approved) -> None:
+    ws, store, _old, new = inserted
+    ws.mutate("before", "talk", lambda project: _talk(project, 0))
+    ws.mutate("before", "chapter", lambda p: propose_chapter(p, time=at, title="Talk"))
+    if approved:
+        ws.mutate("before", "approve", _approve_first)
+    [clip] = [clip for clip in ws.project.clips if clip.segment_ref]
+    if kept:
+        with pytest.raises(CodedValueError, match="has changed"):
+            preview_segment_update(ws, clip.id, new.version, store=store)
+    else:
+        preview_segment_update(ws, clip.id, new.version, store=store)
+
+
+@pytest.mark.parametrize(("at", "kept"), [(0.5, True), (8.0, False)])
+def test_a_mute_of_all_tracks_counts_only_where_the_segment_plays(inserted, at, kept) -> None:
+    ws, store, _old, new = inserted
+    ws.mutate("before", "talk", lambda project: _talk(project, 0))
+    ws.mutate("before", "mute", lambda project: _mute_all(project, at, at + 0.4))
+    [clip] = [clip for clip in ws.project.clips if clip.segment_ref]
+    if kept:
+        with pytest.raises(CodedValueError, match="has changed"):
+            preview_segment_update(ws, clip.id, new.version, store=store)
+    else:
+        preview_segment_update(ws, clip.id, new.version, store=store)
+
+
+def _mute_all(project, start: float, end: float) -> None:
+    lanes = [track.id for track in project.tracks]
+    target = build_range_target(project, [RangeInterval(start=start, end=end)], lanes)
+    edit_selected_range(
+        project,
+        [target],
+        "mute",
+        propose=False,
+        reason="host:range",
+        action_id="mute",
+        boundary_intent=CutIntent.HUMAN_BOUNDARIES,
+        defaults=DEFAULTS,
+    )
+
+
+def _approve_first(project) -> None:
+    apply_pending_op(project, project.editorial.edit_decisions[0], defaults=DEFAULTS)
+
+
+def _talk(project, segment_at: float) -> None:
+    source = TakeSource("host", "raw/host.wav", 60.0, 16000, 1)
+    spans = [ClipSpan(0.0, 25.0, 0.0 if segment_at else 1.0)]
+    place_take_clips(
+        project, track_id="host", label="Host", source=source, spans=spans, previous_rel=None
+    )
+    for clip in project.clips:
+        if clip.segment_ref:
+            clip.timeline_start = segment_at
