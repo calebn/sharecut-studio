@@ -415,7 +415,7 @@ registry backup's and the desktop app's own folders.
 | `waveform-pyramids` | project | `artifacts/peaks/*.wfpk` | `engines/waveform_pyramid.py` | derived | yes | no | yes | Min/max/RMS pyramids whose key hashes the workspace path, so a stale copy would miss anyway. |
 | `play-cache` | project | `artifacts/play_cache/*.wav`<br>`artifacts/play_cache/mix_trim_*.json` | `services/document/play_cache.py` | derived | yes | no | yes | Audition and compose output plus mix-trim headroom records. |
 | `track-renders` | project | `artifacts/tracks/*.wav`<br>`artifacts/tracks/*.hash` | `pipeline/steps.py` | derived | yes | no | yes | Per-track rendered stems and the hash that says what built each. |
-| `premix-render` | project | `artifacts/premix.wav`<br>`artifacts/premix.hash` | `engines/play_audit.py` | derived | yes | no | yes | Rendered premix and its input hash. Golden-ear copies it. |
+| `premix-render` | project | `artifacts/premix.wav`<br>`artifacts/premix.hash` | `engines/premix_record.py` | derived | yes | no | yes | Rendered premix and its input hash. Golden-ear copies it. |
 | `mastered-render` | project | `artifacts/mastered.wav`<br>`artifacts/mastered.hash` | `engines/play_audit.py` | derived | yes | no | yes | Mastered render and its input hash. |
 | `export-render-record` | project | `artifacts/export_render.json` | `export/render_record.py` | derived | yes | no | yes | Edit head and file stamps of the last canonical export; never copied with a workspace. |
 | `export-parts` | project | `artifacts/export_parts.json`<br>`artifacts/parts/**` | `export/part_record.py` | derived | yes | no | yes | Record and work folder for exported Parts. |

@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import os
 import shutil
+from dataclasses import replace
 from pathlib import Path
 
 from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
 from podcast_mcp.engines.play_audit import PREMIX_HASH_NAME, PREMIX_NAME
+from podcast_mcp.engines.premix_record import read_premix_record, write_premix_record
 from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME, workspace_artifacts_dir
 from podcast_mcp.project.io import (
     copy_relocated_workspace,
@@ -30,7 +32,10 @@ def source_fingerprint(src_file: Path) -> SourceFingerprint:
 
 
 def _copy_premix(src_ws: Path, dest_ws: Path) -> None:
-    """Copy ``premix.wav`` and the hash of the mix it was made from."""
+    """Copy ``premix.wav`` and the hash of the mix it was made from.
+
+    The copy has no stems, and a stem's hash names its workspace, so the stems stay unrecorded.
+    """
     premix = workspace_artifacts_dir(src_ws) / PREMIX_NAME
     if not premix.is_file():
         return
@@ -38,7 +43,8 @@ def _copy_premix(src_ws: Path, dest_ws: Path) -> None:
     copy_file_atomic(premix, dest_dir / PREMIX_NAME)
     mix_hash = workspace_artifacts_dir(src_ws) / PREMIX_HASH_NAME
     if mix_hash.is_file():
-        copy_file_atomic(mix_hash, dest_dir / PREMIX_HASH_NAME)
+        record = replace(read_premix_record(mix_hash), stems=None)
+        write_premix_record(dest_dir / PREMIX_HASH_NAME, record)
 
 
 def copy_relocated_project(src_project: Path, dest_workspace: Path) -> Path:
