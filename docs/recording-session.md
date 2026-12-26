@@ -1003,7 +1003,9 @@ and the bucket already holds most of the take if the device loses its copy.
   takes the Web Lock `sharecut-video:{session}:{take}:{participant}:{n}` before
   it opens the file (`keeper/videoSegmentClaims.ts`), without waiting. The keeper
   holds it until `sealed` is written, also after the panel unmounts, or until it
-  stops without sealing that segment. A lock that no record takes over is held
+  stops without sealing that segment. When the panel unmounts mid-take, as on a
+  removal, the fragments the recorder hands over while it stops are still
+  written before the segment seals. A lock that no record takes over is held
   until the writer closes. Writing a record runs beside capture, so a failed
   write loses only the record. A guest room whose build cannot upload writes no
   records but still takes the lock. A custom writer and the memory fallback do
@@ -1023,7 +1025,9 @@ task runs at a time. No video step starts while the guest's audio upload is
 active. The camera panel turns on `preemptActiveVideo`, so an audio upload that
 starts during a video step aborts that step, and the video runs it again after
 the audio without spending a retry. A retry asks the host which parts are stored
-and sends only the missing ones. A retryable error that names a wait
+and sends only the missing ones. A segment the host refuses for consent
+(`record_consent_required`) is held by itself, and the take's other segments
+still send. A retryable error that names a wait
 (`Retry-After`, as on a rate limit) pauses all of this device's video uploads,
 and after a rate limit the upload keeps what it already knows instead of asking
 again. Once the `uploader` has a `wakeKey`, the queue sends a segment again if

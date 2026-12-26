@@ -285,7 +285,8 @@ export function startHookCaptureSession(params: {
     mimeType: params.mimeType,
     factories: params.factories,
     onFragment: async (fragment) => {
-      if (!isRuntimeCurrent()) return;
+      // A runtime that is no longer current still owns its recorder's last bytes.
+      if (activeRuntime.status().phase !== "recording") return;
       const snap = activeRuntime.snapshot();
       if (
         snap.durableLenBytes === 0 &&
