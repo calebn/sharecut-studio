@@ -524,7 +524,7 @@ def _hold_audio_export(
     from podcast_mcp.services.document_sync import submit_host_command_result
 
     ws = service.ws
-    request = held_audio_request(ws.project, run_defaults_for(ws.path), formats)
+    request = held_audio_request(ws.project, dict(run_defaults_for(ws.path)), formats)
     return submit_host_command_result(ws.path, "ExportAudio", request, client_id="mcp:host")
 
 
@@ -552,7 +552,7 @@ def _export_part(
             raise
         request = held_part_request(
             ws.project,
-            run_defaults_for(ws.path),
+            dict(run_defaults_for(ws.path)),
             formats,
             start_s=asked.start_s,
             end_s=asked.end_s,
