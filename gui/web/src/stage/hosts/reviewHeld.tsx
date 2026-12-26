@@ -71,10 +71,14 @@ export function heldAfter(
   return next;
 }
 
-const noted = (content: ReviewContent, note: string): ReviewContent => ({
-  ...content,
-  card: { ...content.card, notes: [...(content.card.notes ?? []), note] },
-});
+/** A held reason the card already lists, such as a missing clip, is not said twice. */
+const noted = (content: ReviewContent, note: string): ReviewContent =>
+  content.card.notes?.includes(note)
+    ? content
+    : {
+        ...content,
+        card: { ...content.card, notes: [...(content.card.notes ?? []), note] },
+      };
 
 export function withHeld(
   { item, content }: ReviewEntry,

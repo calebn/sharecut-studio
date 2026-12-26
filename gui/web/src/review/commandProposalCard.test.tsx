@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { withFailedRun } from "../stage/hosts/reviewHeld";
+import { withFailedRun, withHeld } from "../stage/hosts/reviewHeld";
 import { DecisionCard } from "../system/DecisionCard";
 import { expectNoA11yViolations } from "../test/a11y";
 import { pendingEditView } from "../test/fixtures";
@@ -125,6 +125,22 @@ describe("a held agent command in the Review Queue", () => {
       "New: ep12.srt.",
       "Uses the episode as it is when you approve.",
     ]);
+  });
+
+  it("says once that a clip is gone when the card already lists it", () => {
+    const gone =
+      "A clip in this request no longer exists. Reject it and ask again.";
+    const entry = entryOf({
+      command_type: "ExportSocialClips",
+      details: [gone],
+    });
+    const after = withHeld(entry, {
+      reason: gone,
+      range: "",
+      code: "social_clip_not_found",
+      retry: true,
+    });
+    expect(after.content.card.notes).toEqual([gone]);
   });
 
   it("says why a held run failed before it took its item, on that card only", () => {
