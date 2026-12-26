@@ -173,15 +173,11 @@
     return { unreadable: false, files };
   }
 
-  function isMissing(error) {
-    return Boolean(error) && error.name === "NotFoundError";
-  }
-
   async function orMissing(work) {
     try {
       return await work;
     } catch (error) {
-      if (isMissing(error)) return null;
+      if (error?.name === "NotFoundError") return null;
       throw error;
     }
   }
