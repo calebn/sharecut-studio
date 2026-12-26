@@ -335,7 +335,7 @@ button.pill.pill--action:focus-visible {
 
 .ui-control:disabled,
 .ui-control[aria-disabled="true"] {
-  opacity: 0.5;
+  opacity: var(--gate-opacity, 0.5);
   cursor: not-allowed;
 }
 
@@ -346,6 +346,48 @@ button.pill.pill--action:focus-visible {
 .ui-control:focus-visible {
   outline: var(--focus-ring-width) solid var(--color-accent);
   outline-offset: var(--focus-ring-offset);
+}
+
+/* A focused gate keeps its ring at 3:1 (WCAG 1.4.11): opacity would dim the
+   outline with the control, so the dim moves to the label and icon. Gate rules
+   that dim with opacity read --gate-opacity. A composer submit and a labelled
+   dock already look off without it. */
+[aria-disabled="true"]:focus-visible {
+  --gate-opacity: 1;
+}
+
+:is(
+  .ui-control:not(.sys-composer-submit),
+  .sys-icon-btn,
+  .sys-record-btn,
+  .sys-dock:not([data-labelled]) .sys-dock-btn,
+  .sys-listen-dock-comment,
+  .sys-actions-dock-btn,
+  .sys-adv-switch,
+  .sys-adv-reset,
+  .sys-adv-select
+)[aria-disabled="true"]:focus-visible {
+  --gate-ink: color-mix(in srgb, currentcolor 50%, transparent);
+
+  -webkit-text-fill-color: var(--gate-ink);
+}
+
+:is(
+    .ui-control:not(.sys-composer-submit),
+    .sys-icon-btn,
+    .sys-record-btn,
+    .sys-dock:not([data-labelled]) .sys-dock-btn,
+    .sys-listen-dock-comment,
+    .sys-actions-dock-btn,
+    .sys-adv-reset
+  )[aria-disabled="true"]:focus-visible
+  :is(svg, img) {
+  opacity: 0.5;
+}
+
+/* The switch has no label: its knob is the content. */
+.sys-adv-switch[aria-disabled="true"]:focus-visible::before {
+  opacity: 0.5;
 }
 
 .ui-control:active:not(:disabled, [aria-disabled="true"]) {

@@ -80,7 +80,7 @@
 
 .sys-icon-btn:disabled,
 .sys-icon-btn[aria-disabled="true"] {
-  opacity: 0.4;
+  opacity: var(--gate-opacity, 0.4);
   cursor: default;
 }
 
@@ -5184,7 +5184,7 @@ button.sys-picker-option:focus-visible {
 
 .sys-adv-switch:disabled,
 .sys-adv-switch[aria-disabled="true"] {
-  opacity: 0.55;
+  opacity: var(--gate-opacity, 0.55);
   cursor: not-allowed;
 }
 
@@ -5234,7 +5234,7 @@ button.sys-picker-option:focus-visible {
 .sys-adv-reset:disabled,
 .sys-adv-reset[aria-disabled="true"] {
   cursor: not-allowed;
-  opacity: 0.55;
+  opacity: var(--gate-opacity, 0.55);
 }
 
 .sys-adv-reset-dot {
@@ -5257,7 +5257,7 @@ button.sys-picker-option:focus-visible {
 }
 
 .sys-adv-select[aria-disabled="true"] {
-  opacity: 0.55;
+  opacity: var(--gate-opacity, 0.55);
   cursor: not-allowed;
 }
 
@@ -5636,7 +5636,7 @@ button.sys-picker-option:focus-visible {
 
 .sys-actions--dock .sys-actions-dock-btn:disabled,
 .sys-actions--dock .sys-actions-dock-btn[aria-disabled="true"] {
-  opacity: 0.4;
+  opacity: var(--gate-opacity, 0.4);
   cursor: default;
 }
 
