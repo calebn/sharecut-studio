@@ -1111,9 +1111,7 @@ browser as an MP4 (`panels/VideoCopies.tsx`, `keeper/videoCopies.ts`).
   script, with the same record rules, lock names and file names, for every
   session and participant stored for the site. It says it cannot send video and,
   when audio is listed too, that only the audio sends automatically. It takes
-  the same shared lock to read and writes nothing. After a copy is saved or
-  shared it stops reloading itself and offers **Reload page** once the host is
-  back.
+  the same shared lock to read and writes nothing.
 - **What is offered.** Every piece on the device that has not been sent, except
   discarded ones. In the room a piece still being salvaged after a reload is
   offered once it is sealed or given up on. A cover lists a piece the keeper is
