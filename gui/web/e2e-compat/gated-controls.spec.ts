@@ -1,6 +1,11 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { postDocumentCommand } from "../e2e/documentCommand";
 import { envelopeTrack } from "../e2e/envelopeCreationEvidence";
+import {
+  createRecordRoom,
+  markSharecutE2e,
+  openHostRecordRoom,
+} from "../e2e/recordRoom";
 import { withShareableProject } from "../e2e/shareableProject";
 import { openHostShare } from "../e2e/shareNavigation";
 import { deliverPage, goToStage, openPanel } from "../e2e/stageNav";
@@ -44,6 +49,159 @@ const waiveRefine = (page: Page, path: string) =>
     data: { path, reason: "e2e gated controls" },
   });
 
+/** History opened on a project with this many undo steps. */
+async function historyWithEdits(
+  page: Page,
+  projectPath: string,
+  edits: number,
+) {
+  await openHostShare(page, projectPath);
+  await waiveRefine(page, projectPath);
+  for (let edit = 0; edit < edits; edit++) {
+    await postDocumentCommand(
+      page,
+      "e2e-gate-undo",
+      "CutRange",
+      { start: 2 + edit * 2, end: 3 + edit * 2, mode: "gap" },
+      projectPath,
+    );
+  }
+  await page.reload();
+  await openPanel(page, "history");
+  const history = page.getByRole("dialog", { name: "History" });
+  const undo = history.getByRole("button", { name: "Undo", exact: true });
+  await expect(undo).toBeEnabled();
+  return { history, undo };
+}
+
+const undoDone = (page: Page) =>
+  page.waitForResponse(
+    (response) =>
+      response.url().includes("/api/document/command") &&
+      response.request().postDataJSON()?.type === "UndoHistory",
+  );
+
+test.describe("one press is one action, and pointer focus leaves a gate", () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test("a held Enter on Undo sends one undo", async ({ page }) => {
+    await withShareableProject(async (projectPath) => {
+      const { undo } = await historyWithEdits(page, projectPath, 4);
+      const sent = watchCommands(page);
+      await undo.focus();
+      const done = undoDone(page);
+      await page.keyboard.down("Enter");
+      await done;
+      // Repeats that land after the request ends and the button is on again.
+      for (let repeat = 0; repeat < 12; repeat++) {
+        await page.waitForTimeout(100);
+        await page.keyboard.down("Enter");
+      }
+      await page.keyboard.up("Enter");
+      await page.waitForTimeout(500);
+      expect(sent.filter((c) => c.type === "UndoHistory")).toHaveLength(1);
+    });
+  });
+
+  test("Space after a clicked Undo does not undo again", async ({ page }) => {
+    await withShareableProject(async (projectPath) => {
+      const { undo } = await historyWithEdits(page, projectPath, 2);
+      const sent = watchCommands(page);
+      const done = undoDone(page);
+      await undo.click();
+      await done;
+      await expect(undo).toBeEnabled();
+      await page.keyboard.press("Space");
+      await page.waitForTimeout(1000);
+      expect(sent.filter((c) => c.type === "UndoHistory")).toHaveLength(1);
+    });
+  });
+
+  test("Space plays after Zoom out is clicked into its limit", async ({
+    page,
+  }) => {
+    await withShareableProject(async (projectPath) => {
+      await openHostShare(page, projectPath);
+      await goToStage(page, "edit");
+      const zoomOut = page.getByRole("button", {
+        name: "Zoom out",
+        exact: true,
+      });
+      const play = page.locator(".sys-play-btn").first();
+      await expect(play).toHaveAttribute("aria-label", "Play");
+      for (let press = 0; press < 40; press++) {
+        if ((await zoomOut.getAttribute("aria-disabled")) === "true") break;
+        await zoomOut.click();
+      }
+      await expect(zoomOut).toHaveAttribute("aria-disabled", "true");
+      // And a press on the gate itself leaves focus where it was.
+      await zoomOut.click({ force: true });
+      await page.keyboard.press("Space");
+      await expect(play).toHaveAttribute("aria-label", "Pause");
+    });
+  });
+
+  test("Space in the countdown does not start the take early", async ({
+    page,
+    browserName,
+  }) => {
+    test.skip(browserName !== "chromium", "needs Chromium's fake microphone");
+    await withShareableProject(async (projectPath) => {
+      await markSharecutE2e(page);
+      await openHostShare(page, projectPath);
+      await createRecordRoom(page, projectPath);
+      const room = await openHostRecordRoom(page);
+      const record = room.getByRole("button", { name: "Record", exact: true });
+      await expect(record).toBeEnabled();
+      const commands: string[] = [];
+      page.on("request", (request) => {
+        if (request.url().includes("/api/record/command"))
+          commands.push(request.postDataJSON()?.command_type);
+      });
+      await record.click();
+      await expect(
+        room.getByRole("button", { name: /^Start now(, [123])?$/ }),
+      ).toBeEnabled();
+      await page.waitForTimeout(700);
+      await page.keyboard.press("Space");
+      await page.waitForTimeout(500);
+      expect(commands).toContain("PreRoll");
+      expect(commands).not.toContain("Start");
+    });
+  });
+
+  test("a press on a gate leaves a focused field focused", async ({ page }) => {
+    await withShareableProject(async (projectPath) => {
+      const { history } = await historyWithEdits(page, projectPath, 1);
+      await history.getByRole("button", { name: "Save a snapshot…" }).click();
+      const name = history.getByLabel("Snapshot name");
+      await name.fill("");
+      await name.focus();
+      const save = history.getByRole("button", { name: "Save", exact: true });
+      await expect(save).toHaveAttribute("aria-disabled", "true");
+      await save.click({ force: true });
+      await expect(name).toBeFocused();
+    });
+  });
+
+  test("keyboard focus stays on Undo after it gates", async ({ page }) => {
+    await withShareableProject(async (projectPath) => {
+      const { undo } = await historyWithEdits(page, projectPath, 1);
+      for (let presses = 0; presses < 250; presses++) {
+        if (await undo.evaluate((el) => el === document.activeElement)) break;
+        await page.keyboard.press("Tab");
+      }
+      await expect(undo).toBeFocused();
+      const done = undoDone(page);
+      await page.keyboard.press("Enter");
+      await done;
+      await expect(undo).toHaveAttribute("aria-disabled", "true");
+      await page.waitForTimeout(500);
+      await expect(undo).toBeFocused();
+    });
+  });
+});
+
 test.describe("gated controls take keyboard focus and do nothing", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
@@ -85,6 +243,43 @@ test.describe("gated controls take keyboard focus and do nothing", () => {
         exact: true,
       });
       await expectGate(page, wav, "Always written.");
+    });
+  });
+
+  test("a gate looks off in forced colors", async ({ page, browserName }) => {
+    test.skip(browserName === "webkit", "WebKit has no forced colors mode");
+    await page.emulateMedia({ forcedColors: "active" });
+    await withShareableProject(async (projectPath) => {
+      await openHostShare(page, projectPath);
+      await goToStage(page, "deliver");
+      const wav = deliverPage(page).getByRole("button", {
+        name: "WAV",
+        exact: true,
+      });
+      await expect(wav).toHaveAttribute("aria-disabled", "true");
+      const grayText = await page.evaluate(() => {
+        const probe = document.body.appendChild(document.createElement("i"));
+        probe.style.color = "GrayText";
+        const color = getComputedStyle(probe).color;
+        probe.remove();
+        return color;
+      });
+      const colors = () =>
+        wav.evaluate((el) => {
+          const style = getComputedStyle(el);
+          return [style.color, style.borderTopColor];
+        });
+      const off = [grayText, grayText];
+      await expect.poll(colors).toEqual(off);
+      await wav.hover();
+      await expect.poll(colors).toEqual(off);
+      await page.mouse.move(0, 0);
+      for (let presses = 0; presses < 250; presses++) {
+        if (await wav.evaluate((el) => el === document.activeElement)) break;
+        await page.keyboard.press("Tab");
+      }
+      await expect(wav).toBeFocused();
+      await expect.poll(colors).toEqual(off);
     });
   });
 
