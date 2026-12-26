@@ -106,7 +106,10 @@ async function withGuest(
             projectPath,
           );
         }
-        const token = await createReviewShare(host, projectPath, "commenter");
+        // A live link sends no mix it cannot check against the edit, so the seeded tone needs a pinned one.
+        const token = await createReviewShare(host, projectPath, "commenter", {
+          frozen: options.tone === true,
+        });
         await openGuestShare(page, token);
         const strip = page
           .locator(size.touch ? ".sys-listen-dock" : ".sys-player--expanded")
