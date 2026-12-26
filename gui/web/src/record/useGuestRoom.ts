@@ -415,6 +415,13 @@ export function useGuestRoom(
     lease,
     connected,
     accessEnded,
+    hostSince:
+      snapshot?.participants.find((person) => person.role === "host")
+        ?.connected_wall_ms ?? null,
+    iceServers: liveBootstrap?.ice_servers,
+    sendSignal: (payload) => send("Signal", payload),
+    reportLeft: (take, leftBytes) =>
+      send("VideoReport", { take_index: take, left_bytes: leftBytes }),
   });
   const [uploadRetryNonce, setUploadRetryNonce] = useState(0);
   const resumeUpload = useCallback(

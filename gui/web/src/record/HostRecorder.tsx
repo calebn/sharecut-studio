@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect } from "react";
 import { useDesktopCloseGuard } from "../desktop/useDesktopCloseGuard";
 import { useDawStore } from "../state/dawStore";
+import { useDirectVideoReceiver } from "./directVideo/useDirectVideoReceiver";
 import { withLiveKeys } from "./e2ee/hostLinkKeys";
 import { hostLiveError, useHostLiveE2ee } from "./e2ee/liveSetup";
 import { HostRoomProvider, KeeperBusyContext } from "./hostRoomContext";
@@ -59,6 +60,11 @@ export function HostRecorder({
     iceExpiresAtMs: hostIce.expiresAtMs,
     refreshIceServers: hostIce.refreshIceServers,
   });
+  useDirectVideoReceiver(
+    projectPath,
+    enabled && hostIce.ready ? hostKeeper.snapshot : null,
+    hostIce.iceServers,
+  );
   const hostOutput = useOutputDevice(hostMonitor);
   const setHostPeerLevels = useRecordHostStore((s) => s.setPeerLevels);
   useEffect(() => {

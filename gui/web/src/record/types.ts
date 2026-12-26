@@ -83,6 +83,11 @@ export type TakeState = {
   /** Segment counts each participant reported for this take, by participant id. */
   segment_reports?: Record<string, number>;
   /**
+   * How much camera video of this take each guest's page still has to send, by participant id: 0
+   * once all of it is sent, null while the amount isn't known. Nobody without video has an entry.
+   */
+  video_left?: Record<string, number | null>;
+  /**
    * When each recorded participant was in this take: a window from Start (or a mid-take Accept)
    * that a Decline closes. Absent for a take stored before the server kept them.
    */

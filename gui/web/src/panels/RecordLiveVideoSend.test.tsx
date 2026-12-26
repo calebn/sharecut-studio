@@ -85,7 +85,17 @@ describe("RecordLiveVideoSend", () => {
     [
       "held with no bucket",
       { phase: "held", reason: "no_bucket" },
-      "The host's computer isn't set up to receive video yet. Your video is still on this device.",
+      "The host's computer can't take video right now. Your video is still on this device.",
+    ],
+    [
+      "held with no direct path",
+      { phase: "held", reason: "no_direct" },
+      "Your video can't reach the host's computer over this connection yet. It is still on this device, and we'll keep trying while this page is open. Another network may work.",
+    ],
+    [
+      "held with no room key",
+      { phase: "held", reason: "no_key" },
+      "Your video can't be sent yet, because this page doesn't have the room's encryption keys. It is still on this device, and we'll keep trying while this page is open.",
     ],
     [
       "held on the page",

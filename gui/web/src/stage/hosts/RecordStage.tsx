@@ -78,7 +78,6 @@ import {
 } from "../../system/RoomView";
 import { lookingInCount, roomViewerWidth } from "../../system/roomViewModel";
 import { TakesTray } from "../../system/TakesTray";
-import { UnreadStore } from "../../system/useUnreadNotes";
 import { dbToFraction } from "../../ui/metering";
 import { takeAutoRoom } from "../../utils/openIntent";
 import { toastCopy } from "../../utils/toastCatalog";
@@ -109,8 +108,10 @@ import { useCloseHiddenStartPrompt } from "./useCloseHiddenStartPrompt";
 import { usePendingRecordTarget } from "./usePendingRecordTarget";
 import { useRecoveryRowActions } from "./useRecoveryRowActions";
 import { useRereadMovedSessions } from "./useRereadMovedSessions";
+import { useRoomUnreadStore } from "./useRoomUnreadStore";
 import { useSoloRoomStart } from "./useSoloRoomStart";
 import { useTunnelStatus } from "./useTunnelStatus";
+import { videoArrivalNotes } from "./videoArrivalNotes";
 
 export type RecordStageProps = {
   loadFailure?: LoadFailure | null;
@@ -134,6 +135,7 @@ function RecordStageBody({
   const announceStatus = useDawStore((s) => s.announceStatus);
   const receivedAtMs = useRecordHostStore((s) => s.receivedAtMs);
   const captureHealth = useRecordHostStore((s) => s.captureHealth);
+  const arrivals = useRecordHostStore((s) => s.videoArrivals);
   const toneAnnouncement = useRoomToneAnnouncement(room.roomTone.status);
   // The share flow sits above every stage; a bare RecordStage (stories, tests) has none and shows no End room.
   const shareFlow = useContext(Flow);
@@ -669,23 +671,7 @@ function RecordStageBody({
     return () => setRoomKeys(null);
   }, [keyTake, keyStart, keyStop, keyPause, keyMute]);
 
-  // What the host has seen lives here, not in RoomView, which remounts when
-  // the snapshot drops and returns. A different room starts it afresh. The
-  // swap happens during render so no committed frame counts the new room's
-  // comments as unread; an absent id never swaps, so a null snapshot between
-  // two renders of the same room keeps the store.
-  const sessionId = snapshot?.session_id;
-  const [held, setHeld] = useState(() => ({
-    room: sessionId,
-    store: new UnreadStore(),
-  }));
-  if (sessionId !== undefined && sessionId !== held.room) {
-    setHeld({
-      room: sessionId,
-      store: held.room === undefined ? held.store : new UnreadStore(),
-    });
-  }
-  const unreadStore = held.store;
+  const unreadStore = useRoomUnreadStore(snapshot?.session_id);
   const viewerWidth = roomViewerWidth(shell, landscape);
 
   const roomProps: RoomViewProps | null = snapshot
@@ -830,6 +816,10 @@ function RecordStageBody({
       onFocusChange: (focused) => goneGuests.setFocused(gone.key, focused),
     });
   }
+
+  const video = videoArrivalNotes(arrivals, snapshot);
+  notices.push(...video.rows);
+  srNotes.push(...video.spoken);
 
   const toneAvailable = state === "lobby" || state === "stopped";
   const roomToneReason = snapshot

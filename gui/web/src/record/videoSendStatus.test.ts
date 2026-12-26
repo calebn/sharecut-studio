@@ -31,7 +31,7 @@ const queued = (storedBytes = 0, durable = true): SendEntry => ({
   reason: null,
 });
 const held = (
-  reason: "no_bucket" | "other" = "other",
+  reason: "no_bucket" | "no_direct" | "no_key" | "other" = "other",
   durable = true,
 ): SendEntry => ({
   ...base(durable),
@@ -69,7 +69,7 @@ const of = (
   entries: SendEntry[],
   paused: Parameters<typeof videoSendSummary>[1] = null,
   checking = false,
-) => videoSendSummary({ entries, checking }, paused);
+) => videoSendSummary({ entries, checking, readDisk: true }, paused);
 
 describe("a sent piece the host could not add", () => {
   const unplaced = (): SendEntry => ({
@@ -157,6 +157,8 @@ describe("videoSendSummary", () => {
     ["a full video slot", [queued()], "concurrency_full", "sending"],
     ["held", [held(), stopped("unreadable"), sent()], null, "held", "other"],
     ["no bucket", [held(), held("no_bucket")], null, "held", "no_bucket"],
+    ["no direct path", [held(), held("no_direct")], null, "held", "no_direct"],
+    ["no room key", [held(), held("no_key")], null, "held", "no_key"],
     ["held offline", [held()], "offline", "held", "other"],
     ["stopped", [stopped("unreadable"), sent()], null, "stopped"],
     [
@@ -218,6 +220,10 @@ describe("videoSendSummary", () => {
     expect(parkedVideoSend(of([held("no_bucket")]))).toMatchObject({
       phase: "held",
       reason: "no_bucket",
+    });
+    expect(parkedVideoSend(of([held("no_direct")]))).toMatchObject({
+      phase: "held",
+      reason: null,
     });
     expect(parkedVideoSend(of([queued(0, false)]))).toMatchObject({
       phase: "held",
@@ -287,6 +293,8 @@ describe("video send rules", () => {
     ]);
     expect(asksBeforeLeave(parkedVideoSend(summaries.pageOnly))).toBe(false);
     expect(asksBeforeLeave(of([held("no_bucket")]))).toBe(false);
+    expect(asksBeforeLeave(of([held("no_direct")]))).toBe(true);
+    expect(asksBeforeLeave(of([held("no_key")]))).toBe(true);
   });
 
   it.each<[string, VideoSendSummary, string | undefined]>([
@@ -302,6 +310,11 @@ describe("video send rules", () => {
       "Saving video · 0% · keep this page open",
     ],
     ["held", summaries.held, "Video not sent yet · keep this page open"],
+    [
+      "no direct path",
+      of([held("no_direct")]),
+      "Video not sent yet · keep this page open",
+    ],
     [
       "held on the page only",
       summaries.pageOnly,

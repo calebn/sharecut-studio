@@ -1,4 +1,5 @@
 import { RECORD_E2E_BUILD } from "./e2eHook";
+import { EarlySignals, queueSignal } from "./earlySignals";
 
 export type RecordSignalDescription = {
   type: RTCSdpType;
@@ -13,18 +14,27 @@ export type RecordSignal = {
   connected_wall_ms?: number;
   description?: RecordSignalDescription;
   candidate?: RTCIceCandidateInit | null;
+  /** `"video"`: for the direct video connection (#6041), never the live room's. */
+  purpose?: "video";
+  /** Which direct video connection: the one its offer named. */
+  connection_id?: string;
 };
 
 export type SignalPayload = {
   to: string;
+  purpose?: "video";
+  connection_id?: string;
   connected_wall_ms?: number;
   description?: RecordSignalDescription;
   candidate?: RTCIceCandidateInit | null;
 };
 
 const listeners = new Set<(msg: RecordSignal) => void>();
+const videoListeners = new Set<(msg: RecordSignal) => void>();
 const backlog = new Map<string, RecordSignal[]>();
 const BACKLOG_MAX_PER_PEER = 64;
+/** The newest offer from each page, with its candidates, while nobody listens. */
+const videoBacklog = new EarlySignals(BACKLOG_MAX_PER_PEER);
 
 function peerKey(from: string, to: string): string {
   return `${from}\0${to}`;
@@ -48,8 +58,25 @@ export function subscribeRecordSignal(
   };
 }
 
+/** The direct video connection's signals, those that came before anyone listened first. */
+export function subscribeVideoSignal(
+  listener: (msg: RecordSignal) => void,
+): () => void {
+  videoListeners.add(listener);
+  for (const msg of videoBacklog.takeAll()) listener(msg);
+  return () => {
+    videoListeners.delete(listener);
+  };
+}
+
 export function emitRecordSignal(msg: RecordSignal): void {
   if (!msg.from || !msg.to || !hasXorPayload(msg)) {
+    return;
+  }
+  if (msg.purpose !== undefined) {
+    if (msg.purpose !== "video") return;
+    if (videoListeners.size === 0) videoBacklog.hold(msg);
+    for (const listener of [...videoListeners]) listener(msg);
     return;
   }
   if (RECORD_E2E_BUILD && recordE2eWindow()) {
@@ -59,13 +86,7 @@ export function emitRecordSignal(msg: RecordSignal): void {
   if (listeners.size === 0) {
     const key = peerKey(msg.from, msg.to);
     const queue = backlog.get(key) ?? [];
-    queue.push(msg);
-    while (queue.length > BACKLOG_MAX_PER_PEER) {
-      const dropAt = queue.findIndex(
-        (row) => row.candidate && !row.description,
-      );
-      queue.splice(dropAt === -1 ? 0 : dropAt, 1);
-    }
+    queueSignal(queue, msg, BACKLOG_MAX_PER_PEER);
     backlog.set(key, queue);
     return;
   }

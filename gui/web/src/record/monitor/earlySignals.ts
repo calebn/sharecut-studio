@@ -1,5 +1,18 @@
 import type { RecordSignal } from "./signalBus";
 
+/** Queues a signal; past `max` the oldest candidate goes, never a description while one is left. */
+export function queueSignal(
+  queue: RecordSignal[],
+  msg: RecordSignal,
+  max: number,
+): void {
+  queue.push(msg);
+  while (queue.length > max) {
+    const dropAt = queue.findIndex((row) => row.candidate && !row.description);
+    queue.splice(Math.max(0, dropAt), 1);
+  }
+}
+
 export class EarlySignals {
   private readonly held = new Map<string, RecordSignal[]>();
 
@@ -12,8 +25,7 @@ export class EarlySignals {
   hold(msg: RecordSignal): void {
     const fresh = msg.description?.type === "offer";
     const queue = fresh ? [] : (this.held.get(msg.from) ?? []);
-    queue.push(msg);
-    while (queue.length > this.maxPerPeer) queue.shift();
+    queueSignal(queue, msg, this.maxPerPeer);
     this.held.set(msg.from, queue);
   }
 
@@ -21,6 +33,12 @@ export class EarlySignals {
     const queue = this.held.get(peerId) ?? [];
     this.held.delete(peerId);
     return queue;
+  }
+
+  takeAll(): RecordSignal[] {
+    const all = [...this.held.values()].flat();
+    this.held.clear();
+    return all;
   }
 
   drop(peerId: string): void {

@@ -1125,15 +1125,17 @@ enforced-by:
 
 This keeps the rule in
 [recording-session.md § ICE and TURN relay](recording-session.md#ice-and-turn-relay-nat-traversal)
-and replaces nothing. A video keeper uploads by the first path that works. Path 1
-ships. Paths 2 and 3 are planned, built by later slices; until then a segment the
-bucket cannot take stays with the keeper (on the device, or only in the page
-without device storage).
+and replaces nothing. A video keeper uploads by the first path that works. Paths 1
+and 2 ship ([Direct from the guest's browser](recording-session.md#direct-from-the-guests-browser-6041));
+path 3's recovery link sends audio only so far. A segment that neither path can take
+stays with the keeper (on the device, or only in the page without device storage).
 
 1. Bucket multipart upload in 16 MiB parts. The host's `ListParts` is the
    ledger.
-2. A WebRTC data channel to the host, only on a direct candidate pair (host,
-   srflx or prflx, checked in `getStats`). Never on a TURN relay pair.
+2. A WebRTC data channel to the host's Record page, only on a direct candidate
+   pair (host, srflx or prflx, checked in `getStats`). Never on a TURN relay pair:
+   the connection is made without TURN servers. See
+   [recording-session.md § Between the pages](recording-session.md#between-the-pages).
 3. Otherwise the keeper holds the bytes. The guest gets the recovery link and
    "Uploads when the host is online".
 

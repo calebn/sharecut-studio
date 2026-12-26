@@ -2,6 +2,7 @@ import { apiFetch, apiSend, recordProjectKey } from "../../api/http";
 import type {
   VideoCompleteResponse,
   VideoPartUrl,
+  VideoPeerPresignResponse,
   VideoPresignResponse,
   VideoStatusResponse,
 } from "../../types/api.generated";
@@ -10,6 +11,7 @@ import type { ActiveVideoRungId } from "../keeper/videoKeeperJournal";
 import { copyUploadBody } from "./params";
 
 const CONTROL_TIMEOUT_MS = 30_000;
+const STORE_TIMEOUT_MS = 2 * 60_000;
 
 export type VideoAuth = {
   readonly participantId: string;
@@ -50,17 +52,47 @@ export class VideoPartRefusedError extends Error {
   }
 }
 
+/**
+ * What video for the host's page waits for: a page that takes it, a connection
+ * between the two computers that isn't relayed, or a room key to seal it with.
+ */
+export type DirectHoldReason = "no_bucket" | "no_direct" | "no_key";
+
+export class VideoHeldError extends Error {
+  readonly reason: DirectHoldReason;
+
+  constructor(reason: DirectHoldReason) {
+    super(`Video for the host waits (${reason})`);
+    this.name = "VideoHeldError";
+    this.reason = reason;
+  }
+}
+
+/** Where the parts go: into the bucket, or over the direct connection to the host's page. */
+export type VideoPresignAnswer =
+  VideoPresignResponse | VideoPeerPresignResponse;
+
+/** Sends one part over the direct connection to the host's page; resolves once the host's server holds it. */
+export type SendVideoPart = (
+  ticket: string,
+  bytes: Uint8Array,
+  timeoutMs: number,
+  signal: AbortSignal,
+) => Promise<void>;
+
 export type VideoTransport = {
   presign(
     body: VideoPresignBody,
     signal: AbortSignal,
-  ): Promise<VideoPresignResponse>;
+  ): Promise<VideoPresignAnswer>;
   putPart(
     part: VideoPartUrl,
     bytes: Uint8Array,
     timeoutMs: number,
     signal: AbortSignal,
   ): Promise<void>;
+  /** Absent where there can be no direct connection, as for a guest no longer in the room. */
+  readonly sendPart?: SendVideoPart;
   complete(
     body: VideoCompleteBody,
     signal: AbortSignal,
@@ -71,6 +103,7 @@ export type VideoTransport = {
 export function guestVideoTransport(
   token: string,
   readAuth: () => VideoAuth | null,
+  sendPart?: SendVideoPart,
 ): VideoTransport {
   const key = recordProjectKey(token);
 
@@ -108,8 +141,9 @@ export function guestVideoTransport(
   };
 
   return {
+    sendPart,
     presign: (body, signal) =>
-      control<VideoPresignResponse>("/presign", body, signal),
+      control<VideoPresignAnswer>("/presign", body, signal),
     status: (signal) => control<VideoStatusResponse>("", null, signal),
     complete: (body, signal) =>
       control<VideoCompleteResponse>("/complete", body, signal),
@@ -141,4 +175,34 @@ export function guestVideoTransport(
         signal,
       ),
   };
+}
+
+/** The host's page puts a part it got from a guest into its own server; the bytes go as they are, not copied. */
+export async function storeVideoPart(
+  projectPath: string,
+  ticket: string,
+  bytes: Uint8Array<ArrayBuffer>,
+  signal: AbortSignal,
+): Promise<void> {
+  await withAbortTimeout(
+    STORE_TIMEOUT_MS,
+    "Saving the video part took too long.",
+    (timed) =>
+      apiFetch(
+        projectPath,
+        {
+          host: `/api/record/video/part?path=${encodeURIComponent(projectPath)}`,
+        },
+        {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/octet-stream",
+            "X-Record-Video-Ticket": ticket,
+          },
+          body: bytes,
+          signal: timed,
+        },
+      ),
+    signal,
+  );
 }

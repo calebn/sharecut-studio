@@ -65,7 +65,10 @@ export function useVideoSendQueue(params: {
   });
 
   const [store, setStore] = useState({ scopeKey, entries: NO_ENTRIES });
-  const [scannedScope, setScannedScope] = useState<string | null>(null);
+  const [scanned, setScanned] = useState<{
+    readonly scope: string;
+    readonly readDisk: boolean;
+  } | null>(null);
   const [checks, setChecks] = useState(0);
   const queueRef = useRef<VideoSendQueue | null>(null);
   const abortRef = useRef(new AbortController());
@@ -106,7 +109,7 @@ export function useVideoSendQueue(params: {
       queue.reset();
       setStore({ scopeKey: latest.current.scopeKey, entries: NO_ENTRIES });
     }
-    setScannedScope(null);
+    setScanned(null);
   }, []);
 
   const scan = useCallback(async () => {
@@ -134,7 +137,7 @@ export function useVideoSendQueue(params: {
         signal,
       }));
     if (complete && !signal.aborted && round === scanRound.current) {
-      setScannedScope(scope);
+      setScanned({ scope, readDisk: root !== null });
     }
   }, [ensureQueue]);
 
@@ -199,7 +202,7 @@ export function useVideoSendQueue(params: {
       (!entry.landed ||
         (roomStopped && (!entry.kept || entry.device === "held"))),
   );
-  const checking = scannedScope !== scopeKey;
+  const checking = scanned?.scope !== scopeKey;
   useEffect(() => {
     if (!ready || !(unsettled || checking)) return;
     const timer = setTimeout(() => {
@@ -227,7 +230,7 @@ export function useVideoSendQueue(params: {
           if (!left || !onDisk) return;
           if (bytesUnsealed) {
             scanRound.current += 1;
-            setScannedScope(null);
+            setScanned(null);
           }
           if (latest.current.ready) chain(scan);
         },
@@ -314,7 +317,9 @@ export function useVideoSendQueue(params: {
   };
 
   const send: VideoSendView | null =
-    enabled && params.uploader ? { entries, checking } : null;
+    enabled && params.uploader
+      ? { entries, checking, readDisk: !checking && scanned.readDisk }
+      : null;
 
   return { send, copies, signal, trackSegments, sealed, retry, reset };
 }

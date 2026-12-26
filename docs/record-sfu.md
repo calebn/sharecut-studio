@@ -60,12 +60,12 @@ either way: 9 videos in, about 3.5 Mbps at 360p.
 - **The SFU carries only the live monitor** (what people see and hear while
   talking). Each person's full-quality audio and video still record locally
   and upload over HTTPS (`record/upload/http.ts`, #6040).
-- **The direct data channel for video segment landing (#6041) needs its own
-  connection in SFU mode.** It is not built yet, and today the only
-  host-to-guest connection is the mesh one. In SFU mode the host and each
-  guest open a separate data-channel-only peer connection with its own
-  signaling and the direct-only ICE check from `directChannelGuard.ts`. This is
-  its own slice, shared with #6041's lane.
+- **The direct data channel for guest video (#6041) has a connection of its
+  own, in both modes.** The guest's page and the host's page open a separate
+  data-only peer connection with `Signal` frames of their own and the
+  direct-only ICE check from `directChannelGuard.ts`, so it is the same in a
+  mesh room and in an SFU room and never touches the live media. See
+  [recording-session.md § Between the pages](recording-session.md#between-the-pages).
 - **Mix-minus stays on each device.** Each person subscribes to the others'
   audio and mixes it locally (`audio/mixMinus.ts`), so no server mix is needed
   and the MM1 to MM9 bars in recording-session.md still apply.
@@ -632,6 +632,7 @@ Stages:
    code untouched.
 4. Room grid and live video policy for up to 10 tiles (shared files with #6043;
    coordinate with its lane).
-5. The direct data channel for #6041 in SFU mode (with #6041's lane).
+5. The direct data channel for #6041 in SFU mode (built with #6041; the same
+   connection serves mesh rooms).
 6. End-to-end encryption through the SFU.
 7. The 10-person test: stages 1 to 3 in the cloud, stage 4 with people.

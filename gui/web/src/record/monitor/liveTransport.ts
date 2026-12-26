@@ -5,6 +5,7 @@
  * the same way, so the audio graph, levels and camera tiles never know which.
  */
 
+import { alsoForVideo, directVideoKeys } from "../e2ee/directVideoKeys";
 import { LiveE2ee } from "../e2ee/liveE2ee";
 import { MESH_E2EE_ON } from "../e2ee/liveSetup";
 import type { LiveVideoWant } from "../keeper/sfuReceivePolicy";
@@ -107,7 +108,7 @@ function liveCrypto(opts: LiveTransportOpts, on: boolean) {
       keys = startLiveKeys({
         setup,
         localId: opts.localId,
-        sink: crypto,
+        sink: alsoForVideo(crypto),
         send,
         onError: opts.onError,
         onLinkKeys: opts.onLinkKeys,
@@ -117,7 +118,10 @@ function liveCrypto(opts: LiveTransportOpts, on: boolean) {
     syncPeers: (ids: readonly string[]) => keys?.syncPeers(ids),
     hello: () => keys?.hello(),
     stopKeys: () => keys?.stop(),
-    dispose: () => crypto.dispose(),
+    dispose: () => {
+      crypto.dispose();
+      directVideoKeys.clear();
+    },
   };
 }
 

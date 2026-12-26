@@ -1,7 +1,6 @@
 import { md5 } from "@noble/hashes/legacy.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { VideoPresignResponse } from "../../types/api.generated";
 import { ApiError } from "../../utils/apiError";
 import {
   createVideoUploadPacer,
@@ -10,13 +9,16 @@ import {
 import {
   VideoAuthMissingError,
   type VideoCompleteBody,
+  VideoHeldError,
   VideoPartRefusedError,
+  type VideoPresignAnswer,
   type VideoPresignBody,
   type VideoTransport,
 } from "./videoHttp";
 import {
   classifyVideoUploadFault,
   createGuestVideoUploader,
+  type HoldReason,
   type SegmentUpload,
   type UploadFault,
   type UploadSource,
@@ -37,7 +39,7 @@ const refused = (code: string | null, status: number, retryAfter?: number) =>
 const retry: UploadFault = { kind: "retry" };
 const hold = (
   scope: "segment" | "room",
-  reason: "no_bucket" | "other" = "other",
+  reason: HoldReason = "other",
 ): UploadFault => ({ kind: "hold", scope, reason });
 const stop = (code: string): UploadFault => ({ kind: "stop", code });
 
@@ -93,6 +95,20 @@ describe("classifyVideoUploadFault", () => {
     ],
     ["quota", refused("video_quota_exceeded", 413), 0, hold("segment")],
     ["no lease", new VideoAuthMissingError(), 0, hold("segment")],
+    [
+      "no direct path",
+      new VideoHeldError("no_direct"),
+      0,
+      hold("room", "no_direct"),
+    ],
+    ["no room key", new VideoHeldError("no_key"), 0, hold("room", "no_key")],
+    [
+      "no answer from the host's page",
+      new VideoHeldError("no_bucket"),
+      0,
+      hold("room", "no_bucket"),
+    ],
+    ["host disk full", refused("disk_full", 507), 0, retry],
     ["400", refused("record_upload_refused", 400), 0, hold("segment")],
     ["401", refused(null, 401), 0, hold("segment")],
     ["422", refused(null, 422), 0, hold("segment")],
@@ -126,7 +142,7 @@ describe("classifyVideoUploadFault", () => {
 });
 
 type Server = {
-  answer: (body: VideoPresignBody) => Partial<VideoPresignResponse>;
+  answer: (body: VideoPresignBody) => Partial<VideoPresignAnswer>;
   completeState: () => string;
   put: (n: number) => void;
   checksum: "sha256" | "md5";
@@ -168,7 +184,7 @@ function fakeTransport(overrides: Partial<Server> = {}) {
             headers: {},
           })),
         ...server.answer(body),
-      };
+      } as VideoPresignAnswer;
     },
     putPart: async (part, _bytes, timeoutMs) => {
       puts.push(part.n);
@@ -237,6 +253,87 @@ async function run(upload: SegmentUpload) {
 }
 
 const base64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
+
+describe("straight to the host's page", () => {
+  const peerParts = (body: VideoPresignBody): Partial<VideoPresignAnswer> => ({
+    mode: "peer",
+    parts: body.parts.map(({ n }) => ({
+      n,
+      content_length: Math.min(PART, body.declared_bytes - (n - 1) * PART),
+      ticket: `ticket-${String(n)}`,
+    })),
+  });
+
+  function peerServer(send: () => Promise<void> = async () => undefined) {
+    const server = fakeTransport({ answer: peerParts });
+    const sent: { ticket: string; bytes: number; timeoutMs: number }[] = [];
+    const transport: VideoTransport = {
+      ...server.transport,
+      sendPart: async (ticket, bytes, timeoutMs) => {
+        sent.push({ ticket, bytes: bytes.byteLength, timeoutMs });
+        await send();
+      },
+    };
+    return { ...server, transport, sent };
+  }
+
+  it("sends each part with its ticket, then completes like any upload", async () => {
+    const server = peerServer();
+    const upload = createGuestVideoUploader(server.transport).handler(
+      sourceOf(PART + 5).source,
+    );
+    expect(await run(upload)).toEqual(["more", "more", "done"]);
+    expect(server.sent.map(({ ticket, bytes }) => [ticket, bytes])).toEqual([
+      ["ticket-1", PART],
+      ["ticket-2", 5],
+    ]);
+    expect(server.puts).toEqual([]);
+    expect(server.completes).toHaveLength(1);
+  });
+
+  it("holds the whole room without a direct path, until a retry", async () => {
+    let reachable = false;
+    const server = peerServer(async () => {
+      if (!reachable) throw new VideoHeldError("no_direct");
+    });
+    const uploader = createGuestVideoUploader(server.transport, () => 0);
+    const upload = uploader.handler(sourceOf(8).source);
+    const held = await fault(upload);
+    expect(held.fault).toEqual(hold("room", "no_direct"));
+    expect(held.waitMs).toBe(HOLD_MS);
+    const asked = server.presigns.length;
+    const other = uploader.handler(sourceOf(8, { segment: 1 }).source);
+    expect((await fault(other)).fault).toEqual(hold("room", "no_direct"));
+    expect(server.presigns).toHaveLength(asked);
+
+    reachable = true;
+    uploader.retryNow();
+    expect(await run(upload)).toEqual(["more", "done"]);
+  });
+
+  it("gives a slow connection twice the time on the next try", async () => {
+    let slow = true;
+    const server = peerServer(async () => {
+      if (slow) throw new DOMException("slow", "TimeoutError");
+    });
+    const upload = createGuestVideoUploader(server.transport).handler(
+      sourceOf(8).source,
+    );
+    expect((await fault(upload)).fault).toEqual(retry);
+    slow = false;
+    await run(upload);
+    const [first, second] = server.sent;
+    expect(second?.timeoutMs).toBe(2 * (first?.timeoutMs ?? 0));
+  });
+
+  it("holds as without a bucket on a page that can't connect to the host", async () => {
+    const server = fakeTransport({ answer: peerParts });
+    const upload = createGuestVideoUploader(server.transport).handler(
+      sourceOf(8).source,
+    );
+    expect((await fault(upload)).fault).toEqual(hold("room", "no_bucket"));
+  });
+});
 
 describe("guest video segment upload", () => {
   const make = (

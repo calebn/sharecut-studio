@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { at, first } from "../../test/at";
+import { directVideoKeys } from "../e2ee/directVideoKeys";
 import { emitRecordLive, subscribeRecordLive } from "./liveBus";
 import {
   LIVE_CLOSED_CODE,
@@ -296,7 +297,13 @@ describe("createLiveTransport", () => {
     expect(startLiveKeys).toHaveBeenCalledTimes(1);
     await vi.waitFor(() => expect(sendE2ee).toHaveBeenCalled());
     expect(first(first(sendE2ee.mock.calls))).toMatchObject({ kind: "hello" });
+    // The room's keys seal its camera video too, for as long as it is open.
+    const { sink } = first(first(vi.mocked(startLiveKeys).mock.calls));
+    await sink.addRoomKey(1, new Uint8Array(32).fill(1));
+    await sink.setSendEpoch(1);
+    expect((await directVideoKeys.sendKey("p_ava"))?.epoch).toBe(1);
     transport.dispose();
+    expect(await directVideoKeys.sendKey("p_ava")).toBeNull();
     // Without a way to send keys, still none.
     createLiveTransport(
       opts({ e2ee: personSetup(keys.fingerprint, keys.linkSecret) }),

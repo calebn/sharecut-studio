@@ -102,7 +102,7 @@ const setSnapshot = (next: RecordSnapshot) =>
 
 const stopsTheTake = async (): Promise<HostCommandOutcome> => {
   log.push("stop");
-  useRecordHostStore.setState({ snapshot: snap({ state: "stopped" }) });
+  useRecordHostStore.getState().setSnapshot(snap({ state: "stopped" }));
   return { status: "ok" };
 };
 
@@ -178,6 +178,174 @@ describe("useEndRoom", () => {
       await endNow(result);
       expect(ask).toHaveBeenCalledTimes(1);
       expect(result.current.phase).toBe("idle");
+    });
+  });
+
+  describe("guests' camera video", () => {
+    const GRACE_MS = 5_000;
+    const MB = 1_000_000;
+    type Left = Record<string, number | null>;
+    const tick = (ms: number) =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+    /** The room after its takes; `left` is what the guests' pages said of each. */
+    const room = (...left: Left[]) =>
+      roomOf(left.map((video_left) => ({ video_left })));
+    const roomOf = (
+      takes: { video_left?: Left; discarded?: boolean }[],
+      participants = [host, ava, bo],
+    ) =>
+      snap({
+        state: "stopped",
+        take_index: takes.length - 1,
+        participants,
+        takes: takes.map((over, take_index) => ({
+          ...take(["p_host", "g1", "g2"]),
+          take_index,
+          ...over,
+        })),
+      });
+    const see = (next: RecordSnapshot) =>
+      act(() => useRecordHostStore.getState().setSnapshot(next));
+    const question = (names: string, rest: string) => ({
+      title: `End room with some of ${names}'s video still missing?`,
+      message: `${rest} still on their device and can't be sent once the room has ended. They can save a copy there and send it to you.`,
+      keepLabel: "Keep room",
+      actionLabel: "End room without the rest",
+      danger: true,
+    });
+    const segments = [0, 1].flatMap((take_index) =>
+      ["p_host", "g1", "g2"].map((id) => ({ ...row(id), take_index })),
+    );
+    const endIn = async (first: RecordSnapshot) => {
+      see(first);
+      const { result } = mount(liveOf({ segments }));
+      await startEnd(result);
+      return result;
+    };
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    it.each<[string, RecordSnapshot, string, string]>([
+      [
+        "of a known size",
+        room({ g1: 300 * MB }),
+        "Ava",
+        "Up to 300 MB of it is",
+      ],
+      ["of no known size", room({ g1: null }), "Ava", "The rest is"],
+      [
+        "of several takes",
+        room({ g1: 300 * MB }, { g1: 100 * MB }),
+        "Ava",
+        "Up to 400 MB of it is",
+      ],
+      [
+        "of an earlier take, when the last one had none",
+        room({ g1: 300 * MB }, {}),
+        "Ava",
+        "Up to 300 MB of it is",
+      ],
+      [
+        "of an earlier take, when the last one was discarded",
+        roomOf([
+          { video_left: { g1: 300 * MB } },
+          { video_left: { g1: 5 }, discarded: true },
+        ]),
+        "Ava",
+        "Up to 300 MB of it is",
+      ],
+      [
+        "of several guests",
+        room({ g1: 300 * MB, g2: 100 * MB }),
+        "Ava and Bo",
+        "Up to 400 MB of it is",
+      ],
+      [
+        "of several guests, one unknown",
+        room({ g1: null, g2: 300 * MB }),
+        "Ava and Bo",
+        "The rest is",
+      ],
+      [
+        "of a guest who left",
+        roomOf(
+          [{ video_left: { g1: 300 * MB } }],
+          [host, { ...ava, connected: false }],
+        ),
+        "Ava",
+        "Up to 300 MB of it is",
+      ],
+    ])(
+      "asks once, after a few seconds, about video %s",
+      async (_, first, names, rest) => {
+        const result = await endIn(first);
+        const before = ask.mock.calls.length;
+        await tick(GRACE_MS - 1);
+        expect(ask).toHaveBeenCalledTimes(before);
+        expect(endRoom).not.toHaveBeenCalled();
+        ask.mockResolvedValueOnce(false);
+        await tick(1);
+        expect(ask).toHaveBeenCalledTimes(before + 1);
+        expect(ask).toHaveBeenLastCalledWith(question(names, rest));
+        expect(endRoom).not.toHaveBeenCalled();
+        expect(result.current.phase).toBe("idle");
+      },
+    );
+
+    it.each<[string, RecordSnapshot]>([
+      ["nobody had a camera on", room({}, {})],
+      ["a guest's page is older and says nothing", roomOf([{}])],
+      [
+        "everyone had sent everything before the stop",
+        room({ g1: 0 }, { g1: 0, g2: 0 }),
+      ],
+      [
+        "all that is left is of a discarded take",
+        roomOf([{ video_left: { g1: null }, discarded: true }]),
+      ],
+      [
+        "the guest was removed",
+        roomOf(
+          [{ video_left: { g1: 300 * MB } }],
+          [host, { ...ava, removed: true, connected: false }, bo],
+        ),
+      ],
+    ])("asks nothing and waits for nothing when %s", async (_, first) => {
+      const result = await endIn(first);
+      await tick(0);
+      expect(ask).toHaveBeenCalledTimes(1);
+      expect(result.current.phase).toBe("ended");
+    });
+
+    it("waits for the end of a take's video, then ends without asking", async () => {
+      const result = await endIn(room({ g1: null }));
+      see(room({ g1: 5 * MB }));
+      await tick(GRACE_MS - 1);
+      expect(endRoom).not.toHaveBeenCalled();
+      see(room({ g1: 0 }));
+      await tick(0);
+      expect(ask).toHaveBeenCalledTimes(1);
+      expect(result.current.phase).toBe("ended");
+    });
+
+    it("ends once the host agrees", async () => {
+      const result = await endIn(room({ g1: null }));
+      await tick(GRACE_MS);
+      expect(ask).toHaveBeenCalledTimes(2);
+      expect(result.current.phase).toBe("ended");
+    });
+
+    it("leaves the room open when it is cancelled in those seconds", async () => {
+      const result = await endIn(room({ g1: null }));
+      await tick(1_000);
+      act(() => result.current.cancel());
+      await tick(GRACE_MS);
+      expect(result.current.phase).toBe("idle");
+      expect(endRoom).not.toHaveBeenCalled();
     });
   });
 

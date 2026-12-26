@@ -11,6 +11,8 @@ export type VideoSendSummary = {
     | "audio"
     | "offline"
     | "no_bucket"
+    | "no_direct"
+    | "no_key"
     | "other"
     | "discarded"
     | "gone"
@@ -30,6 +32,8 @@ export type VideoSendSummary = {
 export type VideoSendView = {
   readonly entries: readonly SendEntry[];
   readonly checking: boolean;
+  /** `entries` holds all the video of theirs that this browser keeps on the device. */
+  readonly readDisk: boolean;
 };
 
 export const NO_VIDEO_SEND: VideoSendSummary = {
@@ -51,6 +55,8 @@ export const VIDEO_SEND_UNKNOWN: VideoSendSummary = {
   phase: "checking",
 };
 
+const HELD_FOR = ["no_bucket", "no_key", "no_direct"] as const;
+
 const isDiscarded = (entry: SendEntry): boolean =>
   entry.state === "stopped" && isDiscardedCode(entry.code);
 
@@ -68,10 +74,10 @@ function phaseOf(
     return { phase: "sending", reason: null };
   }
   if (has("held")) {
-    const noBucket = entries.some(
-      (entry) => entry.state === "held" && entry.reason === "no_bucket",
+    const reason = HELD_FOR.find((why) =>
+      entries.some((e) => e.state === "held" && e.reason === why),
     );
-    return { phase: "held", reason: noBucket ? "no_bucket" : "other" };
+    return { phase: "held", reason: reason ?? "other" };
   }
   if (entries.some((e) => e.state === "stopped" && !isDiscarded(e))) {
     return { phase: "stopped", reason: null };
@@ -141,11 +147,14 @@ export function videoSendSummary(
   };
 }
 
+const stillTrying = (reason: VideoSendSummary["reason"]): boolean =>
+  reason === "other" || reason === "no_direct" || reason === "no_key";
+
 export function parkedVideoSend(summary: VideoSendSummary): VideoSendSummary {
   if (summary.phase === "checking") return summary;
   if (summary.pageOnly) return { ...summary, phase: "held", reason: "gone" };
   const { phase, reason } = summary;
-  if (phase === "waiting" || phase === "sending" || reason === "other") {
+  if (phase === "waiting" || phase === "sending" || stillTrying(reason)) {
     return { ...summary, phase: "held", reason: null };
   }
   return summary;
@@ -185,7 +194,7 @@ export function asksBeforeLeave(summary: VideoSendSummary): boolean {
   return (
     summary.phase === "sending" ||
     summary.phase === "waiting" ||
-    (summary.phase === "held" && summary.reason === "other") ||
+    (summary.phase === "held" && stillTrying(summary.reason)) ||
     summary.pageOnly
   );
 }

@@ -1,6 +1,7 @@
 import type { VideoSegmentStatus } from "../../types/api.generated";
 import {
   type GuestVideoUploader,
+  type HoldReason,
   type UploadSource,
   VideoUploadFaultError,
 } from "../upload/videoSegmentUpload";
@@ -33,7 +34,7 @@ export type SendEntry = SendSegment &
     | ({
         readonly state: "queued" | "held";
         readonly storedBytes: number;
-        readonly reason: "no_bucket" | "other" | null;
+        readonly reason: HoldReason | null;
       } & SegmentFacts)
     | ({
         readonly state: "sent";
@@ -77,6 +78,28 @@ export function offersCopy(entry: SendEntry): boolean {
     (entry.state === "sent" && entry.unplaced === true) ||
     (entry.state === "stopped" && !isDiscardedCode(entry.code))
   );
+}
+
+/**
+ * How much still has to go of each take that this page has video of, in whole
+ * segments: 0 for a take that needs no more sending, null for one that is being
+ * recorded.
+ */
+export function videoLeftToSend(
+  entries: readonly SendEntry[],
+): ReadonlyMap<number, number | null> {
+  const left = new Map<number, number | null>();
+  for (const entry of entries) {
+    const before = left.get(entry.take);
+    const waits = entry.state === "queued" || entry.state === "held";
+    left.set(
+      entry.take,
+      before === null || entry.state === "open"
+        ? null
+        : (before ?? 0) + (waits ? entry.bytes : 0),
+    );
+  }
+  return left;
 }
 
 type SentEntry = SendEntry & { readonly state: "sent" };

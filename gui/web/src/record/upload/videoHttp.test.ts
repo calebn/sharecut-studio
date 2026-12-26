@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, ERROR_CODE_HEADER } from "../../utils/apiError";
 import {
   guestVideoTransport,
+  storeVideoPart,
   type VideoAuth,
   VideoAuthMissingError,
   VideoPartRefusedError,
@@ -56,6 +57,38 @@ const hang = (_url: string, init: RequestInit) =>
 const live = () => new AbortController().signal;
 
 const auth = (): VideoAuth => ({ participantId: "p_1", lease: "lease-hidden" });
+
+describe("storeVideoPart", () => {
+  it("puts the raw part into this computer's server, with its ticket in a header", async () => {
+    const calls = stubFetch(() => json({ stored: true }));
+    const bytes = new Uint8Array([1, 2]);
+    await storeVideoPart(
+      "/shows/tea party.sharecut",
+      "ticket-hidden",
+      bytes,
+      live(),
+    );
+    const { url, init } = calls[0]!;
+    expect(url).toBe(
+      "/api/record/video/part?path=%2Fshows%2Ftea%20party.sharecut",
+    );
+    expect(init.method).toBe("PUT");
+    expect(new Headers(init.headers).get("X-Record-Video-Ticket")).toBe(
+      "ticket-hidden",
+    );
+    // The part itself: a copy would hold another 16 MiB for each guest.
+    expect(init.body).toBe(bytes);
+  });
+
+  it("throws the server's refusal with its code", async () => {
+    stubFetch(() =>
+      json({ detail: "full" }, 507, { [ERROR_CODE_HEADER]: "disk_full" }),
+    );
+    await expect(
+      storeVideoPart("/show", "t", new Uint8Array(1), live()),
+    ).rejects.toMatchObject({ code: "disk_full", status: 507 });
+  });
+});
 
 describe("guestVideoTransport", () => {
   it("posts presign and complete with the lease read at each request", async () => {

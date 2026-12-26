@@ -1,19 +1,22 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   checkPeerDirectChannel,
-  type DataChannelLike,
   DIRECT_CANDIDATE_TYPES,
+  evaluateDirectChannelStats,
+  type PeerConnectionLike,
+  type StatsRecordLike,
+  settledDirectChannel,
+} from "./directChannelGuard";
+import {
+  type DataChannelLike,
   DIRECT_CHANNEL_DEFAULT_CHUNK_BYTES,
   DIRECT_CHANNEL_HIGH_WATER_BYTES,
   DIRECT_CHANNEL_LOW_WATER_BYTES,
   DIRECT_CHANNEL_MAX_CHUNK_BYTES,
   DIRECT_CHANNEL_MIN_CHUNK_BYTES,
-  evaluateDirectChannelStats,
-  type PeerConnectionLike,
   resolveDirectChunkSize,
-  type StatsRecordLike,
   sendGuardedDirectBytes,
-} from "./directChannelGuard";
+} from "./directChannelSend";
 
 function buildStatsMap(
   records: StatsRecordLike[],
@@ -426,6 +429,55 @@ describe("checkPeerDirectChannel", () => {
   });
 });
 
+describe("settledDirectChannel", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const peer = (connectionState: RTCPeerConnectionState, local = "host") => ({
+    getStats: vi.fn(async () => directTransportStats(local, "host")),
+    connectionState,
+  });
+
+  it("waits for a disconnected peer that comes back", async () => {
+    vi.useFakeTimers();
+    const wobbly = peer("disconnected");
+    const settled = settledDirectChannel(wobbly);
+    await vi.advanceTimersByTimeAsync(3_000);
+    wobbly.connectionState = "connected";
+    await vi.advanceTimersByTimeAsync(500);
+    expect(await settled).toMatchObject({ allowed: true });
+  });
+
+  it("gives up after five seconds, or when it is told to", async () => {
+    vi.useFakeTimers();
+    const done = vi.fn();
+    void settledDirectChannel(peer("disconnected")).then(done);
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(done).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(done).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: "connection_not_ready" }),
+    );
+
+    const stop = new AbortController();
+    const told = settledDirectChannel(peer("disconnected"), {
+      signal: stop.signal,
+    });
+    stop.abort();
+    expect(await told).toMatchObject({ allowed: false });
+  });
+
+  it.each([
+    ["a relay", peer("connected", "relay"), "relay_candidate"],
+    ["a failed connection", peer("failed"), "connection_not_ready"],
+    ["a closed one", peer("closed"), "connection_not_ready"],
+  ])("takes %s for final at once", async (_, final, reason) => {
+    vi.useFakeTimers();
+    expect(await settledDirectChannel(final)).toMatchObject({ reason });
+  });
+});
+
 describe("resolveDirectChunkSize", () => {
   it("clamps chunk size safely to S7 bounds and finite sctp.maxMessageSize", () => {
     expect(resolveDirectChunkSize()).toBe(DIRECT_CHANNEL_DEFAULT_CHUNK_BYTES);
@@ -617,6 +669,29 @@ describe("sendGuardedDirectBytes", () => {
       expect(res.backpressureWaits).toBe(1);
       expect(res.bytesSent).toBe(16 * 1024);
     }
+  });
+
+  it("goes on in an engine that never says its buffer drained", async () => {
+    const channel = new FakeDataChannel();
+    channel.addEventListener = () => undefined;
+    const peer: PeerConnectionLike = {
+      connectionState: "connected",
+      getStats: vi.fn().mockResolvedValue(directTransportStats("host", "host")),
+    };
+    channel.onSend = () => {
+      setTimeout(() => {
+        channel.bufferedAmount = 0;
+      }, 10);
+    };
+    const res = await sendGuardedDirectBytes({
+      channel,
+      peer,
+      bytes: new Uint8Array(32 * 1024),
+      chunkBytes: 16 * 1024,
+      lowWaterBytes: 4 * 1024,
+      highWaterBytes: 16 * 1024,
+    });
+    expect(res).toMatchObject({ ok: true, bytesSent: 32 * 1024 });
   });
 
   it("respects AbortSignal before start and during backpressure wait, and catches send throws", async () => {

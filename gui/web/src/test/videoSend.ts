@@ -14,6 +14,7 @@ export function testUploader(
     handler,
     retryNow: () => undefined,
     status: async () => ({ segments: [] }),
+    report: () => undefined,
     wakeKey: null,
     ...overrides,
   };

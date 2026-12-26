@@ -768,6 +768,38 @@ describe("Record stage", () => {
     expect(polite()).toContain(line);
   });
 
+  it("shows a guest's video coming in without reading its growing amount aloud", () => {
+    const guest = avaGuest();
+    setRoom({ participants: [hostPerson(), guest] });
+    mount();
+    const arrived = (bytes: number) =>
+      act(() =>
+        useRecordHostStore.getState().setVideoArrivals([
+          {
+            participantId: guest.participant_id,
+            bytes,
+            state: "arriving",
+            diskFull: false,
+            again: false,
+          },
+        ]),
+      );
+    arrived(1_200_000_000);
+    const row = screen.getByText(
+      "Ava's video is coming in, 1.2 GB so far. Keep this page open.",
+    );
+    expect(row.closest("[aria-live]")).toHaveAttribute("aria-live", "off");
+    const spoken = screen.getByText(
+      "Ava's video is coming in. Keep this page open.",
+    );
+    expect(spoken).toHaveClass("sr-only");
+    arrived(1_300_000_000);
+    expect(screen.getByText(/1\.3 GB so far/)).toBeInTheDocument();
+    expect(spoken).toBeInTheDocument();
+    act(() => useRecordHostStore.getState().setVideoArrivals([]));
+    expect(screen.queryByText(/video is coming in/)).toBeNull();
+  });
+
   it("announces the first arrival in each room to the host and drops the note when nobody is looking in", async () => {
     setRoom({ participants: [hostPerson(), avaGuest()], watchers: 0 });
     mount();

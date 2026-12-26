@@ -21,6 +21,7 @@ import {
   presentIds,
   pruneExcuse,
 } from "./endRoom";
+import { videoMissing, videoMissingQuestion } from "./endRoomVideo";
 import { END_ROOM_UNCHECKED_REASON } from "./hostControls";
 import { useRecordHostStore } from "./hostStore";
 import type { RecordSnapshot } from "./types";
@@ -64,6 +65,8 @@ export type EndRoomOptions = {
 };
 
 const LOST_GRACE_MS = 5000;
+/** How long guests' pages get, once all audio is saved, to send the end of the last take's video. */
+const VIDEO_GRACE_MS = 5000;
 const READ_TIMEOUT_MS = 20000;
 
 export const END_ROOM_COPY = {
@@ -117,6 +120,26 @@ type Resume = {
 };
 
 type Step = "go" | "done";
+
+/** Waits `ms`, or until `isOver` on a change in the room, or the run's cancel. */
+function waitUpTo(
+  current: Run,
+  ms: number,
+  isOver: () => boolean = () => false,
+): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      current.wake = null;
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    current.wake = () => {
+      if (current.cancelled || isOver()) done();
+    };
+    current.wake();
+  });
+}
 
 /** Closes the dialog this run has open, answering No. */
 function closeAsk(current: Run) {
@@ -359,6 +382,25 @@ export function useEndRoom(options: EndRoomOptions) {
     [back, fail, show],
   );
 
+  /** Ending closes the guests' links, so what is left of their video would stay on their devices. */
+  const confirmVideoStep = useCallback(
+    async (current: Run): Promise<Step> => {
+      const missing = () =>
+        videoMissing(useRecordHostStore.getState().snapshot);
+      await waitUpTo(current, VIDEO_GRACE_MS, () => missing().length === 0);
+      if (current.cancelled) return back();
+      const question = videoMissingQuestion(missing());
+      if (!question) return "go";
+      const confirmed = await askYesNo(current, {
+        ...question,
+        keepLabel: END_ROOM_COPY.keep,
+        danger: true,
+      });
+      return confirmed ? "go" : back();
+    },
+    [askYesNo, back],
+  );
+
   const confirmMissingAudioStep = useCallback(
     async (current: Run, people: EndRoomOwed[]): Promise<Step> => {
       const names = people.map((p) => p.name).join(" and ");
@@ -412,20 +454,7 @@ export function useEndRoom(options: EndRoomOptions) {
   /** True when the same people are still gone after a grace, so a socket drop that comes back asks nothing. */
   const stillLost = useCallback(
     async (current: Run, mark: number, people: EndRoomOwed[]) => {
-      await new Promise<void>((resolve) => {
-        const done = () => {
-          clearTimeout(timer);
-          current.wake = null;
-          resolve();
-        };
-        const timer = setTimeout(
-          done,
-          opts.current.lostGraceMs ?? LOST_GRACE_MS,
-        );
-        current.wake = () => {
-          if (current.cancelled) done();
-        };
-      });
+      await waitUpTo(current, opts.current.lostGraceMs ?? LOST_GRACE_MS);
       const again = verdictOf(current, mark);
       if (again?.kind === "cancelled") return false;
       return (
@@ -444,6 +473,7 @@ export function useEndRoom(options: EndRoomOptions) {
       if (mark === null) return fail(END_ROOM_COPY.unchecked);
       current.unsaved = null;
       refetchUnsaved(current);
+      let videoAgreed = false;
       for (;;) {
         const verdict = await waitForVerdict(current, mark);
         if (verdict.kind === "cancelled") return back();
@@ -457,6 +487,11 @@ export function useEndRoom(options: EndRoomOptions) {
           }
           continue;
         }
+        if (!videoAgreed) {
+          if ((await confirmVideoStep(current)) === "done") return "done";
+          videoAgreed = true;
+          show(() => setPhase("saving"));
+        }
         const step = await revokeStep(current, mark);
         if (step !== "again") return step;
       }
@@ -465,6 +500,7 @@ export function useEndRoom(options: EndRoomOptions) {
       back,
       fail,
       confirmMissingAudioStep,
+      confirmVideoStep,
       refetchUnsaved,
       stillLost,
       revokeStep,

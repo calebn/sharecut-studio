@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { timelineViewportRegistry } from "../state/timelineViewportRegistry";
+import type { VideoArrival } from "./directVideo/arrivals";
 import {
   dismissGoneGuestKey,
   EMPTY_GONE_GUESTS,
@@ -64,6 +65,9 @@ type RecordHostState = {
   /** People whose page says it can't hear the room, and why, by participant id (#6557). */
   peerCantHear: Readonly<Record<string, CantHearReason>>;
   setPeerCantHear: (marks: Readonly<Record<string, CantHearReason>>) => void;
+  /** Guests whose camera video is coming straight to this page, or stopped on its way (#6041). */
+  videoArrivals: readonly VideoArrival[];
+  setVideoArrivals: (arrivals: readonly VideoArrival[]) => void;
   takeClipping: TakeClipping | null;
   setTakeClipping: (clipping: TakeClipping | null) => void;
   setCaptureHealth: (health: CaptureHealth) => void;
@@ -171,6 +175,8 @@ export const useRecordHostStore = create<RecordHostState>((set) => ({
   setPeerStaleLinks: (peerStaleLinks) => set({ peerStaleLinks }),
   peerCantHear: {},
   setPeerCantHear: (peerCantHear) => set({ peerCantHear }),
+  videoArrivals: [],
+  setVideoArrivals: (videoArrivals) => set({ videoArrivals }),
   takeClipping: null,
   setTakeClipping: (takeClipping) => set({ takeClipping }),
   setCaptureHealth: (captureHealth) => set({ captureHealth }),

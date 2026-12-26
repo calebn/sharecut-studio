@@ -20,6 +20,8 @@ export type SrNote = { key: string; text: string };
 export type RecordNotice = {
   key?: string;
   text: string;
+  /** Its text keeps changing, so it isn't read aloud; an `SrNote` says it once. */
+  quiet?: boolean;
   action?: {
     label: string;
     ariaLabel?: string;
@@ -230,6 +232,7 @@ function EmptyRoom({
 
 function RecordNoticeRow({
   text,
+  quiet,
   action,
   onHoverChange,
   onFocusChange,
@@ -274,7 +277,11 @@ function RecordNoticeRow({
   }, [trackFocus]);
 
   return (
-    <p ref={rowRef} className="stage-host-note">
+    <p
+      ref={rowRef}
+      className="stage-host-note"
+      aria-live={quiet ? "off" : undefined}
+    >
       <span>{text}</span>
       {action ? (
         <Button
