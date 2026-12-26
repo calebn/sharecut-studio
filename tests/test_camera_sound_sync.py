@@ -336,6 +336,26 @@ def test_an_offset_typed_while_listening_stays(
     assert sync_cameras_from_sound(ws.path, remeasure=True).synced == ("Wide", "Guest")
 
 
+def test_an_offset_typed_for_a_file_whose_sound_does_not_match_is_not_asked_for_again(
+    ws: ProjectWorkspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    typed = _import(ws, _camera(tmp_path / "a.mov", None), "Wide")
+    _import(ws, _camera(tmp_path / "b.mov", None), "Guest")
+    measure = camera_sound_sync._measure
+    later = iter([10.25])
+
+    def then_type(*args: Any) -> Any:
+        found = measure(*args)
+        for offset in later:
+            place_camera(ProjectWorkspace.open(ws.path), camera_id=typed, offset_sec=offset)
+        return found
+
+    monkeypatch.setattr(camera_sound_sync, "_measure", then_type)
+    result = sync_cameras_from_sound(ws.path)
+    assert (result.not_heard, result.changed) == (("Guest",), ("Wide",))
+    assert result.synced == result.missing == ()
+
+
 def test_a_cancel_saves_nothing_and_an_unknown_camera_is_refused(
     ws: ProjectWorkspace, tmp_path: Path
 ) -> None:

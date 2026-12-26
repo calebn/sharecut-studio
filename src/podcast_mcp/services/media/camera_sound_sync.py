@@ -24,6 +24,7 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media._video_export_paths import camera_source_path
 from podcast_mcp.services.media.camera_sync import (
     HeardFile,
+    ListenedFile,
     SavedSyncs,
     camera_file_name,
     dialogue_track,
@@ -31,6 +32,7 @@ from podcast_mcp.services.media.camera_sync import (
     lead_source,
     locate_camera_media,
     save_sound_syncs,
+    state_since,
 )
 from podcast_mcp.services.media.restore_on_demand import restore_freed
 from podcast_mcp.util import process
@@ -97,6 +99,11 @@ class _File:
     lead: SourceRecording | None
     #: Its sync to that recording as the listening begins.
     row: CameraSync | None
+
+    @property
+    def listened(self) -> ListenedFile:
+        lead_id = self.lead.id if self.lead else None
+        return ListenedFile(self.camera_id, self.media_id, self.source, lead_id, self.row)
 
 
 def _files(
@@ -237,6 +244,7 @@ def sync_cameras_from_sound(
         ws = ProjectWorkspace.open(ws.path)
         files = _files(ws.project, camera_id, media_id, remeasure)
     found: list[HeardFile] = []
+    unheard: list[ListenedFile] = []
     missing: set[str] = set()
     with resolve_progress_task(
         "video_sync", "Sync cameras", total=100 * len(files) or None
@@ -255,17 +263,18 @@ def sync_cameras_from_sound(
                 missing.add(file.media_id)
                 continue
             if measured is not None:
-                found.append(HeardFile(file.camera_id, file.source, measured, file.row))
+                found.append(HeardFile(file.listened, measured))
+            else:
+                unheard.append(file.listened)
         raise_if_cancel_requested(cancel_check, _CANCELLED)
         kept = save_sound_syncs(ws, found) if found else SavedSyncs(frozenset(), frozenset())
-    heard = {heard.measured.media_id for heard in found}
+    # What someone lined up meanwhile needs no offset, whether its sound was found or not.
+    now = ProjectWorkspace.open(ws.path).project
+    since = {file.media_id: state_since(now, file) for file in unheard}
+    changed = kept.changed | {media_id for media_id, state in since.items() if state == "changed"}
     return CameraSoundSyncResult(
         synced=tuple(file.name for file in files if file.media_id in kept.saved),
-        not_heard=tuple(
-            file.name
-            for file in files
-            if file.media_id not in heard and file.media_id not in missing
-        ),
+        not_heard=tuple(file.name for file in files if since.get(file.media_id) == "same"),
         missing=tuple(file.name for file in files if file.media_id in missing),
-        changed=tuple(file.name for file in files if file.media_id in kept.changed),
+        changed=tuple(file.name for file in files if file.media_id in changed),
     )
