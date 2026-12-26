@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 import threading
@@ -15,7 +16,9 @@ from fastapi.testclient import TestClient
 from tests.polling import wait_for
 from tests.test_storage_release import _release, _statuses, _sync
 from tests.test_storage_restore import ALPHA, BRAVO, KEY_ID, SECRET, MemStore, _make, profiles
+from typer.testing import CliRunner
 
+from podcast_mcp.cli.main import app as cli
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import load_project
 from podcast_mcp.services.jobs import JobManager, JobSlotBusyError
@@ -257,12 +260,14 @@ def _start_video(jobs: JobManager, project: Path) -> Any:
 @pytest.mark.parametrize(
     ("start", "why"),
     [
-        (lambda jobs, path: jobs.start_copy(path), "copy"),
-        (_start_video, "video export"),
+        (lambda jobs, path: jobs.start_copy(path), "A copy to your bucket"),
+        (_start_video, "A video export"),
+        (lambda jobs, path: jobs.start_video_sync(path, {}), "A camera sync"),
+        (lambda jobs, path: jobs.start_video_import(path, {}), "A camera import"),
     ],
-    ids=["copy", "video"],
+    ids=["copy", "video", "camera-sync", "camera-import"],
 )
-def test_freeing_and_a_copy_or_video_export_refuse_each_other(
+def test_freeing_and_the_jobs_that_read_originals_refuse_each_other(
     project: Path,
     renderable: None,
     monkeypatch: pytest.MonkeyPatch,
@@ -273,15 +278,17 @@ def test_freeing_and_a_copy_or_video_export_refuse_each_other(
     done = _hold_jobs(jobs, monkeypatch)
 
     other = start(jobs, project)
-    with pytest.raises(JobSlotBusyError, match=why):
+    with pytest.raises(JobSlotBusyError) as refused:
         jobs.start_release(project)
+    assert str(refused.value) == f"{why} is still running. Try again when it finishes."
     done.set()
     jobs.wait(other, timeout=10)
 
     done.clear()
     release = jobs.start_release(project)
-    with pytest.raises(JobSlotBusyError, match="Freeing up space"):
+    with pytest.raises(JobSlotBusyError) as refused:
         start(jobs, project)
+    assert str(refused.value) == "Freeing up space is still running. Try again when it finishes."
     done.set()
     jobs.wait(release, timeout=10)
     jobs.wait(start(jobs, project), timeout=10)
@@ -445,6 +452,22 @@ def test_a_copy_removed_while_waiting_for_the_render_lock_keeps_the_file(
 
     assert set(_statuses(result).values()) == {"missing_remote"}
     assert _here(project) == ["a.wav", "b.wav"]
+
+
+@pytest.mark.parametrize("as_json", [False, True], ids=["text", "json"])
+def test_the_cli_says_once_that_it_is_waiting(
+    as_json: bool, project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(storage_release, "_RENDER_GRACE_SEC", 0.1)
+    monkeypatch.setattr(storage_release, "_RENDER_WAIT_SEC", 0.2)
+    args = ["storage", "release-local", str(project), "--apply", *(["--json"] * as_json)]
+
+    with _render_lock_elsewhere(project):
+        done = CliRunner().invoke(cli, args)
+
+    assert done.stderr.count("Waiting for other work on this episode to finish") == 1
+    if as_json:
+        assert json.loads(done.stdout)["failed"] == 2
 
 
 def test_the_job_shows_that_it_is_waiting(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
