@@ -26,6 +26,7 @@ from itertools import pairwise
 
 import numpy as np
 
+from podcast_mcp.engines import debleed_kernels
 from podcast_mcp.engines.debleed_envelope import (
     DEBLEED_MAX_LAG_SEC,
     PairBleedCoupling,
@@ -289,6 +290,17 @@ def _tap_pairs_match_einsum() -> bool:
     return _covariance_by_tap_pair(probe).tobytes() == _full_covariance(probe).tobytes()
 
 
+def _normal_equations_numpy(x_p: np.ndarray, y_p: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Per-bin tap covariance and cross-correlation of ``x_p`` ``(t, f, k)`` with ``y_p``."""
+    cov = _covariance_by_tap_pair(x_p) if _tap_pairs_match_einsum() else _full_covariance(x_p)
+    return cov, np.einsum("tfi,tf->fi", np.conj(x_p), y_p)
+
+
+_normal_equations = debleed_kernels.select_normal_equations(
+    _normal_equations_numpy, debleed_kernels.load_extension()
+)
+
+
 def _solve_multitap_wiener(
     taps: _TapHistory,
     spec_y: np.ndarray,
@@ -300,9 +312,7 @@ def _solve_multitap_wiener(
     x_p = taps.frames(adapt_mask)
     y_p = spec_y[adapt_mask]
     n_taps = taps.num_taps
-    x_conj = np.conj(x_p)
-    cov = _covariance_by_tap_pair(x_p) if _tap_pairs_match_einsum() else _full_covariance(x_p)
-    rhs = np.einsum("tfi,tf->fi", x_conj, y_p)
+    cov, rhs = _normal_equations(x_p, y_p)
     mean_diag = np.real(np.trace(cov, axis1=1, axis2=2)) / max(n_taps, 1)
     floor_guard = _STFT_FLOOR_RATIO * max(float(np.max(mean_diag)), _NUM_GUARD)
     reg = np.maximum(ridge_ratio * mean_diag, floor_guard)
@@ -365,27 +375,18 @@ def _predict_with_nlms_tracking(
     return pred
 
 
-def _smoothed_postfilter_gain(
-    spec_y: np.ndarray,
-    residual: np.ndarray,
-    pred_capped: np.ndarray,
-    apply_weight: np.ndarray,
-    peer_only_weight: np.ndarray,
-    cfg: SpectralDebleedConfig,
+def _gain_recursion_numpy(
+    noise_pow: np.ndarray,
+    inst_term: np.ndarray,
+    res_pow: np.ndarray,
+    alpha: float,
+    min_gain: float,
+    smooth: bool,
+    weights: np.ndarray,
 ) -> np.ndarray:
-    """Ephraim-Malah decision-directed 2D-smoothed Wiener gain, bypassed on overlap by default."""
-    n_frames, n_bins = residual.shape
-    res_pow = np.abs(residual) ** 2
-    bleed_pow = np.abs(pred_capped) ** 2
-    min_gain = db_to_amplitude(-abs(cfg.postfilter_max_attenuation_db))
-    alpha = float(np.clip(cfg.postfilter_dd_alpha, 0.0, 0.98))
-    beta = max(cfg.postfilter_beta, 0.0)
-
-    # Decision-directed temporal recursion eliminates frame-to-frame musical noise.
-    noise_pow = np.maximum(beta * bleed_pow, _NUM_GUARD)
-    inst_term = (1.0 - alpha) * np.maximum(res_pow / noise_pow, 0.0)
-    smooth = cfg.postfilter_freq_smooth and n_bins >= 3
-    k_lo, k_mid, k_hi = _FREQ_SMOOTH_KERNEL
+    """Decision-directed Wiener gain ``(t, f)``: each frame reads the one before it."""
+    n_frames, n_bins = res_pow.shape
+    k_lo, k_mid, k_hi = weights
     gain_tf = np.ones((n_frames, n_bins), dtype=np.float64)
     edged = np.empty(n_bins + 2, dtype=np.float64)
     raw_gain = edged[1:-1]
@@ -400,6 +401,37 @@ def _smoothed_postfilter_gain(
             g_t = k_lo * edged[:-2] + k_mid * raw_gain + k_hi * edged[2:]
         gain_tf[t] = g_t
         prev_clean_pow = (g_t * g_t) * res_pow[t]
+    return gain_tf
+
+
+_gain_recursion = debleed_kernels.select_gain_recursion(
+    _gain_recursion_numpy, debleed_kernels.load_extension()
+)
+
+
+def _smoothed_postfilter_gain(
+    spec_y: np.ndarray,
+    residual: np.ndarray,
+    pred_capped: np.ndarray,
+    apply_weight: np.ndarray,
+    peer_only_weight: np.ndarray,
+    cfg: SpectralDebleedConfig,
+) -> np.ndarray:
+    """Ephraim-Malah decision-directed 2D-smoothed Wiener gain, bypassed on overlap by default."""
+    n_bins = residual.shape[1]
+    res_pow = np.abs(residual) ** 2
+    bleed_pow = np.abs(pred_capped) ** 2
+    min_gain = db_to_amplitude(-abs(cfg.postfilter_max_attenuation_db))
+    alpha = float(np.clip(cfg.postfilter_dd_alpha, 0.0, 0.98))
+    beta = max(cfg.postfilter_beta, 0.0)
+
+    # Decision-directed temporal recursion eliminates frame-to-frame musical noise.
+    noise_pow = np.maximum(beta * bleed_pow, _NUM_GUARD)
+    inst_term = (1.0 - alpha) * np.maximum(res_pow / noise_pow, 0.0)
+    smooth = cfg.postfilter_freq_smooth and n_bins >= 3
+    gain_tf = _gain_recursion(
+        noise_pow, inst_term, res_pow, alpha, min_gain, smooth, _FREQ_SMOOTH_KERNEL
+    )
 
     if cfg.preserve_room_floor:
         floor_pow = np.percentile(np.abs(spec_y) ** 2, 10.0, axis=0)[None, :]

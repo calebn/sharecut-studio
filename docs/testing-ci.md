@@ -966,7 +966,7 @@ planning runs ordinary workloads unless the workflow is cancelled. The newer
 Linux host also requires successful payload production.
 
 The kernels family runs `debleed-kernels` when a PR touches the compiled de-bleed
-kernel, its selector or caller, their two test files, the build hook, the Python
+kernels, their selector or callers, their test files, the build hook, the Python
 dependencies, or the install action. The job compiles the kernel on each runner
 (see [setup.md § Compiled de-bleed kernel](setup.md#compiled-de-bleed-kernel)).
 
