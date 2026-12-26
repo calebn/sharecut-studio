@@ -16,6 +16,12 @@
     "UnpinShots": [{ "shot_ids": ["s1"] }, { "start": 2, "end": 9 }],
     "SetShotFraming": [
       { "shot_id": "s1", "framing": { "aspect": "9:16", "cx": 0.4, "cy": 0.5, "zoom": 1.5 } },
+      {
+        "shot_id": "s1",
+        "camera_id": "camA",
+        "framing": { "aspect": "9:16", "cx": 0.4, "cy": 0.5, "zoom": 1.5 },
+        "instead_of": { "aspect": "9:16", "cx": 0.5, "cy": 0.5, "zoom": 1 }
+      },
       { "shot_id": "s1", "clear": "9:16" }
     ],
     "SetCameraFraming": [

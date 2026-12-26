@@ -805,7 +805,11 @@ Choosing alone copies nothing. The copy says how far it is
 (`GET /api/video/overlays/files/{copy_id}`, `panels/OverlayFileCopyRow.tsx`). It isn't a job, because
 those wait for a video export to end. It goes on when the panel is closed, and a
 message says how it went; **Cancel copy** and leaving the show drop the change and end the copy on
-the host, which leaves nothing in the project folder. In the edit form the
+the host, which leaves nothing in the project folder. A large file takes minutes, and someone can
+cut earlier in the show meanwhile. The overlay goes to the words that its times were at when
+**Add overlay** or **Save** was pressed (`video/overlayPlace.ts`), so a cut inside its range shortens it as it
+would an overlay that is there. When all of its words were cut, nothing is added and the message asks for another
+time. In the edit form the
 same button gives an overlay another file of its kind, from the start of that file. The window opens only for a browser on the
 computer that runs the Studio, and only that computer may add a file from outside the project
 folder; anywhere else the path of a file inside it can be typed.
@@ -816,6 +820,12 @@ the shot's other aspects keep theirs. `SetShotAngle` to another camera drops the
 which framed the old camera's picture. A crop pins the shot as `SetShotAngle` does: a re-cut
 replaces unlocked shots, so without the pin the director could drop a crop someone set.
 Clearing a crop leaves the pin, and an unpin hands the shot back to the director.
+`SetShotFraming` can name the camera its crop is for (`camera_id`): once the shot shows another
+one, as after someone changed its angle in another window, it is refused with `shot_not_found`. Studio, `video_picture_tool` and
+`podcast video framing shot` always send it. A held crop keeps the camera it was asked for, so
+approving it does not put it on another one; one held without a camera, by an older version or through
+`submit_document_command_tool`, goes to whatever camera the shot shows. New shots get random ids, so that after an
+Undo no other shot has the id of the one that was undone (`new_shot_ids` in `edits/program_remap.py`).
 `SetCameraFraming` does the same for the crops that a camera's shots without their own use, and
 pins nothing. A camera without a crop for an aspect takes the center of its nearest other one and
 not the zoom (`Camera.crop_for`, `cameraCropFor` in the GUI): a zoom made for upright clips leaves
@@ -834,7 +844,11 @@ export reads a value there that the aspect does not already decide. The rules li
 `services/media/video_reframe.py` and `video_program.apply_shot_framing`. Auto framing
 (`POST /api/video/cameras/{camera_id}/auto-reframe`) only computes a crop, and Studio saves
 it with `SetCameraFraming`; `video_picture_tool` `auto_frame` and `podcast video framing auto` compute
-and save in one go (`find_auto_framing`). `ProjectView.video` carries every crop, the caption settings and
+and save in one go (`find_auto_framing`).
+All of them send the crop that showed when the search began (`instead_of`, on both commands). Where another
+one shows by the time the command lands, the host refuses it with `crop_changed`
+(`services/media/_newer_crop.py`), so a crop that someone set meanwhile in any window, on the phone or
+through an assistant stays. `ProjectView.video` carries every crop, the caption settings and
 the outputs, so the Reframe tab, the phone controls, the monitor and the Cameras tab follow
 Undo and other windows without a new read. The Reframe tab
 saves every change as it is made. A change made offline shows until the Program next changes. All four are host only and an agent's edit waits for the host.
@@ -854,8 +868,8 @@ on, which the hint names while the drag lasts, or with Shift held to the camera,
 its shots without one of their own use. Without a shot of that camera, a plain drag saves the
 camera too. Escape puts the crop back. Every drag is sent when it is let go, also while
 another save or an auto-frame runs: the document command queue sends them in order, one undo
-step each, and Undo waits for them. A crop changed while an auto-frame runs is the newer one, so it
-stays. A crop that could not be saved goes back to how it was, with the error, unless a later
+step each, and Undo waits for them. A crop changed while an auto-frame runs, here or in another
+window, is the newer one, so it stays, and the tab and the phone say so: "The crop changed meanwhile, so the newer one stays." A crop that could not be saved goes back to how it was, with the error, unless a later
 change of the same crop was sent. A Clear that could not be saved does the same
 (`hooks/useCropSaves.ts`). In 4:5 a drag moves only the preview, which an auto-frame
 result replaces, and the hint says why, and a crop that fills the picture cannot be dragged. The buttons and the arrow keys, + and -,
@@ -926,6 +940,12 @@ reviewed** and **Direct the show** each raise a toast with Undo; consecutive mar
 "3 switches marked reviewed". A `shot_not_found` refusal says "That shot changed after an
 edit. Pick it again." and clears the shot selection. Any other refusal, such as
 `camera_has_no_media_here`, shows the server's message.
+
+A live switch stays on the words it began at when an edit in any window moves them
+(`runFollowLivePin` in `video/programSessionOps.ts`), and goes on. The playhead stays at its time,
+so an edit that adds time before the switch takes the show back to before it. The part that was
+watched is then saved where it is now, and the switch goes on from the playhead. This and the overlay
+that waits for its file use `utils/followedTimes.ts`, which finds a moment again by the recording that plays there.
 
 The live switch, the preview camera, the grid cycle, the review cursor and the in-flight send
 live in the `programSession` slice of the DAW store, which exists only while the host gate
@@ -1106,7 +1126,7 @@ Video follows the `models/` → `engines/` → `services/` → adapters (`cli/`,
 | Models | `src/podcast_mcp/models/video.py` | `FrameBox`, `VideoStreamInfo`, `RemoteCopy`, `MediaStorage`, `SyncStep`, `CameraSync`, `CameraMedia`, `Camera`, `Shot`, `Overlay`, `Director`, `CaptionSettings`, `ProgramOutput`, `Program` |
 | Feature gate | `src/podcast_mcp/settings.py`, `src/podcast_mcp/util/video_gate.py` | `PODCAST_VIDEO` env flag via `video_enabled()` |
 | Engines | `src/podcast_mcp/engines/camera_frame.py`, `media_seek.py`, `video_*.py`, `engines/ffmpeg/video_args.py`, `video_composite_args.py`, `_video_args_common.py` | Frame geometry (`HoleSpan`), `MediaSeek`, proxy/sprite planning, Yunet face detection (`video_face_yunet`), director, captions, overlays, OpenH264 & encoder-tier probing, non-GPL FFmpeg args |
-| Services (media) | `src/podcast_mcp/services/media/video_render.py`, `_video_render_chunks.py`, `_video_render_fallback.py`, `_video_render_sources.py`, `_video_render_overlays.py`, `_video_render_captions.py`, `video_ingest.py`, `_whole_read.py`, `camera_sync.py`, `camera_sound_sync.py`, `video_proxies.py`, `video_prepare.py`, `video_program.py`, `video_reframe.py`, `video_caption_file.py`, `video_overlays.py`, `video_export.py`, `video_segment_landing.py`, `video_review_picture.py`, `review_picture_plan.py` | Chunked render (`RenderTarget`), mid-export encoder tier fallback, proxy/still cache, background preview preparation, ingest/sync/relink, program/director, segment landing, export handoff/social-clip, review picture |
+| Services (media) | `src/podcast_mcp/services/media/video_render.py`, `_video_render_chunks.py`, `_video_render_fallback.py`, `_video_render_sources.py`, `_video_render_overlays.py`, `_video_render_captions.py`, `video_ingest.py`, `_whole_read.py`, `camera_sync.py`, `camera_sound_sync.py`, `video_proxies.py`, `video_prepare.py`, `video_program.py`, `video_reframe.py`, `_newer_crop.py`, `video_caption_file.py`, `video_overlays.py`, `video_export.py`, `video_segment_landing.py`, `video_review_picture.py`, `review_picture_plan.py` | Chunked render (`RenderTarget`), mid-export encoder tier fallback, proxy/still cache, background preview preparation, ingest/sync/relink, program/director, segment landing, export handoff/social-clip, review picture |
 | Services (sync / record) | `services/document/video_probe.py`, `services/document_sync/payloads_video.py`, `handlers/video.py`, `registry_video.py`, `services/record/video_upload_caps.py` | Typed `SetProgramMode` / `SetDirectorParams` / `PinShot` / `UnpinShots` / `SetShotAngle` / `MarkShotsReviewed`, `AddOverlay` / `MoveOverlay` / `TrimOverlay` / `UpdateOverlay` / `RemoveOverlay` and `SetShotFraming` / `SetCameraFraming` / `SetCaptions` / `SetOutputs` commands and record upload caps |
 | Adapters | `src/podcast_mcp/cli/video*.py`, `src/podcast_mcp/mcp/tools/video*.py`, `src/podcast_mcp/gui/routes/video_*.py` | `podcast video` CLI, `video_cameras_tool` / `camera_frame_tool` / `video_program_tool` / `video_overlay_tool` / `video_picture_tool` / `export_video_tool` MCP tools, `/api/video/*` FastAPI routers |
 | Web UI | `gui/web/src/panels/`, `gui/web/src/video/`, `gui/web/src/hooks/useVideoWorkspace.ts`, `gui/web/src/record/keeper/videoCapabilities.ts` | Studio workspace, audio-clock sync, Phone Edit controls, Record room live video, Guest Review with Picture |
@@ -1670,7 +1690,7 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
 - **Previews links still show (#6044):** a published or paused link can show a camera file the
   edit no longer has. `ReviewService.shared_picture_files` names those files (a link that was turned off counts while Undo is open), and the cache
   neither clears them, nor counts them as reclaimable, nor drops them to make room.
-- **Web domain models (`gui/web/src/video/*.ts`):** `compositorLayout`, `filmstripPlan`, `filmstripSprites`, `avSyncCorrection`, `captionCues`, `drawnPictures`, `frameSourceTiers`, `mapReviewShareToPicture`, `monitorFrame`, `monitorSlotMedia`, `phoneEditControls`, `pictureClock`, `pictureNudge`, `programEpisodeState`, `programSwitchState`, `reviewPicture`, `overlayEdits`, `shotLane`, `shownPicture`, `videoOverlaysModel`, `videoProgramViewModel`, `videoStorageModel`.
+- **Web domain models (`gui/web/src/video/*.ts`):** `compositorLayout`, `filmstripPlan`, `filmstripSprites`, `avSyncCorrection`, `captionCues`, `drawnPictures`, `frameSourceTiers`, `mapReviewShareToPicture`, `monitorFrame`, `monitorSlotMedia`, `phoneEditControls`, `pictureClock`, `pictureNudge`, `programEpisodeState`, `programSwitchState`, `reviewPicture`, `overlayEdits`, `overlayPlace`, `shotLane`, `shownPicture`, `videoOverlaysModel`, `videoProgramViewModel`, `videoStorageModel`.
 
 ## Cross-browser compatibility matrix
 
