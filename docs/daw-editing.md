@@ -613,7 +613,7 @@ in the Edit stage's Script are struck and named "(cut)", until the new transcrip
 lands or the fetch fails; any Undo or Go back clears every struck word. Nothing
 is struck before the reply, or for a queued, refused or suggested cut, a timeline
 or clip cut, or **Cut all**. A word under a suggestion keeps its suggestion look,
-a muted word keeps its muted look, and the Review stage does not strike.
+a muted word keeps its muted look, and a selection across speakers or takes and the Review stage do not strike.
 The Action bar and Range fields have one home per shell. The desktop and tablet shells show the verbs in the floating Action bar beside the selection (below selected Script words, above the last visible line when it has no room below, moved to the Script's far edge when neither side has room, docked in the Timeline view corner's row only when no edge clears the selection or it has scrolled out of view, and never over the Script header, the selected words, their knobs, the corner's buttons or the touch hint "Drag the handles to adjust"); the phone docks them above the Player. The phone and tablet shells show the Range fields as the body of the
 selection sheet (`Inspector` renders them for a timeline or transcript range;
 the Range fields sit above any other selection once a range exists), so the bar never sits under the sheet's scrim and the

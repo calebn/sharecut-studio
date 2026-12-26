@@ -659,7 +659,7 @@ sessionSec)` applies it to every zoom path (keys, pinch, wheel, Fit,
 `hydrate`, document updates), `state/dawStore.ts` `zoomReclampPatch`
 re-clamps the zoom, keeping the time at the view centre, and is merged into
 the same store update as the new project, so no frame shows an over-ceiling
-zoom. In fit mode (not user-zoomed, not following, a timeline on screen),
+zoom. In fit mode (not user-zoomed, not following, a mounted timeline),
 a `setProject` that changes the length also writes its fit zoom and scroll 0 in that update
 (`fitZoomPatch`), so a cut lays the lanes out once. `TimelineView` still fits
 on mount, resize and history preview.
