@@ -148,7 +148,7 @@ class PipelineService:
     def __init__(self, workspace: ProjectWorkspace) -> None:
         self.ws = workspace
 
-    def run_defaults(self) -> EffectiveConfig:
+    def _run_defaults(self) -> EffectiveConfig:
         """The config a run or export uses: the Pipeline tab's staged working set, else shipped defaults."""
         from podcast_mcp.services.pipeline.config import run_defaults_for
 
@@ -170,7 +170,7 @@ class PipelineService:
         from podcast_mcp.services.pipeline.config import merge_pipeline_config
 
         defaults = (
-            dict(merge_pipeline_config(config)) if config is not None else self.run_defaults()
+            dict(merge_pipeline_config(config)) if config is not None else self._run_defaults()
         )
         restore_freed(self.ws, cancel_check=cancel_check)
         with merge_base_marker(self.ws.project):
@@ -485,15 +485,15 @@ class PipelineService:
         refuse_existing([*written, *removed], replaceable)
 
     def render_final(self, *, replaceable: Collection[str] | None = None) -> Path:
-        self.check_export_replaces(self.run_defaults(), replaceable)
+        self.check_export_replaces(self._run_defaults(), replaceable)
         # Lock, then checkpoint: the wait can last minutes and the render must see the
         # project as saved when it ends (#482). The steps' own render_lock re-enters this hold.
         restore_freed(self.ws)
         persist = self._save_merged_callback("render final")
         with merge_base_marker(self.ws.project), render_lock(self.ws.project):
             self.ws.checkpoint()
-            self.check_export_replaces(self.run_defaults(), replaceable)
-            PipelineRunner(defaults=self.run_defaults()).run(
+            self.check_export_replaces(self._run_defaults(), replaceable)
+            PipelineRunner(defaults=self._run_defaults()).run(
                 self.ws.project, from_step="master_loudness", saved=SavedProject(persist)
             )
             persist()
@@ -511,7 +511,7 @@ class PipelineService:
         run_defaults: EffectiveConfig | None = None,
     ) -> AudioExportResult:
         """Export the episode. ``replaceable`` and ``run_defaults`` as in ``export_part``."""
-        defaults = canonical_export_defaults(run_defaults or self.run_defaults(), formats)
+        defaults = canonical_export_defaults(run_defaults or self._run_defaults(), formats)
         self.check_export_replaces(defaults, replaceable)
         restore_freed(self.ws, cancel_check=cancel_check)
         captured: list[tuple[ExportFormatSpec, ...]] = []
@@ -587,7 +587,7 @@ class PipelineService:
         ``run_defaults`` is the config to run with, by default the staged one.
         """
         restore_freed(self.ws, cancel_check=cancel_check)
-        defaults = canonical_export_defaults(run_defaults or self.run_defaults(), formats)
+        defaults = canonical_export_defaults(run_defaults or self._run_defaults(), formats)
         with resolve_progress_task(
             "export_part", "Exporting a part", total=2, prefer_parent=True
         ) as prog:
@@ -672,13 +672,13 @@ class PipelineService:
             render_lock(self.ws.project, cancel_check=cancel_check),
         ):
             self.ws.checkpoint()
-            defaults = self.run_defaults()
+            defaults = self._run_defaults()
             checkpoint = capture_variant_checkpoint(self.ws.project)
 
             def commit_guard(source_digest: str, identity: str) -> AbstractContextManager[str]:
                 return project_commit_guard(
                     self.ws,
-                    self.run_defaults,
+                    self._run_defaults,
                     target,
                     formats,
                     source_digest,

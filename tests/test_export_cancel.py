@@ -23,6 +23,7 @@ from typer.testing import CliRunner
 
 from podcast_mcp.cli.main import app
 from podcast_mcp.mcp import server as mcp_server
+from podcast_mcp.models import load_project, save_project
 from podcast_mcp.util.progress import CancelledProgress
 from podcast_mcp.util.project_state import render_cancel_scope
 
@@ -326,6 +327,10 @@ def test_cli_export_without_ctrl_c_replaces_the_previous_wav(slow_export) -> Non
 async def test_mcp_cancel_mid_encode_stops_the_export_and_keeps_the_previous_one(
     slow_export, mode
 ) -> None:
+    # An assistant the host reviews would wait before replacing the earlier export.
+    episode = load_project(slow_export.project)
+    episode.meta.agent_review = "off"
+    save_project(episode)
     args = {"project_path": str(slow_export.project)}
     async with Client(mcp_server.mcp, mode=mode) as client:
         async with anyio.create_task_group() as tg:
