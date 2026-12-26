@@ -14,8 +14,10 @@ from podcast_mcp.edits.speaker_split import (
     SplitMediaIdentity,
     ensure_splittable,
     move_lane_span,
+    own_clips,
     split_track_by_speaker,
 )
+from podcast_mcp.engines.clips_ops import clips_for_track
 from podcast_mcp.engines.debleed_samples import Samples, SampleScratch
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.speaker_id import (
@@ -534,6 +536,22 @@ class SpeakerService:
                 raise CodedValueError(
                     "pass source_start and source_end or timeline_start and timeline_end",
                     code="speaker_move_lane_span_range_required",
+                )
+            takes = project.editorial.accepted_take_sources()
+            own = {clip.id for clip in own_clips(project, from_lane)}
+            added = {
+                clip.source_id
+                for clip in clips_for_track(project, from_lane)
+                if clip.id not in own
+                and clip.timeline_start < timeline_end - 1e-6
+                and clip.timeline_end > timeline_start + 1e-6
+            }
+            if added:
+                raise CodedValueError(
+                    "timeline range plays audio that is not part of the split",
+                    code="speaker_move_lane_span_take"
+                    if added & takes
+                    else "speaker_move_lane_span_timeline",
                 )
             mapped = SessionTimeline(project).map_timeline_span(
                 from_lane,
