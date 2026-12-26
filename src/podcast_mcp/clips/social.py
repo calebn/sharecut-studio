@@ -21,6 +21,7 @@ from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.utterance_runs import placement_ids
 from podcast_mcp.engines.waveform_media import track_pyramid
 from podcast_mcp.engines.waveform_pyramid import PyramidMeta, pyramid_peak
+from podcast_mcp.export.held_audio import heard_from_mix, record_held_audio
 from podcast_mcp.models import CombinedTranscript, EpisodeProject, SocialClipCandidate
 from podcast_mcp.models.actor import current_history_author
 from podcast_mcp.util.atomic_file import publish_completed_file
@@ -541,6 +542,8 @@ def export_social_clips(
             staged = staging / wav_out.name
             engine.extract_segment(mastered, staged, start, end)
             publish_completed_file(staged, wav_out)
+            heard = heard_from_mix(project, defaults, mastered, window=(start, end))
+            record_held_audio(project, [wav_out], heard)
             clip.exported_path = str(wav_out.relative_to(project.workspace_path()))
             sidecar = clip.model_dump()
             copy = accepted_copy.get(clip.id)
@@ -554,7 +557,6 @@ def export_social_clips(
                     "grounded": copy.grounded,
                 }
             sidecar["exported_wav"] = str(wav_out)
-            sidecar["edit_head_id"] = project.history.edit_head_id()
             write_text_atomic(json_out, json.dumps(sidecar, indent=2), creation_mode=0o644)
             exported.append({"id": clip.id, "wav": str(wav_out), "json": str(json_out)})
     finally:

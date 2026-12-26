@@ -40,6 +40,7 @@ STAMPED = {
     "podcast_mcp/engines/models/load_probe.py",
     "podcast_mcp/engines/pcm_cache.py",
     "podcast_mcp/engines/play_audit.py",
+    "podcast_mcp/export/held_audio.py",
     "podcast_mcp/engines/render_clock.py",
     "podcast_mcp/engines/source_proxy_audio.py",
     "podcast_mcp/engines/track_evidence.py",

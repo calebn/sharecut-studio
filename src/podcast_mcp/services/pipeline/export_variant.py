@@ -40,11 +40,11 @@ from podcast_mcp.export.audio import (
     render_audio_formats,
     resolve_export_formats,
 )
+from podcast_mcp.export.held_audio import records_premix_audio
 from podcast_mcp.models import EpisodeProject, TimelineComment
 from podcast_mcp.services.pipeline.service_results import VariantJobResult
 from podcast_mcp.util.atomic_json import write_json_atomic
 from podcast_mcp.util.coded_error import CodedValueError
-from podcast_mcp.util.export_marker import with_export_marker
 from podcast_mcp.util.hashing import sha256_file
 from podcast_mcp.util.owned_stage import OwnedStage, owned_stage_supported
 from podcast_mcp.util.process import SubprocessError
@@ -822,7 +822,7 @@ def _result(bundle: AdmittedBundle, edit_head_id: str | None) -> VariantExportRe
     )
 
 
-@with_export_marker
+@records_premix_audio
 def export_variant_bundle(
     project: EpisodeProject,
     defaults: EffectiveConfig,

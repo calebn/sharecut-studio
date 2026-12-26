@@ -18,6 +18,7 @@ from podcast_mcp.export.audio import (
     resolve_export_formats,
 )
 from podcast_mcp.export.chapters import render_chapters_json
+from podcast_mcp.export.held_audio import heard_from_mix, record_held_audio
 from podcast_mcp.export.names import sanitize_export_stem
 from podcast_mcp.export.render_record import (
     audio_export_input_digest,
@@ -88,6 +89,7 @@ def _record_export_render(
             applied_settings=record_settings,
             mastered_sha256=cached_file_sha256(source_wav),
         )
+    record_held_audio(project, audio_dests, heard_from_mix(project, defaults, source_wav))
 
 
 def _sidecar_contents(

@@ -43,7 +43,7 @@ describe("ExportedFiles", () => {
     const row = screen.getByRole("listitem");
     expect(within(row).queryByRole("link")).toBeNull();
     expect(within(row).getByRole("button")).toHaveAccessibleDescription(
-      "Export again to download the out-of-date file.",
+      "Export again to download this file.",
     );
   });
 

@@ -9206,6 +9206,10 @@
             "title": "Current",
             "type": "boolean"
           },
+          "downloadable": {
+            "title": "Downloadable",
+            "type": "boolean"
+          },
           "format": {
             "anyOf": [
               {
@@ -9250,7 +9254,8 @@
           "kind",
           "label",
           "bytes",
-          "current"
+          "current",
+          "downloadable"
         ],
         "title": "GuestExportedFileRowResponse",
         "type": "object"

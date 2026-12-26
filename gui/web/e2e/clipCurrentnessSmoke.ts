@@ -6,6 +6,7 @@ import { AUTO_MIX_PREF_KEY } from "../src/hooks/autoMixPref";
 import {
   CLIP_EXPORTS,
   createClipCurrentnessProject,
+  RECORDED_EXPORT,
 } from "./clipCurrentnessProject";
 import { e2eBaseURL } from "./env";
 import { withShareableProject } from "./shareableProject";
@@ -20,7 +21,12 @@ import { withTwoBrowserPages } from "./twoBrowserPages";
 const test = base.extend({ trace: "off", screenshot: "off", video: "off" });
 const hash = (bytes: Buffer) =>
   createHash("sha256").update(bytes).digest("hex");
-type Inventory = Array<{ id: string; current: boolean; kind: string }>;
+type Inventory = Array<{
+  id: string;
+  current: boolean;
+  downloadable: boolean;
+  kind: string;
+}>;
 
 function fileRow(page: Page, name: string) {
   return page.locator(".dv-file-row").filter({
@@ -44,10 +50,22 @@ async function downloadHash(page: Page, name: string) {
   return hash(fs.readFileSync(localPath));
 }
 
+async function expectNoRecordRefused(page: Page, token: string) {
+  const row = fileRow(page, "old_c1.wav");
+  await expect(row.getByRole("link")).toHaveCount(0);
+  await expect(
+    row.getByRole("button", { name: /^Download old_c1\.wav,/ }),
+  ).toHaveAccessibleDescription("Export again to download this file.");
+  const refused = await page.request.get(
+    `/api/review/${token}/daw/export/files/clips/old_c1.wav`,
+  );
+  expect(refused.status()).toBe(409);
+}
+
 export function registerClipCurrentnessSmoke() {
   test.describe("saved clip export currentness", () => {
     test.describe.configure({ retries: 0 });
-    test("Deliver refresh keeps orphan downloads and updates the host badge", async ({
+    test("Deliver refresh keeps a recorded orphan download and offers no unrecorded one", async ({
       browser,
     }, testInfo) => {
       test.setTimeout(120_000);
@@ -110,7 +128,12 @@ export function registerClipCurrentnessSmoke() {
                       throw new Error("Inventory response missing files");
                     reads.push(
                       body.files
-                        .map(({ id, current, kind }) => ({ id, current, kind }))
+                        .map(({ id, current, downloadable, kind }) => ({
+                          id,
+                          current,
+                          downloadable,
+                          kind,
+                        }))
                         .sort((a, b) => a.id.localeCompare(b.id)),
                     );
                   } catch {
@@ -133,8 +156,18 @@ export function registerClipCurrentnessSmoke() {
                 await goToStage(guest, "deliver");
                 phase = "initial real inventory, labels and host badge";
                 const initial: Inventory = [
-                  { id: "clips/current_c1.wav", current: true, kind: "audio" },
-                  { id: "clips/old_c1.wav", current: false, kind: "audio" },
+                  {
+                    id: "clips/current_c1.wav",
+                    current: true,
+                    downloadable: true,
+                    kind: "audio",
+                  },
+                  {
+                    id: "clips/old_c1.wav",
+                    current: false,
+                    downloadable: false,
+                    kind: "audio",
+                  },
                 ];
                 await expect.poll(() => reads.at(-1)).toEqual(initial);
                 await expect(guest.locator(".dv-file-row")).toHaveCount(2);
@@ -153,12 +186,10 @@ export function registerClipCurrentnessSmoke() {
                 await expect(
                   stageTab(host, "deliver").locator(".sys-stage-badge"),
                 ).toHaveText("Done");
-                phase = "both initial browser download hashes";
-                const before: Record<string, string> = {};
-                for (const file of CLIP_EXPORTS) {
-                  before[file.name] = await downloadHash(guest, file.name);
-                  expect(before[file.name]).toBe(expectedHashes[file.name]);
-                }
+                phase = "initial browser download hash and refused file";
+                const before = await downloadHash(guest, RECORDED_EXPORT.name);
+                expect(before).toBe(expectedHashes[RECORDED_EXPORT.name]);
+                await expectNoRecordRefused(guest, token);
                 phase = "host Clips Remove and resulting real server refresh";
                 const beforeRemoval = reads.length;
                 await openDeliverOutput(host, "Clips");
@@ -202,12 +233,10 @@ export function registerClipCurrentnessSmoke() {
                 await expect(
                   stageTab(host, "deliver").locator(".sys-stage-badge"),
                 ).toHaveText("Needs you");
-                phase = "both refreshed browser download hashes";
-                const after: Record<string, string> = {};
-                for (const file of CLIP_EXPORTS) {
-                  after[file.name] = await downloadHash(guest, file.name);
-                  expect(after[file.name]).toBe(expectedHashes[file.name]);
-                }
+                phase = "refreshed browser download hash and refused file";
+                const after = await downloadHash(guest, RECORDED_EXPORT.name);
+                expect(after).toBe(expectedHashes[RECORDED_EXPORT.name]);
+                await expectNoRecordRefused(guest, token);
                 expect(unreadable).toBe(false);
                 receipt.outcome = "HEAD_PASS";
                 receipt.downloadSha256Before = before;

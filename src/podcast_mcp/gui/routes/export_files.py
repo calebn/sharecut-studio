@@ -23,6 +23,7 @@ from podcast_mcp.gui.routes.deps import (
     require_loopback_peer,
 )
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.collaboration import ShareService
 from podcast_mcp.services.document import (
     CLIPS_DIRNAME,
     ArchivePlan,
@@ -52,10 +53,18 @@ def _open_listed(ws: ProjectWorkspace, file_id: str, *, host_files: bool) -> Ser
         raise coded_http_error(404, EXPORT_FILE_GONE, code="export_file_gone") from exc
 
 
-def _require_current_audio(ws: ProjectWorkspace, file_id: str) -> None:
-    rows = ExportFilesService(ws, proven_audio=True).list()
-    if not any(row.id == file_id and row.current for row in rows):
+def _require_shared_audio(
+    ws: ProjectWorkspace, guest_row: Mapping[str, Any], found: ServedFile
+) -> None:
+    listed = [entry for entry in ExportFilesService(ws).listed() if entry[1].id == found.id]
+    if not ShareService(ws).shared_export_files(guest_row, listed):
         raise coded_http_error(409, EXPORT_OUT_OF_DATE, code="export_out_of_date")
+
+
+def _archivable(
+    ws: ProjectWorkspace, guest_row: Mapping[str, Any] | None, listed: ListedFiles
+) -> ListedFiles:
+    return listed if guest_row is None else ShareService(ws).shared_export_files(guest_row, listed)
 
 
 def _plan(ws: ProjectWorkspace, listed: ListedFiles) -> ArchivePlan | None:
@@ -74,7 +83,11 @@ def export_folder_label(ws: ProjectWorkspace) -> str | None:
 
 
 def list_exported_files(
-    ws: ProjectWorkspace, *, ticketed: bool = False, host_files: bool = False
+    ws: ProjectWorkspace,
+    *,
+    ticketed: bool = False,
+    host_files: bool = False,
+    guest_row: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """``{files: [...], archive: {name, count, bytes, ticket?} | None, last_exported_at}``; names only, never a host path.
 
@@ -83,14 +96,18 @@ def list_exported_files(
     DAW packages. ``last_exported_at`` is the ISO-8601 UTC timestamp of the newest canonical
     episode audio file, or ``None`` when no canonical episode audio file exists.
     """
-    listed = ExportFilesService(ws, host_files=host_files, proven_audio=not host_files).listed()
+    listed = ExportFilesService(ws, host_files=host_files).listed()
+    servable = _archivable(ws, guest_row, listed)
+    shared_ids = {entry.id for entry, _ in servable}
     files = []
     for entry, served in listed:
         row = asdict(entry)
+        if guest_row is not None:
+            row["downloadable"] = entry.id in shared_ids
         if ticketed:
             row["ticket"] = export_ticket.mint(ws.path, entry.id, served.version)
         files.append(row)
-    plan = _plan(ws, listed)
+    plan = _plan(ws, servable)
     archive = None
     if plan is not None:
         archive = {"name": plan.name, "count": len(plan.members), "bytes": plan.bytes}
@@ -122,6 +139,7 @@ def download_exported_file(
     ticket_version: str | None = None,
     host_files: bool = False,
     acquire_slot: Callable[[], Callable[[], None] | None] | None = None,
+    guest_row: Mapping[str, Any] | None = None,
 ) -> Response:
     """Stream the listed file *file_id* as an attachment, with Range and ETag.
 
@@ -134,8 +152,8 @@ def download_exported_file(
         if request.app.state.jobs.export_running(ws):
             raise coded_http_error(409, EXPORT_RUNNING, code="export_running")
         found = _open_listed(ws, file_id, host_files=host_files)
-        if not host_files and found.kind == "audio":
-            _require_current_audio(ws, file_id)
+        if guest_row is not None:
+            _require_shared_audio(ws, guest_row, found)
         if ticket_version is not None:
             export_ticket.require_unchanged(ticket_version, found.version)
         slot = (
@@ -254,7 +272,7 @@ def download_export_archive(
     *,
     ticket_version: str | None = None,
     acquire_slot: Callable[[], Callable[[], None] | None] | None = None,
-    guest: bool = False,
+    guest_row: Mapping[str, Any] | None = None,
 ) -> Response:
     """Stream every current file of the listing as one stored zip, with its exact length.
 
@@ -267,7 +285,7 @@ def download_export_archive(
     with operation(project_ref(ws.project)) as workspace:
         if request.app.state.jobs.export_running(ws):
             raise coded_http_error(409, EXPORT_RUNNING, code="export_running")
-        plan = _plan(ws, ExportFilesService(ws, proven_audio=guest).listed())
+        plan = _plan(ws, _archivable(ws, guest_row, ExportFilesService(ws).listed()))
         if plan is None:
             raise coded_http_error(404, EXPORT_FILE_GONE, code="export_file_gone")
         if ticket_version is not None:

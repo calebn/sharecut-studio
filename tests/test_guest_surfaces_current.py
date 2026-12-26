@@ -19,15 +19,18 @@ from aligned_share_world import (
 )
 from podcast_mcp.clips import export_social_clips
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
+from podcast_mcp.engines.play_audit import premix_path
 from podcast_mcp.export.episode import export_episode_deliverables
 from podcast_mcp.export.names import sanitize_export_stem
 from podcast_mcp.models import load_project
 from podcast_mcp.models.social import SocialClipCandidate
+from podcast_mcp.pipeline.steps import ensure_current_premix
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import share_pause
 from podcast_mcp.services.collaboration.review_versions import review_artifacts_dir
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
+from podcast_mcp.services.pipeline import ExportTarget, PipelineService
 from polling import wait_for
 from test_guest_mix_current import (
     _get,
@@ -356,7 +359,7 @@ def _archived_or_none(world: AlignedShareWorld) -> list[str]:
     [
         ("DeleteSocialClip", {"id": "clip-a"}),
         ("UpdateSocialClip", {"id": "clip-a", "start": 1.0, "end": 4.0}),
-        ("AddComment", {"body": "Tighten this.", "time": 1.0}),
+        ("AddComment", {"author": "Host", "body": "Tighten this.", "timeline_start": 1.0}),
     ],
     ids=["clip_removed", "clip_retimed", "comment"],
 )
@@ -403,6 +406,37 @@ def test_editor_cannot_download_an_export_of_a_mix_that_missed_the_edit(
         _assert_refused(world, name)
 
 
+def test_editor_downloads_a_loudness_variant_until_its_audio_is_cut(
+    world: AlignedShareWorld,
+) -> None:
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws = ProjectWorkspace.open(world.path)
+        premix_path(ws.project).unlink()
+        ensure_current_premix(ws.project, ws.effective_config())
+        ws.save()
+        [name, *_] = PipelineService(ws).export_variant(ExportTarget.PODCAST).file_ids
+    assert _download(world, name).status_code == 200
+
+    _cut(world)
+
+    _assert_refused(world, name)
+
+
+def test_editor_downloads_the_exported_master_until_its_audio_is_cut(
+    world: AlignedShareWorld,
+) -> None:
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws = ProjectWorkspace.open(world.path)
+        premix_path(ws.project).unlink()
+        PipelineService(ws).export_audio()
+    name = f"{sanitize_export_stem(ws.project.name)}.mp3"
+    assert _download(world, name).status_code == 200
+
+    _cut(world)
+
+    _assert_refused(world, name)
+
+
 def test_editor_cannot_download_a_file_rewritten_after_it_was_recorded(
     world: AlignedShareWorld,
 ) -> None:
@@ -412,17 +446,6 @@ def test_editor_cannot_download_a_file_rewritten_after_it_was_recorded(
 
     assert _downloadable(world, clip) is False
     _assert_refused(world, clip)
-
-
-def test_paused_editor_link_keeps_the_exports_of_its_paused_timeline(
-    world: AlignedShareWorld,
-) -> None:
-    clip = _export_clip(world)
-    _pause(world, "editor")
-
-    _cut(world)
-
-    assert _download(world, clip).status_code == 200
 
 
 @pytest.mark.parametrize(

@@ -48,6 +48,7 @@ from podcast_mcp.services.collaboration.guest_audio import (
     keeps_pinned_mix,
     require_current_live_audio,
     require_current_range_mix,
+    shared_export_files,
     shared_review_audio_path,
 )
 from podcast_mcp.services.collaboration.guest_images import (
@@ -103,7 +104,7 @@ from podcast_mcp.services.collaboration.share_registry import (
     share_is_usable,
     utc_now,
 )
-from podcast_mcp.services.document import GuestPost, WaveformSnapWindow
+from podcast_mcp.services.document import GuestPost, ListedFiles, WaveformSnapWindow
 from podcast_mcp.services.document_sync import (
     TrustedCommandContext,
     ViewProjection,
@@ -377,6 +378,9 @@ class RestoredRoom(TypedDict):
 class ShareService:
     def __init__(self, ws: ProjectWorkspace) -> None:
         self.ws = ws
+
+    def shared_export_files(self, row: Mapping[str, Any], listed: ListedFiles) -> ListedFiles:
+        return shared_export_files(row, self.ws, listed)
 
     def create(
         self,

@@ -1356,6 +1356,7 @@ export interface GuestExportedFileRowResponse {
   label: string;
   bytes: number;
   current: boolean;
+  downloadable: boolean;
   format?: string | null;
 }
 

@@ -11,6 +11,7 @@ export type ExportedFile = {
   bytes: number;
   /** Producer freshness judgment; false does not identify what changed. */
   current: boolean;
+  downloadable?: boolean;
   /** Exact transcript format when supplied by the server. */
   format?: ExportedTranscriptFormat | null;
   /** Download address; absent in the desktop app, which reveals instead. */
@@ -29,7 +30,7 @@ export function archiveLabel({ count, bytes }: ExportArchive): string {
 }
 
 export const RUNNING_REASON = "Exporting now. Download when it finishes.";
-export const STALE_REASON = "Export again to download the out-of-date file.";
+export const STALE_REASON = "Export again to download this file.";
 
 const KIND_TITLES: Record<ExportedFileKind, string> = {
   audio: "Audio",
