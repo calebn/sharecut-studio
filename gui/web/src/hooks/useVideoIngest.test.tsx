@@ -320,7 +320,7 @@ describe("useVideoIngest", () => {
     vi.mocked(runCameraImport).mockResolvedValue(
       cameraImportResult({
         name: "Wide",
-        sound: { synced: [], not_heard: ["Wide"], missing: [] },
+        sound: { synced: [], not_heard: ["Wide"], missing: [], changed: [] },
       }),
     );
     await act(() => result.current.importCamera());
@@ -480,7 +480,7 @@ describe("useVideoIngest", () => {
     hostHas(ann(true));
     await act(() => result.current.reload());
     await act(async () => {
-      job.resolve({ synced: ["Ann"], not_heard: [], missing: [] });
+      job.resolve({ synced: ["Ann"], not_heard: [], missing: [], changed: [] });
       await syncing;
     });
     expect(result.current.result).toEqual(["Ann is in sync."]);
@@ -523,6 +523,7 @@ describe("useVideoIngest", () => {
       synced: [],
       not_heard: [],
       missing: [],
+      changed: [],
     });
     vi.mocked(syncVideoCameras).mockResolvedValue(videoCameraSyncResult());
     const { result } = renderHook(() =>

@@ -19,11 +19,12 @@ from podcast_mcp.engines.ffmpeg.probe import AudioTrack
 from podcast_mcp.engines.video_sound_sync import sync_from_sound
 from podcast_mcp.engines.video_sync import CameraSyncMeasurement, FloatArray
 from podcast_mcp.models import EpisodeProject, SourceRecording
-from podcast_mcp.models.video import MAX_SYNC_STEPS, camera_name
+from podcast_mcp.models.video import MAX_SYNC_STEPS, CameraSync, camera_name
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media._video_export_paths import camera_source_path
 from podcast_mcp.services.media.camera_sync import (
     HeardFile,
+    SavedSyncs,
     camera_file_name,
     dialogue_track,
     followed_recording,
@@ -79,6 +80,8 @@ class CameraSoundSyncResult:
     not_heard: tuple[str, ...]
     #: The file, or the recording it follows, is not on this computer.
     missing: tuple[str, ...]
+    #: Someone changed them while they were listened to, so they stay as they are now.
+    changed: tuple[str, ...] = ()
 
     def to_dict(self) -> Mapping[str, Any]:
         return {name: list(labels) for name, labels in asdict(self).items()}
@@ -92,6 +95,8 @@ class _File:
     source: SourceRecording
     #: The recording of the track that the camera follows, if it has one.
     lead: SourceRecording | None
+    #: Its sync to that recording as the listening begins.
+    row: CameraSync | None
 
 
 def _files(
@@ -118,7 +123,8 @@ def _files(
                 name = camera_name(camera, project.timeline.cameras)
                 if len(camera.media) > 1:
                     name = f"{camera_file_name(camera, media)} of {name}"
-                files.append(_File(camera.id, name, media.id, source, lead))
+                row = media.sync_for(lead.id) if lead else None
+                files.append(_File(camera.id, name, media.id, source, lead, row))
     return files
 
 
@@ -249,16 +255,17 @@ def sync_cameras_from_sound(
                 missing.add(file.media_id)
                 continue
             if measured is not None:
-                found.append(HeardFile(file.camera_id, file.source, measured))
+                found.append(HeardFile(file.camera_id, file.source, measured, file.row))
         raise_if_cancel_requested(cancel_check, _CANCELLED)
-        saved = save_sound_syncs(ws, found, keep_synced=not remeasure) if found else set()
+        kept = save_sound_syncs(ws, found) if found else SavedSyncs(frozenset(), frozenset())
     heard = {heard.measured.media_id for heard in found}
     return CameraSoundSyncResult(
-        synced=tuple(file.name for file in files if file.media_id in saved),
+        synced=tuple(file.name for file in files if file.media_id in kept.saved),
         not_heard=tuple(
             file.name
             for file in files
             if file.media_id not in heard and file.media_id not in missing
         ),
         missing=tuple(file.name for file in files if file.media_id in missing),
+        changed=tuple(file.name for file in files if file.media_id in kept.changed),
     )

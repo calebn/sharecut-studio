@@ -224,6 +224,7 @@ def test_the_app_runs_it_as_a_job(
         "synced": ["Ann"],
         "not_heard": [],
         "missing": [],
+        "changed": [],
         "sync_failed": False,
     }
     assert client.post(run, json={"cameras": []}).status_code == 422

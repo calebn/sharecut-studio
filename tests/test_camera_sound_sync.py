@@ -29,7 +29,7 @@ from podcast_mcp.services.media import (
     sync_cameras_from_sound,
 )
 from podcast_mcp.services.media._video_shown_camera import sync_refusal, unsynced_cameras
-from podcast_mcp.services.media.camera_sync import SyncEvidence, sync_camera_to_track
+from podcast_mcp.services.media.camera_sync import SyncEvidence, place_camera, sync_camera_to_track
 from podcast_mcp.services.media.video_ingest import import_video_camera
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.pcm_stream import PcmDecodeError
@@ -147,7 +147,7 @@ def test_a_camera_lines_up_by_its_own_sound(
     path = _camera(tmp_path / name, sound, picture_late=picture_late, clock=clock)
     camera = _import(ws, path, "Wide")
     result = sync_cameras_from_sound(ws.path)
-    assert result.to_dict() == {"synced": ["Wide"], "not_heard": [], "missing": []}
+    assert result.to_dict() == {"synced": ["Wide"], "not_heard": [], "missing": [], "changed": []}
     # The sound of 80 s into the recording is 30 s into the camera's sound, wherever its picture
     # starts. FFmpeg 6 fails here on MKV: it plays the 1024 samples that an AAC encoder adds.
     assert _file_second_at(ws, camera, 80.0) == pytest.approx(30.0, abs=0.005)
@@ -310,6 +310,32 @@ def test_a_camera_removed_meanwhile_is_not_called_synced(
     assert ProjectWorkspace.open(ws.path).project.timeline.cameras == []
 
 
+@pytest.mark.parametrize("remeasure", [True, False])
+def test_an_offset_typed_while_listening_stays(
+    ws: ProjectWorkspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, remeasure: bool
+) -> None:
+    camera = _import(ws, _camera(tmp_path / "a.mov", heard(lead_part(10.0, 60.0))), "Wide")
+    _import(ws, _camera(tmp_path / "b.mov", heard(lead_part(20.0, 70.0))), "Guest")
+    if remeasure:
+        sync_cameras_from_sound(ws.path)
+    measure = camera_sound_sync._measure
+    typed = iter([10.25])
+
+    def then_type(*args: Any) -> Any:
+        found = measure(*args)
+        for offset in typed:
+            place_camera(ProjectWorkspace.open(ws.path), camera_id=camera, offset_sec=offset)
+        return found
+
+    monkeypatch.setattr(camera_sound_sync, "_measure", then_type)
+    result = sync_cameras_from_sound(ws.path, remeasure=remeasure)
+    assert (result.synced, result.changed) == (("Guest",), ("Wide",))
+    assert result.not_heard == result.missing == ()
+    wide = ProjectWorkspace.open(ws.path).project.timeline.cameras[0].media[0].sync[0]
+    assert (wide.offset_sec, wide.method) == (-10.25, "manual")
+    assert sync_cameras_from_sound(ws.path, remeasure=True).synced == ("Wide", "Guest")
+
+
 def test_a_cancel_saves_nothing_and_an_unknown_camera_is_refused(
     ws: ProjectWorkspace, tmp_path: Path
 ) -> None:
@@ -339,7 +365,7 @@ def test_the_app_starts_it_as_a_job_and_a_busy_slot_refuses(
     assert job is not None
     done = jobs.wait(job, timeout=60).snapshot()
     assert done["status"] == "ok"
-    assert done["result"] == {"synced": ["A"], "not_heard": [], "missing": []}
+    assert done["result"] == {"synced": ["A"], "not_heard": [], "missing": [], "changed": []}
     assert busy.status_code == 409 and "still running" in busy.json()["detail"]
     row = client.get("/api/video/cameras").json()["cameras"][0]["media"][0]["sync"][0]
     assert (row["synced"], row["method"], row["lip_offset_ms"]) == (True, "audio", 20)

@@ -10,6 +10,7 @@ const nothing: CamerasImportResult = {
   synced: [],
   not_heard: [],
   missing: [],
+  changed: [],
   sync_failed: false,
 };
 
@@ -25,7 +26,7 @@ describe("cameraImportLines", () => {
   });
 
   it("says nothing of the sound of a camera that was undone while it was listened to", () => {
-    const sound = { synced: [], not_heard: [], missing: [] };
+    const sound = { synced: [], not_heard: [], missing: [], changed: [] };
     expect(cameraImportLines(cameraImportResult({ sound }))).toEqual([
       "Imported 1 file for Host camera.",
     ]);
@@ -82,6 +83,15 @@ describe("camerasImportLine", () => {
   it("says what to do about a file that can't be opened", () => {
     expect(camerasImportLine({ ...nothing, missing: ["Ann"] })).toBe(
       "ShareCut can't open Ann, or the recording it follows. Find the file again, then press Sync.",
+    );
+  });
+
+  it("says which cameras were changed meanwhile, and how to use their sound", () => {
+    expect(camerasImportLine({ ...nothing, changed: ["Ann"] })).toBe(
+      "Ann was changed while ShareCut listened, so it stays as it is now. To use its sound instead, press its Sync button.",
+    );
+    expect(camerasImportLine({ ...nothing, changed: ["Ann", "Bob"] })).toBe(
+      "Ann and Bob were changed while ShareCut listened, so they stay as they are now. To use their sound instead, press each one's own Sync button.",
     );
   });
 });

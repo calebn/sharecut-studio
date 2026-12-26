@@ -336,7 +336,12 @@ def test_it_is_lined_up_in_the_same_job_and_an_undo_step_of_its_own(
     client, _ = _make_client(served_project=ws.path)
     camera = {"source_paths": [str(ann)], "follows_track_id": "host", "label": "Ann"}
     done = _import(client, camera, storage_mode="reference")
-    assert done["result"]["sound"] == {"synced": ["Ann"], "not_heard": [], "missing": []}
+    assert done["result"]["sound"] == {
+        "synced": ["Ann"],
+        "not_heard": [],
+        "missing": [],
+        "changed": [],
+    }
     assert str(tmp_path) not in str(done["result"])
 
     def synced() -> list[bool]:

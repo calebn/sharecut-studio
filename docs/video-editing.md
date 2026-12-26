@@ -430,6 +430,8 @@ that has sound takes as long as the first. An offset typed in the form is for on
 import it was typed for, or the next **Sync** of one camera or file
 (`POST /api/video/cameras/sync`, which refuses it without a camera). It is used once and wins over
 the sound. **Sync all cameras** always listens, and leaves a file that has an offset where it is.
+An offset that someone sets while the files are listened to stays, for one camera as for all: the
+result lists that file under `changed`, and a line says so.
 The search is a `video_sync` job in the slot of the video exports, with progress and **Cancel**,
 and the panel's other camera actions wait for it.
 
@@ -733,7 +735,13 @@ in any hole.
 
 Built in VID-09 slice 3: after every cut, insert and replace the director re-cuts
 the seam plus and minus the re-cut window (`recut_window_sec`, 12 s by default) in
-the same undo step, through `edits/program_direct.py`. A camera file that comes in, or that
+the same undo step, through `edits/program_direct.py`. A pipeline step that cuts (tighten, focus)
+ends the same way, so it leaves the shots that the same cuts by hand do. The cuts that count are
+kept on the project copy they were made on (`edits/timeline_moves.py`), so one that was tried and
+held back moves no shot. A show without cameras skips all of it. In a two hour show with 1,000
+shots it takes about 0.02 s for one cut, and at most about a second for hundreds. A pin, title, B-roll or
+comment that someone adds while such a step runs moves with the step's cuts
+([pipeline.md § Edits during a run](pipeline.md#edits-during-a-run)). A camera file that comes in, or that
 gets another place against the sound, re-cuts where it is or was (`redirect_after_media`).
 Someone who talks without a camera of their own, or while it has no picture, is shown by the
 wide. The director never
@@ -1560,7 +1568,10 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   the same master an audio export encodes. `refresh_master` mixes and masters it again
   first when the edit changed. It repeats that when an edit is saved meanwhile, and
   stops with `project_changed` after three tries, so sound and picture are always the
-  same edit. Readiness blocks when no track is audible. The render holds its own link
+  same edit. A saved social clip that such an edit moved or shortened is exported where it is
+  now, also after a wait for files from a bucket. A typed range is only seconds, so when other
+  sound plays there now the export stops with `project_changed` (`_video_clip_range.py`).
+  Readiness blocks when no track is audible. The render holds its own link
   to that master (`.master-*.wav` in the chunk cache folder, a copy where links aren't
   supported) until it ends, so a remix during the render can't change its sound.
   Hand-offs point at `mastered.wav` itself. `master_audio_path` names another file and

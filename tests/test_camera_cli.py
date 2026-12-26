@@ -44,7 +44,7 @@ def test_a_camera_comes_in_lined_up_and_goes_again(ws: ProjectWorkspace, tmp_pat
 
     done = _in(ws, ann, "--label", "Ann")
     camera, media = done["camera_id"], done["media"][0]["media_id"]
-    assert done["sound"] == {"synced": ["Ann"], "not_heard": [], "missing": []}
+    assert done["sound"] == {"synced": ["Ann"], "not_heard": [], "missing": [], "changed": []}
 
     (row,) = _tool(ws)["cameras"]
     assert json.loads(_cli(ws, "list", "--json"))["cameras"] == [row]

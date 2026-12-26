@@ -100,6 +100,8 @@ export type CameraSoundSyncResult = {
   readonly synced: readonly string[];
   readonly not_heard: readonly string[];
   readonly missing: readonly string[];
+  /** Someone changed these while they were listened to, so they stayed as they are. */
+  readonly changed: readonly string[];
 };
 
 const DISCOVER_FOLDER_PATH = "/api/video/cameras/discover-folder";
@@ -430,7 +432,8 @@ export function parseCameraSoundSync(body: unknown): CameraSoundSyncResult {
     !isRecord(body) ||
     !isStringArray(body.synced) ||
     !isStringArray(body.not_heard) ||
-    !isStringArray(body.missing)
+    !isStringArray(body.missing) ||
+    !isStringArray(body.changed)
   ) {
     throw new Error("The camera sync response was unreadable.");
   }
@@ -438,6 +441,7 @@ export function parseCameraSoundSync(body: unknown): CameraSoundSyncResult {
     synced: body.synced,
     not_heard: body.not_heard,
     missing: body.missing,
+    changed: body.changed,
   };
 }
 

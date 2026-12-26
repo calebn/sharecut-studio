@@ -368,6 +368,17 @@ class HeardFile:
     #: The recording that was heard. An id can be that of another file by now.
     source: SourceRecording
     measured: CameraSyncMeasurement
+    #: The file's sync to that recording when the listening began.
+    before: CameraSync | None
+
+
+@dataclass(frozen=True)
+class SavedSyncs:
+    """The ids of the files that :func:`save_sound_syncs` saved, and of those it left alone."""
+
+    saved: frozenset[str]
+    #: Someone changed their sync, or whom their camera follows, while they were listened to.
+    changed: frozenset[str]
 
 
 def _same_file(now: SourceRecording | None, heard: SourceRecording) -> bool:
@@ -378,17 +389,16 @@ def _same_file(now: SourceRecording | None, heard: SourceRecording) -> bool:
     return now.path == heard.path
 
 
-def save_sound_syncs(
-    ws: ProjectWorkspace, found: Sequence[HeardFile], *, keep_synced: bool
-) -> set[str]:
-    """Save what the sounds said in one undo step. Answers the ids of the files it saved.
+def save_sound_syncs(ws: ProjectWorkspace, found: Sequence[HeardFile]) -> SavedSyncs:
+    """Save what the sounds said in one undo step.
 
-    The project can have changed while the sounds were compared: a file that is gone, or that now
-    follows another recording, is left out, and with *keep_synced* one that got a sync meanwhile.
+    The project can have changed while the sounds were compared: a file that is gone is left out,
+    and so is one that someone lined up meanwhile, or that now follows another recording.
     """
 
-    def apply(project: EpisodeProject) -> set[str]:
-        saved = set()
+    def apply(project: EpisodeProject) -> SavedSyncs:
+        saved: set[str] = set()
+        changed: set[str] = set()
         before = camera_media_spans(project, {heard.measured.media_id for heard in found})
         for heard in found:
             measured = heard.measured
@@ -404,14 +414,17 @@ def save_sound_syncs(
                 continue
             lead = followed_recording(project, camera)
             if lead is None or lead.id != measured.lead_source_id:
+                changed.add(media.id)
                 continue
-            if keep_synced and not media.unsynced_for(lead.id):
+            row = media.sync_for(lead.id)
+            if row is not None and row.usable and row != heard.before:
+                changed.add(media.id)
                 continue
             _put_row(project, SyncEvidence(sound=measured), camera.id, media.id)
             saved.add(media.id)
         if saved:
             redirect_after_media(project, saved, before)
-        return saved
+        return SavedSyncs(frozenset(saved), frozenset(changed))
 
     return submit_camera_mutation(
         ws, "sync cameras", "synced cameras", apply, operation="sync_cameras_from_sound"
