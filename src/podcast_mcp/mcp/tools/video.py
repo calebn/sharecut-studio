@@ -13,6 +13,7 @@ from podcast_mcp.services.media import (
     SocialClipRenderOptions,
     VideoExportRequest,
     VideoRenderOptions,
+    camera_of_shot,
     find_auto_framing,
     list_project_overlays,
     render_video_export,
@@ -186,6 +187,9 @@ def video_picture_tool(
         return to_json(_auto_frame(project_path, shot_id, camera_id, aspect or "9:16"))
     if action not in _PICTURE_COMMANDS:
         raise CodedValueError(f"unknown action {action}", code="invalid_arguments")
+    if action == "frame_shot" and shot_id is not None and camera_id is None:
+        # Held for the host, the crop still knows which picture it was made for.
+        camera_id = camera_of_shot(ProjectWorkspace.open(project_path, adopt=False), shot_id)
     given = {
         "shot_id": shot_id,
         "camera_id": camera_id,
@@ -303,12 +307,14 @@ def register(mcp: MCPServer) -> None:
             "0 to 1 across and down, default 0.5) and zoom (1 or more, default 1). action "
             "frame_shot: shot_id and framing, or clear with the aspect whose crop to remove; a "
             "shot keeps one crop per aspect, and a crop pins the shot so the director keeps it. "
+            "The crop is for camera_id, or for the camera the shot shows now, and is refused once "
+            "the shot shows another. "
             "Clearing leaves the pin. action frame_camera: camera_id and framing, or clear as "
             "above; its shots with no crop of their own use the one for their aspect. action auto_frame: shot_id or "
             "camera_id, and aspect (9:16 unless given); it looks for faces and saves the crop as "
             "frame_shot or frame_camera would, and found says what it saw (a change held for the host gives the crop in "
             "its summary instead). With no clear face "
-            "nothing changes. action captions: look, an object "
+            "nothing changes, and a crop that someone changed meanwhile stays (crop_changed). action captions: look, an object "
             "with any of enabled, style_id (default, bold in capitals, or clean on a see-through box) "
             "and max_lines; the rest stay. action colors: look, an object with any of text (name "
             "titles and captions), box (behind them) and highlight (the word being said, where "
@@ -319,7 +325,7 @@ def register(mcp: MCPServer) -> None:
             "29.97); 4:5 exports use the rate of 9:16; the aspects left out keep theirs, or clear "
             "true for the presets' own rates again. Host-only; an "
             "agent's change waits for the host; each change is one undo step. Codes: "
-            "project_has_no_video, shot_not_found, camera_not_found, model_needed (auto_frame "
+            "project_has_no_video, shot_not_found, camera_not_found, crop_changed, model_needed (auto_frame "
             "needs the face finder), video_metadata_missing (the camera has no video), "
             "invalid_arguments (auto_frame with neither or both ids), invalid_payload (a "
             "missing, extra or out-of-range field)."

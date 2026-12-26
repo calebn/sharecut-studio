@@ -380,6 +380,7 @@ if TYPE_CHECKING:
         apply_font,
         apply_outputs,
         auto_reframe_camera,
+        camera_of_shot,
         find_auto_framing,
     )
     from podcast_mcp.services.media.video_render import (
@@ -579,6 +580,7 @@ __all__ = [
     "cached_guest_put_cors",
     "camera_file_name",
     "camera_file_state",
+    "camera_of_shot",
     "camera_places",
     "camera_syncs",
     "camera_timelines",

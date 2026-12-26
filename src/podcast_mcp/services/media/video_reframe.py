@@ -55,6 +55,8 @@ from podcast_mcp.models.video import (
     VideoFont,
 )
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media._newer_crop import keep_newer_crop
+from podcast_mcp.services.media._video_export_paths import resolve_frame_box
 from podcast_mcp.services.media._video_reframe_sample import (
     FaceDetector,
     FrameSampler,
@@ -80,6 +82,7 @@ __all__ = [
     "apply_font",
     "apply_outputs",
     "auto_reframe_camera",
+    "camera_of_shot",
     "find_auto_framing",
     "render_project_captions",
 ]
@@ -171,11 +174,21 @@ def _camera_dimensions(project: EpisodeProject, camera: Camera) -> tuple[int, in
 
 
 def apply_camera_framing(
-    project: EpisodeProject, camera_id: str, box: FrameBox | None, clear: Aspect | None
+    project: EpisodeProject,
+    camera_id: str,
+    box: FrameBox | None,
+    clear: Aspect | None,
+    *,
+    instead_of: FrameBox | None = None,
 ) -> bool:
-    """Set one aspect's crop for the camera's shots that have none of their own, or remove it."""
+    """Set one aspect's crop for the camera's shots that have none of their own, or remove it.
+
+    One worked out over *instead_of* is refused once the camera shows another crop.
+    """
     _require_video(project)
     camera = _find_camera(project, camera_id)
+    if instead_of is not None:
+        keep_newer_crop(camera.crop_for(instead_of.aspect), instead_of)
     framing = {k: v for k, v in (camera.framing or {}).items() if k != clear}
     if box is not None:
         framing[box.aspect] = box
@@ -364,28 +377,38 @@ def find_auto_framing(
     camera_id: str | None = None,
     shot_id: str | None = None,
 ) -> AutoFraming:
-    """Look for faces in one shot, or in all a camera shows, and say how to save the crop."""
+    """Look for faces in one shot, or in all a camera shows, and say how to save the crop.
+
+    The fields to save it name the crop it was found over, so that one set meanwhile stays.
+    """
     _require_video(ws.project)
     if (camera_id is None) == (shot_id is None):
         raise _refuse("Give a camera_id or a shot_id, not both.")
     if aspect not in get_args(Aspect):
         raise _refuse("aspect must be 16:9, 9:16 or 1:1.", code="invalid_aspect_ratio")
     if shot_id is None:
-        target = {"camera_id": _require_nonempty_str(camera_id, "camera_id")}
-        cam = target["camera_id"]
+        own, camera = None, _find_camera(ws.project, camera_id or "")
+        target = {"camera_id": camera.id}
     else:
-        target = {"shot_id": shot_id}
         shot = next((s for s in ws.project.timeline.program.shots if s.id == shot_id), None)
         if shot is None:
             raise _refuse(f"No shot {shot_id!r}.", code="shot_not_found")
-        cam = shot.cam
-    found = auto_reframe_camera(ws, camera_id=cam, aspect=aspect, shot_id=shot_id)
+        own, camera = shot.framing, _find_camera(ws.project, shot.cam)
+        target = {"shot_id": shot_id, "camera_id": camera.id}
+    shown = resolve_frame_box(own, aspect, camera) or FrameBox(aspect=aspect)
+    found = auto_reframe_camera(ws, camera_id=camera.id, aspect=aspect, shot_id=shot_id)
     if found.source == "fallback":
         return AutoFraming(found, None)
     box = FrameBox.model_validate(
         {"aspect": found.aspect, "cx": found.cx, "cy": found.cy, "zoom": found.zoom}
     )
-    return AutoFraming(found, {**target, "framing": box.model_dump()})
+    instead_of = {"aspect": aspect, "cx": shown.cx, "cy": shown.cy, "zoom": shown.zoom}
+    return AutoFraming(found, {**target, "framing": box.model_dump(), "instead_of": instead_of})
+
+
+def camera_of_shot(ws: ProjectWorkspace, shot_id: str) -> str | None:
+    """The camera a shot shows now, which a crop for the shot is meant for; None without the shot."""
+    return next((s.cam for s in ws.project.timeline.program.shots if s.id == shot_id), None)
 
 
 def _timeline_caption_words(project: EpisodeProject) -> tuple[CaptionWord, ...]:

@@ -119,7 +119,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `SetActiveReviewVersion` | `active_version_id` (string \| null), `plays_after` (object \| null), `plays_now` (object \| null), `version_id` (string \| null) | — |
 | `SetAgentReview` | `mode` (required \| off) | — |
 | `SetCameraFollows` | `camera_id` (string), `track_id` (string) | — |
-| `SetCameraFraming` | `camera_id` (string) | `clear` (16:9 \| 9:16 \| 1:1 \| null), `framing` (object \| null) |
+| `SetCameraFraming` | `camera_id` (string) | `clear` (16:9 \| 9:16 \| 1:1 \| null), `framing` (object \| null), `instead_of` (object \| null) |
 | `SetCameraWide` | `camera_id` (string), `wide` (boolean) | — |
 | `SetCaptions` | — | `enabled` (boolean \| null), `max_lines` (integer \| null), `style_id` (default \| bold \| clean \| null) |
 | `SetClipAutoReduction` | `auto_reduction` (boolean), `clip_id` (string), `expected` (object) | — |
@@ -141,7 +141,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `SetProgramMode` | `mode` (auto \| manual) | — |
 | `SetRecordSessionName` | `name` (string), `session_id` (string) | — |
 | `SetShotAngle` | `cam` (string), `shot_id` (string) | `also` (array[string]) |
-| `SetShotFraming` | `shot_id` (string) | `clear` (16:9 \| 9:16 \| 1:1 \| null), `framing` (object \| null) |
+| `SetShotFraming` | `shot_id` (string) | `camera_id` (string \| null), `clear` (16:9 \| 9:16 \| 1:1 \| null), `framing` (object \| null), `instead_of` (object \| null) |
 | `SetTrackDebleed` | `enabled` (boolean), `track_id` (string) | — |
 | `SetTrackFader` | `fader_db` (number), `track_id` (string) | — |
 | `SetTrackMedia` | `rel_path` (string), `track_id` (string) | — |

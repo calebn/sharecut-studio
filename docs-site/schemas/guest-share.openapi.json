@@ -20284,6 +20284,17 @@
               }
             ],
             "description": "The crop, for its aspect, of this camera's shots that have none of their own. The camera's other aspects keep theirs."
+          },
+          "instead_of": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FramingBox"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The crop that showed when this one was worked out, as by an auto-frame. Where another one shows by now, that one is newer and stays: crop_changed."
           }
         },
         "required": [
@@ -23179,6 +23190,19 @@
       "SetShotFramingPayload": {
         "additionalProperties": false,
         "properties": {
+          "camera_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The camera the crop is for. Once the shot shows another one, the crop is refused (shot_not_found). Without it the crop goes to the camera the shot shows.",
+            "title": "Camera Id"
+          },
           "clear": {
             "anyOf": [
               {
@@ -23206,6 +23230,17 @@
               }
             ],
             "description": "The crop for its aspect; the shot's other aspects keep theirs. The shot becomes pinned."
+          },
+          "instead_of": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FramingBox"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The crop that showed when this one was worked out, as by an auto-frame. Where another one shows by now, that one is newer and stays: crop_changed."
           },
           "shot_id": {
             "description": "The shot to frame.",

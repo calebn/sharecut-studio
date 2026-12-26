@@ -26,6 +26,8 @@ from podcast_mcp.engines.camera_frame import CameraSpan, camera_syncs
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import Director, EpisodeProject, Shot
 from podcast_mcp.models.video import Aspect, FrameBox, ShotSource
+from podcast_mcp.services.media._newer_crop import keep_newer_crop
+from podcast_mcp.services.media._video_export_paths import resolve_frame_box
 from podcast_mcp.services.media.camera_sync import dialogue_track
 from podcast_mcp.util.coded_error import CodedValueError
 
@@ -482,11 +484,28 @@ def apply_set_shot_angle(
 
 
 def apply_shot_framing(
-    project: EpisodeProject, shot_id: str, box: FrameBox | None, clear: Aspect | None
+    project: EpisodeProject,
+    shot_id: str,
+    box: FrameBox | None,
+    clear: Aspect | None,
+    *,
+    camera_id: str | None = None,
+    instead_of: FrameBox | None = None,
 ) -> bool:
-    """Set one aspect's crop on a shot, or remove it. A crop pins the shot, so no re-cut drops it."""
+    """Set one aspect's crop on a shot, or remove it. A crop pins the shot, so no re-cut drops it.
+
+    A crop made for *camera_id* is refused once the shot shows another camera, and one worked
+    out over *instead_of* once another crop shows.
+    """
     _require_video(project)
     (shot,) = _pick_shots(project, [shot_id])
+    if camera_id is not None and shot.cam != camera_id:
+        raise _refuse(
+            "That shot shows another camera now, so this crop isn't for it.", code="shot_not_found"
+        )
+    if instead_of is not None:
+        camera = next((c for c in project.timeline.cameras if c.id == shot.cam), None)
+        keep_newer_crop(resolve_frame_box(shot.framing, instead_of.aspect, camera), instead_of)
     before = shot.model_dump_json()
     framing = {k: v for k, v in (shot.framing or {}).items() if k != clear}
     if box is not None:
