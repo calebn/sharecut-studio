@@ -69,7 +69,8 @@ def merge_base_markers_dir(workspace: Path) -> Path:
 
 @contextmanager
 def video_pieces_marker(workspace: Path) -> Iterator[None]:
-    """Hold a marker while a render counts on the finished pieces in *workspace*'s cache."""
+    """Hold a marker while a render counts on the finished pieces in *workspace*'s cache, or on
+    its own half made files there and in the export folder."""
     with _held_marker(video_pieces_markers_dir(workspace.resolve()), "video render"):
         yield
 
