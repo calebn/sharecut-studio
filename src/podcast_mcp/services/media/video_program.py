@@ -25,9 +25,9 @@ from podcast_mcp.edits.program_remap import new_shot_ids
 from podcast_mcp.engines.camera_frame import CameraSpan, camera_syncs
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import Director, EpisodeProject, Shot
-from podcast_mcp.models.video import Aspect, FrameBox, ShotSource
+from podcast_mcp.models.video import Aspect, FrameBox, ShotSource, camera_name
 from podcast_mcp.services.media._newer_crop import keep_newer_crop
-from podcast_mcp.services.media._times_read_at import pin_spans
+from podcast_mcp.services.media._times_read_at import Span, joined, pin_spans, time_put_in
 from podcast_mcp.services.media._video_export_paths import resolve_frame_box
 from podcast_mcp.services.media.camera_sync import dialogue_track
 from podcast_mcp.util.coded_error import CodedValueError
@@ -339,16 +339,16 @@ def _check_cameras(
     camera_ids: Sequence[str],
     start: float,
     end: float,
-    across_holes: bool = False,
+    put_in: Sequence[Span] = (),
 ) -> None:
+    """Refuse a camera without a picture from *start* to *end*, but for the time that was *put_in*."""
     cameras = {c.id: c for c in project.timeline.cameras}
+    names = {c.id: camera_name(c, project.timeline.cameras) for c in project.timeline.cameras}
     for camera_id in camera_ids:
         if camera_id not in cameras:
             raise _refuse(f"No camera {camera_id!r}.", code="camera_not_found")
         if not camera_syncs(project, cameras[camera_id]):
-            raise _refuse(f"Camera {camera_id!r} is unsynced.", code="camera_unsynced")
-    if across_holes:
-        return
+            raise _refuse(f"{names[camera_id]} is unsynced.", code="camera_unsynced")
     timeline = SessionTimeline(project, frozen=True)
     for camera_id in camera_ids:
         covered = [
@@ -356,15 +356,25 @@ def _check_cameras(
             for sp in timeline.camera_spans(cameras[camera_id], start, end)
             if isinstance(sp, CameraSpan) and sp.timeline_end > start and sp.timeline_start < end
         ]
-        if sum(hi - lo for lo, hi in covered) >= end - start - _EPS:
+        fine = joined(
+            [
+                *covered,
+                *((max(lo, start), min(hi, end)) for lo, hi in put_in if lo < end and hi > start),
+            ]
+        )
+        if sum(hi - lo for lo, hi in fine) >= end - start - _EPS:
             continue
         if covered:
-            part = f"{camera_id} has media from {min(c[0] for c in covered):g}s to {max(c[1] for c in covered):g}s"
+            edges = zip(
+                [start, *(hi for _, hi in fine)], [*(lo for lo, _ in fine), end], strict=True
+            )
+            holes = [f"{lo:g}s to {hi:g}s" for lo, hi in edges if hi > lo + _EPS]
             raise _refuse(
-                f"{part}, not the whole {start:g}s to {end:g}s.", code="camera_has_no_media_here"
+                f"{names[camera_id]} has no media from {' and '.join(holes)}.",
+                code="camera_has_no_media_here",
             )
         raise _refuse(
-            f"Camera {camera_id!r} has no media between {start:g}s and {end:g}s.",
+            f"{names[camera_id]} has no media between {start:g}s and {end:g}s.",
             code="camera_has_no_media_here",
         )
 
@@ -388,12 +398,12 @@ def apply_pin_shot(
     end: float | None,
     also: Sequence[str],
     *,
-    across_holes: bool = False,
+    put_in: Sequence[Span] = (),
 ) -> ProgramEditOutcome:
     """Show a camera from *start* to *end*, or to the next cut.
 
-    It needs a picture all the way, or *across_holes* only a sync, as a pin that was there when
-    someone put time in.
+    It needs a picture all the way, but for the time that someone *put_in* since the times were
+    read: a pin that was there reaches across that too.
     """
     _require_video(project)
     program = project.timeline.program
@@ -403,7 +413,7 @@ def apply_pin_shot(
     hi = round(min(_next_cut(program.shots, lo, duration) if end is None else end, duration), 6)
     if hi - lo <= _EPS:
         raise _refuse("The pin lies outside the episode.")
-    _check_cameras(project, [cam, *also], lo, hi, across_holes)
+    _check_cameras(project, [cam, *also], lo, hi, put_in)
     twin = next(
         (
             s
@@ -556,18 +566,10 @@ def apply_pin_edit(
     project: EpisodeProject, edit: PinEdit, payload: Mapping[str, Any]
 ) -> ProgramEditOutcome:
     if edit == "pin_shot":
-        now = project.history.head_id()
-        edited = bool(payload.get("watched")) or (payload.get("times_head_id") or now) != now
+        cam, also = payload["cam"], payload.get("also", [])
+        spans, put_in = pin_spans(project, payload), time_put_in(project, payload)
         pinned = [
-            apply_pin_shot(
-                project,
-                payload["cam"],
-                start,
-                end,
-                payload.get("also", []),
-                across_holes=edited,
-            )
-            for start, end in pin_spans(project, payload)
+            apply_pin_shot(project, cam, start, end, also, put_in=put_in) for start, end in spans
         ]
         return replace(pinned[-1], changed=any(outcome.changed for outcome in pinned))
     if edit == "unpin_shots":

@@ -247,6 +247,85 @@ def _pinned(path: Path) -> list[Span]:
     return out
 
 
+def _shows_nothing_after_60(path: Path, camera_id: str = "camB") -> Path:
+    """The show with the file of a camera that ends at 60."""
+    project = load_project(path)
+    (camera,) = (c for c in project.timeline.cameras if c.id == camera_id)
+    for media in camera.media:
+        source = project.source_by_id(media.source_id)
+        assert source is not None and source.video is not None
+        source.video = source.video.model_copy(
+            update={"duration_sec": 60.0, "frame_count": int(60 * 30000 / 1001)}
+        )
+    save_project(project)
+    return path
+
+
+def _propose(path: Path, command: Any, **payload: Any) -> list[str]:
+    """Has an assistant propose it; the ids to approve."""
+    DocumentSyncService.open(path).submit(
+        DocumentCommand(
+            type=command, payload=payload, client_id="agent", client_seq=None, role="agent"
+        ),
+        actor=HOST_AGENT,
+    )
+    return [e.id for e in load_project(path).edit_decisions if e.command_proposal]
+
+
+def rename(path: Path) -> None:
+    _send(path, "RenameProject", name="Other name")
+
+
+NO_PICTURE = {"cam": "camB", "start": 70.0, "end": 80.0}
+
+
+@pytest.mark.parametrize("edit", [rename, cut(5, 6), cut(10, 20)], ids=["a name", "a cut", "long"])
+def test_a_late_pin_is_refused_where_its_camera_has_no_picture(tmp_path: Path, edit: Edit) -> None:
+    path = _shows_nothing_after_60(_show(tmp_path))
+    head = _head(path)
+    edit(path)
+    code = _refusal(lambda: _send(path, "PinShot", **NO_PICTURE, times_head_id=head))
+    assert code == "camera_has_no_media_here"
+    assert _pinned(path) == []
+
+
+def test_a_proposed_pin_is_refused_where_its_camera_has_no_picture(tmp_path: Path) -> None:
+    path = _shows_nothing_after_60(_show(tmp_path))
+    held = _propose(path, "PinShot", **NO_PICTURE)
+    (refused,) = _send(path, "ApproveEdits", ids=held)["held"]
+    assert refused["code"] == "camera_has_no_media_here"
+    assert _pinned(path) == []
+
+
+def test_a_live_switch_is_refused_without_a_picture_when_the_one_before_it_was_saved_meanwhile(
+    tmp_path: Path,
+) -> None:
+    path = _shows_nothing_after_60(_show(tmp_path))
+    head = _head(path)
+    _send(path, "PinShot", cam="camA", start=40.0, end=50.0, times_head_id=head)
+    code = _refusal(
+        lambda: _send(
+            path,
+            "PinShot",
+            cam="camB",
+            start=50.5,
+            end=70.0,
+            times_head_id=_head(path),
+            watched=[{"start": 50.0, "end": 50.5, "times_head_id": head}],
+        )
+    )
+    assert code == "camera_has_no_media_here"
+
+
+def test_a_late_pin_reaches_across_time_that_was_put_in_and_moved(tmp_path: Path) -> None:
+    path = _shows_nothing_after_60(_show(tmp_path))
+    head = _head(path)
+    gap(30, 5)(path)
+    cut(5, 6)(path)
+    _send(path, "PinShot", cam="camB", start=28.0, end=32.0, times_head_id=head)
+    assert _pinned(path) == [(27.0, 36.0)]
+
+
 def _pin_like_one_that_was_there(
     tmp_path: Path, edits: Sequence[Edit], span: Span, *, mode: str = "manual"
 ) -> None:
@@ -268,7 +347,9 @@ def _pin_like_one_that_was_there(
 
 
 @pytest.mark.parametrize("span", [(31.0, 40.0), (28.0, 32.0), (31.0, 33.0), (40.0, 80.0)])
-@pytest.mark.parametrize("name", [n for n in EDITS if n != "another recording"])
+@pytest.mark.parametrize(
+    "name", [n for n in EDITS if n not in ("another recording", "a clip dragged")]
+)
 def test_a_pin_lands_where_one_that_was_there_is(tmp_path: Path, name: str, span: Span) -> None:
     _pin_like_one_that_was_there(tmp_path, EDITS[name], span)
 
@@ -334,7 +415,6 @@ def _live(
         pytest.param(gap(5, 4), [(35.0, 50.0)], id="time earlier"),
         pytest.param(move_part(30, 36, 80), [(30.0, 34.0), (40.0, 50.0), (75.0, 80.0)], id="moved"),
         pytest.param(cut(31, 40, "gap"), [(31.0, 50.0)], id="silence in its place"),
-        pytest.param(drag_last_clip, [(31.0, 50.0)], id="a clip dragged"),
     ],
 )
 def test_a_live_switch_keeps_what_was_watched_when_someone_edits(
@@ -347,6 +427,38 @@ def test_a_live_switch_keeps_what_was_watched_when_someone_edits(
     _live(path, 50.0, (31.0, 40.0, before), start=40.0)
     assert [t for s in _pinned(path) for t in s] == pytest.approx([t for s in pins for t in s])
     assert load_project(path).history.cursor == first + 1
+
+
+@pytest.mark.parametrize("span", [(31.0, 40.0), (40.0, 80.0)])
+def test_a_pin_says_when_a_clip_was_dragged_out_from_under_it(tmp_path: Path, span: Span) -> None:
+    path = _show(tmp_path)
+    head = _head(path)
+    drag_last_clip(path)
+    pin = {"cam": "camA", "start": span[0], "end": span[1], "times_head_id": head}
+    code = _refusal(lambda: _send(path, "PinShot", **pin))
+    assert code == (None if span[1] <= 40.0 else "camera_has_no_media_here")
+
+
+@pytest.mark.parametrize("since", [5.0, 1.0, 0.0])
+def test_a_live_switch_keeps_what_is_left_when_someone_cuts_the_end_of_the_show(
+    tmp_path: Path, since: float
+) -> None:
+    path = _show(tmp_path)
+    head = _head(path)
+    end = max(c.timeline_end for c in load_project(path).clips)
+    cut(end - 10, end)(path)
+    at = end - 10 + since
+    reply = _live(path, at + 0.1, (end - 20, at, head), start=at)
+    assert _pinned(path) == [pytest.approx((end - 20, end - 10))]
+    assert reply["shot_end_sec"] == pytest.approx(end - 10)
+
+
+def test_the_reply_names_where_a_live_switch_ended(tmp_path: Path) -> None:
+    path = _show(tmp_path)
+    head = _head(path)
+    move_part(30, 36, 80)(path)
+    reply = _live(path, 50.0, (31.0, 40.0, head), start=40.0)
+    assert (reply["shot_start_sec"], reply["shot_end_sec"]) == pytest.approx((40.0, 50.0))
 
 
 def test_a_live_switch_goes_on_over_several_edits(tmp_path: Path) -> None:
@@ -383,6 +495,37 @@ def test_a_change_of_times_goes_with_the_cuts_made_since(
     _send(path, command, overlay_id="there-0", times_head_id=head, **change)
     assert _overlay(path) == pytest.approx(span)
     assert "times_head_id" not in (load_project(path).history.entries[-1].params or {})
+
+
+@pytest.mark.parametrize(
+    ("change", "says"),
+    [
+        ({"start": 47.0}, r"end_sec \(46.0\) must be > start_sec \(47.0\)"),
+        ({"end": 41.0}, r"end_sec \(41.0\) must be > start_sec \(42.0\)"),
+        ({"end": 42.02}, "trimmed overlay duration"),
+    ],
+)
+def test_a_trim_with_wrong_times_says_so_after_a_cut_elsewhere(
+    tmp_path: Path, change: dict[str, float], says: str
+) -> None:
+    path = _show(tmp_path, [(42.0, 46.0)])
+    head = _head(path)
+    cut(5, 6)(path)
+    with pytest.raises(CodedError, match=says) as refused:
+        _send(path, "TrimOverlay", overlay_id="there-0", times_head_id=head, **change)
+    assert refused.value.code == "invalid_arguments"
+
+
+def test_a_trim_of_an_overlay_that_was_moved_elsewhere_speaks_of_its_times(tmp_path: Path) -> None:
+    path = _show(tmp_path, [(42.0, 46.0)])
+    head = _head(path)
+    _send(path, "MoveOverlay", overlay_id="there-0", start=60.0)
+    cut(5, 6)(path)
+    code = _refusal(
+        lambda: _send(path, "TrimOverlay", overlay_id="there-0", end=50.0, times_head_id=head)
+    )
+    assert code == "invalid_arguments"
+    assert _overlay(path) == pytest.approx((59.0, 63.0))
 
 
 def test_times_go_back_with_an_undo_of_the_step_that_they_were_read_at(tmp_path: Path) -> None:
@@ -598,19 +741,9 @@ def test_what_a_job_moved_before_its_step_is_recorded_counts_once(tmp_path: Path
 
 def test_what_an_assistant_proposed_lands_on_its_words_after_later_cuts(tmp_path: Path) -> None:
     path = _show(tmp_path)
-    service = DocumentSyncService.open(path)
-    for command, payload in (
-        ("AddOverlay", {"kind": "lower_third", "ref": "track-0", "start": 40.0, "end": 44.0}),
-        ("PinShot", {"cam": "camA", "also": ["camB"], "start": 50.0, "end": 55.0}),
-    ):
-        service.submit(
-            DocumentCommand(
-                type=command, payload=payload, client_id="agent", client_seq=None, role="agent"
-            ),
-            actor=HOST_AGENT,
-        )
+    _propose(path, "AddOverlay", kind="lower_third", ref="track-0", start=40.0, end=44.0)
+    held = _propose(path, "PinShot", cam="camA", also=["camB"], start=50.0, end=55.0)
     cut(30, 36)(path)
-    held = [e.id for e in load_project(path).edit_decisions if e.command_proposal]
     assert len(held) == 2
     _send(path, "ApproveEdits", ids=held)
     (added,) = load_project(path).timeline.program.overlays
