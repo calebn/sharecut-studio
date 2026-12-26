@@ -257,9 +257,8 @@ def test_gitleaks_guest_inbox_allowlist_matches_only_the_synthetic_vector_fields
     assert allow["regexTarget"] == "match"
     names = ("suite2_vector", "receipts", "http_protocol")
     paths = [f"tests/fixtures/guest_inbox/{name}.json" for name in names]
-    absent_at_head = "tests/fixtures/guest_inbox/suite1_vector.json"
-    assert len(allow["paths"]) == 4
-    assert any(re.fullmatch(pattern, absent_at_head) for pattern in allow["paths"])
+    listed = ("suite1_vector", "suite2_vector", "http_protocol", "receipts")
+    assert allow["paths"] == [rf"^tests/fixtures/guest_inbox/{name}\.json$" for name in listed]
     values = {
         "link_secret_hex": (
             "6baa93c10d31b20faf0fdb7fc6f081301e1cbdf5f1818b6e2c93e0b0afc02313",
