@@ -17,6 +17,7 @@ class RecordSignalCandidateWire(TypedDict):
 
 class RecordSignalWire(TypedDict):
     to: str
+    purpose: NotRequired[Literal["video"]]
     connected_wall_ms: NotRequired[int]
     description: NotRequired[RecordSignalDescriptionWire]
     candidate: NotRequired[RecordSignalCandidateWire]

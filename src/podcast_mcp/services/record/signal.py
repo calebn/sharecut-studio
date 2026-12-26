@@ -2,14 +2,29 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any, Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from podcast_mcp.services.collaboration import CAP_MONITOR, drop_absolute_path_strings
+from podcast_mcp.models import EpisodeProject
+from podcast_mcp.services.collaboration import (
+    CAP_MONITOR,
+    CAP_VIDEO,
+    drop_absolute_path_strings,
+    has_capability,
+    list_usable_shares,
+    share_id_of,
+)
 from podcast_mcp.services.record.commands import RecordAuthzError
+from podcast_mcp.services.record.participants import RecordParticipantStore
 from podcast_mcp.services.record.signal_results import RecordSignalEcho, RecordSignalWire
-from podcast_mcp.services.record.state import RecordRole
+from podcast_mcp.services.record.state import (
+    HOST_PARTICIPANT_ID,
+    RecordRole,
+    RecordSnapshot,
+    find_participant,
+)
 from podcast_mcp.services.session_sync import get_hub
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.ws_limits import RECORD_SIGNAL_SDP_MAX_CHARS
@@ -34,6 +49,9 @@ class SignalCandidate(BaseModel):
 class SignalPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
     to: str = Field(min_length=1, max_length=64)
+    #: ``video``: for the data channel that takes a guest's camera video to the host's page
+    #: (#6041), not for the live monitor. The monitor ignores a signal with a purpose.
+    purpose: Literal["video"] | None = None
     connected_wall_ms: int | None = Field(default=None, ge=0)
     description: SignalDescription | None = None
     candidate: SignalCandidate | None = None
@@ -55,6 +73,30 @@ def validate_signal_payload(payload: dict[str, Any]) -> RecordSignalWire:
         )
     except ValidationError as exc:
         raise CodedValueError("invalid signal payload", code="invalid_record_request") from exc
+
+
+def check_video_signal(
+    project: EpisodeProject,
+    participants: RecordParticipantStore,
+    snap: RecordSnapshot,
+    from_id: str,
+    payload: Mapping[str, Any],
+) -> None:
+    """A signal for the video channel goes only between the host and a recorded guest whose
+    link has video (#6041). One without a purpose passes."""
+    if payload.get("purpose") is None:
+        return
+    ends = {from_id, str(payload.get("to") or "")}
+    guest_id = next(iter(ends - {HOST_PARTICIPANT_ID}), "")
+    guest = find_participant(snap, guest_id)
+    if HOST_PARTICIPANT_ID in ends and guest is not None and guest.role == "guest":
+        invites = participants.invites_of({guest_id}, session_id=snap.session_id)
+        for row in list_usable_shares(project):
+            if share_id_of(row) == invites.get(guest_id):
+                if has_capability(row.get("capabilities"), CAP_VIDEO):
+                    return
+                break
+    raise RecordAuthzError("only the host and a guest with video open a video channel")
 
 
 def fanout_record_signal(
