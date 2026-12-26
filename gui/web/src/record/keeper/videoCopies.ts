@@ -292,9 +292,10 @@ export async function listOriginVideo(params: {
     }
   }
   signal.throwIfAborted();
-  const several = found.length > 1;
+  const unsent = found.filter(({ list }) => list.copies.length > 0);
+  const several = unsent.length > 1;
   return {
-    copies: found.flatMap(({ owner, list }, index) =>
+    copies: unsent.flatMap(({ owner, list }, index) =>
       list.copies.map((copy) => ({
         ...copy,
         key: `${owner}/${copy.key}`,
