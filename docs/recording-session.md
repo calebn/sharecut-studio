@@ -1109,9 +1109,8 @@ browser as an MP4 (`panels/VideoCopies.tsx`, `keeper/videoCopies.ts`).
 - **Relay page.** The relay's "Studio not open yet" page
   (`podcast_relay/static/offline-record.js`) repeats the cover's list in its own
   script, with the same record rules, lock names and file names, for every
-  session and participant stored for the site. It says it cannot send video and,
-  when audio is listed too, that only the audio sends automatically. It takes
-  the same shared lock to read and writes nothing.
+  session and participant stored for the site. It says it cannot send video. It
+  takes the same shared lock to read and writes nothing.
 - **What is offered.** Every piece on the device that has not been sent, except
   discarded ones. In the room a piece still being salvaged after a reload is
   offered once it is sealed or given up on. A cover lists a piece the keeper is
