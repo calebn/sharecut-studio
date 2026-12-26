@@ -23,4 +23,4 @@ def settle_run(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     with ws.transaction() as project:
         run_pending_epilogue(project)
         ws.save()
-    return {"steps": list(p["steps"])}
+    return {"steps": list(p["steps"])} if "steps" in p else {}

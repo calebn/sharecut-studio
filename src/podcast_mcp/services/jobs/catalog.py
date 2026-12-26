@@ -120,6 +120,11 @@ class JobCatalog:
         main = [] if self._job is None else [self._job]
         return [*main, *self._side_jobs.values()]
 
+    def slot_jobs(self) -> list[Job]:
+        """The latest job of every slot."""
+        with self._lock:
+            return self._slot_jobs_locked()
+
     def slot_job_by_id_locked(self, job_id: str | None) -> Job | None:
         """The job with *job_id* in any slot."""
         return next((job for job in self._slot_jobs_locked() if job.id == job_id), None)
