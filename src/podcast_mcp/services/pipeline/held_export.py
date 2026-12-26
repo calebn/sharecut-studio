@@ -36,7 +36,7 @@ def held_run_defaults(payload: Mapping[str, Any]) -> EffectiveConfig:
 
 def held_audio_request(
     project: EpisodeProject, defaults: EffectiveConfig, formats: list[dict[str, Any]] | None
-) -> dict[str, Any]:
+) -> Mapping[str, Any]:
     """The ``ExportAudio`` payload: the settings and the file names the export has now."""
     settings = _settings(defaults, formats)
     export_cfg = merge_pipeline_config(settings).get("export", {})
@@ -52,7 +52,7 @@ def held_part_request(
     start_s: float,
     end_s: float,
     name: str,
-) -> dict[str, Any]:
+) -> Mapping[str, Any]:
     """The ``ExportPart`` payload: the range, the settings and the files that name has now."""
     stem = validate_part_name(name, project.name)
     existing = classify_part_name(project.export_dir(), project.name, stem)
@@ -65,7 +65,7 @@ def held_part_request(
     }
 
 
-def held_video_request(project: EpisodeProject, asked: Mapping[str, Any]) -> dict[str, Any]:
+def held_video_request(project: EpisodeProject, asked: Mapping[str, Any]) -> Mapping[str, Any]:
     """The ``ExportVideo`` payload: what ``export_video_tool`` was asked, and the file."""
     out = video_export_file(project, asked["preset"], asked["clip_id"])
     return {**asked, "files": [out.name]}
