@@ -13,7 +13,7 @@ import pytest
 import benchmark_tighten as bench
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits import propose_tighten_edits
-from podcast_mcp.edits.cut_application import record_suggested_cut_speech
+from podcast_mcp.edits.cut_inspect import record_suggested_cut_speech
 from podcast_mcp.edits.cut_proof import shared_timeline_rms_caches
 from podcast_mcp.edits.tighten import acoustic_scan, propose
 from podcast_mcp.edits.tighten.propose import apply_tighten_decisions

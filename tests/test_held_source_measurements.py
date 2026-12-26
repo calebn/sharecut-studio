@@ -3,7 +3,13 @@ from __future__ import annotations
 import pytest
 
 from pause_policy_public_helpers import room, voice, write_wav
-from podcast_mcp.edits import cut_application, cut_effects, cut_placement, cut_safety
+from podcast_mcp.edits import (
+    cut_application,
+    cut_effects,
+    cut_placement,
+    cut_safety,
+    cut_source_remove,
+)
 from podcast_mcp.models import (
     Clip,
     EditDecision,
@@ -215,7 +221,7 @@ def _approve_scene(tmp_path, *, repeat_a_cut=False):
 
 
 _REAL_APPLY = cut_application._apply_source_remove
-_REAL_HOLDS = cut_application._completed_holds
+_REAL_HOLDS = cut_source_remove._completed_holds
 _REAL_ASSESS = cut_safety.assess_held_source
 
 
@@ -246,7 +252,7 @@ def _approve(ws, monkeypatch, *, share, hold_after=None):
         return result
 
     monkeypatch.setattr(cut_application, "_apply_source_remove", spy)
-    monkeypatch.setattr(cut_application, "_completed_holds", forced)
+    monkeypatch.setattr(cut_source_remove, "_completed_holds", forced)
     monkeypatch.setattr(cut_safety, "assess_held_source", count)
     held: list = []
     applied = cut_application.approve_edits(

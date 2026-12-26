@@ -4,7 +4,8 @@ from podcast_mcp.util.lazy_exports import resolve_export
 
 if TYPE_CHECKING:
     from podcast_mcp.edits.context import build_edit_context, build_edit_context_json
-    from podcast_mcp.edits.cut_application import apply_auto_edits, approve_edits
+    from podcast_mcp.edits.cut_application import approve_edits
+    from podcast_mcp.edits.cut_prefix import apply_auto_edits
     from podcast_mcp.edits.decision_updates import update_pending_edit
     from podcast_mcp.edits.decisions import (
         edit_impact_report,
@@ -64,7 +65,7 @@ __all__ = [
 _MODULE_BY_NAME = {
     "build_edit_context": "context",
     "build_edit_context_json": "context",
-    "apply_auto_edits": "cut_application",
+    "apply_auto_edits": "cut_prefix",
     "apply_edit_plan": "edit_plan",
     "approve_edits": "cut_application",
     "edit_impact_report": "decisions",

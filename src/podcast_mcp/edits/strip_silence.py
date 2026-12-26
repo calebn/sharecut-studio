@@ -5,7 +5,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
-from podcast_mcp.edits.cut_application import implicit_full_span_clips
+from podcast_mcp.edits.cut_pads import implicit_full_span_clips
 from podcast_mcp.edits.ripple import ripple_remove_clips
 from podcast_mcp.engines.clips_ops import clips_for_track, set_track_clips
 from podcast_mcp.engines.level_profile import (

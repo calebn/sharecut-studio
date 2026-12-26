@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from podcast_mcp.edits.cut_application import apply_prefix_edits
+from podcast_mcp.edits.cut_prefix import apply_prefix_edits
 from podcast_mcp.edits.timeline_ops import insert_gap
 from podcast_mcp.models import Clip, EpisodeProject, Track, TrackRole, load_project
 from podcast_mcp.services.document import EditService

@@ -6,13 +6,13 @@ from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits import boundary_snap, filler_pacing, pending_ops
-from podcast_mcp.edits.cut_application import (
-    assess_source_offer,
+from podcast_mcp.edits.cut_inspect import (
     inspect_source_remove,
     record_suggested_cut_speech,
     require_requested_source_span,
     require_source_remove,
 )
+from podcast_mcp.edits.cut_offers import assess_source_offer
 from podcast_mcp.edits.cut_placement import CutScopeHold
 from podcast_mcp.edits.cut_policy import decision_policy
 from podcast_mcp.edits.cut_safety import CutScopeUnavailable, resolve_cut_scope

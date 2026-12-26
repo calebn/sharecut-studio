@@ -7,15 +7,12 @@ from pathlib import Path
 import pytest
 
 from podcast_mcp.edits import cut_effects
-from podcast_mcp.edits.cut_application import (
-    TimelineCut,
-    apply_lower,
-    apply_prefix_edits,
-    apply_ranges,
-    apply_timeline_cut,
-    approve_edits,
-)
+from podcast_mcp.edits.cut_application import approve_edits
+from podcast_mcp.edits.cut_mutes import apply_lower
 from podcast_mcp.edits.cut_placement import CutScopeHold
+from podcast_mcp.edits.cut_prefix import apply_prefix_edits
+from podcast_mcp.edits.cut_ranges import apply_ranges
+from podcast_mcp.edits.cut_trim import TimelineCut, apply_timeline_cut
 from podcast_mcp.edits.range_target import range_geometry, range_media_seal
 from podcast_mcp.edits.ripple import RippleRemoval, TrackExtent
 from podcast_mcp.edits.source_removals import ScopeChangedAtApproval

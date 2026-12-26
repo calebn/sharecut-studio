@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from podcast_mcp.config.defaults import mix_peak_ceiling_db
-from podcast_mcp.edits.cut_application import apply_trim
+from podcast_mcp.edits.cut_trim import apply_trim
 from podcast_mcp.edits.ripple import plan_trim
 from podcast_mcp.edits.timeline_ops import roll_clip_join
 from podcast_mcp.engines.ffmpeg import MIX_SEMANTICS_REV, FFmpegEngine

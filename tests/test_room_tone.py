@@ -1824,7 +1824,7 @@ def test_a_peer_window_that_cannot_be_decoded_is_not_shown_clear(
 def test_a_cut_decision_near_a_fill_join_does_not_rewrite_the_fill_crossfade(
     tmp_path: Path, tiling_only: None
 ) -> None:
-    from podcast_mcp.edits.cut_application import _write_join_fades
+    from podcast_mcp.edits.cut_prefix import _write_join_fades
 
     project = _project(tmp_path, host=_host_audio())
     _add_bed(project, tmp_path, _noise(-62.0, seed=7)[: 3 * SR])
@@ -1859,7 +1859,7 @@ def test_a_cut_decision_near_a_fill_join_does_not_rewrite_the_fill_crossfade(
 
 
 def test_a_rewind_join_in_the_same_source_is_not_a_cut(tmp_path: Path) -> None:
-    from podcast_mcp.edits.cut_application import _write_join_fades
+    from podcast_mcp.edits.cut_prefix import _write_join_fades
 
     project = _project(tmp_path, host=_host_audio())
     project.clips = [

@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
+from podcast_mcp.edits import cut_trim
 from podcast_mcp.edits.cut_placement import CutScopeHold
 from podcast_mcp.edits.join_speech import (
     JoinSpeechConfig,
@@ -378,7 +379,7 @@ def _crossing_hypothesis(ctx: dict) -> dict:
 def test_the_suggested_trim_is_accepted_by_the_trim_check_itself(tmp_path: Path) -> None:
     """#1746: extending a clip's edge restores audio; the check once read the clip's old audio
     as removed and held the interior voice onset of the old edge."""
-    from podcast_mcp.edits.cut_application import apply_trim
+    from podcast_mcp.edits.cut_trim import apply_trim
     from podcast_mcp.edits.ripple import plan_trim
     from podcast_mcp.models import CutIntent, EditMode
 
@@ -398,7 +399,6 @@ def test_a_suggested_trim_the_trim_check_accepts_says_so(tmp_path: Path) -> None
 def test_a_held_suggestion_moves_to_the_nearest_edge_the_trim_accepts(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import podcast_mcp.edits.cut_application as cut_application
 
     seen: list[float] = []
 
@@ -408,7 +408,7 @@ def test_a_held_suggestion_moves_to_the_nearest_edge_the_trim_accepts(
             return [CutScopeHold("c1", (), "acoustic_edge", detail="voiced_edge")]
         return []
 
-    monkeypatch.setattr(cut_application, "trim_holds", holds)
+    monkeypatch.setattr(cut_trim, "trim_holds", holds)
     hyp = _crossing_hypothesis(_clipped_onset_context(tmp_path))
     check = hyp["evidence"]["fix_check"]
     assert check["status"] == "passes"
@@ -422,10 +422,9 @@ def test_a_held_suggestion_moves_to_the_nearest_edge_the_trim_accepts(
 def test_a_suggestion_no_edge_can_fix_says_which_check_holds_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import podcast_mcp.edits.cut_application as cut_application
 
     monkeypatch.setattr(
-        cut_application,
+        cut_trim,
         "trim_holds",
         lambda project, plan, *, application_intent, defaults: [
             CutScopeHold("c1", (), "acoustic_edge", detail="voiced_edge,breath_edge")
@@ -446,12 +445,11 @@ def test_a_suggestion_no_edge_can_fix_says_which_check_holds_it(
 def test_an_unreadable_check_leaves_the_suggestion_as_it_was(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import podcast_mcp.edits.cut_application as cut_application
 
     def boom(*_a, **_k):  # type: ignore[no-untyped-def]
         raise OSError("audio gone")
 
-    monkeypatch.setattr(cut_application, "trim_holds", boom)
+    monkeypatch.setattr(cut_trim, "trim_holds", boom)
     hyp = _crossing_hypothesis(_clipped_onset_context(tmp_path))
     assert hyp["evidence"]["fix_check"] == {"status": "unchecked"}
     assert hyp["evidence"]["fix"]["source_sec"] == pytest.approx(0.94, abs=0.02)

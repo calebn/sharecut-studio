@@ -221,7 +221,7 @@ def test_approve_all_with_nothing_pending_replies_no_ids(episode):
 def test_unchanged_confirmation_is_replied_verbatim(episode, monkeypatch):
     """Defensive: unreachable through the real handler, because the tool always sends
     hold_blocked=True and the engine demotes every leaning cut before leaned_on is checked
-    (cut_application.py:941-959)."""
+    (cut_application._apply_removes)."""
     _quiet_guest(episode)
     _set_decisions(episode, _remove("a", 10.0, 11.0, scope="session"))
     before = _geometry(episode)

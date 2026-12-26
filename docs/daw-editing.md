@@ -702,8 +702,10 @@ leases. See [backup/restore](share-tokens.md#backup--restore) for operator rules
 
 #### Complete cut application
 
-`edits/cut_application.py` owns the finite source, exact-range, mute, timeline delete,
-trim, automatic, selected and suggested cut operations. It runs the existing writers
+The cut application modules in `edits/` own the finite cut operations: source
+(`cut_source_remove.py`), exact-range (`cut_ranges.py`), mute (`cut_mutes.py`), timeline delete
+and trim (`cut_trim.py`), automatic (`cut_prefix.py`), selected (`cut_application.py`) and
+suggested (`cut_suggested.py`). They run the existing writers
 on copies, including room-tone tiles, mute ramps, late join fades and provisional
 archives. `cut_safety.py` reads the completed source and envelope graph through the
 same `placed_track_audio` and fade-duration rules as rendering. CUT suppression,

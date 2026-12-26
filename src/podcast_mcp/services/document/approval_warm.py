@@ -41,7 +41,7 @@ def warm_pending_checks(ws: ProjectWorkspace) -> int:
     intent the host approves with, which is part of the check; returns how many cuts were
     checked, 0 while the verdict cache is off (#1958).
     """
-    from podcast_mcp.edits.cut_application import precompute_verdicts
+    from podcast_mcp.edits.cut_source_remove import precompute_verdicts
     from podcast_mcp.edits.decisions import list_edit_decisions
     from podcast_mcp.engines.room_tone import ensure_room_tone_pools
     from podcast_mcp.models import CutIntent, TrackRole

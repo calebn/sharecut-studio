@@ -82,7 +82,7 @@ class CutMutatingService(WorkspaceService):
         ripple: bool = True,
         clip_ids: tuple[str, ...] = (),
     ) -> Mapping[str, Any]:
-        from podcast_mcp.edits.cut_application import TimelineCut, apply_timeline_cut
+        from podcast_mcp.edits.cut_trim import TimelineCut, apply_timeline_cut
 
         def mutate(project: EpisodeProject) -> Mapping[str, Any]:
             before = list(project.editorial.chapters) if ripple else []

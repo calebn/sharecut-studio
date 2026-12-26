@@ -15,9 +15,17 @@ import numpy as np
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.edits import cut_application, cut_proof, cut_safety, verdict_cache
-from podcast_mcp.edits.cut_application import apply_prefix_edits, approve_edits, precompute_verdicts
+from podcast_mcp.edits import (
+    cut_inspect,
+    cut_proof,
+    cut_safety,
+    cut_source_remove,
+    verdict_cache,
+)
+from podcast_mcp.edits.cut_application import approve_edits
 from podcast_mcp.edits.cut_placement import CutScopeHold
+from podcast_mcp.edits.cut_prefix import apply_prefix_edits
+from podcast_mcp.edits.cut_source_remove import precompute_verdicts
 from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
 from podcast_mcp.engines import track_evidence
 from podcast_mcp.engines.audio_audit import build_track_rms_caches
@@ -1022,8 +1030,8 @@ def test_a_window_miss_in_observe_is_made_again_on_whole_caches_with_the_same_ve
     project = _project(tmp_path)
     edit = project.edit_decisions[0]
     defaults = load_defaults()
-    placed = cut_application.source_cut_placement(project, edit)
-    caches = cut_application.shared_source_audio_caches(project)
+    placed = cut_inspect.source_cut_placement(project, edit)
+    caches = cut_source_remove.shared_source_audio_caches(project)
     wholes: list[int] = []
 
     class Overrun:
@@ -1032,10 +1040,10 @@ def test_a_window_miss_in_observe_is_made_again_on_whole_caches_with_the_same_ve
 
         def whole(self, project, *, defaults):  # type: ignore[no-untyped-def]
             wholes.append(1)
-            return cut_application.shared_timeline_rms_caches(project, defaults=defaults)
+            return cut_source_remove.shared_timeline_rms_caches(project, defaults=defaults)
 
     def observe(timeline):  # type: ignore[no-untyped-def]
-        return cut_application._observe(
+        return cut_source_remove._observe(
             project,
             edit,
             defaults=defaults,
@@ -1065,15 +1073,15 @@ def test_an_error_from_the_timeline_caches_other_than_a_window_miss_is_not_made_
             raise AssertionError("only a window miss is made again on whole caches")
 
     with pytest.raises(type(error), match="a bug"):
-        cut_application._observe(
+        cut_source_remove._observe(
             project,
             edit,
             defaults=load_defaults(),
             manual=False,
             batch=(),
-            audio_caches=cut_application.shared_source_audio_caches(project),
+            audio_caches=cut_source_remove.shared_source_audio_caches(project),
             timeline=Broken(),  # type: ignore[arg-type]
-            placed=cut_application.source_cut_placement(project, edit),
+            placed=cut_inspect.source_cut_placement(project, edit),
         )
 
 

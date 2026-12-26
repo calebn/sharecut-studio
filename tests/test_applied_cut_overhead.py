@@ -15,21 +15,21 @@ from pathlib import Path
 import pytest
 from pydantic import BaseModel
 
-from podcast_mcp.edits import cut_application, cut_effects, edit_log_archive
-from podcast_mcp.edits.cut_application import (
-    TimelineCut,
-    _apply_mute_edit,
-    _checked_trim,
-    _cut_copy,
-    _range_candidate,
-    apply_lower,
-    apply_prefix_edits,
-    apply_ranges,
-    apply_timeline_cut,
-    apply_trim,
+from podcast_mcp.edits import (
+    cut_application,
+    cut_effects,
+    cut_mutes,
+    cut_prefix,
+    cut_source_remove,
+    edit_log_archive,
 )
+from podcast_mcp.edits.cut_mutes import _apply_mute_edit, apply_lower
 from podcast_mcp.edits.cut_placement import CutScopeHold
+from podcast_mcp.edits.cut_prefix import apply_prefix_edits
+from podcast_mcp.edits.cut_ranges import _range_candidate, apply_ranges
+from podcast_mcp.edits.cut_trim import TimelineCut, _checked_trim, apply_timeline_cut, apply_trim
 from podcast_mcp.edits.edit_plan import apply_edit_plan
+from podcast_mcp.edits.project_copy import cut_copy as _cut_copy
 from podcast_mcp.edits.range_target import range_geometry, range_media_seal
 from podcast_mcp.edits.ripple import RippleRemoval, TrackExtent, plan_trim
 from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
@@ -743,7 +743,23 @@ def test_converted_hot_paths_never_call_project_deep_model_copy(tmp_path, monkey
         defaults=plan_defaults,
     )
 
-    assert not any(path.endswith("cut_application.py") for path in deep_callers)
+    cut_modules = {
+        f"cut_{name}.py"
+        for name in [
+            "application",
+            "holds",
+            "inspect",
+            "mutes",
+            "offers",
+            "pads",
+            "prefix",
+            "ranges",
+            "source_remove",
+            "suggested",
+            "trim",
+        ]
+    }
+    assert not cut_modules & {Path(path).name for path in deep_callers}
 
 
 def test_apply_prefix_edits_cut_copy_matches_deep_copy_output(tmp_path, monkeypatch):
@@ -780,7 +796,8 @@ def test_apply_prefix_edits_cut_copy_matches_deep_copy_output(tmp_path, monkeypa
 
     applied_cut = run_deterministic(via_cut_copy)
 
-    monkeypatch.setattr(cut_application, "_cut_copy", lambda proj: proj.model_copy(deep=True))
+    for module in (cut_application, cut_mutes, cut_prefix, cut_source_remove):
+        monkeypatch.setattr(module, "_cut_copy", lambda proj: proj.model_copy(deep=True))
     applied_deep = run_deterministic(via_deep_copy)
 
     assert applied_cut == applied_deep == 2

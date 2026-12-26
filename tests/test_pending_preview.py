@@ -30,9 +30,8 @@ from podcast_mcp.models import (
 
 @pytest.fixture(autouse=True)
 def _silent_pads(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        "podcast_mcp.edits.cut_application.filler_pad_mode", lambda **_kw: "silence"
-    )
+    monkeypatch.setattr("podcast_mcp.edits.cut_pads.filler_pad_mode", lambda **_kw: "silence")
+    monkeypatch.setattr("podcast_mcp.edits.cut_mutes.filler_pad_mode", lambda **_kw: "silence")
 
 
 def _project() -> EpisodeProject:

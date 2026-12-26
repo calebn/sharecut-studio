@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
-from podcast_mcp.edits import cut_application
+from podcast_mcp.edits import cut_inspect, cut_offers
 from podcast_mcp.edits.audio_check_override import active_override
 from podcast_mcp.edits.command_proposals import require_editable
 from podcast_mcp.edits.inaudible_cuts import CutWordIndex, optimize_source_cut_range
@@ -112,12 +112,12 @@ def update_pending_edit(
         and edit.timebase == "source"
         and edit.source_timeline_span is not None
     ):
-        edit = cut_application.resize_source_remove(project, edit, start=start, end=end)
+        edit = cut_inspect.resize_source_remove(project, edit, start=start, end=end)
     else:
         edit = edit.model_copy(deep=True)
         edit.start = start
         edit.end = end
-    cut_application.require_source_remove(project, edit)
+    cut_inspect.require_source_remove(project, edit)
     if snap:
         track_id = edit.track_id
         assert track_id is not None
@@ -136,9 +136,7 @@ def update_pending_edit(
             **optimizer_kwargs,
         )
         if edit.type == EditDecisionType.REMOVE and edit.source_timeline_span is not None:
-            edit = cut_application.resize_source_remove(
-                project, original, start=opt.start, end=opt.end
-            )
+            edit = cut_inspect.resize_source_remove(project, original, start=opt.start, end=opt.end)
         else:
             edit.start = opt.start
             edit.end = opt.end
@@ -152,7 +150,7 @@ def update_pending_edit(
         edit.end = end
     _clear_triage_if_moved(edit, original, start, end, track_ids)
     edit.boundary_intent = boundary_intent
-    cut_application.assess_source_offer(project, edit, defaults=defaults)
-    cut_application.require_source_remove(project, edit)
+    cut_offers.assess_source_offer(project, edit, defaults=defaults)
+    cut_inspect.require_source_remove(project, edit)
     project.edit_decisions = [edit if row is original else row for row in project.edit_decisions]
     return edit

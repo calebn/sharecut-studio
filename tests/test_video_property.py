@@ -36,11 +36,7 @@ from tests.video_rig_program import (
 
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.comment_remap import remap_review_anchors_for_replace
-from podcast_mcp.edits.cut_application import (
-    TimelineCut,
-    apply_timeline_cut,
-    apply_trim,
-)
+from podcast_mcp.edits.cut_trim import TimelineCut, apply_timeline_cut, apply_trim
 from podcast_mcp.edits.program_direct import ShotReason, direct_full, locks
 from podcast_mcp.edits.program_remap import _SLIVER, remap_project_program_for_replace
 from podcast_mcp.edits.ripple import RippleRemoval, TrackExtent, plan_trim

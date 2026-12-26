@@ -11,7 +11,8 @@ from pathlib import Path
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.edits.cut_application import approve_edits, assess_source_offer
+from podcast_mcp.edits.cut_application import approve_edits
+from podcast_mcp.edits.cut_offers import assess_source_offer
 from podcast_mcp.edits.decisions import (
     HeldEdit,
     edit_impact_report,

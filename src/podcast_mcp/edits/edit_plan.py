@@ -6,7 +6,7 @@ from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits import cut_application
-from podcast_mcp.edits.project_copy import adopt_cut_copy
+from podcast_mcp.edits.project_copy import adopt_cut_copy, cut_copy
 from podcast_mcp.edits.staged_approval import approve_staged
 from podcast_mcp.edits.transcript_cuts import add_remove_decision
 from podcast_mcp.models import EditDecision, EpisodeProject
@@ -25,7 +25,7 @@ def apply_edit_plan(
     defaults: EffectiveConfig,
 ) -> list[EditDecision]:
     """Stage and optionally approve a bulk list of edit-plan cuts atomically."""
-    candidate = cut_application.cut_copy(project)
+    candidate = cut_copy(project)
     created: list[EditDecision] = []
     requested: set[str] = set()
     for raw in edits:

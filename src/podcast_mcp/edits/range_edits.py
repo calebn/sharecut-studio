@@ -7,7 +7,8 @@ from uuid import uuid4
 from typing_extensions import TypedDict
 
 from podcast_mcp.config.defaults import EffectiveConfig
-from podcast_mcp.edits.cut_application import apply_ranges, assess_offer
+from podcast_mcp.edits.cut_offers import assess_offer
+from podcast_mcp.edits.cut_ranges import apply_ranges
 from podcast_mcp.edits.edit_author import current_queued_under
 from podcast_mcp.edits.range_target import resolve_range, selected_ranges
 from podcast_mcp.models import (

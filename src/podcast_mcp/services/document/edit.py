@@ -22,9 +22,9 @@ from podcast_mcp.edits import (
     update_pending_edit,
     verdict_cache,
 )
-from podcast_mcp.edits.cut_application import apply_suggested_to_project, cut_copy
 from podcast_mcp.edits.cut_policy import review_fields
 from podcast_mcp.edits.cut_speech import CutSpeechConfirmation, UnconfirmedCutSpeech
+from podcast_mcp.edits.cut_suggested import apply_suggested_to_project
 from podcast_mcp.edits.decisions import (
     AskedEdits,
     HeldEdit,
@@ -34,6 +34,7 @@ from podcast_mcp.edits.decisions import (
 from podcast_mcp.edits.envelopes import volume_envelope_baseline
 from podcast_mcp.edits.join_continuity import assess_existing_join
 from podcast_mcp.edits.pending_ops import is_pending_op
+from podcast_mcp.edits.project_copy import cut_copy
 from podcast_mcp.edits.range_edits import RangeAction, RangeEditResult
 from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
 from podcast_mcp.edits.suggested_actions import reject_and_remember

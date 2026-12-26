@@ -63,8 +63,8 @@ def check_suggested_trim(
 ) -> CheckedTrim:
     """The suggestion if the trim accepts it, else the nearest edge with a little more air that
     it accepts, else the suggestion with the reasons it is held."""
-    # Imported here: cut_application pulls in the cut-safety stack, which imports this tree.
-    from podcast_mcp.edits.cut_application import trim_holds
+    # Imported here: cut_trim pulls in the cut-safety stack, which imports this tree.
+    from podcast_mcp.edits.cut_trim import trim_holds
 
     # Extending an in-point moves it earlier and an out-point later; more air goes that way.
     direction = -1.0 if edge == "in" else 1.0

@@ -9,7 +9,12 @@ import numpy as np
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.edits import cut_application, cut_effects, cut_safety, windowed_source_cache
+from podcast_mcp.edits import (
+    cut_effects,
+    cut_safety,
+    cut_trim,
+    windowed_source_cache,
+)
 from podcast_mcp.edits.audio_cache import (
     JUMP_SAMPLE_RATE,
     WAVEFORM_SAMPLE_RATE,
@@ -195,14 +200,14 @@ def test_long_recording_apply_trim_uses_windowed_read_without_full_decode(
         lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("must not decode full recording")),
     )
     plan_safe = plan_trim(project, "c1", "in", 5.5, mode=EditMode.RIPPLE)
-    holds_safe = cut_application.trim_holds(
+    holds_safe = cut_trim.trim_holds(
         project, plan_safe, application_intent=CutIntent.PROGRAMMATIC, defaults=defaults
     )
     assert holds_safe == []
 
     # 2. Trim cutting through voiced speech at 10.5 s refuses with the exact same hold as full decode.
     plan_voiced = plan_trim(project, "c1", "in", 10.5, mode=EditMode.RIPPLE)
-    holds_windowed = cut_application.trim_holds(
+    holds_windowed = cut_trim.trim_holds(
         project, plan_voiced, application_intent=CutIntent.PROGRAMMATIC, defaults=defaults
     )
     assert holds_windowed
@@ -255,8 +260,6 @@ def test_peer_profile_prefetch_runs_for_ripple_trim_and_not_general_voice_refs(
     # Ripple TrimClipEdge prefetches missing 8 kHz peer profiles in parallel.
     _FILE_PROFILES.clear()
     plan = plan_trim(project, "c1", "in", 0.5, mode=EditMode.RIPPLE)
-    cut_application.trim_holds(
-        project, plan, application_intent=CutIntent.PROGRAMMATIC, defaults=defaults
-    )
+    cut_trim.trim_holds(project, plan, application_intent=CutIntent.PROGRAMMATIC, defaults=defaults)
     assert guest_wav.exists()
     assert pool_sizes == [2]

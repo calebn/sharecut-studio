@@ -7,7 +7,7 @@ import pytest
 
 import host_review
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.edits import cut_application
+from podcast_mcp.edits import cut_source_remove
 from podcast_mcp.edits.chapters import add_chapter
 from podcast_mcp.edits.comment_remap import remap_review_anchors_for_replace
 from podcast_mcp.edits.padded_cut import settle_padded_cut
@@ -398,13 +398,13 @@ def test_pad_follows_exactly_when_a_pad_is_laid(tmp_path, monkeypatch, gap):
         decisions=[cut("c", 10.4, 30.0, gap=gap)],
     )
     calls: list[float] = []
-    settle = cut_application.settle_padded_cut
+    settle = cut_source_remove.settle_padded_cut
 
     def spy(project, spans, pad):
         calls.append(pad.pad.sec)
         return settle(project, spans, pad)
 
-    monkeypatch.setattr(cut_application, "settle_padded_cut", spy)
+    monkeypatch.setattr(cut_source_remove, "settle_padded_cut", spy)
     assert EditService(ws).approve(["c"]) == 1
     assert calls == ([0.25] if gap else [])
 
