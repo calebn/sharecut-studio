@@ -5,8 +5,10 @@ import re
 import unicodedata
 from pathlib import Path
 
+from podcast_mcp.edits.align_accept_status import ALIGN_GATE
 from podcast_mcp.edits.audio_replacement import replace_track_audio
 from podcast_mcp.edits.track_removal import forget_track
+from podcast_mcp.engines.alignment_key import ingest_pins_kept
 from podcast_mcp.engines.render_invalidations import record_invalidation
 from podcast_mcp.engines.room_tone import schedule_room_tone_pool
 from podcast_mcp.engines.stale_audio_streams import stale_stream_files, stale_stream_lines
@@ -356,21 +358,23 @@ class EpisodeService:
                 code="missing_argument",
             )
         _validate_track_names(label=label, speaker=speaker)
+        ALIGN_GATE.restamp(self.ws.project)
 
         def mutate(p: EpisodeProject) -> None:
             track = p.track_by_id(track_id)
             if track is None:
                 raise unknown_track(track_id)
-            if label is not None:
-                track.label = label
-            if role is not None:
-                track.role = TrackRole(role)
-            if speaker is not None:
-                track.speaker = speaker
-                if p.combined_transcript is not None and not p.transcripts:
-                    for utterance in p.combined_transcript.utterances:
-                        if utterance.track_id == track_id:
-                            utterance.speaker = speaker or track_id
+            with ingest_pins_kept(p):
+                if label is not None:
+                    track.label = label
+                if role is not None:
+                    track.role = TrackRole(role)
+                if speaker is not None:
+                    track.speaker = speaker
+            if speaker is not None and p.combined_transcript is not None and not p.transcripts:
+                for utterance in p.combined_transcript.utterances:
+                    if utterance.track_id == track_id:
+                        utterance.speaker = speaker or track_id
 
         self.ws.mutate(
             f"before set track meta {track_id}",

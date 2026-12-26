@@ -26,6 +26,7 @@ from typing import Any
 from podcast_mcp.edits.edit_log import RANGE_MUTE_SOURCE_SPANS, history_only_mute_spans
 from podcast_mcp.edits.tighten_reasons import is_pause_reason
 from podcast_mcp.edits.timeline_ops import mute_room_tone_fill
+from podcast_mcp.engines.alignment_key import ingest_pins_kept, share_ingest_pin
 from podcast_mcp.engines.clips_ops import clips_for_track, new_clip_id
 from podcast_mcp.engines.mute_regions import add_source_mute, merge_mute_regions
 from podcast_mcp.engines.render_invalidations import record_invalidation
@@ -720,11 +721,14 @@ def split_track_by_speaker(
     copies = list(zip(lanes[1:], names[1:], strict=True))
     if crosstalk_lane is not None:
         copies.append((crosstalk_lane, CROSSTALK_LANE_NAME.title()))
-    after = project.tracks.index(track) + 1
-    for offset, (lane, name) in enumerate(copies):
-        _copy_lane(project, track, lane, name, after + offset)
-    track.label = names[0]
-    track.speaker = names[0]
+    with ingest_pins_kept(project):
+        after = project.tracks.index(track) + 1
+        for offset, (lane, name) in enumerate(copies):
+            _copy_lane(project, track, lane, name, after + offset)
+        track.label = names[0]
+        track.speaker = names[0]
+    for lane, _name in copies:
+        share_ingest_pin(project, track_id, lane)
 
     duration = attribution.duration
     muted_sec: dict[str, float] = {}

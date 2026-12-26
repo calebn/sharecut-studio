@@ -106,6 +106,8 @@ class ReviewGate:
     unattended_check: Callable[[EpisodeProject, dict[str, Any] | None, Defaults], None] = (
         _no_unattended_check
     )
+    older_fingerprint: Callable[[EpisodeProject], str] | None = None
+    """The fingerprint that older builds stored, which still clears."""
 
     def path(self, project: EpisodeProject) -> Path:
         return project.artifacts_dir() / self.filename
@@ -177,19 +179,39 @@ class ReviewGate:
             )
         return self.write(project, status="waived", source=source, notes=reason)
 
+    def restamp(self, project: EpisodeProject) -> None:
+        """Store today's fingerprint in place of the one that an older build stored.
+
+        Call it before a change that only the older one would take for an edit.
+        """
+        try:
+            data = self.load(project)
+        except ValueError:
+            return  # The gate itself reports an unreadable record.
+        now = self.fingerprint(project)
+        if data and self._matches(project, data) and data.get(self.fingerprint_key) != now:
+            write_json_atomic(self.path(project), {**data, self.fingerprint_key: now})
+
     def data_is_clear(self, project: EpisodeProject, data: dict[str, Any] | None) -> bool:
         """Whether ``data`` (this gate's loaded sidecar) clears the gate for ``project`` now."""
-        return self._fingerprint_clears(data, self.fingerprint(project)) and self.covers(
-            project, data
-        )
+        return self._fingerprint_clears(project, data) and self.covers(project, data)
 
     def is_clear(self, project: EpisodeProject) -> bool:
         return self.data_is_clear(project, self.load(project))
 
-    def _fingerprint_clears(self, data: dict[str, Any] | None, fingerprint: str) -> bool:
+    def _matches(self, project: EpisodeProject, data: dict[str, Any] | None) -> bool:
+        if not data:
+            return False
+        stored = data.get(self.fingerprint_key)
+        older = self.older_fingerprint
+        return stored == self.fingerprint(project) or (
+            older is not None and stored == older(project)
+        )
+
+    def _fingerprint_clears(self, project: EpisodeProject, data: dict[str, Any] | None) -> bool:
         if not data or data.get("status") not in _CLEARING:
             return False
-        return data.get(self.fingerprint_key) == fingerprint
+        return self._matches(project, data)
 
     def report(self, project: EpisodeProject, defaults: Defaults) -> dict[str, Any]:
         mode = self.mode(defaults)
@@ -197,7 +219,7 @@ class ReviewGate:
         data = self.load(project)
         stored_fp = (data or {}).get(self.fingerprint_key)
         status = (data or {}).get("status") or "pending"
-        clear = self._fingerprint_clears(data, fp) and self.covers(project, data)
+        clear = self._fingerprint_clears(project, data) and self.covers(project, data)
         stale = bool(data) and status in _CLEARING and not clear
         return {
             "status": "pending" if stale or not data else status,
@@ -207,7 +229,7 @@ class ReviewGate:
             "mode": mode,
             "fingerprint": fp,
             "stored_fingerprint": stored_fp,
-            "fingerprint_match": bool(data) and stored_fp == fp,
+            "fingerprint_match": self._matches(project, data),
             "source": (data or {}).get("source"),
             "notes": (data or {}).get("notes") or "",
             "updated_at": (data or {}).get("updated_at"),

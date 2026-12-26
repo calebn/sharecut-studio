@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping
 from typing import Any
 
+from podcast_mcp.engines.alignment_key import forget_ingest_alignment
 from podcast_mcp.models import (
     AppliedEditRecord,
     EditDecision,
@@ -26,6 +27,7 @@ def forget_track(project: EpisodeProject, track_id: str) -> None:
 
     Call it while the track's clips are still in ``project``.
     """
+    forget_ingest_alignment(project, track_id)
     clip_ids = {clip.id for clip in project.clips if clip.track_id == track_id}
     project.edit_decisions = [
         left
