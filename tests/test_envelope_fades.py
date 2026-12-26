@@ -7,6 +7,7 @@ import uuid
 
 import pytest
 
+from podcast_mcp.edits.envelope_ripple import level_before
 from podcast_mcp.engines.ducking import (
     BASE_PREFIX,
     MIX_DUCK_BASE_PREFIX,
@@ -24,6 +25,7 @@ from podcast_mcp.engines.envelope_fades import (
     fade_targets,
     merge_fades,
 )
+from podcast_mcp.engines.envelope_ids import DIP_SEAM_PREFIX, content_hash
 from podcast_mcp.engines.play_audit import envelope_audio_payload
 from podcast_mcp.models import AutomationEnvelope, AutomationPoint
 
@@ -200,7 +202,8 @@ def test_user_points_inside_and_at_the_ends_keep_their_place() -> None:
     assert [p for p in result if not p.id.startswith(FADE_PREFIX)] == mine
     times = [p.time for p in result]
     assert times == sorted(times)
-    assert result[0].id.startswith("mix:fade:in0:") and result[1].id == "u0"
+    # The music still starts from silence.
+    assert result[0].id == "u0" and result[1].id.startswith("mix:fade:in0:")
     assert result[-1].id == "u4" and result[-2].id == "u3"
     assert result[-3].id.startswith("mix:fade:out1:")
 
@@ -218,6 +221,72 @@ def test_a_zero_fade_out_keeps_the_end_step_in_order() -> None:
     assert tv(result) == legacy(10.0, 2.0, 0.0)
     assert tv(result)[-2:] == [(10.0, 1.0), (10.0, 0.0)]
     assert merged(result, fade_out=0.0) == result
+
+
+def test_a_line_drawn_before_the_first_mix_keeps_its_level() -> None:
+    """The whole line dragged down saves a point at each end. The mix used to play it at full
+    level from the end of the fade in to the start of the fade out."""
+    mine = [EnvPoint("a", 0.0, 0.5), EnvPoint("b", 10.0, 0.5)]
+    result = merged(mine)
+    assert tv(result) == [
+        (0.0, 0.5),
+        (0.0, 0.0),
+        (2.0, 0.5),
+        (7.0, 0.5),
+        (10.0, 0.0),
+        (10.0, 0.5),
+    ]
+    assert merged(result) == result
+
+
+def test_a_fade_ends_on_a_sloping_line_also_when_the_stem_changes() -> None:
+    first = merged([EnvPoint("a", 0.0, 1.0), EnvPoint("b", 10.0, 0.5)])
+    assert [p.value for p in fades(first)] == [0.0, 0.9, 0.65, 0.0]
+    longer = merge_fades(first, 20.0, 2.0, 3.0).points
+    assert [(p.time, p.value) for p in fades(longer)][1:3] == [(2.0, 0.9), (17.0, 0.5)]
+    shorter = merge_fades(first, 8.0, 2.0, 3.0).points
+    assert [round(p.value, 9) for p in fades(shorter)] == [0.0, 0.9, 0.75, 0.0]
+
+
+def test_another_stem_length_and_back_gives_the_same_curve() -> None:
+    first = merged([EnvPoint("a", 0.0, 0.2), EnvPoint("b", 5.0, 1.0), EnvPoint("c", 10.0, 0.2)])
+    other = merge_fades(first, 6.0, 1.0, 1.0).points
+    assert merged(other) == first
+
+
+def test_a_dips_seam_point_is_not_the_users_line() -> None:
+    """A cut after ducking leaves one, and the music must not stay at the dip's level."""
+    seam = EnvPoint(DIP_SEAM_PREFIX + content_hash(8.0, 0.2), 8.0, 0.2)
+    assert [p.value for p in fades(merged([seam]))] == [0.0, 1.0, 1.0, 0.0]
+
+
+@pytest.mark.parametrize("fade_out", [0.0, 0.0001])
+def test_no_fade_out_keeps_a_line_that_ends_a_moment_early_level(fade_out) -> None:
+    result = merged([EnvPoint("a", 0.0, 0.5), EnvPoint("b", 9.9998, 0.5)], fade_out=fade_out)
+    assert [p.value for p in result if p.time > 0 and p.time < 9.9999] == [0.5, 0.5]
+
+
+def test_no_fade_out_keeps_the_end_as_loud_when_the_length_was_rounded_down() -> None:
+    """A file's length is read to a millionth of a second, so a point at its end can lie past it."""
+    end = 646445 / 48_000
+    points = [EnvPoint("a", 5.0, 0.5), EnvPoint("b", end, 0.5)]
+    result = merge_fades(points, math.floor(end * 1e6) / 1e6, 2.0, 0.0).points
+    assert level_before(result, 9.0) == pytest.approx(0.5)
+
+
+def test_a_fade_that_is_there_already_keeps_its_level() -> None:
+    """A point added between the fades of a mix makes the shape the user sees, so that stays."""
+    first = merged([])
+    mine = sorted([*first, EnvPoint("dip", 5.0, 0.3)], key=lambda p: p.time)
+    assert merged(mine) == mine
+
+
+@pytest.mark.parametrize("off", [0.0, 1e-9, 2e-5, 9e-4])
+def test_a_point_a_moment_before_the_end_does_not_cancel_the_fade_out(off) -> None:
+    result = merged([EnvPoint("a", 0.0, 0.5), EnvPoint("b", 10.0 - off, 0.5)])
+    assert [p.id.split(":")[2] if ":" in p.id else p.id for p in result][-2:] == ["out1", "b"]
+    assert result[-2].value == 0.0
+    assert merged(result) == result
 
 
 def test_points_beyond_the_stem_are_kept() -> None:

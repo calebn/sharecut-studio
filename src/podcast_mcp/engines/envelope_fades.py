@@ -22,13 +22,22 @@ from podcast_mcp.engines.ducking import (
     MIX_DUCK_GENERATED_PREFIX,
     USER_PREFIX,
     EnvPoint,
+    base_value,
     parse_lowered,
 )
-from podcast_mcp.engines.envelope_ids import FADE_SEAM_PREFIX, content_hash, is_pristine
+from podcast_mcp.engines.envelope_ids import (
+    DIP_SEAM_PREFIX,
+    FADE_SEAM_PREFIX,
+    content_hash,
+    is_pristine,
+)
 
 FADE_PREFIX = "mix:fade:"
 SLOTS = ("in0", "in1", "out0", "out1")
 _FLAT_EPS = 1e-9
+_LINE_EPS = 1e-6
+# A stem's length is a whole number of samples, so a point at the track's end may lie just before it.
+_END_SLACK_S = 0.001
 _DUCK_PREFIXES = (
     GENERATED_PREFIX,
     BASE_PREFIX,
@@ -37,6 +46,7 @@ _DUCK_PREFIXES = (
     MIX_DUCK_BASE_PREFIX,
 )
 _GENERATED_PREFIXES = (GENERATED_PREFIX, MIX_DUCK_GENERATED_PREFIX)
+_DIP_PREFIXES = (*_GENERATED_PREFIXES, DIP_SEAM_PREFIX, USER_PREFIX)
 _LOWERED_PREFIXES = (BASE_PREFIX, MIX_DUCK_BASE_PREFIX)
 _MANAGED_PREFIXES = (FADE_PREFIX, *_DUCK_PREFIXES)
 
@@ -162,6 +172,21 @@ def _dip_gain_at(points: list[EnvPoint], time: float, *, dur: float | None = Non
     return left.value + (right.value - left.value) * (time - left.time) / (right.time - left.time)
 
 
+def _line_at(points: Iterable[EnvPoint], time: float) -> float:
+    """The level the curve reaches at ``time`` without its dips and the silent ends of a fade."""
+    line: list[EnvPoint] = []
+    for point in points:
+        view = _fade_view(point)
+        if point.id.startswith(_DIP_PREFIXES) or (view and view[0] in ("in0", "out1")):
+            continue
+        lowered = parse_lowered(point.id)
+        if lowered is not None and not _retyped(point):
+            point = point._replace(value=lowered[1])
+        line.append(point)
+    line.sort(key=lambda p: p.time)
+    return base_value([p.time for p in line], line, math.nextafter(time, -math.inf))
+
+
 def _near_dip(
     points: list[EnvPoint], start: float, end: float, *, dur: float | None = None
 ) -> bool:
@@ -177,6 +202,45 @@ def _near_dip(
         or _dip_gain_at(points, start, dur=dur) < 1.0 - _FLAT_EPS
         or _dip_gain_at(points, end, dur=dur) < 1.0 - _FLAT_EPS
     )
+
+
+def _pristine(point: EnvPoint, view: tuple[str, str, float]) -> bool:
+    return view[1] == fade_point_id(view[0], point.time, view[2]) and not _retyped(point)
+
+
+def _on_the_line(
+    current: list[EnvPoint], wanted: dict[str, tuple[float, float]], dur: float
+) -> dict[str, tuple[float, float]]:
+    """The fade points with their inner ends on the user's line instead of at full level."""
+    inner = [
+        (view[0], p.time, view[2])
+        for p in current
+        if (view := _fade_view(p)) and view[0] in ("in1", "out0") and _pristine(p, view)
+    ]
+    # Where they shaped the curve around the fades of an earlier mix, those are part of the
+    # line, so the rest keeps the level it has.
+    drawn = [p for p in current if _fade_view(p) is None]
+    on_line = all(abs(value - _line_at(drawn, time)) <= _LINE_EPS for _, time, value in inner)
+    placed = dict(wanted)
+    for slot in ("in1", "out0"):
+        time, _ = wanted[slot]
+        here = [p.time for p in current if abs(p.time - time) < 1e-6]
+        if any(abs(p.time - time) < 1e-6 for p in drawn):
+            # At a point of theirs the fade ends on the line before it. An old fade point there
+            # may hold the level after it.
+            time, there = min(time, *here), []
+        else:
+            there = [v for name, old, v in inner if name == slot and old in here]
+        placed[slot] = time, there[0] if there else _line_at(drawn if on_line else current, time)
+    # At a point of the user's at the very end the fade goes first, or that point would end it.
+    ends = [
+        p.time
+        for p in drawn
+        if not p.id.startswith(_DIP_PREFIXES)
+        and max(wanted["out0"][0], dur - _END_SLACK_S) < p.time < dur
+    ]
+    placed["out1"] = min(ends, default=dur), 0.0
+    return placed
 
 
 def merge_fades(
@@ -216,9 +280,7 @@ def merge_fades(
             if _near_dip(current, *in_span, dur=dur) or _near_dip(current, *out_span, dur=dur):
                 removed_lowered += 1
 
-    def pristine(point: EnvPoint, view: tuple[str, str, float]) -> bool:
-        return view[1] == fade_point_id(view[0], point.time, view[2]) and not _retyped(point)
-
+    wanted = _on_the_line(current, wanted, dur)
     owner: dict[str, int] = {}
     for index, point in enumerate(current):
         view = _fade_view(point)
@@ -243,10 +305,10 @@ def merge_fades(
             continue
         slot, original_id, _ = view
         is_owner = owner[slot] == index
-        if is_owner and not pristine(point, view):
+        if is_owner and not _pristine(point, view):
             user_owned.add(slot)
             kept.append(point)
-        elif not is_owner and not pristine(point, view):
+        elif not is_owner and not _pristine(point, view):
             kept.append(point)
         elif is_owner and original_id == fade_point_id(slot, *wanted[slot]):
             satisfied.add(slot)
@@ -263,16 +325,23 @@ def merge_fades(
 
     fresh = [
         EnvPoint(fade_point_id(slot, time, value), time, value)
-        for slot, time, value in targets
+        for slot, (time, value) in wanted.items()
         if slot not in satisfied and slot not in user_owned
     ]
     held = {p.id: (p.time, p.value) for p in kept}
     fresh = [p for p in fresh if held.get(p.id) != (p.time, p.value)]
 
+    cut_start = any(p.id.startswith("seam:") and p.time <= _FLAT_EPS for p in kept)
+
     def order(point: EnvPoint) -> tuple[float, int, int]:
         view = _fade_view(point)
         if view is None:
             return point.time, 1, 0
-        return point.time, 0, SLOTS.index(view[0])
+        rank = 0
+        if view[0] == "in0" and ramp_in > 0:
+            # A new fade in starts from silence, also where the user's line or a cut left a point
+            # at the start. One that is there already keeps its place beside a point of theirs.
+            rank = 1 if "in0" in satisfied and not cut_start else 2
+        return point.time, rank, SLOTS.index(view[0]) if rank != 1 else 0
 
     return FadeMerge(sorted(kept + fresh, key=order), replaced_under_duck, len(legacy))

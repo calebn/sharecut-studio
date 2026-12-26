@@ -241,7 +241,7 @@ def duck_polyline(
     return out
 
 
-def _base_value(times: Sequence[float], points: Sequence[EnvPoint], time: float) -> float:
+def base_value(times: Sequence[float], points: Sequence[EnvPoint], time: float) -> float:
     if not points:
         return 1.0
     index = bisect_right(times, time)
@@ -275,7 +275,7 @@ def _compose(base: Sequence[EnvPoint], poly: Polyline, duration: float) -> list[
     union = sorted(set(base_times) | set(duck_times))
 
     def base_at(time: float) -> float:
-        return _base_value(anchor_times, anchors, time)
+        return base_value(anchor_times, anchors, time)
 
     lifted, lifted_times, open_segment = _ceiling_polyline(poly, base_at)
 

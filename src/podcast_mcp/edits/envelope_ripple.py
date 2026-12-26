@@ -23,10 +23,15 @@ from podcast_mcp.engines.envelope_owner import (
     LOOSE_DIP_SEAM,
     LOOSE_FADE_SEAM,
     base_points,
+    edge_of_ramp,
+    fade_slot,
     fresh_id,
     is_fade,
+    line_points,
     loosened,
     lowered_seam,
+    on_a_fade,
+    on_a_ramp,
     original_id,
     settled,
     timeless_id,
@@ -220,27 +225,54 @@ def _spliced(pieces: _Pieces, joins: Sequence[_Join], seams: _Seams) -> list[Env
     return out
 
 
-def _base_seam(base: Sequence[EnvPoint], time: float, level: float) -> EnvPoint | None:
-    """A seam point for the curve without dips. Between two points of a fade it is the fade's."""
+def _beside(points: Sequence[EnvPoint], time: float) -> list[EnvPoint]:
+    """The points at a time, or the ones around it where there are none."""
+    return (
+        _at_or_before(points, time)
+        if any(_at(p.time, time) for p in points)
+        else [
+            *_at_or_before(points, time),
+            *_at_or_after(points, time),
+        ]
+    )
+
+
+def _at_or_before(points: Sequence[EnvPoint], time: float) -> list[EnvPoint]:
+    here = [p for p in points if _at(p.time, time)]
+    return here or [p for p in points if p.time < time][-1:]
+
+
+def _at_or_after(points: Sequence[EnvPoint], time: float) -> list[EnvPoint]:
+    here = [p for p in points if _at(p.time, time)]
+    return here or [p for p in points if p.time > time][:1]
+
+
+def _base_seam(
+    base: Sequence[EnvPoint],
+    time: float,
+    level: float,
+    held_by_fade: Callable[[Sequence[EnvPoint]], bool] = on_a_fade,
+) -> EnvPoint | None:
+    """A seam point for the curve without dips. On a fade it is the fade's."""
     if not base:
         return None
-    beside = [p for p in base if _at(p.time, time)] or [
-        *[p for p in base if p.time < time][-1:],
-        *[p for p in base if p.time > time][:1],
-    ]
-    return EnvPoint(LOOSE_FADE_SEAM if all(map(is_fade, beside)) else SEAM_PREFIX, time, level)
+    name = LOOSE_FADE_SEAM if held_by_fade(_beside(base, time)) else SEAM_PREFIX
+    return EnvPoint(name, time, level)
 
 
 def _join(points: Sequence[EnvPoint], out: float, into: float, end: float, start: float) -> _Join:
     """The join of the curve up to ``out``, which ends at ``end``, and from ``into``, at ``start``."""
     base = base_points(points)
+    # A level that fades hold on one side stays only with the user's next to it if it is theirs too.
+    level = all(on_a_fade(_beside(base, time)) for time in (out, into))
+    held = on_a_fade if level else on_a_ramp
     return _Join(
         end,
         start,
         (level_before(points, out), level_after(points, into)),
         (
-            _base_seam(base, out, level_before(base, out)),
-            _base_seam(base, into, level_after(base, into)),
+            _base_seam(base, out, level_before(base, out), held),
+            _base_seam(base, into, level_after(base, into), held),
         ),
     )
 
@@ -322,9 +354,17 @@ def slice_points(points: Sequence[EnvPoint], start: float, end: float) -> CurveS
 
 
 def fill_points(
-    points: Sequence[EnvPoint], at: float, duration: float, piece: CurveSlice
+    points: Sequence[EnvPoint],
+    at: float,
+    duration: float,
+    piece: CurveSlice,
+    outside: tuple[float, float] | None = None,
 ) -> list[EnvPoint]:
-    """The curve with ``piece`` in the ``duration`` that was opened at ``at``."""
+    """The curve with ``piece`` in the ``duration`` that was opened at ``at``.
+
+    ``outside`` holds the levels without dips that the curve had around ``piece``. They count
+    where a mix changed the ones around the opening.
+    """
     if not points and not piece.points and _same_level(piece.first, 1.0):
         return list(points)
     pts = _ordered(points)
@@ -342,11 +382,26 @@ def fill_points(
         opens = EnvPoint(SEAM_PREFIX, at, piece.first)
         closes = EnvPoint(SEAM_PREFIX, end, piece.last)
     before, after = _join(pts, at, at, at, at), _join(pts, end, end, end, end)
+    (level_out, _), (_, level_in) = before.levels, after.levels
+    base_out, base_in = before.base[0], after.base[1]
+    if outside is not None and opens and closes and any(map(is_fade, around)):
+        level_out, base_out = _as_before(level_out, base_out, outside[0], opens)
+        level_in, base_in = _as_before(level_in, base_in, outside[1], closes)
     joins = [
-        _Join(at, at, (before.levels[0], piece.first), (before.base[0], opens)),
-        _Join(end, end, (piece.last, after.levels[1]), (closes, after.base[1])),
+        _Join(at, at, (level_out, piece.first), (base_out, opens)),
+        _Join(end, end, (piece.last, level_in), (closes, base_in)),
     ]
     return _joined([left, inner, right], joins)
+
+
+def _as_before(
+    level: float, now: EnvPoint | None, then: float, edge: EnvPoint
+) -> tuple[float, EnvPoint | None]:
+    """The level next to the opening, and without dips: as now, or as before the cut."""
+    if now is not None and _still(now.value, then):
+        return level, now
+    dipped = now is not None and not _same_level(level, now.value)
+    return level if dipped else then, edge._replace(value=then)
 
 
 class CurveKey(NamedTuple):
@@ -578,31 +633,32 @@ def restore_levels(
         row = taken.get(key)
         if row is None or (key.decision_id is None and points != saved.get(key)):
             return open_points(points, at, duration)
-        opened = open_points(points, at, duration, after=row.after)
-        out, back = _audio_beside(project, key.track_id, at, at + duration)
         piece = CurveSlice(tuple(loosened(_points(row.points))), row.first, row.last)
+        # A mix since the cut placed its fades again. Those of its points that come back go.
+        slots = {slot for p in piece.points if (slot := fade_slot(p))}
+        now = [p for p in points if fade_slot(p) not in slots]
+        opened = open_points(now, at, duration, after=row.after)
         base, removed = base_points(opened), base_points(piece.points)
-
-        def fades(edge: Sequence[EnvPoint], beside: Sequence[EnvPoint]) -> bool:
-            # Then and now, nobody but the mix set the level here, and that one may move.
-            return any(map(is_fade, edge)) and any(map(is_fade, beside))
-
-        drawn = [p for p in base if not _is_seam(p)]
-        left = [p for p in drawn if p.time <= at + _EPS]
-        right = [p for p in drawn if p.time >= at + duration - _EPS]
+        beside = [p for p in base_points(points) if not _is_seam(p)]
+        # The user's level at the join, where a mix may have put a fade since.
+        line = line_points(points)
+        out, back = _audio_beside(project, key.track_id, at, at + duration)
 
         # A cut from before the record held the levels without dips has those with them.
         before = [level_before(curve, t) for curve in (base, opened) for t in (at, out)]
         after = [level_after(curve, t) for curve in (base, opened) for t in (at + duration, back)]
+        before.append(level_before(line, at))
+        after.append(level_after(line, at))
         if not (
             at <= _EPS
-            or fades(removed[:1], left[-1:])
+            or (edge_of_ramp(removed[:2]) and any(map(is_fade, _at_or_before(beside, at))))
             or any(_still(level, row.level_out) for level in before)
         ) or not (
-            fades(removed[-1:], right[:1]) or any(_still(level, row.level_in) for level in after)
+            (edge_of_ramp(removed[:-3:-1]) and any(map(is_fade, _at_or_after(beside, at))))
+            or any(_still(level, row.level_in) for level in after)
         ):
             return open_points(points, at, duration)
-        filled = fill_points(opened, at, duration, piece)
+        filled = fill_points(opened, at, duration, piece, (row.level_out, row.level_in))
         kept = sum(not _is_seam(p) for p in filled)
         return filled if kept <= ENVELOPE_POINTS_MAX else opened
 
