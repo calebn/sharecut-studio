@@ -211,6 +211,7 @@ def _persisted_participants(
             if pid in (take.get("consented_participants") or ())
         )
         consented_wall = person.get("consented_wall_ms")
+        removed_wall = person.get("removed_wall_ms")
         out.append(
             {
                 "participant_id": pid,
@@ -218,6 +219,7 @@ def _persisted_participants(
                 "role": str(person["role"]),
                 "track_id": _track_of(project, session_id, pid, choices.get(pid)),
                 "removed": bool(person.get("removed", False)),
+                **({} if removed_wall is None else {"removed_wall_ms": int(removed_wall)}),
                 "consented": person.get("consented"),
                 "consented_wall_ms": None if consented_wall is None else int(consented_wall),
                 "consented_takes": consented_takes,
@@ -386,6 +388,7 @@ def _snapshot_from_summary(
                 joined_wall_ms=int(raw.get("joined_wall_ms") or 0),
                 named_wall_ms=raw.get("named_wall_ms"),
                 removed=bool(raw.get("removed", False)),
+                removed_wall_ms=raw.get("removed_wall_ms"),
             )
         )
     snap = RecordSnapshot(

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import threading
 import time
 from collections.abc import Callable
@@ -30,11 +31,13 @@ from podcast_mcp.services.document_sync import submit_system_mutation
 from podcast_mcp.services.record import VideoLandingWorker
 from podcast_mcp.services.record.landing import RecordLandingService, room_land_lock
 from podcast_mcp.services.record.service import apply_record_ws_message
+from podcast_mcp.services.record.sessions import saved_session_snapshot
 from podcast_mcp.services.record.state import (
     REMOVED_SEND_MS,
     ConsentWindow,
     PauseEntry,
     TakeState,
+    find_participant,
 )
 from podcast_mcp.services.record.upload import RecordUploadService
 from podcast_mcp.services.record.upload_direct import (
@@ -790,6 +793,41 @@ def test_video_reserved_before_the_removal_may_pass_the_takes_limit(
     assert row.state is state
     if state is _S.REFUSED:
         assert row.reason == "consent_withdrawn"
+
+
+@pytest.mark.parametrize(
+    ("age_s", "state"), [(_BEFORE_REMOVAL, _S.LANDED), (_AFTER_REMOVAL, _S.REFUSED)]
+)
+def test_a_new_room_keeps_the_removal_limit_for_the_ended_session(
+    world: World, age_s: int, state: VideoSegmentState
+) -> None:
+    _removed_after_stop(world)
+    key = world.row(0, 0, world.mp4(3.0), start=19.0, duration=1.0, age_s=age_s)
+    ShareService(world.ws).create_record_room()
+    world.drain(world.worker())
+    row = world.get(key)
+    assert row.state is state
+    if state is _S.REFUSED:
+        assert row.reason == "consent_withdrawn"
+
+
+def test_a_saved_session_summary_keeps_the_removal_time(world: World) -> None:
+    _removed_after_stop(world)
+
+    def saved_guest() -> Any:
+        snap = saved_session_snapshot(world.project(), world.sid)
+        assert snap is not None
+        return find_participant(snap, world.guest)
+
+    assert saved_guest().removed_wall_ms == world.wall
+
+    path = world.project().workspace_path() / "artifacts" / "record_session_summaries.json"
+    saved = json.loads(path.read_text())
+    for person in saved[world.sid]["participants"]:
+        person.pop("removed_wall_ms", None)
+    path.write_text(json.dumps(saved))
+    older = saved_guest()
+    assert (older.removed, older.removed_wall_ms) == (True, None)
 
 
 @pytest.mark.parametrize(
