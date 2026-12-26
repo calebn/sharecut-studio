@@ -6,6 +6,33 @@ export const isOff = (el: Element) =>
 export const firstOn = <T extends Element>(controls: readonly T[]) =>
   controls.find((el) => !isOff(el)) ?? controls[0];
 
+/** A gate keeps keyboard focus. Focus left by a mouse press goes, as it does
+ *  from a native disabled button, so Space plays again. */
+export function releasePointerFocus(doc: Document = document): () => void {
+  let watch: MutationObserver | undefined;
+  const onFocus = ({ target }: FocusEvent) => {
+    watch?.disconnect();
+    if (!(target instanceof HTMLButtonElement)) return;
+    watch = new MutationObserver(() =>
+      // A frame later, so a handoff that reads the focused element runs first.
+      requestAnimationFrame(() => {
+        if (
+          doc.activeElement === target &&
+          isOff(target) &&
+          !target.matches(":focus-visible")
+        )
+          target.blur();
+      }),
+    );
+    watch.observe(target, { attributeFilter: ["aria-disabled"] });
+  };
+  doc.addEventListener("focusin", onFocus);
+  return () => {
+    watch?.disconnect();
+    doc.removeEventListener("focusin", onFocus);
+  };
+}
+
 export function isValidFocusTarget(
   target: HTMLElement | null,
 ): target is HTMLElement {

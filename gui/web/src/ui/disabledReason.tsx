@@ -59,12 +59,17 @@ const oncePerPress =
     onKeyDown?.(event);
   };
 
+/** A press on a gate leaves focus where it was, as on a native disabled button. */
+function keepFocus(event: MouseEvent) {
+  event.preventDefault();
+}
+
 /**
  * A button's props with its reason applied. Spread the result last. A
  * `selfWait` renders native `disabled` and leaves the handlers alone. A gate
- * renders `aria-disabled`, swallows the click and drops the handlers a press
- * would reach. Pointer release, keydown, focus and blur stay, so a hold can end
- * and arrows and Escape work.
+ * renders `aria-disabled`, swallows the click, keeps a mouse press from taking
+ * focus and drops the caller's handlers a press would reach. Pointer release,
+ * keydown, focus and blur stay, so a hold can end and arrows and Escape work.
  * An enabled button clicks once however long Enter is held.
  *
  * `tip` is the control's tip while it can run. `shown` is its visible text, which
@@ -103,6 +108,7 @@ export function gateProps<P extends ButtonHTMLAttributes<HTMLButtonElement>>(
     ...(kept as P),
     "aria-disabled": true,
     onClick: swallow,
+    onMouseDown: keepFocus,
     ...said,
   };
 }
