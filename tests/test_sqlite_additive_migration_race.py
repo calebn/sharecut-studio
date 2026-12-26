@@ -31,21 +31,13 @@ class _Rows(list[Any]):
         return list(self)
 
 
-def _race_column_checks(
+def _rival_migrates_after_column_reads(
     monkeypatch: pytest.MonkeyPatch,
     db: Path,
     table: str,
     columns: tuple[str, ...],
     from_read: int = 1,
 ) -> list[str]:
-    """After ``PRAGMA table_info`` reads of *table*, a second opener migrates it.
-
-    The second opener adds whichever of *columns* are missing, without waiting for
-    a lock. So a store that reads the columns and then adds them without holding
-    the write lock across both raises ``duplicate column name``. Returns one
-    ``"added"`` or ``"locked out"`` per attempt. The second opener arrives at the
-    *from_read*-th read and every later one.
-    """
     real_connect = sqlite3.connect
     attempts: list[str] = []
     reads = 0
@@ -83,13 +75,19 @@ def _race_column_checks(
     return attempts
 
 
+FIRST_PAUSE_COLUMNS_READ = 2
+
+
 def test_fresh_share_registry_survives_a_second_opener(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     db = tmp_path / "registry.db"
-    # The first read is the listen columns (already in a fresh schema), the second the pause ones.
-    attempts = _race_column_checks(
-        monkeypatch, db, "active_shares", ("paused", "paused_at"), from_read=2
+    attempts = _rival_migrates_after_column_reads(
+        monkeypatch,
+        db,
+        "active_shares",
+        ("paused", "paused_at"),
+        from_read=FIRST_PAUSE_COLUMNS_READ,
     )
 
     SqliteShareRegistry(db).close()
@@ -126,7 +124,7 @@ def test_store_upgrade_survives_a_second_opener(
         older.execute("DROP INDEX IF EXISTS record_video_segments_purge")
         for column in columns:
             older.execute(f"ALTER TABLE {table} DROP COLUMN {column}")
-    attempts = _race_column_checks(monkeypatch, db, table, columns, from_read)
+    attempts = _rival_migrates_after_column_reads(monkeypatch, db, table, columns, from_read)
 
     open_store(db).close()
 
