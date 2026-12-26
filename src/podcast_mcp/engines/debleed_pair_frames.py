@@ -214,8 +214,8 @@ def _band_correlation_rows(
         v = vp[lo : lo + rows + w - 1]
         p = pp[lo : lo + rows + w - 1]
         shape = (rows, vp.shape[1])
-        # The bytes depend on one add per window frame, k ascending. einsum, matmul, cumsum
-        # and np.add.reduce may reorder or fuse. Buffers are per call: room tone is threaded.
+        # The output bytes depend on one add per window frame, k ascending. einsum, matmul,
+        # cumsum and np.add.reduce may reorder or fuse.
         mv, mp, num, v_var, p_var = (np.zeros(shape, dtype=dtype) for _ in range(5))
         a, b, prod = (np.empty(shape, dtype=dtype) for _ in range(3))
         for k in range(w):
