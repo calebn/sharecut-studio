@@ -21,6 +21,7 @@ from podcast_mcp.edits.align_acoustic import (
     _AcousticCheck,
     _confirm_large_move,
     _confirm_small_bleed,
+    kept_in_place,
     resolve_clip_wav,
 )
 from podcast_mcp.edits.align_apply import apply_alignment_plans
@@ -35,8 +36,10 @@ from podcast_mcp.edits.align_clips import (
     dialogue_align_units,
     durations_match,
     pick_reference_track,
+    recorded_together,
     reference_for,
     resolve_align_bound_sec,
+    room_place_plan,
 )
 from podcast_mcp.edits.align_gaps import (
     WEAK_OFFSET_CAP_SEC,
@@ -510,17 +513,14 @@ def plan_conversation_alignment(
                     continue
                 raise_if_cancelled(cancel_check)
                 same_len = any(durations_match(dur, rd) for rd in ref_durs)
-                locked = (
-                    None
-                    if realign
-                    else _lock_plan(
-                        project,
-                        track,
-                        clip,
-                        same_len=same_len,
-                        pre_aligned=pre_aligned,
-                        ref_clips=ref_clips,
-                    )
+                locked = _lock_plan(
+                    project,
+                    track,
+                    clip,
+                    same_len=same_len,
+                    pre_aligned=pre_aligned,
+                    ref_clips=ref_clips,
+                    realign=realign,
                 )
                 if locked is not None:
                     offsets[(track.id, clip.id)] = locked
@@ -561,6 +561,9 @@ def plan_conversation_alignment(
                     prev_plan=offsets.get((track.id, clip.id)),
                     cancel_check=cancel_check,
                 )
+                if in_place := room_place_plan(project, track, clip, ref_clips):
+                    together = recorded_together(clip, ref_clips)
+                    scored = kept_in_place(scored, in_place, together, large_move_sec)
                 scored.track_id = track.id
                 scored.clip_id = clip.id
                 offsets[(track.id, clip.id)] = scored

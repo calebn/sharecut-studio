@@ -2694,7 +2694,13 @@ def _plan_snapshot(result: AlignResult) -> dict[str, Any]:
         "latency": repr(result.latency),
         "lag_segments": repr(result.lag_segments),
         "plans": [
-            tuple(repr(getattr(p, f.name)) for f in dataclasses.fields(p)) for p in result.plans
+            tuple(
+                repr(getattr(p, f.name))
+                for f in dataclasses.fields(p)
+                # Newer than the golden files, which hold no room recordings.
+                if f.name != "room_offset_sec" or p.room_offset_sec is not None
+            )
+            for p in result.plans
         ],
     }
 

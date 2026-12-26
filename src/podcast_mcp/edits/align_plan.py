@@ -20,6 +20,15 @@ LOCKED_METHODS = frozenset({"hold", "manual", BLEED_LAG_KEPT_METHOD})
 UNCONFIRMED_HOLD = "unconfirmed_hold"
 # Line up could not tell where the clip belongs.
 UNSURE_METHODS = frozenset({UNCONFIRMED_HOLD, "weak_hold"})
+
+
+def guessed(method: str | None) -> bool:
+    """Whether words or pauses alone placed a clip, or nothing did and it went to the start."""
+    return method in UNSURE_METHODS | {"bleed", "bleed_near_identity"} or (method or "").startswith(
+        "gaps"
+    )
+
+
 LARGE_MOVE_SEC = 1.0  # moves above this need waveform xcorr confirmation
 
 
@@ -47,7 +56,13 @@ class ClipAlignPlan:
     acoustic_confirmed: bool | None = None
     skipped_reason: str | None = None
     proposal: str | None = None  # why candidate_offset_sec is proposed, not applied
+    room_offset_sec: float | None = None  # where the record room put the clip
     timing: ClipTiming | None = None
+
+    @property
+    def move_sec(self) -> float:
+        """How far the plan moves the clip: a room recording starts from where the room put it."""
+        return self.offset_sec - (self.room_offset_sec or 0.0)
 
 
 _LIST_PREVIEW_LIMIT = 6
@@ -83,7 +98,7 @@ class AlignResult:
         reportable = [
             p
             for p in self.plans
-            if p.method not in LOCKED_METHODS and abs(p.offset_sec) > 1e-3 and not p.skipped_reason
+            if p.method not in LOCKED_METHODS and abs(p.move_sec) > 1e-3 and not p.skipped_reason
         ]
         moved: list[ClipAlignPlan] = []
         retained: list[str] = []
@@ -96,7 +111,7 @@ class AlignResult:
             placement = "no moves applied" if retained else "all near identity"
             base = f"{len(self.plans)} clips; {placement} (ref={self.reference_track_id})"
         else:
-            parts = [f"{p.track_id}:{p.offset_sec:+.2f}s/{p.method}" for p in moved]
+            parts = [f"{p.track_id}:{p.move_sec:+.2f}s/{p.method}" for p in moved]
             listed = _list_preview(parts)
             base = f"{len(moved)} moved ({listed}); ref={self.reference_track_id}"
         notes: list[str] = [self.drift_note] if self.drift_note else []
@@ -105,7 +120,7 @@ class AlignResult:
         locked = sorted({p.track_id for p in self.plans if p.method in ("hold", "manual")})
         if locked:
             notes.append(
-                f"locked {', '.join(locked)} (same length / manifest; align.realign to re-align)"
+                f"locked {', '.join(locked)} (same length / manifest / room clock; align.realign to re-align)"
             )
         kept = sorted({p.track_id for p in self.plans if p.method == BLEED_LAG_KEPT_METHOD})
         if kept:
@@ -134,7 +149,8 @@ class AlignResult:
         if self.steps_note:
             notes.append(self.steps_note)
         notes.extend(
-            f"{p.track_id}: bleed lag {p.candidate_offset_sec:+.2f}s proposed ({p.proposal})"
+            f"{p.track_id}: bleed lag {p.candidate_offset_sec - (p.room_offset_sec or 0.0):+.2f}s proposed "
+            f"({p.proposal})"
             for p in self.plans
             if p.proposal and p.candidate_offset_sec is not None
         )
