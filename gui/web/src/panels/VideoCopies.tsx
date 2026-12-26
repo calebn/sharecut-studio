@@ -48,8 +48,16 @@ const clock = (seconds: number): string => {
   return `${String(Math.floor(whole / 60))}:${String(whole % 60).padStart(2, "0")}`;
 };
 
-function partLine({ take, segment, bytes, span, writing }: VideoCopy) {
+function partLine({
+  recording,
+  take,
+  segment,
+  bytes,
+  span,
+  writing,
+}: VideoCopy) {
   return [
+    recording ? `Recording ${String(recording)}` : null,
     `Take ${String(take + 1)}, part ${String(segment + 1)}`,
     span
       ? `${clock(span.startSec)} to ${clock(span.startSec + span.durationSec)}`
@@ -75,7 +83,10 @@ function rowsOf(
     }
   }
   return [...rows.values()].sort(
-    (a, b) => a.take - b.take || a.segment - b.segment,
+    (a, b) =>
+      (a.recording ?? 0) - (b.recording ?? 0) ||
+      a.take - b.take ||
+      a.segment - b.segment,
   );
 }
 
@@ -203,7 +214,10 @@ export function VideoCopies({
           const handed = pressed.get(copy.key)?.handed ?? false;
           const waiting = outcome === "preparing";
           const spent = SPENT.has(outcome);
-          const name = `take ${String(copy.take + 1)}, part ${String(copy.segment + 1)}`;
+          const piece = `take ${String(copy.take + 1)}, part ${String(copy.segment + 1)}`;
+          const name = copy.recording
+            ? `recording ${String(copy.recording)}, ${piece}`
+            : piece;
           return (
             <li key={copy.key} className="video-copies-row">
               <span className="video-copies-part">{partLine(copy)}</span>

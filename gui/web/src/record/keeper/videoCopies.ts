@@ -27,6 +27,7 @@ export type VideoCopy = {
   readonly key: string;
   readonly take: number;
   readonly segment: number;
+  readonly recording?: number;
   readonly bytes: number;
   readonly span: {
     readonly startSec: number;
@@ -52,7 +53,8 @@ export function copyHoldMs(bytes: number): number {
 }
 
 export function videoCopyName(copy: VideoCopy): string {
-  const stem = `video-take-${copy.take + 1}-part-${copy.segment + 1}`;
+  const recording = copy.recording ? `recording-${copy.recording}-` : "";
+  const stem = `video-${recording}take-${copy.take + 1}-part-${copy.segment + 1}`;
   if (!copy.span) return `${stem}.mp4`;
   const start = Math.floor(copy.span.startSec);
   const two = (value: number) => String(value).padStart(2, "0");
@@ -224,4 +226,86 @@ export async function listDeviceVideo(params: {
   }
   signal.throwIfAborted();
   return { copies, sent, complete };
+}
+
+async function directories(dir: FileSystemDirectoryHandle): Promise<string[]> {
+  const found: string[] = [];
+  for await (const [name, handle] of dir.entries()) {
+    if (handle.kind === "directory" && !name.startsWith(".")) found.push(name);
+  }
+  return found.sort();
+}
+
+async function peopleIn(session: FileSystemDirectoryHandle) {
+  const people = new Set<string>();
+  let complete = true;
+  for (const take of await names(session, /^\d+$/)) {
+    try {
+      const dir = await orMissing(
+        opfsDirHandle(session, [String(take)], false),
+      );
+      if (!dir) continue;
+      for (const person of await directories(dir)) people.add(person);
+    } catch {
+      complete = false;
+    }
+  }
+  return { people: [...people].sort(), complete };
+}
+
+export async function listOriginVideo(params: {
+  readonly root: FileSystemDirectoryHandle;
+  readonly locks: LockManager | null;
+  readonly signal: AbortSignal;
+}): Promise<VideoCopyList> {
+  const { root, locks, signal } = params;
+  const found: { owner: string; list: VideoCopyList }[] = [];
+  let complete = true;
+  const keepers = await orMissing(
+    opfsDirHandle(root, [KEEPER_OPFS_ROOT], false),
+  );
+  for (const sessionId of keepers ? await directories(keepers) : []) {
+    signal.throwIfAborted();
+    try {
+      const session = await opfsDirHandle(
+        root,
+        [KEEPER_OPFS_ROOT, sessionId],
+        false,
+      );
+      const scan = await peopleIn(session);
+      complete &&= scan.complete;
+      for (const participantId of scan.people) {
+        const list = await listDeviceVideo({
+          root,
+          sessionId,
+          participantId,
+          locks,
+          signal,
+        });
+        complete &&= list.complete;
+        if (list.copies.length > 0 || list.sent.size > 0) {
+          found.push({ owner: `${sessionId}/${participantId}`, list });
+        }
+      }
+    } catch {
+      complete = false;
+    }
+  }
+  signal.throwIfAborted();
+  const several = found.length > 1;
+  return {
+    copies: found.flatMap(({ owner, list }, index) =>
+      list.copies.map((copy) => ({
+        ...copy,
+        key: `${owner}/${copy.key}`,
+        ...(several ? { recording: index + 1 } : {}),
+      })),
+    ),
+    sent: new Set(
+      found.flatMap(({ owner, list }) =>
+        [...list.sent].map((key) => `${owner}/${key}`),
+      ),
+    ),
+    complete,
+  };
 }

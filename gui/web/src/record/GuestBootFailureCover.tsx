@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 import { useMountedRef } from "../hooks/useMountedRef";
 import { useSingleFlight } from "../hooks/useSingleFlight";
+import { VideoCopies } from "../panels/VideoCopies";
 import { errorMessage } from "../utils/apiError";
 import { GuestCovers } from "./GuestCovers";
 import { bootRecoveryNotice, guestCovers } from "./guestRoomModel";
@@ -13,6 +14,9 @@ import {
   type UnsentOriginKeeperFile,
 } from "./upload/recovery";
 import { IDLE_KEEPER_ACTIONS } from "./upload/useKeeperRecoveryActions";
+import { useOriginVideoCopies } from "./useCoverVideoCopies";
+
+const AUDIO_ONLY_LINK = "A recovery link sends audio only";
 
 export function GuestBootFailureCover({
   failure,
@@ -90,11 +94,23 @@ export function GuestBootFailureCover({
   }, [opfsCheck, runDownload, mountedRef]);
 
   const hasUnsentFiles = failure === "not-found" && opfsCheck.files.length > 0;
-  const recoveryNotice = bootRecoveryNotice(
+  const video = useOriginVideoCopies(failure === "not-found");
+  const audioNotice = bootRecoveryNotice(
     failure,
     hasUnsentFiles,
     opfsCheck.unreadable,
   );
+  const recoveryNotice = !video.held
+    ? audioNotice
+    : audioNotice
+      ? {
+          ...audioNotice,
+          detail: `${audioNotice.detail} ${AUDIO_ONLY_LINK}, so save a copy of your video below too.`,
+        }
+      : {
+          heading: "Save your video here",
+          detail: `${AUDIO_ONLY_LINK}, so it can't send this video. Save a copy of each part below and send the files to the host.`,
+        };
 
   const cover = baseCover
     ? {
@@ -120,6 +136,11 @@ export function GuestBootFailureCover({
       status={downloadStatus}
       onOnline={failure === "network" ? onRetry : undefined}
       onlineMissed={onlineMissed}
+      videoCopies={
+        video.load ? (
+          <VideoCopies load={video.load} version="" place="cover" />
+        ) : undefined
+      }
     />
   );
 }

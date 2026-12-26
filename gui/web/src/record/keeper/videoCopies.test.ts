@@ -10,6 +10,7 @@ import {
 import {
   copyHoldMs,
   listDeviceVideo,
+  listOriginVideo,
   type VideoCopy,
   videoCopyName,
 } from "./videoCopies";
@@ -428,5 +429,73 @@ describe("videoCopyName", () => {
     expect(videoCopyName({ ...copy, span: null })).toBe(
       "video-take-2-part-1.mp4",
     );
+  });
+});
+
+const origin = (
+  root: FileSystemDirectoryHandle,
+  signal = new AbortController().signal,
+) => listOriginVideo({ root, locks: commandLocks(), signal });
+
+describe("listOriginVideo", () => {
+  it("lists unsent pieces from every session and person under distinct keys", async () => {
+    const fs = createFakeSyncOpfs();
+    seed(fs, 0, 0, record(0, 0, "sealed"));
+    seed(fs, 0, 0, record(0, 0, "sealed"), data, "p2");
+    seed(fs, 0, 1, record(0, 1, "sent"), data, "p2");
+    fs.seed("Sharecut Recordings/s2/0/p1/video-0.mp4", data);
+    fs.seed("Sharecut Recordings/s3/0/p1/0.wav", data);
+
+    const result = await origin(fs.root);
+
+    expect(keys(result.copies)).toEqual([
+      "s1/p1/0:0",
+      "s1/p2/0:0",
+      "s2/p1/0:0",
+    ]);
+    expect(result.copies.map((copy) => copy.recording)).toEqual([1, 2, 3]);
+    expect(videoCopyName(result.copies[1] as VideoCopy)).toBe(
+      "video-recording-2-take-1-part-1-from-05m00s.mp4",
+    );
+    expect([...result.sent]).toEqual(["s1/p2/0:1"]);
+    expect(result.complete).toBe(true);
+    expect(
+      await bytesOf((await ready(result.copies[2] as VideoCopy)).blob),
+    ).toEqual(data);
+  });
+
+  it("leaves a single recording unnumbered", async () => {
+    const fs = createFakeSyncOpfs();
+    seed(fs, 0, 0, record(0, 0, "sealed"));
+
+    const [copy] = (await origin(fs.root)).copies;
+
+    expect(copy?.recording).toBeUndefined();
+  });
+
+  it("reads an empty device as complete", async () => {
+    const result = await origin(createFakeSyncOpfs().root);
+
+    expect(result).toEqual({ copies: [], sent: new Set(), complete: true });
+  });
+
+  it("is incomplete when a take cannot be read, and keeps the rest", async () => {
+    const fs = createFakeSyncOpfs();
+    seed(fs, 0, 0, record(0, 0, "sealed"));
+    seed(fs, 1, 0, record(1, 0, "sealed"));
+
+    const result = await origin(unreadableTake(fs.root, "1"));
+
+    expect(keys(result.copies)).toEqual(["s1/p1/0:0"]);
+    expect(result.complete).toBe(false);
+  });
+
+  it("stops when aborted", async () => {
+    const fs = createFakeSyncOpfs();
+    seed(fs, 0, 0, record(0, 0, "sealed"));
+    const controller = new AbortController();
+    controller.abort();
+
+    await expect(origin(fs.root, controller.signal)).rejects.toThrow();
   });
 });
