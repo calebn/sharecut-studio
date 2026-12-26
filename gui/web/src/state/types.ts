@@ -4,6 +4,7 @@ import type { PipelineJobSnapshot } from "../types/pipeline";
 import type { PointerKind } from "../types/pointerKind";
 import type {
   ClipRow,
+  CombinedUtterance,
   ExactRangeTarget,
   HistoryEntryId,
   LinkedReveal,
@@ -397,6 +398,14 @@ export interface DawState extends HistoryPreviewSliceState {
    * the range it is for.
    */
   agentRangeScope: readonly string[] | null;
+  /**
+   * Words the server has cut while their transcript is still on screen; the
+   * Script strikes them while `utterances` is the one shown.
+   */
+  landedCut: {
+    utterances: readonly CombinedUtterance[];
+    keys: ReadonlySet<string>;
+  } | null;
   rangeBusy: boolean;
   /**
    * The selection the Inspector was opened for (`inspectKeyOf`), or null. It
@@ -411,6 +420,13 @@ export interface DawState extends HistoryPreviewSliceState {
   armRange: (draft: RangeDraft) => void;
   setRangeDraft: (draft: RangeDraft) => void;
   setAgentRangeScope: (ids: readonly string[]) => void;
+  /** Adds to the struck words; a new transcript starts a new set. */
+  markLandedCut: (
+    utterances: readonly CombinedUtterance[],
+    keys: readonly string[],
+  ) => void;
+  /** Without `utterances`, clears whatever is struck. */
+  clearLandedCut: (utterances?: readonly CombinedUtterance[]) => void;
   setRangeBusy: (busy: boolean) => void;
   userZoomed: boolean;
   layers: LayerVisibility;

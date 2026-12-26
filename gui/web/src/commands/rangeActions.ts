@@ -2,7 +2,8 @@ import { replyHistoryHead, submitDocumentCommand } from "../api/documentEdits";
 import { hostFetch } from "../api/documentTransport";
 import { apiSend } from "../api/http";
 import { commentDraftFromRange } from "../comments/commentAnchor";
-import { documentAuthority } from "../document/authorityState";
+import { pendingDocumentRecovery } from "../document/applyDocumentUpdate";
+import { documentAuthority, documentScope } from "../document/authorityState";
 import { snapshotFromResult } from "../document/projectPatch";
 import { setClipboard } from "../edit/clipboard";
 import { exportRequestNow } from "../edit/exportRange";
@@ -333,6 +334,14 @@ export async function runRangeAction(
           action === "cut" &&
           applies &&
           !override &&
+          result.type === "Applied" &&
+          selection?.kind === "transcriptRange"
+        )
+          strikeUntilTranscriptLands(state.project, selection);
+        if (
+          action === "cut" &&
+          applies &&
+          !override &&
           result.type === "Applied"
         )
           rememberConsumedRange(replyHistoryHead(result), selection);
@@ -446,6 +455,23 @@ export async function runRangeAction(
       live.setRangeBusy(false);
     }
   }
+}
+
+/**
+ * A cut too large for its reply leaves the old words on screen until the
+ * document is fetched again. Strike them until that fetch settles.
+ */
+function strikeUntilTranscriptLands(
+  project: NonNullable<DawState["project"]>,
+  selection: Extract<DawState["selection"], { kind: "transcriptRange" }>,
+): void {
+  const recovery = pendingDocumentRecovery(documentScope());
+  const utterances = project.transcript?.utterances;
+  const picked = selectedWordsOf(project, selection);
+  if (!recovery || !utterances || !picked) return;
+  useDawStore.getState().markLandedCut(utterances, picked.keys);
+  const clear = () => useDawStore.getState().clearLandedCut(utterances);
+  void recovery.then(clear, clear);
 }
 
 const NO_GAP_REASON = "No gap between clips in this range";

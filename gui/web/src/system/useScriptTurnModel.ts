@@ -43,6 +43,7 @@ export function useScriptTurnModel({
   showCutText,
   editing,
   playing,
+  struck,
   selection,
   carets,
   matches,
@@ -54,6 +55,7 @@ export function useScriptTurnModel({
   showCutText: boolean;
   editing: ScriptSpan | null | undefined;
   playing: number | readonly number[] | undefined;
+  struck: readonly number[];
   selection: ScriptSelection | null;
   carets: readonly ScriptCaret[];
   matches: readonly FindHit[];
@@ -166,6 +168,16 @@ export function useScriptTurnModel({
       ),
     [playingList, ranges],
   );
+  const struckByTurn = useMemo(
+    () =>
+      slicePerRange(
+        struck,
+        ranges,
+        (index, lo, hi) => index >= lo && index <= hi,
+        NO_NUMBERS,
+      ),
+    [struck, ranges],
+  );
   const selectionByTurn = useMemo(
     () => ranges.map(({ lo, hi }) => (overlaps(span, lo, hi) ? span : null)),
     [span, ranges],
@@ -217,6 +229,7 @@ export function useScriptTurnModel({
     unsure,
     playingList,
     playingByTurn,
+    struckByTurn,
     selectionByTurn,
     ownCaret,
     caretsByTurn,
