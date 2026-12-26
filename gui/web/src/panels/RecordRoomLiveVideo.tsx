@@ -180,8 +180,11 @@ function RecordRoomLiveVideoActive({
     reason,
     sentBytes,
     totalBytes,
+    percent,
     unsentCount,
+    unplacedCount,
     pageOnly,
+    onDevice,
     inProject,
     deviceCopy,
   } = sendSummary;
@@ -195,8 +198,11 @@ function RecordRoomLiveVideoActive({
     reason,
     sentBytes,
     totalBytes,
+    percent,
     unsentCount,
+    unplacedCount,
     pageOnly,
+    onDevice,
     inProject,
     deviceCopy,
   ]);
