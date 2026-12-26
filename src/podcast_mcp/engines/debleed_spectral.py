@@ -21,7 +21,7 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass
-from functools import partial
+from functools import cache, partial
 
 import numpy as np
 
@@ -49,6 +49,7 @@ from podcast_mcp.util.dsp import DIGITAL_SILENCE_DB, db_to_amplitude
 _NUM_GUARD = 1e-12
 _STFT_FLOOR_RATIO = 1e-8
 _FREQ_SMOOTH_KERNEL = np.array([0.2, 0.6, 0.2], dtype=np.float64)
+_COV_BINS = 32
 
 
 @dataclass(frozen=True)
@@ -254,6 +255,35 @@ def _frame_activity_masks(
     )
 
 
+def _covariance_by_tap_pair(x_p: np.ndarray) -> np.ndarray:
+    """Per-bin tap covariance of ``x_p`` ``(t, f, k)``, from the upper triangle of tap pairs."""
+    n_bins, n_taps = x_p.shape[1:]
+    cov = np.empty((n_bins, n_taps, n_taps), dtype=np.complex128)
+    for lo in range(0, n_bins, _COV_BINS):
+        x = np.ascontiguousarray(x_p[:, lo : lo + _COV_BINS].transpose(2, 0, 1))
+        x_conj = np.conj(x)
+        block = cov[lo : lo + _COV_BINS]
+        for i in range(n_taps):
+            for j in range(i, n_taps):
+                np.einsum("tf,tf->f", x_conj[i], x[j], out=block[:, i, j])
+                if j > i:
+                    # einsum sums up from +0.0, so the mirrored half never holds -0.0 either.
+                    block[:, j, i] = np.conj(block[:, i, j]) + 0.0
+    return cov
+
+
+def _full_covariance(x_p: np.ndarray) -> np.ndarray:
+    return np.einsum("tfi,tfj->fij", np.conj(x_p), x_p)
+
+
+@cache
+def _tap_pairs_match_einsum() -> bool:
+    """False where this numpy build's einsum fuses multiply-add, so the halves are not mirrors."""
+    parts = np.random.default_rng(0).standard_normal((2, 64, _COV_BINS + 1, 3))
+    probe = parts[0] + 1j * parts[1]
+    return _covariance_by_tap_pair(probe).tobytes() == _full_covariance(probe).tobytes()
+
+
 def _solve_multitap_wiener(
     taps: _TapHistory,
     spec_y: np.ndarray,
@@ -266,7 +296,7 @@ def _solve_multitap_wiener(
     y_p = spec_y[adapt_mask]
     n_taps = taps.num_taps
     x_conj = np.conj(x_p)
-    cov = np.einsum("tfi,tfj->fij", x_conj, x_p)
+    cov = _covariance_by_tap_pair(x_p) if _tap_pairs_match_einsum() else _full_covariance(x_p)
     rhs = np.einsum("tfi,tf->fi", x_conj, y_p)
     mean_diag = np.real(np.trace(cov, axis1=1, axis2=2)) / max(n_taps, 1)
     floor_guard = _STFT_FLOOR_RATIO * max(float(np.max(mean_diag)), _NUM_GUARD)
