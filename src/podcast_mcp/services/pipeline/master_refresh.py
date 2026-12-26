@@ -47,6 +47,12 @@ class NoAudibleTrackError(CodedValueError):
     code = "missing_media"
 
 
+def changed_while_mixing() -> CodedValueError:
+    return CodedValueError(
+        "The episode kept changing while its audio was mixed. Try again.", code="project_changed"
+    )
+
+
 def master_under_lock(project: EpisodeProject, defaults: dict[str, Any]) -> Path:
     """``mastered.wav`` of ``project``, for a caller that holds the render and project locks.
 
@@ -95,6 +101,4 @@ def refresh_master(
                 not settled and ws.project.history.edit_head_id() == edit
             ):
                 return take(mastered)
-    raise CodedValueError(
-        "The episode kept changing while its audio was mixed. Try again.", code="project_changed"
-    )
+    raise changed_while_mixing()

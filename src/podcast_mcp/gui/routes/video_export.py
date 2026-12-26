@@ -17,12 +17,12 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.jobs import JobManager, JobSlotBusyError
 from podcast_mcp.services.media import (
     SocialClipRenderOptions,
-    SocialClipRequest,
     VideoExportRequest,
     VideoRenderOptions,
     check_video_export_readiness,
     export_video_handoff,
     restore_freed,
+    social_clip_request,
 )
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.redact import mentions_host_path
@@ -253,13 +253,13 @@ def video_export_render(
         allow_hevc_hardware=body.allow_hevc_hardware,
         require_master_audio=body.require_master_audio,
     )
-    return _start_render(request, path, VideoExportRequest(program=options))
+    ws = _require_video_workspace(request, path)
+    return _start_render(request, ws, VideoExportRequest(program=options))
 
 
 def _start_render(
-    request: Request, path: str | None, render: VideoExportRequest
+    request: Request, ws: ProjectWorkspace, render: VideoExportRequest
 ) -> ExportJobStartedResponse:
-    ws = _require_video_workspace(request, path)
     jobs: JobManager = request.app.state.jobs
     try:
         job = _call(lambda: jobs.start_video_export(ws.path, render))
@@ -283,7 +283,12 @@ def video_export_social_clip_render(
         allow_hevc_hardware=body.allow_hevc_hardware,
         master_audio_path=body.master_audio_path,
     )
-    clip = SocialClipRequest(
-        body.clip_id, float(body.start_sec), float(body.end_sec), options=options
+    ws = _require_video_workspace(request, path)
+    clip = social_clip_request(
+        ws,
+        body.clip_id,
+        start_sec=float(body.start_sec),
+        end_sec=float(body.end_sec),
+        options=options,
     )
-    return _start_render(request, path, VideoExportRequest(clip=clip))
+    return _start_render(request, ws, VideoExportRequest(clip=clip))

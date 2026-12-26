@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from tests.test_video_export_master import _PROBE
+from tests.test_video_export_master import _PROBE, _clip_span, _Muxed
 from tests.test_video_export_master import episode as episode  # the fixture
 from typer.testing import CliRunner
 
@@ -19,9 +19,12 @@ from podcast_mcp.mcp.tools.video import export_video_tool
 from podcast_mcp.models import load_project, save_project
 from podcast_mcp.models.social import SocialClipCandidate
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.document_sync import submit_system_mutation
 from podcast_mcp.services.media import (
     SocialClipRenderOptions,
+    VideoExportRequest,
     check_video_export_readiness,
+    render_video_export,
     social_clip_request,
     video_export_job,
     video_render,
@@ -29,6 +32,7 @@ from podcast_mcp.services.media import (
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.progress import CancelledProgress
 from podcast_mcp.util.project_state import render_cancel_scope
+from ripple_helpers import ripple_cut
 
 
 @pytest.fixture
@@ -178,3 +182,36 @@ def test_a_refused_export_fetches_nothing(
 def test_a_clip_request_keeps_a_given_start_over_the_saved_one(show: ProjectWorkspace) -> None:
     request = social_clip_request(show, "best", start_sec=0.0)
     assert (request.start_sec, request.end_sec) == (0.0, 5.0)
+
+
+def test_a_saved_clip_cut_before_its_job_starts_is_exported_where_it_is_now(
+    show: ProjectWorkspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A job waits for others and for downloads after the clip was asked for."""
+    saved = social_clip_request(show, "best", start_sec=2.0, end_sec=5.0)
+    typed = social_clip_request(show, "fresh", start_sec=2.0, end_sec=5.0)
+
+    def cut(at: float) -> None:
+        submit_system_mutation(
+            ProjectWorkspace.open(show.path),
+            "cut",
+            lambda p: ripple_cut(p, at, at + 0.5, use_inaudible_opt=False),
+            client_id="test",
+        )
+
+    def download(ws: ProjectWorkspace, **_wanted: object) -> None:
+        for at in later:
+            cut(at)
+            ws.reload()
+
+    monkeypatch.setattr(video_export_job, "restore_freed", download)
+    muxed = _Muxed(show)
+    monkeypatch.setattr(video_render, "_default_runner", muxed)
+    cut(0.5)
+    later = iter([1.0])
+    done = render_video_export(ProjectWorkspace.open(show.path), VideoExportRequest(clip=saved))
+    assert _clip_span(muxed) == pytest.approx((1.0, 4.0))
+    assert done.duration_sec == 3.0
+    with pytest.raises(CodedValueError) as refused:
+        render_video_export(ProjectWorkspace.open(show.path), VideoExportRequest(clip=typed))
+    assert refused.value.code == "project_changed"

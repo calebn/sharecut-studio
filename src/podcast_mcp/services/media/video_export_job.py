@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media._video_clip_range import AskedRange
 from podcast_mcp.services.media._video_shown_camera import (
     program_picture_paths,
     shown_picture_paths,
@@ -30,6 +31,8 @@ class SocialClipRequest:
     start_sec: float
     end_sec: float
     options: SocialClipRenderOptions = field(default_factory=SocialClipRenderOptions)
+    #: The range in the edit it was asked for in, which can be older than the one it renders.
+    asked: AskedRange | None = None
 
 
 @dataclass(frozen=True)
@@ -58,7 +61,13 @@ def social_clip_request(
             f"No social clip named {clip_id!r}. Give a start and an end to export a new range.",
             code="social_clip_not_found",
         )
-    return SocialClipRequest(clip_id, start_sec, end_sec, options or SocialClipRenderOptions())
+    return SocialClipRequest(
+        clip_id,
+        start_sec,
+        end_sec,
+        options or SocialClipRenderOptions(),
+        asked=AskedRange.of(ws.project, clip_id, start_sec, end_sec),
+    )
 
 
 def check_video_export(ws: ProjectWorkspace, request: VideoExportRequest) -> None:
@@ -73,9 +82,9 @@ def check_video_export(ws: ProjectWorkspace, request: VideoExportRequest) -> Non
         )
 
 
-def _shown(ws: ProjectWorkspace, clip: SocialClipRequest | None) -> set[str]:
+def _shown(ws: ProjectWorkspace, clip: AskedRange | None) -> set[str]:
     if clip is not None:
-        return shown_picture_paths(ws.project, clip.start_sec, clip.end_sec)
+        return shown_picture_paths(ws.project, *clip.now(ws.project))
     return program_picture_paths(ws.project)
 
 
@@ -87,13 +96,19 @@ def render_video_export(
     cancel_check: Callable[[], bool] | None = None,
 ) -> VideoRenderResult | SocialClipRenderResult:
     """Render the request. A cancel stops FFmpeg itself, and a show's finished pieces stay cached."""
+    clip = request.clip
+    asked: AskedRange | None = None
+    if clip is not None:
+        asked = clip.asked or AskedRange.of(ws.project, clip.clip_id, clip.start_sec, clip.end_sec)
+        start, end = asked.now(ws.project)
+        clip = replace(clip, start_sec=start, end_sec=end)
+        request = replace(request, clip=clip)
     check_video_export(ws, request)  # before anything is fetched from the bucket
     service = VideoRenderService()
-    clip = request.clip
     options = request.program if clip is None else clip.options
     fetched: set[str] | None = None
     # A download takes hours, and the export shows the edits made meanwhile.
-    while (shown := _shown(ws, clip)) != fetched:
+    while (shown := _shown(ws, asked)) != fetched:
         restore_freed(
             ws,
             sound=options.master_audio_path is None,
@@ -101,7 +116,7 @@ def render_video_export(
             cancel_check=cancel_check,
         )
         fetched = shown
-    if clip is None:
+    if clip is None or asked is None:
         return service.render_project_video(ws, request.program, cancel_check=cancel_check)
     return service.render_project_social_clip(
         ws,
@@ -109,5 +124,6 @@ def render_video_export(
         start_sec=clip.start_sec,
         end_sec=clip.end_sec,
         options=clip.options,
+        asked=asked,
         cancel_check=cancel_check,
     )
