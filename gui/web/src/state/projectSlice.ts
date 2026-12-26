@@ -38,6 +38,14 @@ import { transportProjectInitial } from "./transportSlice";
 import type { DawStore } from "./types";
 import { chromeInitial, uiAlwaysInitial, uiProjectInitial } from "./uiSlice";
 
+export interface RunsSliceState {
+  debleedJob: PipelineJobSnapshot | null;
+  setDebleedJob: (job: PipelineJobSnapshot | null) => void;
+  /** The latest run of each approved item, for its Review card. */
+  itemRuns: ReadonlyMap<string, PipelineJobSnapshot>;
+  noteItemRuns: (jobs: readonly PipelineJobSnapshot[]) => void;
+}
+
 type ProjectSlice = Pick<
   DawStore,
   | "project"

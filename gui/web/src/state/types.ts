@@ -35,6 +35,7 @@ import type { AfterCutSliceState } from "./afterCutSlice";
 import type { ComposerSession } from "./composerSession";
 import type { HistoryPreviewSliceState } from "./historyPreviewSlice";
 import type { ProgramSessionSliceState } from "./programSessionSlice";
+import type { RunsSliceState } from "./projectSlice";
 import type { StageSliceState } from "./stageSlice";
 
 export type LinkedRevealRequest = Readonly<{
@@ -347,7 +348,7 @@ export interface AnnounceOptions {
 type ChapterSelection = Extract<Selection, { kind: "chapter" }>;
 
 /** Public DAW API — same shape as the former Context value. */
-export interface DawState extends HistoryPreviewSliceState {
+export interface DawState extends HistoryPreviewSliceState, RunsSliceState {
   sourcePreview: SourcePreviewRequest | null;
   sourcePreviewGeneration: number;
   sourcePreviewPositionSec: number | null;
@@ -447,8 +448,6 @@ export interface DawState extends HistoryPreviewSliceState {
   activityJob: PipelineJobSnapshot | null;
   /** The latest video render. It runs beside the other jobs, so it has a field of its own. */
   videoJob: PipelineJobSnapshot | null;
-  debleedJob: PipelineJobSnapshot | null;
-  itemRuns: ReadonlyMap<string, PipelineJobSnapshot>;
   activityRunningCount: number;
   isPlaying: boolean;
   /** Playhead when playback last started; Stop returns here. A seek while not playing and Stop itself reset it to null. */
@@ -643,8 +642,6 @@ export interface DawState extends HistoryPreviewSliceState {
   setPipelineJob: (job: PipelineJobSnapshot | null) => void;
   setActivityJob: (job: PipelineJobSnapshot | null) => void;
   setVideoJob: (job: PipelineJobSnapshot | null) => void;
-  setDebleedJob: (job: PipelineJobSnapshot | null) => void;
-  noteItemRuns: (jobs: readonly PipelineJobSnapshot[]) => void;
   setActivityRunningCount: (count: number) => void;
   beginSourcePreview: (request: SourcePreviewStartRequest) => void;
   updateSourcePreview: (
