@@ -13,6 +13,9 @@ from podcast_mcp.models import CommandProposal, EditDecisionType, EpisodeProject
 
 CLIP_GONE = "A clip in this request no longer exists. Reject it and ask again."
 NAMES_CHANGED = "This would now replace a file it was not asked for. Reject it and ask again."
+NAMES_TAKEN = (
+    "Another file now has one of these names. Nothing was replaced. Ask for the export again."
+)
 _NAMES_PER_LINE = 8
 USES_NOW = "Uses the episode as it is when you approve."
 

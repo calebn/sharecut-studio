@@ -165,7 +165,7 @@ export:
     - ext: m4a
 ```
 
-Per-format options: `codec`, `format` (container `-f`), `bitrate_kbps`, `sample_rate`, `channels`, `extra_args` (list of extra FFmpeg argv tokens).
+Per-format options: `codec`, `format` (container `-f`), `bitrate_kbps`, `sample_rate`, `channels`, `extra_args` (list of extra FFmpeg argv tokens). `extra_args` are the host's: at agent review `required` (the default) you are refused (`actor_not_permitted`) if you set them or export with them. If the host staged them, pass your own `formats` without them to `export_audio_tool`; `render_final` is refused.
 
 Legacy: if `formats` is omitted, only `mp3_bitrate_kbps` is used to emit a single MP3.
 

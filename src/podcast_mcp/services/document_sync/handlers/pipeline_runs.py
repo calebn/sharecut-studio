@@ -23,7 +23,8 @@ TRANSFER_NEEDS_STUDIO = (
 
 EXPORT_NEEDS_STUDIO = (
     "Open ShareCut Studio and approve it there, or reject it and export it yourself "
-    "(`podcast pipeline export-audio` or `podcast video export`)."
+    "(`podcast pipeline export-audio`, for a Part with `--start --end --name --overwrite`; "
+    "`podcast video export`, or `podcast video clip` for a clip)."
 )
 
 
