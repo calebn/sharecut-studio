@@ -64,7 +64,6 @@ if TYPE_CHECKING:
         current_source_digest,
     )
     from podcast_mcp.services.pipeline.held_export import (
-        EXPORT_COMMANDS,
         admit_export,
         export_run_details,
         held_audio_request,
@@ -121,7 +120,6 @@ if TYPE_CHECKING:
 
 __all__ = [
     "DEFAULT_WHISPER_MODEL",
-    "EXPORT_COMMANDS",
     "MODELS",
     "STEP_NAMES",
     "TARGET_INTEGRATED_LUFS",
@@ -214,7 +212,6 @@ __all__ = [
 ]
 
 _MODULE_BY_NAME = {
-    "EXPORT_COMMANDS": "held_export",
     "admit_export": "held_export",
     "held_audio_request": "held_export",
     "export_run_details": "held_export",
