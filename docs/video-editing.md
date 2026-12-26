@@ -426,10 +426,12 @@ offset, then press its **Sync** button. The same goes when less than a quarter o
 windows that have sound on both sides match, since then the two may share only the show's
 music. A camera with several inputs can have its microphone on any of them: when the first
 sound track of a file does not match, the next ones are tried, up to eight, and each of those
-that has sound takes as long as the first. An offset typed in the form always
-wins over the sound (`POST /api/video/cameras/sync`), is used once, and stays when all
-cameras are synced later. The search is a `video_sync` job in the slot of the video exports,
-with progress and **Cancel**, and the panel's other camera actions wait for it.
+that has sound takes as long as the first. An offset typed in the form is for one file: the
+import it was typed for, or the next **Sync** of one camera or file
+(`POST /api/video/cameras/sync`, which refuses it without a camera). It is used once and wins over
+the sound. **Sync all cameras** always listens, and leaves a file that has an offset where it is.
+The search is a `video_sync` job in the slot of the video exports, with progress and **Cancel**,
+and the panel's other camera actions wait for it.
 
 Sound takes 3 milliseconds for each meter, so a camera ten meters away shows the picture 30
 milliseconds early. **Lip-sync offset** corrects that.
@@ -478,17 +480,31 @@ the list and the check. Adding, moving or removing media stays with the host.
 **Import camera** in the Cameras tab first checks the files and changes nothing
 (`panels/VideoImportPlan.tsx`, `POST /api/video/cameras/preflight`,
 `services/media/_video_import_plan.py`). It lists each file with its size, frame size, length and
-what happens to it (stays where it is, cloned, or copied into the project), then the space the
-copies and previews need and what is free. A file that can't be imported is listed with the
-reason. **Import files** on that card runs the import, and is missing while a file is refused or
+what happens to it (stays where it is, is in the project folder already, or is copied into the
+project, which takes no extra space where the disk can clone it), then the space the copies and previews need and what is free. A file
+that can't be imported is listed with the reason. **Import files** on that card runs the import, and is missing while a file is refused or
 the disk is too full. A file changed in the form drops the check. Only file headers are read, so a
-100 GB file is checked as fast as a small one. The preview size is an estimate. A storage mode the host
-picks is what the check counts, and a clone this disk can't make counts as a copy. Camera files are
-one per line, since a file name can hold a comma.
+100 GB file is checked as fast as a small one. The preview size is an estimate. What the
+host picks under **Keep files** is what the check counts. **Copy into the project** asks for a clone
+(`storage_mode` `clone`), and one that this disk can't make counts as a copy; `copy` is only in the
+API and the command line. Camera files are one per line, since a file name can hold a comma.
+
+**Import files** starts a `video_import` job, the same kind as for everyone's cameras, in the slot of
+the video exports (`import_camera` in `services/media/camera_batch_import.py`, `camera` in
+`POST /api/video/cameras/import/run`). What the files' headers and samples can tell is refused before
+the job starts. After half a second the panel shows **Adding camera files** with "Copying ann.mov, 12 of
+40 GB", or "Reading …" for a file that stays where it is or is cloned, and **Cancel**, also in another tab
+or after this one was closed. A cancel stops within 8 MB, removes the copy and leaves the show as it was,
+also after the last byte, up to the moment the camera is saved. The import of everyone's cameras says
+whose file it is first: "Ann, 1 of 2: Copying ann.mov, 12 of 40 GB". The count ends the line, so a screen
+reader hears it once for each file. The camera is saved into the show as it is then; if the camera or
+track it was for was removed or replaced in it, or that camera follows another track now, the job is refused. The job then lines the camera up by its sound, unless an offset was
+typed. That is an undo step of its own, and a cancel or a failure there keeps the camera and says to press
+its **Sync** button. `podcast video camera import` shows the same progress, and Ctrl+C is its Cancel.
 
 One import is one camera, whatever its files are called: a recording that was stopped and started
 again, or the chapters a camera splits a long one into. **Add to** puts later files in a camera that
-is there, which keeps its track and label (`camera_id` in `POST /api/video/cameras/import`). Each
+is there, which keeps its track and label (`camera_id` in `POST /api/video/cameras/import/run`). Each
 file gets a sync of its own, so a typed offset is refused for files that started apart. At import
 it counts on from the first through the chapters of one recording, if none is missing. Later,
 `POST /api/video/cameras/sync` sets it for one file of a camera with several. When the clocks in the
@@ -516,7 +532,7 @@ and quick fingerprint recorded at import, and nothing is copied unless the whole
 run fits on the project's disk. Each copy is checked against the recorded
 SHA-256 (hashed now when none was recorded) before the source points at it with
 storage mode `copy`, and all moved sources are saved in one undo step. An
-offline original is reported `offline`: relink it, then collect again.
+original that is gone is reported `offline`: find it again, then collect again.
 A copy is created under a free name and never replaces a file already there.
 Originals are never changed or deleted. Undo points the sources back at the
 originals and keeps the copies, which the next collect reuses instead of copying
@@ -525,7 +541,8 @@ its original is gone since, or the copy was freed to the bucket, going back to a
 the collect leaves the source at the copy (`models/storage_carry.py`).
 
 An import makes no second copy either: a file that `raw/` or `raw/video/` holds already, by size
-and quick fingerprint, is used from there.
+and quick fingerprint, is used from there. The check doesn't count it as a copy, so a removed camera
+can come back on a full disk.
 
 A track that a camera follows can't be deleted (`track_followed_by_camera`) until the camera
 follows another track or is removed.
@@ -541,10 +558,11 @@ the slot of the video exports, so the mix can still be refreshed meanwhile. The 
 the megabytes copied and **Cancel**, also after it was closed and opened again, and
 its other camera actions wait. A cancel removes the copies made so far and leaves
 the project as it was. A camera file whose original is gone, or that
-this computer cannot read, shows **Offline: relink to use**. One whose place another
+this computer cannot read, shows **Can't find this file**. **Find**,
+with the file's name, looks for it in the folders that were typed or chosen. One whose place another
 file took shows **Changed on disk**, and one freed to your bucket shows **In your
 bucket**. **Use changed file** goes on with it (`search_roots` left out of
-`POST /api/video/cameras/{camera_id}/relink`, `services/media/camera_use_changed.py`), for a file that got a
+`POST /api/video/cameras/{camera_id}/relink/run`, `services/media/camera_use_changed.py`), for a file that got a
 title or a location: its sync, shots and crops stay, and previews are made again. A file with another
 length (by more than a frame, or 0.1 s), shape or timecode is another recording and is refused, as is
 one that lost its sound or that a camera already has. Two recordings that agree in all of that can't be
@@ -554,6 +572,16 @@ only the size, and an answer that this process already has, because reading the 
 download it from a cloud drive. A changed file gets no previews. One kept outside the project
 folder doesn't export either. A copy inside it does, since a tool that writes a title or a
 location changes the file too.
+
+**Find** and **Use changed file** tell most wrong files by their size, header and three samples of
+1 MB, which takes no time for a file of any size. The one that fits is then read in full, once, for
+its SHA-256, and 100 GB takes minutes. So both are a `video_relink` job in the slot of the video exports
+(`services/media/_whole_read.py`). A folder that can't be searched, or a changed file that is refused,
+gets its answer before a job starts. After half a second the panel shows **Checking the camera file**
+with "Reading ann.mov, 12 of 40 GB" and **Cancel**, also in another tab or after this one was closed. A
+cancel stops the reading and changes nothing. The show can be edited meanwhile, and what was found is
+saved into the show as it is then; if that camera file was removed or replaced in it, the job is
+refused. `podcast video camera relink` shows the same progress, and Ctrl+C is its Cancel.
 
 ## Encoding and 4K
 
@@ -680,7 +708,6 @@ enforced-by:
 - gui/web/src/stage/edit/ProgramBar.test.tsx::offers the card, directs the show in one send and says what it did with Undo
 - gui/web/src/video/programPayloads.test.ts::every payload the pure modules produce equals the golden accepts and validates
 - gui/web/src/video/programSwitchState.test.ts::refuses what the server would reject and never builds a null shot id
-- gui/web/src/video/videoProgramViewModel.test.ts::shows for a fresh manual project with two synced cameras and no shots
 -->
 
 The director's output is stored as
@@ -755,7 +782,8 @@ frame, in the app and in an export. The rules live in
 `edits/program_remap.py` moves overlays with every cut, insert, replace and move. The Overlays
 tab sends a move or a trim when that is all a Save did, else an update
 (`video/overlayCommands.ts`), shows a toast with Undo, and reads the list again whenever the
-history moves. A phone edits row 0 only. All five are host only and an agent's edit waits for
+history moves. Its forms count rows from 1 at the bottom, which is `z` 0, and a phone edits that
+row only. All five are host only and an agent's edit waits for
 the host.
 
 **Choose file** in the Overlays tab opens the computer's own file window for a picture (PNG, JPEG or
@@ -800,9 +828,8 @@ export reads a value there that the aspect does not already decide. The rules li
 it with `SetCameraFraming`; `video_picture_tool` `auto_frame` and `podcast video framing auto` compute
 and save in one go (`find_auto_framing`). `ProjectView.video` carries every crop, the caption settings and
 the outputs, so the Reframe tab, the phone controls, the monitor and the Cameras tab follow
-Undo and other windows without a new read. In the Reframe tab only the values a person
-changed stay on screen until they are saved. A change made offline shows until the Program
-next changes. All four are host only and an agent's edit waits for the host.
+Undo and other windows without a new read. The Reframe tab
+saves every change as it is made. A change made offline shows until the Program next changes. All four are host only and an agent's edit waits for the host.
 
 The Reframe tab frames one shot at a time. **Shot** lists the shots of the selected camera
 by their times, to the millisecond where two would read the same. Its first choice, **Shot
@@ -811,25 +838,40 @@ a shot goes to its start when the playhead is not in it, so the picture is its o
 then stays while the show plays on. Coming back to the tab with the playhead outside the
 picked shot follows the playhead again. The tab shows the shot's own crop, or the camera's
 when the shot has none, for the aspect picked in the tab, which starts at 9:16 and stays from
-camera to camera. Unsaved changes are kept apart for each shot and aspect. Without a
-shot of that camera at the playhead, the shot buttons are off and say why.
+camera to camera. **This shot** or **Whole camera** picks whose crop the tab shows and the
+buttons, keys and auto-frame change. Without a shot of that camera at the playhead it is the
+camera's, and **This shot** is off and says why.
 Dragging the crop frame moves it, and letting go saves it once: to the shot the drag began
 on, which the hint names while the drag lasts, or with Shift held to the camera, whose crop
 its shots without one of their own use. Without a shot of that camera, a plain drag saves the
 camera too. Escape puts the crop back. Every drag is sent when it is let go, also while
 another save or an auto-frame runs: the document command queue sends them in order, one undo
-step each, and Undo waits for them. A drag let go while an auto-frame runs is the newer crop, so
-**Preview auto-frame** does not cover it and **Apply auto-frame** does not replace it on the
-camera. A crop that could not be saved stays on screen, unsaved, with the error, unless a later
-drag of the same crop was sent. In 4:5 a drag moves only the preview, which an auto-frame
-result replaces, and the hint says why, and a crop that fills the picture cannot be dragged. The arrow keys, + and -, and 0 move, zoom and
-reset the crop, and **Save shot framing** and **Save camera framing** save it. The buttons that
-nudge, zoom and reset speak the crop they leave, and each auto-frame speaks what it found.
+step each, and Undo waits for them. A crop changed while an auto-frame runs is the newer one, so it
+stays. A crop that could not be saved goes back to how it was, with the error, unless a later
+change of the same crop was sent. A Clear that could not be saved does the same
+(`hooks/useCropSaves.ts`). In 4:5 a drag moves only the preview, which an auto-frame
+result replaces, and the hint says why, and a crop that fills the picture cannot be dragged. The buttons and the arrow keys, + and -,
+and 0 move, zoom and reset the crop. It is saved like a drag once they rest for 400 ms
+(`CROP_SETTLE_MS`), so a held key or five quick presses are one undo step, or at once when the
+tab, camera, shot or aspect changes. Undo waits for that save too. Each save is spoken once,
+with the crop, and an auto-frame's with what it found. The caption switch, style and lines are
+one command and one undo step per press (`hooks/useReframeCaptions.ts`). **Make caption file**
+writes the captions of the finished show to the export folder as `<Episode> captions.srt` (or `.vtt`,
+`.ass`), atomically and over the one made before (`export_caption_file` in
+`services/media/video_caption_file.py`), and offers it like a finished video (see **Getting to the
+file**). Another shape breaks its lines elsewhere, so it has a file of its own,
+`<Episode> captions 9x16.srt`. Where a Part exported by an earlier version, or before the episode was
+renamed, has the file of that name, the captions go to `<Episode> captions (2).srt`
+(`caption_file_names` in `export/part_record.py`). A file that can't be written is refused in words
+(`disk_full` or `caption_file_write_failed`), and the one from before stays. Only an ASS file can
+mark the word being said, so the switch is off for the other formats. The offer goes with the next edit or Undo, here or in another window, since the file may no
+longer match the show; the file stays. Without words nothing is written, and the tab says so
+(`no_caption_words`). `podcast video captions --file srt` writes the same file.
 Auto-frame needs the face finder (`video-faces`, 0.2 MB,
 [setup.md](setup.md)). Without it the route answers `model_needed`, and the tab and the phone
 show the row with **Get** and frame by themselves once it is there (`panels/FaceModelNeed.tsx`).
 It looks at 9 moments spread over the parts of the show with this camera, in whichever of its
-files they are, or at 5 moments of the shot for **Preview auto-frame** on a shot (`shot_id`).
+files they are, or at 5 moments of the shot when it frames a shot (`shot_id`).
 When it finds no clear face, or can't read the camera's video, it says so and changes no crop.
 At the end of the show the last shot counts as the shot at the playhead, as in the monitor.
 A line beside the crop's numbers says how sharp it exports: "Sharp" with the source pixels
@@ -1056,7 +1098,7 @@ Video follows the `models/` → `engines/` → `services/` → adapters (`cli/`,
 | Models | `src/podcast_mcp/models/video.py` | `FrameBox`, `VideoStreamInfo`, `RemoteCopy`, `MediaStorage`, `SyncStep`, `CameraSync`, `CameraMedia`, `Camera`, `Shot`, `Overlay`, `Director`, `CaptionSettings`, `ProgramOutput`, `Program` |
 | Feature gate | `src/podcast_mcp/settings.py`, `src/podcast_mcp/util/video_gate.py` | `PODCAST_VIDEO` env flag via `video_enabled()` |
 | Engines | `src/podcast_mcp/engines/camera_frame.py`, `media_seek.py`, `video_*.py`, `engines/ffmpeg/video_args.py`, `video_composite_args.py`, `_video_args_common.py` | Frame geometry (`HoleSpan`), `MediaSeek`, proxy/sprite planning, Yunet face detection (`video_face_yunet`), director, captions, overlays, OpenH264 & encoder-tier probing, non-GPL FFmpeg args |
-| Services (media) | `src/podcast_mcp/services/media/video_render.py`, `_video_render_chunks.py`, `_video_render_fallback.py`, `_video_render_sources.py`, `_video_render_overlays.py`, `_video_render_captions.py`, `video_ingest.py`, `camera_sync.py`, `camera_sound_sync.py`, `video_proxies.py`, `video_prepare.py`, `video_program.py`, `video_reframe.py`, `video_overlays.py`, `video_export.py`, `video_segment_landing.py`, `video_review_picture.py`, `review_picture_plan.py` | Chunked render (`RenderTarget`), mid-export encoder tier fallback, proxy/still cache, background preview preparation, ingest/sync/relink, program/director, segment landing, export handoff/social-clip, review picture |
+| Services (media) | `src/podcast_mcp/services/media/video_render.py`, `_video_render_chunks.py`, `_video_render_fallback.py`, `_video_render_sources.py`, `_video_render_overlays.py`, `_video_render_captions.py`, `video_ingest.py`, `_whole_read.py`, `camera_sync.py`, `camera_sound_sync.py`, `video_proxies.py`, `video_prepare.py`, `video_program.py`, `video_reframe.py`, `video_caption_file.py`, `video_overlays.py`, `video_export.py`, `video_segment_landing.py`, `video_review_picture.py`, `review_picture_plan.py` | Chunked render (`RenderTarget`), mid-export encoder tier fallback, proxy/still cache, background preview preparation, ingest/sync/relink, program/director, segment landing, export handoff/social-clip, review picture |
 | Services (sync / record) | `services/document/video_probe.py`, `services/document_sync/payloads_video.py`, `handlers/video.py`, `registry_video.py`, `services/record/video_upload_caps.py` | Typed `SetProgramMode` / `SetDirectorParams` / `PinShot` / `UnpinShots` / `SetShotAngle` / `MarkShotsReviewed`, `AddOverlay` / `MoveOverlay` / `TrimOverlay` / `UpdateOverlay` / `RemoveOverlay` and `SetShotFraming` / `SetCameraFraming` / `SetCaptions` / `SetOutputs` commands and record upload caps |
 | Adapters | `src/podcast_mcp/cli/video*.py`, `src/podcast_mcp/mcp/tools/video*.py`, `src/podcast_mcp/gui/routes/video_*.py` | `podcast video` CLI, `video_cameras_tool` / `camera_frame_tool` / `video_program_tool` / `video_overlay_tool` / `video_picture_tool` / `export_video_tool` MCP tools, `/api/video/*` FastAPI routers |
 | Web UI | `gui/web/src/panels/`, `gui/web/src/video/`, `gui/web/src/hooks/useVideoWorkspace.ts`, `gui/web/src/record/keeper/videoCapabilities.ts` | Studio workspace, audio-clock sync, Phone Edit controls, Record room live video, Guest Review with Picture |
@@ -1096,8 +1138,12 @@ cameras still miss in `VideoPrepareQueue` (`services/media/video_prepare.py`):
   queue. Duplicating one pauses it, and the build carries on after the copy.
 - **Progress:** `GET /api/video/prepare` counts files in the cache, so progress
   survives a restart. The web app asks every 1 to 4 seconds and loads a camera's
-  manifest again when there is video at the playhead that it does not list yet, and
-  after that each time the list has grown by half. Counts include the 1080p files only
+  manifest again when there is video at the playhead that it does not list yet, when
+  previews made room for others since (`dropped`, in the answer and in the manifest), and
+  after that each time the list has grown by half. A manifest is made from the folder's
+  listing alone: nothing reads the preview files, which would keep the first picture waiting
+  for gigabytes. `quick_fp` in every address tells one camera file from another, and a review
+  link's `segmentHash` changes with a file's size and time. Counts include the 1080p files only
   for a request with `include_1080p`, so a phone never waits for them.
 - **Stopping:** `POST /api/video/prepare/cancel` ends the running FFmpeg process
   and keeps finished files. A cancelled or failed camera starts again only with
@@ -1106,13 +1152,27 @@ cameras still miss in `VideoPrepareQueue` (`services/media/video_prepare.py`):
   that the project no longer has is dropped after the file being made, also when an undo or
   another program took it out. With `only_1080p=true` it only
   takes the 1080p files out of the queue, for every project.
-- **Disk budget:** before the first file and then every 20 files, the queue removes
-  the least recently used previews of cameras the project no longer has, to stay
-  inside the cache budget. While a camera still misses its smaller files, the 1080p files
-  of the project's cameras go next. If the project's own cameras fill it, preparation stops
-  with `video_cache_full`. It also keeps 5 GiB (5% of a small disk) free, giving up
-  old previews first, and stops with `video_disk_low` when that is not enough.
-  Opening the monitor again tries both of these again. Making room and **Clear unused cache**
+- **Disk budget:** the previews of a workspace get 20 GiB or a tenth of the disk, whichever is
+  less. There is no setting for it. Before the first file and then every 20 files, the queue
+  removes the least recently used previews of cameras the project no longer has, to stay
+  inside that. It also leaves 5 GiB (5% of a small disk) free.
+- **When there is no room for all (`engines/video_preview_room.py`):** the previews near the
+  playhead win. The 540p and 360p files up to two minutes from it come first, then the 360p files of
+  the whole show, then the 540p files outward from the playhead, then the 1080p files. The queue
+  goes by the size of the files made so far, leaves out what won't fit, and makes room by
+  removing this project's own files from the other end of that list, no more than the next 20
+  files need. What is within the two minutes stays, and so do filmstrips, the 1080p files beside the
+  playhead, the previews of a camera file that isn't here to make them from, and one file for
+  each place that a review link shows. A file takes the room of another only when it is a
+  minute closer, so small steps back and forth change nothing. A camera recorded in several
+  files counts from where the show uses each of them.
+  A camera that lacks some has `video_cache_full` as its `error_code`, or `video_disk_low` when
+  the disk is what is full, also while it still builds. The web app then keeps telling the
+  host when the playhead moves 10 seconds or more, and the build goes on once a preview within
+  a minute is missing or 20 files are worth making. Every window and phone that shows the
+  project counts with its own playhead; one that wasn't heard for two and a half minutes no longer does,
+  so an open one says at least once a minute where it is. **Cancel** also holds for a camera
+  that had all its previews and lost some to another, until **Prepare video**. Making room and **Clear unused cache**
   also remove the half made files (`part-*`) that a killed build left more than an hour ago.
   They only ever touch a folder whose `manifest.json` has the folder's name as its `quick_fp`.
 - **Synced folders:** when a cloud drive syncs the project folder, previews are kept in this
@@ -1215,6 +1275,10 @@ up to a second, until there is a new one. So a camera's picture does not go blan
 file to the next. It still can after a jump to another recording, or where the next one has
 not loaded in time.
 
+A `<video>` that leaves the page lets go of its file at once (`releaseVideoOnceGone`), in the
+monitor, the picture window, a review link and b-roll alike. Browsers allow only so many players,
+and a show can have thousands of cuts.
+
 While paused, the monitor shows the playback file at the exact frame. Once the playhead has
 rested for 250 ms, the original's full-resolution frame takes its place, for up to four cameras
 on screen, the lead camera first (`hooks/usePausedStills.ts`, `GET
@@ -1224,8 +1288,11 @@ more cameras are on screen, the playback file stays. The still is the original's
 also in a phone file with uneven frame times or a screen recording that stood still. The host
 keeps the newest 24 of these stills per camera file and gives none of them to guests. **Capture
 frame** makes a still that stays and that a review link can show. Without a playback file there
-yet, the monitor shows the closest still. The badge on each picture names what is on screen,
-and "No video yet" where nothing is ready.
+yet, the monitor shows the closest still. The badge on each picture names what is on screen:
+"Preview quality", "1080p preview" or "Full quality", "No picture here" where the show has
+none from that camera, and "No video yet" where nothing is ready. **Play** stands beside
+**Capture frame**, and above the phone's Controls, on a show without the Program row, which
+has the button otherwise.
 
 ### The picture in Edit
 
@@ -1236,7 +1303,11 @@ each one is up, with the times of the export's own script, and
 fonts (`services/media/video_caption_pictures.py`). So the text, its breaks, place and font
 match the export without a second text engine in the browser. Both use the fonts that come with ShareCut (`podcast_mcp/fonts/video`,
 `ass_filter`), so captions and name titles look the same on every computer; other scripts, such
-as Japanese, still use the computer's own fonts. The next caption is drawn before
+as Japanese, still use the computer's own fonts. The cues of a two hour show with 1,200 cuts
+through five tracks take about 1.4 seconds to work out, and the app asks for them again after every
+edit. So requests for the same saved show share one read, and while it runs one more waits, which
+reads the show as it is when it starts (`util/newest_read.py`). They run on a thread of their own,
+so a run of quick edits leaves the other routes free. The next caption is drawn before
 its moment, one at a time, and one that a drag only passed is skipped. **Overlays** in the monitor hides captions too.
 The Reframe tab shows one caption of the shot in the crop, drawn the same way with the
 settings in the panel, saved or not (`panels/ReframeCaptionPicture.tsx`): `style_id` and
@@ -1385,8 +1456,19 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   while a video renders; a second render is refused with 409. Status lists it beside the
   other job and never lets it stand in for one; Studio keeps it in the store's `videoJob`. The job's `result`
   is the render summary. Cancel stops FFmpeg itself (`_video_ffmpeg_run.py`) and keeps
-  the pieces already rendered in the cache, so the next export picks up from there. The
+  the pieces already rendered in the cache, so the next export picks up from there. It is also
+  heard between the steps before the first part: the checks, the captions, the plan and the look
+  for finished pieces. For a two hour show with 1,200 cuts through five tracks and one file for
+  each of nine cameras these take about 6 seconds. The plan maps the words once for the whole export, and each piece takes its own
+  (`CaptionWords`). The
   panel follows the job with `runVideoExport.ts` and shows it in a `JobProgressRow`.
+- **Getting to the file:** `GET /api/export/files` lists the `.mp4`, `.otio` and `.fcpxml` files in
+  `export/`, the Reframe tab's caption files ("Captions, SRT", or "Captions, SRT, 9:16") and the `.mp4` files in
+  `export/clips/` as kind `video`, for the host only and never in
+  the archive of all files. The Export panel, the message after an export and the Reframe tab show
+  one in its folder in the desktop app and download it in a browser (`video/exportedVideo.ts`),
+  through the same routes and checks as Deliver's files. Deliver leaves the kind out of its own
+  list, which has the episode's exports.
 - **Piece cache (#6038):** rendered pieces stay in `cache/video_chunks`, so an export after
   an edit renders only what changed. After each export of the whole program,
   `_video_piece_cache.py` drops the pieces unused for longest until the folder fits the
@@ -1398,6 +1480,27 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   were not used for 30 days, because they don't go with a project that is deleted.
   Settings, Video cache shows the space they take, and **Clear unused cache** removes them
   too, unless a render in any process counts on them (`video_pieces_marker`).
+- **What a killed export left (#6038):** a crash while the parts are joined leaves a half made file
+  as large as the show in `export/`, or a clip's in `export/clips/` (`.part-…mp4`,
+  `.clipchunk-…mp4` and the like). The next export of a show or clip removes them before it
+  starts, and **Clear unused cache** does too (`drop_crashed_parts`). Settings counts them with the
+  export parts, and readiness counts their space as free. They go only by the names that a
+  render gives, never through a link, only when nothing was written to them for a minute, and
+  only while no export of the project holds a `video_pieces_marker`, which a clip takes too.
+  A cloud drive brings such a file from another computer without its marker, so in a synced
+  project they go after a day.
+- **Sleep (`util/keep_awake.py`, #6038):** the computer doesn't go to sleep by itself during a
+  video export, from Studio, the command line or an agent, nor during any other Studio job, such
+  as an audio export or a camera import. The screen may turn off. It uses `caffeinate` on macOS,
+  `SetThreadExecutionState` on Windows, and on Linux `gnome-session-inhibit` under GNOME or else
+  `systemd-inhibit`, and lets go when the job ends or the app dies. A person who picks Suspend is
+  not refused, except where GNOME runs on systemd 257 or later. Where none is there the job runs as before, and a copy to the bucket that starts
+  by itself doesn't ask. There is no setting. The tests use stand-ins for all of them, so none
+  was tried on a real computer yet. Closing the lid still puts a laptop to sleep,
+  and the export goes on afterwards: a piece's time limit counts only time awake
+  (`_video_ffmpeg_run.py`), and a piece that ran into it, or failed, in a run during which the
+  computer slept is made once more with the same encoder before the next encoder makes the whole
+  show again.
 - **Free disk space (#6038):** readiness blocks when the file itself has no room, and
   warns when the pieces may not have any. It takes the pieces in the folder as usable, so
   that part is a guess. A disk that fills up during a render, a hand-off or their mix stops
@@ -1492,22 +1595,19 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
 | `POST` | `/api/video/cameras/pick` | `host_gate` | `video_folders:video_cameras_pick` |
 | `POST` | `/api/video/cameras/import/run` | `host_gate` | `video_folders:video_cameras_import_run` |
 | `POST` | `/api/video/cameras/preflight` | `host_gate` | `video_ingest:video_cameras_preflight` |
-| `POST` | `/api/video/cameras/import` | `host_gate` | `video_ingest:video_cameras_import` |
 | `POST` | `/api/video/cameras/sync` | `host_gate` | `video_ingest:video_cameras_sync` |
 | `POST` | `/api/video/cameras/sync/run` | `host_gate` | `video_ingest:video_cameras_sync_run` |
 | `POST` | `/api/video/cameras/collect` | `host_gate` | `video_ingest:video_cameras_collect` |
 | `POST` | `/api/video/cameras/collect/run` | `host_gate` | `video_ingest:video_cameras_collect_run` |
 | `POST` | `/api/video/cameras/{camera_id}/remove` | `host_gate` | `video_ingest:video_camera_remove` |
-| `POST` | `/api/video/cameras/{camera_id}/relink` | `host_gate` | `video_ingest:video_camera_relink` |
+| `POST` | `/api/video/cameras/{camera_id}/relink/run` | `host_gate` | `video_ingest:video_camera_relink_run` |
 | `POST` | `/api/video/cameras/{camera_id}/auto-reframe` | `host_gate` | `video_reframe:video_camera_auto_reframe` |
-| `POST` | `/api/video/captions/render` | `host_gate` | `video_reframe:video_captions_render` |
+| `POST` | `/api/video/captions/file` | `host_gate` | `video_reframe:video_captions_file` |
 | `GET` | `/api/video/captions/cues` | `host_gate` | `video_reframe:video_captions_cues` |
 | `POST` | `/api/video/captions/picture` | `host_gate` | `video_reframe:video_captions_picture` |
 | `GET` | `/api/video/export/readiness` | `host_gate` | `video_export:video_export_readiness_get` |
-| `POST` | `/api/video/export/plan` | `host_gate` | `video_export:video_export_plan` |
 | `POST` | `/api/video/export/render` | `host_gate` | `video_export:video_export_render` |
 | `POST` | `/api/video/export/handoff` | `host_gate` | `video_export:video_export_handoff` |
-| `POST` | `/api/video/export/social-clip` | `host_gate` | `video_export:video_export_social_clip` |
 | `POST` | `/api/video/export/social-clip/render` | `host_gate` | `video_export:video_export_social_clip_render` |
 | `GET` | `/api/video/frame` | `media_host_gate` | `video_proxies:video_frame` |
 | `GET` | `/api/video/manifest/{quick_fp}` | `host_gate` | `video_proxies:video_manifest` |
@@ -1524,7 +1624,6 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
 | `POST` | `/api/video/openh264/uninstall` | `host_gate` | `video_openh264:openh264_uninstall` |
 | `GET` | `/api/video/overlays` | `host_gate` | `video_overlays:video_overlays_list` |
 | `GET` | `/api/video/overlays/{overlay_id}/picture` | `host_gate` | `video_overlays:video_overlays_picture` |
-| `POST` | `/api/video/overlays/layout` | `host_gate` | `video_overlays:video_overlays_layout` |
 | `POST` | `/api/video/overlays/pick` | `host_gate` | `video_overlay_files:video_overlays_pick` |
 | `POST` | `/api/video/overlays/files` | `host_gate` | `video_overlay_files:video_overlays_file` |
 | `GET` | `/api/video/overlays/files/{copy_id}` | `host_gate` | How far a copy is, by the `copy_id` that started it |

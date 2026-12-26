@@ -1,4 +1,4 @@
-"""Host-only HTTP adapter that computes auto framing and caption text.
+"""Host-only HTTP adapter for auto framing, caption pictures and the caption file.
 
 Framing and caption settings change through the document commands (``SetShotFraming``,
 ``SetCameraFraming`` and ``SetCaptions``).
@@ -6,11 +6,14 @@ Framing and caption settings change through the document commands (``SetShotFram
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
+from concurrent.futures import Future
 from pathlib import Path
 from typing import Annotated, Literal, TypeVar
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr
 
 from podcast_mcp.gui.routes.deps import coded_http_error, resolve_project
@@ -25,11 +28,13 @@ from podcast_mcp.services.media import (
     SampledFrameDetections,
     auto_reframe_camera,
     draw_caption_picture,
+    export_caption_file,
     program_caption_timing,
-    render_project_captions,
 )
 from podcast_mcp.services.pipeline import OnnxOverrideUnsupportedError
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.newest_read import NewestRead
+from podcast_mcp.util.project_state import file_revision
 from podcast_mcp.util.redact import mentions_host_path
 from podcast_mcp.util.video_gate import video_enabled
 
@@ -37,7 +42,10 @@ router = APIRouter()
 _USUAL_LINES = CaptionSettings().max_lines
 _T = TypeVar("_T")
 
-_CONFLICT_CODES = frozenset({"no_video", "source_released", "video_metadata_missing"})
+_CONFLICT_CODES = frozenset(
+    {"no_caption_words", "no_video", "source_released", "video_metadata_missing"}
+)
+_WRITE_FAILED = {"disk_full": 507, "caption_file_write_failed": 500}
 CropAspect = Literal["16:9", "9:16", "1:1", "4:5"]
 CaptionFmt = Literal["ass", "srt", "vtt"]
 
@@ -109,11 +117,9 @@ def _tried_captions(
     return CaptionSettings(enabled=True, style_id=style_id, max_lines=max_lines)
 
 
-class CaptionsRenderRequest(_StrictInput):
-    fmt: CaptionFmt = "ass"
+class CaptionFileRequest(_StrictInput):
+    fmt: CaptionFmt = "srt"
     aspect: CropAspect = "16:9"
-    width: StrictInt | None = None
-    height: StrictInt | None = None
     highlight_active_word: StrictBool = False
 
 
@@ -162,22 +168,19 @@ class AutoReframeResponse(_FromAttr):
     confidence: float
 
 
-class RenderedCaptionsResponse(_FromAttr):
+class CaptionFileResponse(_FromAttr):
+    """The caption file in the export folder; ``output_relpath`` starts at the project folder."""
+
     fmt: CaptionFmt
     aspect: CropAspect
-    width: int
-    height: int
-    highlight_active_word: bool
+    output_relpath: str
     cue_count: int
-    word_count: int
-    captions_digest: str
-    text: str
 
 
 def _coded_error(exc: CodedValueError) -> HTTPException:
     raw = str(exc)
     detail = "Request failed" if mentions_host_path(raw) else raw
-    status = 409 if exc.code in _CONFLICT_CODES else 400
+    status = 409 if exc.code in _CONFLICT_CODES else _WRITE_FAILED.get(exc.code, 400)
     return coded_http_error(status, detail, code=exc.code)
 
 
@@ -190,7 +193,7 @@ def _call(fn: Callable[[], _T]) -> _T:
         raise coded_http_error(409, str(exc), code=exc.code) from exc
 
 
-def _require_video_project(request: Request, path: str | None) -> tuple[EpisodeProject, Path]:
+def _video_project_path(request: Request, path: str | None) -> Path:
     if not video_enabled():
         raise coded_http_error(403, "Video editing is disabled", code="video_disabled")
     if path is not None:
@@ -200,14 +203,20 @@ def _require_video_project(request: Request, path: str | None) -> tuple[EpisodeP
         project_path = resolve_project(str(served), request) if served is not None else None
     if project_path is None:
         raise coded_http_error(400, "No active project is open.", code="no_active_project")
+    return project_path
+
+
+def _load_video_project(project_path: Path) -> EpisodeProject:
     project = load_project(project_path)
     if not project.timeline.cameras:
         raise _coded_error(CodedValueError("This project has no video.", code="no_video"))
-    return project, project_path
+    return project
 
 
 def _require_video_workspace(request: Request, path: str | None) -> ProjectWorkspace:
-    return ProjectWorkspace.open(_require_video_project(request, path)[1])
+    project_path = _video_project_path(request, path)
+    _load_video_project(project_path)
+    return ProjectWorkspace.open(project_path)
 
 
 def _to_point(pt: Point2DPayload) -> Point2D:
@@ -284,28 +293,40 @@ def video_camera_auto_reframe(
     return _call(_run)
 
 
-@router.post("/api/video/captions/render", response_model=RenderedCaptionsResponse)
-def video_captions_render(
-    body: CaptionsRenderRequest,
+@router.post("/api/video/captions/file", response_model=CaptionFileResponse)
+def video_captions_file(
+    body: CaptionFileRequest,
     request: Request,
     path: str | None = Query(None),
-) -> RenderedCaptionsResponse:
+) -> CaptionFileResponse:
+    """Write the captions to the export folder, over a file of the same shape made before."""
     ws = _require_video_workspace(request, path)
     result = _call(
-        lambda: render_project_captions(
+        lambda: export_caption_file(
             ws,
             fmt=body.fmt,
             aspect=body.aspect,
-            width=body.width,
-            height=body.height,
             highlight_active_word=body.highlight_active_word,
         )
     )
-    return RenderedCaptionsResponse.model_validate(result)
+    return CaptionFileResponse.model_validate(result)
+
+
+#: The web app asks again after every edit, and drops its earlier request without the host
+#: knowing, so quick edits share one read. It runs on a thread of its own, not on one that
+#: the other routes need.
+_CUE_READS: NewestRead[tuple[Path, CropAspect, CaptionLook | None, int], CaptionCuesResponse] = (
+    NewestRead("caption-cues")
+)
+
+
+def drop_waiting_caption_reads() -> None:
+    """Leave the captions that nobody will see any more (Studio is closing)."""
+    _CUE_READS.drop_waiting()
 
 
 @router.get("/api/video/captions/cues", response_model=CaptionCuesResponse)
-def video_captions_cues(
+async def video_captions_cues(
     request: Request,
     aspect: CropAspect = Query("16:9"),
     path: str | None = Query(None),
@@ -313,13 +334,24 @@ def video_captions_cues(
     max_lines: int = Query(_USUAL_LINES, ge=1, le=8, description="Goes with style_id."),
 ) -> CaptionCuesResponse:
     """When the program shows which captions, for the picture in the app."""
-    project, _ = _require_video_project(request, path)
-    cues = _call(
-        lambda: program_caption_timing(
-            project, aspect, settings=_tried_captions(style_id, max_lines)
-        )
-    )
-    return CaptionCuesResponse(cues=[CaptionCueResponse.model_validate(cue) for cue in cues])
+    settings = _tried_captions(style_id, max_lines)
+
+    def ask() -> Future[CaptionCuesResponse]:
+        project_path = _video_project_path(request, path)
+
+        def read() -> CaptionCuesResponse:
+            project = _load_video_project(project_path)
+            cues = _call(lambda: program_caption_timing(project, aspect, settings=settings))
+            return CaptionCuesResponse(
+                cues=[CaptionCueResponse.model_validate(cue) for cue in cues]
+            )
+
+        # The file is replaced by every edit, so its identity is the state of the show.
+        key = (project_path, aspect, style_id, max_lines)
+        return _CUE_READS.ask(key, file_revision(project_path), read)
+
+    # Shielded, so that a request that ends early doesn't take the answer from the others.
+    return await asyncio.shield(asyncio.wrap_future(await run_in_threadpool(ask)))
 
 
 @router.post(
@@ -331,7 +363,7 @@ def video_captions_picture(
     body: CaptionPictureRequest, request: Request, path: str | None = Query(None)
 ) -> Response:
     """One caption, drawn see-through at its place in the frame as an export draws it."""
-    project, _ = _require_video_project(request, path)
+    project = _load_video_project(_video_project_path(request, path))
     png = _call(
         lambda: draw_caption_picture(
             project,

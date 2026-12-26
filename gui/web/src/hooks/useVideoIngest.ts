@@ -1,32 +1,35 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   discoverVideoCameraFolder,
   fetchVideoCameras,
-  importVideoCameras,
   JobCancelledError,
   planVideoImport,
-  relinkVideoCamera,
   removeVideoCamera,
   type StartVideoSyncOptions,
   syncVideoCameras,
-  type VideoCameraImportResponse,
   type VideoCameraPreflightResponse,
-  type VideoCameraRelinkResponse,
   type VideoCameraResponse,
+  type VideoCamerasSnapshot,
   type VideoFolderDiscoveryResponse,
 } from "../api";
 import { errorMessage, isAbortError } from "../utils/apiError";
-import { plural } from "../utils/format";
-import { runVideoImport, runVideoSync } from "../video/runVideoFilesJob";
-import { camerasImportLine, soundSyncLine } from "../video/soundSyncLine";
-import { useCameraListRefresh } from "./useCameraListRefresh";
+import { cameraName, fileOfCamera } from "../video/cameraNames";
+import {
+  runCameraImport,
+  runVideoImport,
+  runVideoRelink,
+  runVideoSync,
+} from "../video/runVideoFilesJob";
+import {
+  cameraImportLines,
+  camerasImportLine,
+  soundSyncLine,
+} from "../video/soundSyncLine";
+import { cameraListKey, useCameraListRefresh } from "./useCameraListRefresh";
+import { useImportDraft } from "./useImportDraft";
 import { useProjectMutation } from "./useProjectMutation";
 import {
-  type DiscoveredCameraCandidate,
-  defaultImportDraft,
   type FolderCamera,
-  type ImportDraft,
-  parseFinite,
   parseLipOffset,
   parseManualOffset,
   splitLines,
@@ -40,9 +43,7 @@ type IngestSnapshot = {
   readonly projectPath: string;
   readonly visible: boolean;
   readonly cameras: readonly VideoCameraResponse[];
-  readonly lastImport: VideoCameraImportResponse | null;
-  readonly lastRelink: VideoCameraRelinkResponse | null;
-  readonly lastSync: string | null;
+  readonly result: readonly string[];
   readonly folderDiscovery: VideoFolderDiscoveryResponse | null;
 };
 
@@ -56,13 +57,12 @@ type ImportPlan = {
 };
 
 const NO_TRACKS: readonly string[] = [];
+const NO_RESULT: readonly string[] = [];
 const EMPTY_CAMERAS: readonly VideoCameraResponse[] = [];
 const EMPTY_SNAPSHOT: Omit<IngestSnapshot, "projectPath"> = {
   visible: false,
   cameras: EMPTY_CAMERAS,
-  lastImport: null,
-  lastRelink: null,
-  lastSync: null,
+  result: NO_RESULT,
   folderDiscovery: null,
 };
 
@@ -77,7 +77,7 @@ function mergeSnapshot(
 
 /** What a fresh list of cameras changes in the snapshot. */
 function listed(
-  answer: Awaited<ReturnType<typeof fetchVideoCameras>>,
+  answer: VideoCamerasSnapshot,
 ): Pick<IngestSnapshot, "visible" | "cameras"> {
   return {
     visible: answer.visible && answer.cameras.length > 0,
@@ -85,8 +85,30 @@ function listed(
   };
 }
 
+/** The line for a job that was cancelled before it changed anything. Throws what else it failed with. */
+function sayCancelled(failure: unknown): string {
+  if (failure instanceof JobCancelledError) {
+    return "Cancelled. The cameras stay as they were.";
+  }
+  throw failure;
+}
+
+/** What to call the camera, or its file *mediaId*, in a line about it. */
+function nameOf(
+  cameras: readonly VideoCameraResponse[],
+  cameraId: string,
+  mediaId?: string | null,
+): string {
+  const camera = cameras.find((row) => row.camera_id === cameraId);
+  const media = camera?.media.find((row) => row.media_id === mediaId);
+  if (!camera) return "the camera";
+  return media
+    ? fileOfCamera(camera, media, cameras)
+    : cameraName(camera, cameras);
+}
+
 /**
- * Host-only Video Camera Ingest, Relink & Sync hook (`VID-06` Slice 6):
+ * Host-only Video Camera Ingest, Find & Sync hook (`VID-06` Slice 6):
  * manages project cameras, import/relink/sync mutations with single-flight
  * aborts and cross-project isolation, and refreshes cameras after mutations.
  */
@@ -104,9 +126,6 @@ export function useVideoIngest(
   const [errorOwner, setErrorOwner] = useState<string | null>(null);
   const [busyPath, setBusyPath] = useState<string | null>(null);
   const [loadingPath, setLoadingPath] = useState<string | null>(null);
-  const [draftByPath, setDraftByPath] = useState<
-    Readonly<Record<string, ImportDraft>>
-  >({});
   const [searchRootsByPath, setSearchRootsByPath] = useState<
     Readonly<Record<string, string>>
   >({});
@@ -136,6 +155,21 @@ export function useVideoIngest(
   const mutationControllerRef = useRef<AbortController | null>(null);
   const projectPathRef = useRef(projectPath);
   const active = enabled && projectPath.trim() !== "";
+  /** The cameras as a read brings them, without an action of this panel that says what it did. */
+  const showCameras = useCallback(
+    (path: string, answer: VideoCamerasSnapshot) => {
+      const acting = mutationControllerRef.current !== null;
+      setSnapshot((prev) => {
+        const next = mergeSnapshot(prev, path, listed(answer));
+        // Another edit, or an undo, can make what the last action said untrue.
+        return acting ||
+          cameraListKey(next.cameras) === cameraListKey(prev?.cameras ?? [])
+          ? next
+          : { ...next, result: NO_RESULT };
+      });
+    },
+    [],
+  );
 
   useEffect(() => {
     mountedRef.current = true;
@@ -176,7 +210,7 @@ export function useVideoIngest(
       .then(
         (camResp) => {
           if (!isCurrent()) return;
-          patchSnapshot(projectPath, listed(camResp));
+          showCameras(projectPath, camResp);
           loadFailedRef.current = false;
           setErrorOwner(null);
           setError(null);
@@ -204,7 +238,7 @@ export function useVideoIngest(
         loadControllerRef.current = null;
       }
     };
-  }, [active, patchSnapshot, projectPath, setError]);
+  }, [active, projectPath, setError, showCameras]);
 
   const reload = useCallback(async (): Promise<void> => {
     if (!active) return;
@@ -225,7 +259,7 @@ export function useVideoIngest(
     try {
       const camResp = await fetchVideoCameras(targetPath, controller.signal);
       if (!isCurrent()) return;
-      patchSnapshot(targetPath, listed(camResp));
+      showCameras(targetPath, camResp);
       if (loadFailedRef.current) {
         loadFailedRef.current = false;
         setErrorOwner(null);
@@ -244,80 +278,46 @@ export function useVideoIngest(
         setLoadingPath((cur) => (cur === targetPath ? null : cur));
       }
     }
-  }, [patchSnapshot, active, projectPath, setError]);
+  }, [active, projectPath, setError, showCameras]);
 
-  const refresh = useCallback(async (): Promise<void> => {
+  /** Lines of an action before this one would stand beside what comes of this one. */
+  const showResult = useCallback(
+    (result: readonly string[]) =>
+      setSnapshot((prev) => prev && { ...prev, result }),
+    [],
+  );
+  const dropResult = useCallback(() => {
+    showResult(NO_RESULT);
+    loadFailedRef.current = false;
     setErrorOwner(null);
     setError(null);
+  }, [setError, showResult]);
+
+  const refresh = useCallback(async (): Promise<void> => {
+    dropResult();
     await reload();
-  }, [reload, setError]);
+  }, [dropResult, reload]);
 
   const scoped =
     active && snapshot?.projectPath === projectPath ? snapshot : null;
   const cameras = scoped?.cameras ?? EMPTY_CAMERAS;
-  const defaultTrackId = trackIds[0] ?? "";
-  const importDraft = useMemo<ImportDraft>(() => {
-    const stored = draftByPath[projectPath];
-    if (!stored) return defaultImportDraft(defaultTrackId);
-    // Its camera or track can be gone by now, as after an undo, or be new.
-    const { cameraId, followsTrackId } = stored;
-    const known = trackIds.length === 0 || trackIds.includes(followsTrackId);
-    return {
-      ...stored,
-      cameraId: cameras.some((c) => c.camera_id === cameraId) ? cameraId : "",
-      followsTrackId: known ? followsTrackId : defaultTrackId,
-    };
-  }, [cameras, defaultTrackId, draftByPath, projectPath, trackIds]);
+  const {
+    importDraft,
+    applyDiscoveredCandidate,
+    clearImported,
+    setManualOffsetText,
+    ...draftSetters
+  } = useImportDraft({
+    active,
+    projectPath,
+    trackIds,
+    cameras,
+    onFilesChange: dropImportPlan,
+  });
 
   const searchRootsText = searchRootsByPath[projectPath] ?? "";
   const folderPathText = folderPathByPath[projectPath] ?? "";
 
-  const updateDraft = useCallback(
-    (patch: Partial<ImportDraft>) => {
-      if (!active) return;
-      if (
-        "sourcePathsText" in patch ||
-        "storageMode" in patch ||
-        "cameraId" in patch
-      ) {
-        dropImportPlan();
-      }
-      setDraftByPath((prev) => {
-        const base = prev[projectPath] ?? defaultImportDraft(defaultTrackId);
-        return { ...prev, [projectPath]: { ...base, ...patch } };
-      });
-    },
-    [active, defaultTrackId, dropImportPlan, projectPath],
-  );
-
-  const setSourcePathsText = useCallback(
-    (sourcePathsText: string) => updateDraft({ sourcePathsText }),
-    [updateDraft],
-  );
-  const setCameraId = useCallback(
-    (cameraId: string) => updateDraft({ cameraId }),
-    [updateDraft],
-  );
-  const setFollowsTrackId = useCallback(
-    (followsTrackId: string) => updateDraft({ followsTrackId }),
-    [updateDraft],
-  );
-  const setCameraLabel = useCallback(
-    (label: string) => updateDraft({ label }),
-    [updateDraft],
-  );
-  const setStorageMode = useCallback(
-    (storageMode: ImportDraft["storageMode"]) => updateDraft({ storageMode }),
-    [updateDraft],
-  );
-  const setManualOffsetText = useCallback(
-    (manualOffsetText: string) => updateDraft({ manualOffsetText }),
-    [updateDraft],
-  );
-  const setLipOffsetText = useCallback(
-    (lipOffsetText: string) => updateDraft({ lipOffsetText }),
-    [updateDraft],
-  );
   const setSearchRootsText = useCallback(
     (value: string) => {
       if (!active) return;
@@ -342,14 +342,15 @@ export function useVideoIngest(
       onSuccess: (
         targetPath: string,
         result: T,
-        refreshed: Awaited<ReturnType<typeof fetchVideoCameras>> | null,
+        refreshed: VideoCamerasSnapshot | null,
       ) => void,
-      refreshCameras = true,
+      { refreshCameras = true }: { readonly refreshCameras?: boolean } = {},
     ): Promise<void> => {
       if (!active || mutationControllerRef.current !== null) return;
       const controller = new AbortController();
       mutationControllerRef.current = controller;
       loadFailedRef.current = false;
+      showResult(NO_RESULT);
       setBusyPath(projectPath);
       const targetPath = projectPath;
       try {
@@ -403,7 +404,7 @@ export function useVideoIngest(
         }
       }
     },
-    [active, projectPath, runMutation],
+    [active, projectPath, runMutation, showResult],
   );
 
   const discoverFolder = useCallback(
@@ -411,6 +412,7 @@ export function useVideoIngest(
       if (!active) return;
       const folderPath = (folder ?? folderPathText).trim();
       if (!folderPath) {
+        showResult(NO_RESULT);
         setErrorOwner(projectPath);
         setError("Enter or choose a folder to scan.");
         return;
@@ -425,35 +427,18 @@ export function useVideoIngest(
         (targetPath, discovery) => {
           patchSnapshot(targetPath, { folderDiscovery: discovery });
         },
-        false,
+        { refreshCameras: false },
       );
     },
-    [patchSnapshot, active, folderPathText, projectPath, runAction, setError],
-  );
-
-  const applyDiscoveredCandidate = useCallback(
-    (candidate: DiscoveredCameraCandidate) => {
-      if (!active) return;
-      const cleanPaths = candidate.sourcePaths
-        .map((p) => p.trim())
-        .filter((p) => p.length > 0);
-      const cleanTrack = candidate.suggestedTrackId?.trim() ?? "";
-      dropImportPlan();
-      setDraftByPath((prev) => {
-        const base = prev[projectPath] ?? defaultImportDraft(defaultTrackId);
-        return {
-          ...prev,
-          [projectPath]: {
-            ...base,
-            sourcePathsText: cleanPaths.join("\n"),
-            cameraId: "",
-            label: candidate.label.trim(),
-            followsTrackId: cleanTrack || base.followsTrackId,
-          },
-        };
-      });
-    },
-    [active, defaultTrackId, dropImportPlan, projectPath],
+    [
+      patchSnapshot,
+      active,
+      folderPathText,
+      projectPath,
+      runAction,
+      setError,
+      showResult,
+    ],
   );
 
   const checkImport = useCallback(
@@ -480,7 +465,7 @@ export function useVideoIngest(
             response,
           });
         },
-        false,
+        { refreshCameras: false },
       );
     },
     [importDraft, runAction],
@@ -493,24 +478,18 @@ export function useVideoIngest(
     ) => {
       await runAction(
         async (targetPath) => {
-          try {
-            const lipOffsetMs = parseLipOffset(importDraft.lipOffsetText);
-            return soundSyncLine(
-              await runVideoSync(
-                { projectPath: targetPath, ...which, lipOffsetMs },
-                soundSyncLine,
-              ),
-            );
-          } catch (failure) {
-            if (failure instanceof JobCancelledError) {
-              return "Cancelled. The cameras stay as they were.";
-            }
-            throw failure;
-          }
+          const lipOffsetMs = parseLipOffset(importDraft.lipOffsetText);
+          return runVideoSync(
+            { projectPath: targetPath, ...which, lipOffsetMs },
+            soundSyncLine,
+          ).then(soundSyncLine, sayCancelled);
         },
-        (targetPath, lastSync, refreshed) => {
+        (targetPath, line, refreshed) => {
           if (!refreshed) return;
-          patchSnapshot(targetPath, { ...listed(refreshed), lastSync });
+          patchSnapshot(targetPath, {
+            ...listed(refreshed),
+            result: [line],
+          });
         },
       );
     },
@@ -541,13 +520,9 @@ export function useVideoIngest(
           dropImportPlan();
           return line;
         },
-        (targetPath, lastSync, refreshed) => {
+        (targetPath, line, refreshed) => {
           if (!refreshed) return;
-          patchSnapshot(targetPath, {
-            ...listed(refreshed),
-            lastImport: null,
-            lastSync,
-          });
+          patchSnapshot(targetPath, { ...listed(refreshed), result: [line] });
         },
       ),
     [
@@ -561,87 +536,75 @@ export function useVideoIngest(
 
   const importCamera = useCallback(async () => {
     if (importPlan?.people) return importPeople(importPlan.people);
-    const unsynced: string[] = [];
-    const imports = splitLines(importDraft.sourcePathsText);
     await runAction(
-      async (targetPath, signal) => {
-        const manualOffsetSec = parseManualOffset(importDraft.manualOffsetText);
-        const lipOffsetMs = parseLipOffset(importDraft.lipOffsetText);
-        return importVideoCameras({
-          projectPath: targetPath,
-          sourcePaths: imports,
-          ...(importDraft.cameraId
-            ? { cameraId: importDraft.cameraId }
-            : {
-                followsTrackId: importDraft.followsTrackId,
-                label: importDraft.label.trim() || null,
-              }),
-          storageMode: importDraft.storageMode,
-          manualOffsetSec,
-          lipOffsetMs,
-          signal,
-        });
-      },
-      (targetPath, imported, refreshed) => {
-        if (imported.media.some((media) => !media.synced)) {
-          unsynced.push(imported.camera_id);
-        }
-        setImportPlan(null);
-        setDraftByPath((prev) => ({
-          ...prev,
-          [targetPath]: {
-            ...(prev[targetPath] ?? importDraft),
-            // Files can be added while these are imported.
-            sourcePathsText: splitLines(
-              (prev[targetPath] ?? importDraft).sourcePathsText,
-            )
-              .filter((path) => !imports.includes(path))
-              .join("\n"),
-            cameraId: "",
-            label: "",
-            // It was for this camera; the next one is found by its sound.
-            manualOffsetText: "",
+      async (targetPath) => {
+        const lines = await runCameraImport(
+          {
+            projectPath: targetPath,
+            sourcePaths: splitLines(importDraft.sourcePathsText),
+            ...(importDraft.cameraId
+              ? { cameraId: importDraft.cameraId }
+              : {
+                  followsTrackId: importDraft.followsTrackId,
+                  label: importDraft.label,
+                }),
+            storageMode: importDraft.storageMode,
+            // Without one the sound is to tell it.
+            manualOffsetSec: importDraft.manualOffsetText.trim()
+              ? parseManualOffset(importDraft.manualOffsetText)
+              : null,
+            lipOffsetMs: parseLipOffset(importDraft.lipOffsetText),
           },
-        }));
+          (done) => cameraImportLines(done).join(" "),
+        ).then(
+          (done) => {
+            clearImported(targetPath, importDraft);
+            return cameraImportLines(done);
+          },
+          (failure: unknown) => [sayCancelled(failure)],
+        );
+        dropImportPlan();
+        return lines;
+      },
+      (targetPath, result, refreshed) => {
         if (!refreshed) return;
-        patchSnapshot(targetPath, {
-          ...listed(refreshed),
-          lastImport: imported,
-          lastSync: null,
-        });
+        patchSnapshot(targetPath, { ...listed(refreshed), result });
       },
     );
-    for (const cameraId of unsynced) await syncBySound({ cameraId });
   }, [
+    clearImported,
+    dropImportPlan,
     importDraft,
     importPeople,
     importPlan,
     patchSnapshot,
     runAction,
-    syncBySound,
   ]);
 
   const relinkMedia = useCallback(
     async (cameraId: string, mediaId: string, useChanged = false) => {
+      const name = nameOf(cameras, cameraId, mediaId);
+      const line = useChanged
+        ? `The show uses the changed file ${name} now. Its sync and shots stay. If the picture is off, press Sync.`
+        : `Found ${name} again. The show uses it.`;
       await runAction(
-        async (targetPath, signal) =>
-          relinkVideoCamera({
-            projectPath: targetPath,
-            cameraId,
-            mediaId,
-            searchRoots: useChanged ? undefined : splitLines(searchRootsText),
-            signal,
-          }),
-        (targetPath, relinked, refreshed) => {
+        (targetPath) =>
+          runVideoRelink(
+            {
+              projectPath: targetPath,
+              cameraId,
+              mediaId,
+              searchRoots: useChanged ? undefined : splitLines(searchRootsText),
+            },
+            line,
+          ).catch(sayCancelled),
+        (targetPath, said, refreshed) => {
           if (!refreshed) return;
-          patchSnapshot(targetPath, {
-            ...listed(refreshed),
-            lastRelink: relinked,
-          });
+          patchSnapshot(targetPath, { ...listed(refreshed), result: [said] });
         },
       );
     },
-    [patchSnapshot, runAction, searchRootsText],
+    [cameras, patchSnapshot, runAction, searchRootsText],
   );
 
   const removeCamera = useCallback(
@@ -656,48 +619,51 @@ export function useVideoIngest(
           }),
         (targetPath, removed, refreshed) => {
           if (!refreshed) return;
-          const name = removed.label.trim() || removed.camera_id;
+          const name = nameOf(cameras, cameraId);
           patchSnapshot(targetPath, {
             ...listed(refreshed),
-            lastImport: null,
-            lastSync: removed.camera_removed
-              ? `Removed ${name}. Undo brings it back, and its files stay on disk.`
-              : `Removed 1 file from ${name}. Undo brings it back, and it stays on disk.`,
+            result: [
+              removed.camera_removed
+                ? `Removed ${name}. Undo brings it back, and its files stay on disk.`
+                : `Removed 1 file from ${name}. Undo brings it back, and it stays on disk.`,
+            ],
           });
         },
       );
     },
-    [patchSnapshot, runAction],
+    [cameras, patchSnapshot, runAction],
   );
 
   const syncCameras = useCallback(
     async (cameraId?: string | null, mediaId?: string | null) => {
-      if (importDraft.manualOffsetText.trim() === "") {
+      // An offset is of one file, so it never moves every camera.
+      if (!cameraId || importDraft.manualOffsetText.trim() === "") {
         await syncBySound({ cameraId, mediaId, remeasure: Boolean(cameraId) });
         return;
       }
       await runAction(
         async (targetPath, signal) => {
-          const manualOffsetSec = parseFinite(
+          const manualOffsetSec = parseManualOffset(
             importDraft.manualOffsetText,
-            "Manual offset",
           );
           const lipOffsetMs = parseLipOffset(importDraft.lipOffsetText);
           return syncVideoCameras({
             projectPath: targetPath,
-            cameraId: cameraId ?? null,
+            cameraId,
             mediaId: mediaId ?? null,
             manualOffsetSec,
             lipOffsetMs,
             signal,
           });
         },
-        (targetPath, synced, refreshed) => {
+        (targetPath, _synced, refreshed) => {
           setManualOffsetText("");
           if (!refreshed) return;
           patchSnapshot(targetPath, {
             ...listed(refreshed),
-            lastSync: `Moved ${synced.results.length} ${plural(synced.results.length, "camera file")} to the offset you typed.`,
+            result: [
+              `Moved ${nameOf(refreshed.cameras, cameraId, mediaId)} to the offset you typed.`,
+            ],
           });
         },
       );
@@ -735,16 +701,10 @@ export function useVideoIngest(
     searchRootsText,
     folderPathText,
     folderDiscovery: scoped?.folderDiscovery ?? null,
-    lastImport: scoped?.lastImport ?? null,
-    lastRelink: scoped?.lastRelink ?? null,
-    lastSync: scoped?.lastSync ?? null,
-    setSourcePathsText,
-    setCameraId,
-    setFollowsTrackId,
-    setCameraLabel,
-    setStorageMode,
+    result: scoped?.result ?? NO_RESULT,
+    dropResult,
+    ...draftSetters,
     setManualOffsetText,
-    setLipOffsetText,
     setSearchRootsText,
     setFolderPathText,
     discoverFolder,

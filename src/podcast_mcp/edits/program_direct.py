@@ -128,7 +128,7 @@ def _turns(
     for run in transcript_word_runs(project):
         key = (run.track_id, run.source_id)
         if key not in mappers:
-            mappers[key] = recording_span_mapper(timeline, project, *key)
+            mappers[key] = recording_span_mapper(timeline, *key)
         a, b = SourceSec(run.words[0].start), SourceSec(run.words[-1].end)
         turns.extend(
             SpeechTurn(run.track_id, start, end, first_word_sec=start)

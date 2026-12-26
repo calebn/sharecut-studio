@@ -71,11 +71,6 @@ describe("VideoPrepareStatus", () => {
 
   it.each([
     [
-      "video_cache_full",
-      "Video previews have used all their disk space",
-      "3 of 10 previews ready. Video plays where a preview is ready.",
-    ],
-    [
       "video_disk_low",
       "The disk is too full to prepare more video",
       "3 of 10 previews ready. Free up space on it, then try again.",
@@ -83,7 +78,7 @@ describe("VideoPrepareStatus", () => {
     [
       "video_file_changed",
       "A camera file changed since it was imported",
-      "3 of 10 previews ready. Press Use changed file in Cameras if it is the same recording, or relink the original.",
+      "3 of 10 previews ready. Press Use changed file in Cameras if it is the same recording, or find the original there.",
     ],
   ])(
     "says what helps when the host can tell why it stopped (%s)",
@@ -98,6 +93,118 @@ describe("VideoPrepareStatus", () => {
       await expectNoA11yViolations(container);
     },
   );
+
+  const full = (overrides: Parameters<typeof videoPrepareRow>[0] = {}) =>
+    videoPrepareRow({
+      state: "failed",
+      total: 10,
+      error_code: "video_cache_full",
+      ...overrides,
+    });
+  const KEPT =
+    "3 of 10 previews ready. The video cache is full, so elsewhere the video can look softer or be missing until you go there.";
+
+  it("says that previews are kept around the playhead when there is no room for all", async () => {
+    const { container, model, rerender } = renderStatus({ cameras: [full()] });
+    expect(
+      screen.getByText("Video previews are kept around the playhead"),
+    ).toBeVisible();
+    expect(screen.getByText(KEPT)).toBeVisible();
+    // Nothing for the person to do: the host goes on when the playhead moves.
+    expect(screen.queryByRole("button")).toBeNull();
+    await expectNoA11yViolations(container);
+
+    const building = [full({ state: "building" })];
+    rerender(<VideoPrepareStatus model={{ ...model, cameras: building }} />);
+    expect(
+      screen.getByText("Preparing video around the playhead"),
+    ).toBeVisible();
+    expect(screen.getByText(KEPT)).toBeVisible();
+    // There is no end that a bar could run to.
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Cancel preparing video" }),
+    );
+    expect(model.cancel).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    [
+      "another camera failed",
+      videoPrepareRow({ state: "failed", quick_fp: "b" }),
+      "Couldn't prepare some of the video",
+    ],
+    [
+      "another camera's file changed",
+      videoPrepareRow({
+        state: "failed",
+        quick_fp: "b",
+        error_code: "video_file_changed",
+      }),
+      "A camera file changed since it was imported",
+    ],
+    [
+      "the rest was cancelled",
+      videoPrepareRow({ state: "cancelled", quick_fp: "b" }),
+      "Video isn't prepared",
+    ],
+  ])("puts what needs the person first when %s", (_name, other, title) => {
+    renderStatus({ cameras: [full(), other] });
+    expect(screen.getByText(title)).toBeVisible();
+  });
+
+  it("speaks of the kept previews once, not at each move of the playhead", () => {
+    const spoken = () => useDawStore.getState().statusAnnouncementSeq;
+    const before = spoken();
+    const running = [full({ state: "building" })];
+    const { model, rerender } = renderStatus({ cameras: running });
+    const show = (cameras: VideoPrepareModel["cameras"]) =>
+      rerender(<VideoPrepareStatus model={{ ...model, cameras }} />);
+    show([full()]);
+    expect(useDawStore.getState().statusAnnouncement).toBe(
+      "Video previews are kept around the playhead.",
+    );
+    const once = spoken();
+    expect(once).not.toBe(before);
+    show(running);
+    show([full()]);
+    expect(spoken()).toBe(once);
+  });
+
+  it("speaks of a full disk once, and again only after Try again", async () => {
+    const spoken = () => useDawStore.getState().statusAnnouncementSeq;
+    const low = { total: 10, error_code: "video_disk_low" };
+    const running = [videoPrepareRow({ ...low, state: "building" })];
+    const stopped = [videoPrepareRow({ ...low, state: "failed" })];
+    const { model, rerender } = renderStatus({ cameras: running });
+    // Minutes apart, since the store holds back what was said just now.
+    let minutes = 0;
+    const clock = vi
+      .spyOn(Date, "now")
+      .mockImplementation(() => 1e12 + minutes * 60_000);
+    const show = (cameras: VideoPrepareModel["cameras"]) => {
+      minutes += 1;
+      rerender(<VideoPrepareStatus model={{ ...model, cameras }} />);
+    };
+    // No bar, since it can't fill.
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(
+      screen.getByText(/The disk is almost full, so elsewhere/),
+    ).toBeVisible();
+    show(stopped);
+    expect(useDawStore.getState().statusAnnouncement).toBe(
+      "The disk is too full to prepare more video.",
+    );
+    const once = spoken();
+    show(running);
+    show(stopped);
+    expect(spoken()).toBe(once);
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    show(running);
+    show(stopped);
+    expect(spoken()).not.toBe(once);
+    clock.mockRestore();
+  });
 
   it("leads to Storage when a camera file is only in the bucket", async () => {
     renderStatus({

@@ -274,7 +274,8 @@ export type AnnouncedJobKind =
   | "video_export"
   | "video_collect"
   | "video_sync"
-  | "video_import";
+  | "video_import"
+  | "video_relink";
 export type JobStartToken = Readonly<{
   identity: symbol;
   projectEpoch: number;

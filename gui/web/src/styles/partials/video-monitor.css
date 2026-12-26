@@ -157,23 +157,6 @@
   text-align: start;
 }
 
-.video-monitor-slot-meta {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  font-size: var(--font-size-small);
-  color: var(--color-text-secondary);
-}
-
-.video-monitor-asset-key {
-  font-family: var(--font-family-mono);
-  overflow-wrap: anywhere;
-}
-
 .video-monitor-footer {
   display: flex;
   flex-wrap: wrap;
@@ -270,11 +253,6 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
-}
-
-.video-filmstrip-frame {
-  font-size: var(--font-size-small);
-  color: var(--color-text-secondary);
 }
 
 .video-filmstrip-readout {

@@ -1,13 +1,4 @@
 import type {
-  EncoderCandidateResponse,
-  ExportChunkSpecResponse,
-  FrameRateResponse,
-  IncrementalChunkEntryResponse,
-  IncrementalRenderPlanResponse,
-  ProjectChunkExportPlanResponse,
-  SocialClipExportPlanResponse,
-  SocialClipSidecarResponse,
-  SocialVideoClipPlanResponse,
   VideoExportReadinessResponse,
   VideoHandoffExportResponse,
 } from "../types/api.generated";
@@ -15,15 +6,6 @@ import type { PipelineJobSnapshot } from "../types/pipeline";
 import { apiFetch } from "./http";
 
 export type {
-  EncoderCandidateResponse,
-  ExportChunkSpecResponse,
-  FrameRateResponse,
-  IncrementalChunkEntryResponse,
-  IncrementalRenderPlanResponse,
-  ProjectChunkExportPlanResponse,
-  SocialClipExportPlanResponse,
-  SocialClipSidecarResponse,
-  SocialVideoClipPlanResponse,
   VideoExportReadinessResponse,
   VideoHandoffExportResponse,
 } from "../types/api.generated";
@@ -61,7 +43,9 @@ export type SocialVideoClipRenderResponse = {
   readonly warnings: readonly string[];
 };
 
-export type VideoPresetId = ProjectChunkExportPlanResponse["preset_id"];
+export type VideoPresetId = NonNullable<
+  VideoExportReadinessResponse["preset_id"]
+>;
 export type VideoHandoffFormat = VideoHandoffExportResponse["format"];
 export type VideoDeliverReadinessStatus = NonNullable<
   VideoExportReadinessResponse["status"]
@@ -81,26 +65,6 @@ export type ExportVideoHandoffOptions = {
   readonly fmt?: VideoHandoffFormat;
   readonly outputPath?: string | null;
   readonly masterAudioPath?: string | null;
-  readonly signal?: AbortSignal;
-};
-
-export type PlanVideoExportOptions = {
-  readonly projectPath: string;
-  readonly presetId?: VideoPresetId;
-  readonly cachedChunkHashes?:
-    | Readonly<Record<string, string>>
-    | readonly string[]
-    | null;
-  readonly signal?: AbortSignal;
-};
-
-export type PlanVideoSocialClipOptions = {
-  readonly projectPath: string;
-  readonly clipId: string;
-  readonly startSec: number;
-  readonly endSec: number;
-  readonly presetId?: VideoPresetId;
-  readonly writeSidecar?: boolean;
   readonly signal?: AbortSignal;
 };
 
@@ -130,9 +94,7 @@ export type RenderVideoSocialClipOptions = {
 
 const READINESS_PATH = "/api/video/export/readiness";
 const HANDOFF_PATH = "/api/video/export/handoff";
-const PLAN_PATH = "/api/video/export/plan";
 const RENDER_PATH = "/api/video/export/render";
-const SOCIAL_CLIP_PATH = "/api/video/export/social-clip";
 const SOCIAL_CLIP_RENDER_PATH = "/api/video/export/social-clip/render";
 
 const PRESET_IDS = new Set<string>([
@@ -145,10 +107,6 @@ const PRESET_IDS = new Set<string>([
 const HANDOFF_FORMATS = new Set<string>(["otio", "fcpxml"]);
 const READINESS_STATUSES = new Set<string>(["ready", "blocked", "warning"]);
 const ENCODER_TIERS = new Set<string>(["hw", "openh264", "none"]);
-const ACTIVE_ENCODER_TIERS = new Set<string>(["hw", "openh264"]);
-const CODECS = new Set<string>(["h264", "hevc"]);
-const ASPECTS = new Set<string>(["16:9", "9:16", "1:1", "4:5"]);
-const CAPTIONS_FORMATS = new Set<string>(["none", "burned_in", "srt", "vtt"]);
 
 function requireProjectPath(projectPath: string): string {
   const clean = projectPath.trim();
@@ -196,120 +154,6 @@ function isFiniteNum(value: unknown): value is number {
 function isStringArray(value: unknown): value is string[] {
   return (
     Array.isArray(value) && value.every((entry) => typeof entry === "string")
-  );
-}
-
-function isValidFrameRate(value: unknown): value is FrameRateResponse {
-  return (
-    isRecord(value) &&
-    isFiniteNum(value.num) &&
-    isFiniteNum(value.den) &&
-    value.den > 0 &&
-    isFiniteNum(value.fps) &&
-    value.fps > 0
-  );
-}
-
-function isValidEncoderCandidate(
-  value: unknown,
-): value is EncoderCandidateResponse {
-  return (
-    isRecord(value) &&
-    typeof value.tier === "string" &&
-    ACTIVE_ENCODER_TIERS.has(value.tier) &&
-    typeof value.codec === "string" &&
-    CODECS.has(value.codec) &&
-    typeof value.encoder_name === "string" &&
-    (value.max_pixels === undefined ||
-      value.max_pixels === null ||
-      isFiniteNum(value.max_pixels))
-  );
-}
-
-function isValidIncrementalChunkEntry(
-  value: unknown,
-): value is IncrementalChunkEntryResponse {
-  return (
-    isRecord(value) &&
-    isFiniteNum(value.index) &&
-    isFiniteNum(value.start_sec) &&
-    isFiniteNum(value.end_sec) &&
-    isFiniteNum(value.frame_count) &&
-    typeof value.chunk_hash === "string" &&
-    typeof value.cache_hit === "boolean" &&
-    typeof value.artifact_relpath === "string"
-  );
-}
-
-function isValidExportChunkSpec(
-  value: unknown,
-): value is ExportChunkSpecResponse {
-  return (
-    isRecord(value) &&
-    isFiniteNum(value.index) &&
-    isFiniteNum(value.start_sec) &&
-    isFiniteNum(value.end_sec) &&
-    isFiniteNum(value.frame_count) &&
-    Array.isArray(value.shot_spans) &&
-    Array.isArray(value.overlays) &&
-    typeof value.captions_digest === "string" &&
-    typeof value.preset_id === "string" &&
-    PRESET_IDS.has(value.preset_id) &&
-    isFiniteNum(value.width) &&
-    isFiniteNum(value.height) &&
-    isValidFrameRate(value.fps)
-  );
-}
-
-function isValidRenderPlan(
-  value: unknown,
-): value is IncrementalRenderPlanResponse {
-  return (
-    isRecord(value) &&
-    typeof value.preset_id === "string" &&
-    PRESET_IDS.has(value.preset_id) &&
-    isValidEncoderCandidate(value.encoder) &&
-    Array.isArray(value.entries) &&
-    value.entries.every(isValidIncrementalChunkEntry) &&
-    Array.isArray(value.cache_hits) &&
-    value.cache_hits.every(isValidIncrementalChunkEntry) &&
-    Array.isArray(value.chunks_to_render) &&
-    value.chunks_to_render.every(isValidIncrementalChunkEntry)
-  );
-}
-
-function isValidSocialSidecar(
-  value: unknown,
-): value is SocialClipSidecarResponse {
-  return (
-    isRecord(value) &&
-    isFiniteNum(value.schema_version) &&
-    typeof value.clip_id === "string" &&
-    typeof value.video_relpath === "string" &&
-    typeof value.preset_id === "string" &&
-    PRESET_IDS.has(value.preset_id) &&
-    typeof value.aspect === "string" &&
-    ASPECTS.has(value.aspect) &&
-    isFiniteNum(value.width) &&
-    isFiniteNum(value.height) &&
-    isFiniteNum(value.duration_sec) &&
-    typeof value.master_audio_sha256 === "string" &&
-    typeof value.subplan_hash === "string" &&
-    isValidEncoderCandidate(value.encoder) &&
-    typeof value.captions_format === "string" &&
-    CAPTIONS_FORMATS.has(value.captions_format)
-  );
-}
-
-function isValidSocialExportPlan(
-  value: unknown,
-): value is SocialClipExportPlanResponse {
-  return (
-    isRecord(value) &&
-    typeof value.clip_id === "string" &&
-    typeof value.video_relpath === "string" &&
-    typeof value.sidecar_relpath === "string" &&
-    isValidSocialSidecar(value.sidecar)
   );
 }
 
@@ -413,53 +257,6 @@ function parseHandoffResponse(body: unknown): VideoHandoffExportResponse {
   return body as unknown as VideoHandoffExportResponse;
 }
 
-function parseChunkExportPlanResponse(
-  body: unknown,
-): ProjectChunkExportPlanResponse {
-  if (
-    !isRecord(body) ||
-    typeof body.preset_id !== "string" ||
-    !PRESET_IDS.has(body.preset_id) ||
-    !isFiniteNum(body.width) ||
-    !isFiniteNum(body.height) ||
-    !isValidFrameRate(body.fps) ||
-    !isFiniteNum(body.duration_sec) ||
-    !Array.isArray(body.encoder_ladder) ||
-    !body.encoder_ladder.every(isValidEncoderCandidate) ||
-    !isValidEncoderCandidate(body.active_encoder) ||
-    !Array.isArray(body.chunks) ||
-    !body.chunks.every(isValidExportChunkSpec) ||
-    !isValidRenderPlan(body.render_plan) ||
-    !isFiniteNum(body.total_chunks) ||
-    !isFiniteNum(body.cached_chunks) ||
-    !isFiniteNum(body.chunks_to_render)
-  ) {
-    throw new Error("Invalid video export plan payload.");
-  }
-  return body as unknown as ProjectChunkExportPlanResponse;
-}
-
-function parseSocialClipPlanResponse(
-  body: unknown,
-): SocialVideoClipPlanResponse {
-  if (
-    !isRecord(body) ||
-    typeof body.clip_id !== "string" ||
-    typeof body.preset_id !== "string" ||
-    !PRESET_IDS.has(body.preset_id) ||
-    !isFiniteNum(body.start_sec) ||
-    !isFiniteNum(body.end_sec) ||
-    !isFiniteNum(body.duration_sec) ||
-    typeof body.video_relpath !== "string" ||
-    typeof body.sidecar_relpath !== "string" ||
-    typeof body.sidecar_written !== "boolean" ||
-    !isValidSocialExportPlan(body.plan)
-  ) {
-    throw new Error("Invalid social video clip plan payload.");
-  }
-  return body as unknown as SocialVideoClipPlanResponse;
-}
-
 export function parseVideoRenderResponse(
   body: unknown,
 ): VideoExportRenderResponse {
@@ -560,7 +357,7 @@ export async function fetchVideoExportReadiness(
 }
 
 /**
- * Export an NLE handoff timeline (`.otio` or `.fcpxml`) for a host project.
+ * Save the edit for another video editor (`.otio` or `.fcpxml`).
  */
 export async function exportVideoHandoff(
   options: ExportVideoHandoffOptions,
@@ -591,67 +388,6 @@ export async function exportVideoHandoff(
   );
   const body: unknown = await res.json();
   return parseHandoffResponse(body);
-}
-
-/**
- * Build an incremental chunked video export plan for the active episode.
- */
-export async function planVideoExport(
-  options: PlanVideoExportOptions,
-): Promise<ProjectChunkExportPlanResponse> {
-  const presetId = requirePresetId(options.presetId ?? "youtube_1080p");
-  const payload: {
-    preset_id: VideoPresetId;
-    cached_chunk_hashes?: Readonly<Record<string, string>> | readonly string[];
-  } = {
-    preset_id: presetId,
-  };
-  if (
-    options.cachedChunkHashes !== undefined &&
-    options.cachedChunkHashes !== null
-  ) {
-    payload.cached_chunk_hashes = options.cachedChunkHashes;
-  }
-  const res = await apiFetch(
-    options.projectPath,
-    { host: withProjectPath(PLAN_PATH, options.projectPath) },
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-      signal: options.signal,
-    },
-  );
-  const body: unknown = await res.json();
-  return parseChunkExportPlanResponse(body);
-}
-
-/**
- * Plan a cropped social video clip span (`endSec > startSec`) with optional sidecar write.
- */
-export async function planVideoSocialClip(
-  options: PlanVideoSocialClipOptions,
-): Promise<SocialVideoClipPlanResponse> {
-  const { clipId, presetId } = validateSocialClipArgs(options);
-  const payload = {
-    clip_id: clipId,
-    start_sec: options.startSec,
-    end_sec: options.endSec,
-    preset_id: presetId,
-    write_sidecar: options.writeSidecar === true,
-  };
-  const res = await apiFetch(
-    options.projectPath,
-    { host: withProjectPath(SOCIAL_CLIP_PATH, options.projectPath) },
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-      signal: options.signal,
-    },
-  );
-  const body: unknown = await res.json();
-  return parseSocialClipPlanResponse(body);
 }
 
 /**

@@ -141,6 +141,22 @@ export function syncVideoElementToAudioClock(
 }
 
 /**
+ * Lets go of the file of a `<video>` that left the page. A browser holds on to a player
+ * until its memory is collected, and allows only so many at once, while a show has
+ * thousands of cuts. One that is still there, as when React mounts it twice, keeps playing.
+ */
+export function releaseVideoOnceGone(video: HTMLVideoElement): void {
+  // React takes an element out of the page right after it takes back its ref.
+  queueMicrotask(() => {
+    if (video.isConnected) return;
+    if (!video.paused) video.pause();
+    video.removeAttribute("src");
+    // Without a file this ends the download, and it is no error.
+    video.load();
+  });
+}
+
+/**
  * Binds imperative audio-clock synchronization to `video` across initial state,
  * `loadedmetadata`, `seeked`, and `useDawStore` transport transitions, resetting
  * `playbackRate` and pausing on cleanup.

@@ -1,7 +1,5 @@
 import type {
-  VideoCameraImportResponse,
   VideoCameraPreflightResponse,
-  VideoCameraRelinkResponse,
   VideoCameraRemoveResponse,
   VideoCameraSyncResponse,
   VideoCollectCountsResponse,
@@ -14,16 +12,13 @@ import { HOST_PICKER_TIMEOUT_MS } from "./project";
 import { parseStartedJob } from "./videoExport";
 
 export type {
-  VideoCameraImportResponse,
   VideoCameraPreflightResponse,
-  VideoCameraRelinkResponse,
   VideoCameraSyncItemResponse,
   VideoCameraSyncResponse,
   VideoChapterGroupResponse,
   VideoCollectCountsResponse,
   VideoFolderDiscoveryResponse,
   VideoFolderPersonResponse,
-  VideoImportedMediaResponse,
   VideoPreflightFileResponse,
 } from "../types/api.generated";
 
@@ -35,7 +30,7 @@ export type DiscoverVideoCameraFolderOptions = {
 
 export type VideoStorageMode = "auto" | "reference" | "clone" | "copy";
 
-export type ImportVideoCamerasOptions = {
+export type StartCameraImportOptions = {
   readonly projectPath: string;
   readonly sourcePaths: readonly string[];
   /** The track of a new camera. */
@@ -43,16 +38,17 @@ export type ImportVideoCamerasOptions = {
   /** Adds the files to this camera, which keeps its track and label. */
   readonly cameraId?: string;
   readonly label?: string | null;
-  readonly storageMode?: VideoStorageMode;
-  readonly manualOffsetSec?: number | null;
-  readonly lipOffsetMs?: number;
+  readonly storageMode: VideoStorageMode;
+  /** Where the file starts in the recording; without it the sound tells. */
+  readonly manualOffsetSec: number | null;
+  readonly lipOffsetMs: number;
   readonly signal?: AbortSignal;
 };
 
 export type PlanVideoImportOptions = Pick<
-  ImportVideoCamerasOptions,
-  "projectPath" | "sourcePaths" | "cameraId" | "storageMode" | "signal"
->;
+  StartCameraImportOptions,
+  "projectPath" | "sourcePaths" | "cameraId" | "signal"
+> & { readonly storageMode?: VideoStorageMode };
 
 export type RemoveVideoCameraOptions = {
   readonly projectPath: string;
@@ -62,7 +58,7 @@ export type RemoveVideoCameraOptions = {
   readonly signal?: AbortSignal;
 };
 
-export type RelinkVideoCameraOptions = {
+export type StartVideoRelinkOptions = {
   readonly projectPath: string;
   readonly cameraId: string;
   readonly mediaId: string;
@@ -81,7 +77,7 @@ export type StartVideoCollectOptions = {
 
 export type SyncVideoCamerasOptions = {
   readonly projectPath: string;
-  readonly cameraId?: string | null;
+  readonly cameraId: string;
   readonly mediaId?: string | null;
   readonly manualOffsetSec: number;
   readonly lipOffsetMs?: number;
@@ -107,7 +103,7 @@ export type CameraSoundSyncResult = {
 };
 
 const DISCOVER_FOLDER_PATH = "/api/video/cameras/discover-folder";
-const IMPORT_PATH = "/api/video/cameras/import";
+const IMPORT_RUN_PATH = "/api/video/cameras/import/run";
 const PREFLIGHT_PATH = "/api/video/cameras/preflight";
 const CAMERAS_BASE = "/api/video/cameras";
 const SYNC_PATH = "/api/video/cameras/sync";
@@ -115,7 +111,6 @@ const SYNC_RUN_PATH = "/api/video/cameras/sync/run";
 const COLLECT_PATH = "/api/video/cameras/collect";
 const COLLECT_RUN_PATH = "/api/video/cameras/collect/run";
 
-const STORAGE_MODES = new Set<string>(["auto", "reference", "clone", "copy"]);
 const VENDOR_KINDS = new Set<string>([
   "riverside",
   "zoom",
@@ -160,40 +155,6 @@ function isRecord(body: unknown): body is Record<string, unknown> {
 
 function isFiniteNum(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
-}
-
-function isValidImportedMedia(item: unknown): boolean {
-  return (
-    isRecord(item) &&
-    typeof item.media_id === "string" &&
-    typeof item.source_id === "string" &&
-    typeof item.path === "string" &&
-    typeof item.kind === "string" &&
-    typeof item.storage_mode === "string" &&
-    typeof item.quick_fp === "string" &&
-    typeof item.sha256 === "string" &&
-    isFiniteNum(item.size_bytes) &&
-    typeof item.sync_method === "string" &&
-    isFiniteNum(item.sync_confidence) &&
-    typeof item.synced === "boolean"
-  );
-}
-
-function isValidImportResponse(
-  body: unknown,
-): body is VideoCameraImportResponse {
-  return (
-    isRecord(body) &&
-    typeof body.camera_id === "string" &&
-    body.camera_id.trim().length > 0 &&
-    typeof body.label === "string" &&
-    typeof body.follows_track_id === "string" &&
-    typeof body.lead_source_id === "string" &&
-    Array.isArray(body.media) &&
-    body.media.every(isValidImportedMedia) &&
-    Array.isArray(body.warnings) &&
-    body.warnings.every((w) => typeof w === "string")
-  );
 }
 
 function isNumOrMissing(value: unknown): boolean {
@@ -243,22 +204,6 @@ function isValidRemoveResponse(
     typeof body.label === "string" &&
     isStringArray(body.media_ids) &&
     typeof body.camera_removed === "boolean"
-  );
-}
-
-function isValidRelinkResponse(
-  body: unknown,
-): body is VideoCameraRelinkResponse {
-  return (
-    isRecord(body) &&
-    typeof body.camera_id === "string" &&
-    body.camera_id.trim().length > 0 &&
-    typeof body.media_id === "string" &&
-    body.media_id.trim().length > 0 &&
-    typeof body.source_id === "string" &&
-    typeof body.previous_path === "string" &&
-    typeof body.path === "string" &&
-    typeof body.verified_by === "string"
   );
 }
 
@@ -385,66 +330,6 @@ export async function planVideoImport(
   return body;
 }
 
-/** Import video camera files into the active episode (`POST /api/video/cameras/import`). */
-export async function importVideoCameras(
-  options: ImportVideoCamerasOptions,
-): Promise<VideoCameraImportResponse> {
-  const sourcePaths = requirePathList(options.sourcePaths, "camera source");
-  const camera = options.cameraId
-    ? { camera_id: options.cameraId }
-    : {
-        follows_track_id: requireNonEmpty(
-          options.followsTrackId ?? "",
-          "track ID",
-        ),
-      };
-  const storageMode = options.storageMode ?? "auto";
-  if (!STORAGE_MODES.has(storageMode)) {
-    throw new Error("Storage mode must be auto, reference, clone, or copy.");
-  }
-  if (
-    options.manualOffsetSec !== undefined &&
-    options.manualOffsetSec !== null &&
-    !isFiniteNum(options.manualOffsetSec)
-  ) {
-    throw new Error("Manual offset seconds must be a finite number.");
-  }
-  const lipOffsetMs = options.lipOffsetMs ?? 0;
-  if (!isFiniteNum(lipOffsetMs)) {
-    throw new Error("Lip-sync offset must be a finite number.");
-  }
-
-  const payload: Record<string, unknown> = {
-    source_paths: sourcePaths,
-    ...camera,
-    storage_mode: storageMode,
-    lip_offset_ms: lipOffsetMs,
-  };
-  if (options.label !== undefined) {
-    payload.label =
-      options.label === null ? null : options.label.trim() || null;
-  }
-  if (options.manualOffsetSec !== undefined) {
-    payload.manual_offset_sec = options.manualOffsetSec;
-  }
-
-  const res = await apiFetch(
-    options.projectPath,
-    { host: withProjectPath(IMPORT_PATH, options.projectPath) },
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-      signal: options.signal,
-    },
-  );
-  const body: unknown = await res.json();
-  if (!isValidImportResponse(body)) {
-    throw new Error("The camera import response was unreadable.");
-  }
-  return body;
-}
-
 /** What Collect media would copy into the project (`POST /api/video/cameras/collect`). */
 export async function planVideoCollect(
   projectPath: string,
@@ -478,10 +363,13 @@ export async function startVideoCollect(
   return parseStartedJob(await res.json(), "video_collect");
 }
 
-/** Relink missing camera media inside search roots (`POST /api/video/cameras/{id}/relink`). */
-export async function relinkVideoCamera(
-  options: RelinkVideoCameraOptions,
-): Promise<VideoCameraRelinkResponse> {
+/**
+ * Finds a camera file in *searchRoots*, or goes on with a changed one, as a job
+ * (`POST /api/video/cameras/{id}/relink/run`).
+ */
+export async function startVideoRelink(
+  options: StartVideoRelinkOptions,
+): Promise<PipelineJobSnapshot> {
   const cameraId = requireNonEmpty(options.cameraId, "camera ID");
   const mediaId = requireNonEmpty(options.mediaId, "media ID");
   const searchRoots =
@@ -492,7 +380,7 @@ export async function relinkVideoCamera(
     options.projectPath,
     {
       host: withProjectPath(
-        `${CAMERAS_BASE}/${encodeURIComponent(cameraId)}/relink`,
+        `${CAMERAS_BASE}/${encodeURIComponent(cameraId)}/relink/run`,
         options.projectPath,
       ),
     },
@@ -506,11 +394,7 @@ export async function relinkVideoCamera(
       signal: options.signal,
     },
   );
-  const body: unknown = await res.json();
-  if (!isValidRelinkResponse(body)) {
-    throw new Error("The camera relink response was unreadable.");
-  }
-  return body;
+  return parseStartedJob(await res.json(), "video_relink");
 }
 
 /** Takes a camera, or one of its files, out of the project (`POST …/remove`). */
@@ -624,6 +508,37 @@ export function parseCamerasImport(body: unknown): CamerasImportResult {
   };
 }
 
+/** What came of the import of one camera, and of lining it up. */
+export type CameraImportResult = {
+  /** What messages call the camera. */
+  readonly name: string;
+  readonly files: number;
+  /** What its sound said, or null where nobody listened to it. */
+  readonly sound: CameraSoundSyncResult | null;
+  /** The camera is in, and lining it up broke off, or was cancelled. */
+  readonly sync_failed: boolean;
+  readonly sync_cancelled: boolean;
+};
+
+export function parseCameraImport(body: unknown): CameraImportResult {
+  if (
+    !isRecord(body) ||
+    typeof body.name !== "string" ||
+    !isFiniteNum(body.files) ||
+    typeof body.sync_failed !== "boolean" ||
+    typeof body.sync_cancelled !== "boolean"
+  ) {
+    throw new Error("The camera import response was unreadable.");
+  }
+  return {
+    name: body.name,
+    files: body.files,
+    sound: body.sound === null ? null : parseCameraSoundSync(body.sound),
+    sync_failed: body.sync_failed,
+    sync_cancelled: body.sync_cancelled,
+  };
+}
+
 export type StartVideoImportOptions = {
   readonly projectPath: string;
   readonly cameras: readonly {
@@ -636,35 +551,70 @@ export type StartVideoImportOptions = {
   readonly signal?: AbortSignal;
 };
 
-/**
- * Imports a camera for each person and lines them up by sound, as a job
- * (`POST /api/video/cameras/import/run`).
- */
-export async function startVideoImport(
-  options: StartVideoImportOptions,
+type ImportSettings = Pick<
+  StartVideoImportOptions,
+  "projectPath" | "storageMode" | "lipOffsetMs" | "signal"
+>;
+
+async function startImport(
+  { projectPath, storageMode, lipOffsetMs, signal }: ImportSettings,
+  what: Record<string, unknown>,
 ): Promise<PipelineJobSnapshot> {
   const res = await apiFetch(
-    options.projectPath,
-    { host: withProjectPath(`${IMPORT_PATH}/run`, options.projectPath) },
+    projectPath,
+    { host: withProjectPath(IMPORT_RUN_PATH, projectPath) },
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        cameras: options.cameras.map((camera) => ({
-          source_paths: camera.sourcePaths,
-          label: camera.label,
-          follows_track_id: camera.followsTrackId,
-        })),
-        storage_mode: options.storageMode,
-        lip_offset_ms: options.lipOffsetMs,
+        ...what,
+        storage_mode: storageMode,
+        lip_offset_ms: lipOffsetMs,
       }),
-      signal: options.signal,
+      signal,
     },
   );
   return parseStartedJob(await res.json(), "video_import");
 }
 
-/** Puts all cameras, or one, at an offset that was typed (`POST /api/video/cameras/sync`). */
+/**
+ * Imports a camera for each person and lines them up by sound, as a job
+ * (`POST /api/video/cameras/import/run`).
+ */
+export function startVideoImport(
+  options: StartVideoImportOptions,
+): Promise<PipelineJobSnapshot> {
+  return startImport(options, {
+    cameras: options.cameras.map((camera) => ({
+      source_paths: camera.sourcePaths,
+      label: camera.label,
+      follows_track_id: camera.followsTrackId,
+    })),
+  });
+}
+
+/** Imports the files of one camera, by the same route and as the same kind of job. */
+export async function startCameraImport(
+  options: StartCameraImportOptions,
+): Promise<PipelineJobSnapshot> {
+  return startImport(options, {
+    camera: {
+      source_paths: requirePathList(options.sourcePaths, "camera source"),
+      ...(options.cameraId
+        ? { camera_id: options.cameraId }
+        : {
+            follows_track_id: requireNonEmpty(
+              options.followsTrackId ?? "",
+              "track ID",
+            ),
+            label: options.label?.trim() || null,
+          }),
+      manual_offset_sec: options.manualOffsetSec,
+    },
+  });
+}
+
+/** Puts one camera file at an offset that was typed (`POST /api/video/cameras/sync`). */
 export async function syncVideoCameras(
   options: SyncVideoCamerasOptions,
 ): Promise<VideoCameraSyncResponse> {
@@ -677,13 +627,10 @@ export async function syncVideoCameras(
   }
 
   const payload: Record<string, unknown> = {
+    camera_id: options.cameraId,
     lip_offset_ms: lipOffsetMs,
     manual_offset_sec: options.manualOffsetSec,
   };
-  if (options.cameraId !== undefined) {
-    payload.camera_id =
-      options.cameraId === null ? null : options.cameraId.trim() || null;
-  }
   if (options.mediaId !== undefined) {
     payload.media_id =
       options.mediaId === null ? null : options.mediaId.trim() || null;

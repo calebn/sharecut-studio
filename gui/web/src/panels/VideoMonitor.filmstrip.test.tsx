@@ -152,7 +152,9 @@ describe("VideoMonitor filmstrip integration", () => {
       name: "Scrub Guest filmstrip",
     });
     expect(guestSlider).toHaveAttribute("max", "60");
-    expect(within(guestStrip).getByText("Sprites pending")).toBeInTheDocument();
+    expect(
+      within(guestStrip).getByText("No pictures yet."),
+    ).toBeInTheDocument();
 
     fireEvent.change(guestSlider, { target: { value: "60" } });
     await waitFor(() =>
@@ -197,13 +199,11 @@ describe("VideoMonitor filmstrip integration", () => {
       sprites: [
         {
           sheet_index: 0,
-          sha256: "s0",
           byte_size: 40_000,
           asset_key: "sprites/fp-cam-a/0000.jpg",
         },
         {
           sheet_index: 1,
-          sha256: "s1",
           byte_size: 40_000,
           asset_key: "../etc/passwd",
         },

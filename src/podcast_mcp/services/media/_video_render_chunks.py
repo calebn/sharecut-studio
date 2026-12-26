@@ -24,7 +24,11 @@ from podcast_mcp.engines.ffmpeg.video_composite_args import (
 )
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe
 from podcast_mcp.models.video import VideoColors
-from podcast_mcp.services.media._video_ffmpeg_run import run_video_ffmpeg
+from podcast_mcp.services.media._video_ffmpeg_run import (
+    LateAfterSleepError,
+    SleptDuringRunError,
+    run_video_ffmpeg,
+)
 from podcast_mcp.services.media._video_render_captions import (
     ResolvedLowerThird,
     write_chunk_ass_text,
@@ -106,16 +110,23 @@ def _run_ffmpeg_to_path(
     argv_builder: Callable[[Path], tuple[str, ...]],
     temp: Path,
 ) -> tuple[int, str]:
-    temp.unlink(missing_ok=True)
     argv = argv_builder(temp)
     digest = ffmpeg_args_digest(argv)
-    try:
-        runner(argv)
-    except (process.CalledProcessError, process.TimeoutExpired, OSError) as exc:
-        # Another encoder would fill the disk too, so this is no reason to fall back to one.
-        if is_disk_full(exc):
-            raise
-        raise _err(f"Video render failed ({_failure_code(exc)}).", "video_render_failed") from exc
+    for last_try in (False, True):
+        temp.unlink(missing_ok=True)
+        try:
+            runner(argv)
+            break
+        except (process.CalledProcessError, process.TimeoutExpired, OSError) as exc:
+            # Another encoder would fill the disk too, so this is no reason to fall back to one.
+            if is_disk_full(exc):
+                raise
+            # Not the encoder's fault, maybe, and another one makes the whole show again.
+            if not last_try and isinstance(exc, (LateAfterSleepError, SleptDuringRunError)):
+                continue
+            raise _err(
+                f"Video render failed ({_failure_code(exc)}).", "video_render_failed"
+            ) from exc
     size = _published_size(temp)
     if size <= 0:
         raise _err("Video render produced an empty output file.", "video_render_failed")

@@ -12,6 +12,7 @@ import { useDawStore } from "../state/dawStore";
 import { useDaw } from "../state/useDaw";
 import { errorMessage, isAbortError } from "../utils/apiError";
 import { readLocal, writeLocal } from "../utils/storage";
+import { toastCopy } from "../utils/toastCatalog";
 import { type CameraTimeline, fileSecOf } from "../video/cameraTimeline";
 import type {
   AspectRatio,
@@ -658,6 +659,7 @@ export function useVideoMonitor(
         });
         if (mountedRef.current && !controller.signal.aborted) {
           showStill(fp, still);
+          useDawStore.getState().announceStatus(toastCopy("video.frameSaved"));
         }
         return still;
       });

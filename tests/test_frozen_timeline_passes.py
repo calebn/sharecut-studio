@@ -146,19 +146,24 @@ def test_a_pass_looks_the_clips_up_once(
     project: EpisodeProject, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     looked_at: Counter[str] = Counter()
-    keys, plays = session_timeline._clip_keys, session_timeline.clip_plays_lane
+    keys, player = session_timeline._clip_keys, session_timeline.lane_player
 
     def counted_keys(clips: Iterable[Clip]) -> object:
         given = list(clips)
         looked_at["clips"] += len(given)
         return keys(given)
 
-    def counted_plays(*args: Any) -> bool:
-        looked_at["clips"] += 1
-        return plays(*args)
+    def counted_player(*args: Any) -> Callable[[Clip, str], bool]:
+        plays = player(*args)
+
+        def counted(clip: Clip, track_id: str) -> bool:
+            looked_at["clips"] += 1
+            return plays(clip, track_id)
+
+        return counted
 
     monkeypatch.setattr(session_timeline, "_clip_keys", counted_keys)
-    monkeypatch.setattr(session_timeline, "clip_plays_lane", counted_plays)
+    monkeypatch.setattr(session_timeline, "lane_player", counted_player)
     monkeypatch.setattr(audio_audit, "measure_window_rms_db", lambda *_args, **_kwargs: -40.0)
     lanes = project_lane_transcripts(project)
 
@@ -183,8 +188,9 @@ def test_a_pass_looks_the_clips_up_once(
     for run in passes:
         looked_at.clear()
         run()
-        # A few looks at every clip, not one for each suggestion, comment or word.
-        assert looked_at["clips"] <= 8 * len(project.clips)
+        # A few looks at every clip, and for a suggestion at those near it, never at all of
+        # them for each suggestion, comment or word.
+        assert looked_at["clips"] <= 8 * len(project.clips) + 4 * len(project.edit_decisions)
 
 
 def test_a_lane_maps_every_second_as_a_single_lookup_does(project: EpisodeProject) -> None:

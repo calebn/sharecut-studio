@@ -7,7 +7,6 @@ import {
   fetchVideoOverlays,
   keepOverlayFile,
   pickOverlayFile,
-  planVideoOverlayLayout,
   submitDocumentCommand,
 } from "../api";
 import { PHONE_MQ } from "../hooks/useViewportClass";
@@ -20,7 +19,6 @@ import { modelStatus, modelsApi, registryRows } from "../test/renderWithModels";
 import {
   overlayCommandReply,
   overlayEntry,
-  overlayLayoutPlanResponse,
   overlayListResponse,
 } from "../test/videoOverlaysFixtures";
 import { VideoOverlaysPanel } from "./VideoOverlaysPanel";
@@ -35,7 +33,6 @@ vi.mock("../api", async (importOriginal) => ({
   })),
   keepOverlayFile: vi.fn(),
   pickOverlayFile: vi.fn(),
-  planVideoOverlayLayout: vi.fn(),
   submitDocumentCommand: vi.fn(),
 }));
 
@@ -74,6 +71,8 @@ function serve(overlays: ReturnType<typeof overlayEntry>[]) {
   );
 }
 
+const HOST = "lower third Host, 0:02 to 0:06";
+
 describe("VideoOverlaysPanel", () => {
   beforeEach(() => {
     clearHostProject();
@@ -98,7 +97,7 @@ describe("VideoOverlaysPanel", () => {
     const add = within(
       await screen.findByRole("form", { name: "Add video overlay" }),
     );
-    await user.click(add.getByRole("button", { name: "Host" }));
+    await user.selectOptions(add.getByLabelText("Person"), "Host");
     // The video shows the speaker's name, not the track's label.
     expect(add.getByLabelText("Name")).toHaveAttribute("placeholder", "ada");
     await user.type(add.getByLabelText("Name"), "Ada Lovelace");
@@ -117,16 +116,20 @@ describe("VideoOverlaysPanel", () => {
       expect.objectContaining({ kind: "lower_third", ref: "ada", ...text }),
     );
     expect(
-      await screen.findByText(/^Ada Lovelace · Mathematician · /),
+      await screen.findByText("Ada Lovelace · Mathematician · 0:02 to 0:06"),
     ).toBeInTheDocument();
     // The next one is for someone else.
     expect(add.getByLabelText("Name")).toHaveValue("");
 
     await user.click(
-      screen.getByRole("button", { name: "Edit overlay ov-ada" }),
+      screen.getByRole("button", {
+        name: "Edit lower third Ada Lovelace, 0:02 to 0:06",
+      }),
     );
     const edit = within(
-      screen.getByRole("form", { name: "Edit overlay ov-ada" }),
+      screen.getByRole("form", {
+        name: "Edit lower third Ada Lovelace, 0:02 to 0:06",
+      }),
     );
     await user.clear(edit.getByLabelText("Line under the name"));
     await user.click(edit.getByRole("button", { name: "Save" }));
@@ -193,7 +196,7 @@ describe("VideoOverlaysPanel", () => {
     expect(container.firstChild).toBeNull();
   });
 
-  it("adds, removes, and previews overlay layout cleanly with axe clean", async () => {
+  it("adds and removes an overlay, with no axe violation", async () => {
     setHostProject();
     vi.mocked(fetchVideoOverlays).mockResolvedValue(
       overlayListResponse({ overlays: [] }),
@@ -207,9 +210,6 @@ describe("VideoOverlaysPanel", () => {
       z: 1,
       media_path: "broll/desk.mp4",
     });
-    vi.mocked(planVideoOverlayLayout).mockResolvedValue(
-      overlayLayoutPlanResponse({ aspect: "9:16", width: 1080, height: 1920 }),
-    );
 
     const user = userEvent.setup();
     const { container } = render(
@@ -235,11 +235,11 @@ describe("VideoOverlaysPanel", () => {
     // Without the computer's file window, as here, the path is typed.
     expect(screen.queryByRole("button", { name: "Choose file" })).toBeNull();
     await user.type(screen.getByLabelText("File"), "broll/desk.mp4");
-    const clipStart = screen.getByLabelText("Start in clip (s)");
+    const clipStart = screen.getByLabelText("Start in clip");
     await user.clear(clipStart);
-    await user.type(clipStart, "2.5");
+    await user.type(clipStart, "0:02.5");
 
-    const endInput = screen.getByLabelText("End (s)");
+    const endInput = screen.getByLabelText("End");
     await user.clear(endInput);
     await user.type(endInput, "0");
     expect(screen.getByRole("button", { name: "Add overlay" })).toBeDisabled();
@@ -255,7 +255,7 @@ describe("VideoOverlaysPanel", () => {
     await user.click(screen.getByRole("button", { name: "Add overlay" }));
 
     expect(
-      await screen.findByText("desk.mp4 · 1.0s–5.0s · z:1"),
+      await screen.findByText("desk.mp4 · 0:01 to 0:05 · Row 2"),
     ).toBeInTheDocument();
     expect(submitDocumentCommand).toHaveBeenLastCalledWith(
       PROJECT_PATH,
@@ -271,25 +271,13 @@ describe("VideoOverlaysPanel", () => {
       },
     );
 
-    await user.selectOptions(screen.getByLabelText("Aspect"), "9:16");
-    await user.click(screen.getByRole("button", { name: "Preview layout" }));
-    await waitFor(() => {
-      expect(planVideoOverlayLayout).toHaveBeenCalledWith(
-        expect.objectContaining({
-          projectPath: PROJECT_PATH,
-          aspect: "9:16",
-        }),
-      );
-    });
-    expect(
-      screen.getByText(/Layout at 3\.0s \(9:16, 1080x1920\): 1 active layers/),
-    ).toBeInTheDocument();
-
     await expectNoA11yViolations(container);
 
     serve([]);
     await user.click(
-      screen.getByRole("button", { name: "Remove overlay ov-broll-1" }),
+      screen.getByRole("button", {
+        name: "Remove b-roll desk.mp4, 0:01 to 0:05",
+      }),
     );
     expect(
       await screen.findByText("No video overlays on this timeline yet."),
@@ -309,6 +297,8 @@ describe("VideoOverlaysPanel", () => {
         kind: "still",
         ref: "card",
         media_path: "raw/card.png",
+        start_sec: 20,
+        end_sec: 24,
       }),
     ]);
     vi.mocked(pickOverlayFile).mockResolvedValue({
@@ -335,7 +325,7 @@ describe("VideoOverlaysPanel", () => {
     expect(within(add).getByLabelText("File")).toHaveValue(
       "/Users/ada/Beach.mov",
     );
-    expect(within(add).getByLabelText("End (s)")).toHaveValue(6);
+    expect(within(add).getByLabelText("End")).toHaveValue("0:06.0");
     await user.click(within(add).getByRole("button", { name: "Add overlay" }));
     expect(
       await screen.findByText(/^Copying the file into the project/),
@@ -355,9 +345,13 @@ describe("VideoOverlaysPanel", () => {
     );
 
     await user.click(
-      await screen.findByRole("button", { name: "Edit overlay ov-1" }),
+      await screen.findByRole("button", {
+        name: "Edit still card.png, 0:20 to 0:24",
+      }),
     );
-    const edit = screen.getByRole("form", { name: "Edit overlay ov-1" });
+    const edit = screen.getByRole("form", {
+      name: "Edit still card.png, 0:20 to 0:24",
+    });
     expect(within(edit).getByLabelText("File")).toHaveValue("raw/card.png");
     vi.mocked(pickOverlayFile).mockResolvedValue({
       chosen: { path: "/Users/ada/logo.png", kind: "still", durationSec: null },
@@ -372,6 +366,7 @@ describe("VideoOverlaysPanel", () => {
 
   it("cancels a copy, also after coming back to the panel", async () => {
     setHostProject();
+    serve([]);
     const announceStatus = vi.fn();
     useDawStore.setState({ announceStatus });
     let ended: AbortSignal | undefined;
@@ -421,6 +416,79 @@ describe("VideoOverlaysPanel", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("keeps the keyboard's place after Save, Cancel and Remove", async () => {
+    setHostProject();
+    const at = (id: string, start_sec: number) =>
+      overlayEntry({ id, ref: "ada", start_sec, end_sec: start_sec + 4 });
+    const [first, second] = [at("a", 2), at("b", 10)];
+    serve([first, second]);
+    const user = userEvent.setup();
+    render(
+      <ModelsContext.Provider value={models(true)}>
+        <VideoOverlaysPanel />
+      </ModelsContext.Provider>,
+    );
+    const press = async (name: string) =>
+      user.click(await screen.findByRole("button", { name }));
+    const edit = (name: string) => screen.getByRole("button", { name });
+    const SECOND = "lower third Host, 0:10 to 0:14";
+
+    await press(`Edit ${HOST}`);
+    await press("Cancel");
+    expect(edit(`Edit ${HOST}`)).toHaveFocus();
+
+    await press(`Edit ${HOST}`);
+    await user.type(
+      screen.getByLabelText("Line under the name", {
+        selector: ".video-overlays-edit-form input",
+      }),
+      "Host",
+    );
+    await press("Save");
+    await waitFor(() => expect(edit(`Edit ${HOST}`)).toHaveFocus());
+
+    serve([second]);
+    await press(`Remove ${HOST}`);
+    await waitFor(() => expect(edit(`Edit ${SECOND}`)).toHaveFocus());
+
+    serve([]);
+    await press(`Remove ${SECOND}`);
+    await waitFor(() =>
+      expect(
+        screen.getByRole("heading", { name: "Video overlays" }),
+      ).toHaveFocus(),
+    );
+  });
+
+  it("goes to the add form's heading when Add overlay stays disabled", async () => {
+    setHostProject();
+    serve([]);
+    let answer: (reply: ReturnType<typeof overlayCommandReply>) => void = () =>
+      undefined;
+    vi.mocked(submitDocumentCommand).mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const user = userEvent.setup();
+    render(
+      <ModelsContext.Provider value={models(true)}>
+        <VideoOverlaysPanel />
+      </ModelsContext.Provider>,
+    );
+    await user.selectOptions(await screen.findByLabelText("Person"), "Host");
+    const add = screen.getByRole("button", { name: "Add overlay" });
+    await user.click(add);
+    await waitFor(() => expect(add).toBeDisabled());
+    // As a browser does with a button that gets disabled.
+    act(() => add.blur());
+    serve([overlayEntry({ ref: "ada", start_sec: 0, end_sec: 4 })]);
+    await act(async () => answer(overlayCommandReply()));
+    await waitFor(() => expect(add).toHaveAccessibleDescription(/^Row 1 /));
+    expect(add).toBeDisabled();
+    expect(screen.getByRole("heading", { name: "Add overlay" })).toHaveFocus();
+  });
+
   it("opens the overlay selected on the timeline in its form, once", async () => {
     setHostProject();
     serve([overlayEntry({ id: "ov-ada" })]);
@@ -462,12 +530,12 @@ describe("VideoOverlaysPanel", () => {
     await user.click(screen.getByRole("button", { name: "Retry" }));
     await waitFor(() => {
       expect(
-        screen.getByRole("list", { name: "Overlay timeline items" }),
+        screen.getByRole("list", { name: "Overlays" }),
       ).toBeInTheDocument();
     });
   });
 
-  it("fills start/end from playhead, quick-picks speakers only on lower third, edits inline in one command, and calls onPreviewInMonitor", async () => {
+  it("fills the times from the playhead, offers the show's people, edits in one command and shows an overlay in Monitor", async () => {
     setHostProject();
     useDawStore.getState().setPlayheadSec(12.34);
 
@@ -510,59 +578,52 @@ describe("VideoOverlaysPanel", () => {
 
     await waitFor(() => {
       expect(
-        screen.getByRole("button", { name: "Edit overlay ov-1" }),
+        screen.getByRole("button", { name: `Edit ${HOST}` }),
       ).toBeInTheDocument();
     });
 
-    // Speaker quick-pick populates Speaker ID and hides for broll/still
-    const speakerGroup = screen.getByRole("group", {
-      name: "Speaker quick-pick",
-    });
+    // The people of the show, and nobody for music or an intro.
+    const person = screen.getByLabelText("Person");
     expect(
-      within(speakerGroup).queryByRole("button", { name: "Theme" }),
-    ).toBeNull();
-    expect(
-      within(speakerGroup).queryByRole("button", { name: "Intro" }),
-    ).toBeNull();
-    await user.click(
-      within(speakerGroup).getByRole("button", { name: "Guest" }),
+      within(person)
+        .getAllByRole("option")
+        .map((option) => option.textContent),
+    ).toEqual(["Choose a person", "Host", "Guest"]);
+    const add = screen.getByRole("button", { name: "Add overlay" });
+    expect(add).toBeDisabled();
+    expect(add).toHaveAccessibleDescription("Choose a person.");
+    await user.selectOptions(person, "Guest");
+    expect(add).toBeDisabled();
+    expect(add).toHaveAccessibleDescription(
+      "Row 1 already has an overlay from 0:02 to 0:06. Choose another time or row.",
     );
-    expect(screen.getByLabelText("Speaker ID")).toHaveValue("grace");
-
     await user.click(screen.getByRole("radio", { name: "B-Roll" }));
-    expect(
-      screen.queryByRole("group", { name: "Speaker quick-pick" }),
-    ).toBeNull();
-    await user.click(screen.getByRole("radio", { name: "Still" }));
-    expect(
-      screen.queryByRole("group", { name: "Speaker quick-pick" }),
-    ).toBeNull();
+    expect(screen.queryByLabelText("Person")).toBeNull();
     await user.click(screen.getByRole("radio", { name: "Lower third" }));
 
     // Use playhead fills Start & End from the playhead, 4 seconds long
     await user.click(screen.getByRole("button", { name: "Use playhead" }));
-    expect(screen.getByLabelText("Start (s)")).toHaveValue(12.3);
-    expect(screen.getByLabelText("End (s)")).toHaveValue(16.3);
+    expect(screen.getByLabelText("Start")).toHaveValue("0:12.3");
+    expect(screen.getByLabelText("End")).toHaveValue("0:16.3");
+    expect(add).toBeEnabled();
 
     // Preview button calls onPreviewInMonitor past fade-in (or midpoint for short overlays)
-    await user.click(
-      screen.getByRole("button", { name: "Preview overlay ov-1 in Monitor" }),
-    );
+    await user.click(screen.getByRole("button", { name: `Preview ${HOST}` }));
     expect(onPreviewInMonitor).toHaveBeenCalledWith(2.3);
 
     await user.click(
       screen.getByRole("button", {
-        name: "Preview overlay ov-short in Monitor",
+        name: "Preview lower third Guest, 0:10.0 to 0:10.4",
       }),
     );
     expect(onPreviewInMonitor).toHaveBeenCalledWith(10.2);
 
     // Open inline edit form, check axe with form open, validate bad bounds, then Save
-    await user.click(screen.getByRole("button", { name: "Edit overlay ov-1" }));
-    const editForm = screen.getByRole("form", { name: "Edit overlay ov-1" });
+    await user.click(screen.getByRole("button", { name: `Edit ${HOST}` }));
+    const editForm = screen.getByRole("form", { name: `Edit ${HOST}` });
     await expectNoA11yViolations(container);
 
-    const editEnd = within(editForm).getByLabelText("End (s)");
+    const editEnd = within(editForm).getByLabelText("End");
     await user.clear(editEnd);
     await user.type(editEnd, "1");
     expect(
@@ -570,41 +631,37 @@ describe("VideoOverlaysPanel", () => {
     ).toBeDisabled();
 
     await user.click(within(editForm).getByRole("button", { name: "Cancel" }));
-    expect(
-      screen.queryByRole("form", { name: "Edit overlay ov-1" }),
-    ).toBeNull();
+    expect(screen.queryByRole("form", { name: `Edit ${HOST}` })).toBeNull();
 
-    await user.click(screen.getByRole("button", { name: "Edit overlay ov-1" }));
-    const reopened = screen.getByRole("form", { name: "Edit overlay ov-1" });
-    const editRef = within(reopened).getByLabelText("Speaker ID");
-    const editStart = within(reopened).getByLabelText("Start (s)");
-    const editEnd2 = within(reopened).getByLabelText("End (s)");
-    const editZ = within(reopened).getByLabelText("Layer z");
-    await user.clear(editRef);
-    await user.type(editRef, "grace");
+    await user.click(screen.getByRole("button", { name: `Edit ${HOST}` }));
+    const reopened = screen.getByRole("form", { name: `Edit ${HOST}` });
+    const editRef = within(reopened).getByLabelText("Person");
+    const editStart = within(reopened).getByLabelText("Start");
+    const editEnd2 = within(reopened).getByLabelText("End");
+    const editZ = within(reopened).getByLabelText("Row");
+    await user.selectOptions(editRef, "Guest");
     await user.clear(editStart);
     await user.type(editStart, "4.5");
     await user.clear(editEnd2);
     await user.type(editEnd2, "9.5");
+    expect(editZ).toHaveValue("1");
     await user.clear(editZ);
-    await user.type(editZ, "1");
+    await user.type(editZ, "2");
     serve([ov1Updated, ov2Short]);
     await user.click(within(reopened).getByRole("button", { name: "Save" }));
 
     expect(
-      await screen.findByText(/Guest · 4\.5s–9\.5s · z:1/),
+      await screen.findByText("Guest · 0:05 to 0:10 · Row 2"),
     ).toBeInTheDocument();
     expect(submitDocumentCommand).toHaveBeenCalledExactlyOnceWith(
       PROJECT_PATH,
       "UpdateOverlay",
       { overlay_id: "ov-1", ref: "grace", start: 4.5, end: 9.5, z: 1 },
     );
-    expect(
-      screen.queryByRole("form", { name: "Edit overlay ov-1" }),
-    ).toBeNull();
+    expect(screen.queryByRole("form", { name: `Edit ${HOST}` })).toBeNull();
   });
 
-  it("resolves lower-third speaker names, provides inline edit speaker quick-pick, and supports emptyFallback", async () => {
+  it("names people, also one who is not in the episode, and changes who a lower third is for", async () => {
     setHostProject();
     const ltKnown = overlayEntry({
       id: "ov-known",
@@ -626,6 +683,7 @@ describe("VideoOverlaysPanel", () => {
       id: "ov-broll",
       kind: "broll",
       ref: "ada",
+      media_path: "raw/desk.mp4",
       start_sec: 10.0,
       end_sec: 14.0,
       z: 1,
@@ -647,53 +705,42 @@ describe("VideoOverlaysPanel", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText(/Host · 1\.0s–5\.0s · z:0/)).toBeInTheDocument();
+      expect(screen.getByText("Host · 0:01 to 0:05")).toBeInTheDocument();
     });
     expect(
-      screen.getByText(/mystery-spk · 6\.0s–9\.0s · z:0/),
+      screen.getByText("Someone not in this episode · 0:06 to 0:09"),
     ).toBeInTheDocument();
-    expect(screen.getByText(/ada · 10\.0s–14\.0s · z:1/)).toBeInTheDocument();
-
-    // B-roll inline edit omits Speaker quick-pick
-    await user.click(
-      screen.getByRole("button", { name: "Edit overlay ov-broll" }),
-    );
-    const brollForm = screen.getByRole("form", {
-      name: "Edit overlay ov-broll",
-    });
     expect(
-      within(brollForm).queryByRole("group", { name: "Speaker quick-pick" }),
-    ).toBeNull();
+      screen.getByText("desk.mp4 · 0:10 to 0:14 · Row 2"),
+    ).toBeInTheDocument();
 
-    // Lower-third inline edit renders Speaker quick-pick ToggleButtons and updates ref cleanly
     await user.click(
-      screen.getByRole("button", { name: "Edit overlay ov-known" }),
+      screen.getByRole("button", {
+        name: "Edit lower third Someone not in this episode, 0:06 to 0:09",
+      }),
+    );
+    expect(
+      within(screen.getByRole("form", { name: /^Edit / })).getByLabelText(
+        "Person",
+      ),
+    ).toHaveDisplayValue("Someone not in this episode");
+
+    await user.click(
+      screen.getByRole("button", {
+        name: "Edit lower third Host, 0:01 to 0:05",
+      }),
     );
     const editForm = screen.getByRole("form", {
-      name: "Edit overlay ov-known",
+      name: "Edit lower third Host, 0:01 to 0:05",
     });
-    const inlinePicker = within(editForm).getByRole("group", {
-      name: "Speaker quick-pick",
-    });
-    const hostBtn = within(inlinePicker).getByRole("button", { name: "Host" });
-    const guestBtn = within(inlinePicker).getByRole("button", {
-      name: "Guest",
-    });
-    expect(hostBtn).toHaveAttribute("aria-pressed", "true");
-    expect(guestBtn).toHaveAttribute("aria-pressed", "false");
-
+    const person = within(editForm).getByLabelText("Person");
+    expect(person).toHaveDisplayValue("Host");
     await expectNoA11yViolations(container);
-
-    await user.click(guestBtn);
-    expect(within(editForm).getByLabelText("Speaker ID")).toHaveValue("grace");
-    expect(guestBtn).toHaveAttribute("aria-pressed", "true");
-    expect(hostBtn).toHaveAttribute("aria-pressed", "false");
+    await user.selectOptions(person, "Guest");
 
     serve([updated, ltUnknown, brollSameRef]);
     await user.click(within(editForm).getByRole("button", { name: "Save" }));
-    expect(
-      await screen.findByText(/Guest · 1\.0s–5\.0s · z:0/),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("Guest · 0:01 to 0:05")).toBeInTheDocument();
     expect(submitDocumentCommand).toHaveBeenCalledExactlyOnceWith(
       PROJECT_PATH,
       "UpdateOverlay",
@@ -731,7 +778,7 @@ describe("VideoOverlaysPanel", () => {
     await expectNoA11yViolations(container);
   });
 
-  it("enforces single overlay row on phone viewports with Single row pill, hidden z inputs, z>0 move hint, and axe clean", async () => {
+  it("enforces single overlay row on phone viewports with Single row pill, no Row field, a hint for an overlay on another row, and axe clean", async () => {
     setHostProject();
     const rowZero = overlayEntry({
       id: "ov-z0",
@@ -751,9 +798,6 @@ describe("VideoOverlaysPanel", () => {
     });
     vi.mocked(fetchVideoOverlays).mockResolvedValue(
       overlayListResponse({ overlays: [rowZero, rowTwo] }),
-    );
-    vi.mocked(planVideoOverlayLayout).mockResolvedValue(
-      overlayLayoutPlanResponse({ aspect: "9:16", width: 1080, height: 1920 }),
     );
 
     vi.stubGlobal(
@@ -780,8 +824,13 @@ describe("VideoOverlaysPanel", () => {
       await waitFor(() => {
         expect(screen.getByText("Single row")).toBeInTheDocument();
       });
-      expect(screen.queryByLabelText("Row (z)")).toBeNull();
+      expect(screen.queryByLabelText("Row")).toBeNull();
 
+      await user.selectOptions(screen.getByLabelText("Person"), "Host");
+      await user.clear(screen.getByLabelText("Start"));
+      await user.type(screen.getByLabelText("Start"), "0:20");
+      await user.clear(screen.getByLabelText("End"));
+      await user.type(screen.getByLabelText("End"), "0:24");
       await user.click(screen.getByRole("button", { name: "Add overlay" }));
       await waitFor(() => {
         expect(submitDocumentCommand).toHaveBeenLastCalledWith(
@@ -791,29 +840,33 @@ describe("VideoOverlaysPanel", () => {
         );
       });
 
-      // Editing z === 0 overlay hides Layer z and does not show the z>0 move hint.
+      // An overlay on the bottom row has no hint.
       await user.click(
-        screen.getByRole("button", { name: "Edit overlay ov-z0" }),
+        screen.getByRole("button", {
+          name: "Edit lower third Host, 0:01 to 0:05",
+        }),
       );
       const editZeroForm = screen.getByRole("form", {
-        name: "Edit overlay ov-z0",
+        name: "Edit lower third Host, 0:01 to 0:05",
       });
-      expect(within(editZeroForm).queryByLabelText("Layer z")).toBeNull();
+      expect(within(editZeroForm).queryByLabelText("Row")).toBeNull();
       expect(
-        within(editZeroForm).queryByText(/saving moves this overlay to row 0/i),
+        within(editZeroForm).queryByText(/overlays share one row/),
       ).toBeNull();
 
-      // Editing z > 0 overlay shows move-to-row-0 hint and saves it on row 0.
+      // One on a higher row says that Save moves it to the bottom.
       await user.click(
-        screen.getByRole("button", { name: "Edit overlay ov-z2" }),
+        screen.getByRole("button", {
+          name: "Edit b-roll desk-broll, 0:06 to 0:10",
+        }),
       );
       const editTwoForm = screen.getByRole("form", {
-        name: "Edit overlay ov-z2",
+        name: "Edit b-roll desk-broll, 0:06 to 0:10",
       });
-      expect(within(editTwoForm).queryByLabelText("Layer z")).toBeNull();
+      expect(within(editTwoForm).queryByLabelText("Row")).toBeNull();
       expect(
         within(editTwoForm).getByText(
-          "Phone uses a single overlay row; saving moves this overlay to row 0.",
+          "On a phone, overlays share one row. Save moves this one to row 1, at the bottom.",
         ),
       ).toBeInTheDocument();
       await expectNoA11yViolations(container);
@@ -829,17 +882,6 @@ describe("VideoOverlaysPanel", () => {
         );
       });
 
-      await user.click(screen.getByRole("button", { name: "Preview layout" }));
-      await waitFor(() => {
-        expect(planVideoOverlayLayout).toHaveBeenCalledWith(
-          expect.objectContaining({
-            projectPath: PROJECT_PATH,
-            phoneSingleRow: true,
-            dropPhoneConflicts: true,
-          }),
-        );
-      });
-
       // Explicit isPhone={false} prop overrides phone viewport detection.
       const { container: overrideContainer } = render(
         <ModelsContext.Provider value={models(true)}>
@@ -848,7 +890,7 @@ describe("VideoOverlaysPanel", () => {
       );
       await waitFor(() => {
         expect(
-          within(overrideContainer).getByLabelText("Row (z)"),
+          within(overrideContainer).getByLabelText("Row"),
         ).toBeInTheDocument();
       });
       expect(within(overrideContainer).queryByText("Single row")).toBeNull();

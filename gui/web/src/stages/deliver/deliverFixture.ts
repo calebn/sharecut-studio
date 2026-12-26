@@ -1,3 +1,4 @@
+import type { FileAccess } from "../../services/hostFileAccess";
 import type { ClipWord } from "./clipTrim";
 import type { DeliverFiles } from "./deliverFiles";
 import {
@@ -10,7 +11,7 @@ import {
   partSeconds,
   type ReadinessFacts,
 } from "./deliverLogic";
-import type { ExportedFile, FileAccess } from "./exportedFileModel";
+import type { ExportedFile } from "./exportedFileModel";
 
 export const TOTAL = 3120;
 

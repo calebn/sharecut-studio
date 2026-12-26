@@ -319,25 +319,3 @@ export function scrubSecFromRatio(ratio: number, durationSec: number): number {
   const clampedRatio = Math.max(0, Math.min(1, ratio));
   return clampedRatio * durationSec;
 }
-
-/** Finds the closest resolved tile for a timestamp readout. */
-export function filmstripTileAtSec(
-  track: FilmstripTrackModel,
-  sec: number,
-): ResolvedFilmstripTile | null {
-  if (track.tiles.length === 0 || !Number.isFinite(sec)) {
-    return null;
-  }
-  let best = track.tiles[0] ?? null;
-  let bestDist = best ? Math.abs(best.sourceSec - sec) : Infinity;
-  for (let i = 1; i < track.tiles.length; i += 1) {
-    const candidate = track.tiles[i];
-    if (!candidate) continue;
-    const dist = Math.abs(candidate.sourceSec - sec);
-    if (dist < bestDist) {
-      best = candidate;
-      bestDist = dist;
-    }
-  }
-  return best;
-}

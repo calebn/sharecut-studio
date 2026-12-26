@@ -10,7 +10,7 @@ from pathlib import Path
 from podcast_mcp.engines.camera_frame import CameraSpan, HoleSpan, camera_syncs
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import EpisodeProject, Shot
-from podcast_mcp.models.video import Camera, CameraMedia
+from podcast_mcp.models.video import Camera, CameraMedia, camera_name
 from podcast_mcp.services.media._video_export_paths import _episode_duration_sec, camera_source_path
 from podcast_mcp.services.media.camera_sync import camera_file_name
 from podcast_mcp.util.coded_error import CodedValueError
@@ -87,7 +87,7 @@ class CameraFiles:
     """The camera files of an episode, by source id."""
 
     found: dict[str, Path] = field(default_factory=dict)
-    #: The camera's label, for each file that the show needs and that isn't there.
+    #: The camera's name, for each file that the show needs and that isn't there.
     missing: dict[str, str] = field(default_factory=dict)
     #: The same for each one that is only in the bucket. It is in ``found`` too: an export fetches
     #: it before it starts.
@@ -99,7 +99,7 @@ class CameraFiles:
         if self.missing:
             return (
                 f"Files of {_names(self.missing.values())} are missing, offline or changed since "
-                "the import. Relink them in Cameras."
+                "the import. Find them again in Cameras."
             )
         return None if self.found else "No camera has a file. Import one in Cameras."
 
@@ -119,16 +119,13 @@ def _names(labels: Iterable[str]) -> str:
     return " and ".join(filter(None, (", ".join(names[:-1]), *names[-1:])))
 
 
-def _name(camera: Camera) -> str:
-    return camera.label.strip() or camera.id
-
-
 def _name_to_sync(project: EpisodeProject, camera: Camera) -> str:
     """The camera's name, with its files that need a sync when the others don't."""
+    name = camera_name(camera, project.timeline.cameras)
     files = unsynced_files(project, camera)
     if len(files) == len(camera.media):
-        return _name(camera)
-    return f"{_name(camera)} ({', '.join(camera_file_name(camera, media) for media in files)})"
+        return name
+    return f"{name} ({', '.join(camera_file_name(camera, media) for media in files)})"
 
 
 def unsynced_files(project: EpisodeProject, camera: Camera) -> list[CameraMedia]:
@@ -200,7 +197,9 @@ def unsynced_cameras_in(project: EpisodeProject, start: float, end: float) -> li
 
 def sync_refusal(project: EpisodeProject, cameras: Sequence[Camera]) -> str | None:
     """Why an export can't start with these ``unsynced_cameras``, or ``None`` without any."""
-    empty = [_name(camera) for camera in cameras if not camera.media]
+    empty = [
+        camera_name(camera, project.timeline.cameras) for camera in cameras if not camera.media
+    ]
     if empty:
         return f"{_names(empty)} has no video. Choose another camera for those shots."
     to_sync = [_name_to_sync(project, camera) for camera in cameras]
@@ -213,7 +212,7 @@ def _shown_sources(project: EpisodeProject, start: float, end: float) -> Mapping
     cameras = {camera.id: camera for camera in project.timeline.cameras}
     media = {row.id: row.source_id for camera in cameras.values() for row in camera.media}
     return {
-        media[span.media_id]: _name(cameras[camera_id])
+        media[span.media_id]: camera_name(cameras[camera_id], project.timeline.cameras)
         for shown in timeline.picture_spans(start, end)
         for camera_id in (shown.camera_id, *shown.also)
         if camera_id in cameras
@@ -267,7 +266,7 @@ def find_camera_files(
                 elif source_id in shown:
                     files.missing[source_id] = shown[source_id]
                 else:
-                    away[source_id] = _name(camera)
+                    away[source_id] = camera_name(camera, project.timeline.cameras)
     if not files.found and not files.missing:
         files.missing.update(away)
     return files

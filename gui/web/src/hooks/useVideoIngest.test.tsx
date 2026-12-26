@@ -1,26 +1,29 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  type CameraImportResult,
   discoverVideoCameraFolder,
   fetchVideoCameras,
-  importVideoCameras,
   JobCancelledError,
   planVideoImport,
-  relinkVideoCamera,
+  removeVideoCamera,
   syncVideoCameras,
   type VideoCameraPreflightResponse,
   type VideoCamerasSnapshot,
 } from "../api";
 import { pipelineJobSnapshot } from "../test/fixtures";
 import {
-  videoCameraImportResult,
-  videoCameraRelinkResult,
+  cameraImportResult,
   videoCameraSyncResult,
   videoFolderDiscoveryResult,
   videoImportPlan,
 } from "../test/videoIngestFixtures";
-import { videoCamera } from "../test/videoMonitorFixtures";
-import { runVideoSync } from "../video/runVideoFilesJob";
+import { videoCamera, videoCameraMedia } from "../test/videoMonitorFixtures";
+import {
+  runCameraImport,
+  runVideoRelink,
+  runVideoSync,
+} from "../video/runVideoFilesJob";
 import { useVideoIngest } from "./useVideoIngest";
 
 vi.mock("../api", async (importOriginal) => {
@@ -29,14 +32,17 @@ vi.mock("../api", async (importOriginal) => {
     ...actual,
     discoverVideoCameraFolder: vi.fn(),
     fetchVideoCameras: vi.fn(),
-    importVideoCameras: vi.fn(),
     planVideoImport: vi.fn(),
-    relinkVideoCamera: vi.fn(),
+    removeVideoCamera: vi.fn(),
     syncVideoCameras: vi.fn(),
   };
 });
 
-vi.mock("../video/runVideoFilesJob", () => ({ runVideoSync: vi.fn() }));
+vi.mock("../video/runVideoFilesJob", () => ({
+  runCameraImport: vi.fn(),
+  runVideoRelink: vi.fn(),
+  runVideoSync: vi.fn(),
+}));
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -72,7 +78,9 @@ describe("useVideoIngest", () => {
     vi.mocked(fetchVideoCameras)
       .mockResolvedValueOnce({ visible: false, cameras: [] })
       .mockResolvedValueOnce({ visible: true, cameras: [camA] });
-    vi.mocked(importVideoCameras).mockResolvedValue(videoCameraImportResult());
+    vi.mocked(runCameraImport).mockResolvedValue(
+      cameraImportResult({ sound: null }),
+    );
 
     const { result } = renderHook(() =>
       useVideoIngest({
@@ -98,8 +106,8 @@ describe("useVideoIngest", () => {
       await result.current.importCamera();
     });
 
-    expect(importVideoCameras).toHaveBeenCalledWith(
-      expect.objectContaining({
+    expect(runCameraImport).toHaveBeenCalledWith(
+      {
         projectPath: "/episodes/ep.sharecut",
         sourcePaths: ["cameras/cam-a.mp4"],
         followsTrackId: "track-1",
@@ -107,11 +115,12 @@ describe("useVideoIngest", () => {
         storageMode: "copy",
         manualOffsetSec: 0.5,
         lipOffsetMs: -15,
-      }),
+      },
+      expect.any(Function),
     );
     expect(result.current.visible).toBe(true);
     expect(result.current.cameras).toEqual([camA]);
-    expect(result.current.lastImport?.camera_id).toBe("cam-a");
+    expect(result.current.result).toEqual(["Imported 1 file for Host camera."]);
   });
 
   it("drops the check, and its camera, when that camera is gone", async () => {
@@ -203,12 +212,18 @@ describe("useVideoIngest", () => {
   });
 
   it("relinks media and syncs cameras then refreshes the roster", async () => {
-    const camA = videoCamera({ camera_id: "cam-a" });
+    const camA = videoCamera({
+      camera_id: "cam-a",
+      label: "Ann",
+      media: [videoCameraMedia({ media_id: "media-a", label: "ann.mov" })],
+    });
     vi.mocked(fetchVideoCameras).mockResolvedValue({
       visible: true,
       cameras: [camA],
     });
-    vi.mocked(relinkVideoCamera).mockResolvedValue(videoCameraRelinkResult());
+    vi.mocked(runVideoRelink).mockImplementation(
+      async (_options, line) => line,
+    );
     vi.mocked(syncVideoCameras).mockResolvedValue(videoCameraSyncResult());
 
     const { result } = renderHook(() =>
@@ -220,14 +235,34 @@ describe("useVideoIngest", () => {
     await act(async () => {
       await result.current.relinkMedia("cam-a", "media-a");
     });
-    expect(relinkVideoCamera).toHaveBeenCalledWith(
-      expect.objectContaining({
+    expect(runVideoRelink).toHaveBeenCalledWith(
+      {
+        projectPath: "/episodes/ep.sharecut",
         cameraId: "cam-a",
         mediaId: "media-a",
         searchRoots: ["media/a", "media/b"],
-      }),
+      },
+      expect.any(String),
     );
-    expect(result.current.lastRelink?.verified_by).toBe("sha256");
+    expect(result.current.result).toEqual([
+      "Found ann.mov of Ann again. The show uses it.",
+    ]);
+
+    vi.mocked(runVideoRelink).mockRejectedValueOnce(
+      new JobCancelledError(pipelineJobSnapshot(), "Cancelled"),
+    );
+    await act(async () => {
+      await result.current.relinkMedia("cam-a", "media-a", true);
+    });
+    expect(result.current.result).toEqual([
+      "Cancelled. The cameras stay as they were.",
+    ]);
+    expect(result.current.error).toBeNull();
+    vi.mocked(runVideoRelink).mockRejectedValueOnce(new Error("Disk gone"));
+    await act(async () => {
+      await result.current.relinkMedia("cam-a", "media-a", true);
+    });
+    expect(result.current.error).toBe("Disk gone");
 
     act(() => result.current.setManualOffsetText(" -0.5 "));
     await act(async () => {
@@ -240,29 +275,76 @@ describe("useVideoIngest", () => {
         manualOffsetSec: -0.5,
       }),
     );
-    expect(result.current.lastSync).toBe(
-      "Moved 1 camera file to the offset you typed.",
-    );
+    expect(result.current.result).toEqual([
+      "Moved Ann to the offset you typed.",
+    ]);
     expect(runVideoSync).not.toHaveBeenCalled();
     // The next press doesn't move another camera to it.
     expect(result.current.importDraft.manualOffsetText).toBe("");
   });
 
-  it("finds a camera by its sound after an import, and when no offset is typed", async () => {
-    const camera = videoCamera({ camera_id: "cam-a", label: "Wide" });
+  it("says what the sound told after an import, and keeps the draft of one that was cancelled", async () => {
     vi.mocked(fetchVideoCameras).mockResolvedValue({
       visible: true,
-      cameras: [camera],
+      cameras: [videoCamera({ camera_id: "cam-a", label: "Wide" })],
     });
-    const imported = videoCameraImportResult();
-    vi.mocked(importVideoCameras).mockResolvedValue({
-      ...imported,
-      media: imported.media.map((media) => ({ ...media, synced: false })),
-    });
-    vi.mocked(runVideoSync).mockResolvedValue({
-      synced: ["Wide"],
-      not_heard: ["Guest"],
-      missing: [],
+    vi.mocked(planVideoImport).mockResolvedValue(videoImportPlan());
+    const { result } = renderHook(() =>
+      useVideoIngest({
+        enabled: true,
+        projectPath: "/episodes/ep.sharecut",
+        trackIds: ["t1"],
+      }),
+    );
+    await waitFor(() => expect(result.current.visible).toBe(true));
+    act(() => result.current.setSourcePathsText("wide.mov"));
+
+    // What it failed with stays beside the check, for another try.
+    await act(() => result.current.checkImport());
+    vi.mocked(runCameraImport).mockRejectedValueOnce(new Error("Disk gone"));
+    await act(() => result.current.importCamera());
+    expect(result.current.error).toBe("Disk gone");
+    expect(result.current.importPlan).not.toBeNull();
+
+    vi.mocked(runCameraImport).mockRejectedValueOnce(
+      new JobCancelledError(pipelineJobSnapshot(), "Cancelled"),
+    );
+    await act(() => result.current.importCamera());
+    expect(result.current.result).toEqual([
+      "Cancelled. The cameras stay as they were.",
+    ]);
+    expect(result.current.error).toBeNull();
+    expect(result.current.importPlan).toBeNull();
+    expect(result.current.importDraft.sourcePathsText).toBe("wide.mov");
+
+    vi.mocked(runCameraImport).mockResolvedValue(
+      cameraImportResult({
+        name: "Wide",
+        sound: { synced: [], not_heard: ["Wide"], missing: [] },
+      }),
+    );
+    await act(() => result.current.importCamera());
+    const [options, summarize] = vi.mocked(runCameraImport).mock.lastCall!;
+    expect(options.manualOffsetSec).toBeNull();
+    // The app says the same when the tab was left.
+    expect(summarize(cameraImportResult())).toBe(
+      "Imported 1 file for Host camera. Host camera is in sync.",
+    );
+    expect(result.current.result).toEqual([
+      "Imported 1 file for Wide.",
+      "ShareCut couldn't match the sound of Wide to the recording. Type a manual offset, then press its Sync button.",
+    ]);
+    expect(result.current.importDraft.sourcePathsText).toBe("");
+    expect(runVideoSync).not.toHaveBeenCalled();
+  });
+
+  it("keeps what was typed for the next camera while one was imported", async () => {
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [
+        videoCamera({ camera_id: "cam-a", label: "Wide" }),
+        videoCamera({ camera_id: "cam-b", label: "Bob" }),
+      ],
     });
     const { result } = renderHook(() =>
       useVideoIngest({
@@ -272,35 +354,65 @@ describe("useVideoIngest", () => {
       }),
     );
     await waitFor(() => expect(result.current.visible).toBe(true));
-    act(() => {
-      result.current.setSourcePathsText("wide.mov");
-      result.current.setLipOffsetText("20");
-    });
-    await act(async () => {
-      await result.current.importCamera();
-    });
-    expect(runVideoSync).toHaveBeenCalledExactlyOnceWith(
-      {
-        projectPath: "/episodes/ep.sharecut",
-        cameraId: imported.camera_id,
-        lipOffsetMs: 20,
-      },
-      expect.any(Function),
-    );
-    expect(result.current.lastSync).toBe(
-      "Wide is in sync. ShareCut couldn't match the sound of Guest to the recording. Type a manual offset, then press its Sync button.",
-    );
+    const importWhile = async (fillIn: () => void) => {
+      const importing = deferred<CameraImportResult>();
+      vi.mocked(runCameraImport).mockReturnValue(importing.promise);
+      act(() => {
+        result.current.setSourcePathsText("ann.mov");
+        result.current.setCameraId("cam-a");
+        result.current.setCameraLabel("Ann");
+        result.current.setManualOffsetText("1.5");
+      });
+      let done: Promise<void> | undefined;
+      act(() => {
+        done = result.current.importCamera();
+      });
+      act(fillIn);
+      await act(async () => {
+        importing.resolve(cameraImportResult());
+        await done;
+      });
+      const { sourcePathsText, cameraId, label, manualOffsetText } =
+        result.current.importDraft;
+      return { sourcePathsText, cameraId, label, manualOffsetText };
+    };
 
-    // One that came with its sync is left alone.
-    vi.mocked(importVideoCameras).mockResolvedValue({
-      ...imported,
-      media: imported.media.map((media) => ({ ...media, synced: true })),
+    expect(
+      await importWhile(() => {
+        result.current.setSourcePathsText("ann.mov\nbob.mov");
+        result.current.setCameraId("cam-b");
+        result.current.setCameraLabel("Bob");
+        result.current.setManualOffsetText("7");
+      }),
+    ).toEqual({
+      sourcePathsText: "bob.mov",
+      cameraId: "cam-b",
+      label: "Bob",
+      manualOffsetText: "7",
     });
-    act(() => result.current.setSourcePathsText("b.mov"));
-    await act(async () => {
-      await result.current.importCamera();
+    // What is still of the camera that came in goes, so the next one doesn't get it.
+    expect(
+      await importWhile(() =>
+        result.current.setSourcePathsText("ann.mov\nbob.mov"),
+      ),
+    ).toEqual({
+      sourcePathsText: "bob.mov",
+      cameraId: "",
+      label: "",
+      manualOffsetText: "",
     });
-    expect(runVideoSync).toHaveBeenCalledTimes(1);
+  });
+
+  it("finds a camera by its sound when no offset is typed", async () => {
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [videoCamera({ camera_id: "cam-a", label: "Wide" })],
+    });
+    const { result } = renderHook(() =>
+      useVideoIngest({ enabled: true, projectPath: "/episodes/ep.sharecut" }),
+    );
+    await waitFor(() => expect(result.current.visible).toBe(true));
+    act(() => result.current.setLipOffsetText("20"));
 
     vi.mocked(runVideoSync).mockRejectedValueOnce(
       new JobCancelledError(pipelineJobSnapshot(), "Cancelled"),
@@ -308,9 +420,9 @@ describe("useVideoIngest", () => {
     await act(async () => {
       await result.current.syncCameras(null);
     });
-    expect(result.current.lastSync).toBe(
+    expect(result.current.result).toEqual([
       "Cancelled. The cameras stay as they were.",
-    );
+    ]);
     expect(result.current.error).toBeNull();
     expect(syncVideoCameras).not.toHaveBeenCalled();
 
@@ -331,10 +443,113 @@ describe("useVideoIngest", () => {
       expect.any(Function),
     );
     expect(result.current.error).toBe("Disk gone");
+    // No line of before stands beside it.
+    expect(result.current.result).toEqual([]);
     await act(async () => {
       await result.current.refresh();
     });
     expect(result.current.error).toBeNull();
+  });
+
+  it("keeps what an action said until the cameras change without it", async () => {
+    const ann = (synced: boolean, follows = "t1") =>
+      videoCamera({
+        camera_id: "cam-a",
+        label: "Ann",
+        follows_track_id: follows,
+        media: [videoCameraMedia({ media_id: "m1", synced })],
+      });
+    const hostHas = (...cameras: ReturnType<typeof videoCamera>[]) =>
+      vi.mocked(fetchVideoCameras).mockResolvedValue({
+        visible: cameras.length > 0,
+        cameras,
+      });
+    hostHas(ann(false));
+    const { result } = renderHook(() =>
+      useVideoIngest({ enabled: true, projectPath: "/episodes/ep.sharecut" }),
+    );
+    await waitFor(() => expect(result.current.visible).toBe(true));
+
+    // The end of the job reads the cameras too, before the action does and after it.
+    const job = deferred<Awaited<ReturnType<typeof runVideoSync>>>();
+    vi.mocked(runVideoSync).mockReturnValue(job.promise);
+    let syncing: Promise<void> = Promise.resolve();
+    act(() => {
+      syncing = result.current.syncCameras(null);
+    });
+    hostHas(ann(true));
+    await act(() => result.current.reload());
+    await act(async () => {
+      job.resolve({ synced: ["Ann"], not_heard: [], missing: [] });
+      await syncing;
+    });
+    expect(result.current.result).toEqual(["Ann is in sync."]);
+    hostHas(ann(true));
+    await act(() => result.current.reload());
+    expect(result.current.result).toEqual(["Ann is in sync."]);
+
+    // The camera follows another track now, and nobody has lined it up with that.
+    hostHas(ann(false, "t2"));
+    await act(() => result.current.reload());
+    expect(result.current.cameras[0]?.media[0]?.synced).toBe(false);
+    expect(result.current.result).toEqual([]);
+
+    vi.mocked(removeVideoCamera).mockResolvedValue({
+      camera_id: "cam-a",
+      label: "Ann",
+      media_ids: ["m1"],
+      camera_removed: true,
+    });
+    hostHas();
+    await act(() => result.current.removeCamera("cam-a"));
+    expect(result.current.result[0]).toMatch(/^Removed Ann\. Undo brings it/);
+    await act(() => result.current.reload());
+    expect(result.current.result).toHaveLength(1);
+    // The undo.
+    hostHas(ann(false, "t2"));
+    await act(() => result.current.reload());
+    expect(result.current.result).toEqual([]);
+  });
+
+  it("listens to all cameras whatever offset is typed, and keeps it for its own", async () => {
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [
+        videoCamera({ camera_id: "cam-a", label: "Ann" }),
+        videoCamera({ camera_id: "cam-b", label: "Ann" }),
+      ],
+    });
+    vi.mocked(runVideoSync).mockResolvedValue({
+      synced: [],
+      not_heard: [],
+      missing: [],
+    });
+    vi.mocked(syncVideoCameras).mockResolvedValue(videoCameraSyncResult());
+    const { result } = renderHook(() =>
+      useVideoIngest({ enabled: true, projectPath: "/episodes/ep.sharecut" }),
+    );
+    await waitFor(() => expect(result.current.visible).toBe(true));
+    act(() => result.current.setManualOffsetText("12"));
+    await act(() => result.current.syncCameras(null));
+    expect(syncVideoCameras).not.toHaveBeenCalled();
+    expect(runVideoSync).toHaveBeenCalledOnce();
+    expect(result.current.importDraft.manualOffsetText).toBe("12");
+
+    await act(() => result.current.syncCameras("cam-b"));
+    expect(syncVideoCameras).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ cameraId: "cam-b", manualOffsetSec: 12 }),
+    );
+    expect(result.current.result).toEqual([
+      "Moved Ann (camera 2) to the offset you typed.",
+    ]);
+    expect(result.current.importDraft.manualOffsetText).toBe("");
+
+    act(() => result.current.setManualOffsetText("a bit"));
+    await act(() => result.current.syncCameras("cam-b"));
+    expect(result.current.error).toBe(
+      "Type the manual offset as a number of seconds, like 1.5.",
+    );
+    expect(result.current.result).toEqual([]);
   });
 
   it("aborts stale loads/mutations cleanly without overwriting errors on another project", async () => {
@@ -363,7 +578,7 @@ describe("useVideoIngest", () => {
 
     act(() => result.current.setManualOffsetText("1"));
     act(() => {
-      void result.current.syncCameras();
+      void result.current.syncCameras("cam-b");
     });
     expect(result.current.busy).toBe(true);
 
@@ -382,7 +597,7 @@ describe("useVideoIngest", () => {
     );
     act(() => result.current.setManualOffsetText("1"));
     await act(async () => {
-      await result.current.syncCameras();
+      await result.current.syncCameras("cam-a");
     });
     expect(result.current.error).toBe("No sync peak");
 

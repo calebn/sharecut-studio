@@ -18,13 +18,11 @@ describe("VideoFilmstripBar", () => {
       sprites: [
         {
           sheet_index: 0,
-          sha256: "spr000",
           byte_size: 64_000,
           asset_key: "/api/video/sprites/fp-cam-a/0000.jpg",
         },
         {
           sheet_index: 1,
-          sha256: "bad",
           byte_size: 64_000,
           asset_key: "javascript:alert(1)",
         },
@@ -103,7 +101,7 @@ describe("VideoFilmstripBar", () => {
     await expectNoA11yViolations(container);
   });
 
-  it("renders capped badge on multi-hour durations, pending sprite state when empty, and empty fallback for zero duration", async () => {
+  it("says so while a file has no pictures, and whether they are being made", async () => {
     const onSeek = vi.fn();
     const longNoSprites = videoManifest({
       duration_sec: 10_000,
@@ -123,8 +121,9 @@ describe("VideoFilmstripBar", () => {
       name: "Guest camera filmstrip",
     });
     expect(region).toHaveAttribute("data-capped", "true");
-    expect(within(region).getByText("Sprites pending")).toBeInTheDocument();
-    expect(within(region).getByText(/Capped \(/)).toBeInTheDocument();
+    expect(region).toHaveTextContent(
+      "Filmstrip · Guest cameraNo pictures yet.00:00:00.000 / 02:46:40.000",
+    );
     await expectNoA11yViolations(container);
 
     rerender(
@@ -132,13 +131,12 @@ describe("VideoFilmstripBar", () => {
         cameraId="cam-b"
         cameraLabel="Guest camera"
         manifest={videoManifest({ duration_sec: 0 })}
+        preparing
         onSeek={onSeek}
       />,
     );
     expect(
-      screen.getByText(
-        "Filmstrip timeline unavailable until camera duration is loaded.",
-      ),
+      screen.getByText("Pictures are still being made."),
     ).toBeInTheDocument();
   });
 
@@ -154,11 +152,7 @@ describe("VideoFilmstripBar", () => {
       />,
     );
 
-    expect(
-      screen.getByText(
-        "Filmstrip timeline unavailable until camera duration is loaded.",
-      ),
-    ).toBeInTheDocument();
+    expect(screen.getByText("No pictures yet.")).toBeInTheDocument();
 
     rerender(
       <VideoFilmstripBar

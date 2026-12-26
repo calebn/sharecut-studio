@@ -2,10 +2,11 @@ import { useNowSec } from "../hooks/useNowSec";
 import { type DecisionKind, KIND_META } from "../system/decisionKinds";
 import { StatusRow } from "../system/StatusRow";
 import { SystemIcon } from "../system/SystemIcon";
-import { formatSpan, hasCutsSaved } from "../system/seconds";
+import { hasCutsSaved } from "../system/seconds";
 import { hintOf, verbOf } from "../system/verbDisplay";
 import type { VerbId } from "../system/verbs";
 import { Button } from "../ui";
+import { formatSpan } from "../utils/formatSpan";
 import { formatTimeShort } from "../utils/time";
 import type { ReviewGroup } from "./reviewQueueModel";
 

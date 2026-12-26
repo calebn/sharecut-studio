@@ -368,7 +368,7 @@ describe("useVideoProgram", () => {
     expect(result.current.activeShot?.id).toBe("s1");
   });
 
-  it("waits for unsynced cameras and says so", () => {
+  it("holds back a camera that isn't in sync", () => {
     const waiting = programView({
       mode: "manual",
       cameras: [
@@ -383,7 +383,6 @@ describe("useVideoProgram", () => {
         program: waiting,
       }),
     );
-    expect(result.current.directShowCard.hiddenReason).toBe("waiting_for_sync");
     expect(result.current.angleStrip.items[1]?.disabled).toBe(true);
   });
 

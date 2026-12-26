@@ -24,6 +24,7 @@ from podcast_mcp.services.media._video_ffmpeg_run import disk_full_said_plainly
 from podcast_mcp.services.media._video_master import check_master, held_master
 from podcast_mcp.services.media._video_piece_cache import (
     PIECE_DIR_REL,
+    drop_crashed_parts,
     drop_left_behind,
     piece_root,
     prune_pieces,
@@ -282,7 +283,7 @@ class VideoRenderService:
             master_audio_path=opts.master_audio_path,
         )
         if readiness.encoder_tier == "none":
-            raise _err("No compatible video encoder available.", "no_encoder")
+            raise _err(_vp.NO_ENCODER, "no_encoder")
         if readiness.episode_blockers:
             code = "no_text_drawing"
             if readiness.unsynced_cameras > 0:
@@ -350,9 +351,11 @@ class VideoRenderService:
         cancel_check: Callable[[], bool] | None = None,
     ) -> VideoRenderResult:
         """Render missing 60s IDR chunks (reusing cached chunks) and mux with master audio."""
+        cancel_cb = cancel_check if cancel_check is not None else current_cancel_check()
         choice = self.check_project_video(ws, options)
         opts = choice.opts
-        cancel_cb = cancel_check if cancel_check is not None else current_cancel_check()
+        raise_if_cancel_requested(cancel_cb, "Video render cancelled")
+        drop_crashed_parts(ws.path.parent)
         with (
             disk_full_said_plainly(),
             render_cancel_scope(cancel_cb),
@@ -367,6 +370,7 @@ class VideoRenderService:
         ):
             # Mixing takes minutes and adopts an edit saved meanwhile, so check that one too.
             self._validate_readiness(ws, opts, choice.preset, self._probe())
+            raise_if_cancel_requested(cancel_cb, "Video render cancelled")
             return self._render_and_mux(ws, choice, master_audio, progress, cancel_cb)
 
     def _render_and_mux(
@@ -399,9 +403,11 @@ class VideoRenderService:
             lower_thirds,
             ws.project.timeline.program.colors,
         )
+        raise_if_cancel_requested(cancel_cb, "Video render cancelled")
         if ws.project.timeline.program.captions.enabled:
             captions = render_burned_captions(ws, preset, avail, lower_thirds=lower_thirds)
             target = replace(target, captions_ass=captions)
+            raise_if_cancel_requested(cancel_cb, "Video render cancelled")
         plan = plan_project_video_export(
             ws,
             preset_id=preset.id,
@@ -412,7 +418,7 @@ class VideoRenderService:
         timeline = SessionTimeline(ws.project, frozen=True)
         with resolve_progress_task(
             "video_render",
-            "Rendering project video",
+            "Exporting the video",
             total=len(plan.chunks) + 1,
             progress=progress,
         ) as prog:
@@ -429,7 +435,7 @@ class VideoRenderService:
                 cancel_cb,
             )
             run = render_chunks_with_fallback(plan.chunks, ladder, ctx)
-            prog.set_phase("mux", "Concatenating and muxing audio")
+            prog.set_phase("mux", "Joining the parts and adding the sound")
             raise_if_cancel_requested(cancel_cb, "Video render cancelled")
             size, mux_digest, muxed = mux_chunks_to_dest(
                 self._runner,
@@ -444,7 +450,7 @@ class VideoRenderService:
             with contextlib.suppress(OSError):
                 prune_pieces(cache_dir, run.chunk_paths)
                 drop_left_behind(ws_root)
-            prog.advance(1, message="Video render ready")
+            prog.advance(1, message="Video ready")
         chunk_hashes = "|".join(
             _veo.compute_chunk_subplan_hash(c, run.candidate) for c in plan.chunks
         )
@@ -539,7 +545,6 @@ class VideoRenderService:
                 start_sec=start_sec,
                 end_sec=end_sec,
                 preset_id=opts.preset_id,
-                write_sidecar=False,
                 probe=self._probe,
                 allow_hevc_hardware=opts.allow_hevc_hardware,
                 master_audio_path=master_audio_path,
@@ -572,9 +577,11 @@ class VideoRenderService:
         choice = self.check_project_social_clip(ws, clip_id, start_sec, end_sec, options)
         opts = choice.opts
         cancel_cb = cancel_check if cancel_check is not None else current_cancel_check()
+        drop_crashed_parts(ws.path.parent)
         with (
             disk_full_said_plainly(),
             render_cancel_scope(cancel_cb),
+            video_pieces_marker(ws.path.parent),
             held_master(
                 ws,
                 opts.master_audio_path,
@@ -620,7 +627,7 @@ class VideoRenderService:
             target = replace(target, captions_ass=captions)
         with resolve_progress_task(
             "video_social_clip_render",
-            "Rendering social clip",
+            "Exporting the clip",
             total=2,
             progress=progress,
         ) as prog:

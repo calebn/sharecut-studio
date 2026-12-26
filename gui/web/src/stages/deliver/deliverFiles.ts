@@ -1,11 +1,8 @@
 import type { ComponentProps } from "react";
 import type { ExportedFileKind } from "../../api";
+import type { FileAccess } from "../../services/hostFileAccess";
 import type { ExportedFiles } from "./ExportedFiles";
-import type {
-  ExportArchive,
-  ExportedFile,
-  FileAccess,
-} from "./exportedFileModel";
+import type { ExportArchive, ExportedFile } from "./exportedFileModel";
 
 export type DeliverFiles = {
   /** Every file the export folder holds; a section keeps the kinds it owns. */

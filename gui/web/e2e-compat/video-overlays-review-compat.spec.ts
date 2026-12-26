@@ -62,7 +62,7 @@ test.describe("video overlays, export, review picture & storage compat (Chromium
   test.describe("phone", () => {
     test.use(phone);
 
-    test("enforces single overlay row on phone viewports with Single row pill, hidden z inputs, and row-0 edit move hint on Chromium and WebKit", async ({
+    test("enforces single overlay row on phone viewports with Single row pill, no Row field, and a hint that Save moves an overlay to row 1 on Chromium and WebKit", async ({
       page,
       browserName,
     }) => {
@@ -102,10 +102,15 @@ test.describe("video overlays, export, review picture & storage compat (Chromium
       await expect(
         overlaysRegion.getByText("Single row", { exact: true }),
       ).toBeVisible();
-      await expect(overlaysRegion.getByLabel("Row (z)")).toHaveCount(0);
+      await expect(
+        overlaysRegion.getByLabel("Row", { exact: true }),
+      ).toHaveCount(0);
 
-      await overlaysRegion.getByLabel("Start (s)").fill("6");
-      await overlaysRegion.getByLabel("End (s)").fill("10");
+      await overlaysRegion
+        .getByRole("combobox", { name: "Person", exact: true })
+        .selectOption({ index: 1 });
+      await overlaysRegion.getByLabel("Start", { exact: true }).fill("0:06");
+      await overlaysRegion.getByLabel("End", { exact: true }).fill("10");
       await overlaysRegion
         .getByRole("button", { name: "Add overlay", exact: true })
         .click();
@@ -115,20 +120,21 @@ test.describe("video overlays, export, review picture & storage compat (Chromium
         type: "AddOverlay",
         payload: { z: 0 },
       });
-      await expect(
-        overlaysRegion.getByText(/speaker-1 · 6\.0s–10\.0s · z:0/),
-      ).toBeVisible();
+      await expect(overlaysRegion.getByText(/ · 0:06 to 0:10$/)).toBeVisible();
 
       await overlaysRegion
-        .getByRole("button", { name: "Edit overlay ov-high", exact: true })
+        .getByRole("button", {
+          name: "Edit lower third Someone not in this episode, 0:01 to 0:05",
+          exact: true,
+        })
         .click();
       const editForm = overlaysRegion.getByRole("form", {
-        name: "Edit overlay ov-high",
+        name: "Edit lower third Someone not in this episode, 0:01 to 0:05",
       });
-      await expect(editForm.getByLabel("Layer z")).toHaveCount(0);
+      await expect(editForm.getByLabel("Row", { exact: true })).toHaveCount(0);
       await expect(
         editForm.getByText(
-          "Phone uses a single overlay row; saving moves this overlay to row 0.",
+          "On a phone, overlays share one row. Save moves this one to row 1, at the bottom.",
         ),
       ).toBeVisible();
 
@@ -143,7 +149,9 @@ test.describe("video overlays, export, review picture & storage compat (Chromium
         payload: { overlay_id: "ov-high", z: 0 },
       });
       await expect(
-        overlaysRegion.getByText(/speaker-1 · 1\.0s–5\.0s · z:0/),
+        overlaysRegion.getByText("Someone not in this episode · 0:01 to 0:05", {
+          exact: true,
+        }),
       ).toBeVisible();
 
       await expectNoHorizontalOverflow(page);
@@ -151,7 +159,7 @@ test.describe("video overlays, export, review picture & storage compat (Chromium
     });
   });
 
-  test("recovers Export readiness via Retry and forwards optional output_path on Render video on Chromium and WebKit", async ({
+  test("recovers Export readiness via Retry and forwards optional output_path on Export video on Chromium and WebKit", async ({
     page,
     browserName,
   }) => {
@@ -229,15 +237,15 @@ test.describe("video overlays, export, review picture & storage compat (Chromium
 
     await expect(
       exportRegion.getByRole("button", {
-        name: "Refresh readiness",
+        name: "Check again",
         exact: true,
       }),
     ).toBeVisible();
     await expect(exportRegion.getByRole("alert")).toHaveCount(0);
 
-    await exportRegion.getByLabel("Output filename").fill("episode-final.mp4");
+    await exportRegion.getByLabel("File name").fill("episode-final.mp4");
     await exportRegion
-      .getByRole("button", { name: "Render video", exact: true })
+      .getByRole("button", { name: "Export video", exact: true })
       .click();
 
     await expect.poll(() => renderPayloads.length).toBe(1);
@@ -246,9 +254,9 @@ test.describe("video overlays, export, review picture & storage compat (Chromium
       output_path: "episode-final.mp4",
     });
     await expect(
-      exportRegion.getByText(
-        /Rendered youtube_1080p to export\/episode-final\.mp4/,
-      ),
+      exportRegion.getByText("Exported episode-final.mp4 (102 KB, 2:01).", {
+        exact: true,
+      }),
     ).toBeVisible();
 
     await expectNoHorizontalOverflow(page);

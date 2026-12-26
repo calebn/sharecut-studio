@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import dataclasses
-import hashlib
 import json
 import os
 import subprocess
@@ -410,21 +409,10 @@ def test_1080p_only_when_requested(tmp_path: Path) -> None:
     assert result.built == 4
 
 
-def test_share_and_bucket_manifests_never_touch_1080p(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_share_and_bucket_manifests_never_list_1080p(tmp_path: Path) -> None:
     service = _service(tmp_path)
     source = _source(tmp_path)
     service.build_camera_proxies(source, include_1080p_local=True)
-    hashed: list[str] = []
-    real_sha = video_proxies.sha256_file
-
-    def spy(path: Path) -> str:
-        hashed.append(str(path))
-        return real_sha(path)
-
-    monkeypatch.setattr(video_proxies, "sha256_file", spy)
-
     audiences: tuple[ManifestAudience, ...] = ("share", "bucket")
     for audience in audiences:
         manifest = service.build_camera_manifest(source, audience)
@@ -433,8 +421,6 @@ def test_share_and_bucket_manifests_never_touch_1080p(
         assert str(tmp_path) not in payload
         assert manifest.host_media_hint is None
         assert set(manifest.tiers) == {"proxy_540p", "proxy_360p"}
-    assert hashed
-    assert not any("1080p" in path for path in hashed)
 
     host = service.build_camera_manifest(source, "host")
     assert [s.index for s in host.tiers["proxy_1080p_local"]] == [0, 1, 2]
@@ -442,7 +428,7 @@ def test_share_and_bucket_manifests_never_touch_1080p(
     assert str(tmp_path) not in json.dumps(host.to_dict())
 
 
-def test_manifest_contents_are_content_addressed(tmp_path: Path) -> None:
+def test_a_manifest_lists_what_is_there(tmp_path: Path) -> None:
     service = _service(tmp_path)
     source = _source(tmp_path)
     service.build_camera_proxies(source)
@@ -453,8 +439,6 @@ def test_manifest_contents_are_content_addressed(tmp_path: Path) -> None:
         (1, 10.0, 20.0),
         (2, 20.0, 25.0),
     ]
-    seg_file = _entry(service) / "proxies" / "540p" / "seg_00001.mp4"
-    assert segments[1].sha256 == hashlib.sha256(seg_file.read_bytes()).hexdigest()
     assert segments[1].asset_key == "proxies/540p/seg_00001.mp4"
     assert [(s.sheet_index, s.byte_size) for s in manifest.sprites] == [(0, 1000)]
     assert manifest.stills == ()
@@ -581,18 +565,20 @@ def test_invalid_binary_is_a_failed_job_not_a_crash(tmp_path: Path) -> None:
     assert not runner.calls
 
 
-def test_default_runner_uses_process_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    seen: list[dict[str, Any]] = []
+def test_default_runner_runs_each_command_with_a_time_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    limits: list[float] = []
 
-    def fake_run(argv: Sequence[str], **kwargs: Any) -> None:
-        seen.append(kwargs)
+    def fake_run(argv: Sequence[str], timeout_sec: float) -> None:
+        limits.append(timeout_sec)
         Path(argv[-1]).write_bytes(b"x" * 10)
 
-    monkeypatch.setattr(process, "run", fake_run)
+    monkeypatch.setattr(_video_proxies_build, "run_video_ffmpeg", fake_run)
     service = _service(tmp_path, runner=None)
     result = service.build_camera_proxies(_source(tmp_path, duration=5.0))
     assert result.built == 3
-    assert all(k["check"] and k["capture_output"] and k["timeout"] for k in seen)
+    assert limits == [_video_proxies_build._RUN_TIMEOUT_SEC] * 3
 
 
 def test_default_runner_stops_ffmpeg_on_cancel_and_on_timeout(
@@ -991,49 +977,6 @@ def test_storage_status_numbers_add_up(tmp_path: Path) -> None:
     assert tight.inspect_video_cache_storage().over_budget
 
 
-def test_make_room_evicts_old_entries_and_reports_a_full_cache(tmp_path: Path) -> None:
-    service = _service(tmp_path, disk_usage=_usage(total=100_000))  # 10,000 byte budget
-    for fp in (FP, FP_B):
-        service.build_camera_proxies(_source(tmp_path, fp=fp))  # 7 x 1,000 bytes, plus a manifest
-    assert service.make_room((FP_B,)) is None
-    assert not _entry(service, FP).exists()
-    assert _entry(service, FP_B).is_dir()
-    service.build_camera_proxies(_source(tmp_path, duration=65.0, fp=FP_B))
-    assert service.make_room((FP_B,)) == "video_cache_full"
-    assert _entry(service, FP_B).is_dir()
-
-
-@pytest.mark.parametrize(
-    ("total", "free", "code"),
-    [
-        (10**12, 5 * 1024**3, None),
-        (10**12, 5 * 1024**3 - 1, "video_disk_low"),
-        (10**9, 5 * 10**7, None),
-        (10**9, 5 * 10**7 - 1, "video_disk_low"),
-    ],
-)
-def test_make_room_leaves_free_space_on_the_disk(
-    tmp_path: Path, total: int, free: int, code: str | None
-) -> None:
-    service = _service(tmp_path, disk_usage=_usage(total=total, free=free))
-    assert service.make_room((FP,)) == code
-
-
-def test_make_room_gives_up_old_entries_before_it_calls_the_disk_full(tmp_path: Path) -> None:
-    service = _service(tmp_path)
-    for fp in (FP, FP_B):
-        service.build_camera_proxies(_source(tmp_path, fp=fp))
-
-    def usage(_path: Path) -> DiskUsage:
-        used = sum(f.stat().st_size for f in service.cache_location().cache_root.rglob("*.mp4"))
-        return DiskUsage(total=10**12, used=0, free=5 * 1024**3 + 6_000 - used)
-
-    service._disk_usage = usage
-    assert service.make_room((FP, FP_B)) == "video_disk_low"
-    assert service.make_room((FP_B,)) is None
-    assert not _entry(service, FP).exists()
-
-
 def test_preview_counts_and_skipped_assets(tmp_path: Path) -> None:
     service = _service(tmp_path)
     source = _source(tmp_path)
@@ -1043,19 +986,23 @@ def test_preview_counts_and_skipped_assets(tmp_path: Path) -> None:
     assert service.preview_counts(source) == (6, 7)
 
 
-def test_manifest_hashes_each_published_file_once(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_manifest_reads_no_preview_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Hours of video would be read in full before the first picture."""
     service = _service(tmp_path)
     source = _source(tmp_path)
     service.build_camera_proxies(source)
-    first = service.build_camera_manifest(source, "host")
-    with monkeypatch.context() as patch:
-        patch.setattr(video_proxies, "sha256_file", lambda _path: pytest.fail("hashed again"))
-        assert service.build_camera_manifest(source, "host") == first
-    (_entry(service) / "proxies" / "540p" / "seg_00000.mp4").write_bytes(b"changed")
-    changed = service.build_camera_manifest(source, "host").tiers["proxy_540p"][0]
-    assert changed.sha256 == hashlib.sha256(b"changed").hexdigest()
+    service.extract_full_res_still(source, 1.0)
+    opened: list[Path] = []
+    real = Path.open
+
+    def watched(path: Path, *args: Any, **kwargs: Any) -> Any:
+        opened.append(path)
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", watched)
+    manifest = service.build_camera_manifest(source, "host")
+    assert len(manifest.tiers["proxy_540p"]) == 3 and manifest.sprites and manifest.stills
+    assert [path for path in opened if path.suffix in {".mp4", ".jpg"}] == []
 
 
 # --- one real ffmpeg run -----------------------------------------------------------------------

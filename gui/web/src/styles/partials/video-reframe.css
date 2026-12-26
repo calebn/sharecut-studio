@@ -146,17 +146,3 @@
   padding-block-start: var(--space-3);
   border-block-start: 1px solid var(--color-border);
 }
-
-.video-reframe-output {
-  margin: 0;
-  padding: var(--space-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background: var(--color-bg-canvas);
-  font-family: var(--font-family-mono);
-  font-size: var(--font-size-small);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  max-block-size: 10rem;
-  overflow-y: auto;
-}

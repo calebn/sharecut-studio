@@ -216,7 +216,7 @@ describe("PhoneVideoControls playing the show", () => {
     expect(place("cam-b")).toBe(0);
     expect(place("cam-a")).toBeGreaterThan(50);
     expect(within(preview).getByText("Guest")).toBeVisible();
-    expect(screen.getByText("360p mobile")).toBeVisible();
+    expect(screen.getByText("Preview quality")).toBeVisible();
     for (const video of preview.querySelectorAll("video")) {
       expect(video.src).toContain("/360p/");
     }
@@ -279,6 +279,19 @@ describe("PhoneVideoControls playing the show", () => {
     });
     await waitFor(() => expect(fetchVideoOverlays).toHaveBeenCalled());
     expect(fetchCaptionCues).not.toHaveBeenCalled();
+  });
+
+  it("shows whose crop it is without speaking at every cut", async () => {
+    const { container } = await openPreview(2);
+    const line = screen.getByText(
+      "Host · 16:9 · Crop at 50% across, 50% down, zoom 1x",
+    );
+    expect(line.closest("[role=status], [aria-live]")).toBeNull();
+    playTo(6);
+    expect(line).toHaveTextContent(/^Guest · 16:9 · /);
+    playTo(11);
+    expect(line).toHaveTextContent(/^The show has no camera here\.$/);
+    expect(container.textContent).not.toMatch(/cam-[abc]|0\.50|proxy|360p/);
   });
 
   it("says so where the show has no picture", async () => {

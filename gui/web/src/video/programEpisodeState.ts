@@ -1,9 +1,7 @@
 import type { ProgramSession } from "../state/programSessionSlice";
-import type {
-  ProgramCameraView,
-  ProgramShotView,
-  ProgramView,
-} from "../types/project.generated";
+import type { ProgramShotView, ProgramView } from "../types/project.generated";
+import { cameraName } from "./cameraNames";
+import { cameraOutOfSync } from "./cameraSync";
 import type { ProgramCommand, ProgramReply } from "./programCommands";
 import {
   activeShotAt,
@@ -21,6 +19,12 @@ import {
   type ProgramSwitchState,
   pickWant,
 } from "./programSwitchState";
+
+/** The cameras and shots that a press works on. */
+type SwitchedProgram = Pick<ProgramView, "cameras" | "shots"> & {
+  /** `camerasFitting`, for what a refused press says of a camera out of sync. */
+  readonly fitting?: string | null;
+};
 
 export type ProgramStep = {
   readonly session: ProgramSession;
@@ -44,12 +48,6 @@ const NO_CHANGE_NOTICE: Readonly<
   unpin: "Nothing to unpin.",
   review: "Already reviewed.",
 };
-
-export const cameraName = (cam: ProgramCameraView, index: number): string =>
-  cam.label.trim() || `Camera ${String(index + 1)}`;
-
-const syncingNotice = (cam: ProgramCameraView, index: number): string =>
-  `${cameraName(cam, index)} is still syncing.`;
 
 export function switchStateOf(
   session: ProgramSession,
@@ -100,12 +98,12 @@ export function reduceEndLivePin(
 function refusal(
   reason: PickRefusal,
   intent: ProgramSwitchKeyIntent,
-  cameras: readonly ProgramCameraView[],
+  { cameras, fitting = null }: SwitchedProgram,
 ): string {
   if (reason !== "camera_unsynced") return REFUSAL_NOTICE[reason];
   const index = "cameraIndex" in intent ? intent.cameraIndex : 0;
   const cam = cameras[index];
-  return cam ? syncingNotice(cam, index) : "";
+  return cam ? cameraOutOfSync(cameraName(cam, cameras), fitting) : "";
 }
 
 export const outOfRangeNotice = (digit: number, count: number): string =>
@@ -115,7 +113,7 @@ export function reduceRangePin(
   prev: ProgramSession,
   intent: ProgramSwitchKeyIntent,
   span: { readonly start: number; readonly end: number },
-  program: Pick<ProgramView, "cameras" | "shots">,
+  program: SwitchedProgram,
   shotId?: string,
 ): ProgramStep {
   if (intent.kind === "camera_out_of_range") {
@@ -136,7 +134,7 @@ export function reduceRangePin(
     return {
       session: prev,
       send: null,
-      notice: refusal(pick, intent, program.cameras),
+      notice: refusal(pick, intent, program),
     };
   }
   return {
@@ -153,7 +151,7 @@ export function reduceSwitchIntent(
   prev: ProgramSession,
   intent: ProgramSwitchKeyIntent,
   playheadSec: number,
-  program: Pick<ProgramView, "cameras" | "shots">,
+  program: SwitchedProgram,
   isPlaying: boolean,
 ): ProgramStep {
   if (intent.kind === "preview_camera") {
@@ -162,7 +160,7 @@ export function reduceSwitchIntent(
       return {
         session: prev,
         send: null,
-        notice: syncingNotice(cam, intent.cameraIndex),
+        notice: refusal("camera_unsynced", intent, program),
       };
     }
   }
@@ -176,7 +174,7 @@ export function reduceSwitchIntent(
   if (intent.kind === "camera_out_of_range") {
     notice = outOfRangeNotice(intent.digit, intent.cameraCount);
   } else if (result.send?.kind === "refused") {
-    notice = refusal(result.send.reason, intent, program.cameras);
+    notice = refusal(result.send.reason, intent, program);
   }
   return {
     session: withSwitchState(prev, result.state),

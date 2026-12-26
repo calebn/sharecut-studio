@@ -26,7 +26,7 @@ export function isPipelineSlotJob(
   return PIPELINE_SLOT_KINDS.has(job?.kind ?? "pipeline");
 }
 
-/** A video render, Collect media, a camera import or a camera sync: they share a slot of their own, so other jobs run beside them. */
+/** A video render, Collect media, a camera import, a camera sync or a check of a camera file: they share a slot of their own, so other jobs run beside them. */
 export function isVideoJob(
   job: Pick<PipelineJobSnapshot, "kind"> | null | undefined,
 ): boolean {
@@ -34,7 +34,8 @@ export function isVideoJob(
     job?.kind === "video_export" ||
     job?.kind === "video_collect" ||
     job?.kind === "video_sync" ||
-    job?.kind === "video_import"
+    job?.kind === "video_import" ||
+    job?.kind === "video_relink"
   );
 }
 

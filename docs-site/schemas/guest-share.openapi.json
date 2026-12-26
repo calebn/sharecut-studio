@@ -9229,7 +9229,8 @@
               "feed",
               "bounce",
               "part",
-              "daw"
+              "daw",
+              "video"
             ],
             "title": "Kind",
             "type": "string"
@@ -10288,7 +10289,7 @@
         "type": "object"
       },
       "GuestReviewPictureSegmentResponse": {
-        "description": "One content-addressed 10 s picture segment descriptor.",
+        "description": "One 10 s picture segment descriptor.",
         "properties": {
           "bytes": {
             "title": "Bytes",

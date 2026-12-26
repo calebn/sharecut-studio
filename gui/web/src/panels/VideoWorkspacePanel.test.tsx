@@ -476,7 +476,7 @@ describe("VideoWorkspacePanel", () => {
             tiers: {},
             sprites: [],
             stills: [],
-            manifest_version: "v1",
+            dropped: 0,
           }),
           { status: 200, headers: { "Content-Type": "application/json" } },
         );
@@ -599,7 +599,7 @@ describe("VideoWorkspacePanel", () => {
 
     await user.click(
       await screen.findByRole("button", {
-        name: "Preview overlay ov-jump in Monitor",
+        name: "Preview lower third Someone not in this episode, 0:15 to 0:19",
       }),
     );
 

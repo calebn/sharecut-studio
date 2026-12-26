@@ -53,6 +53,9 @@ describe("pipelineProgress", () => {
     expect(hasDeterminateProgress(determinate)).toBe(true);
     expect(pipelineProgressPercent(determinate)).toBe(25);
     expect(pipelineUnitsLabel(determinate)).toBe("1/4 steps");
+    expect(
+      pipelineUnitsLabel(determinate, pipelineUnitNoun("video_export")),
+    ).toBe("25%");
   });
 
   it("truncates headlines", () => {
@@ -121,6 +124,7 @@ describe("pipelineProgress", () => {
 
   it("uses tracks for Analyze and steps otherwise", () => {
     expect(pipelineUnitNoun("analyze")).toBe("tracks");
+    expect(pipelineUnitNoun("video_relink")).toBe("%");
     expect(pipelineUnitNoun("split_speakers")).toBe("windows");
     expect(pipelineUnitNoun("pipeline")).toBe("steps");
     expect(pipelineUnitNoun("bounce")).toBe("steps");
@@ -368,6 +372,14 @@ describe("jobHeadline", () => {
 
 describe("jobPhaseLine", () => {
   it("drops the closing count so only a phase change is new", () => {
+    // It is said once for each file, not with every gigabyte.
+    expect(jobPhaseLine("Reading ann.mov, 1.2 of 4.5 GB")).toBe(
+      "Reading ann.mov",
+    );
+    // The files of a folder with everyone's cameras.
+    expect(jobPhaseLine("Ann, 1 of 2: Copying ann.mov, 12 of 40 GB")).toBe(
+      "Ann, 1 of 2: Copying ann.mov",
+    );
     expect(jobPhaseLine("Normalizing loudness 53 of 60 s")).toBe(
       "Normalizing loudness",
     );

@@ -16,7 +16,7 @@ import {
   fetchCaptionCues,
   fetchVideoCameras,
   fetchVideoManifest,
-  renderVideoCaptions,
+  makeCaptionFile,
   submitDocumentCommand,
 } from "../api";
 import { type ModelsApi, ModelsContext } from "../models/useModels";
@@ -35,9 +35,9 @@ import {
 } from "../test/videoMonitorFixtures";
 import {
   autoReframeResult,
+  captionFile,
   moveProgram,
   pictureHost,
-  renderedCaptions,
   showEpisode,
   shownProgram,
 } from "../test/videoReframeFixtures";
@@ -50,7 +50,7 @@ vi.mock("../api", async (importOriginal) => ({
   fetchVideoManifest: vi.fn(),
   submitDocumentCommand: vi.fn(),
   autoReframeCamera: vi.fn(),
-  renderVideoCaptions: vi.fn(),
+  makeCaptionFile: vi.fn(),
   drawCaptionPicture: vi.fn(async () => new Blob(["png"])),
   fetchCaptionCues: vi.fn(async () => [
     {
@@ -129,7 +129,7 @@ describe("VideoReframePanel", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("adjusts framing, saves camera & shot reframe, runs auto-reframe, saves/renders captions, and passes axe", async () => {
+  it("frames the camera and a shot, auto-frames, saves captions as they change, makes a caption file, and passes axe", async () => {
     showEpisode(PROJECT_PATH);
     vi.mocked(fetchVideoCameras).mockResolvedValue({
       visible: true,
@@ -142,8 +142,12 @@ describe("VideoReframePanel", () => {
     vi.mocked(autoReframeCamera).mockResolvedValue(
       autoReframeResult({ camera_id: "cam-b", split_recommended: true }),
     );
-    vi.mocked(renderVideoCaptions).mockResolvedValue(
-      renderedCaptions({ fmt: "vtt", cue_count: 8, word_count: 42 }),
+    vi.mocked(makeCaptionFile).mockResolvedValue(
+      captionFile({
+        fmt: "vtt",
+        output_relpath: "export/Tea captions 9x16.vtt",
+        cue_count: 8,
+      }),
     );
 
     const user = userEvent.setup();
@@ -153,19 +157,20 @@ describe("VideoReframePanel", () => {
       name: "Video reframe and captions",
     });
 
-    // Blank label falls back cleanly to camera_id ("cam-a").
+    // A camera without a name goes by its number.
     const camGroup = within(panel).getByRole("group", {
       name: "Reframe camera",
     });
     expect(
-      within(camGroup).getByRole("button", { name: "cam-a" }),
+      within(camGroup).getByRole("button", { name: "Camera 1" }),
     ).toBeInTheDocument();
     await user.click(within(camGroup).getByRole("button", { name: "Guest" }));
 
+    // Guest has no shot at the playhead, so the steps frame the camera.
+    expect(
+      within(panel).getByRole("button", { name: "Whole camera" }),
+    ).toHaveAttribute("aria-pressed", "true");
     await user.click(within(panel).getByRole("button", { name: "Zoom in" }));
-    await user.click(
-      within(panel).getByRole("button", { name: "Save camera framing" }),
-    );
     await waitFor(() =>
       expect(submitDocumentCommand).toHaveBeenCalledWith(
         PROJECT_PATH,
@@ -178,7 +183,7 @@ describe("VideoReframePanel", () => {
     );
 
     expectTip(
-      within(panel).getByRole("button", { name: "Save shot framing" }),
+      within(panel).getByRole("button", { name: "This shot" }),
       "The shot at the playhead is from another camera. Pick a shot here.",
     );
     await user.selectOptions(
@@ -187,75 +192,80 @@ describe("VideoReframePanel", () => {
     );
     expect(
       within(panel).getByText(
-        "No 9:16 framing on this shot. It uses the camera's.",
+        "This shot has no 9:16 crop of its own, so it uses the camera's.",
       ),
     ).toBeInTheDocument();
-    await user.click(
-      within(panel).getByRole("button", { name: "Save shot framing" }),
-    );
+    expect(
+      within(panel).getByRole("button", { name: "This shot" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await user.click(within(panel).getByRole("button", { name: "Zoom in" }));
     expect(
       await within(panel).findByText(
-        "Shot 9:16 framing: cx=0.50 cy=0.50 zoom=1.25x",
+        "This shot's own 9:16 crop: 50% across, 50% down, zoom 1.5x",
       ),
     ).toBeInTheDocument();
 
-    await user.click(
-      within(panel).getByRole("button", { name: "Apply auto-frame" }),
-    );
+    const autoFrame = within(panel).getByRole("button", { name: "Auto-frame" });
+    await user.click(autoFrame);
     expect(
       await within(panel).findByText(/Split view suggested/),
     ).toBeInTheDocument();
     expect(within(panel).getByText("Auto-frame applied")).toBeInTheDocument();
+    await waitFor(() => expect(autoFrame).toBeEnabled());
 
     const capGroup = within(panel).getByRole("group", {
       name: "Program captions",
     });
     await user.click(within(capGroup).getByRole("button", { name: "Bold" }));
     await user.click(within(capGroup).getByRole("button", { name: "+1 line" }));
-    await user.click(within(capGroup).getByRole("button", { name: "VTT" }));
-    await user.click(
-      within(capGroup).getByRole("button", { name: "Save caption settings" }),
-    );
-    expect(
-      await within(capGroup).findByText("Saved captions (off, bold, 3 lines)."),
-    ).toBeInTheDocument();
+    expect(shownProgram().captions).toMatchObject({
+      enabled: false,
+      style_id: "bold",
+      max_lines: 3,
+    });
     act(() => {
       moveProgram({
         captions: { ...shownProgram().captions, enabled: true, max_lines: 1 },
       });
     });
-    expect(
-      within(capGroup).getByText("Saved captions (on, bold, 1 lines)."),
-    ).toBeInTheDocument();
+    expect(within(capGroup).getByText("1 line")).toBeInTheDocument();
     expect(
       within(capGroup).getByRole("button", { name: "Captions on" }),
     ).toHaveAttribute("aria-pressed", "true");
-    await user.click(
-      within(capGroup).getByRole("button", { name: "Render captions" }),
+    const markWord = within(capGroup).getByRole("button", {
+      name: "Mark the word being said",
+    });
+    await user.click(markWord);
+    expect(markWord).toHaveAttribute("aria-pressed", "true");
+    await user.click(within(capGroup).getByRole("button", { name: "VTT" }));
+    expect(markWord).toHaveAttribute("aria-pressed", "false");
+    expect(markWord).toBeDisabled();
+    expectTip(markWord, "SRT and VTT files can't mark a word. Choose ASS.");
+    const makeFile = within(capGroup).getByRole("button", {
+      name: "Make caption file",
+    });
+    await user.click(makeFile);
+    const ready = await within(capGroup).findByText(
+      "Caption file ready: 8 captions.",
     );
+    expect(ready).toHaveAttribute("role", "status");
     expect(
-      await within(capGroup).findByText(/Rendered VTT \(8 cues, 42 words/),
+      within(capGroup).getByRole("button", {
+        name: "Download: Tea captions 9x16.vtt",
+      }),
     ).toBeInTheDocument();
 
     const aspectGroup = within(panel).getByRole("group", {
       name: "Reframe aspect",
     });
     await user.click(within(aspectGroup).getByRole("button", { name: "4:5" }));
-    expect(
-      within(panel).getByRole("button", { name: "Save camera framing" }),
-    ).toBeDisabled();
-    expect(
-      within(panel).getByRole("button", { name: "Apply auto-frame" }),
-    ).toBeDisabled();
-    expect(
-      within(panel).getByRole("button", { name: "Save shot framing" }),
-    ).toBeDisabled();
-    expect(
-      within(panel).getByRole("button", { name: "Clear shot framing" }),
-    ).toBeDisabled();
-    expect(
-      within(panel).getByRole("button", { name: "Preview auto-frame" }),
-    ).toBeEnabled();
+    for (const name of ["Clear camera framing", "Clear shot framing"]) {
+      expectTip(
+        within(panel).getByRole("button", { name }),
+        "4:5 uses the 9:16 crop. Change that one instead.",
+      );
+    }
+    expect(autoFrame).toBeEnabled();
 
     await expectNoA11yViolations(container);
   });
@@ -313,16 +323,14 @@ describe("VideoReframePanel", () => {
       "0:04 to 0:08",
     );
 
-    await user.click(
-      within(panel).getByRole("button", { name: "Save shot framing" }),
-    );
+    await user.click(within(panel).getByRole("button", { name: "Zoom in" }));
     await waitFor(() =>
       expect(submitDocumentCommand).toHaveBeenCalledWith(
         PROJECT_PATH,
         "SetShotFraming",
         {
           shot_id: "shot-prog-2",
-          framing: { aspect: "9:16", cx: 0.5, cy: 0.5, zoom: 1 },
+          framing: { aspect: "9:16", cx: 0.5, cy: 0.5, zoom: 1.25 },
         },
       ),
     );
@@ -350,7 +358,6 @@ describe("VideoReframePanel", () => {
           stills: [
             {
               pts_ms: 0,
-              sha256: "still0",
               byte_size: 40_000,
               asset_key: "stills/fp-cam-a/0.jpg",
             },
@@ -366,7 +373,6 @@ describe("VideoReframePanel", () => {
               index: 0,
               start_sec: 0,
               end_sec: 60,
-              sha256: "abc123",
               byte_size: 512_000,
               asset_key: "proxies/fp-cam-b/540p/0000.mp4",
             },
@@ -420,7 +426,6 @@ describe("VideoReframePanel", () => {
               index: 0,
               start_sec: 0,
               end_sec: 60,
-              sha256: fp,
               byte_size: 1,
               asset_key: `proxies/${fp}/540p/0000.mp4`,
             },
@@ -461,7 +466,8 @@ describe("VideoReframePanel", () => {
   });
 
   it("updates crop-box geometry on aspect toggles, previews the captions as an export draws them, supports keyboard nudging/zoom/reset, and passes axe", async () => {
-    setHostProject();
+    showEpisode(PROJECT_PATH);
+    vi.mocked(submitDocumentCommand).mockImplementation(pictureHost);
     vi.mocked(fetchVideoCameras).mockResolvedValue({
       visible: true,
       cameras: [
@@ -515,21 +521,21 @@ describe("VideoReframePanel", () => {
     // Keyboard controls on the focused crop frame controls.
     cropFocus.focus();
     await user.keyboard("{ArrowRight}");
-    expect(panel).toHaveTextContent("cx=0.55 cy=0.50 zoom=1.00x");
+    expect(panel).toHaveTextContent("Crop at 55% across, 50% down, zoom 1x");
     await user.keyboard("{Shift>}{ArrowLeft}{/Shift}");
-    expect(panel).toHaveTextContent("cx=0.54 cy=0.50 zoom=1.00x");
+    expect(panel).toHaveTextContent("Crop at 54% across, 50% down, zoom 1x");
     await user.keyboard("{ArrowDown}{Shift>}{ArrowUp}{/Shift}");
-    expect(panel).toHaveTextContent("cx=0.54 cy=0.54 zoom=1.00x");
+    expect(panel).toHaveTextContent("Crop at 54% across, 54% down, zoom 1x");
     await user.keyboard("=");
-    expect(panel).toHaveTextContent("cx=0.54 cy=0.54 zoom=1.25x");
+    expect(panel).toHaveTextContent("Crop at 54% across, 54% down, zoom 1.25x");
     await user.keyboard("-");
-    expect(panel).toHaveTextContent("cx=0.54 cy=0.54 zoom=1.00x");
+    expect(panel).toHaveTextContent("Crop at 54% across, 54% down, zoom 1x");
     // Modified keys must pass through without mutating framing.
     await user.keyboard("{Alt>}{ArrowLeft}{/Alt}");
     await user.keyboard("{Control>}{ArrowLeft}{/Control}");
-    expect(panel).toHaveTextContent("cx=0.54 cy=0.54 zoom=1.00x");
+    expect(panel).toHaveTextContent("Crop at 54% across, 54% down, zoom 1x");
     await user.keyboard("0");
-    expect(panel).toHaveTextContent("cx=0.50 cy=0.50 zoom=1.00x");
+    expect(panel).toHaveTextContent("Crop at 50% across, 50% down, zoom 1x");
 
     const capGroup = within(panel).getByRole("group", {
       name: "Program captions",
@@ -565,7 +571,6 @@ describe("VideoReframePanel", () => {
         expect.anything(),
       ),
     );
-    expect(submitDocumentCommand).not.toHaveBeenCalled();
     await expectNoA11yViolations(container);
 
     // Hiding captions removes the overlay cleanly.
@@ -677,6 +682,12 @@ describe("VideoReframePanel", () => {
     await waitFor(() => {
       expect(recoveredPanel).not.toHaveAttribute("aria-busy");
     });
+    // Retry is gone, so the focus goes to the button that does the same.
+    await waitFor(() =>
+      expect(
+        within(recoveredPanel).getByRole("button", { name: "Refresh" }),
+      ).toHaveFocus(),
+    );
 
     await user.click(
       within(recoveredPanel).getByRole("button", { name: "Refresh" }),
@@ -766,7 +777,9 @@ describe("VideoReframePanel", () => {
       press();
       moveTo(220);
       moveTo(240);
-      expect(container).toHaveTextContent("cx=0.60 cy=0.50 zoom=1.00x");
+      expect(container).toHaveTextContent(
+        "Crop at 60% across, 50% down, zoom 1x",
+      );
       expect(submitDocumentCommand).not.toHaveBeenCalled();
       await release(240);
       expect(submitDocumentCommand).toHaveBeenCalledExactlyOnceWith(
@@ -777,7 +790,9 @@ describe("VideoReframePanel", () => {
           framing: { aspect: "9:16", cx: 0.6, cy: 0.5, zoom: 1 },
         },
       );
-      expect(container).toHaveTextContent("Shot 9:16 framing: cx=0.60");
+      expect(container).toHaveTextContent(
+        "This shot's own 9:16 crop: 60% across",
+      );
       await expectNoA11yViolations(container);
     });
 
@@ -811,11 +826,15 @@ describe("VideoReframePanel", () => {
       const { container, crop, press, moveTo, release } = await openCrop();
       press();
       moveTo(240);
-      expect(container).toHaveTextContent("cx=0.60");
+      expect(container).toHaveTextContent("Crop at 60% across");
       stop(crop);
-      expect(container).toHaveTextContent("cx=0.50 cy=0.50 zoom=1.00x");
+      expect(container).toHaveTextContent(
+        "Crop at 50% across, 50% down, zoom 1x",
+      );
       await release(260);
-      expect(container).toHaveTextContent("cx=0.50 cy=0.50 zoom=1.00x");
+      expect(container).toHaveTextContent(
+        "Crop at 50% across, 50% down, zoom 1x",
+      );
       expect(submitDocumentCommand).not.toHaveBeenCalled();
     });
 
@@ -837,7 +856,7 @@ describe("VideoReframePanel", () => {
       fireEvent(slider, key);
       expect(key.defaultPrevented).toBe(true);
       await release(240);
-      expect(container).toHaveTextContent("cx=0.60");
+      expect(container).toHaveTextContent("Crop at 60% across");
     });
 
     it("says what a drag does without a shot, in 4:5 and with no room", async () => {
@@ -855,7 +874,7 @@ describe("VideoReframePanel", () => {
       ).toBeInTheDocument();
       await user.click(screen.getByRole("button", { name: "4:5" }));
       expect(slider).toHaveAccessibleDescription(
-        "Dragging moves the preview only. 4:5 framing applies via Auto-reframe or Captions.",
+        "Dragging moves this preview only. 4:5 uses the 9:16 crop. Change that one instead.",
       );
       await user.click(screen.getByRole("button", { name: "16:9" }));
       expect(slider).toHaveAccessibleDescription(
@@ -890,12 +909,12 @@ describe("VideoReframePanel", () => {
       expect(crop).not.toHaveAttribute("data-movable");
       press();
       moveTo(240);
-      expect(container).toHaveTextContent("cx=0.50");
+      expect(container).toHaveTextContent("Crop at 50% across");
       await release(240);
       expect(submitDocumentCommand).not.toHaveBeenCalled();
     });
 
-    it("speaks each auto-frame and each button press once, not drags, cuts or keys", async () => {
+    it("speaks each run of presses, drag and auto-frame once, and not each step of a drag", async () => {
       vi.mocked(autoReframeCamera).mockResolvedValue(autoReframeResult());
       const say = vi.fn();
       useDawStore.setState({ announceStatus: say });
@@ -903,48 +922,81 @@ describe("VideoReframePanel", () => {
       const { container, slider, press, moveTo, release } = await openCrop();
       const click = (name: string) =>
         user.click(screen.getByRole("button", { name }));
-      const silent = { toast: false };
-
-      for (const [name, spoken] of [
-        ["Nudge right", "Crop at 55% across, 50% down, zoom 1x"],
-        ["Nudge up", "Crop at 55% across, 45% down, zoom 1x"],
-        ["Zoom in", "Crop at 55% across, 45% down, zoom 1.25x"],
-        ["Reset framing", "Crop at 50% across, 50% down, zoom 1x"],
-      ] as const) {
-        say.mockClear();
-        await click(name);
-        expect(say).toHaveBeenCalledExactlyOnceWith(spoken, silent);
-      }
-
-      for (let run = 0; run < 2; run += 1) {
-        say.mockClear();
-        await click("Preview auto-frame");
-        await waitFor(() =>
+      const saved = (place: string) =>
+        waitFor(() =>
           expect(say).toHaveBeenCalledExactlyOnceWith(
-            "Found a face in 22 of 24 frames.",
-            silent,
+            `${place}. Saved for this shot, which is now pinned.`,
+            expect.objectContaining({ undo: expect.any(String) }),
           ),
         );
-      }
+
+      await click("Nudge right");
+      await click("Nudge up");
+      await click("Zoom in");
+      await saved("Crop at 55% across, 45% down, zoom 1.25x");
 
       say.mockClear();
-      const pill = screen.getByText("Auto-frame preview");
+      await click("Auto-frame");
+      await saved(
+        "Found a face in 22 of 24 frames. Crop at 48% across, 36% down, zoom 1.2x",
+      );
+      say.mockClear();
+      await click("Auto-frame");
+      await waitFor(() =>
+        expect(say).toHaveBeenCalledExactlyOnceWith(
+          "Found a face in 22 of 24 frames.",
+          { toast: false },
+        ),
+      );
+
+      const pill = screen.getByText("Auto-frame applied");
       expect(pill.closest("output, [aria-live], [role=status]")).toBeNull();
-      const readout = screen.getByText("cx=0.48 cy=0.36 zoom=1.20x");
+      const place = "Crop at 48% across, 36% down, zoom 1.2x";
+      const readout = screen.getByText(place);
       expect(readout.closest("output, [aria-live], [role=status]")).toBeNull();
-      act(() => useDawStore.setState({ playheadSec: 6 }));
-      expect(screen.queryByText("Auto-frame preview")).toBeNull();
-      act(() => useDawStore.setState({ playheadSec: 1 }));
-      fireEvent.keyDown(slider, { key: "ArrowLeft" });
+      expect(slider).toHaveAttribute("aria-valuetext", place);
+
+      say.mockClear();
       press();
+      moveTo(220);
       moveTo(240);
+      expect(container).toHaveTextContent("Crop at 58% across");
+      expect(slider).toHaveAttribute("aria-valuetext", place);
       expect(say).not.toHaveBeenCalled();
       await release(240);
-      expect(say).toHaveBeenCalledExactlyOnceWith(
-        "Saved shot framing. The shot is pinned.",
-        expect.objectContaining({ undo: expect.any(String) }),
+      await saved("Crop at 58% across, 42% down, zoom 1.2x");
+      expect(slider).toHaveAttribute(
+        "aria-valuetext",
+        "Crop at 58% across, 42% down, zoom 1.2x",
       );
+      act(() => useDawStore.setState({ playheadSec: 6 }));
+      expect(screen.queryByText("Auto-frame applied")).toBeNull();
       await expectNoA11yViolations(container);
+    });
+
+    it("keeps the focus on a button that works, and hands it over at a limit", async () => {
+      const user = userEvent.setup();
+      let answer!: (value: ReturnType<typeof autoReframeResult>) => void;
+      vi.mocked(autoReframeCamera).mockReturnValue(
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+      );
+      await openCrop();
+      const auto = screen.getByRole("button", { name: "Auto-frame" });
+      await user.click(auto);
+      expect(auto).toBeDisabled();
+      act(() => auto.blur());
+      await act(async () => answer(autoReframeResult()));
+      await waitFor(() => expect(auto).toHaveFocus());
+
+      const more = screen.getByRole("button", { name: "+1 line" });
+      const less = screen.getByRole("button", { name: "-1 line" });
+      await user.click(more);
+      expect(more).toHaveFocus();
+      await user.click(more);
+      expect(more).toBeDisabled();
+      expect(less).toHaveFocus();
     });
 
     it("tells two short shots in the list apart", async () => {

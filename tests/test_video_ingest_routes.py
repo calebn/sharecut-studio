@@ -5,9 +5,10 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from podcast_mcp.engines.video_ingest_plan import VolumeCapabilities
@@ -18,8 +19,8 @@ from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import EpisodeProject, SourceRecording, Track, save_project
 from podcast_mcp.models.timeline import MediaAsset, TrackRole
 from podcast_mcp.models.video import Camera, CameraMedia, MediaStorage, VideoStreamInfo
+from podcast_mcp.services.jobs import JobManager
 from podcast_mcp.services.media import (
-    ImportVideoCameraResult,
     SyncCameraResult,
     VideoImportOptions,
     shown_media_path,
@@ -71,6 +72,41 @@ def _volume(_src: Path, _dest: Path) -> VolumeCapabilities:
 
 def _full_volume(_src: Path, _dest: Path) -> VolumeCapabilities:
     return FULL_VOLUME
+
+
+def _relink(client: TestClient, camera_id: str, roots: list[str] | None = None) -> dict[str, Any]:
+    """Runs the job that finds the camera's first file, or without *roots* uses the changed one."""
+    started = client.post(
+        f"/api/video/cameras/{camera_id}/relink/run",
+        json={"media_id": f"{camera_id}_m1", "search_roots": roots},
+    )
+    assert started.status_code == 200, started.text
+    assert started.json()["job"]["kind"] == "video_relink"
+    jobs: JobManager = cast(FastAPI, client.app).state.jobs
+    job = jobs.get_job(started.json()["job_id"])
+    assert job is not None
+    return dict(jobs.wait(job, timeout=20).snapshot())
+
+
+RUN_IMPORT = "/api/video/cameras/import/run"
+CLIP = {"source_paths": ["raw/a.mov"], "follows_track_id": "host"}
+
+
+def _import(
+    client: TestClient, camera: dict[str, Any], *, path: Path | None = None, **settings: Any
+) -> dict[str, Any]:
+    """Runs the job that imports the files of one camera."""
+    started = client.post(
+        RUN_IMPORT,
+        params={"path": str(path)} if path else None,
+        json={"camera": camera, **settings},
+    )
+    assert started.status_code == 200, started.text
+    assert started.json()["job"]["kind"] == "video_import"
+    jobs: JobManager = cast(FastAPI, client.app).state.jobs
+    job = jobs.get_job(started.json()["job_id"])
+    assert job is not None
+    return dict(jobs.wait(job, timeout=20).snapshot())
 
 
 def _save_audio_project(workspace: Path) -> Path:
@@ -171,13 +207,13 @@ def test_video_gate_disabled_hides_cameras_and_refuses_mutations(
 
     for url, payload in (
         (
-            "/api/video/cameras/import",
-            {"source_paths": ["raw/cam.mov"], "follows_track_id": "host"},
+            RUN_IMPORT,
+            {"camera": {"source_paths": ["raw/cam.mov"], "follows_track_id": "host"}},
         ),
         ("/api/video/cameras/preflight", {"source_paths": ["raw/cam.mov"]}),
         ("/api/video/cameras/discover-folder", {"folder_path": "imports"}),
         (
-            "/api/video/cameras/cam1/relink",
+            "/api/video/cameras/cam1/relink/run",
             {"media_id": "cam1_m1", "search_roots": ["raw"]},
         ),
         ("/api/video/cameras/sync", {"manual_offset_sec": 0.5}),
@@ -203,12 +239,12 @@ def test_no_open_project_hides_cameras_and_refuses_mutations(
 
     for url, payload in (
         (
-            "/api/video/cameras/import",
-            {"source_paths": ["raw/cam.mov"], "follows_track_id": "host"},
+            RUN_IMPORT,
+            {"camera": {"source_paths": ["raw/cam.mov"], "follows_track_id": "host"}},
         ),
         ("/api/video/cameras/discover-folder", {"folder_path": "imports"}),
         (
-            "/api/video/cameras/cam1/relink",
+            "/api/video/cameras/cam1/relink/run",
             {"media_id": "cam1_m1", "search_roots": ["raw"]},
         ),
         ("/api/video/cameras/sync", {"manual_offset_sec": 0.5}),
@@ -232,7 +268,7 @@ def test_audio_only_project_hides_cameras_and_refuses_relink_and_sync(
     assert not (tmp_path / "audio_ep" / "raw" / "video").exists()
 
     for url, payload in (
-        ("/api/video/cameras/cam1/relink", {"media_id": "cam1_m1", "search_roots": ["raw"]}),
+        ("/api/video/cameras/cam1/relink/run", {"media_id": "cam1_m1", "search_roots": ["raw"]}),
         ("/api/video/cameras/sync", {"manual_offset_sec": 0.5}),
         ("/api/video/cameras/sync/run", {}),
     ):
@@ -260,51 +296,42 @@ def test_full_import_list_relink_and_sync_lifecycle(
     client, _ = _make_client(served_project=proj_path, options=options)
 
     # 1. Import cam1 from workspace-relative path (copied into raw/video/).
-    imp1 = client.post(
-        "/api/video/cameras/import",
-        json={
-            "source_paths": ["incoming/host_a.mov"],
-            "follows_track_id": "host",
-            "label": "Host A",
-            "storage_mode": "copy",
-        },
+    done = _import(
+        client,
+        {"source_paths": ["incoming/host_a.mov"], "follows_track_id": "host", "label": "Host A"},
+        storage_mode="copy",
     )
-    assert imp1.status_code == 200
-    d1 = imp1.json()
-    assert d1["camera_id"] == "cam1"
-    assert d1["label"] == "Host A"
-    assert d1["follows_track_id"] == "host"
-    assert d1["lead_source_id"] == "lead"
-    assert len(d1["media"]) == 1
-    assert d1["media"][0]["storage_mode"] == "copy"
-    assert d1["media"][0]["path"] == "raw/video/host_a.mov"
-    assert d1["media"][0]["synced"] is False
-    assert str(tmp_path) not in imp1.text
+    assert (done["status"], done["message"]) == ("ok", "Camera imported")
+    assert done["result"] == {
+        "name": "Host A",
+        "files": 1,
+        "sound": {"synced": [], "not_heard": [], "missing": ["Host A"]},
+        "sync_failed": False,
+        "sync_cancelled": False,
+    }
 
     # 2. Import cam2 from external multi-chapter absolute paths (referenced + manual offset).
-    imp2 = client.post(
-        "/api/video/cameras/import",
-        params={"path": str(proj_path)},
-        json={
+    done = _import(
+        client,
+        {
             "source_paths": [str(ch1), str(ch2)],
             "follows_track_id": "host",
-            "storage_mode": "reference",
             "manual_offset_sec": 1.5,
-            "lip_offset_ms": 12.0,
         },
+        path=proj_path,
+        storage_mode="reference",
+        lip_offset_ms=12.0,
     )
-    assert imp2.status_code == 200
-    d2 = imp2.json()
-    assert d2["camera_id"] == "cam2"
-    assert [m["media_id"] for m in d2["media"]] == ["cam2_m1", "cam2_m2"]
-    assert [m["path"] for m in d2["media"]] == ["GX010007.mov", "GX020007.mov"]
-    assert all(m["kind"] == "chapter" for m in d2["media"])
-    assert all(m["storage_mode"] == "reference" for m in d2["media"])
-    assert all(m["synced"] is True and m["sync_method"] == "manual" for m in d2["media"])
+    assert done["status"] == "ok"
+    # Nobody listens to a file whose place was typed.
+    assert (done["result"]["files"], done["result"]["sound"]) == (2, None)
     # The second chapter begins where the first one ends.
-    listed = client.get("/api/video/cameras").json()["cameras"][1]["media"]
-    assert [m["sync"][0]["offset_sec"] for m in listed] == [-1.5, -13.5]
-    assert str(tmp_path) not in imp2.text
+    chapters = client.get("/api/video/cameras").json()["cameras"][1]["media"]
+    assert [m["sync"][0]["offset_sec"] for m in chapters] == [-1.5, -13.5]
+    assert [m["media_id"] for m in chapters] == ["cam2_m1", "cam2_m2"]
+    assert all(m["kind"] == "chapter" for m in chapters)
+    assert all(m["storage_mode"] == "reference" for m in chapters)
+    assert all(m["sync"][0]["method"] == "manual" for m in chapters)
 
     # 3. List cameras and verify scrubbed display paths and sync state.
     listed = client.get("/api/video/cameras")
@@ -314,6 +341,8 @@ def test_full_import_list_relink_and_sync_lifecycle(
     assert [c["camera_id"] for c in body["cameras"]] == ["cam1", "cam2"]
     cam1_view, cam2_view = body["cameras"]
     assert cam1_view["media"][0]["display_path"] == "raw/video/host_a.mov"
+    assert (cam1_view["label"], cam1_view["follows_track_id"]) == ("Host A", "host")
+    assert cam1_view["media"][0]["storage_mode"] == "copy"
     assert cam1_view["media"][0]["synced"] is False
     assert cam1_view["media"][0]["width"] == 1920
     assert cam1_view["media"][0]["height"] == 1080
@@ -328,31 +357,25 @@ def test_full_import_list_relink_and_sync_lifecycle(
     moved_dir.mkdir()
     moved_ch1 = moved_dir / "GX010007_moved.mov"
     ch1.rename(moved_ch1)
-    relink_ext = client.post(
-        "/api/video/cameras/cam2/relink",
-        json={"media_id": "cam2_m1", "search_roots": [str(moved_dir)]},
-    )
-    assert relink_ext.status_code == 200
-    re_data = relink_ext.json()
+    relink_ext = _relink(client, "cam2", [str(moved_dir)])
+    assert relink_ext["status"] == "ok"
+    re_data = relink_ext["result"]
     assert re_data["camera_id"] == "cam2"
     assert re_data["media_id"] == "cam2_m1"
     assert re_data["previous_path"] == "GX010007.mov"
     assert re_data["path"] == "GX010007_moved.mov"
-    assert str(tmp_path) not in relink_ext.text
+    assert str(tmp_path) not in json.dumps(re_data)
 
     # 5. Relink copied media via workspace-relative search root.
     reloc_dir = workspace / "archive_video"
     reloc_dir.mkdir()
     (workspace / "raw" / "video" / "host_a.mov").rename(reloc_dir / "host_a_archived.mov")
-    relink_rel = client.post(
-        "/api/video/cameras/cam1/relink",
-        json={"media_id": "cam1_m1", "search_roots": ["archive_video"]},
-    )
-    assert relink_rel.status_code == 200
-    rr_data = relink_rel.json()
+    relink_rel = _relink(client, "cam1", ["archive_video"])
+    assert relink_rel["status"] == "ok"
+    rr_data = relink_rel["result"]
     assert rr_data["previous_path"] == "raw/video/host_a.mov"
     assert rr_data["path"] == "archive_video/host_a_archived.mov"
-    assert str(tmp_path) not in relink_rel.text
+    assert str(tmp_path) not in json.dumps(rr_data)
 
     # 6. Sync single media item.
     sync_one = client.post(
@@ -373,21 +396,27 @@ def test_full_import_list_relink_and_sync_lifecycle(
     assert s1[0]["method"] == "manual"
     assert str(tmp_path) not in sync_one.text
 
-    # 7. One offset can't fit the two files of cam2, whose recordings started apart.
-    for whole in ({"camera_id": "cam2"}, {}):
+    # 7. One offset can't fit the two files of cam2, whose recordings started apart, or all
+    # cameras, and nothing moves.
+    before = client.get("/api/video/cameras").json()
+    for whole, pick in (
+        ({"camera_id": "cam2"}, "a file of the camera"),
+        ({}, "the camera it is for"),
+    ):
         refused = client.post("/api/video/cameras/sync", json={**whole, "manual_offset_sec": 2.0})
         assert refused.status_code == 400
-        assert "An offset fits one file" in refused.json()["detail"]
+        assert refused.json()["detail"] == f"An offset fits one file. Pick {pick}."
+    assert client.get("/api/video/cameras").json() == before
 
     # 8. More files for a camera, which keeps its track and label.
     more = _make_video_file(workspace / "raw" / "video", "host_b.mov", b"another")
-    added = client.post(
-        "/api/video/cameras/import",
-        json={"source_paths": [str(more)], "camera_id": "cam1", "storage_mode": "reference"},
+    added = _import(
+        client, {"source_paths": [str(more)], "camera_id": "cam1"}, storage_mode="reference"
     )
-    assert added.status_code == 200, added.text
-    assert [m["media_id"] for m in added.json()["media"]] == ["cam1_m2"]
-    assert added.json()["follows_track_id"] == "host"
+    assert (added["status"], added["result"]["files"]) == ("ok", 1)
+    cam1 = client.get("/api/video/cameras").json()["cameras"][0]
+    assert [m["media_id"] for m in cam1["media"]] == ["cam1_m1", "cam1_m2"]
+    assert (cam1["label"], cam1["follows_track_id"]) == ("Host A", "host")
 
 
 # --- error status mapping, scrubbing, and edge cases -------------------------------------------
@@ -408,15 +437,15 @@ def test_relink_missing_and_copies_and_disk_space_and_codec_errors(
         options=VideoImportOptions(probe=_fake_probe(), volume_probe=_full_volume),
     )
     no_space = client_full.post(
-        "/api/video/cameras/import",
+        RUN_IMPORT,
         json={
-            "source_paths": [str(clip)],
-            "follows_track_id": "host",
+            "camera": {"source_paths": [str(clip)], "follows_track_id": "host"},
             "storage_mode": "copy",
         },
     )
     assert no_space.status_code == 409
     assert no_space.headers["X-Sharecut-Error-Code"] == "insufficient_disk_space"
+    assert no_space.json()["detail"].startswith("There isn't enough disk space. It needs ")
 
     # Camera-RAW file -> 400 unsupported_codec.
     raw_file = _make_video_file(src_dir, "take.r3d", b"raw-camera-data")
@@ -425,44 +454,46 @@ def test_relink_missing_and_copies_and_disk_space_and_codec_errors(
         options=VideoImportOptions(probe=_fake_probe(), volume_probe=_volume),
     )
     raw_resp = client.post(
-        "/api/video/cameras/import",
-        json={"source_paths": [str(raw_file)], "follows_track_id": "host"},
+        RUN_IMPORT,
+        json={"camera": {"source_paths": [str(raw_file)], "follows_track_id": "host"}},
     )
     assert raw_resp.status_code == 400
     assert raw_resp.headers["X-Sharecut-Error-Code"] == "unsupported_codec"
 
     # Import clip cleanly so we can test relink.
-    ok_imp = client.post(
-        "/api/video/cameras/import",
-        json={
-            "source_paths": [str(clip)],
-            "follows_track_id": "host",
-            "storage_mode": "reference",
-        },
+    ok_imp = _import(
+        client,
+        {"source_paths": [str(clip)], "follows_track_id": "host"},
+        storage_mode="reference",
     )
-    assert ok_imp.status_code == 200
+    assert ok_imp["status"] == "ok"
 
-    # Empty search folder -> 404 relink_missing.
+    # Nothing in the search folder.
     empty_dir = tmp_path / "empty_search"
     empty_dir.mkdir()
-    missing = client.post(
-        "/api/video/cameras/cam1/relink",
-        json={"media_id": "cam1_m1", "search_roots": [str(empty_dir)]},
+    missing = _relink(client, "cam1", [str(empty_dir)])
+    assert (missing["status"], missing["error_code"]) == ("error", "relink_missing")
+    assert missing["error"].endswith(
+        " isn't there. Only the same file counts, not a new export of it."
     )
-    assert missing.status_code == 404
-    assert missing.headers["X-Sharecut-Error-Code"] == "relink_missing"
-    assert str(tmp_path) not in missing.text
+
+    # A folder that is gone, as on a drive that was unplugged.
+    unplugged = client.post(
+        "/api/video/cameras/cam1/relink/run",
+        json={"media_id": "cam1_m1", "search_roots": [str(tmp_path / "Card 1")]},
+    )
+    assert unplugged.status_code == 400
+    assert unplugged.json()["detail"] == (
+        "ShareCut can't search Card 1. Choose the folder itself, not a link to it, on a drive "
+        "that is connected."
+    )
 
     # Two identical copies in the search folder: either is the file.
     dup_dir = tmp_path / "dup_search"
     _make_video_file(dup_dir, "copy_a.mov", b"unique-video-payload-9999")
     _make_video_file(dup_dir, "copy_b.mov", b"unique-video-payload-9999")
-    copied = client.post(
-        "/api/video/cameras/cam1/relink",
-        json={"media_id": "cam1_m1", "search_roots": [str(dup_dir)]},
-    )
-    assert copied.status_code == 200
-    assert Path(copied.json()["path"]).name == "copy_a.mov"
+    copied = _relink(client, "cam1", [str(dup_dir)])
+    assert Path(copied["result"]["path"]).name == "copy_a.mov"
 
 
 def test_sync_validation_errors_and_empty_camera_media(
@@ -491,12 +522,18 @@ def test_sync_validation_errors_and_empty_camera_media(
     assert by_cam.status_code == 400
     assert by_cam.headers["X-Sharecut-Error-Code"] == "invalid_arguments"
 
-    all_cams = empty_client.post("/api/video/cameras/sync", json={"manual_offset_sec": 1.0})
+    all_cams = empty_client.post("/api/video/cameras/sync/run", json={})
     assert all_cams.status_code == 409
     assert all_cams.headers["X-Sharecut-Error-Code"] == "no_video"
 
+    # A show with one camera and one file has no "all cameras" for an offset either.
+    everyone = client.post("/api/video/cameras/sync", json={"manual_offset_sec": 1.0})
+    assert everyone.status_code == 400
+    assert everyone.headers["X-Sharecut-Error-Code"] == "invalid_arguments"
+    assert everyone.json()["detail"] == "An offset fits one file. Pick the camera it is for."
 
-def test_path_scrubbing_for_errors_warnings_details_and_display_paths(
+
+def test_path_scrubbing_for_errors_details_and_display_paths(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("PODCAST_VIDEO", "1")
@@ -520,7 +557,7 @@ def test_path_scrubbing_for_errors_warnings_details_and_display_paths(
     assert nosrc_resp.json()["cameras"][0]["media"][0]["display_path"] == ""
     assert nosrc_resp.json()["cameras"][0]["media"][0]["duration_sec"] is None
 
-    # Scrubbed error detail, warning, and sync detail when host path appears.
+    # Scrubbed error detail and sync detail when host path appears.
     proj_path = _save_video_project(workspace)
     clip = _make_video_file(workspace / "incoming", "c.mov")
 
@@ -529,34 +566,15 @@ def test_path_scrubbing_for_errors_warnings_details_and_display_paths(
             f"failed reading {tmp_path}/secret/file.mov", code="invalid_arguments"
         )
 
-    monkeypatch.setattr(vi_routes, "import_video_camera", _leaking_import)
+    monkeypatch.setattr(video_folders, "check_camera_import", _leaking_import)
     client, _ = _make_client(served_project=proj_path)
     err = client.post(
-        "/api/video/cameras/import",
-        json={"source_paths": [str(clip)], "follows_track_id": "host"},
+        RUN_IMPORT,
+        json={"camera": {"source_paths": [str(clip)], "follows_track_id": "host"}},
     )
     assert err.status_code == 400
     assert err.json()["detail"] == "Request failed"
     assert str(tmp_path) not in err.text
-
-    def _warn_import(*_args: Any, **_kwargs: Any) -> ImportVideoCameraResult:
-        return ImportVideoCameraResult(
-            camera_id="cam2",
-            label="C",
-            follows_track_id="host",
-            lead_source_id="lead",
-            media=(),
-            warnings=(f"low space at {tmp_path}/disk", "safe warning"),
-        )
-
-    monkeypatch.setattr(vi_routes, "import_video_camera", _warn_import)
-    warn_res = client.post(
-        "/api/video/cameras/import",
-        json={"source_paths": [str(clip)], "follows_track_id": "host"},
-    )
-    assert warn_res.status_code == 200
-    assert warn_res.json()["warnings"] == ["Warning withheld", "safe warning"]
-    assert str(tmp_path) not in warn_res.text
 
     def _leaking_sync(*_args: Any, **_kwargs: Any) -> SyncCameraResult:
         return SyncCameraResult(
@@ -570,8 +588,10 @@ def test_path_scrubbing_for_errors_warnings_details_and_display_paths(
             detail=f"synced {tmp_path}/secret/cam1.mov",
         )
 
-    monkeypatch.setattr(vi_routes, "sync_camera_to_track", _leaking_sync)
-    sync_res = client.post("/api/video/cameras/sync", json={"manual_offset_sec": 1.0})
+    monkeypatch.setattr(vi_routes, "place_camera", _leaking_sync)
+    sync_res = client.post(
+        "/api/video/cameras/sync", json={"camera_id": "cam1", "manual_offset_sec": 1.0}
+    )
     assert sync_res.status_code == 200
     assert sync_res.json()["results"][0]["detail"] == "Sync updated"
     assert str(tmp_path) not in sync_res.text
@@ -614,8 +634,8 @@ def test_path_traversal_control_chars_and_symlinks_rejected(
         str(abs_link),
     ):
         res = client.post(
-            "/api/video/cameras/import",
-            json={"source_paths": [bad_path], "follows_track_id": "host"},
+            RUN_IMPORT,
+            json={"camera": {"source_paths": [bad_path], "follows_track_id": "host"}},
         )
         assert res.status_code == 400, bad_path
         assert res.headers["X-Sharecut-Error-Code"] == "invalid_arguments"
@@ -630,90 +650,56 @@ def test_path_traversal_control_chars_and_symlinks_rejected(
         str(abs_link),
     ):
         res = client.post(
-            "/api/video/cameras/cam1/relink",
+            "/api/video/cameras/cam1/relink/run",
             json={"media_id": "cam1_m1", "search_roots": [bad_root]},
         )
         assert res.status_code == 400, bad_root
         assert res.headers["X-Sharecut-Error-Code"] == "invalid_arguments"
+        assert "search_roots" not in res.text
         assert str(tmp_path) not in res.text
 
 
 @pytest.mark.parametrize(
     ("url", "raw_body"),
     [
-        ("/api/video/cameras/import", json.dumps({"source_paths": [], "follows_track_id": "host"})),
-        (
-            "/api/video/cameras/import",
-            json.dumps({"source_paths": "raw/a.mov", "follows_track_id": "host"}),
+        *(
+            (RUN_IMPORT, json.dumps({"camera": {**CLIP, **bad}}))
+            for bad in (
+                {"source_paths": []},
+                {"source_paths": "raw/a.mov"},
+                {"source_paths": [123]},
+                {"follows_track_id": ""},
+                {"follows_track_id": True},
+                {"label": 42},
+                {"manual_offset_sec": True},
+                {"manual_offset_sec": float("nan")},
+                {"extra": 1},
+            )
         ),
-        (
-            "/api/video/cameras/import",
-            json.dumps({"source_paths": [123], "follows_track_id": "host"}),
+        *(
+            (RUN_IMPORT, json.dumps({"camera": CLIP, **bad}))
+            for bad in (
+                {"storage_mode": "symlink"},
+                {"lip_offset_ms": float("inf")},
+                {"lip_offset_ms": "5.0"},
+                {"cameras": [{**CLIP, "label": "Ann"}]},
+            )
         ),
+        (RUN_IMPORT, json.dumps({})),
         (
-            "/api/video/cameras/import",
-            json.dumps({"source_paths": ["raw/a.mov"], "follows_track_id": ""}),
-        ),
-        (
-            "/api/video/cameras/import",
-            json.dumps({"source_paths": ["raw/a.mov"], "follows_track_id": True}),
-        ),
-        (
-            "/api/video/cameras/import",
-            json.dumps({"source_paths": ["raw/a.mov"], "follows_track_id": "host", "label": 42}),
-        ),
-        (
-            "/api/video/cameras/import",
-            json.dumps(
-                {
-                    "source_paths": ["raw/a.mov"],
-                    "follows_track_id": "host",
-                    "storage_mode": "symlink",
-                }
-            ),
-        ),
-        (
-            "/api/video/cameras/import",
-            json.dumps(
-                {
-                    "source_paths": ["raw/a.mov"],
-                    "follows_track_id": "host",
-                    "manual_offset_sec": True,
-                }
-            ),
-        ),
-        (
-            "/api/video/cameras/import",
-            '{"source_paths":["raw/a.mov"],"follows_track_id":"host","manual_offset_sec":NaN}',
-        ),
-        (
-            "/api/video/cameras/import",
-            '{"source_paths":["raw/a.mov"],"follows_track_id":"host","lip_offset_ms":Infinity}',
-        ),
-        (
-            "/api/video/cameras/import",
-            json.dumps(
-                {
-                    "source_paths": ["raw/a.mov"],
-                    "follows_track_id": "host",
-                    "lip_offset_ms": "5.0",
-                }
-            ),
-        ),
-        (
-            "/api/video/cameras/cam1/relink",
+            "/api/video/cameras/cam1/relink/run",
             json.dumps({"media_id": "", "search_roots": ["raw"]}),
         ),
         (
-            "/api/video/cameras/cam1/relink",
+            "/api/video/cameras/cam1/relink/run",
             json.dumps({"media_id": 123, "search_roots": ["raw"]}),
         ),
         (
-            "/api/video/cameras/cam1/relink",
+            "/api/video/cameras/cam1/relink/run",
             json.dumps({"media_id": "cam1_m1", "search_roots": []}),
         ),
         (
-            "/api/video/cameras/cam1/relink",
+            "/api/video/cameras/cam1/relink/run",
             json.dumps({"media_id": "cam1_m1", "search_roots": [True]}),
         ),
         ("/api/video/cameras/sync", json.dumps({"camera_id": 123, "manual_offset_sec": 1})),
@@ -766,13 +752,13 @@ def test_host_binding_authz_untrusted_session_and_project_pinning(
         ("GET", "/api/video/cameras", None),
         (
             "POST",
-            "/api/video/cameras/import",
-            {"source_paths": ["raw/a.mov"], "follows_track_id": "host"},
+            RUN_IMPORT,
+            {"camera": {"source_paths": ["raw/a.mov"], "follows_track_id": "host"}},
         ),
         ("POST", "/api/video/cameras/discover-folder", {"folder_path": "imports"}),
         (
             "POST",
-            "/api/video/cameras/cam1/relink",
+            "/api/video/cameras/cam1/relink/run",
             {"media_id": "cam1_m1", "search_roots": ["raw"]},
         ),
         ("POST", "/api/video/cameras/sync", {}),

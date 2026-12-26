@@ -8,7 +8,7 @@ from itertools import pairwise
 
 from podcast_mcp.engines.session_timeline import (
     ZERO_LENGTH_WORD_PAD_SEC,
-    clip_plays_lane,
+    SessionTimeline,
     hard_mutes_on_timeline,
     source_span_on_timeline,
 )
@@ -67,11 +67,12 @@ def heard_word_runs(project: EpisodeProject) -> list[HeardRun]:
     Those are ignored words, and words with most of their time in a full mute or on a muted
     track. A run ends where they leave a pause that would end one.
     """
+    timeline = SessionTimeline(project, frozen=True)
     silences: dict[str, _Silence] = {}
     out: list[HeardRun] = []
-    for run, words in placed_word_runs(project):
+    for run, words in placed_word_runs(timeline):
         if run.track_id not in silences:
-            silences[run.track_id] = _Silence(project, run.track_id)
+            silences[run.track_id] = _Silence(timeline, run.track_id)
         silence = silences[run.track_id]
         left: list[HeardWord] = []
         dropped = False
@@ -92,9 +93,9 @@ def heard_word_runs(project: EpisodeProject) -> list[HeardRun]:
 class _Silence:
     """When the mix plays nothing of a lane's recordings although they are on the timeline."""
 
-    def __init__(self, project: EpisodeProject, track_id: str) -> None:
-        muted_tracks = {track.id for track in project.tracks if track.muted}
-        clips = [c for c in project.clips if clip_plays_lane(project, c, track_id)]
+    def __init__(self, timeline: SessionTimeline, track_id: str) -> None:
+        muted_tracks = {track.id for track in timeline.project.tracks if track.muted}
+        clips = timeline.lane_clips(track_id)
         self._always = not clips and track_id in muted_tracks
         muted: list[tuple[float, float]] = []
         audible: list[tuple[float, float]] = []
@@ -123,17 +124,17 @@ class _Spans:
         return sum(min(word.end, end) - max(word.start, start) for start, end in spans)
 
 
-def placed_word_runs(project: EpisodeProject) -> list[HeardRun]:
+def placed_word_runs(timeline: SessionTimeline) -> list[HeardRun]:
     """Each run with its words at their timeline seconds, in the order they are heard.
 
     A part that was copied or moved plays its words again or in another order: on such a track a
     run comes back once for each stretch that plays forwards with nothing else of the track in
     between, so no caption spans from one copy to the next or over a part put in its middle.
     """
-    runs = transcript_word_runs(project)
-    shuffled = _shuffled_tracks(project)
+    runs = transcript_word_runs(timeline.project)
+    shuffled = _shuffled_tracks(timeline)
     out: list[HeardRun] = []
-    for run, mapped in zip(runs, map_word_runs(project, runs), strict=True):
+    for run, mapped in zip(runs, map_word_runs(timeline, runs), strict=True):
         words = [
             HeardWord(word, float(spans[0][0]), float(spans[-1][1]))
             for word, spans in zip(run.words, mapped, strict=True)
@@ -141,7 +142,7 @@ def placed_word_runs(project: EpisodeProject) -> list[HeardRun]:
         ]
         if words and run.track_id not in shuffled:
             out.append((run, words))
-    placements = ReadablePlacements(project)
+    placements = ReadablePlacements(timeline)
     for track_id in sorted(shuffled):
         out.extend(_stretches([run for run in runs if run.track_id == track_id], placements))
     return out
@@ -149,21 +150,22 @@ def placed_word_runs(project: EpisodeProject) -> list[HeardRun]:
 
 def plays_out_of_order(project: EpisodeProject) -> bool:
     """Whether the episode repeats a part of a transcribed recording, or plays parts in another order."""
-    return bool(_shuffled_tracks(project))
+    return bool(_shuffled_tracks(SessionTimeline(project, frozen=True)))
 
 
-def _shuffled_tracks(project: EpisodeProject) -> set[str]:
+def _shuffled_tracks(timeline: SessionTimeline) -> set[str]:
     return {
         transcript.track_id
-        for transcript in project.transcripts
-        if not _plays_forwards(project, transcript.track_id, transcript.source_id)
+        for transcript in timeline.project.transcripts
+        if not _plays_forwards(timeline, transcript.track_id, transcript.source_id)
     }
 
 
-def _plays_forwards(project: EpisodeProject, track_id: str, source_id: str | None) -> bool:
-    ids = project.equivalent_source_ids(track_id, source_id)
+def _plays_forwards(timeline: SessionTimeline, track_id: str, source_id: str | None) -> bool:
+    ids = timeline.equivalent_source_ids(track_id, source_id)
+    plays = timeline.lane_player()
     clips = sorted(
-        (c for c in project.clips if c.source_id in ids and clip_plays_lane(project, c, track_id)),
+        (c for c in timeline.project.clips if c.source_id in ids and plays(c, track_id)),
         key=lambda clip: clip.timeline_start,
     )
     return all(b.source_start >= a.source_end - _BACKWARDS_SEC for a, b in pairwise(clips))
@@ -198,9 +200,7 @@ def word_plays(run: TranscriptWordRun, placements: ReadablePlacements) -> list[l
     extent = min(a for a, _ in bounds), max(max(b) for b in bounds)
     by_word: list[list[WordPlay]] = [[] for _ in bounds]
     near = placements.near(run.track_id, run.source_id, *extent)
-    for clip, timeline in sorted(
-        near, key=lambda found: found[0].timeline_start if found[0] else 0
-    ):
+    for clip in sorted(near, key=lambda clip: clip.timeline_start if clip else 0):
         under = [
             index
             for index, (a, b) in enumerate(bounds)
@@ -212,9 +212,9 @@ def word_plays(run: TranscriptWordRun, placements: ReadablePlacements) -> list[l
         ]
         asked = [bounds[index] for index in under]
         mapped = (
-            timeline.map_word_spans(run.track_id, asked)
+            placements.timeline.map_word_spans(run.track_id, asked)
             if clip is None
-            else timeline.map_placements_word_spans(run.track_id, {clip.source_id}, asked)
+            else SessionTimeline.map_clip_word_spans(clip, asked)
         )
         for index, spans in zip(under, mapped, strict=True):
             if not spans:

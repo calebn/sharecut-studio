@@ -6,6 +6,7 @@ import os
 import re
 import unicodedata
 from collections.abc import Collection, Iterable
+from itertools import product
 from pathlib import Path
 
 from podcast_mcp.export.audio import AUDIO_EXPORT_MEDIA
@@ -148,6 +149,11 @@ _BIDI_CONTROLS = frozenset(
 )
 _PART_NAME_RESERVED_CHARS = frozenset('/\\:*?"<>|')
 _CHAPTERS_EXTENSION = "chapters.json"
+_CAPTIONS_SUFFIX = " captions"
+#: Every format the video studio writes a caption file in.
+CAPTION_FILE_FORMATS = ("srt", "vtt", "ass")
+#: Every shape of the picture it can be for, the usual one first.
+CAPTION_FILE_ASPECTS = ("16:9", "9:16", "1:1", "4:5")
 _FEED_EXTENSION = "feed.xml"
 # Every extension a Part export can write: audio, md/srt/vtt/txt and chapters.json.
 PART_EXTENSIONS: tuple[str, ...] = (
@@ -211,11 +217,35 @@ def is_part_file_name(file_name: str) -> bool:
     return any(key.endswith(f".{ext}") and len(key) > len(ext) + 1 for ext in PART_EXTENSIONS)
 
 
-def episode_file_names(episode_name: str) -> list[str]:
-    """``E``: the files the episode's own export writes (audio, every transcript, chapters, feed)."""
+def caption_file_name(episode_name: str, fmt: str, aspect: str = "16:9", *, nth: int = 1) -> str:
+    """``<Episode> captions.<fmt>``, or ``<Episode> captions 9x16.<fmt>`` for another shape.
+
+    The shapes break their lines at other words, so each has a file. *nth* is above 1 where a
+    Part has the name (``part_record.caption_file_names``).
+    """
+    suffix = _CAPTIONS_SUFFIX
+    if aspect != CAPTION_FILE_ASPECTS[0]:
+        suffix += f" {aspect.replace(':', 'x')}"
+    if nth > 1:
+        suffix += f" ({nth})"
+    stem = sanitize_export_stem(episode_name, max_bytes=MAX_EXPORT_STEM_BYTES - len(suffix))
+    return f"{stem}{suffix}.{fmt}"
+
+
+def episode_audio_file_names(episode_name: str) -> list[str]:
+    """What the episode's exports write from its sound: audio, transcripts, chapters and feed."""
     stem = sanitize_export_stem(episode_name)
     extensions = (*AUDIO_EXPORT_MEDIA, *TRANSCRIPT_FORMATS, _CHAPTERS_EXTENSION, _FEED_EXTENSION)
     return [f"{stem}.{ext}" for ext in extensions]
+
+
+def episode_file_names(episode_name: str) -> list[str]:
+    """``E``: every file the episode's own exports write, with the video studio's captions."""
+    captions = product(CAPTION_FILE_ASPECTS, CAPTION_FILE_FORMATS)
+    return [
+        *episode_audio_file_names(episode_name),
+        *(caption_file_name(episode_name, fmt, aspect) for aspect, fmt in captions),
+    ]
 
 
 def _invalid_name(reason: str) -> CodedValueError:

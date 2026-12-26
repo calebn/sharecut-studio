@@ -121,7 +121,7 @@ def camera_source_path(ws_root: Path, source: SourceRecording, camera_id: str) -
     if not unchanged:
         raise _invalid(
             f"The original of {label} changed since it was imported. Press Use changed file in "
-            "Cameras if it is the same recording, or relink the original.",
+            "Cameras if it is the same recording, or find the original there.",
             "missing_media",
         )
     return path

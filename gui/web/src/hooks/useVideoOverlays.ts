@@ -1,12 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   fetchVideoOverlays,
-  type OverlayCanvasAspect,
   type OverlayEntryResponse,
   type OverlayFileChoice,
   type OverlayKindWire,
-  type OverlayLayoutPlanResponse,
-  planVideoOverlayLayout,
 } from "../api";
 import { useDawStore } from "../state/dawStore";
 import { errorMessage, isAbortError } from "../utils/apiError";
@@ -21,19 +18,19 @@ import {
   useOverlayFileCopyId,
 } from "../video/overlayFileCopy";
 import {
+  CLIP_BEGINNING,
   chosenEndText,
-  defaultDraft,
   editDraftOf,
   type LowerThirdTextDraft,
+  NEW_OVERLAY_DRAFT,
   seedEditDraft,
   sortOverlays,
   type TypedOverlayEdit,
+  takenRowReason,
   type VideoOverlayDraft,
   type VideoOverlayEditDraft,
-  type VideoOverlaySpeakerOption,
   validateAddInputs,
   validateEditInputs,
-  validateLayoutInput,
 } from "../video/videoOverlaysDraft";
 import { useProjectMutation } from "./useProjectMutation";
 import {
@@ -42,11 +39,7 @@ import {
   useSendOverlay,
 } from "./useSendOverlay";
 
-export type {
-  VideoOverlayDraft,
-  VideoOverlayEditDraft,
-  VideoOverlaySpeakerOption,
-};
+export type { VideoOverlayDraft, VideoOverlayEditDraft };
 
 const LOAD_FAILED = "Couldn't read project overlays. Try again.";
 
@@ -54,14 +47,11 @@ type OverlaysSnapshot = {
   readonly projectPath: string;
   readonly visible: boolean;
   readonly overlays: readonly OverlayEntryResponse[];
-  readonly overlaysDigest: string;
-  readonly lastLayout: OverlayLayoutPlanResponse | null;
 };
 
 export type UseVideoOverlaysOptions = {
   readonly enabled: boolean;
   readonly projectPath: string;
-  readonly defaultSpeakerId?: string;
   readonly isPhone?: boolean;
   /** Any edit can move overlays, so the list is read again when this changes. */
   readonly historyHead?: string | null;
@@ -76,11 +66,9 @@ export type VideoOverlaysModel = {
   readonly overlays: readonly OverlayEntryResponse[];
   readonly draft: VideoOverlayDraft;
   readonly addValidationError: string | null;
-  readonly layoutValidationError: string | null;
   readonly editingOverlayId: string | null;
   readonly editDraft: VideoOverlayEditDraft | null;
   readonly editValidationError: string | null;
-  readonly lastLayout: OverlayLayoutPlanResponse | null;
   readonly setKind: (kind: OverlayKindWire) => void;
   readonly setRef: (ref: string) => void;
   readonly setStartText: (value: string) => void;
@@ -93,14 +81,12 @@ export type VideoOverlaysModel = {
   readonly cancelCopy: () => void;
   readonly setText: (text: Partial<LowerThirdTextDraft>) => void;
   readonly setSourceStartText: (value: string) => void;
-  readonly setZText: (value: string) => void;
-  readonly setLayoutTSecText: (value: string) => void;
-  readonly setLayoutAspect: (aspect: OverlayCanvasAspect) => void;
+  readonly setRowText: (value: string) => void;
   readonly startEditingOverlay: (overlayId: string) => void;
   readonly cancelEditingOverlay: () => void;
   readonly setEditStartText: (value: string) => void;
   readonly setEditEndText: (value: string) => void;
-  readonly setEditZText: (value: string) => void;
+  readonly setEditRowText: (value: string) => void;
   readonly setEditRef: (value: string) => void;
   readonly setEditMediaPath: (value: string) => void;
   readonly setEditSourceStartText: (value: string) => void;
@@ -109,7 +95,6 @@ export type VideoOverlaysModel = {
   readonly refresh: () => Promise<void>;
   readonly addOverlay: () => Promise<void>;
   readonly removeOverlay: (overlayId: string) => Promise<void>;
-  readonly previewLayout: () => Promise<void>;
 };
 
 const EMPTY_OVERLAYS: readonly OverlayEntryResponse[] = [];
@@ -124,18 +109,12 @@ function ownValue<T>(
 /**
  * Host-only Video Overlays & Lower Thirds hook (`VID-18` Slice 4):
  * loads overlays on active host video projects, enforces `visible === false`
- * sovereignty, sends the overlay document commands, and previews the layout.
+ * sovereignty and sends the overlay document commands.
  */
 export function useVideoOverlays(
   options: UseVideoOverlaysOptions,
 ): VideoOverlaysModel {
-  const {
-    enabled,
-    projectPath,
-    defaultSpeakerId = "speaker-1",
-    isPhone = false,
-    historyHead = null,
-  } = options;
+  const { enabled, projectPath, isPhone = false, historyHead = null } = options;
 
   const [snapshot, setSnapshot] = useState<OverlaysSnapshot | null>(null);
   const [settledKey, setSettledKey] = useState<string | null>(null);
@@ -174,11 +153,7 @@ export function useVideoOverlays(
     editingIdByPathRef.current = editingIdByPath;
   }, [editingIdByPath]);
 
-  const draft = useMemo<VideoOverlayDraft>(() => {
-    const stored = ownValue(draftByPath, projectPath);
-    if (stored) return stored;
-    return defaultDraft(defaultSpeakerId);
-  }, [defaultSpeakerId, draftByPath, projectPath]);
+  const draft = ownValue(draftByPath, projectPath) ?? NEW_OVERLAY_DRAFT;
 
   useEffect(() => {
     mountedRef.current = true;
@@ -230,16 +205,13 @@ export function useVideoOverlays(
         (listResp) => {
           if (!isCurrent()) return;
           const visible = listResp.visible === true;
-          setSnapshot((prev) => ({
+          setSnapshot({
             projectPath,
             visible,
             overlays: visible
               ? sortOverlays(listResp.overlays ?? EMPTY_OVERLAYS)
               : EMPTY_OVERLAYS,
-            overlaysDigest: listResp.overlays_digest ?? "",
-            lastLayout:
-              prev?.projectPath === projectPath ? prev.lastLayout : null,
-          }));
+          });
           setSettledKey(projectPath);
           setErrorOwner(null);
           setError(null);
@@ -292,15 +264,13 @@ export function useVideoOverlays(
       });
       if (!isCurrent()) return;
       const visible = listResp.visible === true;
-      setSnapshot((prev) => ({
+      setSnapshot({
         projectPath: targetPath,
         visible,
         overlays: visible
           ? sortOverlays(listResp.overlays ?? EMPTY_OVERLAYS)
           : EMPTY_OVERLAYS,
-        overlaysDigest: listResp.overlays_digest ?? "",
-        lastLayout: prev?.projectPath === targetPath ? prev.lastLayout : null,
-      }));
+      });
       setSettledKey(targetPath);
       setErrorOwner(null);
       setError(null);
@@ -323,12 +293,11 @@ export function useVideoOverlays(
     (patch: Partial<VideoOverlayDraft>) => {
       if (!active) return;
       setDraftByPath((prev) => {
-        const base =
-          ownValue(prev, projectPath) ?? defaultDraft(defaultSpeakerId);
+        const base = ownValue(prev, projectPath) ?? NEW_OVERLAY_DRAFT;
         return { ...prev, [projectPath]: { ...base, ...patch } };
       });
     },
-    [active, defaultSpeakerId, projectPath],
+    [active, projectPath],
   );
 
   const setKind = useCallback(
@@ -357,7 +326,7 @@ export function useVideoOverlays(
         kind: file.kind,
         mediaPath: file.path,
         endText: chosenEndText(draft.startText, file.durationSec),
-        sourceStartText: "0",
+        sourceStartText: CLIP_BEGINNING,
       }),
     [draft.startText, updateDraft],
   );
@@ -365,19 +334,10 @@ export function useVideoOverlays(
     (sourceStartText: string) => updateDraft({ sourceStartText }),
     [updateDraft],
   );
-  const setZText = useCallback(
-    (zText: string) => updateDraft({ zText }),
+  const setRowText = useCallback(
+    (rowText: string) => updateDraft({ rowText }),
     [updateDraft],
   );
-  const setLayoutTSecText = useCallback(
-    (layoutTSecText: string) => updateDraft({ layoutTSecText }),
-    [updateDraft],
-  );
-  const setLayoutAspect = useCallback(
-    (layoutAspect: OverlayCanvasAspect) => updateDraft({ layoutAspect }),
-    [updateDraft],
-  );
-
   const runAction = useCallback(
     async <T>(
       action: (targetPath: string, signal: AbortSignal) => Promise<T>,
@@ -517,8 +477,8 @@ export function useVideoOverlays(
     (endText: string) => updateEditDraft({ endText }),
     [updateEditDraft],
   );
-  const setEditZText = useCallback(
-    (zText: string) => updateEditDraft({ zText }),
+  const setEditRowText = useCallback(
+    (rowText: string) => updateEditDraft({ rowText }),
     [updateEditDraft],
   );
   const setEditRef = useCallback(
@@ -532,20 +492,26 @@ export function useVideoOverlays(
     [updateEditDraft],
   );
 
-  const addValidation = useMemo(
-    () => validateAddInputs(draft, { phoneSingleRow: isPhone }),
-    [draft, isPhone],
-  );
-  const layoutValidation = useMemo(() => validateLayoutInput(draft), [draft]);
-  const editValidation = useMemo(
-    () =>
-      activeEditingOverlay && editDraft
-        ? validateEditInputs(activeEditingOverlay.kind, editDraft, {
-            phoneSingleRow: isPhone,
-          })
-        : null,
-    [activeEditingOverlay, editDraft, isPhone],
-  );
+  const addValidation = useMemo(() => {
+    const place = validateAddInputs(draft, { phoneSingleRow: isPhone });
+    const taken = place.ok
+      ? takenRowReason(overlays, place, { phoneSingleRow: isPhone })
+      : null;
+    return taken === null ? place : ({ ok: false, reason: taken } as const);
+  }, [draft, isPhone, overlays]);
+  const editValidation = useMemo(() => {
+    if (!activeEditingOverlay || !editDraft) return null;
+    const place = validateEditInputs(activeEditingOverlay, editDraft, {
+      phoneSingleRow: isPhone,
+    });
+    const taken = place.ok
+      ? takenRowReason(overlays, place, {
+          ownId: activeEditingOverlay.id,
+          phoneSingleRow: isPhone,
+        })
+      : null;
+    return taken === null ? place : ({ ok: false, reason: taken } as const);
+  }, [activeEditingOverlay, editDraft, isPhone, overlays]);
 
   const sendCommand = useCallback(
     async (make: MakeOverlayCommand): Promise<void> => {
@@ -564,7 +530,7 @@ export function useVideoOverlays(
             if (command.payload.kind === "lower_third") {
               updateDraft({ name: "", subtitle: "" });
             } else {
-              updateDraft({ mediaPath: "", sourceStartText: "0" });
+              updateDraft({ mediaPath: "", sourceStartText: CLIP_BEGINNING });
             }
           } else if (
             ownValue(editingIdByPathRef.current, targetPath) ===
@@ -680,45 +646,6 @@ export function useVideoOverlays(
     [sendCommand],
   );
 
-  const previewLayout = useCallback(async (): Promise<void> => {
-    if (!active) return;
-    if (!layoutValidation.ok) {
-      setErrorOwner(projectPath);
-      setError(layoutValidation.reason);
-      return;
-    }
-    const { tSec } = layoutValidation;
-    await runAction(
-      (targetPath, signal) =>
-        planVideoOverlayLayout({
-          projectPath: targetPath,
-          tSec,
-          aspect: draft.layoutAspect,
-          phoneSingleRow: isPhone,
-          dropPhoneConflicts: isPhone,
-          signal,
-        }),
-      (targetPath, layoutResp) => {
-        setSnapshot((prev) => ({
-          projectPath: targetPath,
-          visible: prev?.projectPath === targetPath ? prev.visible : true,
-          overlays:
-            prev?.projectPath === targetPath ? prev.overlays : EMPTY_OVERLAYS,
-          overlaysDigest: layoutResp.overlays_digest,
-          lastLayout: layoutResp,
-        }));
-      },
-    );
-  }, [
-    active,
-    draft.layoutAspect,
-    isPhone,
-    layoutValidation,
-    projectPath,
-    runAction,
-    setError,
-  ]);
-
   // A copy that another mount of the panel began counts too.
   const busy = active && (copying || busyPath === projectPath);
   const loading =
@@ -734,12 +661,10 @@ export function useVideoOverlays(
     overlays,
     draft,
     addValidationError: addValidation.ok ? null : addValidation.reason,
-    layoutValidationError: layoutValidation.ok ? null : layoutValidation.reason,
     editingOverlayId,
     editDraft,
     editValidationError:
       editValidation && !editValidation.ok ? editValidation.reason : null,
-    lastLayout: visible ? (snapshot?.lastLayout ?? null) : null,
     setKind,
     setRef,
     setStartText,
@@ -750,14 +675,12 @@ export function useVideoOverlays(
     cancelCopy,
     setText: updateDraft,
     setSourceStartText,
-    setZText,
-    setLayoutTSecText,
-    setLayoutAspect,
+    setRowText,
     startEditingOverlay,
     cancelEditingOverlay,
     setEditStartText,
     setEditEndText,
-    setEditZText,
+    setEditRowText,
     setEditRef,
     setEditMediaPath,
     setEditText: updateEditDraft,
@@ -766,6 +689,5 @@ export function useVideoOverlays(
     refresh,
     addOverlay,
     removeOverlay,
-    previewLayout,
   };
 }

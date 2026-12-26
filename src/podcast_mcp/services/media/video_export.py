@@ -34,8 +34,8 @@ from podcast_mcp.services.media._video_export_paths import (
     resolve_frame_box as resolve_frame_box,
 )
 from podcast_mcp.services.media._video_export_pieces import (
+    CaptionWords,
     partition_export_pieces,
-    piece_relative_words,
     shot_source_or_gap_windows,
 )
 from podcast_mcp.services.media._video_export_rate import camera_frame_rate, frame_rate_warning
@@ -46,6 +46,7 @@ from podcast_mcp.services.media._video_master import (
 )
 from podcast_mcp.services.media._video_piece_cache import (
     PIECE_DIR_REL,
+    crashed_export_bytes,
     other_piece_disk,
     piece_bytes,
     piece_root,
@@ -55,9 +56,11 @@ from podcast_mcp.services.media._video_shown_camera import (
     sync_refusal,
     unsynced_cameras,
 )
-from podcast_mcp.util.atomic_json import write_json_atomic, write_text_atomic
+from podcast_mcp.util.atomic_json import write_text_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.hashing import sha256_file
+from podcast_mcp.util.progress import raise_if_cancel_requested
+from podcast_mcp.util.project_state import current_cancel_check
 
 _CLIP_ID_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9_-]{0,79}\Z")
 _EMPTY_SHA256 = hashlib.sha256(b"").hexdigest()
@@ -137,8 +140,6 @@ class SocialVideoClipPlanResult(_DictResult):
     duration_sec: float
     video_relpath: str
     sidecar_relpath: str
-    sidecar_written: bool
-    sidecar_path: str | None
     plan: _vo.SocialClipExportPlan
 
 
@@ -219,7 +220,7 @@ def check_video_export_readiness(
     r = _vo.evaluate_video_deliver_readiness(
         master_audio_present=has_a,
         encoder_probe=p,
-        available_disk_bytes=int(disk_usage(ws_root).free),
+        available_disk_bytes=int(disk_usage(ws_root).free) + crashed_export_bytes(ws_root),
         estimated_output_bytes=picture + sound,
         estimated_cache_bytes=pieces if other_disk is None else 0,
     )
@@ -299,16 +300,22 @@ def _program_fps(project: EpisodeProject, preset: _vp.VideoExportPreset) -> _vp.
     return _vp.FrameRate(preset.default_fps, 1)
 
 
+def _caption_words(project: EpisodeProject, timeline: SessionTimeline) -> CaptionWords | None:
+    captions = project.timeline.program.captions
+    return CaptionWords(timeline, project) if captions.enabled else None
+
+
 def _build_window_chunk(
     project: EpisodeProject,
     bounds: tuple[int, float, float, int],
     preset: _vp.VideoExportPreset,
     fps: _vp.FrameRate,
     *,
-    timeline: SessionTimeline | None = None,
+    timeline: SessionTimeline,
+    caption_words: CaptionWords | None,
 ) -> _vo.ExportChunkSpec:
     idx, s0, s1, nframes = bounds
-    tl = timeline if timeline is not None else SessionTimeline(project)
+    tl = timeline
     cams, first = {c.id: c for c in project.timeline.cameras}, project.timeline.cameras[0]
     spans: list[_vo.ChunkShotSpan] = []
     for sh in sorted(project.timeline.program.shots, key=lambda s: (s.start, s.end, s.id)):
@@ -357,7 +364,7 @@ def _build_window_chunk(
         )
     cap, cdig = project.timeline.program.captions, ""
     # A piece without words looks the same with captions on, so its key stays the same too.
-    if cap.enabled and (words := piece_relative_words(tl, project, s0, s1)):
+    if caption_words is not None and (words := caption_words.in_piece(s0, s1)):
         pl = {
             "style_id": cap.style_id,
             "max_lines": cap.max_lines,
@@ -434,18 +441,23 @@ def plan_project_video_export(
     if dur <= 0.0:
         raise _invalid("Episode duration must be positive for video export.")
     fps = _program_fps(project, preset)
-    tl = SessionTimeline(project)
+    cancel = current_cancel_check()
+    tl = SessionTimeline(project, frozen=True)
     piece_bounds = partition_export_pieces(
         project, dur, fps, chunk_duration_sec=_vp.DEFAULT_CHUNK_DURATION_SEC
     )
-    chunks = tuple(
-        _build_window_chunk(project, bounds, preset, fps, timeline=tl) for bounds in piece_bounds
-    )
+    words = _caption_words(project, tl)
+    chunks: list[_vo.ExportChunkSpec] = []
+    for bounds in piece_bounds:
+        raise_if_cancel_requested(cancel, "Video render cancelled")
+        chunks.append(
+            _build_window_chunk(project, bounds, preset, fps, timeline=tl, caption_words=words)
+        )
     cmap = _normalize_cached_hashes(cached_chunk_hashes)
     plan = _vo.plan_incremental_chunk_render(chunks, ladder[0], cached_artifacts=cmap)
     head = (preset.id, preset.width, preset.height, fps, dur, ladder, ladder[0])
     counts = (len(plan.entries), len(plan.cache_hits), len(plan.chunks_to_render))
-    return ProjectChunkExportPlanResult(*head, chunks, plan, *counts)
+    return ProjectChunkExportPlanResult(*head, tuple(chunks), plan, *counts)
 
 
 def plan_project_social_clip(
@@ -455,17 +467,14 @@ def plan_project_social_clip(
     start_sec: float,
     end_sec: float,
     preset_id: _vp.PresetId | str = "social_vertical",
-    write_sidecar: bool = False,
     probe: EncoderProbeInput = None,
     allow_hevc_hardware: bool = False,
     master_audio_path: Path | str | None = None,
 ) -> SocialVideoClipPlanResult:
-    """Plan a social video clip export and optionally publish its JSON sidecar atomically."""
+    """Plan a social video clip export."""
     project, preset = _require_video(ws), _resolve_preset(preset_id)
     if not isinstance(clip_id, str) or not _CLIP_ID_RE.fullmatch(clip_id):
         raise _invalid(f"Invalid social clip_id: {clip_id!r}")
-    if not isinstance(write_sidecar, bool):
-        raise _invalid("write_sidecar must be a bool.")
     nums = (start_sec, end_sec)
     if any(isinstance(v, bool) or not isinstance(v, int | float) for v in nums):
         raise _invalid("Clip start_sec and end_sec must be finite numbers.")
@@ -483,8 +492,15 @@ def plan_project_social_clip(
     enc = _resolve_encoder_ladder(p, preset, allow_hevc_hardware=allow_hevc_hardware)[0]
     fps, cdur = _program_fps(project, preset), s1 - s0
     nf = max(1, round(Fraction(str(cdur)) * fps.fraction))
-    chunk = _build_window_chunk(project, (0, s0, s1, nf), preset, fps)
-    ws_root = ws.path.parent
+    tl = SessionTimeline(project, frozen=True)
+    chunk = _build_window_chunk(
+        project,
+        (0, s0, s1, nf),
+        preset,
+        fps,
+        timeline=tl,
+        caption_words=_caption_words(project, tl),
+    )
     mfile = planned_master(ws, master_audio_path)
     cfmt: Literal["none", "burned_in"] = (
         "burned_in" if project.timeline.program.captions.enabled else "none"
@@ -498,13 +514,5 @@ def plan_project_social_clip(
         encoder=enc,
         captions_format=cfmt,
     )
-    sc_str: str | None = None
-    if write_sidecar:
-        sub = Path("export") / "clips"
-        sc_path = _resolve_contained_path(
-            ws_root, f"{clip_id}.json", sub_rel=sub, label="sidecar_path"
-        )
-        write_json_atomic(sc_path, plan.sidecar)
-        sc_str = str(sc_path)
     head = (clip_id, preset.id, s0, s1, cdur, plan.video_relpath, plan.sidecar_relpath)
-    return SocialVideoClipPlanResult(*head, write_sidecar, sc_str, plan)
+    return SocialVideoClipPlanResult(*head, plan)

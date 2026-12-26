@@ -30,7 +30,6 @@ from podcast_mcp.engines.video_identity import (
     compute_quick_fp,
     is_video_media_path,
     relink_by_quick_fp,
-    stream_sha256,
 )
 from podcast_mcp.engines.video_ingest_plan import (
     REFUSED_RAW_EXTENSIONS,
@@ -58,16 +57,18 @@ from podcast_mcp.models import (
     MediaStorage,
     SourceRecording,
 )
-from podcast_mcp.models.video import MediaKind
+from podcast_mcp.models.video import MediaKind, camera_name
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.media._camera_files import FileToRead, ReadyFile, ready_files
+from podcast_mcp.services.media._camera_files import FileToRead, HowFar, ReadyFile, ready_files
 from podcast_mcp.services.media._video_file_check import is_another_file
+from podcast_mcp.services.media._whole_read import whole_read
 from podcast_mcp.services.media.camera_sync import (
     SyncEvidence,
     by_file_clock,
     dialogue_track,
     lead_source,
     locate_camera_media,
+    locate_same_media,
     measure_sync,
     next_id,
     submit_camera_mutation,
@@ -76,7 +77,9 @@ from podcast_mcp.services.media.camera_sync import (
 from podcast_mcp.services.media.video_proxies import VideoProxyService
 from podcast_mcp.util.atomic_file import publish_completed_file, retry_windows_sharing
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.fingerprint import FileStamp, file_stamp
 from podcast_mcp.util.project_state import project_commit_lock
+from podcast_mcp.util.text import size_of_text, sizes_apart
 from podcast_mcp.util.workspace_admission import operation, project_ref
 from podcast_mcp.util.workspace_paths import workspace_relpath
 from podcast_mcp.util.write_failure import project_write_failed
@@ -101,8 +104,9 @@ class VideoImportOptions:
     probe: VideoProbeFn | None = None
     sync_evidence: SyncEvidence | None = None
     volume_probe: VolumeProbeFn | None = None
-    #: Told the share of the files that was read, 0 to 1. What it raises ends the import.
-    on_progress: Callable[[float], None] | None = None
+    #: Told the share of the files that was read, 0 to 1, and in words which file it is at, and once
+    #: more before the show is changed. What it raises ends the import.
+    on_progress: Callable[[float, str], None] | None = None
 
 
 @dataclass(frozen=True)
@@ -127,10 +131,11 @@ class ImportedCameraMediaResult:
 class ImportVideoCameraResult:
     camera_id: str
     label: str
+    #: What messages call it: the label, with a number where that is not enough.
+    name: str
     follows_track_id: str
     lead_source_id: str
     media: tuple[ImportedCameraMediaResult, ...]
-    warnings: tuple[str, ...] = ()
 
     def to_dict(self) -> Mapping[str, Any]:
         return {**asdict(self), "media": [m.to_dict() for m in self.media]}
@@ -156,6 +161,22 @@ class _Inspected:
     meta: VideoProbeMetadata
     kind: MediaKind
     quick_fp: str
+    #: Where the project has a file with the same bytes, so that no second copy is made of it.
+    in_project: Path | None
+
+
+@dataclass(frozen=True)
+class _Checked:
+    """What an import can tell from headers and samples, before a file is read in full."""
+
+    inspected: tuple[_Inspected, ...]
+    modes: Sequence[StorageMode]
+    #: Where the show has each file already, or None for one that is copied in or stays outside.
+    held: Sequence[Path | None]
+    follows_track_id: str
+    label: str
+    #: The fingerprints of what the camera that gets the files has.
+    had: Collection[str]
 
 
 @dataclass(frozen=True)
@@ -203,6 +224,7 @@ def checked_source_path(raw: Path) -> Path:
 
 
 def _inspect(
+    project: EpisodeProject,
     path: Path,
     kind: MediaKind,
     fingerprint: QuickFingerprint,
@@ -217,6 +239,7 @@ def _inspect(
         meta=meta,
         kind=kind,
         quick_fp=fingerprint.digest,
+        in_project=file_in_project(project, path, fingerprint),
     )
 
 
@@ -233,13 +256,16 @@ def stream_descriptor(path: Path, meta: VideoProbeMetadata) -> VideoStreamDescri
     )
 
 
-def preflight_input(path: Path, size_bytes: int, meta: VideoProbeMetadata) -> VideoPreflightInput:
+def preflight_input(
+    path: Path, size_bytes: int, meta: VideoProbeMetadata, *, in_project: bool
+) -> VideoPreflightInput:
     """What the planner needs to know about one probed file."""
     return VideoPreflightInput(
         path=path,
         size_bytes=size_bytes,
         duration_sec=meta.duration_sec,
         stream=stream_descriptor(path, meta),
+        in_project=in_project,
     )
 
 
@@ -257,7 +283,12 @@ def _preflight(
     requested: StorageMode | None,
 ) -> VideoIngestPreflight:
     plan = plan_video_ingest_preflight(
-        [preflight_input(item.path, item.size_bytes, item.meta) for item in items],
+        [
+            preflight_input(
+                item.path, item.size_bytes, item.meta, in_project=item.in_project is not None
+            )
+            for item in items
+        ],
         dest_dir,
         volume_probe=volume_probe,
         requested_mode=requested,
@@ -266,7 +297,11 @@ def _preflight(
     if refused is not None:
         raise _refuse(refused.refusal_reason or "Unsupported video codec.", "unsupported_codec")
     if plan.has_sufficient_space is False:
-        raise _refuse(plan.warnings[0], "insufficient_disk_space")
+        need, free = sizes_apart(plan.total_additional_bytes, plan.destination_free_bytes or 0)
+        raise _refuse(
+            f"There isn't enough disk space. It needs {need}, and {free} is free.",
+            "insufficient_disk_space",
+        )
     return plan
 
 
@@ -276,20 +311,20 @@ def _chosen_mode(requested: StorageMode | None, row: VideoPreflightItem) -> Stor
     return mode
 
 
-def _already_held(project: EpisodeProject, item: _Inspected, mode: StorageMode) -> Path | None:
-    """The file of the show with the bytes of *item*, so that no second copy is made of it."""
-    if mode == "reference":
-        return None
+def file_in_project(
+    project: EpisodeProject, wanted: Path, fingerprint: QuickFingerprint
+) -> Path | None:
+    """Where the project has a file with the bytes of *wanted*, if it does."""
     raw = project.raw_dir()
-    if item.path.is_relative_to(raw.resolve()):
-        return item.path
+    if wanted.is_relative_to(raw.resolve()):
+        return wanted
     for path in sorted((raw / VIDEO_DIR).glob("*")):
         with contextlib.suppress(OSError):
             if (
                 not path.is_symlink()
                 and path.is_file()
-                and path.stat().st_size == item.size_bytes
-                and compute_quick_fp(path).digest == item.quick_fp
+                and path.stat().st_size == fingerprint.size_bytes
+                and compute_quick_fp(path).digest == fingerprint.digest
             ):
                 return path
     return None
@@ -395,7 +430,7 @@ def files_of(project: EpisodeProject, camera: Camera | None) -> Mapping[str, str
         return {}
     sources = (project.source_by_id(media.source_id) for media in camera.media)
     storage = (source.storage for source in sources if source is not None)
-    held = f"is already in {camera.label.strip() or camera.id}."
+    held = f"is already in {camera_name(camera, project.timeline.cameras)}."
     return {row.quick_fp: held for row in storage if row is not None and row.quick_fp}
 
 
@@ -410,16 +445,26 @@ def _refuse_twice(held: Mapping[str, str], files: Iterable[tuple[Path, str]]) ->
 def _apply_import(
     project: EpisodeProject, plan: _Plan, created: list[Path]
 ) -> ImportVideoCameraResult:
-    track = dialogue_track(project, plan.follows_track_id)
+    try:
+        track = dialogue_track(project, plan.follows_track_id)
+    except CodedValueError as exc:
+        raise _refuse(
+            f"The track that {plan.label} follows was removed while its files were read."
+        ) from exc
     lead = lead_source(project, track, create=True)
     if plan.camera_id is not None:
-        camera = known_camera(project, plan.camera_id)
-        held = files_of(project, camera)
+        found = next((c for c in project.timeline.cameras if c.id == plan.camera_id), None)
+        held = files_of(project, found)
         # Its id goes to the next camera when it is removed, and a copy takes minutes.
-        if camera.follows_track_id != plan.follows_track_id or (
-            plan.had and held.keys().isdisjoint(plan.had)
-        ):
-            raise _refuse(f"{plan.label} was replaced while its files were read. Try again.")
+        if found is None or (plan.had and held.keys().isdisjoint(plan.had)):
+            raise _refuse(
+                f"{plan.label} was removed or replaced while its files were read. Try again."
+            )
+        if found.follows_track_id != plan.follows_track_id:
+            raise _refuse(
+                f"{plan.label} was set to follow another track while its files were read. Try again."
+            )
+        camera = found
         _refuse_twice(held, ((i.path, i.quick_fp) for i in plan.inspected))
     else:
         camera = Camera(
@@ -431,7 +476,8 @@ def _apply_import(
     if plan.camera_id is None:
         project.timeline.cameras.append(camera)
     redirect_after_media(project, {row.media_id for row in rows})
-    return ImportVideoCameraResult(camera.id, camera.label, track.id, lead.id, tuple(rows))
+    name = camera_name(camera, project.timeline.cameras)
+    return ImportVideoCameraResult(camera.id, camera.label, name, track.id, lead.id, tuple(rows))
 
 
 def _remove_unsaved(ws: ProjectWorkspace, created: Sequence[Path]) -> None:
@@ -453,7 +499,7 @@ def _remove_unsaved(ws: ProjectWorkspace, created: Sequence[Path]) -> None:
         log.warning("the files of a failed import stay: %s", type(exc).__name__)
 
 
-def import_video_camera(
+def check_camera_import(
     ws: ProjectWorkspace,
     *,
     source_paths: Sequence[Path],
@@ -462,17 +508,8 @@ def import_video_camera(
     options: VideoImportOptions | None = None,
     label: str | None = None,
     storage_mode: str = "auto",
-) -> ImportVideoCameraResult:
-    """Add one camera to the project, or more files to the camera ``camera_id``.
-
-    Every file is of that one camera: a recording that was stopped and started again, or the
-    chapters a camera splits a long one into. Each gets a sync of its own. A new camera needs
-    ``follows_track_id``; a known one keeps its track and label.
-    ``storage_mode`` is ``auto`` (the engine picks per file), ``reference``, ``clone`` or
-    ``copy``. Copies and clones land in ``raw/video/``. The whole import is one undoable
-    step; a failure removes any file it materialized. Without sync evidence each file is
-    saved ``unsynced`` (confidence 0).
-    """
+) -> _Checked:
+    """Refuse at once what ``import_video_camera`` can't import. Reads no file in full."""
     requested = requested_storage_mode(storage_mode)
     if label is not None and (not isinstance(label, str) or not label.strip()):
         raise _refuse("label must be a non-empty string.")
@@ -501,58 +538,112 @@ def import_video_camera(
             "Leave it empty to find each file by its sound."
         )
     prints = {path: compute_quick_fp(path) for group in groups for path in group.files}
-    # Before the files are read in full, which takes minutes for a large one.
     held = files_of(ws.project, known)
     _refuse_twice(held, ((p, row.digest) for p, row in prints.items()))
     probe_fn = opts.probe if opts.probe is not None else FFmpegEngine().probe_video_json
     inspected = tuple(
-        _inspect(path, "chapter" if len(group.files) > 1 else "file", prints[path], probe_fn)
+        _inspect(
+            ws.project, path, "chapter" if len(group.files) > 1 else "file", prints[path], probe_fn
+        )
         for group in groups
         for path in group.files
     )
     dest_dir = ws.project.raw_dir() / VIDEO_DIR
     preflight = _preflight(inspected, dest_dir, opts.volume_probe, requested)
-    name = known.label if known is not None else (label or inspected[0].path.stem).strip()
+    modes = [_chosen_mode(requested, row) for row in preflight.items]
+    return _Checked(
+        inspected=inspected,
+        modes=modes,
+        held=[
+            None if mode == "reference" else item.in_project
+            for item, mode in zip(inspected, modes, strict=True)
+        ],
+        follows_track_id=follows_track_id,
+        label=(
+            camera_name(known, ws.project.timeline.cameras)
+            if known is not None
+            else (label or inspected[0].path.stem).strip()
+        ),
+        had=held.keys(),
+    )
+
+
+def import_video_camera(
+    ws: ProjectWorkspace,
+    *,
+    source_paths: Sequence[Path],
+    follows_track_id: str | None = None,
+    camera_id: str | None = None,
+    options: VideoImportOptions | None = None,
+    label: str | None = None,
+    storage_mode: str = "auto",
+) -> ImportVideoCameraResult:
+    """Add one camera to the project, or more files to the camera ``camera_id``.
+
+    Every file is of that one camera: a recording that was stopped and started again, or the
+    chapters a camera splits a long one into. Each gets a sync of its own. A new camera needs
+    ``follows_track_id``; a known one keeps its track and label.
+    ``storage_mode`` is ``auto`` (the engine picks per file), ``reference``, ``clone`` or
+    ``copy``. Copies and clones land in ``raw/video/``. The whole import is one undoable
+    step; a failure removes any file it materialized. Without sync evidence each file is
+    saved ``unsynced`` (confidence 0).
+    """
+    opts = options if options is not None else VideoImportOptions()
+    checked = check_camera_import(
+        ws,
+        source_paths=source_paths,
+        follows_track_id=follows_track_id,
+        camera_id=camera_id,
+        options=opts,
+        label=label,
+        storage_mode=storage_mode,
+    )
+    inspected, name = checked.inspected, checked.label
     files = "1 file" if len(inspected) == 1 else f"{len(inspected)} files"
-    what = f"camera {name}" if known is None else f"{files} for camera {name}"
+    what = f"camera {name}" if camera_id is None else f"{files} for camera {name}"
     whole = sum(item.size_bytes for item in inspected) or 1
 
-    def on_bytes(read: int) -> None:
+    def on_bytes(now: HowFar) -> None:
         if opts.on_progress is not None:
-            opts.on_progress(min(1.0, read / whole))
+            doing = "Copying" if now.copying else "Reading"
+            far = size_of_text(now.done_bytes, now.size_bytes)
+            opts.on_progress(min(1.0, now.done_of_all / whole), f"{doing} {now.name}, {far}")
 
     created: list[Path] = []
-    modes = [_chosen_mode(requested, row) for row in preflight.items]
-    already = [
-        _already_held(ws.project, item, mode) for item, mode in zip(inspected, modes, strict=True)
-    ]
+
+    def save(project: EpisodeProject, plan: _Plan) -> ImportVideoCameraResult:
+        # Writing the copy out and waiting for the project can take a while, so a last look here.
+        if opts.on_progress is not None:
+            opts.on_progress(1.0, "Saving the show")
+        return _apply_import(project, plan, created)
+
     files_to_read = [
         FileToRead(item.path, mode, item.size_bytes)
         if held is None
         else FileToRead(held, "reference", item.size_bytes)
-        for item, mode, held in zip(inspected, modes, already, strict=True)
+        for item, mode, held in zip(inspected, checked.modes, checked.held, strict=True)
     ]
     try:
         # The folder can't be moved or duplicated in the middle; edits go on.
         with (
             operation(project_ref(ws.project)),
-            ready_files(files_to_read, dest_dir, on_bytes) as ready,
+            ready_files(files_to_read, ws.project.raw_dir() / VIDEO_DIR, on_bytes) as ready,
         ):
             plan = _Plan(
                 inspected=inspected,
                 ready=ready,
-                held=already,
-                follows_track_id=follows_track_id,
+                held=checked.held,
+                follows_track_id=checked.follows_track_id,
                 label=name,
                 camera_id=camera_id,
-                had=held.keys(),
+                had=checked.had,
                 evidence=opts.sync_evidence,
             )
-            result = submit_camera_mutation(
+            return submit_camera_mutation(
                 ws,
                 f"import {what}",
                 f"imported {what}",
-                lambda project: _apply_import(project, plan, created),
+                lambda project: save(project, plan),
                 operation="import_video_camera",
             )
     except BaseException as exc:
@@ -560,14 +651,6 @@ def import_video_camera(
         if failed := project_write_failed(exc, ws.path.parent):
             raise failed from exc
         raise
-    return ImportVideoCameraResult(
-        result.camera_id,
-        result.label,
-        result.follows_track_id,
-        result.lead_source_id,
-        result.media,
-        preflight.warnings,
-    )
 
 
 def _search_roots(roots: Sequence[Path]) -> list[Path]:
@@ -575,25 +658,26 @@ def _search_roots(roots: Sequence[Path]) -> list[Path]:
     for raw in _require_path_seq(roots, "search_roots"):
         root = Path(raw).expanduser()
         if ".." in root.parts or root.is_symlink() or not root.is_dir():
-            raise _refuse(f"{root.name or str(root)!r} is not a plain folder to search.")
+            raise _refuse(
+                f"ShareCut can't search {root.name or root}. Choose the folder itself, not a link "
+                "to it, on a drive that is connected."
+            )
         checked.append(root.resolve())
     if not checked:
         raise _refuse("Give at least one folder to search.")
     return checked
 
 
-def relink_camera_media(
+def check_relink(
     ws: ProjectWorkspace, *, camera_id: str, media_id: str, search_roots: Sequence[Path]
-) -> RelinkVideoMediaResult:
-    """Point a camera file at the moved copy found under ``search_roots`` (undoable).
-
-    A candidate must match the recorded size and quick fingerprint (and SHA-256 when one
-    was recorded), be a regular file and not a symbolic link, and sit inside a search folder.
-    """
+) -> tuple[SourceRecording, MediaStorage, RelinkTarget, list[Path]]:
+    """Refuse at once what ``relink_camera_media`` can't search for. Reads no file."""
     _, _, source = locate_camera_media(ws.project, camera_id, media_id)
     stored = source.storage
     if stored is None or stored.quick_fp is None or stored.size_bytes is None:
-        raise _refuse("This file has no recorded fingerprint, so it cannot be relinked.")
+        raise _refuse(
+            "ShareCut has no record of this file to know it again by. Remove it and import it again."
+        )
     roots = _search_roots(search_roots)
     target = RelinkTarget(
         media_id=media_id,
@@ -602,15 +686,39 @@ def relink_camera_media(
         sha256=stored.sha256,
         original_name=Path(source.path).name,
     )
-    (match,) = relink_by_quick_fp([target], roots)
-    if match.status != "matched" or match.matched_path is None:
-        raise _refuse(match.reason, f"relink_{match.status}")
-    found = _verified_match(match.matched_path, roots, stored)
+    return source, stored, target, roots
+
+
+def relink_camera_media(
+    ws: ProjectWorkspace,
+    *,
+    camera_id: str,
+    media_id: str,
+    search_roots: Sequence[Path],
+    cancel_check: Callable[[], bool] | None = None,
+) -> RelinkVideoMediaResult:
+    """Point a camera file at the moved copy found under ``search_roots`` (undoable).
+
+    A candidate must match the recorded size and quick fingerprint (and SHA-256 when one
+    was recorded, which reads all of the file), be a regular file and not a symbolic link, and
+    sit inside a search folder. A cancel changes nothing.
+    """
+    source, stored, target, roots = check_relink(
+        ws, camera_id=camera_id, media_id=media_id, search_roots=search_roots
+    )
+    with whole_read(f"Looking for {target.original_name}", cancel_check) as read:
+        (match,) = relink_by_quick_fp(
+            [target], roots, should_cancel=read.stopped, on_read=read.on_read
+        )
+        if match.status != "matched" or match.matched_path is None:
+            raise _refuse(match.reason, f"relink_{match.status}")
+        found = _verified_match(match.matched_path, roots, stored, match.read_at)
+        read.stopped()
     previous = source.path
-    replaced = _was_replaced(ws.path.parent / Path(previous).expanduser(), found, stored.quick_fp)
+    replaced = _was_replaced(ws.path.parent / Path(previous).expanduser(), found, target.quick_fp)
 
     def apply(project: EpisodeProject) -> str:
-        _, _, current = locate_camera_media(project, camera_id, media_id)
+        _, current = locate_same_media(project, camera_id, media_id, source)
         current.path = workspace_relpath(project, found)
         return current.path
 
@@ -622,7 +730,7 @@ def relink_camera_media(
         operation="relink_camera_media",
     )
     if replaced:
-        VideoProxyService(ws.path.parent).drop_previews(stored.quick_fp)
+        VideoProxyService(ws.path.parent).drop_previews(target.quick_fp)
     return RelinkVideoMediaResult(
         camera_id, media_id, source.id, previous, new_path, match.verified_by
     )
@@ -657,7 +765,10 @@ def _inside_without_symlinks(path: Path, roots: Sequence[Path]) -> Path | None:
     return None
 
 
-def _verified_match(found: Path, roots: Sequence[Path], stored: MediaStorage) -> Path:
+def _verified_match(
+    found: Path, roots: Sequence[Path], stored: MediaStorage, read_at: FileStamp | None
+) -> Path:
+    """*found*, if it is a plain file inside *roots* that did not change since it was compared."""
     if found.is_symlink() or not found.is_file() or not is_video_media_path(found):
         raise _refuse(
             "The matching file is not a regular video file or sits outside search folders."
@@ -665,9 +776,9 @@ def _verified_match(found: Path, roots: Sequence[Path], stored: MediaStorage) ->
     resolved = _inside_without_symlinks(found, roots)
     if resolved is None:
         raise _refuse("The matching file is a link or sits outside the search folders.")
-    fingerprint = compute_quick_fp(resolved)
-    if fingerprint.digest != stored.quick_fp or fingerprint.size_bytes != stored.size_bytes:
-        raise _refuse("The matching file changed while it was being checked.", "relink_missing")
-    if stored.sha256 is not None and stream_sha256(resolved).sha256 != stored.sha256:
+    now = compute_quick_fp(resolved)
+    same = (now.digest, now.size_bytes) == (stored.quick_fp, stored.size_bytes)
+    # The samples miss a change between them. Its bytes took minutes to read, so not twice.
+    if not same or (read_at is not None and file_stamp(resolved).content != read_at.content):
         raise _refuse("The matching file changed while it was being checked.", "relink_missing")
     return resolved

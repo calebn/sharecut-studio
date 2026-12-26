@@ -151,6 +151,7 @@ def _index_tier_cache(
     rel_by_idx: dict[int, str] = {}
     cached: dict[str, str] = {}
     for spec in base_chunks:
+        raise_if_cancel_requested(ctx.cancel_check, "Video render cancelled")
         subhash = _veo.compute_chunk_subplan_hash(spec, cand)
         entry = _veo.IncrementalChunkEntry(
             index=spec.index,
@@ -219,9 +220,7 @@ def render_chunks_with_fallback(
     done_prog = 0
     while True:
         ass_cb = tier_idx.target.chunk_ass_cb(ass_dir)
-        fallback_tag = (
-            "" if job.active_tier_index == 0 else f"With {tier_idx.candidate.encoder_name}: "
-        )
+        fallback_tag = "" if job.active_tier_index == 0 else "Another try: "
         restarted = False
         for idx in range(total):
             pos = idx + 1
@@ -312,11 +311,7 @@ def render_social_clip_with_fallback(
                 else target_for_candidate(cand, ctx.base_target, ctx.availability_fn)
             )
             ass_cb = target.chunk_ass_cb(ctx.out_dest.parent)
-            phase_msg = (
-                "Rendering social clip video"
-                if i == 0
-                else f"With {cand.encoder_name}: rendering social clip video"
-            )
+            phase_msg = "Rendering the picture" if i == 0 else "Another try: Rendering the picture"
             ctx.prog.set_phase("render", phase_msg)
             try:
                 _, clip_digest = render_slices_to_dest(
@@ -336,8 +331,8 @@ def render_social_clip_with_fallback(
                     raise
                 with contextlib.suppress(OSError):
                     chunk_temp.unlink(missing_ok=True)
-        ctx.prog.advance(1, message="Rendered social clip video")
-        ctx.prog.set_phase("mux", "Muxing social clip audio")
+        ctx.prog.advance(1, message="Rendered the picture")
+        ctx.prog.set_phase("mux", "Adding the sound")
         raise_if_cancel_requested(ctx.cancel_check, "Social clip render cancelled")
         size, mux_digest, muxed = mux_chunks_to_dest(
             ctx.runner,
@@ -349,7 +344,7 @@ def render_social_clip_with_fallback(
             audio_from=ctx.audio_window[0],
             picture_sec=ctx.audio_window[1],
         )
-        ctx.prog.advance(1, message="Social clip ready")
+        ctx.prog.advance(1, message="Clip ready")
     finally:
         with contextlib.suppress(OSError):
             chunk_temp.unlink(missing_ok=True)

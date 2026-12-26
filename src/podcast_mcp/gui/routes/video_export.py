@@ -1,4 +1,4 @@
-"""Host-only HTTP adapter for video export readiness, hand-off, chunk plan, and social clip routes."""
+"""Host-only HTTP adapter for video export readiness, hand-off and renders."""
 
 from __future__ import annotations
 
@@ -22,8 +22,6 @@ from podcast_mcp.services.media import (
     VideoRenderOptions,
     check_video_export_readiness,
     export_video_handoff,
-    plan_project_social_clip,
-    plan_project_video_export,
     restore_freed,
 )
 from podcast_mcp.util.coded_error import CodedValueError
@@ -36,6 +34,10 @@ _T = TypeVar("_T")
 _NOT_FOUND_CODES = frozenset({"missing_media"})
 _CONFLICT_CODES = frozenset({"no_video", "project_changed", "source_released", "video_not_ready"})
 _DRIVE_PREFIX_RE = re.compile(r"^[A-Za-z]:")
+#: In place of a message that names a folder of this computer.
+_CHECK_FILES = "Look in Cameras for one that is missing or can't be read."
+_HIDDEN_BLOCKER = f"A file of this show can't be used. {_CHECK_FILES}"
+_HIDDEN_WARNING = f"A file of this show may have a problem. {_CHECK_FILES}"
 
 PresetId = Literal[
     "youtube_4k",
@@ -47,10 +49,6 @@ PresetId = Literal[
 HandoffFormat = Literal["otio", "fcpxml"]
 DeliverReadinessStatus = Literal["ready", "blocked", "warning"]
 EncoderTier = Literal["hw", "openh264", "none"]
-ActiveEncoderTier = Literal["hw", "openh264"]
-VideoCodec = Literal["h264", "hevc"]
-CropAspect = Literal["16:9", "9:16", "1:1", "4:5"]
-CaptionsFormat = Literal["none", "burned_in", "srt", "vtt"]
 
 
 class _FromAttr(BaseModel):
@@ -65,20 +63,6 @@ class VideoHandoffExportRequest(_StrictInput):
     fmt: HandoffFormat = "otio"
     output_path: StrictStr | None = None
     master_audio_path: StrictStr | None = None
-
-
-class VideoExportPlanRequest(_StrictInput):
-    preset_id: PresetId = "youtube_1080p"
-    cached_chunk_hashes: dict[StrictStr, StrictStr] | list[StrictStr] | None = None
-    allow_hevc_hardware: StrictBool = False
-
-
-class SocialVideoClipPlanRequest(_StrictInput):
-    clip_id: StrictStr = Field(..., min_length=1)
-    start_sec: StrictFloat | StrictInt = Field(..., allow_inf_nan=False)
-    end_sec: StrictFloat | StrictInt = Field(..., allow_inf_nan=False)
-    preset_id: PresetId = "social_vertical"
-    write_sidecar: StrictBool = False
 
 
 class VideoExportRenderRequest(_StrictInput):
@@ -141,114 +125,9 @@ class VideoHandoffExportResponse(BaseModel):
     duration_sec: float
 
 
-class EncoderCandidateResponse(_FromAttr):
-    tier: ActiveEncoderTier
-    codec: VideoCodec
-    encoder_name: str
-    max_pixels: int | None = None
-
-
-class ChunkShotSpanResponse(_FromAttr):
-    source_id: str
-    source_start_sec: float
-    source_end_sec: float
-    camera_id: str
-    layout: str
-    crop_key: str
-
-
-class ChunkOverlaySpecResponse(_FromAttr):
-    overlay_id: str
-    kind: str
-    rel_start_sec: float
-    rel_end_sec: float
-    content_digest: str
-
-
-class ExportChunkSpecResponse(_FromAttr):
-    index: int
-    start_sec: float
-    end_sec: float
-    frame_count: int
-    shot_spans: list[ChunkShotSpanResponse]
-    overlays: list[ChunkOverlaySpecResponse]
-    captions_digest: str
-    preset_id: PresetId
-    width: int
-    height: int
-    fps: FrameRateResponse
-
-
-class IncrementalChunkEntryResponse(_FromAttr):
-    index: int
-    start_sec: float
-    end_sec: float
-    frame_count: int
-    chunk_hash: str
-    cache_hit: bool
-    artifact_relpath: str
-
-
-class IncrementalRenderPlanResponse(_FromAttr):
-    preset_id: PresetId
-    encoder: EncoderCandidateResponse
-    entries: list[IncrementalChunkEntryResponse]
-    cache_hits: list[IncrementalChunkEntryResponse]
-    chunks_to_render: list[IncrementalChunkEntryResponse]
-
-
-class ProjectChunkExportPlanResponse(_FromAttr):
-    preset_id: PresetId
-    width: int
-    height: int
-    fps: FrameRateResponse
-    duration_sec: float
-    encoder_ladder: list[EncoderCandidateResponse]
-    active_encoder: EncoderCandidateResponse
-    chunks: list[ExportChunkSpecResponse]
-    render_plan: IncrementalRenderPlanResponse
-    total_chunks: int
-    cached_chunks: int
-    chunks_to_render: int
-
-
-class SocialClipSidecarResponse(BaseModel):
-    schema_version: int
-    clip_id: str
-    video_relpath: str
-    preset_id: PresetId
-    aspect: CropAspect
-    width: int
-    height: int
-    duration_sec: float
-    master_audio_sha256: str
-    subplan_hash: str
-    encoder: EncoderCandidateResponse
-    captions_format: CaptionsFormat
-
-
-class SocialClipExportPlanResponse(BaseModel):
-    clip_id: str
-    video_relpath: str
-    sidecar_relpath: str
-    sidecar: SocialClipSidecarResponse
-
-
-class SocialVideoClipPlanResponse(BaseModel):
-    clip_id: str
-    preset_id: PresetId
-    start_sec: float
-    end_sec: float
-    duration_sec: float
-    video_relpath: str
-    sidecar_relpath: str
-    sidecar_written: bool
-    plan: SocialClipExportPlanResponse
-
-
 def _coded_error(exc: CodedValueError) -> HTTPException:
     raw = str(exc)
-    detail = "Request failed" if mentions_host_path(raw) else raw
+    detail = _HIDDEN_BLOCKER if mentions_host_path(raw) else raw
     status = 404 if exc.code in _NOT_FOUND_CODES else 409 if exc.code in _CONFLICT_CODES else 400
     return coded_http_error(status, detail, code=exc.code)
 
@@ -296,17 +175,6 @@ def _scrub_relpath(raw: str, workspace: Path) -> str:
     return posix.as_posix()
 
 
-def _scrub_entries(
-    entries: list[IncrementalChunkEntryResponse], workspace: Path
-) -> list[IncrementalChunkEntryResponse]:
-    return [
-        entry.model_copy(
-            update={"artifact_relpath": _scrub_relpath(entry.artifact_relpath, workspace)}
-        )
-        for entry in entries
-    ]
-
-
 @router.get("/api/video/export/readiness", response_model=VideoExportReadinessResponse)
 def video_export_readiness_get(
     request: Request,
@@ -331,9 +199,9 @@ def video_export_readiness_get(
     return model.model_copy(
         update={
             "visible": True,
-            "blockers": shown(model.blockers, "Blocker withheld"),
-            "episode_blockers": shown(model.episode_blockers, "Blocker withheld"),
-            "warnings": shown(model.warnings, "Warning withheld"),
+            "blockers": shown(model.blockers, _HIDDEN_BLOCKER),
+            "episode_blockers": shown(model.episode_blockers, _HIDDEN_BLOCKER),
+            "warnings": shown(model.warnings, _HIDDEN_WARNING),
         }
     )
 
@@ -365,77 +233,6 @@ def video_export_handoff(
         audio_clip_count=result.audio_clip_count,
         marker_count=result.marker_count,
         duration_sec=result.duration_sec,
-    )
-
-
-@router.post("/api/video/export/plan", response_model=ProjectChunkExportPlanResponse)
-def video_export_plan(
-    body: VideoExportPlanRequest,
-    request: Request,
-    path: str | None = Query(None),
-) -> ProjectChunkExportPlanResponse:
-    ws = _require_video_workspace(request, path)
-    workspace = ws.path.parent
-    result = _call(
-        lambda: plan_project_video_export(
-            ws,
-            preset_id=body.preset_id,
-            cached_chunk_hashes=body.cached_chunk_hashes,
-            allow_hevc_hardware=body.allow_hevc_hardware,
-        )
-    )
-    model = ProjectChunkExportPlanResponse.model_validate(result)
-    safe_plan = model.render_plan.model_copy(
-        update={
-            "entries": _scrub_entries(model.render_plan.entries, workspace),
-            "cache_hits": _scrub_entries(model.render_plan.cache_hits, workspace),
-            "chunks_to_render": _scrub_entries(model.render_plan.chunks_to_render, workspace),
-        }
-    )
-    return model.model_copy(update={"render_plan": safe_plan})
-
-
-@router.post("/api/video/export/social-clip", response_model=SocialVideoClipPlanResponse)
-def video_export_social_clip(
-    body: SocialVideoClipPlanRequest,
-    request: Request,
-    path: str | None = Query(None),
-) -> SocialVideoClipPlanResponse:
-    ws = _require_video_workspace(request, path)
-    workspace = ws.path.parent
-    result = _call(
-        lambda: plan_project_social_clip(
-            ws,
-            clip_id=body.clip_id,
-            start_sec=float(body.start_sec),
-            end_sec=float(body.end_sec),
-            preset_id=body.preset_id,
-            write_sidecar=body.write_sidecar,
-        )
-    )
-    vrel = _scrub_relpath(result.video_relpath, workspace)
-    srel = _scrub_relpath(result.sidecar_relpath, workspace)
-    sidecar_payload = dict(result.plan.sidecar)
-    sidecar_payload["video_relpath"] = _scrub_relpath(
-        str(sidecar_payload.get("video_relpath", vrel)), workspace
-    )
-    sidecar = SocialClipSidecarResponse.model_validate(sidecar_payload)
-    plan = SocialClipExportPlanResponse(
-        clip_id=result.plan.clip_id,
-        video_relpath=_scrub_relpath(result.plan.video_relpath, workspace),
-        sidecar_relpath=_scrub_relpath(result.plan.sidecar_relpath, workspace),
-        sidecar=sidecar,
-    )
-    return SocialVideoClipPlanResponse(
-        clip_id=result.clip_id,
-        preset_id=result.preset_id,
-        start_sec=result.start_sec,
-        end_sec=result.end_sec,
-        duration_sec=result.duration_sec,
-        video_relpath=vrel,
-        sidecar_relpath=srel,
-        sidecar_written=result.sidecar_written,
-        plan=plan,
     )
 
 

@@ -18,12 +18,15 @@ import {
   type VideoCamerasSnapshot,
   type VideoManifestResponse,
 } from "../api";
+import { registerDawCommands } from "../commands/register";
 import { type ModelsApi, ModelsContext } from "../models/useModels";
+import { ProgramBar } from "../stage/edit/ProgramBar";
 import { useDawStore } from "../state/dawStore";
+import { emptyProgramSession } from "../state/programSessionSlice";
 import { expectNoA11yViolations } from "../test/a11y";
 import { expectTip } from "../test/expectTip";
 import { minimalProject, sampleTrack } from "../test/fixtures";
-import { programCamera } from "../test/programFixtures";
+import { programCamera, programView } from "../test/programFixtures";
 import { modelStatus, modelsApi, registryRows } from "../test/renderWithModels";
 import {
   videoCamera,
@@ -90,6 +93,7 @@ function clearHostProject() {
     guestMode: null,
     playheadSec: 0,
     isPlaying: false,
+    programSession: null,
   });
 }
 
@@ -162,13 +166,15 @@ describe("VideoMonitor", () => {
       within(layouts).getByRole("button", { name: "6-up" }),
     );
     const viewport = screen.getByRole("region", {
-      name: "Compositor viewport",
+      name: "Picture",
     });
     expect(viewport).toHaveAttribute("data-layout", "grid_6up");
     for (const { label } of cameras) {
       expect(within(viewport).getByText(label)).toBeInTheDocument();
     }
-    expect(await within(viewport).findAllByText("360p proxy")).toHaveLength(6);
+    expect(
+      await within(viewport).findAllByText("Preview quality"),
+    ).toHaveLength(6);
   });
 
   it("renders compositor viewport, aspect/layout selectors, tier pills, lip sync, and passes axe", async () => {
@@ -201,10 +207,12 @@ describe("VideoMonitor", () => {
       name: "Video monitor",
     });
     const viewport = within(monitor).getByRole("region", {
-      name: "Compositor viewport",
+      name: "Picture",
     });
     expect(within(viewport).getByText("Host")).toBeInTheDocument();
-    expect(await within(viewport).findByText("540p proxy")).toBeInTheDocument();
+    expect(
+      await within(viewport).findByText("Preview quality"),
+    ).toBeInTheDocument();
 
     const angleGroup = within(monitor).getByRole("group", {
       name: "Camera angle",
@@ -252,12 +260,83 @@ describe("VideoMonitor", () => {
         { signal: expect.any(AbortSignal) },
       ),
     );
-    expect(
-      within(viewport).getByText("stills/fp-cam-a/4500.jpg (4500 ms)"),
-    ).toBeInTheDocument();
-    expect(within(viewport).getByText("Still frame")).toBeInTheDocument();
+    // Names and what is on screen, and nothing of how it is made.
+    await waitFor(() =>
+      expect(viewport.textContent).toBe("HostFull qualityGuestFull quality"),
+    );
 
     await expectNoA11yViolations(container);
+  });
+
+  it("plays the show from the monitor while the Program row, which leads with Play, is hidden", async () => {
+    useDawStore
+      .getState()
+      .hydrate(PROJECT_PATH, minimalProject({ tracks: [sampleTrack()] }));
+    useDawStore.setState({ guestMode: null });
+    registerDawCommands();
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [videoCamera({ camera_id: "cam-a", label: "Host" })],
+    });
+    vi.mocked(fetchVideoManifest).mockResolvedValue(videoManifest());
+    useDawStore.setState({ programSession: emptyProgramSession(PROJECT_PATH) });
+    render(
+      <ModelsContext.Provider value={models(true)}>
+        <ProgramBar withPlay />
+        <VideoMonitor />
+      </ModelsContext.Provider>,
+    );
+    const plays = () => screen.queryAllByRole("button", { name: "Play" });
+    await screen.findByRole("region", { name: "Video monitor" });
+    expect(plays()).toHaveLength(1);
+    await userEvent.click(plays()[0]!);
+    expect(useDawStore.getState().isPlaying).toBe(true);
+    expect(plays()).toEqual([]);
+    await userEvent.click(screen.getByRole("button", { name: "Pause" }));
+    expect(useDawStore.getState().isPlaying).toBe(false);
+
+    act(() => {
+      const project = useDawStore.getState().project!;
+      const video = programView({
+        cameras: [programCamera("cam-a"), programCamera("cam-b")],
+      });
+      useDawStore.setState({ project: { ...project, video } });
+    });
+    const row = screen.getByRole("region", { name: /in Video studio$/ });
+    expect(plays()).toEqual([
+      within(row).getByRole("button", { name: "Play" }),
+    ]);
+  });
+
+  it("says what a captured frame is for, once per press", async () => {
+    setHostProject();
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [videoCamera({ camera_id: "cam-a", label: "" })],
+    });
+    vi.mocked(fetchVideoManifest).mockResolvedValue(videoManifest());
+    vi.mocked(fetchVideoStill).mockResolvedValue(videoStill());
+    const said: string[] = [];
+    const stop = useDawStore.subscribe((s, before) => {
+      if (s.feedbackToast?.id !== before.feedbackToast?.id && s.feedbackToast) {
+        said.push(s.feedbackToast.message);
+      }
+    });
+    renderMonitor(true);
+    // A camera without a name is never called by its id.
+    expect(await screen.findByText("Camera 1")).toBeInTheDocument();
+    const capture = await screen.findByRole("button", {
+      name: "Capture frame",
+    });
+    await userEvent.click(capture);
+    await waitFor(() =>
+      expect(said).toEqual(["Saved this frame for review links."]),
+    );
+    vi.mocked(fetchVideoStill).mockRejectedValue(new Error("No frame here."));
+    await userEvent.click(capture);
+    expect(await screen.findByText("No frame here.")).toBeInTheDocument();
+    expect(said).toHaveLength(1);
+    stop();
   });
 
   it("shows an accessible inline error when loading project cameras fails", async () => {
@@ -291,7 +370,6 @@ describe("VideoMonitor", () => {
               index: 0,
               start_sec: 0,
               end_sec: 60,
-              sha256: "hc540",
               byte_size: 512_000,
               asset_key: "proxies/fp-cam-a/proxy_540p/0000.mp4",
             },
@@ -302,7 +380,7 @@ describe("VideoMonitor", () => {
 
     const { container } = renderMonitor(true);
     const viewport = await screen.findByRole("region", {
-      name: "Compositor viewport",
+      name: "Picture",
     });
     await waitFor(() => expect(viewport.querySelector("video")).not.toBeNull());
     const video = viewport.querySelector("video");
@@ -410,7 +488,7 @@ describe("VideoMonitor", () => {
     );
 
     const viewport = await screen.findByRole("region", {
-      name: "Compositor viewport",
+      name: "Picture",
     });
     await waitFor(() => {
       expect(viewport).toHaveTextContent("Jordan");
@@ -466,7 +544,6 @@ describe("VideoMonitor", () => {
         stills: [
           {
             pts_ms: 4000,
-            sha256: `still-${fp}`,
             byte_size: 12_000,
             asset_key: `stills/${fp}/4000.jpg`,
           },
@@ -480,7 +557,7 @@ describe("VideoMonitor", () => {
       name: "Video monitor",
     });
     const viewport = within(monitor).getByRole("region", {
-      name: "Compositor viewport",
+      name: "Picture",
     });
     await user.click(
       within(
@@ -621,7 +698,6 @@ describe("VideoMonitor", () => {
       stills: [
         {
           pts_ms: 4000,
-          sha256: "still-fp-cam-a",
           byte_size: 12_000,
           asset_key: "stills/fp-cam-a/4000.jpg",
         },

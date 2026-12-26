@@ -159,14 +159,12 @@ def test_preflight_plans_files_without_stream_metadata_and_tolerates_unknown_fre
         items, Path("dest"), volume_probe=lambda _s, _d: unknown_free
     )
 
-    assert plan.accepted_count == 1
-    assert plan.refused_count == 0
+    assert [row.accepted for row in plan.items] == [True]
     assert plan.items[0].codec_decision is None
     assert plan.items[0].storage_mode == "copy"
     assert plan.items[0].copy_bytes == 2_000_000
     assert plan.destination_free_bytes is None
     assert plan.has_sufficient_space is None
-    assert plan.warnings == ()
 
 
 def test_preflight_with_only_refused_files_falls_back_to_destination_free_space(
@@ -179,12 +177,10 @@ def test_preflight_with_only_refused_files_falls_back_to_destination_free_space(
 
     plan = plan_video_ingest_preflight([refused], tmp_path / "dest")
 
-    assert plan.accepted_count == 0
-    assert plan.refused_count == 1
+    assert [row.accepted for row in plan.items] == [False]
     assert plan.items[0].storage_mode is None
     assert plan.destination_free_bytes == 777_000
     assert plan.has_sufficient_space is True
-    assert plan.warnings == ("1 file(s) refused by video codec policy.",)
 
 
 def test_preflight_keeps_free_space_unknown_when_a_caller_probe_never_reports_it() -> None:

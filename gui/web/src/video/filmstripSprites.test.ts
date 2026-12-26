@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { videoManifest } from "../test/videoMonitorFixtures";
 import {
   buildCameraFilmstrip,
-  filmstripTileAtSec,
   resolveSpriteSheet,
   sanitizeSpriteAssetPath,
   scrubSecFromRatio,
@@ -46,13 +45,11 @@ describe("filmstripSprites", () => {
       sprites: [
         {
           sheet_index: 0,
-          sha256: "spr0",
           byte_size: 1000,
           asset_key: "/api/video/sprites/fp-cam-a/0000.jpg",
         },
         {
           sheet_index: 2,
-          sha256: "spr2",
           byte_size: 1000,
           asset_key: "javascript:alert(1)",
         },
@@ -137,7 +134,6 @@ describe("filmstripSprites", () => {
     const safeResolved = resolveSpriteSheet(
       {
         sheet_index: 0,
-        sha256: "abc",
         byte_size: 123,
         asset_key: "sprites/fp-cam-a/0000.jpg",
       },
@@ -150,7 +146,6 @@ describe("filmstripSprites", () => {
     const rejectedResolved = resolveSpriteSheet(
       {
         sheet_index: 0,
-        sha256: "abc",
         byte_size: 123,
         asset_key: "sprites/fp-cam-a/0000.jpg",
       },
@@ -162,14 +157,5 @@ describe("filmstripSprites", () => {
     expect(scrubSecFromRatio(0.5, 120)).toBe(60);
     expect(scrubSecFromRatio(1.5, 120)).toBe(120);
     expect(scrubSecFromRatio(0.5, 0)).toBe(0);
-
-    const track = buildCameraFilmstrip({
-      manifest: videoManifest({ duration_sec: 60 }),
-    });
-    const nearest = filmstripTileAtSec(track, 30);
-    expect(nearest).not.toBeNull();
-    expect(Math.abs((nearest?.sourceSec ?? 0) - 30)).toBeLessThanOrEqual(
-      track.tileStrideSec,
-    );
   });
 });

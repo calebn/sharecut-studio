@@ -197,7 +197,8 @@ for _mod, _syms in (
     (
         "video_ingest",
         "CAMERA_FILE_TYPES ImportVideoCameraResult "
-        "VideoImportOptions import_video_camera relink_camera_media",
+        "VideoImportOptions check_camera_import check_relink import_video_camera "
+        "relink_camera_media",
     ),
     (
         "camera_batch_import",
@@ -215,7 +216,7 @@ for _mod, _syms in (
         "sync_camera_to_track",
     ),
     ("camera_remove", "remove_camera"),
-    ("camera_use_changed", "use_changed_file"),
+    ("camera_use_changed", "check_changed_file use_changed_file"),
     ("camera_sound_sync", "CameraSoundSyncResult sync_cameras_from_sound"),
     ("_video_import_plan", "CameraImportPlan plan_camera_import"),
     ("_video_piece_cache", "clear_pieces piece_storage"),
@@ -229,17 +230,16 @@ for _mod, _syms in (
     ),
     (
         "video_overlays",
-        "OverlayEditOutcome OverlayPlanOptions OverlayEntryView OverlayListResult "
-        "OverlayLayoutItemView OverlayLayoutPlanResult apply_add_overlay apply_move_overlay "
-        "apply_remove_overlay apply_update_overlay list_project_overlays overlay_label "
-        "plan_project_overlay_layout",
+        "OverlayEditOutcome OverlayEntryView OverlayListResult apply_add_overlay "
+        "apply_move_overlay apply_remove_overlay apply_update_overlay list_project_overlays "
+        "overlay_label",
     ),
     (
         "video_clip_previews",
-        "preview_file_seconds project_clip_files project_clip_quick_fps "
+        "preview_places project_clip_files project_clip_quick_fps "
         "project_preview_quick_fps project_preview_sources resolve_preview_source",
     ),
-    ("camera_timeline", "camera_file_seconds camera_timelines picture_rows"),
+    ("camera_timeline", "camera_places camera_timelines picture_rows"),
     (
         "video_prepare",
         "PrepareState VideoPrepareQueue video_prepare_queue",
@@ -252,6 +252,7 @@ for _mod, _syms in (
     ),
     ("review_picture_plan", "PicturePlan plan_review_picture"),
     ("shown_frame", "draw_shown_frame"),
+    ("video_caption_file", "CaptionFileResult export_caption_file"),
     ("video_caption_pictures", "ProgramCaptionCue draw_caption_picture program_caption_timing"),
     ("video_overlay_pictures", "draw_overlay_picture"),
     (
@@ -262,9 +263,8 @@ for _mod, _syms in (
     (
         "video_reframe",
         "AutoFraming AutoReframeResult FaceDetection FaceLandmarks Point2D ReframeConfig "
-        "RenderedCaptionsResult SampledFrameDetections apply_camera_framing apply_captions "
-        "apply_colors apply_font apply_outputs auto_reframe_camera find_auto_framing "
-        "render_project_captions",
+        "SampledFrameDetections apply_camera_framing apply_captions "
+        "apply_colors apply_font apply_outputs auto_reframe_camera find_auto_framing",
     ),
     (
         "video_render",

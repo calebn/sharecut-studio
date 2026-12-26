@@ -46,7 +46,7 @@ from podcast_mcp.project.invariants import project_invariant_violations
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document_sync import submit_system_mutation
-from podcast_mcp.services.media import _camera_files
+from podcast_mcp.services.media import _camera_files, plan_camera_import, remove_camera
 from podcast_mcp.services.media import video_ingest as vi
 from podcast_mcp.services.media._camera_files import FileToRead, ready_files
 from podcast_mcp.services.media.camera_sync import (
@@ -64,6 +64,7 @@ from podcast_mcp.services.media.video_program import set_program_mode
 from podcast_mcp.services.media.video_proxies import VideoProxyService
 from podcast_mcp.util import host_platform
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.fingerprint import file_stamp
 from podcast_mcp.util.workspace_admission import (
     WorkspaceBusyError,
     capture_workspace,
@@ -505,7 +506,7 @@ def test_files_never_land_in_a_camera_that_took_the_id_of_theirs(
         return copy(*args)
 
     monkeypatch.setattr(_camera_files, "_copy", replaced)
-    with pytest.raises(CodedValueError, match="was replaced while its files were read"):
+    with pytest.raises(CodedValueError, match="was removed or replaced while its files were read"):
         _import(
             ws,
             [_fake_file(tmp_path, "c.mp4", b"3")],
@@ -666,16 +667,23 @@ def test_the_project_is_not_moved_while_a_camera_file_is_copied(
 
 def test_progress_covers_every_file_and_can_stop_a_copy(tmp_path: Path) -> None:
     ws = _workspace(tmp_path)
-    files = [_fake_file(tmp_path / "card", f"{n}.mp4", str(n).encode() * 50) for n in range(2)]
-    told: list[float] = []
-    _import(ws, files, storage_mode="copy", options=_opts(on_progress=told.append))
-    assert told == sorted(told)
-    assert (told[0], told[-1]) == (0.0, 1.0) and 0.5 in told
+    files = [_fake_file(tmp_path / "card", f"{n}.mp4", str(n).encode() * 50_000) for n in range(2)]
+    told: list[tuple[float, str]] = []
+    _import(
+        ws, files, storage_mode="copy", options=_opts(on_progress=lambda *now: told.append(now))
+    )
+    assert told == [
+        (0.0, "Copying 0.mp4, 0 of 50 KB"),
+        (0.5, "Copying 0.mp4, 50 of 50 KB"),
+        (0.5, "Copying 1.mp4, 0 of 50 KB"),
+        (1.0, "Copying 1.mp4, 50 of 50 KB"),
+        (1.0, "Saving the show"),
+    ]
 
     class Stop(Exception):
         pass
 
-    def stop(share: float) -> None:
+    def stop(share: float, _text: str) -> None:
         if share >= 1.0:
             raise Stop
 
@@ -888,6 +896,47 @@ def test_the_space_check_counts_the_chosen_storage_mode(tmp_path: Path) -> None:
     assert kept.media[0].storage_mode == "reference"
 
 
+@pytest.mark.parametrize("mode", ["copy", "clone"])
+def test_a_removed_camera_comes_back_on_a_disk_without_room_for_a_second_copy(
+    tmp_path: Path, mode: str
+) -> None:
+    ws = _workspace(tmp_path)
+    path = _fake_file(tmp_path / "card", "a.mp4")
+    first = _import(ws, [path], storage_mode="copy")
+    remove_camera(ws, camera_id=first.camera_id)
+    room = estimate_preview_disk_bytes(duration_sec=2.0, size_bytes=path.stat().st_size)
+    volume = VolumeCapabilities(
+        supports_clone=False, is_local_fixed=True, is_same_volume=False, free_bytes=room
+    )
+    options = _opts(volume_probe=lambda *_: volume)
+    plan = plan_camera_import(ws, source_paths=[path], storage_mode=mode, options=options)
+    assert (plan.copy_bytes, plan.enough_space, plan.ready) == (0, True, True)
+    again = _import(ws, [path], storage_mode=mode, options=options)
+    assert again.media[0].path == first.media[0].path
+
+    other = _fake_file(tmp_path / "card", "b.mp4", b"other-bytes")
+    plan = plan_camera_import(ws, source_paths=[other], storage_mode=mode, options=options)
+    assert (plan.copy_bytes, plan.enough_space) == (other.stat().st_size, False)
+
+
+def test_a_disk_that_is_nearly_big_enough_is_not_said_to_be(tmp_path: Path) -> None:
+    path = _fake_file(tmp_path / "card", "a.mp4")
+    need = estimate_preview_disk_bytes(duration_sec=2.0, size_bytes=path.stat().st_size)
+    volume = VolumeCapabilities(
+        supports_clone=False, is_local_fixed=True, is_same_volume=False, free_bytes=need - 10_000
+    )
+    with pytest.raises(CodedValueError) as refusal:
+        _import(
+            _workspace(tmp_path),
+            [path],
+            storage_mode="reference",
+            options=_opts(volume_probe=lambda *_: volume),
+        )
+    assert str(refusal.value) == (
+        "There isn't enough disk space. It needs 5.55 MB, and 5.54 MB is free."
+    )
+
+
 # ---------------------------------------------------------------- relink guards
 
 
@@ -1014,12 +1063,11 @@ def test_a_match_must_be_a_plain_file_inside_the_roots_with_the_same_fingerprint
     changed = _fake_file(root, "changed.mp4", b"W" * 4096)
     mid_swapped = _fake_file(root, "mid.mp4", original.read_bytes())
     bad_mid = _fake_file(root, "bad_mid.mp4", b"V" * 100 + b"X" + b"V" * (4096 - 101))
-    stored_with_sha = stored.model_copy(update={"sha256": "0" * 64})
-    assert vi._verified_match(original, [root], stored) == original.resolve()
-    assert vi._verified_match(mid_swapped, [root], stored) == mid_swapped.resolve()
+    assert vi._verified_match(original, [root], stored, None) == original.resolve()
+    assert vi._verified_match(mid_swapped, [root], stored, None) == mid_swapped.resolve()
     for bad in (link, sub_link / "real.mp4", creds, spoof, other, changed, root / "absent.mp4"):
         with pytest.raises(CodedValueError):
-            vi._verified_match(bad, [root, creds.parent], stored)
+            vi._verified_match(bad, [root, creds.parent], stored, None)
     bad_roots_val: Any = [123]
     bad_cam_id: Any = 123
     for bad_kw in (
@@ -1029,13 +1077,16 @@ def test_a_match_must_be_a_plain_file_inside_the_roots_with_the_same_fingerprint
     ):
         with pytest.raises(CodedValueError):
             relink_camera_media(ws, **bad_kw)
-    with pytest.raises(CodedValueError) as sha_exc:
-        vi._verified_match(bad_mid, [root], stored_with_sha)
-    assert _code(sha_exc) == "relink_missing"
-    # Verify sha256 guard directly when quick_fp matches but content differs
-    with pytest.raises(CodedValueError) as sha_only_exc:
-        vi._verified_match(original, [root], stored_with_sha)
-    assert _code(sha_only_exc) == "relink_missing"
+    with pytest.raises(CodedValueError) as sample_exc:
+        vi._verified_match(bad_mid, [root], stored, None)
+    assert _code(sample_exc) == "relink_missing"
+    # Written to while it was read, where no sample shows it.
+    read_at = file_stamp(original)
+    assert vi._verified_match(original, [root], stored, read_at) == original.resolve()
+    os.utime(original, ns=(0, read_at.mtime_ns + 1_000_000_000))
+    with pytest.raises(CodedValueError) as written_exc:
+        vi._verified_match(original, [root], stored, read_at)
+    assert _code(written_exc) == "relink_missing"
 
 
 # ---------------------------------------------------------------- the sync waterfall

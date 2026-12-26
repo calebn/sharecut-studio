@@ -18,6 +18,7 @@ from podcast_mcp.engines.video_identity import (
     relink_by_quick_fp,
     stream_sha256,
 )
+from podcast_mcp.services.jobs.job import short_fail_message
 from podcast_mcp.util.coded_error import CodedValueError
 
 
@@ -198,8 +199,8 @@ def test_relink_sha_failures_are_cached_and_mismatch_is_missing(
     assert [m.status for m in matches] == ["missing", "missing"]
     assert all(m.verified_by == "none" for m in matches)
     assert matches[0].reason == (
-        "The file could be root/a.mp4, root/b.mp4, which can't be read. "
-        "Check the drive or the file's permissions, then try again."
+        "Check the drive or the file permissions, then try again. "
+        "The right file could be root/a.mp4, root/b.mp4, which can't be read."
     )
     assert sorted(sha_calls) == sorted((root / n).resolve() for n in ("a.mp4", "b.mp4"))
 
@@ -235,7 +236,7 @@ def test_relink_names_files_in_folders_of_one_name_apart(
     )
     (match,) = relink_by_quick_fp([_target_for(folder / "cam.mp4")], [tmp_path])
     assert match.status == "ambiguous"
-    assert "files: monday/DCIM/cam.mp4, tuesday/DCIM/cam.mp4. " in match.reason
+    assert match.reason.endswith("files: monday/DCIM/cam.mp4, tuesday/DCIM/cam.mp4.")
 
 
 def test_relink_unique_hit_with_wrong_sha256_is_missing(tmp_path: Path) -> None:
@@ -255,3 +256,56 @@ def test_relink_unique_hit_with_wrong_sha256_is_missing(tmp_path: Path) -> None:
     assert verified[0].status == "missing"
     assert verified[0].matched_path is None
     assert verified[0].verified_by == "none"
+
+
+def test_many_copies_are_named_by_the_first_two(tmp_path: Path) -> None:
+    paths = [tmp_path / name / "ann.mov" for name in "abcde"]
+    assert video_identity._named_apart(paths[:3], 80) == "a/ann.mov, b/ann.mov, c/ann.mov"
+    assert video_identity._named_apart(paths, 80) == "a/ann.mov, b/ann.mov, 3 more"
+
+
+def test_long_folders_and_names_are_shortened_only_as_far_as_they_must() -> None:
+    card = Path("PRIVATE") / "M4ROOT" / "CLIP" / "C0001.MP4"
+    days = [Path(f"/cards/{day}") / card for day in ("monday", "tuesday")]
+    assert (
+        video_identity._named_apart(days, 60) == "monday/\u2026/C0001.MP4, tuesday/\u2026/C0001.MP4"
+    )
+    # The folder that tells them apart stays, also where that is not the first one.
+    deep = [Path("/x") / two / card for two in ("a/one", "a/two", "b/one")]
+    said = video_identity._named_apart(deep, 70).split(", ")
+    assert said == [f"{two}/\u2026/C0001.MP4" for two in ("a/one", "a/two", "b/one")]
+    # A long name loses its middle, since its end can be what differs.
+    long = [Path("/x") / f"Interview with Ann Lee, camera {n}" / "C0001.MP4" for n in (1, 2)]
+    first, second = video_identity._named_apart(long, 60).split(", ")
+    assert first.startswith("Interview") and first.endswith("camera 1/C0001.MP4")
+    assert second.endswith("camera 2/C0001.MP4")
+
+
+@pytest.mark.parametrize("copies", [1, 2, 3, 9])
+@pytest.mark.parametrize("unreadable", [True, False])
+def test_a_refusal_is_never_cut_however_long_the_names_are(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, copies: int, unreadable: bool
+) -> None:
+    clip = "Interview with Ann Lee about her garden, camera left " * 3 + ".mp4"
+    for n in range(copies):
+        folder = tmp_path / f"{n} card from the second day of the shoot" / "PRIVATE" / "CLIP"
+        folder.mkdir(parents=True)
+        (folder / clip).write_bytes(b"identical-bytes")
+
+    def read(path: Path, **_: Any) -> Any:
+        if unreadable:
+            raise OSError("unreadable")
+        return SimpleNamespace(sha256=str(path))
+
+    monkeypatch.setattr(video_identity, "stream_sha256", read)
+    sha = "0" * 64 if unreadable or copies == 1 else None
+    target = _target_for(folder / clip, sha256=sha, original_name=clip)
+    (match,) = relink_by_quick_fp([target], [tmp_path])
+    assert match.status == ("ambiguous" if sha is None else "missing")
+    assert short_fail_message(match.reason) == match.reason
+    if sha is None:
+        assert match.reason.startswith("Search a folder that holds only the right file. ")
+    elif unreadable:
+        assert match.reason.startswith("Check the drive or the file permissions, then try again. ")
+    else:
+        assert match.reason.endswith("not a new export of it.")

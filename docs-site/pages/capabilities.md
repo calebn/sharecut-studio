@@ -264,6 +264,7 @@ Host/agent capabilities without a ShareCut Studio `command` id (pipeline, transc
 | Frame camera | project | `video_picture_tool` | `podcast video framing camera` | — | — |
 | Auto-frame | project | `video_picture_tool` | `podcast video framing auto` | — | — |
 | Caption settings | project | `video_picture_tool` | `podcast video captions` | — | — |
+| Make caption file | project | — | `podcast video captions --file` | — | — |
 | Title and caption colors | project | `video_picture_tool` | `podcast video colors` | — | — |
 | Title and caption font | project | `video_picture_tool` | `podcast video font` | — | — |
 | Export frame rates | project | `video_picture_tool` | `podcast video outputs` | — | — |

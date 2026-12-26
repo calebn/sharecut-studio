@@ -1,4 +1,4 @@
-"""Host HTTP route tests for video export readiness, hand-off, plan, and social clip routes."""
+"""Host HTTP route tests for video export readiness, hand-off and render routes."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import threading
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
+from unittest.mock import Mock
 
 import pytest
 from fastapi import FastAPI
@@ -80,18 +81,7 @@ NONE_PROBE = VideoEncoderProbe(
 _ALL_ROUTE_SPECS: tuple[tuple[str, str, dict[str, Any] | None], ...] = (
     ("GET", "/api/video/export/readiness", None),
     ("POST", "/api/video/export/handoff", {"fmt": "otio"}),
-    ("POST", "/api/video/export/plan", {"preset_id": "youtube_1080p"}),
     ("POST", "/api/video/export/render", {"preset_id": "youtube_1080p"}),
-    (
-        "POST",
-        "/api/video/export/social-clip",
-        {
-            "clip_id": "hook_1",
-            "start_sec": 5.0,
-            "end_sec": 20.0,
-            "preset_id": "social_vertical",
-        },
-    ),
     (
         "POST",
         "/api/video/export/social-clip/render",
@@ -377,8 +367,8 @@ def test_readiness_endpoint_ready_warning_blocked_and_path_query(
     )
     scrubbed = client.get("/api/video/export/readiness")
     assert scrubbed.status_code == 200
-    assert scrubbed.json()["blockers"] == ["Blocker withheld"]
-    assert scrubbed.json()["warnings"] == ["Warning withheld"]
+    assert scrubbed.json()["blockers"] == [ve_routes._HIDDEN_BLOCKER]
+    assert scrubbed.json()["warnings"] == [ve_routes._HIDDEN_WARNING]
     assert str(tmp_path) not in scrubbed.text
 
 
@@ -428,6 +418,18 @@ def test_handoff_export_otio_fcpxml_and_error_mapping(
     assert escape.status_code == 400
     assert escape.headers["X-Sharecut-Error-Code"] == "invalid_path"
 
+    # A conflict stays one, and a refusal that names a folder of this computer is reworded.
+    with monkeypatch.context() as patched:
+        refusal = CodedValueError(f"Not ready: {tmp_path}/cam1.mp4", code="video_not_ready")
+        patched.setattr(ve_routes, "export_video_handoff", Mock(side_effect=refusal))
+        not_ready = client.post("/api/video/export/handoff", json={"fmt": "otio"})
+    assert not_ready.status_code == 409
+    assert not_ready.headers["X-Sharecut-Error-Code"] == "video_not_ready"
+    assert not_ready.json()["detail"] == (
+        "A file of this show can't be used. "
+        "Look in Cameras for one that is missing or can't be read."
+    )
+
     # Missing master audio maps to 404 missing_media when explicitly targeted.
     missing_master = client.post(
         "/api/video/export/handoff",
@@ -443,152 +445,6 @@ def test_handoff_export_otio_fcpxml_and_error_mapping(
     missing_cam = missing_client.post("/api/video/export/handoff", json={"fmt": "otio"})
     assert missing_cam.status_code == 404
     assert missing_cam.headers["X-Sharecut-Error-Code"] == "missing_media"
-
-
-def test_export_plan_endpoint_chunks_ladder_cache_hits_and_conflicts(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("PODCAST_VIDEO", "1")
-    monkeypatch.setattr(ve_svc, "probe_video_encoder_tier", lambda: HW_PROBE)
-    proj_path = _save_project_fixture(tmp_path / "ep_plan", with_video=True)
-    client = _make_client(served_project=proj_path)
-
-    resp = client.post(
-        "/api/video/export/plan",
-        json={"preset_id": "youtube_1080p", "allow_hevc_hardware": True},
-    )
-    assert resp.status_code == 200
-    data = resp.json()
-    assert data["preset_id"] == "youtube_1080p"
-    assert data["width"] == 1920
-    assert data["height"] == 1080
-    assert data["fps"] == {"num": 30, "den": 1, "fps": 30.0}
-    assert data["total_chunks"] == 3
-    assert data["cached_chunks"] == 0
-    assert data["chunks_to_render"] == 3
-    assert [c["codec"] for c in data["encoder_ladder"]] == ["hevc", "h264", "h264"]
-    assert data["active_encoder"]["codec"] == "hevc"
-
-    first_hash = data["render_plan"]["entries"][0]["chunk_hash"]
-
-    # Cache hit via list[str]
-    list_hit = client.post(
-        "/api/video/export/plan",
-        json={
-            "preset_id": "youtube_1080p",
-            "allow_hevc_hardware": True,
-            "cached_chunk_hashes": [first_hash],
-        },
-    )
-    assert list_hit.status_code == 200
-    assert list_hit.json()["cached_chunks"] == 1
-    assert list_hit.json()["chunks_to_render"] == 2
-    assert list_hit.json()["render_plan"]["cache_hits"][0]["artifact_relpath"] == (
-        f"cache/video_chunks/{first_hash}.mp4"
-    )
-
-    # Cache hit via dict[str, str]
-    dict_hit = client.post(
-        "/api/video/export/plan",
-        json={
-            "preset_id": "youtube_1080p",
-            "allow_hevc_hardware": True,
-            "cached_chunk_hashes": {first_hash: "cache/video_chunks/custom_hit.mp4"},
-        },
-    )
-    assert dict_hit.status_code == 200
-    assert dict_hit.json()["cached_chunks"] == 1
-    assert (
-        dict_hit.json()["render_plan"]["cache_hits"][0]["artifact_relpath"]
-        == "cache/video_chunks/custom_hit.mp4"
-    )
-
-    # Hostile cache paths fail closed cleanly.
-    bad_cache = client.post(
-        "/api/video/export/plan",
-        json={"cached_chunk_hashes": {first_hash: "/etc/passwd"}},
-    )
-    assert bad_cache.status_code == 400
-    assert bad_cache.headers["X-Sharecut-Error-Code"] == "invalid_arguments"
-
-    # Conflict code (`video_not_ready`) -> 409 and host-path leak scrubbed.
-    monkeypatch.setattr(
-        ve_routes,
-        "plan_project_video_export",
-        lambda *_args, **_kwargs: (_ for _ in ()).throw(
-            CodedValueError(f"Not ready: {tmp_path}/cam1.mp4", code="video_not_ready")
-        ),
-    )
-    not_ready = client.post("/api/video/export/plan", json={"preset_id": "youtube_1080p"})
-    assert not_ready.status_code == 409
-    assert not_ready.headers["X-Sharecut-Error-Code"] == "video_not_ready"
-    assert not_ready.json()["detail"] == "Request failed"
-
-
-def test_social_clip_endpoint_plan_sidecar_and_path_scrubbing(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("PODCAST_VIDEO", "1")
-    monkeypatch.setattr(ve_svc, "probe_video_encoder_tier", lambda: HW_PROBE)
-    workspace = tmp_path / "ep_social"
-    proj_path = _save_project_fixture(workspace, with_video=True, captions_enabled=True)
-    client = _make_client(served_project=proj_path)
-
-    dry = client.post(
-        "/api/video/export/social-clip",
-        json={
-            "clip_id": "hook_1",
-            "start_sec": 5.0,
-            "end_sec": 25.0,
-            "preset_id": "social_vertical",
-            "write_sidecar": False,
-        },
-    )
-    assert dry.status_code == 200
-    dry_data = dry.json()
-    assert dry_data["clip_id"] == "hook_1"
-    assert dry_data["video_relpath"] == "export/clips/hook_1.mp4"
-    assert dry_data["sidecar_relpath"] == "export/clips/hook_1.json"
-    assert dry_data["sidecar_written"] is False
-    assert "sidecar_path" not in dry_data
-    assert str(workspace) not in dry.text
-    assert dry_data["plan"]["sidecar"]["captions_format"] == "burned_in"
-    assert not (workspace / "export" / "clips" / "hook_1.json").exists()
-
-    written = client.post(
-        "/api/video/export/social-clip",
-        json={
-            "clip_id": "hook_2",
-            "start_sec": 0.0,
-            "end_sec": 30.0,
-            "preset_id": "social_square",
-            "write_sidecar": True,
-        },
-    )
-    assert written.status_code == 200
-    written_data = written.json()
-    assert written_data["sidecar_written"] is True
-    assert written_data["sidecar_relpath"] == "export/clips/hook_2.json"
-    assert "sidecar_path" not in written_data
-    assert str(workspace) not in written.text
-    sidecar_file = workspace / "export" / "clips" / "hook_2.json"
-    assert sidecar_file.is_file()
-    assert json.loads(sidecar_file.read_text(encoding="utf-8")) == written_data["plan"]["sidecar"]
-
-    # Invalid clip_id or out-of-range times -> 400 invalid_arguments.
-    bad_id = client.post(
-        "/api/video/export/social-clip",
-        json={"clip_id": "../evil", "start_sec": 0.0, "end_sec": 10.0},
-    )
-    assert bad_id.status_code == 400
-    assert bad_id.headers["X-Sharecut-Error-Code"] == "invalid_arguments"
-
-    oob = client.post(
-        "/api/video/export/social-clip",
-        json={"clip_id": "hook_oob", "start_sec": 0.0, "end_sec": 500.0},
-    )
-    assert oob.status_code == 400
-    assert oob.headers["X-Sharecut-Error-Code"] == "invalid_arguments"
 
 
 def test_scrub_relpath_strips_host_prefixes_and_traversal(tmp_path: Path) -> None:
@@ -618,46 +474,6 @@ def test_scrub_relpath_strips_host_prefixes_and_traversal(tmp_path: Path) -> Non
             "POST",
             "/api/video/export/handoff",
             json.dumps({"fmt": "otio", "unexpected": 1}),
-        ),
-        (
-            "POST",
-            "/api/video/export/plan",
-            json.dumps({"preset_id": "8k_ultra"}),
-        ),
-        (
-            "POST",
-            "/api/video/export/plan",
-            json.dumps({"allow_hevc_hardware": "yes"}),
-        ),
-        (
-            "POST",
-            "/api/video/export/plan",
-            json.dumps({"cached_chunk_hashes": [True]}),
-        ),
-        (
-            "POST",
-            "/api/video/export/social-clip",
-            json.dumps({"clip_id": "", "start_sec": 0.0, "end_sec": 5.0}),
-        ),
-        (
-            "POST",
-            "/api/video/export/social-clip",
-            json.dumps({"clip_id": "c1", "start_sec": True, "end_sec": 5.0}),
-        ),
-        (
-            "POST",
-            "/api/video/export/social-clip",
-            '{"clip_id":"c1","start_sec":0.0,"end_sec":NaN}',
-        ),
-        (
-            "POST",
-            "/api/video/export/social-clip",
-            json.dumps({"clip_id": "c1", "start_sec": 0.0, "end_sec": 5.0, "write_sidecar": 1}),
-        ),
-        (
-            "POST",
-            "/api/video/export/social-clip",
-            json.dumps({"clip_id": "c1", "start_sec": 0.0, "end_sec": 5.0, "extra": "no"}),
         ),
         (
             "POST",
@@ -749,25 +565,23 @@ def test_host_binding_authz_untrusted_session_and_project_pinning(
     monkeypatch.setenv("PODCAST_SESSION_TOKEN", "host-secret-token")
     remote_client = TestClient(client.app, client=("203.0.113.10", 50000))
 
-    no_tok = remote_client.post("/api/video/export/plan", json={"preset_id": "youtube_1080p"})
+    no_tok = remote_client.get("/api/video/export/readiness")
     assert no_tok.status_code == 403
     assert no_tok.headers["X-Sharecut-Error-Code"] == "authz_denied"
 
-    guest_tok = remote_client.post(
-        "/api/video/export/plan",
-        json={"preset_id": "youtube_1080p"},
+    guest_tok = remote_client.get(
+        "/api/video/export/readiness",
         headers={"X-Podcast-Token": "guest-share-token"},
     )
     assert guest_tok.status_code == 403
     assert guest_tok.headers["X-Sharecut-Error-Code"] == "authz_denied"
 
-    host_tok = remote_client.post(
-        "/api/video/export/plan",
-        json={"preset_id": "youtube_1080p"},
+    host_tok = remote_client.get(
+        "/api/video/export/readiness",
         headers={"X-Podcast-Token": "host-secret-token"},
     )
     assert host_tok.status_code == 200
-    assert host_tok.json()["total_chunks"] == 3
+    assert host_tok.json()["visible"] is True
 
     # Untrusted loopback requires an owner session cookie.
     untrusted_platform = type(
@@ -928,7 +742,7 @@ def test_render_routes_mocked_roundtrip_scrubbing_and_errors(
     err_missing = client.post("/api/video/export/render", json={"preset_id": "youtube_1080p"})
     assert err_missing.status_code == 404
     assert err_missing.headers["X-Sharecut-Error-Code"] == "missing_media"
-    assert err_missing.json()["detail"] == "Request failed"
+    assert err_missing.json()["detail"] == ve_routes._HIDDEN_BLOCKER
     assert str(workspace) not in err_missing.text
 
     def _raise_bad_clip(*_args: Any, **_kwargs: Any) -> Any:

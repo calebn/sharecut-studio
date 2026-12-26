@@ -189,7 +189,7 @@ export function describeVideoCacheLocation(
       : "a cloud-synced folder";
   const explanation = redirected
     ? inCloud
-      ? `Your project is in ${place}, so video caches stay on this computer to avoid syncing gigabytes of temporary files.`
+      ? `Your project is in ${place}, so its video previews stay on this computer and are not synced.`
       : "Video caches stay on this computer outside the project folder so temporary files stay local."
     : inCloud
       ? `Your project is in ${place} and video caches stay inside your project folder.`

@@ -12,7 +12,6 @@ from podcast_mcp.engines.room_tone_pads import logged_pad_spans, plays_logged_pa
 from podcast_mcp.engines.session_timeline import (
     SessionTimeline,
     TimelineSourceSpan,
-    clip_plays_lane,
     map_timeline_spans_over_clips,
 )
 from podcast_mcp.models import Clip, EpisodeProject
@@ -71,13 +70,14 @@ def main_play(
     ``source_ids`` name the recording.
     """
     project = timeline.project
+    plays_lane = timeline.lane_player()
 
     def plays_span(clip: Clip) -> bool:
         if source_ids is not None and clip.source_id not in source_ids:
             return False
         if selected:
             return clip.track_id == track_id
-        return clip_plays_lane(project, clip, track_id)
+        return plays_lane(clip, track_id)
 
     def counts(lo: float, hi: float) -> bool:
         """Whether anything but air plays on the track from ``lo`` to ``hi``."""
@@ -149,12 +149,9 @@ def main_line(
     ``source_ids`` name one recording, since another one counts its own seconds.
     """
     project = timeline.project
+    plays = timeline.lane_player()
     lane = sorted(
-        (
-            clip
-            for clip in project.clips
-            if clip.source_id in source_ids and clip_plays_lane(project, clip, track_id)
-        ),
+        (clip for clip in project.clips if clip.source_id in source_ids and plays(clip, track_id)),
         key=lambda clip: (clip.timeline_start, clip.source_start),
     )
     if all(b.source_start >= a.source_end - _REPLAY_SEC for a, b in pairwise(lane)):

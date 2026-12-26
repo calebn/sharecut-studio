@@ -100,7 +100,6 @@ const pieces = (...starts: readonly number[]) =>
     tiers: {
       proxy_540p: starts.map((start_sec, index) => ({
         index,
-        sha256: `sha-${start_sec}`,
         byte_size: 1000,
         asset_key: `proxies/540p/seg_0000${start_sec / 10}.mp4`,
         start_sec,
@@ -141,8 +140,11 @@ describe("b-roll in the picture", () => {
     expect(
       vi.mocked(fetchVideoManifest).mock.calls.map(([, fp]) => fp),
     ).toEqual([FP]);
+    const played = video();
     await at(14.5, true);
     expect(video()).toBeNull();
+    // The browser gets its player back.
+    expect(played).not.toHaveAttribute("src");
   });
 
   it("plays on through an edit that leaves the clip as it is", async () => {

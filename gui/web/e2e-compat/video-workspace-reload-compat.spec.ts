@@ -280,7 +280,7 @@ test.describe("video workspace emptyFallback, reframe retry, and slot reload com
     const monitor = dialog.getByRole("region", { name: "Video monitor" });
     await expect(monitor).toBeVisible();
     await expect(
-      monitor.getByRole("region", { name: "Compositor viewport" }),
+      monitor.getByRole("region", { name: "Picture", exact: true }),
     ).toBeVisible();
 
     await expectImageRecoveredOnSameUrl(monitor, stillUrls, async () => {

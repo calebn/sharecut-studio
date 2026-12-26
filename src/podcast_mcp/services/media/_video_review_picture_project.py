@@ -132,7 +132,7 @@ class _PictureScan:
         ``segment_index`` counts the stretches the edit needs, so a file that isn't cached yet
         leaves a gap in the numbers.
         """
-        from podcast_mcp.services.media.video_proxies import _asset_key, _asset_sha256
+        from podcast_mcp.services.media.video_proxies import _asset_key
 
         bucket: CacheBucket = (
             "stills" if tier == "full_res_still" else PROXY_TIER_SPECS[tier].cache_bucket
@@ -156,7 +156,7 @@ class _PictureScan:
                         tier=tier,
                         uri=_picture_uri(self._token, fp, _asset_key(bucket, item.name)),
                         segment_index=index - 1,
-                        segment_hash=_asset_sha256(item.path),
+                        segment_hash=item.revision,
                         bytes=item.size,
                         start_sec=round(start, 6),
                         end_sec=round(end, 6),

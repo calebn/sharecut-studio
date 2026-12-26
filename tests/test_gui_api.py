@@ -398,11 +398,12 @@ def test_map_transcript_utterances_to_timeline() -> None:
 
 
 def test_map_transcript_utterances_builds_origin_resolver_once(monkeypatch) -> None:
-    from podcast_mcp.engines.session_timeline import SessionTimeline, origin_resolver
+    from podcast_mcp.engines.clip_origin import lane_player
+    from podcast_mcp.engines.session_timeline import SessionTimeline
     from podcast_mcp.services.document import lane_recordings
 
     builds = 0
-    real = origin_resolver
+    real = lane_player
     indexed_tracks: list[str] = []
     index = SessionTimeline._index
 
@@ -415,7 +416,7 @@ def test_map_transcript_utterances_builds_origin_resolver_once(monkeypatch) -> N
         indexed_tracks.append(track_id)
         return index(timeline, track_id)
 
-    monkeypatch.setattr(lane_recordings, "origin_resolver", counting)
+    monkeypatch.setattr(lane_recordings, "lane_player", counting)
     monkeypatch.setattr(SessionTimeline, "_index", count_index)
     p = _minimal()
     p.timeline.clips = [

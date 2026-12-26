@@ -37,13 +37,14 @@ describe("VideoImportPlan", () => {
           file,
           { ...file, path: "part2.mp4", storage_mode: "reference" },
           { ...file, path: "part3.mp4", storage_mode: "clone" },
+          { ...file, path: "part4.mp4", copy_bytes: 0 },
         ],
-        source_bytes: 6_000_000_000,
+        source_bytes: 8_000_000_000,
       }),
     );
     expect(card()).toHaveFocus();
     expect(card()).toHaveAccessibleDescription(
-      "3 files, 6.0 GB. Needs 2.0 GB to copy and about 900 MB for previews. 50.0 GB is free. They become one camera.",
+      "4 files, 8.0 GB. Needs 2.0 GB to copy and about 900 MB for previews. 50.0 GB is free. They become one camera.",
     );
     expect(
       screen.getByText(
@@ -52,9 +53,12 @@ describe("VideoImportPlan", () => {
     ).toBeInTheDocument();
     expect(screen.getByText(/part2.*stays where it is$/)).toBeInTheDocument();
     expect(screen.getByText(/part3.*no extra space$/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/part4.*· in the project folder already$/),
+    ).toBeInTheDocument();
     await expectNoA11yViolations(container);
 
-    await user.click(screen.getByRole("button", { name: "Import 3 files" }));
+    await user.click(screen.getByRole("button", { name: "Import 4 files" }));
     expect(onImport).toHaveBeenCalledOnce();
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(onCancel).toHaveBeenCalledOnce();

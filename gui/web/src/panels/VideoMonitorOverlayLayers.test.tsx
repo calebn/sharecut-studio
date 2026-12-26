@@ -184,7 +184,7 @@ describe("VideoMonitorOverlayLayers", () => {
     );
 
     const viewport = await screen.findByRole("region", {
-      name: "Compositor viewport",
+      name: "Picture",
     });
     const title = () => screen.queryByRole("img", { name: "Alex Rivera" });
     await waitFor(() => expect(title()).toBeInTheDocument());

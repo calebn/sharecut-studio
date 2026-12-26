@@ -1,4 +1,10 @@
-import { type HTMLAttributes, useEffect, useLayoutEffect, useRef } from "react";
+import {
+  type HTMLAttributes,
+  type RefObject,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+} from "react";
 import type { VideoCameraPrepareResponse } from "../api";
 import type { VideoPrepareModel } from "../hooks/useVideoPrepare";
 import { useDawStore } from "../state/dawStore";
@@ -7,10 +13,6 @@ import { Button, InlineError } from "../ui";
 
 /** Why the host stopped, and what helps, where it can tell. */
 const STOPPED: Readonly<Record<string, { title: string; detail: string }>> = {
-  video_cache_full: {
-    title: "Video previews have used all their disk space",
-    detail: "Video plays where a preview is ready.",
-  },
   video_disk_low: {
     title: "The disk is too full to prepare more video",
     detail: "Free up space on it, then try again.",
@@ -22,9 +24,17 @@ const STOPPED: Readonly<Record<string, { title: string; detail: string }>> = {
   video_file_changed: {
     title: "A camera file changed since it was imported",
     detail:
-      "Press Use changed file in Cameras if it is the same recording, or relink the original.",
+      "Press Use changed file in Cameras if it is the same recording, or find the original there.",
   },
 };
+
+const CACHE_FULL = "video_cache_full";
+const DISK_LOW = "video_disk_low";
+const KEPT_TITLE = "Video previews are kept around the playhead";
+const KEPT_DETAIL =
+  "The video cache is full, so elsewhere the video can look softer or be missing until you go there.";
+const DISK_LOW_DETAIL =
+  "The disk is almost full, so elsewhere the video can look softer or be missing.";
 
 function sum(
   cameras: readonly VideoCameraPrepareResponse[],
@@ -42,12 +52,21 @@ function statusRow({
   const total = sum(cameras, "total");
   if (done >= total) return null;
   const ready = `${done} of ${total} previews ready`;
+  const cacheFull = cameras.some((row) => row.error_code === CACHE_FULL);
   if (cameras.some((row) => row.state === "building")) {
+    const diskLow = cameras.some((row) => row.error_code === DISK_LOW);
     return {
       state: "running",
-      title: "Preparing video",
-      detail: ready,
-      progress: done / total,
+      ...(cacheFull || diskLow
+        ? {
+            title: "Preparing video around the playhead",
+            detail: `${ready}. ${diskLow ? DISK_LOW_DETAIL : KEPT_DETAIL}`,
+          }
+        : {
+            title: "Preparing video",
+            detail: ready,
+            progress: done / total,
+          }),
       action: {
         label: "Cancel",
         name: "Cancel preparing video",
@@ -73,12 +92,23 @@ function statusRow({
         : tryAgain,
     };
   }
-  if (cameras.some((row) => row.state === "failed")) {
+  if (
+    cameras.some(
+      (row) => row.state === "failed" && row.error_code !== CACHE_FULL,
+    )
+  ) {
     return {
       state: "failed",
       title: "Couldn't prepare some of the video",
       detail: ready,
       action: tryAgain,
+    };
+  }
+  if (cacheFull && !cameras.some((row) => row.state === "cancelled")) {
+    return {
+      state: "done",
+      title: KEPT_TITLE,
+      detail: `${ready}. ${KEPT_DETAIL}`,
     };
   }
   return {
@@ -89,19 +119,40 @@ function statusRow({
   };
 }
 
-/** Speaks a build that stopped on its own while the user was watching it. */
-function useStopAnnouncement(row: StatusRowProps | null): void {
+/** Where there is no room for all, the host goes on each time the playhead moves far, and
+ * stops again for the same reason, which is news once. */
+const SAID_ONCE: readonly (string | undefined)[] = [
+  KEPT_TITLE,
+  STOPPED[DISK_LOW]?.title,
+];
+
+/**
+ * Speaks a build that stopped on its own while the user was watching it. *said* holds what
+ * is not to be spoken again.
+ */
+function useStopAnnouncement(
+  row: StatusRowProps | null,
+  said: RefObject<Set<string>>,
+): void {
   const wasRunning = useRef(false);
   const state = row?.state;
   const title = row?.title;
   useEffect(() => {
-    if (wasRunning.current && (state === "failed" || state === "needs-you")) {
-      useDawStore
-        .getState()
-        .announceStatus(`${title}.`, { tone: "error", toast: false });
+    const stopped = state === "failed" || state === "needs-you";
+    if (
+      wasRunning.current &&
+      title &&
+      (stopped || title === KEPT_TITLE) &&
+      !said.current.has(title)
+    ) {
+      if (SAID_ONCE.includes(title)) said.current.add(title);
+      useDawStore.getState().announceStatus(`${title}.`, {
+        toast: false,
+        ...(stopped && { tone: "error" }),
+      });
     }
     wasRunning.current = state === "running";
-  }, [state, title]);
+  }, [state, title, said]);
 }
 
 /** Moves focus to the surface's first button when the focused one goes away. */
@@ -145,14 +196,19 @@ export function VideoPrepareStatus({
 }: {
   readonly model: VideoPrepareModel;
 }) {
-  const row = model.error ? null : statusRow(model);
+  const said = useRef(new Set<string>());
+  const retry = () => {
+    said.current.clear(); // They want to hear how this try ends.
+    model.retry();
+  };
+  const row = model.error ? null : statusRow({ ...model, retry });
   const focusFallback = useFocusFallback();
-  useStopAnnouncement(row);
+  useStopAnnouncement(row, said);
   if (model.error) {
     return (
       <div className="video-monitor-actions" {...focusFallback}>
         <InlineError message={model.error} />
-        <Button onClick={model.retry}>Try again</Button>
+        <Button onClick={retry}>Try again</Button>
       </div>
     );
   }

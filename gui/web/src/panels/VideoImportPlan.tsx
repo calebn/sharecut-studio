@@ -3,6 +3,7 @@ import type {
   VideoCameraPreflightResponse,
   VideoPreflightFileResponse,
 } from "../api";
+import { focusWasDropped } from "../hooks/useRestoreButtonFocus";
 import { formatBytes } from "../models";
 import { Button, Pill } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
@@ -10,9 +11,17 @@ import { formatTimeShort } from "../utils/time";
 
 const STORED = {
   reference: "stays where it is",
-  clone: "cloned into the project, no extra space",
+  clone: "copied into the project, takes no extra space",
   copy: "copied into the project",
 } as const;
+
+/** Where the file is once it is in, or that the project has it already, as after a Remove. */
+function storedLine(file: VideoPreflightFileResponse): string | null {
+  if (file.refusal || !file.storage_mode) return null;
+  return file.storage_mode === "copy" && file.copy_bytes === 0
+    ? "in the project folder already"
+    : STORED[file.storage_mode];
+}
 
 const filesLabel = (count: number) =>
   count === 1 ? "1 file" : `${count} files`;
@@ -25,7 +34,7 @@ function fileLine(file: VideoPreflightFileResponse): string {
       ? `${file.display_width}x${file.display_height}`
       : null,
     file.duration_sec ? formatTimeShort(file.duration_sec) : null,
-    !file.refusal && file.storage_mode ? STORED[file.storage_mode] : null,
+    storedLine(file),
   ]
     .filter(Boolean)
     .join(" · ");
@@ -85,7 +94,7 @@ function useKeyboardHandover(onHold: (held: boolean) => void) {
     };
     document.addEventListener("focusin", follow);
     document.addEventListener("pointerdown", follow);
-    if (document.activeElement === document.body) {
+    if (focusWasDropped()) {
       card.current?.focus({ preventScroll: true });
     }
     return () => {

@@ -46,7 +46,7 @@ afterEach(() => {
 });
 
 describe("VideoWorkspacePanel zero-camera emptyFallback", () => {
-  it.each(["reframe", "overlays", "export"] as const)(
+  it.each(["program", "reframe", "overlays", "export"] as const)(
     "renders zero-camera fallback with Open Cameras on %s tab and navigates to Cameras cleanly",
     async (tabId) => {
       const user = userEvent.setup();

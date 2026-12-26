@@ -1,7 +1,7 @@
 import type {
   AutoReframeResponse,
   CaptionCueResponse,
-  RenderedCaptionsResponse,
+  CaptionFileResponse,
 } from "../types/api.generated";
 import type { SetCaptionsPayload } from "../types/documentCommands.generated";
 import { apiFetch } from "./http";
@@ -9,8 +9,8 @@ import { apiFetch } from "./http";
 export type {
   AutoReframeResponse,
   CaptionCueResponse,
+  CaptionFileResponse,
   PixelCropResponse,
-  RenderedCaptionsResponse,
 } from "../types/api.generated";
 
 export type WireReframeAspect = "16:9" | "9:16" | "1:1";
@@ -26,18 +26,16 @@ export type AutoReframeCameraOptions = {
   readonly signal?: AbortSignal;
 };
 
-export type RenderVideoCaptionsOptions = {
+export type MakeCaptionFileOptions = {
   readonly projectPath: string;
-  readonly fmt?: CaptionFormat;
-  readonly aspect?: CropReframeAspect;
-  readonly width?: number | null;
-  readonly height?: number | null;
-  readonly highlightActiveWord?: boolean;
+  readonly fmt: CaptionFormat;
+  readonly aspect: CropReframeAspect;
+  readonly highlightActiveWord: boolean;
   readonly signal?: AbortSignal;
 };
 
 const CAMERAS_BASE = "/api/video/cameras";
-const CAPTIONS_RENDER_PATH = "/api/video/captions/render";
+const CAPTIONS_FILE_PATH = "/api/video/captions/file";
 const CAPTIONS_CUES_PATH = "/api/video/captions/cues";
 const CAPTIONS_PICTURE_PATH = "/api/video/captions/picture";
 
@@ -105,26 +103,17 @@ function isValidAutoReframe(body: unknown): body is AutoReframeResponse {
   );
 }
 
-function isValidRenderedCaptions(
-  body: unknown,
-): body is RenderedCaptionsResponse {
+function isCaptionFile(body: unknown): body is CaptionFileResponse {
   return (
     isRecord(body) &&
     typeof body.fmt === "string" &&
     CAPTION_FORMATS.has(body.fmt) &&
     typeof body.aspect === "string" &&
     CROP_ASPECTS.has(body.aspect) &&
-    isFiniteNum(body.width) &&
-    body.width > 0 &&
-    isFiniteNum(body.height) &&
-    body.height > 0 &&
-    typeof body.highlight_active_word === "boolean" &&
+    typeof body.output_relpath === "string" &&
+    body.output_relpath !== "" &&
     isFiniteNum(body.cue_count) &&
-    body.cue_count >= 0 &&
-    isFiniteNum(body.word_count) &&
-    body.word_count >= 0 &&
-    typeof body.captions_digest === "string" &&
-    typeof body.text === "string"
+    body.cue_count > 0
   );
 }
 
@@ -161,39 +150,27 @@ export async function autoReframeCamera(
   return body;
 }
 
-/** Render project captions (`POST /api/video/captions/render`). */
-export async function renderVideoCaptions(
-  options: RenderVideoCaptionsOptions,
-): Promise<RenderedCaptionsResponse> {
-  const fmt = options.fmt ?? "ass";
-  const aspect = options.aspect ?? "16:9";
-  if (!CAPTION_FORMATS.has(fmt)) {
-    throw new Error("Caption format must be ass, srt, or vtt.");
-  }
-  if (!CROP_ASPECTS.has(aspect)) {
-    throw new Error("Caption aspect must be 16:9, 9:16, 1:1, or 4:5.");
-  }
-  const payload: Record<string, unknown> = {
-    fmt,
-    aspect,
-    highlight_active_word: options.highlightActiveWord ?? false,
-  };
-  if (options.width !== undefined) payload.width = options.width;
-  if (options.height !== undefined) payload.height = options.height;
-
+/** Write the captions to the show's export folder (`POST /api/video/captions/file`). */
+export async function makeCaptionFile(
+  options: MakeCaptionFileOptions,
+): Promise<CaptionFileResponse> {
   const res = await apiFetch(
     options.projectPath,
-    { host: withProjectPath(CAPTIONS_RENDER_PATH, options.projectPath) },
+    { host: withProjectPath(CAPTIONS_FILE_PATH, options.projectPath) },
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
+      body: JSON.stringify({
+        fmt: options.fmt,
+        aspect: options.aspect,
+        highlight_active_word: options.highlightActiveWord,
+      }),
       signal: options.signal,
     },
   );
   const body: unknown = await res.json();
-  if (!isValidRenderedCaptions(body)) {
-    throw new Error("The rendered captions result was unreadable.");
+  if (!isCaptionFile(body)) {
+    throw new Error("The host's answer about the caption file was unreadable.");
   }
   return body;
 }

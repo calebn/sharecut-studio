@@ -7,14 +7,12 @@ Stdlib-only planner (zero FFmpeg argv lists) implementing ``D-video-4k-policy`` 
 - Deterministic sprite sheet geometry aligned with ``gui/web/src/video/filmstripPlan.ts``.
 - Sprite-first, outward-from-playhead idempotent build queue.
 - Frame-aligned full-res still planning with S1 decode-budget checks.
-- Audience-scoped content-addressed manifests (``host``, ``share``, ``bucket``) that strip
+- Audience-scoped manifests (``host``, ``share``, ``bucket``) that strip
   ``proxy_1080p_local`` and host path metadata for non-host audiences and enforce safe keys.
 """
 
 from __future__ import annotations
 
-import hashlib
-import json
 import math
 import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
@@ -42,7 +40,6 @@ DEFAULT_SPRITE_ROWS = 10
 
 _EPS = 1e-9
 _QUICK_FP_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9_-]{7,127}\Z")
-_SHA256_RE = re.compile(r"\A[0-9a-fA-F]{64}\Z")
 _SEGMENT_NAME_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
 _SCHEME_RE = re.compile(r"\A[A-Za-z][A-Za-z0-9+.-]*:")
@@ -78,12 +75,6 @@ def _quick_fp(value: str) -> str:
     if not isinstance(value, str) or not _QUICK_FP_RE.fullmatch(value):
         raise _invalid(f"invalid quick_fp {value!r}")
     return value
-
-
-def _sha256(value: str, name: str = "sha256") -> str:
-    if not isinstance(value, str) or not _SHA256_RE.fullmatch(value):
-        raise _invalid(f"{name} must be a 64-char hex digest, got {value!r}")
-    return value.lower()
 
 
 def validate_relative_asset_key(asset_key: str) -> str:
@@ -422,20 +413,18 @@ def plan_full_res_still(
     return FullResStillPlan(fp, at_sec, pts_ms, budget, within)
 
 
-def _init_manifest_asset(obj: object, sha256: str, byte_size: int, asset_key: str) -> None:
-    object.__setattr__(obj, "sha256", _sha256(sha256))
+def _check_manifest_asset(byte_size: int, asset_key: str) -> None:
     _int(byte_size, "byte_size", minimum=1)
     validate_relative_asset_key(asset_key)
 
 
 @dataclass(frozen=True, slots=True)
 class ManifestSegment:
-    """Content-addressed proxy segment descriptor."""
+    """One playback file."""
 
     index: int
     start_sec: float
     end_sec: float
-    sha256: str
     byte_size: int
     asset_key: str
 
@@ -446,40 +435,43 @@ class ManifestSegment:
             raise _invalid(f"ManifestSegment.end_sec ({e}) must be > start_sec ({s})")
         object.__setattr__(self, "start_sec", s)
         object.__setattr__(self, "end_sec", e)
-        _init_manifest_asset(self, self.sha256, self.byte_size, self.asset_key)
+        _check_manifest_asset(self.byte_size, self.asset_key)
 
 
 @dataclass(frozen=True, slots=True)
 class ManifestSpriteEntry:
-    """Content-addressed sprite-sheet descriptor."""
+    """One filmstrip sheet."""
 
     sheet_index: int
-    sha256: str
     byte_size: int
     asset_key: str
 
     def __post_init__(self) -> None:
         _int(self.sheet_index, "sheet_index", minimum=0)
-        _init_manifest_asset(self, self.sha256, self.byte_size, self.asset_key)
+        _check_manifest_asset(self.byte_size, self.asset_key)
 
 
 @dataclass(frozen=True, slots=True)
 class ManifestStillEntry:
-    """Content-addressed full-resolution still descriptor."""
+    """One full-resolution still."""
 
     pts_ms: int
-    sha256: str
     byte_size: int
     asset_key: str
 
     def __post_init__(self) -> None:
         _int(self.pts_ms, "pts_ms", minimum=0)
-        _init_manifest_asset(self, self.sha256, self.byte_size, self.asset_key)
+        _check_manifest_asset(self.byte_size, self.asset_key)
 
 
 @dataclass(frozen=True, slots=True)
 class VideoManifest:
-    """Audience-scoped, content-addressed video proxy/sprite/still manifest."""
+    """What there is to play of one camera file, for one audience.
+
+    The entries have no hash: the file they were made from is in *quick_fp*, and reading hours of
+    video to hash it kept the picture from opening. *dropped* counts the files that were removed
+    to make room, so that a reader sees that its list is an old one.
+    """
 
     schema_version: int
     audience: ManifestAudience
@@ -488,7 +480,7 @@ class VideoManifest:
     tiers: Mapping[ProxyTier, tuple[ManifestSegment, ...]]
     sprites: tuple[ManifestSpriteEntry, ...]
     stills: tuple[ManifestStillEntry, ...]
-    manifest_version: str
+    dropped: int = 0
     host_media_hint: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
@@ -501,7 +493,7 @@ class VideoManifest:
             "tiers": {t: [asdict(seg) for seg in segs] for t, segs in sorted(self.tiers.items())},
             "sprites": [asdict(sp) for sp in self.sprites],
             "stills": [asdict(st) for st in self.stills],
-            "manifest_version": self.manifest_version,
+            "dropped": self.dropped,
         }
         if self.audience == "host" and self.host_media_hint is not None:
             payload["host_media_hint"] = self.host_media_hint
@@ -542,6 +534,7 @@ def build_video_manifest(
     segments_by_tier: Mapping[ProxyTier, Sequence[ManifestSegment]],
     sprites: Sequence[ManifestSpriteEntry] = (),
     stills: Sequence[ManifestStillEntry] = (),
+    dropped: int = 0,
     host_media_hint: str | None = None,
 ) -> VideoManifest:
     """Build an audience-scoped manifest enforcing ``D-video-4k-policy`` and relay caps."""
@@ -570,20 +563,6 @@ def build_video_manifest(
             raise _invalid("host_media_hint must be a control-character-free string")
         safe_hint = host_media_hint.strip() or None
 
-    digest_body: dict[str, Any] = {
-        "schema_version": MANIFEST_SCHEMA_VERSION,
-        "audience": audience,
-        "quick_fp": fp,
-        "duration_ms": round(dur * 1000.0),
-        "tiers": {t: [asdict(s) for s in segs] for t, segs in sorted(filtered_tiers.items())},
-        "sprites": [asdict(sp) for sp in ordered_sprites],
-        "stills": [asdict(st) for st in ordered_stills],
-    }
-    if safe_hint is not None:
-        digest_body["host_media_hint"] = safe_hint
-    raw = json.dumps(digest_body, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    version = hashlib.sha256(raw.encode("utf-8")).hexdigest()
-
     return VideoManifest(
         MANIFEST_SCHEMA_VERSION,
         audience,
@@ -592,7 +571,7 @@ def build_video_manifest(
         MappingProxyType(filtered_tiers),
         ordered_sprites,
         ordered_stills,
-        version,
+        _int(dropped, "dropped"),
         safe_hint,
     )
 

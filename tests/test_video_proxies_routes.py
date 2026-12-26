@@ -129,6 +129,7 @@ def _camera_row(fp: str, state: str, done: int, total: int, **extra: Any) -> dic
         "total": total,
         "failed": 0,
         "error_code": None,
+        "dropped": 0,
         **extra,
     }
 

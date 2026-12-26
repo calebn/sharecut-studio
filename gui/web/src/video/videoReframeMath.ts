@@ -1,7 +1,7 @@
 import type {
   AutoReframeResponse,
+  CaptionFileResponse,
   CropReframeAspect,
-  RenderedCaptionsResponse,
   VideoCameraResponse,
   VideoCamerasSnapshot,
   WireReframeAspect,
@@ -19,12 +19,18 @@ import {
   shownEdits,
 } from "./localEdits";
 
+/** A caption file, and the edit that the show was at when it was made. */
+export type MadeCaptionFile = {
+  readonly file: CaptionFileResponse;
+  readonly editHead: string | undefined;
+};
+
 export type ReframeSnapshot = {
   readonly projectPath: string;
   readonly visible: boolean;
   readonly cameras: readonly VideoCameraResponse[];
   readonly autoResult: AutoReframeResponse | null;
-  readonly renderedCaptions: RenderedCaptionsResponse | null;
+  readonly madeCaptionFile: MadeCaptionFile | null;
 };
 
 export function buildCameraLoadSnapshot(
@@ -38,7 +44,7 @@ export function buildCameraLoadSnapshot(
     visible: camResp.visible && camResp.cameras.length > 0,
     cameras: camResp.visible ? camResp.cameras : [],
     autoResult: same ? prev.autoResult : null,
-    renderedCaptions: same ? prev.renderedCaptions : null,
+    madeCaptionFile: same ? prev.madeCaptionFile : null,
   };
 }
 
@@ -178,8 +184,6 @@ function resolveCropBaseDimensions(options?: {
 }): {
   readonly baseW: number;
   readonly baseH: number;
-  readonly targetRatio: number;
-  readonly sourceRatio: number;
 } {
   const targetRatio = targetAspectRatio(options?.targetAspect ?? "16:9");
   const rawSource = options?.sourceAspect;
@@ -190,8 +194,6 @@ function resolveCropBaseDimensions(options?: {
   return {
     baseW: targetRatio <= sourceRatio ? targetRatio / sourceRatio : 1,
     baseH: targetRatio <= sourceRatio ? 1 : sourceRatio / targetRatio,
-    targetRatio,
-    sourceRatio,
   };
 }
 
@@ -219,33 +221,6 @@ export function framingToNormalizedBox(
     },
     MIN_CROP_SPAN,
   );
-}
-
-/**
- * Convert a normalized `[0, 1]` crop box back into clamped `{ cx, cy, zoom }`,
- * inverting `framingToNormalizedBox` for `(targetAspect, sourceAspect)`.
- */
-export function normalizedBoxToFraming(
-  box: NormalizedFrameBox,
-  options?: {
-    readonly targetAspect?: CropReframeAspect;
-    readonly sourceAspect?: number;
-  },
-): FramingDraft {
-  const minSpan = options ? MIN_CROP_SPAN : 1 / MAX_ZOOM;
-  const clamped = clampNormalizedFrameBox(box, minSpan);
-  const { baseW, baseH, targetRatio, sourceRatio } =
-    resolveCropBaseDimensions(options);
-  const zoomW = clamped.w > 0 ? baseW / clamped.w : MIN_ZOOM;
-  const zoomH = clamped.h > 0 ? baseH / clamped.h : MIN_ZOOM;
-  const dominantZoom = targetRatio <= sourceRatio ? zoomH : zoomW;
-  const rawZoom =
-    Math.abs(zoomW - zoomH) <= 0.05 ? dominantZoom : Math.min(zoomW, zoomH);
-  return clampFramingDraft({
-    cx: clamped.x + clamped.w / 2,
-    cy: clamped.y + clamped.h / 2,
-    zoom: Number.isFinite(rawZoom) && rawZoom > 0 ? rawZoom : MIN_ZOOM,
-  });
 }
 
 /**

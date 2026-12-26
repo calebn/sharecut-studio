@@ -1,5 +1,6 @@
-import { type RefObject, useId, useLayoutEffect, useRef } from "react";
+import { useId, useRef } from "react";
 import { cancelVideoPrepare } from "../api";
+import { useRestoreButtonFocus } from "../hooks/useRestoreButtonFocus";
 import { useHostVideoProjectPath } from "../panels/useHostVideoProjectPath";
 import { Button, InlineError, Pill, type PillTone } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
@@ -29,7 +30,7 @@ const FULL_HD_HELP =
 const FULL_HD_LEFTOVER =
   "The 1080p files made so far stay until you clear unused cache.";
 const SAFE_CACHE_NOTE =
-  "Original camera files, exports, and active proxies stay untouched.";
+  "Your camera files, exports and the previews in use stay.";
 const EXPORT_PARTS_NOTE =
   "Export parts make the next video export faster and have a limit of their own.";
 
@@ -71,29 +72,6 @@ function evictionNotice(bytesFreed: number): string {
   return bytesFreed > 0
     ? `Cleared ${formatStorageBytes(bytesFreed)} of unused video cache.`
     : "No unused video cache was cleared.";
-}
-
-/** A disabled button drops focus to the page; give it back once cleanup ends. */
-function useRestoreButtonFocus(
-  working: boolean,
-  primary: RefObject<HTMLElement | null>,
-  fallback?: RefObject<HTMLElement | null>,
-) {
-  const was = useRef(false);
-  useLayoutEffect(() => {
-    const wasWorking = was.current;
-    was.current = working;
-    if (!wasWorking || working) return;
-    const active = document.activeElement;
-    if (
-      !active ||
-      active === document.body ||
-      active.closest(".dialog-close")
-    ) {
-      const target = primary.current ?? fallback?.current ?? null;
-      target?.focus();
-    }
-  }, [working, primary, fallback]);
 }
 
 function VideoStoragePanel({ projectPath }: { projectPath: string }) {
@@ -211,24 +189,24 @@ function VideoStoragePanel({ projectPath }: { projectPath: string }) {
   const breakdownRows = status
     ? [
         {
-          label: "540p edit proxies",
+          label: "Previews (540p)",
           bytes: nonNeg(status.proxies_540p_bytes),
         },
-        { label: "360p proxies", bytes: nonNeg(status.proxies_360p_bytes) },
+        { label: "Previews (360p)", bytes: nonNeg(status.proxies_360p_bytes) },
         {
-          label: "1080p local proxies",
+          label: "Previews (1080p)",
           bytes: nonNeg(status.proxies_1080p_bytes),
         },
-        { label: "Scrubbing sprites", bytes: nonNeg(status.sprites_bytes) },
-        { label: "Frame stills", bytes: nonNeg(status.stills_bytes) },
+        { label: "Filmstrip pictures", bytes: nonNeg(status.sprites_bytes) },
+        { label: "Still pictures", bytes: nonNeg(status.stills_bytes) },
         ...(otherBytes > 0
-          ? [{ label: "Other cache", bytes: otherBytes }]
+          ? [{ label: "Other files", bytes: otherBytes }]
           : []),
         ...(exportPartBytes > 0
-          ? [{ label: "Finished export parts", bytes: exportPartBytes }]
+          ? [{ label: "Export parts", bytes: exportPartBytes }]
           : []),
-        { label: "Pinned (active)", bytes: pinnedBytes },
-        { label: "Reclaimable", bytes: reclaimableBytes },
+        { label: "In use", bytes: pinnedBytes },
+        { label: "Can be cleared", bytes: reclaimableBytes },
       ]
     : [];
 
@@ -348,7 +326,7 @@ function VideoStoragePanel({ projectPath }: { projectPath: string }) {
 }
 
 /**
- * Settings → Video cache: host-only video proxy storage breakdown and cleanup.
+ * Settings → Video cache: host-only video preview storage breakdown and cleanup.
  * Renders nothing for guests, on Home, when video is off, or on audio-only episodes.
  */
 export function VideoStorageSection() {

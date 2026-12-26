@@ -2,17 +2,19 @@ import {
   type CSSProperties,
   type KeyboardEvent,
   type ReactNode,
+  type RefObject,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
 import type {
   CaptionFormat,
-  CaptionStyleId,
   CropReframeAspect,
   VideoManifestResponse,
 } from "../api";
+import { useRestoreButtonFocus } from "../hooks/useRestoreButtonFocus";
 import {
   useVideoReframe,
   type VideoReframeModel,
@@ -28,9 +30,16 @@ import {
   ToggleButton,
 } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
+import { plural } from "../utils/format";
 import { formatSpanShort, spanLabels } from "../utils/time";
-import { toastCopy } from "../utils/toastCatalog";
-import { MAX_CAPTION_LINES, MIN_CAPTION_LINES } from "../video/captionPreview";
+import { cropPlace, toastCopy } from "../utils/toastCatalog";
+import { cameraName } from "../video/cameraNames";
+import {
+  CAPTION_STYLES,
+  canMarkWord,
+  MAX_CAPTION_LINES,
+  MIN_CAPTION_LINES,
+} from "../video/captionPreview";
 import { selectFrameSourceTier } from "../video/frameSourceTiers";
 import { availableTiersFor } from "../video/monitorHelpers";
 import type { MonitorSlotMediaInput } from "../video/monitorSlotMedia";
@@ -41,6 +50,7 @@ import {
   type NormalizedFrameBox,
 } from "../video/videoReframeMath";
 import { FaceModelNeed } from "./FaceModelNeed";
+import { ReframeCaptionFile } from "./ReframeCaptionFile";
 import { ReframeCaptionPicture } from "./ReframeCaptionPicture";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 import { VideoColorsField } from "./VideoColorsField";
@@ -54,14 +64,6 @@ const ASPECT_OPTIONS: readonly CropReframeAspect[] = [
   "1:1",
   "4:5",
 ];
-const STYLE_OPTIONS: readonly {
-  readonly id: CaptionStyleId;
-  readonly label: string;
-}[] = [
-  { id: "default", label: "Default" },
-  { id: "bold", label: "Bold" },
-  { id: "clean", label: "Clean" },
-];
 const FORMAT_OPTIONS: readonly {
   readonly id: CaptionFormat;
   readonly label: string;
@@ -70,7 +72,8 @@ const FORMAT_OPTIONS: readonly {
   { id: "srt", label: "SRT" },
   { id: "vtt", label: "VTT" },
 ];
-const WIRE_ASPECT_REASON = "4:5 framing applies via Auto-reframe or Captions.";
+const NO_MARK_REASON = "SRT and VTT files can't mark a word. Choose ASS.";
+const FOUR_FIVE_REASON = "4:5 uses the 9:16 crop. Change that one instead.";
 
 /** Why no shot can be framed, or undefined when one can. */
 function noShotReason(model: VideoReframeModel): string | undefined {
@@ -87,9 +90,9 @@ function dragHint(
 ): string {
   if (!canMove) return "The crop fills the picture. Zoom in to drag it.";
   if (!model.wireAspectSupported) {
-    return `Dragging moves the preview only. ${WIRE_ASPECT_REASON}`;
+    return `Dragging moves this preview only. ${FOUR_FIVE_REASON}`;
   }
-  const { dragging } = model.dragTarget;
+  const dragging = model.dragTarget.from !== null;
   const start = dragging ? "Let go" : "Drag";
   const others = "the camera's shots that have no crop of their own";
   if (shotLabel === undefined) return `${start} to frame ${others}.`;
@@ -111,6 +114,58 @@ function cropBoxStyle(box: NormalizedFrameBox): CSSProperties {
     "--crop-width": `${(box.w * 100).toFixed(2)}%`,
     "--crop-height": `${(box.h * 100).toFixed(2)}%`,
   } as CSSProperties;
+}
+
+type CropStep = {
+  readonly label: string;
+  /** Why it can go no further. */
+  readonly limit: string | undefined;
+  readonly step: () => void;
+};
+
+/** Two buttons that step a value. One that reaches its limit gives the focus to the other. */
+function StepPair({
+  less,
+  more,
+  children,
+}: {
+  readonly less: CropStep;
+  readonly more: CropStep;
+  readonly children?: ReactNode;
+}) {
+  const lessRef = useRef<HTMLButtonElement>(null);
+  const moreRef = useRef<HTMLButtonElement>(null);
+  const steppedRef = useRef<HTMLButtonElement | null>(null);
+  useLayoutEffect(() => {
+    const stepped = steppedRef.current;
+    steppedRef.current = null;
+    if (!stepped?.disabled) return;
+    const active = document.activeElement;
+    if (active !== stepped && active !== document.body) return;
+    (stepped === lessRef.current ? moreRef : lessRef).current?.focus();
+  });
+  const button = (
+    { label, limit, step }: CropStep,
+    ref: RefObject<HTMLButtonElement | null>,
+  ) => (
+    <Button
+      ref={ref}
+      disabledReason={limit}
+      onClick={() => {
+        steppedRef.current = ref.current;
+        step();
+      }}
+    >
+      {label}
+    </Button>
+  );
+  return (
+    <>
+      {button(less, lessRef)}
+      {children}
+      {button(more, moreRef)}
+    </>
+  );
 }
 
 export function VideoReframePanelView({
@@ -185,10 +240,15 @@ export function VideoReframePanelView({
   const labelOf = (shot: ProgramShotView) =>
     shotLabels.get(shot) ?? formatSpanShort(shot);
 
-  /** The numbers beside the buttons also follow drags and cuts, so a press speaks its own result. */
-  const press = (change: () => void) => {
-    change();
-    model.announceCrop();
+  const [working, setWorking] = useState(false);
+  const pressedRef = useRef<HTMLElement | null>(null);
+  const refreshRef = useRef<HTMLButtonElement>(null);
+  useRestoreButtonFocus(working, pressedRef, refreshRef);
+  /** Runs what `button` starts, and gives it the focus back. Retry goes, so Refresh gets it. */
+  const work = (button: HTMLElement | null, action: () => Promise<void>) => {
+    pressedRef.current = button;
+    setWorking(true);
+    void action().finally(() => setWorking(false));
   };
 
   const handlePreviewKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -251,8 +311,9 @@ export function VideoReframePanelView({
           <InlineError message={model.error} />
           <div className="video-reframe-toolbar">
             <Button
+              ref={refreshRef}
               disabledReason={model.loading ? "Refreshing cameras." : undefined}
-              onClick={() => void model.refresh()}
+              onClick={() => work(null, model.refresh)}
             >
               Retry
             </Button>
@@ -279,15 +340,11 @@ export function VideoReframePanelView({
   const noCameraReason = model.selectedCameraId
     ? undefined
     : "Select a camera first.";
-  const framingDisabledReason = model.busy
-    ? BUSY_REASON
-    : (noCameraReason ??
-      (model.wireAspectSupported ? undefined : WIRE_ASPECT_REASON));
-  const autoDisabledReason = model.busy ? BUSY_REASON : noCameraReason;
-  const shotDisabledReason = model.busy
-    ? BUSY_REASON
-    : (noShotReason(model) ??
-      (model.wireAspectSupported ? undefined : WIRE_ASPECT_REASON));
+  const fourFiveReason = model.wireAspectSupported
+    ? undefined
+    : FOUR_FIVE_REASON;
+  /** Not each step of a drag: the saved crop is spoken once, when it is let go. */
+  const spoken = model.dragTarget.from ?? model.framing;
 
   return (
     <section
@@ -307,7 +364,7 @@ export function VideoReframePanelView({
                   pressed={model.selectedCameraId === cam.camera_id}
                   onClick={() => model.setSelectedCameraId(cam.camera_id)}
                 >
-                  {cam.label.trim() || cam.camera_id}
+                  {cameraName(cam, model.cameras)}
                 </ToggleButton>
               ))}
             </SegmentedControl>
@@ -325,6 +382,7 @@ export function VideoReframePanelView({
             ))}
           </SegmentedControl>
           <Button
+            ref={refreshRef}
             disabledReason={
               model.busy
                 ? BUSY_REASON
@@ -332,7 +390,7 @@ export function VideoReframePanelView({
                   ? "Refreshing cameras."
                   : undefined
             }
-            onClick={() => void model.refresh()}
+            onClick={() => work(null, model.refresh)}
           >
             Refresh
           </Button>
@@ -356,12 +414,17 @@ export function VideoReframePanelView({
           className="video-reframe-crop-focus"
           role="slider"
           aria-label="Crop frame controls"
-          aria-roledescription="2D crop frame"
+          aria-roledescription="crop frame"
           aria-valuemin={0}
           aria-valuemax={1}
-          aria-valuenow={model.framing.cx}
+          aria-valuenow={spoken.cx}
           aria-describedby={hintId}
-          aria-valuetext={`cx=${model.framing.cx.toFixed(2)}, cy=${model.framing.cy.toFixed(2)}, zoom=${model.framing.zoom.toFixed(2)}x`}
+          aria-valuetext={toastCopy(
+            "framing.crop",
+            spoken.cx,
+            spoken.cy,
+            spoken.zoom,
+          )}
           aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown Shift+ArrowLeft Shift+ArrowRight Shift+ArrowUp Shift+ArrowDown Equal Plus Minus 0"
           tabIndex={0}
           onKeyDown={handlePreviewKeyDown}
@@ -402,7 +465,12 @@ export function VideoReframePanelView({
 
       <div className="video-reframe-row">
         <span className="video-reframe-readout">
-          {`cx=${model.framing.cx.toFixed(2)} cy=${model.framing.cy.toFixed(2)} zoom=${model.framing.zoom.toFixed(2)}x`}
+          {toastCopy(
+            "framing.crop",
+            model.framing.cx,
+            model.framing.cy,
+            model.framing.zoom,
+          )}
         </span>
         {model.sharpness ? (
           <Pill tone={model.sharpness.soft ? "warning" : "ok"}>
@@ -412,82 +480,93 @@ export function VideoReframePanelView({
         {model.sharpness4k ? (
           <Pill tone="neutral">{sharpnessLine(model.sharpness4k)}</Pill>
         ) : null}
-        <Button
-          disabledReason={
-            model.framing.cx <= 0 ? "At left frame edge." : undefined
-          }
-          onClick={() => press(() => model.nudgeCenter(-0.05, 0))}
-        >
-          Nudge left
-        </Button>
-        <Button
-          disabledReason={
-            model.framing.cx >= 1 ? "At right frame edge." : undefined
-          }
-          onClick={() => press(() => model.nudgeCenter(0.05, 0))}
-        >
-          Nudge right
-        </Button>
-        <Button
-          disabledReason={
-            model.framing.cy <= 0 ? "At top frame edge." : undefined
-          }
-          onClick={() => press(() => model.nudgeCenter(0, -0.05))}
-        >
-          Nudge up
-        </Button>
-        <Button
-          disabledReason={
-            model.framing.cy >= 1 ? "At bottom frame edge." : undefined
-          }
-          onClick={() => press(() => model.nudgeCenter(0, 0.05))}
-        >
-          Nudge down
-        </Button>
-        <Button
-          disabledReason={
-            model.framing.zoom <= MIN_ZOOM ? "At minimum 1.0x zoom." : undefined
-          }
-          onClick={() => press(() => model.stepZoom(-0.25))}
-        >
-          Zoom out
-        </Button>
-        <Button
-          disabledReason={
-            model.framing.zoom >= MAX_ZOOM ? "At maximum 4.0x zoom." : undefined
-          }
-          onClick={() => press(() => model.stepZoom(0.25))}
-        >
-          Zoom in
-        </Button>
-        <Button onClick={() => press(model.resetFraming)}>Reset framing</Button>
       </div>
 
       <div className="video-reframe-row">
+        <SegmentedControl label="Change the crop of">
+          <ToggleButton
+            quiet
+            pressed={model.cropTarget === "shot"}
+            disabledReason={noShotReason(model)}
+            onClick={() => model.setCropTarget("shot")}
+          >
+            This shot
+          </ToggleButton>
+          <ToggleButton
+            quiet
+            pressed={model.cropTarget === "camera"}
+            onClick={() => model.setCropTarget("camera")}
+          >
+            Whole camera
+          </ToggleButton>
+        </SegmentedControl>
+        <StepPair
+          less={{
+            label: "Nudge left",
+            limit:
+              model.framing.cx <= 0
+                ? "The crop is at the left edge."
+                : undefined,
+            step: () => model.nudgeCenter(-0.05, 0),
+          }}
+          more={{
+            label: "Nudge right",
+            limit:
+              model.framing.cx >= 1
+                ? "The crop is at the right edge."
+                : undefined,
+            step: () => model.nudgeCenter(0.05, 0),
+          }}
+        />
+        <StepPair
+          less={{
+            label: "Nudge up",
+            limit:
+              model.framing.cy <= 0
+                ? "The crop is at the top edge."
+                : undefined,
+            step: () => model.nudgeCenter(0, -0.05),
+          }}
+          more={{
+            label: "Nudge down",
+            limit:
+              model.framing.cy >= 1
+                ? "The crop is at the bottom edge."
+                : undefined,
+            step: () => model.nudgeCenter(0, 0.05),
+          }}
+        />
+        <StepPair
+          less={{
+            label: "Zoom out",
+            limit:
+              model.framing.zoom <= MIN_ZOOM
+                ? "Already zoomed all the way out."
+                : undefined,
+            step: () => model.stepZoom(-0.25),
+          }}
+          more={{
+            label: "Zoom in",
+            limit:
+              model.framing.zoom >= MAX_ZOOM
+                ? "Already zoomed all the way in."
+                : undefined,
+            step: () => model.stepZoom(0.25),
+          }}
+        />
+        <Button onClick={model.resetFraming}>Reset framing</Button>
         <Button
           variant="primary"
-          disabledReason={framingDisabledReason}
-          onClick={() => void model.saveCameraReframe()}
+          disabledReason={model.busy ? BUSY_REASON : noCameraReason}
+          onClick={(event) => work(event.currentTarget, model.runAutoReframe)}
         >
-          Save camera framing
+          Auto-frame
         </Button>
         <Button
-          disabledReason={framingDisabledReason}
+          disabledReason={noCameraReason ?? fourFiveReason}
           onClick={() => void model.clearCameraReframe()}
         >
           Clear camera framing
-        </Button>
-        <Button
-          disabledReason={autoDisabledReason}
-          onClick={() => void model.runAutoReframe(false)}
-        >
-          Preview auto-frame
-        </Button>
-        <Button
-          disabledReason={framingDisabledReason}
-          onClick={() => void model.runAutoReframe(true)}
-        >
-          Apply auto-frame
         </Button>
       </div>
 
@@ -515,13 +594,7 @@ export function VideoReframePanelView({
           </select>
         </label>
         <Button
-          disabledReason={shotDisabledReason}
-          onClick={() => void model.saveShotReframe()}
-        >
-          Save shot framing
-        </Button>
-        <Button
-          disabledReason={shotDisabledReason}
+          disabledReason={noShotReason(model) ?? fourFiveReason}
           onClick={() => void model.clearShotReframe()}
         >
           Clear shot framing
@@ -529,8 +602,8 @@ export function VideoReframePanelView({
         <span className="video-reframe-readout">
           {noShotReason(model) ??
             (model.shotFraming
-              ? `Shot ${model.shotFraming.aspect} framing: cx=${model.shotFraming.cx.toFixed(2)} cy=${model.shotFraming.cy.toFixed(2)} zoom=${model.shotFraming.zoom.toFixed(2)}x`
-              : `No ${model.aspect} framing on this shot. It uses the camera's.`)}
+              ? `This shot's own ${model.shotFraming.aspect} crop: ${cropPlace(model.shotFraming.cx, model.shotFraming.cy, model.shotFraming.zoom)}`
+              : `This shot has no ${model.aspect} crop of its own, so it uses the camera's.`)}
         </span>
       </div>
 
@@ -538,7 +611,9 @@ export function VideoReframePanelView({
         <div className="video-reframe-row">
           {model.autoResult.source === "fallback" ? null : (
             <Pill tone={model.autoResult.split_recommended ? "warning" : "ok"}>
-              {model.autoApplied ? "Auto-frame applied" : "Auto-frame preview"}
+              {model.wireAspectSupported
+                ? "Auto-frame applied"
+                : "Auto-frame preview"}
             </Pill>
           )}
           <span className="video-reframe-readout">
@@ -561,7 +636,7 @@ export function VideoReframePanelView({
             {model.captions.enabled ? "Captions on" : "Captions off"}
           </ToggleButton>
           <SegmentedControl label="Caption style">
-            {STYLE_OPTIONS.map((style) => (
+            {CAPTION_STYLES.map((style) => (
               <ToggleButton
                 key={style.id}
                 quiet
@@ -572,29 +647,28 @@ export function VideoReframePanelView({
               </ToggleButton>
             ))}
           </SegmentedControl>
-          <Button
-            disabledReason={
-              model.captions.maxLines <= MIN_CAPTION_LINES
-                ? "Minimum 1 caption line."
-                : undefined
-            }
-            onClick={() => model.stepCaptionsMaxLines(-1)}
+          <StepPair
+            less={{
+              label: "-1 line",
+              limit:
+                model.captions.maxLines <= MIN_CAPTION_LINES
+                  ? "Captions take at least 1 line."
+                  : undefined,
+              step: () => model.stepCaptionsMaxLines(-1),
+            }}
+            more={{
+              label: "+1 line",
+              limit:
+                model.captions.maxLines >= MAX_CAPTION_LINES
+                  ? `Captions take at most ${MAX_CAPTION_LINES} lines.`
+                  : undefined,
+              step: () => model.stepCaptionsMaxLines(1),
+            }}
           >
-            -1 line
-          </Button>
-          <output className="video-reframe-readout" aria-live="polite">
-            {`${model.captions.maxLines} lines`}
-          </output>
-          <Button
-            disabledReason={
-              model.captions.maxLines >= MAX_CAPTION_LINES
-                ? "Maximum 4 caption lines."
-                : undefined
-            }
-            onClick={() => model.stepCaptionsMaxLines(1)}
-          >
-            +1 line
-          </Button>
+            <span className="video-reframe-readout">
+              {`${model.captions.maxLines} ${plural(model.captions.maxLines, "line")}`}
+            </span>
+          </StepPair>
         </div>
 
         <div className="video-reframe-row">
@@ -612,6 +686,9 @@ export function VideoReframePanelView({
           </SegmentedControl>
           <ToggleButton
             pressed={model.captions.highlightActiveWord}
+            disabledReason={
+              canMarkWord(model.captions.fmt) ? undefined : NO_MARK_REASON
+            }
             onClick={() =>
               model.setHighlightActiveWord(!model.captions.highlightActiveWord)
             }
@@ -620,18 +697,17 @@ export function VideoReframePanelView({
           </ToggleButton>
           <Button
             disabledReason={model.busy ? BUSY_REASON : undefined}
-            onClick={() => void model.saveCaptionsConfig()}
+            onClick={(event) =>
+              work(event.currentTarget, model.makeCaptionFile)
+            }
           >
-            Save caption settings
-          </Button>
-          <Button
-            variant="primary"
-            disabledReason={model.busy ? BUSY_REASON : undefined}
-            onClick={() => void model.renderCaptions()}
-          >
-            Render captions
+            Make caption file
           </Button>
         </div>
+        <ReframeCaptionFile
+          projectPath={projectPath}
+          file={model.captionFile}
+        />
 
         <VideoFontField />
         <VideoColorsField />
@@ -640,23 +716,6 @@ export function VideoReframePanelView({
           <p className="video-reframe-readout" role="status">
             The caption could not be drawn in the crop above.
           </p>
-        ) : null}
-
-        {model.savedCaptions ? (
-          <p className="video-reframe-readout" role="status">
-            {`Saved captions (${model.savedCaptions.enabled ? "on" : "off"}, ${model.savedCaptions.style_id ?? "default"}, ${model.savedCaptions.max_lines} lines).`}
-          </p>
-        ) : null}
-
-        {model.renderedCaptions ? (
-          <div className="video-reframe-subpanel" role="status">
-            <span className="video-reframe-readout">
-              {`Rendered ${model.renderedCaptions.fmt.toUpperCase()} (${model.renderedCaptions.cue_count} cues, ${model.renderedCaptions.word_count} words, digest ${model.renderedCaptions.captions_digest.slice(0, 8)})`}
-            </span>
-            <pre className="video-reframe-output">
-              {model.renderedCaptions.text}
-            </pre>
-          </div>
         ) : null}
       </div>
 

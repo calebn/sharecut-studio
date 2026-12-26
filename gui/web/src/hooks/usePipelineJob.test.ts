@@ -142,7 +142,7 @@ describe("usePipelineJob", () => {
     }
   });
 
-  it.each(["video_export", "video_collect"] as const)(
+  it.each(["video_export", "video_collect", "video_relink"] as const)(
     "keeps a %s in its own field beside a running job",
     async (kind) => {
       const refresh = job({ id: "r1", kind: "render_preview" });

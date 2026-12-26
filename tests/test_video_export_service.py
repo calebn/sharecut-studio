@@ -342,13 +342,13 @@ class TestCheckVideoExportReadiness:
             ws, preset_id="youtube_1080p", probe=OPENH264_PROBE, disk_usage=_disk(10**11)
         )
         assert r1080.status == "warning"
-        assert any("OpenH264" in w for w in r1080.warnings)
+        assert r1080.warnings == ("Exports are slower on this computer, and go up to 1080p.",)
 
         r4k = check_video_export_readiness(
             ws, preset_id="youtube_4k", probe=OPENH264_PROBE, disk_usage=_disk(10**11)
         )
         assert r4k.status == "blocked"
-        assert any("4K export requires a hardware" in b for b in r4k.blockers)
+        assert any("up to 1080p only. Choose YouTube 1080p." in b for b in r4k.blockers)
 
         rnone = check_video_export_readiness(ws, probe=NONE_PROBE, disk_usage=_disk(10**11))
         assert rnone.status == "blocked"
@@ -1007,38 +1007,22 @@ class TestPlanProjectSocialClip:
             start_sec=10.0,
             end_sec=40.0,
             preset_id=preset_id,
-            write_sidecar=False,
         )
         assert isinstance(res, SocialVideoClipPlanResult)
         assert res.preset_id == preset_id
         assert res.duration_sec == 30.0
         assert res.video_relpath == "export/clips/hook_01.mp4"
         assert res.sidecar_relpath == "export/clips/hook_01.json"
-        assert res.sidecar_written is False
-        assert res.sidecar_path is None
         assert not (ws.path.parent / "export" / "clips" / "hook_01.json").exists()
         assert res.to_dict()["clip_id"] == "hook_01"
 
-        res_written = plan_project_social_clip(
-            ws,
-            clip_id="hook_01",
-            start_sec=10.0,
-            end_sec=40.0,
-            preset_id=preset_id,
-            write_sidecar=True,
-        )
-        assert res_written.sidecar_written is True
-        assert res_written.sidecar_path is not None
-        sidecar_file = Path(res_written.sidecar_path)
-        assert sidecar_file.is_file()
-        loaded = json.loads(sidecar_file.read_text(encoding="utf-8"))
-        assert loaded == res_written.plan.sidecar
+        loaded = res.plan.sidecar
         expected_audio_sha = hashlib.sha256(b"RIFF-fake-master-audio").hexdigest()
         assert loaded["master_audio_sha256"] == expected_audio_sha
         expected_cap = "burned_in" if preset_id == "social_vertical" else "none"
         assert loaded["captions_format"] == expected_cap
 
-    def test_validation_symlinks_missing_audio_and_no_encoder(
+    def test_validation_missing_audio_and_no_encoder(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setattr(ve, "probe_video_encoder_tier", lambda: HW_PROBE)
@@ -1072,36 +1056,6 @@ class TestPlanProjectSocialClip:
             )
         assert bad_preset.value.code == "unknown_export_preset"
 
-        with pytest.raises(CodedValueError):
-            plan_project_social_clip(
-                ws, clip_id="ok1", start_sec=0.0, end_sec=10.0, write_sidecar=cast(Any, "yes")
-            )
-
-        # Symlinked export/clips/ directory is refused before writing.
-        clips_dir = ws.path.parent / "export" / "clips"
-        outside_dir = tmp_path / "outside_clips"
-        outside_dir.mkdir()
-        clips_dir.symlink_to(outside_dir)
-        with pytest.raises(CodedValueError) as sym_dir:
-            plan_project_social_clip(
-                ws, clip_id="ok1", start_sec=0.0, end_sec=10.0, write_sidecar=True
-            )
-        assert sym_dir.value.code == "invalid_path"
-        assert not (outside_dir / "ok1.json").exists()
-        clips_dir.unlink()
-
-        # Symlinked sidecar target file is refused without overwriting target.
-        clips_dir.mkdir(parents=True)
-        outside_file = tmp_path / "victim.json"
-        outside_file.write_text("safe", encoding="utf-8")
-        (clips_dir / "ok1.json").symlink_to(outside_file)
-        with pytest.raises(CodedValueError) as sym_file:
-            plan_project_social_clip(
-                ws, clip_id="ok1", start_sec=0.0, end_sec=10.0, write_sidecar=True
-            )
-        assert sym_file.value.code == "invalid_path"
-        assert outside_file.read_text(encoding="utf-8") == "safe"
-
         # No encoder raises CodedValueError(code="no_encoder").
         monkeypatch.setattr(ve, "probe_video_encoder_tier", lambda: NONE_PROBE)
         with pytest.raises(CodedValueError) as exc_none:
@@ -1128,7 +1082,6 @@ class TestPlanProjectSocialClip:
             probe=HW_PROBE,
             allow_hevc_hardware=False,
             master_audio_path="export/custom_clip_master.wav",
-            write_sidecar=True,
         )
         assert h264_plan.plan.sidecar["encoder"]["encoder_name"] == "h264_videotoolbox"
         assert (
@@ -1144,7 +1097,6 @@ class TestPlanProjectSocialClip:
             probe=HW_PROBE,
             allow_hevc_hardware=True,
             master_audio_path=custom_audio,
-            write_sidecar=True,
         )
         assert hevc_plan.plan.sidecar["encoder"]["encoder_name"] == "hevc_videotoolbox"
         assert (

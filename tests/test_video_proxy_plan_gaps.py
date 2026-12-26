@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from tests.test_video_proxy_plan import _FP, _SHA_A, _SHA_B, _SHA_C
+from tests.test_video_proxy_plan import _FP
 
 from podcast_mcp.engines.video_proxy_plan import (
     ManifestSegment,
@@ -34,9 +34,7 @@ def _seg(
     key: str | None = None,
     size: int = 1_000_000,
 ) -> ManifestSegment:
-    return ManifestSegment(
-        index, start, end, _SHA_A, size, key or f"proxies/540p/seg_{index:05d}.mp4"
-    )
+    return ManifestSegment(index, start, end, size, key or f"proxies/540p/seg_{index:05d}.mp4")
 
 
 def _manifest(segments: tuple[ManifestSegment, ...], **kwargs: Any) -> Any:
@@ -146,13 +144,13 @@ def test_manifest_rejects_unknown_audience_duplicates_and_bad_hint() -> None:
     _invalid(
         "unsupported manifest audience 'public'", lambda: _manifest((_seg(),), audience="public")
     )
-    sprite = ManifestSpriteEntry(0, _SHA_A, 1000, "sprites/sheet_0000.jpg")
-    dup_sprite = ManifestSpriteEntry(0, _SHA_B, 2000, "sprites/sheet_0001.jpg")
+    sprite = ManifestSpriteEntry(0, 1000, "sprites/sheet_0000.jpg")
+    dup_sprite = ManifestSpriteEntry(0, 2000, "sprites/sheet_0001.jpg")
     _invalid(
         "duplicate sprite sheet_index", lambda: _manifest((_seg(),), sprites=(sprite, dup_sprite))
     )
-    still = ManifestStillEntry(500, _SHA_B, 1000, "stills/still_0000000500.jpg")
-    dup_still = ManifestStillEntry(500, _SHA_C, 2000, "stills/still_0000000501.jpg")
+    still = ManifestStillEntry(500, 1000, "stills/still_0000000500.jpg")
+    dup_still = ManifestStillEntry(500, 2000, "stills/still_0000000501.jpg")
     _invalid("duplicate still pts_ms", lambda: _manifest((_seg(),), stills=(still, dup_still)))
     _invalid(
         "host_media_hint must be a control-character-free string",
@@ -166,4 +164,3 @@ def test_manifest_hint_is_trimmed_and_blank_hint_is_dropped() -> None:
     blank = _manifest((_seg(),), host_media_hint="   ")
     assert blank.host_media_hint is None
     assert "host_media_hint" not in blank.to_dict()
-    assert trimmed.manifest_version != blank.manifest_version

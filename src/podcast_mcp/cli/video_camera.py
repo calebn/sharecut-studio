@@ -179,7 +179,7 @@ def camera_import_cmd(
         ws = ProjectWorkspace.open(project, adopt=False)
         if check_camera_paths(ws, files, camera_id=camera, storage_mode=storage)["same_time"]:
             typer.echo(f"Warning: {_SAME_TIME}", err=True)
-    with _cancellable("A camera that was already in stays; sync lines it up.") as cancel_requested:
+    with _cancellable("The cameras stay as they were.") as cancel_requested:
         done = import_camera(
             project,
             source_paths=files,
@@ -195,7 +195,11 @@ def camera_import_cmd(
     lines += _heard_lines(done.sound.to_dict()) if done.sound is not None else []
     if done.sync_failed:
         lines.append("The camera is in, but it could not be lined up. Run sync.")
-    _say(done.to_dict(), json_out, *lines, *(f"Warning: {w}" for w in done.camera.warnings))
+    if done.sync_cancelled:
+        lines.append("The camera is in. Cancelled before it was lined up. Run sync.")
+    _say(done.to_dict(), json_out, *lines)
+    if done.sync_cancelled:
+        raise typer.Exit(CANCELLED_EXIT_CODE)
 
 
 def _import_folder(
@@ -233,7 +237,8 @@ def camera_sync_cmd(
     offset: float | None = typer.Option(
         None,
         "--offset",
-        help="Second of the recording at which the file starts, instead of listening",
+        help="Second of the recording at which the file starts, instead of listening. For one "
+        "file, so it needs --camera, and --file for a camera with several",
     ),
     again: bool = typer.Option(
         False, "--again", help="Also measure files that are in sync, as --camera does"
@@ -243,7 +248,7 @@ def camera_sync_cmd(
 ) -> None:
     """Line cameras up with the sound of the track they follow, or put one at --offset."""
     if camera is None and (file is not None or offset is not None):
-        raise typer.BadParameter("--file and --offset need --camera")
+        raise typer.BadParameter("--file and --offset are for one camera, so give --camera")
     if offset is not None and again:
         raise typer.BadParameter("--again listens, so it doesn't go with --offset")
     if camera is not None and offset is not None:
@@ -285,15 +290,23 @@ def camera_relink_cmd(
 
     With --use-changed, go on with a file that a tool changed where it is, such as one that got
     a title. It must be the same recording.
+    A file that fits is read in full, which takes minutes for a large one.
     """
     if bool(folders) == changed:
         raise typer.BadParameter("give the folders to search, or --use-changed")
     ws = ProjectWorkspace.open(project)
-    done = (
-        relink_camera_media(ws, camera_id=camera, media_id=file, search_roots=_full(folders))
-        if folders
-        else use_changed_file(ws, camera_id=camera, media_id=file)
-    )
+    with _cancellable("The cameras stay as they were.") as cancel:
+        done = (
+            relink_camera_media(
+                ws,
+                camera_id=camera,
+                media_id=file,
+                search_roots=_full(folders),
+                cancel_check=cancel,
+            )
+            if folders
+            else use_changed_file(ws, camera_id=camera, media_id=file, cancel_check=cancel)
+        )
     _say(done.to_dict(), json_out, f"{camera} {file} is at {done.path}")
 
 

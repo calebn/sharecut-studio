@@ -16,7 +16,7 @@ from podcast_mcp.models import EpisodeProject, Overlay, SourceRecording, load_pr
 from podcast_mcp.models.video import VideoStreamInfo
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import (
-    preview_file_seconds,
+    preview_places,
     project_clip_files,
     project_preview_sources,
     video_prepare_queue,
@@ -99,8 +99,9 @@ def test_the_overlay_list_names_the_file_of_a_clip_that_is_here(
 def test_a_clip_is_prepared_from_what_shows_now_or_next(episode: Path) -> None:
     project, workspace = load_project(episode), episode.parent
     fp = _city(project, workspace)
-    at = {sec: preview_file_seconds(project, workspace, sec)[fp] for sec in (0.0, 4.0, 8.0, 99.0)}
-    assert at == {0.0: 185.0, 4.0: 187.0, 8.0: 202.0, 99.0: 185.0}
+    places = [preview_places(project, workspace, sec)[fp] for sec in (0.0, 4.0, 8.0, 99.0)]
+    assert [place.sec for place in places] == [185.0, 187.0, 202.0, 185.0]
+    assert [place.away_sec for place in places] == [2.0, 0.0, 4.0, 84.0]
 
 
 def test_a_file_that_is_in_the_project_twice_gets_the_parts_of_both(episode: Path) -> None:
@@ -114,7 +115,7 @@ def test_a_file_that_is_in_the_project_twice_gets_the_parts_of_both(episode: Pat
     fp = _city(project, workspace)
     parts = {src.quick_fp: src.only_spans for src in project_preview_sources(project, workspace)}
     assert set(parts[fp] or ()) == {(185.0, 189.0), (202.0, 205.0), (500.0, 502.0)}
-    at = [preview_file_seconds(project, workspace, sec)[fp] for sec in (0.0, 7.0, 11.0)]
+    at = [preview_places(project, workspace, sec)[fp].sec for sec in (0.0, 7.0, 11.0)]
     assert at == [185.0, 500.0, 202.0]
 
 

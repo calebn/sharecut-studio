@@ -1,8 +1,9 @@
 import type { OverviewTick } from "../../system/OverviewStrip";
 import type { HearMode, PlayerChapter } from "../../system/Player";
-import { formatSpan, hasCutsSaved } from "../../system/seconds";
+import { hasCutsSaved } from "../../system/seconds";
 import type { ChapterMarker } from "../../types/project";
 import type { AuditionMode } from "../../types/session";
+import { formatSpan } from "../../utils/formatSpan";
 import { clampToSession, formatTimeShort } from "../../utils/time";
 
 const HEAR_FOR_AUDITION = {

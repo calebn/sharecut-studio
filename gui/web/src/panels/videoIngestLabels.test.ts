@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { VideoFolderPersonResponse } from "../api";
+import { videoFolderDiscoveryResult } from "../test/videoIngestFixtures";
 import { videoCamera, videoCameraMedia } from "../test/videoMonitorFixtures";
 import {
   buildCandidateGroups,
   filesInShow,
   folderCameras,
+  mediaSummary,
+  scanSummary,
 } from "./videoIngestLabels";
 
 function person(
@@ -39,7 +42,44 @@ const tracks = [
   { id: "t2", label: "Bob", speaker: "Bob" },
 ];
 
+describe("a camera file", () => {
+  it("names its place and size in plain words, with no codec or storage mode", () => {
+    const summary = (outside_project: boolean) =>
+      mediaSummary(
+        videoCameraMedia({ storage_mode: "reference", outside_project }),
+      );
+    expect(summary(false)).toBe("cameras/cam-a.mp4 · 1920x1080");
+    expect(summary(true)).toBe(
+      "cameras/cam-a.mp4 · 1920x1080 · outside the project",
+    );
+  });
+});
+
 describe("a scanned folder", () => {
+  it("says what was read, what matches nobody and what was left out", () => {
+    const { people } = videoFolderDiscoveryResult();
+    const said = (scanned_files: number, rest: string[], truncated: boolean) =>
+      scanSummary(
+        videoFolderDiscoveryResult({
+          people,
+          scanned_files,
+          unmatched_paths: rest,
+          truncated,
+        }),
+      );
+    expect(said(1, [], false)).toBe("Scanned 1 file (1 speaker).");
+    expect(said(500, ["a", "b", "c"], true)).toBe(
+      "Scanned 500 files (1 speaker). 3 files don't match anyone. Only part of this folder was read. Choose a smaller one.",
+    );
+  });
+
+  it("lists the files of a recording without the kind of camera", () => {
+    const ann = person("Ann", "t1", [["a1.mp4", "a2.mp4"]]);
+    expect(buildCandidateGroups(ann, filesInShow([]))[0]?.label).toBe(
+      "a1.mp4, a2.mp4",
+    );
+  });
+
   it("knows a file of the show by its name and size, in any folder", () => {
     const inShow = filesInShow(holds(["a.mp4", 10]));
     expect(inShow("/exports/zoom/a.mp4", 10)).toBe(true);

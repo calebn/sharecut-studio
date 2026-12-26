@@ -283,26 +283,17 @@ export interface CaptionCuesResponse {
   cues: Array<CaptionCueResponse>;
 }
 
+/** The caption file in the export folder; ``output_relpath`` starts at the project folder. */
+export interface CaptionFileResponse {
+  fmt: "ass" | "srt" | "vtt";
+  aspect: "16:9" | "9:16" | "1:1" | "4:5";
+  output_relpath: string;
+  cue_count: number;
+}
+
 export interface ChooseShow {
   kind?: "choose";
   shows: Array<ShowChoice>;
-}
-
-export interface ChunkOverlaySpecResponse {
-  overlay_id: string;
-  kind: string;
-  rel_start_sec: number;
-  rel_end_sec: number;
-  content_digest: string;
-}
-
-export interface ChunkShotSpanResponse {
-  source_id: string;
-  source_start_sec: number;
-  source_end_sec: number;
-  camera_id: string;
-  layout: string;
-  crop_key: string;
 }
 
 export interface Clip {
@@ -768,38 +759,12 @@ export interface EmptyHistoryDiffResult {
   to_index: null;
 }
 
-export interface EncoderCandidateResponse {
-  tier: "hw" | "openh264";
-  codec: "h264" | "hevc";
-  encoder_name: string;
-  max_pixels?: number | null;
-}
-
 /** Downloadable zip summary in ``GET /api/export/files``. */
 export interface ExportArchiveInfoResponse {
   name: string;
   count: number;
   bytes: number;
   ticket: string;
-}
-
-export interface ExportChunkSpecResponse {
-  index: number;
-  start_sec: number;
-  end_sec: number;
-  frame_count: number;
-  shot_spans: Array<ChunkShotSpanResponse>;
-  overlays: Array<ChunkOverlaySpecResponse>;
-  captions_digest: string;
-  preset_id:
-    | "youtube_4k"
-    | "youtube_1080p"
-    | "social_vertical"
-    | "social_square"
-    | "social_portrait";
-  width: number;
-  height: number;
-  fps: FrameRateResponse;
 }
 
 /** Wire payload for ``GET /api/export/deliverables/status``. */
@@ -919,7 +884,8 @@ export interface ExportedFileRowResponse {
     | "feed"
     | "bounce"
     | "part"
-    | "daw";
+    | "daw"
+    | "video";
   label: string;
   bytes: number;
   current: boolean;
@@ -1385,7 +1351,8 @@ export interface GuestExportedFileRowResponse {
     | "feed"
     | "bounce"
     | "part"
-    | "daw";
+    | "daw"
+    | "video";
   label: string;
   bytes: number;
   current: boolean;
@@ -1537,7 +1504,7 @@ export interface GuestReviewPictureResponse {
   egressExhausted?: boolean | null;
 }
 
-/** One content-addressed 10 s picture segment descriptor. */
+/** One 10 s picture segment descriptor. */
 export interface GuestReviewPictureSegmentResponse {
   index: number;
   hash: string;
@@ -1820,29 +1787,6 @@ export interface InaudibleCutPreview {
   shifted_end_ms: number;
   confidence: number;
   details: InaudibleCutDetails | InaudibleCutPassthroughDetails;
-}
-
-export interface IncrementalChunkEntryResponse {
-  index: number;
-  start_sec: number;
-  end_sec: number;
-  frame_count: number;
-  chunk_hash: string;
-  cache_hit: boolean;
-  artifact_relpath: string;
-}
-
-export interface IncrementalRenderPlanResponse {
-  preset_id:
-    | "youtube_4k"
-    | "youtube_1080p"
-    | "social_vertical"
-    | "social_square"
-    | "social_portrait";
-  encoder: EncoderCandidateResponse;
-  entries: Array<IncrementalChunkEntryResponse>;
-  cache_hits: Array<IncrementalChunkEntryResponse>;
-  chunks_to_render: Array<IncrementalChunkEntryResponse>;
 }
 
 export interface Inherited {
@@ -2162,31 +2106,6 @@ export interface OverlayFrameBoxResponse {
   zoom: number;
 }
 
-export interface OverlayLayoutItemResponse {
-  overlay_id: string;
-  kind: "broll" | "still" | "lower_third";
-  ref: string;
-  row: number;
-  start_sec: number;
-  end_sec: number;
-  z_index: number;
-  alpha: number;
-  rect: OverlayRectResponse;
-  display_name?: string | null;
-  subtitle?: string | null;
-}
-
-export interface OverlayLayoutPlanResponse {
-  t_sec: number;
-  aspect: "16:9" | "9:16" | "1:1" | "4:5";
-  width: number;
-  height: number;
-  phone_single_row: boolean;
-  active_count: number;
-  items: Array<OverlayLayoutItemResponse>;
-  overlays_digest: string;
-}
-
 export interface OverlayListResponse {
   visible?: boolean;
   overlays?: Array<OverlayEntryResponse>;
@@ -2203,13 +2122,6 @@ export interface OverlayPickSelectedResponse {
   path: string;
   kind: "broll" | "still";
   duration_sec: number | null;
-}
-
-export interface OverlayRectResponse {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
 }
 
 /** How ``track_id`` relates to ``peer_id``. */
@@ -2543,26 +2455,6 @@ export interface ProgramView {
   colors: ProgramColorsView;
   font: "inter" | "nunito" | "source_serif" | "bebas_neue";
   outputs: Array<ProgramOutputView>;
-}
-
-export interface ProjectChunkExportPlanResponse {
-  preset_id:
-    | "youtube_4k"
-    | "youtube_1080p"
-    | "social_vertical"
-    | "social_square"
-    | "social_portrait";
-  width: number;
-  height: number;
-  fps: FrameRateResponse;
-  duration_sec: number;
-  encoder_ladder: Array<EncoderCandidateResponse>;
-  active_encoder: EncoderCandidateResponse;
-  chunks: Array<ExportChunkSpecResponse>;
-  render_plan: IncrementalRenderPlanResponse;
-  total_chunks: number;
-  cached_chunks: number;
-  chunks_to_render: number;
 }
 
 /** Wire payload for ``POST /api/project/close``. */
@@ -3353,18 +3245,6 @@ export interface RemovedPerson {
   video: SessionVideo | null;
 }
 
-export interface RenderedCaptionsResponse {
-  fmt: "ass" | "srt" | "vtt";
-  aspect: "16:9" | "9:16" | "1:1" | "4:5";
-  width: number;
-  height: number;
-  highlight_active_word: boolean;
-  cue_count: number;
-  word_count: number;
-  captions_digest: string;
-  text: string;
-}
-
 /** Wire payload for ``GET /api/review/{token}/peaks`` (512 loudness values 0..1, or ``[]``). */
 export type ReviewPeaksResponse = Array<number>;
 
@@ -3880,6 +3760,7 @@ export interface SlotJobSnapshot {
     | "video_collect"
     | "video_sync"
     | "video_import"
+    | "video_relink"
     | "debleed"
     | "agent";
   label: string | null;
@@ -3898,50 +3779,6 @@ export interface SlotJobSnapshot {
   skip_steps: Array<string>;
   steps: Array<StepTimingView>;
   step_progress?: StepProgress;
-}
-
-export interface SocialClipExportPlanResponse {
-  clip_id: string;
-  video_relpath: string;
-  sidecar_relpath: string;
-  sidecar: SocialClipSidecarResponse;
-}
-
-export interface SocialClipSidecarResponse {
-  schema_version: number;
-  clip_id: string;
-  video_relpath: string;
-  preset_id:
-    | "youtube_4k"
-    | "youtube_1080p"
-    | "social_vertical"
-    | "social_square"
-    | "social_portrait";
-  aspect: "16:9" | "9:16" | "1:1" | "4:5";
-  width: number;
-  height: number;
-  duration_sec: number;
-  master_audio_sha256: string;
-  subplan_hash: string;
-  encoder: EncoderCandidateResponse;
-  captions_format: "none" | "burned_in" | "srt" | "vtt";
-}
-
-export interface SocialVideoClipPlanResponse {
-  clip_id: string;
-  preset_id:
-    | "youtube_4k"
-    | "youtube_1080p"
-    | "social_vertical"
-    | "social_square"
-    | "social_portrait";
-  start_sec: number;
-  end_sec: number;
-  duration_sec: number;
-  video_relpath: string;
-  sidecar_relpath: string;
-  sidecar_written: boolean;
-  plan: SocialClipExportPlanResponse;
 }
 
 export interface Soundbite {
@@ -4447,15 +4284,6 @@ export interface VideoCacheEvictionResponse {
   export_pieces_bytes_freed?: number;
 }
 
-export interface VideoCameraImportResponse {
-  camera_id: string;
-  label: string;
-  follows_track_id: string;
-  lead_source_id: string;
-  media: Array<VideoImportedMediaResponse>;
-  warnings: Array<string>;
-}
-
 export interface VideoCameraMediaResponse {
   media_id: string;
   source_id: string;
@@ -4497,15 +4325,7 @@ export interface VideoCameraPrepareResponse {
   total: number;
   failed?: number;
   error_code?: string | null;
-}
-
-export interface VideoCameraRelinkResponse {
-  camera_id: string;
-  media_id: string;
-  source_id: string;
-  previous_path: string;
-  path: string;
-  verified_by: string;
+  dropped?: number;
 }
 
 export interface VideoCameraRemoveResponse {
@@ -4643,20 +4463,6 @@ export interface VideoHandoffExportResponse {
   duration_sec: number;
 }
 
-export interface VideoImportedMediaResponse {
-  media_id: string;
-  source_id: string;
-  path: string;
-  kind: string;
-  storage_mode: string;
-  quick_fp: string;
-  sha256: string;
-  size_bytes: number;
-  sync_method: string;
-  sync_confidence: number;
-  synced: boolean;
-}
-
 export interface VideoManifestResponse {
   schema_version: number;
   audience: string;
@@ -4665,28 +4471,25 @@ export interface VideoManifestResponse {
   tiers: Record<string, Array<VideoManifestSegmentResponse>>;
   sprites: Array<VideoManifestSpriteResponse>;
   stills: Array<VideoManifestStillResponse>;
-  manifest_version: string;
+  dropped: number;
 }
 
 export interface VideoManifestSegmentResponse {
   index: number;
   start_sec: number;
   end_sec: number;
-  sha256: string;
   byte_size: number;
   asset_key: string;
 }
 
 export interface VideoManifestSpriteResponse {
   sheet_index: number;
-  sha256: string;
   byte_size: number;
   asset_key: string;
 }
 
 export interface VideoManifestStillResponse {
   pts_ms: number;
-  sha256: string;
   byte_size: number;
   asset_key: string;
 }
@@ -5123,7 +4926,6 @@ export interface ApiRouteResponses {
   readonly "POST /api/video/cameras/collect": VideoCollectCountsResponse;
   readonly "POST /api/video/cameras/collect/run": ExportJobStartedResponse;
   readonly "POST /api/video/cameras/discover-folder": VideoFolderDiscoveryResponse;
-  readonly "POST /api/video/cameras/import": VideoCameraImportResponse;
   readonly "POST /api/video/cameras/import/run": ExportJobStartedResponse;
   readonly "POST /api/video/cameras/pick":
     | VideoPickSelectedResponse
@@ -5133,19 +4935,16 @@ export interface ApiRouteResponses {
   readonly "POST /api/video/cameras/sync": VideoCameraSyncResponse;
   readonly "POST /api/video/cameras/sync/run": ExportJobStartedResponse;
   readonly "POST /api/video/cameras/{camera_id}/auto-reframe": AutoReframeResponse;
-  readonly "POST /api/video/cameras/{camera_id}/relink": VideoCameraRelinkResponse;
+  readonly "POST /api/video/cameras/{camera_id}/relink/run": ExportJobStartedResponse;
   readonly "POST /api/video/cameras/{camera_id}/remove": VideoCameraRemoveResponse;
-  readonly "POST /api/video/captions/render": RenderedCaptionsResponse;
+  readonly "POST /api/video/captions/file": CaptionFileResponse;
   readonly "POST /api/video/export/handoff": VideoHandoffExportResponse;
-  readonly "POST /api/video/export/plan": ProjectChunkExportPlanResponse;
   readonly "POST /api/video/export/render": ExportJobStartedResponse;
-  readonly "POST /api/video/export/social-clip": SocialVideoClipPlanResponse;
   readonly "POST /api/video/export/social-clip/render": ExportJobStartedResponse;
   readonly "POST /api/video/openh264/disable": OpenH264MutationResponse;
   readonly "POST /api/video/openh264/enable": OpenH264MutationResponse;
   readonly "POST /api/video/openh264/uninstall": OpenH264MutationResponse;
   readonly "POST /api/video/overlays/files": OverlayFileResponse;
-  readonly "POST /api/video/overlays/layout": OverlayLayoutPlanResponse;
   readonly "POST /api/video/overlays/pick":
     | OverlayPickSelectedResponse
     | ProjectPickCancelledResponse

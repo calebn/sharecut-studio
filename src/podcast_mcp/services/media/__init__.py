@@ -68,11 +68,11 @@ if TYPE_CHECKING:
         sync_camera_to_track,
     )
     from podcast_mcp.services.media.camera_timeline import (
-        camera_file_seconds,
+        camera_places,
         camera_timelines,
         picture_rows,
     )
-    from podcast_mcp.services.media.camera_use_changed import use_changed_file
+    from podcast_mcp.services.media.camera_use_changed import check_changed_file, use_changed_file
     from podcast_mcp.services.media.daw_session import (
         daw_format_blocker,
         export_aaf_session,
@@ -280,13 +280,14 @@ if TYPE_CHECKING:
         TranscriptGateMovedError,
         TranscriptRefineService,
     )
+    from podcast_mcp.services.media.video_caption_file import CaptionFileResult, export_caption_file
     from podcast_mcp.services.media.video_caption_pictures import (
         ProgramCaptionCue,
         draw_caption_picture,
         program_caption_timing,
     )
     from podcast_mcp.services.media.video_clip_previews import (
-        preview_file_seconds,
+        preview_places,
         project_clip_files,
         project_clip_quick_fps,
         project_preview_quick_fps,
@@ -314,6 +315,8 @@ if TYPE_CHECKING:
         CAMERA_FILE_TYPES,
         ImportVideoCameraResult,
         VideoImportOptions,
+        check_camera_import,
+        check_relink,
         import_video_camera,
         relink_camera_media,
     )
@@ -327,17 +330,13 @@ if TYPE_CHECKING:
     from podcast_mcp.services.media.video_overlays import (
         OverlayEditOutcome,
         OverlayEntryView,
-        OverlayLayoutItemView,
-        OverlayLayoutPlanResult,
         OverlayListResult,
-        OverlayPlanOptions,
         apply_add_overlay,
         apply_move_overlay,
         apply_remove_overlay,
         apply_update_overlay,
         list_project_overlays,
         overlay_label,
-        plan_project_overlay_layout,
     )
     from podcast_mcp.services.media.video_prepare import (
         PrepareState,
@@ -374,7 +373,6 @@ if TYPE_CHECKING:
         FaceLandmarks,
         Point2D,
         ReframeConfig,
-        RenderedCaptionsResult,
         SampledFrameDetections,
         apply_camera_framing,
         apply_captions,
@@ -383,7 +381,6 @@ if TYPE_CHECKING:
         apply_outputs,
         auto_reframe_camera,
         find_auto_framing,
-        render_project_captions,
     )
     from podcast_mcp.services.media.video_render import (
         SocialClipRenderOptions,
@@ -448,6 +445,7 @@ __all__ = [
     "CameraToImport",
     "CameraVideoSource",
     "CamerasImportResult",
+    "CaptionFileResult",
     "CollectResult",
     "CorsStatus",
     "DownloadBusy",
@@ -484,11 +482,8 @@ __all__ = [
     "OpenH264Transport",
     "OverlayEditOutcome",
     "OverlayEntryView",
-    "OverlayLayoutItemView",
-    "OverlayLayoutPlanResult",
     "OverlayListResult",
     "OverlayMediaKind",
-    "OverlayPlanOptions",
     "PicturePlan",
     "PlanKind",
     "Point2D",
@@ -504,7 +499,6 @@ __all__ = [
     "ReframeConfig",
     "ReleaseResult",
     "ReleaseStep",
-    "RenderedCaptionsResult",
     "RestoreResult",
     "RestoreUnderLockError",
     "SampledFrameDetections",
@@ -583,8 +577,8 @@ __all__ = [
     "cached_guest_cors",
     "cached_guest_put_cors",
     "camera_file_name",
-    "camera_file_seconds",
     "camera_file_state",
+    "camera_places",
     "camera_syncs",
     "camera_timelines",
     "cameras_in_folder",
@@ -592,9 +586,12 @@ __all__ = [
     "ceiling_for",
     "check_bucket_cors",
     "check_bucket_lifecycle",
+    "check_camera_import",
     "check_camera_paths",
     "check_can_release",
+    "check_changed_file",
     "check_profile",
+    "check_relink",
     "check_video_export",
     "check_video_export_readiness",
     "cleanup_staged_batch_best_effort",
@@ -619,6 +616,7 @@ __all__ = [
     "ensure_track_proxy",
     "export_aaf_session",
     "export_audition_session",
+    "export_caption_file",
     "export_daw_archive",
     "export_reaper_session",
     "export_video_handoff",
@@ -665,7 +663,6 @@ __all__ = [
     "piece_storage",
     "place_camera",
     "plan_camera_import",
-    "plan_project_overlay_layout",
     "plan_project_social_clip",
     "plan_project_video_export",
     "plan_review_picture",
@@ -673,7 +670,7 @@ __all__ = [
     "plan_vendor_video_folder",
     "presigned_proxy_urls",
     "presigned_review_audio_url",
-    "preview_file_seconds",
+    "preview_places",
     "preview_report",
     "probe_guest_put_cors",
     "program_caption_timing",
@@ -695,7 +692,6 @@ __all__ = [
     "relink_camera_media",
     "remove_camera",
     "remove_profile",
-    "render_project_captions",
     "render_project_social_clip",
     "render_project_video",
     "render_range_audio",

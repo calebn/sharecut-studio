@@ -134,7 +134,7 @@ describe("usePhoneVideoControls", () => {
       expect(result.current.activeManifest).not.toBeNull();
     });
     expect(result.current.tierDecision.tier).toBe("proxy_360p");
-    expect(result.current.angleTiles[0]?.label).toBe("cam-a");
+    expect(result.current.angleTiles[0]?.label).toBe("Camera 1");
     expect(
       result.current.reframeButtons.some((btn) => btn.label === "4:5"),
     ).toBe(false);
@@ -152,9 +152,10 @@ describe("usePhoneVideoControls", () => {
         framing: { aspect: "9:16", cx: 0.5, cy: 0.5, zoom: 1.25 },
       },
     ]);
-    expect(announceStatus).toHaveBeenLastCalledWith("Saved camera framing", {
-      undo: useDawStore.getState().project?.history.head_id,
-    });
+    expect(announceStatus).toHaveBeenLastCalledWith(
+      "Crop at 50% across, 50% down, zoom 1.25x",
+      { undo: useDawStore.getState().project?.history.head_id },
+    );
 
     await act(async () => {
       await result.current.stepReframe({ type: "reset" });
@@ -309,7 +310,6 @@ describe("usePhoneVideoControls", () => {
               index: 0,
               start_sec: 0,
               end_sec: 60,
-              sha256: "h540",
               byte_size: 1000,
               asset_key: "proxies/fp-cam-a/proxy_540p/0000.mp4",
             },
@@ -374,7 +374,6 @@ describe("usePhoneVideoControls", () => {
               index: 0,
               start_sec: 0,
               end_sec: 60,
-              sha256: "h360b",
               byte_size: 500,
               asset_key: "proxies/fp-cam-b/proxy_360p/0000.mp4",
             },
@@ -480,6 +479,10 @@ describe("usePhoneVideoControls", () => {
     expect(result.current.faceModelAsk).toBeNull();
     expect(sentFraming()).toBeUndefined();
     expect(result.current.lastAutoReframe?.source).toBe("fallback");
+    expect(announceStatus).toHaveBeenCalledExactlyOnceWith(
+      "Found no clear face, so the crop stays as it is.",
+      { toast: false },
+    );
 
     await act(() =>
       result.current.stepReframe({ type: "nudge_pan", direction: "right" }),
@@ -538,6 +541,10 @@ describe("usePhoneVideoControls", () => {
       isDirty: true,
     });
     expect(result.current.lastAutoReframe?.face_frames).toBe(22);
+    expect(announceStatus).toHaveBeenCalledExactlyOnceWith(
+      "Found a face in 22 of 24 frames. Crop at 36% across, 42% down, zoom 1.5x",
+      expect.objectContaining({ undo: expect.any(String) }),
+    );
 
     vi.mocked(autoReframeCamera).mockRejectedValueOnce(
       new Error("Detector offline"),
@@ -621,18 +628,16 @@ describe("usePhoneVideoControls", () => {
       }),
     );
     vi.mocked(fetchVideoManifest).mockResolvedValue(
-      videoManifest({ manifest_version: "newer" }),
+      videoManifest({ dropped: 2 }),
     );
     vi.mocked(startVideoPrepare).mockResolvedValue([videoPrepareRow()]);
     const { result } = renderHook(() =>
       usePhoneVideoControls({ enabled: true, projectPath: PROJECT_A }),
     );
-    const shownVersion = () => result.current.activeManifest?.manifest_version;
-    await waitFor(() => expect(shownVersion()).toBe("newer"));
-    await act(async () =>
-      answerFirst(videoManifest({ manifest_version: "older" })),
-    );
-    expect(shownVersion()).toBe("newer");
+    const shown = () => result.current.activeManifest?.dropped;
+    await waitFor(() => expect(shown()).toBe(2));
+    await act(async () => answerFirst(videoManifest({ dropped: 0 })));
+    expect(shown()).toBe(2);
   });
 
   it("shows each camera's saved framing and follows Undo and other windows", async () => {
@@ -726,7 +731,7 @@ describe("usePhoneVideoControls", () => {
       await saving;
     });
     expect(announceStatus).toHaveBeenCalledExactlyOnceWith(
-      "Saved camera framing",
+      "Crop at 50% across, 50% down, zoom 1.25x",
       { undo: head },
     );
     expect(result.current.busy).toBe(false);

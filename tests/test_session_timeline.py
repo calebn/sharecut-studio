@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import pytest
 
+from podcast_mcp.engines.clip_origin import origin_track_id_for_clip
 from podcast_mcp.engines.session_timeline import (
     SessionTimeline,
     _build_index,
@@ -10,7 +11,6 @@ from podcast_mcp.engines.session_timeline import (
     clip_timeline_overlap_to_source,
     clip_timeline_point_to_source,
     map_timeline_spans_over_clips,
-    origin_track_id_for_clip,
     same_source_timeline_overlaps,
     slip_clip_to_shift,
     word_source_span,
@@ -211,7 +211,7 @@ def test_map_timeline_spans_follow_origin_media_across_lanes(tmp_path):
         (s.timeline_start, s.timeline_end, s.source_start, s.source_end, s.clip.source_id)
         for s in lane
     ] == [(3, 13, 10, 20, "host-recording")]
-    assert st.lane_clip_spans("host") == []
+    assert st.lane_clip_spans("host") == ()
 
 
 def test_source_to_timeline_clamped(compressed_project):
@@ -1060,7 +1060,7 @@ def _parked_project(tmp_path, n_clips: int) -> EpisodeProject:
 
 
 def test_origin_resolver_agrees_with_the_per_clip_answer(tmp_path):
-    from podcast_mcp.engines.session_timeline import origin_resolver
+    from podcast_mcp.engines.clip_origin import origin_resolver
 
     p = _parked_project(tmp_path, 6)
     p.timeline.clips.append(
@@ -1072,7 +1072,7 @@ def test_origin_resolver_agrees_with_the_per_clip_answer(tmp_path):
 
 
 def test_indexing_resolves_each_recording_once_not_once_per_clip(tmp_path, monkeypatch):
-    from podcast_mcp.engines import session_timeline as module
+    from podcast_mcp.engines import clip_origin as module
 
     calls: list[str] = []
     real = module.resolve_under_workspace
@@ -1090,7 +1090,7 @@ def test_indexing_resolves_each_recording_once_not_once_per_clip(tmp_path, monke
 
 
 def test_origin_resolver_edge_cases_and_per_source_answers(tmp_path):
-    from podcast_mcp.engines.session_timeline import origin_resolver
+    from podcast_mcp.engines.clip_origin import origin_resolver
 
     p = _parked_project(tmp_path, 0)
     p.timeline.tracks.append(Track(id="noise", label="Noise"))  # no media

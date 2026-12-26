@@ -1644,12 +1644,6 @@
     },
     {
       "gate": "host",
-      "handler": "podcast_mcp.gui.routes.video_ingest:video_cameras_import",
-      "method": "POST",
-      "path": "/api/video/cameras/import"
-    },
-    {
-      "gate": "host",
       "handler": "podcast_mcp.gui.routes.video_folders:video_cameras_import_run",
       "method": "POST",
       "path": "/api/video/cameras/import/run"
@@ -1686,9 +1680,9 @@
     },
     {
       "gate": "host",
-      "handler": "podcast_mcp.gui.routes.video_ingest:video_camera_relink",
+      "handler": "podcast_mcp.gui.routes.video_ingest:video_camera_relink_run",
       "method": "POST",
-      "path": "/api/video/cameras/{camera_id}/relink"
+      "path": "/api/video/cameras/{camera_id}/relink/run"
     },
     {
       "gate": "host",
@@ -1704,27 +1698,21 @@
     },
     {
       "gate": "host",
+      "handler": "podcast_mcp.gui.routes.video_reframe:video_captions_file",
+      "method": "POST",
+      "path": "/api/video/captions/file"
+    },
+    {
+      "gate": "host",
       "handler": "podcast_mcp.gui.routes.video_reframe:video_captions_picture",
       "method": "POST",
       "path": "/api/video/captions/picture"
     },
     {
       "gate": "host",
-      "handler": "podcast_mcp.gui.routes.video_reframe:video_captions_render",
-      "method": "POST",
-      "path": "/api/video/captions/render"
-    },
-    {
-      "gate": "host",
       "handler": "podcast_mcp.gui.routes.video_export:video_export_handoff",
       "method": "POST",
       "path": "/api/video/export/handoff"
-    },
-    {
-      "gate": "host",
-      "handler": "podcast_mcp.gui.routes.video_export:video_export_plan",
-      "method": "POST",
-      "path": "/api/video/export/plan"
     },
     {
       "gate": "host",
@@ -1737,12 +1725,6 @@
       "handler": "podcast_mcp.gui.routes.video_export:video_export_render",
       "method": "POST",
       "path": "/api/video/export/render"
-    },
-    {
-      "gate": "host",
-      "handler": "podcast_mcp.gui.routes.video_export:video_export_social_clip",
-      "method": "POST",
-      "path": "/api/video/export/social-clip"
     },
     {
       "gate": "host",
@@ -1809,12 +1791,6 @@
       "handler": "podcast_mcp.gui.routes.video_overlay_files:video_overlays_copy",
       "method": "GET",
       "path": "/api/video/overlays/files/{copy_id}"
-    },
-    {
-      "gate": "host",
-      "handler": "podcast_mcp.gui.routes.video_overlays:video_overlays_layout",
-      "method": "POST",
-      "path": "/api/video/overlays/layout"
     },
     {
       "gate": "host",

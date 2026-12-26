@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import itertools
 import math
+from bisect import bisect_left, bisect_right
 from fractions import Fraction
 
 from podcast_mcp.engines import video_export_presets as _vp
@@ -245,28 +246,41 @@ def shot_source_or_gap_windows(
     return tuple(out)
 
 
-def piece_relative_words(
-    timeline: SessionTimeline,
-    project: EpisodeProject,
-    piece_start: float,
-    piece_end: float,
-) -> list[tuple[str, float, float, str]]:
-    """Return sorted active caption words projected into ``[0.0, piece_end - piece_start]``."""
-    out: list[tuple[str, float, float, str]] = []
-    dur = piece_end - piece_start
-    for track in heard_transcripts(project):
-        active = [w for w in track.words if not w.suppressed and not w.ignored]
-        if not active:
-            continue
-        mapped = timeline.map_source_spans(
-            track.track_id,
-            [(SourceSec(w.start), SourceSec(w.end)) for w in active],
-        )
-        for word, intervals in zip(active, mapped, strict=True):
-            for tl_a, tl_b in intervals:
-                if float(tl_b) > piece_start + _PIECE_EPS and float(tl_a) < piece_end - _PIECE_EPS:
-                    rel_a = round(max(0.0, float(tl_a) - piece_start), 6)
-                    rel_b = round(min(dur, float(tl_b) - piece_start), 6)
-                    if rel_b > rel_a + _PIECE_EPS:
-                        out.append((track.track_id, rel_a, rel_b, word.text))
-    return sorted(out)
+class CaptionWords:
+    """The words that captions can show, with their timeline seconds.
+
+    A long show has about 120 pieces and 20,000 words, so an export maps the words once
+    and each piece takes its own.
+    """
+
+    def __init__(self, timeline: SessionTimeline, project: EpisodeProject) -> None:
+        rows: list[tuple[float, float, str, str]] = []
+        for track in heard_transcripts(project):
+            active = [w for w in track.words if not w.suppressed and not w.ignored]
+            if not active:
+                continue
+            mapped = timeline.map_source_spans(
+                track.track_id,
+                [(SourceSec(w.start), SourceSec(w.end)) for w in active],
+            )
+            for word, intervals in zip(active, mapped, strict=True):
+                rows.extend((float(a), float(b), track.track_id, word.text) for a, b in intervals)
+        rows.sort()
+        self._rows = rows
+        self._starts = [row[0] for row in rows]
+        # Words of several tracks overlap, so the ends alone are not in order.
+        self._ends_so_far = list(itertools.accumulate((row[1] for row in rows), max))
+
+    def in_piece(self, piece_start: float, piece_end: float) -> list[tuple[str, float, float, str]]:
+        """Sorted ``(track_id, start, end, text)`` rows within ``[0.0, piece_end - piece_start]``."""
+        first = bisect_right(self._ends_so_far, piece_start + _PIECE_EPS)
+        stop = bisect_left(self._starts, piece_end - _PIECE_EPS)
+        dur = piece_end - piece_start
+        out: list[tuple[str, float, float, str]] = []
+        for tl_a, tl_b, track_id, text in self._rows[first:stop]:
+            if tl_b > piece_start + _PIECE_EPS:
+                rel_a = round(max(0.0, tl_a - piece_start), 6)
+                rel_b = round(min(dur, tl_b - piece_start), 6)
+                if rel_b > rel_a + _PIECE_EPS:
+                    out.append((track_id, rel_a, rel_b, text))
+        return sorted(out)

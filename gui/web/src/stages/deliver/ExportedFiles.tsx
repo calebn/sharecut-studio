@@ -1,11 +1,11 @@
 import { type ReactNode, useId, useState } from "react";
 import { formatBytes } from "../../models";
+import type { FileAccess } from "../../services/hostFileAccess";
 import { SystemIcon } from "../../system/SystemIcon";
 import { Button } from "../../ui";
 import { useDisabledReasonNote } from "../../ui/disabledReason";
 import {
   type ExportedFile,
-  type FileAccess,
   groupByKind,
   groupParts,
   hasLargeFile,

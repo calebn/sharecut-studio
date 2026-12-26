@@ -14,7 +14,7 @@ from podcast_mcp.edits.timeline_span import (
     source_remove_timeline_spans,
     validated_source_edit_span,
 )
-from podcast_mcp.engines.session_timeline import SessionTimeline, clip_plays_lane
+from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.timeline_render import timeline_duration_sec
 from podcast_mcp.models import (
     AppliedEditRecord,
@@ -166,8 +166,7 @@ def _map_source_to_current_timeline(
     end: float,
 ) -> list[tuple[float, float]]:
     placements = project.equivalent_source_ids(track_id, source_id)
-    lane_clips = [c for c in project.clips if clip_plays_lane(project, c, track_id)]
-    if lane_clips:
+    if timeline.lane_clips(track_id):
         mapped = timeline.map_placements_source_span(
             track_id, placements, SourceSec(start), SourceSec(end)
         )

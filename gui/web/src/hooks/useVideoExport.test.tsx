@@ -4,16 +4,12 @@ import {
   exportVideoHandoff,
   fetchVideoExportReadiness,
   JobCancelledError,
-  planVideoExport,
-  planVideoSocialClip,
 } from "../api";
 import { useDawStore } from "../state/dawStore";
 import { deferred } from "../test/deferred";
 import { pipelineJobSnapshot } from "../test/fixtures";
 import {
-  socialVideoClipPlanResult,
   socialVideoClipRenderResult,
-  videoExportPlanResult,
   videoExportReadiness,
   videoExportRenderResult,
   videoHandoffResult,
@@ -28,8 +24,6 @@ vi.mock("../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api")>()),
   fetchVideoExportReadiness: vi.fn(),
   exportVideoHandoff: vi.fn(),
-  planVideoExport: vi.fn(),
-  planVideoSocialClip: vi.fn(),
 }));
 vi.mock("../video/runVideoExport", () => ({
   renderVideoExport: vi.fn(),
@@ -80,15 +74,9 @@ describe("useVideoExport", () => {
     expect(result.current.readiness).toBeNull();
   });
 
-  it("loads readiness, reloads when preset changes, and runs plan/handoff/social clip mutations", async () => {
-    vi.mocked(planVideoExport).mockResolvedValue(
-      videoExportPlanResult({ preset_id: "youtube_4k" }),
-    );
+  it("loads readiness, reloads when preset changes, and saves the edit for another video editor", async () => {
     vi.mocked(exportVideoHandoff).mockResolvedValue(
       videoHandoffResult({ format: "fcpxml" }),
-    );
-    vi.mocked(planVideoSocialClip).mockResolvedValue(
-      socialVideoClipPlanResult(),
     );
 
     const { result } = renderHook(() =>
@@ -108,10 +96,6 @@ describe("useVideoExport", () => {
     act(() => {
       result.current.setPresetId("youtube_4k");
       result.current.setHandoffFormat("fcpxml");
-      result.current.setSocialClipId("clip-1");
-      result.current.setSocialStartText("12");
-      result.current.setSocialEndText("42");
-      result.current.setSocialWriteSidecar(true);
     });
 
     await waitFor(() => {
@@ -124,19 +108,10 @@ describe("useVideoExport", () => {
     });
 
     await act(async () => {
-      await result.current.runExportPlan();
-    });
-    expect(result.current.lastPlan?.preset_id).toBe("youtube_4k");
-
-    await act(async () => {
       await result.current.runHandoffExport();
     });
     expect(result.current.lastHandoff?.format).toBe("fcpxml");
 
-    await act(async () => {
-      await result.current.runSocialClipPlan();
-    });
-    expect(result.current.lastSocialClip?.clip_id).toBe("clip-1");
     expect(result.current.error).toBeNull();
   });
 
@@ -154,26 +129,22 @@ describe("useVideoExport", () => {
       result.current.setSocialEndText("10");
     });
 
-    expect(result.current.socialRangeError).toBe(
-      "Social clip end time must be after start time.",
+    expect(result.current.socialClipError).toBe(
+      "The end has to be after the start.",
     );
 
     await act(async () => {
-      await result.current.runSocialClipPlan();
+      await result.current.renderSocialClip();
     });
-
-    expect(planVideoSocialClip).not.toHaveBeenCalled();
-    expect(result.current.error).toBe(
-      "Social clip end time must be after start time.",
-    );
+    expect(renderVideoSocialClip).not.toHaveBeenCalled();
   });
 
   it("isolates errors, drafts, and inflight mutations across project switches", async () => {
-    let rejectPlan!: (err: Error) => void;
-    vi.mocked(planVideoExport).mockImplementation(
+    let rejectSave!: (err: Error) => void;
+    vi.mocked(exportVideoHandoff).mockImplementation(
       () =>
         new Promise((_, reject) => {
-          rejectPlan = reject;
+          rejectSave = reject;
         }),
     );
 
@@ -193,7 +164,7 @@ describe("useVideoExport", () => {
 
     let pendingPromise!: Promise<void>;
     act(() => {
-      pendingPromise = result.current.runExportPlan();
+      pendingPromise = result.current.runHandoffExport();
     });
     expect(result.current.busy).toBe(true);
 
@@ -203,7 +174,7 @@ describe("useVideoExport", () => {
     expect(result.current.draft.presetId).toBe("youtube_1080p");
 
     await act(async () => {
-      rejectPlan(new Error("Stale export error"));
+      rejectSave(new Error("Stale export error"));
       await pendingPromise;
     });
 
@@ -264,7 +235,7 @@ describe("useVideoExport", () => {
 
     act(() => {
       result.current.setPresetId("youtube_4k");
-      result.current.setSocialClipId("clip-1");
+      result.current.setSocialClipName("Best  hook!");
       result.current.setSocialStartText("5");
       result.current.setSocialEndText("20");
       result.current.setSocialWriteSidecar(true);
@@ -302,7 +273,7 @@ describe("useVideoExport", () => {
     expect(renderVideoSocialClip).toHaveBeenCalledWith(
       expect.objectContaining({
         projectPath: PROJECT_A,
-        clipId: "clip-1",
+        clipId: "Best-hook",
         startSec: 5,
         endSec: 20,
         presetId: "social_vertical",
@@ -332,8 +303,8 @@ describe("useVideoExport", () => {
       await result.current.renderSocialClip();
     });
     expect(renderVideoSocialClip).toHaveBeenCalledTimes(1);
-    expect(result.current.error).toBe(
-      "Social clip end time must be after start time.",
+    expect(result.current.socialClipError).toBe(
+      "The end has to be after the start.",
     );
   });
 

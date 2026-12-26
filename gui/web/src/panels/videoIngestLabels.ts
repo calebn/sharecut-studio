@@ -6,6 +6,7 @@ import type {
 } from "../api";
 import type { FolderCamera } from "../hooks/videoIngestModel";
 import type { ProgramFramingView } from "../types/project.generated";
+import { plural } from "../utils/format";
 import type { VideoIngestTrackOption } from "../video/videoIngestTracks";
 
 /** The words of the Cameras panel for a camera, its files and a scanned folder. */
@@ -28,11 +29,8 @@ export function mediaSummary(media: VideoCameraMediaResponse): string {
   if (dispW && dispH) {
     parts.push(`${dispW}x${dispH}`);
   }
-  if (media.codec) {
-    parts.push(media.codec);
-  }
-  if (media.storage_mode) {
-    parts.push(media.storage_mode);
+  if (media.outside_project) {
+    parts.push("outside the project");
   }
   return parts.join(" · ");
 }
@@ -49,18 +47,6 @@ export function syncSummaryLabel(media: VideoCameraMediaResponse): string {
   const used = media.sync.find((row) => row.synced);
   if (!media.synced || !used) return "Needs sync";
   return ["Synced", SYNC_METHOD_LABELS[used.method]].filter(Boolean).join(" ");
-}
-
-/** The camera's label, with its ID where two cameras share a label. */
-export function cameraName(
-  camera: VideoCameraResponse,
-  cameras: readonly VideoCameraResponse[],
-): string {
-  const name = camera.label.trim() || camera.camera_id;
-  const shared = cameras.some(
-    (other) => other !== camera && other.label.trim() === camera.label.trim(),
-  );
-  return shared ? `${name} (${camera.camera_id})` : name;
 }
 
 /** A camera's crops, such as "16:9, 9:16 1.40x". */
@@ -87,19 +73,34 @@ export function rotationBadgeLabel(
 }
 
 const VENDOR_LABELS: Readonly<
-  Record<VideoFolderDiscoveryResponse["vendor"], string>
+  Record<VideoFolderDiscoveryResponse["vendor"], string | null>
 > = {
   riverside: "Riverside",
   zoom: "Zoom",
   squadcast: "SquadCast",
   zencastr: "Zencastr",
-  unknown: "Generic",
+  unknown: null,
 };
 
+/** The app that a scanned folder comes from, or null where nobody can tell. */
 export function vendorBadgeLabel(
   vendor: VideoFolderDiscoveryResponse["vendor"],
-): string {
-  return VENDOR_LABELS[vendor] ?? "Generic";
+): string | null {
+  return VENDOR_LABELS[vendor] ?? null;
+}
+
+/** What a scan read, and what of it is not used. */
+export function scanSummary(found: VideoFolderDiscoveryResponse): string {
+  const { people, scanned_files: files, unmatched_paths: rest } = found;
+  return [
+    `Scanned ${files} ${plural(files, "file")} (${people.length} ${plural(people.length, "speaker")}).`,
+    rest.length > 0 &&
+      `${rest.length} ${rest.length === 1 ? "file doesn't" : "files don't"} match anyone.`,
+    found.truncated &&
+      "Only part of this folder was read. Choose a smaller one.",
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
 const fileKey = (path: string, size: number) =>
@@ -127,9 +128,9 @@ export function buildCandidateGroups(
   const several = person.chapter_groups.length > 1;
   const groups = person.chapter_groups.map((g, idx) => ({
     key: `${g.group_key}:${g.file_paths.join("|")}:${idx}`,
-    label: `${g.camera_family}: ${g.file_paths.join(", ")}`,
+    label: g.file_paths.join(", "),
     paths: g.file_paths,
-    actionLabel: `Use ${person.speaker_label} group ${idx + 1} for import`,
+    actionLabel: `Use for import: ${person.speaker_label}, recording ${idx + 1}`,
     inShow: g.file_paths.every((path, at) =>
       inShow(path, g.file_sizes[at] ?? -1),
     ),
@@ -140,7 +141,7 @@ export function buildCandidateGroups(
     label:
       "All of them as one camera, for a recording that was stopped and started again",
     paths: groups.flatMap((group) => group.paths),
-    actionLabel: `Use all of ${person.speaker_label} for import`,
+    actionLabel: `Use for import: all of ${person.speaker_label}`,
     inShow: false,
   };
   return [...groups, all];

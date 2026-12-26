@@ -24,6 +24,7 @@ from podcast_mcp.models import (
     Track,
     TrackRole,
 )
+from podcast_mcp.models.video import camera_name
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document.episode_results import (
     EmptyTrackAddedResult,
@@ -107,7 +108,7 @@ def _validate_track_names(*, label: str | None, speaker: str | None) -> None:
 def _refuse_followed(project: EpisodeProject, track_id: str) -> None:
     """A camera shows where it was by the clips of its track, so it can't lose that track."""
     names = [
-        camera.label.strip() or camera.id
+        camera_name(camera, project.timeline.cameras)
         for camera in project.timeline.cameras
         if camera.follows_track_id == track_id
     ]

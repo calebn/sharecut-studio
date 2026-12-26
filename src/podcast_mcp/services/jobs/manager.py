@@ -8,7 +8,7 @@ import threading
 import time
 import uuid
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -56,8 +56,9 @@ from podcast_mcp.services.pipeline import (
     reconcile_pending,
     run_bootstrap,
 )
-from podcast_mcp.util.coded_error import CodedFileNotFoundError, CodedValueError
+from podcast_mcp.util.coded_error import CodedError, CodedFileNotFoundError, CodedValueError
 from podcast_mcp.util.export_marker import export_in_progress
+from podcast_mcp.util.keep_awake import keep_awake
 from podcast_mcp.util.model_missing import ModelMissing, failure_text
 from podcast_mcp.util.progress import CancelledProgress, bind_progress
 from podcast_mcp.util.workspace_admission import WorkspaceRef, lease_worker, operation
@@ -67,6 +68,11 @@ logger = logging.getLogger(__name__)
 EXPORT_PREVIEW_WAIT_S = 120.0
 RECONCILE_POLL_S = 0.1
 TRANSCRIPT_STILL_UPDATING = "The transcript is still updating. Try again when it finishes."
+
+
+def _says_cancelled(exc: Exception) -> bool:
+    """A step's own words for a cancel. A refusal and a disk error can name a file, so not theirs."""
+    return not isinstance(exc, CodedError | OSError) and "cancelled" in str(exc).lower()
 
 
 class JobManager(MixRebuild, StorageJobStarts):
@@ -309,8 +315,14 @@ class JobManager(MixRebuild, StorageJobStarts):
         return self._spawn(project_path, kind="video_sync", label="Sync cameras", config=cfg)
 
     def start_video_import(self, project_path: Path, cfg: dict[str, Any]) -> Job:
-        """Import a camera for each person; *cfg* is for ``import_cameras``."""
-        return self._spawn(project_path, kind="video_import", label="Import cameras", config=cfg)
+        """Import one camera, *cfg* being for ``import_camera``, or everyone's (``import_cameras``)."""
+        label = "Import camera" if "source_paths" in cfg else "Import cameras"
+        return self._spawn(project_path, kind="video_import", label=label, config=cfg)
+
+    def start_video_relink(self, project_path: Path, cfg: dict[str, Any]) -> Job:
+        """Find a camera file in ``search_roots`` of *cfg*, or without them use the changed one."""
+        label = "Check camera file"
+        return self._spawn(project_path, kind="video_relink", label=label, config=cfg)
 
     def start_held_run(self, project_path: Path, held: HeldApproval, cfg: HeldRunConfig) -> Job:
         return self._spawn(
@@ -711,7 +723,9 @@ class JobManager(MixRebuild, StorageJobStarts):
         reporter = JobProgressReporter(job)
         try:
             try:
-                with bind_progress(reporter):
+                # Nobody waits for a copy that starts by itself, so it may go on another time.
+                awake = nullcontext() if job.automatic else keep_awake()
+                with bind_progress(reporter), awake:
                     done_message, result = self._execute_job(job, reporter)
                 with job._lock:
                     if job.stopped:
@@ -742,7 +756,7 @@ class JobManager(MixRebuild, StorageJobStarts):
                     cancelled = (
                         job.cancel_requested
                         or isinstance(exc, CancelledProgress)
-                        or "cancelled" in str(exc).lower()
+                        or _says_cancelled(exc)
                     )
                     job.status = "cancelled" if cancelled else "error"
                     job.finished_at = time.monotonic()

@@ -12,14 +12,14 @@ Full contributor architecture: [docs/video-editing.md](https://github.com/calebn
 
 Video is off by default. Start Studio with `PODCAST_VIDEO=1`, open an episode that has its sound in it, and press **Video** to open the Video studio.
 
-1. **Add the cameras.** In **Cameras**, press **Choose files**, pick the person the camera follows, and press **Import camera**. For a folder from Riverside, Zoom, SquadCast or Zencastr, press **Choose folder**, then import everyone's camera at once. You first see the files, their sizes and the space they need, and confirm there.
-2. **Check the sync.** Each camera is lined up with its person by sound. If a line says that one doesn't match, type its offset in **Manual offset (sec)** and press **Sync** with that camera's name. Automatic switching skips a camera until it is synced. If one camera shows everyone, press **Shows everyone** on it, so the show covers cuts with it. If a camera is with the wrong person, or you split one microphone into two people, pick its person in **Follows**. If it then reads **Needs sync**, press **Sync** with that camera's name.
+1. **Add the cameras.** In **Cameras**, press **Choose files**, pick the person the camera follows, and press **Import camera**. For a folder from Riverside, Zoom, SquadCast or Zencastr, press **Choose folder**, then import everyone's camera at once. You first see the files, their sizes and the space they need, and confirm there. A large file then shows how much of it is copied, with **Cancel**, and you can go on editing meanwhile.
+2. **Check the sync.** Each camera is lined up with its person by sound. If a line says that one doesn't match, type its offset in **Manual offset (sec)** and press **Sync** with that camera's name (**Sync all cameras** always goes by the sound). Automatic switching skips a camera until it is synced. If one camera shows everyone, press **Shows everyone** on it, so the show covers cuts with it. If a camera is with the wrong person, or you split one microphone into two people, pick its person in **Follows**. If it then reads **Needs sync**, press **Sync** with that camera's name.
 3. **Let the show pick its cameras.** Transcribe the episode first, because the switches follow who is talking. With two synced cameras or more, press **Direct the show** above the Edit timeline. Press **Review switches** to go through them one by one: 1 to 9 picks another camera, W the one that shows everyone and G a grid. To switch less or more often, press **Calm** or **Quick** in the Video studio's **Program** tab. That cuts the show again and keeps the shots you picked or reviewed.
 4. **Edit the words as usual.** The picture follows every cut and move, so there is nothing to line up again. On a computer it plays above the Script in Edit. Shift+V hides it, and in a browser you can open it in a window of its own, for a second screen.
-5. **Frame the shots.** In **Reframe**, pick the shape first, like 16:9 for the show or 9:16 for upright clips, because each shape has its own crop. Drag the crop frame to frame that one shot, and use **Zoom in** if the frame can't move. Hold Shift when you let go to frame every shot from that camera. **Apply auto-frame** finds the face for you.
-6. **Turn captions on.** In the same tab, turn **Captions on** and press **Save caption settings**.
+5. **Frame the shots.** In **Reframe**, pick the shape first, like 16:9 for the show or 9:16 for upright clips, because each shape has its own crop. Drag the crop frame to frame that one shot, and use **Zoom in** if the frame can't move. To frame every shot from that camera at once, press **Whole camera** first. **Auto-frame** finds the face for you. Every change is saved as you make it.
+6. **Turn captions on.** In the same tab, turn **Captions on** and pick their style. **Make caption file** puts the captions in the show's export folder as a file of their own, one for each shape, and **Download** or **Show in folder** gets you to it.
 7. **Add pictures, b-roll and name titles.** Use **Overlays**, then drag them on the Edit timeline to move or trim them.
-8. **Export.** In **Export**, look at what readiness says, then press **Render video**. Social clips and files for another video editor are in the same tab. The next export with the same preset makes only what you changed.
+8. **Export.** In **Export**, fix what is listed under **To export, fix this**, then press **Export video**. When it is done, **Download** or **Show in folder** gets you to the file. Clips and files for DaVinci Resolve or Final Cut Pro are in the same tab. The next export in the same format makes only what you changed.
 
 The phone has the same switching, framing and preview under **Video**, but importing and exporting are easier on a computer.
 
@@ -54,14 +54,13 @@ All `/api/video/*` routes are host-scoped (not mounted on `/api/review/{token}/â
 | `POST` | `/api/video/cameras/discover-folder` | `host_gate` | Discover Riverside/Zoom/SquadCast/Zencastr/generic camera folders and suggest dialogue tracks |
 | `POST` | `/api/video/cameras/pick` | `host_gate` | Ask for camera files, or a folder of them, in the file window of the computer that runs the Studio |
 | `POST` | `/api/video/cameras/preflight` | `host_gate` | List the files of a camera import with sizes, storage and disk space (changes nothing) |
-| `POST` | `/api/video/cameras/import` | `host_gate` | Import the files of one camera as a new camera, or add them to the camera `camera_id` |
-| `POST` | `/api/video/cameras/import/run` | `host_gate` | Import a camera for each person of a folder and line them up by sound, as a job |
-| `POST` | `/api/video/cameras/sync` | `host_gate` | Put cameras at an offset that was typed |
+| `POST` | `/api/video/cameras/import/run` | `host_gate` | Import the files of one camera (`camera`), as a new one or added to its `camera_id`, or a camera for each person of a folder (`cameras`), and line them up by sound, as a job |
+| `POST` | `/api/video/cameras/sync` | `host_gate` | Put one camera file at an offset that was typed; refused without a camera |
 | `POST` | `/api/video/cameras/sync/run` | `host_gate` | Line cameras up with the track they follow by the sound in their files, as a job |
 | `POST` | `/api/video/cameras/collect` | `host_gate` | Collect media: what copying the camera files kept in place into the project would do |
 | `POST` | `/api/video/cameras/collect/run` | `host_gate` | Collect media: copy them as a job, if the plan (`expect_files`, `expect_bytes`) still holds |
 | `POST` | `/api/video/cameras/{camera_id}/remove` | `host_gate` | Take a camera, or one of its files, out of the project; the files stay on disk |
-| `POST` | `/api/video/cameras/{camera_id}/relink` | `host_gate` | Relink missing camera media to a new path |
+| `POST` | `/api/video/cameras/{camera_id}/relink/run` | `host_gate` | Find a moved camera file in the given folders, or go on with one that changed where it is, as a job |
 
 ### Proxies, assets & cache storage
 
@@ -84,13 +83,13 @@ All `/api/video/*` routes are host-scoped (not mounted on `/api/review/{token}/â
 | Method | Route | Gate | Purpose |
 |---|---|---|---|
 | `POST` | `/api/video/cameras/{camera_id}/auto-reframe` | `host_gate` | Compute automated framing (`FrameBox`) from face detection (`video_face_yunet`) and write nothing |
-| `POST` | `/api/video/captions/render` | `host_gate` | Render burned/ASS caption output for video |
+| `POST` | `/api/video/captions/file` | `host_gate` | Write the captions to the export folder as SRT, VTT or ASS |
 | `GET` | `/api/video/captions/cues` | `host_gate` | List when an export of the show has which captions |
 | `POST` | `/api/video/captions/picture` | `host_gate` | Draw one caption as a see-through PNG, as an export burns it in |
 
 In the Video studio's **Reframe** tab, drag the crop frame to frame the shot picked under **Shot** (`SetShotFraming`), or hold Shift when you let go to frame every shot from that camera that has no crop of its own (`SetCameraFraming`). Picking a shot goes to its start, so you frame it by its own picture. Each drag is one undo step. A line beside the crop says whether it exports sharp or soft.
 
-With **Captions on** saved in the same tab, the picture in Edit and the video monitor show the captions, and an export of the episode burns them in at the same place. Muted words get no caption. When two people talk at once, their captions follow each other, and a listener's short "yeah" gets none.
+With **Captions on** in the same tab, the picture in Edit and the video monitor show the captions, and an export of the episode burns them in at the same place. Muted words get no caption. When two people talk at once, their captions follow each other, and a listener's short "yeah" gets none.
 
 On the Edit timeline, the row under the ruler shows the camera shots with their pictures. Press a shot to go to it, then press 1 to 9, W or G to change its angle. On a touch screen, double-tap the shot instead. Press Esc to go back to switching at the playhead. The pictures appear once the video previews are ready.
 
@@ -102,7 +101,6 @@ Below the shots, the timeline shows your pictures, b-roll and name titles. Drag 
 |---|---|---|---|
 | `GET` | `/api/video/overlays` | `host_gate` | List configured `Overlay` items (`broll`, `still`, `lower_third`) |
 | `GET` | `/api/video/overlays/{overlay_id}/picture` | `host_gate` | Draw one overlay alone in the frame, as an export puts it there |
-| `POST` | `/api/video/overlays/layout` | `host_gate` | Plan which overlays show at a second, and where (writes nothing) |
 | `POST` | `/api/video/overlays/pick` | `host_gate` | Ask for the picture or video of an overlay in the file window of the computer that runs the Studio |
 | `POST` | `/api/video/overlays/files` | `host_gate` | Keep the file of an overlay in the project folder, and answer its `ref` and `media_path` |
 | `GET` | `/api/video/overlays/files/{copy_id}` | `host_gate` | How far a copy is, by the `copy_id` that started it |
@@ -113,10 +111,8 @@ Below the shots, the timeline shows your pictures, b-roll and name titles. Drag 
 | Method | Route | Gate | Purpose |
 |---|---|---|---|
 | `GET` | `/api/video/export/readiness` | `host_gate` | Check camera media, encoder tier, and Program readiness for video export |
-| `POST` | `/api/video/export/plan` | `host_gate` | Build a chunked video export plan for the project |
 | `POST` | `/api/video/export/render` | `host_gate` | Start a job that renders the video in chunks and muxes the master audio |
 | `POST` | `/api/video/export/handoff` | `host_gate` | Prepare/emit external NLE handoff artifacts |
-| `POST` | `/api/video/export/social-clip` | `host_gate` | Plan a vertical/square/4:5/landscape social clip with optional JSON sidecar |
 | `POST` | `/api/video/export/social-clip/render` | `host_gate` | Start a job that renders a social clip with optional burned captions and sidecar |
 
 ### OpenH264 encoder opt-in

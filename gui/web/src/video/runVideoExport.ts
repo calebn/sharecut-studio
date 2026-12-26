@@ -12,6 +12,7 @@ import {
 import { projectScopedSignal } from "../state/projectScopedSignal";
 import { runAnnouncedJob } from "../state/runAnnouncedJob";
 import type { PipelineJobSnapshot } from "../types/pipeline";
+import { exportedVideoAction } from "./exportedVideo";
 
 /** A long 4K episode can take hours. A render that stops answering ends the wait by itself. */
 const RENDER_TIMEOUT_MS = 24 * 60 * 60 * 1000;
@@ -20,7 +21,10 @@ const RENDER_TIMEOUT_MS = 24 * 60 * 60 * 1000;
 async function followRender(
   projectPath: string,
   start: (signal: AbortSignal) => Promise<PipelineJobSnapshot>,
-  doneCopy: string,
+  done: {
+    readonly copy: string;
+    readonly file: (result: unknown) => string;
+  },
 ): Promise<PipelineJobSnapshot> {
   const scope = projectScopedSignal(projectPath);
   try {
@@ -29,7 +33,11 @@ async function followRender(
       signal: scope.signal,
       timeoutMs: RENDER_TIMEOUT_MS,
       failLabel: "Video export failed.",
-      summarizeResult: (done) => (done.result ? { copy: doneCopy } : null),
+      summarizeResult: ({ result }) => {
+        if (!result) return null;
+        const action = exportedVideoAction(projectPath, done.file(result));
+        return { copy: done.copy, ...(action ? { action } : {}) };
+      },
     });
   } catch (error) {
     // Cancelled after the file was written: the file counts.
@@ -49,7 +57,10 @@ export async function renderVideoExport(
   const job = await followRender(
     options.projectPath,
     (signal) => startVideoExport({ ...options, signal }),
-    "Video exported.",
+    {
+      copy: "Video exported.",
+      file: (result) => parseVideoRenderResponse(result).output_relpath,
+    },
   );
   return parseVideoRenderResponse(job.result);
 }
@@ -60,7 +71,10 @@ export async function renderVideoSocialClip(
   const job = await followRender(
     options.projectPath,
     (signal) => startVideoSocialClip({ ...options, signal }),
-    "Social clip exported.",
+    {
+      copy: "Social clip exported.",
+      file: (result) => parseSocialClipRenderResponse(result).video_relpath,
+    },
   );
   return parseSocialClipRenderResponse(job.result);
 }
