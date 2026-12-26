@@ -1483,7 +1483,7 @@ test.describe("unsent video on the relay's offline page", () => {
     await expect.poll(() => relay.loads).toBe(2);
   });
 
-  test("audio and video say which sends, and several recordings are numbered", async ({
+  test("audio and video are both listed, and several recordings are numbered", async ({
     page,
   }) => {
     const token = "rec-audio-video";
@@ -1508,11 +1508,7 @@ test.describe("unsent video on the relay's offline page", () => {
     await expect(
       page.getByText(/Keep this tab open to send automatically/),
     ).toBeVisible();
-    await expect(
-      page.getByText(
-        "This page can't send video. Only your audio sends automatically. Save a copy of each part below and send the files to the host.",
-      ),
-    ).toBeVisible();
+    await expect(page.getByText(CANNOT_SEND)).toBeVisible();
     await expect(
       page.getByRole("button", {
         name: "Save a copy of recording 2, take 1, part 1",
@@ -1598,13 +1594,7 @@ test.describe("unsent video on the relay's offline page", () => {
           name: "Unsent video on this device (1 part)",
         }),
       ).toBeVisible();
-      await expect(
-        page.getByText(
-          withAudio
-            ? "This page can't send video. Only your audio sends automatically. Save a copy of each part below and send the files to the host."
-            : CANNOT_SEND,
-        ),
-      ).toBeVisible();
+      await expect(page.getByText(CANNOT_SEND)).toBeVisible();
       await expect(
         page.getByRole("button", { name: "Save a copy of take 1, part 1" }),
       ).toBeVisible();
