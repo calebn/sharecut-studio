@@ -648,6 +648,82 @@ test.describe("guest post-session recovery UX", () => {
     expect(videoRequests).toEqual([]);
   });
 
+  test("ended join link offers a copy of video when no audio is unsent", async ({
+    page,
+  }) => {
+    const videoRequests: string[] = [];
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname.includes("/video/")) {
+        videoRequests.push(request.url());
+      }
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/");
+    const path = [KEEPER_OPFS_ROOT, "sess-ended-1", "0", "p_guest"];
+    await page.evaluate(async (parts) => {
+      let dir = await navigator.storage.getDirectory();
+      for (const part of parts) {
+        dir = await dir.getDirectoryHandle(part, { create: true });
+      }
+      const handle = await dir.getFileHandle("video-0.mp4", { create: true });
+      const stream = await handle.createWritable();
+      await stream.write(new Uint8Array(4096).map((_, i) => i % 251));
+      await stream.close();
+    }, path);
+    const stored = () =>
+      page.evaluate(async (parts) => {
+        let dir = await navigator.storage.getDirectory();
+        for (const part of parts) {
+          dir = await dir.getDirectoryHandle(part);
+        }
+        const files: [string, number[]][] = [];
+        for await (const [name] of dir.entries()) {
+          const file = await (await dir.getFileHandle(name)).getFile();
+          files.push([
+            name,
+            Array.from(new Uint8Array(await file.arrayBuffer())),
+          ]);
+        }
+        return files;
+      }, path);
+    const before = await stored();
+
+    await page.goto("/rec/no-such-room-token");
+    await expect(
+      page.getByRole("heading", {
+        level: 1,
+        name: "This link doesn't open a room",
+      }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Save your video here" }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(/A recovery link sends audio only/),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", {
+        name: "Unsent video on this device (1 part)",
+      }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Save a local copy" }),
+    ).toHaveCount(0);
+    await expectReadingSurfaceAxeClean(page);
+
+    const download = page.waitForEvent("download");
+    await page
+      .getByRole("button", { name: "Save a copy of take 1, part 1" })
+      .click();
+    const saved = readFileSync(await (await download).path());
+    expect(Array.from(saved)).toEqual(before[0]?.[1]);
+    await expect(
+      page.getByRole("button", { name: "Save again: take 1, part 1" }),
+    ).toBeVisible();
+    expect(await stored()).toEqual(before);
+    expect(videoRequests).toEqual([]);
+  });
+
   test("offline relay identifies saved audio files and downloads only the selected file even with matching positions and sizes", async ({
     page,
   }) => {

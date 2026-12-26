@@ -1,5 +1,9 @@
-import { useMemo } from "react";
-import { listDeviceVideo, type VideoCopyList } from "./keeper/videoCopies";
+import { useCallback, useMemo, useState } from "react";
+import {
+  listDeviceVideo,
+  listOriginVideo,
+  type VideoCopyList,
+} from "./keeper/videoCopies";
 import {
   hasBrowserOpfsDirectory,
   openOpfsRoot,
@@ -35,4 +39,23 @@ export function useCoverVideoCopies(
       });
     };
   }, [sessionId, participantId, mayBeOnDevice]);
+}
+
+export function useOriginVideoCopies(enabled: boolean) {
+  const [held, setHeld] = useState(false);
+  const read = useCallback(
+    async (signal: AbortSignal): Promise<VideoCopyList> => {
+      const root = await openOpfsRoot();
+      if (!root) return { copies: [], sent: new Set(), complete: false };
+      const list = await listOriginVideo({
+        root,
+        locks: navigator.locks ?? null,
+        signal,
+      });
+      if (!signal.aborted && list.copies.length > 0) setHeld(true);
+      return list;
+    },
+    [],
+  );
+  return { load: enabled && hasBrowserOpfsDirectory() ? read : null, held };
 }
