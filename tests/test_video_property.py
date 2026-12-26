@@ -42,8 +42,9 @@ from podcast_mcp.edits.cut_application import (
     apply_trim,
 )
 from podcast_mcp.edits.program_direct import ShotReason, direct_full, locks
-from podcast_mcp.edits.program_remap import _SLIVER, remap_project_program_for_replace
+from podcast_mcp.edits.program_remap import _SLIVER, move_project_program
 from podcast_mcp.edits.ripple import RippleRemoval, TrackExtent, plan_trim
+from podcast_mcp.edits.timeline_moves import Swapped
 from podcast_mcp.edits.timeline_ops import insert_gap, move_segment, split_clips_at
 from podcast_mcp.engines.camera_frame import CameraFrame, CameraSpan, Hole
 from podcast_mcp.engines.clips_ops import update_timeline_duration
@@ -851,7 +852,7 @@ def test_replace_remaps_overlays_like_the_oracle() -> None:
             lo = round(rng.uniform(0.0, rig.total), 3)
             hi = round(lo + rng.uniform(0.2, 12.0), 3)
             new = round(rng.uniform(0.1, 15.0), 3)
-            remap_project_program_for_replace(rig.project, lo, hi, new)
+            move_project_program(rig.project, Swapped(lo, hi, new))
             expected = remapped(before, partial(after_replace, lo=lo, hi=hi, new=new))
             assert_spans(overlay_spans(rig.project), expected, (seed, lo, hi, new))
             cases += len(expected)

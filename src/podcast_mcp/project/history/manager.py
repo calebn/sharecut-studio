@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
+from podcast_mcp.edits.timeline_moves import take_for_history
 from podcast_mcp.models.episode import EpisodeProject
 from podcast_mcp.models.history import (
     HistoryEntry,
@@ -17,6 +18,7 @@ from podcast_mcp.models.history import (
 )
 from podcast_mcp.models.project_format import apply_editable_snapshot
 from podcast_mcp.project.history.author import current_history_author
+from podcast_mcp.project.history.moves import with_moves
 from podcast_mcp.project.object_store import MemoryObjects, ObjectUnavailableError
 from podcast_mcp.project.snapshot_objects import publish_snapshot
 from podcast_mcp.project.store import (
@@ -320,6 +322,7 @@ class HistoryManager:
         history = self._load_index(project)
         snap = snapshot if snapshot is not None else snapshot_from_project(project)
 
+        moves = take_for_history(project)
         if not force and self._head_matches(project, history, snap):
             return history.entries[history.cursor]
 
@@ -330,7 +333,7 @@ class HistoryManager:
             label=label,
             snapshot_file=rel,
             operation=operation,
-            params=params,
+            params=with_moves(params, moves, history.entries[history.cursor + 1 :]),
             author=current_history_author(),
         )
 
@@ -491,7 +494,7 @@ class HistoryManager:
                     snapshot=snapshot,
                     label=_target_label(entries, index),
                     operation=entry.operation,
-                    params=dict(entry.params or {}),
+                    params=dict(entry.asked or {}),
                     created_at=entry.created_at,
                     entry_id=entry.id,
                 )

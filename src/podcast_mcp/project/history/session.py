@@ -12,7 +12,7 @@ from podcast_mcp.edits.audio_check_override import OVERRIDE_PARAM, active_overri
 from podcast_mcp.edits.decisions import retire_unplayed_pending
 from podcast_mcp.edits.program_direct import redirect_after_moves
 from podcast_mcp.edits.timeline_follow import seal_waiting_ranges, waiting_range_media
-from podcast_mcp.edits.timeline_moves import take_moves, watching_moves
+from podcast_mcp.edits.timeline_moves import take_for_history, take_moves, watching_moves
 from podcast_mcp.edits.transcript_reconcile import maybe_auto_reconcile
 from podcast_mcp.engines.play_audit import (
     changed_render_hashes,
@@ -140,6 +140,7 @@ def _run_mutation_locked(
     fingerprint_before = audio_state_fingerprint(project, track_hashes_before, defaults=defaults)
     log_len_before = len(project.editorial.edit_log)
     pre_mutate = _PreMutateState.capture(project)
+    take_for_history(project)  # what an edit that failed left
     with project_commit_lock(project):
         checkpoint = take_history_checkpoint(store, project)
         with (

@@ -20,6 +20,13 @@ TOGETHER_OPERATIONS = frozenset({"land_video_segment"})
 """Operations whose consecutive entries with the same params and author move as one step."""
 
 
+MOVES_PARAM = "timeline_moves"
+"""What the step moved on the timeline (``project/history/moves.py``). Absent when nothing did."""
+UNDONE_PARAM = "undone_moves"
+"""The steps that were undone when this one took their place, each with what it moved."""
+KEPT_PARAMS = frozenset({MOVES_PARAM, UNDONE_PARAM})
+
+
 def baseline_entry_id(
     entries: list[HistoryEntry], *, entry_limit: int = HISTORY_ENTRY_LIMIT
 ) -> str | None:
@@ -40,6 +47,11 @@ class HistoryEntry(BaseModel):
     params: dict[str, Any] | None = None
     author: str | None = None
     undone_by: str | None = None
+
+    @property
+    def asked(self) -> dict[str, Any] | None:
+        """``params`` as the edit gave them, without what History keeps there of its own."""
+        return {k: v for k, v in (self.params or {}).items() if k not in KEPT_PARAMS} or None
 
 
 class SavedSnapshot(BaseModel):
@@ -112,15 +124,15 @@ class ProjectHistory(BaseModel):
         """The furthest entry from ``index`` in ``step``'s direction that moves with it, across
         preview renders. Never the first entry, which nothing comes before."""
         first = self.entries[index]
-        if first.operation not in TOGETHER_OPERATIONS or not first.params:
+        if first.operation not in TOGETHER_OPERATIONS or not first.asked:
             return index
         reached = index
         look = index + step
         while 0 < look < len(self.entries):
             entry = self.entries[look]
-            if (entry.operation, entry.params, entry.author) == (
+            if (entry.operation, entry.asked, entry.author) == (
                 first.operation,
-                first.params,
+                first.asked,
                 first.author,
             ):
                 reached = look
