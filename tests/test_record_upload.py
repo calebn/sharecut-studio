@@ -960,7 +960,8 @@ def test_guest_room_tone_upload_requires_consent_producer_denied(
                 "client_seq": 2,
             }
         )
-        _drain_until(sock, lambda m: m.get("type") == "Applied")
+        # The reply to the Join may come after its Echo.
+        _drain_until(sock, lambda m: (m.get("command") or {}).get("type") == "Consent")
         res = client.post(
             f"/api/rec/{token}/upload",
             params=params,
