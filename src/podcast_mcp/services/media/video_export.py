@@ -46,6 +46,7 @@ from podcast_mcp.services.media._video_master import (
 )
 from podcast_mcp.services.media._video_piece_cache import (
     PIECE_DIR_REL,
+    crashed_export_bytes,
     other_piece_disk,
     piece_bytes,
     piece_root,
@@ -217,7 +218,7 @@ def check_video_export_readiness(
     r = _vo.evaluate_video_deliver_readiness(
         master_audio_present=has_a,
         encoder_probe=p,
-        available_disk_bytes=int(disk_usage(ws_root).free),
+        available_disk_bytes=int(disk_usage(ws_root).free) + crashed_export_bytes(ws_root),
         estimated_output_bytes=picture + sound,
         estimated_cache_bytes=pieces if other_disk is None else 0,
     )

@@ -239,7 +239,7 @@ describe("VideoStorageSection", () => {
     { inUse: false, clearable: true },
     { inUse: true, clearable: false },
   ])(
-    "counts finished export parts, clearable: $clearable",
+    "counts export parts, clearable: $clearable",
     async ({ inUse, clearable }) => {
       setHostProject();
       vi.mocked(fetchVideoStorage).mockResolvedValue(
@@ -262,7 +262,7 @@ describe("VideoStorageSection", () => {
         name: "Video cache",
       });
       expect(
-        within(section).getByText("Finished export parts").nextSibling,
+        within(section).getByText("Export parts").nextSibling,
       ).toHaveTextContent("700.0 MB");
       expect(section).toHaveTextContent("have a limit of their own");
       const clear = within(section).getByRole("button", {
