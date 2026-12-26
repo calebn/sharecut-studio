@@ -131,7 +131,8 @@ test.describe("one press is one action, and pointer focus leaves a gate", () => 
       await expect(play).toHaveAttribute("aria-label", "Play");
       for (let press = 0; press < 40; press++) {
         if ((await zoomOut.getAttribute("aria-disabled")) === "true") break;
-        await zoomOut.click();
+        // Forced: the gate can land late, and a click would wait it out.
+        await zoomOut.click({ force: true });
       }
       await expect(zoomOut).toHaveAttribute("aria-disabled", "true");
       // And a press on the gate itself leaves focus where it was.
