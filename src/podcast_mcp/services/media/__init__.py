@@ -264,6 +264,7 @@ if TYPE_CHECKING:
         sync_project,
     )
     from podcast_mcp.services.media.streamed_download import (
+        DISK_RESERVE_BYTES,
         DownloadBusy,
         DownloadCancelled,
         DownloadHashMismatch,
@@ -273,6 +274,7 @@ if TYPE_CHECKING:
         DownloadRangeFailed,
         DownloadResult,
         download_object_to_file,
+        free_disk_bytes,
     )
     from podcast_mcp.services.media.transcript_precorrect import (
         TranscriptContextBusyError,
@@ -423,6 +425,7 @@ __all__ = [
     "ABORT_MPU_DAYS",
     "ADMIN_FILENAME",
     "CAMERA_FILE_TYPES",
+    "DISK_RESERVE_BYTES",
     "EXPIRE_REC_UPLOADS_RULE_ID",
     "PINNED_OPENH264_DIGESTS",
     "PLAN_COMMAND",
@@ -629,6 +632,7 @@ __all__ = [
     "export_video_handoff",
     "find_auto_framing",
     "find_landed_segment",
+    "free_disk_bytes",
     "freeable_paths",
     "freed_sound_paths",
     "guest_bucket_urls",

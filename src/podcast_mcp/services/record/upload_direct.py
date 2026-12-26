@@ -22,14 +22,15 @@ from podcast_mcp.services.record.video_upload_caps import (
     check_video_declared,
     video_part_count,
 )
-from podcast_mcp.util.object_store import (
-    ObjectStoreClient,
-    PartChecksumMode,
-)
+from podcast_mcp.util.object_store import PartChecksumMode, PartStore
 
 DIRECT_UPLOAD_PRESIGN_TTL_S = 600
 _VALID_KINDS = frozenset({UPLOAD_KIND_KEEPER, UPLOAD_KIND_ROOM_TONE})
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+_BUCKET_ROOT = "rec-uploads/"
+#: Keys of video that came straight from the guest's page (#6041): the host's own folder
+#: holds it (``video_peer_store.py``), never a bucket.
+_PEER_ROOT = "peer-uploads/"
 
 
 def _non_neg_int(value: int, *, name: str) -> int:
@@ -123,13 +124,24 @@ def _video_key_parts(
     return sid, pid, take_idx, seg_idx, digest
 
 
+def is_peer_video_key(object_key: str) -> bool:
+    """Whether the host's own folder holds this object, not the bucket."""
+    return object_key.startswith(_PEER_ROOT)
+
+
 def video_segment_object_key(
-    session_id: str, participant_id: str, take_index: int, segment_index: int, sha256: str
+    session_id: str,
+    participant_id: str,
+    take_index: int,
+    segment_index: int,
+    sha256: str,
+    *,
+    peer: bool = False,
 ) -> str:
     sid, pid, take_idx, seg_idx, digest = _video_key_parts(
         session_id, participant_id, take_index, segment_index, sha256
     )
-    return f"rec-uploads/{sid}/video/{pid}/{take_idx}/{seg_idx}-{digest[:16]}.mp4"
+    return f"{_PEER_ROOT if peer else _BUCKET_ROOT}{sid}/video/{pid}/{take_idx}/{seg_idx}-{digest[:16]}.mp4"
 
 
 def video_segment_relpath(
@@ -154,7 +166,12 @@ def verify_video_segment_key(
         return False
     try:
         expected = video_segment_object_key(
-            session_id, participant_id, take_index, segment_index, sha256
+            session_id,
+            participant_id,
+            take_index,
+            segment_index,
+            sha256,
+            peer=is_peer_video_key(claimed_key),
         )
     except RecordUploadError:
         return False
@@ -162,15 +179,19 @@ def verify_video_segment_key(
 
 
 def plan_video_multipart(
-    client: ObjectStoreClient,
+    client: PartStore,
     session_id: str,
     participant_id: str,
     take_index: int,
     segment_index: int,
     declared_bytes: int,
     sha256: str,
+    *,
+    peer: bool = False,
 ) -> VideoMultipartPlan:
-    key = video_segment_object_key(session_id, participant_id, take_index, segment_index, sha256)
+    key = video_segment_object_key(
+        session_id, participant_id, take_index, segment_index, sha256, peer=peer
+    )
     check_video_declared(declared_bytes)
     mode = client.probe_part_checksum_mode()
     count = video_part_count(declared_bytes)
