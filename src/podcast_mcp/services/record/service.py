@@ -66,6 +66,7 @@ from podcast_mcp.services.record.reducer import (
     prepare_host_rejoin,
 )
 from podcast_mcp.services.record.service_results import RecordSnapshotWire
+from podcast_mcp.services.record.signal import check_video_signal
 from podcast_mcp.services.record.signal_results import RecordSignalEcho
 from podcast_mcp.services.record.state import (
     HOST_HEARTBEAT_STALE_MS,
@@ -661,6 +662,12 @@ class RecordSessionService(LeaveGrace, leaves=_LEAVES):
                 return InviteClosure.REMOVED
             return None
 
+    def host_connected(self) -> bool:
+        """Whether a host page's record socket is open in this room, here in this process."""
+        with _CONN_LOCK:
+            connected = bool(_HOST_CONNS.get(self._hub_key))
+        return connected and self._model().session_id == self.session_id
+
     def signal(
         self,
         *,
@@ -681,6 +688,7 @@ class RecordSessionService(LeaveGrace, leaves=_LEAVES):
                 if not connection_holds(self._hub_key, participant_id, connection_id):
                     raise RecordStateError("stale_connection")
                 touch_connection(participant_id, connection_id, hub_key=self._hub_key)
+            check_video_signal(self.project, self._participants, snap, participant_id, payload)
             roster = {p.participant_id for p in snap.participants if not p.removed}
             return fanout(
                 self._hub_key,

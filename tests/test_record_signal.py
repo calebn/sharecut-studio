@@ -9,6 +9,7 @@ from urllib.parse import quote
 import pytest
 from fastapi.testclient import TestClient
 
+from podcast_mcp.config.runtime import reset_live_media_settings_for_tests
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import load_project, save_project
 from podcast_mcp.services.app import ProjectWorkspace
@@ -315,3 +316,69 @@ def test_a_deeply_nested_frame_is_dropped_and_the_socket_stays_open(
         _join(sock, name="Ava")
         answer = _drain_until(sock, lambda m: m.get("type") in ("Echo", "Error"))
         assert answer["type"] == "Echo"
+
+
+def _video_signal(to: str, seq: int, **over: object) -> dict:
+    message = _signal(to, "v=0", seq)
+    message["payload"] = {**message["payload"], "purpose": "video", **over}
+    return message
+
+
+def _answer(sock, message: dict) -> dict:
+    sock.send_json(message)
+    return _drain_until(
+        sock, lambda m: m.get("command_type") == "Signal" or m.get("type") == "Error", n=60
+    )
+
+
+@pytest.mark.parametrize("media_server", [False, True], ids=["mesh", "media_server"])
+def test_a_video_signal_passes_only_between_the_host_and_a_guest_with_video(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch, media_server
+):
+    monkeypatch.setenv("PODCAST_VIDEO", "1")
+    if media_server:
+        monkeypatch.setenv("PODCAST_LIVE_MEDIA_PROVIDER", "cloudflare")
+        monkeypatch.setenv("PODCAST_CLOUDFLARE_SFU_APP_ID", "app")
+        monkeypatch.setenv("PODCAST_CLOUDFLARE_SFU_APP_SECRET", "secret")
+        reset_live_media_settings_for_tests()
+    _isolate()
+    ws = _seed_premix(minimal_project, sample_wav)
+    shares = ShareService(ws)
+    room = shares.create_record_room(with_video=True)
+    plain = shares.create_record_token(session_id=room["session_id"], role="guest")
+    client = TestClient(create_app())
+    url = f"/api/host/ws?document_client_id=doc-test&path={quote(str(ws.path))}&client_id=host-a&role=viewer&label=Host"
+    token = room["guest"]["token"]
+    with (
+        client.websocket_connect(url) as host,
+        client.websocket_connect(f"/api/rec/{token}/ws?name=Ava") as ava,
+        client.websocket_connect(f"/api/rec/{token}/ws?name=Bea") as bea,
+        client.websocket_connect(f"/api/rec/{plain['token']}/ws?name=Cid") as cid,
+        client.websocket_connect(f"/api/rec/{room['producer']['token']}/ws?name=Pro") as pro,
+    ):
+        _drain_until(
+            host, lambda m: m.get("plane") == "record" and m.get("snapshot") is not None, n=40
+        )
+        ids = {}
+        for name, sock in (("ava", ava), ("bea", bea), ("cid", cid), ("pro", pro)):
+            _join(sock, name=name)
+            ids[name] = _drain_until(sock, lambda m: m.get("type") == "Echo")["participant_id"]
+
+        assert _answer(ava, _video_signal("p_host", 2))["type"] == "Echo"
+        got = _drain_until(host, lambda m: m.get("type") == "Signal", n=80)
+        assert (got["from"], got["purpose"]) == (ids["ava"], "video")
+        assert _answer(host, _video_signal(ids["ava"], 3))["type"] == "Echo"
+        got = _drain_until(ava, lambda m: m.get("type") == "Signal", n=80)
+        assert (got["from"], got["purpose"]) == ("p_host", "video")
+
+        assert _answer(ava, _video_signal(ids["bea"], 4))["type"] == "Error"
+        assert _answer(cid, _video_signal("p_host", 2))["type"] == "Error"
+        assert _answer(host, _video_signal(ids["cid"], 5))["type"] == "Error"
+        assert _answer(pro, _video_signal("p_host", 2))["type"] == "Error"
+        assert _answer(host, _video_signal(ids["pro"], 6))["type"] == "Error"
+        assert _answer(ava, _video_signal("p_host", 7, purpose="other"))["type"] == "Error"
+        assert _answer(cid, _signal("p_host", "v=0", 3))["type"] == "Echo"
+        got = _drain_until(host, lambda m: m.get("type") == "Signal", n=80)
+        assert got["from"] == ids["cid"] and "purpose" not in got
+        store = cached_sync_store(sync_db_path(ws.project), table_prefix="record_")
+        assert "Signal" not in [row["type"] for row in store.commands_after(0)]
