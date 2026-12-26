@@ -190,7 +190,7 @@ def test_share_audio_url_requires_play_and_https_object_store(monkeypatch):
         share_audio_url_for_preview(
             "tok",
             public_origin="https://x",
-            row={"capabilities": ["view", "play"], "review_version_id": "v1"},
+            row={"capabilities": ["play"], "review_version_id": "v1"},
             project=object(),
         )
         == "https://object-store.example.test/a.mp3"
@@ -204,7 +204,7 @@ def test_share_audio_url_requires_play_and_https_object_store(monkeypatch):
         share_audio_url_for_preview(
             "tok",
             public_origin="https://x",
-            row={"capabilities": ["view", "play"], "review_version_id": "v1"},
+            row={"capabilities": ["play"], "review_version_id": "v1"},
             project=object(),
         )
         == "https://x/api/review/tok/audio"
@@ -218,7 +218,7 @@ def test_share_audio_url_requires_play_and_https_object_store(monkeypatch):
         share_audio_url_for_preview(
             "tok",
             public_origin="https://x",
-            row={"capabilities": ["view", "play"], "review_version_id": "v1"},
+            row={"capabilities": ["play"], "review_version_id": "v1"},
             project=object(),
         )
         == "https://x/api/review/tok/audio"
