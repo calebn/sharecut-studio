@@ -61,7 +61,9 @@ def _removal(
     if at_ms is None:
         return Removal(None, None, None), {}
     agreed_until_removal = removed_send_limits(snap, person.participant_id, now_wall_ms=at_ms)
-    removal = Removal(at_ms, at_ms + REMOVED_SEND_MS, agreed_until_removal.get(take_index))
+    cut = agreed_until_removal.get(take_index)
+    bound = None if cut is None else (cut.end_ms, cut.total_ms)
+    removal = Removal(at_ms, at_ms + REMOVED_SEND_MS, bound)
     return removal, agreed_until_removal
 
 

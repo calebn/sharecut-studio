@@ -146,6 +146,11 @@ _STAGED = StagedView | PickedUpView | NeedsReviewView
 _PCM_BYTES_PER_MS = 96
 
 
+def _removed_cut(bound: tuple[int, int]) -> RemovedCut:
+    """A verdict's ``(end_ms, total_ms)``. The store reads nothing else of a cut."""
+    return RemovedCut(*bound, cut_running=False)
+
+
 class _KeyUnreadable(Exception):
     """One envelope names a key generation that cannot be read."""
 
@@ -612,7 +617,7 @@ class InboxPickup:
             opened.key,
             attempt.header.wav_byte_length - WAV_HEADER_LEN,
             opened.envelope.manifest.join_offset_ms,
-            RemovedCut(*verdict.cut),
+            _removed_cut(verdict.cut),
         )
 
     def _commit(
@@ -764,5 +769,5 @@ def _file_spec(opened: _Opened, completed_ns: int, cut: tuple[int, int] | None) 
         clipping=manifest.clipping,
         clipping_truncated=manifest.clipping_truncated,
         input_device=manifest.input_device,
-        cut=None if cut is None else RemovedCut(*cut),
+        cut=None if cut is None else _removed_cut(cut),
     )

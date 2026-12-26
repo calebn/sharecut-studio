@@ -350,7 +350,9 @@ def test_a_file_past_the_removal_writes_nothing(
     held = list(uploader._root.rglob("*.part"))
     staged = staged_file(tmp_path)
 
-    outcome = store_verified_file(uploader, spec_for(cut=RemovedCut(end_ms, total_ms)), staged)
+    outcome = store_verified_file(
+        uploader, spec_for(cut=RemovedCut(end_ms, total_ms, False)), staged
+    )
 
     assert outcome == (PastRemoval() if past else Stored())
     assert uploader.acked_wav(*KEY).exists() is not past
@@ -359,7 +361,7 @@ def test_a_file_past_the_removal_writes_nothing(
 
 
 def test_a_direct_segment_stored_meanwhile_counts(uploader, tmp_path: Path) -> None:
-    cut = RemovedCut(FILE_MS, FILE_MS + 1)
+    cut = RemovedCut(FILE_MS, FILE_MS + 1, False)
     assert not uploader._store.file_past_removal(KEY, PCM_BYTES, None, cut)
     put_part(uploader, 0, OTHER)
     later = ("room1", 0, "p_aa", 1)
@@ -371,7 +373,7 @@ def test_a_direct_segment_stored_meanwhile_counts(uploader, tmp_path: Path) -> N
 
 
 def test_without_an_offset_the_file_sits_at_the_stored_one(uploader) -> None:
-    cut = RemovedCut(FILE_MS + 10, 10 * FILE_MS)
+    cut = RemovedCut(FILE_MS + 10, 10 * FILE_MS, False)
     put_part(uploader, 0, PARTS[0], join_offset_ms=11)
 
     assert uploader._store.file_past_removal(KEY, PCM_BYTES, None, cut)
@@ -416,7 +418,7 @@ def test_the_whole_file_bound_agrees_with_the_direct_one(uploader) -> None:
                 )
         lengths = [rnd.randrange(1, 1_000) for _ in range(rnd.randrange(1, 4))]
         offset = rnd.randrange(30)
-        cut = RemovedCut(rnd.randrange(60), rnd.randrange(60))
+        cut = RemovedCut(rnd.randrange(60), rnd.randrange(60), False)
 
         whole = uploader._store.file_past_removal(key, sum(lengths), offset, cut)
 
