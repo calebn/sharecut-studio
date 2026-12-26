@@ -305,7 +305,7 @@ describe("video send rules", () => {
     [
       "held on the page only",
       summaries.pageOnly,
-      "Video not sent yet · keep this page open",
+      "Video only on this page · keep it open",
     ],
     [
       "no bucket",
@@ -315,9 +315,14 @@ describe("video send rules", () => {
     [
       "no bucket on the page only",
       of([held("no_bucket", false)]),
-      "Video not sent yet · keep this page open",
+      "Video only on this page · keep it open",
     ],
     ["stopped", summaries.stopped, "Video couldn't be sent · let Hana know"],
+    [
+      "stopped on the page only",
+      of([stopped("too_large", false)]),
+      "Video only on this page · let Hana know",
+    ],
     ["gone", parkedVideoSend(summaries.pageOnly), undefined],
     ["checking", summaries.checking, undefined],
     ["discarded", summaries.discarded, undefined],

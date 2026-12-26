@@ -129,7 +129,24 @@ describe("VideoCopies", () => {
   it("renders nothing for an empty, complete list", async () => {
     const view = await mount({ load: loading(listOf([])) });
 
-    expect(view.container).toBeEmptyDOMElement();
+    expect(view.container.textContent).toBe("");
+    expect(screen.queryByRole("heading")).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("fills a live region that was already there when the first read fails", async () => {
+    let fail: (error: Error) => void = () => undefined;
+    const view = await mount({
+      load: () => new Promise<VideoCopyList>((_, reject) => (fail = reject)),
+    });
+    const region = view.container.querySelector('[aria-live="polite"]');
+    expect(region).toBeInTheDocument();
+    expect(region).toHaveTextContent("");
+
+    await act(async () => fail(new Error("unreadable")));
+
+    expect(view.container.querySelector('[aria-live="polite"]')).toBe(region);
+    expect(region).toHaveTextContent(LIST_FAILED);
   });
 
   it.each([
@@ -437,7 +454,8 @@ describe("VideoCopies", () => {
 
     await act(async () => finish(listOf([copyOf().copy])));
 
-    expect(view.container).toBeEmptyDOMElement();
+    expect(view.container.textContent).toBe("");
+    expect(screen.queryByRole("button")).toBeNull();
   });
 
   it("does not release a hold when it unmounts", async () => {

@@ -683,6 +683,18 @@ describe("segment rotation and pressure ladder", () => {
 });
 
 describe("wake lock and storage persist", () => {
+  it("drops the keep-awake notice once the take has stopped", async () => {
+    const h = createHarness({ wakeLockFails: true });
+    const recording = await h.runtime.start();
+    expect(recording.notices.map((n) => n.code)).toContain(
+      "wake_lock_unavailable",
+    );
+    const stopped = await h.runtime.stop();
+    expect(stopped.notices.map((n) => n.code)).not.toContain(
+      "wake_lock_unavailable",
+    );
+  });
+
   it("releases the wake lock when stop fails and again when it is retried", async () => {
     const h = createHarness();
     await h.runtime.start();
