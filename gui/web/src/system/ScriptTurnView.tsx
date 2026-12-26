@@ -272,7 +272,7 @@ const WordView = memo(function WordView({
       data-word-key={word.key}
       {...(word.anchor ? presenceAnchorProps(word.anchor) : {})}
       data-state={
-        struck && word.mark?.kind !== "muted"
+        struck
           ? "cut"
           : word.mark?.kind === "suggested"
             ? undefined

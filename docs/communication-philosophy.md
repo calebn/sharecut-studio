@@ -800,7 +800,7 @@ shipped at the port; #1031 shipped it. The adjacent MCP note shipped in #1027.
 
 ## Changelog
 
-- 2026-12-26 A Script Cut strikes the selected words as soon as the server has made it (#6503), also while the new transcript is still being fetched, with the existing struck look and "(cut)" name. Nothing is struck before the reply, so a cut that is refused, queued or only suggested never shows as cut. No new wording or term.
+- 2026-12-26 A Cut in the Edit Script strikes the selected words as soon as the server has made it (#6503), also while the new transcript is still being fetched, with the existing struck look and "(cut)" name. Nothing is struck before the reply, so a cut that is refused, queued or only suggested never shows as cut. No new wording or term.
 - 2026-12-25 Every hover tip is the ShareCut Studio bubble (#6729): controls, rows and icons that used the browser's own tooltip now show the shared one, on hover and keyboard focus, with the same words as before and never on touch. No control's name changes.
 - 2026-12-25 The host's Record screen says where recordings go (#6124): **Recordings are saved on this computer.** or **Saved here first, then copied to your bucket.** It never says recordings stay on this computer. Guests do not see it.
 - 2026-12-25 Studio copies new originals to the bucket by itself (#6124). The bucket choice says **Originals are copied to {bucket} automatically. They stay here until you free up space.** It starts no toast; only a failure says something, once, with **Open Storage**. **Free up space…**, the bucket choice and **Remove** stay usable while it runs, and stop it. No new term.

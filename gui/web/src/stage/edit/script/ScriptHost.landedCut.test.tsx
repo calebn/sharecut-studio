@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { undoHistory } from "../../../api";
+import { loadHistoryPreview, undoHistory } from "../../../api";
 import { submitDocumentCommand } from "../../../api/documentEdits";
 import { loadDocumentState } from "../../../api/project";
 import { clearRegisteredCommands, execute } from "../../../commands/execute";
@@ -9,6 +9,8 @@ import { registerDawCommands } from "../../../commands/register";
 import { applyDocumentSnapshot } from "../../../document/applyDocumentUpdate";
 import { resetDocumentAuthority } from "../../../document/authorityState";
 import type { DocumentSnapshot } from "../../../document/projectPatch";
+import { makeRangeTarget } from "../../../edit/rangeSelection";
+import { submitHistoryRestore } from "../../../services/historyRestore";
 import { useDawStore } from "../../../state/dawStore";
 import { deferred } from "../../../test/deferred";
 import { COMMENTER_CAPABILITIES, clipRow } from "../../../test/fixtures";
@@ -33,6 +35,10 @@ vi.mock("../../../api/project", async (orig) => ({
 vi.mock("../../../api", async (orig) => ({
   ...(await orig<typeof import("../../../api")>()),
   undoHistory: vi.fn(),
+  loadHistoryPreview: vi.fn(),
+}));
+vi.mock("../../../services/historyRestore", () => ({
+  submitHistoryRestore: vi.fn(),
 }));
 
 const state = () => useDawStore.getState();
@@ -59,7 +65,7 @@ function replyNeedsFetch() {
   });
 }
 
-async function cut(start: number, end = start) {
+function pick(start: number, end = start) {
   act(() =>
     state().setSelection(
       {
@@ -72,9 +78,29 @@ async function cut(start: number, end = start) {
       null,
     ),
   );
+}
+
+async function cut(start: number, end = start) {
+  pick(start, end);
   await act(async () => {
     await runRangeAction("cut");
   });
+}
+
+function allowUndo() {
+  const project = state().project!;
+  act(() =>
+    useDawStore.setState({
+      project: {
+        ...project,
+        history: {
+          ...project.history!,
+          can_undo: true,
+          head_id: "h0" as HistoryEntryId,
+        },
+      },
+    }),
+  );
 }
 
 const struck = () =>
@@ -229,6 +255,66 @@ describe("words cut before the new transcript lands", () => {
       await execute("history.undo", { expectedHeadId: "h1" });
     });
     expect(undoHistory).toHaveBeenCalled();
+    expect(struck()).toEqual([]);
+  });
+
+  it("strikes none after Go back", async () => {
+    vi.mocked(loadHistoryPreview).mockResolvedValue({
+      entry_id: "h0",
+      already_here: false,
+      project: state().project,
+    } as never);
+    vi.mocked(submitHistoryRestore).mockResolvedValue("h9" as HistoryEntryId);
+    render(<ScriptHost />);
+    await cut(1);
+    allowUndo();
+    expect(struck()).toEqual(["two"]);
+    await act(async () => {
+      await execute("history.preview", {
+        entryId: "h0",
+        label: "x",
+        rowKey: "entry:h0",
+      });
+    });
+    await act(async () => {
+      await execute("history.goBack");
+    });
+    expect(submitHistoryRestore).toHaveBeenCalled();
+    expect(struck()).toEqual([]);
+  });
+
+  it("leaves a muted word in the picked range as muted", async () => {
+    const utterances = words(0);
+    utterances[0]!.words![0]!.suppressed = true;
+    seed(utterances);
+    render(<ScriptHost />);
+    await cut(0, 1);
+    expect(screen.queryByRole("button", { name: /cut, muted/ })).toBeNull();
+    expect(struck()).toEqual(["two"]);
+  });
+
+  it("strikes nothing for an applied mute", async () => {
+    render(<ScriptHost />);
+    pick(1);
+    await act(async () => {
+      await runRangeAction("mute");
+    });
+    expect(submitDocumentCommand).toHaveBeenCalledTimes(1);
+    expect(struck()).toEqual([]);
+  });
+
+  it("strikes nothing for a cut of another target", async () => {
+    render(<ScriptHost />);
+    pick(1);
+    const target = makeRangeTarget(
+      state().project!,
+      [{ start: 11, end: 11.4 }],
+      ["host"],
+    )!;
+    await act(async () => {
+      await runRangeAction("cut", target);
+    });
+    expect(submitDocumentCommand).toHaveBeenCalledTimes(1);
     expect(struck()).toEqual([]);
   });
 

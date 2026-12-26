@@ -80,7 +80,11 @@ export function useStruckWords(
       struck &&
       turns.flatMap((turn) =>
         turn.words.flatMap((word) =>
-          word.key !== undefined && struck.has(word.key) ? [word.index] : [],
+          word.key !== undefined &&
+          word.mark?.kind !== "muted" &&
+          struck.has(word.key)
+            ? [word.index]
+            : [],
         ),
       ),
     [turns, struck],
