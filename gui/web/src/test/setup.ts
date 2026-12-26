@@ -2,7 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { cleanup } from "@testing-library/react";
-import { afterAll, afterEach, vi } from "vitest";
+import { afterAll, afterEach, expect, vi } from "vitest";
 import { resetServerClock } from "../presence/clock";
 import { resetLoadingClockForTests } from "../stage/frame/loadingClock";
 import { resetHostReach } from "../state/hostReach";
@@ -14,6 +14,30 @@ import { resetFeedbackRepeatForTests } from "../state/uiSlice";
 import { resetBarFocusCarryForTests } from "../system/useBarFocusRescue";
 import { resetWaveformQualityTierForTests } from "../waveform/qualityTier";
 import { resetQuestions } from "./ask";
+
+declare module "vitest" {
+  interface Assertion<R, T> {
+    /** A gate: `aria-disabled`, no native `disabled`, and `data-tip` when a reason is given. */
+    toBeGated(reason?: unknown): R;
+  }
+}
+
+expect.extend({
+  toBeGated(element: Element, reason?: unknown) {
+    const native = element.matches(":disabled");
+    const aria = element.getAttribute("aria-disabled");
+    const tip = element.getAttribute("data-tip");
+    return {
+      pass:
+        !native &&
+        aria === "true" &&
+        (reason === undefined || this.equals(tip, reason)),
+      message: () =>
+        `expected the element ${this.isNot ? "not " : ""}to be gated: ` +
+        `native disabled=${native}, aria-disabled=${aria}, data-tip=${tip}`,
+    };
+  },
+});
 
 if (typeof document !== "undefined") {
   const playerAb = document.createElement("style");

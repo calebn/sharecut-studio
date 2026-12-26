@@ -939,3 +939,32 @@ describe("the start prompt", () => {
     expect(screen.queryByRole("group")).toBeNull();
   });
 });
+
+describe("a gated RecordButton", () => {
+  it("takes Tab focus, and neither a hold nor Enter stops the take", async () => {
+    const user = userEvent.setup();
+    const onStop = vi.fn();
+    render(
+      <RecordButton
+        face="live"
+        disabledReason="The room is reconnecting."
+        onStart={vi.fn()}
+        onStop={onStop}
+      />,
+    );
+    const stop = screen.getByRole("button", { name: "Stop take" });
+    await user.tab();
+    expect(stop).toHaveFocus();
+    expect(stop).toBeGated("The room is reconnecting.");
+
+    await user.keyboard("{Enter}");
+    await user.keyboard(" ");
+    expect(screen.queryByRole("button", { name: "Keep recording" })).toBeNull();
+
+    vi.useFakeTimers();
+    fireEvent.pointerDown(stop, { button: 0 });
+    act(() => vi.advanceTimersByTime(HOLD_TO_STOP_MS * 2));
+    vi.useRealTimers();
+    expect(onStop).not.toHaveBeenCalled();
+  });
+});

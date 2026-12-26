@@ -37,6 +37,10 @@ describe("tooltip governance", () => {
       "<i aria-describedby={id} {...gateProps(reason, {})} />",
       "gateProps() takes the describedby as own",
     ],
+    [
+      '<i {...gateProps(reason, {}, { tip: "x" })} aria-describedby={id} />',
+      "tip() goes after any describedby",
+    ],
     ['<div {...(a ? { title: "x" } : {})} />', "no title on a host element"],
     ['<div {...(a && { title: "x" })} />', "no title on a host element"],
   ])("rejects %s", (sample, rule) => {
