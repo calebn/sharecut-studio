@@ -32,6 +32,7 @@ from podcast_mcp.services.media.storage_profiles import (
     ByoProfileStore,
 )
 from podcast_mcp.services.media.storage_sync import ledger_path, sync_project
+from podcast_mcp.util.size_text import size_text
 from polling import wait_for
 from test_storage_restore import ALPHA, BRAVO, KEY_ID, SECRET, MemStore, _make
 
@@ -40,8 +41,6 @@ pytestmark = pytest.mark.asyncio
 
 
 class GatedStore(MemStore):
-    """Counts uploads and can run a hook inside each."""
-
     def __init__(self) -> None:
         super().__init__()
         self.uploads = 0
@@ -152,7 +151,7 @@ async def test_a_held_copy_uploads_nothing_until_approved(
     assert store.uploads == 0
     assert not ledger_path(load_project(project)).exists()
     card = _card(project, item)
-    size = storage_jobs.size_text(len(ALPHA) + len(BRAVO))
+    size = size_text(len(ALPHA) + len(BRAVO))
     assert card["label"] == f'Copy 2 originals ({size}) to "studio"'
     assert card["details"][0].startswith("Copies every original not in your bucket yet")
 
@@ -197,7 +196,7 @@ async def test_a_held_restore_downloads_nothing_until_approved(
     assert store.downloads == []
     assert _originals(project) == []
     card = _card(project, item)
-    size = storage_jobs.size_text(len(ALPHA) + len(BRAVO))
+    size = size_text(len(ALPHA) + len(BRAVO))
     assert card["label"] == f'Fetch 2 originals ({size}) from "studio"'
     assert card["details"][-1] == "Never replaces a file on this computer."
 
