@@ -17,7 +17,6 @@ from podcast_mcp.engines.stale_audio_streams import stale_stream_files, stale_st
 from podcast_mcp.engines.timeline_render import timeline_duration_sec
 from podcast_mcp.export.audio import ExportFormatSpec
 from podcast_mcp.export.names import (
-    classify_part_name,
     next_part_number,
     part_export_stem,
     part_stem_number,
@@ -25,7 +24,6 @@ from podcast_mcp.export.names import (
 )
 from podcast_mcp.export.part import (
     PartExport,
-    check_part_target,
     export_part,
     validate_part_range,
 )
@@ -55,6 +53,7 @@ from podcast_mcp.services.pipeline.mutation import (
     submit_pipeline_mutation,
     submit_pipeline_save_merged,
 )
+from podcast_mcp.services.pipeline.part_request import existing_part_files
 from podcast_mcp.services.pipeline.preview import render_preview_result, rerender_preview
 from podcast_mcp.services.pipeline.preview_results import PreviewRender
 from podcast_mcp.services.pipeline.reconcile_background import (
@@ -66,7 +65,6 @@ from podcast_mcp.services.pipeline.run_result import PipelineRunResult, run_resu
 from podcast_mcp.services.pipeline.service_results import AudioExportJobResult
 from podcast_mcp.util.atomic_render import recover_replace_journals
 from podcast_mcp.util.coded_error import (
-    CodedFileExistsError,
     CodedPermissionError,
     CodedValueError,
 )
@@ -89,49 +87,6 @@ from podcast_mcp.util.text import signed_number
 log = logging.getLogger(__name__)
 
 EXPORT_CANCELLED = "Export cancelled"
-
-
-def _existing_part_files(
-    export_dir: Path, episode_name: str, stem: str, overwrite: bool
-) -> list[Path]:
-    """The earlier files of Part *stem*; ``export_part_name_exists`` when there are some and
-    *overwrite* is off, ``export_part_name_reserved`` when the name is not the Part's to take."""
-    existing = classify_part_name(export_dir, episode_name, stem)
-    if existing and not overwrite:
-        names = ", ".join(path.name for path in existing)
-        raise CodedFileExistsError(
-            f"A part named '{stem}' already exists ({names}). "
-            "Choose another name, or overwrite to replace it.",
-            code="export_part_name_exists",
-        )
-    return existing
-
-
-def validate_part_request(
-    project_path: Path,
-    start_s: float,
-    end_s: float,
-    target: ExportTarget | None,
-    name: str | None = None,
-    overwrite: bool = False,
-) -> str | None:
-    """Raise a coded error unless a Part of this range and name is allowed for this project.
-
-    ``export_range_target_conflict`` with a named target; ``export_range_invalid`` for a range
-    that is not finite, ends before it starts, is under a second or leaves the timeline;
-    ``export_part_name_invalid`` for a name that cannot be a file name. The name check against
-    the export folder (``export_part_name_exists``, ``export_part_name_reserved``) is advisory
-    here; ``PipelineService.export_part`` repeats it under the render lock. Returns the
-    normalised name, or ``None`` when none was given.
-    """
-    check_part_target(target)
-    ws = ProjectWorkspace.open(project_path, adopt=False)
-    validate_part_range(start_s, end_s, timeline_duration_sec(ws.project))
-    if name is None:
-        return None
-    stem = validate_part_name(name, ws.project.name)
-    _existing_part_files(ws.project.export_dir(), ws.project.name, stem, overwrite)
-    return stem
 
 
 def stale_stream_notices(project: EpisodeProject) -> list[str]:
@@ -631,7 +586,7 @@ class PipelineService:
                     project.name, next_part_number(project.export_dir(), project.name)
                 )
                 number = part_stem_number(project.name, stem)
-                existing = _existing_part_files(project.export_dir(), project.name, stem, overwrite)
+                existing = existing_part_files(project.export_dir(), project.name, stem, overwrite)
                 head = project.history.edit_head_id()
                 raise_if_cancel_requested(cancel_check, EXPORT_CANCELLED)
                 prog.set_phase("premix", "Preparing the mix…")
