@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -14,6 +15,7 @@ from tests.test_storage_restore import KEY_ID, SECRET, MemStore
 from typer.testing import CliRunner
 
 from podcast_mcp.cli.main import app
+from podcast_mcp.engines.waveform_media import MediaKind, ensure_project_waveforms
 from podcast_mcp.ingest.consolidate import AlignmentResult, ConsolidateResult, SpeakerAlignment
 from podcast_mcp.ingest.manifest import IngestManifest, SpeakerGroup
 from podcast_mcp.mcp import server as mcp_server
@@ -26,6 +28,12 @@ from podcast_mcp.models.video import MediaStorage, RemoteCopy
 from podcast_mcp.project.snapshot_objects import encode_snapshot, read_snapshot_document
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.collaboration.review import ReviewService
+from podcast_mcp.services.collaboration.share import (
+    ShareService,
+    share_daw_waveform_status,
+    share_daw_waveform_tiles,
+)
 from podcast_mcp.services.document import EpisodeService, HistoryService
 from podcast_mcp.services.document_sync import submit_host_history_command
 from podcast_mcp.services.document_sync.handlers.media_import import commit_media_import_batch
@@ -38,9 +46,11 @@ from podcast_mcp.services.media import (
 )
 from podcast_mcp.services.media.ingest import IngestService
 from podcast_mcp.services.media.media_store import record_raw_path
+from podcast_mcp.services.media.results import ReadyWaveformEntry, WaveformEntry
 from podcast_mcp.services.media.storage_profiles import ByoCredentials, ByoProfile, ByoProfileStore
 from podcast_mcp.services.media.storage_restore import restore_local
 from podcast_mcp.services.media.storage_sync import sync_project
+from podcast_mcp.services.media.waveform import pcm_block, tile_bytes, waveform_status
 from podcast_mcp.services.pipeline import PipelineService
 
 runner = CliRunner()
@@ -440,6 +450,110 @@ def _render(path: Path) -> None:
 
 def _can_redo(path: Path) -> bool:
     return HistoryService(ProjectWorkspace.open(path)).status().can_redo
+
+
+@pytest.mark.parametrize("prior", ["from empty", "after an import"])
+def test_undo_of_a_consolidate_drops_its_alignment_and_a_render_keeps_redo(
+    prior: str, episode: Path, tmp_path: Path, sample_wav: Path
+) -> None:
+    if prior == "after an import":
+        _add(episode, "host", _wav(tmp_path, sample_wav, "host.wav", tail=b"\0\0"))
+    _consolidate(episode, _wav(tmp_path, sample_wav, "tape.wav"))
+    aligned = load_project(episode).meta.ingest_alignment
+    assert aligned
+
+    HistoryService(ProjectWorkspace.open(episode)).undo()
+
+    assert load_project(episode).meta.ingest_alignment is None
+    if prior == "after an import":
+        _render(episode)
+        assert _can_redo(episode)
+    HistoryService(ProjectWorkspace.open(episode)).redo()
+    assert load_project(episode).meta.ingest_alignment == aligned
+
+
+def _waveforms(path: Path, kind: MediaKind = "raw") -> dict[str, WaveformEntry]:
+    return waveform_status(path, kind).media
+
+
+def _build_waveforms(path: Path) -> None:
+    ws = ProjectWorkspace.open(path)
+    ensure_project_waveforms(ws.project, defaults=ws.effective_config())
+
+
+def _key(entry: WaveformEntry) -> str:
+    assert isinstance(entry, ReadyWaveformEntry), entry
+    return entry.key
+
+
+def test_a_freed_original_keeps_its_waveform(
+    episode: Path, tmp_path: Path, sample_wav: Path, profiles: ByoProfileStore, store: MemStore
+) -> None:
+    rel = _add(episode, "host", _wav(tmp_path, sample_wav, "host.wav"))
+    _build_waveforms(episode)
+    key = _key(_waveforms(episode)["track:host"])
+    tiles = tile_bytes(episode, "track:host", key, 0, 0, 1)
+
+    _copy_and_free(episode, profiles, store)
+
+    assert not _file(episode, rel).exists()
+    assert _key(_waveforms(episode)["track:host"]) == key
+    assert tile_bytes(episode, "track:host", key, 0, 0, 1) == tiles
+    with pytest.raises(LookupError):
+        pcm_block(episode, "track:host", key, 0)
+
+
+def test_a_touched_original_keeps_its_waveform_when_freed_again(
+    episode: Path, tmp_path: Path, sample_wav: Path, profiles: ByoProfileStore, store: MemStore
+) -> None:
+    rel = _add(episode, "host", _wav(tmp_path, sample_wav, "host.wav"))
+    _copy_and_free(episode, profiles, store)
+    _restore(episode)  # the file that comes back has another mtime than the one copied
+    os.utime(_file(episode, rel), ns=(1_000_000_000, 1_000_000_000))
+    _build_waveforms(episode)
+    key = _key(_waveforms(episode)["track:host"])
+
+    assert _release(episode, profiles, store).wire()["released"] == 1
+
+    assert _key(_waveforms(episode)["track:host"]) == key
+
+
+@pytest.mark.parametrize("gone", ["never drawn", "deleted by hand"])
+def test_a_missing_original_has_no_waveform(
+    gone: str,
+    episode: Path,
+    tmp_path: Path,
+    sample_wav: Path,
+    profiles: ByoProfileStore,
+    store: MemStore,
+) -> None:
+    rel = _add(episode, "host", _wav(tmp_path, sample_wav, "host.wav"))
+    if gone == "never drawn":
+        _copy_and_free(episode, profiles, store)
+    else:
+        _build_waveforms(episode)
+        assert _sync(episode, profiles, store).wire()["failed"] == 0
+        _file(episode, rel).unlink()
+
+    assert _waveforms(episode)["track:host"].status == "unavailable"
+
+
+def test_a_guest_still_sees_the_waveform_of_a_freed_original(
+    episode: Path, tmp_path: Path, sample_wav: Path, profiles: ByoProfileStore, store: MemStore
+) -> None:
+    _add(episode, "host", _wav(tmp_path, sample_wav, "host.wav"))
+    _build_waveforms(episode)
+    key = _key(_waveforms(episode)["track:host"])
+    _render(episode)
+    version = ReviewService(ProjectWorkspace.open(episode)).publish(label="v1")
+    token = ShareService(ProjectWorkspace.open(episode)).create(review_version_id=version["id"])[
+        "token"
+    ]
+
+    _copy_and_free(episode, profiles, store)
+
+    assert _key(share_daw_waveform_status(token).media["track:host"]) == key
+    assert share_daw_waveform_tiles(token, ref="track:host", key=key, level=0, start=0, count=1)
 
 
 @pytest.mark.parametrize("rows", ["from import", "from backfill", "backfilled after the undo"])

@@ -458,6 +458,16 @@ describe("an audio error on a phone, where the player has room for its icon only
     expect(said()?.message).toBe("Audio error.");
   });
 
+  it("waits for an outcome such as the freed space to be read", () => {
+    show("bar", "phone");
+    act(() => useDawStore.getState().announceStatus("Freed 2.0 GB."));
+    fail(RELEASED_AUDIO_ASK_HOST);
+    expect(said()?.message).toBe("Freed 2.0 GB.");
+    dismiss();
+    act(() => void vi.advanceTimersByTime(2000));
+    expect(said()?.message).toBe(RELEASED_AUDIO_ASK_HOST);
+  });
+
   it("is said once, however often the player opens and closes", () => {
     const { rerender } = show("bar", "phone");
     fail(RELEASED_AUDIO_ASK_HOST);
