@@ -22,12 +22,12 @@ from tests.record_sdp import (
     video_section,
 )
 
-from podcast_mcp.gui.routes.record_share import _guest_frame, _rate_spends
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import load_project, save_project
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.share import ShareService
 from podcast_mcp.services.record import live_media
+from podcast_mcp.services.record.guest_frames import parse_guest_frame, rate_spends
 from podcast_mcp.services.record.service import reset_record_runtime_for_tests
 from podcast_mcp.services.record.sfu_cloudflare import LocalTrack, TrackResult, TracksResult
 from podcast_mcp.services.remote_mcp.limits import get_host_limiters, reset_host_limiters_for_tests
@@ -75,7 +75,7 @@ def test_a_full_rooms_offer_fits_a_live_frame(people, screens):
     offer = room_offer(people, screens=screens)
     frame = json.dumps(live_frame(publish(offer)))
     assert len(frame) <= RECORD_LIVE_FRAME_MAX_BYTES
-    assert _guest_frame(frame)[0]["payload"]["offer"] == offer
+    assert parse_guest_frame(frame)[0]["payload"]["offer"] == offer
     assert live_media._parse(publish(offer)).op == "publish"
 
 
@@ -103,7 +103,7 @@ def test_the_longest_description_fits_one_live_frame_however_it_escapes():
     for payload in (publish(sdp, tracks=live_media.MAX_PUBLISHED_TRACKS), answer):
         frame = json.dumps(live_frame(payload))
         assert len(frame) <= RECORD_LIVE_FRAME_MAX_BYTES
-        assert _guest_frame(frame)[0]["payload"] == payload
+        assert parse_guest_frame(frame)[0]["payload"] == payload
         assert live_media._parse(payload).op == payload["op"]
     with pytest.raises(ValueError, match="invalid live media request"):
         live_media._parse(publish(sdp + "a"))
@@ -130,40 +130,40 @@ def _padded(command_type: object, size: int, *, kind: str = "Record", pad: str =
     ],
 )
 def test_the_host_holds_each_guest_frame_to_its_commands_limit(command_type, limit):
-    msg, size = _guest_frame(_padded(command_type, limit))
+    msg, size = parse_guest_frame(_padded(command_type, limit))
     assert (msg["command_type"], size) == (command_type, limit)
     with pytest.raises(ValueError, match="frame too large"):
-        _guest_frame(_padded(command_type, limit + 1))
+        parse_guest_frame(_padded(command_type, limit + 1))
 
 
 @pytest.mark.parametrize("command_type", ["Live", "Signal"])
 def test_only_a_record_frame_takes_the_larger_limits(command_type):
-    assert _guest_frame(_padded(command_type, GUEST_FRAME_MAX_BYTES, kind="Comment"))
+    assert parse_guest_frame(_padded(command_type, GUEST_FRAME_MAX_BYTES, kind="Comment"))
     with pytest.raises(ValueError, match="frame too large"):
-        _guest_frame(_padded(command_type, GUEST_FRAME_MAX_BYTES + 1, kind="Comment"))
+        parse_guest_frame(_padded(command_type, GUEST_FRAME_MAX_BYTES + 1, kind="Comment"))
 
 
 def test_a_frames_size_is_its_utf8_bytes():
     text = _padded("Heartbeat", GUEST_FRAME_MAX_BYTES, pad="\u00e9")
     assert len(text) < GUEST_FRAME_MAX_BYTES
-    assert _guest_frame(text)[1] == GUEST_FRAME_MAX_BYTES
+    assert parse_guest_frame(text)[1] == GUEST_FRAME_MAX_BYTES
     with pytest.raises(ValueError, match="frame too large"):
-        _guest_frame(_padded("Heartbeat", GUEST_FRAME_MAX_BYTES + 2, pad="\u00e9"))
+        parse_guest_frame(_padded("Heartbeat", GUEST_FRAME_MAX_BYTES + 2, pad="\u00e9"))
 
 
 def test_a_frame_over_the_largest_limit_is_refused_before_it_is_parsed():
     with pytest.raises(ValueError, match="frame too large"):
-        _guest_frame("[" * (RECORD_GUEST_FRAME_MAX_BYTES + 1))
+        parse_guest_frame("[" * (RECORD_GUEST_FRAME_MAX_BYTES + 1))
 
 
 @pytest.mark.parametrize("command_type", ["Live", "Signal"])
 def test_before_join_every_frame_keeps_the_plain_limit_unparsed(command_type, monkeypatch):
-    assert _guest_frame(_padded(command_type, GUEST_FRAME_MAX_BYTES), joined=False)
+    assert parse_guest_frame(_padded(command_type, GUEST_FRAME_MAX_BYTES), joined=False)
     parsed: list[str] = []
     real_loads = json.loads
     monkeypatch.setattr(json, "loads", lambda text: parsed.append(text) or real_loads(text))
     with pytest.raises(ValueError, match="frame too large"):
-        _guest_frame(_padded(command_type, GUEST_FRAME_MAX_BYTES + 1), joined=False)
+        parse_guest_frame(_padded(command_type, GUEST_FRAME_MAX_BYTES + 1), joined=False)
     assert parsed == []
 
 
@@ -282,7 +282,7 @@ def _signal_buckets_left(conn_key: str) -> int:
 
 
 def _live(person: str | None, conn: str = "tok:a", size: int = _LARGEST) -> bool:
-    return allow_all(_rate_spends("Live", "tok", conn, person, size)).allowed
+    return allow_all(rate_spends("Live", "tok", conn, person, size)).allowed
 
 
 def test_a_persons_live_bytes_run_out_and_come_back(_clock):
@@ -294,8 +294,8 @@ def test_a_persons_live_bytes_run_out_and_come_back(_clock):
     # Another person on the same link has their own; a socket that has not joined spends none.
     assert _live("p_bea") and _live(None)
     # Signal and every other command keep their own buckets.
-    assert allow_all(_rate_spends("Signal", "tok", "tok:a", "p_ava", _LARGEST)).allowed
-    assert allow_all(_rate_spends("Comment", "tok", "tok:a", "p_ava", 10)).allowed
+    assert allow_all(rate_spends("Signal", "tok", "tok:a", "p_ava", _LARGEST)).allowed
+    assert allow_all(rate_spends("Comment", "tok", "tok:a", "p_ava", 10)).allowed
     _clock.now += 60.0
     assert _live("p_ava")
 
@@ -314,8 +314,8 @@ def test_a_frame_the_links_bucket_refuses_spends_nothing_from_its_connections(mo
     monkeypatch.setenv("PODCAST_GUEST_WS_RECORD_SIGNAL_TOKEN_RPM", "0")
     reset_host_limiters_for_tests(clock=_Clock())
     full = _signal_buckets_left("tok:fresh")
-    assert allow_all(_rate_spends("Signal", "tok", "tok:a", "p_ava", 10)).allowed
-    refused = allow_all(_rate_spends("Signal", "tok", "tok:a", "p_ava", 10))
+    assert allow_all(rate_spends("Signal", "tok", "tok:a", "p_ava", 10)).allowed
+    refused = allow_all(rate_spends("Signal", "tok", "tok:a", "p_ava", 10))
     assert (refused.allowed, refused.bucket) == (False, "guest_ws_record_signal_token")
     assert _signal_buckets_left("tok:a") == full - 1  # only the frame that passed spent
     reset_host_limiters_for_tests()

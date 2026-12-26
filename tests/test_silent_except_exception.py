@@ -36,7 +36,9 @@ SILENT_BROAD_EXCEPTS: dict[str, int] = {
     "engines/track_evidence.py": 3,  # pinned evidence module: captures worker exceptions/returns None
     # Permanent Keep (9 helper-logged via guest_http_error / guest_ws_error / _log_recovery_failure)
     "gui/middleware_share_identity.py": 1,  # helper-logged by guest_http_error(..., logger=log)
-    "gui/routes/record_share.py": 3,  # helper-logged by guest_ws_error(..., logger=log)
+    "gui/routes/record_share.py": 1,  # helper-logged by guest_ws_error(..., logger=log)
+    "gui/routes/record_ws_guest.py": 1,  # helper-logged by guest_ws_error(..., logger=log)
+    "services/record/guest_turns.py": 1,  # helper-logged by the route's classify(exc)
     "gui/routes/review_share.py": 2,  # helper-logged by guest_ws_error(..., logger=log)
     "project/history/rollback.py": 3,  # helper-logged by _log_recovery_failure(...)
     # Permanent Keep (3 logging-recursion guards inside logging.Filter)
