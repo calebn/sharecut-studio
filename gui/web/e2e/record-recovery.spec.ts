@@ -1382,6 +1382,14 @@ const PIECE = {
 const CANNOT_SEND =
   "This page can't send video. Save a copy of each part below and send the files to the host.";
 const UNREAD = "We couldn't read all the video on this device.";
+const HELD_NOTE =
+  "The host is online. This page will reload by itself shortly.";
+
+async function pollOnce(page: Page): Promise<void> {
+  const polled = page.waitForResponse("**/bootstrap");
+  await page.clock.runFor(4_000);
+  await polled;
+}
 
 test.describe("unsent video on the relay's offline page", () => {
   test("a video-only guest saves copies, read only, and the page does not reload over them", async ({
@@ -1463,11 +1471,7 @@ test.describe("unsent video on the relay's offline page", () => {
     ).toBeVisible();
 
     relay.online = true;
-    await expect(
-      page.getByText(
-        "The host is online. Reload this page after your video has finished downloading.",
-      ),
-    ).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(HELD_NOTE)).toBeVisible({ timeout: 15_000 });
     expect(relay.loads).toBe(1);
     expect(await opfsSnapshot(writer)).toEqual(before);
 
@@ -1533,6 +1537,81 @@ test.describe("unsent video on the relay's offline page", () => {
     relay.online = true;
     await expect.poll(() => relay.loads, { timeout: 15_000 }).toBe(2);
   });
+
+  for (const withAudio of [true, false]) {
+    test(`a saved copy holds the reload for a minute, then the page reloads by itself (${withAudio ? "audio and video" : "video only"})`, async ({
+      page,
+    }) => {
+      const token = `rec-held-${withAudio ? "av" : "v"}`;
+      const relay = await routeOfflineRelay(page, token);
+      await page.clock.install();
+      await page.goto("/api/health");
+      if (withAudio) {
+        await seedOpfsKeeper(page, {
+          sessionId: "sess-video",
+          participantId: "p_guest",
+          takeIndex: 0,
+          segmentIndex: 0,
+          pcmBytes: 96_000,
+        });
+      }
+      await seedVideoPiece(page, { ...PIECE, segment: 0, state: "sealed" });
+      await page.goto(`/rec/${token}`);
+
+      const save = async (name: string) => {
+        const saving = page.waitForEvent("download");
+        await page.getByRole("button", { name }).click();
+        await saving;
+      };
+      await save("Save a copy of take 1, part 1");
+
+      const waiting = page.getByText("Waiting for host to come online");
+      const note = page.getByText(HELD_NOTE);
+      const reload = page.getByRole("button", { name: "Reload page" });
+      relay.online = true;
+      await pollOnce(page);
+      await expect(note).toBeVisible();
+      await expect(reload).toBeVisible();
+      await expect(waiting).toBeHidden();
+
+      relay.online = false;
+      await pollOnce(page);
+      await expect(note).toBeHidden();
+      await expect(reload).toBeHidden();
+      await expect(waiting).toBeVisible();
+
+      relay.online = true;
+      await page.clock.fastForward(30_000);
+      await save("Save again: take 1, part 1");
+      await page.clock.fastForward(45_000);
+      await pollOnce(page);
+      await pollOnce(page);
+      await expect(note).toBeVisible();
+      expect(relay.loads).toBe(1);
+
+      await page.clock.fastForward(20_000);
+      await expect.poll(() => relay.loads).toBe(2);
+      relay.online = false;
+
+      await expect(
+        page.getByRole("heading", {
+          name: "Unsent video on this device (1 part)",
+        }),
+      ).toBeVisible();
+      await expect(
+        page.getByText(
+          withAudio
+            ? "This page can't send video. Only your audio sends automatically. Save a copy of each part below and send the files to the host."
+            : CANNOT_SEND,
+        ),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "Save a copy of take 1, part 1" }),
+      ).toBeVisible();
+      await expect(waiting).toBeVisible();
+      await expect(note).toBeHidden();
+    });
+  }
 
   test("storage it cannot read is said, never read as no video", async ({
     page,
