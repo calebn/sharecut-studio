@@ -3,6 +3,7 @@ from podcast_mcp.pipeline.runner import (
     STEP_NAMES,
     TRANSCRIBE_STEP,
     PipelineRunner,
+    SavedProject,
     select_pipeline_steps,
 )
 
@@ -11,5 +12,6 @@ __all__ = [
     "STEP_NAMES",
     "TRANSCRIBE_STEP",
     "PipelineRunner",
+    "SavedProject",
     "select_pipeline_steps",
 ]

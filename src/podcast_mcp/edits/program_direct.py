@@ -346,7 +346,7 @@ def redirect_after_moves(project: EpisodeProject, moves: Sequence[TimelineMove])
     """In auto, cut the picture again around what an edit moved.
 
     Every edit ends with this, by hand (``project/history/session.py``) or in a pipeline step
-    (``pipeline/runner.py``).
+    (``pipeline/step_publish.py``).
     """
     if moves and project.timeline.cameras and project.timeline.program.director.enabled:
         redirect_after_edit(project, edited_spans(moves))

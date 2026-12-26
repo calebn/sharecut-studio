@@ -24,7 +24,6 @@ from podcast_mcp.edits.timeline_moves import (
     CutOut,
     Opened,
     Swapped,
-    TimelineMove,
     note_moves,
 )
 from podcast_mcp.models import ChapterMarker, EditMode, EpisodeProject, TimelineComment
@@ -382,25 +381,3 @@ def remap_review_anchors_for_replace(
         if index not in drop
     ]
     return clamped
-
-
-def replay_moves(project: EpisodeProject, moves: Sequence[TimelineMove]) -> None:
-    """Move everything a time is written on as ``moves`` did, leaving the clips (mutates project).
-
-    For what was added to the project while the moves were made on a copy of it.
-    """
-    for move in moves:
-        if isinstance(move, CutOut):
-            remap_review_anchors_for_cuts(
-                project,
-                list(move.spans),
-                collapse=move.collapse,
-                sync=False,
-                track_ids=move.track_ids,
-            )
-        elif isinstance(move, Opened):
-            shift_review_anchors_for_insert(
-                project, move.at, move.duration, sync=False, track_ids=move.track_ids
-            )
-        else:
-            remap_review_anchors_for_replace(project, move.start, move.end, move.new_length)

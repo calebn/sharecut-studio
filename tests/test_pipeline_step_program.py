@@ -23,7 +23,7 @@ from podcast_mcp.models import (
     save_project,
 )
 from podcast_mcp.models.actor import acting_as
-from podcast_mcp.pipeline import PipelineRunner
+from podcast_mcp.pipeline import PipelineRunner, SavedProject, step_publish
 from podcast_mcp.pipeline import runner as runner_mod
 from podcast_mcp.project.merge import ProjectMergeConflict
 from podcast_mcp.project.store import WriteGrantKind, write_grant
@@ -232,14 +232,14 @@ def test_what_is_added_between_a_steps_cuts_and_its_save_waits_for_the_save(tmp_
     """The step holds the save lock from its look at the saved file on."""
     path = _show(tmp_path)
     seen: list[bool] = []
-    real = runner_mod.redirect_after_moves
+    real = step_publish.redirect_after_moves
 
     def redirect(project: EpisodeProject, moves: tuple) -> None:
         with ThreadPoolExecutor(1) as pool:
             seen.append(pool.submit(_can_save, path).result())
         real(project, moves)
 
-    monkeypatch.setattr(runner_mod, "redirect_after_moves", redirect)
+    monkeypatch.setattr(step_publish, "redirect_after_moves", redirect)
     _run(monkeypatch, path, lambda p: _cut(p, 10.0, 13.0))
     assert seen == [False]
     assert _can_save(path)
@@ -289,7 +289,9 @@ def test_a_step_that_cuts_nothing_reads_the_saved_file_no_extra_time(tmp_path, m
     for cut in (lambda p: None, lambda p: ripple_cut(p, 10.0, 13.0)):
         monkeypatch.setitem(runner_mod._STEP_MAP, TIGHTEN, lambda p, _d, cut=cut: str(cut(p)))
         PipelineRunner(defaults={}).run(
-            project, only_step=TIGHTEN, catch_up=lambda: asked.append("asked")
+            project,
+            only_step=TIGHTEN,
+            saved=SavedProject(catch_up=lambda: asked.append("asked")),
         )
         asked.append("ran")
     assert asked == ["ran", "asked", "ran"]

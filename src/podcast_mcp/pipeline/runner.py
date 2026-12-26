@@ -4,15 +4,13 @@ import logging
 import uuid
 from collections.abc import Callable
 from contextlib import ExitStack
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
-from podcast_mcp.edits.comment_anchors import sync_comment_anchors
-from podcast_mcp.edits.comment_remap import replay_moves
-from podcast_mcp.edits.program_direct import redirect_after_moves
 from podcast_mcp.edits.timeline_follow import seal_waiting_ranges, waiting_range_media
-from podcast_mcp.edits.timeline_moves import TimelineMove, take_moves, watching_moves
+from podcast_mcp.edits.timeline_moves import take_moves, watching_moves
 from podcast_mcp.engines.audibility_reuse import audibility_run_scope
 from podcast_mcp.engines.reconciliation_state import (
     mark_reconciliation_stale,
@@ -29,14 +27,10 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.pipeline import steps as pipeline_steps
 from podcast_mcp.pipeline.results import StepOutcome, StepReuseReporter
+from podcast_mcp.pipeline.step_publish import publish_step
 from podcast_mcp.project.merge import (
-    HISTORY_LINEAGE_CONFLICT,
     ProjectMergeConflict,
-    adopt_project_state,
-    descends_from_base,
-    merged_project,
     project_merge_data,
-    publish_project_changes,
 )
 from podcast_mcp.project.store import commit_landed
 from podcast_mcp.util.coded_error import CodedValueError
@@ -61,52 +55,16 @@ logger = logging.getLogger(__name__)
 StepFn = Callable[[EpisodeProject, dict[str, Any]], str | StepOutcome | None]
 
 
-def _placed_anew(before: dict[str, Any], after: dict[str, Any]) -> set[str]:
-    """The tracks whose clips sit elsewhere, or play something else, than ``before``."""
-    old, new = (
-        {
-            (c["track_id"], c["id"], c["timeline_start"], c["source_start"], c["source_end"])
-            for c in side["timeline"]["clips"]
-        }
-        for side in (before, after)
-    )
-    return {track_id for track_id, *_ in old ^ new}
+@dataclass(frozen=True)
+class SavedProject:
+    """How a run reaches the saved project between its steps' own saves."""
 
-
-def _publish_step(
-    project: EpisodeProject,
-    base: dict[str, Any],
-    work: EpisodeProject,
-    moves: tuple[TimelineMove, ...],
-) -> None:
-    """Put a step's changes since ``base`` into ``project``; the caller holds its state lock.
-
-    What was added to ``project`` meanwhile (a pinned shot, a title, a comment) has the times
-    from before the step's cuts (``moves``), so it moves with them, as it would have had it
-    been there when the step began.
-    """
-    if not moves:
-        publish_project_changes(project, base, work)
-        return
-    theirs = project_merge_data(project)
-    if theirs == base:
-        adopt_project_state(project, work)
-    elif not descends_from_base(base["history"], theirs["history"]):
-        raise ProjectMergeConflict([HISTORY_LINEAGE_CONFLICT])
-    else:
-        made = project_merge_data(work)
-        # Two cuts can give the same lane new clips each, which a merge by id would lay over
-        # one another.
-        if lanes := _placed_anew(base, made) & _placed_anew(base, theirs):
-            raise ProjectMergeConflict([f"timeline.clips[{lane}]" for lane in sorted(lanes)])
-        sides = [EpisodeProject.model_validate(side) for side in (base, theirs)]
-        for side in sides:
-            replay_moves(side, moves)
-        moved_base, moved_theirs = (project_merge_data(side) for side in sides)
-        merged = merged_project(moved_base, made, moved_theirs)
-        sync_comment_anchors(merged)
-        adopt_project_state(project, merged)
-    redirect_after_moves(project, moves)
+    #: Saves what the project has now.
+    persist: Callable[[], object] | None = None
+    #: Merges what others saved meanwhile into the project. It is called for a step that cut
+    #: something, before the cuts are put on it, and no other save lands between that and the
+    #: step's own.
+    catch_up: Callable[[], object] | None = None
 
 
 def _run_step_published(
@@ -149,7 +107,7 @@ def _run_step_published(
             catch_up()
         with project_state_lock(project):
             inputs_before = combined_inputs_key(project)
-            _publish_step(project, base, work, moves)
+            publish_step(project, base, work, moves)
             rebuild_combined_if_inputs_moved(project, inputs_before, defaults=step_defaults)
 
     def persist_step() -> None:
@@ -317,20 +275,6 @@ def select_pipeline_steps(
     return steps_list
 
 
-def _held_catch_up(
-    project: EpisodeProject, held: ExitStack, catch_up: Callable[[], object] | None
-) -> Callable[[], object] | None:
-    """``catch_up`` under the commit lock, which stays with ``held``: nothing saves in between."""
-    if catch_up is None:
-        return None
-
-    def run() -> None:
-        held.enter_context(project_commit_lock(project))
-        catch_up()
-
-    return run
-
-
 def _complete_step(
     project: EpisodeProject, name: str, on_step_complete: Callable[[str], None]
 ) -> None:
@@ -356,6 +300,102 @@ def _complete_step(
             raise
 
 
+class _StepRun:
+    """One step of a run, with its line in the run's log."""
+
+    def __init__(
+        self, project: EpisodeProject, run: PipelineRun, name: str, saved: SavedProject
+    ) -> None:
+        self.project, self.run, self.name, self.saved = project, run, name, saved
+        self._caught_up = False
+        self._log = PipelineStepLog(
+            step=name, started_at=datetime.now(UTC).isoformat(), status="running"
+        )
+        run.steps.append(self._log)
+
+    def _finish(self, status: str, message: str | None) -> None:
+        log = _current_log(self.project, self.run, self._log)
+        log.status = status
+        if message:
+            log.message = message
+        log.finished_at = datetime.now(UTC).isoformat()
+
+    def _catch_up_under(self, held: ExitStack) -> Callable[[], object] | None:
+        """``catch_up`` under the commit lock, which stays with ``held``: nothing saves in between."""
+        catch_up = self.saved.catch_up
+        if catch_up is None:
+            return None
+
+        def caught_up() -> None:
+            held.enter_context(project_commit_lock(self.project))
+            catch_up()
+            self._caught_up = True
+
+        return caught_up
+
+    def do(
+        self,
+        fn: StepFn,
+        step_defaults: dict[str, Any],
+        *,
+        defaults: EffectiveConfig,
+        on_step_complete: Callable[[str], None] | None,
+    ) -> str | StepOutcome | None:
+        """Run ``fn``, put its changes into the project and save them."""
+        project, name = self.project, self.name
+        published = False
+        try:
+            with ExitStack() as held:
+                outcome = _run_step_published(
+                    project,
+                    name,
+                    fn,
+                    step_defaults,
+                    self.saved.persist,
+                    self._catch_up_under(held),
+                )
+                published = True
+                summary = _summary(outcome)
+                self._finish("ok", summary)
+                if name in AUDIO_AFFECTING_STEPS and (
+                    not pipeline_steps.stem_render_was_noop(name, summary)
+                    or reconciliation_is_stale(project, defaults=defaults)
+                ):
+                    mark_reconciliation_stale(project)
+                if on_step_complete is None:
+                    project.last_completed_step = name
+                else:
+                    _complete_step(project, name, on_step_complete)
+            return outcome
+        except Exception as exc:
+            self._finish("error", str(exc))
+            if isinstance(exc, ProjectMergeConflict) and self._caught_up and not published:
+                self._save_stopped()
+            raise
+
+    def _save_stopped(self) -> None:
+        """Say in the saved project that the step stopped: catching up saved it as running."""
+        if self.saved.persist is None:
+            return
+        try:
+            self.saved.persist()
+        except Exception:
+            logger.warning("could not save that step %s stopped", self.name, exc_info=True)
+
+
+def _summary(outcome: str | StepOutcome | None) -> str | None:
+    return outcome.summary if isinstance(outcome, StepOutcome) else outcome
+
+
+def _step_title(name: str) -> str:
+    from podcast_mcp.pipeline.meta import step_meta
+
+    try:
+        return step_meta(name).title
+    except KeyError:
+        return name
+
+
 class PipelineRunner:
     def __init__(self, defaults: EffectiveConfig) -> None:
         self.defaults = defaults
@@ -369,18 +409,12 @@ class PipelineRunner:
         skip_steps: list[str] | None = None,
         on_step_complete: Callable[[str], None] | None = None,
         on_step_reuse: StepReuseReporter | None = None,
-        persist: Callable[[], object] | None = None,
-        catch_up: Callable[[], object] | None = None,
+        saved: SavedProject = SavedProject(),
         progress: ProgressReporter | None = None,
         unattended: bool = False,
         cancel_check: Callable[[], bool] | None = None,
     ) -> PipelineRun:
-        """Run the selected steps on ``project``.
-
-        ``catch_up`` merges what others saved meanwhile into ``project``. It is called for a
-        step that cut something, before the cuts are put on it, and no other save lands
-        between that and ``on_step_complete``.
-        """
+        """Run the selected steps on ``project``. ``on_step_complete`` saves each one's result."""
         run = PipelineRun(
             id=uuid.uuid4().hex[:12],
             started_at=datetime.now(UTC).isoformat(),
@@ -421,18 +455,8 @@ class PipelineRunner:
                 run = _current_run(project, run)
                 # progress_task's __exit__ emits the pipe's cancel event for CancelledProgress.
                 raise_if_cancel_requested(cancel_check, "Pipeline cancelled")
-                log = PipelineStepLog(
-                    step=name,
-                    started_at=datetime.now(UTC).isoformat(),
-                )
-                run.steps.append(log)
-                title = name
-                try:
-                    from podcast_mcp.pipeline.meta import step_meta
-
-                    title = step_meta(name).title
-                except KeyError:
-                    pass
+                step = _StepRun(project, run, name, saved)
+                title = _step_title(name)
                 with pipe.child(name, title) as step_prog:
                     # GUI job parser keys off "Running {step_id}" on the
                     # parent pipeline task (see services/jobs/reporter.JobProgressReporter).
@@ -440,55 +464,20 @@ class PipelineRunner:
                     # double-append step rows in the GUI parser.
                     reporter.message("pipeline", f"Running {name}")
                     step_prog.set_phase("running", title)
-                    try:
-                        with ExitStack() as held:
-                            outcome = _run_step_published(
-                                project,
-                                name,
-                                fn,
-                                step_defaults,
-                                persist,
-                                _held_catch_up(project, held, catch_up),
-                            )
-                            summary = (
-                                outcome.summary if isinstance(outcome, StepOutcome) else outcome
-                            )
-                            log = _current_log(project, run, log)
-                            log.status = "ok"
-                            if summary:
-                                log.message = summary
-                            log.finished_at = datetime.now(UTC).isoformat()
-                            if name in AUDIO_AFFECTING_STEPS and (
-                                not pipeline_steps.stem_render_was_noop(name, summary)
-                                or reconciliation_is_stale(project, defaults=self.defaults)
-                            ):
-                                mark_reconciliation_stale(project)
-                            if on_step_complete is None:
-                                project.last_completed_step = name
-                            else:
-                                _complete_step(project, name, on_step_complete)
-                        if (
-                            on_step_reuse is not None
-                            and isinstance(outcome, StepOutcome)
-                            and outcome.reuse is not None
-                        ):
-                            on_step_reuse(name, outcome.reuse)
-                        done_msg = f"Completed {name}"
-                        if summary:
-                            done_msg = f"{done_msg}: {summary}"
-                        reporter.update(
-                            "pipeline",
-                            step_idx,
-                            total=len(selected),
-                            message=done_msg,
-                        )
-                        pipe.current = step_idx
-                    except Exception as exc:
-                        log = _current_log(project, run, log)
-                        log.status = "error"
-                        log.message = str(exc)
-                        log.finished_at = datetime.now(UTC).isoformat()
-                        raise
+                    outcome = step.do(
+                        fn, step_defaults, defaults=self.defaults, on_step_complete=on_step_complete
+                    )
+                    if (
+                        on_step_reuse is not None
+                        and isinstance(outcome, StepOutcome)
+                        and outcome.reuse is not None
+                    ):
+                        on_step_reuse(name, outcome.reuse)
+                    done_msg = f"Completed {name}"
+                    if summary := _summary(outcome):
+                        done_msg = f"{done_msg}: {summary}"
+                    reporter.update("pipeline", step_idx, total=len(selected), message=done_msg)
+                    pipe.current = step_idx
 
         return _current_run(project, run)
 

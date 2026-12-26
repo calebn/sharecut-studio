@@ -966,7 +966,7 @@ def test_a_failed_publish_after_a_failed_step_keeps_the_steps_error(
         raise ValueError("publish broke")
 
     monkeypatch.setitem(runner_mod._STEP_MAP, "balance_tracks", step)
-    monkeypatch.setattr(runner_mod, "publish_project_changes", broken_publish)
+    monkeypatch.setattr(runner_mod, "publish_step", broken_publish)
     with (
         caplog.at_level(logging.ERROR, logger="podcast_mcp.pipeline.runner"),
         pytest.raises(RuntimeError, match="boom"),
