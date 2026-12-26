@@ -22,6 +22,7 @@ from podcast_mcp.export.held_exports import NAMES_CHANGED
 from podcast_mcp.export.names import sanitize_export_stem
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.models import (
+    ChapterMarker,
     MediaAsset,
     Track,
     TrackRole,
@@ -39,6 +40,7 @@ from podcast_mcp.services.jobs import manager as jobs_manager
 from podcast_mcp.services.jobs import shared_job_manager
 from podcast_mcp.services.jobs.job import Job
 from podcast_mcp.services.media import video_render
+from podcast_mcp.services.pipeline import held_export_run_files
 from podcast_mcp.services.pipeline import service as pipeline_service
 from polling import wait_for
 from ripple_helpers import ripple_cut
@@ -454,10 +456,16 @@ async def test_the_card_names_everything_the_episode_export_refreshes(project: P
     )
 
 
+_FOLLOWS = "Follows the saved clip 'best', at its times when you approve."
+
+
 @pytest.mark.parametrize(
     ("asked", "expected"),
     [
         ({}, []),
+        ({"start_s": 2.0, "end_s": 5.0}, [_FOLLOWS]),
+        ({"start_s": 2.0}, [_FOLLOWS]),
+        ({"start_s": 3.0}, ["Starts at 3 s.", "Ends at 5 s."]),
         (
             {"start_s": 0.0, "end_s": 9.0, "burn_captions": True},
             ["Starts at 0 s.", "Ends at 9 s.", "Burns in captions."],
@@ -467,7 +475,7 @@ async def test_the_card_names_everything_the_episode_export_refreshes(project: P
             ["Burns in captions, without marking the word being said."],
         ),
     ],
-    ids=["saved", "range", "captions"],
+    ids=["saved", "saved-times", "saved-start", "own-start", "range", "captions"],
 )
 async def test_the_clip_card_says_what_was_asked(
     show: ProjectWorkspace, asked: dict[str, Any], expected: list[str]
@@ -557,7 +565,7 @@ def _cut(path: Path, at: float) -> None:
 
 async def _held_clip(show: ProjectWorkspace, **asked: Any) -> tuple[Any, Path]:
     first = await _reply(show.path, "export_video_tool", **asked)
-    out = show.path.parent / first["video_relpath"]
+    out = show.path.parent / first["video_relpath" if "clip_id" in asked else "output_relpath"]
     out.write_bytes(b"hand made")
     await _reply(show.path, "export_video_tool", **asked)
     (item,) = _pending(show.path)
@@ -591,3 +599,97 @@ async def test_a_saved_clip_cut_while_it_waited_is_rendered_where_it_is_now(
     assert job.status == "ok", job.error
     assert _clip_span(muxed) == pytest.approx((1.5, 4.5))
     assert out.exists()
+
+
+def _card(path: Path, item_id: str) -> dict[str, set[str]]:
+    """The file names each line of the card lists under its verb."""
+    named = {"Replaces": set(), "Removes": set(), "New:": set()}
+    for line in _details(path, item_id):
+        verb, _, rest = line.partition(" ")
+        if verb in named:
+            named[verb] = set(rest.removesuffix(".").split(", "))
+    return named
+
+
+def _assert_card_is_what_happens(path: Path, manager: jobs_manager.JobManager) -> None:
+    (item,) = _pending(path)
+    card = _card(path, item.id)
+    before = _snapshot(path)
+    job = _run(path, manager, item.id)
+    assert job.status == "ok", job.error
+    after = _snapshot(path)
+    changed = {name for name in before.keys() & after.keys() if before[name] != after[name]}
+
+    def names(files: set[str]) -> set[str]:
+        return {Path(f).name for f in files}
+
+    assert card["Removes"] == names(before.keys() - after.keys())
+    assert card["New:"] == names(after.keys() - before.keys())
+    # An episode export reuses a file that would not change, and the card still names it.
+    assert names(changed) <= card["Replaces"] <= names(before.keys() & after.keys())
+
+
+def _chapters(path: Path, *times: float) -> None:
+    _edit(path, lambda p: setattr(p, "chapters", [ChapterMarker(time=t, title="a") for t in times]))
+
+
+@pytest.mark.parametrize("tool", ["export_audio_tool", "render_final"])
+async def test_the_episode_card_is_what_approval_does_to_the_folder(
+    project: Path, jobs: jobs_manager.JobManager, tool: str
+) -> None:
+    _chapters(project, 0.0)
+    await _ok(project, "export_audio_tool")
+    _chapters(project)
+    _file(project, "mp3").unlink()
+    _file(project, "wav").write_bytes(b"hand made")
+    await _ok(project, tool)
+
+    (item,) = _pending(project)
+    assert _card(project, item.id)["Removes"] == {_file(project, "chapters.json").name}
+    assert _card(project, item.id)["New:"] == {_file(project, "mp3").name}
+    _assert_card_is_what_happens(project, jobs)
+
+
+async def test_the_part_card_is_what_approval_does_to_the_folder(
+    project: Path, jobs: jobs_manager.JobManager
+) -> None:
+    span = {**_SPAN, "name": "intro"}
+    _chapters(project, 0.0)
+    await _ok(project, "export_audio_tool", formats=[{"ext": "flac", "codec": "flac"}], **span)
+    _chapters(project)
+    (_export_dir(project) / "intro.wav").write_bytes(b"hand made")
+    await _ok(project, "export_audio_tool", overwrite=True, **span)
+
+    (item,) = _pending(project)
+    assert _card(project, item.id) == {
+        "Replaces": {"intro.wav", "intro.md", "intro.srt"},
+        "Removes": {"intro.flac", "intro.chapters.json"},
+        "New:": {"intro.mp3"},
+    }
+    _assert_card_is_what_happens(project, jobs)
+
+
+async def test_a_part_card_follows_a_file_at_a_new_name(project: Path) -> None:
+    span = {**_SPAN, "name": "intro", "overwrite": True}
+    await _ok(project, "export_audio_tool", **span)
+    (_export_dir(project) / "intro.mp3").unlink()
+    await _ok(project, "export_audio_tool", **span)
+    (item,) = _pending(project)
+    assert _card(project, item.id)["New:"] == {"intro.mp3"}
+    loaded = load_project(project)
+    read = held_export_run_files(loaded)
+    # The new name, and the episode vtt that would add intro.vtt.
+    assert {_export_dir(project) / "intro.mp3", _file(project, "vtt")} <= read
+
+    (_export_dir(project) / "intro.mp3").write_bytes(b"added later")
+
+    assert _details(project, item.id) == [NAMES_CHANGED]
+
+
+@pytest.mark.parametrize("clip", [{}, {"clip_id": "best"}], ids=["show", "clip"])
+async def test_the_video_card_is_what_approval_does_to_the_folder(
+    show: ProjectWorkspace, jobs: jobs_manager.JobManager, clip: dict[str, str]
+) -> None:
+    item, _ = await _held_clip(show, **clip)
+    assert _card(show.path, item.id)["Replaces"]
+    _assert_card_is_what_happens(show.path, jobs)
