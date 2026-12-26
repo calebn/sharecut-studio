@@ -3,12 +3,20 @@
 from __future__ import annotations
 
 import copy
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
 from podcast_mcp.models import EpisodeProject, MediaAsset, Track, TrackRole
 from podcast_mcp.models.render import PipelineRun
+from podcast_mcp.models.video import (
+    Camera,
+    CameraMedia,
+    Director,
+    Overlay,
+    ProgramOutput,
+)
 from podcast_mcp.project.merge import (
     RERUN_ADVICE,
     ConflictAdvice,
@@ -139,6 +147,61 @@ def test_volume_points_from_both_sides_are_in_order(tmp_path):
         side["mix"]["automation_envelopes"][0]["points"].append({"id": name, "time": at})
     [env] = merge_project_data(base, ours, theirs)["mix"]["automation_envelopes"]
     assert [p["id"] for p in env["points"]] == ["o", "a", "t"]
+
+
+def _picture(change: Callable[[EpisodeProject], object]) -> dict:
+    project = EpisodeProject.create("m", "/shows/m")
+    project.meta.created_at = "2026-12-26T00:00:00Z"
+    change(project)
+    return project_merge_data(project)
+
+
+def _titles(*names: str) -> Callable[[EpisodeProject], object]:
+    rows = [Overlay(id=n, kind="still", ref=n, start=1.0, end=2.0) for n in names]
+    return lambda p: setattr(p.timeline.program, "overlays", rows)
+
+
+def _cameras(*names: str) -> Callable[[EpisodeProject], object]:
+    rows = [Camera(id=n, label=n, follows_track_id="host") for n in names]
+    return lambda p: setattr(p.timeline, "cameras", rows)
+
+
+def _files(*names: str) -> Callable[[EpisodeProject], object]:
+    camera = Camera(id="a", label="A", follows_track_id="host")
+    camera.media = [CameraMedia(id=n, source_id=n) for n in names]
+    return lambda p: setattr(p.timeline, "cameras", [camera])
+
+
+def _formats(*names: str) -> Callable[[EpisodeProject], object]:
+    rows = [ProgramOutput(id=n, aspect="16:9") for n in names]
+    return lambda p: setattr(p.timeline.program, "outputs", rows)
+
+
+def _director(**fields: object) -> Callable[[EpisodeProject], object]:
+    return lambda p: setattr(p.timeline.program, "director", Director(**fields))
+
+
+@pytest.mark.parametrize("rows", [_titles, _cameras, _files, _formats])
+@pytest.mark.parametrize(
+    ("base", "ours", "theirs", "merged"),
+    [
+        (["old"], [], ["old", "new"], ["new"]),
+        (["old"], ["old", "new"], [], ["new"]),
+        ([], ["one"], ["two"], ["two", "one"]),
+    ],
+)
+def test_an_empty_list_of_the_picture_merges_like_any_other(rows, base, ours, theirs, merged):
+    sides = [_picture(rows(*names)) for names in (base, ours, theirs)]
+    assert merge_project_data(*sides) == _picture(rows(*merged))
+
+
+def test_a_setting_of_the_director_put_back_and_another_one_changed_both_count():
+    sides = [
+        _picture(_director(enabled=True)),
+        _picture(_director()),
+        _picture(_director(enabled=True, min_shot_sec=3.0)),
+    ]
+    assert merge_project_data(*sides) == _picture(_director(min_shot_sec=3.0))
 
 
 def test_theirs_reorder_kept_when_ours_did_not_reorder(tmp_path):

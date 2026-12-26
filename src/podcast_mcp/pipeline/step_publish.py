@@ -94,13 +94,20 @@ def _combined(
     sides = [project_merge_data(side) for side in (was.project, now.project)]
     # How long the show is follows from its clips, so it is no conflict.
     sides[1]["timeline"]["duration_sec"] = sides[0]["timeline"]["duration_sec"]
-    merged = merged_project(sides[0], project_merge_data(work), sides[1])
+    made = project_merge_data(work)
+    # A suggestion that someone took out goes, whatever the cuts did to it.
+    waiting = {edit.id for edit in project.edit_decisions}
+    gone = {edit.id for edit in before.edit_decisions} - waiting
+    for side in (sides[0], made):
+        rows = side["editorial"]["edit_decisions"]
+        side["editorial"]["edit_decisions"] = [row for row in rows if row["id"] not in gone]
+    merged = merged_project(sides[0], made, sides[1])
     update_timeline_duration(merged)
     archive_unplayed_words(merged, _new_words(before, project, _rippled(before, plain)))
     _move_new_ranges(merged, before, project, plain)
     done = {record.id for record in before.editorial.edit_log}
     records = [record for record in merged.editorial.edit_log if record.id not in done]
-    add_to_restore(records, was.cuts, now.cuts)
+    add_to_restore(records, was.cuts, now.cuts, project)
     sync_comment_anchors(merged)
     return merged
 

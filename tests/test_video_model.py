@@ -497,8 +497,8 @@ def test_the_merge_input_writes_every_shot_end_out(tmp_path: Path) -> None:
     base = _two_shot_base(tmp_path)
     assert "e" not in base.model_dump(mode="json")["timeline"]["program"]["shots"][0]
     assert project_merge_data(base)["timeline"]["program"]["shots"] == [
-        {"id": "A", "start": 0.0, "end": 10.0, "cam": "cam0"},
-        {"id": "B", "start": 10.0, "end": 20.0, "cam": "cam1"},
+        {"id": "A", "start": 0.0, "end": 10.0, "cam": "cam0", "also": []},
+        {"id": "B", "start": 10.0, "end": 20.0, "cam": "cam1", "also": []},
     ]
 
 
