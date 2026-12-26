@@ -40,6 +40,7 @@ from podcast_mcp.edits.audition_timeline import (
 )
 from podcast_mcp.edits.audition_timeline import (
     build_word_timeline,
+    once_each,
     placed_words_in_window,
 )
 from podcast_mcp.edits.audition_waveform import CombinedWaveform, build_combined_waveform
@@ -533,23 +534,22 @@ def build_audition_context(
         first = next(iter(clips_for_track(project, tid)), None)
         if first is not None:
             alignment_shift[tid] = alignment_shifts(first, mid, src_mid)
-        if rendered_lanes is None:
+        # A track's first transcript says nothing about another file that plays here.
+        if rendered_lanes is None and len(project.selected_source_transcripts(tid)) < 2:
             transcript = project.transcript_for_track(tid)
             word_aligner = transcript.word_aligner if transcript is not None else None
             whisper_times = bool(transcript and transcript.words and word_aligner is None)
             words = _words_in_source_spans(project, tid, spans)
             suppressed_only = not words and _has_any_words(project, tid, spans)
         else:
-            lane = rendered_lanes.get(tid)
-            start, end = (
-                (lane.start, lane.end) if lane is not None else (timeline_start, timeline_end)
-            )
+            lane = (rendered_lanes or {}).get(tid)
+            heard = (lane.start, lane.end) if lane else (timeline_start, timeline_end)
             placed = sorted(
-                placed_words_in_window(project, st, tid, start, end),
+                placed_words_in_window(project, st, tid, *heard),
                 key=lambda entry: (entry.start, entry.end),
             )
             rendered_words[tid] = placed
-            words = [entry.word for entry in placed if not entry.word.suppressed]
+            words = [entry.word for entry in once_each(placed) if not entry.word.suppressed]
             suppressed_only = bool(placed) and not words
             aligners = {entry.word_aligner for entry in placed}
             word_aligner = next(iter(aligners)) if len(aligners) == 1 else None

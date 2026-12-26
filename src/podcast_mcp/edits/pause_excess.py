@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from itertools import pairwise
 
 from podcast_mcp.engines.main_play import is_room_tone, plays_word
@@ -14,10 +14,45 @@ from podcast_mcp.util.timebase import SourceSec
 _EPS = 1e-6
 
 
+def played_pauses(
+    timeline: SessionTimeline, max_gap_sec: float
+) -> Iterator[tuple[str, float, float]]:
+    """What every transcript's pauses play beyond ``max_gap_sec``, with the track that plays it.
+
+    A track can play several files, and a clip can be moved to another track.
+    """
+    for transcript in timeline.project.transcripts:
+        track_id = transcript.track_id
+        clips = timeline.lane_clips(track_id)
+        own = (
+            timeline.equivalent_source_ids(track_id, transcript.source_id)
+            if clips or transcript.source_id is not None
+            else None
+        )
+        plays = [clip for clip in clips if own is None or clip.source_id in own]
+        moved = any(clip.track_id != track_id for clip in plays)
+        for start, end in pause_excess(
+            timeline, track_id, transcript.words, max_gap_sec, source_ids=own
+        ):
+            lanes = [
+                clip.track_id
+                for clip in (plays if moved else ())
+                if clip.timeline_start < end and clip.timeline_end > start
+            ]
+            yield track_id if track_id in lanes or not lanes else lanes[0], start, end
+
+
 def pause_excess(
-    timeline: SessionTimeline, track_id: str, words: Sequence[TranscriptWord], max_gap_sec: float
+    timeline: SessionTimeline,
+    track_id: str,
+    words: Sequence[TranscriptWord],
+    max_gap_sec: float,
+    *,
+    source_ids: Collection[str | None] | None = None,
 ) -> Iterator[tuple[float, float]]:
     """The spans that bring every played pause between ``words`` down to ``max_gap_sec``.
+
+    ``source_ids`` name the recording the words come from, when the track plays several.
 
     What a pause plays counts, not its length in the recording: an earlier cut may have
     shortened it already. The end of the pause stays.
@@ -27,10 +62,12 @@ def pause_excess(
         for word, after in pairwise(words)
         if after.start - word.end > max_gap_sec
     ]
-    for gap, played in zip(gaps, timeline.map_source_spans(track_id, gaps), strict=True):
+    play = timeline.source_span_mapper(track_id, source_ids=source_ids)
+    for gap in gaps:
+        played = play(*gap)
         pauses = [[(float(s), float(e)) for s, e in played]]
         if len(played) > 1:
-            pauses = _pauses(timeline, track_id, *gap)
+            pauses = _pauses(timeline, track_id, *gap, source_ids)
         for pieces in pauses:
             excess = sum(end - start for start, end in pieces) - max_gap_sec
             for start, end in pieces:
@@ -45,7 +82,11 @@ def pause_excess(
 
 
 def _pauses(
-    timeline: SessionTimeline, track_id: str, start: float, end: float
+    timeline: SessionTimeline,
+    track_id: str,
+    start: float,
+    end: float,
+    source_ids: Collection[str | None] | None,
 ) -> list[list[tuple[float, float]]]:
     """The pieces a gap plays in, one list for each place that plays it.
 
@@ -73,7 +114,7 @@ def _pauses(
             and is_room_tone(timeline.project, clip)
         )
 
-    for piece in timeline.source_pieces(track_id, start, end):
+    for piece in timeline.source_pieces(track_id, start, end, source_ids=source_ids):
         lo, hi = float(piece.timeline_start), float(piece.timeline_end)
         # Clips that overlap in a crossfade play their shared seconds together, not again.
         shared = 0.0 if last is None else max(0.0, last.timeline_end - lo)

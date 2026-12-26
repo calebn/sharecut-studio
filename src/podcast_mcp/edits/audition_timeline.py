@@ -84,6 +84,15 @@ def placed_words_in_window(
                 yield PlacedWord(a, b, word, transcript.word_aligner)
 
 
+def once_each(placed: Sequence[PlacedWord]) -> Iterator[PlacedWord]:
+    """The placed words, without the second piece of a word that plays on across a clip edge."""
+    before: PlacedWord | None = None
+    for entry in placed:
+        if before is None or entry.word is not before.word or entry.start > before.end + 1e-3:
+            yield entry
+        before = entry
+
+
 def _iter_track_placed_words(
     project: EpisodeProject,
     timeline: SessionTimeline,
