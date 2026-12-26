@@ -468,7 +468,7 @@ describe("Reveal in folder", () => {
     await user.click(reveal);
     expect(reveal).toHaveAccessibleName("Revealing…");
     expect(reveal).toHaveAttribute("aria-busy", "true");
-    expect(move).toBeDisabled();
+    expect(move).toBeGated();
     expect(move).not.toHaveAttribute("aria-busy");
     await user.click(move);
     expect(pickFolder).not.toHaveBeenCalled();
@@ -721,8 +721,8 @@ describe("Move…", () => {
         const reveal = within(sheet).getByRole("button", {
           name: "Reveal in folder",
         });
-        expect(moving).toBeDisabled();
-        expect(reveal).toBeDisabled();
+        expect(moving).toBeGated();
+        expect(reveal).toBeGated();
         expect(moving).toHaveAttribute("aria-busy", "true");
         expect(reveal).not.toHaveAttribute("aria-busy");
         await user.click(moving);

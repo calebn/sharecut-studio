@@ -77,7 +77,7 @@ export const Settings: Story = {
     await expect(mp3).toHaveAttribute("aria-pressed", "true");
     await userEvent.click(mp3);
     await userEvent.click(view.getByRole("button", { name: /^WAV/ }));
-    await expect(view.getByRole("button", { name: /^Export/ })).toBeDisabled();
+    await expect(view.getByRole("button", { name: /^Export/ })).toBeGated();
     await userEvent.click(view.getByRole("button", { name: /^FLAC/ }));
     await expect(view.getByRole("button", { name: /^Export/ })).toBeEnabled();
   },
@@ -206,7 +206,7 @@ export const NeedsModel: Story = {
     await expect(
       view.getByRole("button", { name: "Get the transcription model" }),
     ).toBeEnabled();
-    await expect(view.getByRole("button", { name: /^Export/ })).toBeDisabled();
+    await expect(view.getByRole("button", { name: /^Export/ })).toBeGated();
   },
 };
 
@@ -264,7 +264,7 @@ export const WithProjectFormats: Story = {
   args: { options: HOST_OPTIONS },
   play: async ({ canvasElement }) => {
     const view = within(canvasElement);
-    await expect(view.getByRole("button", { name: "WAV" })).toBeDisabled();
+    await expect(view.getByRole("button", { name: "WAV" })).toBeGated();
     await expect(view.getByRole("button", { name: /^M4A/ })).toBeVisible();
     const change = view.getByRole("button", { name: "Change loudness" });
     const pick = async (name: RegExp | string) => {
@@ -349,7 +349,7 @@ export const SettingsLoading: Story = {
     await expect(view.getByRole("status")).toHaveTextContent(
       "Loading export settings…",
     );
-    await expect(view.getByRole("button", { name: /^Export/ })).toBeDisabled();
+    await expect(view.getByRole("button", { name: /^Export/ })).toBeGated();
   },
 };
 
@@ -364,7 +364,7 @@ export const UnavailableFormat: Story = {
     await expect(missing).toHaveAttribute("aria-pressed", "true");
     await expect(missing).toBeEnabled();
     await expect(missing).toHaveTextContent(/^OPUS · unavailable$/);
-    await expect(view.getByRole("button", { name: "Export" })).toBeDisabled();
+    await expect(view.getByRole("button", { name: "Export" })).toBeGated();
     await expect(
       view.getByText("Remove unavailable formats before exporting."),
     ).toBeVisible();

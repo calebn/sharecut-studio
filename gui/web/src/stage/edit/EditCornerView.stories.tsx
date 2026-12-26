@@ -93,7 +93,7 @@ export const FullyZoomedIn: Story = {
   play: async ({ canvasElement }) => {
     await expect(
       within(canvasElement).getByRole("button", { name: "Zoom in" }),
-    ).toBeDisabled();
+    ).toBeGated();
   },
 };
 
@@ -167,6 +167,6 @@ export const RangeUnavailable: Story = {
   play: async ({ canvasElement }) => {
     await expect(
       within(canvasElement).getByRole("button", { name: "Select range" }),
-    ).toBeDisabled();
+    ).toBeGated();
   },
 };

@@ -117,7 +117,7 @@ describe("InlineConfirm", () => {
     for (const button of within(
       screen.getByRole("group", { name: PROMPT }),
     ).getAllByRole("button")) {
-      expect(button).toBeDisabled();
+      expect(button).toBeGated();
     }
   });
 
@@ -142,7 +142,7 @@ describe("InlineConfirm", () => {
       for (const button of within(
         screen.getByRole("group", { name: PROMPT }),
       ).getAllByRole("button")) {
-        expect(button).toBeDisabled();
+        expect(button).toBeGated();
         expectTip(button, UNAVAILABLE_REASON);
       }
       await userEvent.keyboard("{Escape}");

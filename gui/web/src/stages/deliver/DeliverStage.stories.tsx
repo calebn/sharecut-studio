@@ -178,7 +178,7 @@ export const Exporting: Story = {
   args: { exportState: RUNNING },
   play: playInCanvas(async ({ canvasElement, args }) => {
     const view = within(canvasElement);
-    await expect(view.getByRole("button", { name: /^Export/ })).toBeDisabled();
+    await expect(view.getByRole("button", { name: /^Export/ })).toBeGated();
     await userEvent.click(view.getByRole("button", { name: "Cancel export" }));
     await expect(args.onCancel).toHaveBeenCalledOnce();
   }),
@@ -346,7 +346,7 @@ export const NeedsModel: Story = {
     await expect(
       view.getByRole("button", { name: "Get the transcription model" }),
     ).toBeEnabled();
-    await expect(view.getByRole("button", { name: /^Export/ })).toBeDisabled();
+    await expect(view.getByRole("button", { name: /^Export/ })).toBeGated();
   }),
 };
 

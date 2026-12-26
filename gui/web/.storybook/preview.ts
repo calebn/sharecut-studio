@@ -1,15 +1,18 @@
 import type { Preview } from "@storybook/react-vite";
 import { createElement } from "react";
+import { expect } from "storybook/test";
 import "../src/styles/daw.css";
 import "../src/stage/edit/script/registerTranscriptSelectionFollower";
 import { THEME_OPTIONS, THEME_STORAGE_KEY } from "../src/hooks/useTheme";
 import { themePreferenceFromGlobals } from "../src/storybook/docsThemeGlobal";
 import { StudioDocsContainer } from "../src/storybook/StudioDocsContainer";
 import { StudioStoryTheme } from "../src/storybook/StudioStoryTheme";
+import { gateMatchers } from "../src/test/gateMatchers";
 import { installTooltips } from "../src/ui/tooltip";
 import { writeLocal } from "../src/utils/storage";
 
 installTooltips();
+expect.extend(gateMatchers);
 
 const preview: Preview = {
   parameters: {

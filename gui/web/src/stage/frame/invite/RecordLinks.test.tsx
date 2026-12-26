@@ -305,7 +305,7 @@ describe("Create record links with a current room", () => {
 
   it("is held with its reason while a take is running", async () => {
     const onCreateRecord = withRoom({ state: "recording" });
-    expect(create()).toBeDisabled();
+    expect(create()).toBeGated();
     expectTip(create(), CREATE_HELD_LIVE);
     expect(screen.getByText(CREATE_HELD_LIVE)).toBeVisible();
     expect(create()).toHaveAccessibleDescription(CREATE_HELD_LIVE);
@@ -315,7 +315,7 @@ describe("Create record links with a current room", () => {
 
   it("is held while the take is paused", async () => {
     const onCreateRecord = withRoom({ state: "paused", take_index: 0 });
-    expect(create()).toBeDisabled();
+    expect(create()).toBeGated();
     expectTip(create(), CREATE_HELD_LIVE);
     expect(screen.getByText(CREATE_HELD_LIVE)).toBeVisible();
     await userEvent.click(create());
@@ -328,7 +328,7 @@ describe("Create record links with a current room", () => {
       take_index: -1,
       participants: [recordParticipant({ connected: true })],
     });
-    expect(create()).toBeDisabled();
+    expect(create()).toBeGated();
     expect(screen.getByText(CREATE_HELD_PRESENT)).toBeVisible();
   });
 
@@ -344,7 +344,7 @@ describe("Create record links with a current room", () => {
       snapshot: recordSnapshot({ session_id: "elsewhere", state: "recording" }),
     });
     renderRooms({}, { rows: rows(PUBLIC) });
-    expect(create()).toBeDisabled();
+    expect(create()).toBeGated();
   });
 
   it("is open once that room was ended", () => {

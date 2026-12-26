@@ -475,7 +475,7 @@ export const Busy: Story = {
   ...launched(openInvite, async (dialog) => {
     await expect(
       within(dialog).getByRole("button", { name: "Copy Commenter link" }),
-    ).toBeDisabled();
+    ).toBeGated();
   }),
 };
 

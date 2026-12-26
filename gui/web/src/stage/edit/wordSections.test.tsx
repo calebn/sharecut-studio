@@ -383,7 +383,7 @@ describe("word sections", () => {
       const note = screen.getByText(BUSY_REASON, { exact: true });
       expect(note.closest('[role="status"]')).toBe(status);
       for (const button of buttons) {
-        expect(button).toBeDisabled();
+        expect(button).toBeGated();
         expect(button).toHaveAccessibleDescription(BUSY_REASON);
         expect(button).toHaveAttribute("aria-describedby", note.id);
       }
@@ -452,7 +452,7 @@ describe("word sections", () => {
     await act(async () => {
       fireEvent.click(action);
     });
-    expect(action).toBeDisabled();
+    expect(action).toBeGated();
     expect(status).toHaveTextContent(BUSY_REASON);
     await act(async () => {
       reject(new Error("boom"));

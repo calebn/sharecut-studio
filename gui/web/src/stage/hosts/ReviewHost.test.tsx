@@ -585,7 +585,7 @@ describe("Review host decisions", () => {
     expect(decided()).toMatch(/Decided\s*2/);
     await userEvent.click(screen.getByRole("button", { name: /filler f2/ }));
     expect(screen.getByText(why)).toBeVisible();
-    expect(screen.getByRole("button", { name: "Cut" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cut" })).toBeGated();
   });
 
   it("shows Cutting in place of the group while Cut all runs, then one Undo for the group", async () => {
@@ -715,7 +715,7 @@ describe("Review host decisions", () => {
     expect(heading()).toBe("filler f3");
     await userEvent.click(screen.getByRole("button", { name: /filler f1/ }));
     expect(screen.getByText("Too close")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Cut" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cut" })).toBeGated();
     server.held = [];
     server.pending = [
       { ...F1, timeline_end: 12, timeline_spans: [{ start: 10, end: 12 }] },
@@ -1364,7 +1364,7 @@ describe("Review host unsure words", () => {
     });
     await waitFor(() => expect(sent("CorrectTranscriptWord")).toHaveLength(2));
     await userEvent.click(screen.getByRole("button", { name: /filler f1/ }));
-    expect(screen.getByRole("button", { name: "Cut" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cut" })).toBeGated();
   });
 
   it("keeps the check, with an error toast, when the closing mark fails", async () => {
@@ -1414,7 +1414,7 @@ describe("Review host unsure words", () => {
       });
     expect(sent("CorrectTranscriptWord")).toHaveLength(0);
     expect(order).not.toContain("done");
-    expect(screen.getByRole("button", { name: "Fix text" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Fix text" })).toBeGated();
     await checks();
   });
 
@@ -1476,9 +1476,9 @@ describe("Review host unsure words", () => {
       expect(wire.refresh).toHaveBeenCalledWith(PATH, "full"),
     );
     await userEvent.click(screen.getByRole("button", { name: /filler f1/ }));
-    expect(screen.getByRole("button", { name: "Cut" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cut" })).toBeGated();
     await userEvent.click(screen.getByRole("button", { name: /filler f2/ }));
-    expect(screen.getByRole("button", { name: "Cut" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cut" })).toBeGated();
   });
 
   it("holds the freed cuts again on Undo though the server dropped the word after Fix", async () => {
@@ -1502,7 +1502,7 @@ describe("Review host unsure words", () => {
       expect(wire.refresh).toHaveBeenCalledWith(PATH, "full"),
     );
     await userEvent.click(screen.getByRole("button", { name: /filler f1/ }));
-    expect(screen.getByRole("button", { name: "Cut" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cut" })).toBeGated();
   });
 
   it("frees the cuts that hold a word even when no fresh project arrives", async () => {
@@ -1549,7 +1549,7 @@ describe("Review host unsure words", () => {
     setup("done");
     expect(screen.queryByRole("button", { name: /^Cut all/ })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: /filler f1/ }));
-    expect(screen.getByRole("button", { name: "Cut" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cut" })).toBeGated();
     await fix("knew");
     await waitFor(() => expect(sent("CorrectTranscriptWord")).toHaveLength(1));
     expect(heading()).toBe("filler f1");
@@ -1582,7 +1582,7 @@ describe("Review host unsure words", () => {
     expect(screen.getByRole("button", { name: /filler f1/ })).toBeVisible();
     expect(heading()).toBe("filler f1");
     expect(screen.getByText("Open it in Edit to resolve.")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Cut" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cut" })).toBeGated();
     expect(screen.getByRole("button", { name: /^Keep/ })).toBeEnabled();
 
     press("Enter");
@@ -1607,7 +1607,7 @@ describe("Review host unsure words", () => {
         "data-layout",
         "phone",
       );
-      expect(screen.getByRole("button", { name: "Cut" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Cut" })).toBeGated();
       const open = screen.getByRole("button", {
         name: "Open in Edit",
       });
@@ -1749,7 +1749,7 @@ describe("Review host unsure words", () => {
     await waitFor(() =>
       expect(useDawStore.getState().feedbackToast?.tone).toBe("error"),
     );
-    expect(screen.getByRole("button", { name: "Cut" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cut" })).toBeGated();
   });
 
   it("keeps a two-word cut held after one Fix", async () => {
@@ -1761,7 +1761,7 @@ describe("Review host unsure words", () => {
     await userEvent.click(screen.getByRole("button", { name: /filler f1/ }));
     await fix("knew");
     await waitFor(() => expect(sent("CorrectTranscriptWord")).toHaveLength(1));
-    expect(screen.getByRole("button", { name: "Cut" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cut" })).toBeGated();
   });
 
   it("reverts a word and says why when the correction is refused", async () => {

@@ -159,14 +159,16 @@ describe("historyAvailability", () => {
       }
 
       const { unmount } = render(<HistoryPanel />);
-      expect(
-        (screen.getByRole("button", { name: "Undo" }) as HTMLButtonElement)
-          .disabled,
-      ).toBe(!undo.ok);
-      expect(
-        (screen.getByRole("button", { name: "Redo" }) as HTMLButtonElement)
-          .disabled,
-      ).toBe(!redo.ok);
+      for (const [name, answer] of [
+        ["Undo", undo],
+        ["Redo", redo],
+      ] as const) {
+        const button = screen.getByRole("button", { name });
+        expect(button.getAttribute("aria-disabled") === "true").toBe(
+          !answer.ok,
+        );
+        expect(button).not.toHaveAttribute("disabled");
+      }
       unmount();
     },
   );

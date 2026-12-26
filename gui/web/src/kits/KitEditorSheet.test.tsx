@@ -143,7 +143,7 @@ describe("KitEditorSheet", () => {
       within(dialog).getByText(/Add the segments this kit puts/),
     ).toBeVisible();
     const save = screen.getByRole("button", { name: "Save kit" });
-    expect(save).toBeDisabled();
+    expect(save).toBeGated();
     expectTip(save, "Add at least one segment.");
     expect(within(dialog).queryByText("Saves a new kit.")).toBeNull();
     await userEvent.type(within(dialog).getByLabelText("Name"), "Weekly");
@@ -166,7 +166,7 @@ describe("KitEditorSheet", () => {
     expect(name).toHaveFocus();
     expect(
       within(dialog).getByRole("button", { name: "Save kit" }),
-    ).toBeDisabled();
+    ).toBeGated();
     expect(saveKit).not.toHaveBeenCalled();
 
     await add(user, "Cold open");
@@ -319,7 +319,7 @@ describe("KitEditorSheet", () => {
       }),
     );
     expect(within(dialog).getByLabelText("Name")).toHaveFocus();
-    expect(screen.getByRole("button", { name: "Save kit" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save kit" })).toBeGated();
   });
 
   it("warns when a Start entry follows another Start entry, and not after it is changed", async () => {
@@ -427,14 +427,14 @@ describe("KitEditorSheet", () => {
     await user.type(within(dialog).getByLabelText("Name"), "Pinned kit");
     const save = within(dialog).getByRole("button", { name: "Save kit" });
     view.rerender(<Section rows={null} />);
-    expect(save).toBeDisabled();
+    expect(save).toBeGated();
     expectTip(save, "Load the segment library to check these versions.");
     view.rerender(<Section rows={[{ ...MULTI_VERSION, versions: [2, 3] }]} />);
     expect(select()).toHaveValue("1");
     expect(select()).toHaveAccessibleDescription(
       "Version 1 is no longer available. Choose another version or Latest.",
     );
-    expect(save).toBeDisabled();
+    expect(save).toBeGated();
     await user.click(save);
     expect(saveKit).not.toHaveBeenCalled();
     await user.selectOptions(select(), "2");
@@ -589,7 +589,7 @@ describe("KitEditorSheet", () => {
       within(at(rows, 1)).getByText(/no longer in the library/),
     ).toBeVisible();
     const save = screen.getByRole("button", { name: "Save kit" });
-    expect(save).toBeDisabled();
+    expect(save).toBeGated();
     expectTip(save, "Remove the segments that are no longer in the library.");
     await user.click(
       screen.getByRole("button", {
@@ -614,8 +614,8 @@ describe("KitEditorSheet", () => {
     await user.click(save);
     expect(saveKit).toHaveBeenCalledTimes(1);
     expect(await within(dialog).findByText("Saving the kit…")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Add Sign off" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeGated();
+    expect(screen.getByRole("button", { name: "Add Sign off" })).toBeGated();
     expect(
       within(dialog).getByRole("combobox", {
         name: "Version for Cold open, entry 1",
@@ -634,7 +634,7 @@ describe("KitEditorSheet", () => {
     for (let i = 0; i < 32; i += 1) await add(user, "Sign off");
     expect(entries(dialog)).toHaveLength(32);
     const button = screen.getByRole("button", { name: "Add Cold open" });
-    expect(button).toBeDisabled();
+    expect(button).toBeGated();
     expectTip(button, "A kit holds up to 32 segments.");
     expect(button).toHaveAccessibleDescription(
       "A kit holds up to 32 segments.",
@@ -782,7 +782,7 @@ describe("Edit kit", () => {
         name: "Version for Cold open, entry 2",
       }),
     ).toHaveValue("");
-    expect(view.container.querySelector(".kit-new-button")).toBeDisabled();
+    expect(view.container.querySelector(".kit-new-button")).toBeGated();
     await expectNoA11yViolations(view.baseElement);
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() =>
@@ -867,7 +867,7 @@ describe("Edit kit", () => {
       ),
     );
     expect(within(dialog).getByText("Note: Sponsor note")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Save kit" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save kit" })).toBeGated();
     await user.click(screen.getByRole("button", { name: "Save kit" }));
     expect(saveKit).not.toHaveBeenCalled();
   });
@@ -884,7 +884,7 @@ describe("Edit kit", () => {
       ),
     );
     expect(within(dialog).getByText("Note: Sponsor note")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Save kit" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save kit" })).toBeGated();
     expect(saveKit).not.toHaveBeenCalled();
   });
 
@@ -900,7 +900,7 @@ describe("Edit kit", () => {
       ),
     );
     expect(within(dialog).getByLabelText("Name")).toHaveValue(SAVED.name);
-    expect(screen.getByRole("button", { name: "Save kit" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save kit" })).toBeGated();
     expect(saveKit).not.toHaveBeenCalled();
   });
 
@@ -916,7 +916,7 @@ describe("Edit kit", () => {
       ),
     );
     expect(within(dialog).getByText("Note: Sponsor note")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Save kit" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save kit" })).toBeGated();
     expect(saveKit).not.toHaveBeenCalled();
   });
 
@@ -938,7 +938,7 @@ describe("Edit kit", () => {
     expect(within(dialog).getByRole("alert")).toHaveTextContent(
       "Cancel and reopen",
     );
-    expect(screen.getByRole("button", { name: "Save kit" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save kit" })).toBeGated();
     expect(saveKit).toHaveBeenCalledTimes(1);
   });
 });

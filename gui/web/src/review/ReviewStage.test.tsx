@@ -488,7 +488,7 @@ describe("ReviewStage", () => {
     });
     expect(screen.queryByRole("button", { name: /Fix text/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /Looks right/ })).toBeNull();
-    expect(screen.getByRole("button", { name: "Cut" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cut" })).toBeGated();
     expect(
       screen.getByText("Keep it, or cut a smaller part in Edit."),
     ).toBeVisible();
@@ -817,7 +817,7 @@ describe("ReviewStage", () => {
     for (const b of screen.queryAllByRole("button", { name: /^Cut all/ }))
       await userEvent.click(b);
     expect(decided()).toBe(before);
-    expect(screen.getByRole("button", { name: "Find more" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Find more" })).toBeGated();
   });
 
   it("rolls back an unsure word's check when Undo reverts it", async () => {
@@ -1101,14 +1101,14 @@ describe("ReviewStage unsure words", () => {
       content,
       onDecide,
     });
-    expect(screen.getByRole("button", { name: "Cut" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cut" })).toBeGated();
     await fix("oncle");
     expect(onDecide).toHaveBeenCalledWith({
       ids: ["u1"],
       result: "applied",
       text: "oncle",
     });
-    expect(screen.getByRole("button", { name: "Cut" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cut" })).toBeGated();
   });
 });
 
@@ -1340,7 +1340,7 @@ describe("ReviewStage host seams", () => {
     expect(note).toHaveValue("Reviewed the audio");
     expect(note).toHaveFocus();
     const cut = screen.getByRole("button", { name: "Cut anyway" });
-    expect(cut).toBeDisabled();
+    expect(cut).toBeGated();
     await user.keyboard("{Enter}");
     await user.click(cut);
     fireEvent.submit(screen.getByRole("form", { name: "Cut anyway" }));
@@ -1694,7 +1694,7 @@ describe("ReviewStage host seams", () => {
     );
     setup({ initialItems: items });
     const cut = screen.getByRole("button", { name: "Cut" });
-    expect(cut).toBeDisabled();
+    expect(cut).toBeGated();
     expect(screen.getByText("Open it in Edit to resolve.")).toBeVisible();
   });
 });

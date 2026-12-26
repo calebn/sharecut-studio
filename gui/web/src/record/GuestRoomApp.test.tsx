@@ -359,7 +359,7 @@ describe("GuestRoomApp", () => {
     ).toBeInTheDocument();
     expect(allowMic()).toBeInTheDocument();
     expect(getUserMedia).not.toHaveBeenCalled();
-    expect(joinButton()).toBeDisabled();
+    expect(joinButton()).toBeGated();
     expect(joinButton()).toHaveAttribute("aria-describedby");
     await expectNoA11yViolations(container);
     await expectNoA11yViolations(document.body);
@@ -1591,7 +1591,7 @@ describe("GuestRoomApp", () => {
     const copy =
       "This device can't store your full-quality recording. Check that this browser or app allows local storage, then retry.";
     await screen.findByText(copy);
-    expect(joinButton()).toBeDisabled();
+    expect(joinButton()).toBeGated();
     await userEvent.click(
       screen.getByRole("button", { name: "Retry storage check" }),
     );
@@ -1610,7 +1610,7 @@ describe("GuestRoomApp", () => {
         "Preparing device storage for your full-quality recording…",
       ),
     ).toBeInTheDocument();
-    expect(joinButton()).toBeDisabled();
+    expect(joinButton()).toBeGated();
   });
 
   it("shows the specific OPFS copy when the storage API is missing", async () => {
@@ -3108,9 +3108,7 @@ describe("GuestRoomApp", () => {
     render(<GuestRoomApp token="guest-tok" />);
     expect(await screen.findByText("You're not being recorded.")).toBeVisible();
     expect(closeGuardSpy).toHaveBeenLastCalledWith(false, "guest", true);
-    expect(
-      screen.getByRole("button", { name: "Join recording" }),
-    ).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Join recording" })).toBeGated();
     expect(screen.queryByRole("heading", { name: "Join the room" })).toBeNull();
   });
 
@@ -3502,7 +3500,7 @@ describe("GuestRoomApp", () => {
           name: "I'm not wearing headphones",
         }),
       ).toHaveAttribute("aria-pressed", "false");
-      expect(joinButton()).toBeDisabled();
+      expect(joinButton()).toBeGated();
       expect(joinButton()).toHaveAccessibleDescription(
         "Say if you're wearing headphones first",
       );

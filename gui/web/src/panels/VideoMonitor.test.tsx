@@ -639,7 +639,7 @@ describe("VideoMonitor", () => {
 
     await user.click(retryButton);
     const busyRetry = screen.getByRole("button", { name: "Retry" });
-    expect(busyRetry).toBeDisabled();
+    expect(busyRetry).toBeGated();
     expectTip(busyRetry, "Refreshing cameras.");
     expect(busyRetry).toHaveAttribute("aria-busy", "true");
     expect(
@@ -664,7 +664,7 @@ describe("VideoMonitor", () => {
     const busyRefresh = within(monitor).getByRole("button", {
       name: "Refresh",
     });
-    expect(busyRefresh).toBeDisabled();
+    expect(busyRefresh).toBeGated();
     expectTip(busyRefresh, "Refreshing cameras.");
     expect(busyRefresh).toHaveAttribute("aria-busy", "true");
     expect(monitor).toHaveAttribute("aria-busy", "true");

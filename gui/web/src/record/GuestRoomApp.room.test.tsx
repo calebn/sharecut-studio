@@ -1154,12 +1154,11 @@ describe("GuestRoomApp in the room", () => {
       const dialog = await screen.findByRole("dialog", { name: "Devices" });
       expect(
         within(dialog).getByRole("button", { name: /^Input:/ }),
-      ).toBeDisabled();
+      ).toBeGated();
       const tone = within(dialog).getByRole("button", {
         name: "Record 1 minute of room tone",
       });
-      expect(tone).toHaveAttribute("aria-disabled", "true");
-      expect(tone).toBeEnabled();
+      expect(tone).toBeGated();
       expect(tone).toHaveAccessibleDescription(
         "Record room tone between takes.",
       );

@@ -372,7 +372,7 @@ describe("Listen link on the Deliver stage", () => {
     const copy = listen().getByRole("button", {
       name: "Make link to the episode",
     });
-    expect(copy).toBeDisabled();
+    expect(copy).toBeGated();
     await waitFor(() => expect(copy).toBeEnabled());
   });
 

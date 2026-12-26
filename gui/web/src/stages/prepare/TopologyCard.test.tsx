@@ -185,7 +185,7 @@ describe("TopologyCards", () => {
 
     const { container } = render(<TopologyCards cards={cards} />);
     const muteBtn = screen.getByRole("button", { name: "Mute “Bob”" });
-    expect(muteBtn).toBeDisabled();
+    expect(muteBtn).toBeGated();
     expect(screen.getByText("Bob is already muted.")).toBeInTheDocument();
     await expectNoA11yViolations(container);
   });

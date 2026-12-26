@@ -1041,7 +1041,7 @@ describe("Deliver host export while a save is in flight", () => {
     await removeMiddle();
     await waitFor(() => expect(wire.post).toHaveBeenCalledOnce());
     const held = screen.getAllByRole("button", { name: "Export" })[0];
-    expect(held).toBeDisabled();
+    expect(held).toBeGated();
     expectTip(held, "Saving your changes first.");
     await act(async () => finish());
     await waitFor(() =>
@@ -1067,7 +1067,7 @@ describe("Deliver host export while an edit is not saved", () => {
     render(<DeliverStage />);
     await removeMiddle();
     await screen.findByRole("status");
-    expect(exportHeld()).toBeDisabled();
+    expect(exportHeld()).toBeGated();
     expectTip(exportHeld(), "Saving your changes first.");
     network.mode = "up";
     await act(async () => requestHostDrain(PATH));
@@ -1156,7 +1156,7 @@ describe("Deliver host export while an edit is not saved", () => {
     render(<DeliverStage />);
     await removeMiddle();
     const alert = await screen.findByRole("alert");
-    expect(exportHeld()).toBeDisabled();
+    expect(exportHeld()).toBeGated();
     expectTip(exportHeld(), "Some chapter or clip changes are not saved.");
     await userEvent.click(
       within(alert).getByRole("button", { name: "Show the saved version" }),
@@ -1629,7 +1629,7 @@ describe("Deliver host Find clips", () => {
     );
     await waitFor(() => expect(wire.post).toHaveBeenCalledOnce());
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: /Find clips/ })).toBeDisabled(),
+      expect(screen.getByRole("button", { name: /Find clips/ })).toBeGated(),
     );
     expectTip(
       screen.getByRole("button", { name: /Find clips/ }),

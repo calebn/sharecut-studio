@@ -43,6 +43,6 @@ it("is a disabled button with the reason while an export runs", () => {
   const button = screen.getByRole("button", {
     name: "Download all 5 files, 2 KB",
   });
-  expect(button).toBeDisabled();
+  expect(button).toBeGated();
   expectTip(button, "Exporting now. Download when it finishes.");
 });

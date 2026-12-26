@@ -263,7 +263,7 @@ describe("FeedbackToast word list states", () => {
       );
       await user.click(screen.getByRole("button", { name: ADD_LABEL }));
       const undo = screen.getByRole("button", { name: "Undo" });
-      expect(undo).toBeDisabled();
+      expect(undo).toBeGated();
       expect(undo).toHaveAttribute("data-tip", BUSY_REASON);
       await act(async () => open());
     });
@@ -274,7 +274,7 @@ describe("FeedbackToast word list states", () => {
         queueMove("/tmp/ep", "undo", head);
       });
       const add = screen.getByRole("button", { name: ADD_LABEL });
-      expect(add).toBeDisabled();
+      expect(add).toBeGated();
       expect(add).toHaveAttribute("data-tip", BUSY_REASON);
     });
 

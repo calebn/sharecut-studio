@@ -267,7 +267,7 @@ export const Revealing: Story = {
     const sheet = await openSheet(canvasElement);
     await expect(
       within(sheet).getByRole("button", { name: "Revealing…" }),
-    ).toBeDisabled();
+    ).toBeGated();
   },
 };
 
@@ -305,7 +305,7 @@ export const Moving: Story = {
     const sheet = await openSheet(canvasElement);
     await expect(
       within(sheet).getByRole("button", { name: "Moving…" }),
-    ).toBeDisabled();
+    ).toBeGated();
   },
 };
 

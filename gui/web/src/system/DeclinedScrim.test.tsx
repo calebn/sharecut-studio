@@ -80,7 +80,7 @@ describe("DeclinedScrim", () => {
       const panel = screen.getByRole("region", { name: "Not being recorded" });
       expect(panel).toHaveAttribute("tabindex", "0");
       const join = screen.getByRole("button", { name: "Join recording" });
-      expect(join).toBeDisabled();
+      expect(join).toBeGated();
       expectTip(join, UNAVAILABLE_REASON);
       const note = screen.getByText(UNAVAILABLE_REASON);
       expect(note).toBeVisible();

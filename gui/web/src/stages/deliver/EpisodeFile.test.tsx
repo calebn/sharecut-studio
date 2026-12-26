@@ -48,7 +48,7 @@ it.each([{ remaining: [] }, { remaining: ["mp3"] }])(
     expect(missing).toHaveAttribute("aria-pressed", "true");
     expect(missing).toHaveTextContent(/^OPUS · unavailable$/);
     expect(missing).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Export" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Export" })).toBeGated();
     expect(
       screen.getByText("Remove unavailable formats before exporting."),
     ).toBeVisible();
@@ -111,7 +111,7 @@ it("keeps the file primary while an export runs again", () => {
   expect(screen.getByRole("button", { name: "Reveal in folder" })).toHaveClass(
     "primary",
   );
-  expect(screen.getByRole("button", { name: "Export again" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Export again" })).toBeGated();
 });
 
 it("makes Download all the primary after a browser export and downloads the archive", async () => {

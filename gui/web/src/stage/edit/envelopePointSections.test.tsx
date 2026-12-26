@@ -152,7 +152,7 @@ describe("envelope point content", () => {
       "aria-readonly",
       "true",
     );
-    expect(screen.getByRole("button", { name: "Remove point" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Remove point" })).toBeGated();
   });
 
   it("says so when the point has gone", () => {

@@ -440,7 +440,7 @@ describe("FeedSection", () => {
 
   it("creates the show from the name alone with one command", async () => {
     const { user, onAction } = setup(FIRST_RUN);
-    expect(screen.getByRole("button", { name: "Create" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Create" })).toBeGated();
     expect(screen.getByText("Name your show to create it.")).toBeVisible();
     await user.type(
       screen.getByLabelText("Show name"),
@@ -539,8 +539,8 @@ describe("FeedSection", () => {
     setup(CHECKS);
     const copy = screen.getByRole("button", { name: "Copy feed item" });
     const write = screen.getByRole("button", { name: "Write feed file" });
-    expect(copy).toBeDisabled();
-    expect(write).toBeDisabled();
+    expect(copy).toBeGated();
+    expect(write).toBeGated();
     const why = "1 thing needed before you can write the feed file.";
     const note = screen.getByText(why, { selector: "p" });
     expect(note).toBeVisible();
@@ -745,7 +745,7 @@ describe("FeedSection", () => {
       const run = screen.getByRole("button", {
         name: /^Export episode: The feed needs an export/,
       });
-      expect(run).toBeDisabled();
+      expect(run).toBeGated();
       expectTip(run, "Only the host can change this.");
       const needs = within(
         screen.getByRole("list", { name: "Needed for the feed file" }),
@@ -844,7 +844,7 @@ describe("FeedSection", () => {
       );
       const field = screen.getByRole("textbox", { name: "artwork address" });
       await user.type(field, "/Users/ana/cover.jpg");
-      expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Save" })).toBeGated();
       expect(
         screen.getAllByText(
           "An edit link can set artwork only as an https address.",

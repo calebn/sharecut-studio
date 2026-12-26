@@ -62,7 +62,7 @@ describe("Toast", () => {
         actionDisabledReason={BUSY_REASON}
       />,
     );
-    expect(screen.getByRole("button", { name: "Cut all" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cut all" })).toBeGated();
     act(() => {
       vi.advanceTimersByTime(TOAST_UNDO_MS * 2);
     });
@@ -598,7 +598,7 @@ describe("Toast", () => {
       />,
     );
     const undo = screen.getByRole("button", { name: "Undo" });
-    expect(undo).toBeDisabled();
+    expect(undo).toBeGated();
     expect(undo).toHaveAttribute("data-tip", BUSY_REASON);
   });
 
@@ -804,7 +804,7 @@ describe("Toast", () => {
     // element, so toggle the underlying DOM property off just long enough to
     // fire a real blur with relatedTarget null, then restore it to match the
     // disabled markup React rendered.
-    expect(undo).toBeDisabled();
+    expect(undo).toBeGated();
     act(() => {
       (undo as HTMLButtonElement).disabled = false;
       undo.blur();

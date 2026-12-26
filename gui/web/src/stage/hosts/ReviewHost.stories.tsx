@@ -164,7 +164,7 @@ export const FindMoreBusy: Story = {
     const find = await within(canvasElement).findByRole("button", {
       name: "Find more",
     });
-    await expect(find).toBeDisabled();
+    await expect(find).toBeGated();
     await expect(find).toHaveAttribute(
       "data-tip",
       "Wait for the current action to finish.",

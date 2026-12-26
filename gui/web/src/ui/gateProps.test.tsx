@@ -14,15 +14,36 @@ describe("gateProps", () => {
   });
 
   it.each([
-    ["a gate", "Add a name.", "Add a name."],
     ["a self-wait", selfWait("Saving."), "Saving."],
-    ["a blank gate", " ", UNAVAILABLE_REASON],
     ["a blank self-wait", selfWait(""), UNAVAILABLE_REASON],
   ])("disables %s with its text as the tip", (_name, reason, text) => {
     expect(gateProps(reason, props)).toEqual({
       ...props,
       disabled: true,
       "data-tip": text,
+    });
+  });
+
+  it.each([
+    ["a gate", "Add a name.", "Add a name."],
+    ["a blank gate", " ", UNAVAILABLE_REASON],
+  ])("gates %s: aria-disabled and its own click", (_name, reason, text) => {
+    const gated = gateProps(reason, {
+      ...props,
+      onClickCapture: onClick,
+      onDoubleClick: onClick,
+      onMouseDown: onClick,
+      onPointerDown: onClick,
+      onPointerUp: onClick,
+      onKeyDown: onClick,
+    });
+    expect(gated).toEqual({
+      "aria-describedby": "note",
+      "aria-disabled": true,
+      "data-tip": text,
+      onClick: expect.not.toBeOneOf([onClick]),
+      onPointerUp: onClick,
+      onKeyDown: onClick,
     });
   });
 });

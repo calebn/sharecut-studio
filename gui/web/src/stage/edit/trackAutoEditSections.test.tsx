@@ -207,7 +207,7 @@ describe("trackAutoEditSections", () => {
 
     expect(screen.getByText(message)).toBeTruthy();
     const restoreBtn = screen.getByRole("button", { name: /Restore/ });
-    expect(restoreBtn).toBeDisabled();
+    expect(restoreBtn).toBeGated();
     await expectNoA11yViolations(container);
 
     fireEvent.click(restoreBtn);
@@ -226,7 +226,7 @@ describe("trackAutoEditSections", () => {
     const { container } = openTrack([record]);
     expect(screen.getByText(UNDO_IN_HISTORY)).toBeTruthy();
     const restoreBtn = screen.getByRole("button", { name: /Restore/ });
-    expect(restoreBtn).toBeDisabled();
+    expect(restoreBtn).toBeGated();
     await expectNoA11yViolations(container);
 
     cleanup();
@@ -237,7 +237,7 @@ describe("trackAutoEditSections", () => {
       shareCapabilities: ["view", "play", "edit"],
     });
     expect(screen.getByText(GUEST_HISTORY_ONLY)).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Restore/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Restore/ })).toBeGated();
   });
 
   it("allows an editor share guest to restore a ready track auto-edit", async () => {

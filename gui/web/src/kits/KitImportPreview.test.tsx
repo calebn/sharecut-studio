@@ -138,9 +138,7 @@ describe("KitImportPreview", () => {
     expect(
       within(sheet).getByRole("button", { name: "Adding…" }),
     ).toBeDisabled();
-    expect(
-      within(sheet).getByRole("button", { name: "Cancel" }),
-    ).toBeDisabled();
+    expect(within(sheet).getByRole("button", { name: "Cancel" })).toBeGated();
     expect(
       within(sheet).getByRole("list", { name: "Kit entries" }),
     ).toBeVisible();

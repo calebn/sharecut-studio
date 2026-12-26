@@ -347,7 +347,7 @@ describe("removing a bucket", () => {
         job: { id: "job-1", kind, verify_only: false, automatic: false },
       });
       await openSheet();
-      expect(await remove()).toBeDisabled();
+      expect(await remove()).toBeGated();
       expect(await remove()).toHaveAccessibleDescription(
         "Wait for this to finish, or stop it.",
       );
@@ -357,7 +357,7 @@ describe("removing a bucket", () => {
   it("waits until originals only in it are back", async () => {
     panel = storagePanel({ files: gone(2) });
     await openSheet();
-    expect(await remove()).toBeDisabled();
+    expect(await remove()).toBeGated();
     expect(await remove()).toHaveAccessibleDescription(
       "Get 2 originals back first.",
     );
@@ -378,7 +378,7 @@ it("names the episode whose copy holds the slot", async () => {
   panel = storagePanel({ other_copy: "ep-12" });
   await openSheet();
   const copy = await screen.findByRole("button", { name: "Copy now" });
-  expect(copy).toBeDisabled();
+  expect(copy).toBeGated();
   expect(copy).toHaveAccessibleDescription(
     "A copy of ep-12 is running. Try again when it finishes.",
   );
@@ -508,7 +508,7 @@ describe("getting originals back", () => {
       await screen.findByText(/Couldn't get every original back/),
     ).toBeVisible();
     const back = screen.getByRole("button", { name: "Get originals back" });
-    expect(back).toBeDisabled();
+    expect(back).toBeGated();
     expect(back).toHaveAccessibleDescription(
       "Make the key file private first.",
     );
@@ -662,7 +662,7 @@ it("turns Copy now on once the recording room empties", async () => {
     panel = storagePanel({ recording_open: true });
     const dialog = await openSheet();
     const copy = () => within(dialog).getByRole("button", { name: "Copy now" });
-    expect(copy()).toBeDisabled();
+    expect(copy()).toBeGated();
 
     panel = storagePanel();
     await act(() => vi.advanceTimersByTimeAsync(5000));

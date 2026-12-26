@@ -239,10 +239,10 @@ describe("Composer", () => {
 
   it("keeps Post off until the body has text, and says why", async () => {
     render(<Harness />);
-    expect(submit()).toBeDisabled();
+    expect(submit()).toBeGated();
     expectTip(submit(), "Write a comment to post.");
     await userEvent.type(field(), "  ");
-    expect(submit()).toBeDisabled();
+    expect(submit()).toBeGated();
     await userEvent.type(field(), "Cut this");
     expect(submit()).toBeEnabled();
   });
@@ -735,7 +735,7 @@ describe("Composer", () => {
     const onSubmit = vi.fn();
     const user = userEvent.setup();
     render(<Harness onSubmit={onSubmit} />);
-    expect(submit()).toBeDisabled();
+    expect(submit()).toBeGated();
     await user.click(field());
     await user.paste("Pasted\nthought");
     expect(field()).toHaveValue("Pasted\nthought");
@@ -757,7 +757,7 @@ describe("Composer", () => {
     await user.keyboard("{Backspace}");
     expect(field()).toHaveValue("");
     expect(screen.getByRole("button", { name: /^Pinned/ })).toBeInTheDocument();
-    expect(submit()).toBeDisabled();
+    expect(submit()).toBeGated();
   });
 
   it("ignores Ctrl+Enter while a post is in flight", () => {
@@ -779,7 +779,7 @@ describe("Composer", () => {
 
   it("locks the field while posting", () => {
     render(<Harness start="Sent" state="posting" />);
-    expect(submit("Posting…")).toBeDisabled();
+    expect(submit("Posting…")).toBeGated();
     expect(submit("Posting…")).toHaveAttribute("aria-busy", "true");
     expect(field()).toHaveAttribute("readonly");
   });

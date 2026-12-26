@@ -110,7 +110,7 @@ describe("ClipsRow Find clips", () => {
     const find = screen.getByRole("button", {
       name: "Find clips in this episode",
     });
-    expect(find).toBeDisabled();
+    expect(find).toBeGated();
     expectTip(find, "Finding clips…");
     await userEvent.click(find);
     expect(onFind).not.toHaveBeenCalled();

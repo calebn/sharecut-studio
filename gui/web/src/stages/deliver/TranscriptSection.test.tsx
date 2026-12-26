@@ -47,7 +47,7 @@ describe("TranscriptSection", () => {
 
   it("blocks export and copy when no format is chosen", () => {
     render(<TranscriptSection options={transcriptOptions({ choices: [] })} />);
-    expect(button("Export")).toBeDisabled();
+    expect(button("Export")).toBeGated();
     expect(
       screen.getAllByText("Choose at least one format.").length,
     ).toBeGreaterThan(0);
@@ -142,7 +142,7 @@ describe("TranscriptSection", () => {
       />,
     );
     expect(screen.getByText("Writing")).toBeInTheDocument();
-    expect(button("Export 2 files")).toBeDisabled();
+    expect(button("Export 2 files")).toBeGated();
   });
 
   it("lists the written files when done", () => {
@@ -248,7 +248,7 @@ describe("TranscriptSection", () => {
       (el) => el.textContent,
     );
     expect(titles).toEqual(["Writing"]);
-    expect(button("Export 2 files again")).toBeDisabled();
+    expect(button("Export 2 files again")).toBeGated();
   });
 
   it("names the blocker ahead of a running export", () => {
@@ -439,7 +439,7 @@ describe("TranscriptSection", () => {
         options={transcriptOptions({ exportRunning: true })}
       />,
     );
-    expect(button("Export 2 files")).toBeDisabled();
+    expect(button("Export 2 files")).toBeGated();
     expect(screen.getAllByText(/An export is running/).length).toBeGreaterThan(
       0,
     );

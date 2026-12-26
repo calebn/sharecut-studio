@@ -230,7 +230,7 @@ export const TrackMusicDuckCurrent: Story = {
         DUCK_WAIT,
       ),
     ).toBeVisible();
-    await expect(canvas.getByRole("button", { name: DUCK })).toBeDisabled();
+    await expect(canvas.getByRole("button", { name: DUCK })).toBeGated();
   },
 };
 
@@ -252,7 +252,7 @@ export const TrackMusicDuckChecking: Story = {
         DUCK_WAIT,
       ),
     ).toBeVisible();
-    await expect(canvas.getByRole("button", { name: DUCK })).toBeDisabled();
+    await expect(canvas.getByRole("button", { name: DUCK })).toBeGated();
   },
 };
 

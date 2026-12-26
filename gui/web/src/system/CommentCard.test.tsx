@@ -80,7 +80,7 @@ describe("a comment the host has not taken yet", () => {
     expect(screen.getByText("Sending…")).toBeVisible();
     expect(
       screen.getByRole("button", { name: "Don't send: comment by Rosa" }),
-    ).toBeDisabled();
+    ).toBeGated();
   });
 
   it("marks a waiting reply in the thread and calls it back by its id", async () => {

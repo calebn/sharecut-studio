@@ -333,7 +333,7 @@ describe("StatusRow unavailable", () => {
     );
     expect(screen.queryByRole("link")).toBeNull();
     const button = screen.getByRole("button", { name: "Download ep.mp3" });
-    expect(button).toBeDisabled();
+    expect(button).toBeGated();
     expect(button).toHaveAccessibleDescription("Exporting now.");
     expect(screen.getByText("Exporting now.")).toBeInTheDocument();
     await expectNoA11yViolations(container);

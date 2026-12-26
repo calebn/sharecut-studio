@@ -320,9 +320,7 @@ describe("Import", () => {
     expect(
       within(sheet).getByRole("button", { name: "Adding…" }),
     ).toBeDisabled();
-    expect(
-      within(sheet).getByRole("button", { name: "Cancel" }),
-    ).toBeDisabled();
+    expect(within(sheet).getByRole("button", { name: "Cancel" })).toBeGated();
     await act(async () =>
       pending.resolve({ status: "added", id: "x", version: 1 }),
     );

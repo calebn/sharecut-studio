@@ -9,7 +9,9 @@ import { KitImportPreview } from "../kits/KitImportPreview";
 import { CameraFollowsField } from "../panels/CameraFollowsField";
 import { CorrectionReport } from "../panels/CorrectionReport";
 import { SaveSnapshotForm } from "../panels/history/SaveSnapshotForm";
+import { RecordLiveVideoPanel } from "../panels/RecordLiveVideoPanel";
 import { BucketForm } from "../projectStorage/BucketForm";
+import type { VideoPreflightReport } from "../record";
 import { GuestInboxPanel } from "../record/GuestInboxPanel";
 import { HEALTHY, insertPreview, LIBRARY } from "../segments/fixtures";
 import { InsertSegmentCard } from "../stages/edit/InsertSegmentCard";
@@ -86,7 +88,7 @@ describe("a control waiting on its own request stays natively disabled", () => {
     render(<BucketForm onSave={forever} onCancel={vi.fn()} />);
     fireEvent.submit(screen.getByRole("form", { name: "Connect a bucket" }));
     expectNativeOff(button("Connect"), "Checking.");
-    expectNativeOff(button("Cancel"), "Checking.");
+    expect(button("Cancel")).toBeGated("Checking.");
   });
 
   it("Insert segment", async () => {
@@ -110,7 +112,7 @@ describe("a control waiting on its own request stays natively disabled", () => {
     await screen.findByText(/Preview, from the saved episode/);
     await userEvent.click(button("Insert"));
     expectNativeOff(button("Insert"), "Inserting into the episode.");
-    expectNativeOff(button("Cancel"), "Inserting into the episode.");
+    expect(button("Cancel")).toBeGated("Inserting into the episode.");
   });
 
   it("Save as segment", async () => {
@@ -128,7 +130,7 @@ describe("a control waiting on its own request stays natively disabled", () => {
     await waitFor(() => expect(name).toHaveFocus());
     await userEvent.type(name, "Intro{Enter}");
     expectNativeOff(button("Save"), "Saving to your library.");
-    expectNativeOff(button("Cancel"), "Saving to your library.");
+    expect(button("Cancel")).toBeGated("Saving to your library.");
   });
 
   it("Save kit", async () => {
@@ -148,7 +150,7 @@ describe("a control waiting on its own request stays natively disabled", () => {
     await userEvent.type(name, "Weekly");
     await userEvent.click(button("Save kit"));
     expectNativeOff(button("Save kit"), SAVING_TEXT);
-    expectNativeOff(button("Cancel"), SAVING_TEXT);
+    expect(button("Cancel")).toBeGated(SAVING_TEXT);
   });
 
   it("Add to library", async () => {
@@ -162,7 +164,7 @@ describe("a control waiting on its own request stays natively disabled", () => {
     );
     await screen.findByRole("dialog", { name: "Import a kit" });
     expectNativeOff(button("Adding…"), "Adding…", "");
-    expectNativeOff(button("Cancel"), "Adding to your library.");
+    expect(button("Cancel")).toBeGated("Adding to your library.");
   });
 
   it("Send to temporary storage", async () => {
@@ -206,6 +208,35 @@ describe("a control waiting on its own request stays natively disabled", () => {
 });
 
 describe("other call paths of the shared attributes", () => {
+  it("Keep storage waits natively on the request it sent", () => {
+    render(
+      <RecordLiveVideoPanel
+        videoEnabled
+        roomCapabilityVideo
+        participants={[]}
+        preflightInput={null}
+        browserKeeper={{
+          preflight: {
+            tier: "K1",
+            recommendedRung: "720p30",
+            rungSelection: { rung: { label: "720p30" } },
+            storage: { persisted: false, sufficientForExpectedTake: true },
+            capabilities: { tier: "K1" },
+          } as unknown as VideoPreflightReport,
+          tier: null,
+          badge: null,
+          status: null,
+          pacerSnapshot: null,
+          audioUploadActive: false,
+          error: null,
+          onRequestPersist: vi.fn(),
+          persisting: true,
+        }}
+      />,
+    );
+    expectNativeOff(button("Saving…"), "Requesting persistent storage.");
+  });
+
   it("Stop on a paused take, described by the dock note", () => {
     render(
       <RecordDock
@@ -218,14 +249,15 @@ describe("other call paths of the shared attributes", () => {
         }}
       />,
     );
-    expectNativeOff(button("Stop take"), BUSY_REASON);
+    expect(button("Stop take")).toBeGated(BUSY_REASON);
+    expect(button("Stop take")).toHaveAccessibleDescription(BUSY_REASON);
   });
 
   it("the record button while a command is in flight", () => {
     render(
       <RecordButton face="idle" busy onStart={vi.fn()} onStop={vi.fn()} />,
     );
-    expectNativeOff(button("Record"), BUSY_REASON);
+    expect(button("Record")).toBeGated(BUSY_REASON);
   });
 
   it("the camera Follows select", () => {

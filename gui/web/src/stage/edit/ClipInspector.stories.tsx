@@ -399,7 +399,7 @@ export const FadeCurveAtCut: Story = {
     await canvas.findByRole("group", { name: "Fade in shape" });
     await expect(
       shape(canvas, "Fade in shape").getByRole("button", { name: "Linear" }),
-    ).toBeDisabled();
+    ).toBeGated();
     await expect(
       shape(canvas, "Fade out shape").getByRole("button", { name: "Linear" }),
     ).toBeEnabled();
@@ -428,7 +428,7 @@ export const FadeCurveBlended: Story = {
     await canvas.findByRole("group", { name: "Fade in shape" });
     await expect(
       shape(canvas, "Fade in shape").getByRole("button", { name: "Linear" }),
-    ).toBeDisabled();
+    ).toBeGated();
   },
 };
 

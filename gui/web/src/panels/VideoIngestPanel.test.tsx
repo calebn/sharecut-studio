@@ -191,7 +191,7 @@ describe("VideoIngestPanel", () => {
     ).toBeInTheDocument();
     expect(
       within(panel).getByRole("button", { name: "Sync all cameras" }),
-    ).toBeDisabled();
+    ).toBeGated();
 
     await user.type(
       within(panel).getByLabelText("Camera files (one per line)"),
@@ -250,7 +250,7 @@ describe("VideoIngestPanel", () => {
     const relinkBtn = within(panel).getByRole("button", {
       name: "Find Camera A of Camera 1",
     });
-    expect(relinkBtn).toBeDisabled();
+    expect(relinkBtn).toBeGated();
     await user.type(
       within(panel).getByLabelText(
         "Folders to search for moved files (one per line)",
@@ -353,7 +353,7 @@ describe("VideoIngestPanel", () => {
     ).toBeInTheDocument();
     expect(
       within(panel).getByRole("button", { name: "Sync Wide" }),
-    ).toBeDisabled();
+    ).toBeGated();
     await expectNoA11yViolations(container);
     await user.click(within(panel).getByRole("button", { name: "Cancel" }));
     expect(cancelPipelineRun).toHaveBeenCalledWith("s1");
@@ -1334,7 +1334,7 @@ describe("VideoIngestPanel", () => {
     const scanBtn = within(discoverGroup).getByRole("button", {
       name: "Scan folder",
     });
-    expect(scanBtn).toBeDisabled();
+    expect(scanBtn).toBeGated();
     expectTip(scanBtn, "Enter or choose a folder to scan.");
 
     const folderInput =
@@ -1826,7 +1826,7 @@ describe("VideoIngestPanel", () => {
     const refreshBtn = within(panel).getByRole("button", {
       name: "Refresh cameras",
     });
-    expect(refreshBtn).toBeDisabled();
+    expect(refreshBtn).toBeGated();
     expectTip(refreshBtn, "Refreshing cameras.");
     expect(refreshBtn).toHaveAttribute("aria-busy", "true");
 
@@ -1847,7 +1847,7 @@ describe("VideoIngestPanel", () => {
     expect(panel).toHaveAttribute("aria-busy", "true");
     expect(
       within(panel).getByRole("button", { name: "Refresh cameras" }),
-    ).toBeDisabled();
+    ).toBeGated();
     expectTip(
       within(panel).getByRole("button", { name: "Refresh cameras" }),
       "Refreshing cameras.",
@@ -1867,7 +1867,7 @@ describe("VideoIngestPanel", () => {
     expect(panel).toHaveAttribute("aria-busy", "true");
     expect(
       within(panel).getByRole("button", { name: "Refresh cameras" }),
-    ).toBeDisabled();
+    ).toBeGated();
 
     reload.resolve({
       visible: true,

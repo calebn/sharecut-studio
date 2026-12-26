@@ -5,11 +5,7 @@ import {
   type Ref,
 } from "react";
 import { Button, type ButtonVariant } from "./Button";
-import {
-  type DisabledReasonProps,
-  gateProps,
-  isUnavailable,
-} from "./disabledReason";
+import { type DisabledReasonProps, gateProps } from "./disabledReason";
 import type { TipSpec } from "./tip";
 import { useCommand } from "./useCommand";
 
@@ -64,13 +60,8 @@ export function CommandButton({
   const { run, enabled, label, shortLabel } = useCommand(commandId);
   const reason =
     disabledReason ?? (respectWhen && !enabled ? whenReason : undefined);
-  const isDisabled = isUnavailable(reason);
 
   const handleClick = (e: MouseEvent<HTMLButtonElement>) => {
-    if (isDisabled) {
-      e.preventDefault();
-      return;
-    }
     onClick?.(e);
     if (e.defaultPrevented) {
       return;

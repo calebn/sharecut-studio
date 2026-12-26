@@ -195,7 +195,7 @@ describe("Find more in the Review host", () => {
     mount([]);
     await waitFor(async () => expect(await button()).toBeEnabled());
     setJob(job({ id: "other", only_step: null }));
-    expect(await button()).toBeDisabled();
+    expect(await button()).toBeGated();
     expectTip(await button(), "Wait for the current action to finish.");
   });
 
@@ -209,7 +209,7 @@ describe("Find more in the Review host", () => {
           .getState()
           .setActivityJob(job({ id: "d", kind: "debleed", label })),
       );
-      expect(await button()).toBeDisabled();
+      expect(await button()).toBeGated();
       expect(await button()).toHaveAccessibleDescription(
         "Find more is off until the bleed removal job ends.",
       );
@@ -488,7 +488,7 @@ describe("Find more in the Review host", () => {
     const note = await screen.findByText(
       "Set How tight in Prepare Cleanup first.",
     );
-    expect(await button()).toBeDisabled();
+    expect(await button()).toBeGated();
     expect(await button()).toHaveAttribute("aria-describedby", note.id);
   });
 

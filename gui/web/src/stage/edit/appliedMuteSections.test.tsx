@@ -146,7 +146,7 @@ describe("appliedMuteSections", () => {
 
     expect(screen.getByText(message)).toBeTruthy();
     const restore = screen.getByRole("button", { name: "Restore" });
-    expect(restore).toBeDisabled();
+    expect(restore).toBeGated();
     expectTip(restore, message);
 
     await act(async () => {
@@ -161,7 +161,7 @@ describe("appliedMuteSections", () => {
     open(muteRecord({ restore: { state: "history_only" } }));
     expect(screen.getByText(UNDO_IN_HISTORY)).toBeTruthy();
     const restore = screen.getByRole("button", { name: "Restore" });
-    expect(restore).toBeDisabled();
+    expect(restore).toBeGated();
     expectTip(restore, UNDO_IN_HISTORY);
   });
 

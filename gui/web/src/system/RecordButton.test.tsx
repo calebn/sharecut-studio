@@ -520,7 +520,7 @@ describe("RecordButton", () => {
       />,
     );
     const button = screen.getByRole("button", { name: "Record" });
-    expect(button).toBeDisabled();
+    expect(button).toBeGated();
     expectTip(button, "Waiting for Jon to join");
     fireEvent.click(button);
     expect(onStart).not.toHaveBeenCalled();
@@ -907,7 +907,9 @@ describe("the start prompt", () => {
     expect(props.startPrompt.onStartWithout).toHaveBeenCalledTimes(1);
     const closed = { ...props.startPrompt, open: false };
     rerender(<RecordButton {...props} busy startPrompt={closed} />);
-    expect(document.body).toHaveFocus();
+    // Gated while the command runs, so it takes the keyboard back at once.
+    expect(screen.getByRole("button", { name: "Record" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Record" })).toBeGated();
     rerender(<RecordButton {...props} face="countdown" startPrompt={closed} />);
     expect(screen.getByRole("button", { name: "Start now" })).toHaveFocus();
   });
@@ -963,7 +965,9 @@ describe("a gated RecordButton", () => {
 
     vi.useFakeTimers();
     fireEvent.pointerDown(stop, { button: 0 });
-    act(() => vi.advanceTimersByTime(HOLD_TO_STOP_MS * 2));
+    act(() => {
+      vi.advanceTimersByTime(HOLD_TO_STOP_MS * 2);
+    });
     vi.useRealTimers();
     expect(onStop).not.toHaveBeenCalled();
   });

@@ -94,22 +94,22 @@ describe("ExportRangeOptions", () => {
     renderOptions(catalogue);
     const m4a = screen.getByRole("button", { name: /M4A.*AAC/ });
     const wav = screen.getByRole("button", { name: "WAV" });
-    expect(m4a).toBeDisabled();
+    expect(m4a).toBeGated();
     expect(
       screen.getByText(/This FFmpeg build cannot write M4A/),
     ).toBeVisible();
-    expect(wav).toBeDisabled();
+    expect(wav).toBeGated();
     await userEvent.click(screen.getByRole("button", { name: /MP3/ }));
     await userEvent.click(wav);
     expect(stored()).toBe('{"source":"mix","formats":["mp3"]}');
-    expect(screen.getByRole("button", { name: /MP3/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /MP3/ })).toBeGated();
   });
 
   it("disables Soloed with its reason until a track is soloed", () => {
     selectRange();
     renderOptions();
     const soloed = screen.getByRole("button", { name: "Soloed" });
-    expect(soloed).toBeDisabled();
+    expect(soloed).toBeGated();
     expectTip(soloed, "Solo one or more tracks first.");
     expect(
       screen.getByText("Soloed: Solo one or more tracks first."),
@@ -142,7 +142,7 @@ describe("ExportRangeOptions", () => {
     });
     renderOptions();
     const mix = screen.getByRole("button", { name: "Full mix" });
-    expect(mix).toBeDisabled();
+    expect(mix).toBeGated();
     expectTip(mix, "Deselect the tracks to export the full mix.");
     expect(
       screen.getByRole("button", { name: "Selected tracks" }),

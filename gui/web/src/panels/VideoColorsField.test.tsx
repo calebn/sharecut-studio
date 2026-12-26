@@ -87,12 +87,12 @@ describe("VideoColorsField", () => {
   it("goes back to the usual colors, and Undo brings the own ones back", async () => {
     render(<VideoColorsField />);
     const usual = screen.getByRole("button", { name: "Use the usual colors" });
-    expect(usual).toBeDisabled();
+    expect(usual).toBeGated();
     await act(async () => moveProgram({ colors: OWN }));
     expect(text()).toHaveValue("#112233");
     await userEvent.click(usual);
     await waitFor(() => expect(sent()).toEqual([[PATH, { clear: true }]]));
-    await waitFor(() => expect(usual).toBeDisabled());
+    await waitFor(() => expect(usual).toBeGated());
     await act(async () => moveProgram({ colors: OWN }));
     expect(text()).toHaveValue("#112233");
     expect(usual).toBeEnabled();

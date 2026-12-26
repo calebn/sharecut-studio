@@ -1427,7 +1427,7 @@ export const HostLandscapeEmbeddedReasonLongName: Story = {
     await expect(reason?.textContent).toContain("Alexandria");
     await expect(
       within(canvasElement).getByRole("button", { name: "Record" }),
-    ).toBeDisabled();
+    ).toBeGated();
   },
 };
 
@@ -1446,7 +1446,7 @@ export const GuestDeclinedDuringTake: Story = {
     await expect(bar.getByText("You're not being recorded.")).toBeVisible();
     await expect(
       bar.getByRole("button", { name: "Join recording" }),
-    ).toBeDisabled();
+    ).toBeGated();
     await expect(bar.getByText("You can join after this take.")).toBeVisible();
     await expect(
       within(canvasElement).getByRole("group", { name: /Jon, declined/i }),
@@ -1521,7 +1521,7 @@ export const GuestDeclinedPhone: Story = {
     const bar = declinedBar(canvasElement);
     await expect(
       bar.getByRole("button", { name: "Join recording" }),
-    ).toBeDisabled();
+    ).toBeGated();
     await expect(
       canvasElement.querySelector(".sys-room-view-body"),
     ).toHaveAttribute("inert");

@@ -61,7 +61,7 @@ it.each(["", "   "])(
       />,
     );
     const btn = screen.getByRole("button", { name: "Try again" });
-    expect(btn).toBeDisabled();
+    expect(btn).toBeGated();
     expectTip(btn, UNAVAILABLE_REASON);
     expect(screen.getByText(UNAVAILABLE_REASON)).toBeVisible();
     await userEvent.click(btn);

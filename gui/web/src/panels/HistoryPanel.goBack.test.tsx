@@ -491,9 +491,7 @@ describe("History preview", () => {
     await viewRow(container, 0);
     expect(vi.mocked(loadHistoryPreview)).toHaveBeenCalledTimes(1);
     act(() => moveHead("peer-edit"));
-    expect(
-      screen.getByRole("button", { name: "Go back to this" }),
-    ).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Go back to this" })).toBeGated();
     await waitFor(() =>
       expect(useDawStore.getState().historyPreview?.headAtOpen).toBe(
         "peer-edit",
@@ -520,7 +518,7 @@ describe("History preview", () => {
     ).not.toBeNull();
     expect(
       screen.getByRole("button", { name: /save/i, description: /already/i }),
-    ).toBeDisabled();
+    ).toBeGated();
   });
 
   it("closes the phone sheet into the banner", async () => {

@@ -164,10 +164,8 @@ describe("the guest selection bar", () => {
     );
     select();
     const comment = screen.getByRole("button", { name: "Comment" });
-    expect(comment).toBeDisabled();
+    expect(comment).toBeGated();
     expectTip(comment, "Refreshing the transcript. Try again in a moment.");
-    expect(
-      screen.getByRole("button", { name: "Suggest a cut" }),
-    ).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Suggest a cut" })).toBeGated();
   });
 });

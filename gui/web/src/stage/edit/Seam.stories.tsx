@@ -164,7 +164,7 @@ export const Blocked: Story = {
   play: async ({ canvasElement }) => {
     await expect(
       await within(canvasElement).findByRole("button", { name: "Keep" }),
-    ).toBeDisabled();
+    ).toBeGated();
   },
 };
 

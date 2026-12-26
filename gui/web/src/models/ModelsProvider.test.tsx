@@ -933,13 +933,13 @@ describe("an adopted Whisper job", () => {
       }
       expect(
         screen.getByRole("button", { name: "Get Transcription" }),
-      ).toBeDisabled();
+      ).toBeGated();
       expect(
         screen.getByRole("button", {
           name: "Get the transcription model",
           hidden: true,
         }),
-      ).toBeDisabled();
+      ).toBeGated();
       await act(async () => waiters[0]!.finish({ ...fast, status: "ok" }));
       await waitFor(() => expect(observed.at(-1)?.busy).toBe(false));
       expect(fetchStatus).toHaveBeenLastCalledWith(undefined);

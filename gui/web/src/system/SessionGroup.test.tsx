@@ -228,7 +228,7 @@ describe("SessionGroup", () => {
     it("is shut with a reason", () => {
       render(<Group onRename={vi.fn()} renameDisabledReason="Busy" />);
       const rename = screen.getByRole("button", { name: "Rename session" });
-      expect(rename).toBeDisabled();
+      expect(rename).toBeGated();
       expectTip(rename, "Busy");
     });
 
@@ -262,7 +262,7 @@ describe("SessionGroup", () => {
       render(<Busy onRename={vi.fn()} />);
       await userEvent.type(await openField(), "Interview{Enter}");
       const rename = screen.getByRole("button", { name: "Rename session" });
-      expect(rename).toBeDisabled();
+      expect(rename).toBeGated();
       expect(rename).not.toHaveFocus();
       act(() => screen.getByRole("button", { name: "Finish" }).click());
       expect(rename).toBeEnabled();

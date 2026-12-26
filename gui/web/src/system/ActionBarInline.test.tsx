@@ -58,7 +58,7 @@ describe("ActionBarInline", () => {
       </>,
     );
     const open = screen.getByRole("button", { name: "Open in Edit" });
-    expect(open).toBeDisabled();
+    expect(open).toBeGated();
     expect(open).toHaveAccessibleDescription(reason);
     await userEvent.click(open);
     expect(calls.onOpenInEdit).not.toHaveBeenCalled();
@@ -141,7 +141,7 @@ describe("ActionPrompt note", () => {
     view.rerender(<ActionPrompt verb="cut" {...props} {...blocked} />);
 
     const cut = screen.getByRole("button", { name: "Cut anyway" });
-    expect(cut).toBeDisabled();
+    expect(cut).toBeGated();
     expect(cut).toHaveAccessibleDescription(blocked.confirmDisabledReason);
     expect(screen.getByText(blocked.confirmDisabledReason)).toBeVisible();
     expect(note).toHaveFocus();
@@ -186,7 +186,7 @@ describe("ActionPrompt held keys", () => {
         />,
       );
       const cut = screen.getByRole("button", { name: "Cut anyway" });
-      expect(cut).toBeDisabled();
+      expect(cut).toBeGated();
       expect(cut).toHaveAccessibleDescription(UNAVAILABLE_REASON);
       expect(screen.getByText(UNAVAILABLE_REASON)).toBeVisible();
       fireEvent.submit(screen.getByRole("form", { name: "Cut anyway" }));

@@ -51,7 +51,7 @@ describe("DeviceSheet", () => {
 
   it("locks the input menu while a take is running", () => {
     render(sheet({ mic: { ...READY, inputLocked: true } }));
-    expect(screen.getByRole("button", { name: /^Input:/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^Input:/ })).toBeGated();
     expect(
       screen.getByText("Can't change while a take is running."),
     ).toBeVisible();
@@ -64,7 +64,7 @@ describe("DeviceSheet", () => {
       inputId: "a",
     } satisfies DeviceMic;
     const { rerender } = render(sheet({ mic: { ...lost, inputLocked: true } }));
-    expect(screen.getByRole("button", { name: /^Input:/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^Input:/ })).toBeGated();
     rerender(sheet({ mic: lost }));
     expect(screen.getByRole("button", { name: /^Input:/ })).toBeEnabled();
   });
@@ -349,7 +349,7 @@ describe("DeviceSheet", () => {
         },
       }),
     );
-    expect(screen.getByRole("button", { name: "End early" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "End early" })).toBeGated();
     expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
   });
 
@@ -375,7 +375,7 @@ describe("DeviceSheet", () => {
         },
       }),
     );
-    expect(screen.getByRole("button", { name: "End early" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "End early" })).toBeGated();
     expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
     rerender(sheet());
     expect(screen.getByRole("button", { name: TONE.label })).toHaveFocus();
@@ -386,8 +386,7 @@ describe("DeviceSheet", () => {
       sheet({ tone: { ...TONE, disabledReason: "Record between takes." } }),
     );
     const button = screen.getByRole("button", { name: TONE.label });
-    expect(button).toHaveAttribute("aria-disabled", "true");
-    expect(button).toBeEnabled();
+    expect(button).toBeGated();
     expect(button).toHaveAccessibleDescription("Record between takes.");
     expect(screen.getByText("Record between takes.")).toBeVisible();
     button.focus();

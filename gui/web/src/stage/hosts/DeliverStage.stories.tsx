@@ -125,9 +125,7 @@ export const ExportFormats: Story = {
     if (row) await userEvent.click(row);
     const formats = await canvas.findByRole("group", { name: "Formats" });
     await waitFor(() =>
-      expect(
-        within(formats).getByRole("button", { name: "WAV" }),
-      ).toBeDisabled(),
+      expect(within(formats).getByRole("button", { name: "WAV" })).toBeGated(),
     );
     await expect(
       within(formats).getByRole("button", { name: /^MP3/ }),

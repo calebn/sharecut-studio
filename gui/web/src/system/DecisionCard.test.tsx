@@ -135,7 +135,7 @@ describe("DecisionCard", () => {
         unsure={{ word: "uncle", guess: "uncle", onFix: vi.fn(), onLooksRight }}
       />,
     );
-    expect(screen.getByRole("button", { name: "Cut" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cut" })).toBeGated();
     await userEvent.click(screen.getByRole("button", { name: "Looks right" }));
     expect(onLooksRight).toHaveBeenCalled();
   });
@@ -378,7 +378,7 @@ describe("DecisionCard", () => {
     };
     view.rerender(<DecisionCard {...props} unsure={retained} />);
     expect(field).toHaveValue("uncle draft");
-    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save" })).toBeGated();
     const replaced = { ...props.unsure, editorIdentity: { ...target } };
     view.rerender(<DecisionCard {...props} unsure={replaced} />);
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
@@ -680,7 +680,7 @@ describe("DecisionCard verb", () => {
         verbDisabledReason="Open it in Edit to resolve."
       />,
     );
-    expect(screen.getByRole("button", { name: "Cut" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cut" })).toBeGated();
     await userEvent.click(screen.getByRole("button", { name: "Open in Edit" }));
     expect(onOpenInEdit).toHaveBeenCalledOnce();
 
@@ -692,7 +692,7 @@ describe("DecisionCard verb", () => {
         verbDisabledReason="Already resolved."
       />,
     );
-    expect(screen.getByRole("button", { name: "Resolve" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Resolve" })).toBeGated();
     expect(screen.queryByRole("button", { name: "Open in Edit" })).toBeNull();
   });
 
@@ -744,7 +744,7 @@ describe("DecisionCard verb", () => {
     const { container } = render(
       <DecisionCard {...props} layout="phone" verbDisabledReason="Open it." />,
     );
-    expect(screen.getByRole("button", { name: "Cut" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cut" })).toBeGated();
     swipe(container.querySelector(".sys-decision-body") as Element, 120, 0);
     expect(props.onVerb).not.toHaveBeenCalled();
   });
@@ -815,7 +815,7 @@ describe("DecisionCard verb", () => {
       />,
     );
     const cut = screen.getByRole("button", { name: "Cut" });
-    expect(cut).toBeDisabled();
+    expect(cut).toBeGated();
     await userEvent.click(cut);
     expect(props.onVerb).not.toHaveBeenCalled();
     const describedBy = cut.getAttribute("aria-describedby");
@@ -913,8 +913,8 @@ it("retains a Fix draft while unknown detail disables every word write", async (
   );
   expect(screen.getByRole("textbox", { name: /Corrected text/ })).toBe(input);
   expect(input).toHaveValue("valid draft");
-  expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
-  expect(screen.getByRole("button", { name: "Looks right" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Save" })).toBeGated();
+  expect(screen.getByRole("button", { name: "Looks right" })).toBeGated();
   fireEvent.submit(input.closest("form")!);
   expect(onFix).not.toHaveBeenCalled();
   expect(onLooksRight).not.toHaveBeenCalled();
@@ -966,7 +966,7 @@ describe("DecisionCard compact fields", () => {
       />,
     );
     const reject = screen.getByRole("button", { name: "Reject" });
-    expect(reject).toBeDisabled();
+    expect(reject).toBeGated();
     expectTip(reject, "Wait for the current action to finish.");
     await userEvent.click(reject);
     expect(onKeep).not.toHaveBeenCalled();
@@ -1014,7 +1014,7 @@ describe("DecisionCard compact fields", () => {
       const fixText = screen.getByRole("button", { name: "Fix text" });
       const openInEdit = screen.getByRole("button", { name: "Open in Edit" });
       for (const btn of [fixText, openInEdit]) {
-        expect(btn).toBeDisabled();
+        expect(btn).toBeGated();
         expectTip(btn, UNAVAILABLE_REASON);
       }
       expect(screen.getAllByText(UNAVAILABLE_REASON).length).toBeGreaterThan(0);
@@ -1038,7 +1038,7 @@ describe("DecisionCard compact fields", () => {
       const cut = screen.getByRole("button", { name: "Cut" });
       const keep = screen.getByRole("button", { name: "Keep" });
       for (const btn of [cut, keep]) {
-        expect(btn).toBeDisabled();
+        expect(btn).toBeGated();
         expectTip(btn, UNAVAILABLE_REASON);
       }
       await userEvent.click(cut);

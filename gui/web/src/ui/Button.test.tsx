@@ -21,16 +21,14 @@ describe("Button", () => {
         Save
       </Button>,
     );
-    expect(
-      within(container).getByRole("button", { name: "Save" }),
-    ).toBeDisabled();
+    expect(within(container).getByRole("button", { name: "Save" })).toBeGated();
     await expectNoA11yViolations(container);
   });
 
   it("describes a disabled button by its reason", () => {
     render(<Button disabledReason="Name the episode to save.">Save</Button>);
     const button = screen.getByRole("button", { name: "Save" });
-    expect(button).toBeDisabled();
+    expect(button).toBeGated();
     expect(button).toHaveAccessibleDescription("Name the episode to save.");
     expectTip(button, "Name the episode to save.");
   });
@@ -48,7 +46,7 @@ describe("unavailable reason contract", () => {
   it.each(["", "   "])("keeps a supplied blank reason gated (%j)", (reason) => {
     const { rerender } = render(<Button disabledReason={reason}>Save</Button>);
     const button = screen.getByRole("button", { name: "Save" });
-    expect(button).toBeDisabled();
+    expect(button).toBeGated();
     expect(button).toHaveAccessibleDescription(
       "This action is unavailable right now.",
     );

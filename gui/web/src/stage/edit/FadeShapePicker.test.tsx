@@ -22,7 +22,7 @@ describe("FadeShapePicker", () => {
       const note = screen.getByText(UNAVAILABLE_REASON);
       expect(note).toBeVisible();
       const s = screen.getByRole("button", { name: "S" });
-      expect(s).toBeDisabled();
+      expect(s).toBeGated();
       expectTip(s, UNAVAILABLE_REASON);
       expect(s).toHaveAttribute("aria-describedby", note.id);
       await userEvent.click(s);

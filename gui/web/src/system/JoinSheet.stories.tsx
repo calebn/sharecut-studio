@@ -150,7 +150,7 @@ export const GuestPreMic: Story = {
     const dialog = await sheet();
     await expect(
       dialog.getByRole("button", { name: "Join and record" }),
-    ).toBeDisabled();
+    ).toBeGated();
     await expect(dialog.getByText("Allow your microphone first")).toBeVisible();
     await expect(rowState("name")).toBe("done");
     await expect(rowState("mic")).toBe("queued");
@@ -365,7 +365,7 @@ export const GuestStorageBlocked: Story = {
     await expect(rowState("storage")).toBe("failed");
     await expect(
       dialog.getByRole("button", { name: "Join and record" }),
-    ).toBeDisabled();
+    ).toBeGated();
     await expect(dialog.getByText("Fix storage first")).toBeVisible();
     await userEvent.click(
       dialog.getByRole("button", { name: "Retry storage check" }),
@@ -461,7 +461,7 @@ export const GuestPhoneDenied: Story = {
     );
     await expect(
       dialog.getByRole("button", { name: "Join and record" }),
-    ).toBeDisabled();
+    ).toBeGated();
     await expect(
       dialog.getByText("Unblock your microphone first"),
     ).toBeVisible();
@@ -513,7 +513,7 @@ export const PhoneHeadphonesUnset: Story = {
     ).toHaveAttribute("aria-pressed", "false");
     await expect(
       dialog.getByRole("button", { name: "Join and record" }),
-    ).toBeDisabled();
+    ).toBeGated();
   },
 };
 
@@ -598,7 +598,7 @@ export const ProducerPhone: Story = {
     const dialog = await sheet();
     await expect(
       dialog.getByRole("button", { name: "Join to listen" }),
-    ).toBeDisabled();
+    ).toBeGated();
     await expect(dialog.getByText("Add your name first")).toBeVisible();
   },
 };

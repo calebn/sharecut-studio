@@ -209,7 +209,7 @@ describe("Export button", () => {
 
   it("is disabled while loading, in the phone foot too", () => {
     setup({ state: "loading", layout: "phone" });
-    expect(screen.getByRole("button", { name: /^Export/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^Export/ })).toBeGated();
   });
 
   it("stays Export after an export and is the only filled button", () => {
@@ -1264,7 +1264,7 @@ describe("export settings reach the stage", () => {
     await userEvent.click(screen.getByRole("button", { name: /^MP3/ }));
     await userEvent.click(screen.getByRole("button", { name: /^WAV/ }));
     const button = screen.getByRole("button", { name: /^Export/ });
-    expect(button).toBeDisabled();
+    expect(button).toBeGated();
     expectTip(button, "Choose a format first.");
     await userEvent.click(button);
     expect(all.onExport).not.toHaveBeenCalled();
@@ -1762,7 +1762,7 @@ describe.each(["wide", "phone"] as const)(
         layout,
         exportState: { phase: "running", progress: 0.3, detail: "x" },
       });
-      expect(screen.getByRole("button", { name: /^Export/ })).toBeDisabled();
+      expect(screen.getByRole("button", { name: /^Export/ })).toBeGated();
       await userEvent.click(
         screen.getByRole("button", {
           name: "Cancel export",
@@ -2185,7 +2185,7 @@ describe("round three of the audit: what the page shows", () => {
   it("disables Export with the reason while the model is missing", async () => {
     const { all } = setup({ exportState: NEEDS_MODEL });
     const button = screen.getByRole("button", { name: /^Export/ });
-    expect(button).toBeDisabled();
+    expect(button).toBeGated();
     expectTip(button, "Needs the transcription model.");
     pressExport();
     expect(all.onExport).not.toHaveBeenCalled();
@@ -2583,7 +2583,7 @@ describe("round four of the audit", () => {
   it("titles the disabled Export button Exporting now. while it runs", () => {
     setup({ exportState: { phase: "running", progress: 0.2, detail: "x" } });
     const button = screen.getByRole("button", { name: /^Export/ });
-    expect(button).toBeDisabled();
+    expect(button).toBeGated();
     expectTip(button, "Exporting now.");
   });
 
@@ -2827,7 +2827,10 @@ describe("round five of the audit: the whole visible page, state by state", () =
     const buttons = screen
       .queryAllByRole("button")
       .map(
-        (b) => nameOf(b) + (b.hasAttribute("disabled") ? " (disabled)" : ""),
+        (b) =>
+          nameOf(b) +
+          (b.hasAttribute("disabled") ? " (disabled)" : "") +
+          (b.getAttribute("aria-disabled") === "true" ? " (gated)" : ""),
       );
     const regions = screen.queryAllByRole("region").map((r) => nameOf(r));
     const rows = [...container.querySelectorAll(".sys-status")].map((r) =>
@@ -3013,7 +3016,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "Listen link, Optional · a link people can play",
             "Clips, 1 clip to export · 2 ideas to decide",
             "Cancel export",
-            "Export (disabled)",
+            "Export (gated)",
             "0:00 / 52:00. Expand player",
             "Back 15 seconds",
             "Play",
@@ -3057,7 +3060,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "Chapters, Loading chapters",
             "Listen link, Checking your links",
             "Clips, Loading clips",
-            "Export (disabled)",
+            "Export (gated)",
             "0:00 / 52:00. Expand player",
             "Back 15 seconds",
             "Play",
@@ -3197,7 +3200,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "Add chapter",
             "Listen link, Optional · a link people can play",
             "Clips, 1 clip to export · 2 ideas to decide",
-            "Export (disabled)",
+            "Export (gated)",
             "0:00 / 52:00. Expand player",
             "Back 15 seconds",
             "Play",
@@ -3513,7 +3516,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "Listen link, Optional · a link people can play",
             "Clips, 1 clip to export · 2 ideas to decide",
             "Cancel export",
-            "Export (disabled)",
+            "Export (gated)",
             "MP350 MB",
             "WAV550 MB",
             "FLAC303 MB",
@@ -3567,7 +3570,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "Chapters, Loading chapters",
             "Listen link, Checking your links",
             "Clips, Loading clips",
-            "Export (disabled)",
+            "Export (gated)",
             "Go to Chapters",
             "0:00 / 52:00. Expand player",
             "Back 15 seconds",
@@ -3742,7 +3745,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "Add chapter",
             "Listen link, Optional · a link people can play",
             "Clips, 1 clip to export · 2 ideas to decide",
-            "Export (disabled)",
+            "Export (gated)",
             "MP350 MB",
             "WAV550 MB",
             "FLAC303 MB",
@@ -3940,7 +3943,7 @@ describe("the loading blocker", () => {
   it("titles the disabled phone Export button Still loading.", () => {
     setup({ state: "loading", layout: "phone" });
     const button = screen.getByRole("button", { name: /^Export/ });
-    expect(button).toBeDisabled();
+    expect(button).toBeGated();
     expectTip(button, "Still loading.");
   });
 });
@@ -4834,7 +4837,7 @@ describe("host export options", () => {
         "WAV is the lossless master and is written with every export.",
       ),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "WAV" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "WAV" })).toBeGated();
     pressExport();
     expect(all.onExport).toHaveBeenCalledOnce();
   });
@@ -4967,7 +4970,7 @@ describe("host export options", () => {
       exportOptions: { blockedReason: "No project loaded" },
     });
     const button = screen.getAllByRole("button", { name: "Export" })[0];
-    expect(button).toBeDisabled();
+    expect(button).toBeGated();
     expectTip(button, "No project loaded");
     expect(foot().getByText("No project loaded")).toBeInTheDocument();
     expect(
@@ -5030,7 +5033,7 @@ describe("host export options", () => {
       },
     });
     const again = screen.getByRole("button", { name: "Try again" });
-    expect(again).toBeDisabled();
+    expect(again).toBeGated();
     expect(again).toHaveAccessibleDescription("Saving your changes first.");
     await userEvent.click(again);
     expect(onExportAgain).not.toHaveBeenCalled();

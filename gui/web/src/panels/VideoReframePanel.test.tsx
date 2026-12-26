@@ -662,7 +662,7 @@ describe("VideoReframePanel", () => {
     const busyRetry = within(errView.container).getByRole("button", {
       name: "Retry",
     });
-    expect(busyRetry).toBeDisabled();
+    expect(busyRetry).toBeGated();
     expectTip(busyRetry, "Refreshing cameras.");
     expect(
       within(errView.container).getByRole("region", {
@@ -696,7 +696,7 @@ describe("VideoReframePanel", () => {
     const busyRefresh = within(recoveredPanel).getByRole("button", {
       name: "Refresh",
     });
-    expect(busyRefresh).toBeDisabled();
+    expect(busyRefresh).toBeGated();
     expectTip(busyRefresh, "Refreshing cameras.");
     expect(recoveredPanel).toHaveAttribute("aria-busy", "true");
 

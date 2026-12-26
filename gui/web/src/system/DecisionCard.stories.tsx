@@ -254,7 +254,7 @@ export const CutWithUnsureWord: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByRole("button", { name: "Cut" })).toBeDisabled();
+    await expect(canvas.getByRole("button", { name: "Cut" })).toBeGated();
     await expect(
       canvas.getByText("Unsure word: is this", { exact: false }),
     ).toBeVisible();

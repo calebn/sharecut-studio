@@ -140,7 +140,7 @@ describe("SplitSpeakersPanel", () => {
       <SplitSpeakersPanel {...baseProps({ onRun })} />,
     );
     const findBtn = screen.getByRole("button", { name: "Find voices" });
-    expect(findBtn).toBeDisabled();
+    expect(findBtn).toBeGated();
     expect(findBtn).toHaveAccessibleDescription(/Enter how many people/);
 
     const countInput = screen.getByLabelText("Number of people");
@@ -241,7 +241,7 @@ describe("SplitSpeakersPanel", () => {
       screen.getByText("Enter both From and To times, or clear both."),
     ).toBeVisible();
     const applyBtn = screen.getByRole("button", { name: "Apply split" });
-    expect(applyBtn).toBeDisabled();
+    expect(applyBtn).toBeGated();
     expect(applyBtn).toHaveAccessibleDescription(
       "Fix the highlighted voice sample or name fields first.",
     );

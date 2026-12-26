@@ -193,7 +193,7 @@ describe("ReviewPictureView", () => {
     ).toBeVisible();
     expect(
       screen.getByRole("button", { name: "Attach frame to comment" }),
-    ).toBeDisabled();
+    ).toBeGated();
     await expectNoA11yViolations(container);
     unmount();
 
@@ -279,7 +279,7 @@ describe("ReviewPictureView", () => {
     expect(screen.getByText("Pinned version unavailable")).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Attach frame to comment" }),
-    ).toBeDisabled();
+    ).toBeGated();
 
     rerender(
       <ReviewPictureView

@@ -237,8 +237,7 @@ describe("InspectorSeekFooterView", () => {
     const play = screen.getByRole("button", {
       name: "Preview effects at track start",
     });
-    expect(play).toBeEnabled();
-    expect(play).toHaveAttribute("aria-disabled", "true");
+    expect(play).toBeGated();
     expect(play).not.toHaveAttribute("data-tip");
     expect(play).toHaveAccessibleDescription(reason);
     expect(screen.getByText(reason)).toBeVisible();

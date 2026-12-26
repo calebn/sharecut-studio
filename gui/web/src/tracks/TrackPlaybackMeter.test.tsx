@@ -178,7 +178,7 @@ describe("track playback peak meter", () => {
     expect(note).toBeVisible();
     expect(clear).toHaveAttribute("aria-disabled", "true");
     expect(clear).toHaveAttribute("aria-describedby", note.id);
-    expect(clear).toBeEnabled();
+    expect(clear).toBeGated();
     clear.focus();
     expect(clear).toHaveFocus();
     await userEvent.click(clear);
