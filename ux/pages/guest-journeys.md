@@ -502,10 +502,13 @@ flowchart TD
    video held only on the page cannot. Under the
    room's send line, between takes, a list headed "Unsent video on this device
    (2 parts)" opens when the send is held or stopped, and stays closed
-   while it sends or waits; on the left and ended covers it is open. Reopening
-   the link after the room has ended shows "This link doesn't open a room", which
-   lists the unsent video stored in this browser with the same **Save a copy**
-   and says a recovery link sends audio only. Each row
+   while it sends or waits; on the left and ended covers it is open. After the
+   room has ended, reopening a link that still reaches Studio shows "This link
+   doesn't open a room", which lists the unsent video stored for this site in
+   this browser with the same **Save a copy** and says a recovery link sends
+   audio only. Through Studio's online sharing, an ended link shows the "Studio
+   not open yet" page instead. That page offers audio only, so unsent video is
+   not listed there. Each row
    names the take, part, times and size with **Save a copy**, which opens the
    share sheet on a phone or tablet and downloads elsewhere. The copy has no
    sound. The browser cannot confirm that a download finished, so the page says
