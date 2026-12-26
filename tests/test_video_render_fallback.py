@@ -28,6 +28,10 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import video_render as svc
+from podcast_mcp.services.media._video_ffmpeg_run import (
+    LateAfterSleepError,
+    SleptDuringRunError,
+)
 from podcast_mcp.util import process
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.progress import CancelledProgress
@@ -492,3 +496,55 @@ def test_one_word_cut_reexport_reuses_untouched_chunks(tmp_path: Path) -> None:
         ffmpeg_bin="/usr/bin/ffmpeg",
     )
     assert (r3.total_chunks, r3.cache_hits, r3.chunks_rendered) == (3, 2, 1)
+
+
+_LATE = LateAfterSleepError(["ffmpeg"], 1800.0)
+_HUNG = process.TimeoutExpired(["ffmpeg"], 1800.0)
+_SLEPT = SleptDuringRunError(1, ["ffmpeg"])
+
+
+def _render_with_failures(
+    tmp_path: Path, failures: Sequence[Exception], *, clip: bool
+) -> tuple[str, list[str]]:
+    """The encoder that made the file, and the one of each run, where the first runs fail."""
+    ws = _setup_timeline_ws(tmp_path / "ep", duration_sec=130.0)
+    calls: list[list[str]] = []
+    left = list(failures)
+
+    def fail(args: list[str], _enc: str, _idx: int) -> None:
+        assert not Path(args[-1]).exists()  # FFmpeg refuses to write over a file
+        if left:
+            Path(args[-1]).write_bytes(b"half")
+            raise left.pop(0)
+
+    service = svc.VideoRenderService(
+        probe=_HW_WITH_SW_PROBE, runner=_recording_runner(calls, on_call=fail), ffmpeg_bin="ffmpeg"
+    )
+    if clip:
+        made = service.render_project_social_clip(ws, clip_id="best", start_sec=1.0, end_sec=9.0)
+        return made.encoder_used, [enc for args in calls if (enc := _encoder_flag(args)) != "copy"]
+    done = service.render_project_video(ws)
+    return done.encoder_used, [enc for args in calls if (enc := _encoder_flag(args)) != "copy"]
+
+
+@pytest.mark.parametrize("clip", [False, True])
+@pytest.mark.parametrize("failure", [_LATE, _SLEPT])
+def test_a_piece_that_sleep_may_have_stopped_is_tried_again_first(
+    tmp_path: Path, failure: Exception, clip: bool
+) -> None:
+    used, runs = _render_with_failures(tmp_path, [failure], clip=clip)
+    assert used == "h264_videotoolbox"
+    assert runs == ["h264_videotoolbox"] * (2 if clip else 4)
+
+
+@pytest.mark.parametrize("failure", [_LATE, _SLEPT])
+def test_a_second_failure_goes_on_to_the_next_encoder(tmp_path: Path, failure: Exception) -> None:
+    used, runs = _render_with_failures(tmp_path, [failure, failure], clip=False)
+    assert used == "libopenh264"
+    assert runs == ["h264_videotoolbox"] * 2 + ["libopenh264"] * 3
+
+
+def test_an_encoder_that_hangs_without_sleep_is_not_waited_for_twice(tmp_path: Path) -> None:
+    used, runs = _render_with_failures(tmp_path, [_HUNG], clip=False)
+    assert used == "libopenh264"
+    assert runs == ["h264_videotoolbox"] + ["libopenh264"] * 3

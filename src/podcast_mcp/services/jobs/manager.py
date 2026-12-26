@@ -8,7 +8,7 @@ import threading
 import time
 import uuid
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -58,6 +58,7 @@ from podcast_mcp.services.pipeline import (
 )
 from podcast_mcp.util.coded_error import CodedError, CodedFileNotFoundError, CodedValueError
 from podcast_mcp.util.export_marker import export_in_progress
+from podcast_mcp.util.keep_awake import keep_awake
 from podcast_mcp.util.model_missing import ModelMissing, failure_text
 from podcast_mcp.util.progress import CancelledProgress, bind_progress
 from podcast_mcp.util.workspace_admission import WorkspaceRef, lease_worker, operation
@@ -722,7 +723,9 @@ class JobManager(MixRebuild, StorageJobStarts):
         reporter = JobProgressReporter(job)
         try:
             try:
-                with bind_progress(reporter):
+                # Nobody waits for a copy that starts by itself, so it may go on another time.
+                awake = nullcontext() if job.automatic else keep_awake()
+                with bind_progress(reporter), awake:
                     done_message, result = self._execute_job(job, reporter)
                 with job._lock:
                     if job.stopped:
