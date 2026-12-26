@@ -9,8 +9,8 @@ from typing import Any, Literal, TypeVar
 
 from typing_extensions import TypedDict
 
-from podcast_mcp.edits.decisions import reject_edits
 from podcast_mcp.edits.review_triage import build_review_triage_bundle, word_fingerprint
+from podcast_mcp.edits.suggested_actions import reject_and_remember
 from podcast_mcp.models import EditDecision, EpisodeProject, Transcript, TranscriptWord
 from podcast_mcp.models.words_revision import set_word
 from podcast_mcp.services.app import ProjectWorkspace
@@ -406,7 +406,7 @@ class ReviewTriageService:
         def _dismiss(project: EpisodeProject) -> EditTriageDismissedResult:
             edit = _find_pending_edit(project, edit_id)
             _require_not_exact_range(edit)
-            removed = reject_edits(project, [edit.id])
+            removed = reject_and_remember(project, [edit.id])
             return {
                 "operation": "resolve_triage_item",
                 "item_id": f"edit:{edit.id}",

@@ -18,9 +18,13 @@ from podcast_mcp.models import (
     Track,
     TrackRole,
     load_project,
+    save_project,
 )
 from podcast_mcp.pipeline import steps
 from podcast_mcp.pipeline.meta import step_noop_reason
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.document.edit import EditService
+from podcast_mcp.services.document.review_triage import ReviewTriageService
 from podcast_mcp.services.pipeline.config import default_enabled_steps
 
 
@@ -256,6 +260,60 @@ def test_a_rerun_does_not_propose_a_left_sound_again(sounds_project, monkeypatch
 
     assert steps.apply_sound_actions(sounds_project, defaults) == "no non-speech sounds to act on"
     assert [e.id for e in sounds_project.edit_decisions if e.id.startswith("unclear")] == []
+
+
+def _kept_in_the_queue(path):
+    EditService(ProjectWorkspace.open(path)).reject(["um", "laugh"])
+
+
+def _dismissed_in_triage(path):
+    ReviewTriageService(ProjectWorkspace.open(path)).resolve_item(
+        item_id="edit:laugh", action="dismiss", rationale="it is funny"
+    )
+
+
+@pytest.mark.unscoped_ok
+@pytest.mark.parametrize("keep", [_kept_in_the_queue, _dismissed_in_triage])
+def test_a_rerun_does_not_lower_a_laugh_the_editor_kept(sounds_project, monkeypatch, keep):
+    path = save_project(sounds_project)
+    keep(path)
+    project = load_project(path)
+    assert "laugh" not in [e.id for e in project.edit_decisions]
+    again = _decision("laugh-again", "filler:acoustic:likely_laugh", 3.02)
+    _stale_run_then_scan(monkeypatch, project, [again])
+
+    assert steps.apply_sound_actions(project, load_defaults()) == "no non-speech sounds to act on"
+
+    assert [c.mute_regions for c in project.clips] == [[]]
+    assert [(r.start_s, r.action) for r in project.editorial.sound_actions] == [(3.0, "leave")]
+
+
+@pytest.mark.unscoped_ok
+def test_a_laugh_kept_while_the_step_runs_does_not_fail_the_run(sounds_project, monkeypatch):
+    path = save_project(sounds_project)
+    run = ProjectWorkspace.open(path)
+    run.checkpoint()
+    _stale_run_then_scan(monkeypatch, run.project, [_decision("quiet", "filler:acoustic", 5.0)])
+    assert steps.apply_sound_actions(run.project, load_defaults()) == "Applied 1 leave."
+
+    _kept_in_the_queue(path)
+    run.save_merged("pipeline")
+
+    kept = load_project(path).editorial.sound_actions
+    assert sorted((r.start_s, r.action) for r in kept) == [(3.0, "leave"), (5.0, "leave")]
+
+
+@pytest.mark.unscoped_ok
+def test_a_laugh_kept_again_is_remembered_once(sounds_project):
+    path = save_project(sounds_project)
+    _kept_in_the_queue(path)
+    project = load_project(path)
+    project.edit_decisions.append(_decision("laugh", "filler:acoustic:likely_laugh", 3.01))
+    save_project(project)
+
+    _kept_in_the_queue(path)
+
+    assert len(load_project(path).editorial.sound_actions) == 1
 
 
 def test_a_sound_nobody_decided_still_gets_its_action(sounds_project, monkeypatch):

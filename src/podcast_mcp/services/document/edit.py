@@ -18,7 +18,6 @@ from podcast_mcp.edits import (
     format_transcript_timestamps,
     list_edit_decisions,
     propose_tighten_edits,
-    reject_edits,
     search_transcript,
     update_pending_edit,
     verdict_cache,
@@ -37,6 +36,7 @@ from podcast_mcp.edits.join_continuity import assess_existing_join
 from podcast_mcp.edits.pending_ops import is_pending_op
 from podcast_mcp.edits.range_edits import RangeAction, RangeEditResult
 from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
+from podcast_mcp.edits.suggested_actions import reject_and_remember
 from podcast_mcp.edits.tighten.propose import with_audio_check as with_audio_check
 from podcast_mcp.edits.timeline_ops import plan_ripple_delete, plan_ripple_delete_text
 from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
@@ -445,7 +445,7 @@ class EditService(StagedCutsServiceMixin, PendingOpsServiceMixin, CutMutatingSer
                     "Only the interactive host or an Editor can reject exact range proposals",
                     code="exact_range_needs_editor",
                 )
-            return reject_edits(p, ids)
+            return reject_and_remember(p, ids)
 
         return self._mutate_op("reject edits", mutate)
 

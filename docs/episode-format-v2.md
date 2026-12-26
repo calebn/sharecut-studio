@@ -91,7 +91,7 @@ This identity proof stays transient. Source IDs and stored transcript ownership
 remain unchanged. An outgoing pause fade preserves an earlier incoming join.
 
 `editorial.sound_actions` stores `SoundActionRecord` rows: a non-speech sound that Apply
-suggested actions lowered or left, as a source-second span on `track_id` (and `source_id`)
+suggested actions lowered or left, or that a person kept in the Review Queue, as a source-second span on `track_id` (and `source_id`)
 with `action` `lower` or `leave`. The `apply_sound_actions` step skips a proposed sound that
 a record mostly covers, even after the editor removed its lower by hand.
 

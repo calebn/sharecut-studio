@@ -1030,7 +1030,8 @@ The rules that follow from it:
    beside it: review-only proposals stay apart in coalescing
    (`_keeps_independent_review`).
    Apply suggested actions records every sound it lowers or leaves in
-   `editorial.sound_actions` (track, source, span, action). Only the
+   `editorial.sound_actions` (track, source, span, action). Keeping a sound (Keep in the
+   Review Queue, or rejecting or dismissing its suggestion) records it as left. Only the
    `apply_sound_actions` step drops decided sounds; `analyze_fillers_pauses`,
    `propose_edits` and Studio still list them as pending. The step drops a
    pending sound when one record and the proposal each cover at least 75% of
