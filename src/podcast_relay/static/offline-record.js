@@ -232,10 +232,13 @@
     }
   }
 
+  const hostHas = (record) =>
+    record?.state === "sent" && record.unplaced !== true;
+
   async function videoPiece(dir, take, segment) {
     const stored = await readVideoRecord(dir, segment);
     const record = stored && stored.take === take ? stored : null;
-    if (record && record.state === "sent") {
+    if (hostHas(record)) {
       return { record, file: null, whole: null };
     }
     const handle = await orMissing(dir.getFileHandle(`video-${segment}.mp4`));
@@ -299,7 +302,7 @@
                 take,
                 segment,
               );
-              if (record && record.state === "sent") {
+              if (hostHas(record)) {
                 list.sent.add(key);
               } else if (
                 file &&
@@ -316,6 +319,7 @@
                   key,
                   bytes: whole ? whole.bytes : file.size,
                   span: whole,
+                  unplaced: record?.state === "sent",
                   writing: writers.has(videoLockName(id)),
                 });
               }
@@ -392,7 +396,7 @@
         session &&
         (await takeDirectory(session, copy.take, copy.participantId));
       const piece = dir ? await videoPiece(dir, copy.take, copy.segment) : null;
-      if (piece?.record?.state === "sent") {
+      if (hostHas(piece?.record)) {
         unlock();
         return { kind: "sent" };
       }
@@ -438,7 +442,8 @@
     return `${Math.floor(whole / 60)}:${twoDigits(whole % 60)}`;
   }
 
-  function videoPartLine({ recording, take, segment, bytes, span, writing }) {
+  function videoPartLine(copy) {
+    const { recording, take, segment, bytes, span, writing, unplaced } = copy;
     return [
       recording ? `Recording ${recording}` : null,
       `Take ${take + 1}, part ${segment + 1}`,
@@ -447,6 +452,7 @@
         : null,
       formatByteCount(bytes),
       span || writing ? null : "may end early",
+      unplaced ? "sent, not in the project yet" : null,
     ]
       .filter(Boolean)
       .join(" · ");
@@ -565,11 +571,15 @@
         const message = VIDEO_MESSAGES[row.outcome];
         if (row.note.textContent !== message) row.note.textContent = message;
       }
-      const unsent = [...rows.values()].filter((row) => !spent(row)).length;
+      const offered = [...rows.values()].filter((row) => !spent(row));
+      const unsent = offered.length;
+      const title = offered.some((row) => row.copy.unplaced)
+        ? "Video to save from this device"
+        : "Unsent video on this device";
       heading.textContent =
         unsent === 0
           ? "Video parts"
-          : `Unsent video on this device (${unsent} ${unsent === 1 ? "part" : "parts"})`;
+          : `${title} (${unsent} ${unsent === 1 ? "part" : "parts"})`;
       for (const node of [heading, items]) node.hidden = rows.size === 0;
       cannotSend.hidden = about.hidden = unsent === 0;
       section.hidden = rows.size === 0 && unread.hidden;
