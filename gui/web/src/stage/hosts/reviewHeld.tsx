@@ -98,7 +98,7 @@ export function withHeld(
   };
 }
 
-/** A run that ended before it took its item leaves the reason on that card. */
+/** A failed run, or a stopped de-bleed, that did not take its item leaves the reason on its card. */
 export function withFailedRun(
   entry: ReviewEntry,
   job: PipelineJobSnapshot | undefined,

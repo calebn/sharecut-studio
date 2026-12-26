@@ -39,7 +39,7 @@ export function plainError(
   { nextStep = true }: { nextStep?: boolean } = {},
 ): string {
   if (!carriesInternals(message)) return message;
-  // A machine code in parentheses repeats words the sentence already says.
+  // A machine code in parentheses is no use to a person.
   const said = message.replace(/ \([a-z]+(?:_[a-z]+)+\)/g, "");
   if (!carriesInternals(said)) return said;
   const sentences = said.split(/(?<=[.!?])\s+/);
