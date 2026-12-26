@@ -78,6 +78,7 @@ class CamerasImportResult:
     synced: tuple[str, ...] = ()
     not_heard: tuple[str, ...] = ()
     missing: tuple[str, ...] = ()
+    changed: tuple[str, ...] = ()
     #: The cameras are in, and lining them up broke off.
     sync_failed: bool = False
 
@@ -332,4 +333,10 @@ def import_cameras(
     except _CAN_FAIL:
         log.warning("the imported cameras can't be lined up", exc_info=True)
         return replace(result, sync_failed=True)
-    return replace(result, synced=heard.synced, not_heard=heard.not_heard, missing=heard.missing)
+    return replace(
+        result,
+        synced=heard.synced,
+        not_heard=heard.not_heard,
+        missing=heard.missing,
+        changed=heard.changed,
+    )

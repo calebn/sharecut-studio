@@ -366,7 +366,7 @@ describe("VideoIngestPanel", () => {
     const done = {
       ...job,
       status: "ok" as const,
-      result: { synced: ["Wide"], not_heard: [], missing: [] },
+      result: { synced: ["Wide"], not_heard: [], missing: [], changed: [] },
     };
     await act(async () => {
       useDawStore.setState({ videoJob: done });
@@ -1640,6 +1640,7 @@ describe("VideoIngestPanel", () => {
           synced: ["Ann"],
           not_heard: [],
           missing: [],
+          changed: [],
           sync_failed: false,
         },
       }),

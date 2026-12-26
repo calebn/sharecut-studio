@@ -280,7 +280,12 @@ describe("videoIngest API adapter", () => {
       lip_offset_ms: 0,
     });
 
-    const found = { synced: ["Wide"], not_heard: [], missing: ["Guest"] };
+    const found = {
+      synced: ["Wide"],
+      not_heard: [],
+      missing: ["Guest"],
+      changed: [],
+    };
     expect(parseCameraSoundSync(found)).toEqual(found);
     expect(() => parseCameraSoundSync({ synced: ["Wide"] })).toThrow(
       /unreadable/,
@@ -356,6 +361,7 @@ describe("videoIngest API adapter", () => {
       synced: ["Ann"],
       not_heard: [],
       missing: [],
+      changed: [],
       sync_failed: false,
     };
     expect(parseCamerasImport(result)).toEqual(result);

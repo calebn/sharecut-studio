@@ -9,7 +9,7 @@ const names = new Intl.ListFormat("en", { type: "conjunction" });
 
 /** What came of listening to the cameras, and what is left for the host to do. */
 export function soundSyncLine(result: CameraSoundSyncResult): string {
-  const { synced, not_heard: notHeard, missing } = result;
+  const { synced, not_heard: notHeard, missing, changed } = result;
   const lines: string[] = [];
   if (synced.length > 0) {
     lines.push(
@@ -26,13 +26,20 @@ export function soundSyncLine(result: CameraSoundSyncResult): string {
       `ShareCut can't open ${names.format(missing)}, or the recording it follows. Find the file again, then press Sync.`,
     );
   }
+  if (changed.length > 0) {
+    lines.push(
+      changed.length === 1
+        ? `${changed[0]} was changed while ShareCut listened, so it stays as it is now. To use its sound instead, press its Sync button.`
+        : `${names.format(changed)} were changed while ShareCut listened, so they stay as they are now. To use their sound instead, press each one's own Sync button.`,
+    );
+  }
   return lines.join(" ") || "Every camera is already in sync.";
 }
 
 /** Whether a camera was lined up or not. None is when it was removed while it was listened to. */
 function saysOfSound(result: CameraSoundSyncResult): boolean {
-  const { synced, not_heard: notHeard, missing } = result;
-  return synced.length + notHeard.length + missing.length > 0;
+  const { synced, not_heard: notHeard, missing, changed } = result;
+  return synced.length + notHeard.length + missing.length + changed.length > 0;
 }
 
 /** What came of the import of one camera, then of lining it up, a line each. */
