@@ -28,6 +28,7 @@ import {
   showEpisode,
   shownProgram,
 } from "../test/videoReframeFixtures";
+import { ApiError } from "../utils/apiError";
 import { usePhoneVideoControls } from "./usePhoneVideoControls";
 
 vi.mock("../api", async (importOriginal) => ({
@@ -511,6 +512,26 @@ describe("usePhoneVideoControls", () => {
     expect(result.current.faceModelAsk).toBeNull();
   });
 
+  it("keeps a crop set elsewhere while an auto-frame ran, and says so", async () => {
+    vi.mocked(autoReframeCamera).mockResolvedValueOnce(
+      autoReframeResult({ aspect: "16:9", cx: 0.36, cy: 0.42, zoom: 1.5 }),
+    );
+    const { result } = renderHook(() =>
+      usePhoneVideoControls({ enabled: true, projectPath: PROJECT_A }),
+    );
+    await waitFor(() => expect(result.current.visible).toBe(true));
+    vi.mocked(submitDocumentCommand).mockRejectedValueOnce(
+      new ApiError("The crop was changed.", "crop_changed", 409),
+    );
+    await act(() => result.current.stepReframe({ type: "auto_frame_face" }));
+    expect(result.current.error).toBeNull();
+    expect(result.current.reframeState.focalX).toBe(0.5);
+    expect(announceStatus).toHaveBeenCalledExactlyOnceWith(
+      "Found a face in 22 of 24 frames. The crop changed meanwhile, so the newer one stays.",
+      { toast: false },
+    );
+  });
+
   it("saves the auto frame it computed and drops its label once the crop moves on", async () => {
     vi.mocked(autoReframeCamera).mockResolvedValueOnce(
       autoReframeResult({ aspect: "16:9", cx: 0.36, cy: 0.42, zoom: 1.5 }),
@@ -531,7 +552,11 @@ describe("usePhoneVideoControls", () => {
       }),
     );
     const box = { aspect: "16:9", cx: 0.36, cy: 0.42, zoom: 1.5 };
-    expect(sentFraming()?.[2]).toEqual({ camera_id: "cam-a", framing: box });
+    expect(sentFraming()?.[2]).toEqual({
+      camera_id: "cam-a",
+      framing: box,
+      instead_of: { aspect: "16:9", cx: 0.5, cy: 0.5, zoom: 1 },
+    });
     expect(result.current.reframeState).toEqual({
       aspectRatio: "16:9",
       focalX: 0.36,
@@ -565,6 +590,7 @@ describe("usePhoneVideoControls", () => {
     expect(sentFraming()?.[2]).toEqual({
       camera_id: "cam-a",
       framing: { aspect: "16:9", cx: 1, cy: 0, zoom: 4 },
+      instead_of: { aspect: "16:9", cx: 0.41, cy: 0.42, zoom: 1.5 },
     });
     expect(result.current.reframeState.autoFramed).toBe(true);
     await act(() => result.current.refresh());

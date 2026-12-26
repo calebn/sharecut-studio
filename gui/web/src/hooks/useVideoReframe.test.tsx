@@ -212,7 +212,7 @@ describe("useVideoReframe", () => {
     expect(submitDocumentCommand).toHaveBeenLastCalledWith(
       PATH,
       "SetShotFraming",
-      { shot_id: "shot-2", framing: box },
+      { shot_id: "shot-2", camera_id: "cam-b", framing: box },
     );
     expect(announceStatus).toHaveBeenLastCalledWith(
       "Crop at 50% across, 50% down, zoom 1.5x. Saved for this shot, which is now pinned.",
@@ -227,7 +227,7 @@ describe("useVideoReframe", () => {
     expect(submitDocumentCommand).toHaveBeenLastCalledWith(
       PATH,
       "SetShotFraming",
-      { shot_id: "shot-2", clear: "9:16" },
+      { shot_id: "shot-2", camera_id: "cam-b", clear: "9:16" },
     );
     expect(result.current.shotFraming).toBeNull();
     act(() => useDawStore.setState({ playheadSec: 0 }));
@@ -241,6 +241,7 @@ describe("useVideoReframe", () => {
       autoReframeResult({ cx: 0.44, cy: 0.38, zoom: 1.5 }),
     );
     const framing = { aspect: "9:16", cx: 0.44, cy: 0.38, zoom: 1.5 };
+    const instead_of = { aspect: "9:16", cx: 0.5, cy: 0.5, zoom: 1 };
     const result = await openPanel();
 
     await act(() => result.current.runAutoReframe());
@@ -250,7 +251,7 @@ describe("useVideoReframe", () => {
     expect(submitDocumentCommand).toHaveBeenCalledExactlyOnceWith(
       PATH,
       "SetShotFraming",
-      { shot_id: "shot-1", framing },
+      { shot_id: "shot-1", camera_id: "cam-a", framing, instead_of },
     );
     expect(announceStatus).toHaveBeenCalledExactlyOnceWith(
       "Found a face in 22 of 24 frames. Crop at 44% across, 38% down, zoom 1.5x. Saved for this shot, which is now pinned.",
@@ -265,7 +266,7 @@ describe("useVideoReframe", () => {
     expect(submitDocumentCommand).toHaveBeenLastCalledWith(
       PATH,
       "SetCameraFraming",
-      { camera_id: "cam-a", framing },
+      { camera_id: "cam-a", framing, instead_of },
     );
     expect(result.current.autoResult).not.toBeNull();
 
@@ -369,6 +370,77 @@ describe("useVideoReframe", () => {
     expect(submitDocumentCommand).not.toHaveBeenCalled();
   });
 
+  const NEWER_STAYS =
+    "Found a face in 22 of 24 frames. The crop changed meanwhile, so the newer one stays.";
+  const elsewhere = { aspect: "9:16", cx: 0.2, cy: 0.6, zoom: 2 } as const;
+
+  it.each(["shot", "camera"] as const)(
+    "leaves the %s's crop alone when another window set it while an auto-frame ran",
+    async (target) => {
+      const found = deferred<ReturnType<typeof autoReframeResult>>();
+      vi.mocked(autoReframeCamera).mockReturnValue(found.promise);
+      const result = await openPanel();
+      act(() => result.current.setCropTarget(target));
+      act(() => void result.current.runAutoReframe());
+      act(() => {
+        if (target === "camera") saveFraming("cam-a", elsewhere);
+        else {
+          moveProgram({
+            shots: shownProgram().shots.map((shot) => ({
+              ...shot,
+              framing: [elsewhere],
+            })),
+          });
+        }
+      });
+      await act(async () => found.resolve(autoReframeResult()));
+      expect(submitDocumentCommand).not.toHaveBeenCalled();
+      expect(result.current.framing).toEqual({ cx: 0.2, cy: 0.6, zoom: 2 });
+      expect(announceStatus).toHaveBeenCalledExactlyOnceWith(NEWER_STAYS, {
+        toast: false,
+        tone: undefined,
+      });
+    },
+  );
+
+  it("says that the newer crop stays when only the host knew of it", async () => {
+    vi.mocked(autoReframeCamera).mockResolvedValue(autoReframeResult());
+    const result = await openPanel();
+    vi.mocked(submitDocumentCommand).mockRejectedValueOnce(
+      new ApiError("The crop was changed.", "crop_changed", 409),
+    );
+    await act(() => result.current.runAutoReframe());
+    expect(result.current.framing).toEqual({ cx: 0.5, cy: 0.5, zoom: 1 });
+    expect(result.current.error).toBeNull();
+    expect(announceStatus).toHaveBeenCalledExactlyOnceWith(NEWER_STAYS, {
+      toast: false,
+    });
+  });
+
+  it("asks for the shot again when it shows another camera by the time a face is found", async () => {
+    const found = deferred<ReturnType<typeof autoReframeResult>>();
+    vi.mocked(autoReframeCamera).mockReturnValue(found.promise);
+    vi.mocked(submitDocumentCommand).mockRejectedValue(
+      new ApiError("Another camera.", "shot_not_found", 409),
+    );
+    const result = await openPanel();
+    act(() => void result.current.runAutoReframe());
+    act(() => {
+      moveProgram({
+        shots: shownProgram().shots.map((shot) => ({ ...shot, cam: "cam-b" })),
+      });
+    });
+    await act(async () => found.resolve(autoReframeResult()));
+    expect(submitDocumentCommand).toHaveBeenCalledExactlyOnceWith(
+      PATH,
+      "SetShotFraming",
+      expect.objectContaining({ shot_id: "shot-1", camera_id: "cam-a" }),
+    );
+    expect(result.current.error).toBe(
+      "Couldn't save the crop, so it is back as it was. That shot changed after an edit. Pick it again.",
+    );
+  });
+
   it("saves a run of presses once they rest, with the last crop", async () => {
     const result = await openPanel();
     vi.useFakeTimers();
@@ -388,6 +460,7 @@ describe("useVideoReframe", () => {
       "SetShotFraming",
       {
         shot_id: "shot-1",
+        camera_id: "cam-a",
         framing: { aspect: "9:16", cx: 0.5, cy: 0.5, zoom: 2.25 },
       },
     );
@@ -410,6 +483,7 @@ describe("useVideoReframe", () => {
       "SetShotFraming",
       {
         shot_id,
+        camera_id: "cam-a",
         framing: { aspect: "9:16", cx: 0.6, cy: 0.5, zoom: 1 },
       },
     );
@@ -1219,6 +1293,7 @@ describe("useVideoReframe", () => {
         "SetShotFraming",
         {
           shot_id: "shot-1",
+          camera_id: "cam-a",
           framing: { aspect: "9:16", cx: 0.6, cy: 0.5, zoom: 1 },
         },
       );

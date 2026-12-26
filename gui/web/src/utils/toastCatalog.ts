@@ -187,6 +187,7 @@ export const TOAST_COPY = {
   "framing.cameraCleared": "Cleared camera framing",
   "framing.crop": (cx: number, cy: number, zoom: number) =>
     `Crop at ${cropPlace(cx, cy, zoom)}`,
+  "framing.newerStays": "The crop changed meanwhile, so the newer one stays.",
   "framing.queued": "Framing change queued. Reconnect to send it.",
   "framing.saveFailed": (reason: string) =>
     `Couldn't save the crop, so it is back as it was. ${reason}`,
@@ -272,6 +273,8 @@ export const TOAST_COPY = {
   "overlay.removed": "Removed overlay",
   "overlay.saveFailed": (detail: string) =>
     `Could not save the overlay change: ${detail}`,
+  "overlay.timeCut":
+    "That part of the show was cut while the file was copied. Choose another time and try again.",
   "overlay.trimmed": "Trimmed overlay",
   "palette.shortcutConflict": (key: string, label: string) =>
     `${key} is already ${label}`,

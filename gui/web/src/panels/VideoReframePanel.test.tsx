@@ -330,6 +330,7 @@ describe("VideoReframePanel", () => {
         "SetShotFraming",
         {
           shot_id: "shot-prog-2",
+          camera_id: "cam-b",
           framing: { aspect: "9:16", cx: 0.5, cy: 0.5, zoom: 1.25 },
         },
       ),
@@ -787,6 +788,7 @@ describe("VideoReframePanel", () => {
         "SetShotFraming",
         {
           shot_id: "shot-1",
+          camera_id: "cam-a",
           framing: { aspect: "9:16", cx: 0.6, cy: 0.5, zoom: 1 },
         },
       );

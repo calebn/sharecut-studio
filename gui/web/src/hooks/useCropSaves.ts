@@ -6,7 +6,7 @@ import {
   type FramingBox,
 } from "../types/documentCommands.generated";
 import type { ProgramView } from "../types/project.generated";
-import { ApiError, errorMessage } from "../utils/apiError";
+import { ApiError, errorMessage, isCropChanged } from "../utils/apiError";
 import { PROGRAM_REFUSAL_COPY, toastCopy } from "../utils/toastCatalog";
 import {
   dropSentEdits,
@@ -97,6 +97,12 @@ export const refusalOf = (failure: unknown) =>
     ? PROGRAM_REFUSAL_COPY[failure.code]
     : undefined) ?? errorMessage(failure);
 
+/** The crop that an auto-frame was worked out over: the host keeps one that is newer. */
+const insteadOf = (over: ShownCrop | null, aspect: FramingBox["aspect"]) =>
+  over && {
+    instead_of: { aspect, cx: over.cx, cy: over.cy, zoom: over.zoom },
+  };
+
 /** Has Undo wait for a save that is not sent yet. The answer lets it go on. */
 function openSave(path: string): () => void {
   let landed = () => {};
@@ -114,6 +120,7 @@ function cameraSave(
   camera_id: string,
   aspect: FramingBox["aspect"],
   framing: FramingDraft | null,
+  over: ShownCrop | null,
 ): CropSave {
   const now = programNow();
   const others = savedCameraCrops(now, camera_id).filter(
@@ -139,7 +146,11 @@ function cameraSave(
         path,
         DocumentCommand.SetCameraFraming,
         framing
-          ? { camera_id, framing: { aspect, cx, cy, zoom } }
+          ? {
+              camera_id,
+              framing: { aspect, cx, cy, zoom },
+              ...insteadOf(over, aspect),
+            }
           : { camera_id, clear: aspect },
       ),
   };
@@ -152,6 +163,7 @@ function shotSave(
   shot_id: string,
   aspect: FramingBox["aspect"],
   framing: FramingDraft | null,
+  over: ShownCrop | null,
 ): CropSave {
   const { cx, cy, zoom } = framing ?? at.cameraCrop;
   return {
@@ -164,8 +176,10 @@ function shotSave(
     send: (path) =>
       sendVideoEdit(path, DocumentCommand.SetShotFraming, {
         shot_id,
+        // The shot can show another camera by the time this lands.
+        ...(at.cameraId === null ? {} : { camera_id: at.cameraId }),
         ...(framing
-          ? { framing: { aspect, cx, cy, zoom } }
+          ? { framing: { aspect, cx, cy, zoom }, ...insteadOf(over, aspect) }
           : { clear: aspect }),
       }),
   };
@@ -335,7 +349,8 @@ export function useCropSaves({
 
   /**
    * Saves a crop to the shot, or to the camera with `shotId` null; `framing` null clears
-   * theirs. One that is refused goes back, and `found` is said with one that is saved.
+   * theirs. One that is refused goes back. An auto-frame's comes with what it `found`, to say
+   * with it, and does not replace a crop that is newer than `at`.
    */
   const saveCrop = async (
     path: string,
@@ -350,9 +365,10 @@ export function useCropSaves({
     if (framing && (shotId !== null || !at.own)) {
       change((prev) => holdEdits(prev, at.key, framing));
     }
+    const over = found === undefined ? null : at.crop;
     const save = shotId
-      ? shotSave(editsRef.current, at, shotId, aspect, framing)
-      : cameraSave(editsRef.current, at, at.cameraId, aspect, framing);
+      ? shotSave(editsRef.current, at, shotId, aspect, framing, over)
+      : cameraSave(editsRef.current, at, at.cameraId, aspect, framing, over);
     clearErrors();
     try {
       await sendCrop(
@@ -375,7 +391,13 @@ export function useCropSaves({
           change((prev) => takeBackEdits(prev, key, sent));
         }
       }
-      reportSaveError(path, refusal);
+      if (found !== undefined && isCropChanged(failure)) {
+        useDawStore
+          .getState()
+          .announceStatus(`${found} ${toastCopy("framing.newerStays")}`, {
+            toast: false,
+          });
+      } else reportSaveError(path, refusal);
     }
   };
 
