@@ -269,7 +269,9 @@ for (const size of SIZES) {
         try {
           await hostEdit(page, guest.projectPath, "cut", 0);
           await expect(section).toHaveAttribute("aria-busy", "true");
-          await expect(bar.locator("button:enabled")).toHaveCount(0);
+          await expect(
+            bar.locator('button:enabled:not([aria-disabled="true"])'),
+          ).toHaveCount(0);
         } finally {
           detail.resolve();
         }
