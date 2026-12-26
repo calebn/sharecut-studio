@@ -190,14 +190,20 @@ export function asksBeforeLeave(summary: VideoSendSummary): boolean {
   );
 }
 
+export function videoUnplacedLine({
+  unplacedCount,
+}: VideoSendSummary): string | undefined {
+  return unplacedCount > 0
+    ? "Video not in the project yet · still on this device"
+    : undefined;
+}
+
 export function videoDockLine(
-  { phase, reason, percent, pageOnly, unplacedCount }: VideoSendSummary,
+  summary: VideoSendSummary,
   host: string,
 ): string | undefined {
-  const unplaced =
-    unplacedCount > 0
-      ? "Video not in the project yet · still on this device"
-      : undefined;
+  const { phase, reason, percent, pageOnly } = summary;
+  const unplaced = videoUnplacedLine(summary);
   if (reason === "discarded") return unplaced;
   if (reason === "gone") return undefined;
   switch (phase) {

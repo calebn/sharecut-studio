@@ -410,6 +410,48 @@ describe("GuestRoomApp never says the page can close over unsent video", () => {
     expect(announced()).toContain(line);
   });
 
+  const spokenLines = () => [
+    ...document.querySelectorAll('[aria-live="polite"].sr-only p'),
+  ];
+  const videoLines = () =>
+    spokenLines().filter((node) => /video/i.test(node.textContent ?? ""));
+  const UNPLACED = "Video not in the project yet · still on this device";
+  const marked = (over: Partial<VideoSendSummary>) =>
+    summary({ ...unsent, unplacedCount: 1, ...over });
+
+  it.each(["sending", "waiting"] as const)(
+    "announces a piece not in the project once, never the percent, while %s",
+    (phase) => {
+      mount({}, SUMMARIES.sending);
+      report(marked({ phase }));
+      const [first] = videoLines();
+      expect(videoLines().map((node) => node.textContent)).toEqual([UNPLACED]);
+      report(marked({ phase, percent: 41 }));
+      expect(dockLine()).toBe("Saving video · 41% · keep this page open");
+      expect(videoLines()).toEqual([first]);
+      expect(announced()).not.toContain("%");
+    },
+  );
+
+  it("keeps the not-in-project announcement through the other video lines", () => {
+    mount({}, marked({ phase: "sending" }));
+    const [first] = videoLines();
+    report(marked({ phase: "held", reason: "other" }));
+    expect(videoLines()).toContain(first);
+    expect(first?.textContent).toBe(UNPLACED);
+    expect(announced()).toContain("Video not sent yet · keep this page open");
+    report(marked({ phase: "stopped", reason: "discarded" }));
+    expect(videoLines()).toEqual([first]);
+    report(marked({ phase: "sent", unsentCount: 0 }));
+    expect(videoLines()).toEqual([first]);
+    expect(first?.textContent).toBe(UNPLACED);
+  });
+
+  it("does not announce a piece not in the project over the audio line", () => {
+    mount({ audio: "saving" }, marked({ phase: "sending" }));
+    expect(announced()).not.toMatch(/video/i);
+  });
+
   it.each([
     ["saving", "Saving · 0 of 1 · keep this page open"],
     ["partly-saved", /Part of take 1 is missing/],

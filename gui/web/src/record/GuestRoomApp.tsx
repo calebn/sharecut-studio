@@ -99,6 +99,7 @@ import {
   videoCover,
   videoDockLine,
   videoRoomPhase,
+  videoUnplacedLine,
 } from "./videoSendStatus";
 
 const SPEAKING_FRACTION = 0.2;
@@ -466,11 +467,11 @@ function GuestRoomSession({
   const videoLine =
     roomPhase === phase ? undefined : videoDockLine(video.summary, host);
   const spokenVideoLine =
-    video.summary.phase === "held" ||
-    video.summary.phase === "stopped" ||
-    video.summary.unplacedCount > 0
+    video.summary.phase === "held" || video.summary.phase === "stopped"
       ? videoLine
       : undefined;
+  const spokenUnplacedLine =
+    roomPhase === phase ? undefined : videoUnplacedLine(video.summary);
   const lostTake = producer ? null : lostTakeDockLine(phase, host);
   const alerts = guestRoomAlerts(
     {
@@ -840,7 +841,10 @@ function GuestRoomSession({
         {monitor.hearing && connected ? <p>{HEARING_COPY}</p> : null}
         {keeperActions.notice ? <p>{keeperActions.notice}</p> : null}
         {lostTake ? <p>{lostTake}</p> : null}
-        {spokenVideoLine ? <p>{spokenVideoLine}</p> : null}
+        {spokenVideoLine && spokenVideoLine !== spokenUnplacedLine ? (
+          <p>{spokenVideoLine}</p>
+        ) : null}
+        {spokenUnplacedLine ? <p>{spokenUnplacedLine}</p> : null}
         {announcement.text ? (
           <p key={`roster-${announcement.seq}`}>{announcement.text}</p>
         ) : null}

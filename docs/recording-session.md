@@ -1068,9 +1068,10 @@ segments from the records on device storage.
   or not recorded keeps its own line. A
   [sent piece marked as not added](#a-sent-piece-the-host-could-not-add) changes
   three of these: the dock shows its line while the send is unchecked too, screen
-  readers hear whichever video line the dock shows, the sending one and its
-  percent included, and once nothing else is being sent the pill reads
-  `Recording ended.`. Leave stays
+  readers hear `Video not in the project yet · still on this device` once the
+  audio is saved, also while the dock shows another video line, and it is not
+  repeated as the percent moves, and once nothing else is being sent the pill
+  reads `Recording ended.`. Leave stays
   available when only video is left. After the take, Leave asks first while video
   is sending or waiting, is held for any reason other than a host that is not set
   up to receive video, or exists only on the page. Leaving, or the host ending the room, stops sending.
