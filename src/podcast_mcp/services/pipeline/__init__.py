@@ -89,6 +89,7 @@ if TYPE_CHECKING:
         validate_whisper_model,
         video_models,
     )
+    from podcast_mcp.services.pipeline.part_request import validate_part_request
     from podcast_mcp.services.pipeline.preview import render_preview_result, rerender_preview
     from podcast_mcp.services.pipeline.reconcile_background import reconcile_pending
     from podcast_mcp.services.pipeline.run_intent import PipelineRetryUnavailable, PipelineRunIntent
@@ -101,7 +102,6 @@ if TYPE_CHECKING:
         AudioExportResult,
         PipelineService,
         stale_stream_notices,
-        validate_part_request,
     )
     from podcast_mcp.services.pipeline.service_results import VariantJobResult
     from podcast_mcp.services.pipeline.step_selection import (
@@ -234,7 +234,7 @@ _MODULE_BY_NAME = {
     "format_export_qc_lines": "run_result",
     "format_step_lines": "run_result",
     "stale_stream_notices": "service",
-    "validate_part_request": "service",
+    "validate_part_request": "part_request",
     "check_steps": "step_selection",
     "resolve_skip_steps": "step_selection",
     "render_preview_result": "preview",
