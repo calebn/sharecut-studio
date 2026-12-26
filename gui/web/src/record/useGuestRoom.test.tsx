@@ -2241,7 +2241,13 @@ describe("useGuestRoom", () => {
           removed_send: {
             expires_wall_ms: Number.MAX_SAFE_INTEGER,
             takes: [
-              { take_index: 0, limit_ms: 9_000, total_ms: 9_000, pauses: [] },
+              {
+                take_index: 0,
+                limit_ms: 9_000,
+                total_ms: 9_000,
+                cut_running: true,
+                pauses: [],
+              },
             ],
             discarded_takes: [],
           },

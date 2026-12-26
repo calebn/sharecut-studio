@@ -73,6 +73,43 @@ describe("useRemovedSend", () => {
     expect(pass).toHaveBeenCalledTimes(3);
   });
 
+  it("still asks about video found by an earlier or a later look", async () => {
+    let lateLook: RemovedSendWatch["onFiles"] = () => undefined;
+    pass
+      .mockImplementationOnce(async ({ watch }) => {
+        watch.onFiles({ ...found, hasVideo: false });
+        lateLook = watch.onFiles;
+        throw new TypeError("offline");
+      })
+      .mockImplementationOnce(async ({ watch }) => {
+        watch.onFiles({ ...found, hasVideo: false });
+        throw new TypeError("offline");
+      });
+    const { result } = renderHook(() => useRemovedSend(args));
+    await turn();
+    expect(result.current.phase).toMatchObject({ videoUnsent: false });
+
+    act(() => lateLook({ ...found, hasVideo: true }));
+    expect(result.current.phase).toMatchObject({ videoUnsent: true });
+
+    await turn(4_000);
+    expect(result.current.phase).toMatchObject({ videoUnsent: true });
+  });
+
+  it("stays as before when the video is found after the grant ended", async () => {
+    let lateLook: RemovedSendWatch["onFiles"] = () => undefined;
+    pass.mockImplementation(async ({ watch }) => {
+      lateLook = watch.onFiles;
+      throw new ApiError("gone", "invalid_lease", 403);
+    });
+    const { result } = renderHook(() => useRemovedSend(args));
+    await turn();
+
+    act(() => lateLook({ ...found, hasVideo: true }));
+
+    expect(result.current.phase).toEqual({ kind: "none" });
+  });
+
   it("shows the ended page as before once the grant is over", async () => {
     pass.mockImplementation(async ({ watch }) => {
       watch.onFiles({ ...found, hasVideo: false });

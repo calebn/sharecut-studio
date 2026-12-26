@@ -18,6 +18,7 @@ class RecordRemovedSendTakeResponse(BaseModel):
     take_index: int
     limit_ms: int
     total_ms: int
+    cut_running: bool
     pauses: list[RecordRemovedSendPauseResponse]
 
 

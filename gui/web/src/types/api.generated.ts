@@ -3047,6 +3047,7 @@ export interface RecordRemovedSendTakeResponse {
   take_index: number;
   limit_ms: number;
   total_ms: number;
+  cut_running: boolean;
   pauses: Array<RecordRemovedSendPauseResponse>;
 }
 

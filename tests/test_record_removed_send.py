@@ -407,7 +407,7 @@ def test_two_parallel_parts_that_only_fit_alone_store_one(send: _Send) -> None:
                 data=data,
                 digest=sha256_hex(data),
                 join_offset_ms=0,
-                removed_cut=RemovedCut(3_000, 3_500),
+                removed_cut=RemovedCut(3_000, 3_500, True),
             )
         except RecordUploadError:
             return False
@@ -524,7 +524,15 @@ def test_status_shows_only_the_callers_rows_and_the_limits(send: _Send) -> None:
     assert {row["participant_id"] for row in body["segments"]} == {send.pid}
     assert body["removed_send"] == {
         "expires_wall_ms": now - 100 + REMOVED_SEND_MS,
-        "takes": [{"take_index": 0, "limit_ms": 3_000, "total_ms": 3_500, "pauses": []}],
+        "takes": [
+            {
+                "take_index": 0,
+                "limit_ms": 3_000,
+                "total_ms": 3_500,
+                "cut_running": True,
+                "pauses": [],
+            }
+        ],
         "discarded_takes": [],
     }
     present = send.status(send.headers(send.other_pid, send.other_lease)).json()
@@ -971,6 +979,7 @@ def test_the_status_reply_lets_a_page_that_missed_a_pause_send_both_sides(send: 
         "take_index": 0,
         "limit_ms": 5_000,
         "total_ms": 5_500,
+        "cut_running": True,
         "pauses": [{"at_ms": 3_000, "length_ms": 10_000}],
     }
     (pause,) = take["pauses"]

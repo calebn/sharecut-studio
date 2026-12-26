@@ -747,6 +747,9 @@ const FRAGMENT_SEC = 2;
 const CLOCK_MARGIN_SEC = 0.5;
 const JITTER_SEC = 0.55;
 
+// Under the host's 500 ms slack after a Stop.
+const LATE_STOP_MS = 400;
+
 const CUT_LINE =
   "Saved to project, except the end of your video, which is still on this device. You can close this page.";
 
@@ -906,6 +909,101 @@ for (const [name, how] of [
     }, switchE2eProject);
   });
 }
+
+test("a guest removed after Stop sends every byte of their video", async ({
+  browser,
+}) => {
+  test.setTimeout(420_000);
+  await withShareableProject(async (projectPath) => {
+    await withBrowserPages(browser, [LAPTOP, LAPTOP], async (pages) => {
+      const [host, guest] = pages as [Page, Page];
+      await markSharecutE2e(host);
+      await openProject(host, projectPath, { query: "&e2e=1" });
+      const room = await createRecordRoom(host, projectPath, undefined, {
+        withVideo: true,
+      });
+      const roomDlg = await openHostRecordRoom(host);
+      await markSharecutE2e(guest);
+      await installGuestProbe(guest, "puts");
+      let hearsLateByMs = 0;
+      await guest.routeWebSocket(/\/api\/rec\/[^/]+\/ws/, (socket) => {
+        socket.connectToServer().onMessage((message) => {
+          if (hearsLateByMs === 0) socket.send(message);
+          else setTimeout(() => socket.send(message), hearsLateByMs);
+        });
+      });
+      await joinAsGuest(guest, room.guest.token, "Ava");
+      const guestId = await recordParticipantId(host, projectPath, "Ava");
+      const files = () => deviceVideoFiles(guest, room.session_id, guestId);
+
+      await guest.getByRole("button", { name: "Enable camera" }).click();
+      await startHostTake(host, roomDlg, projectPath);
+      await expect
+        .poll(
+          async () =>
+            (await videoSizes(guest, room.session_id, guestId))[
+              "video-1.mp4"
+            ] ?? 0,
+          { timeout: 60_000 },
+        )
+        .toBeGreaterThan(0);
+      hearsLateByMs = LATE_STOP_MS;
+      await stopHostTake(host, roomDlg, projectPath);
+      await waitForSegmentsAcked(host, projectPath, [guestId], {
+        timeout: 90_000,
+      });
+      // A sidecar being rewritten can't be read, so read again.
+      await expect
+        .poll(
+          async () => {
+            const now = await files().catch(() => null);
+            return (
+              now !== null &&
+              Object.keys(now).every(
+                (name) =>
+                  !name.endsWith(".mp4") ||
+                  /"state":"sealed"/.test(
+                    now[name.replace(".mp4", ".json")]?.text ?? "",
+                  ),
+              )
+            );
+          },
+          { timeout: 90_000 },
+        )
+        .toBe(true);
+      const before = await files();
+
+      await removeGuest(host, projectPath, guestId);
+      await expect(
+        guest.getByRole("heading", {
+          name: /This session has ended|Your recording didn't finish saving/,
+        }),
+      ).toBeVisible({ timeout: 90_000 });
+      await guest.evaluate(() => sessionStorage.setItem("e2e-hold-puts", "0"));
+
+      await expect(guest.getByText(SAVED_LINE)).toBeVisible({
+        timeout: 120_000,
+      });
+      const sent = await hostRows(host, guest, room.guest.token);
+      expect(
+        Object.fromEntries(
+          sent.map((row) => [
+            `video-${row.segment_index}.mp4`,
+            row.byte_length,
+          ]),
+        ),
+      ).toEqual(
+        Object.fromEntries(
+          Object.entries(before)
+            .filter(([name]) => name.endsWith(".mp4"))
+            .map(([name, file]) => [name, file.size]),
+        ),
+      );
+      expect(await files()).toEqual(before);
+      expect(await removals(guest)).toEqual([]);
+    });
+  }, switchE2eProject);
+});
 
 async function landedDigests(dir: string): Promise<string[]> {
   const found: string[] = [];

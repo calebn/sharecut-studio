@@ -16019,6 +16019,10 @@
       "RecordRemovedSendTakeResponse": {
         "description": "How much of one take a removed guest may still send.",
         "properties": {
+          "cut_running": {
+            "title": "Cut Running",
+            "type": "boolean"
+          },
           "limit_ms": {
             "title": "Limit Ms",
             "type": "integer"
@@ -16043,6 +16047,7 @@
           "take_index",
           "limit_ms",
           "total_ms",
+          "cut_running",
           "pauses"
         ],
         "title": "RecordRemovedSendTakeResponse",

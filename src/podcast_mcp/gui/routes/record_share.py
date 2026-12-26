@@ -567,6 +567,7 @@ def get_record_upload_status(
                         "take_index": index,
                         "limit_ms": cut.end_ms,
                         "total_ms": cut.total_ms,
+                        "cut_running": cut.cut_running,
                         "pauses": [pause._asdict() for pause in send.pauses[index]],
                     }
                     for index, cut in sorted(send.limits.items())

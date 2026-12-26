@@ -14,6 +14,7 @@ import {
   readVideoSegmentRecord,
   type SegmentFacts,
   type SegmentIdentity,
+  type VideoSegmentRecord,
 } from "../keeper/videoSegmentRecord";
 import {
   fileIn,
@@ -32,8 +33,32 @@ import {
 } from "./videoSegmentUpload";
 
 type Grant = NonNullable<RecordUploadStatus["removed_send"]>;
+type GrantedTake = Grant["takes"][number];
 
 const CLOCK_LAG_MARGIN_SEC = 0.5;
+
+/**
+ * Follows one take's segments in order and answers the pause each one's
+ * recording clock ran through unheard. A segment that starts where the last one
+ * ended is still on that clock.
+ */
+function followRecordingClock(pauses: GrantedTake["pauses"]) {
+  const marginMs = CLOCK_LAG_MARGIN_SEC * 1000;
+  let lastEndMs = -Infinity;
+  let lastMissedAtMs: number | null = null;
+  return (startSec: number, durationSec: number): number | null => {
+    const startMs = startSec * 1000;
+    const endMs = startMs + durationSec * 1000;
+    const inherited =
+      Math.abs(startMs - lastEndMs) <= marginMs ? lastMissedAtMs : null;
+    const inside = pauses.find(
+      (pause) => pause.at_ms > startMs + 1 && pause.at_ms < endMs - marginMs,
+    );
+    lastEndMs = endMs;
+    lastMissedAtMs = inherited ?? inside?.at_ms ?? null;
+    return lastMissedAtMs;
+  };
+}
 
 export type RemovedVideoPlan = {
   send: UploadSource[];
@@ -71,53 +96,57 @@ type Verdict =
       leftBehind: "nothing" | "unsent" | "cut";
     };
 
+async function ownRecord(
+  dir: FileSystemDirectoryHandle,
+  take: number,
+  segment: number,
+): Promise<VideoSegmentRecord | null> {
+  const stored = await readVideoSegmentRecord(dir, segment);
+  return stored.kind === "record" && stored.record.take === take
+    ? stored.record
+    : null;
+}
+
+/** An open record's facts come from its file, once nothing is writing it. */
+async function segmentFacts(
+  record: VideoSegmentRecord,
+  file: File | null,
+  locked: boolean,
+  signal: AbortSignal,
+): Promise<SegmentFacts | null> {
+  if (record.state !== "open") {
+    const { bytes, durationSec, sha256 } = record;
+    return { bytes, durationSec, sha256 };
+  }
+  return locked && file ? wholeFragments(file, signal) : null;
+}
+
 async function judge(args: {
-  dir: FileSystemDirectoryHandle;
-  take: number;
-  segment: number;
+  record: VideoSegmentRecord | null;
+  facts: SegmentFacts | null;
   file: File;
-  grant: Pick<Grant, "takes">;
-  locked: boolean;
+  granted: GrantedTake | undefined;
+  missedAtMs: number | null;
   signal: AbortSignal;
 }): Promise<Verdict> {
-  const { dir, take, segment, file, grant, locked, signal } = args;
-  const stored = await readVideoSegmentRecord(dir, segment);
-  const record =
-    stored.kind === "record" && stored.record.take === take
-      ? stored.record
-      : null;
+  const { record, facts, file, granted, missedAtMs, signal } = args;
   if (record?.state === "sent") return { kind: "held" };
   if (record?.state === "stopped" && isDiscardedCode(record.code)) {
     return { kind: "nothing" };
   }
-  const granted = grant.takes.find((entry) => entry.take_index === take);
   if (!granted || !record || record.state === "stopped") {
     return { kind: "unsent" };
   }
-  if (record.state === "open" && !locked) return { kind: "unsent" };
-  const facts =
-    record.state === "open"
-      ? await wholeFragments(file, signal)
-      : {
-          bytes: record.bytes,
-          durationSec: record.durationSec,
-          sha256: record.sha256,
-        };
   if (!facts || file.size < facts.bytes) return { kind: "unsent" };
 
-  const { v, rung, startSec } = record;
-  const startMs = startSec * 1000;
-  const endMs = startMs + facts.durationSec * 1000;
-  const missedPause = granted.pauses.find(
-    (pause) =>
-      pause.at_ms > startMs + 1 &&
-      pause.at_ms < endMs - CLOCK_LAG_MARGIN_SEC * 1000,
-  );
-  const cutSec =
-    Math.min(granted.limit_ms, missedPause?.at_ms ?? Infinity) / 1000;
+  const { v, take, segment, rung, startSec } = record;
+  const missedPause = missedAtMs !== null;
+  const cutSec = Math.min(granted.limit_ms, missedAtMs ?? Infinity) / 1000;
   const maxSec = cutSec - CLOCK_LAG_MARGIN_SEC - startSec;
+  const recorderHadStopped = !granted.cut_running && !missedPause;
+  const wholeSec = recorderHadStopped ? cutSec - startSec : maxSec;
   const identity = { v, take, segment, rung, startSec };
-  if (facts.durationSec <= maxSec) {
+  if (facts.durationSec <= wholeSec) {
     return {
       kind: "send",
       segment: { ...identity, ...facts },
@@ -163,18 +192,26 @@ export function createRemovedVideo(deps: {
         take: number,
         segment: number,
         locked: boolean,
+        granted: GrantedTake | undefined,
+        recordingClock: ReturnType<typeof followRecordingClock>,
       ) => {
         const file = await fileIn(dir, videoSegmentFileName(segment));
-        if (!file?.size) return;
-        lastTakeIndex = Math.max(lastTakeIndex, take);
+        if (file?.size) lastTakeIndex = Math.max(lastTakeIndex, take);
         if (grant.discarded_takes.includes(take)) return;
+        const record = await ownRecord(dir, take, segment);
+        const facts =
+          record && (await segmentFacts(record, file, locked, signal));
+        const missedAtMs =
+          record && facts
+            ? recordingClock(record.startSec, facts.durationSec)
+            : null;
+        if (!file?.size) return;
         const verdict = await judge({
-          dir,
-          take,
-          segment,
+          record,
+          facts,
           file,
-          grant,
-          locked,
+          granted,
+          missedAtMs,
           signal,
         });
         const key = videoSendKey(take, segment);
@@ -205,10 +242,12 @@ export function createRemovedVideo(deps: {
           opfsDirHandle(session, [String(take), participantId], false),
         );
         if (!dir) return;
+        const granted = grant.takes.find((entry) => entry.take_index === take);
+        const recordingClock = followRecordingClock(granted?.pauses ?? []);
         for (const segment of await names(dir, SEGMENT_FILE)) {
           signal.throwIfAborted();
           const read = (locked: boolean) =>
-            planSegment(dir, take, segment, locked);
+            planSegment(dir, take, segment, locked, granted, recordingClock);
           await (locks
             ? locks.request(
                 videoSegmentLockName(sessionId, take, participantId, segment),

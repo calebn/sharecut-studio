@@ -152,7 +152,10 @@ export type RemovedSendResult =
   | { kind: "pending" };
 
 export type RemovedSendWatch = {
-  /** The host granted the send, and this device has recordings. */
+  /**
+   * The host granted the send, and this device has recordings. Called for the
+   * audio at once, and again when the video has been read.
+   */
   onFiles: (found: {
     sessionId: string;
     lastTakeIndex: number;
@@ -192,14 +195,13 @@ export async function sendRemovedRecording(args: {
       file.state !== "pruned" &&
       file.state !== "reclaimed",
   );
-  const videoPlan = await video.plan(sessionId, grant, signal);
-  if (!onDevice && videoPlan.lastTakeIndex < 0) return { kind: "none" };
-  watch.onFiles({
-    sessionId,
-    lastTakeIndex: Math.max(scan.maxTakeIndex, videoPlan.lastTakeIndex),
-    hasVideo: videoPlan.lastTakeIndex >= 0,
-  });
-
+  if (onDevice) {
+    watch.onFiles({
+      sessionId,
+      lastTakeIndex: scan.maxTakeIndex,
+      hasVideo: false,
+    });
+  }
   const plan = planRemovedSend(
     scan.segments,
     grant,
@@ -207,10 +209,23 @@ export async function sendRemovedRecording(args: {
     participantId,
   );
   let refused = plan.refused;
-  const totalBytes =
-    plan.send.reduce((sum, item) => sum + item.bytes, 0) +
-    videoPlan.send.reduce((sum, source) => sum + source.segment.bytes, 0);
+  let totalBytes = plan.send.reduce((sum, item) => sum + item.bytes, 0);
   let doneBytes = 0;
+  const videoPlanned = video.plan(sessionId, grant, signal).then((found) => {
+    for (const source of found.send) totalBytes += source.segment.bytes;
+    if (found.lastTakeIndex >= 0) {
+      watch.onFiles({
+        sessionId,
+        lastTakeIndex: Math.max(scan.maxTakeIndex, found.lastTakeIndex),
+        hasVideo: true,
+      });
+    }
+    return found;
+  });
+  videoPlanned.catch(() => undefined);
+  if (!onDevice && (await videoPlanned).lastTakeIndex < 0) {
+    return { kind: "none" };
+  }
   const sent: RemovedSegment[] = [];
   for (const item of plan.send) {
     signal.throwIfAborted();
@@ -255,6 +270,7 @@ export async function sendRemovedRecording(args: {
     doneBytes += bytes;
   }
 
+  const videoPlan = await videoPlanned;
   const videoHeld = new Set(videoPlan.held);
   let videoSent = videoHeld.size;
   let videoUnsent = videoPlan.unsent;

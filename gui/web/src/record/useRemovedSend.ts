@@ -86,6 +86,7 @@ export function useRemovedSend({
     let timer: number | undefined;
     let running = false;
     let hasVideo = false;
+    let grantEnded = false;
     const transport = guestRecordUploadTransport(
       token,
       seat.participantId,
@@ -116,13 +117,17 @@ export function useRemovedSend({
           signal: abort.signal,
           watch: {
             onFiles: ({ hasVideo: withVideo, ...next }) => {
-              hasVideo = withVideo;
+              if (abort.signal.aborted || grantEnded) return;
+              hasVideo ||= withVideo;
               setFound(next);
-              setPhase((current) =>
-                current.kind === "none"
-                  ? { kind: "sending", percent: 0 }
-                  : current,
-              );
+              setPhase((current) => {
+                if (current.kind === "none") {
+                  return { kind: "sending", percent: 0 };
+                }
+                return current.kind === "unsent" && withVideo
+                  ? { ...current, videoUnsent: true }
+                  : current;
+              });
             },
             onProgress: (sent, total) => {
               firstSentBytes ??= sent;
@@ -145,6 +150,7 @@ export function useRemovedSend({
       } catch (error) {
         if (abort.signal.aborted) return;
         if (isPermanentRejection(error)) {
+          grantEnded = true;
           setPhase({ kind: "none" });
           return;
         }
