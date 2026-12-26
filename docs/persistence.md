@@ -138,7 +138,7 @@ in `tests/test_project_commit_lock.py` under `project-commit-lock-windows`.
 
 Decided non-speech sounds extend the same store: `editorial.sound_actions` holds one
 `SoundActionRecord` (track, source, source-second span, `lower` or `leave`) per sound
-Apply suggested actions lowered or left, so the `apply_sound_actions` step skips it on a
+Apply suggested actions lowered or left, or a person kept, so the `apply_sound_actions` step skips it on a
 re-run, including after the editor removed the lower by hand. Editable snapshots include it.
 
 Local retained-bleed timing choices extend the existing project JSON store:

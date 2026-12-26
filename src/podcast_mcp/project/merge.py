@@ -23,6 +23,8 @@ from podcast_mcp.util.project_state import project_state_lock
 # (first match wins) as strings, unique within each list. Other lists (e.g.
 # transcript words) merge as one value, so changes on both sides conflict.
 _IDENTITY_KEYS: tuple[tuple[str, ...], ...] = (("id",), ("track_id", "parameter"), ("track_id",))
+# Lists of rows nobody edits, only added or taken away, and that have no key of their own.
+_ROW_LISTS = frozenset({"editorial.sound_actions"})
 _HISTORY = "history"
 # Conflict path: one side undid/redid past the checkpoint state while the other recorded.
 HISTORY_LINEAGE_CONFLICT = "history.lineage"
@@ -136,6 +138,8 @@ def _merge(base: Any, ours: Any, theirs: Any, path: str, conflicts: list[str]) -
     if isinstance(base, dict) and isinstance(ours, dict) and isinstance(theirs, dict):
         return _merge_dicts(base, ours, theirs, path, conflicts)
     if isinstance(base, list) and isinstance(ours, list) and isinstance(theirs, list):
+        if path in _ROW_LISTS:
+            return _merge_rows(base, ours, theirs)
         key = _identity_key(base, ours, theirs)
         if key is not None:
             return _merge_keyed_lists(base, ours, theirs, key, path, conflicts)
@@ -145,6 +149,12 @@ def _merge(base: Any, ours: Any, theirs: Any, path: str, conflicts: list[str]) -
         return ours
     conflicts.append(path or "(project)")
     return ours
+
+
+def _merge_rows(base: list[Any], ours: list[Any], theirs: list[Any]) -> list[Any]:
+    """The rows either side added, and those of ``base`` that both kept."""
+    kept = [row for row in theirs if row in ours or row not in base]
+    return kept + [row for row in ours if row not in theirs and row not in base]
 
 
 def _merge_dicts(

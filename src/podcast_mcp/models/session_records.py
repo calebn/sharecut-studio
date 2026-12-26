@@ -10,7 +10,7 @@ RECORD_SESSION_NAME_MAX_CHARS = 80
 
 
 class SoundActionRecord(SourceSpan):
-    """A non-speech sound Apply suggested actions already decided, kept so a re-run skips it.
+    """A non-speech sound that was lowered, or kept as it is, so a re-run skips it.
 
     The span is source-media seconds on ``track_id`` (and ``source_id`` when the track has
     several recordings). The record outlives the lower it describes: an editor who removes

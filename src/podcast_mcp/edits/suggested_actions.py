@@ -15,7 +15,7 @@ from typing import Any, Literal
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits import cut_safety
 from podcast_mcp.edits.cut_policy import decision_policy, is_non_speech_sound
-from podcast_mcp.edits.decisions import edit_timeline_range
+from podcast_mcp.edits.decisions import edit_timeline_range, reject_edits
 from podcast_mcp.models import (
     EditDecision,
     EpisodeProject,
@@ -147,6 +147,15 @@ def record_sound_action(
             action=action,
         )
     )
+
+
+def reject_and_remember(project: EpisodeProject, ids: list[str]) -> int:
+    """Drop the pending edits ``ids``. A sound among them stays as it is in later runs, too."""
+    rejected = set(ids)
+    for decision in project.edit_decisions:
+        if decision.id in rejected and not is_decided_sound(project, decision):
+            record_sound_action(project, decision, "leave")
+    return reject_edits(project, ids)
 
 
 def is_decided_sound(project: EpisodeProject, decision: EditDecision) -> bool:

@@ -49,7 +49,6 @@ from podcast_mcp.edits.decisions import (
     _source_extents,
     edit_timeline_range,
     pre_pad_fade_out_ms,
-    reject_edits,
     unplayed_pending_ids,
 )
 from podcast_mcp.edits.edit_log import archive_decision, unmute_source
@@ -72,7 +71,11 @@ from podcast_mcp.edits.source_removals import (
     cut_label,
     long_fades,
 )
-from podcast_mcp.edits.suggested_actions import SuggestedActionsResult, record_sound_action
+from podcast_mcp.edits.suggested_actions import (
+    SuggestedActionsResult,
+    record_sound_action,
+    reject_and_remember,
+)
 from podcast_mcp.edits.tighten_reasons import (
     FILLER_REASON_PREFIX,
     PAUSE_REASON_PREFIX,
@@ -2140,9 +2143,7 @@ def apply_suggested_to_project(
         else:
             result.held.append(edit_id)
     leave_ids = [i for i, a in actions.items() if a == "leave" and i in by_id]
-    for edit_id in leave_ids:
-        record_sound_action(project, by_id[edit_id], "leave")
-    reject_edits(project, leave_ids)
+    reject_and_remember(project, leave_ids)
     if leave_ids:
         result.applied["leave"] = len(leave_ids)
     project.edit_decisions = [e for e in project.edit_decisions if e.id not in done]
