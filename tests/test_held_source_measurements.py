@@ -6,9 +6,12 @@ from pause_policy_public_helpers import room, voice, write_wav
 from podcast_mcp.edits import (
     cut_application,
     cut_effects,
+    cut_offers,
     cut_placement,
+    cut_prefix,
     cut_safety,
     cut_source_remove,
+    verdict_cache,
 )
 from podcast_mcp.models import (
     Clip,
@@ -220,9 +223,14 @@ def _approve_scene(tmp_path, *, repeat_a_cut=False):
     return ProjectWorkspace.open(save_project(project))
 
 
-_REAL_APPLY = cut_application._apply_source_remove
+_REAL_APPLY = cut_source_remove._apply_source_remove
 _REAL_HOLDS = cut_source_remove._completed_holds
 _REAL_ASSESS = cut_safety.assess_held_source
+
+
+def _patch_source_remove(monkeypatch, spy) -> None:
+    for module in (cut_source_remove, cut_application, cut_prefix, cut_offers):
+        monkeypatch.setattr(module, "_apply_source_remove", spy)
 
 
 def _approve(ws, monkeypatch, *, share, hold_after=None):
@@ -251,7 +259,7 @@ def _approve(ws, monkeypatch, *, share, hold_after=None):
                 return [cut_placement.CutScopeHold(e, (), "acoustic_edge") for e in ids]
         return result
 
-    monkeypatch.setattr(cut_application, "_apply_source_remove", spy)
+    _patch_source_remove(monkeypatch, spy)
     monkeypatch.setattr(cut_source_remove, "_completed_holds", forced)
     monkeypatch.setattr(cut_safety, "assess_held_source", count)
     held: list = []
@@ -287,3 +295,25 @@ def test_consecutive_holds_reuse_what_the_first_one_measured(tmp_path, monkeypat
     # Sharing measures every distinct window once; without it the repeat is measured again.
     assert len(shared[3]) == len(set(shared[3]))
     assert len(shared[3]) < len(plain[3])
+
+
+def test_precompute_verdicts_shares_measured_dict_through_cut_source_remove(tmp_path, monkeypatch):
+    ws = _approve_scene(tmp_path)
+    for decision in ws.project.edit_decisions:
+        decision.applied = False
+    seen: list[tuple[int, int]] = []
+
+    def spy(project, edit, **kwargs):
+        seen.append((id(kwargs["measured"]), len(kwargs["measured"])))
+        return _REAL_APPLY(project, edit, **kwargs)
+
+    _patch_source_remove(monkeypatch, spy)
+    monkeypatch.setenv(verdict_cache.ENABLE_ENV, "1")
+    checked = cut_source_remove.precompute_verdicts(
+        ws.project,
+        [e.id for e in ws.project.edit_decisions],
+        defaults=ws.effective_config(),
+    )
+    assert checked == 3
+    assert len({dict_id for dict_id, _ in seen}) == 1
+    assert [size for _, size in seen] == [0, 0, 0]

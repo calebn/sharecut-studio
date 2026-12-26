@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 import ast
+import json
+import subprocess
+import sys
+from collections.abc import Sequence
 from pathlib import Path
 
 _REPO = Path(__file__).resolve().parents[1]
@@ -61,21 +65,54 @@ def test_projection_types_have_no_gui_imports() -> None:
     assert not found, f"{rel} must stay GUI-free, found: {found}"
 
 
+def _cut_stack_modules() -> tuple[str, ...]:
+    edits_dir = _SRC / "edits"
+    cut_modules = sorted(f"podcast_mcp.edits.{path.stem}" for path in edits_dir.glob("cut_*.py"))
+    assert cut_modules, "expected split cut_* modules under src/podcast_mcp/edits/"
+    assert "podcast_mcp.edits.cut_source_remove" in cut_modules
+    assert "podcast_mcp.edits.cut_application" in cut_modules
+    return (*cut_modules, "podcast_mcp.edits.tighten", "podcast_mcp.edits.transcript_cuts")
+
+
+def _loaded_cut_stack(entry_modules: Sequence[str], cut_stack: Sequence[str]) -> list[str]:
+    script = (
+        "import importlib, json, sys;"
+        "entries, stack = json.loads(sys.argv[1]), json.loads(sys.argv[2]);"
+        "[importlib.import_module(m) for m in entries];"
+        "loaded = [m for m in stack if m in sys.modules"
+        " or any(k.startswith(f'{m}.') for k in sys.modules)];"
+        "print(json.dumps(loaded))"
+    )
+    done = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            script,
+            json.dumps(list(entry_modules)),
+            json.dumps(list(cut_stack)),
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return list(json.loads(done.stdout))
+
+
 def test_importing_one_edits_module_loads_no_cut_stack() -> None:
     """``podcast_mcp.edits`` resolves its names lazily, so a leaf import does not drag in
-    cut_application, tighten or transcript_cuts (the cycle the cut modules once hid behind
-    inline imports, #1813)."""
-    import subprocess
-    import sys
+    any split ``cut_*`` module, ``tighten``, or ``transcript_cuts`` (the cycle the cut
+    modules once hid behind inline imports, #1813)."""
+    cut_stack = _cut_stack_modules()
+    assert _loaded_cut_stack(["podcast_mcp.edits.ripple"], cut_stack) == []
 
-    code = (
-        "import sys, podcast_mcp.edits.ripple;"
-        "heavy = [m for m in ('podcast_mcp.edits.cut_application', 'podcast_mcp.edits.tighten',"
-        " 'podcast_mcp.edits.transcript_cuts') if m in sys.modules];"
-        "print(heavy); sys.exit(1 if heavy else 0)"
-    )
-    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
-    assert done.returncode == 0, done.stdout + done.stderr
+    # Negative check: importing any cut-stack entry point IS caught across split cut_* modules.
+    loaded_from_remove = _loaded_cut_stack(["podcast_mcp.edits.cut_source_remove"], cut_stack)
+    assert "podcast_mcp.edits.cut_source_remove" in loaded_from_remove
+    loaded_from_apply = _loaded_cut_stack(["podcast_mcp.edits.cut_application"], cut_stack)
+    assert {
+        "podcast_mcp.edits.cut_application",
+        "podcast_mcp.edits.cut_source_remove",
+    } <= set(loaded_from_apply)
 
 
 def test_engines_import_nothing_from_edits() -> None:

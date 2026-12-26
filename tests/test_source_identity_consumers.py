@@ -433,7 +433,8 @@ def test_partial_approval_drops_held_source_from_next_batch(tmp_path, monkeypatc
         seen.append((edit.id, tuple((item.start, item.end) for item in batch)))
         return CutScopeHold(edit.id, (), reason="source_geometry")
 
-    monkeypatch.setattr("podcast_mcp.edits.cut_application._apply_source_remove", hold)
+    for mod in ("cut_source_remove", "cut_application", "cut_prefix", "cut_offers"):
+        monkeypatch.setattr(f"podcast_mcp.edits.{mod}._apply_source_remove", hold)
     before = _clip_geometry(project)
     held: list = []
     asked: list = []
@@ -470,7 +471,8 @@ def test_auto_apply_drops_held_source_from_next_batch(tmp_path, monkeypatch) -> 
         seen.append((edit.id, tuple((item.start, item.end) for item in batch)))
         return CutScopeHold(edit.id, (), reason="source_geometry")
 
-    monkeypatch.setattr("podcast_mcp.edits.cut_prefix._apply_source_remove", hold)
+    for mod in ("cut_source_remove", "cut_application", "cut_prefix", "cut_offers"):
+        monkeypatch.setattr(f"podcast_mcp.edits.{mod}._apply_source_remove", hold)
     before = _clip_geometry(project)
 
     assert apply_auto_edits(project, defaults=load_defaults()) == 0
