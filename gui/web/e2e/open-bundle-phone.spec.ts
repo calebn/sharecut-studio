@@ -256,6 +256,33 @@ async function expectReachable(sheet: Locator, names: string[]): Promise<void> {
   }
 }
 
+/** What the person sees when the preview arrives, before they touch the sheet. */
+async function expectShownAtOpen(sheet: Locator, text: string): Promise<void> {
+  await settled(sheet);
+  for (const target of [
+    sheet.getByText(text, { exact: true }),
+    sheet.getByRole("button", { name: "Add to library" }),
+  ]) {
+    await expect
+      .poll(
+        () =>
+          target.evaluate((element) => {
+            const frame =
+              element.closest(".sys-sheet-scroll") ??
+              element.closest("[role=dialog]");
+            if (!frame) return "no sheet";
+            const view = frame.getBoundingClientRect();
+            const rect = element.getBoundingClientRect();
+            return rect.top >= view.top - 1 && rect.bottom <= view.bottom + 1
+              ? "shown"
+              : `${rect.top}..${rect.bottom} outside ${view.top}..${view.bottom}`;
+          }),
+        { message: `shown without scrolling the sheet` },
+      )
+      .toBe("shown");
+  }
+}
+
 const segmentSheet = (page: Page) =>
   page.getByRole("dialog", { name: "Import a segment" });
 const kitSheet = (page: Page) =>
@@ -295,6 +322,7 @@ for (const { cell, theme, reducedMotion } of withAppearance(CELLS)) {
       const sheet = segmentSheet(page);
       await expect(sheet).toBeVisible();
       await expect(sheet).toContainText("Adds Warm bed");
+      await expectShownAtOpen(sheet, "Adds Warm bed");
       expect(mock.gets).toEqual([SEGMENT_ID]);
       await expect.poll(() => mock.deletes).toEqual([SEGMENT_ID]);
       expect(new URL(page.url()).searchParams.get("home")).toBe("1");
@@ -340,6 +368,7 @@ for (const { cell, theme, reducedMotion } of withAppearance(CELLS)) {
       const sheet = kitSheet(page);
       await expect(sheet).toBeVisible();
       await expect(sheet).toContainText("Adds Show Kit");
+      await expectShownAtOpen(sheet, "Adds Show Kit");
       expect(mock.gets).toEqual([KIT_ID]);
       await expect.poll(() => mock.deletes).toEqual([KIT_ID]);
       await expectTouchTargets(sheet);
@@ -352,6 +381,23 @@ for (const { cell, theme, reducedMotion } of withAppearance(CELLS)) {
       await expect.poll(() => mock.cancels).toEqual([`kit:${TOKEN}`]);
       expect(page.url()).toBe(before);
       await expect(page.getByRole("main")).toBeVisible();
+    });
+
+    test("a segment received with an episode open shows what it adds and Add to library", async ({
+      page,
+    }) => {
+      await mockInbox(page);
+      await fakeApp(page);
+      await openProject(page, e2eProjectPath);
+      if (cell.fontPx) await setRootFontSize(page, cell.fontPx);
+      await deliver(page, SEGMENT_ID);
+      const sheet = segmentSheet(page);
+      await expectShownAtOpen(sheet, "Adds Warm bed");
+      await expectTouchTargets(sheet);
+      await expectNoHorizontalScroll(page);
+      await expectReachable(sheet, ["Add to library", "Cancel"]);
+      await expectSurfaceAxeClean(page, '[role="dialog"]');
+      await shot(page, cell.name, theme, "open-bundle-segment-episode");
     });
 
     test("a file the app no longer holds says it can't be found and opens no sheet", async ({
