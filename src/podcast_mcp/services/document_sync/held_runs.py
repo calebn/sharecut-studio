@@ -23,6 +23,7 @@ from podcast_mcp.services.document_sync.edit_handler_results import HeldEditSumm
 from podcast_mcp.services.document_sync.handlers.pipeline_runs import NEEDS_STUDIO
 from podcast_mcp.services.document_sync.payloads import validate_payload
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.project_state import REQUEST_RENDER_LOCK_TIMEOUT_SEC, render_lock
 
 if TYPE_CHECKING:
     from podcast_mcp.services.document_sync.service import DocumentSyncService
@@ -39,6 +40,7 @@ _NOT_APPLIED_TO: dict[str, Any] = {
     "timeline": {"tracks": {"__all__": {"proxy"}}},
     "sources": {"__all__": {"storage"}},
 }
+_MIXED_FIRST = "ExportSocialClips"
 _COMMENT_COMMANDS = frozenset({"ResolveComment", "SetActionDone"})
 _OPEN_COMMENT_COMMANDS = frozenset(
     {
@@ -82,14 +84,20 @@ def replays_in_background(item: EditDecision) -> bool:
 
 def is_prepared(item: EditDecision) -> bool:
     """Whether the item's audio still has to be prepared off the locks before its replay."""
-    return item.id not in _OWNED.get() and replays_in_background(item)
+    proposal = item.command_proposal
+    mixed_first = proposal is not None and proposal.command_type == _MIXED_FIRST
+    return item.id not in _OWNED.get() and (mixed_first or replays_in_background(item))
 
 
 def runs_in_background(item: EditDecision) -> bool:
     """Whether approving the item starts a Studio job instead of replaying it now."""
     from podcast_mcp.services.jobs import hosted_job_manager
 
-    return is_prepared(item) and hosted_job_manager() is not None
+    return (
+        item.id not in _OWNED.get()
+        and replays_in_background(item)
+        and hosted_job_manager() is not None
+    )
 
 
 def _stays(item: EditDecision, reason: str, code: str) -> HeldEditSummary:
@@ -243,13 +251,33 @@ def applied_to_digest(
     return hashlib.sha256(json.dumps(state, sort_keys=True, default=str).encode()).hexdigest()
 
 
+def _mix_for_clips(svc: DocumentSyncService, item: EditDecision) -> HeldEditSummary | None:
+    """Make the master mix current, so the replay does not mix under the project lock."""
+    from podcast_mcp.export.held_exports import missing_clips
+    from podcast_mcp.services.pipeline import refresh_master
+
+    assert item.command_proposal is not None
+    project = svc.ws.project
+    if missing_clips(project, item.command_proposal.payload["ids"]):
+        return None
+    try:
+        with render_lock(project, timeout=REQUEST_RENDER_LOCK_TIMEOUT_SEC):
+            refresh_master(svc.ws, lambda _: None)
+    except Exception as exc:
+        log.warning("held command %s could not be mixed", item.id, exc_info=True)
+        return _stays(item, str(exc), getattr(exc, "code", None) or "mix_failed")
+    return None
+
+
 def prepare_held(svc: DocumentSyncService, item: EditDecision) -> HeldEditSummary | None:
-    """Prepare an approved held de-bleed with no lock held; why it stays pending if that fails.
+    """Prepare an approved item with no project lock held; why it stays pending if that fails.
 
     A pipeline run has nothing to prepare here: only Studio's job runs it.
     """
     proposal = item.command_proposal
     assert proposal is not None
+    if proposal.command_type == _MIXED_FIRST:
+        return _mix_for_clips(svc, item)
     if _background(proposal.command_type) == "pipeline":
         return _stays(item, NEEDS_STUDIO, "approval_needs_studio")
     try:

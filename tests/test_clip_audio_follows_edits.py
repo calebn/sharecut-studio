@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import json
 import subprocess
+import threading
 import wave
 from collections.abc import Callable
 from contextlib import nullcontext
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -15,15 +17,18 @@ from mcp.client import Client
 from mcp.types import Implementation
 from typer.testing import CliRunner
 
-from hold_support import host
+from hold_support import held_items, hold, host
 from podcast_mcp.cli.cancel import CANCELLED_EXIT_CODE
 from podcast_mcp.cli.main import app
+from podcast_mcp.export.held_exports import clips_request
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.models import Clip, EpisodeProject, MediaAsset, Track, TrackRole, save_project
 from podcast_mcp.models.actor import without_actor
 from podcast_mcp.models.editorial import EditMode
 from podcast_mcp.models.episode import SourceRecording
+from podcast_mcp.pipeline import steps
 from podcast_mcp.project.store import WriteGrantKind, write_grant
+from podcast_mcp.services import jobs
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import ClipService, EditService
 from podcast_mcp.services.document_sync import DocumentSyncService
@@ -132,6 +137,88 @@ async def test_an_approved_clip_export_holds_what_plays_at_approval(
     result = host(DocumentSyncService.open(episode.path), "ApproveEdits", ids=[item_id])
 
     assert result["held"] == []
+    assert _pitch(written["wav"]) == pytest.approx(700.0, abs=5)
+
+
+@pytest.mark.parametrize("lands_meanwhile", ["a comment", "a cut"])
+def test_approving_a_clip_export_mixes_without_the_project_lock(
+    episode: ProjectWorkspace, monkeypatch: pytest.MonkeyPatch, lands_meanwhile: str
+) -> None:
+    clip_id = _clip(episode, 5.0, 7.0)
+    (written,) = ClipService(episode).export([clip_id])
+    item_id = hold(
+        DocumentSyncService.open(episode.path),
+        "ExportSocialClips",
+        **clips_request(ProjectWorkspace.open(episode.path).project, [clip_id]),
+    )
+    _cut(ProjectWorkspace.open(episode.path, adopt=False), 0.0, 4.0)
+
+    saved: list[str] = []
+
+    def save_from_elsewhere() -> None:
+        with write_grant(WriteGrantKind.DISPATCHER):
+            other = ProjectWorkspace.open(episode.path, adopt=False)
+            if lands_meanwhile == "a cut":
+                _cut(other, 0.0, 1.0)
+            else:
+                host(
+                    DocumentSyncService(other),
+                    "AddComment",
+                    body="note",
+                    author="Host",
+                    timeline_start=1.0,
+                )
+        saved.append(lands_meanwhile)
+
+    real = steps.master_loudness
+    saved_during_mix: list[list[str]] = []
+
+    def mix(*args: Any, **kwargs: Any) -> Any:
+        if not saved_during_mix:
+            other = threading.Thread(target=save_from_elsewhere, daemon=True)
+            other.start()
+            other.join(timeout=20)
+            saved_during_mix.append(list(saved))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(steps, "master_loudness", mix)
+
+    result = host(DocumentSyncService.open(episode.path), "ApproveEdits", ids=[item_id])
+
+    assert saved_during_mix == [[lands_meanwhile]]
+    if lands_meanwhile == "a cut":
+        assert [h["reason"] for h in result["held"]] == [
+            "The project changed while the approval was running. Review it and approve it again"
+        ]
+        result = host(DocumentSyncService.open(episode.path), "ApproveEdits", ids=[item_id])
+    assert result["held"] == []
+    assert _pitch(written["wav"]) == pytest.approx(700.0, abs=5)
+
+
+@pytest.mark.parametrize("surface", ["cli", "studio"])
+def test_the_cli_and_studio_approve_a_clip_export_over_a_stale_mix(
+    episode: ProjectWorkspace, monkeypatch: pytest.MonkeyPatch, surface: str
+) -> None:
+    clip_id = _clip(episode, 5.0, 7.0)
+    (written,) = ClipService(episode).export([clip_id])
+    item_id = hold(
+        DocumentSyncService.open(episode.path),
+        "ExportSocialClips",
+        **clips_request(ProjectWorkspace.open(episode.path).project, [clip_id]),
+    )
+    _cut(ProjectWorkspace.open(episode.path, adopt=False), 0.0, 4.0)
+
+    if surface == "cli":
+        approve = ["edit", "approve", "--project", str(episode.path), "--ids", item_id]
+        ran = CliRunner().invoke(app, approve)
+        assert ran.exit_code == 0, ran.output
+    else:
+        # A Studio server hosts jobs; a clip export is still replayed in the approval.
+        monkeypatch.setattr(jobs, "hosted_job_manager", object)
+        result = host(DocumentSyncService.open(episode.path), "ApproveEdits", ids=[item_id])
+        assert result["held"] == []
+
+    assert held_items(DocumentSyncService.open(episode.path)) == []
     assert _pitch(written["wav"]) == pytest.approx(700.0, abs=5)
 
 
