@@ -734,6 +734,22 @@ describe("GuestRoomApp offers a copy of unsent video on the covers", () => {
     expect(page()).not.toContain("couldn't check");
   });
 
+  it("offers a video copy to a removed guest the host refused", async () => {
+    device("sealed");
+    mount({
+      accessEnded: true,
+      identity: true,
+      removedSend: { kind: "closed", refused: true, takes: null },
+    });
+
+    expect(
+      await screen.findByRole("button", {
+        name: "Save a copy of take 1, part 1",
+      }),
+    ).toBeInTheDocument();
+    expect(page()).toContain("Hana isn't accepting more recordings from you.");
+  });
+
   it("lists no part the removed send put on the host whole", async () => {
     const h = device("sealed");
     mount({
