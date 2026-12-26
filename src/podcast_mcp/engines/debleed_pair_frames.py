@@ -33,7 +33,9 @@ _MID_LOW_HZ = 300.0
 _MID_HIGH_HZ = 3000.0
 _HF_LOW_HZ = 6000.0
 _HF_HIGH_HZ = 16000.0
-_CORR_ROWS = 256
+# Small enough that serial cache use does not suffer; large enough that threads running
+# this kernel are not slowed by handing the GIL over between many short numpy calls.
+_CORR_ROWS = 1024
 
 
 def _frame_count(size: int, hop: int, win: int) -> int:

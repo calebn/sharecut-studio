@@ -67,7 +67,7 @@ KINDS = (
 
 @pytest.mark.filterwarnings("ignore::RuntimeWarning")
 @pytest.mark.parametrize("dtype", [np.float64, np.float32])
-@pytest.mark.parametrize("n_total", [1, 2, 7, 255, 256, 257, 513, 6000])
+@pytest.mark.parametrize("n_total", [1, 2, 7, 1023, 1024, 1025, 2049, 6000])
 @pytest.mark.parametrize("window_frames", [5, 13, 41])
 @pytest.mark.parametrize("kind", KINDS)
 def test_matches_reference_bytes(
