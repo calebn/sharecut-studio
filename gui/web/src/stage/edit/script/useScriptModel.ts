@@ -66,15 +66,10 @@ export function useScriptModel(): ScriptHostModel {
   );
 }
 
-/**
- * The drawn words of a landed cut, by index. The pane takes them apart from the
- * turns: new turns would rebuild the model or redraw every line.
- */
+/** The drawn words of a landed cut, by index. */
 export function useStruckWords(
   turns: readonly ScriptTurn[],
 ): readonly number[] | undefined {
-  // Word numbers shift after a cut, so the strike holds only for the
-  // transcript it was made on.
   const struck = useDawStore((s) =>
     s.landedCut?.utterances === s.project?.transcript?.utterances
       ? s.landedCut?.keys

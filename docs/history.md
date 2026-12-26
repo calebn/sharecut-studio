@@ -23,6 +23,8 @@ link only the host and an Editor can Undo or Redo: a Viewer or Commenter gets a
 disabled command ("Undo needs Editor access") and nothing is sent to the server.
 An Editor's Undo and Redo move only their own step ([Whose step a guest can move](#whose-step-a-guest-can-move)).
 
+A successful Undo in Studio also clears the Script's strike on words a Cut removed while the new transcript is still loading ([daw-editing.md](daw-editing.md)).
+
 A successful host Undo tells the toast layer which step it took back (`commands/historyUndoneHost.ts`). Studio uses it for one next step: undoing a fix whose word was added to the episode's word list offers **Remove from word list**, and never removes the word by itself, because the word list is not History state. The offer follows the trap, not the link: every Undo of such a fix while the word stays listed offers Remove again, and a Redo retires the stale offer.
 
 The browser may retain a history command briefly in its IndexedDB queue to
