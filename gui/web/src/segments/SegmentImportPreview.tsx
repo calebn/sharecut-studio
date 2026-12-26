@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo } from "react";
+import { type ReactNode, useEffect, useId, useMemo } from "react";
 import { type SegmentImportPreview as Preview, stagedClipUrl } from "../api";
 import {
   ImportSheetFrame,
@@ -47,9 +47,11 @@ function waitingRow(preview: Preview) {
 function Waiting({
   preview,
   notice,
+  buttons,
 }: {
   preview: Preview;
   notice: string | null;
+  buttons: ReactNode;
 }) {
   const owner = useId();
   const { playingId, failedId, owner: current } = useAudition();
@@ -57,36 +59,42 @@ function Waiting({
   const mine = current === owner;
   useEffect(() => () => stopAudition(owner), [owner]);
   const clips = lengthLine(preview);
+  const card = (
+    <div className="segment-import-card">
+      <PlayButton
+        row={row}
+        playing={mine && playingId === row.id}
+        onToggle={(target) =>
+          toggleAudition(target, owner, (clip) =>
+            stagedClipUrl(preview.token, clip),
+          )
+        }
+      />
+      <div className="segment-main">
+        <span className="segment-name">{preview.name}</span>
+        <span className="segment-meta">
+          <Pill>{KIND_LABEL[preview.kind] ?? KIND_LABEL.other}</Pill>
+          <span className="segment-length">
+            {formatTimeShort(preview.duration_sec)}
+          </span>
+          {clips ? <span className="segment-tag">{clips}</span> : null}
+        </span>
+        {mine && failedId === row.id ? (
+          <span className="segment-failed">{PLAY_FAILED}</span>
+        ) : null}
+      </div>
+    </div>
+  );
+  // The outcome line names the file, so buttons in the body follow it, ahead of the card.
   return (
     <>
-      <div className="segment-import-card">
-        <PlayButton
-          row={row}
-          playing={mine && playingId === row.id}
-          onToggle={(target) =>
-            toggleAudition(target, owner, (clip) =>
-              stagedClipUrl(preview.token, clip),
-            )
-          }
-        />
-        <div className="segment-main">
-          <span className="segment-name">{preview.name}</span>
-          <span className="segment-meta">
-            <Pill>{KIND_LABEL[preview.kind] ?? KIND_LABEL.other}</Pill>
-            <span className="segment-length">
-              {formatTimeShort(preview.duration_sec)}
-            </span>
-            {clips ? <span className="segment-tag">{clips}</span> : null}
-          </span>
-          {mine && failedId === row.id ? (
-            <span className="segment-failed">{PLAY_FAILED}</span>
-          ) : null}
-        </div>
-      </div>
+      {buttons ? null : card}
       <p className="segment-import-outcome" role="status">
         {outcomeLine(preview)}
       </p>
       <InlineError message={notice} />
+      {buttons}
+      {buttons ? card : null}
     </>
   );
 }
@@ -103,8 +111,8 @@ export function SegmentImportPreview({ state, ...handlers }: Props) {
       title={IMPORT_TITLE}
       {...handlers}
       actions={ACTIONS}
-      renderPreview={(preview, notice) => (
-        <Waiting preview={preview} notice={notice} />
+      renderPreview={(preview, notice, buttons) => (
+        <Waiting preview={preview} notice={notice} buttons={buttons} />
       )}
     />
   );

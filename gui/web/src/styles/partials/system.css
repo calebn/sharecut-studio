@@ -7014,6 +7014,11 @@ input.sys-edit-fix {
   flex: 1 1 6rem;
 }
 
+/* In a short import sheet's body the two share a row when their words fit, so both show. */
+.segment-import--short .sys-segment-actions > button {
+  flex-basis: 0;
+}
+
 /** The footer rule above floors only its direct child, so the wrapped actions get the 48 px floor here. */
 .sys-sheet-footer .sys-segment-actions > button {
   min-block-size: var(--target-primary-phone);

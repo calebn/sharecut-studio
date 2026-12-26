@@ -30,8 +30,15 @@ type Props<P extends Staged> = {
   onChooseAgain: () => void;
   /** Something to tell the person while the sheet is open, such as audio left out of a drop. */
   aside?: string | null;
-  /** The body for a waiting file, while it waits and while it is being added. */
-  renderPreview: (preview: P, notice: string | null) => ReactNode;
+  /**
+   * The body for a waiting file, while it waits and while it is being added. On a sheet
+   * too short to pin its footer, `buttons` is set and goes right under what names the file.
+   */
+  renderPreview: (
+    preview: P,
+    notice: string | null,
+    buttons: ReactNode,
+  ) => ReactNode;
   actions: (preview: P) => PreviewActions;
 };
 
@@ -109,7 +116,8 @@ function Footer<P extends Staged>({
 /**
  * The sheet a staged import lives in: a bottom sheet on a phone and a centered card
  * elsewhere, the buttons pinned below the body except where the sheet is too short for
- * both. The kind of file only decides what the waiting body and its buttons say.
+ * both. There they sit in the body under what names the file, so they are on screen when
+ * the preview opens. The kind of file only decides what the waiting body and its buttons say.
  */
 export function ImportSheetFrame<P extends Staged>(props: Props<P>) {
   const { state, title, onCancel, renderPreview, aside } = props;
@@ -131,6 +139,9 @@ export function ImportSheetFrame<P extends Staged>(props: Props<P>) {
     )
       primaryRef.current?.focus();
   }, [phase]);
+  const inBody = pinned ? null : footer;
+  const waiting =
+    state.phase === "preview" || state.phase === "committing" ? state : null;
   let body: ReactNode = null;
   if (state.phase === "uploading") {
     body = (
@@ -138,10 +149,12 @@ export function ImportSheetFrame<P extends Staged>(props: Props<P>) {
         {checkingMessage(state.fileName)}
       </p>
     );
-  } else if (state.phase === "preview") {
-    body = renderPreview(state.preview, state.notice);
-  } else if (state.phase === "committing") {
-    body = renderPreview(state.preview, null);
+  } else if (waiting) {
+    body = renderPreview(
+      waiting.preview,
+      waiting.phase === "preview" ? waiting.notice : null,
+      inBody,
+    );
   } else if (state.phase === "error") {
     body = (
       <>
@@ -160,10 +173,14 @@ export function ImportSheetFrame<P extends Staged>(props: Props<P>) {
       footer={pinned ? footer : undefined}
       onClose={onCancel}
     >
-      <div className="segment-import">
+      <div
+        className={
+          pinned ? "segment-import" : "segment-import segment-import--short"
+        }
+      >
         <InlineError message={aside ?? null} />
         {body}
-        {pinned ? null : footer}
+        {waiting ? null : inBody}
       </div>
     </Sheet>
   );
