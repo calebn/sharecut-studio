@@ -23,7 +23,7 @@ def propose_command(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any
     spec = COMMANDS[command_type]
     summary = spec.describe(held)
 
-    def asked(payload: Mapping[str, Any]) -> dict[str, Any]:
+    def asked(payload: Mapping[str, Any]) -> Mapping[str, Any]:
         return {k: v for k, v in payload.items() if k not in spec.card_only}
 
     twin = next(

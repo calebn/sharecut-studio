@@ -26,7 +26,7 @@ TARGET_CHANGED = (
 
 class HeldTransfer:
     @staticmethod
-    def plan(project_path: str, direction: TransferDirection) -> dict[str, Any] | None:
+    def plan(project_path: str, direction: TransferDirection) -> Mapping[str, Any] | None:
         """The ``TransferOriginals`` payload, or ``None`` when there is nothing to fetch.
 
         Refuses as the transfer itself would when the project has no bucket this computer can use.
