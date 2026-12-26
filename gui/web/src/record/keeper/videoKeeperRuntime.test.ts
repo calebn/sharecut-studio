@@ -1,21 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
-import type {
-  DataChannelLike,
-  PeerConnectionLike,
-  StatsRecordLike,
-} from "./directChannelGuard";
 import { AUDIO_STORAGE_RESERVE_BYTES } from "./videoCapabilities";
 import { validateSyncLedger } from "./videoKeeperJournal";
 import {
   createVideoKeeperRuntime,
   type KeeperNotice,
   type SealedSegmentDescriptor,
-  TURN_DECISION_ID,
   type VideoKeeperProbe,
   type VideoKeeperRuntimeDeps,
   type VideoWriterSink,
 } from "./videoKeeperRuntime";
-import { createMemoryWriterSink } from "./videoKeeperWriterHelpers";
 import {
   createCrashableVideoStorage,
   createVideoOpfsWriter,
@@ -146,51 +139,6 @@ function digestFor(segmentIndex: number): string {
   return (segmentIndex + 1).toString(16).padStart(64, "0");
 }
 
-function statsFor(local: string, remote: string): Map<string, StatsRecordLike> {
-  return new Map<string, StatsRecordLike>([
-    [
-      "T01",
-      {
-        id: "T01",
-        type: "transport",
-        selectedCandidatePairId: "CP01",
-        dtlsState: "connected",
-        iceState: "connected",
-      },
-    ],
-    [
-      "CP01",
-      {
-        id: "CP01",
-        type: "candidate-pair",
-        state: "succeeded",
-        nominated: true,
-        localCandidateId: "L01",
-        remoteCandidateId: "R01",
-      },
-    ],
-    ["L01", { id: "L01", type: "local-candidate", candidateType: local }],
-    ["R01", { id: "R01", type: "remote-candidate", candidateType: remote }],
-  ]);
-}
-
-function createFakePeer(local: string, remote: string) {
-  const getStats = vi.fn(async () => statsFor(local, remote));
-  const peer: PeerConnectionLike = { getStats, connectionState: "connected" };
-  const sent: Uint8Array[] = [];
-  const channel: DataChannelLike = {
-    readyState: "open",
-    bufferedAmount: 0,
-    bufferedAmountLowThreshold: 0,
-    send: (data) => {
-      sent.push(new Uint8Array(data));
-    },
-    addEventListener: () => undefined,
-    removeEventListener: () => undefined,
-  };
-  return { peer, channel, sent, getStats };
-}
-
 type Harness = ReturnType<typeof createHarness>;
 
 function createHarness(
@@ -212,7 +160,6 @@ function createHarness(
   const deps: VideoKeeperRuntimeDeps = {
     cameraId: "cam-1",
     takeIndex: 0,
-    bucketConfigured: true,
     rungInput: options.rungInput ?? RUNG_4K,
     probeCapabilities: async () => options.probe ?? K2_PROBE,
     nowMs: time.nowMs,
@@ -773,116 +720,6 @@ describe("audio-first upload scheduling", () => {
   });
 });
 
-describe("no-bucket direct path", () => {
-  async function sealedHarness(
-    bucketConfigured: boolean,
-    local: string,
-    remote: string,
-  ) {
-    const link = createFakePeer(local, remote);
-    const h = createHarness({
-      overrides: {
-        bucketConfigured,
-        peer: link.peer,
-        channel: link.channel,
-      },
-    });
-    await h.runtime.start();
-    await pushMany(h, 3);
-    await h.runtime.stop();
-    return { h, link };
-  }
-
-  it("never tells the guest memory-held video is safe on the device", async () => {
-    const link = createFakePeer("relay", "host");
-    const h = createHarness({
-      overrides: {
-        bucketConfigured: false,
-        peer: link.peer,
-        channel: link.channel,
-        writer: createMemoryWriterSink(),
-      },
-    });
-    await h.runtime.start();
-    await pushMany(h, 3);
-    await h.runtime.stop();
-    await h.runtime.sendSealedSegmentDirect(0);
-
-    const guest = h.notices.find(
-      (n) => n.code === "direct_path_refused" && n.audience === "guest",
-    );
-    expect(guest?.message).toBeDefined();
-    expect(guest?.message).not.toContain("safe on this device");
-  });
-
-  it("refuses a relayed pair: zero bytes sent, bytes held, guest and host told", async () => {
-    for (const [local, remote] of [
-      ["relay", "host"],
-      ["srflx", "relay"],
-      ["relay", "relay"],
-    ] as const) {
-      const { h, link } = await sealedHarness(false, local, remote);
-      const outcome = await h.runtime.sendSealedSegmentDirect(0);
-      expect(outcome).toEqual({
-        sent: false,
-        bytesSent: 0,
-        reason: "guard_refused",
-      });
-      expect(link.sent).toHaveLength(0);
-      expect(link.getStats).toHaveBeenCalledTimes(1);
-      expect(h.fake.state.reads).toHaveLength(0);
-      const refused = h.notices.filter((n) => n.code === "direct_path_refused");
-      expect(refused.map((n) => n.audience)).toEqual(["guest", "host"]);
-      expect(refused.every((n) => n.decision === TURN_DECISION_ID)).toBe(true);
-      expect(h.runtime.status().durableLenBytes).toBe(0);
-      expect(h.sealed[0]?.durableLenBytes).toBe(300);
-    }
-  });
-
-  it("sends over host, srflx and prflx pairs through the guard", async () => {
-    for (const local of ["host", "srflx", "prflx"]) {
-      for (const remote of ["host", "srflx", "prflx"]) {
-        const { h, link } = await sealedHarness(false, local, remote);
-        const outcome = await h.runtime.sendSealedSegmentDirect(0);
-        expect(outcome).toEqual({ sent: true, bytesSent: 300, reason: "sent" });
-        expect(concat(link.sent)).toEqual(h.fake.disk.get(0));
-        expect(h.notices.some((n) => n.code === "direct_path_refused")).toBe(
-          false,
-        );
-      }
-    }
-  });
-
-  it("stays off when a bucket is configured or no peer is connected", async () => {
-    const withBucket = await sealedHarness(true, "host", "host");
-    await expect(
-      withBucket.h.runtime.sendSealedSegmentDirect(0),
-    ).resolves.toMatchObject({ sent: false, reason: "bucket_configured" });
-    expect(withBucket.link.getStats).not.toHaveBeenCalled();
-
-    const h = createHarness({ overrides: { bucketConfigured: false } });
-    await h.runtime.start();
-    await pushMany(h, 1);
-    await h.runtime.stop();
-    await expect(h.runtime.sendSealedSegmentDirect(0)).resolves.toMatchObject({
-      sent: false,
-      reason: "no_peer",
-    });
-  });
-
-  it("reports a closed data channel and keeps the bytes", async () => {
-    const { h, link } = await sealedHarness(false, "host", "host");
-    link.channel.readyState = "closed";
-    const outcome = await h.runtime.sendSealedSegmentDirect(0);
-    expect(outcome).toMatchObject({
-      sent: false,
-      bytesSent: 0,
-      reason: "channel_not_open",
-    });
-    expect(link.sent).toHaveLength(0);
-  });
-});
-
 describe("crash recovery", () => {
   it("discards unflushed trailing bytes and stays inside the K2 loss budget", async () => {
     const h = createHarness();
@@ -976,7 +813,6 @@ describe("RangeError guards", () => {
       { ...base, takeIndex: Number.NaN },
       { ...base, takeIndex: 1.5 },
       { ...base, takeIndex: Number.POSITIVE_INFINITY },
-      { ...base, bucketConfigured: "no" },
       { ...base, rungInput: null },
       { ...base, writer: undefined },
       { ...base, pacer: undefined },
@@ -1111,7 +947,6 @@ describe("onSegmentOpened", () => {
     const runtime = createVideoKeeperRuntime({
       cameraId: "cam",
       takeIndex: 0,
-      bucketConfigured: false,
       rungInput: RUNG_1080,
       probeCapabilities: async () => K3_PROBE,
       nowMs: clock.nowMs,

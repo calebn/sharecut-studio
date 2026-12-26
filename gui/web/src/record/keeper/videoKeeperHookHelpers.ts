@@ -15,7 +15,6 @@ import {
   type MediaStreamLike,
   startBrowserVideoCapture,
 } from "./browserVideoCapture";
-import type { DataChannelLike, PeerConnectionLike } from "./directChannelGuard";
 import type { PressureTelemetry } from "./pressureLadder";
 import type {
   Measured4kProbe,
@@ -62,7 +61,6 @@ export type UseVideoKeeperCaptureOptions = {
   readonly participantId?: string;
   readonly cameraId?: string;
   readonly takeIndex?: number;
-  readonly bucketConfigured?: boolean;
   readonly cameraGranted?: boolean;
   readonly cameraMaxWidth?: number;
   readonly cameraMaxHeight?: number;
@@ -85,8 +83,6 @@ export type UseVideoKeeperCaptureOptions = {
   readonly audioClockSec?: () => number;
   readonly takeClockSec?: () => number;
   readonly pacerOptions?: VideoUploadPacerOptions;
-  readonly peer?: PeerConnectionLike;
-  readonly channel?: DataChannelLike;
   readonly mediaStream?: MediaStreamLike | null;
   readonly captureFactories?: BrowserVideoCaptureFactories;
   readonly onSegmentSealed?: (segment: SealedSegmentDescriptor) => void;
@@ -177,7 +173,6 @@ export function createConfiguredKeeperRuntime(params: {
   readonly takeIndex: number;
   readonly initialSegmentIndex: number;
   readonly initialTotalDurableBytes: number;
-  readonly bucketConfigured: boolean;
   readonly preflightParams: PreflightProbeParams;
   readonly preflightReport: VideoPreflightReport;
   readonly activeAdapter?: VideoPreflightBrowserAdapter;
@@ -187,8 +182,6 @@ export function createConfiguredKeeperRuntime(params: {
   readonly takeClockSec?: () => number;
   readonly digestSha256?: VideoKeeperRuntimeDeps["digestSha256"];
   readonly pacer: VideoUploadPacer;
-  readonly peer?: PeerConnectionLike;
-  readonly channel?: DataChannelLike;
   readonly onSegmentOpened?: VideoKeeperRuntimeDeps["onSegmentOpened"];
   readonly onSegmentSealed: (segment: SealedSegmentDescriptor) => void;
   readonly onStopped?: VideoKeeperRuntimeDeps["onStopped"];
@@ -211,7 +204,6 @@ export function createConfiguredKeeperRuntime(params: {
     takeIndex: params.takeIndex,
     initialSegmentIndex: params.initialSegmentIndex,
     initialTotalDurableBytes: params.initialTotalDurableBytes,
-    bucketConfigured: params.bucketConfigured,
     rungInput: {
       deviceFormFactor: preflightParams.deviceFormFactor,
       cameraMaxWidth: preflightParams.cameraMaxWidth,
@@ -256,8 +248,6 @@ export function createConfiguredKeeperRuntime(params: {
         : Promise.resolve(false),
     pacer: params.pacer,
     rotateSec: e2eVideoRotateSec(),
-    peer: params.peer,
-    channel: params.channel,
     onSegmentOpened: params.onSegmentOpened,
     onSegmentSealed,
     onStopped: params.onStopped,
@@ -480,7 +470,6 @@ export async function executeHookStartRecording(params: {
   readonly takeIndex: number;
   readonly uploadScopeKey: string;
   readonly cameraId: string;
-  readonly bucketConfigured: boolean;
   readonly preflightParams: PreflightProbeParams;
   readonly activeAdapter?: VideoPreflightBrowserAdapter;
   readonly writer?: VideoWriterSink;
@@ -489,8 +478,6 @@ export async function executeHookStartRecording(params: {
   readonly audioClockSec?: () => number;
   readonly takeClockSec?: () => number;
   readonly digestSha256?: VideoKeeperRuntimeDeps["digestSha256"];
-  readonly peer?: PeerConnectionLike;
-  readonly channel?: DataChannelLike;
   readonly mediaStream: MediaStreamLike | null;
   readonly captureFactories?: BrowserVideoCaptureFactories;
   readonly uploadSignal: AbortSignal;
@@ -571,7 +558,6 @@ export async function executeHookStartRecording(params: {
       takeIndex,
       initialSegmentIndex: startProgress.nextSegmentIndex,
       initialTotalDurableBytes: startProgress.totalDurableBytes,
-      bucketConfigured: params.bucketConfigured,
       preflightParams: params.preflightParams,
       preflightReport,
       activeAdapter: params.activeAdapter,
@@ -582,8 +568,6 @@ export async function executeHookStartRecording(params: {
         Math.max(params.takeClockSec?.() ?? 0, takeProgressRef.current.endSec),
       digestSha256: params.digestSha256,
       pacer: params.pacer,
-      peer: params.peer,
-      channel: params.channel,
       onSegmentOpened: (segment) => {
         records?.opened(segment);
         tracked.opened(segment.segmentIndex);

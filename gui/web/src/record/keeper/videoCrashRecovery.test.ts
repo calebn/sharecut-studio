@@ -84,7 +84,6 @@ async function runRandomizedCrashTrial(
   const runtime = createVideoKeeperRuntime({
     cameraId: `cam-${tier}`,
     takeIndex: trialIndex,
-    bucketConfigured: true,
     rungInput: {
       deviceFormFactor: "desktop",
       cameraMaxWidth: 1920,
