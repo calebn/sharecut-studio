@@ -71,7 +71,6 @@ export function heldAfter(
   return next;
 }
 
-/** A held reason the card already lists, such as a missing clip, is not said twice. */
 const noted = (content: ReviewContent, note: string): ReviewContent =>
   content.card.notes?.includes(note)
     ? content

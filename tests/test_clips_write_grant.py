@@ -393,7 +393,6 @@ def test_export_social_clips_reexport_to_same_path_skips_redundant_project_write
         assert len(_journal_rows(seeded_clip_project)) == 2
 
         reset_write_counts_for_tests()
-        # The host re-exports: an assistant's replacement would wait for approval.
         with acting_as(HOST_PERSON):
             second = json.loads(
                 mcp_server.export_social_clips_tool(seeded_clip_project, ids=[clip.id])

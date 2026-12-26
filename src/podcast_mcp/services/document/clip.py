@@ -159,7 +159,6 @@ class ClipService:
         if not social_clips_to_export(self.ws.project, requested):
             return []
         if new_only:
-            # Before the restore and the mix, so a call that will be refused does neither.
             outputs = clip_outputs(self.ws.project, requested)
             refuse_existing(path for output in outputs for path in output.files)
         restore_freed(self.ws, cancel_check=cancel_check)

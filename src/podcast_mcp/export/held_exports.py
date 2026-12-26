@@ -1,4 +1,4 @@
-"""What an approved held export would write over, for its card."""
+"""What an approved held export would write, for its card."""
 
 from __future__ import annotations
 
@@ -37,7 +37,6 @@ def export_details(project: EpisodeProject, held: CommandProposal) -> list[str]:
     try:
         files = _files(project, held.command_type, held.payload)
     except ValueError as exc:
-        # Two clips that now share a file name; one bad item must not break the queue.
         return [str(exc)]
     taken = [path for path in files if path.exists()]
     new = [path for path in files if path not in taken]
