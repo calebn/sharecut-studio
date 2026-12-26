@@ -1,4 +1,4 @@
-"""The compiled band correlation returns numpy's bytes, or numpy runs."""
+"""Each compiled de-bleed kernel returns numpy's bytes, or numpy runs."""
 
 from __future__ import annotations
 
@@ -15,7 +15,10 @@ import pytest
 
 from podcast_mcp.engines import debleed_kernels
 from podcast_mcp.engines import debleed_pair_frames as frames
+from podcast_mcp.engines import debleed_spectral as spectral
 from test_debleed_band_correlation import KINDS, _bands
+from test_debleed_spectral_wiener import KINDS as SPECTRUM_KINDS
+from test_debleed_spectral_wiener import _spec
 
 _ROOT = Path(__file__).resolve().parents[1]
 _EXTENSION = debleed_kernels.load_extension()
@@ -171,7 +174,7 @@ def _window_summed_backwards(vp, pp, window, out) -> None:
     out[:] = numpy_body(vp[::-1], pp[::-1], window)[::-1]
 
 
-def _raising(vp, pp, window, out) -> None:
+def _raising(*args) -> None:
     raise TypeError("a stale binary with another signature")
 
 
@@ -182,8 +185,21 @@ def _negative_zero_on_overflow(vp, pp, window, out) -> None:
     out[inside & (out == 0.0)] = -0.0
 
 
+def _band_dropping_nan(vp, pp, window, out) -> None:
+    """As a finite-math build: a NaN correlation reads as none."""
+    _exact(vp, pp, window, out)
+    out[np.isnan(out)] = 0.0
+
+
 @pytest.mark.parametrize(
-    "wrong", [_one_ulp_off, _window_summed_backwards, _negative_zero_on_overflow, _raising]
+    "wrong",
+    [
+        _one_ulp_off,
+        _window_summed_backwards,
+        _negative_zero_on_overflow,
+        _band_dropping_nan,
+        _raising,
+    ],
 )
 def test_the_probe_rejects_a_wrong_kernel(wrong, caplog: pytest.LogCaptureFixture) -> None:
     assert debleed_kernels.select_band_correlation(numpy_body, _fake(wrong)) is numpy_body
@@ -304,3 +320,500 @@ def test_the_wheel_tag_follows_the_macos_build_target(
     monkeypatch.setattr(module.sys, "platform", platform)
 
     assert module._platform_tag() == tag
+
+
+def _in_order_sum(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """Sum of ``a * b`` over axis 0 from +0.0, in order, rounding every product."""
+    real = a.real * b.real - a.imag * b.imag
+    imag = a.real * b.imag + a.imag * b.real
+    out = np.empty(real.shape[1:], dtype=np.complex128)
+    out.real = 0.0 + np.add.accumulate(real)[-1]
+    out.imag = 0.0 + np.add.accumulate(imag)[-1]
+    return out
+
+
+def _numpy_sums_are_unfused() -> bool:
+    """Whether numpy's Wiener sums round as the C kernel is written to, on the probe's inputs.
+
+    Where they do not (a fused einsum), the probe rejects the C kernel and numpy runs.
+    """
+    with np.errstate(all="ignore"):
+        for shape in ((64, 33, 7), (8200, 2, 2)):
+            x = debleed_kernels._probe_spectrum(shape, 1)
+            y = debleed_kernels._probe_spectrum(shape[:2], 2)
+            conj = np.conj(x)
+            want = (
+                _in_order_sum(conj[..., :, None], x[..., None, :]),
+                _in_order_sum(conj, y[..., None]),
+            )
+            got = spectral._normal_equations_numpy(x, y)
+            if any(a.tobytes() != b.tobytes() for a, b in zip(got, want, strict=True)):
+                return False
+    return True
+
+
+needs_unfused_sums = pytest.mark.skipif(
+    not _numpy_sums_are_unfused(), reason="numpy's Wiener sums round differently here"
+)
+
+# kinds whose output can hold a NaN, whose sign bit is not output
+_NAN_KINDS = ("nan", "inf", "huge")
+
+
+def _assert_same(kind: str, got: np.ndarray, want: np.ndarray) -> None:
+    assert got.shape == want.shape
+    assert got.dtype == want.dtype
+    if kind in _NAN_KINDS:
+        np.testing.assert_array_equal(got, want)
+    else:
+        assert got.tobytes() == want.tobytes()
+
+
+def _sums(x: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    bins, taps = x.shape[1:]
+    cov = np.full((bins, taps, taps), np.nan, dtype=np.complex128)
+    rhs = np.full((bins, taps), np.nan, dtype=np.complex128)
+    _EXTENSION.normal_equations(x, y, cov, rhs)
+    return cov, rhs
+
+
+@needs_extension
+@needs_unfused_sums
+@pytest.mark.filterwarnings("ignore::RuntimeWarning")
+@pytest.mark.parametrize(
+    "frames_, bins, taps",
+    [
+        (2, 2, 1),
+        (1, 2, 7),
+        (7, 3, 2),
+        (63, 33, 7),
+        (101, 34, 8),
+        (101, 513, 7),
+        (8193, 65, 3),
+        (9000, 2, 7),
+    ],
+)
+@pytest.mark.parametrize("kind", SPECTRUM_KINDS)
+def test_compiled_wiener_sums_match_numpy_bytes(
+    kind: str, frames_: int, bins: int, taps: int
+) -> None:
+    with np.errstate(all="ignore"):
+        x = _spec(kind, frames_, bins * taps, 1).reshape(frames_, bins, taps)
+        y = _spec(kind, frames_, bins, 2)
+        got = _sums(x, y)
+        want = spectral._normal_equations_numpy(x, y)
+
+    for mine, theirs in zip(got, want, strict=True):
+        _assert_same(kind, mine, theirs)
+
+
+def _powers(kind: str, frames_: int, bins: int, seed: int) -> np.ndarray:
+    rng = np.random.default_rng(seed)
+    x = rng.random((frames_, bins)) * 10.0 ** rng.integers(-6, 7, (frames_, bins))
+    third = slice(frames_ // 3, 2 * frames_ // 3 + 1)
+    if kind == "silent_middle":
+        x[third] = 0.0
+    elif kind == "zero":
+        x[:] = 0.0
+    elif kind == "negative_zero":
+        x[:] = -0.0
+    elif kind == "denormal":
+        x *= 1e-310
+    elif kind == "huge":
+        x *= 1e250
+    elif kind == "nan":
+        x[frames_ // 2, 0] = np.nan
+    elif kind == "inf":
+        x[frames_ // 2, -1] = np.inf
+    return x
+
+
+_WEIGHTS = spectral._FREQ_SMOOTH_KERNEL
+
+
+@needs_extension
+@pytest.mark.filterwarnings("ignore::RuntimeWarning")
+@pytest.mark.parametrize(
+    "frames_, bins, smooth",
+    [(1, 1, False), (5, 2, False), (1, 3, True), (7, 4, True), (101, 513, True), (64, 65, False)],
+)
+@pytest.mark.parametrize("kind", [k for k in SPECTRUM_KINDS if k != "real_bins"])
+def test_compiled_gain_matches_numpy_bytes(
+    kind: str, frames_: int, bins: int, smooth: bool
+) -> None:
+    with np.errstate(all="ignore"):
+        noise = np.maximum(_powers(kind, frames_, bins, 1), 1e-12)
+        inst, res = _powers(kind, frames_, bins, 2), _powers(kind, frames_, bins, 3)
+        out = np.empty_like(res)
+        _EXTENSION.gain_recursion(noise, inst, res, 0.86, 0.2, smooth, _WEIGHTS, out)
+        want = spectral._gain_recursion_numpy(noise, inst, res, 0.86, 0.2, smooth, _WEIGHTS)
+
+    _assert_same(kind, out, want)
+
+
+@needs_extension
+def test_the_gain_kernel_is_in_use() -> None:
+    assert spectral._gain_recursion is not spectral._gain_recursion_numpy
+
+
+@needs_extension
+@needs_unfused_sums
+def test_the_wiener_kernel_is_in_use() -> None:
+    assert spectral._normal_equations is not spectral._normal_equations_numpy
+
+
+def _spectral_tracks() -> dict[str, np.ndarray]:
+    rng = np.random.default_rng(6)
+    voices = [rng.standard_normal(48000) * 0.1 for _ in range(2)]
+    voices[0][24000:] = 0.0
+    voices[1][:24000] = 0.0
+    return {
+        name: (voices[i] + 0.2 * voices[1 - i]).astype(np.float32)
+        for i, name in enumerate(("a", "b"))
+    }
+
+
+@needs_extension
+def test_compiled_kernels_leave_a_spectral_pass_unchanged(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tracks = _spectral_tracks()
+    calls: list[str] = []
+    for name in ("normal_equations", "gain_recursion"):
+        real = getattr(_EXTENSION, name)
+
+        def counting(*args, name=name, real=real) -> None:
+            calls.append(name)
+            real(*args)
+
+        monkeypatch.setattr(_EXTENSION, name, counting)
+
+    compiled = spectral.apply_spectral_debleed(tracks, 48000)
+    assert "gain_recursion" in calls
+    assert ("normal_equations" in calls) == _numpy_sums_are_unfused()
+    monkeypatch.setattr(spectral, "_normal_equations", spectral._normal_equations_numpy)
+    monkeypatch.setattr(spectral, "_gain_recursion", spectral._gain_recursion_numpy)
+    plain = spectral.apply_spectral_debleed(tracks, 48000)
+
+    for name in tracks:
+        assert compiled.tracks[name].tobytes() == plain.tracks[name].tobytes()
+    assert compiled.pair_reports == plain.pair_reports
+
+
+@needs_extension
+@pytest.mark.parametrize("output", ["band_out", "cov", "rhs", "rhs_on_cov", "gain_out"])
+def test_extension_refuses_an_output_that_overlaps(output: str) -> None:
+    rows = np.zeros((9, 24))
+    wiener = _wiener_args()
+    gain = _gain_args()
+    if output == "band_out":
+        call = lambda: _EXTENSION.band_corr(rows, rows.copy(), 5, rows.reshape(-1)[-5:])  # noqa: E731
+    elif output == "gain_out":
+        gain["out"] = gain["res"]
+        call = lambda: _EXTENSION.gain_recursion(*gain.values())  # noqa: E731
+    else:
+        if output == "cov":
+            wiener["cov"] = wiener["x"].reshape(-1)[-12:].reshape(3, 2, 2)
+        elif output == "rhs":
+            wiener["rhs"] = wiener["y"].reshape(-1)[:6].reshape(3, 2)
+        else:
+            wiener["rhs"] = wiener["cov"].reshape(-1)[-6:].reshape(3, 2)
+        call = lambda: _EXTENSION.normal_equations(*wiener.values())  # noqa: E731
+
+    with pytest.raises(ValueError, match="overlaps"):
+        call()
+
+
+@needs_extension
+def test_extension_takes_outputs_that_only_touch() -> None:
+    shared = np.zeros(18, complex)
+    args = _wiener_args() | {"cov": shared[:12].reshape(3, 2, 2), "rhs": shared[12:].reshape(3, 2)}
+
+    _EXTENSION.normal_equations(*args.values())
+
+
+@pytest.mark.parametrize("msvc", [True, False])
+def test_the_kernels_are_compiled_without_fast_math(msvc: bool) -> None:
+    args = _hatch_build()._compile_args(msvc)
+
+    if msvc:
+        assert args == ["/O2", "/fp:precise"]
+    else:
+        assert {"-fno-fast-math", "-fno-finite-math-only", "-fsigned-zeros"} <= set(args)
+        assert args.index("-ffp-contract=off") > args.index("-fno-fast-math")
+
+
+def _read_only(a: np.ndarray) -> np.ndarray:
+    a.flags.writeable = False
+    return a
+
+
+def _unaligned(a: np.ndarray) -> np.ndarray:
+    buffer = np.zeros(a.nbytes + 1, dtype=np.uint8)
+    moved = buffer[1:].view(a.dtype).reshape(a.shape)
+    moved[...] = a
+    return moved
+
+
+def _wiener_args() -> dict[str, np.ndarray]:
+    return {
+        "x": np.zeros((5, 3, 2), complex),
+        "y": np.zeros((5, 3), complex),
+        "cov": np.zeros((3, 2, 2), complex),
+        "rhs": np.zeros((3, 2), complex),
+    }
+
+
+@needs_extension
+@pytest.mark.parametrize(
+    "name, bad",
+    [
+        ("x", np.zeros((5, 3, 2))),
+        ("x", np.zeros((5, 6), complex)),
+        ("x", np.zeros((5, 3, 2), complex, order="F")),
+        ("y", np.zeros((4, 3), complex)),
+        ("y", np.zeros((5, 4), complex)),
+        ("y", _unaligned(np.zeros((5, 3), complex))),
+        ("cov", np.zeros((2, 2, 2), complex)),
+        ("cov", np.zeros((3, 2, 3), complex)),
+        ("cov", _read_only(np.zeros((3, 2, 2), complex))),
+        ("rhs", np.zeros((3, 3), complex)),
+        ("rhs", np.zeros((3, 2), np.complex64)),
+    ],
+)
+def test_wiener_kernel_refuses_bad_arrays(name: str, bad: np.ndarray) -> None:
+    args = _wiener_args() | {name: bad}
+    with pytest.raises((ValueError, BufferError)):
+        _EXTENSION.normal_equations(*args.values())
+
+
+def _gain_args() -> dict:
+    return {
+        "noise": np.ones((5, 4)),
+        "inst": np.zeros((5, 4)),
+        "res": np.zeros((5, 4)),
+        "alpha": 0.86,
+        "min_gain": 0.2,
+        "smooth": True,
+        "weights": np.array([0.2, 0.6, 0.2]),
+        "out": np.zeros((5, 4)),
+    }
+
+
+@needs_extension
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"noise": np.ones((5, 4), np.float32)},
+        {"inst": np.zeros((4, 4))},
+        {"res": np.zeros((5, 5))},
+        {"res": np.zeros(20)},
+        {"weights": np.zeros(2)},
+        {"out": np.zeros((5, 3))},
+        {"out": np.zeros((5, 4), order="F")},
+        {"out": _read_only(np.zeros((5, 4)))},
+        {name: np.ones((0, 4)) for name in ("noise", "inst", "res", "out")},
+        {name: np.ones((5, 2)) for name in ("noise", "inst", "res", "out")},
+    ],
+)
+def test_gain_kernel_refuses_bad_arrays(changes: dict) -> None:
+    args = _gain_args() | changes
+    with pytest.raises((ValueError, BufferError)):
+        _EXTENSION.gain_recursion(*args.values())
+
+
+def _exact_sums(x, y, cov, rhs) -> None:
+    cov[...], rhs[...] = spectral._normal_equations_numpy(x, y)
+
+
+def _exact_gain(noise, inst, res, alpha, min_gain, smooth, weights, out) -> None:
+    out[...] = spectral._gain_recursion_numpy(noise, inst, res, alpha, min_gain, smooth, weights)
+
+
+def test_matching_spectral_kernels_are_used_for_the_arrays_they_take() -> None:
+    calls: list[str] = []
+
+    def sums(*args) -> None:
+        calls.append("sums")
+        _exact_sums(*args)
+
+    def gain(*args) -> None:
+        calls.append("gain")
+        _exact_gain(*args)
+
+    fake = cast(ModuleType, SimpleNamespace(normal_equations=sums, gain_recursion=gain))
+    reference_sums, reference_gain = (
+        spectral._normal_equations_numpy,
+        spectral._gain_recursion_numpy,
+    )
+    normal = debleed_kernels.select_normal_equations(reference_sums, fake)
+    gains = debleed_kernels.select_gain_recursion(reference_gain, fake)
+    assert normal is not reference_sums and gains is not reference_gain
+    x = _spec("random", 9, 6, 1).reshape(9, 3, 2)
+    y = _spec("random", 9, 3, 2)
+
+    for a, b in (
+        (x.astype(np.complex64), y),
+        (x, y.astype(np.complex64)),
+        (np.asfortranarray(x), y),
+        (x, _unaligned(y)),
+    ):
+        calls.clear()
+        for mine, theirs in zip(normal(a, b), reference_sums(a, b), strict=True):
+            assert mine.tobytes() == theirs.tobytes()
+        assert calls == []
+    calls.clear()
+    assert normal(x, y)[0].tobytes() == reference_sums(x, y)[0].tobytes()
+    assert calls == ["sums"]
+
+    planes = [_powers("random", 6, 4, seed) + 1.0 for seed in (1, 2, 3)]
+    for noise, inst, res, smooth in (
+        (planes[0].astype(np.float32), planes[1], planes[2], True),
+        (np.asfortranarray(planes[0]), planes[1], planes[2], True),
+        (*(p[:, :2].copy() for p in planes), False),
+    ):
+        calls.clear()
+        args = (noise, inst, res, 0.86, 0.2, smooth, _WEIGHTS)
+        assert gains(*args).tobytes() == reference_gain(*args).tobytes()
+        assert calls == ([] if smooth else ["gain"])
+    for weights in (
+        _WEIGHTS.astype(np.float32),
+        np.repeat(_WEIGHTS, 2)[::2],
+        _unaligned(_WEIGHTS),
+    ):
+        calls.clear()
+        args = (*planes, 0.86, 0.2, True, weights)
+        assert gains(*args).tobytes() == reference_gain(*args).tobytes()
+        assert calls == []
+    calls.clear()
+    args = (*planes, 0.86, 0.2, True, _WEIGHTS)
+    assert gains(*args).tobytes() == reference_gain(*args).tobytes()
+    assert calls == ["gain"]
+
+
+def test_a_lone_bin_of_wiener_sums_stays_with_numpy() -> None:
+    fake = cast(ModuleType, SimpleNamespace(normal_equations=_exact_sums))
+    reference = spectral._normal_equations_numpy
+    chosen = debleed_kernels.select_normal_equations(reference, fake)
+    assert chosen is not reference
+    fake.normal_equations = _raising
+    x = _spec("random", 9, 2, 1).reshape(9, 1, 2)
+    y = _spec("random", 9, 1, 2)
+
+    for mine, theirs in zip(chosen(x, y), reference(x, y), strict=True):
+        assert mine.tobytes() == theirs.tobytes()
+
+
+@pytest.mark.parametrize("select", ["band_correlation", "normal_equations", "gain_recursion"])
+def test_a_host_that_raises_on_float_errors_still_gets_the_kernel(select: str) -> None:
+    reference, fake = {
+        "band_correlation": (numpy_body, _fake(_exact)),
+        "normal_equations": (
+            spectral._normal_equations_numpy,
+            SimpleNamespace(normal_equations=_exact_sums),
+        ),
+        "gain_recursion": (
+            spectral._gain_recursion_numpy,
+            SimpleNamespace(gain_recursion=_exact_gain),
+        ),
+    }[select]
+
+    with np.errstate(all="raise"):
+        chosen = getattr(debleed_kernels, f"select_{select}")(reference, fake)
+
+    assert chosen is not reference
+
+
+def _sums_one_ulp_off(x, y, cov, rhs) -> None:
+    _exact_sums(x, y, cov, rhs)
+    rhs.real[0, 0] = np.nextafter(rhs.real[0, 0], np.inf)
+
+
+def _sums_backwards(x, y, cov, rhs) -> None:
+    _exact_sums(x[::-1].copy(), y[::-1].copy(), cov, rhs)
+
+
+def _sums_bare_conjugate_mirror(x, y, cov, rhs) -> None:
+    _exact_sums(x, y, cov, rhs)
+    low = np.tril_indices(cov.shape[1], -1)
+    cov[:, low[0], low[1]] = np.conj(cov[:, low[1], low[0]])
+
+
+def _gain_one_ulp_off(*args) -> None:
+    _exact_gain(*args)
+    args[-1][-1, -1] = np.nextafter(args[-1][-1, -1], 2.0)
+
+
+def _gain_smoothed_from_the_right(noise, inst, res, alpha, min_gain, smooth, weights, out) -> None:
+    _exact_gain(noise, inst, res, alpha, min_gain, smooth, weights[::-1] * (1 + 2**-52), out)
+
+
+def _gain_forgetting_the_last_frame(*args) -> None:
+    _exact_gain(*args)
+    args[-1][-1] = 1.0
+
+
+def _gain_clamping_nan(noise, inst, res, alpha, min_gain, smooth, weights, out) -> None:
+    """As a finite-math build: a NaN ratio takes the minimum gain."""
+    _exact_gain(noise, inst, res, alpha, min_gain, smooth, weights, out)
+    out[np.isnan(out)] = min_gain
+
+
+def _gain_off_in_a_vector_tail(remainder: int):
+    def wrong(*args) -> None:
+        _exact_gain(*args)
+        if args[-1].shape[1] % 4 == remainder:
+            args[-1][-1, -1] = np.nextafter(args[-1][-1, -1], 2.0)
+
+    return wrong
+
+
+@pytest.mark.parametrize(
+    "wrong", [_sums_one_ulp_off, _sums_backwards, _sums_bare_conjugate_mirror, _raising]
+)
+def test_the_probe_rejects_wrong_wiener_sums(wrong, caplog: pytest.LogCaptureFixture) -> None:
+    fake = cast(ModuleType, SimpleNamespace(normal_equations=wrong))
+    reference = spectral._normal_equations_numpy
+
+    assert debleed_kernels.select_normal_equations(reference, fake) is reference
+    assert "using numpy" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "wrong",
+    [
+        _gain_one_ulp_off,
+        _gain_smoothed_from_the_right,
+        _gain_forgetting_the_last_frame,
+        _gain_clamping_nan,
+        *(_gain_off_in_a_vector_tail(r) for r in range(4)),
+        _raising,
+    ],
+)
+def test_the_probe_rejects_a_wrong_gain(wrong, caplog: pytest.LogCaptureFixture) -> None:
+    fake = cast(ModuleType, SimpleNamespace(gain_recursion=wrong))
+    reference = spectral._gain_recursion_numpy
+
+    assert debleed_kernels.select_gain_recursion(reference, fake) is reference
+    assert "using numpy" in caplog.text
+
+
+def test_a_binary_from_before_these_kernels_means_numpy_for_them() -> None:
+    old = _fake(_exact)
+
+    assert (
+        debleed_kernels.select_normal_equations(spectral._normal_equations_numpy, old)
+        is spectral._normal_equations_numpy
+    )
+    assert (
+        debleed_kernels.select_gain_recursion(spectral._gain_recursion_numpy, old)
+        is spectral._gain_recursion_numpy
+    )
+    assert (
+        debleed_kernels.select_normal_equations(spectral._normal_equations_numpy, None)
+        is spectral._normal_equations_numpy
+    )
+    assert (
+        debleed_kernels.select_gain_recursion(spectral._gain_recursion_numpy, None)
+        is spectral._gain_recursion_numpy
+    )

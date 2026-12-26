@@ -41,6 +41,23 @@ def _platform_tag() -> str:
     return tag
 
 
+def _compile_args(msvc: bool) -> list[str]:
+    """No fused multiply-add, no fast math and no -march: the kernels must return numpy's bytes.
+
+    These follow the user's CFLAGS on the command line, so they also undo what those turn on.
+    """
+    if msvc:
+        return ["/O2", "/fp:precise"]
+    return [
+        "-O3",
+        "-fno-fast-math",
+        "-fno-finite-math-only",
+        "-fno-unsafe-math-optimizations",
+        "-fsigned-zeros",
+        "-ffp-contract=off",  # after -fno-fast-math, which resets it on some compilers
+    ]
+
+
 def _compile_kernels(root: Path, work: Path) -> Path:
     """Compile the extension under *work* and return the binary."""
     from setuptools import Distribution, Extension
@@ -48,12 +65,9 @@ def _compile_kernels(root: Path, work: Path) -> Path:
 
     class StrictFloatBuild(build_ext):
         def build_extensions(self) -> None:
-            # No fused multiply-add and no -march: the kernels must return numpy's bytes.
             msvc = self.compiler.compiler_type == "msvc"
             for extension in self.extensions:
-                extension.extra_compile_args = (
-                    ["/O2", "/fp:precise"] if msvc else ["-O3", "-ffp-contract=off"]
-                )
+                extension.extra_compile_args = _compile_args(msvc)
             super().build_extensions()
 
     name = f"{_KERNELS_PACKAGE.replace('/', '.')}.{_KERNELS_MODULE}"

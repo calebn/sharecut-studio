@@ -131,6 +131,7 @@ def test_uses_the_full_einsum_where_the_halves_are_not_mirrors(
     def unused(_x_p: np.ndarray) -> np.ndarray:
         raise AssertionError("tap pairs used")
 
+    monkeypatch.setattr(spectral, "_normal_equations", spectral._normal_equations_numpy)
     monkeypatch.setattr(spectral, "_tap_pairs_match_einsum", lambda: False)
     monkeypatch.setattr(spectral, "_covariance_by_tap_pair", unused)
     peer, victim = _spec("random", 50, 33, 1), _spec("random", 50, 33, 2)

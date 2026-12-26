@@ -1192,8 +1192,12 @@ See [gui-integration.md](gui-integration.md) for layout, ingest, API details, an
 
 ### Compiled de-bleed kernel
 
-One de-bleed loop, the band correlation, has a C twin in
-`src/podcast_mcp/engines/_debleed_ckernels.c`. It is opt-in and needs a C
+Three de-bleed loops have C twins in
+`src/podcast_mcp/engines/_debleed_ckernels.c`: the band correlation, the Wiener
+filter's covariance and cross-correlation sums (the solve stays in numpy), and
+the spectral postfilter's frame-by-frame gain. The NLMS tracker has none: numpy's
+complex multiply is fused on CPUs with FMA, and C without fused operations does
+not return its bytes. The build is opt-in and needs a C
 compiler (gcc or clang; on Windows, MSVC build tools) and Python's headers:
 
 ```bash
@@ -1214,14 +1218,17 @@ local use and PyPI would refuse it. On macOS the tag follows `ARCHFLAGS` and
 `MACOSX_DEPLOYMENT_TARGET`. Free-threaded CPython (3.13t) cannot compile the
 kernel, which uses the limited API, so an opt-in build fails there.
 
-The hook compiles with `-O3 -ffp-contract=off` (`/O2 /fp:precise` on MSVC) and no
-`-march`, with setuptools fetched only for an opt-in build. At import,
-`engines/debleed_kernels.py` runs the kernel and the numpy body on a probe and
-keeps the C one only if the bytes match. A missing module or an array it does not
+The hook compiles with `-O3 -ffp-contract=off` and fast math turned off
+(`-fno-fast-math` and its parts, which override your `CFLAGS`; `/O2 /fp:precise`
+on MSVC) and no `-march`, with setuptools fetched only for an opt-in build. At import,
+`engines/debleed_kernels.py` runs each kernel and its numpy body on a probe and
+keeps each C one only if its own bytes match. A missing module or an array it does not
 take means numpy, and so does a module that cannot load or does not match, with a
-warning in the log. The probe holds no NaN: when an input has NaN or infinity, a
-NaN in the output may differ from numpy's in its sign bit. To go back to numpy,
-reinstall a wheel install without the variable; in an editable checkout, delete
+warning in the log. Two differences from numpy's bytes remain possible: when an
+input has NaN or infinity, a NaN in the output may differ in its sign or payload
+bits, and with a minimum gain of zero a zero gain may differ in sign. To go back
+to numpy, reinstall a wheel install without the variable; in an editable checkout,
+delete
 `src/podcast_mcp/engines/_debleed_ckernels*.so` (`.pyd` on Windows). A plain
 reinstall or a `git pull` leaves that in-tree binary in place, stale if the `.c`
 changed, so delete it or rebuild with the variable.
@@ -1229,8 +1236,9 @@ changed, so delete it or rebuild with the variable.
 file, so uv rebuilds when either changes. To check which one runs:
 
 ```bash
-python -c "from podcast_mcp.engines import debleed_pair_frames as f; print(f._correlate.__name__)"
-# compiled, or _band_correlation_numpy
+python -c "from podcast_mcp.engines import debleed_pair_frames as f, debleed_spectral as s
+print(f._correlate.__name__, s._normal_equations.__name__, s._gain_recursion.__name__)"
+# compiled for each C kernel in use, else the numpy function's name
 ```
 
 ### Public review share (optional)
