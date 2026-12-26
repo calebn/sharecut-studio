@@ -29,7 +29,12 @@ from podcast_mcp.models import (
     load_project,
 )
 from podcast_mcp.models.clip_timing import ClipTiming
+from podcast_mcp.pipeline import runner
+from podcast_mcp.project.store import WriteGrantKind, write_grant
+from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
+from podcast_mcp.services.pipeline import PipelineService
+from ripple_helpers import ripple_cut
 from test_share_frozen_timeline import _api, _is_document, _project
 
 
@@ -229,6 +234,36 @@ def test_a_passage_only_a_removed_track_played_is_marked_removed(world) -> None:
     posted = _post(world, "pinned", 30.0)
     assert posted["timeline_start"] == pytest.approx(30.0, abs=1e-3)
     assert _stored(world, posted["id"]).audio_removed
+
+
+@pytest.mark.parametrize("last_first", [True, False])
+def test_restore_puts_back_what_was_posted_on_either_version_while_a_step_cut(
+    world, monkeypatch, last_first
+) -> None:
+    _cut_ten_to_twenty(world)
+    posted: dict[tuple[str, float], str] = {}
+
+    def step(project: EpisodeProject, _defaults: dict) -> str:
+        for link, second in (("live", 28.0), ("pinned", 37.0), ("pinned", 15.0), ("live", 40.0)):
+            posted[link, second] = _post(world, link, second)["id"]
+        ripple_cut(project, 25.0, 30.0, use_inaudible_opt=False)
+        return "cut"
+
+    monkeypatch.setitem(runner._STEP_MAP, "tighten_from_transcript", step)
+    with write_grant(WriteGrantKind.DISPATCHER):
+        PipelineService(ProjectWorkspace.open(world.path)).run(only_step="tighten_from_transcript")
+
+    def places() -> list[tuple[float, bool]]:
+        rows = [_stored(world, comment_id) for comment_id in posted.values()]
+        return [(round(row.timeline_start, 2), row.audio_removed) for row in rows]
+
+    assert places() == [(25.0, True), (25.0, True), (10.0, True), (35.0, False)]
+    records = [record.id for record in load_project(world.path).editorial.edit_log]
+    assert len(records) == 2
+    for record_id in reversed(records) if last_first else records:
+        res = world.host("RestoreAppliedEdit", {"ids": [record_id]})
+        assert res.status_code == 200, res.text
+    assert places() == [(38.0, False), (37.0, False), (15.0, False), (50.0, False)]
 
 
 def _until(ws, wanted) -> dict:
