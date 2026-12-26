@@ -272,11 +272,11 @@ export function startHookCaptureSession(params: {
   readonly mimeType: string | null;
   readonly factories?: BrowserVideoCaptureFactories;
   readonly activeRuntime: VideoKeeperRuntime;
-  readonly isRuntimeCurrent: () => boolean;
+  readonly isRuntimeShown: () => boolean;
   readonly onStatusUpdate: (status: VideoKeeperStatus) => void;
   readonly onErrorMessage: (message: string) => void;
 }): BrowserVideoCaptureSession {
-  const { activeRuntime, isRuntimeCurrent, onStatusUpdate, onErrorMessage } =
+  const { activeRuntime, isRuntimeShown, onStatusUpdate, onErrorMessage } =
     params;
   return startBrowserVideoCapture({
     tier: params.tier,
@@ -285,7 +285,6 @@ export function startHookCaptureSession(params: {
     mimeType: params.mimeType,
     factories: params.factories,
     onFragment: async (fragment) => {
-      // A runtime that is no longer current still owns its recorder's last bytes.
       if (activeRuntime.status().phase !== "recording") return;
       const snap = activeRuntime.snapshot();
       if (
@@ -296,12 +295,12 @@ export function startHookCaptureSession(params: {
         return;
       }
       await activeRuntime.pushFragment(fragment);
-      if (isRuntimeCurrent()) {
+      if (isRuntimeShown()) {
         onStatusUpdate(activeRuntime.status());
       }
     },
     onError: (err) => {
-      if (isRuntimeCurrent()) {
+      if (isRuntimeShown()) {
         onErrorMessage(err.message);
       }
     },
@@ -642,7 +641,7 @@ export async function executeHookStartRecording(params: {
           mimeType: preflightReport.mediaRecorderMp4MimeType,
           factories: params.captureFactories,
           activeRuntime,
-          isRuntimeCurrent: () =>
+          isRuntimeShown: () =>
             params.isMounted() && params.runtimeRef.current === activeRuntime,
           onStatusUpdate: params.setStatus,
           onErrorMessage: params.setError,
