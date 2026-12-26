@@ -352,6 +352,11 @@ def locate_seam(
         if left is not None and right is not None:
             gap = right.timeline_start - left.timeline_end
             if abs(gap - (shift_right - shift_left)) > _TL_EPS:
+                # One side can play twice, like where a teaser and its passage end together.
+                place = lanes.meeting_place(seam, inverse.pad, skip=pad_ids)
+                if place is not None:
+                    times.append(place)
+                    continue
                 return SeamConflict(
                     "seam_not_adjacent",
                     f"Something was placed between the two sides of this cut on {seam.track_id}.",

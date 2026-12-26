@@ -12,6 +12,7 @@ from collections.abc import Collection, Sequence
 from functools import cached_property
 from typing import Literal
 
+from podcast_mcp.edits.cut_clock import in_order
 from podcast_mcp.engines.clips_ops import clips_for_track
 from podcast_mcp.models import (
     AppliedEditRecord,
@@ -20,6 +21,7 @@ from podcast_mcp.models import (
     ReinsertClips,
     ReinsertPad,
     SourceEdge,
+    TrackSeam,
 )
 from podcast_mcp.util.intervals import HalfOpenIntervalIndex
 from podcast_mcp.util.tracks import dialogue_track_ids
@@ -97,6 +99,43 @@ class SeamLanes:
         high = bisect_right(near, (edge.sec + 2 * SRC_EPS, len(clips)))
         places = sorted(i for sec, i in near[low:high] if abs(sec - edge.sec) <= SRC_EPS)
         return [clips[i] for i in places if clips[i].id not in skip]
+
+    def meeting_place(
+        self, seam: TrackSeam, pad: ReinsertPad | None, *, skip: Collection[str]
+    ) -> float | None:
+        """Where the two sides of the cut meet when one of them plays twice, before the cut's pad.
+
+        Not in a copy, like a teaser: something can have been put in at the original since.
+        """
+        if seam.pre is None or seam.post is None:
+            return None
+        if self._lost(seam.track_id, seam.pre, before=True):
+            return None
+        if self._lost(seam.track_id, seam.post, before=False):
+            return None
+        left_shift, right_shift = pad_shifts(pad if seam.track_id in self.dialogue else None)
+        lefts = self._originals(seam.track_id, seam.pre, "source_end", skip)
+        rights = self._originals(seam.track_id, seam.post, "source_start", skip)
+        ends = [clip.timeline_end - left_shift for clip in lefts]
+        return next(iter(_in_both(ends, [c.timeline_start - right_shift for c in rights])), None)
+
+    def _lost(self, track_id: str, edge: SourceEdge, *, before: bool) -> bool:
+        """Whether a cut took what plays right *before* the edge, or after: a copy may be left."""
+        _spans, pieces = self._removed.get((track_id, edge.source_id), (None, []))
+        return any(
+            start - SRC_EPS <= edge.sec <= end + SRC_EPS
+            and (start < edge.sec - SRC_EPS if before else end > edge.sec + SRC_EPS)
+            for start, end, _place in pieces
+        )
+
+    def _originals(
+        self, track_id: str, edge: SourceEdge, side: SourceSide, skip: Collection[str]
+    ) -> list[Clip]:
+        """The clips with that edge that the track still plays in recorded order."""
+        clips = [clip for clip in self.clips(track_id) if clip.source_id == edge.source_id]
+        kept = in_order([(clip.source_start, clip.source_end) for clip in clips])
+        there = {clips[i].id for i in kept}
+        return [clip for clip in self._found(track_id, edge, side, skip) if clip.id in there]
 
     def shared_seam(self, inverse: ReinsertClips, *, skip: Collection[str]) -> float | None:
         """The first time where every track of the cut has its seam, before the cut's pad.
