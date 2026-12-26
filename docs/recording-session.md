@@ -1057,13 +1057,17 @@ segments from the records on device storage.
   yet: the pill reads `Saving · N%` while video sends or
   waits, and `Recording ended.` while it is held, stopped or not yet checked.
   The guest's dock line takes the place of Mute and Comments:
-  `Saving video · N% · keep this page open` while it sends or waits,
-  `Video not sent yet · keep this page open` while it is held,
+  `Saving video · N% · keep this page open` while it sends or waits for audio,
+  `Video not sent yet · keep this page open` while it is held, or queued with
+  the page offline,
   `Video not sent · still on this device` while the host is not set up to
   receive video and every unsent piece is on the device, and
   `Video couldn't be sent · let {host} know` when it stopped. Screen readers
-  hear the held, on-device and stopped lines; the sending line and its moving
-  percent are not spoken. There is no video
+  hear the held, on-device and stopped lines from the room's polite region; the
+  dock's visible copy is hidden from them and the panel's send line is not
+  announced while the dock line is spoken. The dock's sending and offline lines
+  are not spoken; offline, the panel's send line says "Your video sends when
+  you're back online." There is no video
   line while the send is unchecked, and audio that is still saving, partly saved
   or not recorded keeps its own line. A
   [sent piece marked as not added](#a-sent-piece-the-host-could-not-add) changes
@@ -1134,7 +1138,12 @@ added to the project, can take each such piece off the browser as an MP4 (`panel
   the list and shows that not everything was read, with **Check again**. So does
   storage the browser refuses while unsent or marked video is on the device; a cover also
   shows it when the send was never checked, and the recovery page and the "This
-  link doesn't open a room" cover whenever storage is refused.
+  link doesn't open a room" cover whenever storage is refused. A **Check again**
+  that still cannot read everything announces that line again. One that reads it
+  all while the button has focus moves focus to the list's heading, or, when
+  there is no row, to "There's no video to save from this device."
+- **Touch size.** On a coarse pointer the list's buttons are at least 44 px
+  tall and wide.
 - **Handover.** The share sheet on a touch device that can share the file,
   otherwise a download. The browser does not say when a download has finished,
   so nothing says the video was saved. Each copy needs free space of its own.
@@ -1175,7 +1184,9 @@ piece as not in the project until a status check reads `landed`.
   project yet. It is still on this device." Until then it keeps its other video
   line, if it has one. The dock reads "Video not in the project yet · still on
   this device" once the audio is saved and no other video line applies, also
-  while the send is unchecked. No page that reads the mark says it can close.
+  while the send is unchecked. No page that reads the mark says it can close. A
+  pressed row that stays in an open list once the page learns the host has the
+  piece drops "sent, not in the project yet" and says "This part has been sent."
 - **Kept.** Only a `landed` piece is ever [freed](#freeing-the-guests-video-copy).
 - **Removed guests.** A piece already marked counts as video that was not saved.
 - **Limit.** Only a live room page learns of the failure, or that the piece was

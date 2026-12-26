@@ -84,6 +84,7 @@ export type DeviceWork = {
   finishing?: boolean;
   capturingTone?: boolean;
   videoLine?: string;
+  videoLineSpoken?: boolean;
 };
 
 export type NotePeek = {
@@ -318,7 +319,12 @@ function roomDock(
   }
   const exit = guestExit(phase, device, viewerWidth);
   if (device.videoLine) {
-    return { kind: "status", text: device.videoLine, ...exit };
+    return {
+      kind: "status",
+      text: device.videoLine,
+      spoken: device.videoLineSpoken,
+      ...exit,
+    };
   }
   if (saving) {
     return { kind: "status", text: savingLine(saving), ...exit };

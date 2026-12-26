@@ -22,6 +22,7 @@ import {
 const current = vi.hoisted(() => ({
   room: null as unknown,
   report: null as ((summary: unknown) => void) | null,
+  quietSend: undefined as boolean | undefined,
   hostGone: false,
 }));
 
@@ -40,6 +41,7 @@ vi.mock("./useGuestRoom", () => ({
 vi.mock("../panels/RecordRoomLiveVideo", () => ({
   RecordRoomLiveVideo: (props: RecordRoomLiveVideoProps) => {
     current.report = props.onSendSummary as (summary: unknown) => void;
+    current.quietSend = props.quietSend;
     return null;
   },
 }));
@@ -408,6 +410,40 @@ describe("GuestRoomApp never says the page can close over unsent video", () => {
     expect(announced()).not.toMatch(/video/i);
     report(video);
     expect(announced()).toContain(line);
+  });
+
+  const exposed = (line: string) =>
+    [...document.body.querySelectorAll("*")].filter(
+      (node) =>
+        node.childElementCount === 0 &&
+        node.textContent === line &&
+        !node.closest('[aria-hidden="true"]'),
+    );
+
+  it.each([
+    ["held", SUMMARIES.held, "Video not sent yet · keep this page open"],
+    ["no bucket", noBucket, "Video not sent · still on this device"],
+    ["stopped", SUMMARIES.stopped, "Video couldn't be sent · let Hana know"],
+    [
+      "sent with a piece not in the project",
+      summary({ phase: "sent", unplacedCount: 1 }),
+      "Video not in the project yet · still on this device",
+    ],
+  ])(
+    "gives screen readers the dock line once when video is %s",
+    (_, video, line) => {
+      mount({}, SUMMARIES.sending);
+      report(video);
+      expect(dockLine()).toBe(line);
+      expect(exposed(line)).toHaveLength(1);
+      expect(current.quietSend).toBe(true);
+    },
+  );
+
+  it("leaves the sending line and the panel's own status alone", () => {
+    mount({}, SUMMARIES.sending);
+    expect(exposed("Saving video · 40% · keep this page open")).toHaveLength(1);
+    expect(current.quietSend).toBe(false);
   });
 
   const spokenLines = () => [

@@ -209,7 +209,9 @@ export function videoDockLine(
   switch (phase) {
     case "sending":
     case "waiting":
-      return `Saving video · ${percent}% · keep this page open`;
+      return reason === "offline"
+        ? "Video not sent yet · keep this page open"
+        : `Saving video · ${percent}% · keep this page open`;
     case "held":
       return reason === "no_bucket" && !pageOnly
         ? "Video not sent · still on this device"

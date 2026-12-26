@@ -150,6 +150,102 @@ describe("VideoCopies", () => {
     expect(load).toHaveBeenCalledTimes(2);
   });
 
+  const liveLine = () =>
+    screen.getByText(LIST_FAILED).closest('[aria-live="polite"]');
+  const checkAgain = () => screen.getByRole("button", { name: "Check again" });
+  const incompleteThen = (next: VideoCopyList) =>
+    vi
+      .fn<() => Promise<VideoCopyList>>()
+      .mockResolvedValueOnce(listOf([copyOf().copy], { complete: false }))
+      .mockResolvedValue(next);
+
+  it("says the unread line again, once, when Check again still fails", async () => {
+    const load = incompleteThen(listOf([copyOf().copy], { complete: false }));
+    const view = await mount({ load });
+    const region = liveLine();
+    const first = screen.getByText(LIST_FAILED);
+    expect(region).not.toBeNull();
+
+    await userEvent.click(checkAgain());
+
+    expect(liveLine()).toBe(region);
+    const again = screen.getByText(LIST_FAILED);
+    expect(again).not.toBe(first);
+    expect(checkAgain()).toHaveFocus();
+
+    await view.change({ version: "v2", load });
+    expect(screen.getByText(LIST_FAILED)).toBe(again);
+  });
+
+  it.each([
+    ["cover", () => screen.getByRole("heading")],
+    ["room", () => document.querySelector("summary")],
+  ] as const)(
+    "moves focus to the heading after Check again reads the list in the %s",
+    async (place, heading) => {
+      await mount({
+        place,
+        load: incompleteThen(listOf([copyOf().copy])),
+      });
+
+      await userEvent.click(checkAgain());
+
+      expect(screen.queryByText(LIST_FAILED)).toBeNull();
+      expect(heading()).toHaveFocus();
+    },
+  );
+
+  it("says there is nothing to save when Check again finds none", async () => {
+    const load = vi
+      .fn<() => Promise<VideoCopyList>>()
+      .mockRejectedValueOnce(new Error("disk"))
+      .mockResolvedValue(listOf([]));
+    await mount({ load });
+
+    await userEvent.click(checkAgain());
+
+    expect(
+      screen.getByText("There's no video to save from this device."),
+    ).toHaveFocus();
+  });
+
+  it("leaves focus alone when a reread succeeds by itself", async () => {
+    const view = await mount({
+      load: incompleteThen(listOf([copyOf().copy])),
+    });
+
+    await view.change({
+      version: "v2",
+      load: loading(listOf([copyOf().copy])),
+    });
+
+    expect(screen.queryByText(LIST_FAILED)).toBeNull();
+    expect(document.body).toHaveFocus();
+  });
+
+  it.each(["the next read", "the press"] as const)(
+    "drops the not-in-project words once %s says the host has the piece",
+    async (when) => {
+      const h = copyOf({ unplaced: true });
+      if (when === "the press") h.open.mockResolvedValue({ kind: "sent" });
+      const view = await mount({
+        place: "room",
+        load: loading(listOf([h.copy])),
+      });
+      await userEvent.click(saveButton());
+
+      if (when === "the next read") {
+        await view.change({
+          version: "v2",
+          load: loading(listOf([], { sent: new Set(["1:0"]) })),
+        });
+      }
+
+      expect(rows()).toEqual(["Take 2, part 1 · 0:00 to 5:00 · 357.6 MiB"]);
+      expect(spoken()).toBe("This part has been sent.");
+    },
+  );
+
   it("hands the copy over with its type, name and hold", async () => {
     const h = copyOf();
     await mount({ load: loading(listOf([h.copy])) });

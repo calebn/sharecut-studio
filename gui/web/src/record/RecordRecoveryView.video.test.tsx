@@ -157,7 +157,7 @@ const heading = (name: string) =>
   screen.findByRole("heading", { level: 1, name });
 const text = (container: HTMLElement) => container.textContent ?? "";
 const live = (container: HTMLElement) =>
-  container.querySelector('[aria-live="polite"]');
+  container.querySelector('p.sr-only[aria-live="polite"]');
 
 beforeEach(() => {
   vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:recovery-video");

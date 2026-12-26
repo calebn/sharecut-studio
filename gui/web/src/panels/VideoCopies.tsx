@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type VideoCopy, type VideoCopyList, videoCopyName } from "../record";
 import { Button } from "../ui";
 import { shareOrSave } from "../utils/shareOrSave";
@@ -79,10 +79,10 @@ function rowsOf(
     list?.copies.map((copy) => [copy.key, copy]),
   );
   for (const [key, row] of pressed) {
-    if (rows.has(key)) continue;
-    if (list?.sent.has(key) || SPENT.has(row.outcome)) {
-      rows.set(key, row.copy);
-    }
+    const placed = list?.sent.has(key) || row.outcome === "sent";
+    const copy =
+      rows.get(key) ?? (placed || row.outcome === "gone" ? row.copy : null);
+    if (copy) rows.set(key, placed ? { ...copy, unplaced: false } : copy);
   }
   return [...rows.values()].sort(
     (a, b) =>
@@ -101,6 +101,14 @@ export function VideoCopies({
   const [list, setList] = useState<VideoCopyList | null>(null);
   const [unread, setUnread] = useState(false);
   const [round, setRound] = useState(0);
+  const [missed, setMissed] = useState(0);
+  const [refocus, setRefocus] = useState(0);
+  const checkAsked = useRef(false);
+  const checkButton = useRef<HTMLButtonElement>(null);
+  const landing = useRef<HTMLElement | null>(null);
+  const land = (node: HTMLElement | null) => {
+    landing.current = node;
+  };
   const [pressed, setPressed] = useState<ReadonlyMap<string, Pressed>>(
     () => new Map(),
   );
@@ -120,6 +128,12 @@ export function VideoCopies({
     load(signal).then(
       (next) => {
         if (signal.aborted) return;
+        if (!next.complete && checkAsked.current) setMissed((n) => n + 1);
+        checkAsked.current = false;
+        const onCheck =
+          checkButton.current !== null &&
+          document.activeElement === checkButton.current;
+        if (next.complete && onCheck) setRefocus((n) => n + 1);
         setList(next);
         setUnread(!next.complete);
         setPressed((rows) => {
@@ -134,11 +148,18 @@ export function VideoCopies({
         });
       },
       () => {
-        if (!signal.aborted) setUnread(true);
+        if (signal.aborted) return;
+        if (checkAsked.current) setMissed((n) => n + 1);
+        checkAsked.current = false;
+        setUnread(true);
       },
     );
     return () => controller.abort();
   }, [load, version, round]);
+
+  useLayoutEffect(() => {
+    if (refocus) landing.current?.focus();
+  }, [refocus]);
 
   const writing = list?.copies.some((copy) => copy.writing) ?? false;
   useEffect(() => {
@@ -189,7 +210,7 @@ export function VideoCopies({
   };
 
   const rows = rowsOf(list, pressed);
-  if (rows.length === 0 && !unread) return null;
+  if (rows.length === 0 && !unread && !refocus) return null;
 
   const outcomeOf = (copy: VideoCopy): Outcome =>
     list?.sent.has(copy.key)
@@ -265,25 +286,46 @@ export function VideoCopies({
           open={open}
           onToggle={(event) => setOpen(event.currentTarget.open)}
         >
-          <summary className="video-copies-heading">{heading}</summary>
+          <summary ref={land} className="video-copies-heading">
+            {heading}
+          </summary>
           {body}
         </details>
       ) : (
         <section>
-          <h2 className="video-copies-heading">{heading}</h2>
+          <h2 ref={land} tabIndex={-1} className="video-copies-heading">
+            {heading}
+          </h2>
           {body}
         </section>
       )}
       <p className="sr-only" role="status">
         {saidRow ? MESSAGES[outcomeOf(saidRow)] : ""}
       </p>
-      {unread ? (
-        <div className="video-copies-unread">
-          <p className="video-copies-text">
-            We couldn't read all the video on this device.
-          </p>
-          <Button onClick={() => setRound((n) => n + 1)}>Check again</Button>
+      <div className={unread ? "video-copies-unread" : "sr-only"}>
+        <div aria-live="polite">
+          {unread ? (
+            <p key={missed} className="video-copies-text">
+              We couldn't read all the video on this device.
+            </p>
+          ) : null}
         </div>
+        {unread ? (
+          <Button
+            ref={checkButton}
+            onClick={() => {
+              checkAsked.current = true;
+              setRound((n) => n + 1);
+            }}
+          >
+            Check again
+          </Button>
+        ) : null}
+      </div>
+      {rows.length === 0 && !unread ? (
+        <p ref={land} tabIndex={-1} className="video-copies-text">
+          There's no video to save from this device.
+        </p>
       ) : null}
     </div>
   );

@@ -52,6 +52,7 @@ export type RecordLiveKeeperViewProps = {
   readonly storageMode?: VideoKeeperStorageMode;
   readonly pacerSnapshot: UseVideoKeeperCaptureResult["pacerSnapshot"];
   readonly sendSummary?: VideoSendSummary;
+  readonly quietSend?: boolean;
   readonly audioUploadActive: boolean;
   readonly error: string | null;
   readonly onRequestPersist?: () => void;
@@ -425,6 +426,7 @@ export function RecordLiveVideoBody({
           {sendSummary ? (
             <RecordLiveVideoSend
               summary={sendSummary}
+              quiet={browserKeeper.quietSend}
               takeLive={takeLive}
               onRetry={browserKeeper.onRetryUploads}
             />

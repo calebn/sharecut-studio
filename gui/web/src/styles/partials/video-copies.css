@@ -60,6 +60,13 @@ summary.video-copies-heading {
   gap: var(--space-1);
 }
 
+@media (pointer: coarse) {
+  .video-copies .ui-control {
+    min-block-size: var(--touch-min);
+    min-inline-size: var(--touch-min);
+  }
+}
+
 @container video-copies (max-width: 26rem) {
   .video-copies-row {
     grid-template-columns: minmax(0, 1fr);

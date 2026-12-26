@@ -120,6 +120,18 @@ describe("RecordLiveVideoSend", () => {
     expect(view.onRetry).toHaveBeenCalledTimes(1);
   });
 
+  it("is not announced when the dock already says it", () => {
+    render(
+      <RecordLiveVideoSend
+        summary={{ ...NO_VIDEO_SEND, phase: "held", reason: "other" }}
+        takeLive={false}
+        quiet
+      />,
+    );
+    expect(screen.getByText(/Some video hasn't been sent yet/)).toBeVisible();
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
   it.each<[string, Partial<VideoSendSummary>, boolean]>([
     ["nothing to send", { phase: "none" }, false],
     ["still checking", { phase: "checking", unsentCount: 1 }, false],
