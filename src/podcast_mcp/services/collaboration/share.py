@@ -34,6 +34,7 @@ from podcast_mcp.services.collaboration import share_results as _sr
 from podcast_mcp.services.collaboration.frozen_view import (
     LIVE_COMMENTS,
     LIVE_HISTORY,
+    frozen_comments_for_share,
     frozen_document_snapshot,
     frozen_projection,
     frozen_review_unavailable,
@@ -41,6 +42,8 @@ from podcast_mcp.services.collaboration.frozen_view import (
     is_pinned_frozen,
     refuse_if_frozen,
     require_frozen_timeline,
+    sanitize_frozen_comment,
+    served_version_id,
 )
 from podcast_mcp.services.collaboration.guest_audio import (
     cached_drawn_spans,
@@ -1923,9 +1926,7 @@ def share_project_view(token: str) -> _sr.ShareProjectView:
         "frozen_review_view": frozen is not None,
         "link_follows_latest": not pinned,
         "newer_version": newer,
-        "comments": guest_scope.guest_comments_for_view(
-            project, guest_scope.heard_view(_sp.snapshot_for_share(row, ws))
-        ),
+        "comments": frozen_comments_for_share(row, ws, _sp.snapshot_for_share(row, ws)),
         "tracks": [],
         "capabilities": caps,
     }
@@ -1947,7 +1948,7 @@ def share_daw_project_view(token: str, *, phase: str | None = None) -> Mapping[s
     projection = parse_view_projection(phase)
     frozen = _sp.snapshot_for_share(row, ws)
     if frozen is not None:
-        dumped, owners = _frozen_project_view(ws, frozen, projection)
+        dumped, owners = _frozen_project_view(row, ws, frozen, projection)
     else:
         dumped, owners = dump_projection_locked(ws, projection=projection.value, audience="guest")
     view = sanitize_guest_project_view(dumped)
@@ -1957,7 +1958,7 @@ def share_daw_project_view(token: str, *, phase: str | None = None) -> Mapping[s
 
 
 def _frozen_project_view(
-    ws: ProjectWorkspace, frozen: Mapping[str, Any], projection: Any
+    row: Mapping[str, Any], ws: ProjectWorkspace, frozen: Mapping[str, Any], projection: Any
 ) -> tuple[dict[str, Any], StepOwners]:
     """The frozen slice for *projection*, plus the live comments and history head it keeps."""
     from podcast_mcp.services.document import HistoryService
@@ -1980,7 +1981,7 @@ def _frozen_project_view(
                 "groups": [],
             }
             owners = ws.history().step_owners(ws.project)
-    dumped["comments"] = guest_scope.guest_comments_for_view(ws.project, frozen["view"])
+    dumped["comments"] = frozen_comments_for_share(row, ws, frozen)
     return dumped, owners
 
 
@@ -1997,9 +1998,14 @@ def frozen_guest_document_state(
     if frozen is None:
         return svc.guest_document_state(projection=projection)
     state = svc.guest_document_state(projection=ViewProjection.COMMENTS.value)
-    comments = guest_scope.guest_comments_for_view(ws.project, frozen["view"])
+    comments = frozen_comments_for_share(row, ws, frozen)
     live = {**state["snapshot"], "comments": comments}
-    return {**state, "snapshot": frozen_document_snapshot(frozen, projection, live)}
+    return {
+        **state,
+        "snapshot": frozen_document_snapshot(
+            frozen, projection, live, allowed_version_id=served_version_id(row, ws)
+        ),
+    }
 
 
 def share_daw_meta(token: str) -> _sr.ShareDawMeta:
@@ -2643,7 +2649,8 @@ def share_add_comment(
         guest_scope.refuse_unseen_edit(ws.project, edit_decision_id)
     stored_id = guest_post_id(row, comment_id)
     who = guest_display_name(author)
-    heard = guest_scope.heard_view(_sp.snapshot_for_share(row, ws))
+    frozen_snap = _sp.snapshot_for_share(row, ws)
+    heard = guest_scope.heard_view(frozen_snap)
     if heard is not None:
         track_ids = guest_scope.without_removed_tracks(ws.project, track_ids or [], heard)
     posted = submit_guest_comment_command(
@@ -2666,7 +2673,10 @@ def share_add_comment(
         ),
         author=who,
     )
-    return guest_scope.posted_comment(ws.project, posted, heard)
+    out = guest_scope.posted_comment(ws.project, posted, heard)
+    if frozen_snap is not None:
+        return sanitize_frozen_comment(out, served_version_id(row, ws))
+    return out
 
 
 def share_add_reply(
