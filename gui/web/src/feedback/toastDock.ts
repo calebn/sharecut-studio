@@ -5,6 +5,7 @@ const ROOM_DOCK = ".sys-room-view-dock";
 const SHEET_SCROLL =
   ".bottom-sheet:not(.bottom-sheet--column, .bottom-sheet--panel-scroll) .sys-sheet-scroll, .sys-sheet-takeover > .command-palette-body, .sys-inspector--phone:not([data-dragging]) .sys-inspector-scroll";
 const SHEET_CLEARANCE = "--toast-sheet-clearance";
+const DIALOG_ROOM = "--toast-dialog-room";
 
 /**
  * Phone chrome docked to the bottom edge. The toast sits above the highest of
@@ -78,19 +79,27 @@ function shownSheetScroll(): HTMLElement | null {
   );
 }
 
+/** The dialog that declares it hosts the toast (History on tablet and desktop). */
+function hostingDialog(region: HTMLElement): HTMLElement | null {
+  const host = document.getElementById(region.dataset.modalActionOrigin ?? "");
+  return host?.hasAttribute("data-hosts-toast")
+    ? host.closest<HTMLElement>(".ui-dialog-root")
+    : null;
+}
+
 /** Own only the temporary inset, not a scroll offset or the sheet's layout. */
-function sheetClearanceWriter() {
+function insetWriter(property: string) {
   let current: HTMLElement | null = null;
   return (target: HTMLElement | null, rem = 0) => {
     if (target !== current) {
-      current?.style.removeProperty(SHEET_CLEARANCE);
+      current?.style.removeProperty(property);
       current = target;
     }
     if (!current) return;
     const value = rem > 0 ? `${rem}rem` : "";
-    if (current.style.getPropertyValue(SHEET_CLEARANCE) === value) return;
-    if (value) current.style.setProperty(SHEET_CLEARANCE, value);
-    else current.style.removeProperty(SHEET_CLEARANCE);
+    if (current.style.getPropertyValue(property) === value) return;
+    if (value) current.style.setProperty(property, value);
+    else current.style.removeProperty(property);
   };
 }
 
@@ -281,7 +290,18 @@ export function useToastDock(
     const region = regionRef.current;
     if (!active || !region) return;
     let frame = 0;
-    const writeSheetClearance = sheetClearanceWriter();
+    const writeSheetClearance = insetWriter(SHEET_CLEARANCE);
+    const writeDialogRoom = insetWriter(DIALOG_ROOM);
+    // The dialog ends a gap above the card, wherever the card is placed.
+    const reserveDialogRoom = (dialog: HTMLElement | null) => {
+      if (!dialog) return writeDialogRoom(null);
+      const rootStyle = getComputedStyle(document.documentElement);
+      const rootPx = Number.parseFloat(rootStyle.fontSize) || 16;
+      const gapRem =
+        Number.parseFloat(rootStyle.getPropertyValue("--space-3")) || 0.5;
+      const top = region.getBoundingClientRect().top;
+      writeDialogRoom(dialog, (window.innerHeight - top) / rootPx + gapRem);
+    };
     const layout = () => {
       frame = window.requestAnimationFrame(layout);
       const phone = document.documentElement.dataset.shell === "phone";
@@ -290,9 +310,11 @@ export function useToastDock(
         (phone ? document.querySelector(".stage-frame-tabs") : null) ??
         document.querySelector(".stage-frame-player");
       const card = region.firstElementChild;
+      const dialog = card ? hostingDialog(region) : null;
       if (!(rest instanceof HTMLElement) || !card) {
         region.style.removeProperty("--toast-dock-bottom");
         writeSheetClearance(null);
+        reserveDialogRoom(dialog);
         return;
       }
       const rootStyle = getComputedStyle(document.documentElement);
@@ -323,7 +345,11 @@ export function useToastDock(
         toastHeightPx: cardRect.height,
         gapPx: gapRem * rootPx,
         ...phoneOnly,
-        protectPx: spansAcrossCard(visibleRects(PROTECT_SELECTORS), cardRect),
+        // Nothing behind a hosting dialog can be reached, so nothing there
+        // moves the card (and with it the dialog).
+        protectPx: dialog
+          ? []
+          : spansAcrossCard(visibleRects(PROTECT_SELECTORS), cardRect),
       });
       const value = `${bottomPx / rootPx}rem`;
       if (region.style.getPropertyValue("--toast-dock-bottom") !== value) {
@@ -347,12 +373,14 @@ export function useToastDock(
           )
         : 0;
       writeSheetClearance(scroll, clearance / rootPx);
+      reserveDialogRoom(dialog);
     };
     layout();
     return () => {
       window.cancelAnimationFrame(frame);
       region.style.removeProperty("--toast-dock-bottom");
       writeSheetClearance(null);
+      writeDialogRoom(null);
     };
   }, [regionRef, active]);
 }

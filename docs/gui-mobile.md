@@ -607,8 +607,11 @@ a blur, such as into a modal-covered or stowed host, resumes the toast timer.
 The person's own selection, project, or outside-control navigation cancels the remembered
 action.
 On a tablet or desktop, where History is a modal dialog, the toast stays
-usable over it: its buttons press, Tab reaches them, and History stays open. A
-confirm opened over History covers the toast again.
+usable over it: its buttons press, Tab reaches them, and History stays open.
+While the toast shows, the dialog ends a gap above the card
+(`--toast-dialog-room`, measured by `feedback/toastDock`), History's menus stay
+above it, and nothing behind the dialog moves the card. A confirm opened over
+History covers the toast again.
 Other workflows retain the existing floating dock. Placement uses the actual
 card's horizontal footprint. Comment fields, the latest pressed control and Play
 affect vertical placement only when they intersect that footprint. A desktop

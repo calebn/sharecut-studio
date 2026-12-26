@@ -57,8 +57,16 @@ function layoutOpenMenuPanel(trigger: HTMLElement, panel: HTMLElement): void {
     }
   }
   const ownerDocument = trigger.ownerDocument;
+  // A menu in a dialog that hosts the app toast stays above the card, which
+  // draws over menus.
+  const host = trigger.closest(".ui-dialog-root [data-hosts-toast]");
+  const toast =
+    host &&
+    ownerDocument.querySelector(
+      `[data-modal-action-origin="${host.id}"] > .ui-toast`,
+    );
   const viewport = visualViewportBox(
-    ownerDocument.querySelector(".stage-frame-tabs"),
+    toast ?? ownerDocument.querySelector(".stage-frame-tabs"),
   );
   const natural = {
     width: panel.offsetWidth,
