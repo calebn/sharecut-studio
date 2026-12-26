@@ -20,6 +20,12 @@ from podcast_mcp.engines.mute_regions import (
     nonlinear_fade_curves_payload,
     nonzero_gain_payload,
 )
+from podcast_mcp.engines.premix_record import (
+    PremixRecord,
+    read_premix_record,
+    stems_digest,
+    write_premix_record,
+)
 from podcast_mcp.engines.ranges import SPAN_EPS_S
 from podcast_mcp.engines.timed_pieces import expand_timed_clips
 from podcast_mcp.engines.timeline_render import RENDER_SEMANTICS_REV, shell_micro_fade_ms
@@ -698,39 +704,27 @@ def premix_hash_path(project: EpisodeProject) -> Path:
     return project.artifacts_dir() / PREMIX_HASH_NAME
 
 
-def _premix_sidecar(project: EpisodeProject) -> list[str]:
-    """``premix.hash`` split into ``[mix hash, peak ceiling dBTP, headroom trim dB]``.
-
-    Older files hold fewer lines (hash only, or hash and ceiling)."""
-    raw = _read_hash(premix_hash_path(project))
-    return raw.split() if raw else []
-
-
 def read_premix_hash(project: EpisodeProject) -> str | None:
-    parts = _premix_sidecar(project)
-    return parts[0] if parts else None
+    return read_premix_record(premix_hash_path(project)).mix_hash
 
 
 def read_premix_ceiling_db(project: EpisodeProject) -> float | None:
     """The true-peak ceiling ``premix.wav`` was mixed under, or None when not recorded."""
-    parts = _premix_sidecar(project)
-    if len(parts) < 2:
-        return None
-    try:
-        return float(parts[1])
-    except ValueError:
-        return None
+    return read_premix_record(premix_hash_path(project)).ceiling_db
 
 
 def read_premix_trim_db(project: EpisodeProject) -> float | None:
     """The headroom trim ``premix.wav`` was mixed at, or None when not recorded."""
-    parts = _premix_sidecar(project)
-    if len(parts) < 3:
-        return None
-    try:
-        return float(parts[2])
-    except ValueError:
-        return None
+    return read_premix_record(premix_hash_path(project)).trim_db
+
+
+def _mixed_other_stems(project: EpisodeProject, defaults: EffectiveConfig) -> bool:
+    """Whether the tracks play other stems now than ``premix.wav`` holds; no if not recorded."""
+    recorded = read_premix_record(premix_hash_path(project)).stems
+    if recorded is None:
+        return False
+    now = {tid: track_render_hash(project, tid, defaults=defaults) for tid in mix_gains(project)}
+    return recorded != stems_digest(now)
 
 
 def write_premix_hash(
@@ -746,7 +740,8 @@ def write_premix_hash(
     The sidecar holds the mix hash, then the peak ceiling it was mixed under, so a
     caller without the run's config can still judge the premix (``premix_stale_vs_mix``),
     then the headroom trim the whole mix got, so a window mixed from segments plays at
-    the premix's level. ``trim_db`` is None when the mix's true peak was not measured
+    the premix's level, then which stems it played, so the premix can still be judged
+    after a replay has dropped one of them. ``trim_db`` is None when the mix's true peak was not measured
     (it mixed untrimmed); no trim is recorded, so the premix is never reused.
     """
     ceiling = (
@@ -755,8 +750,10 @@ def write_premix_hash(
         else float(peak_ceiling_db)
     )
     h = mix_render_hash(gains, ceiling, defaults=defaults)
-    lines = [h, str(round(ceiling, 2))] + ([] if trim_db is None else [str(trim_db)])
-    write_text_atomic(premix_hash_path(project), "\n".join(lines) + "\n")
+    stems = {tid: digest for tid in gains if (digest := read_stem_hash(project, tid))}
+    played = stems_digest(stems) if len(stems) == len(gains) else None
+    record = PremixRecord(h, round(ceiling, 2), trim_db, played)
+    write_premix_record(premix_hash_path(project), record)
     return h
 
 
@@ -818,8 +815,9 @@ def premix_is_stale(project: EpisodeProject, defaults: EffectiveConfig) -> bool:
 
     Covers the saved mix (volume, mute), a stem rendered after the premix, and a
     rendered stem the mix plays that's behind its media, edits, clips, or FX, in one pass
-    over all included stems. A missing stem is unknown rather than stale, and no
-    premix is not stale: callers check that it exists. ``defaults`` works as in
+    over all included stems. A missing stem is judged by what the mix recorded, and is
+    unknown rather than stale when it recorded nothing. No premix is not stale: callers
+    check that it exists. ``defaults`` works as in
     ``premix_stale_vs_mix``.
     """
     premix_mtime = _mtime(premix_path(project))
@@ -827,13 +825,14 @@ def premix_is_stale(project: EpisodeProject, defaults: EffectiveConfig) -> bool:
         return False
     if not rendered_wav_is_complete(premix_path(project)) or premix_stale_vs_mix(project, defaults):
         return True
+    a_stem_is_gone = False
     for tid in mix_gains(project):
         newer = _stem_newer_than(project, tid, premix_mtime)
         if newer is None:
-            continue  # a missing stem is unknown, not stale
-        if newer or not stem_is_fresh(project, tid, defaults=defaults):
+            a_stem_is_gone = True
+        elif newer or not stem_is_fresh(project, tid, defaults=defaults):
             return True
-    return False
+    return a_stem_is_gone and _mixed_other_stems(project, defaults)
 
 
 MASTERED_NAME = "mastered.wav"

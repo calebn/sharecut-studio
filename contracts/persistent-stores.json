@@ -864,7 +864,7 @@
         "artifacts/premix.wav",
         "artifacts/premix.hash"
       ],
-      "owner": "src/podcast_mcp/engines/play_audit.py",
+      "owner": "src/podcast_mcp/engines/premix_record.py",
       "role": "derived",
       "deletable": true,
       "copied_on_duplicate": false,
