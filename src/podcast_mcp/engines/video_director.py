@@ -689,7 +689,7 @@ def _finalize_plan(
                 next_num += 1
             used.add(sid)
             next_num += 1
-        numbered.append(replace(sh, shot_id=sid))
+        numbered.append(sh if sid == sh.shot_id else replace(sh, shot_id=sid))
         if sh.kind == "no_camera":
             no_cam.append(TimeSpan(sh.start_sec, sh.end_sec))
             switches += int(prev_cam is not None)
@@ -731,11 +731,18 @@ def _subtract_intervals(
             *(max(base_start, min(p, base_end)) for bs, be in blockers for p in (bs, be)),
         }
     )
-    return [
-        (a, b)
-        for a, b in itertools.pairwise(pts)
-        if b - a > _EPS and not any(bs - _EPS <= 0.5 * (a + b) <= be + _EPS for bs, be in blockers)
-    ]
+    by_start = iter(sorted(blockers))
+    blocker = next(by_start, None)
+    reach = -math.inf  # how far the blockers that began by now go
+    out: list[tuple[float, float]] = []
+    for a, b in itertools.pairwise(pts):
+        middle = 0.5 * (a + b)
+        while blocker is not None and blocker[0] - _EPS <= middle:
+            reach = max(reach, blocker[1])
+            blocker = next(by_start, None)
+        if b - a > _EPS and middle > reach + _EPS:
+            out.append((a, b))
+    return out
 
 
 def redirect_window(
@@ -769,7 +776,7 @@ def redirect_window(
             continue
         sh_end = min(sh.end_sec, ctx.duration_sec)
         if sh.is_locked or sh_end <= ws + _EPS or sh.start_sec >= we - _EPS:
-            preserved.append(replace(sh, end_sec=sh_end))
+            preserved.append(sh if sh_end == sh.end_sec else replace(sh, end_sec=sh_end))
             continue
         if sh.start_sec < ws - _EPS:
             preserved.append(replace(sh, end_sec=ws))
