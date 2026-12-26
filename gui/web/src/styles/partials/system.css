@@ -5634,12 +5634,14 @@ button.sys-picker-option:focus-visible {
   cursor: pointer;
 }
 
-.sys-actions--dock .sys-actions-dock-btn:disabled {
+.sys-actions--dock .sys-actions-dock-btn:disabled,
+.sys-actions--dock .sys-actions-dock-btn[aria-disabled="true"] {
   opacity: 0.4;
   cursor: default;
 }
 
-.sys-actions--dock .sys-actions-dock-btn:hover:not(:disabled) {
+.sys-actions--dock
+  .sys-actions-dock-btn:hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--color-hover);
   color: var(--color-text-primary);
 }
