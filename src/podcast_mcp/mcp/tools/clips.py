@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from mcp.server import MCPServer
 
-from podcast_mcp.clips import clip_outputs
+from podcast_mcp.export.held_exports import clips_request
 from podcast_mcp.export.names import ExportFilesExistError
 from podcast_mcp.mcp.serialize import to_json
 from podcast_mcp.models.actor import agent_is_held
@@ -71,9 +71,11 @@ def export_social_clips_tool(project_path: str, ids: list[str] | None = None) ->
     """
     ws = ProjectWorkspace.open(project_path)
     try:
-        return to_json(ClipService(ws).export(ids, new_only=agent_is_held(ws.project)))
+        return to_json(
+            ClipService(ws).export(ids, replaceable=() if agent_is_held(ws.project) else None)
+        )
     except ExportFilesExistError:
-        request = {"ids": [output.clip.id for output in clip_outputs(ws.project, ids)]}
+        request = clips_request(ws.project, ids)
     return to_json(
         submit_host_command_result(project_path, "ExportSocialClips", request, client_id="mcp:host")
     )

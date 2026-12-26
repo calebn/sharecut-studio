@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import builtins
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from pathlib import Path
 from typing import Literal
 
@@ -148,7 +148,7 @@ class ClipService:
         self,
         ids: Sequence[str] | None = None,
         *,
-        new_only: bool = False,
+        replaceable: Collection[str] | None = None,
         cancel_check: Callable[[], bool] | None = None,
     ) -> builtins.list[dict[str, str]]:
         """Write clips as audio, cut from a master mix of the episode as it is edited now."""
@@ -158,16 +158,16 @@ class ClipService:
         requested = list(ids) if ids is not None else None
         if not social_clips_to_export(self.ws.project, requested):
             return []
-        if new_only:
+        if replaceable is not None:
             outputs = clip_outputs(self.ws.project, requested)
-            refuse_existing(path for output in outputs for path in output.files)
+            refuse_existing((path for output in outputs for path in output.files), replaceable)
         restore_freed(self.ws, cancel_check=cancel_check)
 
         def write(mastered: Path) -> _Written:
             clips = [clip.model_copy() for clip in self.ws.project.social_clip_candidates]
             project = self.ws.project.model_copy(update={"social_clip_candidates": clips})
             files = export_social_clips(
-                project, self._defaults, mastered, ids=requested, new_only=new_only
+                project, self._defaults, mastered, ids=requested, replaceable=replaceable
             )
             return files, social_clips_to_export(project, requested)
 

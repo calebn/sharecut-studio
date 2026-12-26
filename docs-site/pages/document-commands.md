@@ -68,8 +68,8 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `DeleteSocialClip` | `id` (string) | — |
 | `DuplicateSegment` | `insert_at` (number), `source_end` (number), `source_start` (number) | — |
 | `EditSelectedRange` | `action` (cut \| mute), `targets` (array[object]) | `mode` (ripple \| gap), `override_audio_checks` (boolean) |
-| `ExportSocialClips` | `ids` (array[string]) | — |
-| `ExportTranscript` | `formats` (array[txt \| md \| readable.txt \| srt \| vtt]) | — |
+| `ExportSocialClips` | `files` (array[string]), `ids` (array[string]) | — |
+| `ExportTranscript` | `files` (array[string]), `formats` (array[txt \| md \| readable.txt \| srt \| vtt]) | — |
 | `ExtractRoomToneBed` | `track_id` (string) | — |
 | `FadeJoins` | — | `dry_run` (boolean \| null), `fade_ms` (integer \| null), `speaker` (string \| null), `track_id` (string \| null) |
 | `FillRoomTone` | — | `end_sec` (number \| null), `speaker` (string \| null), `start_sec` (number \| null), `track_id` (string \| null) |

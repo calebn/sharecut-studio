@@ -750,10 +750,14 @@ export interface ExpectedEnvelopePoint {
 
 export interface ExportSocialClipsPayload {
   ids: Array<string>;
+  /** The file names asked for; approval replaces no other file. */
+  files: Array<string>;
 }
 
 export interface ExportTranscriptPayload {
   formats: Array<"txt" | "md" | "readable.txt" | "srt" | "vtt">;
+  /** The file names asked for; approval replaces no other file. */
+  files: Array<string>;
 }
 
 export interface ExtractRoomToneBedPayload {

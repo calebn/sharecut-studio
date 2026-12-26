@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import os
 import re
 import unicodedata
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from pathlib import Path
 
 from podcast_mcp.export.audio import AUDIO_EXPORT_MEDIA
@@ -289,11 +290,17 @@ def classify_part_name(export_dir: Path, episode_name: str, stem: str) -> list[P
 
 
 class ExportFilesExistError(CodedValueError):
-    """An export asked to write new files only would replace one."""
+    """An export would replace a file it may not."""
 
 
-def refuse_existing(paths: Iterable[Path]) -> None:
-    taken = [path.name for path in paths if path.exists()]
+def on_disk(paths: Iterable[Path]) -> list[Path]:
+    """The ``paths`` already taken, a link to a missing target included."""
+    return [path for path in paths if os.path.lexists(path)]
+
+
+def refuse_existing(paths: Iterable[Path], replaceable: Collection[str] = ()) -> None:
+    """Refuse a write over a file whose name is not in ``replaceable``."""
+    taken = [path.name for path in on_disk(paths) if path.name not in replaceable]
     if taken:
         raise ExportFilesExistError(
             f"Already in the export folder: {', '.join(taken)}.", code="export_files_exist"

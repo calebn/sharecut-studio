@@ -508,20 +508,21 @@ def export_social_clips(
     mastered: Path,
     *,
     ids: list[str] | None = None,
-    new_only: bool = False,
+    replaceable: Collection[str] | None = None,
 ) -> list[dict[str, str]]:
     """Cut each clip out of ``mastered``, which must be the mix of this ``project``.
 
     A clip's times are on the edited timeline, so an older mix gives other words.
-    ``new_only`` raises ``ExportFilesExistError`` before writing if any file is already there.
+    ``replaceable`` names the files the export may replace; ``None`` replaces any.
+    Another file already there raises ``ExportFilesExistError`` before anything is written.
     """
     cfg = defaults.get("social_clips", {})
     padding = float(cfg.get("padding_ms", 150)) / 1000.0
     outputs = clip_outputs(project, ids)
-    if new_only:
+    if replaceable is not None:
         from podcast_mcp.export.names import refuse_existing
 
-        refuse_existing(path for output in outputs for path in output.files)
+        refuse_existing((path for output in outputs for path in output.files), replaceable)
     out_dir = project.export_dir() / "clips"
     out_dir.mkdir(parents=True, exist_ok=True)
     _sweep_stale_staging(out_dir)

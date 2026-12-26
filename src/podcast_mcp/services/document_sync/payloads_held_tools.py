@@ -300,6 +300,9 @@ class ExportTranscriptPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     formats: list[Literal["txt", "md", "readable.txt", "srt", "vtt"]] = Field(min_length=1)
+    files: list[str] = Field(
+        min_length=1, description="The file names asked for; approval replaces no other file."
+    )
 
 
 class ExportTranscriptCommand(DocumentCommandEnvelope):
@@ -310,7 +313,10 @@ class ExportTranscriptCommand(DocumentCommandEnvelope):
 class ExportSocialClipsPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    ids: list[str] = Field(min_length=1, max_length=_LIST_MAX)
+    ids: list[str] = Field(min_length=1)
+    files: list[str] = Field(
+        min_length=1, description="The file names asked for; approval replaces no other file."
+    )
 
 
 class ExportSocialClipsCommand(DocumentCommandEnvelope):

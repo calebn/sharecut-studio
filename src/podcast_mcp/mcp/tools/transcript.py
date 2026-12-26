@@ -6,8 +6,8 @@ from typing import Literal
 from mcp.server import MCPServer
 
 from podcast_mcp.edits.transcript_timing import WordTimingTarget
+from podcast_mcp.export.held_exports import transcript_request
 from podcast_mcp.export.names import ExportFilesExistError
-from podcast_mcp.export.transcript import TRANSCRIPT_FORMATS
 from podcast_mcp.mcp.args import JsonObject, JsonObjectList
 from podcast_mcp.mcp.serialize import to_json
 from podcast_mcp.mcp.tools.pipeline import hold_run
@@ -91,11 +91,11 @@ def export_transcript(
                     wanted,
                     dry_run=dry_run,
                     with_text=with_text,
-                    new_only=agent_is_held(ws.project),
+                    replaceable=() if agent_is_held(ws.project) else None,
                 )
             )
     except ExportFilesExistError:
-        request = {"formats": [f for f in TRANSCRIPT_FORMATS if f in wanted]}
+        request = transcript_request(ws.project, wanted)
     return to_json(
         submit_host_command_result(project_path, "ExportTranscript", request, client_id="mcp:host")
     )

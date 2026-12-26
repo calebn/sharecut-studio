@@ -10,9 +10,10 @@ import pytest
 from mcp.client import Client
 from mcp.types import Implementation
 
-from hold_support import held_items, host
+from hold_support import held_items, hold, host
 from podcast_mcp.clips import social
 from podcast_mcp.edits.edit_reasons import GUEST_HOST_EDIT_REASON
+from podcast_mcp.export.held_exports import NAMES_CHANGED
 from podcast_mcp.export.names import sanitize_export_stem
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.models import (
@@ -356,6 +357,86 @@ async def test_a_long_list_of_files_is_cut_short_on_the_card(project: Path) -> N
         "Replaces t0_c0.wav, t0_c0.json, t1_c1.wav, t1_c1.json, t2_c2.wav, t2_c2.json, "
         "t3_c3.wav, t3_c3.json and 2 more."
     )
+
+
+def _hold_first(path: Path, command: str, **payload: Any) -> str:
+    """An assistant's held command, queued ahead of the export."""
+    return hold(DocumentSyncService.open(path), command, **payload)
+
+
+def _approve_both(path: Path, *ids: str) -> dict[str, Any]:
+    return host(DocumentSyncService.open(path), "ApproveEdits", ids=list(ids))
+
+
+@pytest.mark.asyncio
+async def test_a_rename_approved_with_an_export_replaces_no_unnamed_file(project: Path) -> None:
+    await _transcripts(project, "md")
+    rename = _hold_first(project, "RenameProject", name="other")
+    item_id = (await _transcripts(project, "md"))["proposal_ids"][0]
+    other = _export_dir(project) / "other.md"
+    other.write_text("corrected by hand", encoding="utf-8")
+
+    result = _approve_both(project, rename, item_id)
+
+    assert result["count"] == 1
+    assert [(h["id"], h["code"]) for h in result["held"]] == [(item_id, "export_names_changed")]
+    assert other.read_text(encoding="utf-8") == "corrected by hand"
+    assert [item.id for item in _pending(project)] == [item_id]
+    assert _details(project, item_id) == [NAMES_CHANGED]
+
+
+@pytest.mark.asyncio
+async def test_a_retitle_approved_with_an_export_replaces_no_unnamed_file(project: Path) -> None:
+    await _clips(project, "a")
+    retitle = _hold_first(project, "UpdateSocialClipDetails", id="a", title="other")
+    item_id = (await _clips(project, "a"))["proposal_ids"][0]
+    _clip_file(project, "other_a.json").write_text("by hand", encoding="utf-8")
+    before = _snapshot(project)
+
+    result = _approve_both(project, retitle, item_id)
+
+    assert [h["code"] for h in result["held"]] == ["export_names_changed"]
+    assert _snapshot(project) == before
+
+
+@pytest.mark.asyncio
+async def test_a_rename_to_a_free_name_still_exports(project: Path) -> None:
+    await _transcripts(project, "md")
+    item_id = (await _transcripts(project, "md"))["proposal_ids"][0]
+    _edit(project, lambda p: setattr(p, "name", "other"))
+
+    assert _approve(project, item_id)["held"] == []
+    assert _transcript(project, "md").name == "other.md"
+    assert _transcript(project, "md").is_file()
+    assert _pending(project) == []
+
+
+@pytest.mark.asyncio
+async def test_more_than_500_clips_can_wait(project: Path) -> None:
+    _edit(
+        project,
+        lambda p: setattr(
+            p, "social_clip_candidates", [_clip(f"c{n}", f"t{n}") for n in range(501)]
+        ),
+    )
+    taken = _clip_file(project, "t0_c0.wav")
+    taken.parent.mkdir(parents=True)
+    taken.write_bytes(b"x")
+
+    assert (await _clips(project))["status"] == "pending_host_approval"
+
+
+@pytest.mark.asyncio
+async def test_a_link_to_a_missing_file_is_a_taken_name(project: Path) -> None:
+    md = _transcript(project, "md")
+    md.parent.mkdir(parents=True, exist_ok=True)
+    md.symlink_to(md.with_name("gone"))
+
+    reply = await _transcripts(project, "md")
+
+    assert reply["status"] == "pending_host_approval"
+    assert md.is_symlink()
+    assert _details(project, reply["proposal_ids"][0]) == [f"Replaces {md.name}.", LAST_LINE]
 
 
 @pytest.mark.parametrize("command_type", ["ExportTranscript", "ExportSocialClips"])
