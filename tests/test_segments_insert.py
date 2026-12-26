@@ -2264,7 +2264,7 @@ def _envelope_points(path: str, track_id: str) -> list[tuple[str, float, float]]
 def test_ripple_insert_splitting_dialogue_shifts_dialogue_envelope_and_fade_ids(
     tmp_path: Path, project: str
 ) -> None:
-    from podcast_mcp.engines.envelope_fades import fade_point_id, shift_fade_point_id
+    from podcast_mcp.engines.envelope_fades import fade_point_id
 
     pristine_at = fade_point_id("in1", 2.0, 1.0)
     pristine_after = fade_point_id("out0", 6.0, 1.0)
@@ -2300,7 +2300,7 @@ def test_ripple_insert_splitting_dialogue_shifts_dialogue_envelope_and_fade_ids(
         # The step at 2.0 opens with the timeline: the level before it stays on the old audio.
         (pristine_at, 2.0, 1.0),
         ("user-at", 4.0, 0.6),
-        (shift_fade_point_id(pristine_after, 6.0, 8.0, 1.0), 8.0, 1.0),
+        (fade_point_id("out0", 8.0, 1.0), 8.0, 1.0),
         (non_pristine, 9.0, 0.5),
         ("user-after", 9.5, 0.4),
     ]
@@ -2309,7 +2309,7 @@ def test_ripple_insert_splitting_dialogue_shifts_dialogue_envelope_and_fade_ids(
 def test_ripple_insert_scopes_envelope_shifts_to_affected_tracks_only(
     tmp_path: Path, project: str
 ) -> None:
-    from podcast_mcp.engines.envelope_fades import fade_point_id, shift_fade_point_id
+    from podcast_mcp.engines.envelope_fades import fade_point_id
 
     jingle_fade = fade_point_id("out0", 5.0, 1.0)
     bed_fade = fade_point_id("out0", 6.0, 1.0)
@@ -2346,7 +2346,7 @@ def test_ripple_insert_scopes_envelope_shifts_to_affected_tracks_only(
         # The ramp keeps its level on both sides of the inserted time.
         ("seam:0", 4.0, pytest.approx(0.925)),
         ("seam:1", 6.0, pytest.approx(0.925)),
-        (shift_fade_point_id(jingle_fade, 5.0, 7.0, 1.0), 7.0, 1.0),
+        (fade_point_id("out0", 7.0, 1.0), 7.0, 1.0),
     ]
     assert _envelope_points(project, "bed") == [
         ("bed-before", 1.0, 0.5),
@@ -2387,7 +2387,7 @@ def test_own_lane_insert_leaves_all_track_envelopes_untouched(tmp_path: Path, pr
 def test_insert_saved_segment_envelope_shifts_round_trip_through_undo_and_redo(
     tmp_path: Path, project: str
 ) -> None:
-    from podcast_mcp.engines.envelope_fades import fade_point_id, shift_fade_point_id
+    from podcast_mcp.engines.envelope_fades import fade_point_id
     from podcast_mcp.services.app import ProjectWorkspace
     from podcast_mcp.services.document import HistoryService, insert_saved_segment
 
@@ -2425,7 +2425,7 @@ def test_insert_saved_segment_envelope_shifts_round_trip_through_undo_and_redo(
         # The ramp still ends at 0.6 where the old audio stops.
         ("seam:0", 2.0, 0.6),
         ("user-at", 4.0, 0.6),
-        (shift_fade_point_id(pristine_fade, 6.0, 8.0, 1.0), 8.0, 1.0),
+        (fade_point_id("out0", 8.0, 1.0), 8.0, 1.0),
         (non_pristine, 9.0, 0.5),
     ]
     assert _envelope_points(project, "host") == expected_after_host

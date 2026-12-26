@@ -33,11 +33,11 @@ from podcast_mcp.engines.ducking import (
     DuckingParams,
     EnvPoint,
     dialogue_activity,
-    generated_point_id,
     parse_lowered,
     plan_envelope,
 )
 from podcast_mcp.engines.envelope_fades import merge_fades
+from podcast_mcp.engines.envelope_ids import DIP_SEAM_PREFIX, is_pristine
 from podcast_mcp.engines.level_profile import (
     LEVEL_FRAME_SEC,
     VOICE_FLOOR_OVER_ROOM_DB,
@@ -284,13 +284,13 @@ def _has_overlapping_speech(spans: Sequence[tuple[float, float]], dur: float) ->
 
 
 def _restore_mix_duck(points: Sequence[EnvPoint]) -> list[EnvPoint]:
-    """Strip pristine ``mix:duck:g:`` points and restore ``mix:duck:b:`` points to base."""
+    """Strip pristine ``mix:duck:g:`` and dip seam points and restore ``mix:duck:b:`` points to base."""
     out: list[EnvPoint] = []
     for point in points:
-        if point.id.startswith(MIX_DUCK_GENERATED_PREFIX):
-            expected_suffix = generated_point_id(point.time, point.value)[len(GENERATED_PREFIX) :]
-            if point.id[len(MIX_DUCK_GENERATED_PREFIX) :] == expected_suffix:
-                continue
+        if any(
+            is_pristine(prefix, *point) for prefix in (MIX_DUCK_GENERATED_PREFIX, DIP_SEAM_PREFIX)
+        ):
+            continue
         if point.id.startswith(MIX_DUCK_BASE_PREFIX):
             parsed = parse_lowered(point.id)
             if parsed is not None:

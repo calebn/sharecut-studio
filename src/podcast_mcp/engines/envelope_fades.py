@@ -10,7 +10,6 @@ theirs and is left alone. Pure: no project, no ffmpeg.
 
 from __future__ import annotations
 
-import hashlib
 import math
 import uuid
 from collections.abc import Iterable
@@ -25,10 +24,10 @@ from podcast_mcp.engines.ducking import (
     EnvPoint,
     parse_lowered,
 )
+from podcast_mcp.engines.envelope_ids import FADE_SEAM_PREFIX, content_hash, is_pristine
 
 FADE_PREFIX = "mix:fade:"
 SLOTS = ("in0", "in1", "out0", "out1")
-_ID_HASH_CHARS = 12
 _FLAT_EPS = 1e-9
 _DUCK_PREFIXES = (
     GENERATED_PREFIX,
@@ -49,8 +48,7 @@ class FadeMerge(NamedTuple):
 
 
 def fade_point_id(slot: str, time: float, value: float) -> str:
-    digest = hashlib.sha1(f"{time:.6f}|{value:.6f}".encode(), usedforsecurity=False)
-    return f"{FADE_PREFIX}{slot}:{digest.hexdigest()[:_ID_HASH_CHARS]}"
+    return f"{FADE_PREFIX}{slot}:{content_hash(time, value)}"
 
 
 def fade_targets(dur: float, fade_in: float, fade_out: float) -> list[tuple[str, float, float]]:
@@ -77,6 +75,14 @@ def _fade_slot(point_id: str) -> str | None:
         return None
     slot = point_id[len(FADE_PREFIX) :].split(":", 1)[0]
     return slot if slot in SLOTS else None
+
+
+def _holds_a_fade(point: EnvPoint) -> bool:
+    """Whether an edit added the point at a join, lowered or not, just to keep a fade's level."""
+    lowered = parse_lowered(point.id)
+    if lowered is None:
+        return is_pristine(FADE_SEAM_PREFIX, *point)
+    return is_pristine(FADE_SEAM_PREFIX, lowered[0], point.time, lowered[1]) and not _retyped(point)
 
 
 def _fade_view(point: EnvPoint) -> tuple[str, str, float] | None:
@@ -173,38 +179,6 @@ def _near_dip(
     )
 
 
-def shift_fade_point_id(point_id: str, old_time: float, new_time: float, value: float) -> str:
-    """Re-hash a pristine ``mix:fade:`` id (plain or lowered) after a timeline shift."""
-    if abs(new_time - old_time) <= _FLAT_EPS:
-        return point_id
-    slot = _fade_slot(point_id)
-    if slot is not None:
-        return (
-            fade_point_id(slot, new_time, value)
-            if point_id == fade_point_id(slot, old_time, value)
-            else point_id
-        )
-    for prefix in _LOWERED_PREFIXES:
-        if point_id.startswith(prefix):
-            rest, sep_low, raw_low = point_id[len(prefix) :].rpartition(":")
-            orig_id, sep_orig, raw_orig = rest.rpartition(":")
-            if sep_low and sep_orig and orig_id:
-                try:
-                    orig_val, low_val = float(raw_orig), float(raw_low)
-                except ValueError:
-                    return point_id
-                if (
-                    math.isfinite(orig_val + low_val)
-                    and abs(value - low_val) <= _FLAT_EPS
-                    and (lowered_slot := _fade_slot(orig_id)) is not None
-                    and orig_id == fade_point_id(lowered_slot, old_time, orig_val)
-                ):
-                    new_orig_id = fade_point_id(lowered_slot, new_time, orig_val)
-                    return f"{prefix}{new_orig_id}:{raw_orig}:{raw_low}"
-            return point_id
-    return point_id
-
-
 def merge_fades(
     points: Iterable[EnvPoint], dur: float, fade_in: float, fade_out: float
 ) -> FadeMerge:
@@ -213,7 +187,7 @@ def merge_fades(
     Unchanged fade points keep their (possibly lowered) form, changed ones are replaced by
     nominal points, and every other point stays as it is. Running it again changes nothing.
     """
-    current = list(points)
+    current = [p for p in points if not _holds_a_fade(p)]
     targets = fade_targets(dur, fade_in, fade_out)
     if not targets:
         return FadeMerge(current, 0)

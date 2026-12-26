@@ -8,6 +8,7 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
 from typing import NamedTuple
 
+from podcast_mcp.engines.envelope_ids import DIP_SEAM_PREFIX, content_hash, is_pristine
 from podcast_mcp.engines.ranges import merge_timeline_ranges, subtract_ranges_from_intervals
 from podcast_mcp.engines.session_timeline import SessionTimeline, source_span_on_timeline
 from podcast_mcp.models import AutomationPoint, EpisodeProject, TrackRole, TranscriptWord
@@ -29,7 +30,6 @@ MIN_RAMP_SEC = 0.001
 MAX_COARSEN_STEPS = 6
 TIME_DIGITS = 6
 _FLAT_EPS = 1e-9
-_ID_HASH_CHARS = 12
 
 
 class EnvPoint(NamedTuple):
@@ -86,12 +86,13 @@ class DuckingPlan:
 
 
 def generated_point_id(time: float, value: float) -> str:
-    digest = hashlib.sha1(f"{time:.6f}|{value:.6f}".encode(), usedforsecurity=False)
-    return GENERATED_PREFIX + digest.hexdigest()[:_ID_HASH_CHARS]
+    return GENERATED_PREFIX + content_hash(time, value)
 
 
-def _lowered_id(original_id: str, original_value: float, lowered_value: float) -> str:
-    return f"{BASE_PREFIX}{original_id}:{original_value!r}:{lowered_value!r}"
+def lowered_id(
+    original_id: str, original_value: float, lowered_value: float, *, prefix: str = BASE_PREFIX
+) -> str:
+    return f"{prefix}{original_id}:{original_value!r}:{lowered_value!r}"
 
 
 def parse_lowered(point_id: str) -> tuple[str, float, float] | None:
@@ -126,12 +127,15 @@ def restore_base(points: Iterable[AutomationPoint | EnvPoint]) -> tuple[list[Env
     dropped = 0
     for point in points:
         pid, time, value = point.id, point.time, point.value
+        if is_pristine(DIP_SEAM_PREFIX, pid, time, value):
+            continue
         suffix = _generated_suffix(pid)
         if suffix is not None:
-            expected_suffix = generated_point_id(time, value)[len(GENERATED_PREFIX) :]
-            if suffix == expected_suffix:
-                if pid.startswith(GENERATED_PREFIX):
-                    dropped += 1
+            if any(
+                is_pristine(prefix, pid, time, value)
+                for prefix in (GENERATED_PREFIX, MIX_DUCK_GENERATED_PREFIX)
+            ):
+                dropped += pid.startswith(GENERATED_PREFIX)
                 continue
             renamed.append((len(kept), USER_PREFIX + suffix))
             kept.append(EnvPoint(pid, time, value))
@@ -315,7 +319,7 @@ def _compose(base: Sequence[EnvPoint], poly: Polyline, duration: float) -> list[
         if time in local:
             ceiling = min(ceiling, base_at(time))
         if point.value > ceiling and point.time <= duration:
-            cells.append(EnvPoint(_lowered_id(point.id, point.value, ceiling), time, ceiling))
+            cells.append(EnvPoint(lowered_id(point.id, point.value, ceiling), time, ceiling))
         else:
             cells.append(point)
     return _drop_collinear(cells)
