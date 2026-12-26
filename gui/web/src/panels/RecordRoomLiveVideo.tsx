@@ -25,6 +25,7 @@ import {
   setLocalLiveVideo,
   useCameraPermission,
   useVideoKeeperCapture,
+  useVideoReport,
   type VideoPreflightBrowserAdapter,
   type VideoPreflightReport,
   type VideoSegmentStorageBackend,
@@ -168,6 +169,8 @@ function RecordRoomLiveVideoActive({
     captureFactories,
     takeClockSec,
   });
+
+  useVideoReport(snapshot, normalizedLocalId, keeper.send, uploader);
 
   const sendSummary = videoSendSummary(
     keeper.send,

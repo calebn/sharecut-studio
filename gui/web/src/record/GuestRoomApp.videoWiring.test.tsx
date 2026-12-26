@@ -106,6 +106,7 @@ const snapshot = (state: "recording" | "stopped") => ({
 let socket: { onmessage: ((ev: { data: string }) => void) | null };
 const presigns: string[] = [];
 const videoRequests: string[] = [];
+const videoReports: unknown[] = [];
 
 const push = (message: Record<string, unknown>) =>
   socket.onmessage?.({
@@ -119,6 +120,7 @@ function stubRoom(
 ) {
   presigns.length = 0;
   videoRequests.length = 0;
+  videoReports.length = 0;
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL) => {
@@ -159,9 +161,9 @@ function stubRoom(
           onmessage: null as ((ev: { data: string }) => void) | null,
           onclose: null,
           send: (data: string) => {
-            if (!["Join", "Watch"].includes(JSON.parse(data).command_type)) {
-              return;
-            }
+            const { command_type, payload } = JSON.parse(data);
+            if (command_type === "VideoReport") videoReports.push(payload);
+            if (!["Join", "Watch"].includes(command_type)) return;
             queueMicrotask(() => {
               push({ type: "Echo", participant_id: "p_g", lease: "l" });
               push({ type: "Snapshot", snapshot: snapshot("recording") });
@@ -294,6 +296,19 @@ describe("GuestRoomApp video wiring", () => {
       expect(videoProps().at(-1)?.snapshot?.session_id).toBe("room-1"),
     );
     expect(videoRequests).toEqual([]);
+  });
+
+  it("tells the room that the camera is recorded, then how much video is left", async () => {
+    stubViewportShell("desktop");
+    stubRoom({});
+    await recordThenStop(false);
+    await waitFor(() =>
+      expect(videoReports.at(-1)).toEqual({
+        take_index: 0,
+        left_bytes: recorded.length,
+      }),
+    );
+    expect(videoReports[0]).toEqual({ take_index: 0, left_bytes: null });
   });
 
   it("Finish sending asks the host again for a held segment", async () => {

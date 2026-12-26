@@ -1,13 +1,16 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { useCallback, useState } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { commandLocks } from "../test/commandLocks";
+import { deferred } from "../test/deferred";
 import {
   createFakeSyncOpfs,
   type FakeSyncOpfs,
   unreadableTake,
 } from "../test/fakeSyncOpfs";
+import { recordSnapshot } from "../test/fixtures";
 import { fmp4Fragment, fmp4Init } from "../test/fmp4Boxes";
 import {
   scriptedUpload,
@@ -19,12 +22,17 @@ import {
   type GuestVideoUploader,
   type UseVideoKeeperCaptureOptions,
   useVideoKeeperCapture,
+  useVideoReport,
   type VideoPreflightBrowserAdapter,
 } from "./index";
 import { concatBytes } from "./keeper/fmp4";
 import { SEGMENT_ROTATE_SEC } from "./keeper/videoKeeperJournal";
 import { videoSegmentLockName } from "./keeper/videoKeeperWriterHelpers";
-import type { UploadSource } from "./upload/videoSegmentUpload";
+import type { TakeState } from "./types";
+import {
+  type UploadSource,
+  VideoUploadFaultError,
+} from "./upload/videoSegmentUpload";
 
 const GIB = 1024 ** 3;
 const DIR = "Sharecut Recordings/s1/0/p1";
@@ -191,7 +199,10 @@ describe("guest video send wiring", () => {
         });
       await tick(0);
       expect(getDirectory).toHaveBeenCalled();
-      expect(hook.result.current.send).toEqual({ entries: [], checking: true });
+      expect(hook.result.current.send).toMatchObject({
+        entries: [],
+        checking: true,
+      });
       broken = false;
       await tick(60_000);
       expect(states(hook)).toEqual(["sent"]);
@@ -229,7 +240,10 @@ describe("guest video send wiring", () => {
         await vi.advanceTimersByTimeAsync(ms);
       });
     await tick(0);
-    expect(hook.result.current.send).toEqual({ entries: [], checking: true });
+    expect(hook.result.current.send).toMatchObject({
+      entries: [],
+      checking: true,
+    });
     await tick(60_000);
     expect(hook.result.current.send?.checking).toBe(true);
     broken = false;
@@ -264,7 +278,10 @@ describe("guest video send wiring", () => {
       hook,
       concatBytes(fmp4Init(), fmp4Fragment({ startSec: 0, durationSec: 2 })),
     );
-    expect(hook.result.current.send).toEqual({ entries: [], checking: true });
+    expect(hook.result.current.send).toMatchObject({
+      entries: [],
+      checking: true,
+    });
     hook.rerender({ ...props, uploader: host.make("p1:two") });
     await waitFor(() => expect(states(hook)).toEqual(["sent"]));
     expect(hook.result.current.send?.checking).toBe(false);
@@ -321,7 +338,10 @@ describe("guest video send wiring", () => {
     await act(async () => {
       await Promise.resolve();
     });
-    expect(hook.result.current.send).toEqual({ entries: [], checking: true });
+    expect(hook.result.current.send).toMatchObject({
+      entries: [],
+      checking: true,
+    });
     expect(fs.log).toEqual([]);
     expect(host.status).not.toHaveBeenCalled();
   });
@@ -461,11 +481,230 @@ describe("guest video send wiring", () => {
     await waitFor(() => expect(states(hook)).toEqual(["queued"]));
     hook.rerender({ participantId: "p2" });
     await waitFor(() =>
-      expect(hook.result.current.send).toEqual({
+      expect(hook.result.current.send).toMatchObject({
         entries: [],
         checking: false,
       }),
     );
+  });
+});
+
+describe("what the room hears of the video left", () => {
+  const PIECE = concatBytes(
+    fmp4Init(),
+    fmp4Fragment({ startSec: 0, durationSec: 2 }),
+  );
+  type Left = Record<string, number | null>;
+  const takeOf = (take_index: number, video_left?: Left): TakeState => ({
+    take_index,
+    session_start_wall_ms: 0,
+    session_start_iso: "",
+    pauses: [],
+    consented_participant_ids: ["p1"],
+    video_left,
+  });
+  const tick = (ms = 0) =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+
+  /** A guest's page in a room whose server keeps what the page reports, as the real one does. */
+  function guestPage(
+    fs: FakeSyncOpfs | null,
+    uploader: NonNullable<GuestVideoUploader>,
+    { takes = [takeOf(0)], isDeaf = false, root = fs?.root } = {},
+  ) {
+    const heard: [number, number | null][] = [];
+    const room = { snapshot: recordSnapshot({ session_id: "s1", takes }) };
+    const page = { uploader, isDeaf };
+    const hook = renderHook(() => {
+      const [, setRound] = useState(0);
+      const report = useCallback((take: number, left: number | null) => {
+        heard.push([take, left]);
+        if (page.isDeaf) return;
+        room.snapshot = {
+          ...room.snapshot,
+          takes: room.snapshot.takes?.map((row) =>
+            row.take_index === take
+              ? { ...row, video_left: { ...row.video_left, p1: left } }
+              : row,
+          ),
+        };
+        queueMicrotask(() => act(() => setRound((n) => n + 1)));
+      }, []);
+      const sender = { ...page.uploader, report };
+      const keeper = useVideoKeeperCapture({
+        enabled: true,
+        sessionId: "s1",
+        participantId: "p1",
+        cameraGranted: true,
+        adapter,
+        opfsRoot: root,
+        keepSegmentRecords: true,
+        uploader: sender,
+      });
+      useVideoReport(room.snapshot, "p1", keeper.send, sender);
+      return keeper;
+    });
+    const record = (data = PIECE) =>
+      act(async () => {
+        await hook.result.current.startRecording();
+        await hook.result.current.pushFragment({
+          data,
+          durationSec: 2,
+          ptsSec: 2,
+        });
+      });
+    const stop = () =>
+      act(async () => {
+        await hook.result.current.stopRecording();
+      });
+    return {
+      ...hook,
+      heard,
+      record,
+      stop,
+      page,
+      see: (next: TakeState[]) => {
+        room.snapshot = { ...room.snapshot, takes: next };
+        hook.rerender();
+      },
+    };
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  it("is that they record it, then how much is left, then that nothing is", async () => {
+    const host = server();
+    const gate = deferred<"done">();
+    host.onStep(() => gate.promise);
+    const page = guestPage(disk(), host.make());
+    await tick();
+    expect(page.heard).toEqual([]);
+    await page.record();
+    await tick();
+    expect(page.heard).toEqual([[0, null]]);
+    await page.stop();
+    await tick();
+    expect(page.heard).toEqual([
+      [0, null],
+      [0, PIECE.byteLength],
+    ]);
+    gate.resolve("done");
+    await tick();
+    expect(page.heard.slice(2)).toEqual([[0, 0]]);
+  });
+
+  it("is said once for a segment, not for each part that arrives", async () => {
+    const fs = disk();
+    seedSegment(fs, "sealed");
+    let stored = 0;
+    const host = server();
+    const page = guestPage(fs, {
+      ...host.make(),
+      handler: () =>
+        scriptedUpload(
+          async () => {
+            await new Promise((next) => setTimeout(next, 1_000));
+            stored += 1;
+            return stored < 3 ? "more" : "done";
+          },
+          () => stored,
+        ),
+    });
+    for (let second = 0; second < 4; second += 1) await tick(1_000);
+    expect(stored).toBe(3);
+    expect(page.heard).toEqual([
+      [0, 3],
+      [0, 0],
+    ]);
+  });
+
+  it("is what the device holds after a reload, also with no way to send it", async () => {
+    const fs = disk();
+    seedSegment(fs, "sealed");
+    const host = server();
+    host.onStep(async () => {
+      throw new VideoUploadFaultError(
+        { kind: "hold", scope: "room", reason: "no_bucket" },
+        null,
+      );
+    });
+    const page = guestPage(fs, host.make());
+    await tick();
+    expect(page.heard).toEqual([[0, 3]]);
+  });
+
+  it("is that nothing is left, when it all went before the page was loaded", async () => {
+    const fs = disk();
+    seedSegment(fs, "sent");
+    const takes = [
+      takeOf(0, { p1: 3 }),
+      takeOf(1, { p1: null }),
+      takeOf(2),
+      { ...takeOf(3, { p1: 7 }), discarded: true },
+    ];
+    const page = guestPage(fs, server().make(), { takes });
+    await tick();
+    expect(page.heard).toEqual([
+      [0, 0],
+      [1, 0],
+    ]);
+  });
+
+  it("is never that nothing is left while the device can't be read", async () => {
+    const fs = disk();
+    seedSegment(fs, "sent");
+    let broken = true;
+    const root = unreadableTake(fs.root, "0", () => broken);
+    const takes = [takeOf(0, { p1: 3 }), takeOf(1)];
+    const page = guestPage(fs, server().make(), { takes, root });
+    await tick();
+    expect(page.heard).toEqual([]);
+    broken = false;
+    await tick(60_000);
+    expect(page.heard).toEqual([[0, 0]]);
+  });
+
+  it("leaves a take alone that another tab may hold in memory", async () => {
+    vi.stubGlobal("navigator", { locks: commandLocks() });
+    const takes = [takeOf(0), takeOf(1, { p1: 3 })];
+    const page = guestPage(null, server().make(), { takes });
+    await tick();
+    expect(page.heard).toEqual([]);
+    await act(async () => {
+      await page.result.current.startRecording();
+    });
+    await tick();
+    await page.stop();
+    await tick();
+    expect(page.result.current.storageMode).toBe("memory");
+    expect(page.heard).toEqual([
+      [0, null],
+      [0, 0],
+    ]);
+  });
+
+  it("is said again when it got lost, and once the page is back in the room", async () => {
+    const fs = disk();
+    seedSegment(fs, "sealed");
+    const host = server();
+    host.onStep(() => new Promise<never>(() => undefined));
+    const page = guestPage(fs, host.make(), { isDeaf: true });
+    await tick();
+    expect(page.heard).toEqual([[0, 3]]);
+    page.see([takeOf(0)]);
+    expect(page.heard).toHaveLength(2);
+    page.page.uploader = host.make(null);
+    page.see([takeOf(0)]);
+    expect(page.heard).toHaveLength(2);
+    page.page.uploader = host.make("p1:two");
+    page.page.isDeaf = false;
+    page.see([takeOf(0)]);
+    await tick();
+    expect(page.heard.slice(2)).toEqual([[0, 3]]);
   });
 });
 

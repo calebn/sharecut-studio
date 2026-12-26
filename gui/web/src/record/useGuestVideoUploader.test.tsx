@@ -1,6 +1,12 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FakeNetwork, type FakePeer, signalFrom } from "../test/directVideo";
 import { videoSource } from "../test/videoSend";
+import { KEY_WAIT_MS } from "./directVideo/guestSender";
+import { directVideoKeys } from "./e2ee/directVideoKeys";
+import { VIDEO_UPLOAD_PART_BYTES } from "./keeper/videoUploadPacer";
+import { emitRecordSignal, type SignalPayload } from "./monitor/signalBus";
+import type { VideoPresignBody } from "./upload/videoHttp";
 import { useGuestVideoUploader } from "./useGuestVideoUploader";
 
 type Input = Parameters<typeof useGuestVideoUploader>[0];
@@ -12,6 +18,10 @@ const live: Input = {
   lease: "first",
   connected: true,
   accessEnded: false,
+  hostSince: 1,
+  iceServers: [],
+  sendSignal: () => true,
+  reportLeft: () => undefined,
 };
 
 const fetch = vi.fn<typeof globalThis.fetch>();
@@ -23,8 +33,15 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
+  directVideoKeys.clear();
 });
+
+const useRoomKey = async (epoch: number) => {
+  await directVideoKeys.addRoomKey(epoch, new Uint8Array(32).fill(epoch));
+  await directVideoKeys.setSendEpoch(epoch);
+};
 
 function mount(input: Partial<Input> = {}) {
   return renderHook((props: Input) => useGuestVideoUploader(props), {
@@ -81,6 +98,167 @@ describe("useGuestVideoUploader", () => {
     view.rerender({ ...live, lease: "second", connected: false });
     await uploader.status(signal());
     expect(leaseSent()).toBe("second");
+  });
+
+  it("holds video without a room key, and tries again when one comes, not on a new network", async () => {
+    vi.useFakeTimers();
+    fetch.mockImplementation(async (_url, init) => {
+      const body = JSON.parse(init?.body as string) as VideoPresignBody;
+      return Response.json({
+        mode: "peer",
+        state: "open",
+        checksum: "sha256",
+        part_bytes: VIDEO_UPLOAD_PART_BYTES,
+        part_count: 1,
+        uploaded: [],
+        parts: body.parts.map(({ n }) => ({
+          n,
+          content_length: 8,
+          ticket: "t",
+        })),
+      });
+    });
+    const view = mount();
+    const key = () => view.result.current.videoUploader!.wakeKey;
+    const before = key();
+    const held = view.result.current
+      .videoUploader!.handler(videoSource(0, 0))
+      .step(signal())
+      .catch((error: unknown) => error);
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    await vi.advanceTimersByTimeAsync(KEY_WAIT_MS);
+    expect(await held).toMatchObject({
+      fault: { kind: "hold", scope: "room", reason: "no_key" },
+    });
+    act(() => void window.dispatchEvent(new Event("online")));
+    expect(key()).toBe(before);
+    await act(() => useRoomKey(1));
+    expect(key()).not.toBe(before);
+  });
+
+  it("leaves a video held for want of a direct path only for a new network", async () => {
+    await useRoomKey(1);
+    const net = new FakeNetwork();
+    net.route = { local: "relay", remote: "host" };
+    vi.stubGlobal("RTCPeerConnection", function (config: RTCConfiguration) {
+      return net.create(config);
+    });
+    fetch.mockImplementation(async (_url, init) => {
+      const body = JSON.parse(init?.body as string) as VideoPresignBody;
+      return Response.json({
+        mode: "peer",
+        state: "open",
+        checksum: "sha256",
+        part_bytes: VIDEO_UPLOAD_PART_BYTES,
+        part_count: 1,
+        uploaded: [],
+        parts: body.parts.map(({ n }) => ({
+          n,
+          content_length: 8,
+          ticket: "t",
+        })),
+      });
+    });
+    const sendSignal = vi.fn((payload: SignalPayload) => {
+      if (payload.description) {
+        const host = net.create({}) as unknown as FakePeer;
+        host.ondatachannel = () => undefined;
+        queueMicrotask(() =>
+          emitRecordSignal(
+            signalFrom("p_host", {
+              to: "p1",
+              purpose: "video",
+              connection_id: payload.connection_id,
+              description: { type: "answer", sdp: `peer ${String(host.id)}` },
+            }),
+          ),
+        );
+      }
+      return true;
+    });
+    const view = mount({ sendSignal });
+    const key = () => view.result.current.videoUploader!.wakeKey;
+    const before = key();
+    act(() => void window.dispatchEvent(new Event("online")));
+    expect(key()).toBe(before);
+
+    await expect(
+      view.result.current
+        .videoUploader!.handler(videoSource(0, 0))
+        .step(signal()),
+    ).rejects.toMatchObject({
+      fault: { kind: "hold", scope: "room", reason: "no_direct" },
+    });
+    act(() => void window.dispatchEvent(new Event("online")));
+    expect(key()).not.toBe(before);
+  });
+
+  it("offers again as soon as the host's page is back", async () => {
+    await useRoomKey(1);
+    const net = new FakeNetwork();
+    vi.stubGlobal("RTCPeerConnection", function (config: RTCConfiguration) {
+      return net.create(config);
+    });
+    fetch.mockImplementation(async () =>
+      Response.json({
+        mode: "peer",
+        state: "open",
+        checksum: "sha256",
+        part_bytes: VIDEO_UPLOAD_PART_BYTES,
+        part_count: 1,
+        uploaded: [],
+        parts: [{ n: 1, content_length: 8, ticket: "t" }],
+      }),
+    );
+    const view = mount();
+    const cut = new AbortController();
+    const sending = view.result.current
+      .videoUploader!.handler(videoSource(0, 0))
+      .step(cut.signal)
+      .catch(() => undefined);
+    await vi.waitFor(() => expect(net.peers).toHaveLength(1));
+    view.rerender({ ...live, hostSince: 2 });
+    await vi.waitFor(() => expect(net.peers).toHaveLength(2));
+    expect(net.peers[0]?.connectionState).toBe("closed");
+    cut.abort();
+    await sending;
+  });
+
+  it("lets go of the direct connection when the page loses the room", async () => {
+    await useRoomKey(1);
+    const net = new FakeNetwork();
+    vi.stubGlobal("RTCPeerConnection", function (config: RTCConfiguration) {
+      return net.create(config);
+    });
+    fetch.mockImplementation(async () =>
+      Response.json({
+        mode: "peer",
+        state: "open",
+        checksum: "sha256",
+        part_bytes: VIDEO_UPLOAD_PART_BYTES,
+        part_count: 1,
+        uploaded: [],
+        parts: [{ n: 1, content_length: 8, ticket: "t" }],
+      }),
+    );
+    const view = mount();
+    const sending = view.result.current
+      .videoUploader!.handler(videoSource(0, 0))
+      .step(signal());
+    const failed = expect(sending).rejects.toMatchObject({
+      fault: { kind: "retry" },
+    });
+    await vi.waitFor(() => expect(net.peers).toHaveLength(1));
+    view.rerender({ ...live, connected: false });
+    await failed;
+    expect(net.peers[0]?.connectionState).toBe("closed");
+  });
+
+  it("tries again when the host's page comes back", () => {
+    const view = mount();
+    const before = view.result.current.videoUploader!.wakeKey;
+    view.rerender({ ...live, hostSince: 2 });
+    expect(view.result.current.videoUploader!.wakeKey).not.toBe(before);
   });
 
   it("stops sending once access has ended", async () => {

@@ -41,8 +41,14 @@ export function videoSendRowCopy(
       if (pageOnly) {
         return "Some video hasn't been sent yet. It is only on this page, so keep it open.";
       }
+      if (reason === "no_direct") {
+        return "Your video can't reach the host's computer over this connection yet. It is still on this device, and we'll keep trying while this page is open. Another network may work.";
+      }
+      if (reason === "no_key") {
+        return "Your video can't be sent yet, because this page doesn't have the room's encryption keys. It is still on this device, and we'll keep trying while this page is open.";
+      }
       return reason === "no_bucket"
-        ? "The host's computer isn't set up to receive video yet. Your video is still on this device."
+        ? "The host's computer can't take video right now. Your video is still on this device."
         : "Some video hasn't been sent yet. It is still on this device, and we'll keep trying while this page is open.";
     case "stopped":
       if (reason === "discarded") {

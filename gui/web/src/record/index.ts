@@ -32,6 +32,7 @@ export {
   hostMicStatus,
   useSheetMic,
 } from "./deviceSheet";
+export type { VideoArrival } from "./directVideo/arrivals";
 export {
   listSharesWithLiveKeys,
   replaceInviteWithLiveKeys,
@@ -162,6 +163,7 @@ export {
 export type { LiveVideoSendCaps } from "./monitor/meshVideo";
 export { emitRecordSignal, isRecordSignal } from "./monitor/signalBus";
 export { noteItems } from "./noteItems";
+export { participantName } from "./participantName";
 export { recordOrSkipPreRoll } from "./preRoll";
 export { preRollLeftMs } from "./preRollClock";
 export {
@@ -309,6 +311,8 @@ export {
   type VideoRecoveryDescriptor,
   type VideoSegmentUploadHandler,
 } from "./useVideoKeeperCapture";
+export { useVideoReport } from "./useVideoReport";
+export { videoLeftOf } from "./videoLeft";
 export {
   type AcquiredWakeLockHandle,
   acquireScreenWakeLock,

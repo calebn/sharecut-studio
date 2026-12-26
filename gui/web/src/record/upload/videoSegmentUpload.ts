@@ -1,9 +1,6 @@
 import { md5 } from "@noble/hashes/legacy.js";
 import { sha256 } from "@noble/hashes/sha2.js";
-import type {
-  VideoPresignResponse,
-  VideoStatusResponse,
-} from "../../types/api.generated";
+import type { VideoStatusResponse } from "../../types/api.generated";
 import { ApiError } from "../../utils/apiError";
 import type {
   SegmentFacts,
@@ -16,8 +13,11 @@ import {
 } from "../keeper/videoUploadPacer";
 import { copyUploadBody } from "./params";
 import {
+  type DirectHoldReason,
   VideoAuthMissingError,
+  VideoHeldError,
   VideoPartRefusedError,
+  type VideoPresignAnswer,
   type VideoPresignBody,
   type VideoTransport,
 } from "./videoHttp";
@@ -59,15 +59,20 @@ export type GuestVideoUploader = {
   readonly handler: VideoSegmentUploadHandler;
   retryNow(): void;
   status(signal: AbortSignal): Promise<VideoStatusResponse>;
+  /** Tells the room how much of a take's video is left to send; null while that isn't known. */
+  report(take: number, leftBytes: number | null): void;
   readonly wakeKey: string | null;
 } | null;
+
+/** Why video waits: the host's page can't take it, or anything else. */
+export type HoldReason = DirectHoldReason | "other";
 
 export type UploadFault =
   | { readonly kind: "retry" }
   | {
       readonly kind: "hold";
       readonly scope: "segment" | "room";
-      readonly reason: "no_bucket" | "other";
+      readonly reason: HoldReason;
     }
   | { readonly kind: "stop"; readonly code: string };
 
@@ -91,7 +96,7 @@ const RETRY: UploadFault = { kind: "retry" };
 
 function hold(
   scope: "segment" | "room",
-  reason: "no_bucket" | "other" = "other",
+  reason: HoldReason = "other",
 ): UploadFault {
   return { kind: "hold", scope, reason };
 }
@@ -109,6 +114,7 @@ export function classifyVideoUploadFault(
 ): UploadFault {
   if (error instanceof VideoUploadFaultError) return error.fault;
   if (error instanceof VideoAuthMissingError) return hold("segment");
+  if (error instanceof VideoHeldError) return hold("room", error.reason);
   if (isRefusal(error)) {
     return refusals >= MAX_REFUSALS ? hold("segment") : RETRY;
   }
@@ -232,7 +238,7 @@ export function createGuestVideoUploader(
     const ask = async (
       parts: VideoPresignBody["parts"],
       signal: AbortSignal,
-    ): Promise<{ verdict: Verdict; answer: VideoPresignResponse }> => {
+    ): Promise<{ verdict: Verdict; answer: VideoPresignAnswer }> => {
       const answer = await transport.presign(
         {
           ...id,
@@ -245,10 +251,15 @@ export function createGuestVideoUploader(
         signal,
       );
       busyMs = FIRST_BUSY_MS;
-      if (answer.mode === "unavailable") {
+      if (
+        answer.mode === "unavailable" ||
+        (answer.mode === "peer" && !transport.sendPart)
+      ) {
         throw new VideoUploadFaultError(hold("room", "no_bucket"), HOLD_MS);
       }
-      if (answer.mode !== "direct") throw holdSegment();
+      if (answer.mode !== "direct" && answer.mode !== "peer") {
+        throw holdSegment();
+      }
       const verdict = verdictOf(answer.state);
       if (verdict === "open") {
         if (
@@ -285,6 +296,32 @@ export function createGuestVideoUploader(
       return bytes;
     };
 
+    const partFor = <Part extends { n: number; content_length: number }>(
+      parts: readonly Part[] | null | undefined,
+      n: number,
+      bytes: Uint8Array,
+    ): Part => {
+      const part = parts?.find((candidate) => candidate.n === n);
+      if (!part) throw new VideoUploadFaultError(RETRY, null);
+      if (part.content_length !== bytes.byteLength) throw holdSegment();
+      return part;
+    };
+
+    const put = async (
+      answer: VideoPresignAnswer,
+      n: number,
+      bytes: Uint8Array,
+      signal: AbortSignal,
+    ): Promise<void> => {
+      if (answer.mode === "peer") {
+        const { ticket } = partFor(answer.parts, n, bytes);
+        await transport.sendPart?.(ticket, bytes, putTimeoutMs, signal);
+      } else {
+        const part = partFor(answer.parts, n, bytes);
+        await transport.putPart(part, bytes, putTimeoutMs, signal);
+      }
+    };
+
     const advance = async (signal: AbortSignal): Promise<"more" | "done"> => {
       if (!known) {
         const { verdict, answer } = await ask([], signal);
@@ -304,11 +341,8 @@ export function createGuestVideoUploader(
       if (verdict === "done") return "done";
       if (verdict === "complete") return finish(signal);
       if (!answer.uploaded?.includes(n)) {
-        const part = answer.parts?.find((candidate) => candidate.n === n);
-        if (!part) throw new VideoUploadFaultError(RETRY, null);
-        if (part.content_length !== bytes.byteLength) throw holdSegment();
         try {
-          await transport.putPart(part, bytes, putTimeoutMs, signal);
+          await put(answer, n, bytes, signal);
         } catch (error) {
           if (
             !signal.aborted &&

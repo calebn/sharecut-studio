@@ -1,8 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   emitRecordSignal,
   isRecordSignal,
+  type RecordSignal,
   subscribeRecordSignal,
+  subscribeVideoSignal,
 } from "./signalBus";
 
 const offer = {
@@ -13,6 +15,48 @@ const offer = {
 };
 
 describe("record signal bus", () => {
+  it("keeps the direct video connection's signals apart from the live room's", () => {
+    const room = vi.fn();
+    const video = vi.fn();
+    const stops = [subscribeRecordSignal(room), subscribeVideoSignal(video)];
+    const forVideo = { ...offer, purpose: "video" as const };
+    emitRecordSignal(offer);
+    emitRecordSignal(forVideo);
+    emitRecordSignal({ ...offer, purpose: "later" as "video" });
+    expect(room.mock.calls).toEqual([[offer]]);
+    expect(video.mock.calls).toEqual([[forVideo]]);
+    for (const stop of stops) stop();
+
+    emitRecordSignal(forVideo);
+    const late = vi.fn();
+    subscribeRecordSignal(late)();
+    expect(late).not.toHaveBeenCalled();
+    subscribeVideoSignal(late)();
+    expect(late.mock.calls).toEqual([[forVideo]]);
+  });
+
+  it("keeps a guest's newest video offer and its candidates until the page listens, once", () => {
+    const from = (guest: string, rest: Partial<RecordSignal>) => ({
+      type: "Signal" as const,
+      from: guest,
+      to: "p_host",
+      purpose: "video" as const,
+      ...rest,
+    });
+    const old = from("ann", { ...offer, from: "ann", connection_id: "1" });
+    const kept = [
+      from("ann", { description: offer.description, connection_id: "2" }),
+      from("ann", { candidate: { candidate: "ice" }, connection_id: "2" }),
+      from("bob", { description: offer.description, connection_id: "3" }),
+    ];
+    for (const msg of [old, ...kept]) emitRecordSignal(msg);
+    const got = vi.fn();
+    subscribeVideoSignal(got)();
+    expect(got.mock.calls.map(([msg]) => msg)).toEqual(kept);
+    subscribeVideoSignal(got)();
+    expect(got).toHaveBeenCalledTimes(kept.length);
+  });
+
   it("delivers addressed Signal frames to subscribers", () => {
     const got: string[] = [];
     const stop = subscribeRecordSignal((msg) => {

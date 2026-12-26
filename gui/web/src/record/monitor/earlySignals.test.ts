@@ -23,6 +23,20 @@ describe("EarlySignals", () => {
     expect(early.take("b")).toEqual([]);
   });
 
+  it("keeps the offer when more candidates come than it holds", () => {
+    const early = new EarlySignals(3);
+    early.hold({
+      type: "Signal",
+      from: "a",
+      to: "me",
+      description: { type: "offer", sdp: "offer" },
+    });
+    for (const c of ["1", "2", "3"]) early.hold(signal("a", c));
+    expect(
+      early.take("a").map((m) => m.description?.sdp ?? m.candidate?.candidate),
+    ).toEqual(["offer", "2", "3"]);
+  });
+
   it("drops what it held from a peer once that peer sends a newer offer", () => {
     const early = new EarlySignals(4);
     early.hold(signal("a", "old"));
