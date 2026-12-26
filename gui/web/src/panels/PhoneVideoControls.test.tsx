@@ -730,4 +730,53 @@ describe("PhoneVideoControls", () => {
     expect(preview.querySelector("img")).not.toBeNull();
     expect(screen.getByText("Full quality")).toBeInTheDocument();
   });
+
+  it("renders long and unbroken camera labels cleanly across angle tiles, preview pill, and status", async () => {
+    const longSpaced =
+      "Main Host 4K Overhead Sony FX30 Wide Angle Camera (Channel 1)";
+    const longUnbroken =
+      "GuestCamera_Unbroken48CharacterChannelFilename01Label";
+    setHostProject([
+      programCamera("cam-a", { label: longSpaced }),
+      programCamera("cam-b", { label: longUnbroken }),
+    ]);
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [
+        videoCamera({
+          camera_id: "cam-a",
+          label: longSpaced,
+          media: [videoCameraMedia({ quick_fp: "fp-a", synced: true })],
+        }),
+        videoCamera({
+          camera_id: "cam-b",
+          label: longUnbroken,
+          media: [videoCameraMedia({ quick_fp: "fp-b", synced: true })],
+        }),
+      ],
+    });
+    vi.mocked(fetchVideoManifest).mockResolvedValue(
+      videoManifest({ quick_fp: "fp-a" }),
+    );
+
+    const { container } = render(
+      <ModelsContext.Provider value={models(true)}>
+        <PhoneVideoControls />
+      </ModelsContext.Provider>,
+    );
+
+    const tileA = await screen.findByRole("button", { name: /Main Host 4K/ });
+    const tileB = screen.getByRole("button", {
+      name: /GuestCamera_Unbroken48Character/,
+    });
+    expect(tileA).toHaveTextContent(longSpaced);
+    expect(tileB).toHaveTextContent(longUnbroken);
+
+    await userEvent.click(await screen.findByRole("radio", { name: "Mini" }));
+    const preview = await screen.findByRole("region", {
+      name: "Phone video preview",
+    });
+    expect(within(preview).getByText(longSpaced)).toBeInTheDocument();
+    await expectNoA11yViolations(container);
+  });
 });

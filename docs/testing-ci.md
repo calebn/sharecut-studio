@@ -622,6 +622,8 @@ with axe before the collected results are asserted.
 | renders PhoneVideoControls cleanly at 320x568 with 44px tap targets, 56x44 angle tiles, and axe clean on Chromium and WebKit | `gui/web/e2e-compat/video-phone-ergonomics-compat.spec.ts` | CSS / layout | Pass | Pass | Not run |
 | clamps PhoneVideoControls Full preview height at 667x375 short landscape without overflow on Chromium and WebKit | `gui/web/e2e-compat/video-phone-ergonomics-compat.spec.ts` | CSS / layout | Pass | Pass | Not run |
 | scales PhoneVideoControls cleanly at 200% text with zero overflow and 44px tap targets on Chromium and WebKit | `gui/web/e2e-compat/video-phone-ergonomics-compat.spec.ts` | CSS / layout | Pass | Pass | Not run |
+| renders long camera names cleanly at 200% text on 320x568 narrow phone with zero overflow and 44px tap targets on Chromium and WebKit | `gui/web/e2e-compat/video-phone-ergonomics-compat.spec.ts` | CSS / layout | Pass | Pass | Not run |
+| renders long camera names cleanly at 200% text on 390x844 across PhoneVideoControls and phone VideoMonitor with zero overflow on Chromium and WebKit | `gui/web/e2e-compat/video-phone-ergonomics-compat.spec.ts` | CSS / layout | Pass | Pass | Not run |
 
 Two compat Chromium specs have exact main Chromium owners:
 

@@ -138,6 +138,23 @@ html:not([data-shell="phone"])
   min-inline-size: 0;
 }
 
+.video-studio-sheet-body > .ui-segmented {
+  flex-wrap: wrap;
+  max-inline-size: 100%;
+  block-size: auto;
+  min-block-size: var(--touch-min);
+}
+
+.video-studio-sheet-body > .ui-segmented > .ui-control {
+  flex: 1 1 auto;
+  min-inline-size: var(--touch-min);
+  min-block-size: var(--touch-min);
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
 @container video-workspace (max-width: 28rem) {
   .video-workspace-tablist {
     flex-direction: column;

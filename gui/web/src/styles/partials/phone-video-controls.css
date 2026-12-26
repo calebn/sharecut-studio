@@ -43,6 +43,7 @@
   font-size: var(--font-size-small);
   font-weight: 600;
   color: var(--color-text-primary);
+  overflow-wrap: anywhere;
 }
 
 .phone-video-row {
@@ -63,6 +64,16 @@
 .phone-video-panel .ui-control {
   min-block-size: var(--touch-min);
   min-inline-size: var(--touch-min);
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.phone-video-panel .pill {
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .phone-video-panel .ui-segmented {
@@ -75,6 +86,7 @@
 .phone-video-panel .ui-segmented > .ui-control {
   flex: 1 1 auto;
   min-inline-size: var(--touch-min);
+  max-inline-size: 100%;
   white-space: normal;
   overflow-wrap: anywhere;
   text-align: center;
@@ -195,6 +207,13 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.phone-video-panel .video-monitor-sync-group {
+  min-inline-size: 0;
+  max-inline-size: 100%;
 }
 
 .phone-video-panel .video-monitor-sync-group > button {
