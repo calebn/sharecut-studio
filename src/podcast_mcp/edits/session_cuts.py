@@ -7,26 +7,28 @@ they landed is done to the late file too.
 
 from __future__ import annotations
 
+from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from itertools import pairwise
+from itertools import chain, pairwise
 from typing import NamedTuple
 
 from podcast_mcp.config.defaults import EffectiveConfig
-from podcast_mcp.edits.cut_replay import (
+from podcast_mcp.edits.cut_clock import (
     EPS,
     ZERO,
-    Bench,
+    Clock,
     Cut,
-    Seams,
+    Stretch,
+    in_order,
     lag_behind,
-    log_seams,
-    place_on,
     share_at,
 )
+from podcast_mcp.edits.cut_replay import Bench, Seams, log_seams
 from podcast_mcp.edits.record_placement import ClipSpan
 from podcast_mcp.engines.clips_ops import slice_timeline_range_from_clips
 from podcast_mcp.models import Clip, EpisodeProject, ReinsertClips
+from podcast_mcp.util.intervals import HalfOpenIntervalIndex
 
 Recorded = Mapping[str, Sequence[ClipSpan]]
 """Per source of the session, where it landed or would have before any edit."""
@@ -70,21 +72,14 @@ class SessionEdits:
     in_quiet: frozenset[tuple[str, str]]
     """The sides (``pre``, ``post``) of a cut that lay in time put in: no clip meets it there."""
 
-    def places(
-        self, project: EpisodeProject, secs: Sequence[float], *, defaults: EffectiveConfig
-    ) -> list[float | None]:
+    def places(self, secs: Sequence[float]) -> list[float | None]:
         """Where these seconds of the session play now, or else the first after each that does."""
-        whole = [ClipSpan(0.0, max(secs, default=0.0) + ZERO, 0.0)]
-        clips = self.follow(project, "", "", whole, defaults=defaults).clips
+        begins = ZERO - self.lead
+        clock = Clock([Stretch(max(0.0, -self.lead), max(secs, default=0.0) + ZERO, ZERO)])
+        for step in self.steps:
+            clock.make(step) if isinstance(step, Cut) else clock.open(*step)
         return [
-            next(
-                (
-                    clip.timeline_start + max(0.0, sec - clip.source_start)
-                    for clip in clips
-                    if clip.source_end > sec + EPS
-                ),
-                None,
-            )
+            next((max(s.begins, sec + s.shift) - begins for s in clock if s.last > sec + EPS), None)
             for sec in secs
         ]
 
@@ -169,7 +164,7 @@ def edits_since(
     for index, lane in lanes.items():
         if any(clip.timing is not None for clip in lane):
             continue
-        replay = _Replay(project, recorded, people[index], list(lanes.values()), lane, defaults)
+        replay = _Replay(project, recorded, people[index], list(lanes.values()), lane)
         rest = [source_id for ids in people if ids is not people[index] for source_id in ids]
         replay.log(rest)
         if not replay.settle():
@@ -249,38 +244,20 @@ class _Piece(NamedTuple):
     lag: float
 
 
-def _pieces(lane: Sequence[Clip], clock: Sequence[Clip]) -> list[tuple[Clip, _Piece]]:
+def _pieces(lane: Sequence[Clip], clock: Clock) -> list[tuple[Clip, _Piece]]:
     out = []
     for clip in lane:
-        if (at := place_on(clock, clip.source_start)) is not None:
+        if (at := clock.place(clip.source_start)) is not None:
             length = clip.source_end - clip.source_start
             out.append((clip, _Piece(at, at + length, clip.timeline_start + ZERO - at)))
     return out
 
 
-def _in_order(pieces: Sequence[_Piece]) -> list[int]:
-    """The most of *pieces*, which are in timeline order, that is still in recorded order."""
-    if all(a.end <= b.start + EPS for a, b in pairwise(pieces)):
-        return list(range(len(pieces)))
-    best: list[tuple[float, int | None]] = []
-    for index, piece in enumerate(pieces):
-        length = piece.end - piece.start
-        ahead = [(best[i][0], i) for i in range(index) if pieces[i].end <= piece.start + EPS]
-        weight, before = max(ahead, default=(0.0, None))
-        best.append((weight + length, before))
-    kept: list[int] = []
-    at: int | None = max(range(len(best)), key=lambda i: best[i][0])
-    while at is not None:
-        kept.append(at)
-        at = best[at][1]
-    return kept[::-1]
-
-
 def _ordered(pieces: Sequence[tuple[Clip, _Piece]]) -> list[tuple[Clip, _Piece]]:
-    return [pieces[i] for i in _in_order([piece for _clip, piece in pieces])]
+    return [pieces[i] for i in in_order([(piece.start, piece.end) for _clip, piece in pieces])]
 
 
-def _without_copies(lane: Sequence[Clip], clock: Sequence[Clip]) -> list[Clip]:
+def _without_copies(lane: Sequence[Clip], clock: Clock) -> list[Clip]:
     """*lane* without passages that play a second time, like a teaser."""
     pieces = _pieces(lane, clock)
     kept = _ordered(pieces)
@@ -315,7 +292,6 @@ class _Replay:
         source_ids: Sequence[str],
         lanes: Sequence[Sequence[Clip]],
         lane: Sequence[Clip],
-        defaults: EffectiveConfig,
     ) -> None:
         self.steps: list[Cut | Opened] = []
         self.in_quiet: set[tuple[str, str]] = set()
@@ -323,30 +299,23 @@ class _Replay:
         self._recorded = recorded
         self._own = source_ids
         self._plays = lane
+        self._there = [(clip.source_start, clip.source_end) for clip in lane]
         self._lanes = lanes
         self.unlogged = 0
         self.borrowed = 0
         self._shift = 0.0
-        self._clock = Bench.clock(project, defaults)
-        self._originals = [
-            clip for each in lanes for clip, _piece in _ordered(_pieces(each, self.now))
-        ]
-        landed = [
-            Clip(
-                id=f"{source_id}-{index}",
-                track_id="landed",
-                source_start=span.timeline_start,
-                source_end=span.timeline_start + span.duration_s,
-                timeline_start=span.timeline_start + ZERO,
-            )
+        self.now = Clock()
+        originals: defaultdict[str | None, list[tuple[float, float]]] = defaultdict(list)
+        for clip, _piece in (pair for each in lanes for pair in _ordered(_pieces(each, self.now))):
+            originals[clip.source_id].append((clip.source_start, clip.source_end))
+        self._originals = {
+            source_id: HalfOpenIntervalIndex.build(spans) for source_id, spans in originals.items()
+        }
+        self._landed = Clock(
+            Stretch(span.timeline_start, span.timeline_start + span.duration_s, ZERO)
             for source_id in source_ids
-            for index, span in enumerate(recorded.get(source_id, ()))
-        ]
-        self._landed = Bench(project, landed, defaults)
-
-    @property
-    def now(self) -> list[Clip]:
-        return self._clock.clips
+            for span in recorded.get(source_id, ())
+        )
 
     def log(self, others: Sequence[str]) -> None:
         """Make the edit log's cuts.
@@ -360,9 +329,10 @@ class _Replay:
             for record in self._project.editorial.edit_log
             if isinstance(record.inverse, ReinsertClips)
         ]
+        took = [self._took(cut) for _record, cut in cuts]
         for index, (record, inverse) in enumerate(cuts):
             if points := self._points(inverse, self._own):
-                later = [clip for _r, cut in cuts[index + 1 :] for clip in self._took(cut)]
+                later = list(chain.from_iterable(took[index + 1 :]))
                 start = self._make_room(record.id, points, inverse.duration_sec, later)
             elif points := self._points(inverse, others):
                 start = points[0].at - points[0].after
@@ -378,7 +348,7 @@ class _Replay:
             self._shift -= inverse.duration_sec - (inverse.pad.sec if inverse.pad else 0.0)
 
     def _begins(self) -> float:
-        return min((clip.timeline_start for clip in self._landed.clips), default=float("inf"))
+        return min((stretch.begins for stretch in self._landed), default=float("inf"))
 
     def _took(self, inverse: ReinsertClips) -> list[tuple[float, float]]:
         """The session seconds that a cut took of this person."""
@@ -396,11 +366,8 @@ class _Replay:
         end = _recorded_at(self._recorded, clip.source_id, clip.source_end)
         if start is None or end is None:
             return False
-        return any(
-            whole.source_id == clip.source_id
-            and min(whole.source_end, end) - max(whole.source_start, start) > EPS
-            for whole in self._originals
-        )
+        play = self._originals.get(clip.source_id)
+        return play is not None and play.overlaps(start + EPS, end - EPS)
 
     def settle(self) -> bool:
         """Do what the log doesn't have, read from where the person plays now.
@@ -409,7 +376,7 @@ class _Replay:
         trim. False when what would go still plays, so it was moved.
         """
         pieces = [piece for _clip, piece in _pieces(self._plays, self.now)]
-        order = _in_order(pieces)
+        order = in_order([(piece.start, piece.end) for piece in pieces])
         steps: list[Cut | Opened] = []
         if head := self._trimmed_head(pieces[order[0]] if order else None):
             steps.append(head)
@@ -449,18 +416,18 @@ class _Replay:
 
     def _closed(self, after: float, until: float, sec: float) -> Cut:
         """A cut without a record of *sec*, from the first that this person lost in between."""
-        for clip in self._landed.clips:
-            start = max(clip.timeline_start, after)
-            if min(clip.timeline_end, until) - start > EPS:
+        for stretch in self._landed:
+            start = max(stretch.begins, after)
+            if min(stretch.ends, until) - start > EPS:
                 return Cut("", min(start, until - sec), sec, None)
         return Cut("", until - sec, sec, None)
 
     def _do(self, step: Cut | Opened) -> None:
-        for bench in (self._clock, self._landed):
+        for clock in (self.now, self._landed):
             if isinstance(step, Cut):
-                bench.make(step)
+                clock.make(step)
             else:
-                bench.open(*step)
+                clock.open(*step)
         self.steps.append(step)
 
     def _points(self, inverse: ReinsertClips, source_ids: Sequence[str]) -> list[_Point]:
@@ -484,7 +451,7 @@ class _Replay:
                 session_sec = _recorded_at(self._recorded, source_id, sec)
                 if session_sec is None:
                     continue
-                at = place_on(self.now, session_sec + side)
+                at = self.now.place(session_sec + side)
                 if at is not None:
                     found.append(_Point(after, at - side))
         found.sort()
@@ -533,13 +500,9 @@ class _Replay:
 
     def _was_there(self, start: float, end: float, later: Sequence[tuple[float, float]]) -> bool:
         """Whether something from there on the clock plays now, or was cut later."""
-        there = [(clip.source_start, clip.source_end) for clip in self._plays]
-        for clip in self.now:
-            shift = clip.timeline_start - clip.source_start
-            first = max(start - shift, clip.source_start)
-            last = min(end - shift, clip.source_end)
+        for first, last in self.now.between(start, end):
             if last - first > EPS and any(
-                min(last, b) - max(first, a) > EPS for a, b in (*there, *later)
+                min(last, b) - max(first, a) > EPS for a, b in (*self._there, *later)
             ):
                 return True
         return False
@@ -547,11 +510,7 @@ class _Replay:
     def _quiet(self, at: float, *, before: bool) -> float:
         """How long nothing of the person plays right before or after *at*."""
         if before:
-            ends = [
-                min(c.timeline_end, at) for c in self._landed.clips if c.timeline_start < at - EPS
-            ]
+            ends = [min(s.ends, at) for s in self._landed if s.begins < at - EPS]
             return at - max(ends, default=float("-inf"))
-        starts = [
-            max(c.timeline_start, at) for c in self._landed.clips if c.timeline_end > at + EPS
-        ]
+        starts = [max(s.begins, at) for s in self._landed if s.ends > at + EPS]
         return min(starts, default=float("inf")) - at

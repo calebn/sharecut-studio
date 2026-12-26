@@ -63,7 +63,7 @@ class LandedEdits:
 
     def places(self, secs: Sequence[float]) -> list[float | None]:
         """Where each of these seconds of the session plays now, or the first after it."""
-        return self.since.places(self.project, secs, defaults=self.defaults)
+        return self.since.places(secs)
 
 
 def session_edits(

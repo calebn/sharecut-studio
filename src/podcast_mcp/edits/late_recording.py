@@ -13,7 +13,8 @@ from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.align_clips import pick_reference_track
 from podcast_mcp.edits.align_plan import UNSURE_METHODS
 from podcast_mcp.edits.conversation_align import plan_conversation_alignment
-from podcast_mcp.edits.cut_replay import EPS, ZERO, Bench, Cut, lag_behind, log_seams, place_on
+from podcast_mcp.edits.cut_clock import EPS, ZERO, Clock, Cut, lag_behind
+from podcast_mcp.edits.cut_replay import Bench, log_seams
 from podcast_mcp.edits.split_align import fold_split_lanes
 from podcast_mcp.engines.clips_ops import (
     clips_for_track,
@@ -44,7 +45,7 @@ class _Session:
     reference: Track
     lead: float
     cuts: list[Cut]
-    now: list[Clip]
+    now: Clock
     """Where each second of the reference's file is after the cuts, without the lead."""
 
 
@@ -129,7 +130,7 @@ def _session(
         clips = _own_clips(project, track)
         if any(clip.timing is not None for clip in clips):
             continue
-        if (replayed := _replay_log(project, track, defaults)) is None:
+        if (replayed := _replay_log(project, track)) is None:
             continue
         cuts, now = replayed
         lead, share = lag_behind(clips, now)
@@ -138,16 +139,14 @@ def _session(
     return None
 
 
-def _replay_log(
-    project: EpisodeProject, reference: Track, defaults: EffectiveConfig
-) -> tuple[list[Cut], list[Clip]] | None:
+def _replay_log(project: EpisodeProject, reference: Track) -> tuple[list[Cut], Clock] | None:
     """The log's cuts in order, and the reference's clock after them.
 
     A cut moves everybody, and is found by the reference's seconds in its record, as Restore
     finds it. None when the reference had stopped by one of them, or had not begun.
     """
     own = project.equivalent_source_ids(reference.id, None)
-    clock = Bench.clock(project, defaults)
+    clock = Clock()
     cuts: list[Cut] = []
     for record in project.editorial.edit_log:
         inverse = record.inverse
@@ -159,16 +158,14 @@ def _replay_log(
         known = [(c.source_start, c.timeline_start) for c in seam.removed if c.source_id in own]
         if seam.post is not None and seam.post.source_id in own:
             known.append((seam.post.sec, inverse.duration_sec))
-        starts = [
-            at - after for sec, after in known if (at := place_on(clock.clips, sec)) is not None
-        ]
+        starts = [at - after for sec, after in known if (at := clock.place(sec)) is not None]
         if not starts:
             return None
         start = round(starts[0] - ZERO, 9) + 0.0
         cut = Cut(record.id, start, inverse.duration_sec, inverse.pad)
         clock.make(cut._replace(start=start + ZERO))
         cuts.append(cut)
-    return (cuts, clock.clips) if cuts else None
+    return (cuts, clock) if cuts else None
 
 
 def _as_recorded(

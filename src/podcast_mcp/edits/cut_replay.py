@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import NamedTuple
 
 from podcast_mcp.config.defaults import EffectiveConfig
+from podcast_mcp.edits.cut_clock import Cut
 from podcast_mcp.edits.reinsert import capture_seams
 from podcast_mcp.edits.ripple import ripple_insert_clips
 from podcast_mcp.engines.clips_ops import (
@@ -13,35 +13,16 @@ from podcast_mcp.engines.clips_ops import (
     remove_timeline_range_from_clips,
     set_track_clips,
 )
-from podcast_mcp.engines.session_timeline import shift_at
-from podcast_mcp.engines.track_media import full_span_clip
 from podcast_mcp.models import (
     Clip,
     EdgeFade,
     EpisodeProject,
     ReinsertClips,
-    ReinsertPad,
     Track,
     TrackSeam,
 )
 
-EPS = 1e-3
-ZERO = 10_000.0
-"""Where a clock has its first second, so that a cut may begin before that."""
-
-_FOREVER = 1e6
-_CLOCK = "clock"
-
 Seams = tuple[list[TrackSeam], list[EdgeFade]]
-
-
-class Cut(NamedTuple):
-    """A cut of the edit log: ``start`` is on the clock of its moment, after the cuts before it."""
-
-    record_id: str
-    start: float
-    duration: float
-    pad: ReinsertPad | None
 
 
 class Bench:
@@ -56,12 +37,6 @@ class Bench:
         track = Track(id=self._lane, label=self._lane)
         alone = project.timeline.model_copy(update={"clips": list(lane), "tracks": [track]})
         self._project = project.model_copy(update={"timeline": alone})
-
-    @classmethod
-    def clock(cls, project: EpisodeProject, defaults: EffectiveConfig) -> Bench:
-        """A lane without an end, whose seconds say where each second before the cuts is now."""
-        whole = full_span_clip(_CLOCK, _FOREVER).model_copy(update={"timeline_start": ZERO})
-        return cls(project, [whole], defaults)
 
     @property
     def clips(self) -> list[Clip]:
@@ -84,46 +59,6 @@ class Bench:
         ripple_insert_clips(
             self._project, at, sec, [self._lane], defaults=self._defaults, levels=False
         )
-
-
-def place_on(clock: Sequence[Clip], sec: float) -> float | None:
-    """Where second *sec* from before the cuts is on *clock*; None when they took it out."""
-    for clip in clock:
-        if clip.source_start - EPS <= sec < clip.source_end - EPS:
-            return sec + shift_at(clip, sec)
-    return None
-
-
-def lags_behind(clips: Sequence[Clip], clock: Sequence[Clip]) -> list[tuple[float, float]]:
-    """How much later than on *clock* each of *clips* plays, with its length."""
-    lags: list[tuple[float, float]] = []
-    for clip in clips:
-        length = clip.source_end - clip.source_start
-        middle = clip.source_start + length / 2
-        if (at := place_on(clock, middle)) is not None:
-            lags.append((clip.timeline_start + length / 2 - at, length))
-    return sorted(lags)
-
-
-def share_at(
-    lag: float, clips: Sequence[Clip], clock: Sequence[Clip], *, within: float = EPS
-) -> float:
-    """The share of *clips* that plays *lag* later than on *clock*."""
-    total = sum(clip.source_end - clip.source_start for clip in clips)
-    lags = lags_behind(clips, clock)
-    agreeing = sum(length for other, length in lags if abs(other - lag) <= within)
-    return agreeing / total if total else 0.0
-
-
-def lag_behind(clips: Sequence[Clip], clock: Sequence[Clip]) -> tuple[float, float]:
-    """How much later than on *clock* most of *clips* plays, and the share that does."""
-    total = sum(clip.source_end - clip.source_start for clip in clips)
-    lag, passed = 0.0, 0.0
-    for other, length in lags_behind(clips, clock):
-        if passed < total / 2:
-            lag = other
-        passed += length
-    return lag, share_at(lag, clips, clock)
 
 
 def log_seams(project: EpisodeProject, track_id: str, made: Mapping[str, Seams]) -> None:
