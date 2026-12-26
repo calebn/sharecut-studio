@@ -10,7 +10,13 @@ from pathlib import Path
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.edits import cut_application, verdict_cache
+from podcast_mcp.edits import (
+    cut_application,
+    cut_offers,
+    cut_prefix,
+    cut_source_remove,
+    verdict_cache,
+)
 from podcast_mcp.edits.cut_inspect import source_cut_placement
 from podcast_mcp.edits.decisions import HeldEdit, _source_extents
 from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
@@ -58,16 +64,21 @@ def _workspace(project: EpisodeProject) -> ProjectWorkspace:
     return ProjectWorkspace.open(save_project(project))
 
 
+def _patch_source_remove(monkeypatch, spy) -> None:
+    for module in (cut_source_remove, cut_application, cut_prefix, cut_offers):
+        monkeypatch.setattr(module, "_apply_source_remove", spy)
+
+
 def _approve_all(project: EpisodeProject, monkeypatch) -> tuple[int, list[str], Counter[str]]:
     """Approve all on ``project`` in memory: how many applied, which were held, runs per cut."""
-    real = cut_application._apply_source_remove
+    real = cut_source_remove._apply_source_remove
     runs: Counter[str] = Counter()
 
     def spy(project, edit, **kwargs):
         runs[edit.id] += 1
         return real(project, edit, **kwargs)
 
-    monkeypatch.setattr(cut_application, "_apply_source_remove", spy)
+    _patch_source_remove(monkeypatch, spy)
     held: list[HeldEdit] = []
     ids = [e.id for e in project.edit_decisions]
     count = cut_application.approve_edits(project, ids, defaults=load_defaults(), held_out=held)
@@ -193,3 +204,36 @@ def test_the_cuts_a_check_reads_are_the_ones_its_key_hashes(tmp_path, other):
     assert ("other" in read) == (key("cut", "far") != whole)
     assert ("far" in read) == (key("cut", "other") != whole)
     assert "cut" not in read
+
+
+def test_source_remove_spy_intercepts_cut_source_remove_and_siblings(tmp_path, monkeypatch):
+    project = _project(
+        tmp_path, _cut("ok-a", 20, 20.4), _cut("held", 1.2, 1.6), _cut("ok-b", 30, 30.4)
+    )
+    real = cut_source_remove._apply_source_remove
+    runs: Counter[str] = Counter()
+
+    def spy(proj, edit, **kwargs):
+        runs[edit.id] += 1
+        return real(proj, edit, **kwargs)
+
+    _patch_source_remove(monkeypatch, spy)
+    monkeypatch.setenv(verdict_cache.ENABLE_ENV, "1")
+    defaults = load_defaults()
+
+    checked = cut_source_remove.precompute_verdicts(
+        project, [e.id for e in project.edit_decisions], defaults=defaults
+    )
+    assert checked == 3
+    assert runs == {"ok-b": 1, "held": 1, "ok-a": 1}
+
+    cut_offers.assess_offer(project, project.edit_decisions[0], defaults=defaults)
+    assert runs["ok-a"] == 2
+
+    held: list[HeldEdit] = []
+    applied = cut_application.approve_edits(
+        project, [e.id for e in project.edit_decisions], defaults=defaults, held_out=held
+    )
+    assert applied == 2
+    assert [h.edit_id for h in held] == ["held"]
+    assert runs == {"ok-b": 2, "held": 2, "ok-a": 3}
