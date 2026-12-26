@@ -39,10 +39,13 @@ const project = (): ProjectView =>
     },
   });
 
+const name = (trackId: string, start: number, text: string) =>
+  JSON.stringify([trackId, null, start, text]);
+
 const cut = (extra: Partial<AfterCut> = {}): AfterCut => ({
   words: "you know",
-  cutKeys: ["host::0", "host::1"],
-  from: { trackId: "host", sourceId: null, wordIndex: 0 },
+  cutNames: [name("host", 10, "you"), name("host", 10.5, "know")],
+  from: 10,
   head: null,
   baseHead: null,
   epoch: 1,
@@ -55,18 +58,16 @@ const cut = (extra: Partial<AfterCut> = {}): AfterCut => ({
   ...extra,
 });
 
-const at = (trackId: string, wordIndex: number) => ({
-  trackId,
-  sourceId: null,
-  wordIndex,
-});
+/** The first word of each "you know" left to visit. */
+const HOST = name("host", 12, "you");
+const GUEST = name("guest", 20, "you");
 
 beforeEach(registerAfterCutNav);
 
 describe("after-cut navigation", () => {
   it("picks the next hit in script order, skipping cut words and words already cut away", () => {
     const pick = afterCutPick(project(), cut(), "next");
-    expect(pick?.at).toEqual(at("host", 3));
+    expect(pick?.at).toEqual(HOST);
     expect(pick?.selection).toMatchObject({
       trackId: "host",
       startWordIndex: 3,
@@ -78,28 +79,21 @@ describe("after-cut navigation", () => {
   it("goes on from the visited hit and wraps at the end", () => {
     const next = afterCutPick(
       project(),
-      cut({ at: at("host", 3), startedAt: at("host", 3), direction: "next" }),
+      cut({ at: HOST, startedAt: HOST, direction: "next" }),
       "next",
     );
-    expect(next?.at).toEqual(at("guest", 0));
+    expect(next?.at).toEqual(GUEST);
     expect(
-      afterCutPick(
-        project(),
-        cut({ at: at("guest", 0), direction: "next" }),
-        "next",
-      )?.at,
-    ).toEqual(at("host", 3));
+      afterCutPick(project(), cut({ at: GUEST, direction: "next" }), "next")
+        ?.at,
+    ).toEqual(HOST);
   });
 
   it("goes backward and wraps before the first", () => {
-    expect(afterCutPick(project(), cut(), "prev")?.at).toEqual(at("guest", 0));
+    expect(afterCutPick(project(), cut(), "prev")?.at).toEqual(GUEST);
     expect(
-      afterCutPick(
-        project(),
-        cut({ at: at("host", 3), direction: "prev" }),
-        "prev",
-      )?.at,
-    ).toEqual(at("guest", 0));
+      afterCutPick(project(), cut({ at: HOST, direction: "prev" }), "prev")?.at,
+    ).toEqual(GUEST);
   });
 
   it("stops when the walk would return to where it started", () => {
@@ -107,8 +101,8 @@ describe("after-cut navigation", () => {
       afterCutPick(
         project(),
         cut({
-          at: at("guest", 0),
-          startedAt: at("host", 3),
+          at: GUEST,
+          startedAt: HOST,
           direction: "next",
         }),
         "next",
@@ -121,20 +115,20 @@ describe("after-cut navigation", () => {
       afterCutPick(
         project(),
         cut({
-          at: at("guest", 0),
-          startedAt: at("host", 3),
+          at: GUEST,
+          startedAt: HOST,
           direction: "next",
         }),
         "prev",
       )?.at,
-    ).toEqual(at("host", 3));
+    ).toEqual(HOST);
   });
 
   it("finds nothing when no other occurrence is left", () => {
     expect(
       afterCutPick(
         project(),
-        cut({ words: "so", cutKeys: ["host::2"] }),
+        cut({ words: "so", cutNames: [name("host", 11, "so")] }),
         "next",
       ),
     ).toBeNull();
@@ -168,8 +162,8 @@ describe("after-cut navigation", () => {
         ],
       },
     });
-    const pick = afterCutPick(spanning, cut({ cutKeys: ["host::9"] }), "next");
-    expect(pick?.at).toEqual(at("guest", 0));
+    const pick = afterCutPick(spanning, cut({ cutNames: [] }), "next");
+    expect(pick?.at).toEqual(GUEST);
     expect([pick?.ordinal, pick?.total]).toEqual([1, 1]);
   });
 });

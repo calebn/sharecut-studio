@@ -22,6 +22,10 @@ vi.mock("../api/documentEdits", async (orig) => ({
 
 const head = (id: string) => id as HistoryEntryId;
 
+/** The stored name of a word of `knows()`: its recording, start and text. */
+const name = (trackId: string, start: number, text: string) =>
+  JSON.stringify([trackId, null, start, text]);
+
 const clips = (end = 200) => ({
   clip_count: 2,
   tracks: {
@@ -202,8 +206,13 @@ describe("cut toast after a words cut", () => {
     useDawStore.setState({ selection: null });
     select("host", 3, 4);
     await runRangeAction("cut");
-    expect(useDawStore.getState().afterCut?.cutKeys).toEqual(
-      expect.arrayContaining(["host::0", "host::1", "host::3", "host::4"]),
+    expect(useDawStore.getState().afterCut?.cutNames).toEqual(
+      expect.arrayContaining([
+        name("host", 10, "you"),
+        name("host", 10.5, "know"),
+        name("host", 12, "You"),
+        name("host", 12.5, "know,"),
+      ]),
     );
     expect(toast()?.message).toContain("1 more like it");
   });
@@ -221,8 +230,8 @@ describe("cut toast after a words cut", () => {
     useDawStore.setState({
       afterCut: {
         words: "you know",
-        cutKeys: ["host::0", "host::1"],
-        from: { trackId: "host", sourceId: null, wordIndex: 0 },
+        cutNames: [name("host", 10, "you"), name("host", 10.5, "know")],
+        from: 10,
         head,
         baseHead: head,
         epoch,
@@ -238,9 +247,9 @@ describe("cut toast after a words cut", () => {
     select("host", 3, 4);
     await runRangeAction("cut");
     expect(toast()?.message).toContain("2 more");
-    expect(useDawStore.getState().afterCut?.cutKeys).toEqual([
-      "host::3",
-      "host::4",
+    expect(useDawStore.getState().afterCut?.cutNames).toEqual([
+      name("host", 12, "You"),
+      name("host", 12.5, "know,"),
     ]);
   });
 
@@ -250,7 +259,7 @@ describe("cut toast after a words cut", () => {
     await runRangeAction("cut");
     expect(useDawStore.getState().afterCut).toMatchObject({
       words: "you know",
-      cutKeys: ["host::0", "host::1"],
+      cutNames: [name("host", 10, "you"), name("host", 10.5, "know")],
       head: "h1",
       selected: null,
     });

@@ -33,7 +33,13 @@ function jump(shift: boolean): ExecuteResult {
     startedAt: pick.startedAt,
     direction,
   });
-  live.requestEditWordReveal({ ...pick.at, focus: true });
+  const { trackId, sourceId = null, startWordIndex } = pick.selection;
+  live.requestEditWordReveal({
+    trackId,
+    sourceId,
+    wordIndex: startWordIndex,
+    focus: true,
+  });
   live.announceStatus(`"${pick.words}", ${pick.ordinal} of ${pick.total}`, {
     toast: false,
   });
