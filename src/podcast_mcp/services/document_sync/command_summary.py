@@ -367,4 +367,4 @@ def describe_export_transcript(payload: Mapping[str, Any]) -> Summary:
 
 def describe_export_social_clips(payload: Mapping[str, Any]) -> Summary:
     count = len(payload["ids"])
-    return Summary(f"Export {count} social clip{'' if count == 1 else 's'} again", None, ())
+    return Summary(f"Export {count} social clip{'' if count == 1 else 's'}", None, ())

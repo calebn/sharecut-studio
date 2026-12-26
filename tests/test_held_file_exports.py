@@ -270,7 +270,7 @@ async def test_new_clips_are_written_and_a_lone_sidecar_holds_the_call(project: 
     assert reply["status"] == "pending_host_approval"
     assert _snapshot(project) == before
     (item,) = _pending(project)
-    assert item.reason == "Export 2 social clips again"
+    assert item.reason == "Export 2 social clips"
     assert _details(project, item.id) == [
         "Replaces one_a.json.",
         "New: one_a.wav, two_b.wav, two_b.json.",
