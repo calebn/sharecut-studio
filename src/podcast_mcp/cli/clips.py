@@ -5,10 +5,12 @@ from pathlib import Path
 
 import typer
 
+from podcast_mcp.cli.cancel import CANCELLED_EXIT_CODE, sigint_cancel
 from podcast_mcp.cli.cut_speech import cli_actor
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import ClipService
 from podcast_mcp.services.document_sync import submit_host_command_result
+from podcast_mcp.util.progress import CancelledProgress
 
 clips_app = typer.Typer(help="Social clip candidates and export.")
 
@@ -82,9 +84,13 @@ def clips_export_cmd(
 ) -> None:
     ws = ProjectWorkspace.open(project)
     id_list = [x.strip() for x in ids.split(",") if x.strip()] if ids else None
-    try:
-        exported = ClipService(ws).export(id_list)
-    except ValueError as exc:
-        typer.echo(str(exc), err=True)
-        raise typer.Exit(1) from exc
+    with sigint_cancel() as cancel_requested:
+        try:
+            exported = ClipService(ws).export(id_list, cancel_check=cancel_requested)
+        except CancelledProgress:
+            typer.echo("Export cancelled.", err=True)
+            raise typer.Exit(CANCELLED_EXIT_CODE) from None
+        except ValueError as exc:
+            typer.echo(str(exc), err=True)
+            raise typer.Exit(1) from exc
     typer.echo(json.dumps(exported, indent=2))

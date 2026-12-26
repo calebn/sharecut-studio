@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import builtins
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from pathlib import Path
 from typing import Literal
 
 from podcast_mcp.clips import (
@@ -11,7 +12,9 @@ from podcast_mcp.clips import (
     format_social_clip_report,
     list_social_clips,
     propose_social_clips,
+    record_exported_clips,
     reject_social_clips,
+    social_clips_to_export,
     update_social_clip_details,
     update_social_clip_times,
 )
@@ -19,6 +22,8 @@ from podcast_mcp.engines.waveform_media import ensure_project_waveforms
 from podcast_mcp.models import EpisodeProject, SocialClipCandidate
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import restore_freed
+
+_Written = tuple[list[dict[str, str]], list[SocialClipCandidate]]
 
 
 class ClipService:
@@ -137,17 +142,32 @@ class ClipService:
 
     # builtins.list because the `list` method above shadows the builtin in
     # this class's annotation scope.
-    def export(self, ids: Sequence[str] | None = None) -> builtins.list[dict[str, str]]:
+    def export(
+        self, ids: Sequence[str] | None = None, *, cancel_check: Callable[[], bool] | None = None
+    ) -> builtins.list[dict[str, str]]:
+        """Write clips as audio, cut from a master mix of the episode as it is edited now."""
         from podcast_mcp.services.document_sync import submit_system_mutation
+        from podcast_mcp.services.pipeline import refresh_master
 
         requested = list(ids) if ids is not None else None
-        restore_freed(self.ws)
-        return submit_system_mutation(
+        if not social_clips_to_export(self.ws.project, requested):
+            return []
+        restore_freed(self.ws, cancel_check=cancel_check)
+
+        def write(mastered: Path) -> _Written:
+            clips = [clip.model_copy() for clip in self.ws.project.social_clip_candidates]
+            project = self.ws.project.model_copy(update={"social_clip_candidates": clips})
+            files = export_social_clips(project, self._defaults, mastered, ids=requested)
+            return files, social_clips_to_export(project, requested)
+
+        files, written = refresh_master(self.ws, write, cancel_check=cancel_check)
+        submit_system_mutation(
             self.ws,
             "export social clips",
-            lambda project: export_social_clips(project, self._defaults, ids=requested),
+            lambda project: record_exported_clips(project, written),
             mode="save",
             client_id="system:clips",
             projection="full",
             skip_if_unchanged=True,
         )
+        return files

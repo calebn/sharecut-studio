@@ -138,7 +138,7 @@ def test_no_clip_tool_uses_notify_after_mutation() -> None:
 
 @pytest.mark.asyncio
 async def test_propose_approve_reject_and_export_mcp_tools_use_dispatcher_and_audit(
-    seeded_clip_project: str, sample_wav: Path
+    seeded_clip_project: str,
 ) -> None:
     async with Client(mcp_server.mcp) as client:
         proposed_res = await client.call_tool(
@@ -170,10 +170,6 @@ async def test_propose_approve_reject_and_export_mcp_tools_use_dispatcher_and_au
         assert write_counts() == {WriteGrantKind.DISPATCHER.value: 1}
 
         reset_write_counts_for_tests()
-        premix = Path(seeded_clip_project).parent / "artifacts" / "premix.wav"
-        premix.parent.mkdir(parents=True, exist_ok=True)
-        premix.write_bytes(sample_wav.read_bytes())
-
         history_before_export = len(load_project(Path(seeded_clip_project)).history.entries)
         with patch(
             "podcast_mcp.clips.social.FFmpegEngine.extract_segment",
@@ -184,7 +180,7 @@ async def test_propose_approve_reject_and_export_mcp_tools_use_dispatcher_and_au
                 {"project_path": seeded_clip_project, "ids": [first_id]},
             )
         assert not exported_res.is_error, exported_res.content
-        assert write_counts() == {WriteGrantKind.DISPATCHER.value: 1}
+        assert write_counts() == {WriteGrantKind.DISPATCHER.value: 2}  # the mix, then the clip
         exported = json.loads(exported_res.content[0].text)
         assert len(exported) == 1
         assert exported[0]["id"] == first_id
@@ -197,13 +193,15 @@ async def test_propose_approve_reject_and_export_mcp_tools_use_dispatcher_and_au
         "ApproveSocialClips",
         "RejectSocialClips",
         SYSTEM_MUTATION,
+        SYSTEM_MUTATION,
     ]
+    assert rows[3]["payload"]["label"] == "master mix"
     for row in rows[:3]:
         assert row["client_id"] == "mcp-agent"
         assert row["role"] == "agent"
         assert row["audit"]["actor_kind"] == "host_agent"
         assert row["audit"]["outcome"] == "applied"
-    export_row = rows[3]
+    export_row = rows[4]
     assert export_row["client_id"] == "system:clips"
     assert export_row["role"] == "agent"
     assert export_row["payload"] == {"label": "export social clips", "projection": "full"}
@@ -329,8 +327,13 @@ def test_propose_empty_and_batch_empty_lists_keep_return_shapes(seeded_clip_proj
 def test_export_social_clips_failure_leaves_no_write_or_journal_row(tmp_path: Path) -> None:
     with write_grant(WriteGrantKind.DISPATCHER):
         path = mcp_server.episode_create(str(tmp_path / "empty_ws"))
+    project = load_project(Path(path))
+    project.social_clip_candidates = [
+        SocialClipCandidate(id="c1", track_id="host", start=0.0, end=2.0, approved=True)
+    ]
+    save_project(project, Path(path))
     reset_write_counts_for_tests()
-    with pytest.raises(ValueError, match="No audio source found"):
+    with pytest.raises(CodedValueError, match="no audible track to mix"):
         mcp_server.export_social_clips_tool(path)
     assert write_counts() == {}
     assert _journal_rows(path) == []
@@ -365,15 +368,12 @@ def test_export_social_clips_noop_commits_no_write_journal_or_empty_db(
 
 
 def test_export_social_clips_reexport_to_same_path_skips_redundant_project_write(
-    seeded_clip_project: str, sample_wav: Path
+    seeded_clip_project: str,
 ) -> None:
     ws = ProjectWorkspace.open(seeded_clip_project)
     with write_grant(WriteGrantKind.DISPATCHER):
         clip = ClipService(ws).add_manual(track_id="host", start=1.0, end=3.0, title="Manual")
         ClipService(ws).approve([clip.id])
-    premix = Path(seeded_clip_project).parent / "artifacts" / "premix.wav"
-    premix.parent.mkdir(parents=True, exist_ok=True)
-    premix.write_bytes(sample_wav.read_bytes())
 
     writes = 0
 
@@ -387,15 +387,15 @@ def test_export_social_clips_reexport_to_same_path_skips_redundant_project_write
         reset_write_counts_for_tests()
         first = json.loads(mcp_server.export_social_clips_tool(seeded_clip_project, ids=[clip.id]))
         assert len(first) == 1
-        assert write_counts() == {WriteGrantKind.DISPATCHER.value: 1}
-        assert len(_journal_rows(seeded_clip_project)) == 1
+        assert write_counts() == {WriteGrantKind.DISPATCHER.value: 2}
+        assert len(_journal_rows(seeded_clip_project)) == 2
 
         reset_write_counts_for_tests()
         second = json.loads(mcp_server.export_social_clips_tool(seeded_clip_project, ids=[clip.id]))
         assert second == first
         assert Path(second[0]["wav"]).read_bytes() == b"RIFF-2"
         assert write_counts() == {}
-        assert len(_journal_rows(seeded_clip_project)) == 1
+        assert len(_journal_rows(seeded_clip_project)) == 2
 
 
 def test_batch_social_clip_commands_validation_and_guest_gates() -> None:
@@ -435,16 +435,11 @@ def test_clip_service_and_gui_schemas_import_without_starlette() -> None:
     assert proc.stdout.strip() == "ok"
 
 
-def test_clip_service_export_uses_submit_system_directly(
-    seeded_clip_project: str, sample_wav: Path
-) -> None:
+def test_clip_service_export_uses_submit_system_directly(seeded_clip_project: str) -> None:
     ws = ProjectWorkspace.open(seeded_clip_project)
     with write_grant(WriteGrantKind.DISPATCHER):
         clip = ClipService(ws).add_manual(track_id="host", start=1.0, end=3.0, title="Manual")
         ClipService(ws).approve([clip.id])
-    premix = Path(seeded_clip_project).parent / "artifacts" / "premix.wav"
-    premix.parent.mkdir(parents=True, exist_ok=True)
-    premix.write_bytes(sample_wav.read_bytes())
     reset_write_counts_for_tests()
 
     with patch(
@@ -454,7 +449,7 @@ def test_clip_service_export_uses_submit_system_directly(
         exported = ClipService(ws).export([clip.id])
 
     assert len(exported) == 1
-    assert write_counts() == {WriteGrantKind.DISPATCHER.value: 1}
+    assert write_counts() == {WriteGrantKind.DISPATCHER.value: 2}
     rows = _journal_rows(seeded_clip_project)
-    assert [row["type"] for row in rows] == [SYSTEM_MUTATION]
-    assert rows[0]["client_id"] == "system:clips"
+    assert [row["type"] for row in rows] == [SYSTEM_MUTATION, SYSTEM_MUTATION]
+    assert rows[1]["client_id"] == "system:clips"

@@ -205,7 +205,9 @@ def test_pending_proposals_feed_show_notes_only_after_accept_and_preserve_pins(
     assert view.item["item.notes"].source.drifted is True
 
 
-def test_approved_clip_copy_syncs_title_and_enriches_exported_sidecar(tmp_path: Path) -> None:
+def test_approved_clip_copy_syncs_title_and_enriches_exported_sidecar(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     ws = _make_episode(tmp_path)
     svc = GroundedCopyService(ws)
 
@@ -251,7 +253,11 @@ def test_approved_clip_copy_syncs_title_and_enriches_exported_sidecar(tmp_path: 
     assert updated_clip.title_suggestion == "How 3 studio microphones cut noise by 40%"
 
     # Export clips and verify sidecar JSON carries the accepted post.
-    _write_silence_wav(ws.project.workspace_path() / "artifacts" / "premix.wav", seconds=15.0)
+    mix = tmp_path / "mix.wav"
+    _write_silence_wav(mix, seconds=15.0)
+    monkeypatch.setattr(
+        "podcast_mcp.services.pipeline.refresh_master", lambda _ws, take, **_: take(mix)
+    )
     exported = ClipService(ws).export(ids=["clip_approved"])
     assert len(exported) == 1
     sidecar = json.loads(Path(exported[0]["json"]).read_text(encoding="utf-8"))

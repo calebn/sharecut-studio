@@ -194,16 +194,13 @@ def _exported_clip(tmp_path: Path, sample_wav: Path) -> tuple[ProjectWorkspace, 
     project.ensure_dirs()
     project.timeline.tracks = [Track(id="host", label="host")]
     project.timeline.duration_sec = 2.0
-    (project.export_dir() / f"{sanitize_export_stem(project.name)}.wav").write_bytes(
-        sample_wav.read_bytes()
-    )
     ws = ProjectWorkspace.open(save_project(project), adopt=False)
     clips = ClipService(ws)
     with write_grant(WriteGrantKind.DISPATCHER):
         clip = clips.add_manual(track_id="host", start=0.2, end=1.2, title="Hook")
         clips.approve([clip.id])
         ws.reload()
-        export_social_clips(ws.project, {"social_clips": {"padding_ms": 0}})
+        export_social_clips(ws.project, {"social_clips": {"padding_ms": 0}}, sample_wav)
         ws.save()
     return ws, clips, clip.id
 
@@ -234,7 +231,7 @@ def test_retitling_or_retiming_an_exported_clip_marks_its_file_out_of_date(
     assert ExportFilesService(ws).open(row_id).path.is_file()
 
     with write_grant(WriteGrantKind.DISPATCHER):
-        export_social_clips(ws.project, {"social_clips": {"padding_ms": 0}})
+        export_social_clips(ws.project, {"social_clips": {"padding_ms": 0}}, sample_wav)
         ws.save()
     rows = _clip_rows(ws)
     assert rows.pop(row_id) is False

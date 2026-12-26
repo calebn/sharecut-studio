@@ -76,9 +76,10 @@ def test_social_clips_mcp(tmp_path):
     assert len(data) >= 1
     cid = data[0]["id"]
     mcp_server.approve_social_clips_tool(path, [cid])
-    with patch("podcast_mcp.clips.social._source_audio") as src:
-        src.return_value = tmp_path / "fake.wav"
-        (tmp_path / "fake.wav").write_bytes(b"\x00")
+    with patch(
+        "podcast_mcp.services.pipeline.refresh_master",
+        lambda _ws, take, **_: take(tmp_path / "mix.wav"),
+    ):
         with patch("podcast_mcp.clips.social.FFmpegEngine") as eng:
             eng.return_value.extract_segment = MagicMock(
                 side_effect=lambda s, o, a, b: o.write_bytes(b"w") or o
