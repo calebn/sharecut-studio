@@ -3,7 +3,6 @@ import { currentDocumentSeq } from "../document/cursor";
 import { useDawStore } from "../state/dawStore";
 import type { ClipDrag, ClipGrip, ClipHandle } from "../system/Clip";
 import { TIME_EPS_SEC } from "../types/limits.generated";
-import type { HistoryEntryId } from "../types/project";
 import type {
   ProgramOverlayView,
   ProgramView,
@@ -11,7 +10,7 @@ import type {
 import { useStableCallback } from "../utils/useStableCallback";
 import { overlayCommandAt } from "../video/overlayCommands";
 import { editOverlay } from "../video/overlayEdits";
-import { timesHead } from "../video/timesHead";
+import { type OverlayTimesBase, overlayTimesBase } from "../video/timesHead";
 import type { VideoEditReply } from "../video/videoEdits";
 import {
   draggedOverlay,
@@ -31,8 +30,8 @@ type Gesture = {
   readonly grip: ClipGrip;
   readonly origin: ProgramOverlayView;
   readonly now: ProgramOverlayView;
-  /** The step of History that the times of `origin` are of, and so those of `now`. */
-  readonly head: HistoryEntryId | null;
+  /** The step of History (plus any pending trim steps) that the times of `origin` are of, and so those of `now`. */
+  readonly head: OverlayTimesBase;
   /** The overlay in the project when it began, or as the edit it began from left it there. */
   readonly saved: ProgramOverlayView;
   /** How many edits of the overlay had failed when it began. */
@@ -42,7 +41,7 @@ type Gesture = {
 /** An overlay as an edit on its way leaves it. */
 type Pending = {
   readonly result: ProgramOverlayView;
-  readonly head: HistoryEntryId | null;
+  readonly head: OverlayTimesBase;
   readonly answer: VideoEditReply | null;
 };
 
@@ -152,7 +151,7 @@ export function useOverlayDrag(
       grip,
       origin,
       now: origin,
-      head: before ? before.head : timesHead(),
+      head: before ? before.head : overlayTimesBase(),
       saved,
       failures: failuresOf(id),
     };
@@ -179,7 +178,12 @@ export function useOverlayDrag(
     const { id } = origin;
     const change = overlayDragCommand(origin, grip, now);
     if (!change) return;
-    const command = overlayCommandAt(change, head);
+    const command = overlayCommandAt(change, head, {
+      start: now.start,
+      end: now.end,
+      originStart: origin.start,
+      originEnd: origin.end,
+    });
     const mine: Pending = { result: now, head, answer: null };
     const isLast = (edit: Pending) => pendingRef.current.get(id) === edit;
     const failedBefore = failuresOf(id);

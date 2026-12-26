@@ -1,11 +1,21 @@
-import { hasPendingRipple } from "../document/pendingDrafts";
+import { documentAuthority } from "../document/authorityState";
+import {
+  hasPendingRipple,
+  pendingRippleSteps,
+} from "../document/pendingDrafts";
 import { useDawStore } from "../state/dawStore";
 import type { HistoryEntryId } from "../types/project";
+import type { PendingRippleStep } from "../utils/ripplePreview";
 
 type Timed = {
   readonly start?: number | null;
   readonly end?: number | null;
   readonly times_head_id?: string | null;
+};
+
+export type OverlayTimesBase = {
+  readonly headId: HistoryEntryId | null;
+  readonly rippleSteps: readonly PendingRippleStep[];
 };
 
 /**
@@ -26,6 +36,25 @@ export const savedHead = (): HistoryEntryId | null =>
  */
 export const timesHead = (): HistoryEntryId | null =>
   hasPendingRipple() ? null : savedHead();
+
+/**
+ * The saved History step plus any pending own ripple trim steps overlaid on
+ * screen, so overlays created or edited on the optimistic post-trim timeline
+ * can be rebased back to `headId` before queuing behind the trim.
+ */
+export function overlayTimesBase(): OverlayTimesBase {
+  const headId = savedHead();
+  if (!hasPendingRipple()) return { headId, rippleSteps: [] };
+  const { projectPath, projectEditBasis } = useDawStore.getState();
+  const basis =
+    documentAuthority.project && documentAuthority.path === projectPath
+      ? documentAuthority.project
+      : projectEditBasis();
+  const steps = pendingRippleSteps(basis);
+  return steps === null
+    ? { headId: null, rippleSteps: [] }
+    : { headId, rippleSteps: steps };
+}
 
 /** *payload* with the step its times were read at; one that has it, or names no time, as it is. */
 export function atHead<Payload extends Timed>(

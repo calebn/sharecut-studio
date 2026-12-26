@@ -18,7 +18,7 @@ import {
   copyOverlayFile,
   useOverlayFileCopyId,
 } from "../video/overlayFileCopy";
-import { savedHead, timesHead } from "../video/timesHead";
+import { overlayTimesBase, savedHead } from "../video/timesHead";
 import {
   CLIP_BEGINNING,
   chosenEndText,
@@ -557,7 +557,7 @@ export function useVideoOverlays(
     const { startSec, endSec, z, sourceStartSec } = addValidation;
     const { kind } = draft;
     // Copying a large file takes minutes, and someone can cut the show meanwhile.
-    const readAt = timesHead();
+    const readAt = overlayTimesBase();
     await sendCommand(async (targetPath, signal) => {
       if (kind === "lower_third") {
         const text = lowerThirdTextPayload(draft);

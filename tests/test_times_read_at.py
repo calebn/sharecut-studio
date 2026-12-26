@@ -14,6 +14,7 @@ from tests.ripple_helpers import ripple_cut
 from tests.video_fixtures import TALK_SEC, talk_project
 
 from actors import HOST_AGENT
+from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.program_remap import moved_program
 from podcast_mcp.edits.timeline_moves import (
     CutOut,
@@ -21,12 +22,20 @@ from podcast_mcp.edits.timeline_moves import (
     take_moves,
     watching_moves,
 )
-from podcast_mcp.models import EpisodeProject, Overlay, Program, load_project, save_project
+from podcast_mcp.models import (
+    EditMode,
+    EpisodeProject,
+    Overlay,
+    Program,
+    load_project,
+    save_project,
+)
 from podcast_mcp.models.history import KEPT_PARAMS, MOVES_PARAM, UNDONE_PARAM
 from podcast_mcp.pipeline import runner
 from podcast_mcp.project.history.moves import moves_between
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import MERGED_HISTORY_LABEL, ProjectWorkspace
+from podcast_mcp.services.document.boundary import TrimBoundaryTarget, boundary_context
 from podcast_mcp.services.document.history import HistoryService
 from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.services.document_sync.commands import DocumentCommand
@@ -749,3 +758,57 @@ def test_what_an_assistant_proposed_lands_on_its_words_after_later_cuts(tmp_path
     (added,) = load_project(path).timeline.program.overlays
     assert (added.start, added.end) == pytest.approx((34.0, 38.0))
     assert _pinned(path) == [(44.0, 49.0)]
+
+
+def test_rebased_overlays_after_queued_trim_align_across_concurrent_cut(tmp_path: Path) -> None:
+    path = _show(tmp_path, [(35.0, 39.0)])
+    _send(path, "SplitAtTime", at_time=10.0)
+    _send(path, "SplitAtTime", at_time=20.0)
+    head_h0 = _head(path)
+    clip1 = next(
+        c
+        for c in load_project(path).clips
+        if c.track_id == "track-0" and abs(c.timeline_start - 10.0) < 0.01
+    )
+    trim_payload = {
+        "clip_id": clip1.id,
+        "edge": "out",
+        "source_sec": clip1.source_end - 4.0,
+        "mode": EditMode.RIPPLE.value,
+        "expected_token": boundary_context(
+            load_project(path),
+            TrimBoundaryTarget(clip_id=clip1.id, edge="out", mode=EditMode.RIPPLE),
+            defaults=load_defaults(),
+        ).token,
+        "override_audio_checks": True,
+    }
+
+    # Another collaborator cuts [2.0, 5.0) earlier on the server before the offline queue drains.
+    cut(2.0, 5.0)(path)
+
+    # Reconnect drains the queued ripple trim first (refreshing its boundary token).
+    trim_payload["expected_token"] = boundary_context(
+        load_project(path),
+        TrimBoundaryTarget(clip_id=clip1.id, edge="out", mode=EditMode.RIPPLE),
+        defaults=load_defaults(),
+    ).token
+    _send(path, "TrimClipEdge", **trim_payload)
+
+    # Offline overlays rebased from post-trim(H0) back to H0 now remap across H0 -> H1 -> H2 (-7s).
+    _send(
+        path,
+        "AddOverlay",
+        kind="lower_third",
+        ref="track-0",
+        start=25.0,
+        end=29.0,
+        z=1,
+        times_head_id=head_h0,
+    )
+    _send(path, "MoveOverlay", overlay_id="there-0", start=44.0, times_head_id=head_h0)
+    _send(path, "TrimOverlay", overlay_id="there-0", end=50.0, times_head_id=head_h0)
+
+    overlays = {o.id: (o.start, o.end) for o in load_project(path).timeline.program.overlays}
+    assert overlays["there-0"] == pytest.approx((37.0, 43.0))
+    added = next(span for oid, span in overlays.items() if oid != "there-0")
+    assert added == pytest.approx((18.0, 22.0))
