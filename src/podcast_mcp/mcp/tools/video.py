@@ -4,21 +4,21 @@ from typing import Literal
 
 from mcp.server import MCPServer
 
+from podcast_mcp.export.names import ExportFilesExistError
 from podcast_mcp.mcp.serialize import to_json
+from podcast_mcp.models.actor import agent_is_held
 from podcast_mcp.models.video import Aspect, OverlayKind
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import camera_frame_probe, program_show
 from podcast_mcp.services.document_sync import DocumentCommandType, submit_host_command_result
 from podcast_mcp.services.media import (
-    SocialClipRenderOptions,
-    VideoExportRequest,
-    VideoRenderOptions,
     camera_of_shot,
     find_auto_framing,
     list_project_overlays,
     render_video_export,
-    social_clip_request,
+    video_export_request,
 )
+from podcast_mcp.services.pipeline import held_video_request
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.project_state import current_cancel_check
 
@@ -213,26 +213,32 @@ def export_video_tool(
     mark_word: bool = True,
 ) -> str:
     ws = ProjectWorkspace.open(project_path)
-    if clip_id is None:
-        if start_s is not None or end_s is not None or burn_captions:
-            raise CodedValueError(
-                "start_s, end_s and burn_captions need clip_id", code="invalid_arguments"
-            )
-        request = VideoExportRequest(
-            program=VideoRenderOptions(preset_id=preset or "youtube_1080p")
+    if clip_id is None and (start_s is not None or end_s is not None or burn_captions):
+        raise CodedValueError(
+            "start_s, end_s and burn_captions need clip_id", code="invalid_arguments"
         )
-    else:
-        options = SocialClipRenderOptions(
-            preset_id=preset or "social_vertical",
-            burn_captions=burn_captions,
-            highlight_active_word=mark_word,
-            write_sidecar=False,
+    asked = {
+        "preset": preset or ("youtube_1080p" if clip_id is None else "social_vertical"),
+        "clip_id": clip_id,
+        "start_s": start_s,
+        "end_s": end_s,
+        "burn_captions": burn_captions,
+        "mark_word": mark_word,
+    }
+    request = video_export_request(ws, **asked)
+    try:
+        done = render_video_export(
+            ws,
+            request,
+            cancel_check=current_cancel_check(),
+            replaceable=() if agent_is_held(ws.project) else None,
         )
-        request = VideoExportRequest(
-            clip=social_clip_request(ws, clip_id, start_sec=start_s, end_sec=end_s, options=options)
-        )
-    done = render_video_export(ws, request, cancel_check=current_cancel_check())
-    return to_json(done.to_dict())
+        return to_json(done.to_dict())
+    except ExportFilesExistError:
+        held = held_video_request(ws.project, asked)
+    return to_json(
+        submit_host_command_result(project_path, "ExportVideo", held, client_id="mcp:host")
+    )
 
 
 def register(mcp: MCPServer) -> None:
@@ -346,6 +352,9 @@ def register(mcp: MCPServer) -> None:
             "on. Codes: no_video, missing_media, no_encoder, "
             "no_text_drawing (this FFmpeg can't draw text), social_clip_not_found, "
             "unknown_export_preset, "
-            "invalid_arguments (a bad range or clip name, or a camera that is not synced)."
+            "invalid_arguments (a bad range or clip name, or a camera that is not synced). At "
+            "agent review required (the default), a call whose file is already there waits: the "
+            "reply is pending_host_approval and nothing is rendered until the host approves it in "
+            "Studio, so stop and do not retry."
         )
     )(export_video_tool)

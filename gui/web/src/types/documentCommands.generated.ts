@@ -38,8 +38,11 @@ export type DocumentCommandType =
   | "DeleteSocialClip"
   | "DuplicateSegment"
   | "EditSelectedRange"
+  | "ExportAudio"
+  | "ExportPart"
   | "ExportSocialClips"
   | "ExportTranscript"
+  | "ExportVideo"
   | "ExtractRoomToneBed"
   | "FadeJoins"
   | "FillRoomTone"
@@ -192,8 +195,11 @@ export const DocumentCommand = {
   DeleteSocialClip: "DeleteSocialClip",
   DuplicateSegment: "DuplicateSegment",
   EditSelectedRange: "EditSelectedRange",
+  ExportAudio: "ExportAudio",
+  ExportPart: "ExportPart",
   ExportSocialClips: "ExportSocialClips",
   ExportTranscript: "ExportTranscript",
+  ExportVideo: "ExportVideo",
   ExtractRoomToneBed: "ExtractRoomToneBed",
   FadeJoins: "FadeJoins",
   FillRoomTone: "FillRoomTone",
@@ -752,6 +758,25 @@ export interface ExpectedEnvelopePoint {
   value: number;
 }
 
+export interface ExportAudioPayload {
+  /** The file names asked for; approval replaces no other file. */
+  files: Array<string>;
+  /** Nested config, only what differs from the defaults this install loads. */
+  settings: Record<string, JsonValue>;
+}
+
+export interface ExportPartPayload {
+  /** The file names asked for; approval replaces no other file. */
+  files: Array<string>;
+  /** Nested config, only what differs from the defaults this install loads. */
+  settings: Record<string, JsonValue>;
+  /** Timeline seconds. */
+  start_s: number;
+  /** Timeline seconds. */
+  end_s: number;
+  name: string;
+}
+
 export interface ExportSocialClipsPayload {
   ids: Array<string>;
   /** The file names asked for; approval replaces no other file. */
@@ -762,6 +787,18 @@ export interface ExportTranscriptPayload {
   formats: Array<"txt" | "md" | "readable.txt" | "srt" | "vtt">;
   /** The file names asked for; approval replaces no other file. */
   files: Array<string>;
+}
+
+export interface ExportVideoPayload {
+  /** The file names asked for; approval replaces no other file. */
+  files: Array<string>;
+  preset: string;
+  /** Null renders the show. */
+  clip_id: string | null;
+  start_s: number | null;
+  end_s: number | null;
+  burn_captions: boolean;
+  mark_word: boolean;
 }
 
 export interface ExtractRoomToneBedPayload {
@@ -1818,8 +1855,11 @@ export type DocumentCommandPayloads = {
   DeleteSocialClip: DeleteSocialClipPayload;
   DuplicateSegment: DuplicateSegmentPayload;
   EditSelectedRange: EditSelectedRangePayload;
+  ExportAudio: ExportAudioPayload;
+  ExportPart: ExportPartPayload;
   ExportSocialClips: ExportSocialClipsPayload;
   ExportTranscript: ExportTranscriptPayload;
+  ExportVideo: ExportVideoPayload;
   ExtractRoomToneBed: ExtractRoomToneBedPayload;
   FadeJoins: FadeJoinsPayload;
   FillRoomTone: FillRoomTonePayload;

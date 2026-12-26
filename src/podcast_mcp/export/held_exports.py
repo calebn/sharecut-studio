@@ -14,7 +14,7 @@ from podcast_mcp.models import CommandProposal, EditDecisionType, EpisodeProject
 CLIP_GONE = "A clip in this request no longer exists. Reject it and ask again."
 NAMES_CHANGED = "This would now replace a file it was not asked for. Reject it and ask again."
 _NAMES_PER_LINE = 8
-_USES_NOW = "Uses the episode as it is when you approve."
+USES_NOW = "Uses the episode as it is when you approve."
 
 
 def transcript_request(project: EpisodeProject, wanted: Collection[str]) -> dict[str, Any]:
@@ -42,7 +42,7 @@ def _files(project: EpisodeProject, command_type: str, payload: Mapping[str, Any
     return [path for output in clip_outputs(project, payload["ids"]) for path in output.files]
 
 
-def _line(verb: str, paths: list[Path]) -> str:
+def names_line(verb: str, paths: list[Path]) -> str:
     named = ", ".join(path.name for path in paths[:_NAMES_PER_LINE])
     more = len(paths) - _NAMES_PER_LINE
     return f"{verb} {named} and {more} more." if more > 0 else f"{verb} {named}."
@@ -60,8 +60,10 @@ def export_details(project: EpisodeProject, held: CommandProposal) -> list[str]:
     if any(path.name not in held.payload["files"] for path in taken):
         return [NAMES_CHANGED]
     new = [path for path in files if path not in taken]
-    lines = [_line(verb, paths) for verb, paths in (("Replaces", taken), ("New:", new)) if paths]
-    return [*lines, _USES_NOW]
+    lines = [
+        names_line(verb, paths) for verb, paths in (("Replaces", taken), ("New:", new)) if paths
+    ]
+    return [*lines, USES_NOW]
 
 
 def held_export_files(project: EpisodeProject) -> set[Path]:

@@ -63,6 +63,16 @@ if TYPE_CHECKING:
         completed_variant_files,
         current_source_digest,
     )
+    from podcast_mcp.services.pipeline.held_export import (
+        EXPORT_COMMANDS,
+        admit_export,
+        export_run_details,
+        held_audio_request,
+        held_export_run_files,
+        held_part_request,
+        held_run_defaults,
+        held_video_request,
+    )
     from podcast_mcp.services.pipeline.install_failure import (
         InstallFailure,
         NetworkCause,
@@ -111,6 +121,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "DEFAULT_WHISPER_MODEL",
+    "EXPORT_COMMANDS",
     "MODELS",
     "STEP_NAMES",
     "TARGET_INTEGRATED_LUFS",
@@ -134,6 +145,7 @@ __all__ = [
     "WhisperWeightsMissingError",
     "WordAlignerMissingError",
     "admit_agent_run",
+    "admit_export",
     "analyze_working_set",
     "asr_options_for",
     "build_config_payload",
@@ -149,11 +161,17 @@ __all__ = [
     "ensure_word_aligner_for_run",
     "ensure_word_aligner_override_supported_for_run",
     "export_config_snapshot",
+    "export_run_details",
     "format_export_qc_lines",
     "format_step_lines",
     "held_agent_config",
     "held_agent_run_config",
     "held_agent_skip_steps",
+    "held_audio_request",
+    "held_export_run_files",
+    "held_part_request",
+    "held_run_defaults",
+    "held_video_request",
     "install_model",
     "master_under_lock",
     "merge_pipeline_config",
@@ -196,6 +214,14 @@ __all__ = [
 ]
 
 _MODULE_BY_NAME = {
+    "EXPORT_COMMANDS": "held_export",
+    "admit_export": "held_export",
+    "held_audio_request": "held_export",
+    "export_run_details": "held_export",
+    "held_export_run_files": "held_export",
+    "held_run_defaults": "held_export",
+    "held_part_request": "held_export",
+    "held_video_request": "held_export",
     "PipelineRetryUnavailable": "run_intent",
     "PipelineRunIntent": "run_intent",
     "DEFAULT_WHISPER_MODEL": "models",

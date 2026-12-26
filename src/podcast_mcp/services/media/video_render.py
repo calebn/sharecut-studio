@@ -7,13 +7,14 @@ import hashlib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, fields, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from podcast_mcp.engines import video_export_orchestrator as _veo
 from podcast_mcp.engines import video_export_presets as _vp
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe, probe_video_encoder_tier
+from podcast_mcp.export.names import ExportFilesExistError
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media._video_clip_range import AskedRange
 from podcast_mcp.services.media._video_export_notes import (
@@ -81,6 +82,7 @@ from podcast_mcp.services.media.video_export import (
     text_blocker,
 )
 from podcast_mcp.util.atomic_json import write_json_atomic
+from podcast_mcp.util.atomic_render import render_atomic_new_all
 from podcast_mcp.util.binaries import FFmpegPairResolutionError
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.export_marker import video_pieces_marker
@@ -116,6 +118,7 @@ class VideoRenderOptions:
     cache_dir_rel: str = PIECE_DIR_REL
     allow_hevc_hardware: bool = False
     require_master_audio: bool = True
+    new_only: bool = False
 
 
 @dataclass(frozen=True)
@@ -129,6 +132,24 @@ class SocialClipRenderOptions:
     require_master_audio: bool = True
     allow_hevc_hardware: bool = False
     master_audio_path: Path | str | None = None
+    new_only: bool = False
+
+
+_Rendered = TypeVar("_Rendered")
+
+
+def _publish(out_dest: Path, new_only: bool, render: Callable[[Path], _Rendered]) -> _Rendered:
+    """``render`` into ``out_dest``; with ``new_only``, never over a file that appeared."""
+    if not new_only:
+        return render(out_dest)
+    made: list[_Rendered] = []
+    try:
+        render_atomic_new_all([out_dest], lambda temps: made.append(render(temps[0])))
+    except FileExistsError as exc:
+        raise ExportFilesExistError(
+            f"Already in the export folder: {out_dest.name}.", code="export_files_exist"
+        ) from exc
+    return made[0]
 
 
 @dataclass(frozen=True)
@@ -438,14 +459,18 @@ class VideoRenderService:
             run = render_chunks_with_fallback(plan.chunks, ladder, ctx)
             prog.set_phase("mux", "Joining the parts and adding the sound")
             raise_if_cancel_requested(cancel_cb, "Video render cancelled")
-            size, mux_digest, muxed = mux_chunks_to_dest(
-                self._runner,
-                self._bin(),
-                run.chunk_paths,
-                master_audio,
+            size, mux_digest, muxed = _publish(
                 out_dest,
-                cache_dir,
-                picture_sec=plan.chunks[-1].end_sec,
+                opts.new_only,
+                lambda dest: mux_chunks_to_dest(
+                    self._runner,
+                    self._bin(),
+                    run.chunk_paths,
+                    master_audio,
+                    dest,
+                    cache_dir,
+                    picture_sec=plan.chunks[-1].end_sec,
+                ),
             )
             _veo.mark_mux_complete(run.job)
             with contextlib.suppress(OSError):
@@ -661,7 +686,11 @@ class VideoRenderService:
                 prog,
                 cancel_cb,
             )
-            size, final_digest, muxed, win_target = render_social_clip_with_fallback(ladder, ctx)
+            size, final_digest, muxed, win_target = _publish(
+                out_dest,
+                opts.new_only,
+                lambda dest: render_social_clip_with_fallback(ladder, replace(ctx, out_dest=dest)),
+            )
         win_avail = win_target.avail
         if sc_dest is not None:
             synced = sync_social_sidecar(

@@ -370,6 +370,21 @@ def describe_export_social_clips(payload: Mapping[str, Any]) -> Summary:
     return Summary(f"Export {count} social clip{'' if count == 1 else 's'}", None, ())
 
 
+def describe_export_audio(payload: Mapping[str, Any]) -> Summary:
+    return Summary("Export the episode audio again", None, ())
+
+
+def describe_export_part(payload: Mapping[str, Any]) -> Summary:
+    span = f"{payload['start_s']:g} to {payload['end_s']:g} s"
+    return Summary(_clip(f"Export Part '{payload['name']}' again ({span})"), None, ())
+
+
+def describe_export_video(payload: Mapping[str, Any]) -> Summary:
+    clip_id = payload["clip_id"]
+    what = "the video" if clip_id is None else f"the video of clip '{clip_id}'"
+    return Summary(_clip(f"Export {what} again ({payload['preset']})"), None, ())
+
+
 def describe_transfer_originals(payload: Mapping[str, Any]) -> Summary:
     from podcast_mcp.services.media import HeldTransfer
 

@@ -23,6 +23,7 @@ from podcast_mcp.services.document_sync.actor_policy import verdict
 from podcast_mcp.services.document_sync.commands import DocumentCommand
 from podcast_mcp.services.document_sync.edit_handler_results import HeldEditSummary
 from podcast_mcp.services.document_sync.handlers.pipeline_runs import (
+    EXPORT_NEEDS_STUDIO,
     NEEDS_STUDIO,
     TRANSFER_NEEDS_STUDIO,
 )
@@ -182,6 +183,25 @@ def _start_transfer(
         manager.start_held_run(svc.ws.path, held, job)
 
 
+def _start_export(
+    manager: JobManager,
+    svc: DocumentSyncService,
+    item: EditDecision,
+    payload: Mapping[str, Any],
+    held: HeldApproval,
+) -> None:
+    from podcast_mcp.services.jobs import HeldJob
+
+    assert item.command_proposal is not None
+    command_type = item.command_proposal.command_type
+    config = {"command_type": command_type, "payload": dict(payload)}
+    if command_type == "ExportVideo":
+        job = HeldJob("video_export", "Render video", config)
+    else:
+        job = HeldJob("export", "Export audio", config)
+    manager.start_held_run(svc.ws.path, held, job)
+
+
 def _transfer_doing(payload: Mapping[str, Any]) -> str:
     return "Copying originals" if payload["direction"] == "copy" else "Fetching originals"
 
@@ -199,6 +219,13 @@ def _debleed_doing(payload: Mapping[str, Any]) -> str:
 _RUNS: Mapping[str, _HeldRun] = MappingProxyType(
     {
         "debleed": _HeldRun(_debleed_doing, "Bleed removal", "debleed_failed", _start_debleed),
+        "export": _HeldRun(
+            lambda _: "Exporting",
+            "The export",
+            "export_failed",
+            _start_export,
+            EXPORT_NEEDS_STUDIO,
+        ),
         "pipeline": _HeldRun(
             _pipeline_doing, "The run", "pipeline_failed", _start_pipeline, NEEDS_STUDIO
         ),
