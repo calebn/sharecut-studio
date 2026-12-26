@@ -294,14 +294,34 @@ class RemoveOverlayPayload(BaseModel):
     overlay_id: _OverlayId
 
 
-def _sets_or_clears(framing: FramingBox | None, clear: object) -> bool:
-    return (framing is None) == bool(clear)
+_InsteadOf = Annotated[
+    FramingBox | None,
+    Field(
+        description="The crop that showed when this one was worked out, as by an auto-frame. "
+        "Where another one shows by now, that one is newer and stays: crop_changed."
+    ),
+]
+
+
+def _framing_problem(
+    framing: FramingBox | None, clear: object, instead_of: FramingBox | None
+) -> str | None:
+    if (framing is None) != bool(clear):
+        return "give framing or clear, not both or neither"
+    if instead_of is not None and (framing is None or framing.aspect != instead_of.aspect):
+        return "instead_of goes with a framing of the same aspect"
+    return None
 
 
 class SetShotFramingPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     shot_id: str = Field(min_length=1, description="The shot to frame.")
+    camera_id: _Name | None = Field(
+        default=None,
+        description="The camera the crop is for. Once the shot shows another one, the crop is "
+        "refused (shot_not_found). Without it the crop goes to the camera the shot shows.",
+    )
     framing: FramingBox | None = Field(
         default=None,
         description="The crop for its aspect; the shot's other aspects keep theirs. "
@@ -310,11 +330,12 @@ class SetShotFramingPayload(BaseModel):
     clear: Aspect | None = Field(
         default=None, description="Instead of framing: the aspect whose crop to remove."
     )
+    instead_of: _InsteadOf = None
 
     @model_validator(mode="after")
     def _one_change(self) -> SetShotFramingPayload:
-        if not _sets_or_clears(self.framing, self.clear):
-            raise ValueError("give framing or clear, not both or neither")
+        if problem := _framing_problem(self.framing, self.clear, self.instead_of):
+            raise ValueError(problem)
         return self
 
 
@@ -330,11 +351,12 @@ class SetCameraFramingPayload(BaseModel):
     clear: Aspect | None = Field(
         default=None, description="Instead of framing: the aspect whose crop to remove."
     )
+    instead_of: _InsteadOf = None
 
     @model_validator(mode="after")
     def _one_change(self) -> SetCameraFramingPayload:
-        if not _sets_or_clears(self.framing, self.clear):
-            raise ValueError("give framing or clear, not both or neither")
+        if problem := _framing_problem(self.framing, self.clear, self.instead_of):
+            raise ValueError(problem)
         return self
 
 

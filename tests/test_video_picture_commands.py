@@ -246,6 +246,13 @@ def _box(**changes: Any) -> dict[str, Any]:
         ("SetShotFraming", {"shot_id": "s1"}, "invalid_payload"),
         ("SetShotFraming", {**_box(), "clear": "9:16"}, "invalid_payload"),
         ("SetShotFraming", {"shot_id": "s1", "clear": "4:5"}, "invalid_payload"),
+        ("SetShotFraming", {**_box(), "camera_id": ""}, "invalid_payload"),
+        ("SetShotFraming", {**_box(), "instead_of": {"aspect": "1:1"}}, "invalid_payload"),
+        (
+            "SetCameraFraming",
+            {"camera_id": "camA", "clear": "9:16", "instead_of": BOX},
+            "invalid_payload",
+        ),
         ("SetCameraFraming", {"camera_id": "camA"}, "invalid_payload"),
         ("SetCameraFraming", {"camera_id": "camA", "clear": False}, "invalid_payload"),
         (
@@ -497,6 +504,124 @@ def test_auto_frame_crops_around_the_faces(tmp_path: Path, monkeypatch: pytest.M
         _cli(path, "framing", "auto", "--camera", "camA", "--aspect", "1:1", "--json")
     )
     assert (again["changed"], again["found"]["camera_id"]) == (False, "camA")
+
+
+def _meanwhile(monkeypatch: pytest.MonkeyPatch, change: Any) -> None:
+    """Another window edits the show while the face finder looks, and it finds a face."""
+
+    def sample(*_: Any, **__: Any) -> list[SampledFrameDetections]:
+        change()
+        return [
+            SampledFrameDetections(time_sec=float(t), detections=(_face(0.3, 0.4),))
+            for t in range(5)
+        ]
+
+    monkeypatch.setattr(video_reframe, "sample_camera_face_detections", sample)
+
+
+@pytest.mark.parametrize("given", [{"shot_id": "s1"}, {"camera_id": "camA"}])
+@pytest.mark.parametrize("before", [None, {**BOX, "cx": 0.61234, "zoom": 6.0}])
+def test_a_crop_set_while_the_faces_are_looked_for_stays(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    given: dict[str, str],
+    before: dict[str, Any] | None,
+) -> None:
+    path = _episode(tmp_path)
+    command = "SetShotFraming" if "shot_id" in given else "SetCameraFraming"
+    if before:
+        _send(path, command, {**given, "framing": before})
+    newer = {"aspect": "9:16", "cx": 0.2, "cy": 0.6, "zoom": 2.0}
+    _meanwhile(monkeypatch, lambda: _send(path, command, {**given, "framing": newer}))
+
+    with pytest.raises(CodedError) as refused:
+        _tool(path, "auto_frame", **given)
+    assert refused.value.code == "crop_changed"
+    assert str(refused.value) == (
+        "The crop was changed after this one was worked out, so the newer one stays."
+    )
+    held = _shot(path) if "shot_id" in given else load_project(path).timeline.cameras[0]
+    assert (held.framing or {})["9:16"] == FrameBox.model_validate(newer)
+
+    flag, target = ("--shot", "s1") if "shot_id" in given else ("--camera", "camA")
+    square = {**newer, "aspect": "1:1"}
+    _meanwhile(monkeypatch, lambda: _send(path, command, {**given, "framing": square}))
+    assert _cli(path, "framing", "auto", flag, target).startswith("framed")
+    _meanwhile(monkeypatch, lambda: _send(path, command, {**given, "framing": newer}))
+    assert "the newer one stays" in _cli(path, "framing", "auto", flag, target, exit_code=1)
+
+
+def test_an_auto_frame_of_a_shot_minds_the_crop_that_its_camera_lent_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _episode(tmp_path)
+    _meanwhile(
+        monkeypatch,
+        lambda: _send(path, "SetCameraFraming", {"camera_id": "camA", "framing": BOX}),
+    )
+    with pytest.raises(CodedError) as refused:
+        _tool(path, "auto_frame", shot_id="s1")
+    assert refused.value.code == "crop_changed"
+    assert _shot(path).framing is None
+
+
+@pytest.mark.parametrize(("off", "saved"), [(0.0004, True), (0.01, False)])
+def test_a_crop_over_one_that_the_app_rounded_is_saved(
+    tmp_path: Path, off: float, saved: bool
+) -> None:
+    path = _episode(tmp_path)
+    _send(path, "SetCameraFraming", {"camera_id": "camA", "framing": BOX})
+    over = {**BOX, "cx": BOX["cx"] + off}
+    payload = {"camera_id": "camA", "framing": {**BOX, "cx": 0.7}, "instead_of": over}
+    if saved:
+        assert _send(path, "SetCameraFraming", payload)["changed"]
+        return
+    with pytest.raises(CodedError) as refused:
+        _send(path, "SetCameraFraming", payload)
+    assert refused.value.code == "crop_changed"
+
+
+def test_a_crop_never_lands_on_another_camera_of_the_shot(tmp_path: Path) -> None:
+    path = _episode(tmp_path)
+    _send(path, "SetShotAngle", {"shot_id": "s1", "cam": "camB"})
+    for change in ({"framing": BOX}, {"clear": "9:16"}):
+        with pytest.raises(CodedError) as refused:
+            _send(path, "SetShotFraming", {"shot_id": "s1", "camera_id": "camA", **change})
+        assert refused.value.code == "shot_not_found"
+    assert _shot(path).framing is None
+    said = _cli(path, "framing", "shot", "s1", "--camera", "camA", "--aspect", "9:16", exit_code=1)
+    assert "shows another camera now" in said
+    _cli(path, "framing", "shot", "s1", "--aspect", "9:16", "--zoom", "2")
+    assert _shot(path).framing
+
+
+def _held(path: Path) -> str:
+    (held,) = [e for e in load_project(path).edit_decisions if e.command_proposal is not None]
+    return held.id
+
+
+@pytest.mark.parametrize("named", [True, False])
+def test_a_held_crop_is_for_the_camera_it_was_asked_for(tmp_path: Path, named: bool) -> None:
+    path = _episode(tmp_path)
+    if named:
+        with acting_as(HOST_AGENT), pytest.raises(HeldForHost):
+            _tool(path, "frame_shot", shot_id="s1", framing=BOX)
+    else:  # held by a version that did not name the camera
+        _submit(path, "SetShotFraming", {"shot_id": "s1", "framing": BOX}, "agent", HOST_AGENT)
+    _send(path, "SetShotAngle", {"shot_id": "s1", "cam": "camB"})
+    _submit(path, "ApproveEdits", {"ids": [_held(path)]}, "host", HOST_PERSON)
+    assert (_shot(path).framing is None) is named
+
+
+def test_a_late_crop_does_not_reach_the_pin_made_after_an_undo(tmp_path: Path) -> None:
+    path = _episode(tmp_path)
+    first = _send(path, "PinShot", {"cam": "camB", "start": 2.0, "end": 4.0})["shot_id"]
+    _undo(path)
+    second = _send(path, "PinShot", {"cam": "camB", "start": 6.0, "end": 8.0})["shot_id"]
+    assert first != second
+    with pytest.raises(CodedError) as refused:
+        _send(path, "SetShotFraming", {"shot_id": first, "framing": BOX})
+    assert refused.value.code == "shot_not_found"
 
 
 def test_an_unreadable_camera_keeps_its_crop(

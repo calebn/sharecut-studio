@@ -1226,6 +1226,8 @@ export interface SetCameraFramingPayload {
   framing?: FramingBox | null;
   /** Instead of framing: the aspect whose crop to remove. */
   clear?: "16:9" | "9:16" | "1:1" | null;
+  /** The crop that showed when this one was worked out, as by an auto-frame. Where another one shows by now, that one is newer and stays: crop_changed. */
+  instead_of?: FramingBox | null;
 }
 
 export interface SetCameraWidePayload {
@@ -1375,10 +1377,14 @@ export interface SetShotAnglePayload {
 export interface SetShotFramingPayload {
   /** The shot to frame. */
   shot_id: string;
+  /** The camera the crop is for. Once the shot shows another one, the crop is refused (shot_not_found). Without it the crop goes to the camera the shot shows. */
+  camera_id?: string | null;
   /** The crop for its aspect; the shot's other aspects keep theirs. The shot becomes pinned. */
   framing?: FramingBox | null;
   /** Instead of framing: the aspect whose crop to remove. */
   clear?: "16:9" | "9:16" | "1:1" | null;
+  /** The crop that showed when this one was worked out, as by an auto-frame. Where another one shows by now, that one is newer and stays: crop_changed. */
+  instead_of?: FramingBox | null;
 }
 
 export interface SetTrackDebleedPayload {

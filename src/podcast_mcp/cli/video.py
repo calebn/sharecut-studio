@@ -18,6 +18,7 @@ from podcast_mcp.services.media import (
     SocialClipRenderOptions,
     VideoExportRequest,
     VideoRenderOptions,
+    camera_of_shot,
     export_caption_file,
     find_auto_framing,
     list_project_overlays,
@@ -389,11 +390,16 @@ def framing_shot_cmd(
     cy: float = _CY,
     zoom: float = _ZOOM,
     clear: bool = typer.Option(False, "--clear", help="Remove the shot's crop for this aspect"),
+    camera: str | None = typer.Option(
+        None, "--camera", help="The camera the crop is for: refused once the shot shows another"
+    ),
     json_out: bool = typer.Option(False, "--json"),
 ) -> None:
     change = {"clear": aspect} if clear else {"framing": _crop(aspect, cx, cy, zoom)}
     done = f"{'cleared' if clear else 'framed'} {shot} {aspect}"
-    _picture_edit(project, "SetShotFraming", done, json_out, {"shot_id": shot, **change})
+    made_for = camera or camera_of_shot(ProjectWorkspace.open(project, adopt=False), shot)
+    payload = {"shot_id": shot, "camera_id": made_for, **change}
+    _picture_edit(project, "SetShotFraming", done, json_out, payload)
 
 
 @framing_app.command("camera")

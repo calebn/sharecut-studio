@@ -218,15 +218,22 @@ def _edit_picture(
     )
 
 
-def _box(p: dict[str, Any]) -> FrameBox | None:
-    return None if p.get("framing") is None else FrameBox.model_validate(p["framing"])
+def _box(p: dict[str, Any], key: str = "framing") -> FrameBox | None:
+    return None if p.get(key) is None else FrameBox.model_validate(p[key])
 
 
 def set_shot_framing(ws: ProjectWorkspace, p: dict[str, Any]) -> PictureEditReply:
     return _edit_picture(
         ws,
         "shot framing",
-        lambda project: apply_shot_framing(project, p["shot_id"], _box(p), p.get("clear")),
+        lambda project: apply_shot_framing(
+            project,
+            p["shot_id"],
+            _box(p),
+            p.get("clear"),
+            camera_id=p.get("camera_id"),
+            instead_of=_box(p, "instead_of"),
+        ),
         p,
     )
 
@@ -235,7 +242,9 @@ def set_camera_framing(ws: ProjectWorkspace, p: dict[str, Any]) -> PictureEditRe
     return _edit_picture(
         ws,
         "camera framing",
-        lambda project: apply_camera_framing(project, p["camera_id"], _box(p), p.get("clear")),
+        lambda project: apply_camera_framing(
+            project, p["camera_id"], _box(p), p.get("clear"), instead_of=_box(p, "instead_of")
+        ),
         p,
     )
 
