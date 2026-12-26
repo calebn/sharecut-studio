@@ -9,14 +9,19 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from podcast_mcp.engines import debleed_env_lag, debleed_roomtone, debleed_similarity
+from podcast_mcp.engines import (
+    debleed_env_lag,
+    debleed_pair_frames,
+    debleed_roomtone,
+    debleed_similarity,
+)
 from podcast_mcp.engines.debleed_env_lag import pair_env_lags
 from podcast_mcp.engines.debleed_envelope import PairBleedCoupling
 from podcast_mcp.engines.debleed_roomtone import (
     WordTiming,
     apply_off_speaker_room_tone_replacement,
 )
-from podcast_mcp.engines.debleed_samples import SampleScratch
+from podcast_mcp.engines.debleed_samples import SampleScratch, SampleView
 from podcast_mcp.engines.debleed_similarity import compute_pair_similarity
 from podcast_mcp.engines.level_profile import track_profile
 
@@ -105,6 +110,64 @@ def test_room_tone_on_four_threads_equals_one(monkeypatch: pytest.MonkeyPatch) -
         np.testing.assert_array_equal(audio[tid], serial_audio[tid])
     assert threading.current_thread().name not in planners
     assert searchers == {threading.current_thread().name}
+
+
+def test_each_track_is_analyzed_once_however_many_peers_it_has(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tracks, words = _episode(56)
+    victim_rows: list[int] = []
+    envelopes: list[int] = []
+    real_bands = debleed_pair_frames._band_amplitudes
+    real_envelope = debleed_pair_frames.normalized_frame_envelope
+
+    def bands(samples, *args, **kwargs):
+        out = real_bands(samples, *args, **kwargs)
+        if not isinstance(samples, SampleView):
+            victim_rows.append(out[0].shape[0])
+        return out
+
+    def envelope(*args, **kwargs):
+        envelopes.append(1)
+        return real_envelope(*args, **kwargs)
+
+    monkeypatch.setattr(debleed_pair_frames, "_band_amplitudes", bands)
+    monkeypatch.setattr(debleed_pair_frames, "normalized_frame_envelope", envelope)
+    _replace(tracks, words)
+
+    hop, win = SR // 200, SR // 50
+    frame_count = 1 + (tracks["t0"].size - win) // hop
+    assert sum(victim_rows) == len(IDS) * frame_count
+    assert len(envelopes) == len(IDS)
+
+
+def test_room_tone_compares_the_raw_tracks_not_the_edited_ones(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    raw, words = _episode(28)
+    edited = {tid: np.roll(arr, SR) for tid, arr in raw.items()}
+    profiles = {tid: track_profile(arr, SR) for tid, arr in raw.items()}
+    ids_by_profile = {id(profile): tid for tid, profile in profiles.items()}
+    compared = {}
+
+    def similarity(victim, peer, rate, v_prof, p_prof, **kwargs):
+        out = compute_pair_similarity(victim, peer, rate, v_prof, p_prof, **kwargs)
+        compared[ids_by_profile[id(v_prof)], ids_by_profile[id(p_prof)]] = out
+        return out
+
+    monkeypatch.setattr(debleed_roomtone, "compute_pair_similarity", similarity)
+    apply_off_speaker_room_tone_replacement(
+        edited, words, SR, raw_tracks=raw, profiles=profiles, couplings=_couplings()
+    )
+
+    assert compared
+    for (victim, peer), got in compared.items():
+        want = compute_pair_similarity(
+            raw[victim], raw[peer], SR, profiles[victim], profiles[peer], lag_ms=5.0
+        )
+        assert got.direction == want.direction
+        for curve in ("band_corr", "uncorr_ratio", "sim_bleed_prob", "own_speech_prob"):
+            np.testing.assert_array_equal(getattr(got, curve), getattr(want, curve), err_msg=curve)
 
 
 def test_a_given_envelope_lag_gives_the_same_similarity() -> None:

@@ -23,8 +23,10 @@ from podcast_mcp.engines.debleed_samples import (
     SampleView,
     head,
     iter_spans,
+    merged_spans,
 )
 from podcast_mcp.engines.level_profile import LevelProfile
+from podcast_mcp.util.parallel import map_in_order
 
 NUM_GUARD = 1e-12
 _N_SPEECH_BANDS = 24
@@ -117,12 +119,62 @@ class TrackFrames:
 
 @dataclass(frozen=True)
 class SharedFrames:
-    """The features of one pair that other pairs of the block also read."""
+    """The features of one pair that other pairs also read.
+
+    With ``p_bands`` None the peer's bands are read at the pair's lag, a chunk at a time.
+    """
 
     v_env: np.ndarray
     p_env: np.ndarray
     v_bands: TrackFrames
-    p_bands: TrackFrames
+    p_bands: TrackFrames | None = None
+
+
+def track_frames(samples: Samples, sample_rate: int, grid: FrameGrid) -> TrackFrames:
+    """The read-only bands of a whole track at lag 0, for every pair it is the victim of."""
+    hop = max(1, round(sample_rate * grid.hop_sec))
+    win = max(hop, round(sample_rate * grid.win_sec))
+    n_frames = _frame_count(samples.size, hop, win)
+    band_amp = np.empty((n_frames, _N_SPEECH_BANDS))
+    mid_pow, hf_pow = np.empty(n_frames), np.empty(n_frames)
+    for lo, hi in merged_spans(n_frames, FRAME_CHUNK // 2):
+        band_amp[lo:hi], mid_pow[lo:hi], hf_pow[lo:hi] = _band_amplitudes(
+            samples,
+            sample_rate,
+            hop_sec=grid.hop_sec,
+            win_sec=grid.win_sec,
+            first_frame=lo,
+            end_frame=hi,
+        )
+    for array in (band_amp, mid_pow, hf_pow):
+        array.setflags(write=False)
+    return TrackFrames(band_amp, mid_pow, hf_pow)
+
+
+def track_envelopes(
+    tracks: Mapping[str, Samples],
+    sample_rate: int,
+    profiles: Mapping[str, LevelProfile],
+    grid: FrameGrid,
+    *,
+    max_workers: int,
+) -> dict[str, np.ndarray]:
+    """Each track's read-only unshifted envelope, on up to ``max_workers`` threads."""
+
+    def envelope(track_id: str) -> np.ndarray:
+        env, _ = normalized_frame_envelope(
+            tracks[track_id],
+            sample_rate,
+            profiles[track_id],
+            hop_sec=grid.hop_sec,
+            win_sec=grid.win_sec,
+        )
+        env.setflags(write=False)
+        return env
+
+    track_ids = list(tracks)
+    envelopes = map_in_order(track_ids, envelope, max_workers=max_workers)
+    return dict(zip(track_ids, envelopes, strict=True))
 
 
 def _lag_in_samples(lag_ms: float | None, sample_rate: int) -> int:
@@ -283,9 +335,12 @@ def pair_frames(
     """Frame curves for ``(victim, peer)``, computed ``chunk_frames`` frames at a time.
 
     The peer is read ``lag_ms`` late through a view, so no shifted copy exists. Sub-band
-    amplitudes are only ever held for one chunk plus the correlation halo, unless
-    ``keep_bands`` asks for the whole matrices. ``shared`` holds this pair's envelopes and
-    bands, on the same ``grid`` and lag, already computed by ``BlockFrames``.
+    amplitudes computed here are only ever held for one chunk plus the correlation halo,
+    unless ``keep_bands`` asks for the whole matrices. ``shared`` holds features already
+    computed on the same ``grid``: both envelopes, the victim's bands and, when given, the
+    peer's bands at this lag. A given side's kept bands are a view of those. A pair
+    shorter than one window ignores ``shared``: its frame reads zeros past the shorter track,
+    which a whole-track feature does not.
     """
     n = min(victim.size, peer.size)
     v_src = head(victim, n)
@@ -294,6 +349,8 @@ def pair_frames(
     hop_sec, win_sec = grid.hop_sec, grid.win_sec
     hop = max(1, round(sample_rate * hop_sec))
     win = max(hop, round(sample_rate * win_sec))
+    if n < win:
+        shared = None
     if shared is None:
         v_env, p_env = (
             normalized_frame_envelope(
@@ -321,30 +378,39 @@ def pair_frames(
     pad_slow = _correlation_window(slow_f, n_f) // 2
     halo = max(pad_fast, pad_slow)
     v_mid, v_hf, p_mid, p_hf, band_corr = (np.empty(n_f, dtype=np.float64) for _ in range(5))
-    v_keep = np.empty((n_f, _N_SPEECH_BANDS)) if keep_bands else None
-    p_keep = np.empty((n_f, _N_SPEECH_BANDS)) if keep_bands else None
+    sides = (
+        (v_src, None if shared is None else shared.v_bands),
+        (p_aligned, None if shared is None else shared.p_bands),
+    )
+    v_keep = p_keep = None
+    if keep_bands:
+        v_keep, p_keep = (
+            np.empty((n_f, _N_SPEECH_BANDS)) if bands is None else bands.band_amp[:n_f]
+            for _, bands in sides
+        )
     for c_lo, c_hi in iter_spans(n_f, chunk_frames):
         e_lo, e_hi = max(0, c_lo - halo), min(n_f, c_hi + halo)
-        if shared is None:
-            (v_band, vm, vh), (p_band, pm, ph) = (
-                _band_amplitudes(
-                    src,
-                    sample_rate,
-                    hop_sec=hop_sec,
-                    win_sec=win_sec,
-                    first_frame=e_lo,
-                    end_frame=e_hi,
-                )
-                for src in (v_src, p_aligned)
+        (v_band, vm, vh), (p_band, pm, ph) = (
+            _band_amplitudes(
+                src,
+                sample_rate,
+                hop_sec=hop_sec,
+                win_sec=win_sec,
+                first_frame=e_lo,
+                end_frame=e_hi,
             )
-        else:
-            v_band, vm, vh = shared.v_bands.rows(e_lo, e_hi)
-            p_band, pm, ph = shared.p_bands.rows(e_lo, e_hi)
+            if bands is None
+            else bands.rows(e_lo, e_hi)
+            for src, bands in sides
+        )
         keep = slice(c_lo - e_lo, c_hi - e_lo)
         v_mid[c_lo:c_hi], v_hf[c_lo:c_hi] = vm[keep], vh[keep]
         p_mid[c_lo:c_hi], p_hf[c_lo:c_hi] = pm[keep], ph[keep]
-        if v_keep is not None and p_keep is not None:
-            v_keep[c_lo:c_hi], p_keep[c_lo:c_hi] = v_band[keep], p_band[keep]
+        for kept, rows_read, (_, bands) in zip(
+            (v_keep, p_keep), (v_band, p_band), sides, strict=True
+        ):
+            if kept is not None and bands is None:
+                kept[c_lo:c_hi] = rows_read[keep]
         edge = ((halo - (c_lo - e_lo), halo - (e_hi - c_hi)), (0, 0))
         v_ext = np.pad(v_band, edge, mode="edge")
         p_ext = np.pad(p_band, edge, mode="edge")

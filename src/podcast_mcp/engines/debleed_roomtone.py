@@ -33,7 +33,12 @@ from podcast_mcp.engines.debleed_envelope import (
     resolve_pair_couplings,
     resolve_profiles,
 )
-from podcast_mcp.engines.debleed_pair_frames import FrameGrid
+from podcast_mcp.engines.debleed_pair_frames import (
+    FrameGrid,
+    SharedFrames,
+    track_envelopes,
+    track_frames,
+)
 from podcast_mcp.engines.debleed_samples import (
     COPY_CHUNK,
     MutableSamples,
@@ -303,6 +308,7 @@ class _RoomToneContext:
     sample_rate: int
     cfg: OffSpeakerRoomToneConfig
     env_lags: Mapping[Pair, float]
+    envelopes: Mapping[str, np.ndarray]
 
 
 def _compared_peers(
@@ -339,6 +345,9 @@ def _collect_peer_bleed_signals(
     matched_bleed = np.zeros(n_frames, dtype=bool)
     uncorr_own = np.zeros(n_frames, dtype=bool)
     per_peer_masks: dict[str, np.ndarray] = {}
+    grid = FrameGrid(cfg.hop_sec, cfg.win_sec)
+    v_src = head(ctx.detect_src[victim_id], ctx.total_samples)
+    v_bands = None
     peers = _compared_peers(
         victim_id, ctx.track_ids, ctx.prof_map, ctx.couplings, ctx.words_by_track
     )
@@ -349,15 +358,18 @@ def _collect_peer_bleed_signals(
         )
         if not np.any(p_mask):
             continue
+        if v_bands is None:
+            v_bands = track_frames(v_src, ctx.sample_rate, grid)
         sim = compute_pair_similarity(
-            head(ctx.detect_src[victim_id], ctx.total_samples),
+            v_src,
             head(ctx.detect_src[peer_id], ctx.total_samples),
             ctx.sample_rate,
             v_prof,
             ctx.prof_map[peer_id],
             lag_ms=ctx.couplings[pair].lag_ms,
-            grid=FrameGrid(cfg.hop_sec, cfg.win_sec),
+            grid=grid,
             env_lag_ms=ctx.env_lags[pair],
+            shared=SharedFrames(ctx.envelopes[victim_id], ctx.envelopes[peer_id], v_bands),
         )
         if not sim.direction.allow_bleed:
             continue
@@ -516,16 +528,20 @@ def apply_off_speaker_room_tone_replacement(
     live = sum(1 for tid in track_ids if prof_map[tid].live)
     bytes_per_victim_plan = (192 << 20) + 600 * frames
     workers = ram_bounded_workers(live, bytes_per_victim_plan)
-    env_lags = pair_env_lags(
-        {tid: head(detect_src[tid], total_samples) for tid in track_ids},
+    sources = {tid: head(detect_src[tid], total_samples) for tid in track_ids}
+    pairs = [
+        (victim_id, peer_id)
+        for victim_id in track_ids
+        for peer_id in _compared_peers(
+            victim_id, track_ids, prof_map, resolved_cpls, words_by_track
+        )
+    ]
+    env_lags = pair_env_lags(sources, sample_rate, pairs, max_workers=workers)
+    envelopes = track_envelopes(
+        {tid: sources[tid] for pair in pairs for tid in pair},
         sample_rate,
-        [
-            (victim_id, peer_id)
-            for victim_id in track_ids
-            for peer_id in _compared_peers(
-                victim_id, track_ids, prof_map, resolved_cpls, words_by_track
-            )
-        ],
+        prof_map,
+        FrameGrid(cfg.hop_sec, cfg.win_sec),
         max_workers=workers,
     )
     ctx = _RoomToneContext(
@@ -541,6 +557,7 @@ def apply_off_speaker_room_tone_replacement(
         sample_rate=sample_rate,
         cfg=cfg,
         env_lags=env_lags,
+        envelopes=envelopes,
     )
     planned = map_in_order(track_ids, lambda tid: _plan_victim(tid, ctx), max_workers=workers)
     plans = dict(zip(track_ids, planned, strict=True))
