@@ -83,6 +83,31 @@ class SetDirectorParamsPayload(BaseModel):
     )
 
 
+_TimesHead = Annotated[
+    _Name | None,
+    Field(
+        description="The history head (history.head_id) of the show that the times were read from. "
+        "Each edit made since moves them as it would move what is there: times_cut when all of "
+        "that part was cut, times_unknown when History no longer knows that step. Without it the "
+        "times are those of the show as it is now."
+    ),
+]
+
+
+class WatchedStretch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    start: float = Field(ge=0, allow_inf_nan=False, description="Timeline second it starts.")
+    end: float = Field(gt=0, allow_inf_nan=False, description="Timeline second it ends.")
+    times_head_id: _Name = Field(description="The history head its times were read from.")
+
+    @model_validator(mode="after")
+    def _ordered(self) -> WatchedStretch:
+        if self.end <= self.start:
+            raise ValueError("end must be after start")
+        return self
+
+
 class PinShotPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -101,6 +126,13 @@ class PinShotPayload(BaseModel):
         default_factory=list,
         description="Cameras shown beside cam, for a split or a grid of up to 9 cameras.",
     )
+    times_head_id: _TimesHead = None
+    watched: list[WatchedStretch] = Field(
+        default_factory=list,
+        max_length=1000,
+        description="For a live switch during which the show was edited: what was watched before "
+        "each edit, oldest first. start and end are the stretch since the last one.",
+    )
 
     @model_validator(mode="after")
     def _ordered_and_distinct(self) -> PinShotPayload:
@@ -108,6 +140,8 @@ class PinShotPayload(BaseModel):
             raise ValueError("end must be after start")
         if _repeats(self.cam, self.also):
             raise ValueError("also must name each other camera once and not cam")
+        if self.watched and (self.end is None or self.times_head_id is None):
+            raise ValueError("watched goes with end and times_head_id")
         return self
 
 
@@ -220,6 +254,7 @@ class AddOverlayPayload(BaseModel):
     align: LowerThirdAlign | None = Field(
         default=None, description="Lower third only: the side it stands on. Left if omitted."
     )
+    times_head_id: _TimesHead = None
 
     @model_validator(mode="after")
     def _ordered(self) -> AddOverlayPayload:
@@ -236,6 +271,7 @@ class MoveOverlayPayload(BaseModel):
     overlay_id: _OverlayId
     start: _Sec = Field(description="Timeline second it starts now. It keeps its length.")
     z: _Row | None = Field(default=None, description="The row to move it to.")
+    times_head_id: _TimesHead = None
 
 
 class TrimOverlayPayload(BaseModel):
@@ -244,6 +280,7 @@ class TrimOverlayPayload(BaseModel):
     overlay_id: _OverlayId
     start: _Sec | None = Field(default=None, description="New start. Omit it to keep the start.")
     end: _Sec | None = Field(default=None, description="New end. Omit it to keep the end.")
+    times_head_id: _TimesHead = None
 
     @model_validator(mode="after")
     def _names_an_edge(self) -> TrimOverlayPayload:
@@ -276,10 +313,11 @@ class UpdateOverlayPayload(BaseModel):
     name: _Line | None = Field(default=None, description='"" shows the speaker\'s own name again.')
     subtitle: _Line | None = Field(default=None, description='"" takes the line away.')
     align: LowerThirdAlign | None = None
+    times_head_id: _TimesHead = None
 
     @model_validator(mode="after")
     def _names_a_change(self) -> UpdateOverlayPayload:
-        if not self.model_dump(exclude={"overlay_id"}, exclude_none=True):
+        if not self.model_dump(exclude={"overlay_id", "times_head_id"}, exclude_none=True):
             raise ValueError("name at least one change")
         if _backwards(self.start, self.end):
             raise ValueError("end must be after start")

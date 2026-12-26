@@ -368,6 +368,8 @@ export interface AddOverlayPayload {
   subtitle?: string | null;
   /** Lower third only: the side it stands on. Left if omitted. */
   align?: "left" | "center" | "right" | null;
+  /** The history head (history.head_id) of the show that the times were read from. Each edit made since moves them as it would move what is there: times_cut when all of that part was cut, times_unknown when History no longer knows that step. Without it the times are those of the show as it is now. */
+  times_head_id?: string | null;
 }
 
 export interface AddReplyPayload {
@@ -878,6 +880,8 @@ export interface MoveOverlayPayload {
   start: number;
   /** The row to move it to. */
   z?: number | null;
+  /** The history head (history.head_id) of the show that the times were read from. Each edit made since moves them as it would move what is there: times_cut when all of that part was cut, times_unknown when History no longer knows that step. Without it the times are those of the show as it is now. */
+  times_head_id?: string | null;
 }
 
 export interface MoveSegmentPayload {
@@ -931,6 +935,10 @@ export interface PinShotPayload {
   end?: number | null;
   /** Cameras shown beside cam, for a split or a grid of up to 9 cameras. */
   also?: Array<string>;
+  /** The history head (history.head_id) of the show that the times were read from. Each edit made since moves them as it would move what is there: times_cut when all of that part was cut, times_unknown when History no longer knows that step. Without it the times are those of the show as it is now. */
+  times_head_id?: string | null;
+  /** For a live switch during which the show was edited: what was watched before each edit, oldest first. start and end are the stretch since the last one. */
+  watched?: Array<WatchedStretch>;
 }
 
 export interface PinnedApproval {
@@ -1626,6 +1634,8 @@ export interface TrimOverlayPayload {
   start?: number | null;
   /** New end. Omit it to keep the end. */
   end?: number | null;
+  /** The history head (history.head_id) of the show that the times were read from. Each edit made since moves them as it would move what is there: times_cut when all of that part was cut, times_unknown when History no longer knows that step. Without it the times are those of the show as it is now. */
+  times_head_id?: string | null;
 }
 
 export interface UndeleteSnapshotPayload {
@@ -1681,6 +1691,8 @@ export interface UpdateOverlayPayload {
   /** "" takes the line away. */
   subtitle?: string | null;
   align?: "left" | "center" | "right" | null;
+  /** The history head (history.head_id) of the show that the times were read from. Each edit made since moves them as it would move what is there: times_cut when all of that part was cut, times_unknown when History no longer knows that step. Without it the times are those of the show as it is now. */
+  times_head_id?: string | null;
 }
 
 export interface UpdatePendingEditPayload {
@@ -1717,6 +1729,15 @@ export interface UpdateSocialClipPayload {
 export interface VerifyTranscriptPayload {
   track_id: string;
   corrections: Array<WordCorrectionItem>;
+}
+
+export interface WatchedStretch {
+  /** Timeline second it starts. */
+  start: number;
+  /** Timeline second it ends. */
+  end: number;
+  /** The history head its times were read from. */
+  times_head_id: string;
 }
 
 export interface WordCorrectionItem {

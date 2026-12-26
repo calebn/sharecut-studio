@@ -37,8 +37,11 @@ class DocumentSequenceConflictError(DocumentConflictError):
 
 # A command whose target has gone (a clip, track, comment or edit deleted since the client
 # read it) is an offline-rebase conflict, not a bad request. Decided by the refusal's code,
-# never by its wording. A crop worked out over one that has been changed since is the same.
-_MISSING_TARGET_CODES = frozenset({"track_has_no_media", "crop_changed"})
+# never by its wording. A crop worked out over one that has been changed since is the same, and so is a
+# time in a part of the show that has been cut.
+_MISSING_TARGET_CODES = frozenset(
+    {"track_has_no_media", "crop_changed", "times_cut", "times_unknown"}
+)
 
 
 def names_missing_target(exc: BaseException) -> TypeGuard[CodedError]:

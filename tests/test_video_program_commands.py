@@ -52,6 +52,8 @@ REPLY_KEYS = {
     "history_head_id",
     "edit_head_id",
     "shot_id",
+    "shot_start_sec",
+    "shot_end_sec",
 }
 
 

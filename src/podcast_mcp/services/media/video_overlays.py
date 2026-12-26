@@ -25,6 +25,7 @@ from podcast_mcp.models import EpisodeProject, SourceRecording, VideoStreamInfo
 from podcast_mcp.models.video import Aspect, Overlay, OverlayKind
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media._lower_third_name import lower_third_name
+from podcast_mcp.services.media._times_read_at import overlay_times
 from podcast_mcp.services.media.video_export import _resolve_contained_path
 from podcast_mcp.util.coded_error import CodedValueError
 
@@ -273,6 +274,7 @@ def apply_add_overlay(
 ) -> OverlayEditOutcome:
     """Add an overlay, registering ``media_path`` as source ``ref`` when the project lacks it."""
     _require_video(project)
+    payload = overlay_times(project, payload)
     kind, ref = payload["kind"], _safe_id(payload["ref"], "ref")
     start, end, z = payload["start"], payload["end"], payload.get("z", 0)
     media_path = payload.get("media_path")
@@ -344,6 +346,7 @@ def apply_update_overlay(
 ) -> OverlayEditOutcome:
     """Change what ``payload`` names on one overlay; an empty ``framing`` clears it."""
     target = _find_overlay(project, payload["overlay_id"])
+    payload = overlay_times(project, payload, target)
 
     def wanted(key: str) -> Any:
         value = payload.get(key)
@@ -391,8 +394,10 @@ def apply_move_overlay(
 ) -> OverlayEditOutcome:
     """Start an overlay at another time, and optionally on another row, keeping its length."""
     target = _find_overlay(project, payload["overlay_id"])
-    start = payload["start"]
-    end = target.end if start == target.start else start + (target.end - target.start)
+    payload = overlay_times(project, payload, target, keeps_length=True)
+    start, end = payload["start"], payload.get("end")
+    if end is None:
+        end = target.end if start == target.start else start + (target.end - target.start)
     return apply_update_overlay(project, ws_root, {**payload, "end": end})
 
 
