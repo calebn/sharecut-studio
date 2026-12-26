@@ -25,7 +25,7 @@
 
 ### Fixes
 
-* Keyboard focus now reaches a button that is unavailable and shows why (#6763). Tab stops on it, its tooltip gives the reason, and Enter, Space or a click do nothing. A button waiting on the request it sent itself still skips focus until the request ends.
+* Keyboard focus now reaches a button that is unavailable and shows why (#6763). Tab stops on it, its tooltip gives the reason, and Enter, Space or a click do nothing. A button waiting on the request it sent itself still skips focus until the request ends. Holding Enter on a button now presses it once, and after clicking a button that becomes unavailable, Space plays instead of pressing it again.
 * The selected stage in the desktop header now looks as the Edit spec describes (#6507): it sits raised on its own surface with a 2 px accent underline, in place of the tinted box with a thin accent outline.
 * The selected stage tab shows in high-contrast mode (#6507). With Windows contrast themes or other forced colors, the current phone tab and the selected stage in the desktop bar get an underline; before, they looked like the others. The new-audio plan's Find suggestions row now reads "sound actions take about 20 s" instead of "sound actions about 20 s".
 * Screen readers now hear an export's steps, not every second of it (#6510). While an episode exports, the status announces each new step, such as normalizing loudness, instead of each second counted. A step that runs again is named as a new pass, so the shown count never goes backwards. Loudness results use a real minus sign, so they're read as "minus 16" rather than "dash 16".
