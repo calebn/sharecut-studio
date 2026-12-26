@@ -21,13 +21,101 @@ import {
 
 const SUBPIXEL_TOLERANCE = 1;
 
+const TINY_MP4 = Buffer.from(
+  "AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAMrbW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAA" +
+    "AAAD6AAAAMgAAQAAAQAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAA" +
+    "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAlV0cmFrAAAAXHRraGQAAAADAAAAAAAAAAAAAAAB" +
+    "AAAAAAAAAMgAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAA" +
+    "ABAAAAAQAAAAAAAkZWR0cwAAABxlbHN0AAAAAAAAAAEAAADIAAAAAAABAAAAAAHNbWRpYQAAACBtZGhk" +
+    "AAAAAAAAAAAAAAAAAAAoAAAACABVxAAAAAAALWhkbHIAAAAAAAAAAHZpZGUAAAAAAAAAAAAAAABWaWRl" +
+    "b0hhbmRsZXIAAAABeG1pbmYAAAAUdm1oZAAAAAEAAAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAA" +
+    "AQAAAAx1cmwgAAAAAQAAAThzdGJsAAAAuHN0c2QAAAAAAAAAAQAAAKhhdmMxAAAAAAAAAAEAAAAAAAAA" +
+    "AAAAAAAAAAAAABAAEABIAAAASAAAAAAAAAABFUxhdmM2My4yNC4xMDAgbGlieDI2NAAAAAAAAAAAAAAA" +
+    "GP//AAAALmF2Y0MBQsAK/+EAFmdCwArZHsBEAAADAAQAAAMAUDxImSABAAVoy4PLIAAAABBwYXNwAAAA" +
+    "AQAAAAEAAAAUYnRydAAAAAAAAGXgAAAAAAAAABhzdHRzAAAAAAAAAAEAAAACAAAEAAAAABRzdHNzAAAA" +
+    "AAAAAAEAAAABAAAAHHN0c2MAAAAAAAAAAQAAAAEAAAACAAAAAQAAABxzdHN6AAAAAAAAAAAAAAACAAAC" +
+    "gwAAAAkAAAAUc3RjbwAAAAAAAAABAAADWwAAAGJ1ZHRhAAAAWm1ldGEAAAAAAAAAIWhkbHIAAAAAAAAA" +
+    "AG1kaXJhcHBsAAAAAAAAAAAAAAAALWlsc3QAAAAlqXRvbwAAAB1kYXRhAAAAAQAAAABMYXZmNjMuMTYu" +
+    "MTAwAAAACGZyZWUAAAKUbWRhdAAAAnEGBf//bdxF6b3m2Ui3lizYINkj7u94MjY0IC0gY29yZSAxNjUg" +
+    "cjMyMjIgYjM1NjA1YSAtIEguMjY0L01QRUctNCBBVkMgY29kZWMgLSBDb3B5bGVmdCAyMDAzLTIwMjUg" +
+    "LSBodHRwOi8vd3d3LnZpZGVvbGFuLm9yZy94MjY0Lmh0bWwgLSBvcHRpb25zOiBjYWJhYz0wIHJlZj0z" +
+    "IGRlYmxvY2s9MTowOjAgYW5hbHlzZT0weDE6MHgxMTEgbWU9aGV4IHN1Ym1lPTcgcHN5PTEgcHN5X3Jk" +
+    "PTEuMDA6MC4wMCBtaXhlZF9yZWY9MSBtZV9yYW5nZT0xNiBjaHJvbWFfbWU9MSB0cmVsbGlzPTEgOHg4" +
+    "ZGN0PTAgY3FtPTAgZGVhZHpvbmU9MjEsMTEgZmFzdF9wc2tpcD0xIGNocm9tYV9xcF9vZmZzZXQ9LTIg" +
+    "dGhyZWFkcz0xIGxvb2thaGVhZF90aHJlYWRzPTEgc2xpY2VkX3RocmVhZHM9MCBucj0wIGRlY2ltYXRl" +
+    "PTEgaW50ZXJsYWNlZD0wIGJsdXJheV9jb21wYXQ9MCBjb25zdHJhaW5lZF9pbnRyYT0wIGJmcmFtZXM9" +
+    "MCB3ZWlnaHRwPTAga2V5aW50PTI1MCBrZXlpbnRfbWluPTEwIHNjZW5lY3V0PTQwIGludHJhX3JlZnJl" +
+    "c2g9MCByY19sb29rYWhlYWQ9NDAgcmM9Y3JmIG1idHJlZT0xIGNyZj0yMy4wIHFjb21wPTAuNjAgcXBt" +
+    "aW49MCBxcG1heD02OSBxcHN0ZXA9NCBpcF9yYXRpbz0xLjQwIGFxPTE6MS4wMACAAAAACmWIhA7yYoAA" +
+    "vv4AAAAFQZo4G+o=",
+  "base64",
+);
+
 async function expectNoHorizontalOverflow(page: Page): Promise<void> {
-  const dims = await page.evaluate(() => ({
-    scrollWidth: document.documentElement.scrollWidth,
-    clientWidth: document.documentElement.clientWidth,
-  }));
-  expect(dims.scrollWidth).toBeLessThanOrEqual(
-    dims.clientWidth + SUBPIXEL_TOLERANCE,
+  const dims = await page.evaluate(() => {
+    const targets = [
+      {
+        name: "documentElement",
+        scrollWidth: document.documentElement.scrollWidth,
+        clientWidth: document.documentElement.clientWidth,
+      },
+    ];
+    const sheetScroll =
+      document.querySelector<HTMLElement>(".sys-sheet-scroll");
+    if (sheetScroll) {
+      targets.push({
+        name: "sys-sheet-scroll",
+        scrollWidth: sheetScroll.scrollWidth,
+        clientWidth: sheetScroll.clientWidth,
+      });
+    }
+    return targets;
+  });
+  for (const dim of dims) {
+    expect(
+      dim.scrollWidth,
+      `${dim.name} scrollWidth <= clientWidth`,
+    ).toBeLessThanOrEqual(dim.clientWidth + SUBPIXEL_TOLERANCE);
+  }
+}
+
+async function serveTinyMp4Assets(page: Page): Promise<void> {
+  await page.route(
+    (url) =>
+      url.pathname.startsWith("/api/video/assets/") &&
+      url.pathname.endsWith(".mp4"),
+    async (route) => {
+      const range = route.request().headers()["range"];
+      if (range) {
+        const match = /^bytes=(\d+)-(\d*)$/.exec(range);
+        const start = match ? Number(match[1]) : 0;
+        const end =
+          match && match[2]
+            ? Math.min(TINY_MP4.length - 1, Number(match[2]))
+            : TINY_MP4.length - 1;
+        const slice = TINY_MP4.subarray(start, end + 1);
+        await route.fulfill({
+          status: 206,
+          headers: {
+            "Accept-Ranges": "bytes",
+            "Content-Range": `bytes ${start}-${end}/${TINY_MP4.length}`,
+            "Content-Length": String(slice.length),
+            "Content-Type": "video/mp4",
+          },
+          body: slice,
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        headers: {
+          "Accept-Ranges": "bytes",
+          "Content-Length": String(TINY_MP4.length),
+          "Content-Type": "video/mp4",
+        },
+        body: TINY_MP4,
+      });
+    },
   );
 }
 
@@ -355,5 +443,303 @@ test.describe("video monitor, ingest & consent compat (Chromium & WebKit)", () =
         },
       );
     });
+  });
+
+  test("shows VideoPrepareStatus building, cache-full, and disk-low states with Cancel and Try again controls on Chromium and WebKit", async ({
+    page,
+    browserName,
+  }) => {
+    const pageErrors: Error[] = [];
+    page.on("pageerror", (error) => pageErrors.push(error));
+
+    await enableVideoCapabilityAndStubApi(page, { prepareState: "building" });
+    let phase: "building" | "cancelled" | "cache_full" | "disk_low" | "ready" =
+      "building";
+    const retryCalls: boolean[] = [];
+
+    await page.route(
+      (url) => url.pathname.startsWith("/api/video/prepare"),
+      async (route) => {
+        const request = route.request();
+        const url = new URL(request.url());
+        if (url.pathname.endsWith("/cancel")) {
+          phase = "cancelled";
+        } else if (request.method() === "POST") {
+          const payload = (request.postDataJSON() ?? {}) as {
+            readonly retry?: boolean;
+          };
+          retryCalls.push(Boolean(payload.retry));
+          if (payload.retry) {
+            phase = phase === "disk_low" ? "ready" : "building";
+          }
+        }
+        const total = 4;
+        const row =
+          phase === "building"
+            ? {
+                quick_fp: "fp-cam-a",
+                state: "building",
+                done: 1,
+                total,
+                failed: 0,
+                error_code: null,
+              }
+            : phase === "cancelled"
+              ? {
+                  quick_fp: "fp-cam-a",
+                  state: "cancelled",
+                  done: 1,
+                  total,
+                  failed: 0,
+                  error_code: null,
+                }
+              : phase === "cache_full"
+                ? {
+                    quick_fp: "fp-cam-a",
+                    state: "failed",
+                    done: 1,
+                    total,
+                    failed: 1,
+                    error_code: "video_cache_full",
+                  }
+                : phase === "disk_low"
+                  ? {
+                      quick_fp: "fp-cam-a",
+                      state: "failed",
+                      done: 1,
+                      total,
+                      failed: 1,
+                      error_code: "video_disk_low",
+                    }
+                  : {
+                      quick_fp: "fp-cam-a",
+                      state: "ready",
+                      done: total,
+                      total,
+                      failed: 0,
+                      error_code: null,
+                    };
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ cameras: [row] }),
+        });
+      },
+    );
+
+    await openHostProject(page);
+    await page.getByRole("button", { name: "Video", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Video studio" });
+    const monitor = dialog.getByRole("region", { name: "Video monitor" });
+    await expect(monitor).toBeVisible();
+
+    const progress = monitor.getByRole("progressbar", {
+      name: "Preparing video",
+    });
+    await expect(progress).toBeVisible();
+    await expect(monitor.getByText("1 of 4 previews ready")).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+
+    await monitor
+      .getByRole("button", { name: "Cancel preparing video", exact: true })
+      .click();
+    await expect(monitor.getByText("Video isn't prepared")).toBeVisible();
+
+    await monitor
+      .getByRole("button", { name: "Prepare video", exact: true })
+      .click();
+    await expect(progress).toBeVisible();
+    expect(retryCalls.at(-1)).toBe(true);
+
+    phase = "cache_full";
+    await expect(
+      monitor.getByText("Video previews are kept around the playhead"),
+    ).toBeVisible();
+    await expect(
+      monitor.getByText(
+        "1 of 4 previews ready. The video cache is full, so elsewhere the video can look softer or be missing until you go there.",
+      ),
+    ).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+    if (ownsStudioAxe({ suite: "compat", engine: browserName })) {
+      await expectPageAxeClean(page);
+    }
+
+    phase = "disk_low";
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await page.getByRole("button", { name: "Video", exact: true }).click();
+    await expect(monitor).toBeVisible();
+    await expect(
+      monitor.getByText("The disk is too full to prepare more video"),
+    ).toBeVisible();
+    await expect(
+      monitor.getByText(
+        "1 of 4 previews ready. Free up space on it, then try again.",
+      ),
+    ).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+
+    const tryAgain = monitor.getByRole("button", {
+      name: "Try again",
+      exact: true,
+    });
+    await expect(tryAgain).toBeVisible();
+    await tryAgain.click();
+    await expect(
+      monitor.getByText("The disk is too full to prepare more video"),
+    ).toHaveCount(0);
+    await expect(progress).toHaveCount(0);
+    expect(retryCalls.at(-1)).toBe(true);
+    expect(pageErrors).toEqual([]);
+  });
+
+  test("releases detached HTMLVideoElement sources cleanly via releaseVideoOnceGone on layout switch and sheet close on Chromium and WebKit", async ({
+    page,
+    browserName,
+  }) => {
+    const pageErrors: Error[] = [];
+    page.on("pageerror", (error) => pageErrors.push(error));
+
+    await enableVideoCapabilityAndStubApi(page, { prepareState: "ready" });
+    await serveTinyMp4Assets(page);
+    await openHostProject(page);
+
+    await page.evaluate(() => {
+      const w = window as unknown as {
+        __trackedVideos?: HTMLVideoElement[];
+        __videoErrors?: string[];
+        __seenVideos?: WeakSet<HTMLVideoElement>;
+        __trackVideo?: (el: HTMLVideoElement) => void;
+      };
+      w.__trackedVideos = [];
+      w.__videoErrors = [];
+      w.__seenVideos = new WeakSet();
+      w.__trackVideo = (el: HTMLVideoElement) => {
+        if (w.__seenVideos?.has(el)) return;
+        w.__seenVideos?.add(el);
+        w.__trackedVideos?.push(el);
+        el.addEventListener("error", () => {
+          w.__videoErrors?.push(
+            el.error?.message || `media-error-${el.error?.code ?? "unknown"}`,
+          );
+        });
+      };
+    });
+
+    await page.getByRole("button", { name: "Video", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Video studio" });
+    const monitor = dialog.getByRole("region", { name: "Video monitor" });
+    await expect(monitor).toBeVisible();
+
+    await dialog.getByRole("button", { name: "Play", exact: true }).click();
+    const videoLocator = monitor.locator('video[data-media-kind="video"]');
+    await expect(videoLocator.first()).toBeVisible();
+    await expect
+      .poll(async () =>
+        page.evaluate(() => {
+          const w = window as unknown as {
+            __trackVideo?: (el: HTMLVideoElement) => void;
+          };
+          const els = Array.from(
+            document.querySelectorAll<HTMLVideoElement>(
+              'video[data-media-kind="video"]',
+            ),
+          );
+          for (const el of els) w.__trackVideo?.(el);
+          return els.some((el) => el.readyState >= 2 && Boolean(el.currentSrc));
+        }),
+      )
+      .toBe(true);
+
+    // Switch layout (Program -> Split) and capture any new slot videos too.
+    await monitor
+      .getByRole("group", { name: "Monitor layout" })
+      .getByRole("button", { name: "Split", exact: true })
+      .click();
+    await expect(videoLocator.first()).toBeVisible();
+    await page.evaluate(() => {
+      const w = window as unknown as {
+        __trackVideo?: (el: HTMLVideoElement) => void;
+      };
+      for (const el of Array.from(
+        document.querySelectorAll<HTMLVideoElement>(
+          'video[data-media-kind="video"]',
+        ),
+      )) {
+        w.__trackVideo?.(el);
+      }
+    });
+
+    await expectNoHorizontalOverflow(page);
+    if (ownsStudioAxe({ suite: "compat", engine: browserName })) {
+      await expectPageAxeClean(page);
+    }
+
+    // Switch away to Cameras tab to unmount VideoMonitor cleanly.
+    await dialog.getByRole("tab", { name: "Cameras", exact: true }).click();
+    await expect(monitor).toHaveCount(0);
+
+    // Switch back to Monitor then close the sheet on Escape to test sheet unmount too.
+    await dialog.getByRole("tab", { name: "Monitor", exact: true }).click();
+    await expect(monitor).toBeVisible();
+    await page.evaluate(() => {
+      const w = window as unknown as {
+        __trackVideo?: (el: HTMLVideoElement) => void;
+      };
+      for (const el of Array.from(
+        document.querySelectorAll<HTMLVideoElement>(
+          'video[data-media-kind="video"]',
+        ),
+      )) {
+        w.__trackVideo?.(el);
+      }
+    });
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+
+    await expect
+      .poll(async () =>
+        page.evaluate(() => {
+          const w = window as unknown as {
+            __trackedVideos?: HTMLVideoElement[];
+            __videoErrors?: string[];
+          };
+          const tracked = w.__trackedVideos ?? [];
+          const detached = tracked.filter((el) => !el.isConnected);
+          return {
+            trackedCount: tracked.length,
+            detachedCount: detached.length,
+            connectedCount: tracked.filter((el) => el.isConnected).length,
+            allReleased: detached.every(
+              (el) =>
+                el.paused &&
+                el.getAttribute("src") === null &&
+                el.src === "" &&
+                el.readyState === 0 &&
+                el.networkState === 0,
+            ),
+            videoErrors: w.__videoErrors ?? [],
+          };
+        }),
+      )
+      .toEqual({
+        trackedCount: expect.any(Number),
+        detachedCount: expect.any(Number),
+        connectedCount: 0,
+        allReleased: true,
+        videoErrors: [],
+      });
+
+    const summary = await page.evaluate(() => {
+      const w = window as unknown as { __trackedVideos?: HTMLVideoElement[] };
+      return {
+        trackedCount: (w.__trackedVideos ?? []).length,
+        liveVideos: document.querySelectorAll("video").length,
+      };
+    });
+    expect(summary.trackedCount).toBeGreaterThan(0);
+    expect(summary.liveVideos).toBe(0);
+    expect(pageErrors).toEqual([]);
   });
 });
