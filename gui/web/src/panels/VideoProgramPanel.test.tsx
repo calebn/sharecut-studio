@@ -316,7 +316,7 @@ describe("VideoProgramPanel", () => {
       useDawStore.setState({ videoJob: { ...job, kind: "video_import" } }),
     );
     expect(status).toHaveTextContent(
-      /^Adding cameras, then finding where they fit$/,
+      /^Adding camera files, then finding where they fit$/,
     );
     act(() =>
       useDawStore.setState({ videoJob: { ...job, kind: "video_collect" } }),

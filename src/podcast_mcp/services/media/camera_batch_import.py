@@ -1,4 +1,4 @@
-"""Import a camera for each person of a recorder's folder, then line them up by sound (#6033).
+"""Import one camera, or one for each person of a recorder's folder, and line up by sound (#6033).
 
 Each camera is an undo step of its own, so one that can't be imported, or a cancel, leaves the
 ones before it in the show.
@@ -36,7 +36,7 @@ from podcast_mcp.services.media.video_ingest import (
 )
 from podcast_mcp.util import process
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
-from podcast_mcp.util.progress import resolve_progress_task
+from podcast_mcp.util.progress import CancelledProgress, ProgressTask, resolve_progress_task
 from podcast_mcp.util.progress.task import raise_if_cancel_requested
 from podcast_mcp.util.redact import mentions_host_path
 
@@ -47,7 +47,6 @@ _CANCELLED = "Camera import cancelled"
 _CAN_FAIL = (CodedError, RuntimeError, ValueError, OSError, process.SubprocessError)
 #: By code, for errors whose own words are for whoever wrote the request.
 _WORDS = {
-    "insufficient_disk_space": "There isn't enough disk space.",
     "probe_failed": "Its file can't be read as video. It may be damaged or still copying.",
 }
 
@@ -95,15 +94,32 @@ class CameraImportResult:
 
     camera: ImportVideoCameraResult
     sound: CameraSoundSyncResult | None
-    #: The camera is in, and lining it up broke off.
+    #: The camera is in, and lining it up broke off, or a cancel came while it was listened to.
     sync_failed: bool = False
+    sync_cancelled: bool = False
 
     def to_dict(self) -> Mapping[str, Any]:
         return {
             **self.camera.to_dict(),
             "sound": self.sound.to_dict() if self.sound is not None else None,
             "sync_failed": self.sync_failed,
+            "sync_cancelled": self.sync_cancelled,
         }
+
+
+def _on_progress(
+    task: ProgressTask, cancel_check: Callable[[], bool] | None, before: int = 0, whose: str = ""
+) -> Callable[[float, str], None]:
+    """Shows how far one camera is, a hundred steps each, and stops it on a cancel.
+
+    What changes with every step ends the line: a screen reader is told the rest of it, once.
+    """
+
+    def tell(share: float, text: str) -> None:
+        raise_if_cancel_requested(cancel_check, _CANCELLED)
+        task.advance_to(before + round(100 * share), message=f"{whose}{text}")
+
+    return tell
 
 
 def _in_show(project: EpisodeProject, paths: Sequence[Path]) -> bool:
@@ -219,21 +235,19 @@ def import_camera(
     storage_mode: str = "auto",
     offset_sec: float | None = None,
     lip_offset_ms: float = 0.0,
+    options: VideoImportOptions | None = None,
     cancel_check: Callable[[], bool] | None = None,
 ) -> CameraImportResult:
     """``import_video_camera`` with a progress bar and a Cancel, then line it up by its sound.
 
-    With *offset_sec* the file goes there instead. What it was to be lined up by can fail after
-    the camera is in: the result says so.
+    With *offset_sec* the file goes there instead. A cancel before the camera is in changes
+    nothing. Lining it up can fail or be cancelled after that: the result says so.
     """
+    opts = options if options is not None else VideoImportOptions()
     evidence = SyncEvidence(manual_offset_sec=offset_sec, lip_offset_ms=lip_offset_ms)
     with resolve_progress_task("video_import", "Import camera", total=100) as task:
-
-        def on_progress(share: float) -> None:
-            raise_if_cancel_requested(cancel_check, _CANCELLED)
-            task.advance_to(round(100 * share))
-
-        on_progress(0.0)
+        task.message("Checking the files")
+        raise_if_cancel_requested(cancel_check, _CANCELLED)
         camera = import_video_camera(
             ProjectWorkspace.open(Path(project_path)),
             source_paths=source_paths,
@@ -241,7 +255,9 @@ def import_camera(
             camera_id=camera_id,
             label=label,
             storage_mode=storage_mode,
-            options=VideoImportOptions(sync_evidence=evidence, on_progress=on_progress),
+            options=replace(
+                opts, sync_evidence=evidence, on_progress=_on_progress(task, cancel_check)
+            ),
         )
         task.advance_to(100)
     if offset_sec is not None:
@@ -253,6 +269,8 @@ def import_camera(
             lip_offset_ms=lip_offset_ms,
             cancel_check=cancel_check,
         )
+    except CancelledProgress:
+        return CameraImportResult(camera, None, sync_cancelled=True)
     except _CAN_FAIL:
         log.warning("the imported camera can't be lined up", exc_info=True)
         return CameraImportResult(camera, None, sync_failed=True)
@@ -280,13 +298,10 @@ def import_cameras(
         "video_import", "Import cameras", total=100 * len(cameras) or None
     ) as task:
         for n, camera in enumerate(cameras):
-
-            def on_progress(share: float, before: int = 100 * n) -> None:
-                raise_if_cancel_requested(cancel_check, _CANCELLED)
-                task.advance_to(before + round(100 * share))
-
+            whose = f"{camera.label}, {n + 1} of {len(cameras)}: "
+            on_progress = _on_progress(task, cancel_check, 100 * n, whose)
             task.message(f"Importing {camera.label}, {n + 1} of {len(cameras)}")
-            on_progress(0.0)
+            raise_if_cancel_requested(cancel_check, _CANCELLED)
             try:
                 ws = ProjectWorkspace.open(path)
                 if not _has_track(ws.project, camera.follows_track_id):

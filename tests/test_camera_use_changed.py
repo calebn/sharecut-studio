@@ -62,7 +62,7 @@ def test_another_recording_is_refused(
     monkeypatch.setenv("PODCAST_VIDEO", "1")
     client, _app = _make_client(served_project=ws.path)
     answer = client.post(
-        f"/api/video/cameras/{done['camera_id']}/relink",
+        f"/api/video/cameras/{done['camera_id']}/relink/run",
         json={"media_id": done["media"][0]["media_id"]},
     )
     assert answer.status_code == 400

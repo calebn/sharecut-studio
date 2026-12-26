@@ -1,11 +1,10 @@
-"""Host-only HTTP adapter for video camera import, listing, relink, and sync routes."""
+"""Host-only HTTP adapter for video camera check, listing, relink, and sync routes."""
 
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import replace
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr
@@ -14,6 +13,7 @@ from podcast_mcp.gui.response_schemas_media import ExportJobStartedResponse
 from podcast_mcp.gui.routes._video_ingest_common import (
     active_project_path,
     answered,
+    base_options,
     job_started,
     require_project,
     require_video_enabled,
@@ -33,20 +33,17 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.jobs import JobManager
 from podcast_mcp.services.media import (
     CameraFileState,
-    SyncEvidence,
-    VideoImportOptions,
     camera_file_name,
     camera_file_state,
     camera_syncs,
+    check_changed_file,
+    check_relink,
     collect_media,
-    import_video_camera,
     place_camera,
     plan_camera_import,
-    relink_camera_media,
     remove_camera,
     shown_media_path,
     stored_media_path,
-    use_changed_file,
 )
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.redact import mentions_host_path
@@ -61,18 +58,6 @@ class _FromAttr(BaseModel):
 
 class _StrictInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
-
-
-class VideoCameraImportRequest(BaseModel):
-    source_paths: list[StrictStr] = Field(..., min_length=1)
-    #: The track of a new camera. Leave it out with ``camera_id``.
-    follows_track_id: StrictStr | None = Field(default=None, min_length=1)
-    #: Adds the files to this camera instead, which keeps its track and label.
-    camera_id: StrictStr | None = Field(default=None, min_length=1)
-    label: StrictStr | None = None
-    storage_mode: Literal["auto", "reference", "clone", "copy"] = "auto"
-    manual_offset_sec: StrictFloat | StrictInt | None = Field(default=None, allow_inf_nan=False)
-    lip_offset_ms: StrictFloat | StrictInt = Field(default=0.0, allow_inf_nan=False)
 
 
 class VideoCameraPreflightRequest(_StrictInput):
@@ -187,29 +172,6 @@ class VideoCamerasResponse(BaseModel):
     cameras: list[VideoCameraResponse] = Field(default_factory=list)
 
 
-class VideoImportedMediaResponse(_FromAttr):
-    media_id: str
-    source_id: str
-    path: str
-    kind: str
-    storage_mode: str
-    quick_fp: str
-    sha256: str
-    size_bytes: int
-    sync_method: str
-    sync_confidence: float
-    synced: bool
-
-
-class VideoCameraImportResponse(BaseModel):
-    camera_id: str
-    label: str
-    follows_track_id: str
-    lead_source_id: str
-    media: list[VideoImportedMediaResponse]
-    warnings: list[str]
-
-
 class VideoPreflightFileResponse(_FromAttr):
     path: str
     size_bytes: int
@@ -237,15 +199,6 @@ class VideoCameraPreflightResponse(_FromAttr):
     same_time: bool = False
 
 
-class VideoCameraRelinkResponse(BaseModel):
-    camera_id: str
-    media_id: str
-    source_id: str
-    previous_path: str
-    path: str
-    verified_by: str
-
-
 class VideoCameraSyncItemResponse(_FromAttr):
     camera_id: str
     media_id: str
@@ -259,11 +212,6 @@ class VideoCameraSyncItemResponse(_FromAttr):
 
 class VideoCameraSyncResponse(BaseModel):
     results: list[VideoCameraSyncItemResponse]
-
-
-def _base_options(request: Request) -> VideoImportOptions:
-    opts = getattr(request.app.state, "video_ingest_options", None)
-    return opts if isinstance(opts, VideoImportOptions) else VideoImportOptions()
 
 
 def _outside_project(source: SourceRecording | None, workspace: Path) -> bool:
@@ -403,48 +351,6 @@ def video_cameras_list(request: Request, path: str | None = Query(None)) -> Vide
     )
 
 
-@router.post("/api/video/cameras/import", response_model=VideoCameraImportResponse)
-def video_cameras_import(
-    body: VideoCameraImportRequest,
-    request: Request,
-    path: str | None = Query(None),
-) -> VideoCameraImportResponse:
-    require_video_enabled()
-    project_path = require_project(request, path)
-    workspace = project_path.parent
-    resolved_paths = answered(
-        lambda: resolve_input_paths(body.source_paths, workspace, field_name="source_paths")
-    )
-    manual_offset = float(body.manual_offset_sec) if body.manual_offset_sec is not None else None
-    typed = SyncEvidence(manual_offset_sec=manual_offset, lip_offset_ms=float(body.lip_offset_ms))
-    result = answered(
-        lambda: import_video_camera(
-            ProjectWorkspace.open(project_path),
-            source_paths=resolved_paths,
-            follows_track_id=body.follows_track_id,
-            camera_id=body.camera_id,
-            options=replace(_base_options(request), sync_evidence=typed),
-            label=body.label,
-            storage_mode=body.storage_mode,
-        )
-    )
-    media_rows = [
-        VideoImportedMediaResponse.model_validate(item).model_copy(
-            update={"path": shown_media_path(item.path, workspace)}
-        )
-        for item in result.media
-    ]
-    warnings = ["Warning withheld" if mentions_host_path(msg) else msg for msg in result.warnings]
-    return VideoCameraImportResponse(
-        camera_id=result.camera_id,
-        label=result.label,
-        follows_track_id=result.follows_track_id,
-        lead_source_id=result.lead_source_id,
-        media=media_rows,
-        warnings=warnings,
-    )
-
-
 @router.post("/api/video/cameras/preflight", response_model=VideoCameraPreflightResponse)
 def video_cameras_preflight(
     body: VideoCameraPreflightRequest,
@@ -475,7 +381,7 @@ def video_cameras_preflight(
             ProjectWorkspace.open(project_path),
             source_paths=found,
             camera_id=body.camera_id,
-            options=_base_options(request),
+            options=base_options(request),
             storage_mode=body.storage_mode,
         )
     )
@@ -507,38 +413,31 @@ def video_camera_remove(
     return VideoCameraRemoveResponse.model_validate(result)
 
 
-@router.post("/api/video/cameras/{camera_id}/relink", response_model=VideoCameraRelinkResponse)
-def video_camera_relink(
+@router.post("/api/video/cameras/{camera_id}/relink/run", response_model=ExportJobStartedResponse)
+def video_camera_relink_run(
     camera_id: str,
     body: VideoCameraRelinkRequest,
     request: Request,
     path: str | None = Query(None),
-) -> VideoCameraRelinkResponse:
+) -> ExportJobStartedResponse:
+    """Find a camera file, or go on with a changed one, as a job with a Cancel.
+
+    What can be told without reading all of the file is refused at once.
+    """
     require_video_enabled()
     project_path = require_project(request, path)
     _video_project(project_path)
     workspace = project_path.parent
     ws, raw_roots = ProjectWorkspace.open(project_path), body.search_roots
+    media: dict[str, Any] = {"camera_id": camera_id, "media_id": body.media_id}
     if raw_roots is None:
-        probe = _base_options(request).probe
-        result = answered(
-            lambda: use_changed_file(ws, camera_id=camera_id, media_id=body.media_id, probe=probe)
-        )
+        media["probe"] = base_options(request).probe
+        answered(lambda: check_changed_file(ws, **media))
     else:
-        roots = answered(lambda: _search_folders(raw_roots, workspace))
-        result = answered(
-            lambda: relink_camera_media(
-                ws, camera_id=camera_id, media_id=body.media_id, search_roots=roots
-            )
-        )
-    return VideoCameraRelinkResponse(
-        camera_id=result.camera_id,
-        media_id=result.media_id,
-        source_id=result.source_id,
-        previous_path=shown_media_path(result.previous_path, workspace),
-        path=shown_media_path(result.path, workspace),
-        verified_by=result.verified_by,
-    )
+        media["search_roots"] = answered(lambda: _search_folders(raw_roots, workspace))
+        answered(lambda: check_relink(ws, **media))
+    jobs: JobManager = request.app.state.jobs
+    return job_started(lambda: jobs.start_video_relink(project_path, media))
 
 
 @router.post("/api/video/cameras/sync", response_model=VideoCameraSyncResponse)

@@ -13,6 +13,7 @@ from fastapi import HTTPException, Request
 from podcast_mcp.gui.response_schemas_media import ExportJobStartedResponse
 from podcast_mcp.gui.routes.deps import coded_exception_error, coded_http_error, resolve_project
 from podcast_mcp.services.jobs import Job, JobSlotBusyError
+from podcast_mcp.services.media import VideoImportOptions
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.redact import mentions_host_path
 from podcast_mcp.util.video_gate import video_enabled
@@ -28,6 +29,12 @@ _NOT_FOUND_CODES = frozenset({"relink_missing"})
 def require_video_enabled() -> None:
     if not video_enabled():
         raise coded_http_error(403, "Video editing is disabled", code="video_disabled")
+
+
+def base_options(request: Request) -> VideoImportOptions:
+    """What tests put in the place of ffprobe and the disk, or nothing."""
+    opts = getattr(request.app.state, "video_ingest_options", None)
+    return opts if isinstance(opts, VideoImportOptions) else VideoImportOptions()
 
 
 def video_error(exc: CodedValueError) -> HTTPException:

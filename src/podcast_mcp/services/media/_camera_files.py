@@ -17,6 +17,7 @@ import time
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import IO
 
@@ -27,7 +28,7 @@ from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.fingerprint import file_stamp
 from podcast_mcp.util.process import pid_is_alive
 
-__all__ = ["FileToRead", "ReadyFile", "ready_files"]
+__all__ = ["FileToRead", "HowFar", "ReadyFile", "reading", "ready_files"]
 
 _CHUNK = 8 * 1024 * 1024
 _OWNER = re.compile(r"\.import-(\d+)-")
@@ -40,6 +41,17 @@ class FileToRead:
     mode: StorageMode
     #: When it was checked, so one that is still being written is noticed.
     size_bytes: int
+
+
+@dataclass(frozen=True)
+class HowFar:
+    """How much of one file was read, or copied, and of all files up to there."""
+
+    name: str
+    copying: bool
+    done_bytes: int
+    size_bytes: int
+    done_of_all: int
 
 
 @dataclass(frozen=True)
@@ -76,7 +88,7 @@ def _clone(source: Path, dest: Path) -> bool:
 
 
 @contextmanager
-def _reading(name: str) -> Iterator[None]:
+def reading(name: str) -> Iterator[None]:
     """Tell a file that can't be read apart from a project folder that can't be written."""
     try:
         yield
@@ -88,7 +100,7 @@ def _reading(name: str) -> Iterator[None]:
 
 
 def _chunks(source: Path, name: str) -> Iterator[bytes]:
-    with _reading(name), open(source, "rb") as handle:
+    with reading(name), open(source, "rb") as handle:
         while chunk := handle.read(_CHUNK):
             yield chunk
 
@@ -113,7 +125,7 @@ def _copy(source: Path, dest: Path, on_bytes: Callable[[int], None]) -> _Read:
     Not with its mode: a card's read-only file could not be removed from the show on Windows.
     """
     seen: list[_Read] = []
-    with _reading(source.name):
+    with reading(source.name):
         date = file_stamp(source).mtime_ns
     atomic_write(
         dest,
@@ -151,18 +163,18 @@ def _staging(folder: Path) -> Path:
 
 @contextmanager
 def ready_files(
-    files: Sequence[FileToRead], folder: Path, on_bytes: Callable[[int], None]
+    files: Sequence[FileToRead], folder: Path, on_bytes: Callable[[HowFar], None]
 ) -> Iterator[list[ReadyFile]]:
     """Read each file once, and copy or clone it into a folder in *folder* where its mode says so.
 
-    *on_bytes* is told how much was read of all files, and may raise to stop. What is still in
-    the folder at the end is removed.
+    *on_bytes* is told how far it is, and may raise to stop. What is still in the folder at the
+    end is removed.
     """
     ready: list[ReadyFile] = []
     before = 0
 
-    def tell(done: int) -> None:
-        on_bytes(before + done)
+    def tell(file: FileToRead, copying: bool, done: int) -> None:
+        on_bytes(HowFar(file.path.name, copying, done, file.size_bytes, before + done))
 
     staging: Path | None = None
     try:
@@ -175,9 +187,9 @@ def ready_files(
                 if mode == "clone" and not _clone(file.path, staged):
                     mode = "copy"
             if mode == "copy" and staged is not None:
-                read = _copy(file.path, staged, tell)
+                read = _copy(file.path, staged, partial(tell, file, True))
             else:
-                read = _read(staged or file.path, file.path.name, tell)
+                read = _read(staged or file.path, file.path.name, partial(tell, file, False))
             if read.size_bytes != file.size_bytes:
                 raise CodedValueError(
                     f"{file.path.name} changed while it was read. It may still be copying. "

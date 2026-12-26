@@ -69,6 +69,39 @@ def size_text(count: int) -> str:
     return f"{count / 1_000_000_000:.1f} GB"
 
 
+def sizes_apart(more: int, less: int) -> tuple[str, str]:
+    """Two byte counts for a sentence that only makes sense when they read differently.
+
+    As ``size_text``, but ``5.02 GB`` and ``4.98 GB`` where both would be ``5.0 GB``.
+    """
+    unit, scale, digits = "KB", 1000, 0
+    if more >= 1_000_000_000:
+        unit, scale, digits = "GB", 1_000_000_000, 1
+    elif more >= 1_000_000:
+        unit, scale = "MB", 1_000_000
+
+    def said(count: int, digits: int) -> str:
+        return f"{count / scale:.{digits}f} {unit}"
+
+    plain = size_text(more), size_text(less)
+    if more == less or (plain[0] != plain[1] and said(more, digits) != said(less, digits)):
+        return plain
+    while said(more, digits) == said(less, digits):
+        digits += 1
+    return said(more, digits), said(less, digits)
+
+
+def size_of_text(done: int, total: int) -> str:
+    """How much of a file is done, in the unit of the whole: ``12 of 40 GB``, ``1.2 of 4.5 GB``."""
+    unit, scale = "KB", 1000
+    if total >= 1_000_000_000:
+        unit, scale = "GB", 1_000_000_000
+    elif total >= 1_000_000:
+        unit, scale = "MB", 1_000_000
+    digits = 1 if unit == "GB" and total < 10 * scale else 0
+    return f"{done / scale:.{digits}f} of {total / scale:.{digits}f} {unit}"
+
+
 MINUS_SIGN = "\u2212"
 
 

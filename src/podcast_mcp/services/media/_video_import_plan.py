@@ -19,12 +19,14 @@ from podcast_mcp.engines.video_ingest_plan import (
     plan_video_ingest_preflight,
 )
 from podcast_mcp.engines.video_probe_parser import VideoProbeMetadata, parse_video_probe_payload
+from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media.video_ingest import (
     VIDEO_DIR,
     VideoImportOptions,
     VideoProbeFn,
     checked_source_path,
+    file_in_project,
     files_of,
     known_camera,
     preflight_input,
@@ -74,7 +76,10 @@ class CameraImportPlan:
         return {**asdict(self), "files": [asdict(row) for row in self.files], "ready": self.ready}
 
 
-def _look(raw: Path, probe: VideoProbeFn) -> tuple[VideoPreflightInput, VideoProbeMetadata]:
+def _look(
+    project: EpisodeProject, raw: Path, probe: VideoProbeFn
+) -> tuple[VideoPreflightInput, VideoProbeMetadata, str]:
+    """What the planner and the check need to know about one file, and its quick fingerprint."""
     path = checked_source_path(raw)
     try:
         meta = parse_video_probe_payload(probe(path))
@@ -92,7 +97,10 @@ def _look(raw: Path, probe: VideoProbeFn) -> tuple[VideoPreflightInput, VideoPro
             f"{path.name} reports no duration. Export it again and import that file.",
             code="invalid_arguments",
         )
-    return preflight_input(path, path.stat().st_size, meta), meta
+    prints = compute_quick_fp(path)
+    in_project = file_in_project(project, path, prints) is not None
+    found = preflight_input(path, prints.size_bytes, meta, in_project=in_project)
+    return found, meta, prints.digest
 
 
 def _refused(raw: Path, reason: str) -> PlannedCameraFile:
@@ -155,8 +163,7 @@ def plan_camera_import(
     seen: dict[Path, tuple[VideoPreflightInput, VideoProbeMetadata]] = {}
     for raw in source_paths:
         try:
-            found, meta = _look(raw, probe)
-            digest = compute_quick_fp(found.path).digest
+            found, meta, digest = _look(ws.project, raw, probe)
         except CodedValueError as exc:
             refused.append(_refused(raw, str(exc)))
             continue

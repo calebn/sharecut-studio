@@ -12,7 +12,7 @@ Full contributor architecture: [docs/video-editing.md](https://github.com/calebn
 
 Video is off by default. Start Studio with `PODCAST_VIDEO=1`, open an episode that has its sound in it, and press **Video** to open the Video studio.
 
-1. **Add the cameras.** In **Cameras**, press **Choose files**, pick the person the camera follows, and press **Import camera**. For a folder from Riverside, Zoom, SquadCast or Zencastr, press **Choose folder**, then import everyone's camera at once. You first see the files, their sizes and the space they need, and confirm there.
+1. **Add the cameras.** In **Cameras**, press **Choose files**, pick the person the camera follows, and press **Import camera**. For a folder from Riverside, Zoom, SquadCast or Zencastr, press **Choose folder**, then import everyone's camera at once. You first see the files, their sizes and the space they need, and confirm there. A large file then shows how much of it is copied, with **Cancel**, and you can go on editing meanwhile.
 2. **Check the sync.** Each camera is lined up with its person by sound. If a line says that one doesn't match, type its offset in **Manual offset (sec)** and press **Sync** with that camera's name (**Sync all cameras** always goes by the sound). Automatic switching skips a camera until it is synced. If one camera shows everyone, press **Shows everyone** on it, so the show covers cuts with it. If a camera is with the wrong person, or you split one microphone into two people, pick its person in **Follows**. If it then reads **Needs sync**, press **Sync** with that camera's name.
 3. **Let the show pick its cameras.** Transcribe the episode first, because the switches follow who is talking. With two synced cameras or more, press **Direct the show** above the Edit timeline. Press **Review switches** to go through them one by one: 1 to 9 picks another camera, W the one that shows everyone and G a grid. To switch less or more often, press **Calm** or **Quick** in the Video studio's **Program** tab. That cuts the show again and keeps the shots you picked or reviewed.
 4. **Edit the words as usual.** The picture follows every cut and move, so there is nothing to line up again. On a computer it plays above the Script in Edit. Shift+V hides it, and in a browser you can open it in a window of its own, for a second screen.
@@ -54,14 +54,13 @@ All `/api/video/*` routes are host-scoped (not mounted on `/api/review/{token}/â
 | `POST` | `/api/video/cameras/discover-folder` | `host_gate` | Discover Riverside/Zoom/SquadCast/Zencastr/generic camera folders and suggest dialogue tracks |
 | `POST` | `/api/video/cameras/pick` | `host_gate` | Ask for camera files, or a folder of them, in the file window of the computer that runs the Studio |
 | `POST` | `/api/video/cameras/preflight` | `host_gate` | List the files of a camera import with sizes, storage and disk space (changes nothing) |
-| `POST` | `/api/video/cameras/import` | `host_gate` | Import the files of one camera as a new camera, or add them to the camera `camera_id` |
-| `POST` | `/api/video/cameras/import/run` | `host_gate` | Import a camera for each person of a folder and line them up by sound, as a job |
+| `POST` | `/api/video/cameras/import/run` | `host_gate` | Import the files of one camera (`camera`), as a new one or added to its `camera_id`, or a camera for each person of a folder (`cameras`), and line them up by sound, as a job |
 | `POST` | `/api/video/cameras/sync` | `host_gate` | Put one camera file at an offset that was typed; refused without a camera |
 | `POST` | `/api/video/cameras/sync/run` | `host_gate` | Line cameras up with the track they follow by the sound in their files, as a job |
 | `POST` | `/api/video/cameras/collect` | `host_gate` | Collect media: what copying the camera files kept in place into the project would do |
 | `POST` | `/api/video/cameras/collect/run` | `host_gate` | Collect media: copy them as a job, if the plan (`expect_files`, `expect_bytes`) still holds |
 | `POST` | `/api/video/cameras/{camera_id}/remove` | `host_gate` | Take a camera, or one of its files, out of the project; the files stay on disk |
-| `POST` | `/api/video/cameras/{camera_id}/relink` | `host_gate` | Find a moved camera file in the given folders, or go on with one that changed where it is |
+| `POST` | `/api/video/cameras/{camera_id}/relink/run` | `host_gate` | Find a moved camera file in the given folders, or go on with one that changed where it is, as a job |
 
 ### Proxies, assets & cache storage
 

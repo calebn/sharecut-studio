@@ -5,11 +5,13 @@ from __future__ import annotations
 import hashlib
 import os
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.fingerprint import FileStamp, file_stamp
 
 VIDEO_MEDIA_EXTENSIONS: frozenset[str] = frozenset({".mp4", ".mov", ".m4v", ".mkv", ".webm"})
 QUICK_FP_VERSION = "v1"
@@ -81,6 +83,8 @@ class RelinkMatch:
     matched_path: Path | None = None
     verified_by: RelinkVerification = "none"
     reason: str = ""
+    #: The file's stamp from before it was read in full, or None where samples told enough.
+    read_at: FileStamp | None = None
 
 
 def is_video_media_path(path: Path) -> bool:
@@ -273,62 +277,130 @@ def _cached_quick_fp(
     return cache[key]
 
 
-def _cached_sha256(
-    path: Path,
-    cache: dict[Path, str | None],
-    should_cancel: Callable[[], bool] | None,
-) -> str | None:
-    if path not in cache:
-        try:
-            cache[path] = stream_sha256(path, should_cancel=should_cancel).sha256
-        except OSError:
-            cache[path] = None
-    return cache[path]
+@dataclass
+class _WholeReads:
+    """The files that were read in full, each once, however many targets ask."""
+
+    should_cancel: Callable[[], bool] | None
+    on_read: Callable[[Path, StreamHashProgress], None] | None
+    read: dict[Path, tuple[str, FileStamp] | None] = field(default_factory=dict)
+
+    def sha256(self, path: Path) -> str | None:
+        """The hash of *path*, or None where it can't be read."""
+        if path not in self.read:
+            on_read = self.on_read
+            try:
+                stamp = file_stamp(path)
+                whole = stream_sha256(
+                    path,
+                    on_progress=partial(on_read, path) if on_read is not None else None,
+                    should_cancel=self.should_cancel,
+                )
+                self.read[path] = whole.sha256, stamp
+            except OSError:
+                self.read[path] = None
+        found = self.read[path]
+        return None if found is None else found[0]
+
+    def stamp(self, path: Path) -> FileStamp | None:
+        found = self.read.get(path)
+        return None if found is None else found[1]
 
 
-def _named_apart(paths: Sequence[Path]) -> str:
-    """*paths* with as many of their folders as it takes to tell them apart."""
-    names = [path.name for path in paths]
+#: A job's refusal is cut there (``services/jobs/job.py``).
+_REASON_MOST = 200
+#: A name is not cut below this many characters.
+_NAME_LEAST = 8
+
+
+def _short(name: str, most: int) -> str:
+    """*name* with its middle left out where it is longer than *most*: its ends tell files apart."""
+    if len(name) <= most:
+        return name
+    head = most // 2
+    return f"{name[:head]}\u2026{name[head + 1 - most :]}"
+
+
+def _named_apart(paths: Sequence[Path], room: int) -> str:
+    """*paths* with as many of their folders as it takes to tell them apart, in *room* characters.
+
+    Where that is too long, the folders between the first ones and the file are left out, and
+    then the middle of long names.
+    """
     for parts in range(2, 1 + max(len(path.parts) for path in paths)):
-        names = [Path(*path.parts[-parts:]).as_posix() for path in paths]
-        if len(set(names)) == len(names):
+        tails = [path.parts[-parts:] for path in paths]
+        if len(set(tails)) == len(tails):
             break
-    return ", ".join(names)
+    more = [f"{len(tails) - 2} more"] if len(tails) > 3 else []
+    shown = tails[:2] if more else tails
+    whole = ", ".join([*(Path(*tail).as_posix() for tail in shown), *more])
+    if len(whole) <= room:
+        return whole
+    for folders in range(1, 1 + max(len(tail) for tail in shown)):
+        kept = [
+            (*tail[:folders], "\u2026", tail[-1]) if len(tail) > folders + 2 else tail
+            for tail in shown
+        ]
+        if len(set(kept)) == len(kept):
+            break
+    longest = max(len(part) for tail in kept for part in tail)
+    for most in range(longest, _NAME_LEAST - 1, -1):
+        names = ["/".join(_short(part, most) for part in tail) for tail in kept]
+        said = ", ".join([*names, *more])
+        if len(said) <= room:
+            break
+    return said
+
+
+def _reason(advice: str, files: Sequence[Path], end: str) -> str:
+    """A refusal that names *files* and is never cut: the names get the room the rest leaves."""
+    return f"{advice}{_named_apart(files, _REASON_MOST - len(advice) - len(end))}{end}"
 
 
 def _resolve_hits(
     target: RelinkTarget,
     hits: Sequence[Path],
-    sha_cache: dict[Path, str | None],
-    should_cancel: Callable[[], bool] | None,
+    reads: _WholeReads,
 ) -> RelinkMatch:
     """The hit that is the target's file. Of identical copies any will do, so one is picked."""
-    name = target.original_name or "The file"
-    hits = sorted(hits, key=lambda hit: (hit.name != name, len(hit.parts), str(hit)))
+    name = _short(target.original_name or "The file", 60)
+    hits = sorted(
+        hits, key=lambda hit: (hit.name != target.original_name, len(hit.parts), str(hit))
+    )
     if target.sha256 is not None:
         unread = []
         # A camera file can take minutes to read, so no copy is read after the right one.
         for hit in hits:
-            digest = _cached_sha256(hit, sha_cache, should_cancel)
+            digest = reads.sha256(hit)
             if digest == target.sha256:
-                return RelinkMatch(target.media_id, "matched", hit, "sha256")
+                return RelinkMatch(
+                    target.media_id, "matched", hit, "sha256", read_at=reads.stamp(hit)
+                )
             if digest is None:
                 unread.append(hit)
         if unread:
             return RelinkMatch(
                 target.media_id,
                 "missing",
-                reason=f"{name} could be {_named_apart(unread)}, which can't be read. "
-                "Check the drive or the file's permissions, then try again.",
+                reason=_reason(
+                    "Check the drive or the file permissions, then try again. "
+                    "The right file could be ",
+                    unread,
+                    ", which can't be read.",
+                ),
             )
     elif len(hits) > 1:
-        digests = {_cached_sha256(hit, sha_cache, should_cancel) for hit in hits}
+        digests = {reads.sha256(hit) for hit in hits}
         if None in digests or len(digests) > 1:
             return RelinkMatch(
                 target.media_id,
                 "ambiguous",
-                reason=f"{name} could be any of these different files: {_named_apart(hits)}. "
-                "Search a folder that holds only the right one.",
+                reason=_reason(
+                    "Search a folder that holds only the right file. It could be any of these "
+                    "different files: ",
+                    hits,
+                    ".",
+                ),
             )
     if target.sha256 is not None or not hits:
         return RelinkMatch(
@@ -336,7 +408,9 @@ def _resolve_hits(
             "missing",
             reason=f"{name} isn't there. Only the same file counts, not a new export of it.",
         )
-    return RelinkMatch(target.media_id, "matched", hits[0], "quick_fp")
+    return RelinkMatch(
+        target.media_id, "matched", hits[0], "quick_fp", read_at=reads.stamp(hits[0])
+    )
 
 
 def relink_by_quick_fp(
@@ -345,12 +419,17 @@ def relink_by_quick_fp(
     *,
     extensions: frozenset[str] = VIDEO_MEDIA_EXTENSIONS,
     should_cancel: Callable[[], bool] | None = None,
+    on_read: Callable[[Path, StreamHashProgress], None] | None = None,
 ) -> list[RelinkMatch]:
-    """Relocate moved or renamed video files by size, ``quick_fp``, and SHA-256 when one is known."""
+    """Relocate moved or renamed video files by size, ``quick_fp``, and SHA-256 when one is known.
+
+    Only a file with the size and the samples of a target is read in full, and *on_read* is told
+    how far that is.
+    """
     candidates = _collect_candidates(search_paths, extensions, should_cancel)
     by_size = _index_by_size(candidates)
     qfp_cache: dict[tuple[Path, int], QuickFingerprint | None] = {}
-    sha_cache: dict[Path, str | None] = {}
+    reads = _WholeReads(should_cancel, on_read)
     results: list[RelinkMatch] = []
 
     for target in targets:
@@ -362,5 +441,5 @@ def relink_by_quick_fp(
             fp = _cached_quick_fp(cand, target.window_bytes, qfp_cache)
             if fp is not None and fp.digest == target.quick_fp:
                 hits.append(cand)
-        results.append(_resolve_hits(target, hits, sha_cache, should_cancel))
+        results.append(_resolve_hits(target, hits, reads))
     return results

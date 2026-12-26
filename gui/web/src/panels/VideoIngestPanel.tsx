@@ -1,7 +1,16 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  type ComponentProps,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { VideoStorageMode } from "../api";
 import { JobProgressRow } from "../feedback/JobProgressRow";
+import { useAfter } from "../hooks/useAfter";
 import { useKeepPanelKeyboard } from "../hooks/useKeepPanelKeyboard";
+import { focusWasDropped } from "../hooks/useRestoreButtonFocus";
 import { useVideoIngest } from "../hooks/useVideoIngest";
 import type { VideoIngestModel } from "../hooks/videoIngestModel";
 import { useDaw } from "../state/useDaw";
@@ -57,6 +66,15 @@ export type VideoIngestPanelProps = {
   readonly onOpenMonitor?: (cameraId: string) => void;
 };
 
+/** An import or a check of a small file is over at once, and a row that comes and goes only flickers. */
+const QUICK_JOB_MS = 500;
+
+function VideoFilesJobRow(props: ComponentProps<typeof JobProgressRow>) {
+  const quick = props.job?.kind !== "video_sync";
+  const late = useAfter(quick ? QUICK_JOB_MS : null);
+  return quick && !late ? null : <JobProgressRow {...props} />;
+}
+
 function VideoIngestPanelView({
   model: ingest,
   onOpenReframe,
@@ -76,11 +94,18 @@ function VideoIngestPanelView({
   const reload = () => void ingest.reload();
   const syncJob = useRunningVideoJob("video_sync", projectPath, reload);
   const importJob = useRunningVideoJob("video_import", projectPath, reload);
-  const job = importJob ?? syncJob;
+  const relinkJob = useRunningVideoJob("video_relink", projectPath, reload);
+  const job = importJob ?? syncJob ?? relinkJob;
   const [cancelFailed, setCancelFailed] = useState<{
     readonly jobId: string;
     readonly message: string;
   } | null>(null);
+  // The row of the import that runs stands for its card. The job is over a moment before this
+  // panel knows what came of it, and the card would come back for that moment.
+  const [importRan, setImportRan] = useState(false);
+  const importing = importJob !== null || (importRan && ingest.busy);
+  if (importing !== importRan) setImportRan(importing);
+  const plan = importing ? null : ingest.importPlan;
   const model = collecting || job !== null ? { ...ingest, busy: true } : ingest;
   const folderPathId = useId();
   const searchRootsId = useId();
@@ -121,21 +146,23 @@ function VideoIngestPanelView({
         ? "Add the show's sound first. A camera follows one person's track."
         : undefined;
 
+  const panel = useRef<HTMLElement>(null);
   // The import card closed with the keyboard on it: hand it back to the form.
   const importButton = useRef<HTMLButtonElement>(null);
   const sourcePathsBox = useRef<HTMLTextAreaElement>(null);
   const returnKeyboard = useRef(false);
-  const planShown = model.importPlan !== null;
+  const planOpen = model.importPlan !== null;
   useEffect(() => {
-    if (planShown || !returnKeyboard.current) return;
+    if (planOpen || !returnKeyboard.current) return;
     returnKeyboard.current = false;
+    // An import can take minutes, and the person can have gone on elsewhere.
+    if (!focusWasDropped() && document.activeElement !== panel.current) return;
     const button = importButton.current;
     (button && !button.disabled ? button : sourcePathsBox.current)?.focus({
       preventScroll: true,
     });
-  }, [planShown]);
+  }, [planOpen]);
 
-  const panel = useRef<HTMLElement>(null);
   useKeepPanelKeyboard(model.busy || model.loading, panel);
   // Chosen while something else ran, which a scan has to wait for.
   const scanLater = useRef<{ projectPath: string; folder: string } | null>(
@@ -191,8 +218,15 @@ function VideoIngestPanelView({
       </div>
 
       {job ? (
-        <JobProgressRow
-          title={importJob ? "Adding cameras" : "Finding where the cameras fit"}
+        <VideoFilesJobRow
+          key={job.id}
+          title={
+            importJob
+              ? "Adding camera files"
+              : syncJob
+                ? "Finding where the cameras fit"
+                : "Checking the camera file"
+          }
           job={job}
           startingCopy="Starting…"
           cancellingCopy="Cancelling…"
@@ -648,7 +682,7 @@ function VideoIngestPanelView({
               onChange={(event) => model.setLipOffsetText(event.target.value)}
             />
           </label>
-          {model.importPlan ? null : (
+          {plan ? null : (
             <Button
               ref={importButton}
               variant="primary"
@@ -659,9 +693,9 @@ function VideoIngestPanelView({
             </Button>
           )}
         </div>
-        {model.importPlan && !importJob ? (
+        {plan ? (
           <VideoImportPlan
-            plan={model.importPlan}
+            plan={plan}
             people={model.importPlanPeople}
             camera={addTo && cameraName(addTo, model.cameras)}
             busy={model.busy}

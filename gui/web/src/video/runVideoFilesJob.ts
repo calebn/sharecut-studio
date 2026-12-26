@@ -1,14 +1,20 @@
 import {
+  type CameraImportResult,
   type CameraSoundSyncResult,
   type CamerasImportResult,
+  parseCameraImport,
   parseCameraSoundSync,
   parseCamerasImport,
   parseVideoCollectCounts,
+  type StartCameraImportOptions,
   type StartVideoCollectOptions,
   type StartVideoImportOptions,
+  type StartVideoRelinkOptions,
   type StartVideoSyncOptions,
+  startCameraImport,
   startVideoCollect,
   startVideoImport,
+  startVideoRelink,
   startVideoSync,
   type VideoCollectCountsResponse,
 } from "../api";
@@ -22,7 +28,7 @@ const TIMEOUT_MS = 24 * 60 * 60 * 1000;
 /** Follows a job on the camera files until it ends, also after the panel that started it closed. */
 async function runVideoFilesJob<T>(
   projectPath: string,
-  kind: "video_collect" | "video_sync" | "video_import",
+  kind: "video_collect" | "video_sync" | "video_import" | "video_relink",
   failLabel: string,
   start: (signal: AbortSignal) => Promise<PipelineJobSnapshot>,
   parse: (result: unknown) => T,
@@ -71,6 +77,36 @@ export function runVideoImport(
     (signal) => startVideoImport({ ...options, signal }),
     parseCamerasImport,
     summarize,
+  );
+}
+
+/** Imports the files of one camera. *summarize* says what came of it. */
+export function runCameraImport(
+  options: Omit<StartCameraImportOptions, "signal">,
+  summarize: (result: CameraImportResult) => string,
+): Promise<CameraImportResult> {
+  return runVideoFilesJob(
+    options.projectPath,
+    "video_import",
+    "Camera import failed.",
+    (signal) => startCameraImport({ ...options, signal }),
+    parseCameraImport,
+    summarize,
+  );
+}
+
+/** Finds a camera file, or goes on with a changed one. *line* says so once it is done. */
+export async function runVideoRelink(
+  options: Omit<StartVideoRelinkOptions, "signal">,
+  line: string,
+): Promise<string> {
+  return runVideoFilesJob(
+    options.projectPath,
+    "video_relink",
+    "Couldn't check the camera file.",
+    (signal) => startVideoRelink({ ...options, signal }),
+    () => line,
+    () => line,
   );
 }
 

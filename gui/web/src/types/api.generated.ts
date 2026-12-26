@@ -3760,6 +3760,7 @@ export interface SlotJobSnapshot {
     | "video_collect"
     | "video_sync"
     | "video_import"
+    | "video_relink"
     | "debleed"
     | "agent";
   label: string | null;
@@ -4283,15 +4284,6 @@ export interface VideoCacheEvictionResponse {
   export_pieces_bytes_freed?: number;
 }
 
-export interface VideoCameraImportResponse {
-  camera_id: string;
-  label: string;
-  follows_track_id: string;
-  lead_source_id: string;
-  media: Array<VideoImportedMediaResponse>;
-  warnings: Array<string>;
-}
-
 export interface VideoCameraMediaResponse {
   media_id: string;
   source_id: string;
@@ -4333,15 +4325,6 @@ export interface VideoCameraPrepareResponse {
   total: number;
   failed?: number;
   error_code?: string | null;
-}
-
-export interface VideoCameraRelinkResponse {
-  camera_id: string;
-  media_id: string;
-  source_id: string;
-  previous_path: string;
-  path: string;
-  verified_by: string;
 }
 
 export interface VideoCameraRemoveResponse {
@@ -4477,20 +4460,6 @@ export interface VideoHandoffExportResponse {
   audio_clip_count: number;
   marker_count: number;
   duration_sec: number;
-}
-
-export interface VideoImportedMediaResponse {
-  media_id: string;
-  source_id: string;
-  path: string;
-  kind: string;
-  storage_mode: string;
-  quick_fp: string;
-  sha256: string;
-  size_bytes: number;
-  sync_method: string;
-  sync_confidence: number;
-  synced: boolean;
 }
 
 export interface VideoManifestResponse {
@@ -4959,7 +4928,6 @@ export interface ApiRouteResponses {
   readonly "POST /api/video/cameras/collect": VideoCollectCountsResponse;
   readonly "POST /api/video/cameras/collect/run": ExportJobStartedResponse;
   readonly "POST /api/video/cameras/discover-folder": VideoFolderDiscoveryResponse;
-  readonly "POST /api/video/cameras/import": VideoCameraImportResponse;
   readonly "POST /api/video/cameras/import/run": ExportJobStartedResponse;
   readonly "POST /api/video/cameras/pick":
     | VideoPickSelectedResponse
@@ -4969,7 +4937,7 @@ export interface ApiRouteResponses {
   readonly "POST /api/video/cameras/sync": VideoCameraSyncResponse;
   readonly "POST /api/video/cameras/sync/run": ExportJobStartedResponse;
   readonly "POST /api/video/cameras/{camera_id}/auto-reframe": AutoReframeResponse;
-  readonly "POST /api/video/cameras/{camera_id}/relink": VideoCameraRelinkResponse;
+  readonly "POST /api/video/cameras/{camera_id}/relink/run": ExportJobStartedResponse;
   readonly "POST /api/video/cameras/{camera_id}/remove": VideoCameraRemoveResponse;
   readonly "POST /api/video/captions/file": CaptionFileResponse;
   readonly "POST /api/video/export/handoff": VideoHandoffExportResponse;

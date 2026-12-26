@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CamerasImportResult } from "../api";
-import { camerasImportLine } from "./soundSyncLine";
+import { cameraImportResult } from "../test/videoIngestFixtures";
+import { cameraImportLines, camerasImportLine } from "./soundSyncLine";
 
 const nothing: CamerasImportResult = {
   imported: [],
@@ -11,6 +12,42 @@ const nothing: CamerasImportResult = {
   missing: [],
   sync_failed: false,
 };
+
+describe("cameraImportLines", () => {
+  it("says what came in, then what its sound said", () => {
+    expect(cameraImportLines(cameraImportResult({ files: 2 }))).toEqual([
+      "Imported 2 files for Host camera.",
+      "Host camera is in sync.",
+    ]);
+    expect(cameraImportLines(cameraImportResult({ sound: null }))).toEqual([
+      "Imported 1 file for Host camera.",
+    ]);
+  });
+
+  it("says nothing of the sound of a camera that was undone while it was listened to", () => {
+    const sound = { synced: [], not_heard: [], missing: [] };
+    expect(cameraImportLines(cameraImportResult({ sound }))).toEqual([
+      "Imported 1 file for Host camera.",
+    ]);
+  });
+
+  it("says how to go on when the camera is in and not lined up", () => {
+    expect(
+      cameraImportLines(cameraImportResult({ sound: null, sync_failed: true })),
+    ).toEqual([
+      "Imported 1 file for Host camera.",
+      "ShareCut couldn't line it up. Press its Sync button to try again.",
+    ]);
+    expect(
+      cameraImportLines(
+        cameraImportResult({ sound: null, sync_cancelled: true }),
+      ),
+    ).toEqual([
+      "Imported 1 file for Host camera.",
+      "Cancelled before it was lined up with the sound. Press its Sync button to do that.",
+    ]);
+  });
+});
 
 describe("camerasImportLine", () => {
   it("says what came of everyone", () => {
