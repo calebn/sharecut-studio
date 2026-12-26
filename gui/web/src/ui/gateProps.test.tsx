@@ -45,6 +45,7 @@ describe("gateProps", () => {
       "aria-disabled": true,
       "data-tip": text,
       onClick: expect.not.toBeOneOf([onClick]),
+      onMouseDown: expect.not.toBeOneOf([onClick]),
       onPointerUp: onClick,
       onKeyDown: onClick,
     });

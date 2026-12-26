@@ -8,10 +8,12 @@ import { themePreferenceFromGlobals } from "../src/storybook/docsThemeGlobal";
 import { StudioDocsContainer } from "../src/storybook/StudioDocsContainer";
 import { StudioStoryTheme } from "../src/storybook/StudioStoryTheme";
 import { gateMatchers } from "../src/test/gateMatchers";
+import { releasePointerFocus } from "../src/ui/focusTarget";
 import { installTooltips } from "../src/ui/tooltip";
 import { writeLocal } from "../src/utils/storage";
 
 installTooltips();
+releasePointerFocus();
 expect.extend(gateMatchers);
 
 const preview: Preview = {

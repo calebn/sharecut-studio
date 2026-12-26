@@ -86,6 +86,7 @@ describe("unavailableReason and isUnavailable", () => {
         : {
             "aria-disabled": true,
             onClick: expect.any(Function),
+            onMouseDown: expect.any(Function),
             "data-tip": expected,
             "aria-describedby": expect.any(String),
           },
