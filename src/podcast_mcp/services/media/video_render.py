@@ -15,6 +15,7 @@ from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe, probe_video_encoder_tier
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media._video_clip_range import AskedRange
 from podcast_mcp.services.media._video_export_notes import (
     black_parts,
     black_warning,
@@ -179,10 +180,10 @@ class _ProgramRender:
 
 @dataclass(frozen=True)
 class _ClipRender:
-    """A checked clip render; ``plan`` plans it from the edit as it is when called."""
+    """A checked clip render; ``plan`` plans a range from the edit as it is when called."""
 
     opts: SocialClipRenderOptions
-    plan: Callable[[Path | str | None], SocialVideoClipPlanResult]
+    plan: Callable[[Path | str | None, tuple[float, float]], SocialVideoClipPlanResult]
 
 
 def _refuse_undrawn_clip_text(
@@ -538,19 +539,21 @@ class VideoRenderService:
         if not isinstance(opts.allow_hevc_hardware, bool):
             raise _err("allow_hevc_hardware must be a bool.")
 
-        def plan(master_audio_path: Path | str | None) -> SocialVideoClipPlanResult:
+        def plan(
+            master_audio_path: Path | str | None, span: tuple[float, float]
+        ) -> SocialVideoClipPlanResult:
             return plan_project_social_clip(
                 ws,
                 clip_id=clip_id,
-                start_sec=start_sec,
-                end_sec=end_sec,
+                start_sec=span[0],
+                end_sec=span[1],
                 preset_id=opts.preset_id,
                 probe=self._probe,
                 allow_hevc_hardware=opts.allow_hevc_hardware,
                 master_audio_path=master_audio_path,
             )
 
-        plan(opts.master_audio_path)
+        plan(opts.master_audio_path, (start_sec, end_sec))
         ws_root = ws.path.parent.expanduser().resolve()
         resolve_camera_sources(ws, ws_root, (start_sec, end_sec), to_fetch=True)
         refusal = sync_refusal(ws.project, unsynced_cameras_in(ws.project, start_sec, end_sec))
@@ -570,10 +573,16 @@ class VideoRenderService:
         start_sec: float,
         end_sec: float,
         options: SocialClipRenderOptions | None = None,
+        asked: AskedRange | None = None,
         progress: ProgressReporter | None = None,
         cancel_check: Callable[[], bool] | None = None,
     ) -> SocialClipRenderResult:
-        """Render a social clip MP4 (with optional burned-in ASS captions) and JSON sidecar."""
+        """Render a social clip MP4 (with optional burned-in ASS captions) and JSON sidecar.
+
+        ``asked`` is the range in the edit it was asked for in, by default the one ``ws`` has.
+        """
+        if asked is None and isinstance(ws, ProjectWorkspace):
+            asked = AskedRange.of(ws.project, clip_id, start_sec, end_sec)
         choice = self.check_project_social_clip(ws, clip_id, start_sec, end_sec, options)
         opts = choice.opts
         cancel_cb = cancel_check if cancel_check is not None else current_cancel_check()
@@ -590,9 +599,10 @@ class VideoRenderService:
                 cancel_check=cancel_cb,
             ) as master_audio,
         ):
-            # Mixing adopts an edit saved meanwhile, so check that one too.
-            _refuse_undrawn_clip_text(ws, self._probe(), opts, (start_sec, end_sec))
-            clip = (opts, choice.plan(master_audio))
+            # Mixing adopts an edit saved meanwhile: find the clip in it, and check that one too.
+            span = asked.now(ws.project) if asked else (start_sec, end_sec)
+            _refuse_undrawn_clip_text(ws, self._probe(), opts, span)
+            clip = (opts, choice.plan(master_audio, span))
             return self._render_clip(ws, clip, master_audio, progress, cancel_cb)
 
     def _render_clip(

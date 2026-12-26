@@ -29,12 +29,14 @@ from podcast_mcp.models import (
     load_project,
     save_project,
 )
+from podcast_mcp.models.social import SocialClipCandidate
 from podcast_mcp.models.timeline import MediaAsset
 from podcast_mcp.pipeline import steps
 from podcast_mcp.project.merge import ProjectMergeConflict
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import _video_master
 from podcast_mcp.services.media import video_render as svc
+from podcast_mcp.services.media._video_clip_range import AskedRange
 from podcast_mcp.services.media.video_export import (
     check_video_export_readiness,
     export_video_handoff,
@@ -45,6 +47,7 @@ from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.process import CalledProcessError
 from podcast_mcp.util.progress import CancelledProgress
 from podcast_mcp.util.project_state import render_lock_held
+from ripple_helpers import ripple_cut
 
 _PROBE = VideoEncoderProbe(
     tier="hw",
@@ -136,10 +139,12 @@ class _Muxed:
     def __init__(self, ws: ProjectWorkspace, *, remix_during_render: bool = False) -> None:
         self.ws = ws
         self.seconds: list[float] = []
+        self.argvs: list[list[str]] = []
         self.remix = remix_during_render
 
     def __call__(self, argv: list[str]) -> None:
         Path(argv[-1]).write_bytes(b"mp4")
+        self.argvs.append(argv)
         audio = [a for a in argv if a.endswith(".wav")]
         if audio:
             self.seconds.append(_seconds(Path(audio[0])))
@@ -233,6 +238,93 @@ def test_a_social_clip_and_a_handoff_use_the_current_mix(episode: ProjectWorkspa
     handoff = export_video_handoff(shorter)
     assert mastered_path(shorter.project).as_uri() in Path(handoff.output_path).read_text()
     assert _seconds(mastered_path(shorter.project)) == pytest.approx(4.0, abs=0.05)
+
+
+def _save_clip(ws: ProjectWorkspace, start: float, end: float) -> None:
+    clip = SocialClipCandidate(id="best", track_id="host", start=start, end=end)
+    _save(ws, lambda p: setattr(p.social, "clip_candidates", [clip]))
+
+
+def _clip_span(muxed: _Muxed) -> tuple[float, float]:
+    """The part of the mix that the clip's file was given."""
+    [mux] = [argv for argv in muxed.argvs if "-af" in argv]
+    cut = re.search(r"atrim=start=([\d.]+):duration=([\d.]+)", mux[mux.index("-af") + 1])
+    assert cut is not None
+    start = float(cut[1]) + (float(mux[mux.index("-ss") + 1]) if "-ss" in mux else 0.0)
+    return start, start + float(cut[2])
+
+
+@pytest.mark.parametrize(
+    ("cut", "now"), [((0.0, 2.0), (3.0, 6.0)), ((6.0, 7.0), (5.0, 7.0)), ((8.5, 9.0), (5.0, 8.0))]
+)
+def test_a_saved_clip_cut_while_mixing_is_exported_where_it_is_now(
+    episode: ProjectWorkspace,
+    monkeypatch: pytest.MonkeyPatch,
+    cut: tuple[float, float],
+    now: tuple[float, float],
+) -> None:
+    _save_clip(episode, 5.0, 8.0)
+    ws = ProjectWorkspace.open(episode.path)
+    edit = lambda: _save(ws, lambda p: ripple_cut(p, *cut, use_inaudible_opt=False))  # noqa: E731
+    _edit_while(monkeypatch, "mix_with_music", iter([edit]))
+    muxed = _Muxed(ws)
+    service = svc.VideoRenderService(probe=_PROBE, runner=muxed, ffmpeg_bin="ffmpeg")
+
+    result = service.render_project_social_clip(ws, clip_id="best", start_sec=5.0, end_sec=8.0)
+
+    assert result.duration_sec == pytest.approx(now[1] - now[0])
+    assert _clip_span(muxed) == pytest.approx(now)
+
+
+def test_a_saved_clip_cut_out_while_mixing_is_not_exported(
+    episode: ProjectWorkspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _save_clip(episode, 5.0, 8.0)
+    ws = ProjectWorkspace.open(episode.path)
+    _edit_while(monkeypatch, "mix_with_music", iter([lambda: _save(ws, _without_clips)]))
+    muxed = _Muxed(ws)
+    service = svc.VideoRenderService(probe=_PROBE, runner=muxed, ffmpeg_bin="ffmpeg")
+    with pytest.raises(CodedValueError, match="was removed from the episode") as refused:
+        service.render_project_social_clip(ws, clip_id="best", start_sec=5.0, end_sec=8.0)
+    assert refused.value.code == "social_clip_not_found"
+    assert muxed.argvs == []
+
+
+def _without_clips(project: EpisodeProject) -> None:
+    project.social.clip_candidates = []
+
+
+@pytest.mark.parametrize(
+    ("cut", "fits"), [((0.0, 2.0), False), ((6.0, 7.0), False), ((8.5, 9.0), True)]
+)
+def test_a_typed_range_is_refused_when_other_sound_plays_there_now(
+    episode: ProjectWorkspace,
+    monkeypatch: pytest.MonkeyPatch,
+    cut: tuple[float, float],
+    fits: bool,
+) -> None:
+    edit = lambda: _save(episode, lambda p: ripple_cut(p, *cut, use_inaudible_opt=False))  # noqa: E731
+    _edit_while(monkeypatch, "mix_with_music", iter([edit]))
+    muxed = _Muxed(episode)
+    service = svc.VideoRenderService(probe=_PROBE, runner=muxed, ffmpeg_bin="ffmpeg")
+
+    def render() -> None:
+        service.render_project_social_clip(episode, clip_id="new", start_sec=5.0, end_sec=8.0)
+
+    if fits:
+        render()
+        assert _clip_span(muxed) == pytest.approx((5.0, 8.0))
+        return
+    with pytest.raises(CodedValueError, match="kept changing while its audio was mixed") as refused:
+        render()
+    assert refused.value.code == "project_changed"
+    assert muxed.argvs == []
+
+
+def test_a_split_in_a_typed_range_takes_nothing_out_of_it(episode: ProjectWorkspace) -> None:
+    asked = AskedRange.of(episode.project, "new", 5.0, 8.0)
+    episode.project.timeline.clips = [_clip("c1", 0.0, 0.0, 6.0), _clip("c2", 6.0, 6.0, 10.0)]
+    assert asked.now(episode.project) == (5.0, 8.0)
 
 
 def test_an_episode_with_every_track_muted_is_blocked(episode: ProjectWorkspace) -> None:
