@@ -37,6 +37,16 @@ const files: ExportedFile[] = [
 ];
 
 describe("ExportedFiles", () => {
+  it("disables a download row without an address and says why", () => {
+    const { href: _href, ...stale } = files[1]!;
+    render(<ExportedFiles files={[stale]} access="download" />);
+    const row = screen.getByRole("listitem");
+    expect(within(row).queryByRole("link")).toBeNull();
+    expect(within(row).getByRole("button")).toHaveAccessibleDescription(
+      "Export again to download the out-of-date file.",
+    );
+  });
+
   it("keeps every folder row without attributing stale audio to an edit", async () => {
     const { container } = render(
       <ExportedFiles files={files} access="download" grouped />,

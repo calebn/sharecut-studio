@@ -123,6 +123,16 @@ describe("mediaSignature", () => {
     };
     expect(mediaSignature(p)).toBe(base);
   });
+
+  it("changes with the edit head, which changes what a share link may draw", () => {
+    const base = mediaSignature(project());
+    const p = project();
+    p.history = {
+      ...p.history,
+      head_id: "restored" as typeof p.history.head_id,
+    };
+    expect(mediaSignature(p)).not.toBe(base);
+  });
 });
 
 it("refreshes waveform status when an unplaced raw transcript source becomes visible", () => {
