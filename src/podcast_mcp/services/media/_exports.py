@@ -32,6 +32,7 @@ MODULE_BY_NAME: dict[str, str] = {
     "CollectResult": "storage_collect",
     "collect_media": "storage_collect",
     "ReleaseResult": "storage_release",
+    "ReleaseStep": "storage_release",
     "check_can_release": "storage_release",
     "freeable_paths": "storage_summary",
     "originals_to_copy": "storage_summary",

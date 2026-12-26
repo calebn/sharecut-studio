@@ -12,6 +12,7 @@ from podcast_mcp.services.media import (
     ByoCredentials,
     ByoProfile,
     ByoProfileStore,
+    ReleaseStep,
     StorageFiles,
     add_profile,
     check_profile,
@@ -191,7 +192,19 @@ def release_local_cmd(
     with --rerender fetch freed originals back from the bucket first. Exits 1 if a file with
     --apply is skipped.
     """
-    result = release_local(project, sources=source or None, apply=apply)
+    waited = False
+
+    def say_waiting(step: ReleaseStep) -> None:
+        nonlocal waited
+        if step.waiting and not waited:
+            waited = True
+            typer.echo(
+                "Waiting for other work on this episode to finish (a render or a transcript "
+                "update). Press Ctrl+C to stop.",
+                err=True,
+            )
+
+    result = release_local(project, sources=source or None, apply=apply, on_step=say_waiting)
     wire = result.wire()
     if as_json:
         typer.echo(_json(wire))

@@ -7,7 +7,8 @@ sha256 and size and does not change while it is read, and a fresh HEAD shows the
 sha256 in the bucket object's metadata. Any doubt skips the source with a coded reason. The
 project record (``storage.remote.released``) is saved first and the one verified file is
 unlinked second; a crash between leaves a present file marked released, which the next release
-or restore run heals. Proxies, waveforms and every other file stay where they are.
+or restore run heals. Proxies, waveforms and every other file stay where they are,
+and Studio goes on drawing a freed original's waveform from its pyramid.
 """
 
 from __future__ import annotations
@@ -372,6 +373,13 @@ class _Run:
         with render_lock(self.project, timeout=_RENDER_GRACE_SEC, cancel_check=self.cancel_check):
             self._record_and_delete(local, path, key, seen, remote)
 
+    def keep_waveform_stamp(self, path: str, seen: _Seen) -> None:
+        entry = self.entries[path]
+        stamp = (seen.stamp.mtime_ns, seen.stamp.ctime_ns)
+        if (entry.mtime_ns, entry.ctime_ns) != stamp:
+            self.entries[path] = replace(entry, mtime_ns=stamp[0], ctime_ns=stamp[1])
+            write_ledger(ledger_path(self.project), self.entries)
+
     def _record_and_delete(
         self, local: Path, path: str, key: str, seen: _Seen, remote: RemoteCopy | None
     ) -> None:
@@ -388,6 +396,7 @@ class _Run:
             return self.add(path, "failed", key, error=RECORD_FAILED)
         if path in needed:
             return self.add(path, "skipped_picture", error=needed[path])
+        self.keep_waveform_stamp(path, seen)
         if remote is None or not remote.released:
             copy = RemoteCopy(
                 profile=self.profile,
