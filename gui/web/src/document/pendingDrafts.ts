@@ -3,7 +3,11 @@ import type { AutomationPoint, ProjectView, TrackView } from "../types/project";
 import type { EditMode, TrimEdge } from "../utils/clipEdgePreview";
 import { withVolumeEnvelopePoints } from "../utils/envelopes";
 import { type ClipFadeCurves, payloadFadeCurves } from "../utils/fadeCurves";
-import { patchClipTrim } from "../utils/ripplePreview";
+import {
+  type PendingRippleStep,
+  patchClipTrim,
+  patchClipTrimWithStep,
+} from "../utils/ripplePreview";
 import { documentAuthority } from "./authorityState";
 import {
   type ClipMoveItem,
@@ -367,6 +371,48 @@ export function hasPendingRipple(): boolean {
   return [...current().values()].some(
     ({ draft }) => draft.kind === "trim" && draft.mode === "ripple",
   );
+}
+
+/**
+ * Ripple steps produced by pending `TrimClipEdge` drafts over `basis` in queue
+ * order, or null when a pending ripple trim cannot be resolved against `basis`.
+ */
+export function pendingRippleSteps(
+  basis: ProjectView | null,
+): PendingRippleStep[] | null {
+  const ordered = [...current().values()]
+    .map(({ draft }) => draft)
+    .filter((d) => d.kind !== "preview");
+  if (!ordered.some((d) => d.kind === "trim" && d.mode === "ripple")) return [];
+  if (!basis) return null;
+  let result = basis;
+  const steps: PendingRippleStep[] = [];
+  for (const draft of ordered) {
+    if (draft.kind === "move") {
+      result = patchClipsMove(result, draft.clips);
+    } else if (draft.kind === "trim") {
+      const { project: next, step } = patchClipTrimWithStep(
+        result,
+        draft.clipId,
+        draft.edge,
+        draft.sourceSec,
+        draft.mode,
+      );
+      if (draft.mode === "ripple") {
+        if (next === result) {
+          // A pending ripple whose clip isn't on `basis` yet (or couldn't resolve)
+          // leaves the trim delta unknown; match legacy `timesHead() === null`.
+          const hasClip = Object.values(result.clips.tracks).some((lane) =>
+            lane.some((c) => c.id === draft.clipId),
+          );
+          if (!hasClip) return null;
+        }
+        if (step) steps.push(step);
+      }
+      result = next;
+    }
+  }
+  return steps;
 }
 export function finishDocumentDraft(commandId: string): void {
   if (heldAcks.has(commandId)) return;

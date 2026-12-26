@@ -9,7 +9,8 @@ import {
   type UpdateOverlayPayload,
 } from "../types/documentCommands.generated";
 import type { HistoryEntryId } from "../types/project";
-import { atHead } from "./timesHead";
+import { undoPendingRippleTimes } from "../utils/ripplePreview";
+import { atHead, type OverlayTimesBase } from "./timesHead";
 import { sendVideoEdit, type VideoEditReply } from "./videoEdits";
 import type { LowerThirdTextDraft } from "./videoOverlaysDraft";
 
@@ -118,20 +119,74 @@ export function overlayEditCommand(
   return { kind: "update", payload: { overlay_id, ...rest, ...times } };
 }
 
-/** *command* with the step of History that its times were read at (`timesHead`). */
+export type OverlayCommandSpan = {
+  readonly start?: number;
+  readonly end?: number;
+  readonly originStart?: number;
+  readonly originEnd?: number;
+};
+
+function rebasedOverlayPayload<
+  Payload extends {
+    readonly start?: number | null;
+    readonly end?: number | null;
+    readonly times_head_id?: string | null;
+  },
+>(
+  payload: Payload,
+  base: HistoryEntryId | OverlayTimesBase | null,
+  span?: OverlayCommandSpan,
+  keepsLength = false,
+): Payload {
+  if (payload.times_head_id != null) return payload;
+  if (base === null || typeof base === "string") {
+    return atHead(payload, base);
+  }
+  if (base.rippleSteps.length === 0) {
+    return atHead(payload, base.headId);
+  }
+  const rebased = undoPendingRippleTimes(base.rippleSteps, {
+    ...(payload.start !== undefined ? { start: payload.start } : {}),
+    ...(payload.end !== undefined ? { end: payload.end } : {}),
+    ...(span?.start !== undefined ? { spanStart: span.start } : {}),
+    ...(span?.end !== undefined ? { spanEnd: span.end } : {}),
+    ...(span?.originStart !== undefined
+      ? { originStart: span.originStart }
+      : {}),
+    ...(span?.originEnd !== undefined ? { originEnd: span.originEnd } : {}),
+    ...(keepsLength ? { keepsLength: true } : {}),
+  });
+  return rebased ? atHead({ ...payload, ...rebased }, base.headId) : payload;
+}
+
+/** *command* with the step of History that its times were read at (`timesHead`),
+ * rebasing optimistic post-trim times back to `savedHead()` when needed. */
 export function overlayCommandAt(
   command: OverlayCommand,
-  headId: HistoryEntryId | null,
+  base: HistoryEntryId | OverlayTimesBase | null,
+  span?: OverlayCommandSpan,
 ): OverlayCommand {
   switch (command.kind) {
     case "add":
-      return { ...command, payload: atHead(command.payload, headId) };
+      return {
+        ...command,
+        payload: rebasedOverlayPayload(command.payload, base, span),
+      };
     case "move":
-      return { ...command, payload: atHead(command.payload, headId) };
+      return {
+        ...command,
+        payload: rebasedOverlayPayload(command.payload, base, span, true),
+      };
     case "trim":
-      return { ...command, payload: atHead(command.payload, headId) };
+      return {
+        ...command,
+        payload: rebasedOverlayPayload(command.payload, base, span),
+      };
     case "update":
-      return { ...command, payload: atHead(command.payload, headId) };
+      return {
+        ...command,
+        payload: rebasedOverlayPayload(command.payload, base, span),
+      };
     default:
       return command;
   }

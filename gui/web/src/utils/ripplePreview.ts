@@ -25,7 +25,12 @@ import {
   pieceTimelineEnd,
   stepsWithin,
 } from "./clipTiming";
-import { remapProgramForCut, shiftProgramForInsert } from "./programRemap";
+import {
+  endAfterInsert,
+  remapProgramForCut,
+  shiftProgramForInsert,
+  startAfterInsert,
+} from "./programRemap";
 import { clampToTrimLimits, hasTrimRange, trimEdgeLimits } from "./trimLimits";
 
 export type Span = { start: number; end: number };
@@ -459,6 +464,67 @@ export function trimDraft(
   };
 }
 
+export type PendingRippleStep =
+  | { readonly kind: "cut"; readonly start: number; readonly end: number }
+  | { readonly kind: "insert"; readonly at: number; readonly duration: number };
+
+function rippleStepOf(trim: RippleTrim | null): PendingRippleStep | null {
+  if (!trim) return null;
+  const cut = rippleCut(trim);
+  return cut
+    ? { kind: "cut", start: cut.start, end: cut.end }
+    : { kind: "insert", at: rippleInstant(trim), duration: trim.deltaSec };
+}
+
+/**
+ * Apply `patchClipTrim` and also return the `PendingRippleStep` it produced
+ * when `mode === "ripple"` shifted the timeline.
+ */
+export function patchClipTrimWithStep(
+  project: ProjectView,
+  clipId: string,
+  edge: TrimEdge,
+  sourceSec: number,
+  mode: EditMode,
+): { readonly project: ProjectView; readonly step: PendingRippleStep | null } {
+  for (const [trackId, lane] of Object.entries(project.clips.tracks)) {
+    const index = lane.findIndex((c) => c.id === clipId);
+    if (index < 0) continue;
+    const clip = lane[index]!;
+    const limits = trimEdgeLimits(lane, index, edge, mode);
+    // No legal range: the server refuses this trim, so nothing is previewed.
+    if (!hasTrimRange(limits)) return { project, step: null };
+    const target = clampToTrimLimits(sourceSec, limits);
+    if (
+      Math.abs(target - (edge === "in" ? clip.source_start : clip.source_end)) <
+      1e-12
+    )
+      return { project, step: null };
+    const sourceStart = edge === "in" ? target : clip.source_start;
+    const sourceEnd = edge === "out" ? target : clip.source_end;
+    const step = rippleStepOf(
+      rippleTrimOf(clip, { edge, sourceStart, sourceEnd }, mode),
+    );
+    try {
+      const trimmed = trimDraft(project, trackId, clipId, edge, target, mode);
+      // `update_timeline_duration`: the saved trim ends the timeline at its last clip.
+      let end = 0;
+      for (const clips of Object.values(trimmed.clips.tracks)) {
+        for (const c of clips) {
+          if (c.timeline_end > end) end = c.timeline_end;
+        }
+      }
+      return {
+        project: end > 0 ? { ...trimmed, timeline_duration_sec: end } : trimmed,
+        step,
+      };
+    } catch {
+      return { project, step: null };
+    }
+  }
+  return { project, step: null };
+}
+
 /**
  * `project` with a queued `TrimClipEdge` laid over it: `trimDraft` at the
  * place `plan_trim` clamps `sourceSec` to. It reads the clip's edge from
@@ -475,34 +541,192 @@ export function patchClipTrim(
   sourceSec: number,
   mode: EditMode,
 ): ProjectView {
-  for (const [trackId, lane] of Object.entries(project.clips.tracks)) {
-    const index = lane.findIndex((c) => c.id === clipId);
-    if (index < 0) continue;
-    const clip = lane[index]!;
-    const limits = trimEdgeLimits(lane, index, edge, mode);
-    // No legal range: the server refuses this trim, so nothing is previewed.
-    if (!hasTrimRange(limits)) return project;
-    const target = clampToTrimLimits(sourceSec, limits);
-    if (
-      Math.abs(target - (edge === "in" ? clip.source_start : clip.source_end)) <
-      1e-12
-    )
-      return project;
-    try {
-      const trimmed = trimDraft(project, trackId, clipId, edge, target, mode);
-      // `update_timeline_duration`: the saved trim ends the timeline at its last clip.
-      let end = 0;
-      for (const clips of Object.values(trimmed.clips.tracks)) {
-        for (const c of clips) {
-          if (c.timeline_end > end) end = c.timeline_end;
-        }
-      }
-      return end > 0 ? { ...trimmed, timeline_duration_sec: end } : trimmed;
-    } catch {
-      return project;
-    }
+  return patchClipTrimWithStep(project, clipId, edge, sourceSec, mode).project;
+}
+
+export type TimedOverlaySpan = {
+  readonly start?: number | null;
+  readonly end?: number | null;
+  readonly spanStart?: number;
+  readonly spanEnd?: number;
+  readonly originStart?: number;
+  readonly originEnd?: number;
+  readonly keepsLength?: boolean;
+};
+
+function undoInsertBound(
+  bound: "start" | "end",
+  value: number,
+  step: Extract<PendingRippleStep, { kind: "insert" }>,
+  effectiveStart: number | null | undefined,
+): number | null {
+  const cutEnd = step.at + step.duration;
+  if (bound === "start") {
+    if (value < step.at - EPS) return value;
+    if (value >= cutEnd - EPS) return value - step.duration;
+    return null;
   }
-  return project;
+  if (value < step.at - EPS) return value;
+  if (
+    value <= step.at + EPS &&
+    effectiveStart != null &&
+    effectiveStart < step.at - EPS
+  ) {
+    return value;
+  }
+  if (
+    value > cutEnd + EPS ||
+    (value >= cutEnd - EPS &&
+      effectiveStart != null &&
+      effectiveStart >= cutEnd - EPS)
+  ) {
+    return value - step.duration;
+  }
+  return null;
+}
+
+function spansSeam(
+  start: number | null | undefined,
+  end: number | null | undefined,
+  seam: number,
+): boolean {
+  return start != null && end != null && start < seam - EPS && end > seam + EPS;
+}
+
+function overlapsOpenSpan(
+  start: number | null | undefined,
+  end: number | null | undefined,
+  rangeStart: number,
+  rangeEnd: number,
+): boolean {
+  return (
+    start != null &&
+    end != null &&
+    start < rangeEnd - EPS &&
+    end > rangeStart + EPS
+  );
+}
+
+function undoOneRippleStep(
+  step: PendingRippleStep,
+  span: TimedOverlaySpan,
+): { readonly start?: number | null; readonly end?: number | null } | null {
+  const {
+    start,
+    end,
+    spanStart,
+    spanEnd,
+    originStart,
+    originEnd,
+    keepsLength,
+  } = span;
+  if (step.kind === "cut") {
+    if (
+      keepsLength &&
+      (spansSeam(originStart, originEnd, step.start) ||
+        spansSeam(spanStart, spanEnd, step.start))
+    ) {
+      return null;
+    }
+    const duration = step.end - step.start;
+    const nextStart =
+      start == null ? start : startAfterInsert(start, step.start, duration);
+    const effectiveStart = spanStart ?? start ?? (end != null ? end - 1 : 0);
+    const nextEnd =
+      end == null
+        ? end
+        : endAfterInsert(effectiveStart, end, step.start, duration);
+    return {
+      ...(start !== undefined ? { start: nextStart } : {}),
+      ...(end !== undefined ? { end: nextEnd } : {}),
+    };
+  }
+  const cutEnd = step.at + step.duration;
+  if (
+    keepsLength &&
+    (overlapsOpenSpan(originStart, originEnd, step.at, cutEnd) ||
+      overlapsOpenSpan(spanStart, spanEnd, step.at, cutEnd))
+  ) {
+    return null;
+  }
+  const effectiveStart = spanStart ?? start;
+  const nextStart =
+    start == null ? start : undoInsertBound("start", start, step, start);
+  if (start != null && nextStart == null) return null;
+  const nextEnd =
+    end == null ? end : undoInsertBound("end", end, step, effectiveStart);
+  if (end != null && nextEnd == null) return null;
+  if (nextStart != null && nextEnd != null && nextEnd <= nextStart + EPS) {
+    return null;
+  }
+  return {
+    ...(start !== undefined ? { start: nextStart } : {}),
+    ...(end !== undefined ? { end: nextEnd } : {}),
+  };
+}
+
+function stepBackPair(
+  step: PendingRippleStep,
+  start: number | undefined,
+  end: number | undefined,
+): readonly [number, number] | null {
+  if (start == null || end == null) return null;
+  const next = undoOneRippleStep(step, { start, end });
+  if (
+    !next ||
+    next.start == null ||
+    next.end == null ||
+    next.end <= next.start + EPS
+  ) {
+    return null;
+  }
+  return [next.start, next.end];
+}
+
+/**
+ * Undo pending ripple trim `steps` (in forward queue order) on optimistic
+ * overlay times so they match the pre-trim `savedHead()`. Returns null if an
+ * overlay touches newly extended audio or straddles a move-length seam.
+ */
+export function undoPendingRippleTimes(
+  steps: readonly PendingRippleStep[],
+  span: TimedOverlaySpan,
+): { readonly start?: number | null; readonly end?: number | null } | null {
+  let start = span.start;
+  let end = span.end;
+  let spanStart = span.spanStart;
+  let spanEnd = span.spanEnd;
+  let originStart = span.originStart;
+  let originEnd = span.originEnd;
+  for (let i = steps.length - 1; i >= 0; i--) {
+    const step = steps[i]!;
+    const next = undoOneRippleStep(step, {
+      start,
+      end,
+      spanStart,
+      spanEnd,
+      originStart,
+      originEnd,
+      keepsLength: span.keepsLength,
+    });
+    if (!next) return null;
+    if (spanStart != null && spanEnd != null) {
+      const nextSpan = stepBackPair(step, spanStart, spanEnd);
+      if (!nextSpan) return null;
+      [spanStart, spanEnd] = nextSpan;
+    }
+    if (originStart != null && originEnd != null) {
+      const nextOrigin = stepBackPair(step, originStart, originEnd);
+      if (!nextOrigin) return null;
+      [originStart, originEnd] = nextOrigin;
+    }
+    start = next.start;
+    end = next.end;
+  }
+  return {
+    ...(span.start !== undefined ? { start } : {}),
+    ...(span.end !== undefined ? { end } : {}),
+  };
 }
 
 /** "later −6.7 s": how far a ripple moves the later clips. */

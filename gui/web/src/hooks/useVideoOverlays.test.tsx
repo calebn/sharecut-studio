@@ -13,10 +13,14 @@ import {
   keepOverlayFile,
   submitDocumentCommand,
 } from "../api";
+import { applyDocumentSnapshot } from "../document/applyDocumentUpdate";
 import { resetDocumentAuthority } from "../document/authorityState";
-import { beginDocumentDraft } from "../document/pendingDrafts";
+import {
+  beginDocumentDraft,
+  finishDocumentDraft,
+} from "../document/pendingDrafts";
 import { useDawStore } from "../state/dawStore";
-import { minimalProject } from "../test/fixtures";
+import { clipRow, minimalProject, sampleTrack } from "../test/fixtures";
 import {
   overlayCommandReply,
   overlayEntry,
@@ -1152,6 +1156,153 @@ describe("useVideoOverlays", () => {
     expect(result.current.isPhone).toBe(false);
     expect(result.current.addValidationError).toBe(
       "Row has to be 1 or a higher whole number.",
+    );
+  });
+
+  it("rebases an overlay added after a queued offline ripple trim back to the saved head", async () => {
+    const preTrim = minimalProject({
+      project_path: PROJECT_A,
+      tracks: [sampleTrack({ id: "host", role: "dialogue" })],
+      clips: {
+        tracks: {
+          host: [
+            clipRow({
+              id: "c1",
+              track_id: "host",
+              source_start: 0,
+              source_end: 15,
+              timeline_start: 0,
+              timeline_end: 15,
+              source_duration_sec: 60,
+            }),
+          ],
+        },
+        clip_count: 1,
+      },
+      history: {
+        ...minimalProject().history,
+        head_id: "before" as HistoryEntryId,
+      },
+    });
+    resetDocumentAuthority(PROJECT_A);
+    useDawStore.setState({ projectPath: PROJECT_A, project: preTrim });
+    applyDocumentSnapshot({ server_seq: 1, project: preTrim });
+    beginDocumentDraft("trim-1", "TrimClipEdge", {
+      clip_id: "c1",
+      edge: "out",
+      source_sec: 10,
+      mode: "ripple",
+    });
+    onTestFinished(() => {
+      finishDocumentDraft("trim-1");
+      resetDocumentAuthority(PROJECT_A);
+      useDawStore.setState({ projectPath: "", project: null });
+    });
+
+    const { result } = renderHook(() =>
+      useVideoOverlays({ enabled: true, projectPath: PROJECT_A }),
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    act(() => {
+      result.current.setRef("ada");
+      result.current.setStartText("20");
+      result.current.setEndText("25");
+    });
+    await act(async () => {
+      await result.current.addOverlay();
+    });
+    expect(submitDocumentCommand).toHaveBeenLastCalledWith(
+      PROJECT_A,
+      "AddOverlay",
+      expect.objectContaining({
+        start: 25,
+        end: 30,
+        times_head_id: "before",
+      }),
+    );
+  });
+
+  it("rebases an overlay file upload across a queued ripple trim even after the trim settles", async () => {
+    const preTrim = minimalProject({
+      project_path: PROJECT_A,
+      tracks: [sampleTrack({ id: "host", role: "dialogue" })],
+      clips: {
+        tracks: {
+          host: [
+            clipRow({
+              id: "c1",
+              track_id: "host",
+              source_start: 0,
+              source_end: 15,
+              timeline_start: 0,
+              timeline_end: 15,
+              source_duration_sec: 60,
+            }),
+          ],
+        },
+        clip_count: 1,
+      },
+      history: {
+        ...minimalProject().history,
+        head_id: "before" as HistoryEntryId,
+      },
+    });
+    resetDocumentAuthority(PROJECT_A);
+    useDawStore.setState({ projectPath: PROJECT_A, project: preTrim });
+    applyDocumentSnapshot({ server_seq: 1, project: preTrim });
+    beginDocumentDraft("trim-1", "TrimClipEdge", {
+      clip_id: "c1",
+      edge: "out",
+      source_sec: 10,
+      mode: "ripple",
+    });
+    onTestFinished(() => {
+      finishDocumentDraft("trim-1");
+      resetDocumentAuthority(PROJECT_A);
+      useDawStore.setState({ projectPath: "", project: null });
+    });
+
+    let kept!: (file: Awaited<ReturnType<typeof keepOverlayFile>>) => void;
+    vi.mocked(keepOverlayFile).mockReturnValue(
+      new Promise((resolve) => {
+        kept = resolve;
+      }),
+    );
+    const { result } = renderHook(() =>
+      useVideoOverlays({ enabled: true, projectPath: PROJECT_A }),
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    act(() => result.current.setStartText("20"));
+    act(() =>
+      result.current.chooseFile({
+        path: "/Users/ada/Beach.mov",
+        kind: "broll",
+        durationSec: 6,
+      }),
+    );
+    let done!: Promise<void>;
+    act(() => {
+      done = result.current.addOverlay();
+    });
+    await waitFor(() => expect(keepOverlayFile).toHaveBeenCalled());
+    // Simulate the queued trim landing on the server while the overlay file copy was still running.
+    finishDocumentDraft("trim-1");
+    await act(async () => {
+      kept({
+        ref: "beach",
+        media_path: "raw/overlays/Beach.mov",
+        kind: "broll",
+      });
+      await done;
+    });
+    expect(submitDocumentCommand).toHaveBeenLastCalledWith(
+      PROJECT_A,
+      "AddOverlay",
+      expect.objectContaining({
+        start: 25,
+        end: 31,
+        times_head_id: "before",
+      }),
     );
   });
 });

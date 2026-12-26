@@ -10,6 +10,11 @@ import { submitDocumentCommand } from "../api";
 import { executePointerCommand } from "../commands/pointer";
 import { registerDawCommands } from "../commands/register";
 import { seekTransport } from "../commands/seek";
+import {
+  applyDocumentSnapshot,
+  redisplayDrafts,
+} from "../document/applyDocumentUpdate";
+import { resetDocumentAuthority } from "../document/authorityState";
 import { noteDocumentSeq, resetDocumentSeq } from "../document/cursor";
 import {
   beginDocumentDraft,
@@ -18,7 +23,7 @@ import {
 import { ModelsContext } from "../models/useModels";
 import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
-import { minimalProject } from "../test/fixtures";
+import { clipRow, minimalProject, sampleTrack } from "../test/fixtures";
 import {
   programOverlay,
   programShot,
@@ -600,5 +605,98 @@ describe("OverlayLane", () => {
     fireEvent.click(bar("Still: photo.png"));
     await act(() => executePointerCommand("edit.delete"));
     expect(sent()).toEqual([[PATH, "RemoveOverlay", { overlay_id: "photo" }]]);
+  });
+
+  it("rebases MoveOverlay and TrimOverlay drags after an offline ripple trim back to savedHead", async () => {
+    const preTrim = minimalProject({
+      project_path: PATH,
+      tracks: [sampleTrack({ id: "host", role: "dialogue" })],
+      clips: {
+        tracks: {
+          host: [
+            clipRow({
+              id: "c1",
+              track_id: "host",
+              source_start: 0,
+              source_end: 15,
+              timeline_start: 0,
+              timeline_end: 15,
+              source_duration_sec: 60,
+            }),
+          ],
+        },
+        clip_count: 1,
+      },
+      video: programView({
+        shots: [programShot("s1", 0, 40, "camA")],
+        overlays: [programOverlay("photo", 20, 23)],
+      }),
+      history: {
+        ...minimalProject().history,
+        head_id: "h0" as HistoryEntryId,
+      },
+    });
+    resetDocumentAuthority(PATH);
+    useDawStore.setState({ projectPath: PATH, project: preTrim });
+    applyDocumentSnapshot({ server_seq: 1, project: preTrim });
+    beginDocumentDraft("trim-1", "TrimClipEdge", {
+      clip_id: "c1",
+      edge: "out",
+      source_sec: 10,
+      mode: "ripple",
+    });
+    redisplayDrafts();
+    try {
+      // With the 5s ripple trim applied optimistically, photo [20, 23) draws at [15, 18) -> 300px.
+      const view = render(
+        <ModelsContext.Provider
+          value={{
+            ...modelsApi({ status: modelStatus(registryRows()) }),
+            video: true,
+          }}
+        >
+          <OverlayLane width={800} pxPerSec={20} endSec={40} />
+        </ModelsContext.Provider>,
+      );
+      expect(item("Still: photo.png")).toHaveStyle({ left: "300px" });
+
+      const photo = bar("Still: photo.png");
+      press(photo, 300);
+      pull(photo, 340);
+      drop(photo);
+      await waitFor(() => expect(sent()).toHaveLength(1));
+      expect(sent()[0]?.slice(1)).toEqual([
+        "MoveOverlay",
+        { overlay_id: "photo", start: 22, times_head_id: "h0" },
+      ]);
+
+      const endHandle = view.getByRole("slider", {
+        name: "Trim end of Still: photo.png",
+      });
+      fireEvent.keyDown(endHandle, { key: "ArrowRight", shiftKey: true });
+      fireEvent.keyUp(endHandle, { key: "ArrowRight" });
+      await waitFor(() => expect(sent()).toHaveLength(2));
+      expect(sent()[1]?.slice(1)).toEqual([
+        "TrimOverlay",
+        {
+          overlay_id: "photo",
+          end: expect.closeTo(25.1),
+          times_head_id: "h0",
+        },
+      ]);
+
+      // Dragging photo [17, 20.1) back across the queued cut seam at 10 s ([9, 12.1)) omits times_head_id.
+      press(photo, 340);
+      pull(photo, 180);
+      drop(photo);
+      await waitFor(() => expect(sent()).toHaveLength(3));
+      expect(sent()[2]?.slice(1)).toEqual([
+        "MoveOverlay",
+        { overlay_id: "photo", start: 9 },
+      ]);
+    } finally {
+      finishDocumentDraft("trim-1");
+      resetDocumentAuthority(PATH);
+    }
   });
 });

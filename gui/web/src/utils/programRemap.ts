@@ -16,7 +16,7 @@ export interface ProgramRemap<Shot extends Timed, Overlay extends Timed> {
 
 type Place = { start: number; end: number | null } | null;
 
-function remapIntervalForCut(
+export function remapIntervalForCut(
   start: number,
   end: number,
   cutStart: number,
@@ -40,12 +40,16 @@ function afterClose(value: number, at: number, duration: number): number {
   return cutStart;
 }
 
-function startAfterInsert(start: number, at: number, duration: number): number {
+export function startAfterInsert(
+  start: number,
+  at: number,
+  duration: number,
+): number {
   if (duration < 0) return afterClose(start, at, duration);
   return start >= at - EPS ? start + duration : start;
 }
 
-function endAfterInsert(
+export function endAfterInsert(
   start: number,
   end: number,
   at: number,

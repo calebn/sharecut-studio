@@ -11,6 +11,7 @@ import {
   overlayEditCommand,
   sendOverlayCommand,
 } from "./overlayCommands";
+import type { OverlayTimesBase } from "./timesHead";
 import type { LowerThirdTextDraft } from "./videoOverlaysDraft";
 
 vi.mock("../api", async (importOriginal) => ({
@@ -223,5 +224,224 @@ describe("overlayCommandAt", () => {
     { kind: "update", payload: { overlay_id: "ov", z: 1 } },
   ])("leaves a command without a time as it is", (command) => {
     expect(overlayCommandAt(command, head)).toEqual(command);
+  });
+
+  it("rebases add, move, trim, and update times back to savedHead across queued ripple trims", () => {
+    const base: OverlayTimesBase = {
+      headId: head,
+      rippleSteps: [
+        { kind: "cut", start: 10, end: 15 },
+        { kind: "insert", at: 30, duration: 2 },
+      ],
+    };
+    expect(
+      overlayCommandAt(
+        {
+          kind: "add",
+          payload: { kind: "lower_third", ref: "host", start: 20, end: 24 },
+        },
+        base,
+      ).payload,
+    ).toEqual({
+      kind: "lower_third",
+      ref: "host",
+      start: 25,
+      end: 29,
+      times_head_id: "then",
+    });
+    expect(
+      overlayCommandAt(
+        { kind: "move", payload: { overlay_id: "ov", start: 35 } },
+        base,
+        { start: 35, end: 39 },
+      ).payload,
+    ).toEqual({
+      overlay_id: "ov",
+      start: 38,
+      times_head_id: "then",
+    });
+    expect(
+      overlayCommandAt(
+        { kind: "trim", payload: { overlay_id: "ov", end: 39 } },
+        base,
+        { start: 35, end: 39 },
+      ).payload,
+    ).toEqual({
+      overlay_id: "ov",
+      end: 42,
+      times_head_id: "then",
+    });
+    expect(
+      overlayCommandAt(
+        { kind: "update", payload: { overlay_id: "ov", start: 34, end: 40 } },
+        base,
+      ).payload,
+    ).toEqual({
+      overlay_id: "ov",
+      start: 37,
+      end: 43,
+      times_head_id: "then",
+    });
+  });
+
+  it("omits times_head_id when an overlay sits inside newly extended audio", () => {
+    const base: OverlayTimesBase = {
+      headId: head,
+      rippleSteps: [{ kind: "insert", at: 15, duration: 5 }],
+    };
+    expect(
+      overlayCommandAt(
+        {
+          kind: "add",
+          payload: { kind: "lower_third", ref: "host", start: 16, end: 19 },
+        },
+        base,
+      ).payload,
+    ).toEqual({
+      kind: "lower_third",
+      ref: "host",
+      start: 16,
+      end: 19,
+    });
+  });
+
+  it("rejects partial insert overlaps, keeps spanning adds, and guards trim bounds", () => {
+    const base: OverlayTimesBase = {
+      headId: head,
+      rippleSteps: [{ kind: "insert", at: 15, duration: 5 }],
+    };
+    expect(
+      overlayCommandAt(
+        {
+          kind: "add",
+          payload: { kind: "lower_third", ref: "host", start: 12, end: 18 },
+        },
+        base,
+      ).payload,
+    ).toEqual({
+      kind: "lower_third",
+      ref: "host",
+      start: 12,
+      end: 18,
+    });
+    expect(
+      overlayCommandAt(
+        {
+          kind: "add",
+          payload: { kind: "lower_third", ref: "host", start: 17, end: 23 },
+        },
+        base,
+      ).payload,
+    ).toEqual({
+      kind: "lower_third",
+      ref: "host",
+      start: 17,
+      end: 23,
+    });
+    expect(
+      overlayCommandAt(
+        {
+          kind: "add",
+          payload: { kind: "lower_third", ref: "host", start: 10, end: 25 },
+        },
+        base,
+      ).payload,
+    ).toEqual({
+      kind: "lower_third",
+      ref: "host",
+      start: 10,
+      end: 20,
+      times_head_id: "then",
+    });
+    expect(
+      overlayCommandAt(
+        { kind: "trim", payload: { overlay_id: "ov", end: 20 } },
+        base,
+        { start: 10, end: 20 },
+      ).payload,
+    ).toEqual({
+      overlay_id: "ov",
+      end: 20,
+    });
+    expect(
+      overlayCommandAt(
+        { kind: "trim", payload: { overlay_id: "ov", end: 21 } },
+        base,
+        { start: 10, end: 21 },
+      ).payload,
+    ).toEqual({
+      overlay_id: "ov",
+      end: 16,
+      times_head_id: "then",
+    });
+    expect(
+      overlayCommandAt(
+        { kind: "trim", payload: { overlay_id: "ov", start: 15 } },
+        base,
+        { start: 15, end: 25 },
+      ).payload,
+    ).toEqual({
+      overlay_id: "ov",
+      start: 15,
+    });
+    expect(
+      overlayCommandAt(
+        { kind: "trim", payload: { overlay_id: "ov", start: 20 } },
+        base,
+        { start: 20, end: 25 },
+      ).payload,
+    ).toEqual({
+      overlay_id: "ov",
+      start: 15,
+      times_head_id: "then",
+    });
+  });
+
+  it("omits times_head_id when MoveOverlay straddles a queued cut or insert seam or fails a chained span", () => {
+    const cutBase: OverlayTimesBase = {
+      headId: head,
+      rippleSteps: [{ kind: "cut", start: 10, end: 15 }],
+    };
+    expect(
+      overlayCommandAt(
+        { kind: "move", payload: { overlay_id: "ov", start: 8 } },
+        cutBase,
+        { start: 8, end: 11, originStart: 20, originEnd: 23 },
+      ).payload,
+    ).toEqual({ overlay_id: "ov", start: 8 });
+    expect(
+      overlayCommandAt(
+        { kind: "move", payload: { overlay_id: "ov", start: 20 } },
+        cutBase,
+        { start: 20, end: 23, originStart: 8, originEnd: 11 },
+      ).payload,
+    ).toEqual({ overlay_id: "ov", start: 20 });
+
+    const insertBase: OverlayTimesBase = {
+      headId: head,
+      rippleSteps: [{ kind: "insert", at: 15, duration: 5 }],
+    };
+    expect(
+      overlayCommandAt(
+        { kind: "move", payload: { overlay_id: "ov", start: 14 } },
+        insertBase,
+        { start: 14, end: 21, originStart: 22, originEnd: 29 },
+      ).payload,
+    ).toEqual({ overlay_id: "ov", start: 14 });
+
+    const chainBase: OverlayTimesBase = {
+      headId: head,
+      rippleSteps: [
+        { kind: "insert", at: 15, duration: 5 },
+        { kind: "cut", start: 25, end: 30 },
+      ],
+    };
+    expect(
+      overlayCommandAt(
+        { kind: "trim", payload: { overlay_id: "ov", end: 23 } },
+        chainBase,
+        { start: 17, end: 23 },
+      ).payload,
+    ).toEqual({ overlay_id: "ov", end: 23 });
   });
 });
