@@ -137,6 +137,7 @@ export type DocumentCommandType =
   | "SuggestPendingEdit"
   | "SuppressBleed"
   | "SuppressLowAudibility"
+  | "TransferOriginals"
   | "TrimClipEdge"
   | "TrimOverlay"
   | "UndeleteSnapshot"
@@ -290,6 +291,7 @@ export const DocumentCommand = {
   SuggestPendingEdit: "SuggestPendingEdit",
   SuppressBleed: "SuppressBleed",
   SuppressLowAudibility: "SuppressLowAudibility",
+  TransferOriginals: "TransferOriginals",
   TrimClipEdge: "TrimClipEdge",
   TrimOverlay: "TrimOverlay",
   UndeleteSnapshot: "UndeleteSnapshot",
@@ -1601,6 +1603,17 @@ export interface TrackCount {
 
 export type TrackRole = "dialogue" | "music" | "sfx" | "intro" | "outro";
 
+export interface TransferOriginalsPayload {
+  direction: "copy" | "fetch";
+  profile: string;
+  /** The bucket's digest, never its address; approval refuses another. */
+  bucket_id: string;
+  /** Counted when asked, for the card only. */
+  files: number;
+  /** Counted when asked, for the card only. */
+  bytes: number;
+}
+
 export interface TrimClipEdgePayload {
   clip_id: string;
   edge: "in" | "out";
@@ -1876,6 +1889,7 @@ export type DocumentCommandPayloads = {
   SuggestPendingEdit: SuggestPendingEditPayload;
   SuppressBleed: SuppressBleedPayload;
   SuppressLowAudibility: SuppressLowAudibilityPayload;
+  TransferOriginals: TransferOriginalsPayload;
   TrimClipEdge: TrimClipEdgePayload;
   TrimOverlay: TrimOverlayPayload;
   UndeleteSnapshot: UndeleteSnapshotPayload;

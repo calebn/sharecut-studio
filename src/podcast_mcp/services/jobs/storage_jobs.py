@@ -16,18 +16,23 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.jobs.held_run_job import settle_approval
 from podcast_mcp.services.media import (
+    HeldTransfer,
     ReleaseResult,
     SyncResult,
     SyncStep,
     check_can_release,
     freeable_paths,
     release_local,
+    sole_sync,
     sync_project,
 )
 from podcast_mcp.services.record import room_in_use
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
 from podcast_mcp.util.progress import CancelledProgress, progress_task
+from podcast_mcp.util.project_state import PROJECT_BUSY_CODE
+from podcast_mcp.util.size_text import size_text
 
 if TYPE_CHECKING:
     from podcast_mcp.services.jobs.auto_copy import AutoCopy
@@ -66,15 +71,6 @@ def refuse_while_recording(ws: ProjectWorkspace) -> None:
         raise CodedValueError(RECORDING_OPEN, code="storage_recording_open")
 
 
-def _size(value: int) -> str:
-    amount, unit = value / 1024, "KB"
-    for bigger in ("MB", "GB"):
-        if round(amount, 1) < 1024:
-            break
-        amount, unit = amount / 1024, bigger
-    return f"{amount:.1f} {unit}"
-
-
 class _CopyStep(Protocol):
     @property
     def index(self) -> int: ...
@@ -94,8 +90,26 @@ class _FreeStep(_CopyStep, Protocol):
 def copy_line(step: _CopyStep, verb: str) -> str:
     return (
         f"{verb} {step.index} of {step.files} · "
-        f"{_size(step.done_bytes)} of {_size(step.total_bytes)}"
+        f"{size_text(step.done_bytes)} of {size_text(step.total_bytes)}"
     )
+
+
+_SAID_TO_THE_HOST = frozenset(
+    {"storage_target_changed", "storage_recording_open", PROJECT_BUSY_CODE}
+)
+
+
+def settle_held_transfer(job: Job, failed: str) -> None:
+    """Settle an approved copy or get-back against the same profile and bucket.
+
+    A refusal that names no file, bucket or profile keeps its words; any other says ``failed``.
+    """
+    try:
+        settle_approval(job, HeldTransfer.check_target)
+    except CodedValueError as exc:
+        if exc.code in _SAID_TO_THE_HOST:
+            raise
+        raise CodedValueError(failed, code=exc.code) from None
 
 
 def _originals(count: int) -> str:
@@ -121,6 +135,10 @@ def _outcome(result: SyncResult) -> tuple[str, dict[str, Any]]:
 
 def run_storage_sync(job: Job, reporter: JobProgressReporter) -> tuple[str, dict[str, Any]]:
     ws = ProjectWorkspace.open(Path(job.project_path), adopt=False)
+    if job.held is not None and not job.cancel_requested:
+        refuse_while_recording(ws)
+        with sole_sync(ws.project):
+            settle_held_transfer(job, COPY_FAILED)
     verify_only = bool((job.config or {}).get("verify_only"))
     verb = "Checking" if verify_only else "Copying"
     room = RoomWatch(ws)

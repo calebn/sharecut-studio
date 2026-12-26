@@ -52,6 +52,18 @@ _REASONS = {
     "storage_restore_disk_full": "disk_full",
 }
 
+# Each reason in words, so the cause still reads where Studio drops the code.
+_WHY = {
+    "offline": "the bucket couldn't be reached",
+    "missing_remote": "the copy is gone from the bucket",
+    "checksum_mismatch": "the copy in the bucket doesn't match",
+    "profile_unavailable": "this computer has no profile for that bucket",
+    "local_changed": "the file on this computer has changed",
+    "disk_full": "this computer is out of space",
+    "failed": "the download failed",
+    "cancelled": "the fetch was stopped",
+}
+
 _LOCK_POLL_SEC = 0.25
 
 _guard = threading.Lock()
@@ -91,8 +103,9 @@ def _missing(
 
 def _failure(reason: str) -> SourceReleasedError:
     return SourceReleasedError(
-        "A freed original could not be fetched back from your bucket "
-        f"({reason}). Fix that and try again, or run: podcast storage restore-local PROJECT"
+        "A freed original could not be fetched back from your bucket: "
+        f"{_WHY[reason]} ({reason}). Fix that and try again, "
+        "or run: podcast storage restore-local PROJECT"
     )
 
 
@@ -152,13 +165,16 @@ def _restore_missing(
             raise _failure(reason)
 
 
+def fetchable_paths(project: EpisodeProject, profiles: ByoProfileStore) -> set[str]:
+    """What Get originals back fetches: every original that is only in the bucket."""
+    return cloud_only_paths(project, profiles) | _missing(project, released_paths(project))
+
+
 def _restore_all(ws: ProjectWorkspace, cancel_check: Callable[[], bool] | None) -> None:
     """Every original that is only in the bucket, freed or merely absent: Get originals back."""
     with _locked(ws.project, cancel_check):
         project = ws.reload()
-        paths = cloud_only_paths(project, ByoProfileStore()) | _missing(
-            project, released_paths(project)
-        )
+        paths = fetchable_paths(project, ByoProfileStore())
         if not paths:
             return
         reason = _restore(ws.path, paths, cancel_check)

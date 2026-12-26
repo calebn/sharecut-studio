@@ -22,7 +22,7 @@ from podcast_mcp.services.jobs.auto_copy import AutoCopy
 from podcast_mcp.services.jobs.catalog import JobCatalog, assert_job_workspace_admitted
 from podcast_mcp.services.jobs.events import LIVE_JOB_STATUSES, TERMINAL_JOB_STATUSES
 from podcast_mcp.services.jobs.file_runs import run_bounce, run_export
-from podcast_mcp.services.jobs.held_run_job import HeldApproval, HeldRunConfig
+from podcast_mcp.services.jobs.held_run_job import HeldApproval, HeldJob
 from podcast_mcp.services.jobs.job import (
     KIND_META,
     BootstrapSlotBusyError,
@@ -133,6 +133,9 @@ class JobManager(MixRebuild, StorageJobStarts):
 
     def get_job(self, job_id: str | None = None) -> Job | None:
         return self._catalog.get_job(job_id)
+
+    def slot_jobs(self) -> list[Job]:
+        return self._catalog.slot_jobs()
 
     def adopt_agent_job(
         self, *, tool_id: str, label: str, claim: str, project_path: str = ""
@@ -312,14 +315,8 @@ class JobManager(MixRebuild, StorageJobStarts):
         """Import a camera for each person; *cfg* is for ``import_cameras``."""
         return self._spawn(project_path, kind="video_import", label="Import cameras", config=cfg)
 
-    def start_held_run(self, project_path: Path, held: HeldApproval, cfg: HeldRunConfig) -> Job:
-        return self._spawn(
-            project_path,
-            kind="debleed",
-            label=cfg.label,
-            config=asdict(cfg),
-            origin=JobOrigin(held=held),
-        )
+    def start_held_run(self, project_path: Path, held: HeldApproval, job: HeldJob) -> Job:
+        return self._spawn(project_path, origin=JobOrigin(held=held), **asdict(job))
 
     def start_export(
         self,

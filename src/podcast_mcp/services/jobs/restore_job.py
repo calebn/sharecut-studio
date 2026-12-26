@@ -8,12 +8,15 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.jobs.catalog import JobCatalog
 from podcast_mcp.services.jobs.events import LIVE_JOB_STATUSES
 from podcast_mcp.services.jobs.job import Job, JobSlotBusyError
+from podcast_mcp.services.jobs.storage_jobs import settle_held_transfer
 from podcast_mcp.services.media import (
     ByoProfileStore,
     SourceRestoringError,
     cloud_only_paths,
     run_restore_job,
 )
+
+FETCH_FAILED = "The originals could not be fetched."
 
 
 def _live_job(catalog: JobCatalog) -> Job | None:
@@ -77,6 +80,8 @@ def run_restore(
     ws: ProjectWorkspace, job: Job, cancel_check: Callable[[], bool]
 ) -> tuple[str, dict[str, int]]:
     """Run the fetch, and again if Get originals back joined a fetch of freed files only."""
+    if job.held is not None:
+        settle_held_transfer(job, FETCH_FAILED)
     while True:
         everything = _wants_everything(job)
         run_restore_job(ws, cancel_check, everything=everything)

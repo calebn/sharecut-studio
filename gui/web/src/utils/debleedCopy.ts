@@ -23,7 +23,7 @@ const HELD_COPY: Readonly<Record<string, string>> = {
   replay_not_applied:
     "There was nothing to change, so it is still waiting. Reject it, or change what it needs and approve again.",
   approval_needs_studio:
-    "Open ShareCut Studio and approve it there, or reject it and run the pipeline yourself.",
+    "Open ShareCut Studio and approve it there, or reject it and do it yourself.",
   align_accept_required:
     "The lineup of the tracks isn't accepted yet. Check it, then approve again.",
   transcript_refine_required:
@@ -94,6 +94,12 @@ export function debleedEndReason(job: PipelineJobSnapshot): string | null {
   if (job.status === "cancelled") return STOPPED;
   if (job.status !== "error") return null;
   return heldCopy(job.error_code || "debleed_failed", job.error ?? job.message);
+}
+
+/** What the card of an item says about a run of it that ended without applying it. */
+export function endedRunCopy(job: PipelineJobSnapshot): string | null {
+  if (job.kind === "debleed") return debleedEndReason(job);
+  return job.status === "error" ? failedRunCopy(job) : null;
 }
 
 export function debleedDoneMessage(job: PipelineJobSnapshot): string {

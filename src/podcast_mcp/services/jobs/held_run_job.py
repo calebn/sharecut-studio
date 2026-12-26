@@ -27,8 +27,9 @@ from podcast_mcp.util.project_state import (
 )
 
 if TYPE_CHECKING:
+    from podcast_mcp.models import EpisodeProject
     from podcast_mcp.services.document_sync import DocumentSyncService
-    from podcast_mcp.services.jobs.job import Job
+    from podcast_mcp.services.jobs.job import Job, JobKind
     from podcast_mcp.services.jobs.manager import JobManager
     from podcast_mcp.services.jobs.reporter import JobProgressReporter
     from podcast_mcp.services.session_sync import ClientRole
@@ -60,18 +61,58 @@ class HeldRunConfig:
         return "Remove bleed" if self.payload.get("enabled", True) else "Turn off bleed removal"
 
 
+@dataclass(frozen=True)
+class HeldJob:
+    kind: JobKind
+    label: str
+    config: dict[str, Any]
+
+
 def live_held_run(manager: JobManager, project_path: Path, item_id: str) -> Job | None:
-    """The live slot job when it is running ``item_id`` of this project."""
-    job = manager.get_job()
-    if (
-        job is not None
-        and job.held is not None
-        and job.held.item_id == item_id
-        and job.status in LIVE_JOB_STATUSES
-        and job.project_path == str(project_path.resolve())
-    ):
-        return job
+    """The live job of any slot that is running ``item_id`` of this project."""
+    for job in manager.slot_jobs():
+        if (
+            job.held is not None
+            and job.held.item_id == item_id
+            and job.status in LIVE_JOB_STATUSES
+            and job.project_path == str(project_path.resolve())
+        ):
+            return job
     return None
+
+
+def settle_approval(
+    job: Job, admit: Callable[[EpisodeProject, Mapping[str, Any]], None] | None = None
+) -> None:
+    """Approve the job's held item before its work; ``admit`` raises to leave it pending."""
+    from podcast_mcp.services.document_sync import (
+        DocumentSyncService,
+        host_command_result,
+        validate_payload,
+    )
+
+    held = job.held
+    assert held is not None
+    try:
+        svc = DocumentSyncService.open(Path(job.project_path))
+        with svc.ws.transaction() as locked:
+            raise_if_cancel_requested(lambda: job.cancel_requested)
+            item = next((e for e in locked.edit_decisions if e.id == held.item_id), None)
+            if item is None or item.command_proposal is None:
+                raise CancelledProgress(_REJECTED)
+            proposal = item.command_proposal
+            payload = validate_payload(proposal.command_type, proposal.payload)
+            if admit is not None:
+                admit(locked, payload)
+            reply = host_command_result(submit_approval(svc, held, "run"))
+    except Timeout as exc:
+        raise CodedValueError(busy_message(exc), code=PROJECT_BUSY_CODE) from exc
+    if held.item_id not in reply.get("approved_ids", []):
+        stayed: Mapping[str, Any] = next(iter(reply.get("held") or []), {})
+        raise CodedValueError(
+            stayed.get("reason") or "The approval did not go through",
+            code=stayed.get("code") or "replay_not_applied",
+        )
 
 
 def run_held_job(job: Job, reporter: JobProgressReporter) -> tuple[str, dict[str, Any] | None]:

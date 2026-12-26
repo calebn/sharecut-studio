@@ -121,7 +121,6 @@ MCP_RENDERS = frozenset(
         "play_transcript_query_tool",
         "render_final",
         "render_preview",
-        "storage_restore_tool",
     }
 )
 MCP_MAY_RENDER = frozenset({"pipeline_run"})

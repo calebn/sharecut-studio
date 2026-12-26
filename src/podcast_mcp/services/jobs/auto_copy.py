@@ -2,10 +2,12 @@
 
 It looks at the project Studio serves. A run is due when an original starts waiting for the
 project's bucket: the project is opened, gains a file (a landed take, an import), is switched to a
-bucket, or gets its bucket connected. One flag says another run is due, so nothing queues. It is
-never a reason to refuse a person: a start that needs the episode waits, and a person's action that
-needs the copy stopped takes over through ``yielding``. Only a person's Stop (``person_stop``)
-drops a due run.
+bucket, or gets its bucket connected. One flag says another run is due, so nothing queues. It
+refuses a person at one point only: a caller that holds the project lock (``holds_project_lock``
+in ``yielding``, such as approving a held storage copy) gets ``JobSlotBusyError`` when the lock
+stays busy. Otherwise a start that needs the episode waits, and a person's action that needs the
+copy stopped takes over through ``yielding``. Only a person's Stop (``person_stop``) drops a due
+run.
 """
 
 from __future__ import annotations
@@ -21,6 +23,7 @@ from typing import TYPE_CHECKING
 
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.jobs.events import LIVE_JOB_STATUSES
+from podcast_mcp.services.jobs.job import JobSlotBusyError
 from podcast_mcp.services.media import originals_to_copy
 from podcast_mcp.util.coded_error import CodedError
 from podcast_mcp.util.fingerprint import file_stamp
@@ -34,6 +37,10 @@ log = logging.getLogger(__name__)
 TICK_SEC = 2.0
 # A copy stops between chunks, so only a stalled bucket call takes this long.
 YIELD_WAIT_SEC = 10.0
+# How long a caller that holds the project lock waits for its turn in ``yielding``. It must not
+# wait for good: a storage route holds the copy off first and takes that lock second. The wait for
+# a running copy to stop comes after this one and is bounded by ``YIELD_WAIT_SEC``.
+LOCKED_CALLER_WAIT_SEC = 2.0
 
 
 class AutoCopy:
@@ -133,9 +140,18 @@ class AutoCopy:
             return stopped
 
     @contextmanager
-    def yielding(self, project_path: Path | None = None) -> Iterator[None]:
-        """Stop the automatic copy (of ``project_path``, or any) for as long as the caller acts."""
-        with self._lock:
+    def yielding(
+        self, project_path: Path | None = None, *, holds_project_lock: bool = False
+    ) -> Iterator[None]:
+        """Stop the automatic copy (of ``project_path``, or any) for as long as the caller acts.
+
+        A caller that holds the project lock waits ``LOCKED_CALLER_WAIT_SEC`` at most for its turn
+        and is then refused with ``JobSlotBusyError``. A caller with its turn then waits up to
+        ``YIELD_WAIT_SEC`` for a running copy to stop.
+        """
+        if not self._lock.acquire(timeout=LOCKED_CALLER_WAIT_SEC if holds_project_lock else -1):
+            raise JobSlotBusyError("The automatic copy is busy. Try again in a moment.")
+        try:
             job = self.job
             scope = None if project_path is None else str(project_path.resolve())
             if (
@@ -149,6 +165,8 @@ class AutoCopy:
                 if job.project_path == self._project and not job.stopped_by_person:
                     self._due = True
             yield
+        finally:
+            self._lock.release()
 
     @contextlib.asynccontextmanager
     async def running(self) -> AsyncIterator[None]:

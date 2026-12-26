@@ -400,6 +400,7 @@ _NOT_REPLAYABLE_ON_THE_FIXTURE = {
     "WriteFeed": "the fixture has no show; tests/test_held_feed_write.py",
     "ExportTranscript": "writes no History step; tests/test_held_file_exports.py",
     "ExportSocialClips": "writes no History step; tests/test_held_file_exports.py",
+    "TransferOriginals": "runs as a Studio job; tests/test_held_storage_transfers.py",
     "CutRange": "needs the transcript refine pass",
     "DeleteSnapshot": "changes nothing on the fixture",
     "FillRoomTone": "nothing to fill",

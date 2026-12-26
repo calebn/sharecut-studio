@@ -93,6 +93,8 @@ AGENT_HELD_TOOLS = (
     "feed_write",
     "export_transcript",
     "export_social_clips_tool",
+    "storage_sync_tool",
+    "storage_restore_tool",
 )
 
 AGENT_UNGATED_TOOLS = {
@@ -113,8 +115,6 @@ AGENT_UNGATED_TOOLS = {
             "segment_save_tool",
             "record_target_tool",
             "record_land_tool",
-            "storage_sync_tool",
-            "storage_restore_tool",
         ),
         9,
     ),

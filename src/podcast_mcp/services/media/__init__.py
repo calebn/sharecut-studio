@@ -7,9 +7,7 @@ if TYPE_CHECKING:
         CameraImportPlan,
         plan_camera_import,
     )
-    from podcast_mcp.services.media._video_ingest_folder import (
-        plan_vendor_video_folder,
-    )
+    from podcast_mcp.services.media._video_ingest_folder import plan_vendor_video_folder
     from podcast_mcp.services.media._video_piece_cache import (
         clear_pieces,
         piece_storage,
@@ -101,6 +99,7 @@ if TYPE_CHECKING:
         guest_manifest,
         schedule_guest_object_prune,
     )
+    from podcast_mcp.services.media.held_transfer import HeldTransfer
     from podcast_mcp.services.media.import_staging import (
         PublishedStagedMedia,
         StagedMediaItem,
@@ -257,6 +256,7 @@ if TYPE_CHECKING:
         StorageSyncError,
         SyncResult,
         SyncStep,
+        sole_sync,
         sync_project,
     )
     from podcast_mcp.services.media.streamed_download import (
@@ -473,6 +473,7 @@ __all__ = [
     "GlossaryNotLearnableError",
     "GlossaryRemoveResult",
     "GlossarySuggestion",
+    "HeldTransfer",
     "ImportVideoCameraResult",
     "IngestService",
     "LandVideoSegmentResult",
@@ -716,6 +717,7 @@ __all__ = [
     "setup_bucket_lifecycle",
     "shown_media_path",
     "social_clip_request",
+    "sole_sync",
     "status_of",
     "stored_media_path",
     "suggest_alignment_for_manifest",

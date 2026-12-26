@@ -6,9 +6,8 @@ import { useDawStore } from "../../state/dawStore";
 import type { PipelineJobSnapshot } from "../../types/pipeline";
 import type { PendingEditView } from "../../types/project";
 import {
-  debleedEndReason,
   debleedTitle,
-  failedRunCopy,
+  endedRunCopy,
   heldCopy,
   RUNNING_HELD_CODE,
 } from "../../utils/debleedCopy";
@@ -99,31 +98,23 @@ export function withHeld(
   };
 }
 
-/** A run that failed before it took its item leaves the reason on that card. */
+/** A run that ended before it took its item leaves the reason on that card. */
 export function withFailedRun(
   entry: ReviewEntry,
-  job: PipelineJobSnapshot | null,
+  job: PipelineJobSnapshot | undefined,
 ): ReviewEntry {
-  const id = job?.status === "error" ? job.item_id : undefined;
-  if (!job || !id || entry.item.id !== reviewIdOf(id)) return entry;
-  return {
-    item: entry.item,
-    content: noted(entry.content, failedRunCopy(job)),
-  };
+  if (!job?.item_id || entry.item.id !== reviewIdOf(job.item_id)) return entry;
+  const reason = endedRunCopy(job);
+  if (!reason) return entry;
+  return { item: entry.item, content: noted(entry.content, reason) };
 }
 
 export function withDebleed(
   entry: ReviewEntry,
-  { live, ended }: DebleedJob,
+  { live }: DebleedJob,
 ): ReviewEntry {
   const { item, content } = entry;
-  const isEntry = (itemId: string | undefined) =>
-    !!itemId && item.id === reviewIdOf(itemId);
-  if (ended && isEntry(ended.item_id)) {
-    const reason = debleedEndReason(ended);
-    return reason ? { item, content: noted(content, reason) } : entry;
-  }
-  if (!live || !isEntry(live.item_id)) return entry;
+  if (!live?.item_id || item.id !== reviewIdOf(live.item_id)) return entry;
   const title = debleedTitle(live);
   const percent = pipelineProgressPercent(live);
   return {

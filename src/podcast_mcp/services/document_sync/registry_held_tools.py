@@ -26,6 +26,7 @@ from podcast_mcp.services.document_sync.command_summary import (
     describe_set_transcript_vocabulary,
     describe_split_speakers,
     describe_stamp_review_gate,
+    describe_transfer_originals,
     describe_write_feed,
 )
 from podcast_mcp.services.document_sync.handlers import (
@@ -249,5 +250,18 @@ HELD_TOOL_COMMAND_SPECS: dict[str, CommandSpec] = {
         render_lock=True,
         reads_originals=True,
         describe=describe_export_social_clips,
+    ),
+    "TransferOriginals": CommandSpec(
+        payload=p.TransferOriginalsPayload,
+        handler=pipeline_runs.settle_transfer,
+        host_only_reason="this sends the host's originals to their bucket or fetches them; a share link never does",
+        gui=NO_GUI_SENDER,
+        mcp=named("storage_sync_tool", "storage_restore_tool"),
+        cli=named("podcast storage sync", "podcast storage restore-local"),
+        generic_refusal="only the storage tools work out what this transfers",
+        agent=HOLD,
+        background="storage",
+        card_only=frozenset({"files", "bytes"}),
+        describe=describe_transfer_originals,
     ),
 }

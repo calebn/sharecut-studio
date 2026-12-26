@@ -20,7 +20,12 @@ def propose_command(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any
         )
     command_type = str(p["command_type"])
     held = dict(validate_payload(command_type, p.get("payload")))
-    summary = COMMANDS[command_type].describe(held)
+    spec = COMMANDS[command_type]
+    summary = spec.describe(held)
+
+    def asked(payload: Mapping[str, Any]) -> Mapping[str, Any]:
+        return {k: v for k, v in payload.items() if k not in spec.card_only}
+
     twin = next(
         (
             e
@@ -28,7 +33,7 @@ def propose_command(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any
             if e.command_proposal is not None
             and e.author == author
             and e.command_proposal.command_type == command_type
-            and e.command_proposal.payload == held
+            and asked(e.command_proposal.payload) == asked(held)
         ),
         None,
     )

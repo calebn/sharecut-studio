@@ -130,6 +130,8 @@ class CommandSpec:
     ``approve_held`` take the render lock before the project lock, which lock order requires.
     ``background`` names the job runner Studio starts when the host approves a held command.
     ``guest_capability`` is the capability a comments-family command needs from a share.
+    ``card_only`` names payload fields that only fill the held card, so asking again when they
+    moved is the same request.
     ``commenter_own_only`` limits a Commenter to the author's own pending edits.
     ``describe`` summarises a payload for the host; it defaults to the generic describer.
     """
@@ -149,8 +151,9 @@ class CommandSpec:
     agent_off: AgentRule | None = field(default=None, kw_only=True)
     render_lock: bool = field(default=False, kw_only=True)
     reads_originals: bool = field(default=False, kw_only=True)
-    background: Literal["debleed", "pipeline"] | None = field(default=None, kw_only=True)
+    background: Literal["debleed", "pipeline", "storage"] | None = field(default=None, kw_only=True)
     guest_capability: GuestCapability | None = field(default=None, kw_only=True)
+    card_only: frozenset[str] = field(default=frozenset(), kw_only=True)
     commenter_own_only: bool = field(default=False, kw_only=True)
     describe: Describer = field(default=default_describer, kw_only=True)
 

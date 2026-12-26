@@ -24,7 +24,6 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media.storage_modes import StorageStatus, StorageStatusWire, status_of
 from podcast_mcp.services.media.storage_picture import kept_for_picture
 from podcast_mcp.services.media.storage_profiles import ByoProfileStore
-from podcast_mcp.services.media.storage_record import released_paths
 from podcast_mcp.services.media.storage_release import linked_in_place
 from podcast_mcp.services.media.storage_sync import (
     LedgerEntry,
@@ -133,7 +132,7 @@ def _recorded_size(sources: Sequence[SourceRecording], entry: LedgerEntry | None
 
 
 def _absent(
-    sources: Sequence[SourceRecording], entry: LedgerEntry | None, freed: bool, bucket: _Bucket
+    sources: Sequence[SourceRecording], entry: LedgerEntry | None, bucket: _Bucket
 ) -> _Original:
     """``cloud_only`` needs a bucket this project can name and no record that its copy is bad."""
     ours = (
@@ -146,7 +145,6 @@ def _absent(
         state is SyncState.STORED
         or (
             state is not SyncState.FAILED
-            and freed
             and any(
                 s.storage is not None
                 and s.storage.remote is not None
@@ -189,7 +187,6 @@ def _original(
     path: str,
     sources: Sequence[SourceRecording],
     entry: LedgerEntry | None,
-    freed: bool,
     bucket: _Bucket,
     kept: Collection[str],
 ) -> _Original:
@@ -199,7 +196,7 @@ def _original(
         return _Original(FileState.OUTSIDE, _size_of(project.workspace_path() / path) or 0)
     size = _size_of(local)
     if size is None:
-        return _absent(sources, entry, freed, bucket)
+        return _absent(sources, entry, bucket)
     kept_in_place = any(s.storage is not None and s.storage.mode == "reference" for s in sources)
     deletable = not kept_in_place and not linked_in_place(project.workspace_path(), path, local)
     return _present(size, entry, bucket, deletable=deletable, in_picture=path in kept)
@@ -232,13 +229,12 @@ def _originals(
     """
     entries, warnings = read_ledger(ledger_path(project))
     bucket = _bucket_of(project.storage, profiles)
-    freed = released_paths(project)
     grouped: dict[str, list[SourceRecording]] = {}
     for source in project.sources:
         grouped.setdefault(source.path, []).append(source)
     kept = kept_for_picture(project) if to_free else ()
     originals = {
-        path: _original(project, path, sources, entries.get(path), path in freed, bucket, kept)
+        path: _original(project, path, sources, entries.get(path), bucket, kept)
         for path, sources in grouped.items()
     }
     originals.update(_uncovered(project))
@@ -249,6 +245,19 @@ def cloud_only_paths(project: EpisodeProject, profiles: ByoProfileStore) -> set[
     """The originals that are not here and are in the project's bucket."""
     originals = _originals(project, profiles)[0]
     return {path for path, o in originals.items() if o.state is FileState.CLOUD_ONLY}
+
+
+def uncopied(project: EpisodeProject, profiles: ByoProfileStore) -> FileTally:
+    """The originals here that have no current copy in the bucket."""
+    states = (FileState.HERE, FileState.CHANGED, FileState.FAILED)
+    return _tally(o for o in _originals(project, profiles)[0].values() if o.state in states)
+
+
+def tally_of(
+    project: EpisodeProject, profiles: ByoProfileStore, paths: Collection[str]
+) -> FileTally:
+    originals = _originals(project, profiles)[0]
+    return _tally(originals[path] for path in paths if path in originals)
 
 
 def freeable_paths(project: EpisodeProject, profiles: ByoProfileStore | None = None) -> list[str]:
