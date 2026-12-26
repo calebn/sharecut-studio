@@ -389,6 +389,38 @@ button.pill.pill--action:focus-visible {
   opacity: 0.5;
 }
 
+/* Forced colors gives native disabled GrayText and aria-disabled nothing. */
+@media (forced-colors: active) {
+  :is(
+    .ui-control:not(.sys-composer-submit),
+    .sys-icon-btn,
+    .sys-record-btn,
+    .sys-dock:not([data-labelled]) .sys-dock-btn,
+    .sys-listen-dock-comment,
+    .sys-actions-dock-btn,
+    .sys-adv-switch,
+    .sys-adv-reset,
+    .sys-adv-select
+  )[aria-disabled="true"],
+  :is(
+    .ui-control:not(.sys-composer-submit),
+    .sys-icon-btn,
+    .sys-record-btn,
+    .sys-dock:not([data-labelled]) .sys-dock-btn,
+    .sys-listen-dock-comment,
+    .sys-actions-dock-btn,
+    .sys-adv-switch,
+    .sys-adv-reset,
+    .sys-adv-select
+  )[aria-disabled="true"]:focus-visible {
+    --gate-ink: GrayText;
+
+    color: var(--gate-ink);
+    border-color: var(--gate-ink);
+    -webkit-text-fill-color: var(--gate-ink);
+  }
+}
+
 .ui-control:active:not(:disabled, [aria-disabled="true"]) {
   filter: brightness(0.92);
 }
