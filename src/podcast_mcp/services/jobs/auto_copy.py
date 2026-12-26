@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING
 
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.jobs.events import LIVE_JOB_STATUSES
+from podcast_mcp.services.jobs.job import JobSlotBusyError
 from podcast_mcp.services.media import originals_to_copy
 from podcast_mcp.util.coded_error import CodedError
 from podcast_mcp.util.fingerprint import file_stamp
@@ -34,6 +35,9 @@ log = logging.getLogger(__name__)
 TICK_SEC = 2.0
 # A copy stops between chunks, so only a stalled bucket call takes this long.
 YIELD_WAIT_SEC = 10.0
+# A caller that already holds the project lock must not wait for good: a storage route holds the
+# copy off first and takes that lock second.
+LOCKED_CALLER_WAIT_SEC = 2.0
 
 
 class AutoCopy:
@@ -133,9 +137,17 @@ class AutoCopy:
             return stopped
 
     @contextmanager
-    def yielding(self, project_path: Path | None = None) -> Iterator[None]:
-        """Stop the automatic copy (of ``project_path``, or any) for as long as the caller acts."""
-        with self._lock:
+    def yielding(
+        self, project_path: Path | None = None, *, holds_project_lock: bool = False
+    ) -> Iterator[None]:
+        """Stop the automatic copy (of ``project_path``, or any) for as long as the caller acts.
+
+        A caller that holds the project lock is refused with ``JobSlotBusyError`` rather than
+        wait long for another caller.
+        """
+        if not self._lock.acquire(timeout=LOCKED_CALLER_WAIT_SEC if holds_project_lock else -1):
+            raise JobSlotBusyError("The automatic copy is busy. Try again in a moment.")
+        try:
             job = self.job
             scope = None if project_path is None else str(project_path.resolve())
             if (
@@ -149,6 +161,8 @@ class AutoCopy:
                 if job.project_path == self._project and not job.stopped_by_person:
                     self._due = True
             yield
+        finally:
+            self._lock.release()
 
     @contextlib.asynccontextmanager
     async def running(self) -> AsyncIterator[None]:
