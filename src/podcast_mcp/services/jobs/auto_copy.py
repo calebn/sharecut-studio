@@ -35,8 +35,9 @@ log = logging.getLogger(__name__)
 TICK_SEC = 2.0
 # A copy stops between chunks, so only a stalled bucket call takes this long.
 YIELD_WAIT_SEC = 10.0
-# A caller that already holds the project lock must not wait for good: a storage route holds the
-# copy off first and takes that lock second.
+# How long a caller that holds the project lock waits for its turn in ``yielding``. It must not
+# wait for good: a storage route holds the copy off first and takes that lock second. The wait for
+# a running copy to stop comes after this one and is bounded by ``YIELD_WAIT_SEC``.
 LOCKED_CALLER_WAIT_SEC = 2.0
 
 
@@ -142,8 +143,9 @@ class AutoCopy:
     ) -> Iterator[None]:
         """Stop the automatic copy (of ``project_path``, or any) for as long as the caller acts.
 
-        A caller that holds the project lock is refused with ``JobSlotBusyError`` rather than
-        wait long for another caller.
+        A caller that holds the project lock waits ``LOCKED_CALLER_WAIT_SEC`` at most for its turn
+        and is then refused with ``JobSlotBusyError``. A caller with its turn then waits up to
+        ``YIELD_WAIT_SEC`` for a running copy to stop.
         """
         if not self._lock.acquire(timeout=LOCKED_CALLER_WAIT_SEC if holds_project_lock else -1):
             raise JobSlotBusyError("The automatic copy is busy. Try again in a moment.")
