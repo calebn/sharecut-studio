@@ -149,7 +149,8 @@ def placed_word_runs(timeline: SessionTimeline) -> list[HeardRun]:
 
 
 def plays_out_of_order(project: EpisodeProject) -> bool:
-    """Whether the episode repeats a part of a transcribed recording, or plays parts in another order."""
+    """Whether the episode repeats a part of a transcribed recording, or plays parts in another order
+    or on top of each other."""
     return bool(_shuffled_tracks(SessionTimeline(project, frozen=True)))
 
 
@@ -168,7 +169,11 @@ def _plays_forwards(timeline: SessionTimeline, track_id: str, source_id: str | N
         (c for c in timeline.project.clips if c.source_id in ids and plays(c, track_id)),
         key=lambda clip: clip.timeline_start,
     )
-    return all(b.source_start >= a.source_end - _BACKWARDS_SEC for a, b in pairwise(clips))
+    return all(
+        b.source_start >= a.source_end - _BACKWARDS_SEC
+        and b.timeline_start >= a.timeline_end - _BACKWARDS_SEC
+        for a, b in pairwise(clips)
+    )
 
 
 def _stretches(runs: list[TranscriptWordRun], placements: ReadablePlacements) -> Iterator[HeardRun]:
@@ -226,8 +231,12 @@ def word_plays(run: TranscriptWordRun, placements: ReadablePlacements) -> list[l
             if clip and bounds[index][0] >= clip.source_end - _EPS:
                 heard = 0.0  # A word without length on a clip's end belongs to the next clip.
             plays = by_word[index]
-            if plays and low >= plays[-1].source_end - _EPS and start - plays[-1].end < _APART_SEC:
-                plays[-1].end, plays[-1].source_end = end, high
+            if (
+                plays
+                and low >= plays[-1].source_end - _EPS
+                and plays[-1].start <= start < plays[-1].end + _APART_SEC
+            ):
+                plays[-1].end, plays[-1].source_end = max(end, plays[-1].end), high
                 plays[-1].heard += heard
             else:
                 plays.append(WordPlay(index, clip, start, end, high, heard, whole=False))
