@@ -4,7 +4,7 @@ import json
 from collections.abc import Mapping
 from dataclasses import asdict
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import typer
 
@@ -18,12 +18,18 @@ from podcast_mcp.services.media import (
     SocialClipRenderOptions,
     VideoExportRequest,
     VideoRenderOptions,
+    export_caption_file,
     find_auto_framing,
     list_project_overlays,
     render_video_export,
     social_clip_request,
 )
 from podcast_mcp.util.progress import CancelledProgress
+from podcast_mcp.util.text import count_noun
+
+if TYPE_CHECKING:
+    from podcast_mcp.engines.video_captions import CaptionFormat
+    from podcast_mcp.engines.video_reframe import AspectRatio
 
 video_app = typer.Typer(help="Camera and picture probes.")
 program_app = typer.Typer(
@@ -441,10 +447,39 @@ def video_captions_cmd(
         None, "--style", help="default, bold (in capitals) or clean (on a see-through box)"
     ),
     max_lines: int | None = typer.Option(None, "--max-lines", help="Most lines at once"),
+    file: str | None = typer.Option(
+        None, "--file", help="Write them to export/ as srt, vtt or ass, and change nothing"
+    ),
+    aspect: str | None = typer.Option(
+        None, "--aspect", help="With --file: 16:9 (the usual one), 9:16, 1:1 or 4:5"
+    ),
+    mark_word: bool = typer.Option(
+        False, "--mark-word", help="With --file ass: mark the word being said"
+    ),
     json_out: bool = typer.Option(False, "--json"),
 ) -> None:
-    """Change the burned-in captions; what you leave out stays."""
+    """Change the burned-in captions, or write them to a file; what you leave out stays."""
     payload = {"enabled": enabled, "style_id": style, "max_lines": max_lines}
+    if file is not None:
+        if any(value is not None for value in payload.values()):
+            raise typer.BadParameter(
+                "--file writes the captions as they are set: change settings in a command of their own"
+            )
+        if mark_word and file != "ass":
+            raise typer.BadParameter(
+                "--mark-word goes with --file ass: SRT and VTT can't mark a word"
+            )
+        made = export_caption_file(
+            ProjectWorkspace.open(project, adopt=False),
+            fmt=cast("CaptionFormat", file),
+            aspect=cast("AspectRatio", aspect or "16:9"),
+            highlight_active_word=mark_word,
+        )
+        wrote = f"Wrote {made.output_relpath} ({count_noun(made.cue_count, 'caption')})"
+        typer.echo(json.dumps(asdict(made), indent=2) if json_out else wrote)
+        return
+    if aspect is not None or mark_word:
+        raise typer.BadParameter("--aspect and --mark-word go with --file")
     _picture_edit(project, "SetCaptions", "captions changed", json_out, payload)
 
 

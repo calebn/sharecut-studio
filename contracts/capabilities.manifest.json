@@ -6188,6 +6188,27 @@
       }
     },
     {
+      "id": "daw.video.captionFile",
+      "label": "Make caption file",
+      "effect": "project",
+      "service": "export_caption_file",
+      "industry_standard_key": false,
+      "gates": [
+        "hostProjectLoaded"
+      ],
+      "surfaces": {
+        "cli": "podcast video captions --file"
+      },
+      "omit": {
+        "keyboard_reason": "Button in the Video studio's Reframe tab; CLI"
+      },
+      "tooltip": "Write the show's captions to a file in the export folder",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
       "id": "daw.video.colors",
       "label": "Title and caption colors",
       "effect": "project",

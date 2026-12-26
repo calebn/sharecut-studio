@@ -3,10 +3,16 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from itertools import count, product
 from pathlib import Path
 from typing import Any
 
-from podcast_mcp.export.names import name_key
+from podcast_mcp.export.names import (
+    CAPTION_FILE_ASPECTS,
+    CAPTION_FILE_FORMATS,
+    caption_file_name,
+    name_key,
+)
 from podcast_mcp.export.render_record import file_stamps, valid_stamps
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.util.atomic_json import load_json_object, write_json_atomic
@@ -56,6 +62,23 @@ def _load_parts(project: EpisodeProject) -> dict[str, dict[str, Any]]:
 def read_export_parts(project: EpisodeProject) -> dict[str, dict[str, Any]]:
     """The valid Parts by ``name_key`` of their stem, each carrying the stem as ``"name"``."""
     return {name_key(stem): {**part, "name": stem} for stem, part in _load_parts(project).items()}
+
+
+def caption_file_names(project: EpisodeProject) -> dict[tuple[str, str], str]:
+    """The name of the video studio's caption file by shape and format, past a Part's own files.
+
+    A Part could be called ``<Episode> captions`` before that name was the episode's own, and it
+    can come to be when the episode is renamed. Its files stay the Part's.
+    """
+    taken = {name_key(file) for part in _load_parts(project).values() for file in part["files"]}
+    return {
+        (aspect, fmt): next(
+            name
+            for nth in count(1)
+            if name_key(name := caption_file_name(project.name, fmt, aspect, nth=nth)) not in taken
+        )
+        for aspect, fmt in product(CAPTION_FILE_ASPECTS, CAPTION_FILE_FORMATS)
+    }
 
 
 def write_export_part(

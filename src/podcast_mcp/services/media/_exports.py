@@ -251,6 +251,7 @@ for _mod, _syms in (
     ),
     ("review_picture_plan", "PicturePlan plan_review_picture"),
     ("shown_frame", "draw_shown_frame"),
+    ("video_caption_file", "CaptionFileResult export_caption_file"),
     ("video_caption_pictures", "ProgramCaptionCue draw_caption_picture program_caption_timing"),
     ("video_overlay_pictures", "draw_overlay_picture"),
     (
@@ -261,9 +262,8 @@ for _mod, _syms in (
     (
         "video_reframe",
         "AutoFraming AutoReframeResult FaceDetection FaceLandmarks Point2D ReframeConfig "
-        "RenderedCaptionsResult SampledFrameDetections apply_camera_framing apply_captions "
-        "apply_colors apply_font apply_outputs auto_reframe_camera find_auto_framing "
-        "render_project_captions",
+        "SampledFrameDetections apply_camera_framing apply_captions "
+        "apply_colors apply_font apply_outputs auto_reframe_camera find_auto_framing",
     ),
     (
         "video_render",
