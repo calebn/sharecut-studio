@@ -8,14 +8,7 @@
   const MAX_TAKES = 1000;
   const MAX_SEGMENTS = 1000;
   const VIDEO_PIECE_FILE = /^video-(\d+)\.(?:mp4|json)$/;
-  const VIDEO_RUNGS = [
-    "4k60",
-    "4k30",
-    "1080p60",
-    "1080p30",
-    "720p30",
-    "360p30",
-  ];
+  const VIDEO_RUNGS = ["4k60", "4k30", "1080p60", "1080p30", "720p30", "360p30"];
   const VIDEO_REREAD_MS = 2000;
   const VIDEO_HOLD_BASE_MS = 5 * 60_000;
   const VIDEO_SLOWEST_BYTES_PER_MS = 5_000;
@@ -104,16 +97,16 @@
     out.setUint16(32, blockAlign, true);
     out.setUint32(40, alignedPcm, true);
     return new Blob(
-      [patched, blob.slice(WAV_HEADER_BYTES, WAV_HEADER_BYTES + alignedPcm)],
+      [
+        patched,
+        blob.slice(WAV_HEADER_BYTES, WAV_HEADER_BYTES + alignedPcm),
+      ],
       { type: "audio/wav" },
     );
   }
 
   async function scanOpfsKeepers() {
-    if (
-      !navigator.storage ||
-      typeof navigator.storage.getDirectory !== "function"
-    ) {
+    if (!navigator.storage || typeof navigator.storage.getDirectory !== "function") {
       return { unreadable: true, files: [] };
     }
     let root;
@@ -144,15 +137,9 @@
           }
           const takeIndex = Number(takeName);
           if (takeIndex < 0 || takeIndex >= MAX_TAKES) continue;
-          for await (const [
-            participantId,
-            participantHandle,
-          ] of takeHandle.entries()) {
+          for await (const [participantId, participantHandle] of takeHandle.entries()) {
             if (participantHandle.kind !== "directory") continue;
-            for await (const [
-              entryName,
-              entryHandle,
-            ] of participantHandle.entries()) {
+            for await (const [entryName, entryHandle] of participantHandle.entries()) {
               if (entryHandle.kind !== "file") continue;
               const segMatch = /^(\d+)\.wav$/i.exec(entryName);
               if (!segMatch) continue;
@@ -272,8 +259,7 @@
   async function directoryNames(dir) {
     const found = [];
     for await (const [name, handle] of dir.entries()) {
-      if (handle.kind === "directory" && !name.startsWith("."))
-        found.push(name);
+      if (handle.kind === "directory" && !name.startsWith(".")) found.push(name);
     }
     return found.sort();
   }
@@ -352,9 +338,7 @@
       if (!keepers) return list;
       const held = (await navigator.locks?.query())?.held ?? [];
       const writers = new Set(
-        held
-          .filter((lock) => lock.mode === "exclusive")
-          .map((lock) => lock.name),
+        held.filter((lock) => lock.mode === "exclusive").map((lock) => lock.name),
       );
       for (const sessionId of await directoryNames(keepers)) {
         try {
@@ -443,8 +427,7 @@
   }
 
   function formatByteCount(bytes) {
-    if (bytes >= 1_073_741_824)
-      return `${(bytes / 1_073_741_824).toFixed(1)} GiB`;
+    if (bytes >= 1_073_741_824) return `${(bytes / 1_073_741_824).toFixed(1)} GiB`;
     if (bytes >= 1_048_576) return `${(bytes / 1_048_576).toFixed(1)} MiB`;
     if (bytes >= 1024) return `${Math.round(bytes / 1024)} KiB`;
     return `${bytes} B`;
@@ -689,11 +672,7 @@
     };
   }
 
-  function downloadFile(
-    blob,
-    filename,
-    revokeAfterMs = REVOKE_OBJECT_URL_DELAY_MS,
-  ) {
+  function downloadFile(blob, filename, revokeAfterMs = REVOKE_OBJECT_URL_DELAY_MS) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
@@ -741,8 +720,7 @@
       const detail = document.createElement("p");
       detail.textContent = `${count} full-quality audio ${count === 1 ? "file" : "files"} (${formatMb(totalBytes)} MB) ${count === 1 ? "is" : "are"} on this device. Keep this tab open to send automatically when the host is online, or ${count === 1 ? "save a local copy now" : "choose a file to save now"}.`;
       if (count > 1) {
-        detail.textContent +=
-          " While Studio is offline, this page can't tell which of these local recordings belongs to this link. File modified times describe local files and may match. File numbers also appear in download names.";
+        detail.textContent += " While Studio is offline, this page can't tell which of these local recordings belongs to this link. File modified times describe local files and may match. File numbers also appear in download names.";
       }
       const actions = document.createElement("div");
       actions.className = "offline-recovery-actions";
@@ -826,7 +804,8 @@
 
   void scanOpfsKeepers().then((result) => {
     renderRecoveryState(result);
-    const hasStorage = typeof navigator.storage?.getDirectory === "function";
+    const hasStorage =
+      typeof navigator.storage?.getDirectory === "function";
     const video = hasStorage
       ? createVideoRecovery(() => {
           const note = container.querySelector(".offline-auto-open");
