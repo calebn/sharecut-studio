@@ -10,17 +10,21 @@ import {
   type RecordSnapshot,
   type VideoPreflightBrowserAdapter,
   type VideoSegmentUploadHandler,
+  type VideoSendSummary,
 } from "../record";
 import { concatBytes } from "../record/keeper/fmp4";
 import {
   getLocalLiveVideo,
   resetLiveVideoBridge,
 } from "../record/monitor/liveVideoBridge";
-import { VideoUploadFaultError } from "../record/upload/videoSegmentUpload";
+import {
+  type UploadSource,
+  VideoUploadFaultError,
+} from "../record/upload/videoSegmentUpload";
 import { expectNoA11yViolations } from "../test/a11y";
 import { createFakeSyncOpfs } from "../test/fakeSyncOpfs";
 import { fmp4Fragment, fmp4Init } from "../test/fmp4Boxes";
-import { testUploader } from "../test/videoSend";
+import { statusRow, testUploader } from "../test/videoSend";
 import { RecordRoomLiveVideo } from "./RecordRoomLiveVideo";
 
 const recordingBytes = concatBytes(
@@ -1356,6 +1360,107 @@ describe("RecordRoomLiveVideo", () => {
     rerender(view("stopped"));
     await waitFor(() =>
       expect(list()?.closest("details")).toHaveAttribute("open"),
+    );
+    unmount();
+  });
+
+  it("reports a sent piece the host could not add, and its later landing", async () => {
+    const user = userEvent.setup();
+    const { stream } = makeFakeStream();
+    const fs = createFakeSyncOpfs({ writable: true });
+    const captureFactories: BrowserVideoCaptureFactories = {
+      createMediaRecorder: () => {
+        const rec = {
+          state: "inactive",
+          ondataavailable: null as
+            | ((ev: MediaRecorderEventLike) => void)
+            | null,
+          onerror: null,
+          onstop: null as (() => void) | null,
+          start() {
+            rec.state = "recording";
+          },
+          stop() {
+            rec.state = "inactive";
+            rec.ondataavailable?.({ data: blobOf(recordingBytes) });
+            rec.onstop?.();
+          },
+        };
+        return rec;
+      },
+      isMediaRecorderTypeSupported: (mime) => mime === "video/mp4",
+    };
+    const cameraNavigator = {
+      mediaDevices: {
+        getUserMedia: vi.fn(async () => stream),
+        enumerateDevices: vi.fn(async () => []),
+      },
+    };
+    const preflightAdapter = makePreflightAdapter({
+      probeWorkerMediaStreamTrackProcessor: async () => false,
+    });
+    const sent: UploadSource[] = [];
+    let hostState = "staged";
+    const uploaderFor = (wakeKey: string) =>
+      testUploader(
+        (source) => ({
+          storedBytes: () => 0,
+          step: async () => {
+            sent.push(source);
+            return "done" as const;
+          },
+        }),
+        {
+          wakeKey,
+          status: async () => ({
+            segments: sent.map((source) => statusRow(source, hostState)),
+          }),
+        },
+      );
+    const first = uploaderFor("lease-1");
+    const second = uploaderFor("lease-2");
+    const third = uploaderFor("lease-3");
+    const report = vi.fn<(summary: VideoSendSummary) => void>();
+    const view = (
+      state: RecordSnapshot["state"],
+      uploader: ReturnType<typeof uploaderFor>,
+    ) => (
+      <RecordRoomLiveVideo
+        snapshot={makeSnapshot({ state })}
+        localParticipantId="p_g1"
+        videoEnabled={true}
+        cameraNavigator={cameraNavigator}
+        preflightAdapter={preflightAdapter}
+        captureFactories={captureFactories}
+        opfsRoot={fs.root}
+        keepSegmentRecords
+        uploader={uploader}
+        onSendSummary={report}
+      />
+    );
+    const { rerender, unmount } = render(view("recording", first));
+    await user.click(
+      await screen.findByRole("button", { name: "Enable camera" }),
+    );
+    await waitFor(() => expect(getLocalLiveVideo()?.track).toBeDefined());
+    rerender(view("stopped", first));
+    await waitFor(() =>
+      expect(report.mock.lastCall?.[0]).toMatchObject({
+        phase: "sent",
+        unplacedCount: 0,
+      }),
+    );
+
+    hostState = "land_failed";
+    rerender(view("stopped", second));
+    await waitFor(() =>
+      expect(report.mock.lastCall?.[0]).toMatchObject({ unplacedCount: 1 }),
+    );
+
+    hostState = "landed";
+    rerender(view("stopped", third));
+    await waitFor(() =>
+      expect(report.mock.lastCall?.[0]).toMatchObject({ unplacedCount: 0 }),
     );
     unmount();
   });

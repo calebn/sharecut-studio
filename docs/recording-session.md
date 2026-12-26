@@ -765,7 +765,7 @@ When the host configures an S3-compatible object store (`object_store:` in `rela
   - **Land.** A segment that still waits for its audio is not hashed. The worker hashes the file before taking the room land lock (a second read is made before a mismatch is believed, and none when the segment is already in the project) and keeps the file's stat stamp from before that read, then holds `room_land_lock` for one segment only. The lead audio segment is the one whose span overlaps the video most (a tie goes to the later join; with no overlap the nearest, then the later join). It lands at once when a landed segment covers more than half of the video; otherwise it waits (`waiting_audio`) until every owed and acked segment of that person and take is landed, and it also waits while the chosen source has no clip. The track is the one holding most of that source's overlap. The camera is the first one already holding the take on that track, else `cam_rec_<track>`, `cam_rec_<track>_2` and so on, added in the same history step as its first segment; a camera that follows another track is never repointed, and no track or source is ever created. One sync anchor ties the first frame to the lead (`start - join` on the lead's clock), a first time below zero is moved into the anchor, and a measured length at most 0.5 s over the declared one uses the declared one. A segment that runs at most 0.25 s into the next one still lands, because browsers guess how long the last frame lasts; more than that is `segment_overlap`. Inside the lock the stamp stands in for a second whole-file read (about 29 s for 4 GiB at 150 MB/s, which audio landing and Discard would wait for); a file whose stamp moved waits as `project_busy` and is hashed again on the next pass. Each landed segment is its own history entry, but one Undo takes back all the video of a take that landed with no other edit in between, cameras included, and Redo brings it all back; a segment that lands after another edit undoes on its own. An undone landing is never landed again.
   - **Backoff.** A fault while landing (busy project, locked database, full disk) defers the row and never counts as a refusal; only a refused segment or a project invariant failure sets `land_failed`. `disk_full`, `probe_tool_missing`, `probe_unreadable` and `store_unreachable` back off from 15 s doubling to 30 min; `waiting_audio` and `project_busy` from 15 s to 2 min; `take_open` is checked every poll. A deadline is an absolute epoch time in nanoseconds; rows last updated before the worker started, and a deadline more than 30 min ahead, are due at once.
   - **Discard.** Discarding a take drops only that take's segment media and sources, removes sync rows that led from its audio on every other camera file (an imported file stays, unsynced), drops a `cam_rec_*` camera that no shot names when this discard emptied it, or when it is already empty and follows a track the discard dropped, and keeps a camera's followed track (marked `timeline_empty` when it has no clip). Staged rows whose segment is already in the project are marked landed first, so an undo cannot restore a camera whose file was purged. Video not yet landed is purged and an undo does not bring it back; landed files stay for undo.
-  - **Not done yet.** Landing mid-take is not built. The host reads what became of a session's video on its card once the room has ended (**Camera video** under [Post-session upload recovery](#post-session-upload-recovery)), not while the room is open. The guest is told only when the project holds everything they sent (see [Freeing the guest's video copy](#freeing-the-guests-video-copy)), not why something did not land. The keeper should cut a segment when a guest leaves or is removed (#6521): the server dates a Decline when it arrives, so a cut made after the page hears of it still ends a little late, and that segment is refused.
+  - **Not done yet.** Landing mid-take is not built. The host reads what became of a session's video on its card once the room has ended (**Camera video** under [Post-session upload recovery](#post-session-upload-recovery)), not while the room is open. The guest is told when the project holds everything they sent (see [Freeing the guest's video copy](#freeing-the-guests-video-copy)), and when [the host could not add a piece](#a-sent-piece-the-host-could-not-add), not why. The keeper should cut a segment when a guest leaves or is removed (#6521): the server dates a Decline when it arrives, so a cut made after the page hears of it still ends a little late, and that segment is refused.
   - **Parts and ledger:** A segment is uploaded in fixed 16 MiB parts (`MULTIPART_PART_BYTES`); only the last part may be smaller, and `ObjectStoreClient.complete` refuses a part list that breaks that rule, because R2 needs equal parts. The store's `ListParts` is the ledger: after a dropped connection the uploader asks which part numbers the store holds and sends only the missing ones, and the host (not the guest) calls `complete`. A part whose presigned URL expired is re-presigned and sent again; video part URLs live 15 minutes (`VIDEO_PRESIGN_TTL_S`), audio stays at 600 s. `presign_upload_part` refuses a part number outside 1 to 10,000 and a part longer than 16 MiB.
   - **Per-part integrity:** Each part carries `x-amz-checksum-sha256` when the store echoes it back from `ListParts`, otherwise `Content-MD5`. `probe_part_checksum_mode` finds out with a throwaway multipart upload under `rec-uploads/.probe/` and aborts it. It answers `md5` only when the store takes the upload but does not echo the checksum, or refuses the SHA-256 algorithm with `NotImplemented`, `InvalidRequest`, `InvalidArgument` or `XAmzContentSHA256Mismatch`. Any other error (`AccessDenied`, a 5xx, a network failure) is raised and not cached, and `podcast relay bucket-check` prints it as `Part checksum: unknown (...)`; otherwise it prints `Part checksum: sha256` or `md5`.
   - **Keys and caps:** The video key is `rec-uploads/{session_id}/video/{participant_id}/{take_index}/{segment_index}-{sha256[:16]}.mp4` (`video_segment_object_key`; the audio key helper still refuses `video`). A video segment may be at most 4 GiB (`VIDEO_SEGMENT_MAX_BYTES`, at most 256 parts). The quota is counted in the segment ledger below, not in the bucket: `plan_video_multipart` only creates or resumes the upload for the key. The audio caps (256 parts, 512 MiB assembled, 1 GiB pending, 5 MiB per part) are unchanged.
@@ -1083,8 +1083,9 @@ browser as an MP4 (`panels/VideoCopies.tsx`, `keeper/videoCopies.ts`).
 
 - **Where.** In the room, under the send row, between and after takes and never
   while a take is recording or paused. The list opens by itself the first time
-  the send is held or stopped; while video is sending or waiting it stays
-  closed. The "You left the room" and "session has ended" covers show it open
+  the send is held or stopped, or a [sent piece could not be
+  added](#a-sent-piece-the-host-could-not-add); otherwise, while video is sending
+  or waiting, it stays closed. The "You left the room" and "session has ended" covers show it open
   while video is unsent or unchecked and the device holds a piece. The recovery
   link page (`record/useRecoveryVideo.ts`) shows it open in every phase. It has
   no send queue, so once the host holds all the audio it reads Audio saved to
@@ -1150,16 +1151,23 @@ status check reads `landed`.
   reload, the recovery link page and the "This link doesn't open a room" cover
   still offer it. A `landed` status removes the mark.
 - **Wording.** Its row ends "sent, not in the project yet" and the list is headed
-  "Video to save from this device (N parts)". The camera panel reads "Some of
-  your video was sent but isn't in the project yet. It is still on this device.",
-  and no page says it can close. The dock reads "Video not in the project yet ·
-  still on this device", and the list opens by itself in the room.
+  "Video to save from this device (N parts)", and the list opens by itself in the
+  room. Once nothing else is being sent, held or stopped, the camera panel reads
+  "Some of your video was sent but isn't in the project yet. It is still on this
+  device." and the dock "Video not in the project yet · still on this device";
+  until then both show the other video's line. No page that knows of the failure
+  says it can close.
 - **Kept.** Only a `landed` piece is ever [freed](#freeing-the-guests-video-copy).
 - **Removed guests.** A piece already marked counts as video that was not saved.
-- **Limit.** Only a live room page learns of the failure. A guest who closed the
-  page before the host tried to place the piece sees it listed as sent on the
-  recovery link page and the dead-link cover, which cannot ask the host. It stays
-  on the device. Video held only on the page is not marked.
+- **Limit.** Only a live room page learns of the failure, by asking the host
+  when it connects, when the take stops and every 60 seconds while a sent piece
+  has not landed. The host places a piece after it has arrived, so until such a
+  check the room can read "Your video has been sent." and say the page can close
+  for a piece the host has not placed yet or has just failed to. A browser that
+  slows or suspends the page makes this longer. A guest who closed the page
+  before it learned of the failure is offered no copy of that piece on the
+  recovery link page or the dead-link cover, which cannot ask the host. The file
+  stays on the device. Video held only on the page is not marked.
 
 ### Freeing the guest's video copy
 
