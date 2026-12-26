@@ -21,6 +21,7 @@ class NativeFamily(Enum):
     LOCK = "lock"
     PAYLOAD = "payload"
     REGISTRY = "registry"
+    KERNELS = "kernels"
 
 
 ALL_NATIVE = frozenset(NativeFamily)
@@ -100,6 +101,12 @@ NATIVE_WORKLOADS = (
             "tests/test_review_versions.py",
             "tests/test_export_variant_integrity.py",
         ),
+    ),
+    NativeWorkload(
+        "desktop.yml",
+        "debleed-kernels",
+        NativeFamily.KERNELS,
+        ("tests/test_debleed_kernels.py", "tests/test_debleed_band_correlation.py"),
     ),
     NativeWorkload("desktop.yml", "ffmpeg-native-payload", NativeFamily.PAYLOAD),
     NativeWorkload(
@@ -247,6 +254,20 @@ NATIVE_RULES = tuple(
             PAYLOAD_NATIVE,
         ),
         (("scripts/verify_ffmpeg_baseline.py",), frozenset((NativeFamily.RESOLVER,))),
+        (
+            (
+                "src/podcast_mcp/engines/_debleed_ckernels.c",
+                "src/podcast_mcp/engines/debleed_kernels.py",
+                "src/podcast_mcp/engines/debleed_pair_frames.py",
+                "tests/test_debleed_kernels.py",
+                "tests/test_debleed_band_correlation.py",
+                "hatch_build.py",
+                "pyproject.toml",
+                "uv.lock",
+                ".github/actions/install-locked-python/**",
+            ),
+            frozenset((NativeFamily.KERNELS,)),
+        ),
         (
             (
                 "docs/**",
