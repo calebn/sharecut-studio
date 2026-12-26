@@ -66,12 +66,12 @@ export function useClipPreviews({
     const files = new Set(Object.values(clips).map(({ quickFp }) => quickFp));
     const controller = new AbortController();
     const { signal } = controller;
-    for (const { quick_fp: fp, done, total } of rows) {
+    for (const { quick_fp: fp, done, total, dropped } of rows) {
       if (!files.has(fp)) continue; // A camera's: the monitor reads those.
       const key = fileKey(projectPath, fp);
       const last = readAsOf.current[key];
       // The list can hold parts that the show no longer uses, so its length says nothing.
-      const asOf = [reloadEpoch, done, total, parts].join(" ");
+      const asOf = [reloadEpoch, done, total, dropped, parts].join(" ");
       if (last === undefined ? done === 0 : last === asOf) continue;
       readAsOf.current[key] = "";
       fetchVideoManifest(projectPath, fp, signal).then(

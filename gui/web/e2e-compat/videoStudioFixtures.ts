@@ -209,7 +209,6 @@ export function makeManifest(quickFp: string) {
           index: 0,
           start_sec: 0,
           end_sec: 120,
-          sha256: "abc123",
           byte_size: 512_000,
           asset_key: `proxies/${quickFp}/540p/0000.mp4`,
         },
@@ -219,7 +218,6 @@ export function makeManifest(quickFp: string) {
           index: 0,
           start_sec: 0,
           end_sec: 120,
-          sha256: "def456",
           byte_size: 256_000,
           asset_key: `proxies/${quickFp}/360p/0000.mp4`,
         },
@@ -228,7 +226,6 @@ export function makeManifest(quickFp: string) {
     sprites: [
       {
         sheet_index: 0,
-        sha256: "spr000",
         byte_size: 64_000,
         asset_key: `sprites/${quickFp}/0000.jpg`,
       },
@@ -236,12 +233,11 @@ export function makeManifest(quickFp: string) {
     stills: [
       {
         pts_ms: 0,
-        sha256: "stl000",
         byte_size: 48_000,
         asset_key: `stills/${quickFp}/0000.jpg`,
       },
     ],
-    manifest_version: "v1",
+    dropped: 0,
   };
 }
 

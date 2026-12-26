@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from podcast_mcp.edits.program_direct import duration_of
-from podcast_mcp.engines.camera_frame import CameraFrame, CameraSpan, camera_syncs
+from podcast_mcp.engines.camera_frame import CameraSpan, camera_syncs
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.timeline_render import timeline_duration_sec
+from podcast_mcp.engines.video_preview_room import PreviewPlace
 from podcast_mcp.models.episode import EpisodeProject
 from podcast_mcp.models.video import Camera
 from podcast_mcp.services.media._video_export_paths import normalize_shot_cameras
@@ -86,19 +88,18 @@ def picture_rows(project: EpisodeProject) -> tuple[PictureRow, ...]:
     return tuple(rows)
 
 
-def camera_file_seconds(project: EpisodeProject, show_sec: float) -> tuple[tuple[str, float], ...]:
-    """(``quick_fp``, second in that file) for each camera file read at *show_sec*.
+def camera_places(project: EpisodeProject, show_sec: float) -> Mapping[str, PreviewPlace]:
+    """By ``quick_fp``, where each camera file stands when the show is at *show_sec*.
 
-    A file the show does not read there is left out.
+    For a file that the show reads elsewhere it is the moment closest to that. A file that the
+    show never reads is left out.
     """
-    timeline = SessionTimeline(project)
-    out: list[tuple[str, float]] = []
-    for camera in project.timeline.cameras:
-        frame = timeline.camera_frame_at(camera, show_sec)
-        if isinstance(frame, CameraFrame):
-            out.extend(
-                (file.quick_fp, max(0.0, frame.pts_sec - file.start_pts_sec))
-                for file in _files(project, camera)
-                if file.media_id == frame.media_id
-            )
-    return tuple(out)
+    places: dict[str, PreviewPlace] = {}
+    for camera in camera_timelines(project):
+        for start, end, index, at_start, rate in camera.spans:
+            at = min(max(show_sec, start), end)
+            away = abs(show_sec - at)
+            fp = camera.files[index]
+            if fp not in places or away < places[fp].away_sec:
+                places[fp] = PreviewPlace(at_start + (at - start) * rate, away)
+    return places

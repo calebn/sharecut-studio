@@ -120,7 +120,6 @@ describe("PhoneVideoControls", () => {
               index: 0,
               start_sec: 0,
               end_sec: 60,
-              sha256: "h360",
               byte_size: 256_000,
               asset_key: `proxies/${fp}/360p/0000.mp4`,
             },
@@ -377,7 +376,6 @@ describe("PhoneVideoControls", () => {
         stills: [
           {
             pts_ms: 4000,
-            sha256: "st4",
             byte_size: 40_000,
             asset_key: "stills/fp-cam-b/4000.jpg",
           },
@@ -711,7 +709,6 @@ describe("PhoneVideoControls", () => {
       stills: [
         {
           pts_ms: 9000,
-          sha256: "s",
           byte_size: 1,
           asset_key: `stills/${fp}/9000.jpg`,
         },

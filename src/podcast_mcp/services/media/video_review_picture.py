@@ -176,7 +176,7 @@ class SanitizedGuestPictureManifest:
 
 @dataclass(frozen=True)
 class ReviewSegmentDescriptor:
-    """One content-addressed 10 s picture review segment."""
+    """One 10 s picture review segment."""
 
     index: int
     hash: str

@@ -10,12 +10,13 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from podcast_mcp.engines.video_preview_room import PreviewPlace
 from podcast_mcp.models.episode import EpisodeProject
 from podcast_mcp.models.video import Overlay
 from podcast_mcp.services.media._video_export_paths import _resolve_contained_path
 from podcast_mcp.services.media._video_file_check import file_quick_fp
 from podcast_mcp.services.media._video_proxies_build import CameraVideoSource, video_source
-from podcast_mcp.services.media.camera_timeline import camera_file_seconds
+from podcast_mcp.services.media.camera_timeline import camera_places
 from podcast_mcp.services.media.video_proxies import (
     project_camera_quick_fps,
     project_camera_sources,
@@ -117,28 +118,29 @@ def resolve_preview_source(
         raise
 
 
-def preview_file_seconds(
+def preview_places(
     project: EpisodeProject, workspace: Path, show_sec: float
-) -> Mapping[str, float]:
-    """By ``quick_fp``, the second to build outward from: what shows at *show_sec* or next."""
+) -> Mapping[str, PreviewPlace]:
+    """By ``quick_fp``, where to build outward from: what shows at *show_sec* or next."""
     uses: dict[str, list[Overlay]] = {}
     for _ref, clip, overlays in _clips(project, workspace):
         uses.setdefault(clip.quick_fp, []).extend(overlays)
-    seconds = {}
+    places = {}
     for fp, overlays in uses.items():
         overlays.sort(key=lambda ov: (ov.start, ov.id))
         use = next((ov for ov in overlays if ov.end > show_sec), None)
-        seconds[fp] = (
-            use.source_start + max(0.0, show_sec - use.start)
-            if use is not None
-            else overlays[0].source_start
-        )
-    return {**seconds, **dict(camera_file_seconds(project, show_sec))}
+        if use is not None:
+            into = max(0.0, show_sec - use.start)
+            places[fp] = PreviewPlace(use.source_start + into, max(0.0, use.start - show_sec))
+        else:
+            past = show_sec - max(ov.end for ov in overlays)
+            places[fp] = PreviewPlace(overlays[0].source_start, past)
+    return {**places, **camera_places(project, show_sec)}
 
 
 __all__ = [
     "ClipFile",
-    "preview_file_seconds",
+    "preview_places",
     "project_clip_files",
     "project_clip_quick_fps",
     "project_preview_quick_fps",

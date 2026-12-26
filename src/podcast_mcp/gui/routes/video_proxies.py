@@ -25,7 +25,7 @@ from podcast_mcp.services.media import (
     draw_shown_frame,
     picture_rows,
     piece_storage,
-    preview_file_seconds,
+    preview_places,
     project_clip_quick_fps,
     project_has_cameras,
     project_preview_quick_fps,
@@ -87,6 +87,7 @@ class VideoPrepareRequest(BaseModel):
     playhead_sec: StrictFloat | StrictInt = Field(default=0.0, ge=0.0, allow_inf_nan=False)
     include_1080p: StrictBool = False
     retry: StrictBool = False
+    screen: str = Field("", max_length=64, description="Tells the open windows apart.")
 
 
 class VideoCameraPrepareResponse(_FromAttr):
@@ -96,6 +97,7 @@ class VideoCameraPrepareResponse(_FromAttr):
     total: int
     failed: int = 0
     error_code: str | None = None
+    dropped: int = 0
 
 
 class VideoPrepareResponse(BaseModel):
@@ -140,21 +142,18 @@ class VideoManifestSegmentResponse(_FromAttr):
     index: int
     start_sec: float
     end_sec: float
-    sha256: str
     byte_size: int
     asset_key: str
 
 
 class VideoManifestSpriteResponse(_FromAttr):
     sheet_index: int
-    sha256: str
     byte_size: int
     asset_key: str
 
 
 class VideoManifestStillResponse(_FromAttr):
     pts_ms: int
-    sha256: str
     byte_size: int
     asset_key: str
 
@@ -167,7 +166,7 @@ class VideoManifestResponse(BaseModel):
     tiers: dict[str, list[VideoManifestSegmentResponse]]
     sprites: list[VideoManifestSpriteResponse]
     stills: list[VideoManifestStillResponse]
-    manifest_version: str
+    dropped: int
 
 
 class VideoStillResponse(_FromAttr):
@@ -324,7 +323,7 @@ def video_manifest(
         },
         sprites=[VideoManifestSpriteResponse.model_validate(s) for s in manifest.sprites],
         stills=[VideoManifestStillResponse.model_validate(s) for s in manifest.stills],
-        manifest_version=manifest.manifest_version,
+        dropped=manifest.dropped,
     )
 
 
@@ -409,10 +408,11 @@ def video_prepare_start(
             sources,
             workspace=workspace,
             playhead_sec=playhead_sec,
-            file_sec=preview_file_seconds(project, project_path.parent, playhead_sec),
+            places=preview_places(project, project_path.parent, playhead_sec),
             include_1080p=body.include_1080p,
             retry=body.retry,
             also_keep=_shared_quick_fps(project, project_path),
+            screen=body.screen,
         )
     )
     return _prepare_response(svc, sources, workspace, body.include_1080p)

@@ -132,6 +132,8 @@ export function needsNewManifest(
   fullHd = false,
 ): boolean {
   if (!manifest) return row.done > 0;
+  // Some made room for others, so the count alone can be the same as before.
+  if ((row.dropped ?? 0) !== manifest.dropped) return true;
   const small = [
     manifestTierSegments(manifest, "proxy_540p"),
     manifestTierSegments(manifest, "proxy_360p"),
