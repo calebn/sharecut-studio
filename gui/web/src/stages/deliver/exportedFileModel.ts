@@ -29,6 +29,7 @@ export function archiveLabel({ count, bytes }: ExportArchive): string {
 }
 
 export const RUNNING_REASON = "Exporting now. Download when it finishes.";
+export const STALE_REASON = "Export again to download the out-of-date file.";
 
 const KIND_TITLES: Record<ExportedFileKind, string> = {
   audio: "Audio",

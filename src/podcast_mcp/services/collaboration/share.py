@@ -43,10 +43,16 @@ from podcast_mcp.services.collaboration.frozen_view import (
     require_frozen_timeline,
 )
 from podcast_mcp.services.collaboration.guest_audio import (
+    cached_drawn_spans,
+    drawn_spans,
     keeps_pinned_mix,
     require_current_live_audio,
     require_current_range_mix,
     shared_review_audio_path,
+)
+from podcast_mcp.services.collaboration.guest_images import (
+    render_window_image,
+    window_image_path,
 )
 from podcast_mcp.services.collaboration.review_shares import (
     create_review_share,
@@ -2041,20 +2047,21 @@ def share_daw_waveform_status(token: str) -> WaveformStatusResult:
     media that predates the eager hooks. The build pool dedupes by output file, so
     a guest can cause at most one build per missing ref.
     """
-    from podcast_mcp.services.media import waveform_status
+    from podcast_mcp.services.media import shared_waveform_status, waveform_status
 
     row, ws = require_share_cap(token, CAP_VIEW)
-    return _sp.waveforms_shown(row, ws, waveform_status(ws.path, "raw"))
+    status = _sp.waveforms_shown(row, ws, waveform_status(ws.path, "raw"))
+    return shared_waveform_status(status, drawn_spans(row, ws))
 
 
 def share_daw_waveform_tiles(
     token: str, *, ref: str, key: str, level: int, start: int, count: int
 ) -> bytes:
-    """Pyramid data tiles for guests (``view``): raw refs only, live keys only.
+    """Pyramid data tiles for guests (``view``): raw refs only, silent outside the shared timeline.
 
     There is deliberately no guest PCM window: raw samples never go to guests.
     """
-    from podcast_mcp.services.media import live_key, media_index, tile_bytes
+    from podcast_mcp.services.media import media_index, shared_tile_bytes
 
     row = lookup_share(token, kind=SHARE_KIND_REVIEW)
     project_path = _share_entry_file(row).resolve()
@@ -2080,9 +2087,10 @@ def share_daw_waveform_tiles(
             "guests may only read track: and source: waveforms", code="invalid_waveform_request"
         )
     entry = media_index(project_path).refs.get(ref)
-    if entry is None or live_key(entry) != key or not _sp.shows_waveform(row, ref):
+    if entry is None or not _sp.shows_waveform(row, ref):
         raise CodedKeyError("waveform not found", code="waveform_not_found")
-    return tile_bytes(project_path, ref, key, level, start, count)
+    spans = cached_drawn_spans(row, project_path, lambda: open_resolved_share_workspace(row)[1])
+    return shared_tile_bytes(project_path, ref, key, spans, level=level, start=start, count=count)
 
 
 def share_daw_waveform_snap(
@@ -2414,32 +2422,6 @@ def _audition_context_image_url(
     return f"/api/review/{token}/daw/audition-context-image?{qs}"
 
 
-def _audition_window_suffix(start: float, end: float) -> str:
-    return f"_{round(start * 1000.0)}_{round(end * 1000.0)}"
-
-
-def _audition_png_path(
-    project: Any,
-    track_id: str,
-    start: float,
-    end: float,
-    kind: str,
-) -> Path:
-    suffix = _audition_window_suffix(start, end)
-    name = f"waveform{suffix}.png" if kind == "wave" else f"spectrogram{suffix}.png"
-    return project.artifacts_dir() / "diagnostics" / track_id / name
-
-
-def _require_under_artifacts(project: Any, path: Path) -> Path:
-    artifacts = project.artifacts_dir().resolve()
-    resolved = path.resolve()
-    if artifacts not in resolved.parents and resolved != artifacts:
-        raise CodedPermissionError(
-            "diagnostic image is outside the workspace", code="share_capability_required"
-        )
-    return resolved
-
-
 def share_audition_context_cached(
     token: str,
     *,
@@ -2450,13 +2432,10 @@ def share_audition_context_cached(
     _, ws = _require_pending_preview_caps(token)
     from podcast_mcp.util.tracks import dialogue_track_ids
 
-    tids = dialogue_track_ids(ws.project)
-    if not tids:
-        return True
     return all(
-        _audition_png_path(ws.project, tid, start, end, "wave").is_file()
-        and _audition_png_path(ws.project, tid, start, end, "spec").is_file()
-        for tid in tids
+        window_image_path(ws, tid, start, end, kind).is_file()
+        for tid in dialogue_track_ids(ws.project)
+        for kind in _AUDITION_IMAGE_KINDS
     )
 
 
@@ -2472,7 +2451,9 @@ def share_audition_context_image_cached(
     if image_kind not in _AUDITION_IMAGE_KINDS:
         raise CodedValueError("kind must be wave or spec", code="invalid_image_kind")
     _, ws = _require_pending_preview_caps(token)
-    dest = _audition_png_path(ws.project, track_id, start, end, image_kind)
+    if ws.project.track_by_id(track_id) is None:
+        return None
+    dest = window_image_path(ws, track_id, start, end, image_kind)
     return dest if dest.is_file() else None
 
 
@@ -2571,32 +2552,15 @@ def share_audition_context_image(
     track_id: str,
     kind: str = "wave",
 ) -> Path:
-    """Waveform or spectrogram PNG for a timeline window. Requires ``play`` + ``view``."""
-    from podcast_mcp.edits.audio_quality import track_diagnostics_audio_path
-    from podcast_mcp.engines.ffmpeg import FFmpegEngine
-
+    """Waveform or spectrogram PNG of what plays in a timeline window (``play`` + ``view``)."""
     image_kind = (kind or "wave").strip().lower()
     if image_kind not in _AUDITION_IMAGE_KINDS:
         raise CodedValueError("kind must be wave or spec", code="invalid_image_kind")
     _, ws = _require_pending_preview_caps(token)
     with operation(project_ref(ws.project)):
-        known = {t.id for t in ws.project.tracks}
-        if track_id not in known:
+        if track_id not in {t.id for t in ws.project.tracks}:
             raise CodedKeyError("track not found", code="track_not_found")
-        dest = _audition_png_path(ws.project, track_id, start, end, image_kind)
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        _require_under_artifacts(ws.project, dest)
-        if dest.is_file():
-            return dest.resolve()
-        src = track_diagnostics_audio_path(ws.project, track_id)
-        duration = end - start
-        eng = FFmpegEngine()
-        fn = eng.render_showwavespic if image_kind == "wave" else eng.render_spectrogram
-        render_atomic(dest, lambda tmp: fn(src, tmp, start_sec=start, duration_sec=duration))
-        resolved = _require_under_artifacts(ws.project, dest)
-        if not resolved.is_file():
-            raise CodedFileNotFoundError("diagnostic image not found", code="image_not_found")
-        return resolved
+        return render_window_image(ws, track_id, start, end, image_kind)
 
 
 def share_audio_path(token: str) -> Path:

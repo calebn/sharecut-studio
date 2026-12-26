@@ -38,6 +38,7 @@ from podcast_mcp.util.zip_stream import stored_zip_chunks
 
 EXPORT_RUNNING = guest_message_for_code("export_running")
 EXPORT_FILE_GONE = guest_message_for_code("export_file_gone")
+EXPORT_OUT_OF_DATE = guest_message_for_code("export_out_of_date")
 
 _DOWNLOAD_HEADERS = {"X-Content-Type-Options": "nosniff"}
 
@@ -49,6 +50,12 @@ def _open_listed(ws: ProjectWorkspace, file_id: str, *, host_files: bool) -> Ser
         if exc.code != "export_file_gone":
             raise
         raise coded_http_error(404, EXPORT_FILE_GONE, code="export_file_gone") from exc
+
+
+def _require_current_audio(ws: ProjectWorkspace, file_id: str) -> None:
+    rows = ExportFilesService(ws, proven_audio=True).list()
+    if not any(row.id == file_id and row.current for row in rows):
+        raise coded_http_error(409, EXPORT_OUT_OF_DATE, code="export_out_of_date")
 
 
 def _plan(ws: ProjectWorkspace, listed: ListedFiles) -> ArchivePlan | None:
@@ -76,7 +83,7 @@ def list_exported_files(
     DAW packages. ``last_exported_at`` is the ISO-8601 UTC timestamp of the newest canonical
     episode audio file, or ``None`` when no canonical episode audio file exists.
     """
-    listed = ExportFilesService(ws, host_files=host_files).listed()
+    listed = ExportFilesService(ws, host_files=host_files, proven_audio=not host_files).listed()
     files = []
     for entry, served in listed:
         row = asdict(entry)
@@ -127,6 +134,8 @@ def download_exported_file(
         if request.app.state.jobs.export_running(ws):
             raise coded_http_error(409, EXPORT_RUNNING, code="export_running")
         found = _open_listed(ws, file_id, host_files=host_files)
+        if not host_files and found.kind == "audio":
+            _require_current_audio(ws, file_id)
         if ticket_version is not None:
             export_ticket.require_unchanged(ticket_version, found.version)
         slot = (
@@ -245,6 +254,7 @@ def download_export_archive(
     *,
     ticket_version: str | None = None,
     acquire_slot: Callable[[], Callable[[], None] | None] | None = None,
+    guest: bool = False,
 ) -> Response:
     """Stream every current file of the listing as one stored zip, with its exact length.
 
@@ -257,7 +267,7 @@ def download_export_archive(
     with operation(project_ref(ws.project)) as workspace:
         if request.app.state.jobs.export_running(ws):
             raise coded_http_error(409, EXPORT_RUNNING, code="export_running")
-        plan = _plan(ws, ExportFilesService(ws).listed())
+        plan = _plan(ws, ExportFilesService(ws, proven_audio=guest).listed())
         if plan is None:
             raise coded_http_error(404, EXPORT_FILE_GONE, code="export_file_gone")
         if ticket_version is not None:

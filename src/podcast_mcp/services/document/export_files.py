@@ -51,6 +51,7 @@ from podcast_mcp.services.pipeline import (
     export_config_snapshot,
 )
 from podcast_mcp.util.atomic_file import atomic_write
+from podcast_mcp.util.atomic_json import load_json_object
 from podcast_mcp.util.atomic_render import recover_replace_journals
 from podcast_mcp.util.coded_error import (
     CodedFileNotFoundError,
@@ -195,9 +196,12 @@ class ExportFilesService:
     a symlink) is not found.
     """
 
-    def __init__(self, ws: ProjectWorkspace, *, host_files: bool = False) -> None:
+    def __init__(
+        self, ws: ProjectWorkspace, *, host_files: bool = False, proven_audio: bool = False
+    ) -> None:
         self.ws = ws
         self.host_files = host_files
+        self.proven_audio = proven_audio
 
     def publication_stamp(self) -> tuple[FileStamp | None, ...]:
         """A cheap hint that an atomic export publication changed the folder entries."""
@@ -512,6 +516,8 @@ class ExportFilesService:
             elif found_entry.kind == "audio" and found_entry.id.startswith(f"{CLIPS_DIRNAME}/"):
                 filename = found_entry.id[len(CLIPS_DIRNAME) + 1 :]
                 current = str(clip_directory / filename) in clip_references
+                if current and self.proven_audio:
+                    current = _clip_from_current_edit(project, found_entry)
             elif found_entry.kind == "part":
                 if parts is None:
                     parts = read_export_parts(project)
@@ -533,7 +539,7 @@ class ExportFilesService:
                     record = read_export_render(project)
                     record_read = True
                 if record is None:
-                    current = True
+                    current = not self.proven_audio
                 else:
                     if edit_head is None:
                         edit_head = project.history.edit_head_id()
@@ -582,6 +588,23 @@ class ExportFilesService:
                 if suffix != "mp4":
                     return "For another video editor"
                 return "Video clip" if found.id.startswith(f"{CLIPS_DIRNAME}/") else "Video"
+
+
+def _clip_from_current_edit(project: EpisodeProject, found: ServedFile) -> bool:
+    try:
+        sidecar = load_json_object(found.path.with_suffix(".json"))
+    except (ValueError, RecursionError):
+        return False
+    head = None if sidecar is None else sidecar.get("edit_head_id")
+    if not isinstance(head, str):
+        return False
+    record = {"files": {found.id: list(file_stamp(found.path).content)}, "edit_head_id": head}
+    return _canonical_audio_current(
+        record,
+        found,
+        project.history.edit_head_id(),
+        baseline_entry_id(project.history.entries, entry_limit=HISTORY_ENTRY_LIMIT),
+    )
 
 
 def _canonical_audio_current(

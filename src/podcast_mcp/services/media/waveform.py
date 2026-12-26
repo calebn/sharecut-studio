@@ -397,17 +397,27 @@ def waveform_status(project_path: Path, kind: MediaKind) -> WaveformStatusResult
         )
 
 
-def _pyramid_file(project_path: Path, ref: str, key: str) -> Path:
+def _pyramid_file(project_path: Path, ref: str, key: str, folder: str = "") -> Path:
     if not _KEY_RE.fullmatch(key):
         raise CodedValueError("invalid waveform key", code="invalid_waveform_request")
     kind, ref_id = parse_ref(ref)
-    path = pyramid_path(_artifacts_dir(project_path) / "peaks", ref_slug(kind, ref_id), key)
+    peaks = _artifacts_dir(project_path) / "peaks" / folder
+    path = pyramid_path(peaks, ref_slug(kind, ref_id), key)
     if not path.is_file():
         raise CodedKeyError("waveform pyramid not found", code="waveform_not_found")
     return path
 
 
-def tile_bytes(project_path: Path, ref: str, key: str, level: int, start: int, count: int) -> bytes:
+def tile_bytes(
+    project_path: Path,
+    ref: str,
+    key: str,
+    level: int,
+    start: int,
+    count: int,
+    *,
+    folder: str = "",
+) -> bytes:
     """Concatenated bins of data tiles ``[start, start+count)``, clipped at the level end.
 
     Does not parse the project: the file name is derived from *ref* and *key*.
@@ -416,7 +426,7 @@ def tile_bytes(project_path: Path, ref: str, key: str, level: int, start: int, c
     cached header are dropped).
     """
     with operation(project_path.parent):
-        path = _pyramid_file(project_path, ref, key)
+        path = _pyramid_file(project_path, ref, key, folder)
         meta = _served_meta(path, key)
         if not 0 <= level < len(meta.levels):
             raise CodedValueError("level out of range", code="invalid_waveform_request")

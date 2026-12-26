@@ -64,7 +64,7 @@ def lane_spans(
             yield clip, span
 
 
-def _source_key(project: EpisodeProject, track_id: str, source_id: str | None) -> str:
+def source_key(project: EpisodeProject, track_id: str, source_id: str | None) -> str:
     source = None if source_id is None else project.source_by_id(source_id)
     names = () if source_id is None else project.equivalent_source_ids(track_id, source_id)
     if source is not None and None not in names:
@@ -88,13 +88,30 @@ def heard_spans(project: EpisodeProject) -> dict[str, list[Span]]:
             clips = [c for c in project.clips if c.track_id == track.id]
             if not clips:
                 if track.media and not track.timeline_empty and track.id not in origins:
-                    key = _source_key(project, track.id, None)
+                    key = source_key(project, track.id, None)
                     spans.setdefault(key, []).append((0.0, _WHOLE_RECORDING_SEC))
                 continue
             for clip, span in lane_spans(project, clips, mutes, ignored):
-                key = _source_key(project, origin(clip), clip.source_id)
+                key = source_key(project, origin(clip), clip.source_id)
                 spans.setdefault(key, []).append(span)
     return {key: list(merge_spans(found)) for key, found in spans.items()}
+
+
+def recording_spans(
+    project: EpisodeProject, heard: Mapping[str, Iterable[Sequence[float]]]
+) -> dict[str, tuple[Span, ...]]:
+    recordings: list[tuple[str, str | None]] = [
+        (f"track:{track.id}", None) for track in project.tracks if track.media
+    ]
+    recordings += [(f"source:{source.id}", source.id) for source in project.sources]
+    out: dict[str, tuple[Span, ...]] = {}
+    for ref, source_id in recordings:
+        keys = {
+            source_key(project, track.id if source_id else ref.partition(":")[2], source_id)
+            for track in project.tracks
+        }
+        out[ref] = merge_spans((start, end) for key in keys for start, end in heard.get(key, ()))
+    return out
 
 
 def heard_within(

@@ -45,6 +45,7 @@ STAMPED = {
     "podcast_mcp/engines/track_evidence.py",
     "podcast_mcp/engines/ungated_audio.py",
     "podcast_mcp/engines/video_identity.py",
+    "podcast_mcp/engines/waveform_mask.py",
     "podcast_mcp/engines/waveform_media.py",
     "podcast_mcp/engines/word_align.py",
     "podcast_mcp/export/presets.py",

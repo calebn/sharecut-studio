@@ -193,6 +193,10 @@ if TYPE_CHECKING:
         upload_review_version_to_object_store,
     )
     from podcast_mcp.services.media.review_picture_plan import PicturePlan, plan_review_picture
+    from podcast_mcp.services.media.shared_waveform import (
+        shared_tile_bytes,
+        shared_waveform_status,
+    )
     from podcast_mcp.services.media.shown_frame import draw_shown_frame
     from podcast_mcp.services.media.speaker import (
         SpeakerService,
@@ -710,6 +714,8 @@ __all__ = [
     "set_mode",
     "setup_bucket_cors",
     "setup_bucket_lifecycle",
+    "shared_tile_bytes",
+    "shared_waveform_status",
     "shown_media_path",
     "social_clip_request",
     "status_of",
