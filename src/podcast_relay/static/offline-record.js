@@ -7,6 +7,23 @@
   const REVOKE_OBJECT_URL_DELAY_MS = 60_000;
   const MAX_TAKES = 1000;
   const MAX_SEGMENTS = 1000;
+  const VIDEO_PIECE_FILE = /^video-(\d+)\.(?:mp4|json)$/;
+  const VIDEO_RUNGS = ["4k60", "4k30", "1080p60", "1080p30", "720p30", "360p30"];
+  const VIDEO_REREAD_MS = 2000;
+  const VIDEO_HOLD_BASE_MS = 5 * 60_000;
+  const VIDEO_SLOWEST_BYTES_PER_MS = 5_000;
+  const VIDEO_MESSAGES = {
+    idle: "",
+    preparing: "",
+    downloaded:
+      "Check your downloads. Keep this page open until the video has finished downloading.",
+    shared:
+      "Check that the video is in Photos or Files before you close this page.",
+    busy: "This part is in use. Try again in a moment.",
+    sent: "This part has been sent.",
+    gone: "This part is no longer on this device.",
+    failed: "We couldn't read this part. Try again.",
+  };
 
   const container = document.getElementById("offline-recovery");
   if (!container) return;
@@ -156,13 +173,512 @@
     return { unreadable: false, files };
   }
 
-  function downloadFile(blob, filename) {
+  function isMissing(error) {
+    return Boolean(error) && error.name === "NotFoundError";
+  }
+
+  async function orMissing(work) {
+    try {
+      return await work;
+    } catch (error) {
+      if (isMissing(error)) return null;
+      throw error;
+    }
+  }
+
+  const isCount = (value) => Number.isSafeInteger(value) && value >= 0;
+  const isSeconds = (value) => Number.isFinite(value) && value >= 0;
+
+  function parseVideoRecord(text, segment) {
+    let raw;
+    try {
+      raw = Object(JSON.parse(text));
+    } catch {
+      return null;
+    }
+    if (
+      raw.v !== 1 ||
+      !isCount(raw.take) ||
+      raw.segment !== segment ||
+      !VIDEO_RUNGS.includes(raw.rung) ||
+      !isSeconds(raw.startSec)
+    ) {
+      return null;
+    }
+    if (raw.state === "open") return raw;
+    if (
+      !isCount(raw.bytes) ||
+      !isSeconds(raw.durationSec) ||
+      typeof raw.sha256 !== "string" ||
+      !/^[0-9a-f]{64}$/.test(raw.sha256)
+    ) {
+      return null;
+    }
+    if (raw.state === "sealed") return raw;
+    if (raw.state === "sent" && isSeconds(raw.atMs)) return raw;
+    if (raw.state === "stopped" && typeof raw.code === "string" && raw.code) {
+      return raw;
+    }
+    return null;
+  }
+
+  async function readVideoRecord(dir, segment) {
+    const handle = await orMissing(dir.getFileHandle(`video-${segment}.json`));
+    if (!handle) return null;
+    try {
+      const file = await handle.getFile();
+      return parseVideoRecord(
+        new TextDecoder().decode(await file.arrayBuffer()),
+        segment,
+      );
+    } catch {
+      return null;
+    }
+  }
+
+  async function videoPiece(dir, take, segment) {
+    const stored = await readVideoRecord(dir, segment);
+    const record = stored && stored.take === take ? stored : null;
+    if (record && record.state === "sent") {
+      return { record, file: null, whole: null };
+    }
+    const handle = await orMissing(dir.getFileHandle(`video-${segment}.mp4`));
+    const file = handle ? await handle.getFile() : null;
+    const whole =
+      record && record.state !== "open" && file && file.size >= record.bytes
+        ? record
+        : null;
+    return { record, file, whole };
+  }
+
+  async function numberedNames(dir, pattern) {
+    const found = new Set();
+    for await (const [name] of dir.entries()) {
+      const match = pattern.exec(name);
+      if (match) found.add(Number(match[1] ?? match[0]));
+    }
+    return [...found].sort((a, b) => a - b);
+  }
+
+  async function directoryNames(dir) {
+    const found = [];
+    for await (const [name, handle] of dir.entries()) {
+      if (handle.kind === "directory" && !name.startsWith(".")) found.push(name);
+    }
+    return found.sort();
+  }
+
+  async function takeDirectory(session, take, participantId) {
+    const dir = await orMissing(session.getDirectoryHandle(String(take)));
+    return dir ? orMissing(dir.getDirectoryHandle(participantId)) : null;
+  }
+
+  function videoLockName({ sessionId, take, participantId, segment }) {
+    return `sharecut-video:${sessionId}:${take}:${participantId}:${segment}`;
+  }
+
+  async function listSessionVideo(session, sessionId, writers, list) {
+    const people = new Set();
+    const takes = await numberedNames(session, /^\d+$/);
+    for (const take of takes) {
+      try {
+        const dir = await orMissing(session.getDirectoryHandle(String(take)));
+        if (!dir) continue;
+        for (const person of await directoryNames(dir)) people.add(person);
+      } catch {
+        list.complete = false;
+      }
+    }
+    for (const participantId of [...people].sort()) {
+      for (const take of takes) {
+        try {
+          const dir = await takeDirectory(session, take, participantId);
+          if (!dir) continue;
+          for (const segment of await numberedNames(dir, VIDEO_PIECE_FILE)) {
+            const id = { sessionId, participantId, take, segment };
+            const key = `${sessionId}/${participantId}/${take}:${segment}`;
+            try {
+              const { record, file, whole } = await videoPiece(
+                dir,
+                take,
+                segment,
+              );
+              if (record && record.state === "sent") {
+                list.sent.add(key);
+              } else if (
+                file &&
+                file.size &&
+                !(
+                  record &&
+                  record.state === "stopped" &&
+                  (record.code === "discarded" ||
+                    record.code === "take_discarded")
+                )
+              ) {
+                list.copies.push({
+                  ...id,
+                  key,
+                  bytes: whole ? whole.bytes : file.size,
+                  span: whole,
+                  writing: writers.has(videoLockName(id)),
+                });
+              }
+            } catch {
+              list.complete = false;
+            }
+          }
+        } catch {
+          list.complete = false;
+        }
+      }
+    }
+  }
+
+  async function listVideo() {
+    const list = { copies: [], sent: new Set(), complete: true };
+    try {
+      const root = await navigator.storage.getDirectory();
+      const keepers = await orMissing(root.getDirectoryHandle(OPFS_ROOT));
+      if (!keepers) return list;
+      const held = (await navigator.locks?.query())?.held ?? [];
+      const writers = new Set(
+        held.filter((lock) => lock.mode === "exclusive").map((lock) => lock.name),
+      );
+      for (const sessionId of await directoryNames(keepers)) {
+        try {
+          const session = await keepers.getDirectoryHandle(sessionId);
+          await listSessionVideo(session, sessionId, writers, list);
+        } catch {
+          list.complete = false;
+        }
+      }
+    } catch {
+      list.complete = false;
+    }
+    const owner = (copy) => `${copy.sessionId}/${copy.participantId}`;
+    const owners = [...new Set(list.copies.map(owner))];
+    if (owners.length > 1) {
+      for (const copy of list.copies) {
+        copy.recording = owners.indexOf(owner(copy)) + 1;
+      }
+    }
+    return list;
+  }
+
+  function holdShared(name) {
+    return new Promise((resolve, reject) => {
+      navigator.locks
+        .request(name, { mode: "shared", ifAvailable: true }, (lock) => {
+          if (!lock) {
+            resolve(null);
+            return undefined;
+          }
+          return new Promise((release) => resolve(() => release()));
+        })
+        .catch(reject);
+    });
+  }
+
+  async function openVideoCopy(copy) {
+    let unlock = () => {};
+    if (navigator.locks) {
+      const held = await holdShared(videoLockName(copy));
+      if (!held) return { kind: "busy" };
+      unlock = held;
+    }
+    try {
+      const root = await navigator.storage.getDirectory();
+      let session = await orMissing(root.getDirectoryHandle(OPFS_ROOT));
+      session =
+        session &&
+        (await orMissing(session.getDirectoryHandle(copy.sessionId)));
+      const dir =
+        session &&
+        (await takeDirectory(session, copy.take, copy.participantId));
+      const piece = dir ? await videoPiece(dir, copy.take, copy.segment) : null;
+      if (piece?.record?.state === "sent") {
+        unlock();
+        return { kind: "sent" };
+      }
+      if (!piece?.file?.size) {
+        unlock();
+        return { kind: "gone" };
+      }
+      const { file, whole } = piece;
+      const blob = file.slice(0, whole ? whole.bytes : file.size, "video/mp4");
+      const holdMs =
+        VIDEO_HOLD_BASE_MS + Math.ceil(blob.size / VIDEO_SLOWEST_BYTES_PER_MS);
+      const release = () => {
+        window.clearTimeout(timer);
+        unlock();
+      };
+      const timer = window.setTimeout(release, holdMs);
+      return { kind: "ready", blob, holdMs, release };
+    } catch (error) {
+      unlock();
+      throw error;
+    }
+  }
+
+  const twoDigits = (value) => String(value).padStart(2, "0");
+
+  function videoCopyName(copy) {
+    const recording = copy.recording ? `recording-${copy.recording}-` : "";
+    const stem = `video-${recording}take-${copy.take + 1}-part-${copy.segment + 1}`;
+    if (!copy.span) return `${stem}.mp4`;
+    const start = Math.floor(copy.span.startSec);
+    return `${stem}-from-${twoDigits(Math.floor(start / 60))}m${twoDigits(start % 60)}s.mp4`;
+  }
+
+  function formatByteCount(bytes) {
+    if (bytes >= 1_073_741_824) return `${(bytes / 1_073_741_824).toFixed(1)} GiB`;
+    if (bytes >= 1_048_576) return `${(bytes / 1_048_576).toFixed(1)} MiB`;
+    if (bytes >= 1024) return `${Math.round(bytes / 1024)} KiB`;
+    return `${bytes} B`;
+  }
+
+  function clockTime(seconds) {
+    const whole = Math.floor(seconds);
+    return `${Math.floor(whole / 60)}:${twoDigits(whole % 60)}`;
+  }
+
+  function videoPartLine({ recording, take, segment, bytes, span, writing }) {
+    return [
+      recording ? `Recording ${recording}` : null,
+      `Take ${take + 1}, part ${segment + 1}`,
+      span
+        ? `${clockTime(span.startSec)} to ${clockTime(span.startSec + span.durationSec)}`
+        : null,
+      formatByteCount(bytes),
+      span || writing ? null : "may end early",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  }
+
+  async function handOverVideo(copy) {
+    const opened = await openVideoCopy(copy);
+    if (opened.kind !== "ready") return opened.kind;
+    try {
+      const filename = videoCopyName(copy);
+      const shareable = new File([opened.blob], filename, {
+        type: "video/mp4",
+      });
+      if (
+        window.matchMedia("(pointer: coarse)").matches &&
+        navigator.canShare?.({ files: [shareable] })
+      ) {
+        try {
+          await navigator.share({ files: [shareable] });
+          return "shared";
+        } catch (error) {
+          if (error && error.name === "AbortError") {
+            opened.release();
+            return "idle";
+          }
+        }
+      }
+      downloadFile(opened.blob, filename, opened.holdMs);
+      return "downloaded";
+    } catch (error) {
+      opened.release();
+      throw error;
+    }
+  }
+
+  function element(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text) node.textContent = text;
+    return node;
+  }
+
+  function actionButton(text, onClick) {
+    const button = element("button", "", text);
+    button.type = "button";
+    button.addEventListener("click", onClick);
+    return button;
+  }
+
+  function createVideoRecovery(audioSends, onCopyKept) {
+    const section = element("div", "offline-video");
+    const heading = element("h2");
+    const cannotSend = element(
+      "p",
+      "",
+      `This page can't send video.${audioSends ? " Only your audio sends automatically." : ""} Save a copy of each part below and send the files to the host.`,
+    );
+    const about = element(
+      "p",
+      "",
+      "The copy has no sound. Each copy needs its own free space on this device.",
+    );
+    const items = element("ul", "offline-video-list");
+    const hostNote = element("p", "offline-recovery-status");
+    hostNote.setAttribute("role", "status");
+    const reload = actionButton("Reload page", () => window.location.reload());
+    reload.hidden = true;
+    const unread = element("div", "offline-video-unread");
+    unread.append(
+      element("p", "", "We couldn't read all the video on this device."),
+      actionButton("Check again", () => void read()),
+    );
+    section.append(heading, cannotSend, about, items, unread, hostNote, reload);
+    section.hidden = true;
+    container.append(section);
+
+    const rows = new Map();
+    let sent = new Set();
+    let preparing = false;
+    let kept = false;
+    let rounds = 0;
+    let rereadTimer = 0;
+
+    const spent = (row) => row.outcome === "sent" || row.outcome === "gone";
+
+    function paint() {
+      for (const row of rows.values()) {
+        const { copy } = row;
+        const piece = `take ${copy.take + 1}, part ${copy.segment + 1}`;
+        const name = copy.recording
+          ? `recording ${copy.recording}, ${piece}`
+          : piece;
+        const waiting = row.outcome === "preparing";
+        row.line.textContent = videoPartLine(copy);
+        row.finishing.hidden = !copy.writing;
+        row.button.hidden = copy.writing;
+        row.button.textContent = waiting
+          ? "Preparing…"
+          : row.handed
+            ? "Save again"
+            : "Save a copy";
+        if (waiting) row.button.removeAttribute("aria-label");
+        else {
+          row.button.setAttribute(
+            "aria-label",
+            row.handed ? `Save again: ${name}` : `Save a copy of ${name}`,
+          );
+        }
+        if (preparing) row.button.setAttribute("aria-busy", "true");
+        else row.button.removeAttribute("aria-busy");
+        if (preparing || spent(row)) {
+          row.button.setAttribute("aria-disabled", "true");
+        } else {
+          row.button.removeAttribute("aria-disabled");
+        }
+        const message = VIDEO_MESSAGES[row.outcome];
+        if (row.note.textContent !== message) row.note.textContent = message;
+      }
+      const unsent = [...rows.values()].filter((row) => !spent(row)).length;
+      heading.textContent =
+        unsent === 0
+          ? "Video parts"
+          : `Unsent video on this device (${unsent} ${unsent === 1 ? "part" : "parts"})`;
+      for (const node of [heading, items]) node.hidden = rows.size === 0;
+      cannotSend.hidden = about.hidden = unsent === 0;
+      section.hidden = rows.size === 0 && unread.hidden;
+    }
+
+    function createRow(copy) {
+      const row = {
+        copy,
+        outcome: "idle",
+        handed: false,
+        item: element("li"),
+        line: element("span", "offline-video-part"),
+        finishing: element("span", "", "Finishing this part…"),
+        note: element("p"),
+      };
+      row.button = actionButton("", () => void press(row));
+      row.note.setAttribute("role", "status");
+      row.item.append(row.line, row.finishing, row.button, row.note);
+      rows.set(copy.key, row);
+      return row;
+    }
+
+    async function press(row) {
+      if (preparing || spent(row)) return;
+      preparing = true;
+      row.outcome = "preparing";
+      paint();
+      const outcome = await handOverVideo(row.copy).catch(() => "failed");
+      preparing = false;
+      row.outcome = sent.has(row.copy.key) ? "sent" : outcome;
+      if (outcome === "downloaded" || outcome === "shared") {
+        row.handed = true;
+        kept = true;
+        onCopyKept();
+      }
+      paint();
+    }
+
+    function show(list) {
+      sent = list.sent;
+      const found = new Set();
+      for (const copy of list.copies) {
+        found.add(copy.key);
+        const row = rows.get(copy.key) ?? createRow(copy);
+        row.copy = copy;
+        if (spent(row)) row.outcome = "idle";
+      }
+      for (const [key, row] of rows) {
+        if (found.has(key)) continue;
+        if (sent.has(key) && (row.handed || row.outcome !== "idle")) {
+          row.outcome = "sent";
+        } else if (!spent(row)) {
+          row.item.remove();
+          rows.delete(key);
+        }
+      }
+      const ordered = [...rows.values()].sort(
+        (a, b) =>
+          (a.copy.recording ?? 0) - (b.copy.recording ?? 0) ||
+          a.copy.take - b.copy.take ||
+          a.copy.segment - b.copy.segment,
+      );
+      ordered.forEach((row, index) => {
+        if (items.children[index] !== row.item) {
+          items.insertBefore(row.item, items.children[index] ?? null);
+        }
+      });
+      unread.hidden = list.complete;
+      paint();
+    }
+
+    async function read() {
+      rounds += 1;
+      const round = rounds;
+      window.clearTimeout(rereadTimer);
+      const list = await listVideo();
+      if (round !== rounds) return;
+      show(list);
+      if (list.copies.some((copy) => copy.writing)) {
+        rereadTimer = window.setTimeout(() => void read(), VIDEO_REREAD_MS);
+      }
+    }
+
+    void read();
+
+    return {
+      holdsReload: () => preparing || kept,
+      sayHost(online) {
+        const held = online && kept;
+        const text = held
+          ? "The host is online. Reload this page after your video has finished downloading."
+          : "";
+        if (hostNote.textContent !== text) hostNote.textContent = text;
+        reload.hidden = !held;
+      },
+    };
+  }
+
+  function downloadFile(blob, filename, revokeAfterMs = REVOKE_OBJECT_URL_DELAY_MS) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
     link.download = filename;
     link.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), REVOKE_OBJECT_URL_DELAY_MS);
+    window.setTimeout(() => URL.revokeObjectURL(url), revokeAfterMs);
   }
 
   function clearContainer() {
@@ -238,12 +754,13 @@
     status.setAttribute("role", "status");
     status.textContent = "Waiting for host to come online";
     const note = document.createElement("p");
+    note.className = "offline-auto-open";
     note.textContent =
       "This page will open automatically as soon as the host comes back online while this tab stays open.";
     container.append(status, note);
   }
 
-  function startBootstrapPolling(token) {
+  function startBootstrapPolling(token, video) {
     if (!token) return;
     const bootstrapUrl = `/api/rec/${encodeURIComponent(token)}/bootstrap`;
     let inFlight = false;
@@ -259,7 +776,9 @@
           method: "GET",
           cache: "no-store",
         });
-        if (res.status === 200) {
+        const online = res.status === 200;
+        video?.sayHost(online);
+        if (online && !video?.holdsReload()) {
           reloaded = true;
           window.location.reload();
         }
@@ -285,6 +804,14 @@
 
   void scanOpfsKeepers().then((result) => {
     renderRecoveryState(result);
-    startBootstrapPolling(recordTokenFromLocation());
+    const hasStorage =
+      typeof navigator.storage?.getDirectory === "function";
+    const video = hasStorage
+      ? createVideoRecovery(result.files.length > 0, () => {
+          const note = container.querySelector(".offline-auto-open");
+          if (note) note.hidden = true;
+        })
+      : null;
+    startBootstrapPolling(recordTokenFromLocation(), video);
   });
 })();

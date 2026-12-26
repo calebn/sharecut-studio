@@ -68,3 +68,32 @@ button:focus-visible {
   gap: var(--s-1);
   margin-block-start: var(--s0);
 }
+
+.offline-video:not(:first-child) {
+  margin-block-start: var(--s1);
+}
+
+.offline-video[hidden],
+.offline-video [hidden] {
+  display: none;
+}
+
+.offline-video-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s0);
+  margin: var(--s0) 0;
+  padding: 0;
+  list-style: none;
+}
+
+.offline-video-part {
+  display: block;
+  margin-block-end: var(--s-1);
+  overflow-wrap: anywhere;
+  color: var(--color-text-primary);
+}
+
+.offline-video-list p {
+  margin: var(--s-1) 0 0;
+}
