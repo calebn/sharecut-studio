@@ -457,10 +457,6 @@ export async function runRangeAction(
   }
 }
 
-/**
- * A cut too large for its reply leaves the old words on screen until the
- * document is fetched again. Strike them until that fetch settles.
- */
 function strikeUntilTranscriptLands(
   project: NonNullable<DawState["project"]>,
   selection: Extract<DawState["selection"], { kind: "transcriptRange" }>,

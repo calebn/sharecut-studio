@@ -45,11 +45,9 @@ const words = (numbering: number) => [
   ]),
 ];
 
-/** The document GET, held until the test settles it. */
 let get: ReturnType<typeof deferred<DocumentSnapshot>>;
 let cuts = 0;
 
-/** The host's reply to a ripple too large to send: fetch the document again. */
 function replyNeedsFetch() {
   vi.mocked(submitDocumentCommand).mockImplementation(async () => {
     const seq = 1 + ++cuts;

@@ -398,10 +398,7 @@ export interface DawState extends HistoryPreviewSliceState {
    * the range it is for.
    */
   agentRangeScope: readonly string[] | null;
-  /**
-   * Words the server has cut while their transcript is still on screen; the
-   * Script strikes them while `utterances` is the one shown.
-   */
+  /** Cut words the Script strikes while `utterances` is the one shown. */
   landedCut: {
     utterances: readonly CombinedUtterance[];
     keys: ReadonlySet<string>;

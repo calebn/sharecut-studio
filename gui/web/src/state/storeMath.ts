@@ -35,6 +35,7 @@ export function fitZoomPatch(
   }
   return { zoomPxPerSec: fitZoomPxPerSec(width, sec), scrollLeft: 0 };
 }
+
 /**
  * The zoom/scroll patch that re-clamps zoom to `sessionSec`'s ceiling, keeping
  * the time at the viewport centre; empty when the zoom already fits. Merge it
