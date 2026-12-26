@@ -31,6 +31,7 @@ from podcast_mcp.services.collaboration.share_capabilities import (
     share_review_source,
 )
 from podcast_mcp.services.jobs import Job
+from podcast_mcp.services.jobs.events import LIVE_JOB_STATUSES
 from podcast_mcp.services.pipeline import config_store
 from podcast_mcp.services.remote_mcp.allowlist import (
     DOCUMENT_COMMAND_TOOLS,
@@ -474,7 +475,8 @@ def test_a_start_answers_what_its_http_twin_answers(world) -> None:
         _settle(world, got["id"])
         assert set(got) == set(want.json()["job"])
         assert got["message"] == want.json()["job"]["message"]
-        assert got["status"] == want.json()["job"]["status"]
+        # The reply holds the live job, so its worker may or may not have picked it up.
+        assert {got["status"], want.json()["job"]["status"]} <= LIVE_JOB_STATUSES
 
 
 def test_a_domain_refusal_keeps_the_http_code_and_copy(world) -> None:
