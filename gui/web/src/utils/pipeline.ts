@@ -44,6 +44,25 @@ export function isDebleedJob(
   return job?.kind === "debleed";
 }
 
+/**
+ * The latest run of each approved item, whatever its kind. `jobs` is a status
+ * read's list, newest first for one item; an item the list no longer has keeps
+ * what was known. Returns `prev` when nothing changed.
+ */
+export function withItemRuns(
+  prev: ReadonlyMap<string, PipelineJobSnapshot>,
+  jobs: readonly PipelineJobSnapshot[],
+): ReadonlyMap<string, PipelineJobSnapshot> {
+  const latest = new Map<string, PipelineJobSnapshot>();
+  for (const job of jobs)
+    if (job.item_id && !latest.has(job.item_id)) latest.set(job.item_id, job);
+  const changed = [...latest].filter(([id, job]) => {
+    const known = prev.get(id);
+    return known?.id !== job.id || known.status !== job.status;
+  });
+  return changed.length ? new Map([...prev, ...changed]) : prev;
+}
+
 /** Pipeline tab Analyze (kind=analyze): a slot job whose progress the Pipeline tab shows itself. */
 export function isAnalyzeJob(
   job: Pick<PipelineJobSnapshot, "kind"> | null | undefined,

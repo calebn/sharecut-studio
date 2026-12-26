@@ -6,6 +6,7 @@ import { isShareProjectKey } from "../shareMode";
 import { TIME_EPS_SEC } from "../types/limits.generated";
 import type { PipelineJobSnapshot } from "../types/pipeline";
 import type { ProjectView } from "../types/project";
+import { withItemRuns } from "../utils/pipeline";
 import { anchoredPlayheadAfterProject } from "../utils/playheadAnchor";
 import { toastCopy } from "../utils/toastCatalog";
 import { waveformViewState } from "../utils/waveformViewPref";
@@ -61,6 +62,8 @@ type ProjectSlice = Pick<
   | "setVideoJob"
   | "debleedJob"
   | "setDebleedJob"
+  | "itemRuns"
+  | "noteItemRuns"
   | "videoJob"
   | "setActivityRunningCount"
   | "activityRunningCount"
@@ -187,6 +190,12 @@ export const createProjectSlice: StateCreator<
     setDebleedJob: (debleedJob: PipelineJobSnapshot | null) =>
       set({ debleedJob }),
     debleedJob: null,
+    noteItemRuns: (jobs) =>
+      set((s) => {
+        const itemRuns = withItemRuns(s.itemRuns, jobs);
+        return itemRuns === s.itemRuns ? s : { itemRuns };
+      }),
+    itemRuns: new Map(),
     setActivityRunningCount: (activityRunningCount: number) =>
       set({ activityRunningCount }),
     activityRunningCount: 0,
@@ -253,6 +262,7 @@ export const createProjectSlice: StateCreator<
             }
           : {
               debleedJob: null,
+              itemRuns: new Map(),
               ...presenceProjectInitial(),
               playbackRate: effectiveChosen({
                 chosenPlaybackRate: prev.chosenPlaybackRate,

@@ -96,6 +96,12 @@ export function debleedEndReason(job: PipelineJobSnapshot): string | null {
   return heldCopy(job.error_code || "debleed_failed", job.error ?? job.message);
 }
 
+/** What the card of an item says about a run of it that ended without applying it. */
+export function endedRunCopy(job: PipelineJobSnapshot): string | null {
+  if (job.kind === "debleed") return debleedEndReason(job);
+  return job.status === "error" ? failedRunCopy(job) : null;
+}
+
 export function debleedDoneMessage(job: PipelineJobSnapshot): string {
   const said = job.message ?? "Removed bleed";
   if (said !== "Removed bleed") return said;

@@ -434,6 +434,8 @@ export interface DawState extends HistoryPreviewSliceState {
   /** The latest video render. It runs beside the other jobs, so it has a field of its own. */
   videoJob: PipelineJobSnapshot | null;
   debleedJob: PipelineJobSnapshot | null;
+  /** The latest run of each approved item, for its Review card. */
+  itemRuns: ReadonlyMap<string, PipelineJobSnapshot>;
   activityRunningCount: number;
   isPlaying: boolean;
   /** Playhead when playback last started; Stop returns here. A seek while not playing and Stop itself reset it to null. */
@@ -629,6 +631,7 @@ export interface DawState extends HistoryPreviewSliceState {
   setActivityJob: (job: PipelineJobSnapshot | null) => void;
   setVideoJob: (job: PipelineJobSnapshot | null) => void;
   setDebleedJob: (job: PipelineJobSnapshot | null) => void;
+  noteItemRuns: (jobs: readonly PipelineJobSnapshot[]) => void;
   setActivityRunningCount: (count: number) => void;
   beginSourcePreview: (request: SourcePreviewStartRequest) => void;
   updateSourcePreview: (

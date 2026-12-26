@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useRef } from "react";
 import { loadPipelineStatus, openJobStream, pipelineEventsUrl } from "../api";
+import { useDawStore } from "../state/dawStore";
 import type {
   PipelineEvent,
   PipelineJobSnapshot,
@@ -164,6 +165,8 @@ export function usePipelineJob(
   const apply = useStableCallback(
     (st: StatusPayload, opts?: { skipUnchanged?: boolean }) => {
       options.onStatusJobs?.(statusJobs(st));
+      // Before the unchanged-chrome return: a failed job need not be the primary.
+      useDawStore.getState().noteItemRuns(statusJobs(st));
       options.setVideoJob?.(pickJob(st, isVideoJob));
       options.setDebleedJob?.(pickJob(st, isDebleedJob));
       const count =
@@ -189,6 +192,7 @@ export function usePipelineJob(
     if (isPipelineKindJob(job)) setPipelineJob(job);
     if (isVideoJob(job)) options.setVideoJob?.(job);
     if (isDebleedJob(job)) options.setDebleedJob?.(job);
+    useDawStore.getState().noteItemRuns([job]);
     if (
       activityJob == null ||
       activityJob.id === job.id ||
