@@ -2,6 +2,7 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -147,6 +148,7 @@ export function HistoryPanel() {
 
   const listRef = useRef<HTMLOListElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const panelId = useId();
   const [formOpen, setFormOpen] = useState(false);
   const formRequestSeen = useRef(snapshotFormRequest);
   useEffect(() => {
@@ -422,7 +424,7 @@ export function HistoryPanel() {
   };
 
   return (
-    <div className="history-panel" ref={panelRef}>
+    <div className="history-panel" ref={panelRef} id={panelId} data-hosts-toast>
       <div className="history-toolbar">
         <div className="history-toolbar-actions" ref={saveButton}>
           <Button
