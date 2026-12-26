@@ -11,6 +11,7 @@ import { episode } from "../../../test/episodeFixture";
 import { transcribeRun } from "../../../test/scriptHostKit";
 import { episodeBeforeEach } from "../../../test/withEpisode";
 import type { PipelineJobSnapshot } from "../../../types/pipeline";
+import { recordingNameOf } from "./cutToast";
 import { ScriptHost, type ScriptHostProps } from "./ScriptHost";
 import {
   loadingEpisode,
@@ -20,6 +21,8 @@ import {
   PLAYHEAD_SEC,
   splitLanesEpisode,
 } from "./scriptHostFixtures";
+import { scriptModelFor } from "./scriptHostModel";
+import { wordKey } from "./scriptModel";
 import { forgetHeldFixText } from "./useScriptFixText";
 
 const meta: Meta<ScriptHostProps> = {
@@ -95,16 +98,17 @@ export const AfterCutNextOccurrence: Story = {
     if (!first) throw new Error("Expected Let's word button");
     await userEvent.click(first);
     const cut = first.getAttribute("data-word-key") ?? "";
-    const [trackId, sourceId, wordIndex] = cut.split(":");
-    if (!trackId || wordIndex === undefined) {
-      throw new Error(`Unexpected word key: ${cut}`);
-    }
     const store = useDawStore.getState();
+    if (!store.project) throw new Error("Expected a project");
+    const host = scriptModelFor(store.project);
+    const index = host.model.refs.findIndex((ref) => wordKey(ref) === cut);
+    const from = host.model.seekSecOf(index);
+    if (from === null) throw new Error(`Unexpected word key: ${cut}`);
     store.setSelection(null, null);
     store.setAfterCut({
       words: "Let's",
-      cutKeys: [cut],
-      from: { trackId, sourceId: sourceId || null, wordIndex: +wordIndex },
+      cutNames: [recordingNameOf(host, index)],
+      from,
       head: store.project?.history?.head_id ?? null,
       baseHead: store.project?.history?.head_id ?? null,
       epoch: store.projectEpoch,

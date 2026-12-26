@@ -4,20 +4,25 @@ import {
 } from "../../../commands/afterCutHost";
 import type { AfterCut, AfterCutDirection } from "../../../state/afterCutSlice";
 import type { ProjectView } from "../../../types/project";
-import { navigableHits, shortWords } from "./cutToast";
+import { navigableHits, recordingNameOf, shortWords } from "./cutToast";
 import { scriptModelFor } from "./scriptHostModel";
-import { wordKey } from "./scriptModel";
 
-type Stop = Pick<AfterCutPick, "selection" | "at"> & { first: number };
+type Stop = Pick<AfterCutPick, "selection" | "at"> & {
+  sec: number;
+};
 
-function stopsOf(project: ProjectView, afterCut: AfterCut) {
+/** Float slack between the cut's start and the word the ripple moved there. */
+const JOIN_SLACK_SEC = 1e-3;
+
+/** The other matches, in script order. */
+function stopsOf(project: ProjectView, afterCut: AfterCut): Stop[] {
   const host = scriptModelFor(project);
-  const { refs } = host.model;
+  const { refs, seekSecOf } = host.model;
   const stops: Stop[] = [];
   for (const hit of navigableHits(
     host,
     afterCut.words,
-    new Set(afterCut.cutKeys),
+    new Set(afterCut.cutNames),
   )) {
     const firstIndex = hit.indices[0];
     const lastIndex = hit.indices.at(-1);
@@ -26,12 +31,8 @@ function stopsOf(project: ProjectView, afterCut: AfterCut) {
     const last = refs[lastIndex];
     if (first?.wordIndex == null || last?.wordIndex == null) continue;
     stops.push({
-      first: firstIndex,
-      at: {
-        trackId: first.trackId,
-        sourceId: first.sourceId ?? null,
-        wordIndex: first.wordIndex,
-      },
+      sec: seekSecOf(firstIndex) ?? Number.NEGATIVE_INFINITY,
+      at: recordingNameOf(host, firstIndex),
       selection: {
         kind: "transcriptRange",
         trackId: first.trackId,
@@ -41,7 +42,7 @@ function stopsOf(project: ProjectView, afterCut: AfterCut) {
       },
     });
   }
-  return { stops: stops.sort((a, b) => a.first - b.first), host };
+  return stops;
 }
 
 function pickAfterCut(
@@ -49,20 +50,21 @@ function pickAfterCut(
   afterCut: AfterCut,
   direction: AfterCutDirection,
 ): AfterCutPick | null {
-  const { stops, host } = stopsOf(project, afterCut);
+  const stops = stopsOf(project, afterCut);
   if (stops.length === 0) return null;
-  const from = host.model.indexOf(afterCut.at ?? afterCut.from);
+  const here = stops.findIndex((stop) => stop.at === afterCut.at);
+  const edge = afterCut.from - JOIN_SLACK_SEC;
   const found =
     direction === "next"
-      ? stops.find((stop) => from === undefined || stop.first > from)
-      : stops.findLast((stop) => from === undefined || stop.first < from);
+      ? stops.find((stop, i) => (here < 0 ? stop.sec >= edge : i > here))
+      : stops.findLast((stop, i) => (here < 0 ? stop.sec < edge : i < here));
   const target =
     found ?? (direction === "next" ? stops[0] : stops[stops.length - 1]);
   if (!target) return null;
   const reversed =
     afterCut.direction !== null && afterCut.direction !== direction;
   const startedAt = reversed ? afterCut.at : afterCut.startedAt;
-  if (startedAt && wordKey(startedAt) === wordKey(target.at)) return null;
+  if (startedAt === target.at) return null;
   return {
     selection: target.selection,
     at: target.at,

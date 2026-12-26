@@ -254,8 +254,8 @@ describe("GuestScriptHost range selection", () => {
         rangeArmed: true,
         afterCut: {
           words: "back",
-          cutKeys: [],
-          from: { trackId: "host", sourceId: null, wordIndex: 1 },
+          cutNames: [],
+          from: 10.5,
           head: null,
           baseHead: null,
           epoch: 1,

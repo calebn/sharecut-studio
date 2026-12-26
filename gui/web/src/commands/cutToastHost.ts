@@ -8,7 +8,7 @@ import type {
 export type CutToast = {
   message: string;
   action?: ToastAction;
-  follow?: { words: string; cutKeys: readonly string[] };
+  follow?: { words: string; cutNames: readonly string[] };
 };
 
 type TranscriptRange = Extract<Selection, { kind: "transcriptRange" }>;

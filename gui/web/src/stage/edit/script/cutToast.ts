@@ -28,18 +28,35 @@ export function shortWords(words: string): string {
     : `${words.slice(0, WORDS_MAX - 1)}…`;
 }
 
+/** Names a word by its recording time: the server renumbers word indices after a ripple cut. */
+export function recordingNameOf(
+  { model, texts }: ScriptHostModel,
+  index: number,
+): string {
+  const ref = model.refs[index];
+  return JSON.stringify([
+    ref?.trackId,
+    ref?.sourceId,
+    model.starts[index],
+    texts[index],
+  ]);
+}
+
 function cuttableHits(
-  { model, cutAway }: ScriptHostModel,
+  host: ScriptHostModel,
   words: string,
-  cutKeys: ReadonlySet<string>,
+  cutNames: ReadonlySet<string>,
 ) {
+  const { model, cutAway } = host;
   return findMatches(model.turns, words, false).filter(
     (hit) =>
       !hit.indices.some((index) => {
         const ref = model.refs[index];
         if (!ref) return false;
-        const key = wordKey(ref);
-        return cutKeys.has(key) || cutAway.has(key);
+        return (
+          cutNames.has(recordingNameOf(host, index)) ||
+          cutAway.has(wordKey(ref))
+        );
       }),
   );
 }
@@ -47,10 +64,10 @@ function cuttableHits(
 export function navigableHits(
   host: ScriptHostModel,
   words: string,
-  cutKeys: ReadonlySet<string>,
+  cutNames: ReadonlySet<string>,
 ) {
   const { refs } = host.model;
-  return cuttableHits(host, words, cutKeys).filter((hit) =>
+  return cuttableHits(host, words, cutNames).filter((hit) =>
     hit.indices.every((index) => refs[index]?.wordIndex != null),
   );
 }
@@ -58,7 +75,7 @@ export function navigableHits(
 function cutAllAction(
   words: string,
   epoch: number,
-  cutKeys: ReadonlySet<string>,
+  cutNames: ReadonlySet<string>,
 ): ToastAction {
   let running = false;
   const action: ToastAction = {
@@ -73,7 +90,7 @@ function cutAllAction(
         if (!live.project || live.projectEpoch !== epoch)
           throw new Error("Open the project again to cut these.");
         const hostModel = scriptModelFor(live.project);
-        const hits = cuttableHits(hostModel, words, cutKeys);
+        const hits = cuttableHits(hostModel, words, cutNames);
         if (hits.length === 0) throw new Error("No more matches to cut.");
         await cutHits(hostModel.model, hits);
       } catch (error) {
@@ -89,10 +106,12 @@ function cutAllAction(
 }
 
 function selectedWords(
-  { model, texts }: ScriptHostModel,
+  host: ScriptHostModel,
   selection: TranscriptRange,
-): { words: string; keys: string[] } | null {
+): { words: string; keys: string[]; names: string[] } | null {
+  const { model, texts } = host;
   const keys: string[] = [];
+  const names: string[] = [];
   const parts: string[] = [];
   for (let at = selection.startWordIndex; at <= selection.endWordIndex; at++) {
     const ref = {
@@ -103,11 +122,12 @@ function selectedWords(
     const index = model.indexOf(ref);
     if (index === undefined) continue;
     keys.push(wordKey(ref));
+    names.push(recordingNameOf(host, index));
     const text = texts[index];
     if (text !== undefined) parts.push(text);
   }
   const words = parts.join(" ");
-  return words === "" ? null : { words, keys };
+  return words === "" ? null : { words, keys, names };
 }
 
 function buildCutToast(
@@ -120,28 +140,30 @@ function buildCutToast(
   const picked = selectedWords(hostModel, selection);
   if (picked === null) return null;
   const words = picked.words;
-  const cutKeys = new Set<string>(picked.keys);
+  const cutNames = new Set<string>(picked.names);
   const previous = useDawStore.getState().afterCut;
   const base = project.history?.head_id ?? null;
   if (
     previous &&
     previous.epoch === epoch &&
-    (base === previous.head || base === previous.baseHead)
+    (base === previous.head ||
+      // Not after an Undo, which brought the earlier words back.
+      (base === previous.baseHead && !project.history?.can_redo))
   )
-    for (const key of previous.cutKeys) cutKeys.add(key);
+    for (const name of previous.cutNames) cutNames.add(name);
   const seconds = target.intervals.reduce(
     (sum, span) => sum + span.end - span.start,
     0,
   );
-  const more = navigableHits(hostModel, words, cutKeys).length;
+  const more = navigableHits(hostModel, words, cutNames).length;
   const head = `Cut "${shortWords(words)}" · ${formatSeconds(seconds)}`;
   if (more === 0) return { message: head };
   return {
     message: `${head} · ${more} more like it`,
-    follow: { words, cutKeys: [...cutKeys] },
+    follow: { words, cutNames: [...cutNames] },
     action:
       more <= CUT_ALL_MAX_HITS
-        ? cutAllAction(words, epoch, cutKeys)
+        ? cutAllAction(words, epoch, cutNames)
         : undefined,
   };
 }

@@ -1,13 +1,12 @@
 import type { AfterCut, AfterCutDirection } from "../state/afterCutSlice";
-import type { EditWordReveal } from "../state/stageSlice";
 import type { ProjectView, Selection } from "../types/project";
 
 type TranscriptRange = Extract<Selection, { kind: "transcriptRange" }>;
 
 export type AfterCutPick = {
   selection: TranscriptRange;
-  at: EditWordReveal;
-  startedAt: EditWordReveal;
+  at: string;
+  startedAt: string;
   words: string;
   ordinal: number;
   total: number;

@@ -233,11 +233,7 @@ export async function runRangeAction(
         cutToast?.follow && selection?.kind === "transcriptRange"
           ? {
               ...cutToast.follow,
-              from: {
-                trackId: selection.trackId,
-                sourceId: selection.sourceId ?? null,
-                wordIndex: selection.startWordIndex,
-              },
+              from: target.intervals[0]!.start,
               head: baseHead,
               baseHead,
               epoch,
