@@ -261,6 +261,7 @@ HELD_TOOL_COMMAND_SPECS: dict[str, CommandSpec] = {
         generic_refusal="only the storage tools work out what this transfers",
         agent=HOLD,
         background="storage",
+        card_only=frozenset({"files", "bytes"}),
         describe=describe_transfer_originals,
     ),
 }

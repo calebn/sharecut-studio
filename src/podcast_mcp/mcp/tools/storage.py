@@ -130,8 +130,8 @@ def storage_sync_tool(project_path: str, verify_only: bool = False) -> CallToolR
     (a sync or release of this project is running), ``project_not_found``.
 
     At agent review ``required`` (the default) an assistant's call without ``verify_only`` waits
-    for the host: the reply is ``pending_host_approval`` and nothing is uploaded or written until
-    the host approves it in ShareCut Studio, so stop and do not retry.
+    for the host: the reply is ``pending_host_approval``. This call uploads nothing until the host
+    approves it in ShareCut Studio; Studio's own automatic copy is separate. Stop and do not retry.
     """
     if not verify_only and _held_for_host(project_path):
         request = HeldTransfer.plan(project_path, "copy")

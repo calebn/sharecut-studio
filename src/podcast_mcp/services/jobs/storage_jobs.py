@@ -25,6 +25,7 @@ from podcast_mcp.services.media import (
     check_can_release,
     freeable_paths,
     release_local,
+    sole_sync,
     sync_project,
 )
 from podcast_mcp.services.record import room_in_use
@@ -136,7 +137,8 @@ def run_storage_sync(job: Job, reporter: JobProgressReporter) -> tuple[str, dict
     ws = ProjectWorkspace.open(Path(job.project_path), adopt=False)
     if job.held is not None and not job.cancel_requested:
         refuse_while_recording(ws)
-        settle_held_transfer(job, COPY_FAILED)
+        with sole_sync(ws.project):
+            settle_held_transfer(job, COPY_FAILED)
     verify_only = bool((job.config or {}).get("verify_only"))
     verb = "Checking" if verify_only else "Copying"
     room = RoomWatch(ws)
