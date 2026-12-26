@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
-from tests.video_fixtures import strip_video, talk_project
+from tests.video_fixtures import alike, strip_video, talk_project
 from typer.testing import CliRunner
 
 from podcast_mcp.cli.main import app
@@ -133,7 +133,8 @@ def test_mcp_and_cli_choose_the_track_a_camera_follows(tmp_path: Path) -> None:
 
 
 def _program(path: Path) -> str:
-    return load_project(path).timeline.program.model_dump_json()
+    program = load_project(path).timeline.program
+    return program.model_copy(update={"shots": alike(program.shots)}).model_dump_json()
 
 
 def _mcp(path: Path, action: str, **kwargs: Any) -> dict[str, Any]:

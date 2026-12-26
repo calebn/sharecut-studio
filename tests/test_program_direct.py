@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import get_args
 
 import pytest
-from tests.video_fixtures import TALK_SEC, cut_shots, talk_project
+from tests.video_fixtures import TALK_SEC, alike, cut_shots, talk_project
 
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.program_direct import (
@@ -142,7 +142,7 @@ def _ref_recut(path: Path, spans: list[tuple[float, float]]) -> list[Shot]:
     project = load_project(path)
     project.timeline.program.director.enabled = True
     redirect_after_edit(project, spans)
-    return project.timeline.program.shots
+    return alike(project.timeline.program.shots)
 
 
 def _comment(cid: str, start: float, end: float, *, resolved: bool = False) -> TimelineComment:
@@ -163,10 +163,10 @@ def test_a_full_direct_and_the_same_cut_are_deterministic(tmp_path: Path) -> Non
         project = talk_project([])
         direct_full(project)
         paths.append(_saved(tmp_path / name, project))
-    assert _program(paths[0]).model_dump_json() == _program(paths[1]).model_dump_json()
+    assert alike(_program(paths[0]).shots) == alike(_program(paths[1]).shots)
     for path in paths:
         _cut(path, *WORD)
-    assert _program(paths[0]).model_dump_json() == _program(paths[1]).model_dump_json()
+    assert alike(_program(paths[0]).shots) == alike(_program(paths[1]).shots)
 
 
 def test_a_text_only_fix_leaves_the_program_byte_equal(tmp_path: Path) -> None:
@@ -212,7 +212,7 @@ def test_pinned_reviewed_and_open_comment_shots_never_change(tmp_path: Path) -> 
         assert shots["locked"][sid] == shots["reference"][sid]
     assert shots["locked"]["shot-0074"].also == ["camA"]
     assert all(shots["free"].get(sid) != shots["reference"][sid] for sid in ids)
-    assert _program(paths["resolved"]).shots == _program(paths["free"]).shots
+    assert alike(_program(paths["resolved"]).shots) == alike(_program(paths["free"]).shots)
 
 
 def test_a_batch_cut_re_cuts_each_window_in_post_edit_coordinates(tmp_path: Path) -> None:
@@ -232,7 +232,7 @@ def test_a_batch_cut_re_cuts_each_window_in_post_edit_coordinates(tmp_path: Path
     assert outside == [
         s for s in ref.shots if all(s.end < t - WINDOW or s.start > t + WINDOW for t in seams)
     ]
-    assert got.shots == _ref_recut(manual, [(t, t) for t in seams])
+    assert alike(got.shots) == _ref_recut(manual, [(t, t) for t in seams])
 
 
 def test_a_move_re_cuts_at_its_origin_and_its_destination(tmp_path: Path) -> None:
@@ -243,7 +243,7 @@ def test_a_move_re_cuts_at_its_origin_and_its_destination(tmp_path: Path) -> Non
             "after move",
             lambda p: move_segment(p, 200.0, 210.0, 400.0, defaults=load_defaults()),
         )
-    got = _program(auto).shots
+    got = alike(_program(auto).shots)
     assert got == _ref_recut(manual, [(200.0, 200.0), (390.0, 400.0)])
     assert got != _ref_recut(manual, [(200.0, 200.0)])
 
@@ -254,7 +254,7 @@ def test_a_ripple_trim_re_cuts_from_the_words_it_leaves(tmp_path: Path) -> None:
         ProjectWorkspace.open(path).mutate(
             "before trim", "after trim", lambda p: trim(p, "c0", "out", 520.0, EditMode.RIPPLE)
         )
-    got = _program(auto).shots
+    got = alike(_program(auto).shots)
     assert got != _program(manual).shots
     assert got == _ref_recut(manual, [(520.0, 520.0)])
 

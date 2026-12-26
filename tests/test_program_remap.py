@@ -21,6 +21,7 @@ from podcast_mcp.edits.comment_remap import (
 )
 from podcast_mcp.edits.program_remap import (
     ProgramRemap,
+    new_shot_ids,
     remap_program_for_cut,
     remap_program_for_replace,
     shift_program_for_insert,
@@ -269,12 +270,10 @@ def test_move_segment_takes_the_shots_inside_it_along() -> None:
     program = program_of(shot("a", 0.0, 10.0), shot("b", 10.0, 20.0), shot("c", 20.0, 30.0))
     project = dual_lane_project(program)
     move_segment(project, 10.0, 20.0, 25.0, defaults=load_defaults())
-    assert spans_of(project.timeline.program) == [
-        ("a", 0.0, 10.0),
-        ("c", 10.0, 15.0),
-        ("b", 15.0, 25.0),
-        ("shot-0001", 25.0, 30.0),
-    ]
+    *kept, (split_off, *rest) = spans_of(project.timeline.program)
+    assert kept == [("a", 0.0, 10.0), ("c", 10.0, 15.0), ("b", 15.0, 25.0)]
+    assert split_off not in {"a", "b", "c"}
+    assert rest == [25.0, 30.0]
 
 
 def _picture(program: Program, at: float) -> str | None:
@@ -415,3 +414,10 @@ def test_every_cut_keeps_the_program_inside_the_invariants() -> None:
         ("b", 8.0, 16.0),
         ("c", 16.0, 26.0),
     ]
+
+
+def test_new_shots_get_ids_that_none_had_before() -> None:
+    shots = [shot("shot-0001", 0.0, 10.0)]
+    first, second, again = (next(new_shot_ids(shots)) for _ in range(3))
+    assert len({"shot-0001", first, second, again}) == 4
+    assert first.startswith("shot-")
