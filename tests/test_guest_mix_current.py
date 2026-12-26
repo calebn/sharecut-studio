@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import wave
 from pathlib import Path
 from typing import Any
@@ -13,17 +14,20 @@ from aligned_share_world import (
     UNCLE,
     AlignedShareWorld,
     build_aligned_share_world,
-    render_stems,
+    render_project_stems,
 )
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.models import load_project
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.review import ReviewService
-from podcast_mcp.services.collaboration.share import resolve_share_audio_redirect
+from podcast_mcp.services.collaboration.review_versions import review_artifacts_dir
+from podcast_mcp.services.collaboration.share import ShareService, resolve_share_audio_redirect
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
 from podcast_mcp.services.collaboration.share_page import render_share_spa_html
+from podcast_mcp.services.collaboration.share_pause import paused_snapshot_dir
 from podcast_mcp.services.document import PlayRequest, PlayService
+from test_deliver_listen_pin import _record_current_export
 from test_share_frozen_timeline import _api, _cut
 
 RATE = 48_000
@@ -33,7 +37,7 @@ STALE_AUDIO = "shared_audio_out_of_date"
 
 @pytest.fixture
 def world(tmp_path: Path, tmp_workspace: Path) -> AlignedShareWorld:
-    built = build_aligned_share_world(
+    return build_aligned_share_world(
         tmp_path,
         {
             "viewer": capabilities_for_role("viewer"),
@@ -44,13 +48,12 @@ def world(tmp_path: Path, tmp_workspace: Path) -> AlignedShareWorld:
             "pinned_editor": capabilities_for_role("editor"),
         },
         unpinned={"viewer", "editor", "listen_only"},
+        before_publish=_tone_in_uncle,
     )
-    _tone_in_uncle(built)
-    return built
 
 
-def _tone_in_uncle(world: AlignedShareWorld) -> None:
-    project = load_project(world.path)
+def _tone_in_uncle(path: Path) -> None:
+    project = load_project(path)
     word = project.transcripts[0].words[UNCLE]
     raw = project.workspace_path() / "raw" / "reference.wav"
     with wave.open(str(raw)) as handle:
@@ -58,12 +61,13 @@ def _tone_in_uncle(world: AlignedShareWorld) -> None:
     seconds = np.arange(frames) / rate
     wanted = (seconds >= word.start) & (seconds < word.end)
     tone = np.where(wanted, 12_000 * np.sin(2 * np.pi * 440 * seconds), 0)
-    for path in (raw, project.artifacts_dir() / "premix.wav"):
-        with wave.open(str(path), "wb") as handle:
+    for target in (raw, project.artifacts_dir() / "premix.wav"):
+        with wave.open(str(target), "wb") as handle:
             handle.setnchannels(channels)
             handle.setsampwidth(2)
             handle.setframerate(rate)
             handle.writeframes(np.repeat(tone.astype("<i2"), channels).tobytes())
+    render_project_stems(path)
 
 
 def _publish(world: AlignedShareWorld) -> str:
@@ -160,6 +164,92 @@ def test_pinned_link_keeps_its_own_version(
         assert 'content="https://bucket.example.test/mix"' in _page(world, link)
 
 
+BUCKET = "https://bucket.example.test/mix"
+
+
+def _bucket() -> Any:
+    return patch(
+        "podcast_mcp.services.media.presigned_review_audio_url",
+        return_value=BUCKET,
+    )
+
+
+@pytest.mark.parametrize("link", ["viewer", "editor", "listen_only", "pinned_editor"])
+def test_live_link_hands_out_no_bucket_url_for_the_mix(world: AlignedShareWorld, link: str) -> None:
+    with _bucket():
+        assert resolve_share_audio_redirect(world.tokens[link]) is None
+        page = _page(world, link)
+    assert "og:audio" in page
+    assert BUCKET not in page
+
+
+def _forget_spans(snapshot_dir: Path) -> None:
+    path = snapshot_dir / "timeline.json"
+    snapshot = json.loads(path.read_text(encoding="utf-8"))
+    del snapshot["heard"]
+    path.write_text(json.dumps(snapshot), encoding="utf-8")
+
+
+def test_version_published_before_spans_were_recorded_is_not_shared_live(
+    world: AlignedShareWorld,
+) -> None:
+    version = _publish(world)
+    assert _get(world, "viewer", "audio").status_code == 200
+
+    _forget_spans(review_artifacts_dir(load_project(world.path)) / version)
+
+    assert _refusal(world, "viewer", "audio") == STALE_REVIEW
+
+
+def test_link_paused_before_spans_were_recorded_refuses_its_saved_audio(
+    world: AlignedShareWorld,
+) -> None:
+    _publish(world)
+    _pause(world, "viewer")
+    routes = ["audio", "daw/audio?kind=premix"]
+    for route in routes:
+        assert _get(world, "viewer", route).status_code == 200
+    project = load_project(world.path)
+    paused = paused_snapshot_dir(project, "any").parent
+    [snapshot] = [path.parent for path in paused.glob("*/timeline.json")]
+
+    _forget_spans(snapshot)
+
+    for route in routes:
+        assert _refusal(world, "viewer", route) == STALE_REVIEW
+
+
+@pytest.mark.parametrize(
+    ("command", "payload"),
+    [
+        ("SetTrackMute", {"track_id": "reference", "muted": True}),
+        ("EditSelectedRange", {"action": "mute"}),
+        (
+            "SetTranscriptWordsIgnored",
+            {
+                "track_id": "reference",
+                "start_word_index": UNCLE,
+                "end_word_index": UNCLE,
+                "ignored": True,
+            },
+        ),
+    ],
+    ids=["track_mute", "full_mute", "ignored_word"],
+)
+def test_live_link_refuses_a_review_mix_holding_muted_audio(
+    world: AlignedShareWorld, command: str, payload: dict[str, Any]
+) -> None:
+    _publish(world)
+    assert _get(world, "viewer", "audio").status_code == 200
+    if command == "EditSelectedRange":
+        payload = {**payload, "targets": [world.target(UNCLE)]}
+
+    res = world.host(command, payload)
+    assert res.status_code == 200, res.text
+
+    assert _refusal(world, "viewer", "audio") == STALE_REVIEW
+
+
 @pytest.mark.parametrize("link", ["listen_only", "pinned_editor"])
 def test_link_that_follows_the_live_edit_refuses_a_mix_holding_cut_audio(
     world: AlignedShareWorld, link: str
@@ -167,7 +257,6 @@ def test_link_that_follows_the_live_edit_refuses_a_mix_holding_cut_audio(
     assert _get(world, link, "audio").status_code == 200
     _cut(world)
     assert _refusal(world, link, "audio") == STALE_REVIEW
-    assert resolve_share_audio_redirect(world.tokens[link]) is None
 
 
 def test_live_link_refuses_stale_premix_and_stems_while_the_host_keeps_them(
@@ -239,7 +328,6 @@ def _master_only(world: AlignedShareWorld) -> None:
 def test_version_published_from_an_unverifiable_mix_is_not_shared_live(
     world: AlignedShareWorld, tmp_path: Path, unverifiable: Any
 ) -> None:
-    render_stems(world)
     _cut(world)
     unverifiable(world)
     version = _publish(world)
@@ -252,7 +340,7 @@ def test_version_published_from_an_unverifiable_mix_is_not_shared_live(
 def test_pending_preview_does_not_cut_the_current_side_from_an_unverifiable_premix(
     world: AlignedShareWorld, tmp_path: Path
 ) -> None:
-    render_stems(world)
+    _render(world)
     word = load_project(world.path).transcripts[0].words[UNCLE]
     res = world.host(
         "SuggestPendingEdit",
@@ -272,3 +360,19 @@ def test_pending_preview_does_not_cut_the_current_side_from_an_unverifiable_prem
     part = samples[int((word.start + 0.05 - start) * RATE) : int((word.end - 0.05 - start) * RATE)]
     assert part.size
     assert float(np.sqrt(np.mean(np.square(part)))) < 3000
+
+
+def test_listen_version_of_an_unverifiable_mix_is_not_shared_live(
+    world: AlignedShareWorld,
+) -> None:
+    _cut(world)
+    _audition_every_track(world)
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws = ProjectWorkspace.open(world.path)
+        _record_current_export(ws, ws.project.artifacts_dir() / "premix.wav")
+        ShareService(ws).create_for_host(listen=True)
+    project = load_project(world.path)
+    listen = project.review.versions[-1].id
+    assert listen != project.review.active_version_id
+
+    assert _refusal(world, "viewer", f"daw/audio?kind=review&v={listen}") == STALE_REVIEW

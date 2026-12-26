@@ -22,9 +22,9 @@ from podcast_mcp.edits.pending_preview import (
     suggested_transcript_digest,
 )
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
+from podcast_mcp.engines.heard_audio import premix_matches_timeline
 from podcast_mcp.engines.play_audit import (
     master_source_hash,
-    premix_is_stale,
     premix_path,
     stem_is_fresh,
 )
@@ -313,7 +313,7 @@ class _PlayPending(_PlayCompose, _PlayHeadroom):
     def _fresh_premix(self) -> Path | None:
         """``premix.wav`` when it is what the mix plays now, so the Current side is cut from it."""
         path = premix_path(self.project)
-        if path.is_file() and not premix_is_stale(self.project, self._defaults):
+        if premix_matches_timeline(self.project, self._defaults):
             return path
         return None
 

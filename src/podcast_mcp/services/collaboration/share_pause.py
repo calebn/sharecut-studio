@@ -225,7 +225,7 @@ def _snapshot_proxy_manifest(ws: ProjectWorkspace, directory: Path) -> Mapping[s
 
 
 def _snapshot_premix_audio(ws: ProjectWorkspace, directory: Path) -> bool:
-    from podcast_mcp.services.collaboration.guest_audio import premix_matches_timeline
+    from podcast_mcp.engines.heard_audio import premix_matches_timeline
     from podcast_mcp.services.document import PlayService
 
     try:

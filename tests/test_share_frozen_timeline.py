@@ -816,7 +816,8 @@ def test_a_review_mp3_outside_the_project_is_refused_not_replaced(world, tmp_pat
 
 def test_unpinned_audio_is_live_and_review_kind_honors_v_version_key(world, tmp_path):
     render_stems(world)
-    v1 = load_project(world.path).review.versions[0]
+    _publish(world, "first mix")
+    v1 = load_project(world.path).review.versions[-1]
     with write_grant(WriteGrantKind.DISPATCHER):
         ws = ProjectWorkspace.open(world.path)
         follow = ShareService(ws).create(

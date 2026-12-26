@@ -869,8 +869,9 @@ Publishing a review version writes both `artifacts/review/{id}/mix.wav` and `mix
 
 When an S3-compatible object store is configured on the **host**:
 
-1. Share create (and lazy first `/audio`) uploads `mix.mp3` to a private bucket.
-2. On a pinned link `/audio` returns **302** to a short-lived presigned GET URL (TTL clamped 1h–24h,
+1. Share create (and, for a link that keeps its published mix, the lazy first `/audio`) uploads
+   `mix.mp3` to a private bucket.
+2. On such a link `/audio` returns **302** to a short-lived presigned GET URL (TTL clamped 1h–24h,
    also bounded by share `expires_at`).
 3. The guest browser fetches audio **directly from object storage** — bytes do not traverse
    the WebSocket tunnel.
