@@ -8,15 +8,11 @@ times it was sent with.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
+import itertools
+from collections.abc import Collection, Iterable, Mapping
 
-from podcast_mcp.edits.interval_remap import (
-    end_after_insert,
-    moved_by_segment,
-    remap_interval_for_cut,
-    start_after_insert,
-)
+from podcast_mcp.edits import move_places
+from podcast_mcp.edits.move_places import Chain, Move, Place
 from podcast_mcp.edits.placement_spans import placement_span_mapper
 from podcast_mcp.edits.range_target import (
     LaneMedia,
@@ -25,6 +21,7 @@ from podcast_mcp.edits.range_target import (
     restored_range,
     sealed_again,
 )
+from podcast_mcp.edits.timeline_moves import CutOut, TimelineMove
 from podcast_mcp.edits.waiting_sessions import pickup_times, placed_pickup
 from podcast_mcp.models import EditDecision, EpisodeProject
 from podcast_mcp.models.editorial import CutSpeech, RangeInterval
@@ -37,86 +34,9 @@ _EPS = 1e-9
 _SAME_LENGTH_SEC = 1e-6
 
 
-@dataclass(frozen=True)
-class _Move:
-    """Where one edit takes a moment, and a stretch (``None`` when nothing of it is left).
-
-    ``breaks`` are the times, before the edit, where what follows no longer follows, and
-    ``replaced`` a stretch that plays something else now.
-    """
-
-    point: Callable[[float], float]
-    span: Callable[[float, float], tuple[float, float] | None]
-    breaks: tuple[float, ...]
-    replaced: tuple[float, float] | None = None
-
-    def interval(self, span: RangeInterval) -> RangeInterval | None:
-        moved = self.span(span.start, span.end)
-        return None if moved is None else RangeInterval(start=moved[0], end=moved[1])
-
-    def changes(self, start: float, end: float) -> bool:
-        """Whether the edit changed what plays between the two."""
-        if (other := self.replaced) and start < other[1] - _EPS and end > other[0] + _EPS:
-            return True
-        return self.span(start, end) is None or any(
-            start + _EPS < at < end - _EPS for at in self.breaks
-        )
-
-
-def _opened(at: float, duration: float) -> _Move:
-    def point(time: float) -> float:
-        return max(start_after_insert(time, at, duration), 0.0)
-
-    def span(start: float, end: float) -> tuple[float, float] | None:
-        moved = point(start), end_after_insert(start, end, at, duration)
-        return moved if moved[1] > moved[0] + _EPS else None
-
-    return _Move(point, span, (at, min(at, at + duration)))
-
-
-def _in_turn(moves: Sequence[_Move]) -> _Move:
-    """``moves`` latest first, each on the clock before all of them."""
-
-    def point(time: float) -> float:
-        for move in moves:
-            time = move.point(time)
-        return time
-
-    def span(start: float, end: float) -> tuple[float, float] | None:
-        moved: tuple[float, float] | None = (start, end)
-        for move in moves:
-            moved = None if moved is None else move.span(*moved)
-        return moved
-
-    return _Move(point, span, tuple(at for move in moves for at in move.breaks))
-
-
-def _cut(cut_start: float, cut_end: float) -> _Move:
-    def point(time: float) -> float:
-        moved = remap_interval_for_cut(time, None, cut_start, cut_end)
-        return cut_start if moved is None else moved.start
-
-    def span(start: float, end: float) -> tuple[float, float] | None:
-        moved = remap_interval_for_cut(start, end, cut_start, cut_end)
-        return None if moved is None or moved.end is None else (moved.start, moved.end)
-
-    return _Move(point, span, (cut_start, cut_end))
-
-
-def _carried(start: float, end: float, insert_at: float) -> _Move:
-    closed, opened = _cut(start, end), _opened(insert_at, end - start)
-
-    def point(time: float) -> float:
-        return moved_by_segment(time, start, end, insert_at)
-
-    def span(left: float, right: float) -> tuple[float, float] | None:
-        if left >= start - _EPS and right <= end + _EPS:
-            return max(left + insert_at - start, 0.0), right + insert_at - start
-        rest = closed.span(left, right)
-        return None if rest is None else opened.span(*rest)
-
-    landed = insert_at if insert_at <= start else insert_at + end - start
-    return _Move(point, span, (start, end, landed))
+def _interval(place: Place, span: RangeInterval) -> RangeInterval | None:
+    moved = place.span(span.start, span.end)
+    return None if moved is None else RangeInterval(start=moved[0], end=moved[1])
 
 
 def _on_moved_tracks(
@@ -134,9 +54,9 @@ def _waits_on_the_clock(edit: EditDecision) -> bool:
     )
 
 
-def _moved_speech(speech: CutSpeech, move: _Move) -> CutSpeech:
+def _moved_speech(speech: CutSpeech, move: Place) -> CutSpeech:
     """Move a decision's recorded cut speech (timeline clock) with the decision."""
-    spans = [moved for span in speech.spans if (moved := move.interval(span))]
+    spans = [moved for span in speech.spans if (moved := _interval(move, span))]
     if not spans:
         return speech
     tracks = []
@@ -146,12 +66,12 @@ def _moved_speech(speech: CutSpeech, move: _Move) -> CutSpeech:
             for word in track.words
             if (at := move.span(word.timeline_start, word.timeline_end))
         ]
-        sounds = [moved for span in track.sound_spans if (moved := move.interval(span))]
+        sounds = [moved for span in track.sound_spans if (moved := _interval(move, span))]
         tracks.append(track.model_copy(update={"words": words, "sound_spans": sounds}))
     return speech.model_copy(update={"spans": spans, "tracks": tracks})
 
 
-def _moved_chapter(chapter: ChapterProposal, move: _Move) -> ChapterProposal:
+def _moved_chapter(chapter: ChapterProposal, move: Place) -> ChapterProposal:
     time = move.point(chapter.time)
     end = chapter.end
     if end is not None:
@@ -160,12 +80,12 @@ def _moved_chapter(chapter: ChapterProposal, move: _Move) -> ChapterProposal:
     return chapter.model_copy(update={"time": time, "end": end})
 
 
-def _whole(move: _Move, span: RangeInterval) -> RangeInterval | None:
+def _whole(move: Place, span: RangeInterval) -> RangeInterval | None:
     """Where ``span`` went, unless the edit changed what plays in it."""
-    return None if move.changes(span.start, span.end) else move.interval(span)
+    return None if move.changes(span.start, span.end) else _interval(move, span)
 
 
-def _moved_decision(project: EpisodeProject, edit: EditDecision, move: _Move) -> EditDecision:
+def _moved_decision(project: EpisodeProject, edit: EditDecision, move: Place) -> EditDecision:
     update: dict[str, object] = {}
     if (target := edit.exact_range) is not None:
         intervals = [moved for span in target.intervals if (moved := _whole(move, span))]
@@ -194,7 +114,7 @@ def _moved_decision(project: EpisodeProject, edit: EditDecision, move: _Move) ->
     return edit.model_copy(update=update) if changed else edit
 
 
-def _moved_social_clip(clip: SocialClipCandidate, move: _Move) -> SocialClipCandidate | None:
+def _moved_social_clip(clip: SocialClipCandidate, move: Place) -> SocialClipCandidate | None:
     """A cut inside a clip shortens it, and one that took all of it takes the clip."""
     moved = move.span(clip.start, clip.end)
     if moved is None:
@@ -205,7 +125,7 @@ def _moved_social_clip(clip: SocialClipCandidate, move: _Move) -> SocialClipCand
     return clip.model_copy(update=update)
 
 
-def _moved_pickup(row: SessionSuggestion, move: _Move) -> SessionSuggestion:
+def _moved_pickup(row: SessionSuggestion, move: Place) -> SessionSuggestion:
     """A range the edit changed inside keeps its length, so Accept still sees that it changed."""
     start, end = pickup_times(row)
     if start is None:
@@ -224,7 +144,7 @@ def _pickup_tracks(row: SessionSuggestion, speakers: Collection[str]) -> set[str
     return named or set(speakers)
 
 
-def _follow(project: EpisodeProject, move: _Move, track_ids: Collection[str] | None) -> None:
+def _follow(project: EpisodeProject, move: Place, track_ids: Collection[str] | None) -> None:
     speakers = dialogue_track_ids(project)
     tracks = speakers if track_ids is None else track_ids
     if project.social.clip_candidates and set(speakers) <= set(tracks):
@@ -258,7 +178,7 @@ def follow_opened_time(
     ``track_ids`` are the tracks that rippled, by default every dialogue track. A
     suggestion moves only when all of its tracks did.
     """
-    _follow(project, _opened(at_time, duration_sec), track_ids)
+    _follow(project, move_places.opened(at_time, duration_sec), track_ids)
 
 
 def follow_cuts(
@@ -267,18 +187,38 @@ def follow_cuts(
     track_ids: Collection[str] | None = None,
 ) -> None:
     """Follow ``cuts``, all on the clock before them; a chapter or split in one waits at the seam."""
-    latest_first = sorted(cuts, reverse=True)
-    _follow(project, _in_turn([_cut(start, end) for start, end in latest_first]), track_ids)
+    _follow(project, Chain([CutOut(tuple(cuts))]), track_ids)
 
 
 def follow_move(project: EpisodeProject, start: float, end: float, insert_at: float) -> None:
     """Follow ``[start, end)`` to ``insert_at``, a time on the timeline without it."""
-    _follow(project, _carried(start, end, insert_at), None)
+    _follow(project, move_places.carried(start, end, insert_at), None)
+
+
+def follow_moves(
+    project: EpisodeProject,
+    decisions: Iterable[EditDecision],
+    moves: Iterable[tuple[tuple[str, ...], TimelineMove]],
+) -> list[EditDecision]:
+    """``decisions`` after ``moves``, each with the tracks it took along, in one pass over them.
+
+    ``project`` has the clips from after the moves, for the suggestions on an exact range.
+    """
+    after = list(decisions)
+    for tracks, group in itertools.groupby(moves, key=lambda move: move[0]):
+        chain = Chain([move for _, move in group])
+        after = [
+            _moved_decision(project, edit, chain)
+            if _waits_on_the_clock(edit) and _on_moved_tracks(project, edit, tracks)
+            else edit
+            for edit in after
+        ]
+    return after
 
 
 def _slid(edit: EditDecision, by: float, update: dict[str, object]) -> EditDecision:
     if edit.cut_speech is not None:
-        slide = _Move(lambda time: time + by, lambda start, end: (start + by, end + by), ())
+        slide = Move(lambda time: time + by, lambda start, end: (start + by, end + by), ())
         update["cut_speech"] = _moved_speech(edit.cut_speech, slide)
     return edit.model_copy(update=update)
 
@@ -323,16 +263,7 @@ def follow_replace(
     track_ids: Collection[str],
 ) -> None:
     """Follow other audio of ``new_length`` put in place of ``[start, end)``."""
-    move = _opened(end, new_length - (end - start))
-
-    def span(left: float, right: float) -> tuple[float, float] | None:
-        if left < end - _EPS and abs(right - end) <= _EPS:
-            # It ended where the old audio did, so it ends where the new audio does.
-            moved = move.point(left), start + new_length
-            return moved if moved[1] > moved[0] + _EPS else None
-        return move.span(left, right)
-
-    _follow(project, replace(move, span=span, replaced=(start, end)), track_ids)
+    _follow(project, move_places.replaced(start, end, new_length), track_ids)
 
 
 def waiting_range_media(project: EpisodeProject) -> dict[str, LaneMedia]:
