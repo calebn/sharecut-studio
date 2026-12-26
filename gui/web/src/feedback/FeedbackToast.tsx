@@ -553,7 +553,7 @@ export function FeedbackToast({ host = null }: { host?: HTMLElement | null }) {
       caller instanceof HTMLElement && !portal.contains(caller) ? caller : null;
     const target =
       root.querySelector<HTMLElement>(
-        'button:not([data-toast-dismiss]):not(:disabled), [href]:not([aria-disabled="true"])',
+        'button:not([data-toast-dismiss]):not(:disabled, [aria-disabled="true"]), [href]:not([aria-disabled="true"])',
       ) ?? root.querySelector<HTMLElement>(".ui-toast");
     if (!target) return false;
     if (prior) preF8FocusRef.current = prior;
@@ -566,7 +566,7 @@ export function FeedbackToast({ host = null }: { host?: HTMLElement | null }) {
       currentSheetClose(portal.parentElement) ??
       restoreOrigin(
         root.ownerDocument.querySelector<HTMLElement>(
-          'main [tabindex]:not([tabindex="-1"]), main button:not(:disabled)',
+          'main [tabindex]:not([tabindex="-1"]), main button:not(:disabled, [aria-disabled="true"])',
         ),
       );
     returnFocusRef.current = resolvedOrigin;
@@ -613,7 +613,7 @@ export function FeedbackToast({ host = null }: { host?: HTMLElement | null }) {
           currentSheetClose(portal.parentElement) ??
           restoreOrigin(
             portal.ownerDocument.querySelector<HTMLElement>(
-              'main [tabindex]:not([tabindex="-1"]), main button:not(:disabled)',
+              'main [tabindex]:not([tabindex="-1"]), main button:not(:disabled, [aria-disabled="true"])',
             ),
           );
         preF8FocusRef.current = null;

@@ -295,7 +295,9 @@ export function ReviewStage({
     );
     (
       card?.querySelector<HTMLElement>(".sys-actions button.primary") ??
-      card?.querySelector<HTMLElement>("button:not([disabled])") ??
+      card?.querySelector<HTMLElement>(
+        "button:not([disabled], [aria-disabled='true'])",
+      ) ??
       root.current
     )?.focus();
   }, [focusCheck]);

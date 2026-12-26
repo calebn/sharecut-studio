@@ -4,6 +4,7 @@ import { Skeleton } from "../../system/Skeleton";
 import { StatusRow } from "../../system/StatusRow";
 import { Button, InlineError, ToggleButton } from "../../ui";
 import { useDisabledReasonNote } from "../../ui/disabledReason";
+import { isOff } from "../../ui/focusTarget";
 import { DeliverSection } from "./DeliverSection";
 import { type DeliverFiles, filesOfKinds } from "./deliverFiles";
 import { ExportedFiles } from "./ExportedFiles";
@@ -82,10 +83,11 @@ export function TranscriptSection({
     const target =
       preview.kind === "allCut"
         ? heading.current
-        : button.current && !button.current.disabled
+        : button.current && !isOff(button.current)
           ? button.current
-          : (section?.querySelector<HTMLElement>("button:not(:disabled)") ??
-            heading.current);
+          : (section?.querySelector<HTMLElement>(
+              "button:not(:disabled, [aria-disabled='true'])",
+            ) ?? heading.current);
     if (!target) return;
     target.focus({ preventScroll: true });
     const scrollport = scrollportOf(target);

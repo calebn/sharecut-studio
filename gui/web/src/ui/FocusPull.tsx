@@ -1,4 +1,5 @@
 import { memo, type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { firstOn } from "./focusTarget";
 import { listFocusable } from "./useDialogModal";
 
 type Props = {
@@ -182,7 +183,7 @@ export function FocusPull({ viewKey, children, className }: Props) {
     const focusable = slot instanceof HTMLElement ? listFocusable(slot) : [];
     const target =
       focusable.find((element) => element.hasAttribute("autofocus")) ??
-      focusable[0];
+      firstOn(focusable);
     (target ?? (slot as HTMLElement | null))?.focus();
     focusNext.current = false;
   }, [transition, displayed.key]);

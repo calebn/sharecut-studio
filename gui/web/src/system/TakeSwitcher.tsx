@@ -1,5 +1,6 @@
 import { type KeyboardEvent, useEffect, useId, useRef } from "react";
 import { Button } from "../ui";
+import { isOff } from "../ui/focusTarget";
 
 /** One take of a pickup. `refusal` is why Accept would not place it. */
 export type TakeOption = {
@@ -61,8 +62,13 @@ export function TakeSwitcher({ takes, selected, onSelect }: TakeSwitcherProps) {
     if (!gone) return;
     const [lost, other] =
       gone === "previous" ? [previous, next] : [next, previous];
-    if (lost.current?.disabled && !other.current?.disabled)
-      other.current?.focus({ preventScroll: true });
+    if (
+      lost.current &&
+      isOff(lost.current) &&
+      other.current &&
+      !isOff(other.current)
+    )
+      other.current.focus({ preventScroll: true });
   }, [selected]);
 
   if (!take) return null;

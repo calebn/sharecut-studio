@@ -23,6 +23,7 @@ import {
 } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
 import { cameraFileName, cameraName, fileOfCamera } from "../video/cameraNames";
+import { isOff } from "../ui/focusTarget";
 import { useRunningVideoJob } from "../video/useRunningVideoJob";
 import {
   extractDialogueTrackOptions,
@@ -158,7 +159,7 @@ function VideoIngestPanelView({
     // An import can take minutes, and the person can have gone on elsewhere.
     if (!focusWasDropped() && document.activeElement !== panel.current) return;
     const button = importButton.current;
-    (button && !button.disabled ? button : sourcePathsBox.current)?.focus({
+    (button && !isOff(button) ? button : sourcePathsBox.current)?.focus({
       preventScroll: true,
     });
   }, [planOpen]);

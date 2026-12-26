@@ -14,6 +14,7 @@ import { initialPointerKind } from "../hooks/usePointerType";
 import { Button } from "../ui";
 import { Dialog } from "../ui/Dialog";
 import { BUSY_REASON } from "../ui/disabledReason";
+import { isOff } from "../ui/focusTarget";
 import { COMMENT_NAME_MAX } from "../utils/commentAuthor";
 import { HeadphonesControl } from "./HeadphonesControl";
 import {
@@ -221,7 +222,8 @@ function focusElement(
   focus: JoinFocus,
 ): HTMLElement | null {
   if (focus.kind === "name-field") return name;
-  if (focus.kind === "primary") return primary?.disabled ? null : primary;
+  if (focus.kind === "primary")
+    return primary && !isOff(primary) ? primary : null;
   const row = form?.querySelector<HTMLElement>(`[data-step="${focus.step}"]`);
   if (!row || focus.step === "name") return row ?? null;
   return (

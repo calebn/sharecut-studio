@@ -16,6 +16,7 @@ import { SegmentImportPreview } from "../../segments/SegmentImportPreview";
 import { useSegmentImport } from "../../segments/useSegmentImport";
 import type { SegmentLibraryState } from "../../segments/useSegmentLibrary";
 import { useDawStore } from "../../state/dawStore";
+import { isOff } from "../../ui/focusTarget";
 import {
   BundleImportContext,
   type BundleImportControls,
@@ -59,12 +60,7 @@ function mainRegion(): HTMLElement | null {
 
 function isFocusableCandidate(el: HTMLElement | null): el is HTMLElement {
   if (!el || !el.isConnected) return false;
-  if (
-    el.hasAttribute("disabled") ||
-    (el as HTMLButtonElement).disabled ||
-    el.matches(":disabled")
-  )
-    return false;
+  if (el.hasAttribute("disabled") || isOff(el)) return false;
   if (
     el.hasAttribute("hidden") ||
     el.closest("[hidden], [inert], [aria-hidden='true']") !== null

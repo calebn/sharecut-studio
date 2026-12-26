@@ -3,6 +3,7 @@ import { resolveParkedTarget } from "../../edit/pickupTarget";
 import type { HostRoom } from "../../record";
 import { useDawStore } from "../../state/dawStore";
 import type { ProjectView } from "../../types/project";
+import { isOff } from "../../ui/focusTarget";
 import { useOutsidePointerDown } from "../../ui/useOutsidePointerDown";
 import { STAGE_BODY_ID } from "../frame/StageFrameView";
 import { startDisabledReason } from "./recordStageModel";
@@ -71,7 +72,7 @@ export function useSoloRoomStart({
     if (!focusStart || !lobbyShown || !settled || startPromptOpen) return;
     const start = document.querySelector<HTMLButtonElement>(".sys-record-btn");
     if (start && document.activeElement === start) return;
-    if (startReady && start && !start.disabled) {
+    if (startReady && start && !isOff(start)) {
       start.focus({ preventScroll: true });
       return;
     }

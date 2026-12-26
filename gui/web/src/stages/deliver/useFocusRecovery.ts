@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
+import { isOff } from "../../ui/focusTarget";
 
 type Lost = {
   el: Element;
@@ -6,21 +7,15 @@ type Lost = {
   then: string | null;
   list: string | null;
   index: number;
+  /** Whether it was off at the last look: a gate that keeps focus is not lost. */
+  off: boolean;
 };
 
 const FOCUSABLE = "input, button, [tabindex]";
 
-function isDisabled(el: Element): boolean {
-  return (
-    (el instanceof HTMLButtonElement && el.disabled) ||
-    (el instanceof HTMLInputElement && el.disabled) ||
-    el.getAttribute("aria-disabled") === "true"
-  );
-}
-
 /**
- * Keeps keyboard focus inside the stage when the focused control goes away or
- * disables. It lands on an element with the same `data-focus-key`, else the
+ * Keeps keyboard focus inside the stage when the focused control goes away,
+ * disables, or turns into a gate while it holds focus. It lands on an element with the same `data-focus-key`, else the
  * first enabled one named by its `data-focus-then`, else the item now at the
  * same place in the same `data-focus-list`, else the stage root.
  */
@@ -48,6 +43,7 @@ export function useFocusRecovery(root: HTMLElement | null): void {
           null,
         list: list?.getAttribute("data-focus-list") ?? null,
         index: item && list ? [...list.children].indexOf(item) : 0,
+        off: isOff(el),
       };
     };
     const clearPending = () => {
@@ -77,7 +73,7 @@ export function useFocusRecovery(root: HTMLElement | null): void {
     const active = root.ownerDocument.activeElement;
     const keyed = [
       ...root.querySelectorAll<HTMLElement>("[data-focus-key]"),
-    ].filter((el) => !isDisabled(el));
+    ].filter((el) => !isOff(el));
     const named = (keys: string | null) => {
       if (!keys) return null;
       for (const key of keys.trim().split(/\s+/)) {
@@ -107,10 +103,17 @@ export function useFocusRecovery(root: HTMLElement | null): void {
     const lost = last.current;
     if (!lost) return;
     if (handoff.current === lost.el) return;
-    const gone = !lost.el.isConnected || isDisabled(lost.el);
+    const off = isOff(lost.el);
+    const gone =
+      !lost.el.isConnected ||
+      lost.el.matches(":disabled") ||
+      (off && !lost.off);
     const stranded =
       !active || active === root.ownerDocument.body || active === lost.el;
-    if (!gone || !stranded) return;
+    if (!gone || !stranded) {
+      lost.off = off;
+      return;
+    }
     last.current = null;
     const byKey = named(lost.key) ?? named(lost.then);
     if (byKey) return byKey.focus({ preventScroll: true });

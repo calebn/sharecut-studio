@@ -18,6 +18,7 @@ import { useViewportClass } from "../hooks/useViewportClass";
 import { Sheet } from "../system/Sheet";
 import { Button, Field, InlineError } from "../ui";
 import { type DisabledReason, selfWait } from "../ui/disabledReason";
+import { isOff } from "../ui/focusTarget";
 import { KitEntryRow } from "./KitEntryRow";
 import { KitSegmentPicker } from "./KitSegmentPicker";
 import {
@@ -201,7 +202,7 @@ export function KitEditorSheet({
       const other = row?.querySelector<HTMLButtonElement>(
         `[data-move="${want.direction === "up" ? "down" : "up"}"]`,
       );
-      (same && !same.disabled ? same : other)?.focus();
+      (same && !isOff(same) ? same : other)?.focus();
       return;
     }
     const rows =

@@ -6,7 +6,7 @@ import {
   useRef,
 } from "react";
 import { createPortal } from "react-dom";
-import { isValidFocusTarget } from "../ui/focusTarget";
+import { firstOn, isValidFocusTarget } from "../ui/focusTarget";
 import { useAnchoredPanel } from "../ui/useAnchoredPanel";
 import { usePopoverKeyboard } from "../ui/useMenuKeyboard";
 import { useOutsidePointerDown } from "../ui/useOutsidePointerDown";
@@ -42,7 +42,9 @@ export function SplitPopover({
   );
   useEffect(() => {
     if (isValidFocusTarget(anchorRef.current))
-      panelRef.current?.querySelector<HTMLElement>(FOCUSABLE)?.focus();
+      firstOn([
+        ...(panelRef.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []),
+      ])?.focus();
   }, [anchorRef]);
   const closeToChevron = useCallback(() => {
     if (isValidFocusTarget(anchorRef.current)) anchorRef.current.focus();

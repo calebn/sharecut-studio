@@ -2,7 +2,7 @@ import { type RefObject, useEffect, useRef } from "react";
 import { cancelInlineConfirm } from "../utils/inlineConfirmGate";
 import { useStableCallback } from "../utils/useStableCallback";
 import { focusHeld } from "./focusHold";
-import { isValidFocusTarget } from "./focusTarget";
+import { firstOn, isOff, isValidFocusTarget } from "./focusTarget";
 import {
   claimEscape,
   closeOverlay,
@@ -115,9 +115,9 @@ export function useDialogModal({
       }
       if (mode === "sheet" && focusHeld(panel.ownerDocument)) return;
       const target =
-        initialFocusRef?.current ??
-        fallbackFocusRef?.current ??
-        listFocusable(panel)[0];
+        [initialFocusRef?.current, fallbackFocusRef?.current].find(
+          (el) => el && !isOff(el),
+        ) ?? firstOn(listFocusable(panel));
       if (target && panel.ownerDocument.activeElement !== target) {
         target.focus();
       }

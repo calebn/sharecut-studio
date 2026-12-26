@@ -1,4 +1,5 @@
 import { type RefObject, useEffect, useEffectEvent } from "react";
+import { firstOn } from "./focusTarget";
 import { noteMenuOpen } from "./modalGate";
 import { openerControl } from "./pressedControl";
 import { listFocusable } from "./useDialogModal";
@@ -18,7 +19,7 @@ function focusMenuItem(el: HTMLElement): void {
 }
 
 export function focusFirstMenuItem(panel: HTMLElement): void {
-  const first = menuItems(panel)[0] ?? listFocusable(panel)[0];
+  const first = menuItems(panel)[0] ?? firstOn(listFocusable(panel));
   if (first) focusMenuItem(first);
 }
 
