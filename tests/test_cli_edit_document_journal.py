@@ -682,7 +682,7 @@ def test_external_cli_change_keeps_one_undo_step(edit_project):
     saved = ProjectWorkspace.open(edit_project).project
     assert len(saved.history.entries) == history_count + 1
     assert saved.history.entries[-1].operation == "insert_gap"
-    assert saved.history.entries[-1].params == {"at_time": 5, "duration_sec": 1}
+    assert saved.history.entries[-1].asked == {"at_time": 5, "duration_sec": 1}
     HistoryService(ProjectWorkspace.open(edit_project)).undo()
     restored = ProjectWorkspace.open(edit_project).project
     assert [
