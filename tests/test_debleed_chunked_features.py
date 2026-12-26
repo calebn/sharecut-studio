@@ -3,13 +3,21 @@
 from __future__ import annotations
 
 import math
+from dataclasses import fields
 
 import numpy as np
 import pytest
 
 from podcast_mcp.engines.debleed_env_lag import fine_envelope, fine_envelope_lag_ms
 from podcast_mcp.engines.debleed_envelope import PairBleedCoupling, normalized_frame_envelope
-from podcast_mcp.engines.debleed_pair_frames import FrameGrid, _band_amplitudes, pair_frames
+from podcast_mcp.engines.debleed_pair_frames import (
+    FrameGrid,
+    SharedFrames,
+    _band_amplitudes,
+    pair_frames,
+    track_envelopes,
+    track_frames,
+)
 from podcast_mcp.engines.debleed_samples import SampleView
 from podcast_mcp.engines.debleed_similarity import (
     _direction,
@@ -119,6 +127,54 @@ def test_pair_frames_do_not_depend_on_chunk_size(
         assert _direction(got, vp, pp, lag_ms=lag_ms, env_lag_ms=0.0) == _direction(
             want, vp, pp, lag_ms=lag_ms, env_lag_ms=0.0
         )
+
+
+@pytest.mark.parametrize("lag_ms", [0.0, 7.5, -12.0])
+@pytest.mark.parametrize("keep_bands", [True, False])
+@pytest.mark.parametrize("peer_size", [7 * SR + 55, SR // 100])  # the second is half a window
+def test_shared_victim_features_give_the_same_pair_frames(
+    pair: tuple[np.ndarray, np.ndarray], lag_ms: float, keep_bands: bool, peer_size: int
+) -> None:
+    grid = FrameGrid(0.005, 0.02)
+    victim, peer = pair[0], pair[1][:peer_size]  # the victim runs past the peer
+    profiles = {"v": track_profile(victim, SR), "p": track_profile(pair[1], SR)}
+    sources = {"v": victim, "p": peer}  # room tone shares each track whole
+    envelopes = track_envelopes(sources, SR, profiles, grid, max_workers=2)
+    shared = SharedFrames(envelopes["v"], envelopes["p"], track_frames(sources["v"], SR, grid))
+
+    def frames(given: SharedFrames | None):
+        return pair_frames(
+            victim,
+            peer,
+            SR,
+            profiles["v"],
+            profiles["p"],
+            lag_ms=lag_ms,
+            grid=grid,
+            keep_bands=keep_bands,
+            chunk_frames=333,
+            shared=given,
+        )
+
+    got, want = frames(shared), frames(None)
+    for field in fields(want):
+        left, right = getattr(got, field.name), getattr(want, field.name)
+        if right is None:
+            assert left is None, field.name
+        else:
+            np.testing.assert_array_equal(left, right, err_msg=field.name)
+
+
+@pytest.mark.parametrize("n_frames", [6000, 6001, 12001])
+def test_track_frames_equal_one_band_pass_over_the_whole_track(n_frames: int) -> None:
+    hop, win = 40, 160
+    samples = np.random.default_rng(n_frames).standard_normal((n_frames - 1) * hop + win)
+    samples = samples.astype(np.float32) * 0.1
+    want = _band_amplitudes(samples, SR, hop_sec=0.005, win_sec=0.02)
+    got = track_frames(samples, SR, FrameGrid(0.005, 0.02))
+    assert want[0].shape[0] == n_frames
+    for have, expected in zip(got.rows(0, n_frames), want, strict=True):
+        np.testing.assert_array_equal(have, expected)
 
 
 def test_peer_view_reads_zero_where_a_negative_lag_runs_past_the_trimmed_end() -> None:
