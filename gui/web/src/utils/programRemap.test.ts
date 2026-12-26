@@ -3,14 +3,24 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { SRC_ROOT } from "../test/sourceFiles";
 import {
-  type ProgramOverlay,
   type ProgramRemap,
-  type ProgramShot,
   type RemapProgram,
   remapProgramForCut,
   remapProgramForReplace,
   shiftProgramForInsert,
 } from "./programRemap";
+
+type Timed = { id: string; start: number; end: number };
+type ProgramShot = Timed & {
+  cam: string;
+  source: "auto" | "pinned";
+  reviewed: boolean;
+};
+type ProgramOverlay = Timed & {
+  kind: "broll" | "still" | "lower_third";
+  ref: string;
+};
+type TestProgram = RemapProgram<ProgramShot, ProgramOverlay>;
 
 type ShotRow = [string, number, number, string, "auto" | "pinned", boolean?];
 type OverlayRow = [string, ProgramOverlay["kind"], number, number, string];
@@ -34,7 +44,7 @@ const CONTRACT = JSON.parse(
   readFileSync(join(SRC_ROOT, "../../../contracts/ripple-scope.json"), "utf8"),
 ) as Contract;
 
-function toProgram(rows: Rows): RemapProgram {
+function toProgram(rows: Rows): TestProgram {
   return {
     shots: rows.shots.map(
       ([id, start, end, cam, source, reviewed]): ProgramShot => ({
@@ -59,9 +69,9 @@ function toProgram(rows: Rows): RemapProgram {
 }
 
 function apply(
-  program: RemapProgram,
+  program: TestProgram,
   op: Contract["program_cases"][number]["op"],
-): ProgramRemap {
+): ProgramRemap<ProgramShot, ProgramOverlay> {
   switch (op.kind) {
     case "cut":
       return remapProgramForCut(program, op.start, op.end);

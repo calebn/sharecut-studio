@@ -359,6 +359,15 @@ export function hasPendingLaneGeometry(trackId: string): boolean {
     })
   );
 }
+/**
+ * True while a ripple trim of this tab is queued or unanswered: what is on screen has moved
+ * with it, but History's head is still the one before it.
+ */
+export function hasPendingRipple(): boolean {
+  return [...current().values()].some(
+    ({ draft }) => draft.kind === "trim" && draft.mode === "ripple",
+  );
+}
 export function finishDocumentDraft(commandId: string): void {
   if (heldAcks.has(commandId)) return;
   for (const [key, value] of current())
