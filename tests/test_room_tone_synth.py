@@ -406,7 +406,7 @@ def test_a_track_id_with_path_characters_stays_inside_the_synth_directory(
 
 
 def test_a_cut_copy_registers_a_synthesised_source_on_the_copy_only(tmp_path: Path) -> None:
-    from podcast_mcp.edits.cut_application import _cut_copy
+    from podcast_mcp.edits.project_copy import cut_copy as _cut_copy
 
     project = _project_with_bed(tmp_path, _bed(3.0))
     project.clips = [

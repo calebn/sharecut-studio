@@ -16,9 +16,18 @@ import numpy as np
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.edits import audio_cache, cut_application, cut_proof, cut_safety, verdict_cache
+from podcast_mcp.edits import (
+    audio_cache,
+    cut_mutes,
+    cut_pads,
+    cut_proof,
+    cut_safety,
+    cut_source_remove,
+    verdict_cache,
+)
 from podcast_mcp.edits.audio_cache import build_track_audio_caches, source_jump_caches
-from podcast_mcp.edits.cut_application import approve_edits, precompute_verdicts
+from podcast_mcp.edits.cut_application import approve_edits
+from podcast_mcp.edits.cut_source_remove import precompute_verdicts
 from podcast_mcp.engines import decode_memo, room_tone
 from podcast_mcp.engines.audio_audit import build_track_rms_caches
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
@@ -247,7 +256,7 @@ def _decode_as_before(monkeypatch: pytest.MonkeyPatch) -> None:
         return real_build(project, **kwargs)
 
     monkeypatch.setattr(cut_safety, "assess_held_pause", pause)
-    monkeypatch.setattr(cut_application, "source_jump_caches", jumps)
+    monkeypatch.setattr(cut_source_remove, "source_jump_caches", jumps)
     monkeypatch.setattr(cut_proof, "build_track_rms_caches", unshared)
     monkeypatch.setattr(room_tone, "_warm_floors", lambda _project: None)
 
@@ -413,7 +422,7 @@ def test_a_pad_fades_in_from_its_own_tracks_filled_levels(
     levels = {t: c.jump for t, c in build_track_audio_caches(project, TRACKS).items()}
     read: list[str] = []
     observed: list[None] = []
-    real_fade = cut_application.recommend_post_pad_fade_in_ms
+    real_fade = cut_pads.recommend_post_pad_fade_in_ms
     real_observe = cut_safety.observe_source_cut
 
     def fade(project, track_id, *args, jump, **kwargs):
@@ -426,7 +435,8 @@ def test_a_pad_fades_in_from_its_own_tracks_filled_levels(
         observed.append(None)
         return real_observe(*args, **kwargs)
 
-    monkeypatch.setattr(cut_application, "recommend_post_pad_fade_in_ms", fade)
+    monkeypatch.setattr(cut_pads, "recommend_post_pad_fade_in_ms", fade)
+    monkeypatch.setattr(cut_mutes, "recommend_post_pad_fade_in_ms", fade)
     monkeypatch.setattr(cut_safety, "observe_source_cut", observe)
 
     assert _approve(project, "filler", intent)["count"] == 1

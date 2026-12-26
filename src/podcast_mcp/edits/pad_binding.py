@@ -10,7 +10,7 @@ A binding is used only while it still answers the question the apply asks: the e
 geometry is unchanged, the lane's seam and request are the same, the room-tone inputs it read
 (pool, bed, synthesis parameters, the recording's file) are the same, and its own-audio sample
 is not source that another pending cut still plays. Anything else picks fresh. Picks are
-bound in ``cut_application.bind_pending_pad_picks``.
+bound in ``pad_binder.bind_pending_pad_picks``.
 """
 
 from __future__ import annotations

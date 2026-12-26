@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from pause_policy_public_helpers import configure, defaults, pause, prepare_pause, workspace
+from podcast_mcp.edits import cut_source_remove
 from podcast_mcp.engines import room_tone
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.document import EditService
@@ -21,7 +22,6 @@ pytestmark = pytest.mark.usefixtures("real_room_tone_scheduling")
 def test_the_verdict_warm_and_the_preview_warm_wait_for_the_pool(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from podcast_mcp.edits import cut_application
     from podcast_mcp.services.document import PlayService
     from podcast_mcp.services.document.approval_warm import warm_pending_checks
 
@@ -32,7 +32,7 @@ def test_the_verdict_warm_and_the_preview_warm_wait_for_the_pool(
         seen.append(room_tone.read_room_tone_pool(project, "host"))
         return 0
 
-    monkeypatch.setattr(cut_application, "precompute_verdicts", verdicts)
+    monkeypatch.setattr(cut_source_remove, "precompute_verdicts", verdicts)
     monkeypatch.setattr(PlayService, "mix_trim_db", lambda self, **_k: -4.0)
     block = _Block(monkeypatch)
     assert room_tone.schedule_room_tone_pools(ws.project) == 2

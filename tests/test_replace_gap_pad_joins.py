@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.edits.cut_application import _apply_replace_gap_pad
+from podcast_mcp.edits.cut_pads import _apply_replace_gap_pad
 from podcast_mcp.edits.join_modes import set_clip_join
 from podcast_mcp.models import (
     Clip,

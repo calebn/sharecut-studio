@@ -7,6 +7,7 @@ from unittest.mock import patch
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
+from podcast_mcp.edits import cut_prefix
 from podcast_mcp.edits.cut_application import approve_edits
 from podcast_mcp.edits.cut_placement import CutRejected
 from podcast_mcp.edits.cut_safety import ResolvedCutScope
@@ -295,8 +296,8 @@ def test_room_tone_expand_falls_back_when_gap_huge():
 
 @pytest.mark.parametrize("pad_mode", ["silence", "room_tone"])
 def test_apply_auto_edits_preserves_native_pad_edges(tmp_path, monkeypatch, pad_mode):
-    from podcast_mcp.edits import cut_application, cut_effects
-    from podcast_mcp.edits.cut_application import apply_auto_edits
+    from podcast_mcp.edits import cut_effects
+    from podcast_mcp.edits.cut_prefix import apply_auto_edits
     from podcast_mcp.edits.timeline_ops import RoomTonePad
     from podcast_mcp.engines.clips_ops import split_clip_at
     from podcast_mcp.util.batch_scope import batch_scope
@@ -329,11 +330,10 @@ def test_apply_auto_edits_preserves_native_pad_edges(tmp_path, monkeypatch, pad_
         )
     ]
     with (
-        patch(
-            "podcast_mcp.edits.cut_application.recommend_post_pad_fade_in_ms",
-            return_value=72,
-        ),
-        patch("podcast_mcp.edits.cut_application.filler_pad_mode", return_value=pad_mode),
+        patch("podcast_mcp.edits.cut_pads.recommend_post_pad_fade_in_ms", return_value=72),
+        patch("podcast_mcp.edits.cut_mutes.recommend_post_pad_fade_in_ms", return_value=72),
+        patch("podcast_mcp.edits.cut_pads.filler_pad_mode", return_value=pad_mode),
+        patch("podcast_mcp.edits.cut_mutes.filler_pad_mode", return_value=pad_mode),
         patch(
             "podcast_mcp.engines.room_tone_synth.room_tone_span",
             return_value=OwnQuietSample(Sample(6.0, 6.28, -70.0, None)),
@@ -391,7 +391,7 @@ def test_apply_auto_edits_preserves_native_pad_edges(tmp_path, monkeypatch, pad_
         first, second = split_clip_at(tile, tile.timeline_start + 0.14, defaults=load_defaults())
         project.clips.remove(tile)
         project.clips.extend((first, second))
-        result = cut_application._write_join_fades(
+        result = cut_prefix._write_join_fades(
             project,
             [
                 EditDecision(
@@ -419,7 +419,7 @@ def test_apply_auto_edits_preserves_native_pad_edges(tmp_path, monkeypatch, pad_
         ]
         ordinary.edit_decisions = []
         cut_effects.native_pad_origins()["discarded-pad"] = effect
-        result = cut_application._write_join_fades(
+        result = cut_prefix._write_join_fades(
             ordinary,
             [
                 EditDecision(
@@ -806,9 +806,9 @@ def test_approve_edits_applies_silence_pad_when_configured(tmp_path):
         )
     ]
     before_dur = project.clips[0].timeline_end
-    with patch(
-        "podcast_mcp.edits.cut_application.filler_pad_mode",
-        return_value="silence",
+    with (
+        patch("podcast_mcp.edits.cut_pads.filler_pad_mode", return_value="silence"),
+        patch("podcast_mcp.edits.cut_mutes.filler_pad_mode", return_value="silence"),
     ):
         removed = approve_edits(project, ["cut_1"], defaults=load_defaults())
     assert removed == 1
@@ -851,7 +851,8 @@ def test_approve_edits_applies_room_tone_pad_when_configured(tmp_path):
         )
     ]
     with (
-        patch("podcast_mcp.edits.cut_application.filler_pad_mode", return_value="room_tone"),
+        patch("podcast_mcp.edits.cut_pads.filler_pad_mode", return_value="room_tone"),
+        patch("podcast_mcp.edits.cut_mutes.filler_pad_mode", return_value="room_tone"),
         patch(
             "podcast_mcp.engines.room_tone_synth.room_tone_span",
             return_value=OwnQuietSample(Sample(6.0, 6.28, -70.0, None)),

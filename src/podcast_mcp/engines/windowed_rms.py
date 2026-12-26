@@ -49,7 +49,7 @@ class WindowMiss(RuntimeError):
 
     Not an ``OSError`` or ``ValueError``: the checks that tolerate an unreadable file must not
     take a miss for one. It is a ``RuntimeError``, and no handler between a cache read and
-    ``cut_application._observe`` catches that (the approve path was read for it in review of
+    ``cut_source_remove._observe`` catches that (the approve path was read for it in review of
     #2357; ``cut_safety`` catches ``Exception`` only around speaker identification, which reads
     no timeline cache). A new ``except RuntimeError`` or ``except Exception`` around a cache read
     there would turn a miss into an answer.

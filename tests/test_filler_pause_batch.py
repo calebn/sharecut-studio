@@ -13,7 +13,8 @@ import pytest
 
 from pause_policy_public_helpers import configure, defaults, room, voice, write_wav
 from podcast_mcp.edits import cut_effects
-from podcast_mcp.edits.cut_application import apply_auto_edits, approve_edits
+from podcast_mcp.edits.cut_application import approve_edits
+from podcast_mcp.edits.cut_prefix import apply_auto_edits
 from podcast_mcp.edits.tighten import propose_tighten_edits
 from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
 from podcast_mcp.models import (

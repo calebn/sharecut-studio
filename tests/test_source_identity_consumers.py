@@ -6,8 +6,9 @@ from typing import Any
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.edits.cut_application import apply_auto_edits, approve_edits
+from podcast_mcp.edits.cut_application import approve_edits
 from podcast_mcp.edits.cut_placement import CutScopeHold
+from podcast_mcp.edits.cut_prefix import apply_auto_edits
 from podcast_mcp.edits.decision_updates import update_pending_edit
 from podcast_mcp.edits.inaudible_cuts import CutWordIndex
 from podcast_mcp.edits.pending_preview import _timeline_span
@@ -469,7 +470,7 @@ def test_auto_apply_drops_held_source_from_next_batch(tmp_path, monkeypatch) -> 
         seen.append((edit.id, tuple((item.start, item.end) for item in batch)))
         return CutScopeHold(edit.id, (), reason="source_geometry")
 
-    monkeypatch.setattr("podcast_mcp.edits.cut_application._apply_source_remove", hold)
+    monkeypatch.setattr("podcast_mcp.edits.cut_prefix._apply_source_remove", hold)
     before = _clip_geometry(project)
 
     assert apply_auto_edits(project, defaults=load_defaults()) == 0

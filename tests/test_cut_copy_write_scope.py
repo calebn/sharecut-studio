@@ -23,22 +23,26 @@ from typing import Any
 
 import pytest
 
-from podcast_mcp.edits import cut_application, cut_effects, edit_log_archive, transcript_cuts
-from podcast_mcp.edits.audio_check_override import audio_check_override
-from podcast_mcp.edits.cut_application import (
-    TimelineCut,
-    _apply_mute_edit,
-    _apply_source_remove,
-    _checked_trim,
-    _range_candidate,
-    apply_lower,
-    apply_prefix_edits,
-    apply_timeline_cut,
-    apply_trim,
-    approve_edits,
+from podcast_mcp.edits import (
+    cut_application,
+    cut_effects,
+    cut_mutes,
+    cut_prefix,
+    cut_ranges,
+    cut_source_remove,
+    cut_trim,
+    edit_log_archive,
+    transcript_cuts,
 )
+from podcast_mcp.edits.audio_check_override import audio_check_override
+from podcast_mcp.edits.cut_application import approve_edits
+from podcast_mcp.edits.cut_mutes import _apply_mute_edit, apply_lower
 from podcast_mcp.edits.cut_placement import CutScopeHold
+from podcast_mcp.edits.cut_prefix import apply_prefix_edits
+from podcast_mcp.edits.cut_ranges import _range_candidate
+from podcast_mcp.edits.cut_source_remove import _apply_source_remove
 from podcast_mcp.edits.cut_speech import UnconfirmedCutSpeech
+from podcast_mcp.edits.cut_trim import TimelineCut, _checked_trim, apply_timeline_cut, apply_trim
 from podcast_mcp.edits.edit_plan import apply_edit_plan
 from podcast_mcp.edits.range_target import range_geometry, range_media_seal
 from podcast_mcp.edits.ripple import RippleRemoval, TrackExtent, plan_trim
@@ -329,6 +333,11 @@ def test_a_write_to_a_decision_after_the_cut_does_not_reach_the_candidate(tmp_pa
     assert mirrored.start == 8.8
 
 
+def _patch_cut_copy(patcher: pytest.MonkeyPatch, fake) -> None:
+    for module in (cut_application, cut_mutes, cut_prefix, cut_ranges, cut_source_remove, cut_trim):
+        patcher.setattr(module, "_cut_copy", fake)
+
+
 def _spy_copies(monkeypatch):
     """Every ``_cut_copy`` made: (source, its copy, digest of the source at that moment)."""
     made: list[tuple[EpisodeProject, EpisodeProject, str]] = []
@@ -339,7 +348,7 @@ def _spy_copies(monkeypatch):
         made.append((project, duplicate, digest(project)))
         return duplicate
 
-    monkeypatch.setattr(cut_application, "_cut_copy", spy)
+    _patch_cut_copy(monkeypatch, spy)
     return made
 
 
@@ -966,7 +975,7 @@ def test_edit_service_held_by_checks_preserves_workspace_and_matches_deep_copy(
     assert _unchanged_words(state)
 
     with monkeypatch.context() as mp:
-        mp.setattr(cut_application, "_cut_copy", lambda proj: proj.model_copy(deep=True))
+        _patch_cut_copy(mp, lambda proj: proj.model_copy(deep=True))
         held_deep, asked_deep = EditService(ws_deep).held_by_checks()
     assert held_cut == held_deep
     assert asked_cut == asked_deep
@@ -1044,7 +1053,7 @@ def test_edit_service_apply_auto_preserves_words_and_matches_deep_copy(
 
     _deterministic_ids_and_clock(monkeypatch)
     with monkeypatch.context() as mp:
-        mp.setattr(cut_application, "_cut_copy", lambda proj: proj.model_copy(deep=True))
+        _patch_cut_copy(mp, lambda proj: proj.model_copy(deep=True))
         with write_grant(WriteGrantKind.DISPATCHER):
             applied_deep = EditService(ws_deep).apply_auto()
 

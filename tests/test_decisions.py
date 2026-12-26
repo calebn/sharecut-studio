@@ -6,7 +6,8 @@ import pytest
 
 from pause_policy_public_helpers import room, voice, write_wav
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.edits.cut_application import apply_auto_edits, apply_prefix_edits, approve_edits
+from podcast_mcp.edits.cut_application import approve_edits
+from podcast_mcp.edits.cut_prefix import apply_auto_edits, apply_prefix_edits
 from podcast_mcp.edits.decision_updates import update_pending_edit
 from podcast_mcp.edits.decisions import (
     edit_impact_report,
@@ -696,8 +697,10 @@ def test_apply_prefix_edits_pads_at_the_held_join(tmp_path):
     ]
     optimized = type("R", (), {"start": 1.7, "end": 2.5, "mode": "vocal_transcript_guided"})()
     with (
-        patch("podcast_mcp.edits.cut_application.filler_pad_mode", return_value="silence"),
-        patch("podcast_mcp.edits.cut_application.recommend_post_pad_fade_in_ms", return_value=0),
+        patch("podcast_mcp.edits.cut_pads.filler_pad_mode", return_value="silence"),
+        patch("podcast_mcp.edits.cut_mutes.filler_pad_mode", return_value="silence"),
+        patch("podcast_mcp.edits.cut_pads.recommend_post_pad_fade_in_ms", return_value=0),
+        patch("podcast_mcp.edits.cut_mutes.recommend_post_pad_fade_in_ms", return_value=0),
         patch(
             "podcast_mcp.edits.timeline_ops.optimize_timeline_cut_range",
             return_value=optimized,
@@ -834,8 +837,10 @@ def test_impact_total_equals_timeline_shortening_end_to_end(tmp_path, pad):
     ]
     before = max(c.timeline_end for c in proj.clips)
     with (
-        patch("podcast_mcp.edits.cut_application.filler_pad_mode", return_value="silence"),
-        patch("podcast_mcp.edits.cut_application.recommend_post_pad_fade_in_ms", return_value=0),
+        patch("podcast_mcp.edits.cut_pads.filler_pad_mode", return_value="silence"),
+        patch("podcast_mcp.edits.cut_mutes.filler_pad_mode", return_value="silence"),
+        patch("podcast_mcp.edits.cut_pads.recommend_post_pad_fade_in_ms", return_value=0),
+        patch("podcast_mcp.edits.cut_mutes.recommend_post_pad_fade_in_ms", return_value=0),
     ):
         cfg = {"tighten": {"inaudible_opt": False}}
         assert apply_prefix_edits(proj, "filler:", config_key="tighten", defaults=cfg) == 1
@@ -864,7 +869,7 @@ def test_apply_prefix_edits_ignores_non_matching_reason(tmp_path):
 
 
 def test_apply_join_fades_skips_timeline_gaps(tmp_path):
-    from podcast_mcp.edits.cut_application import _write_join_fades
+    from podcast_mcp.edits.cut_prefix import _write_join_fades
 
     proj = _project_with_clip(tmp_path)
     proj.timeline.clips = [
@@ -966,7 +971,7 @@ def test_format_edit_impact_markdown_lists_applied_segments():
 def test_join_rules_follow_shared_gap_tolerance(tmp_path, monkeypatch):
     """Edit-time join fades and the gap summary read JOIN_GAP_TOLERANCE_SEC, not a literal."""
     import podcast_mcp.engines.clips_ops as clips_ops
-    from podcast_mcp.edits.cut_application import _write_join_fades
+    from podcast_mcp.edits.cut_prefix import _write_join_fades
 
     proj = _project_with_clip(tmp_path)
     proj.timeline.clips = [

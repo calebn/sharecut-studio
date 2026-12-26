@@ -14,7 +14,12 @@ import numpy as np
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.edits import cut_application, cut_proof, cut_safety, verdict_cache
+from podcast_mcp.edits import (
+    cut_proof,
+    cut_safety,
+    cut_source_remove,
+    verdict_cache,
+)
 from podcast_mcp.edits.cut_application import approve_edits
 from podcast_mcp.engines import level_profile, windowed_rms
 from podcast_mcp.engines.audio_audit import build_track_rms_caches
@@ -395,7 +400,7 @@ class _Routes:
         self.windowed: list[bool] = []
         self.verified = 0
         real_first = cut_proof.CarriedTimelineRms._first_window
-        real_check = cut_application._check_source_remove
+        real_check = cut_source_remove._check_source_remove
 
         def first(*args: Any) -> Any:
             found = real_first(*args)
@@ -407,7 +412,7 @@ class _Routes:
             return real_check(*args, **kwargs)
 
         monkeypatch.setattr(cut_proof.CarriedTimelineRms, "_first_window", first)
-        monkeypatch.setattr(cut_application, "_check_source_remove", check)
+        monkeypatch.setattr(cut_source_remove, "_check_source_remove", check)
 
 
 _HELD_PEER = "held:guest is speaking"

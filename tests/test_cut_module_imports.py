@@ -12,11 +12,21 @@ _EDITS = _SRC / "podcast_mcp" / "edits"
 _NO_INLINE_IMPORTS = (
     "cut_application",
     "cut_effects",
+    "cut_holds",
+    "cut_inspect",
     "cut_labels",
+    "cut_mutes",
+    "cut_offers",
+    "cut_pads",
     "cut_placement",
     "cut_policy",
     "cut_safety",
+    "cut_prefix",
+    "cut_ranges",
+    "cut_source_remove",
     "cut_speech",
+    "cut_suggested",
+    "cut_trim",
     "decision_updates",
     "decisions",
     "edit_log",
@@ -201,12 +211,13 @@ def _modules_calling(name: str) -> set[str]:
     return callers
 
 
-# #1813 wants cut_application to be the only user of both placement guards. These sets are the
+# #1813 wants the cut application modules to be the only users of both placement guards. These sets are the
 # modules that reference them today (a call, an attribute access, a value or an aliased import).
 # A new user fails the test; removing one fails it too, so shrink the set in the same change.
 _PLACEMENT_GUARD_USERS = {
     "inspect_source_remove_placement": {
-        "edits/cut_application",
+        "edits/cut_inspect",
+        "edits/cut_mutes",
         "edits/timeline_span",
     },
     "require_source_remove": {"edits/decision_updates", "edits/transcript_cuts"},

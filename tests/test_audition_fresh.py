@@ -92,9 +92,8 @@ def test_compare_uses_the_same_render_pipeline_and_preserves_the_current_images(
     minimal_project, monkeypatch, one_lane
 ):
     ws = _saved_compare_project(minimal_project)
-    monkeypatch.setattr(
-        "podcast_mcp.edits.cut_application.filler_pad_mode", lambda **_kw: "silence"
-    )
+    monkeypatch.setattr("podcast_mcp.edits.cut_pads.filler_pad_mode", lambda **_kw: "silence")
+    monkeypatch.setattr("podcast_mcp.edits.cut_mutes.filler_pad_mode", lambda **_kw: "silence")
     ws.project.transcripts = [
         Transcript(
             track_id="host",
@@ -171,9 +170,8 @@ def test_compare_refuses_partial_window_and_keeps_pending_edit(minimal_project):
 
 def test_compare_refuses_replaced_source_between_sides(minimal_project, monkeypatch):
     ws = _saved_compare_project(minimal_project)
-    monkeypatch.setattr(
-        "podcast_mcp.edits.cut_application.filler_pad_mode", lambda **_kw: "silence"
-    )
+    monkeypatch.setattr("podcast_mcp.edits.cut_pads.filler_pad_mode", lambda **_kw: "silence")
+    monkeypatch.setattr("podcast_mcp.edits.cut_mutes.filler_pad_mode", lambda **_kw: "silence")
     source = ws.project.workspace_path() / "raw" / "host.wav"
     replacement = source.with_name("replacement.wav")
     copyfile(source, replacement)
@@ -219,9 +217,8 @@ def test_fresh_context_marks_a_missing_lane_unavailable_without_using_a_stale_st
 def test_compare_refuses_when_the_suggested_side_leaves_no_window(minimal_project, monkeypatch):
     with write_grant(WriteGrantKind.DISPATCHER):
         ws = _rendered_project(minimal_project, _session_cut("cut", 2.0, 2.6, gap=0.0))
-    monkeypatch.setattr(
-        "podcast_mcp.edits.cut_application.filler_pad_mode", lambda **_kw: "silence"
-    )
+    monkeypatch.setattr("podcast_mcp.edits.cut_pads.filler_pad_mode", lambda **_kw: "silence")
+    monkeypatch.setattr("podcast_mcp.edits.cut_mutes.filler_pad_mode", lambda **_kw: "silence")
     saved = minimal_project.read_bytes()
     with pytest.raises(CodedValueError) as exc:
         PlayService(ws).audition_context(2.0, 2.6, compare_edit_id="cut")

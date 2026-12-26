@@ -36,10 +36,10 @@ Implementation: `edits/tighten/` (`lexicon`, `repeats`, `acoustic_scan`, `collec
 
 `edits/cut_safety.py` owns breath protection, peer-speech disposition and proposed-join
 assessment; `edits/cut_placement.py` owns source-placement checks and original-recording
-pad eligibility. Only `edits/cut_application.py` and the read-only projection in
+pad eligibility. Only `edits/cut_inspect.py`, `edits/cut_mutes.py` and the read-only projection in
 `edits/timeline_span.py` call `inspect_source_remove_placement` directly. Preview and
 audition share that projection. `inspect_source_remove` and `require_source_remove`
-live in `cut_application.py` and are called from `decision_updates`
+live in `cut_inspect.py` and are called from `decision_updates`
 (`update_pending_edit`) and `transcript_cuts` (#1813), while `apply_edit_plan` lives in
 `edits/edit_plan.py` so `edits/` forms a runtime import DAG. The measurement modules retain PCM,
 level, word, and join measurements. The owner checks
@@ -149,7 +149,7 @@ ownership. This replaces checked removal geometry as the intended authority beca
 fades and pad tiles change audio outside that geometry. A second predicted writer model
 would duplicate rendering and placement rules, so it is not an alternative implementation.
 
-`cut_application.py` completes the candidate before `cut_safety.py` applies its four
+The cut application modules (`edits/cut_*.py`) complete the candidate before `cut_safety.py` applies its four
 policies: held breath/onset effects, peer speech, source/pad placement, and
 source-qualified archive receipts. The private writer boundary prevents adapters
 from calling the mechanical cut writers. Apply-level falsifiers in

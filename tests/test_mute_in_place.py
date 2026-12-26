@@ -8,7 +8,8 @@ import pytest
 
 from pause_policy_public_helpers import room, voice, write_wav
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.edits.cut_application import apply_auto_edits, approve_edits
+from podcast_mcp.edits.cut_application import approve_edits
+from podcast_mcp.edits.cut_prefix import apply_auto_edits
 from podcast_mcp.edits.decisions import reject_edits
 from podcast_mcp.edits.tighten import analyze_fillers_and_pauses, propose_tighten_edits
 from podcast_mcp.edits.transcript_correct import set_words_ignored
@@ -521,7 +522,10 @@ def test_approved_mute_is_filled_like_the_ripple_pad(tmp_path, pad_mode, fill, i
     from unittest.mock import patch
 
     project = _noise_floor_project(tmp_path)
-    with patch("podcast_mcp.edits.cut_application.filler_pad_mode", return_value=pad_mode):
+    with (
+        patch("podcast_mcp.edits.cut_pads.filler_pad_mode", return_value=pad_mode),
+        patch("podcast_mcp.edits.cut_mutes.filler_pad_mode", return_value=pad_mode),
+    ):
         assert approve_edits(project, ["m1"], defaults=load_defaults()) == 1
     (region,) = project.clips[0].mute_regions
     assert (None if region.fill is None else (region.fill.start_s, region.fill.end_s)) == fill
@@ -555,7 +559,10 @@ def test_approved_mute_fades_like_a_padded_cut(tmp_path, next_burst_sec, region,
     project.transcripts[0].words.append(TranscriptWord(text="go", start=1.3, end=1.8))
     project.edit_decisions[0].next_burst_sec = next_burst_sec
 
-    with patch("podcast_mcp.edits.cut_application.filler_pad_mode", return_value="silence"):
+    with (
+        patch("podcast_mcp.edits.cut_pads.filler_pad_mode", return_value="silence"),
+        patch("podcast_mcp.edits.cut_mutes.filler_pad_mode", return_value="silence"),
+    ):
         from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
 
         before = project.model_dump(mode="json")
@@ -1628,7 +1635,10 @@ def _approved_silent_mute(tmp_path: Path) -> tuple[EpisodeProject, ClipMuteRegio
     from unittest.mock import patch
 
     project = _noise_floor_project(tmp_path)
-    with patch("podcast_mcp.edits.cut_application.filler_pad_mode", return_value="silence"):
+    with (
+        patch("podcast_mcp.edits.cut_pads.filler_pad_mode", return_value="silence"),
+        patch("podcast_mcp.edits.cut_mutes.filler_pad_mode", return_value="silence"),
+    ):
         assert approve_edits(project, ["m1"], defaults=load_defaults()) == 1
     (region,) = project.clips[0].mute_regions
     return project, region, _render_samples(project)

@@ -13,7 +13,7 @@ from pathlib import Path
 from types import ModuleType
 
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.edits.cut_application import TimelineCut, apply_timeline_cut
+from podcast_mcp.edits.cut_trim import TimelineCut, apply_timeline_cut
 from podcast_mcp.edits.ripple import RippleRemoval, TrackExtent
 from podcast_mcp.edits.timeline_ops import insert_gap
 from podcast_mcp.models import CutIntent, EditMode, EpisodeProject, Program, save_project

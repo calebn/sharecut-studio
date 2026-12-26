@@ -11,7 +11,7 @@ import pytest
 
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits import cut_application, verdict_cache
-from podcast_mcp.edits.cut_application import source_cut_placement
+from podcast_mcp.edits.cut_inspect import source_cut_placement
 from podcast_mcp.edits.decisions import HeldEdit, _source_extents
 from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
 from podcast_mcp.models import Clip, EpisodeProject, MediaAsset, Track, TrackRole, save_project

@@ -5,6 +5,7 @@ import json
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
+from podcast_mcp.edits import cut_prefix
 from podcast_mcp.edits.audio_quality import apply_fade_recommendations
 from podcast_mcp.edits.clip_fades import ClipFadeBaseline, ClipFadeEdit
 from podcast_mcp.edits.join_modes import (
@@ -230,13 +231,12 @@ def test_smooth_all_joins_follow_the_default_and_never_shrink() -> None:
 
 
 def test_approve_time_join_fades_follow_the_default_and_never_shrink() -> None:
-    from podcast_mcp.edits import cut_application
     from podcast_mcp.models import EditDecision, EditDecisionType
     from podcast_mcp.util.batch_scope import batch_scope
 
     def write(project: EpisodeProject, ms: int) -> None:
         with batch_scope():
-            cut_application._write_join_fades(
+            cut_prefix._write_join_fades(
                 project,
                 [
                     EditDecision(
@@ -268,7 +268,7 @@ def test_approve_time_join_fades_follow_the_default_and_never_shrink() -> None:
 
 
 def test_a_replacement_pad_keeps_a_longer_manual_fade_out_on_the_clip_before_it() -> None:
-    from podcast_mcp.edits.cut_application import _apply_replace_gap_pad
+    from podcast_mcp.edits.cut_pads import _apply_replace_gap_pad
     from podcast_mcp.models import EditDecision
 
     p = _project()

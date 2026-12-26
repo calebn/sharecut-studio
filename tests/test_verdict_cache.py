@@ -12,7 +12,8 @@ import pytest
 
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits import cut_application, cut_policy, cut_safety, verdict_cache
-from podcast_mcp.edits.cut_application import approve_edits, precompute_verdicts
+from podcast_mcp.edits.cut_application import approve_edits
+from podcast_mcp.edits.cut_source_remove import precompute_verdicts
 from podcast_mcp.edits.cut_speech import LaneSourceExtent, UnconfirmedCutSpeech
 from podcast_mcp.engines.audio import placed_sources, sources
 from podcast_mcp.engines.clips_ops import crossfade_borrow_sec, join_render_fields

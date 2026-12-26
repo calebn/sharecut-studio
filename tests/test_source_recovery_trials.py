@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import pytest
 
+from podcast_mcp.edits import cut_prefix
 from podcast_mcp.edits.cut_placement import CutScopeHold
 from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
 from podcast_mcp.models import EditDecisionType, load_project, save_project
@@ -83,7 +84,6 @@ def test_saved_clean_first_held_later_reports_actual_restoration(
 def test_auto_cascading_holds_discard_trial_effects_and_keep_mute_baseline(
     tmp_path, monkeypatch, zero_survivors
 ):
-    from podcast_mcp.edits import cut_application as decisions_mod
 
     project = _project(tmp_path)
     mute = _cut("mute", 0.1, 0.3, reason="filler:um")
@@ -95,7 +95,7 @@ def test_auto_cascading_holds_discard_trial_effects_and_keep_mute_baseline(
         _cut("first-held", 4, 5, reason="filler:um"),
     ]
     ws = ProjectWorkspace.open(save_project(project))
-    actual_consume = decisions_mod._apply_source_remove
+    actual_consume = cut_prefix._apply_source_remove
     batches = []
 
     def consume(p, edit, **kwargs):
@@ -111,7 +111,7 @@ def test_auto_cascading_holds_discard_trial_effects_and_keep_mute_baseline(
             return CutScopeHold(edit.id, (), "peer_speech")
         return actual_consume(p, edit, **kwargs)
 
-    monkeypatch.setattr(decisions_mod, "_apply_source_remove", consume)
+    monkeypatch.setattr(cut_prefix, "_apply_source_remove", consume)
     assert EditService(ws).apply_auto() == (1 if zero_survivors else 2)
     saved = load_project(ws.path)
     assert [e.id for e in saved.edit_decisions] == (

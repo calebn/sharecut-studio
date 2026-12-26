@@ -8,7 +8,7 @@ from typer.testing import CliRunner
 
 from pause_policy_public_helpers import files
 from podcast_mcp.cli.main import app
-from podcast_mcp.edits import cut_application, cut_effects, cut_policy, cut_safety
+from podcast_mcp.edits import cut_effects, cut_holds, cut_policy, cut_safety
 from podcast_mcp.edits.cut_placement import CutRejected, CutScopeHold
 from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
 from podcast_mcp.engines.ffmpeg import FFmpegEngine, LateMpegAudioError
@@ -150,7 +150,7 @@ def test_completed_extraction_failure_keeps_safe_specific_or_generic_guidance(
         raise failure
 
     monkeypatch.setattr(cut_effects, "completed_audio_effects", unavailable)
-    holds = cut_application._completed_holds(
+    holds = cut_holds._completed_holds(
         project,
         project.model_copy(deep=True),
         frozenset({"first", "second"}),
@@ -203,7 +203,7 @@ def test_unavailable_findings_respect_manual_and_rejected_pause_precedence(tmp_p
         raise LateMpegAudioError()
 
     monkeypatch.setattr(cut_effects, "completed_audio_effects", unavailable)
-    holds = cut_application._completed_holds(
+    holds = cut_holds._completed_holds(
         project,
         project.model_copy(deep=True),
         frozenset({"manual", "pause", "cut"}),

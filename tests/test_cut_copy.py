@@ -9,8 +9,8 @@ from pydantic import BaseModel
 
 from clip_copy_support import full_clip, shared_objects
 from cut_copy_fields import SHARED_FIELDS
-from podcast_mcp.edits.cut_application import _cut_copy
 from podcast_mcp.edits.project_copy import SECTION_COPIES, adopt_cut_copy
+from podcast_mcp.edits.project_copy import cut_copy as _cut_copy
 from podcast_mcp.models import (
     AppliedEditRecord,
     ArchivedTranscriptWord,

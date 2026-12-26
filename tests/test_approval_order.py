@@ -18,7 +18,8 @@ import pytest
 
 import host_review
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.edits.cut_application import apply_auto_edits, approve_edits
+from podcast_mcp.edits.cut_application import approve_edits
+from podcast_mcp.edits.cut_prefix import apply_auto_edits
 from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
 from podcast_mcp.models import (
     Clip,

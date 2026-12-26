@@ -11,7 +11,7 @@ from podcast_mcp.edits.acoustic_gap import (
     AcousticGapConfig,
 )
 from podcast_mcp.edits.audio_cache import build_track_audio_caches
-from podcast_mcp.edits.cut_application import record_suggested_cut_speech
+from podcast_mcp.edits.cut_inspect import record_suggested_cut_speech
 from podcast_mcp.edits.cut_placement import CutRejected
 from podcast_mcp.edits.edit_author import current_authorship
 from podcast_mcp.edits.filler_pacing import (
@@ -51,7 +51,7 @@ from podcast_mcp.util.tracks import dialogue_track_ids
 
 if TYPE_CHECKING:
     pass
-from podcast_mcp.edits.cut_application import inspect_source_remove
+from podcast_mcp.edits.cut_inspect import inspect_source_remove
 from podcast_mcp.edits.cut_placement import CutScopeHold
 from podcast_mcp.edits.pause_floor import peer_speech_indexes
 from podcast_mcp.edits.tighten.acoustic_scan import _add_acoustic_candidates

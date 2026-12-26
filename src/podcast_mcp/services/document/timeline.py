@@ -395,7 +395,7 @@ class TimelineService(CutMutatingService, _JoinAnalysis):
                 return TrimUnchangedResult(
                     operation="trim_clip_edge", unchanged=True, step_stop=note
                 )
-            from podcast_mcp.edits.cut_application import apply_trim
+            from podcast_mcp.edits.cut_trim import apply_trim
 
             out = self._mutate_timeline_cut(
                 "trim clip edge",

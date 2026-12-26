@@ -14,7 +14,8 @@ import pytest
 
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits import verdict_cache
-from podcast_mcp.edits.cut_application import approve_edits, precompute_verdicts
+from podcast_mcp.edits.cut_application import approve_edits
+from podcast_mcp.edits.cut_source_remove import precompute_verdicts
 from podcast_mcp.models import (
     Clip,
     ClipJoinMode,

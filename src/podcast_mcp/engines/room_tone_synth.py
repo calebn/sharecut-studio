@@ -83,7 +83,7 @@ SYNTH_FILE_SEC = 60.0
 # A fill reads at most this much of the file, which leaves SYNTH_FILE_SEC less this of start
 # positions to tell fills apart.
 SYNTH_MAX_FILL_SEC = 54.0
-# Longest fade a mute region adds to the edit it covers (cut_application: fade out and in).
+# Longest fade a mute region adds to the edit it covers (cut_mutes: fade out and in).
 MUTE_FADE_SLACK_SEC = 1.0
 SYNTH_RATE = 48000
 # Under raw/, beside the recorded beds: a relocated workspace copy keeps raw/ but drops artifacts/.

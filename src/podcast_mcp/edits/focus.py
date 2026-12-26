@@ -291,6 +291,6 @@ def propose_focus_cuts(
 
 
 def apply_focus_decisions(project: EpisodeProject, *, defaults: EffectiveConfig) -> int:
-    from podcast_mcp.edits.cut_application import apply_prefix_edits
+    from podcast_mcp.edits.cut_prefix import apply_prefix_edits
 
     return apply_prefix_edits(project, "focus:", config_key="focus", defaults=defaults)

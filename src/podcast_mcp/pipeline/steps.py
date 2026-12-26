@@ -12,7 +12,7 @@ from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig, mix_peak_ceiling_db
 from podcast_mcp.edits import apply_tighten_decisions, propose_tighten_edits
-from podcast_mcp.edits.cut_application import apply_suggested_to_project
+from podcast_mcp.edits.cut_suggested import apply_suggested_to_project
 from podcast_mcp.edits.pad_binder import bind_pending_pad_picks
 from podcast_mcp.engines import TranscriptionEngine
 from podcast_mcp.engines.ffmpeg import logged_headroom_trim_db

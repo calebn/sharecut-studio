@@ -31,9 +31,8 @@ FAILED = {"current": "failed", "suggested": "failed", "ab": "failed"}
 
 @pytest.fixture(autouse=True)
 def _silent_pads(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        "podcast_mcp.edits.cut_application.filler_pad_mode", lambda **_kw: "silence"
-    )
+    monkeypatch.setattr("podcast_mcp.edits.cut_pads.filler_pad_mode", lambda **_kw: "silence")
+    monkeypatch.setattr("podcast_mcp.edits.cut_mutes.filler_pad_mode", lambda **_kw: "silence")
 
 
 def _text(trim: float, sides: dict[str, str]) -> str:

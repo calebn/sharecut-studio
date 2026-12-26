@@ -350,7 +350,7 @@ def test_restoring_both_overlapping_mutes_together_clears_them(tmp_path):
 
 
 def test_a_lower_record_records_only_what_it_wrote_and_never_reopens_a_hard_mute(tmp_path):
-    from podcast_mcp.edits.cut_application import apply_lower
+    from podcast_mcp.edits.cut_mutes import apply_lower
     from podcast_mcp.edits.edit_log import apply_restores, plan_restores
 
     ws = _mute_workspace(tmp_path)

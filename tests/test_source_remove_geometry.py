@@ -10,8 +10,16 @@ import pytest
 
 from pause_policy_public_helpers import configure, defaults, room, voice, write_wav
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.edits import cut_effects, cut_placement, cut_policy, cut_safety, verdict_cache
-from podcast_mcp.edits.cut_application import record_suggested_cut_speech
+from podcast_mcp.edits import (
+    cut_effects,
+    cut_placement,
+    cut_policy,
+    cut_prefix,
+    cut_safety,
+    cut_source_remove,
+    verdict_cache,
+)
+from podcast_mcp.edits.cut_inspect import record_suggested_cut_speech
 from podcast_mcp.edits.cut_placement import CutScopeHold
 from podcast_mcp.edits.ripple import RippleRemoval
 from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
@@ -99,6 +107,7 @@ def _cut(edit_id: str = "cut", *, reason: str = "filler:um", scope: str = "sessi
 @pytest.mark.parametrize("operation", ["extension", "late_fade", "late_pad_fade", "live_plan"])
 def test_completed_effect_acoustics_is_the_only_veto(tmp_path, monkeypatch, operation):
     from podcast_mcp.edits import cut_application as decisions
+    from podcast_mcp.edits import cut_pads
     from podcast_mcp.edits.ripple import plan_trim
     from podcast_mcp.models import EditMode
     from podcast_mcp.services.document.boundary import TrimBoundaryTarget, boundary_context
@@ -134,7 +143,7 @@ def test_completed_effect_acoustics_is_the_only_veto(tmp_path, monkeypatch, oper
             pass
 
         original_approve = decisions.approve_edits
-        original_write = decisions._write_source_remove
+        original_write = cut_source_remove._write_source_remove
         applying = False
 
         def apply_selected(*args, **kwargs):
@@ -154,7 +163,7 @@ def test_completed_effect_acoustics_is_the_only_veto(tmp_path, monkeypatch, oper
             return result
 
         monkeypatch.setattr(decisions, "approve_edits", apply_selected)
-        monkeypatch.setattr(decisions, "_write_source_remove", bad_plan_edge)
+        monkeypatch.setattr(cut_source_remove, "_write_source_remove", bad_plan_edge)
 
         def apply():
             apply_edit_plan_tool(
@@ -175,7 +184,7 @@ def test_completed_effect_acoustics_is_the_only_veto(tmp_path, monkeypatch, oper
         if operation == "late_pad_fade":
             edit.replace_gap_sec = 0.25
         ws.mutate("before proposal", "after proposal", lambda p: p.edit_decisions.append(edit))
-        original = decisions._write_join_fades
+        original = cut_prefix._write_join_fades
 
         def bad_fade(project, edits, **kwargs):
             result = original(project, edits, **kwargs)
@@ -184,22 +193,22 @@ def test_completed_effect_acoustics_is_the_only_veto(tmp_path, monkeypatch, oper
                     clip.fade_in_ms = 600
             return result
 
-        monkeypatch.setattr(decisions, "_write_join_fades", bad_fade)
+        monkeypatch.setattr(cut_prefix, "_write_join_fades", bad_fade)
 
         def apply():
             if operation == "late_pad_fade":
                 from podcast_mcp.engines.room_tone import OwnQuietSample, Sample
 
-                monkeypatch.setattr(decisions, "filler_pad_mode", lambda *args, **kw: "room_tone")
+                monkeypatch.setattr(cut_pads, "filler_pad_mode", lambda *args, **kw: "room_tone")
                 monkeypatch.setattr(
                     "podcast_mcp.engines.room_tone_synth.room_tone_span",
                     lambda *args, **kwargs: OwnQuietSample(Sample(3.0, 3.25, -70.0, None)),
                 )
-                return decisions.apply_auto_edits(
+                return cut_prefix.apply_auto_edits(
                     ws.project,
                     defaults(mode="room_tone"),
                 )
-            return decisions.apply_auto_edits(ws.project, defaults())
+            return cut_prefix.apply_auto_edits(ws.project, defaults())
 
     before = ws.project.model_dump(mode="json")
     sync_store = ("document.db", "share_registry.sqlite")
@@ -243,7 +252,7 @@ def test_completed_effect_acoustics_is_the_only_veto(tmp_path, monkeypatch, oper
 @pytest.mark.parametrize("predicate", ["placement", "hull", "receipts"])
 def test_completed_structural_policy_is_the_only_veto(tmp_path, monkeypatch, predicate):
     from pause_policy_public_helpers import add_bed
-    from podcast_mcp.edits import cut_application
+    from podcast_mcp.edits import cut_application, cut_pads
 
     configure(monkeypatch, defaults())
     ws = _workspace(tmp_path)
@@ -252,7 +261,7 @@ def test_completed_structural_policy_is_the_only_veto(tmp_path, monkeypatch, pre
         add_bed(ws.project, tmp_path)
         add_bed(ws.project, tmp_path, "guest")
         edit.replace_gap_sec = 0.25
-        original = cut_application.insert_bound_room_tone_pad
+        original = cut_pads.insert_bound_room_tone_pad
 
         def displace_tile(project, plan, **_kw):
             result = original(project, plan, **_kw)
@@ -261,16 +270,16 @@ def test_completed_structural_policy_is_the_only_veto(tmp_path, monkeypatch, pre
             return result
 
         if predicate == "hull":
-            planned = cut_application.room_tone_pad
+            planned = cut_pads.room_tone_pad
             monkeypatch.setattr(
-                cut_application,
+                cut_pads,
                 "room_tone_pad",
                 lambda *args, **kwargs: dataclasses.replace(
                     plan := planned(*args, **kwargs), at_time=plan.at_time + 2.5
                 ),
             )
         else:
-            monkeypatch.setattr(cut_application, "insert_bound_room_tone_pad", displace_tile)
+            monkeypatch.setattr(cut_pads, "insert_bound_room_tone_pad", displace_tile)
     else:
         ws.project.edit_decisions = [edit.model_copy(deep=True)]
         assert cut_application.approve_edits(ws.project, [edit.id], defaults=load_defaults()) == 1
@@ -850,7 +859,7 @@ def test_record_suggested_cut_speech_annotates_a_valid_remove(monkeypatch):
         observed.append((project_arg, removal.spans, removal.edited_track_ids))
         return expected
 
-    monkeypatch.setattr("podcast_mcp.edits.cut_application.assess_cut_speech", assess)
+    monkeypatch.setattr("podcast_mcp.edits.cut_inspect.assess_cut_speech", assess)
 
     record_suggested_cut_speech(project, decision, defaults=load_defaults())
 
@@ -905,7 +914,11 @@ def _restricted_cut_access(code: str, *, caller: str = "") -> dict[str, int]:
         "podcast_mcp.edits.cut_placement._witnessed_source_span_has_unsafe_overlap",
         "podcast_mcp.edits.cut_placement.original_pause_support",
     }
-    if caller not in {"edits/cut_application.py", "edits/timeline_ops.py"}:
+    writers = {
+        f"edits/{name}.py"
+        for name in ("cut_pads", "cut_ranges", "cut_source_remove", "cut_trim", "timeline_ops")
+    }
+    if caller not in writers:
         restricted.update(
             f"podcast_mcp.edits.timeline_ops.{name}"
             for name in (
@@ -917,17 +930,18 @@ def _restricted_cut_access(code: str, *, caller: str = "") -> dict[str, int]:
                 "_write_trim_clip_edge",
             )
         )
-    if caller != "edits/cut_application.py":
-        restricted.update(
-            f"podcast_mcp.edits.cut_application.{name}"
-            for name in (
-                "_apply_source_remove",
-                "_write_source_remove",
-                "_write_join_fades",
-                "_apply_mute_edit",
-                "_range_candidate",
-            )
-        )
+    private_users = {
+        "cut_source_remove._apply_source_remove": ("cut_application", "cut_offers", "cut_prefix"),
+        "cut_source_remove._write_source_remove": (),
+        "cut_prefix._write_join_fades": (),
+        "cut_mutes._apply_mute_edit": ("cut_application", "cut_offers", "cut_prefix"),
+        "cut_ranges._range_candidate": ("cut_application", "cut_offers"),
+    }
+    restricted.update(
+        f"podcast_mcp.edits.{name}"
+        for name, users in private_users.items()
+        if caller not in {f"edits/{user}.py" for user in users}
+    )
     restricted_by_mod: dict[str, set[str]] = {}
     for qname in restricted:
         mod_name, _sym = qname.rsplit(".", 1)
@@ -1102,7 +1116,8 @@ def test_cut_safety_boundary_owns_remove_placement_and_guard_imports():
     # recorded read-only preview projection exception to the placement guard.
     expected = {
         "cut_placement.inspect_source_remove_placement": {
-            "edits/cut_application.py": 8,
+            "edits/cut_inspect.py": 6,
+            "edits/cut_mutes.py": 2,
             "edits/timeline_span.py": 2,
         },
         "cut_placement.original_pause_support": {
@@ -1124,8 +1139,8 @@ def test_cut_safety_boundary_owns_remove_placement_and_guard_imports():
         "from podcast_mcp.edits.timeline_ops import _write_trim_clip_edge as write; write()",
         "import podcast_mcp.edits.timeline_ops as ops; ops._write_ripple_delete()",
         "from podcast_mcp.edits import timeline_ops; timeline_ops._write_punch_delete()",
-        "import podcast_mcp.edits.cut_application; podcast_mcp.edits.cut_application._write_join_fades()",
-        "from podcast_mcp.edits.cut_application import _apply_source_remove as consume; consume()",
+        "import podcast_mcp.edits.cut_prefix; podcast_mcp.edits.cut_prefix._write_join_fades()",
+        "from podcast_mcp.edits.cut_source_remove import _apply_source_remove as consume; consume()",
         "from podcast_mcp.edits.cut_safety import protect_cut_breaths as protect",
         "from podcast_mcp.edits.cut_safety import assess_cross_track_speech as assess",
         "from podcast_mcp.edits.cut_safety import resolve_cut_scope as scope",
@@ -1374,7 +1389,7 @@ def test_pause_proposal_after_hole_drops_crossing_span_and_keeps_safe_control(tm
     proposal = propose_tighten_edits(ws.project, cfg, intensity="aggressive")
     assert proposal.decisions == []
     assert proposal.skip_counts.get("no_air") == 1
-    from podcast_mcp.edits.cut_application import inspect_source_remove
+    from podcast_mcp.edits.cut_inspect import inspect_source_remove
     from podcast_mcp.edits.cut_placement import CutScopeHold
 
     crossing = _cut("crossing", reason="pause:4.80s")
@@ -1680,11 +1695,11 @@ def test_saved_pause_rechecks_original_floor_instead_of_stored_pad(
 
 
 def test_saved_padded_filler_impact_total_is_timeline_shortening(tmp_path: Path, monkeypatch):
-    from podcast_mcp.edits import cut_application as decisions
+    from podcast_mcp.edits import cut_pads
     from podcast_mcp.edits.decisions import edit_impact_report
 
     configure(monkeypatch, defaults())
-    monkeypatch.setattr(decisions, "filler_pad_mode", lambda *args, **kw: "silence")
+    monkeypatch.setattr(cut_pads, "filler_pad_mode", lambda *args, **kw: "silence")
     ws = _workspace(tmp_path)
     cut = _cut()
     cut.replace_gap_sec = 0.25
@@ -1735,13 +1750,12 @@ def test_saved_auto_restarts_after_fresh_scope_hold_without_duplicate_survivor(
     ws.mutate(
         "before auto", "after auto", lambda p: setattr(p, "edit_decisions", [_cut(), late, mute])
     )
-    from podcast_mcp.edits import cut_application as decisions
 
     base_model = ws.project.model_dump(mode="json")
     base_files = {
         str(p.relative_to(tmp_path)): p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()
     }
-    final_fades = decisions._write_join_fades
+    final_fades = cut_prefix._write_join_fades
     failed_archives = []
 
     def fail_after_final_fades(candidate, selected, **kwargs):
@@ -1750,7 +1764,7 @@ def test_saved_auto_restarts_after_fresh_scope_hold_without_duplicate_survivor(
         assert ws.project.model_dump(mode="json") == base_model
         raise RuntimeError("injected after final candidate fades")
 
-    monkeypatch.setattr(decisions, "_write_join_fades", fail_after_final_fades)
+    monkeypatch.setattr(cut_prefix, "_write_join_fades", fail_after_final_fades)
     with pytest.raises(RuntimeError, match="injected after final candidate fades"):
         EditService(ws).apply_auto()
     assert failed_archives == [["mute"], ["late"], ["cut"]]
@@ -1758,12 +1772,12 @@ def test_saved_auto_restarts_after_fresh_scope_hold_without_duplicate_survivor(
     assert {
         str(p.relative_to(tmp_path)): p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()
     } == base_files
-    monkeypatch.setattr(decisions, "_write_join_fades", final_fades)
+    monkeypatch.setattr(cut_prefix, "_write_join_fades", final_fades)
 
     adopted_clips = []
     adopted_pending = []
     adopted_archives = []
-    adopt = decisions.adopt_cut_copy
+    adopt = cut_prefix.adopt_cut_copy
 
     def observe_adoption(destination, candidate):
         adopted_clips.append([c.model_dump(mode="json") for c in candidate.clips])
@@ -1771,7 +1785,7 @@ def test_saved_auto_restarts_after_fresh_scope_hold_without_duplicate_survivor(
         adopted_archives.append([r.model_dump(mode="json") for r in candidate.editorial.edit_log])
         adopt(destination, candidate)
 
-    monkeypatch.setattr(decisions, "adopt_cut_copy", observe_adoption)
+    monkeypatch.setattr(cut_prefix, "adopt_cut_copy", observe_adoption)
     observed_durations: set[float] = set()
 
     def scope(project, _track_id, start, _end, **_kwargs):
