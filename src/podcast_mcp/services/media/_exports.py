@@ -49,6 +49,7 @@ MODULE_BY_NAME: dict[str, str] = {
     "StorageSyncError": "storage_sync",
     "SyncResult": "storage_sync",
     "SyncStep": "storage_sync",
+    "sole_sync": "storage_sync",
     "sync_project": "storage_sync",
     "export_reaper_session": "daw_session",
     "daw_format_blocker": "daw_session",

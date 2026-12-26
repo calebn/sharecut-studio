@@ -255,6 +255,7 @@ if TYPE_CHECKING:
         StorageSyncError,
         SyncResult,
         SyncStep,
+        sole_sync,
         sync_project,
     )
     from podcast_mcp.services.media.streamed_download import (
@@ -714,6 +715,7 @@ __all__ = [
     "setup_bucket_lifecycle",
     "shown_media_path",
     "social_clip_request",
+    "sole_sync",
     "status_of",
     "stored_media_path",
     "suggest_alignment_for_manifest",
