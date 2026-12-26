@@ -287,7 +287,12 @@ is the fix, enforced in copy review.
   stays for a short wait the control itself caused: pass
   `disabledReason={selfWait("...")}` from the control whose own press or
   submit sent the request. Inputs and selects stay native. Remove the
-  reason to restore activation. The same rule covers hand-rolled controls:
+  reason to restore activation. A gate keeps keyboard focus. A mouse press
+  does not leave focus on a gate: pressing one leaves focus where it was, and
+  a button that gates after a click lets focus go, so Space plays again. A
+  held Enter does not repeat a shared button's action. In forced colors a
+  gate takes the system's disabled color. The same rule covers hand-rolled
+  controls:
   transport Play, Land mid-take, Start with blockers, Leave while uploads pend,
   Find's Replace all ("No matches to replace. Change the search
   first.", "Enter text to find first.", "Enter replacement text with a letter or a number to replace."),
@@ -1121,3 +1126,4 @@ shipped at the port; #1031 shipped it. The adjacent MCP note shipped in #1027.
 - 2026-12-26 A guest whose device can't store their camera video reads why (#6040): "This device couldn't save your video. Your audio is recorded separately. To try again, turn the camera off and on." in the camera panel, in place of the storage error's own words, and the panel stops saying "Capturing". What was saved before is still sent. No new term.
 - 2026-12-27 A guest whose device fills up reads why their video stopped (#6894): "Stopped video to protect your audio recording, because this device is almost out of space. Free some space before the next take to record video again." in the camera panel, in place of "This device couldn't save your video.", which stays for other faults. Video doesn't come back in that take, so the line stays until the next one. The panel no longer says how much room is left for video, because no browser tells it; it says "An hour of video needs about 4.5 GB on this device." No new term.
 - 2026-12-26 A keyboard reaches a gated control and shows why (#6763). A `disabledReason` string on a shared button now renders `aria-disabled` in place of native `disabled`: Tab stops on it, its tooltip shows the reason, and pressing it does nothing. Native `disabled` stays for a short wait the control itself caused, marked `selfWait(...)`. No copy changed. No new term.
+- 2026-12-26 One press of a gated or self-gating button is one action (#6763). Holding Enter no longer repeats a shared button. A gate keeps keyboard focus, and pointer focus is released, so Space after a click plays. In forced colors a gate takes the system's disabled color. No copy changed. No new term.
