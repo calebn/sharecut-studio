@@ -10,6 +10,7 @@ from typing import Any
 from tests import guest_inbox_fixtures as fx
 
 from podcast_mcp.engines import guest_inbox as inbox
+from podcast_mcp.engines import guest_inbox_capability as capability
 from podcast_mcp.engines.guest_inbox_host_port import (
     AttemptRef,
     ClosedView,
@@ -27,6 +28,7 @@ from podcast_mcp.engines.guest_inbox_host_port import (
 )
 from podcast_mcp.engines.guest_inbox_wire import (
     MANIFEST_OBJECT,
+    CapabilityId,
     encode_header,
     header_hash,
     parse_header,
@@ -68,6 +70,7 @@ class FakeBroker:
         self.now_ns = fx.NOW
         self.page_size = page_size
         self.attempts: dict[AttemptRef, _Attempt] = {}
+        self.capabilities: dict[CapabilityId, capability.CapabilityState] = {}
         self.fetched: list[tuple[AttemptRef, str]] = []
         self.reports: list[tuple[AttemptRef, HostEvent]] = []
         self.before: Fault | None = None
@@ -101,21 +104,51 @@ class FakeBroker:
         self.put(ref, MANIFEST_OBJECT, manifest)
         for seq, data in enumerate(parts):
             self.put(ref, part_object_name(seq), data)
-        self.apply(ref, inbox.Completed())
+        self.complete(ref)
         return ref
 
+    def register_revocation(
+        self, capability_id: CapabilityId, revocation: capability.Revocation
+    ) -> None:
+        self.capabilities[capability_id] = capability.add_revocation(
+            self._capability(capability_id), revocation
+        )
+
+    def revoke(self, capability_id: CapabilityId, revocation: capability.Revocation) -> None:
+        self.register_revocation(capability_id, revocation)
+        for ref in [ref for ref in self.attempts if ref.capability_id == capability_id]:
+            self.apply(ref, inbox.Revoked(revocation))
+
+    def complete(self, ref: AttemptRef) -> InboxStateView | inbox.Rejected:
+        cap_state = self._capability(ref.capability_id)
+        result = inbox.request_complete(cap_state, self.attempts[ref].state, self.now_ns)
+        return self._keep(ref, result)
+
+    def _capability(self, capability_id: CapabilityId) -> capability.CapabilityState:
+        return self.capabilities.get(capability_id, capability.CapabilityState((), 0, {}))
+
     def apply(self, ref: AttemptRef, event: inbox.InboxEvent) -> InboxStateView | inbox.Rejected:
+        return self._keep(ref, inbox.apply(self.attempts[ref].state, event, self.now_ns))
+
+    def _keep(
+        self, ref: AttemptRef, result: inbox.InboxState | inbox.Rejected
+    ) -> InboxStateView | inbox.Rejected:
         attempt = self.attempts[ref]
-        result = inbox.apply(attempt.state, event, self.now_ns)
         if isinstance(result, inbox.Rejected):
             return result
         attempt.state = result
+        if isinstance(result, inbox.Saved | inbox.Closed):
+            self.capabilities[ref.capability_id] = capability.close_attempt(
+                self._capability(ref.capability_id), ref.header_hash
+            )
         if inbox.may_delete_remote(result):
             attempt.objects.clear()
         return view_of(result)
 
     def state(self, ref: AttemptRef) -> inbox.InboxState:
-        self.apply(ref, inbox.Tick())
+        """What ``status``, the host's list and every other answer show."""
+        cap_state = self._capability(ref.capability_id)
+        self._keep(ref, inbox.settle(cap_state, self.attempts[ref].state, self.now_ns))
         return self.attempts[ref].state
 
     def list_attempts(self, cursor: str | None = None) -> Page:

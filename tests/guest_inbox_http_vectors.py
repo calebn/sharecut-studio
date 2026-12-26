@@ -34,6 +34,7 @@ MANIFEST_LEN = 200
 PART_FILL = 0x11
 MANIFEST_FILL = 0x22
 PRESIGN_URL = "https://bucket.test/object"
+REMOVAL_WAIT_MS = capability.NS_PER_DAY // NS_PER_MS
 
 Row = dict[str, Any]
 
@@ -127,6 +128,14 @@ def _givens(mac: str) -> dict[str, dict[str, object]]:
         "expired_link": given("reserved", {"op": "expire"}),
         "revoked": given("reserved", {"op": "revoke"}),
         "revoked_without_a_pass": given("registered", {"op": "revoke"}),
+        "removal_pending": given(
+            "reserved", {"op": "revoke", "kind": "removed", "inMs": REMOVAL_WAIT_MS}
+        ),
+        "removal_in_effect": given(
+            "landed",
+            {"op": "revoke", "kind": "removed", "inMs": REMOVAL_WAIT_MS},
+            {"op": "wait", "ms": REMOVAL_WAIT_MS},
+        ),
         "over_quota": given("reserved", {"op": "entitlement", "reason": "over_quota"}),
         "landed_over_quota": given("landed", {"op": "entitlement", "reason": "over_quota"}),
         "no_entitlement": given("reserved", {"op": "entitlement", "reason": "unavailable"}),
@@ -410,6 +419,9 @@ def _guest_rows(golden: _Golden) -> list[Row]:
     reserved = _ok(_snapshot(attempt, _uploading()))
     g.intent("granted", _response(200, reserved), reserved, given="passed")
     g.intent("replayed", _response(200, reserved), reserved, given="reserved")
+    g.intent(
+        "removal not yet in effect", _response(200, reserved), reserved, given="removal_pending"
+    )
     g.intent("no pass", _error(403, "turnstile_required"), _unreachable(), given="registered")
 
     def refused_intent(
@@ -632,6 +644,22 @@ def _guest_rows(golden: _Golden) -> list[Row]:
     g.one("needs review", {"kind": "needs_review"})
     for cause in get_args(inbox.CloseCause):
         g.one(f"closed by {cause}", _closed(cause, "why" if cause == "damaged" else None))
+    # The date has passed and nothing has asked yet: whichever call asks first closes it.
+    removed = _closed("refused", "participant_removed")
+    removed_next = _next("revoked", "removed")
+    ok_removed = _ok(_snapshot(attempt, removed, removed_next))
+    refused_removed = _refused(_snapshot(attempt, removed, removed_next), "revoked", "removed")
+    g.complete(
+        "removal in effect", _response(200, ok_removed), ok_removed, given="removal_in_effect"
+    )
+    g.one("removal in effect", removed, removed_next, given="removal_in_effect")
+    g.presign(
+        "removal in effect",
+        _response(409, refused_removed),
+        _read(refused_removed),
+        given="removal_in_effect",
+    )
+    refused_intent("removal in effect", removed, "revoked", "removed", given="removal_in_effect")
     foreign = _ok(_snapshot(wire.sha256(golden.foreign).hex(), None, _next("out_of_scope")))
     both = [_ok(_snapshot(attempt, _uploading())), _ok(_snapshot(golden.attempt_b, _uploading()))]
     g.status(

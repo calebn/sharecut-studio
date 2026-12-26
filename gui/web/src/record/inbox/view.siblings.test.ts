@@ -10,6 +10,7 @@ import {
   BLAMES,
   claim,
   FINAL_PHASE,
+  finalPhase,
   goesOn,
   sendsAgain,
 } from "../../test/inbox/claims";
@@ -213,7 +214,9 @@ function wrong(c: Case): string[] {
   const now = saysUnder(known(c, c.links === "one" ? LINK.key : NEWER.key));
   const own = saysUnder(c.file in KEPT ? (TROUBLES[c.before] ?? {}) : {});
   const isFinal = (refused: Refused | null) =>
-    refused?.revocation ? FINAL_PHASE[refused.revocation] : undefined;
+    refused?.revocation
+      ? finalPhase(KEPT[c.file], refused.revocation)
+      : undefined;
   /*
    * What the next call for it would be told. An upload that is open under the
    * old link asks that one first. A newer link takes it over once it has been

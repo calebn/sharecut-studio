@@ -159,7 +159,9 @@ The suite byte sits in `header_core`, so changing it breaks both wraps, the part
 
 An opaque capability that Studio registers with the broker while online: `capability_id`, `sha256(cap_token)`, `workspace_ref`, the `take_ref` set, a per-take segment cap, `max_bytes` and the two key ids. It also names its one cipher suite, with no default, so a stored capability that lost the field is refused rather than read as some suite, and it carries both X-Wing public keys, also with no default (see [Suite 2](#suite-2-post-quantum)). The broker registers through `register_capability`, which refuses a capability that `checked_capability` rejects, and `decide_intent`, `decide_presign` and `in_scope` (so pickup too) check the capability first and fail closed: `unknown_suite` for an unknown suite, `key_mismatch` for missing or mismatched keys. Its expiry lives in the broker's state and is at most 168 hours after the moment of registration or renewal (`register` and `renew` take the current time, so a requested expiry later than that maximum cannot extend it). Registering a capability the broker already knows keeps its revocations, closed attempts and reservations and only renews the expiry, so a re-register cannot reopen a closed header. Renewing an expired link stays allowed, because a host back from a long trip needs it. Studio extends the expiry in place while it is online and the session still owes audio, and the host can press Renew. There is no renewal while Studio is closed.
 
-Where several revocations cover one take, the broker names the earliest of the final ones (`removed`, `consent`, `tombstone`, `guest_withdrew`), and only without one the earliest of the rest.
+Where several revocations cover one take, the broker names the final one (`removed`, `consent`, `tombstone`, `guest_withdrew`) with the earliest `at_ns`, then the earliest other kind it knows, and one it does not know last. It counts a `removed` one only from its `at_ns`.
+
+A `removed` revocation is the one dated kind: its `at_ns` is when it takes effect, not when it was made. Before then `intent`, `presign` and `next` answer as if it were absent. Every other kind acts as soon as it is registered, whatever its `at_ns`.
 
 Revocations are a union of facts. A revocation is identified by its whole value, so two different facts that share a sequence number are both kept, and replaying one adds nothing. Nothing removes one.
 
@@ -168,6 +170,8 @@ Reservations are per attempt (`header_hash`). `capacity_bytes` is the free bytes
 ## State machine
 
 One state per attempt. `apply(state, event, now_ns)` is pure. `Saved` absorbs every event. `Closed` absorbs every event except a `HostLanded` with a valid proof, which gives `Saved`: the proof shows the host has the file. The engine starts an attempt after the broker has written `h.bin` from the intent body. Time is checked on every event, not only on a tick: a `HostLanded` with a valid proof wins, and otherwise, for a live state, expiry or abandonment is evaluated first and returned before the event is handled.
+
+Before an answer the broker settles an unfinished upload (`settle`): `Tick`, then any revocation in effect. So a removal closes it the next time the guest or the host asks, with no timer. If nobody asks, it closes as abandoned.
 
 States: `Uploading`, `Staged`, `PickedUp`, `NeedsReview`, `Saved` (terminal), `Closed(cause)` (terminal).
 
@@ -189,19 +193,19 @@ States: `Uploading`, `Staged`, `PickedUp`, `NeedsReview`, `Saved` (terminal), `C
 | any live | `HostLanded` with any other mac | `Rejected(bad_proof)`, state unchanged |
 | Staged, PickedUp, NeedsReview | `HostRefused(kind)` | the kinds for a damaged transfer give `Closed(damaged)`; `guest_withdrew` gives `Closed(withdrawn)`; `key_retired` gives `Closed(key_retired)`; the other known kinds give `Closed(refused)`; a kind the engine does not know gives `NeedsReview(unknown_refusal)` and the remote copy is kept |
 | Staged, PickedUp, NeedsReview | expiry reached | `Closed(expired)` |
-| any live | revocation in scope | `Closed(refused)` for `link`, `removed`, `consent`, `tombstone`; `Closed(withdrawn)` for `guest_withdrew`; `Closed(key_retired)` for `key_retired`. A link revocation after `completed_ns` leaves the envelope eligible |
+| any live | revocation in scope | `Closed(refused)` for `link`, `removed`, `consent`, `tombstone`; `Closed(withdrawn)` for `guest_withdrew`; `Closed(key_retired)` for `key_retired`. A link revocation or removal whose `at_ns` is after `completed_ns` leaves the envelope eligible. A `removed` one changes nothing before `at_ns` |
 | any live | guest withdrew | `Closed(withdrawn)` |
 | any live | matching key retired | `Closed(key_retired)` |
 
 Rules that matter:
 
-- Link revoke stops new parts; audio already staged stays eligible. Removal, consent withdrawal and take discard refuse everything in scope at any time.
+- Link revoke stops new uploads; a removal does from its `at_ns`. A part whose URL was signed before then can still land, but the upload cannot complete. Both leave what was completed before then staged, though [pickup](#pickup-studio) still refuses a removed participant. Completed means `complete` succeeded; stored parts without it do not count. Consent withdrawal and take discard refuse everything in scope at any time.
 - `may_release_local_copy` is true only for `Saved` with a `saved_mac` that verifies for this envelope and file digest. A bucket receipt never releases the guest's copy. The existing direct route keeps its own gate (`canReclaimKeeperSegment`).
 - `may_delete_remote` is true only at `Saved` or `Closed`. `PickedUp` keeps the remote copy until the host's durable landing, so a crash between fetch and landing resumes from the broker. Retention never passes 14 days after completion, because the guest was promised 14 days.
 
 ### What the guest sees
 
-The table below is the output of `receipt_for(cause, local_copy, next_attempt)` in `guest_inbox_receipt.py`. `next_attempt` is what `decide_intent` returns for a fresh header; for `retrying` and `paused`, `refusal_receipt` passes the refusal in that place. When the broker cannot be reached it is `Unreachable`. The guest client builds the receipt. The broker returns its state after applying `Tick`, and the `next_attempt` answer.
+The table below is the output of `receipt_for(cause, local_copy, next_attempt)` in `guest_inbox_receipt.py`. `next_attempt` is what `decide_intent` returns for a fresh header; for `retrying` and `paused`, `refusal_receipt` passes the refusal in that place. When the broker cannot be reached it is `Unreachable`. The guest client builds the receipt. The broker returns its state after `settle`, and the `next_attempt` answer.
 
 | Cause | Guest sees | Save a local copy | Send again | Hint |
 |---|---|---|---|---|
@@ -216,7 +220,7 @@ The table below is the output of `receipt_for(cause, local_copy, next_attempt)` 
 | `withdrawn` | Withdrawn | when a copy is present | never | `no_copy`, `ask_host` |
 | `key_retired` | Waiting for host to come online or This upload did not reach the host | when a copy is present | never | `new_link`, `no_copy`, `ask_host` |
 | `damaged` | This upload did not arrive intact | when a copy is present | when a copy is present and a new attempt would be granted | `send_again`, `new_link`, `plan`, `not_covered`, `ask_keep`, `try_later`, `link_full`, `stuck`, `unreachable_keep`, `no_copy`, `ask_host` |
-| `expired` | Expired, your recording is still on this device or Expired | when a copy is present | when a copy is present and a new attempt would be granted | `send_again`, `new_link`, `plan`, `not_covered`, `ask_keep`, `try_later`, `link_full`, `stuck`, `unreachable_keep`, `no_copy`, `ask_host` |
+| `expired` | Expired, your recording is still on this device or Expired | when a copy is present | when a copy is present and a new attempt would be granted | `send_again`, `new_link`, `plan`, `not_covered`, `ask_keep`, `try_later`, `link_full`, `stuck`, `unreachable_keep`, `keep`, `no_copy`, `ask_host` |
 | `abandoned` | This upload did not reach the host or Waiting for host to come online | when a copy is present | when a copy is present and a new attempt would be granted | `send_again`, `new_link`, `plan`, `not_covered`, `ask_keep`, `try_later`, `link_full`, `stuck`, `unreachable_keep`, `no_copy`, `ask_host` |
 | `part_conflict` | This upload did not reach the host or Waiting for host to come online | when a copy is present | when a copy is present and a new attempt would be granted | `send_again`, `new_link`, `plan`, `not_covered`, `ask_keep`, `try_later`, `link_full`, `stuck`, `unreachable_keep`, `no_copy`, `ask_host` |
 | `waiting_host` | This upload did not reach the host or Waiting for host to come online | when a copy is present | when a copy is present and a new attempt would be granted | `send_again`, `new_link`, `plan`, `not_covered`, `ask_keep`, `try_later`, `link_full`, `stuck`, `unreachable_keep`, `no_copy`, `ask_host` |
@@ -245,7 +249,7 @@ Hints:
 - `unreachable`: "The upload service cannot be reached. Keep this page open. The upload continues when the connection returns."
 - `unreachable_keep`: "The upload service cannot be reached. Keep this copy. You can send it again when the connection returns."
 
-If the next attempt would be refused for a revocation or a retired key, the receipt of `damaged`, `expired`, `abandoned`, `part_conflict` or `waiting_host` uses that cause instead. A final revocation (`removed`, `consent`, `tombstone`, `guest_withdrew`) also replaces `key_retired`, whether the retired key came from a state, a revocation or `key_mismatch`, and it goes before any other ending an earlier answer gave, because no new link takes that upload over. A receipt that already says Not accepted, not agreed to or Withdrawn keeps its words. When Send again is offered, every retriable cause carries the `send_again` hint, and `abandoned`, `part_conflict` and `waiting_host` read This upload did not reach the host, because the host need not be online. They read the same when Send again is withheld only because the broker cannot be reached.
+If the next attempt would be refused for a revocation or a retired key, the receipt of `damaged`, `expired`, `abandoned`, `part_conflict` or `waiting_host` uses that cause instead. `expired` keeps its words beside a `link` or `removed` revocation, because neither refuses a completed upload. A final revocation (`removed`, `consent`, `tombstone`, `guest_withdrew`) also replaces `key_retired`, whether the retired key came from a state, a revocation or `key_mismatch`, and it goes before any other ending an earlier answer gave, because no new link takes that upload over; a removal still leaves `expired` as it is. A receipt that already says Not accepted, not agreed to or Withdrawn keeps its words. When Send again is offered, every retriable cause carries the `send_again` hint, and `abandoned`, `part_conflict` and `waiting_host` read This upload did not reach the host, because the host need not be online. They read the same when Send again is withheld only because the broker cannot be reached.
 
 ### When the broker cannot be reached
 
@@ -296,7 +300,8 @@ Disclosure, shown before the first byte: "Your recording is sent encrypted to te
 The guest client reaches the broker through one port, `InboxBroker` in `gui/web/src/record/inbox/broker.ts`: `intent`, `presign`, `put`, `complete`, `status`, `withdraw` and `keys`. `link_secret` never appears in it. `keys`, authenticated by `cap_token` like the others, answers the capability's `inbox_pk || recovery_pk` as 4864 lowercase hex characters (`decodeKeys`); anything else, a thrown error or no answer within 30 seconds (`KEYS_DEADLINE_MS`, the same 30 s as the adapter's limit for a control call; the call is then aborted) included, leaves the link unopened (`InboxKeysUnavailableError`), and the recovery page tries it again the next time the host answers, for a first link and for a later one alike. A broker must keep these promises:
 
 - Every call can be repeated. `complete` past `Uploading` answers `ok` with the current state. `complete` with a gap answers `ok` with an `uploading` snapshot, and the client sends what is missing.
-- The state in a reply is the state after `Tick`. `next` is what `decide_intent` answers for a fresh header of the same shape.
+- `complete` never stages an upload that a revocation in effect covers.
+- The state in a reply is the state after `settle`. `next` is what `decide_intent` answers for a fresh header of the same shape.
 - `state: null` means the broker never reserved this header. The client replays `intent` with the same header. A closed header keeps a tombstone and answers `attempt_closed`.
 - Before `status` or `complete` answers, the broker reconciles the parts that landed in the bucket.
 - The adapter (`httpBroker.ts`) reports a network error, a timeout (30 s), a 5xx, a 429 and any reply that cannot be decoded as `unreachable`; for a PUT it follows the PUT table in [What the clients make of an answer](#what-the-clients-make-of-an-answer). An unknown state or reason, a wrong attempt id and an out-of-range part number cannot be decoded. None of them ever becomes Closed or Saved.
@@ -305,7 +310,7 @@ The guest client reaches the broker through one port, `InboxBroker` in `gui/web/
 
 The host side is `HostBroker` in `guest_inbox_host_port.py`: `list_attempts`, `fetch` and `report`. It has no delete call, so the broker deletes, and only at `Saved` or `Closed`. A broker must keep these promises to Studio:
 
-- A listed state is the state after `Tick`. Listed lengths and digests are computed by the broker or verified by the store at PUT, never a guest's claim.
+- A listed state is the state after `settle`. Listed lengths and digests are computed by the broker or verified by the store at PUT, never a guest's claim.
 - The listing includes `Uploading` attempts and unsaved `Closed` tombstones. A tombstone keeps the 2452-byte header as long as guest `status` answers; without it, a crash followed by expiry loses the Saved proof for good.
 - Paging cursors are stable: a listed envelope is never skipped between pages, or cleanup would delete a file that is still wanted.
 - `report` is idempotent by value `(ref, event)` and returns the resulting state, so a lost reply is settled by reporting again. There are no event ids.
@@ -345,7 +350,7 @@ Every guest route is a POST with `Authorization: Bearer <cap_token>`. The token 
 - Attempts are looked up by (`capId`, `attempt`). `presign` or `complete` for an unknown attempt is 404 `not_found`, never a refusal; the client asks `status` and replays `intent`.
 - `intent`: a header that names a suite other than 2 is refused `unknown_suite`; one that does not parse is 400; one for another capability is refused `out_of_scope`. All three reserve nothing.
 - `status` never reserves and never refuses: what stands in the way is in `next`. A header of another capability or another suite has `state: null` and `next` refused `out_of_scope` or `unknown_suite`. Any other unparsable header makes the call 400.
-- `complete` never refuses. With a gap it answers `uploading`; past `uploading` it answers the current state.
+- `complete` never refuses. It answers the settled state: closed when a revocation in effect covers an unfinished upload, `uploading` with a gap or a revocation of a kind the broker does not know.
 - `withdraw` records one `guest_withdrew` revocation for that take; a repeat adds nothing. A take outside the capability is ok and records nothing, because no upload of it can exist.
 - `keys`, `status`, `complete` and `withdraw` keep working after the link expires or is revoked and whatever the workspace's entitlement. Entitlement comes from the capability's workspace. Only `intent` and `presign` are refused for it, but every `next` takes it into account, in `status` and `complete` too. A failed lookup is `entitlement_unavailable`, never a grant. No request field carries a plan, quota or workspace.
 - The capability, its closed attempts and tombstones live until 90 days after the later of the link's expiry and the end of its last envelope. After that every guest call is 401.
@@ -600,7 +605,7 @@ The 14 and 3 day values match the existing `rec-uploads/` lifecycle (`REC_UPLOAD
 3. Leaked link and a dishonest broker together. They can show the real guest a valid Saved proof for audio the host never landed, and the guest's app may then release the only copy.
 4. What the broker can do. It can delay, hide or delete envelopes, and it can report a false refusal, withdrawal or expiry, because none of those carries a proof. It cannot read audio, forge a guest's audio or forge Saved. The guest's local copy is therefore released only on a valid Saved proof.
 5. The page's origin. While Studio is offline the relay serves the page's script. A compromised relay could serve script that reads the link secret and the recording. Encryption does not protect against that.
-6. Broker clock. `completed_ns` comes from the broker. A dishonest or skewed clock can make a late upload look as if it finished before a link was revoked. To refuse audio already sent, the host removes the participant or discards the take, which does not depend on that time.
+6. Broker clock. `completed_ns` comes from the broker. A dishonest or skewed clock can make a late upload look as if it finished before a link was revoked or a removal took effect. A removal's date comes from Studio's clock, so a skewed one moves the date. To refuse audio already sent, the host removes the participant or discards the take, which does not depend on that time.
 7. Recovery copy of the key. Studio cannot tell from the header whether both wraps hold the same content key. A faulty guest client would be noticed only during recovery, so the client suite must open every test envelope with both keys.
 8. After recovery. The recovery code proves who sent an envelope and for which take. It does not restore consent, removals or revocations, so a recovered envelope goes to the host for review unless the host's own removal or discard facts already apply.
 9. Presigned URLs. A URL issued just before a revocation works for up to 900 seconds. The bytes cost storage and are normally refused at pickup.
@@ -633,7 +638,7 @@ The 14 and 3 day values match the existing `rec-uploads/` lifecycle (`REC_UPLOAD
 ## Later slices
 
 1. Broker endpoints (ACC-06): intent, envelope create, presign, complete, status, withdraw; host register, extend, revoke, list, fetch, report, retire key. A Durable Object per capability runs the engine's rules, mirrored by the golden vector and the test list. Turnstile at link open (`keys`), which `intent` then requires (see [Turnstile](#turnstile)).
-2. Host keys and capability mint in Studio: key store, recovery code setup and confirmation, adding a key to the store, mint at recovery link creation, a revocation outbox written in the same transaction as the host action, renewal on open, rotation, keychain.
+2. Host keys and capability mint in Studio: key store, recovery code setup and confirmation, adding a key to the store, mint at recovery link creation, a revocation outbox written in the same transaction as the host action (for a removal, one `removed` per capability of the person, `take_refs` null, `at_ns` the removal time plus 24 hours, and no `consent` or `link` revocation beside it, because either would act at once), renewal on open, rotation, keychain. The outbox must not send `removed` before pickup accepts a removed participant's uploads.
 3. Guest client wiring (the client, the [recovery page](#recovery-page) screen and the broker adapter are built): the adapter in `inboxBroker`, the Turnstile widget, the host's name in the disclosure, Withdraw, and a device matrix for the golden vector.
 4. Studio pickup wiring, with the real broker: the credential provider, a worker, MCP and CLI status and pickup twins, manifest rows and a skill (the [pickup](#pickup-studio) service is built).
 5. Host inbox UI: durable activity rows and a "what will be deleted and when" list across episodes. The per-episode [host screen](#what-the-host-sees) is built.

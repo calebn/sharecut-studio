@@ -10,6 +10,8 @@ import {
   newCapabilityState,
   type Revocation,
   renewCapability,
+  requestComplete,
+  settle,
   startEnvelope,
   stateView,
 } from "../../test/inbox/brokerRules";
@@ -109,6 +111,14 @@ function run(trace: Trace): void {
         states.set(step.header, result);
         expect({ state: stateView(result) }, label).toEqual(step.expect);
       }
+    } else if (step.op === "complete" || step.op === "status") {
+      const state = states.get(step.header);
+      if (!state) throw new Error(label);
+      const run = step.op === "complete" ? requestComplete : settle;
+      const result = run(cap, state, step.at_ms);
+      if (result.kind === "rejected") throw new Error(label);
+      states.set(step.header, result);
+      expect({ state: stateView(result) }, label).toEqual(step.expect);
     } else if (step.op === "revoke") {
       cap = {
         ...cap,

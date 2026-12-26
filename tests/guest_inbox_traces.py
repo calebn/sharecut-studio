@@ -210,6 +210,23 @@ class _Trace:
             expect = {"state": _state_json(result)}
         self._record({"op": "event", "header": header, "at_ms": at_ms, "event": spec}, expect)
 
+    def complete(self, header: int = 0, day: float = 0) -> None:
+        at_ms = NOW_MS + int(day * DAY_MS)
+        result = inbox.request_complete(self.cap_state, self.states[header], at_ms * NS_PER_MS)
+        assert not isinstance(result, inbox.Rejected)
+        self.states[header] = result
+        self._record(
+            {"op": "complete", "header": header, "at_ms": at_ms}, {"state": _state_json(result)}
+        )
+
+    def status(self, header: int = 0, day: float = 0) -> None:
+        at_ms = NOW_MS + int(day * DAY_MS)
+        state = inbox.settle(self.cap_state, self.states[header], at_ms * NS_PER_MS)
+        self.states[header] = state
+        self._record(
+            {"op": "status", "header": header, "at_ms": at_ms}, {"state": _state_json(state)}
+        )
+
     def part(self, seq: int, header: int = 0, day: float = 0, tag: bytes = b"") -> None:
         arrival = fx.part_arrival(self.headers[header], seq, tag)
         self.event(
@@ -391,6 +408,120 @@ def _traces() -> list[_Trace]:
         spec = t.revoke(kind)
         t.revoked_event(spec)
         t.intent()
+
+    def upload(t: _Trace, header: int = 0) -> None:
+        for seq in range(h.part_count):
+            t.part(seq, header)
+        t.manifest(header)
+
+    t = trace("removal takes effect at its date")
+    t.intent()
+    t.stage()
+    removal = t.revoke("removed", day=1)
+    t.revoked_event(removal)
+    t.intent()
+    t.revoked_event(removal, day=2)
+    t.event({"type": "host_fetched"}, day=2)
+    t.event({"type": "host_needs_review", "reason": "land_failed"}, day=2)
+    t.revoked_event(removal, day=2)
+    t.intent(day=1)
+
+    t = trace("upload finished before a removal takes effect", h, other)
+    t.intent()
+    t.part(0)
+    removal = t.revoke("removed", day=1)
+    t.revoked_event(removal)
+    t.intent(day=0.5)
+    t.presign(seq=1, day=0.5)
+    upload(t)
+    t.complete(day=0.5)
+    t.revoked_event(removal, day=1)
+    t.intent(header=1, day=0.5)
+    t.presign(seq=0, day=1)
+
+    t = trace("upload not finished when a removal takes effect", h, other)
+    t.intent()
+    t.intent(header=1)
+    removal = t.revoke("removed", day=1)
+    upload(t)
+    t.presign(seq=0, day=1)
+    t.intent(day=1)
+    t.complete(day=1)
+    upload(t, header=1)
+    t.revoked_event(removal, header=1, day=1)
+
+    t = trace("removal told after its date closes what finished later")
+    t.intent()
+    upload(t)
+    t.complete(day=2)
+    removal = t.revoke("removed", day=1)
+    t.revoked_event(removal, day=2)
+
+    t = trace("link revocation holds before a removal takes effect")
+    t.intent()
+    t.revoke("removed", day=1)
+    t.revoke("link", seq=2)
+    t.intent(day=0.5)
+    t.intent(day=1)
+
+    for kind in ("link", "consent", "tombstone", "guest_withdrew", "key_retired"):
+        t = trace(f"{kind} dated ahead acts at once", h, other)
+        t.intent()
+        t.intent(header=1)
+        t.part(0)
+        t.part(0, header=1)
+        upload(t, header=1)
+        t.complete(header=1)
+        ahead = t.revoke(kind, day=1)
+        t.intent()
+        t.presign(seq=1)
+        t.revoked_event(ahead)
+        t.revoked_event(ahead, header=1)
+
+    t = trace("consent withdrawn before a removal takes effect")
+    t.revoke("removed", day=1)
+    t.revoke("consent", day=0.5, seq=2)
+    t.intent(day=0.5)
+    t.intent(day=1)
+
+    t = trace("removal takes effect before a later consent withdrawal")
+    t.revoke("removed", day=0.5)
+    t.revoke("consent", day=1, seq=2)
+    t.intent(day=1)
+
+    t = trace("removal in effect closes an unfinished upload when asked")
+    t.intent()
+    t.part(0)
+    t.revoke("removed", day=1)
+    t.status(day=0.5)
+    t.part(1, day=1)
+    t.status(day=1)
+    t.presign(seq=0, day=1)
+    t.complete(day=1)
+
+    t = trace("removal in effect leaves a staged upload staged when asked")
+    t.intent()
+    upload(t)
+    t.complete()
+    t.revoke("removed", day=1)
+    t.status(day=2)
+
+    t = trace("upload abandoned before anyone asks after a removal")
+    t.intent()
+    t.part(0)
+    t.revoke("removed", day=1)
+    t.status(day=4)
+
+    t = trace("unknown revocation kind")
+    t.intent()
+    upload(t)
+    unknown = t.revoke("new_kind")
+    t.revoked_event(unknown)
+    t.intent()
+    t.complete()
+    t.revoke("link", day=1, seq=2)
+    t.intent()
+    t.complete()
 
     t = trace("revocation for another take")
     t.intent()

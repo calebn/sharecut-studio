@@ -216,6 +216,15 @@ def _final(answer: NextAttempt) -> bool:
     )
 
 
+def _spares_completed(answer: NextAttempt) -> bool:
+    """True for a link revocation or a removal: neither refuses a completed upload."""
+    return (
+        isinstance(answer, Refused)
+        and answer.reason == "revoked"
+        and answer.kind in ("link", "removed")
+    )
+
+
 def receipt_for(
     cause: ReceiptCause,
     local_copy: LocalCopy,
@@ -224,6 +233,9 @@ def receipt_for(
 ) -> GuestReceipt:
     # A retired key lifts with a new link, so only a final revocation goes before it.
     replaceable = cause in _RETRIABLE or (cause == "key_retired" and _final(next_attempt))
+    # An expired upload was complete, so what spares a complete one leaves its words.
+    if cause == "expired" and _spares_completed(next_attempt):
+        replaceable = False
     if replaceable and isinstance(next_attempt, Refused):
         cause = _revocation_cause(next_attempt) or cause
     phase, text = _WORDS[cause]
@@ -266,6 +278,8 @@ def _hint(cause: ReceiptCause, local_copy: LocalCopy, next_attempt: NextAttempt)
     if cause in _RETRIABLE and isinstance(next_attempt, Unreachable):
         return HINT_UNREACHABLE_KEEP
     if cause in _RETRIABLE and isinstance(next_attempt, Refused):
+        if next_attempt.reason == "revoked" and next_attempt.kind == "link":
+            return HINT_NEW_LINK
         return _BLOCKED_HINT.get(next_attempt.reason, HINT_KEEP)
     return ""
 

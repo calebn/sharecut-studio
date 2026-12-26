@@ -210,6 +210,13 @@ function hintFor(
   if (cause === "key_retired") return HINT_NEW_LINK;
   if (!RETRIABLE.has(cause)) return "";
   if (nextAttempt.kind === "unreachable") return HINT_UNREACHABLE_KEEP;
+  if (
+    nextAttempt.kind === "refused" &&
+    nextAttempt.reason === "revoked" &&
+    nextAttempt.revocation === "link"
+  ) {
+    return HINT_NEW_LINK;
+  }
   return nextAttempt.kind === "refused"
     ? (BLOCKED_HINT[nextAttempt.reason] ?? HINT_KEEP)
     : "";
@@ -218,6 +225,15 @@ function hintFor(
 /** A final revocation: no new link or Send again takes over an upload told of it. */
 function isFinal(answer: NextAttempt | Unreachable): boolean {
   return answer.kind === "refused" && finalRefusal(answer);
+}
+
+/** A link revocation or a removal: neither refuses a completed upload. */
+function sparesCompleted(answer: NextAttempt): boolean {
+  return (
+    answer.kind === "refused" &&
+    answer.reason === "revoked" &&
+    (answer.revocation === "link" || answer.revocation === "removed")
+  );
 }
 
 export function receiptFor(
@@ -229,8 +245,10 @@ export function receiptFor(
   /* A retired key lifts with a new link: only a final revocation beats it. */
   const replaceable =
     RETRIABLE.has(cause) || (cause === "key_retired" && isFinal(nextAttempt));
+  /* An expired upload was complete: what spares a complete one keeps its words. */
+  const kept = cause === "expired" && sparesCompleted(nextAttempt);
   const shown =
-    replaceable && nextAttempt.kind === "refused"
+    replaceable && !kept && nextAttempt.kind === "refused"
       ? (revocationCause(nextAttempt) ?? cause)
       : cause;
   const [phase, words] = WORDS[shown];

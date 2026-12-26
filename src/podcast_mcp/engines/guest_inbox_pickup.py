@@ -11,8 +11,8 @@ from podcast_mcp.engines.guest_inbox_capability import (
     Revocation,
     RevocationKind,
     in_scope,
-    link_revocation_spares,
     revocation_applies,
+    revocation_spares,
 )
 from podcast_mcp.engines.guest_inbox_wire import (
     ROOM_TONE_MAX_PCM_BYTES,
@@ -207,7 +207,7 @@ def _link_revoked(header: InboxHeader, facts: HostFacts, completed_ns: int) -> b
     return any(
         r.kind == "link"
         and revocation_applies(r, header.take_ref)
-        and not link_revocation_spares(completed_ns, r)
+        and not revocation_spares(completed_ns, r)
         for r in facts.revocations
     )
 

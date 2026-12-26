@@ -26,7 +26,9 @@ import { headerHash } from "./keys";
 import type { Sealed } from "./seal";
 import { fromHex, parseHeader, toHex } from "./wire";
 
-const now = () => HTTP.clockMs;
+/** How far a setup's `wait` steps have moved the fake broker's clock. */
+let waited = 0;
+const now = () => HTTP.clockMs + waited;
 const live = () => new AbortController().signal;
 
 const AUTH: Auth = {
@@ -94,6 +96,7 @@ function run(broker: InboxBroker, row: Row, auth: Auth): Promise<unknown> {
 }
 
 afterEach(() => {
+  waited = 0;
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -138,6 +141,7 @@ describe("the adapter over every row", () => {
 });
 
 function setUp(given: string) {
+  waited = 0;
   const broker = new FakeBroker(now);
   broker.register({
     ...LINK,
@@ -148,6 +152,9 @@ function setUp(given: string) {
   const server = createBrokerServer(broker);
   let first: Uint8Array | null = null;
   const steps: Record<string, (step: Step) => unknown> = {
+    wait: (step) => {
+      waited += step.ms ?? 0;
+    },
     pass: () => server.pass(AUTH.capabilityId),
     intent: (step) => {
       const header = fromHex(step.header ?? "");
@@ -172,10 +179,10 @@ function setUp(given: string) {
     withdraw: () =>
       broker.withdrawRaw(AUTH, parseHeader(first as Uint8Array).takeRef),
     expire: () => broker.expire(AUTH.capabilityId),
-    revoke: () =>
+    revoke: (step) =>
       broker.revoke(AUTH.capabilityId, {
-        kind: "link",
-        at_ms: now(),
+        kind: step.kind ?? "link",
+        at_ms: now() + (step.inMs ?? 0),
         seq: 1,
         take_refs: null,
       }),

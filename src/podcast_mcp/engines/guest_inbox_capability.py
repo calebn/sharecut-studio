@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from typing import Literal
+from typing import Literal, get_args
 
 from podcast_mcp.engines.guest_inbox_ports import EntitlementDecision
 from podcast_mcp.engines.guest_inbox_suite2 import PublicKeys, encode_public_keys
@@ -41,6 +41,7 @@ RevocationKind = Literal["link", "removed", "consent", "tombstone", "guest_withd
 FINAL_REVOCATIONS: frozenset[RevocationKind] = frozenset(
     {"removed", "consent", "tombstone", "guest_withdrew"}
 )
+KNOWN_REVOCATIONS: frozenset[RevocationKind] = frozenset(get_args(RevocationKind))
 RefusalReason = Literal[
     "no_entitlement",
     "entitlement_unavailable",
@@ -112,6 +113,7 @@ def capability_public_keys(cap: InboxCapability) -> bytes:
 class Revocation:
     kind: RevocationKind
     at_ns: int
+    """When it was made. A ``removed`` one instead says when it takes effect, which may be later."""
     seq: int
     take_refs: frozenset[TakeRef] | None = None
 
@@ -171,8 +173,14 @@ def revocation_applies(revocation: Revocation, take_ref: TakeRef) -> bool:
     return revocation.take_refs is None or take_ref in revocation.take_refs
 
 
-def link_revocation_spares(completed_ns: int, revocation: Revocation) -> bool:
-    return revocation.kind == "link" and completed_ns < revocation.at_ns
+def revocation_in_effect(revocation: Revocation, now_ns: int) -> bool:
+    """Only ``removed`` is dated. Every other kind acts as soon as it is registered."""
+    return revocation.kind != "removed" or now_ns >= revocation.at_ns
+
+
+def revocation_spares(completed_ns: int, revocation: Revocation) -> bool:
+    """A link revocation or a removal leaves alone what was complete before its ``at_ns``."""
+    return revocation.kind in ("link", "removed") and completed_ns < revocation.at_ns
 
 
 def add_revocation(state: CapabilityState, revocation: Revocation) -> CapabilityState:
@@ -182,11 +190,22 @@ def add_revocation(state: CapabilityState, revocation: Revocation) -> Capability
     return replace(state, revocations=tuple(merged))
 
 
-def first_revocation(state: CapabilityState, take_ref: TakeRef) -> Revocation | None:
-    """The earliest in scope, but a final one goes before any other."""
-    applying = [r for r in state.revocations if revocation_applies(r, take_ref)]
-    final = next((r for r in applying if r.kind in FINAL_REVOCATIONS), None)
-    return final or next(iter(applying), None)
+def _rank(revocation: Revocation) -> int:
+    """Final, then any other known kind, then one this broker does not know."""
+    kind = revocation.kind
+    if not isinstance(kind, str) or kind not in KNOWN_REVOCATIONS:
+        return 2
+    return 0 if kind in FINAL_REVOCATIONS else 1
+
+
+def first_revocation(state: CapabilityState, take_ref: TakeRef, now_ns: int) -> Revocation | None:
+    """The earliest in scope and in effect of the lowest rank."""
+    applying = [
+        r
+        for r in state.revocations
+        if revocation_applies(r, take_ref) and revocation_in_effect(r, now_ns)
+    ]
+    return min(applying, key=_rank, default=None)
 
 
 def release(state: CapabilityState, attempt: Sha256) -> CapabilityState:
@@ -234,8 +253,10 @@ def in_scope(cap: InboxCapability, header: InboxHeader) -> Refused | None:
     return None
 
 
-def revocation_refusal(cap_state: CapabilityState, header: InboxHeader) -> Refused | None:
-    revocation = first_revocation(cap_state, header.take_ref)
+def revocation_refusal(
+    cap_state: CapabilityState, header: InboxHeader, now_ns: int
+) -> Refused | None:
+    revocation = first_revocation(cap_state, header.take_ref, now_ns)
     return None if revocation is None else Refused("revoked", revocation.kind)
 
 
@@ -261,7 +282,7 @@ def decide_intent(
 ) -> IntentGrant | Refused:
     refusal = (
         capability_refusal(cap)
-        or revocation_refusal(cap_state, header)
+        or revocation_refusal(cap_state, header, now_ns)
         or entitlement_refusal(decision)
         or scope_refusal(cap, cap_state, header, now_ns)
     )

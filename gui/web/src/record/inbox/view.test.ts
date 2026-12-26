@@ -90,6 +90,10 @@ const RECORDS: { readonly [name: string]: Record | null } = {
   key_retired: { state: closed("key_retired") },
   damaged: { state: closed("damaged") },
   expired: { state: closed("expired") },
+  expired_removed: {
+    state: closed("expired"),
+    next: refused("revoked", "removed"),
+  },
   not_accepted: { state: closed("refused", "participant_removed") },
   staged: { state: { kind: "staged" } as WireState },
   saved: {
@@ -289,6 +293,68 @@ function broken(c: Case, rows: InboxItem[]): string[] {
   }
   return out;
 }
+
+describe("a removal", () => {
+  it("leaves an expired row Expired, with Save and no Send again", () => {
+    const [row] = itemsOf(
+      worldOf({
+        hostReachable: false,
+        net: "heard",
+        probe: "present",
+        record: "expired_removed",
+        withdrawal: "none",
+        unusable: false,
+      }),
+    );
+
+    expect(row?.receipt).toMatchObject({
+      text: "Expired, your recording is still on this device",
+      offersLocalSave: true,
+      offersRetry: false,
+    });
+  });
+
+  it("leaves a staged row waiting beside a sibling it refused", () => {
+    const world = worldOf({
+      hostReachable: false,
+      net: "heard",
+      probe: "present",
+      record: "staged",
+      withdrawal: "none",
+      unusable: false,
+    });
+    const staged = world.attempts[0] as Attempt;
+    const other = attemptOf({
+      state: null,
+      next: refused("revoked", "removed"),
+    });
+    const segmentKey = `${GUEST}/1/0/cc`;
+    const wavPath = "second.wav";
+    const sibling = {
+      ...other,
+      headerHash: "i",
+      frozen: { ...other.frozen, takeIndex: 1, segmentKey, wavPath },
+    };
+    const first = world.files[0] as FileFact;
+    const source = { ...first.source, takeIndex: 1, wavPath };
+    const file = { ...first, source, segmentKey };
+
+    const rows = itemsOf({
+      ...world,
+      attempts: [staged, sibling],
+      files: [...world.files, file],
+      current: new Map([...world.current, [segmentKey, "i"]]),
+      probes: new Map([...world.probes, ["i", "present"]]),
+    });
+
+    expect(rows.find((row) => row.attemptId === "h")?.receipt.text).toBe(
+      "Waiting for host to pick up",
+    );
+    expect(rows.find((row) => row.attemptId === "i")?.receipt.phase).toBe(
+      "not_accepted",
+    );
+  });
+});
 
 describe("every row against every condition", () => {
   it("never says what current conditions contradict", () => {

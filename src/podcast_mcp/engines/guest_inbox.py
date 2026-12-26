@@ -20,9 +20,11 @@ from podcast_mcp.engines.guest_inbox_capability import (
     capability_refusal,
     decide_intent,
     entitlement_refusal,
-    link_revocation_spares,
+    first_revocation,
     revocation_applies,
+    revocation_in_effect,
     revocation_refusal,
+    revocation_spares,
     scope_refusal,
 )
 from podcast_mcp.engines.guest_inbox_ports import (
@@ -252,12 +254,16 @@ def _proof_matches(saved_commit: Sha256 | None, saved_mac: bytes) -> bool:
     return hmac.compare_digest(sha256(saved_mac), saved_commit)
 
 
-def _after_revocation(state: LiveState, revocation: Revocation) -> InboxState | Rejected:
+def _after_revocation(
+    state: LiveState, revocation: Revocation, now_ns: int
+) -> InboxState | Rejected:
     if not isinstance(revocation.kind, str) or revocation.kind not in REVOCATION_CLOSE:
         return Rejected("unknown_revocation")
     if not revocation_applies(revocation, state.header.take_ref):
         return state
-    if not isinstance(state, Uploading) and link_revocation_spares(state.completed_ns, revocation):
+    if not revocation_in_effect(revocation, now_ns):
+        return state
+    if not isinstance(state, Uploading) and revocation_spares(state.completed_ns, revocation):
         return state
     cause, detail = REVOCATION_CLOSE[revocation.kind]
     return Closed(cause, detail)
@@ -356,7 +362,7 @@ def _apply_live(state: LiveState, event: InboxEvent, now_ns: int) -> InboxState 
     if isinstance(event, HostLanded):
         return Rejected("bad_proof")
     if isinstance(event, Revoked):
-        return _after_revocation(state, event.revocation)
+        return _after_revocation(state, event.revocation, now_ns)
     if isinstance(event, GuestWithdrew):
         return Closed("withdrawn")
     if isinstance(event, KeyRetired):
@@ -462,7 +468,7 @@ def decide_presign(
     header = state.header
     refusal = (
         capability_refusal(cap)
-        or revocation_refusal(cap_state, header)
+        or revocation_refusal(cap_state, header, now_ns)
         or entitlement_refusal(decision)
         or scope_refusal(cap, cap_state, header, now_ns)
     )
@@ -501,13 +507,39 @@ def request_intent(
     header: InboxHeader,
     now_ns: int,
 ) -> IntentGrant | Refused:
-    revoked = revocation_refusal(cap_state, header)
+    revoked = revocation_refusal(cap_state, header, now_ns)
     if revoked:
         return revoked
     decision = _resolve(entitlement, cap)
     if isinstance(decision, Refused):
         return decision
     return decide_intent(decision, cap, cap_state, header, now_ns)
+
+
+def settle(cap_state: CapabilityState, state: InboxState, now_ns: int) -> InboxState:
+    """The state an answer shows: after ``Tick`` and any revocation now in effect."""
+    ticked = apply(state, Tick(), now_ns)
+    assert not isinstance(ticked, Rejected)
+    if not isinstance(ticked, Uploading):
+        return ticked
+    revocation = first_revocation(cap_state, ticked.header.take_ref, now_ns)
+    if revocation is None:
+        return ticked
+    revoked = apply(ticked, Revoked(revocation), now_ns)
+    return ticked if isinstance(revoked, Rejected) else revoked
+
+
+def request_complete(
+    cap_state: CapabilityState, state: InboxState, now_ns: int
+) -> InboxState | Rejected:
+    """A guest's ``complete``: ``settle``, then ``Completed``. A revocation still in scope after
+    ``settle`` is of an unknown kind: the upload stays ``uploading``, never ``Staged``."""
+    settled = settle(cap_state, state, now_ns)
+    if isinstance(settled, Uploading) and first_revocation(
+        cap_state, settled.header.take_ref, now_ns
+    ):
+        return settled
+    return apply(settled, Completed(), now_ns)
 
 
 def request_presign(
@@ -522,7 +554,7 @@ def request_presign(
     now_ns: int,
 ) -> PresignedPut | Refused:
     if isinstance(state, Uploading):
-        revoked = revocation_refusal(cap_state, state.header)
+        revoked = revocation_refusal(cap_state, state.header, now_ns)
         if revoked:
             return revoked
     decision = _resolve(entitlement, cap)
