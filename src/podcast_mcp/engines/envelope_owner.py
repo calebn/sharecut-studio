@@ -6,7 +6,7 @@ A generated point's id holds a hash of its time, so an edit that moves points fi
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 
 from podcast_mcp.engines.ducking import (
     BASE_PREFIX,
@@ -29,10 +29,12 @@ _EPS = 1e-9
 _MARK = "~"
 _LOWERED = (BASE_PREFIX, MIX_DUCK_BASE_PREFIX)
 _DIPS = (MIX_DUCK_GENERATED_PREFIX, GENERATED_PREFIX, DIP_SEAM_PREFIX)
+_SILENT_ENDS = (f"{FADE_PREFIX}in0:", f"{FADE_PREFIX}out1:")
 _FADES = (*(f"{FADE_PREFIX}{slot}:" for slot in SLOTS), FADE_SEAM_PREFIX)
 _HASHED = (*_DIPS, *_FADES)
 _LOOSE_DIPS = tuple(prefix + _MARK for prefix in _DIPS)
 _LOOSE_FADES = tuple(prefix + _MARK for prefix in _FADES)
+_LOOSE_RAMPS = tuple(f"{prefix}{_MARK}" for prefix in (*_SILENT_ENDS, FADE_SEAM_PREFIX))
 LOOSE_FADE_SEAM = FADE_SEAM_PREFIX + _MARK
 LOOSE_DIP_SEAM = DIP_SEAM_PREFIX + _MARK
 
@@ -122,6 +124,45 @@ def base_points(points: Iterable[EnvPoint]) -> list[EnvPoint]:
 
 def is_fade(point: EnvPoint) -> bool:
     return point.id.startswith(_LOOSE_FADES)
+
+
+def line_points(points: Iterable[EnvPoint]) -> list[EnvPoint]:
+    """The user's line in a loose curve. The inner ends of a mix's fades lie on it."""
+    return [p for p in base_points(points) if not p.id.startswith(_LOOSE_RAMPS)]
+
+
+def fade_slot(point: EnvPoint) -> str | None:
+    """Which of a mix's four fade points a loose one is, None if it is something else."""
+    return next(
+        (slot for slot in SLOTS if point.id.startswith(f"{FADE_PREFIX}{slot}:{_MARK}")), None
+    )
+
+
+def on_a_ramp(beside: Sequence[EnvPoint]) -> bool:
+    """Whether a time between the points ``beside`` it lies on the way from or to silence."""
+    return all(map(is_fade, beside)) and any(p.id.startswith(_LOOSE_RAMPS) for p in beside)
+
+
+def on_a_fade(beside: Sequence[EnvPoint]) -> bool:
+    """Whether only a fade sets the level between the points ``beside`` a time.
+
+    The two inner ends of a mix's fades lie on the user's line, so between those it is the user's
+    unless they are level.
+    """
+    level = len({p.value for p in beside}) <= 1
+    return on_a_ramp(beside) or (level and all(map(is_fade, beside)))
+
+
+def edge_of_ramp(edge: Sequence[EnvPoint]) -> bool:
+    """Whether a slice was cut on the way from or to silence in a mix's fade.
+
+    ``edge`` is its seam point there and the point next to that. Where both are level, the slice
+    was cut between the fades, or the fade is silent all the way.
+    """
+    if not edge or not is_fade(edge[0]):
+        return False
+    level = is_fade(edge[-1]) and edge[-1].value == edge[0].value
+    return not level or edge[0].value == 0
 
 
 def lowered_seam(seam: EnvPoint, value: float, curve: Iterable[EnvPoint]) -> EnvPoint:

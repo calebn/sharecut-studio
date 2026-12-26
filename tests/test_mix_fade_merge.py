@@ -116,6 +116,32 @@ def test_a_rerun_of_the_mix_keeps_the_dip_in_the_stem_and_the_premix(
     assert _sha(premix_path(project)) == premix_first
 
 
+def test_the_mix_keeps_the_music_as_low_as_its_volume_line(
+    minimal_project, bed_wav, tmp_workspace, engine_ready
+) -> None:
+    """The line dragged down as a whole, before any mix put fades on it."""
+    defaults = load_defaults()
+    defaults["mix"].update(fade_in_sec=0.5, fade_out_sec=0.5, duck_db=0.0)
+    levels = []
+    for line in (1.0, 0.25):
+        project = _mixed_project(minimal_project, bed_wav, tmp_workspace, defaults)
+        project.mix.automation_envelopes = [
+            AutomationEnvelope(
+                track_id="bed",
+                points=[
+                    AutomationPoint(id="a", time=0.0, value=line),
+                    AutomationPoint(id="b", time=6.0, value=line),
+                ],
+            )
+        ]
+        steps.mix_with_music(project, defaults)
+        levels.append([_rms_db(_stem(project), t, t + 0.4) for t in (0.0, 1.0, 5.55)])
+    full, low = levels
+    assert low[1] - full[1] == pytest.approx(20 * np.log10(0.25), abs=0.3)
+    # It still fades in from silence and out to it.
+    assert low[0] < low[1] - 3 and low[2] < low[1] - 3
+
+
 def test_a_project_without_extra_points_renders_the_same_bytes_as_the_legacy_envelope(
     minimal_project, bed_wav, tmp_workspace, tmp_path, engine_ready
 ) -> None:

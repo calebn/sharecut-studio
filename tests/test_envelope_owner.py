@@ -103,14 +103,14 @@ def test_mix_then_cut_then_mix_equals_cut_then_mix(start, end):
 
 
 def test_a_cut_in_a_mixed_track_keeps_what_the_next_mix_plays():
-    """The user's points only shape the two fades. The line between them, which the fades hide,
-    must not turn up at the cut."""
+    """The user's points shape the two fades and set the line between them."""
     mixed = _mixed([EnvPoint("a", 1.0, 0.7), EnvPoint("b", 58.5, 0.3)], [])
 
     cut = _cut(mixed, 12.0, 30.0)
 
     assert _same_curve(_mixed(cut, [], LENGTH - 18.0), cut, LENGTH - 18.0)
-    assert level_before(cut, 11.9) == level_after(cut, 12.1) == 1.0
+    assert _close(level_before(cut, 12.0), level_before(mixed, 12.0))
+    assert _close(level_after(cut, 12.0), level_after(mixed, 30.0))
 
 
 @pytest.mark.parametrize("placed", [_mixed, _ducked])
@@ -303,6 +303,116 @@ def test_restore_from_inside_a_fade_after_a_new_mix_keeps_the_users_point(at, st
 
     own = {p.id: (round(p.time, 6), p.value) for p in _user_points(_points(project))}
     assert own["a"] == (at, 0.5)
+
+
+@pytest.mark.parametrize(
+    ("start", "end"), [(0.0, 4.0), (0.7, 4.0), (4.0, 8.0), (8.0, 11.5), (8.0, None)]
+)
+@pytest.mark.parametrize("mine", [[], [(0.0, 0.5), (12.0, 0.5)], [(0.0, 0.2), (6.0, 1.0)]])
+def test_restore_after_a_new_mix_and_another_mix_give_the_first_curve(mine, start, end, tmp_path):
+    """The mix between them put its fades where the shorter track started and ended."""
+    project = build(tmp_path)
+    length = project.timeline.duration_sec
+    end = end or length
+    first = _mixed([EnvPoint(f"u{i}", t, v) for i, (t, v) in enumerate(mine)], [], length)
+    _save(project, first)
+    removal = RippleRemoval.of([TrackExtent("host", start, end)])
+    _write_ripple_delete(project, removal, defaults=load_defaults())
+    _save(project, _mixed(_points(project), [], length - (end - start)))
+    [record] = project.editorial.edit_log
+    assert isinstance(record.inverse, ReinsertClips)
+
+    apply_reinsert(project, record, record.inverse, defaults=load_defaults())
+    again = _mixed(_points(project), [], length)
+
+    assert [(p.id, round(p.time, 5), round(p.value, 5)) for p in again] == [
+        (p.id, round(p.time, 5), round(p.value, 5)) for p in first
+    ]
+
+
+@pytest.mark.parametrize("mixed_again", [False, True])
+@pytest.mark.parametrize(("start", "end"), [(0.0, 4.0), (4.0, 8.0), (8.0, 11.5)])
+@pytest.mark.parametrize("level", [1.0, 0.8])
+def test_restore_leaves_a_curve_the_user_lowered_after_the_cut(
+    level, start, end, mixed_again, tmp_path
+) -> None:
+    project = build(tmp_path)
+    length = project.timeline.duration_sec
+    mine = [] if level == 1.0 else [EnvPoint("a", 0.0, level), EnvPoint("b", length, level)]
+    _save(project, _mixed(mine, [], length))
+    removal = RippleRemoval.of([TrackExtent("host", start, end)])
+    _write_ripple_delete(project, removal, defaults=load_defaults())
+    left = length - (end - start)
+    lowered = [EnvPoint("x", 0.0, 0.3), EnvPoint("y", left, 0.3)]
+    _save(project, _mixed(lowered, [], left) if mixed_again else lowered)
+    [record] = project.editorial.edit_log
+    assert isinstance(record.inverse, ReinsertClips)
+
+    apply_reinsert(project, record, record.inverse, defaults=load_defaults())
+
+    assert max(p.value for p in _points(project)) == pytest.approx(0.3)
+
+
+@pytest.mark.parametrize("mixed_again", [False, True])
+@pytest.mark.parametrize(
+    ("mine", "start", "end"),
+    [
+        # Trimming the first second of a line that has a point at 0.
+        ([(0.0, 0.5), (12.0, 0.5)], 0.0, 1.0),
+        # The user's own fade to silence before the mix's fade, and one from silence after it.
+        ([(7.0, 1.0), (8.0, 0.0)], 6.0, None),
+        ([(7.0, 1.0), (8.0, 0.0)], 6.0, 11.5),
+        ([(3.0, 0.0), (5.0, 1.0)], 0.7, 6.0),
+    ],
+)
+def test_restore_brings_a_line_back_around_silence(mine, start, end, mixed_again, tmp_path):
+    project = build(tmp_path)
+    length = project.timeline.duration_sec
+    end = end or length
+    first = _mixed([EnvPoint(f"u{i}", t, v) for i, (t, v) in enumerate(mine)], [], length)
+    _save(project, first)
+    removal = RippleRemoval.of([TrackExtent("host", start, end)])
+    _write_ripple_delete(project, removal, defaults=load_defaults())
+    if mixed_again:
+        _save(project, _mixed(_points(project), [], length - (end - start)))
+    [record] = project.editorial.edit_log
+    assert isinstance(record.inverse, ReinsertClips)
+
+    apply_reinsert(project, record, record.inverse, defaults=load_defaults())
+    again = _mixed(_points(project), [], length)
+
+    assert [(p.id, round(p.time, 5), round(p.value, 5)) for p in again] == [
+        (p.id, round(p.time, 5), round(p.value, 5)) for p in first
+    ]
+
+
+@pytest.mark.parametrize(
+    ("mine", "start", "end"),
+    [([(10.5, 1.0), (11.5, 0.1)], 8.0, 11.0), ([(0.0, 0.0), (1.9, 1.0)], 1.0, 4.0)],
+)
+def test_the_users_own_fade_cut_in_two_leaves_the_middle_as_loud(mine, start, end, tmp_path):
+    project = build(tmp_path)
+    length = project.timeline.duration_sec
+    points = [EnvPoint(f"u{i}", t, v) for i, (t, v) in enumerate(mine)]
+    _save(project, _mixed(points, [], length))
+    removal = RippleRemoval.of([TrackExtent("host", start, end)])
+    _write_ripple_delete(project, removal, defaults=load_defaults())
+
+    again = _mixed(_points(project), [], length - (end - start))
+
+    assert [level_after(again, t) for t in (3.0, 5.0)] == pytest.approx([1.0, 1.0])
+
+
+@pytest.mark.parametrize(("start", "length"), [(20.0, 23.0), (13.1, 16.1)])
+def test_a_cut_up_to_the_fade_out_keeps_the_level_before_it(start, length) -> None:
+    """The fade's own point then lies at the join, with the level from after the cut."""
+    mine = [EnvPoint(f"u{i}", t, v) for i, (t, v) in enumerate([(25.0, 0.2), (30.0, 0.9)])]
+    cut = settled(cut_points(loosened(_mixed(mine, [], 40.0)), start, 37.0))
+
+    again = _mixed(cut, [], length)
+
+    assert [level_after(again, t) for t in (4.0, 12.0, start - 0.1)] == pytest.approx([0.2] * 3)
+    assert _mixed(again, [], length) == again
 
 
 def _points(project: EpisodeProject) -> list[EnvPoint]:
