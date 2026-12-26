@@ -2,12 +2,12 @@
 
 It looks at the project Studio serves. A run is due when an original starts waiting for the
 project's bucket: the project is opened, gains a file (a landed take, an import), is switched to a
-bucket, or gets its bucket connected. One flag says another run is due, so nothing queues. It
-refuses a person at one point only: a caller that holds the project lock (``holds_project_lock``
-in ``yielding``, such as approving a held storage copy) gets ``JobSlotBusyError`` when the lock
-stays busy. Otherwise a start that needs the episode waits, and a person's action that needs the
-copy stopped takes over through ``yielding``. Only a person's Stop (``person_stop``) drops a due
-run.
+bucket, or gets its bucket connected. One flag says another run is due, so nothing queues. A
+person's action that needs the copy stopped takes over through ``yielding``. It can still be
+refused: a copy that has not stopped ``YIELD_WAIT_SEC`` after it was asked to keeps its slot, so
+starting or approving a copy, or Free up space, gets ``JobSlotBusyError``. So does a caller that
+holds the project lock (approving a held copy) and gets no turn within
+``LOCKED_CALLER_WAIT_SEC``. Only a person's Stop (``person_stop``) drops a due run.
 """
 
 from __future__ import annotations
