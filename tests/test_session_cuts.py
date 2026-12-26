@@ -721,3 +721,46 @@ def test_a_recording_that_left_is_not_brought_back(tmp_path):
     [record] = project.editorial.edit_log
     assert [seam.track_id for seam in record.inverse.tracks] == ["host"]
     assert {edge.track_id for edge in record.inverse.edges} == {"host"}
+
+
+@pytest.mark.parametrize("first", [0, 1])
+def test_restore_the_same_words_cut_in_a_teaser_and_its_passage(tmp_path, first):
+    project = EpisodeProject.create("teaser", str(tmp_path))
+    _land(project, "host", "h0", [ClipSpan(0, 60, 0.0)])
+    _copy(project, 30.0, 35.0, 0.0)
+    before = _played(project, "host")
+    _edit(project, [("cut", 39.5, 41.0), ("cut", 4.5, 5.0)])
+    # Both now end at 34.5, so that second is beside either cut.
+    ids = [record.id for record in project.editorial.edit_log]
+    for record_id in (ids[first], ids[1 - first]):
+        plans, conflicts = plan_restores(project, [record_id], defaults=DEFAULTS)
+        assert not conflicts
+        apply_restores(project, plans, defaults=DEFAULTS)
+    assert _played(project, "host") == before
+
+
+@pytest.mark.parametrize(
+    "then", [("silence", 20.0, 25.0), ("cut", 19.0, 20.0)], ids=["an ad", "the words before it"]
+)
+def test_restore_doesn_t_go_into_a_copy_at_the_end(tmp_path, then):
+    project = EpisodeProject.create("recap", str(tmp_path))
+    _land(project, "host", "h0", [ClipSpan(0, 60, 0.0)])
+    _range_cut(project, "first", 20.0, 22.0)
+    _copy(project, 18.0, 24.0, 58.0)
+    _edit(project, [then])  # The two sides of the cut meet only in the copy now.
+    record = project.editorial.edit_log[0]
+    plans, conflicts = plan_restores(project, [record.id], defaults=DEFAULTS)
+    assert not plans
+    assert [conflict.code for conflict in conflicts] == ["seam_not_adjacent"]
+
+
+def test_restore_doesn_t_go_into_a_copy_of_the_ending(tmp_path):
+    project = EpisodeProject.create("recap", str(tmp_path))
+    _land(project, "host", "h0", [ClipSpan(0, 60, 0.0)])
+    _range_cut(project, "first", 55.0, 56.0)
+    _copy(project, 53.0, 59.0, 59.0)
+    _edit(project, [("cut", 51.0, 55.0)])  # Less is left of the ending than of its copy.
+    plans, _conflicts = plan_restores(
+        project, [project.editorial.edit_log[0].id], defaults=DEFAULTS
+    )
+    assert not plans
