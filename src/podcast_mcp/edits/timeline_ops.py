@@ -39,7 +39,7 @@ from podcast_mcp.edits.paste_values import (
     pasted_gain_db,
     pasted_mutes,
 )
-from podcast_mcp.edits.pause_excess import pause_excess
+from podcast_mcp.edits.pause_excess import played_pauses
 from podcast_mcp.edits.reinsert import AnchorsHeld, capture_anchors, capture_seams
 from podcast_mcp.edits.ripple import (
     RippleRemoval,
@@ -1308,10 +1308,9 @@ def plan_shorten_word_gaps(
     """
     st = SessionTimeline(project, frozen=True)
     spans: list[TrackExtent] = []
-    for tr in project.transcripts:
-        for s, e in pause_excess(st, tr.track_id, tr.words, max_gap_sec):
-            start, end = _optimized_ripple_span(project, s, e, use_inaudible_opt, defaults=defaults)
-            spans.append(TrackExtent(tr.track_id, start, end))
+    for lane, s, e in played_pauses(st, max_gap_sec):
+        start, end = _optimized_ripple_span(project, s, e, use_inaudible_opt, defaults=defaults)
+        spans.append(TrackExtent(lane, start, end))
     return RippleRemoval.of(spans) if spans else None
 
 

@@ -725,9 +725,18 @@ class SessionTimeline(CameraFrameMixin, FrozenLookups):
             out.append(AnchoredTimelineSpan(TimelineSec(t_start), extent))
         return out
 
-    def timeline_to_source(self, track_id: str, sec: TimelineSec) -> SourceSec | None:
-        """Source position of a timeline second, or None if it falls in a gap."""
-        idx = self._index(track_id)
+    def timeline_to_source(
+        self,
+        track_id: str,
+        sec: TimelineSec,
+        *,
+        source_ids: Collection[str | None] | None = None,
+    ) -> SourceSec | None:
+        """Source position of a timeline second, or None if it falls in a gap.
+
+        With ``source_ids`` only the clips that name one of them count.
+        """
+        idx = self._snapshot_index(track_id, source_ids)
         if idx is None:
             return SourceSec(float(sec))
         for span in _candidates_timeline(idx, float(sec), float(sec)):
@@ -1140,9 +1149,16 @@ class SessionTimeline(CameraFrameMixin, FrozenLookups):
         return frozenset(lanes)
 
     def source_to_timeline_clamped(
-        self, track_id: str, sec: SourceSec, *, near: TimelineSec | None = None
+        self,
+        track_id: str,
+        sec: SourceSec,
+        *,
+        near: TimelineSec | None = None,
+        source_ids: Collection[str | None] | None = None,
     ) -> TimelineSec:
         """Best-effort point mapping for boundary math.
+
+        With ``source_ids`` only the clips that name one of them count.
 
         A second that plays more than once maps to its play closest to ``near``.
 
@@ -1150,7 +1166,7 @@ class SessionTimeline(CameraFrameMixin, FrozenLookups):
         clip -> timeline end; inside a removed gap -> the timeline join where
         that gap was closed.
         """
-        idx = self._index(track_id)
+        idx = self._snapshot_index(track_id, source_ids)
         if idx is None or not idx.by_source:
             return TimelineSec(float(sec))
         match = self._source_point_match(

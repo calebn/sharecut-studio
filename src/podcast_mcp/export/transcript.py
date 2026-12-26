@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import math
 import re
-from bisect import bisect_right
+from bisect import bisect_right, insort
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -18,7 +18,7 @@ from podcast_mcp.engines.utterance_runs import (
     transcript_word_runs,
 )
 from podcast_mcp.engines.video_caption_text import columns, spaced, spaces_before
-from podcast_mcp.export.caption_neighbours import OtherTracks
+from podcast_mcp.export.caption_neighbours import OtherTracks, split_where_others_start
 from podcast_mcp.export.heard_runs import (
     HeardRun,
     WordPlay,
@@ -435,7 +435,7 @@ def _timeline_runs(runs: Sequence[HeardRun]) -> list[tuple[str, str, list[_CueWo
     behind ``merge_transcripts``) so a cue can be split inside a run instead of only
     inside a whole utterance.
     """
-    out: list[tuple[float, str, str, list[_CueWord]]] = []
+    kept: list[tuple[str, str, list[_CueWord]]] = []
     for run, heard in runs:
         # Whitespace inside a word (a blank line would end the cue early) collapses to one
         # space, and a word with no text gets no cue of its own (#2736).
@@ -445,9 +445,17 @@ def _timeline_runs(runs: Sequence[HeardRun]) -> list[tuple[str, str, list[_CueWo
             if w.word.text.split()
         ]
         if words:
-            out.append((words[0].start, run.speaker, run.track_id, words))
-    out.sort(key=lambda item: item[0])
-    return [(speaker, track_id, words) for _, speaker, track_id, words in out]
+            kept.append((run.speaker, run.track_id, words))
+    starts: dict[str, list[float]] = {}
+    for _speaker, track_id, words in kept:
+        insort(starts.setdefault(track_id, []), words[0].start)
+    out = [
+        (speaker, track_id, part)
+        for speaker, track_id, words in kept
+        for part in split_where_others_start(words, starts[track_id])
+    ]
+    out.sort(key=lambda item: item[2][0].start)
+    return out
 
 
 def _wrap_cue_lines(texts: list[str], limits: CaptionLimits) -> list[str] | None:

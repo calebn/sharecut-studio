@@ -971,13 +971,13 @@ def test_shorten_word_gaps_batches_mapping_but_deletes_right_to_left() -> None:
     with (
         patch.object(
             SessionTimeline,
-            "map_source_spans",
+            "source_span_mapper",
             autospec=True,
-            side_effect=SessionTimeline.map_source_spans,
-        ) as map_spans,
+            side_effect=SessionTimeline.source_span_mapper,
+        ) as mapper,
     ):
         shorten_gaps(p, max_gap_sec=0.2, use_inaudible_opt=False)
-    assert map_spans.call_count == 1
+    assert mapper.call_count == 1
     assert all(record.params["use_inaudible_opt"] is False for record in p.editorial.edit_log)
     assert [(record.timeline_start, record.timeline_end) for record in p.editorial.edit_log] == [
         (2.2, 4.8),

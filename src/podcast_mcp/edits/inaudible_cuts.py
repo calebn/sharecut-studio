@@ -27,6 +27,7 @@ from podcast_mcp.edits.boundary_snap import (
     zero_crossing_score,
 )
 from podcast_mcp.edits.pause_prosody import adaptive_trailing_silence_retain_sec
+from podcast_mcp.edits.played_recording import played_range
 from podcast_mcp.engines.align import load_mono_window
 from podcast_mcp.engines.level_profile import LevelProfile, file_level_profile
 from podcast_mcp.engines.session_timeline import SessionTimeline
@@ -34,7 +35,6 @@ from podcast_mcp.models import EpisodeProject, Track, Transcript, TranscriptWord
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.dsp import clamp
 from podcast_mcp.util.intervals import HalfOpenIntervalIndex
-from podcast_mcp.util.timebase import SourceSec, TimelineSec
 from podcast_mcp.util.tracks import recording_audio_path, track_audio_path
 
 CutMode = Literal["vocal_transcript_guided", "waveform_only"]
@@ -818,9 +818,6 @@ def optimize_source_cut_range(
     )
 
 
-_MAX_CLOCK_SCALE = 1.05  # timeline seconds per source second, clock drift included
-
-
 def optimize_timeline_cut_range(
     project: EpisodeProject,
     track_id: str,
@@ -838,9 +835,8 @@ def optimize_timeline_cut_range(
             code="range_end_before_start",
         )
     st = timeline or SessionTimeline(project)
-    source_start = st.timeline_to_source(track_id, TimelineSec(timeline_start))
-    source_end = st.timeline_to_source(track_id, TimelineSec(timeline_end))
-    if source_start is None or source_end is None or source_end <= source_start:
+    played = played_range(project, st, track_id, timeline_start, timeline_end)
+    if played is None:
         track = project.track_by_id(track_id)
         mode: CutMode = detect_track_cut_mode(track) if track else "waveform_only"
         return OptimizedCutRange(
@@ -851,31 +847,31 @@ def optimize_timeline_cut_range(
     optimized = optimize_source_cut_range(
         project,
         track_id,
-        source_start,
-        source_end,
+        played.start,
+        played.end,
         config=cfg,
         force_enabled=enabled,
+        source_id=played.source_id,
+        word_index=CutWordIndex.from_transcript(
+            project.transcript_for_source(track_id, played.source_id), track_id
+        )
+        if played.source_id is not None
+        else None,
         defaults=defaults,
     )
 
-    def moved(asked: TimelineSec, source: SourceSec, chosen: float) -> float:
-        """Where ``asked`` goes, or ``asked`` when the chosen second only plays somewhere else."""
-        if not enabled:
-            return asked
-        at = float(st.source_to_timeline_clamped(track_id, SourceSec(chosen), near=asked))
-        reach = abs(chosen - source) * _MAX_CLOCK_SCALE + 1e-3
-        return at if abs(at - asked) <= reach else asked
-
-    out_start = moved(TimelineSec(timeline_start), source_start, optimized.start)
-    out_end = moved(TimelineSec(timeline_end), source_end, optimized.end)
+    out_start, out_end = timeline_start, timeline_end
+    if enabled:
+        out_start = played.moved(st, track_id, timeline_start, optimized.start, played.start)
+        out_end = played.moved(st, track_id, timeline_end, optimized.end, played.end)
     if out_end <= out_start:  # one edge of a very short range moved past the other
         out_start, out_end = timeline_start, timeline_end
     return OptimizedCutRange(
         out_start,
         out_end,
         optimized.mode,
-        (optimized.start - source_start) * 1000.0,
-        (optimized.end - source_end) * 1000.0,
+        (optimized.start - played.start) * 1000.0,
+        (optimized.end - played.end) * 1000.0,
         optimized.confidence,
         optimized.details,
     )
