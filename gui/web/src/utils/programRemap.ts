@@ -1,32 +1,20 @@
 import { TIME_EPS_SEC as EPS } from "../types/limits.generated";
-import type { ProgramShotView } from "../types/project.generated";
 
-export type ProgramShot = Pick<
-  ProgramShotView,
-  "id" | "start" | "end" | "cam" | "source" | "reviewed"
->;
+type Timed = { id: string; start: number; end: number };
 
-export interface ProgramOverlay {
-  id: string;
-  kind: "broll" | "still" | "lower_third";
-  start: number;
-  end: number;
-  ref: string;
+/** The shots and overlays of a Program, with whatever else each of them holds. */
+export interface RemapProgram<Shot extends Timed, Overlay extends Timed> {
+  shots: Shot[];
+  overlays: Overlay[];
 }
 
-export interface RemapProgram {
-  shots: ProgramShot[];
-  overlays: ProgramOverlay[];
-}
-
-export interface ProgramRemap {
-  program: RemapProgram;
+export interface ProgramRemap<Shot extends Timed, Overlay extends Timed> {
+  program: RemapProgram<Shot, Overlay>;
   droppedShots: string[];
   droppedOverlays: string[];
 }
 
 type Place = { start: number; end: number | null } | null;
-type Timed = { id: string; start: number; end: number };
 
 function remapIntervalForCut(
   start: number,
@@ -111,10 +99,10 @@ function place<T extends Timed>(
   return { kept, dropped };
 }
 
-function rebuilt(
-  shots: { kept: ProgramShot[]; dropped: string[] },
-  overlays: { kept: ProgramOverlay[]; dropped: string[] },
-): ProgramRemap {
+function rebuilt<Shot extends Timed, Overlay extends Timed>(
+  shots: { kept: Shot[]; dropped: string[] },
+  overlays: { kept: Overlay[]; dropped: string[] },
+): ProgramRemap<Shot, Overlay> {
   return {
     program: { shots: shots.kept, overlays: overlays.kept },
     droppedShots: shots.dropped,
@@ -122,21 +110,24 @@ function rebuilt(
   };
 }
 
-export function remapProgramForCut(
-  program: RemapProgram,
+export function remapProgramForCut<Shot extends Timed, Overlay extends Timed>(
+  program: RemapProgram<Shot, Overlay>,
   cutStart: number,
   cutEnd: number,
-): ProgramRemap {
+): ProgramRemap<Shot, Overlay> {
   const where = (item: Timed): Place =>
     remapIntervalForCut(item.start, item.end, cutStart, cutEnd);
   return rebuilt(place(program.shots, where), place(program.overlays, where));
 }
 
-export function shiftProgramForInsert(
-  program: RemapProgram,
+export function shiftProgramForInsert<
+  Shot extends Timed,
+  Overlay extends Timed,
+>(
+  program: RemapProgram<Shot, Overlay>,
   at: number,
   duration: number,
-): ProgramRemap {
+): ProgramRemap<Shot, Overlay> {
   const where = (item: Timed) => ({
     start: startAfterInsert(item.start, at, duration),
     end: endAfterInsert(item.start, item.end, at, duration),
@@ -153,12 +144,15 @@ export function shiftProgramForInsert(
   return rebuilt(shots, place(program.overlays, where));
 }
 
-export function remapProgramForReplace(
-  program: RemapProgram,
+export function remapProgramForReplace<
+  Shot extends Timed,
+  Overlay extends Timed,
+>(
+  program: RemapProgram<Shot, Overlay>,
   from: number,
   to: number,
   length: number,
-): ProgramRemap {
+): ProgramRemap<Shot, Overlay> {
   const where = (item: Timed): Place =>
     remapIntervalForReplace(item.start, item.end, from, to, length);
   return rebuilt(place(program.shots, where), place(program.overlays, where));

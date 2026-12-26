@@ -6,12 +6,18 @@ import {
   pendingEditView,
   sampleTrack,
 } from "../test/fixtures";
+import {
+  programOverlay,
+  programShot,
+  programView,
+} from "../test/programFixtures";
 import type { ClipRow, ProjectView } from "../types/project";
 import { resetDocumentAuthority } from "./authorityState";
 import {
   beginDocumentDraft,
   clearPreviewDraft,
   finishDocumentDraft,
+  hasPendingRipple,
   overlayDocumentDrafts,
   setPreviewDraft,
 } from "./pendingDrafts";
@@ -508,6 +514,43 @@ describe("a queued clip-edge trim draft", () => {
     ]);
     finishDocumentDraft("trim");
     expect(overlayDocumentDrafts(saved)).toBe(saved);
+  });
+
+  it.each([
+    ["takes out", 8, [12, 15], [0, 10]],
+    ["puts in", 12, [16, 19], [0, 14]],
+  ])(
+    "moves the overlays and shots along when it %s time",
+    (_, to, overlay, shot) => {
+      const video = programView({
+        shots: [programShot("s1", 0, 12, "camA")],
+        overlays: [programOverlay("photo", 14, 17)],
+      });
+      beginDocumentDraft("trim", "TrimClipEdge", trim("h1", "out", to));
+      const shown = overlayDocumentDrafts({ ...base(), video });
+      // Once, also when it is laid over what is on screen already.
+      for (const project of [shown, overlayDocumentDrafts(shown)]) {
+        expect(project.video).toEqual({
+          ...video,
+          shots: [{ ...video.shots[0], start: shot[0], end: shot[1] }],
+          overlays: [
+            { ...video.overlays[0], start: overlay[0], end: overlay[1] },
+          ],
+        });
+      }
+    },
+  );
+
+  it("is a ripple on its way until the command finishes, unless it leaves a gap", () => {
+    beginDocumentDraft("gap", "TrimClipEdge", {
+      ...trim("h1", "out", 9),
+      mode: "gap",
+    });
+    expect(hasPendingRipple()).toBe(false);
+    beginDocumentDraft("trim", "TrimClipEdge", trim("h1", "out", 8));
+    expect(hasPendingRipple()).toBe(true);
+    finishDocumentDraft("trim");
+    expect(hasPendingRipple()).toBe(false);
   });
 
   it("ends the timeline at the last clip, as the saved trim does", () => {

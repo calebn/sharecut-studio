@@ -25,6 +25,7 @@ import {
   pieceTimelineEnd,
   stepsWithin,
 } from "./clipTiming";
+import { remapProgramForCut, shiftProgramForInsert } from "./programRemap";
 import { clampToTrimLimits, hasTrimRange, trimEdgeLimits } from "./trimLimits";
 
 export type Span = { start: number; end: number };
@@ -122,6 +123,20 @@ function movingPeer(
   return target >= lo - EPS && target <= hi + EPS ? peer : null;
 }
 
+/** The timeline time that `trim` closes or opens at. */
+const rippleInstant = ({ edge, startSec, endSec }: RippleTrim): number =>
+  edge === "in" ? startSec : endSec;
+
+/** The span that a shortening `trim` takes out of the timeline. */
+function rippleCut(trim: RippleTrim): Span | null {
+  const { deltaSec, edge } = trim;
+  if (deltaSec >= 0) return null;
+  const instant = rippleInstant(trim);
+  return edge === "out"
+    ? { start: instant + deltaSec, end: instant }
+    : { start: instant, end: instant - deltaSec };
+}
+
 /** What `trim` does to the lane of `track` (its clips `lane`), or null when it is outside `scope`. */
 export function laneRipple(
   trim: RippleTrim,
@@ -139,14 +154,9 @@ export function laneRipple(
       cut: null,
     };
   }
-  const instant = edge === "in" ? trim.startSec : trim.endSec;
+  const instant = rippleInstant(trim);
   const found = movingPeer(lane, edge, instant, deltaSec);
-  const cut =
-    deltaSec < 0
-      ? edge === "out"
-        ? { start: instant + deltaSec, end: instant }
-        : { start: instant, end: instant - deltaSec }
-      : null;
+  const cut = rippleCut(trim);
   if (found) {
     return {
       kind: "edge",
@@ -382,6 +392,19 @@ export function assertTrimWithinTimeline(
   }
 }
 
+/** The shots and overlays as `trim` leaves them (`move_project_program`). */
+function rippledVideo(
+  video: ProjectView["video"],
+  trim: RippleTrim,
+): ProjectView["video"] {
+  if (!video) return video;
+  const cut = rippleCut(trim);
+  const { program } = cut
+    ? remapProgramForCut(video, cut.start, cut.end)
+    : shiftProgramForInsert(video, rippleInstant(trim), trim.deltaSec);
+  return { ...video, ...program };
+}
+
 /**
  * `project` with `clipId`'s `edge` trimmed to `sourceSec` in `mode`, as the
  * saved trim will leave it: a held nudge previews this.
@@ -429,7 +452,11 @@ export function trimDraft(
   tracks[trackId] = (tracks[trackId] ?? []).map((c) =>
     c.id === clipId ? trimmed : c,
   );
-  return { ...project, clips: { ...project.clips, tracks } };
+  return {
+    ...project,
+    clips: { ...project.clips, tracks },
+    ...(trim ? { video: rippledVideo(project.video, trim) } : {}),
+  };
 }
 
 /**
