@@ -403,6 +403,9 @@ Guest routes (`gui/routes/review_share.py`, services
   or `cpu_budget() / 2` on a machine with more than 4 cores. A failed key reports `decode-failed` until its retry
   window ends. GC runs once per process per project and deletes only
   week-old orphans.
+- Guest bins are zero outside the spans the link's timeline plays, and such a ref carries its own
+  key ([share-tokens.md § Guest waveforms and audition images](share-tokens.md#guest-waveforms-and-audition-images)).
+  Masked copies live in `artifacts/peaks/shared/`.
 - `GET /api/review/{token}/daw/waveform/tiles/{key}?ref=&level=&start=&count=`:
   only `track:` / `source:` refs, and only the ref's live key (404 otherwise).
   Audio rate class on the relay and the host (no RPM; the request takes an

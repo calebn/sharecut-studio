@@ -546,8 +546,21 @@ Clip gain, fades, the volume envelope and a Lower mute leave the audio in, becau
 The audio a blending crossfade borrows past a clip edge is kept too. A paused link holds the chunks
 of its snapshot; a link paused before guest chunks were masked answers
 `409 paused_review_view_unavailable` until the host resumes and pauses it again. Audio a guest
-already downloaded cannot be recalled. Audition images, waveform tiles and transcript text are
-separate routes that this rule does not cover yet (#6760).
+already downloaded cannot be recalled. Transcript text and camera video are not audio and are not
+covered by this rule.
+
+### Guest waveforms and audition images
+
+The same rule covers pictures of the audio.
+
+- **Waveform tiles.** A guest's bins are zero outside the recording spans the link's timeline plays:
+  the live timeline, or the one saved for a pinned or paused link. A masked ref has a key of its
+  own, so a cut or a restore gives it a new key and the old one answers 404. The host's waveform is
+  unchanged. A pinned or paused link whose snapshot has no spans lists its ready refs as
+  unavailable, so it draws no waveform.
+- **Audition images.** `daw/audition-context-image` draws the requested timeline window as it plays,
+  from a current stem or a render of the window, never from the recording file. A muted track draws
+  as silence.
 
 ### Guest mix downloads
 
@@ -908,6 +921,13 @@ share's audio concurrency slots (`PODCAST_RATE_LIMIT_AUDIO_CONCURRENT`) until it
 Editor past the cap gets 429 `rate_limited` and a `Retry-After`. Transcript, chapters and feed
 downloads take no slot. Every guest of the link shares that cap, so a Viewer's audio can be
 refused while an Editor's downloads are open.
+
+An Editor downloads audio only when the file can be shown to match the current edit. Otherwise the
+download answers `409 export_out_of_date`, the row is listed as not current and the archive leaves
+it out. An edit, a cut or a mute after the export does that.
+A mastered file with no export record, and a clip whose sidecar does not name the edit it was cut
+from (any clip exported before this was recorded), count as not current. Export again to download
+them. The host's own listing and downloads are unchanged.
 
 An Editor's export is the host's export (an Editor can do what the host can on the episode),
 and nothing is suppressed. It masters the project if the master is stale, then writes the
