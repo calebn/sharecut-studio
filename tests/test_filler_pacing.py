@@ -920,9 +920,15 @@ def test_clips_cli_approve_and_export_paths(minimal_project):
 
     runner = CliRunner()
     project_path = str(minimal_project)
+    project = load_project(minimal_project)
+    project.social_clip_candidates = [
+        SocialClipCandidate(id="a", track_id="host", start=0.1, end=0.6),
+        SocialClipCandidate(id="b", track_id="host", start=0.8, end=1.4),
+    ]
+    save_project(project, minimal_project)
     failed = runner.invoke(clips_app, ["export", "--project", project_path, "--ids", "a"])
     assert failed.exit_code == 1
-    assert "No audio source found" in failed.stderr
+    assert "no audible track to mix" in failed.stderr
     assert DocumentSyncService.open(minimal_project).store.commands_after(0) == []
 
     project = load_project(minimal_project)
@@ -935,10 +941,6 @@ def test_clips_cli_approve_and_export_paths(minimal_project):
         )
     ]
     project.timeline.duration_sec = 2.0
-    project.social_clip_candidates = [
-        SocialClipCandidate(id="a", track_id="host", start=0.1, end=0.6),
-        SocialClipCandidate(id="b", track_id="host", start=0.8, end=1.4),
-    ]
     save_project(project, minimal_project)
 
     result = runner.invoke(clips_app, ["approve", "--project", project_path, "--ids", "a,b"])

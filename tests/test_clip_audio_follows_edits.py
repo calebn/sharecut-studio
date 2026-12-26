@@ -1,0 +1,161 @@
+"""A social clip exported as audio holds what plays there now, not what an older mix held."""
+
+from __future__ import annotations
+
+import subprocess
+import wave
+from collections.abc import Callable
+from contextlib import nullcontext
+from pathlib import Path
+
+import numpy as np
+import pytest
+from typer.testing import CliRunner
+
+from podcast_mcp.cli.cancel import CANCELLED_EXIT_CODE
+from podcast_mcp.cli.main import app
+from podcast_mcp.models import Clip, EpisodeProject, MediaAsset, Track, TrackRole, save_project
+from podcast_mcp.models.editorial import EditMode
+from podcast_mcp.models.episode import SourceRecording
+from podcast_mcp.project.store import WriteGrantKind, write_grant
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.document import ClipService, EditService
+from podcast_mcp.services.pipeline import PipelineService
+
+_RATE = 48_000
+_TONES = (300.0, 700.0, 1500.0)  # 4 seconds each
+
+
+@pytest.fixture(autouse=True)
+def _dispatcher_grant():
+    with write_grant(WriteGrantKind.DISPATCHER):
+        yield
+
+
+@pytest.fixture
+def episode(tmp_path: Path) -> ProjectWorkspace:
+    project = EpisodeProject.create("Tones", str(tmp_path))
+    project.ensure_dirs()
+    t = np.arange(4 * _RATE) / _RATE
+    sound = np.concatenate([0.2 * np.sin(2 * np.pi * hz * t) for hz in _TONES])
+    raw = project.raw_dir() / "host.wav"
+    with wave.open(str(raw), "wb") as out:
+        out.setparams((1, 2, _RATE, 0, "NONE", ""))
+        out.writeframes((sound * 32767).astype("<i2").tobytes())
+    media = MediaAsset(path="raw/host.wav", duration_sec=12.0, sample_rate=_RATE, channels=1)
+    project.tracks = [Track(id="host", label="Host", role=TrackRole.DIALOGUE, media=media)]
+    project.sources = [SourceRecording(id="s", path="raw/host.wav", duration_sec=12.0)]
+    project.clips = [
+        Clip(
+            id="c", track_id="host", source_id="s", source_start=0, source_end=12, timeline_start=0
+        )
+    ]
+    project.timeline.duration_sec = 12.0
+    return ProjectWorkspace.open(save_project(project), adopt=False)
+
+
+def _cut(ws: ProjectWorkspace, start: float, end: float) -> None:
+    EditService(ws).cut_range(start, end, mode=EditMode.RIPPLE, track_ids=["host"])
+
+
+def _pitch(path: str) -> float:
+    decode = [
+        "ffmpeg",
+        "-v",
+        "error",
+        "-i",
+        path,
+        "-ac",
+        "1",
+        "-ar",
+        str(_RATE),
+        "-f",
+        "f32le",
+        "-",
+    ]
+    sound = np.frombuffer(subprocess.run(decode, check=True, capture_output=True).stdout, "<f4")
+    middle = sound[len(sound) // 4 : -len(sound) // 4]
+    return float(np.argmax(np.abs(np.fft.rfft(middle))) * _RATE / len(middle))
+
+
+def _clip(ws: ProjectWorkspace, start: float, end: float) -> str:
+    clips = ClipService(ws)
+    made = clips.add_manual(track_id="host", start=start, end=end, title="hook")
+    clips.approve([made.id])
+    return made.id
+
+
+@pytest.mark.parametrize("before", ["the episode was exported", "only a mix was made", "neither"])
+def test_a_clip_made_after_a_cut_holds_what_plays_there_now(
+    episode: ProjectWorkspace, before: str
+) -> None:
+    pipeline = PipelineService(episode)
+    if before == "the episode was exported":
+        pipeline.export_audio()
+    elif before == "only a mix was made":
+        _clip(episode, 0.5, 2.0)
+        ClipService(episode).export()
+        ClipService(episode).reject([c.id for c in episode.project.social_clip_candidates])
+    _cut(episode, 0.0, 4.0)
+    clip_id = _clip(episode, 1.0, 3.0)
+
+    (written,) = ClipService(episode).export([clip_id])
+
+    assert _pitch(written["wav"]) == pytest.approx(700.0, abs=5)
+    episode.reload()
+    assert episode.project.social_clip_candidates[-1].exported_path
+
+
+def _retime(ws: ProjectWorkspace) -> None:
+    [clip] = ws.project.social_clip_candidates
+    ClipService(ws).update_times(clip.id, start=5.0, end=7.0)
+
+
+def _cut_before(ws: ProjectWorkspace) -> None:
+    _cut(ws, 0.0, 1.0)
+
+
+@pytest.mark.parametrize("change", [_retime, _cut_before])
+def test_a_clip_changed_while_its_file_is_written_stays_out_of_date(
+    episode: ProjectWorkspace,
+    monkeypatch: pytest.MonkeyPatch,
+    change: Callable[[ProjectWorkspace], None],
+) -> None:
+    clip_id = _clip(episode, 1.0, 3.0)
+    from podcast_mcp.engines.ffmpeg import FFmpegEngine
+
+    real = FFmpegEngine.extract_segment
+
+    def edited_meanwhile(self, src, out, start, end):
+        change(ProjectWorkspace.open(episode.path, adopt=False))
+        return real(self, src, out, start, end)
+
+    monkeypatch.setattr("podcast_mcp.clips.social.FFmpegEngine.extract_segment", edited_meanwhile)
+    (written,) = ClipService(episode).export([clip_id])
+
+    assert _pitch(written["wav"]) == pytest.approx(300.0, abs=5)
+    [clip] = ProjectWorkspace.open(episode.path, adopt=False).project.social_clip_candidates
+    assert clip.exported_path is None
+
+
+def _export_by_command(ws: ProjectWorkspace):
+    return CliRunner().invoke(app, ["clips", "export", "--project", str(ws.path)])
+
+
+def test_the_command_names_a_missing_recording(episode: ProjectWorkspace) -> None:
+    _clip(episode, 1.0, 3.0)
+    (episode.project.raw_dir() / "host.wav").unlink()
+    result = _export_by_command(episode)
+    assert result.exit_code == 1
+    assert "A track's recording is missing" in result.output
+
+
+def test_the_command_can_be_cancelled(
+    episode: ProjectWorkspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _clip(episode, 1.0, 3.0)
+    monkeypatch.setattr("podcast_mcp.cli.clips.sigint_cancel", lambda: nullcontext(lambda: True))
+    result = _export_by_command(episode)
+    assert result.exit_code == CANCELLED_EXIT_CODE
+    assert "Export cancelled" in result.output
+    assert not list(episode.project.export_dir().rglob("*.wav"))

@@ -11,7 +11,6 @@ import pytest
 from podcast_mcp.clips.social import (
     _episode_duration,
     _platform_limits,
-    _source_audio,
     _utterance_energy,
     approve_social_clips,
     export_social_clips,
@@ -34,6 +33,8 @@ from podcast_mcp.models import (
     Track,
 )
 from podcast_mcp.util.coded_error import CodedValueError
+
+_MIX = Path("mastered.wav")
 
 
 def test_propose_social_clips_scores_utterance():
@@ -129,8 +130,6 @@ def test_approve_and_report():
 def test_export_social_clips(tmp_path, monkeypatch):
     proj = EpisodeProject.create("ep", str(tmp_path))
     proj.ensure_dirs()
-    src = tmp_path / "source.wav"
-    src.write_bytes(b"\x00" * 100)
     proj.combined_transcript = CombinedTranscript(
         utterances=[
             CombinedUtterance(
@@ -158,12 +157,8 @@ def test_export_social_clips(tmp_path, monkeypatch):
         "podcast_mcp.clips.social.FFmpegEngine",
         lambda: mock_engine,
     )
-    monkeypatch.setattr(
-        "podcast_mcp.clips.social._source_audio",
-        lambda p: src,
-    )
 
-    exported = export_social_clips(proj, {"social_clips": {"padding_ms": 0}})
+    exported = export_social_clips(proj, {"social_clips": {"padding_ms": 0}}, _MIX)
     assert len(exported) == 1
     json_path = Path(exported[0]["json"])
     assert json_path.is_file()
@@ -175,8 +170,6 @@ def test_export_social_clips(tmp_path, monkeypatch):
 def _one_approved_clip(tmp_path, monkeypatch, extract):
     proj = EpisodeProject.create("ep", str(tmp_path))
     proj.ensure_dirs()
-    src = tmp_path / "source.wav"
-    src.write_bytes(b"\x00" * 100)
     proj.combined_transcript = CombinedTranscript(
         utterances=[
             CombinedUtterance(
@@ -191,7 +184,6 @@ def _one_approved_clip(tmp_path, monkeypatch, extract):
     engine = MagicMock()
     engine.extract_segment = MagicMock(side_effect=extract)
     monkeypatch.setattr("podcast_mcp.clips.social.FFmpegEngine", lambda: engine)
-    monkeypatch.setattr("podcast_mcp.clips.social._source_audio", lambda p: src)
     return proj
 
 
@@ -204,7 +196,9 @@ def test_a_reader_never_meets_a_half_written_clip(tmp_path, monkeypatch):
         return out
 
     proj = _one_approved_clip(tmp_path, monkeypatch, first)
-    (wav,) = [e["wav"] for e in export_social_clips(proj, {"social_clips": {"padding_ms": 0}})]
+    (wav,) = [
+        e["wav"] for e in export_social_clips(proj, {"social_clips": {"padding_ms": 0}}, _MIX)
+    ]
 
     def second(_src, out, _start, _end):
         out.parent.mkdir(parents=True, exist_ok=True)
@@ -217,7 +211,7 @@ def test_a_reader_never_meets_a_half_written_clip(tmp_path, monkeypatch):
         "podcast_mcp.clips.social.FFmpegEngine",
         lambda: MagicMock(extract_segment=MagicMock(side_effect=second)),
     )
-    export_social_clips(proj, {"social_clips": {"padding_ms": 0}})
+    export_social_clips(proj, {"social_clips": {"padding_ms": 0}}, _MIX)
 
     assert seen == [b"old-complete"]
     assert Path(wav).read_bytes() == b"new-complete"
@@ -230,7 +224,9 @@ def test_a_failed_clip_render_keeps_the_old_file_and_leaves_no_partial(tmp_path,
         return out
 
     proj = _one_approved_clip(tmp_path, monkeypatch, first)
-    (wav,) = [e["wav"] for e in export_social_clips(proj, {"social_clips": {"padding_ms": 0}})]
+    (wav,) = [
+        e["wav"] for e in export_social_clips(proj, {"social_clips": {"padding_ms": 0}}, _MIX)
+    ]
 
     def broken(_src, out, _start, _end):
         out.parent.mkdir(parents=True, exist_ok=True)
@@ -242,7 +238,7 @@ def test_a_failed_clip_render_keeps_the_old_file_and_leaves_no_partial(tmp_path,
         lambda: MagicMock(extract_segment=MagicMock(side_effect=broken)),
     )
     with pytest.raises(RuntimeError, match="ffmpeg died"):
-        export_social_clips(proj, {"social_clips": {"padding_ms": 0}})
+        export_social_clips(proj, {"social_clips": {"padding_ms": 0}}, _MIX)
 
     assert Path(wav).read_bytes() == b"old-complete"
     assert sorted(p.name for p in Path(wav).parent.iterdir()) == sorted(
@@ -519,41 +515,9 @@ def test_reject_social_clips():
     assert [c.id for c in proj.social_clip_candidates] == ["b"]
 
 
-def test_source_audio_prefers_export_then_premix_then_track(tmp_path):
-    proj = EpisodeProject.create("ep", str(tmp_path))
-    proj.ensure_dirs()
-    export_wav = proj.export_dir() / f"{proj.name}.wav"
-    export_wav.write_bytes(b"export")
-    assert _source_audio(proj) == export_wav
-    export_wav.unlink()
-    premix = proj.artifacts_dir() / "premix.wav"
-    premix.write_bytes(b"premix")
-    assert _source_audio(proj) == premix
-    premix.unlink()
-    track_wav = tmp_path / "host.wav"
-    track_wav.write_bytes(b"track")
-    proj.tracks = [
-        Track(
-            id="host",
-            label="Host",
-            media=MediaAsset(path="host.wav"),
-        )
-    ]
-    assert _source_audio(proj) == track_wav
-
-
-def test_export_social_clips_no_source_raises(tmp_path):
-    proj = EpisodeProject.create("ep", str(tmp_path))
-    proj.ensure_dirs()
-    with pytest.raises(ValueError, match="No audio source"):
-        export_social_clips(proj, {"social_clips": {}})
-
-
 def test_export_social_clips_by_id_skips_unapproved(tmp_path, monkeypatch):
     proj = EpisodeProject.create("ep", str(tmp_path))
     proj.ensure_dirs()
-    src = tmp_path / "source.wav"
-    src.write_bytes(b"\x00" * 100)
     proj.social_clip_candidates = [
         SocialClipCandidate(
             id="pending",
@@ -579,13 +543,12 @@ def test_export_social_clips_by_id_skips_unapproved(tmp_path, monkeypatch):
         side_effect=lambda s, o, a, b: o.write_bytes(b"wav") or o
     )
     monkeypatch.setattr("podcast_mcp.clips.social.FFmpegEngine", lambda: mock_engine)
-    monkeypatch.setattr("podcast_mcp.clips.social._source_audio", lambda p: src)
 
-    all_exported = export_social_clips(proj, {"social_clips": {"padding_ms": 0}})
+    all_exported = export_social_clips(proj, {"social_clips": {"padding_ms": 0}}, _MIX)
     assert len(all_exported) == 1
     assert all_exported[0]["id"] == "ready"
 
-    by_id = export_social_clips(proj, {"social_clips": {"padding_ms": 0}}, ids=["pending"])
+    by_id = export_social_clips(proj, {"social_clips": {"padding_ms": 0}}, _MIX, ids=["pending"])
     assert len(by_id) == 1
     assert by_id[0]["id"] == "pending"
 
@@ -630,11 +593,13 @@ def test_two_exports_at_once_do_not_share_a_staging_folder(tmp_path, monkeypatch
             return out
         out.write_bytes(b"outer")
         nested["running"] = True
-        export_social_clips(proj, {"social_clips": {"padding_ms": 0}})
+        export_social_clips(proj, {"social_clips": {"padding_ms": 0}}, _MIX)
         return out
 
     proj = _one_approved_clip(tmp_path, monkeypatch, render)
-    (wav,) = [e["wav"] for e in export_social_clips(proj, {"social_clips": {"padding_ms": 0}})]
+    (wav,) = [
+        e["wav"] for e in export_social_clips(proj, {"social_clips": {"padding_ms": 0}}, _MIX)
+    ]
 
     assert Path(wav).read_bytes() == b"outer"
 
@@ -656,7 +621,7 @@ def test_an_export_sweeps_only_day_old_staging_folders_of_its_own_shape(tmp_path
     os.utime(stale, (two_days_ago, two_days_ago))
     os.utime(users, (two_days_ago, two_days_ago))
 
-    export_social_clips(proj, {"social_clips": {"padding_ms": 0}})
+    export_social_clips(proj, {"social_clips": {"padding_ms": 0}}, _MIX)
 
     assert not stale.exists()
     assert fresh.exists()
@@ -672,7 +637,7 @@ def test_a_clip_id_cannot_steer_the_file_name_out_of_the_clips_folder(tmp_path, 
     proj = _one_approved_clip(tmp_path, monkeypatch, render)
     proj.social_clip_candidates[0].id = "../../evil id"
 
-    (exported,) = export_social_clips(proj, {"social_clips": {"padding_ms": 0}})
+    (exported,) = export_social_clips(proj, {"social_clips": {"padding_ms": 0}}, _MIX)
 
     clips_dir = proj.export_dir() / "clips"
     assert Path(exported["wav"]).parent == clips_dir
@@ -694,4 +659,4 @@ def test_two_clips_whose_ids_reduce_to_one_file_name_stop_the_export(tmp_path, m
     proj.social_clip_candidates.append(second)
 
     with pytest.raises(ValueError, match="share the file name"):
-        export_social_clips(proj, {"social_clips": {"padding_ms": 0}}, ids=["a b", "a-b"])
+        export_social_clips(proj, {"social_clips": {"padding_ms": 0}}, _MIX, ids=["a b", "a-b"])

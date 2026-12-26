@@ -24,7 +24,7 @@ description: >-
 4. `social_clip_report_tool` — present top candidates with score, timestamps, title/caption suggestions.
 5. The user picks clips and the host approves them in Studio or with `podcast clips approve`; approval is the host's decision, not an agent step.
 6. Optional: draft transcript-grounded clip titles and short posts for approved clips via `podcast-show-notes` (`propose_grounded_copy_tool`, then the host accepts in Studio or with `podcast feed copy accept`); accepted copy updates clip titles and enriches exported JSON sidecars.
-7. `export_social_clips_tool` → `export/clips/*.wav` + sidecar JSON per clip.
+7. `export_social_clips_tool` → `export/clips/*.wav` + sidecar JSON per clip. After an edit it mixes the episode again first, which can take minutes on a long one.
 
 ## Agent refinement
 
@@ -38,12 +38,12 @@ When the episode has cameras, `export_video_tool` with `clip_id` (CLI `podcast v
 
 ## Clocks
 
-Candidates are **scored** on source-clock combined utterances but store **timeline** `start`/`end` (mapped through `SessionTimeline`), because export cuts the premix/mastered audio which runs on the timeline clock. So candidate times line up with the listenable WAV, not the raw source. If you narrow a boundary with `cut_time_range_tool`, pass **source** seconds (re-propose to refresh mapped candidate times). See [docs/social-clips.md](../../docs/social-clips.md).
+Candidates are **scored** on source-clock combined utterances but store **timeline** `start`/`end` (mapped through `SessionTimeline`), because export cuts the master mix, which runs on the timeline clock. So candidate times line up with the listenable WAV, not the raw source. If you narrow a boundary with `cut_time_range_tool`, pass **source** seconds (re-propose to refresh mapped candidate times). See [docs/social-clips.md](../../docs/social-clips.md).
 
 Audibility checks also use timeline-clock samples. When no rendered stem exists, the cache places raw samples through `SessionTimeline` before measuring them.
 
 ## Non-destructive
 
-Clip export reads premix/export WAV only; source `raw/` is untouched. Snapshots recorded on propose/approve.
+Clip export writes the mix and the clips; source `raw/` is untouched. Snapshots recorded on propose/approve.
 
 Whether an agent's edit waits for the host or applies at once depends on the host's setting; see **podcast-edit-natural-language** (Waiting or applied) and check `status` in each reply.

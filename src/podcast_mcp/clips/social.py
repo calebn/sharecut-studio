@@ -15,7 +15,6 @@ from podcast_mcp.edits.tighten_reasons import is_filler_reason
 from podcast_mcp.edits.transcript_search import derive_combined_transcript
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.main_play import main_play
-from podcast_mcp.engines.play_audit import premix_path
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.utterance_runs import placement_ids
 from podcast_mcp.engines.waveform_media import track_pyramid
@@ -435,25 +434,6 @@ def update_social_clip_details(
     raise CodedValueError(f"social clip not found: {clip_id!r}", code="social_clip_not_found")
 
 
-def _source_audio(project: EpisodeProject) -> Path | None:
-    from podcast_mcp.export.names import sanitize_export_stem
-
-    export_wav = project.export_dir() / f"{sanitize_export_stem(project.name)}.wav"
-    premix = premix_path(project)
-    if export_wav.is_file():
-        return export_wav
-    if premix.is_file():
-        return premix
-    for track in project.tracks:
-        if track.media:
-            p = Path(track.media.path)
-            if not p.is_absolute():
-                p = project.workspace_path() / p
-            if p.is_file():
-                return p
-    return None
-
-
 _STAGING_PREFIX = ".writing-"
 """Where a clip renders before it replaces its file. A temp beside the clip would carry the
 ``.wav`` suffix the export listing goes by, so a half-written clip could be listed and served."""
@@ -479,36 +459,45 @@ def _sweep_stale_staging(out_dir: Path) -> None:
             shutil.rmtree(leftover, ignore_errors=True)
 
 
+def social_clips_to_export(
+    project: EpisodeProject, ids: list[str] | None = None
+) -> list[SocialClipCandidate]:
+    """The clips with these ids, or without ids every one that isn't waiting for review."""
+    if ids:
+        wanted = set(ids)
+        return [clip for clip in project.social_clip_candidates if clip.id in wanted]
+    return [
+        clip for clip in project.social_clip_candidates if clip.approved or not clip.review_required
+    ]
+
+
 @with_export_marker
 def export_social_clips(
     project: EpisodeProject,
     defaults: dict[str, Any],
+    mastered: Path,
     *,
     ids: list[str] | None = None,
 ) -> list[dict[str, str]]:
+    """Cut each clip out of ``mastered``, which must be the mix of this ``project``.
+
+    A clip's times are on the edited timeline, so an older mix gives other words.
+    """
     cfg = defaults.get("social_clips", {})
     padding = float(cfg.get("padding_ms", 150)) / 1000.0
-    src = _source_audio(project)
-    if not src:
-        raise ValueError("No audio source found; run pipeline mix or export first")
     out_dir = project.export_dir() / "clips"
     out_dir.mkdir(parents=True, exist_ok=True)
     _sweep_stale_staging(out_dir)
     staging = Path(tempfile.mkdtemp(prefix=_STAGING_PREFIX, dir=out_dir))
     engine = FFmpegEngine()
     exported: list[dict[str, str]] = []
-    id_set = set(ids) if ids else None
     stems: set[str] = set()
 
     from podcast_mcp.feed.grounded_copy_store import read_accepted_clip_copy_by_clip_id
 
     accepted_copy = read_accepted_clip_copy_by_clip_id(project.workspace_path())
     try:
-        for clip in project.social_clip_candidates:
-            if id_set and clip.id not in id_set:
-                continue
-            if not id_set and not clip.approved and clip.review_required:
-                continue
+        for clip in social_clips_to_export(project, ids):
             start = max(0.0, clip.start - padding)
             end = clip.end + padding
             slug = re.sub(r"[^a-z0-9]+", "-", (clip.title_suggestion or clip.id).lower())[:40]
@@ -519,7 +508,7 @@ def export_social_clips(
             wav_out = out_dir / f"{stem}.wav"
             json_out = out_dir / f"{stem}.json"
             staged = staging / wav_out.name
-            engine.extract_segment(src, staged, start, end)
+            engine.extract_segment(mastered, staged, start, end)
             publish_completed_file(staged, wav_out)
             clip.exported_path = str(wav_out.relative_to(project.workspace_path()))
             sidecar = clip.model_dump()
@@ -539,6 +528,21 @@ def export_social_clips(
     finally:
         shutil.rmtree(staging, ignore_errors=True)
     return exported
+
+
+def record_exported_clips(project: EpisodeProject, exported: list[SocialClipCandidate]) -> None:
+    """Point each clip at its file, unless it was changed or removed while the file was written."""
+    by_id = {clip.id: clip for clip in exported}
+    for clip in project.social_clip_candidates:
+        done = by_id.get(clip.id)
+        if done is None:
+            continue
+        if (done.start, done.end, done.title_suggestion) == (
+            clip.start,
+            clip.end,
+            clip.title_suggestion,
+        ):
+            clip.exported_path = done.exported_path
 
 
 def format_social_clip_report(project: EpisodeProject) -> str:

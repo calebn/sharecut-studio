@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 from tests.test_storage_restore import MemStore
 from tests.test_storage_restore_on_demand import (
     Freed,
+    _approved_social_clip,
     _dispatcher_grant,
     _released,
     freed,
@@ -350,6 +351,7 @@ def _value(values: dict[str, Any], name: str) -> Any:
 @pytest.fixture
 def swept(freed: Freed, monkeypatch: pytest.MonkeyPatch) -> Freed:
     path = freed[0]
+    _approved_social_clip(path)
     monkeypatch.setenv("SDL_AUDIODRIVER", "dummy")
     monkeypatch.setenv("PULSE_RUNTIME_PATH", str(path.parent / "pulse"))
     project = load_project(path)
