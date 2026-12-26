@@ -19,8 +19,6 @@ MIX_STILL_UPDATING = "The mix is still updating. Try again when it finishes."
 
 
 class MixRebuild:
-    """The job manager's handling of the live ``render_preview`` job."""
-
     _catalog: JobCatalog
     wait: Callable[..., Job]
 
