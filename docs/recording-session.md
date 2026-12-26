@@ -131,7 +131,7 @@ When a guest has unsent local audio after a room ends (or after a newer room ope
   - Every recorded participant on an ended session shows their plain status: **Incomplete**, **Sending**, **Received**, **Needs attention**, or **Not recorded** (producers without recorded takes show no status unless room tone of theirs is waiting). Where the server says received but their room tone is stored, not yet on the track, and you have not kept your own, the pill reads **Takes received**, or **Room tone waiting** if they have no take; this applies to room tone sent over the direct route too. **Not recorded** (`not_recorded`, with the takes in `not_recorded_takes`) is a consented take the person's keeper reported opening no audio for: "Their browser reported no audio for take {n}. If they recorded in another browser, send them a recovery link." (the host's own row reads "This device reported no audio for take {n}."). It never reads Received. The report comes from whichever browser last opened the link, which may not be the one that recorded, so a guest keeps **Copy recovery link**, and audio that arrives later counts as received. It counts as owing audio only while a recovery link is out, so it keeps the session on the stage and the polling running only then, and the received message is announced when that audio arrives; Incomplete, Sending and Needs attention on another take outrank it. Any ended session with a participant who still owes audio stays visible on the Record stage even after a newer session opens or ends.
   - For `incomplete`, `sending` or `not_recorded` guests, and a `needs_attention` guest with a held take or a missing take in temporary storage, **Copy recovery link** mints an active recovery link if none exists (or copies the existing one) together with ready-to-send instructions telling the guest to open it in the same browser and on the same device they recorded on, and keep the page open while sending. When online sharing is off or not set up (`reachOf` / `localOnlyNoteOf` / `useTunnelStatus`), the card shows the local-only warning and links it to the button; when clipboard write is blocked, an inline read-only copy box is shown. **Revoke link** revokes any active recovery link.
   - **Camera video.** While `PODCAST_VIDEO` is on, each person who sent camera video has lines with lengths, never a segment count: "Camera video: 24:00 saved, 5:00 still to arrive." Video that waits has a line a reason, what the host can fix first: free space (`disk_full`), missing audio tools (`probe_tool_missing`), a fetch that fails (`store_unreachable`), a file that can't be read yet (`probe_unreadable`), or audio not on the timeline yet (`waiting_audio`, which never ends when that audio never comes). Video the ledger dropped is named by its cause: "not kept, because it includes time they had not agreed to be recorded" (`consent_withdrawn`), "hasn't finished uploading" (`expired`, `person_removed`, or still `open` 15 minutes after its last part URLs once the room has ended, since nobody can ask for new ones), or "couldn't be added to the project" (`failed`, `land_failed`, other refusals). A discarded take is left out, and so is video the upload routes refused, because it never got a row.
-  - **Left a take early.** Someone who declined or was removed mid-take without accepting again, before the last of it was recorded, reads "Stopped being recorded 12:04 into take 2." (`recorded_until`, from the consent windows, video or not). Someone the host removed is not in `participants`; they have a row of their own, "{Name} (removed)", from `removed_people`, when they left a take early, sent video, have a recording in temporary storage, or their recordings were stopped or can be (no recovery link).
+  - **Left a take early.** Someone who declined or was removed mid-take without accepting again, before the last of it was recorded, reads "Stopped being recorded 12:04 into take 2." (`recorded_until`, from the consent windows, video or not). Someone the host removed is not in `participants`; they have a row of their own, "{Name} (removed)", from `removed_people`, with no recovery link (`_removed_people` in `sessions_inbox.py` adds rows for temporary storage and refused audio).
   - `GET /api/record/sessions` carries the video as sums in seconds from the segment ledger (`sessions_video.py`). An ended session whose video can still come in stays on the stage beside a newer room and is read again every 10 s; video that only waits for audio or can't be read does not keep it there.
   - Host-wide monitoring (`useHostRecordRecovery` at the Studio root) polls `/api/record/sessions` only while a room is open or an ended session still owes audio or camera video, stops once all participants are `received`, or `not_recorded` with no recovery link out, announces **"Recording received from {Name}."** (polite toast + live region) and refreshes the project when an `incomplete`, `sending` or `not_recorded` person becomes `received` anywhere in Studio (it says "Takes received from {Name}." when their room tone is still out, and nothing when the pill would read neither), and raises the Record stage attention badge plus **"Recording from {Name} needs attention. Open Record to review it."** when a participant becomes `needs_attention`.
   - For `needs_attention` due to `partial_already_placed` or `suggestion_closed`, the row states the plain cause and offers an explicit **Review** disclosure with post-edit placement guidance (late audio lands at the session's original timeline position, so alignment should be checked if earlier clips moved), **Add alongside** (`conflict_mode="add"`), and **Replace** (`conflict_mode="replace"` gated behind an in-place confirmation stating it replaces the partial audio already on the timeline).
@@ -1106,10 +1106,8 @@ browser as an MP4 (`panels/VideoCopies.tsx`, `keeper/videoCopies.ts`).
   host." With unsent audio, or audio storage it can't read, the
   [Recordings to send](#post-session-upload-recovery) notice instead ends by
   saying a recovery link sends audio only. A browser that heard the host removed
-  them gets **The host removed you** and no mention of a recovery link
-  ([Removed guests](#removed-guests-6521)): with unsent video, the audio notice
-  adds "Save a copy of your video below too.", and with no audio notice it reads
-  **Your video is in this browser**.
+  them is told that, and is not sent to a recovery link (`removedVideoNotice`;
+  [Removed guests](#removed-guests-6521)).
 - **Relay page.** The relay's "Studio not open yet" page
   (`podcast_relay/static/offline-record.js`) repeats the cover's list in its own
   script, with the same record rules, lock names and file names, for every
@@ -1141,10 +1139,8 @@ browser as an MP4 (`panels/VideoCopies.tsx`, `keeper/videoCopies.ts`).
   a copy in memory could get the tab killed and lose the only copy. The
   recovery link page offers copies of video but sends none. The "This link
   doesn't open a room" cover cannot tell which stored piece belongs to the link.
-  A removed guest's reloaded page learns the session from the audio or video of
-  theirs on the device, when the host grants a send or once the page can send
-  nothing more ([Removed guests](#removed-guests-6521)); it then lists the unsent
-  video too, and otherwise offers none. A piece whose
+  A removed guest's reloaded page gets the session from their files on this
+  device (`useRemovedSend`); until it does, it offers no video. A piece whose
   `sent` record failed to write is offered although it was sent. So is a part a
   removed guest's page sent whole, on the "This link doesn't open a room" cover
   and the relay page, because that send writes no `sent` record.
@@ -3372,29 +3368,24 @@ else. The server decides this; it needs the saved lease, the same link and the c
   completed for a shortfall of audio only.
 - **How the page hears.** The room sends the removed person's own socket
   `participant_removed` before it closes it, and answers their saved-lease Join the same way.
-  After a refusal, the upload and video routes answer that lease, and no other, with
-  `403 record_removed_refused`. It grants nothing and returns no rows.
-- **When nothing more can go.** The ended page is headed **{Host's name} removed you**, or
-  **The host removed you** when the host has no name of their own (the dead-link cover always
-  says the latter). After a refusal it says the host isn't accepting more recordings from them;
-  otherwise, while this browser holds their audio or unsent video, that the page can't send
-  anything more from them. A page that knows all of it reached the project says that too
-  (`recordingSaved` in `GuestRoomApp.tsx`). It offers **Save my recording** while this browser
-  holds their audio, lists copies of unsent video, and never deletes either. It does not ask for
-  a recovery link, which the host can't make for a removed person.
-- **After the link ends** (End room, a new room, or revoked), the page keeps the removal, and
-  a refusal it heard, in this browser beside the saved lease. Where the link still reaches
-  Studio, the dead-link cover says the same and offers the local copies; a browser that never
+  While the link still opens the room, the upload and video routes answer a refused guest's saved
+  lease with `403 record_removed_refused` (`removed_and_refused`). A refusal made after the link
+  ended never reaches the page.
+- **What a turned-away page says.** Its cover is headed **{Host's name} removed you** (**The
+  host removed you** when the host has no name of their own, and on the dead-link cover), offers
+  what this browser still holds, and does not ask for a recovery link, which the host can't make
+  for a removed person (`closedSendCover` in `guestDeviceCovers.ts`).
+- **After the link ends** (End room, a new room, or revoked), the page keeps a removal the room
+  told it, and a refusal it heard, in this browser beside the saved lease. Where the link still
+  reaches Studio, the dead-link cover uses them (`GuestBootFailureCover`); a browser that never
   heard of the removal shows the general dead-link notice. Through Studio's online sharing an
   ended link shows the relay's offline page instead (**Dead link**, below), which knows nothing
   of the removal.
 - **Ends** at the first of: 24 hours after the removal, End room, the link expiring or being
-  revoked, a new room, the host ticking **Also stop adding recordings they already made** on the
-  Remove confirm, running `record refuse-removed-audio` or `record_refuse_removed_audio_tool`
-  (the assistant's call refused at agent review `required`), or, where temporary storage is set
-  up, choosing **Stop adding recordings** on their row (all their takes in that session, final),
-  or (for one take) the host discarding it. Camera video already sent can still be added; their
-  page can send no more of it. A complete file the direct route already stored still lands. Unless the host has refused them, undoing
+  revoked, a new room, the host refusing their audio (final; the Remove confirm's box,
+  `record refuse-removed-audio`, `record_refuse_removed_audio_tool` or, in a build with temporary
+  storage, **Stop adding recordings** on their row), or (for one take) the host discarding it.
+  `removed_refusal.py` says what a refusal keeps. Unless the host has refused them, undoing
   End room while the room can still be restored reopens the send until the 24 hours are up. Discard works while
   their upload is unfinished. The send survives a page reload, a host restart and a
   replacement invite.

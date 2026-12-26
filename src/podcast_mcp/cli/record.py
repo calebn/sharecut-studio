@@ -187,10 +187,10 @@ def record_refuse_removed_audio(
     session_id: str = typer.Option(..., "--session-id"),
     participant_id: str = typer.Option(..., "--participant-id"),
 ) -> None:
-    """Accept no more audio from a removed guest. Can't be undone.
+    """Accept no more audio from a removed guest, for one session. Can't be undone.
 
-    What is in the episode, or already received whole from their page, stays, and camera
-    video already sent can still be added.
+    What is in the episode stays. A complete take file their page already sent to this
+    computer can still land, as can camera video already sent.
     """
     try:
         out = refuse_removed_audio(
