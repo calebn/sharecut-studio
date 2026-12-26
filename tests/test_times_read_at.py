@@ -12,11 +12,14 @@ import pytest
 from tests.ripple_helpers import ripple_cut
 from tests.video_fixtures import TALK_SEC, talk_project
 
+from actors import HOST_AGENT
 from podcast_mcp.models import EpisodeProject, Overlay, load_project, save_project
 from podcast_mcp.models.history import MOVES_PARAM, UNDONE_PARAM
 from podcast_mcp.pipeline import runner
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document.history import HistoryService
+from podcast_mcp.services.document_sync import DocumentSyncService
+from podcast_mcp.services.document_sync.commands import DocumentCommand
 from podcast_mcp.services.document_sync.host_submit import (
     submit_host_command_result,
     submit_host_document_command,
@@ -460,3 +463,25 @@ def test_history_shows_nothing_of_the_moves_it_keeps(tmp_path: Path) -> None:
     listed = HistoryService(ProjectWorkspace.open(path)).list_entries().model_dump_json()
     assert MOVES_PARAM not in listed
     assert UNDONE_PARAM not in listed
+
+
+def test_what_an_assistant_proposed_lands_on_its_words_after_later_cuts(tmp_path: Path) -> None:
+    path = _show(tmp_path)
+    service = DocumentSyncService.open(path)
+    for command, payload in (
+        ("AddOverlay", {"kind": "lower_third", "ref": "track-0", "start": 40.0, "end": 44.0}),
+        ("PinShot", {"cam": "camA", "also": ["camB"], "start": 50.0, "end": 55.0}),
+    ):
+        service.submit(
+            DocumentCommand(
+                type=command, payload=payload, client_id="agent", client_seq=None, role="agent"
+            ),
+            actor=HOST_AGENT,
+        )
+    cut(30, 36)(path)
+    held = [e.id for e in load_project(path).edit_decisions if e.command_proposal]
+    assert len(held) == 2
+    _send(path, "ApproveEdits", ids=held)
+    (added,) = load_project(path).timeline.program.overlays
+    assert (added.start, added.end) == pytest.approx((34.0, 38.0))
+    assert _pinned(path) == [(44.0, 49.0)]
