@@ -1105,6 +1105,20 @@
           "description": "Lower third only: a smaller line under the name.",
           "title": "Subtitle"
         },
+        "times_head_id": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The history head (history.head_id) of the show that the times were read from. Each edit made since moves them as it would move what is there: times_cut when all of that part was cut, times_unknown when History no longer knows that step. Without it the times are those of the show as it is now.",
+          "title": "Times Head Id"
+        },
         "z": {
           "default": 0,
           "description": "Row. A higher row shows on top; one row holds one at a time.",
@@ -8208,6 +8222,20 @@
           "title": "Start",
           "type": "number"
         },
+        "times_head_id": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The history head (history.head_id) of the show that the times were read from. Each edit made since moves them as it would move what is there: times_cut when all of that part was cut, times_unknown when History no longer knows that step. Without it the times are those of the show as it is now.",
+          "title": "Times Head Id"
+        },
         "z": {
           "anyOf": [
             {
@@ -8787,6 +8815,29 @@
           "minimum": 0,
           "title": "Start",
           "type": "number"
+        },
+        "times_head_id": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The history head (history.head_id) of the show that the times were read from. Each edit made since moves them as it would move what is there: times_cut when all of that part was cut, times_unknown when History no longer knows that step. Without it the times are those of the show as it is now.",
+          "title": "Times Head Id"
+        },
+        "watched": {
+          "description": "For a live switch during which the show was edited: what was watched before each edit, oldest first. start and end are the stretch since the last one.",
+          "items": {
+            "$ref": "#/$defs/WatchedStretch"
+          },
+          "maxItems": 1000,
+          "title": "Watched",
+          "type": "array"
         }
       },
       "required": [
@@ -21026,6 +21077,20 @@
           "default": null,
           "description": "New start. Omit it to keep the start.",
           "title": "Start"
+        },
+        "times_head_id": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The history head (history.head_id) of the show that the times were read from. Each edit made since moves them as it would move what is there: times_cut when all of that part was cut, times_unknown when History no longer knows that step. Without it the times are those of the show as it is now.",
+          "title": "Times Head Id"
         }
       },
       "required": [
@@ -22000,6 +22065,20 @@
           "description": "\"\" takes the line away.",
           "title": "Subtitle"
         },
+        "times_head_id": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The history head (history.head_id) of the show that the times were read from. Each edit made since moves them as it would move what is there: times_cut when all of that part was cut, times_unknown when History no longer knows that step. Without it the times are those of the show as it is now.",
+          "title": "Times Head Id"
+        },
         "z": {
           "anyOf": [
             {
@@ -22712,6 +22791,36 @@
         "corrections"
       ],
       "title": "VerifyTranscriptPayload",
+      "type": "object"
+    },
+    "WatchedStretch": {
+      "additionalProperties": false,
+      "properties": {
+        "end": {
+          "description": "Timeline second it ends.",
+          "exclusiveMinimum": 0,
+          "title": "End",
+          "type": "number"
+        },
+        "start": {
+          "description": "Timeline second it starts.",
+          "minimum": 0,
+          "title": "Start",
+          "type": "number"
+        },
+        "times_head_id": {
+          "description": "The history head its times were read from.",
+          "minLength": 1,
+          "title": "Times Head Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "start",
+        "end",
+        "times_head_id"
+      ],
+      "title": "WatchedStretch",
       "type": "object"
     },
     "WordCorrectionItem": {

@@ -29,12 +29,18 @@ from podcast_mcp.services.media import (
     apply_update_overlay,
 )
 
+#: Of use while the edit is placed; History keeps what was done.
+_READ_AT = ("times_head_id", "watched")
+
 
 class ProgramEditReply(TypedDict):
     changed: bool
     switch_count: int
     summary: str
     shot_id: str | None
+    #: Where that shot is: a pin goes with the edits made since its times were read.
+    shot_start_sec: float | None
+    shot_end_sec: float | None
     history_head_id: str
     edit_head_id: str
 
@@ -58,11 +64,14 @@ class PictureEditReply(TypedDict):
 
 
 def _reply(ws: ProjectWorkspace, outcome: ProgramEditOutcome) -> ProgramEditReply:
+    shot = next((s for s in ws.project.timeline.program.shots if s.id == outcome.shot_id), None)
     return ProgramEditReply(
         changed=outcome.changed,
         switch_count=outcome.switch_count,
         summary=outcome.summary,
         shot_id=outcome.shot_id,
+        shot_start_sec=shot.start if shot else None,
+        shot_end_sec=shot.end if shot else None,
         history_head_id=ws.project.history.head_id(),
         edit_head_id=ws.project.history.edit_head_id(),
     )
@@ -120,7 +129,7 @@ def pin_shot(ws: ProjectWorkspace, p: dict[str, Any]) -> ProgramEditReply:
         "after pin shot",
         lambda project: apply_pin_edit(project, "pin_shot", p),
         operation="pin_shot",
-        params=p,
+        params={k: v for k, v in p.items() if k not in _READ_AT},
     )
     return _reply(ws, outcome)
 
@@ -170,7 +179,9 @@ def _edit_overlay(
         lambda project: edit(project, ws.path.parent, p),
         operation=f"{verb}_overlay",
         # The source keeps its path inside the project; the one asked for can name the host's disk.
-        params={k: v for k, v in p.items() if v is not None and k != "media_path"},
+        params={
+            k: v for k, v in p.items() if v is not None and k != "media_path" and k not in _READ_AT
+        },
     )
     return OverlayEditReply(
         changed=outcome.changed,

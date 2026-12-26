@@ -27,6 +27,7 @@ from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import Director, EpisodeProject, Shot
 from podcast_mcp.models.video import Aspect, FrameBox, ShotSource
 from podcast_mcp.services.media._newer_crop import keep_newer_crop
+from podcast_mcp.services.media._times_read_at import pin_spans
 from podcast_mcp.services.media._video_export_paths import resolve_frame_box
 from podcast_mcp.services.media.camera_sync import dialogue_track
 from podcast_mcp.util.coded_error import CodedValueError
@@ -334,7 +335,11 @@ def _splice_shot(
 
 
 def _check_cameras(
-    project: EpisodeProject, camera_ids: Sequence[str], start: float, end: float
+    project: EpisodeProject,
+    camera_ids: Sequence[str],
+    start: float,
+    end: float,
+    across_holes: bool = False,
 ) -> None:
     cameras = {c.id: c for c in project.timeline.cameras}
     for camera_id in camera_ids:
@@ -342,6 +347,8 @@ def _check_cameras(
             raise _refuse(f"No camera {camera_id!r}.", code="camera_not_found")
         if not camera_syncs(project, cameras[camera_id]):
             raise _refuse(f"Camera {camera_id!r} is unsynced.", code="camera_unsynced")
+    if across_holes:
+        return
     timeline = SessionTimeline(project, frozen=True)
     for camera_id in camera_ids:
         covered = [
@@ -375,8 +382,19 @@ def _next_cut(shots: Sequence[Shot], start: float, duration: float) -> float:
 
 
 def apply_pin_shot(
-    project: EpisodeProject, cam: str, start: float, end: float | None, also: Sequence[str]
+    project: EpisodeProject,
+    cam: str,
+    start: float,
+    end: float | None,
+    also: Sequence[str],
+    *,
+    across_holes: bool = False,
 ) -> ProgramEditOutcome:
+    """Show a camera from *start* to *end*, or to the next cut.
+
+    It needs a picture all the way, or *across_holes* only a sync, as a pin that was there when
+    someone put time in.
+    """
     _require_video(project)
     program = project.timeline.program
     before = program.model_dump_json()
@@ -385,7 +403,7 @@ def apply_pin_shot(
     hi = round(min(_next_cut(program.shots, lo, duration) if end is None else end, duration), 6)
     if hi - lo <= _EPS:
         raise _refuse("The pin lies outside the episode.")
-    _check_cameras(project, [cam, *also], lo, hi)
+    _check_cameras(project, [cam, *also], lo, hi, across_holes)
     twin = next(
         (
             s
@@ -538,9 +556,20 @@ def apply_pin_edit(
     project: EpisodeProject, edit: PinEdit, payload: Mapping[str, Any]
 ) -> ProgramEditOutcome:
     if edit == "pin_shot":
-        return apply_pin_shot(
-            project, payload["cam"], payload["start"], payload.get("end"), payload.get("also", [])
-        )
+        now = project.history.head_id()
+        edited = bool(payload.get("watched")) or (payload.get("times_head_id") or now) != now
+        pinned = [
+            apply_pin_shot(
+                project,
+                payload["cam"],
+                start,
+                end,
+                payload.get("also", []),
+                across_holes=edited,
+            )
+            for start, end in pin_spans(project, payload)
+        ]
+        return replace(pinned[-1], changed=any(outcome.changed for outcome in pinned))
     if edit == "unpin_shots":
         return apply_unpin_shots(
             project, payload.get("shot_ids"), payload.get("start"), payload.get("end")
