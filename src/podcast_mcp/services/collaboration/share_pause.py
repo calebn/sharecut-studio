@@ -225,11 +225,12 @@ def _snapshot_proxy_manifest(ws: ProjectWorkspace, directory: Path) -> Mapping[s
 
 
 def _snapshot_premix_audio(ws: ProjectWorkspace, directory: Path) -> bool:
-    from podcast_mcp.engines.heard_audio import premix_matches_timeline
+    from podcast_mcp.services.collaboration.frozen_view import verified_premix_stamp
     from podcast_mcp.services.document import PlayService
 
     try:
-        if not premix_matches_timeline(ws.project, ws.effective_config()):
+        stamp = verified_premix_stamp(ws)
+        if stamp is None:
             return False
         src = PlayService(ws).resolve_transport_path("premix", rerender=False).path
     except (CodedFileNotFoundError, CodedValueError, FileNotFoundError, OSError):
@@ -237,7 +238,11 @@ def _snapshot_premix_audio(ws: ProjectWorkspace, directory: Path) -> bool:
         return False
     if not src.is_file():
         return False
-    _copy_snapshot_file(src, directory / PAUSED_PREMIX_NAME)
+    saved = directory / PAUSED_PREMIX_NAME
+    _copy_snapshot_file(src, saved)
+    if verified_premix_stamp(ws) != stamp:
+        saved.unlink(missing_ok=True)
+        return False
     return True
 
 

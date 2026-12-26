@@ -554,6 +554,7 @@ def export_social_clips(
                     "grounded": copy.grounded,
                 }
             sidecar["exported_wav"] = str(wav_out)
+            sidecar["edit_head_id"] = project.history.edit_head_id()
             write_text_atomic(json_out, json.dumps(sidecar, indent=2), creation_mode=0o644)
             exported.append({"id": clip.id, "wav": str(wav_out), "json": str(json_out)})
     finally:

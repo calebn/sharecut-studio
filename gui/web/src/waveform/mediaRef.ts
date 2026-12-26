@@ -52,7 +52,7 @@ export function clipDrawsPieces(clip: ClipRow, ref: MediaRef): boolean {
 
 /**
  * What decides the listed media refs: each track's media and stem freshness,
- * plus the sources clips pin. A change means the status may list new refs.
+ * plus the sources clips pin, and the edit head, which changes what a share link may draw.
  */
 export function mediaSignature(project: ProjectView | null): string {
   if (!project) {
@@ -80,5 +80,5 @@ export function mediaSignature(project: ProjectView | null): string {
         sources.add(word.timing_target.source_id);
     }
   }
-  return `${tracks.join("\u0002")}\u0003${[...sources].sort().join("\u0002")}`;
+  return `${tracks.join("\u0002")}\u0003${[...sources].sort().join("\u0002")}\u0003${project.history?.head_id ?? ""}`;
 }

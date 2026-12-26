@@ -1,11 +1,16 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
-from podcast_mcp.engines.heard_audio import heard_spans, heard_within, premix_matches_timeline
+from podcast_mcp.engines.heard_audio import (
+    heard_spans,
+    heard_within,
+    premix_matches_timeline,
+    recording_spans,
+)
 from podcast_mcp.engines.play_audit import premix_path, stem_is_fresh
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.app import ProjectWorkspace
@@ -20,9 +25,14 @@ from podcast_mcp.services.collaboration.share_capabilities import (
     ReviewRole,
     review_role_for_capabilities,
 )
-from podcast_mcp.services.collaboration.share_pause import paused_snapshot_for
+from podcast_mcp.services.collaboration.share_pause import (
+    paused_snapshot_for,
+    snapshot_for_share,
+)
 from podcast_mcp.services.media import review_guest_audio_path
+from podcast_mcp.util.bounded_cache import BoundedCache
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.project_state import file_revision
 from podcast_mcp.util.workspace_admission import operation, project_ref
 
 
@@ -77,3 +87,39 @@ def shared_review_audio_path(row: Mapping[str, Any], ws: Any, version_id: str) -
             code="review_mix_out_of_date",
         )
     return path
+
+
+_DRAWN: BoundedCache[tuple[object, ...], Mapping[str, tuple[tuple[float, float], ...]]] = (
+    BoundedCache(32)
+)
+
+
+def drawn_spans(
+    row: Mapping[str, Any], ws: Any
+) -> Mapping[str, tuple[tuple[float, float], ...]] | None:
+    snapshot = snapshot_for_share(row, ws)
+    heard: Mapping[str, Any] | None
+    if snapshot is None:
+        heard = heard_spans(ws.project)
+    else:
+        heard = snapshot.get("drawn", snapshot.get("heard"))
+    return None if heard is None else recording_spans(ws.project, heard)
+
+
+def cached_drawn_spans(
+    row: Mapping[str, Any], project_path: Path, open_workspace: Callable[[], Any]
+) -> Mapping[str, tuple[tuple[float, float], ...]] | None:
+    key = (
+        str(project_path),
+        file_revision(project_path),
+        row.get("id"),
+        row.get("review_version_id"),
+        row.get("paused"),
+        row.get("paused_at"),
+    )
+    found = _DRAWN.get(key)
+    if found is None:
+        found = drawn_spans(row, open_workspace())
+        if found is not None:
+            _DRAWN.put(key, found)
+    return found

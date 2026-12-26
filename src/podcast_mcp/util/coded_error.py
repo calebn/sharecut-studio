@@ -50,6 +50,7 @@ _GUEST_MESSAGES = {
     "export_busy": "This project is busy with an export or render. Try again when it finishes.",
     "export_file_changed": "That file changed after the list loaded. Refresh and download again.",
     "export_file_gone": "That file is no longer there. Refresh to see what is available.",
+    "export_out_of_date": "This file is older than the current edit. Export again to download it.",
     "export_running": "Exporting now. Download when it finishes.",
     "export_target_not_file": "An export file can't be written because something else is in its place. Ask the host to check the export folder.",
     "export_ticket_expired": "That download link has expired. Refresh and download again.",

@@ -165,6 +165,8 @@ MODULE_BY_NAME: dict[str, str] = {
     "WaveformBusyError": "waveform",
     "pcm_block": "waveform",
     "tile_bytes": "waveform",
+    "shared_tile_bytes": "shared_waveform",
+    "shared_waveform_status": "shared_waveform",
     "waveform_status": "waveform",
     "schedule_track_waveforms": "waveform",
     "schedule_stem_waveforms": "waveform",

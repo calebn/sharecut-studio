@@ -10,6 +10,7 @@ import {
   groupParts,
   hasLargeFile,
   RUNNING_REASON,
+  STALE_REASON,
 } from "./exportedFileModel";
 
 type Props = {
@@ -47,6 +48,11 @@ function Row({
 }) {
   const [copying, setCopying] = useState(false);
   const verb = access === "reveal" ? "Reveal" : "Download";
+  const reason = running
+    ? RUNNING_REASON
+    : access === "download" && !file.href
+      ? STALE_REASON
+      : undefined;
   const name = `${verb} ${file.name}, ${formatBytes(file.bytes)}`;
   const icon = (
     <SystemIcon
@@ -95,8 +101,8 @@ function Row({
           <Button
             className="dv-file-action"
             aria-label={name}
-            disabledReason={running ? RUNNING_REASON : undefined}
-            {...(running ? describedBy : {})}
+            disabledReason={reason}
+            {...(reason ? describedBy : {})}
             onClick={() => onReveal?.(file)}
           >
             {icon}
@@ -160,8 +166,10 @@ export function ExportedFiles({
   onSaveCopy,
   onStarted,
 }: Props) {
+  const withheld =
+    access === "download" && files.some((file) => !file.href) && !running;
   const { note: runningNote, describedBy } = useDisabledReasonNote(
-    running ? RUNNING_REASON : null,
+    running ? RUNNING_REASON : withheld ? STALE_REASON : null,
     "dv-note",
   );
   if (files.length === 0) return null;

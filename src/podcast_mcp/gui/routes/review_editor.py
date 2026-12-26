@@ -444,7 +444,9 @@ def get_daw_export_file(
 @router.get("/api/review/{token}/daw/export/archive")
 def get_daw_export_archive(request: Request, token: str, ws: ExportArchiveWorkspace) -> Response:
     with guest_boundary(log, "review export archive"):
-        return download_export_archive(request, ws, acquire_slot=lambda: audio_slot(token))
+        return download_export_archive(
+            request, ws, acquire_slot=lambda: audio_slot(token), guest=True
+        )
 
 
 @router.head("/api/review/{token}/daw/export/files/{file_id:path}")
@@ -461,7 +463,9 @@ def head_daw_export_archive(
     request: Request, token: str, ws: ExportArchiveHeadWorkspace
 ) -> Response:
     with guest_boundary(log, "review export archive head"):
-        return download_export_archive(request, ws, acquire_slot=lambda: audio_slot(token))
+        return download_export_archive(
+            request, ws, acquire_slot=lambda: audio_slot(token), guest=True
+        )
 
 
 @router.get(
