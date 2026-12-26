@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 from filelock import FileLock, Timeout
-from tests.video_fixtures import TALK_SEC, talk_project
+from tests.video_fixtures import TALK_SEC, alike, talk_project
 
 from actors import HOST_PERSON
 from pause_policy_public_helpers import room, voice, write_wav
@@ -106,7 +106,7 @@ def test_a_step_that_cuts_leaves_the_shots_that_the_same_cuts_by_hand_do(tmp_pat
     hand, run = _show(tmp_path / "hand"), _show(tmp_path / "run")
     _by_hand(hand, cut)
     _run(monkeypatch, run, cut)
-    assert _program(run).shots == _program(hand).shots
+    assert alike(_program(run).shots) == alike(_program(hand).shots)
     assert _short(_program(run)) == 0
 
 
