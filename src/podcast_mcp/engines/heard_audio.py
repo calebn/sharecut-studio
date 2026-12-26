@@ -8,6 +8,7 @@ from podcast_mcp.engines.clip_origin import origin_resolver
 from podcast_mcp.engines.clips_ops import MuteIndex, crossfade_borrow_sec
 from podcast_mcp.engines.mute_regions import IgnoredWordRegions
 from podcast_mcp.engines.play_audit import mix_gains, premix_is_stale, premix_path, stem_is_fresh
+from podcast_mcp.engines.session_timeline import clip_source_at_timeline
 from podcast_mcp.engines.timed_pieces import expand_timed_pieces
 from podcast_mcp.models import Clip, EpisodeProject
 from podcast_mcp.util.batch_scope import batch_scope
@@ -76,7 +77,7 @@ def source_key(project: EpisodeProject, track_id: str, source_id: str | None) ->
 
 
 def _within_window(clip: Clip, span: Span, window: Span) -> Span:
-    low, high = (clip.source_start + (at - clip.timeline_start) / clip.time_scale for at in window)
+    low, high = (clip_source_at_timeline(clip, at) for at in window)
     return max(span[0], low), min(span[1], high)
 
 
