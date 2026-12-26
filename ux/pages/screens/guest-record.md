@@ -45,7 +45,7 @@ Prefix `/rec/` with a review token opens the recording invalid-link cover: “Th
 1. The spec says the phone sheet is Full at 92% (spec-record.md:4, design-system.md:740 L19), and spec-record.md:132 and :348 say a large detent at 88%. The sheet has no detents: it fits its rows and stops at 88% of the screen. The room still shows above it.
 2. The spec's "phone under 600" now holds for the Join sheet only. The room and the Device sheet keep the 767 viewport class.
 3. "Not on phone" for the name field's focus is read as "not on a touch pointer".
-4. Focus goes to the control that unblocks the primary button, and to the primary only when it is enabled. A disabled button cannot take focus.
+4. Focus goes to the control that unblocks the primary button, and to the primary only when it is enabled. Initial focus skips a gated primary; Tab still reaches it.
 5. **Allow microphone** stays a full-width secondary button at 44 px, so the sheet keeps one primary.
 6. The card uses the shared centred-card width (400 px), not the spec's 420 px.
 7. Headphones are "Required to join" (spec-record.md:136) on a laptop or tablet only. On a phone the row is a two-answer choice (Q6, spec-record.md:379, decided by the owner), and either answer joins. Q6's premise, that the phone earpiece and echo cancellation make speaker use workable, does not hold: the page asks for no echo cancellation.

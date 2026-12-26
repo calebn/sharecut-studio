@@ -26,6 +26,10 @@ Import from [`src/ui/index.ts`](../src/ui/index.ts) (or `../ui`). Hooks used by 
 - Library layout styles: [`src/styles/partials/ui.css`](../src/styles/partials/ui.css) (Dialog/Menu/Field + **`.ui-control`**).
 - Stylelint: no raw hex outside theme files.
 
+### Disabled reasons
+
+`Button`, `ToggleButton` and `CommandButton` take `disabledReason`. A string is a gate (`aria-disabled`, focusable, inert); `selfWait("...")` keeps native `disabled` for a wait the control's own press caused (see [communication philosophy](../../../docs/communication-philosophy.md#control-placement-rules)).
+
 ### `.ui-control` interaction primitive
 
 `Button`, `ToggleButton`, and `CommandButton` (including `bare`, which the transport `LayoutToggle` / `LayoutRestoreChip` use) always apply `ui-control`. Domain classes may set padding / min-size / grouping layout; they must **not** re-declare `:hover` / `:focus-visible` / pressed paint unless a documented exception (e.g. stale-pill warning outline). Default `.ui-control:hover` (the `--color-hover` wash) does **not** apply to the primary / danger / link variants, `.pill`, `.status-chip`, `.status-pipeline`, `.trk-btn.mute` / `.solo`, or `.comment-mode-btn`; those exclusions sit inside `:where()` so the wash stays at (0,2,0) and any component that paints its own control (transport strip, Listen card) wins. Action pills still use their outline-on-hover exception. Pressed is the selected chip (`--color-chip-selected`) from `.ui-control`'s base rule; segment groups (`SegmentedControl`) keep the chip on hover. Hover is a wash. Default toggles and grouped segments use a neutral selected chip; standalone quiet toggles and tabs use full-strength text and a neutral underline. Checked menu radios add a check mark. The phone navigation current-location indicator is the documented accent exception.
