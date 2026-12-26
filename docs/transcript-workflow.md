@@ -508,7 +508,13 @@ Unsuppress brings it back into the combined text. A track whose words are all
 suppressed has no combined utterance to attach to. The mapper instead lists its
 words on dimmed, view-only `suppressed_only` rows (one per gap-run), so
 Correct → Unsuppress still reaches them (#758). Reconcile and speaker attribution
-never flip `ignored` automatically. No `EditDecision`, cut, or `edit_log` record is
+never flip `ignored` automatically. A new transcription, or re-timing, of the recording
+keeps its ignored words as they are, with their text and times (`edits/muted_words.py`), in
+place of what is heard there now, so the same audio stays silent. When the file itself
+changed, that holds if at least half of the earlier words are said at the same times, as in
+a cleaned copy; another recording starts with none ignored. A cut that takes half of an
+ignored word or more takes the word out of the Script, and what is left of it stays silent
+until the cut is restored. No `EditDecision`, cut, or `edit_log` record is
 created either way, but ignore additionally creates none of the mute-region
 bookkeeping that a `tighten.edit_mode: mute` cut would.
 

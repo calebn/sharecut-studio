@@ -303,7 +303,8 @@ class IgnoredWordRegions:
             cached = (
                 [
                     ClipMuteRegion(start_s=w.start, end_s=w.end)
-                    for w in transcript.words
+                    # A cut through a muted word archives it, and the rest stays silent.
+                    for w in [*transcript.words, *(e.word for e in transcript.archived_words)]
                     if w.ignored and w.end > w.start
                 ]
                 if transcript is not None
