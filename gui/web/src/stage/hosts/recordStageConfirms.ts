@@ -26,7 +26,7 @@ export function confirmRemovePerson(id: string, name: string): void {
   const path = open && !isShareProjectKey(open) ? open : null;
   void askConfirmWithOption({
     title: `Remove ${name} from the room?`,
-     message: `They leave the room and can't rejoin with their link. What they recorded before this can still reach the project if they keep their page open${path ? "; ticking the box below stops what this computer hasn't received yet" : ""}. Nothing they record after this will.`,
+    message: `They leave the room and can't rejoin with their link. What they recorded before this can still reach the project if they keep their page open${path ? "; ticking the box below stops what this computer hasn't received yet" : ""}. Nothing they record after this will.`,
     keepLabel: "Keep in room",
     actionLabel: "Remove",
     danger: true,
