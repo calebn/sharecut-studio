@@ -11,6 +11,7 @@
   background: var(--color-bg-surface);
   color: var(--color-text-primary);
   min-inline-size: 0;
+  max-inline-size: 100%;
 }
 
 .video-program-deck {
@@ -18,6 +19,7 @@
   flex-direction: column;
   gap: var(--space-3);
   min-inline-size: 0;
+  max-inline-size: 100%;
 }
 
 .video-program-header {
@@ -248,11 +250,35 @@
   padding: var(--space-1) var(--space-3);
   border-block-end: 1px solid var(--color-border);
   background: var(--color-bg-sunken);
+  min-inline-size: 0;
+  max-inline-size: 100%;
 }
 
 .program-bar-text {
   font-size: var(--font-size-small);
   color: var(--color-text-primary);
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+
+.program-bar .pill,
+.program-bar .ui-control,
+.program-bar-actions .ui-control,
+.shot-angle-chips .ui-control,
+.shot-actions .ui-control,
+.video-program-panel .pill,
+.video-program-panel .ui-control {
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+html[data-shell="phone"] .program-bar .ui-control,
+html[data-shell="phone"] .video-program-panel .ui-control {
+  min-block-size: var(--touch-min);
+  min-inline-size: min(var(--touch-min), 100%);
 }
 
 .program-bar-cap {
@@ -289,6 +315,8 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1);
+  min-inline-size: 0;
+  max-inline-size: 100%;
 }
 
 @media (pointer: coarse) {
