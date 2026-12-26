@@ -22,6 +22,7 @@ import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import cache, partial
+from itertools import pairwise
 
 import numpy as np
 
@@ -259,10 +260,14 @@ def _covariance_by_tap_pair(x_p: np.ndarray) -> np.ndarray:
     """Per-bin tap covariance of ``x_p`` ``(t, f, k)``, from the upper triangle of tap pairs."""
     n_bins, n_taps = x_p.shape[1:]
     cov = np.empty((n_bins, n_taps, n_taps), dtype=np.complex128)
-    for lo in range(0, n_bins, _COV_BINS):
-        x = np.ascontiguousarray(x_p[:, lo : lo + _COV_BINS].transpose(2, 0, 1))
+    edges = [*range(0, n_bins, _COV_BINS), n_bins]
+    # einsum sums a lone bin in another order past 8192 frames, so no block holds just one.
+    if len(edges) > 2 and edges[-1] - edges[-2] == 1:
+        del edges[-2]
+    for lo, hi in pairwise(edges):
+        x = np.ascontiguousarray(x_p[:, lo:hi].transpose(2, 0, 1))
         x_conj = np.conj(x)
-        block = cov[lo : lo + _COV_BINS]
+        block = cov[lo:hi]
         for i in range(n_taps):
             for j in range(i, n_taps):
                 np.einsum("tf,tf->f", x_conj[i], x[j], out=block[:, i, j])
