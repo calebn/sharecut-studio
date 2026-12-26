@@ -126,3 +126,4 @@ def adopt_cut_copy(target: EpisodeProject, made: EpisodeProject) -> None:
         current = getattr(target, name)
         if current is not value and current != value:
             setattr(target, name, SECTION_COPIES[name](value))
+    target._timeline_moves = made._timeline_moves

@@ -253,9 +253,9 @@ class HistoryService:
             ) from exc
         self.ws.save_merged(
             advice=ConflictAdvice(
-                retry=f"the {action} is saved; re-render the preview instead of repeating the {action}",
-                undo_redo="another undo or redo moved the history cursor while the "
-                "preview rendered; check history_status before re-rendering the preview",
+                retry=f"The {action} is saved. Re-render the preview instead of repeating "
+                f"the {action}.",
+                undo_redo="Check history_status before re-rendering the preview.",
             )
         )
         return HistoryMoveRerenderedResult(

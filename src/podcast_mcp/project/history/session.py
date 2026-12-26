@@ -10,9 +10,9 @@ from typing import Any, TypeVar
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.audio_check_override import OVERRIDE_PARAM, active_override, stamp_params
 from podcast_mcp.edits.decisions import retire_unplayed_pending
-from podcast_mcp.edits.program_direct import redirect_after_edit
-from podcast_mcp.edits.program_remap import collecting_edited_spans
+from podcast_mcp.edits.program_direct import redirect_after_moves
 from podcast_mcp.edits.timeline_follow import seal_waiting_ranges, waiting_range_media
+from podcast_mcp.edits.timeline_moves import take_moves, watching_moves
 from podcast_mcp.edits.transcript_reconcile import maybe_auto_reconcile
 from podcast_mcp.engines.play_audit import (
     changed_render_hashes,
@@ -157,10 +157,10 @@ def _run_mutation_locked(
     ):
         inputs_before = combined_inputs_key(project)
         ranges_before = waiting_range_media(project)
-        with collecting_edited_spans() as spans:
+        with watching_moves(project):
             result = mutate(project)
-        if spans:
-            redirect_after_edit(project, spans)
+            moves = take_moves(project)
+        redirect_after_moves(project, moves)
         run_pending_epilogue(project)
         override = active_override()
         if override is not None:

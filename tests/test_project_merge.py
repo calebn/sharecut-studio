@@ -225,46 +225,40 @@ def test_unkeyed_lists_conflict_as_a_whole():
     assert exc.value.paths == ["words"]
 
 
-def test_conflict_message_truncates():
-    exc = ProjectMergeConflict([f"p{i}" for i in range(7)])
-    assert "and 2 more" in str(exc)
-    assert str(exc).endswith("re-run it")
-
-
-def test_lineage_conflict_message_names_the_undo():
-    msg = str(ProjectMergeConflict(["history.lineage"]))
-    assert msg.startswith("an undo or redo changed the project while this job ran")
-    assert msg.endswith("re-run it")
-    assert str(ProjectMergeConflict(["history.cursor"])).startswith(
-        "an undo or redo changed the project while this job ran"
-    )
-    assert str(ProjectMergeConflict(["tracks[host].gain_db"])).startswith("project changed")
+@pytest.mark.parametrize(
+    ("paths", "said"),
+    [
+        (["timeline.program.shots[shot-0102].end"], "The video changed"),
+        (["timeline.clips[c1].timeline_start", "timeline.duration_sec"], "The cuts changed"),
+        (["timeline.tracks[host].gain_db"], "A track's settings changed"),
+        (["transcripts.per_track[host].words"], "The transcript changed"),
+        (["timeline.clips[c1].gain", "mix.automation_envelopes[a/volume]"], "The project changed"),
+        (["(merged project is invalid)"], "The project changed"),
+        (["timeline.clips[c1].gain", "history.lineage"], "An undo or redo changed the project"),
+        (["history.cursor"], "An undo or redo changed the project"),
+    ],
+)
+def test_a_conflict_says_what_changed_and_what_to_do_without_ids(paths, said):
+    exc = ProjectMergeConflict(paths)
+    assert str(exc) == f"{said} while this was running, so its result wasn't saved. Run it again."
+    assert exc.paths == paths
 
 
 def test_conflict_message_ends_with_the_retry_advice():
-    msg = str(
-        ProjectMergeConflict(
-            ["tracks[host].gain_db"], advice=ConflictAdvice(retry="re-render the preview")
-        )
-    )
-    assert msg.endswith("conflicting at tracks[host].gain_db; re-render the preview")
-    assert "re-run it" not in msg
+    msg = str(ProjectMergeConflict(["mix"], advice=ConflictAdvice(retry="Render it again.")))
+    assert msg.endswith("wasn't saved. Render it again.")
 
 
 def test_undo_redo_advice_replaces_the_retry_only_for_undo_redo_conflicts():
-    advice = ConflictAdvice(retry="re-render", undo_redo="check history_status")
-    assert str(ProjectMergeConflict(["history.cursor"], advice=advice)).endswith(
-        "; check history_status"
-    )
-    assert str(ProjectMergeConflict(["history.lineage"], advice=advice)).endswith(
-        "; check history_status"
-    )
-    assert str(ProjectMergeConflict(["tracks[host].gain_db"], advice=advice)).endswith(
-        "; re-render"
-    )
-    assert str(
-        ProjectMergeConflict(["history.cursor"], advice=ConflictAdvice(retry="re-render"))
-    ).endswith("; re-render")
+    advice = ConflictAdvice(retry="Render it.", undo_redo="Look first.")
+    for path, said in (
+        ("history.cursor", "Look first."),
+        ("history.lineage", "Look first."),
+        ("timeline.tracks[host].gain_db", "Render it."),
+    ):
+        assert str(ProjectMergeConflict([path], advice=advice)).endswith(f"saved. {said}")
+    only_retry = ConflictAdvice(retry="Render it.")
+    assert str(ProjectMergeConflict(["history.cursor"], advice=only_retry)).endswith("Render it.")
 
 
 def test_merge_project_data_puts_the_retry_advice_on_its_conflict(tmp_path):
@@ -272,13 +266,13 @@ def test_merge_project_data_puts_the_retry_advice_on_its_conflict(tmp_path):
     ours, theirs = copy.deepcopy(base), copy.deepcopy(base)
     _track(ours, "host")["gain_db"] = 2.0
     _track(theirs, "host")["gain_db"] = 5.0
-    with pytest.raises(ProjectMergeConflict, match=r"; re-render the preview$"):
-        merge_project_data(base, ours, theirs, advice=ConflictAdvice(retry="re-render the preview"))
+    with pytest.raises(ProjectMergeConflict, match=r"\. Render it\.$"):
+        merge_project_data(base, ours, theirs, advice=ConflictAdvice(retry="Render it."))
 
 
-def test_default_conflict_advice_is_re_run_it():
+def test_default_conflict_advice_is_to_run_it_again():
     assert ConflictAdvice() == RERUN_ADVICE
-    assert RERUN_ADVICE.for_paths(["history.cursor"]) == "re-run it"
+    assert RERUN_ADVICE.for_paths(["history.cursor"]) == "Run it again."
 
 
 def test_history_cursor_moved_both_ways_conflicts_as_undo_redo(tmp_path):
@@ -297,7 +291,7 @@ def test_history_cursor_moved_both_ways_conflicts_as_undo_redo(tmp_path):
     with pytest.raises(ProjectMergeConflict) as exc:
         merge_project_data(base, ours, theirs)
     assert "history.cursor" in exc.value.paths
-    assert str(exc.value).startswith("an undo or redo changed the project")
+    assert str(exc.value).startswith("An undo or redo changed the project")
 
 
 def test_merged_project_validates_disjoint_changes(tmp_path):
@@ -318,8 +312,9 @@ def test_merged_project_rejects_an_invalid_merge(tmp_path, monkeypatch):
     monkeypatch.setattr(
         project_merge, "merge_project_data", lambda _b, _o, theirs, **_kw: {**theirs, "history": 5}
     )
-    with pytest.raises(ProjectMergeConflict, match="merged project is invalid"):
+    with pytest.raises(ProjectMergeConflict, match="The project changed") as exc:
         merged_project(base, copy.deepcopy(base), copy.deepcopy(base))
+    assert exc.value.paths == ["(merged project is invalid)"]
 
 
 @pytest.fixture

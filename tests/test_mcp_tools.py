@@ -850,7 +850,7 @@ def test_render_final_mcp_surfaces_merge_conflict(minimal_project):
 
     with patch("podcast_mcp.mcp.tools.pipeline.PipelineService") as pipe:
         pipe.return_value.render_final.side_effect = ProjectMergeConflict(["tracks[host].gain_db"])
-        with pytest.raises(ProjectMergeConflict, match="re-run it"):
+        with pytest.raises(ProjectMergeConflict, match="Run it again"):
             mcp_server.render_final(str(minimal_project))
 
 
