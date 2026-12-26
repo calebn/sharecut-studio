@@ -43,6 +43,7 @@ from podcast_mcp.engines.waveform_media import (
     REASON_NO_MEDIA,
     MediaEntry,
     MediaKind,
+    MediaRefs,
     collect_media_refs,
     current_key,
     current_ref_key,
@@ -208,16 +209,14 @@ def _watch_signature(paths: tuple[Path, ...]) -> _WatchSig:
     return tuple(out)
 
 
-def _freed_entries(
-    project: EpisodeProject, peaks_dir: Path, missing: dict[str, MediaEntry]
-) -> dict[str, MediaEntry]:
-    """The *missing* refs that Free up space deleted and whose pyramid is still here."""
+def _with_freed_refs(project: EpisodeProject, peaks_dir: Path, collected: MediaRefs) -> MediaRefs:
+    """*collected* with each ref Free up space deleted, but whose pyramid is here, resolvable."""
     freed = released_paths(project)
-    if not freed or not missing:
-        return {}
+    if not freed or not collected.missing:
+        return collected
     ledger, _warnings = read_ledger(ledger_path(project))
     found: dict[str, MediaEntry] = {}
-    for ref, entry in missing.items():
+    for ref, entry in collected.missing.items():
         row = ledger.get(entry.rel_path) if entry.rel_path in freed else None
         if row is None or row.size_bytes is None or row.mtime_ns is None:
             continue
@@ -232,7 +231,11 @@ def _freed_entries(
             if pyramid_path(peaks_dir, slug, key).is_file():
                 found[ref] = replace(entry, freed_key=key)
                 break
-    return found
+    return MediaRefs(
+        refs=collected.refs | found,
+        unavailable={ref: why for ref, why in collected.unavailable.items() if ref not in found},
+        missing={ref: entry for ref, entry in collected.missing.items() if ref not in found},
+    )
 
 
 def media_index(project_path: Path) -> MediaIndex:
@@ -253,11 +256,11 @@ def media_index(project_path: Path) -> MediaIndex:
 
     refs = collect_media_refs(project, defaults=dict(run_defaults_for(project_path)))
     artifacts_dir = _artifacts_dir(project_path)
-    freed = _freed_entries(project, artifacts_dir / "peaks", refs.missing)
+    refs = _with_freed_refs(project, artifacts_dir / "peaks", refs)
     index = MediaIndex(
         artifacts_dir=artifacts_dir,
-        refs=refs.refs | freed,
-        unavailable={ref: why for ref, why in refs.unavailable.items() if ref not in freed},
+        refs=refs.refs,
+        unavailable=refs.unavailable,
         watch_paths=watch_paths,
         watch_sig=watch_sig,
     )
