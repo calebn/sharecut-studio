@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { useWaitingWords } from "../../../commands/waitingRangeEdits";
 import { useDawStore } from "../../../state/dawStore";
+import type { ScriptTurn } from "../../../system/scriptPieces";
 import {
   NO_BOUNDARIES,
   NO_PENDING,
@@ -62,5 +63,30 @@ export function useScriptModel(): ScriptHostModel {
   return useMemo(
     () => withTrackMute(withWaiting, mutedKey),
     [withWaiting, mutedKey],
+  );
+}
+
+/** The drawn words of a landed cut, by index. */
+export function useStruckWords(
+  turns: readonly ScriptTurn[],
+): readonly number[] | undefined {
+  const struck = useDawStore((s) =>
+    s.landedCut?.utterances === s.project?.transcript?.utterances
+      ? s.landedCut?.keys
+      : undefined,
+  );
+  return useMemo(
+    () =>
+      struck &&
+      turns.flatMap((turn) =>
+        turn.words.flatMap((word) =>
+          word.key !== undefined &&
+          word.mark?.kind !== "muted" &&
+          struck.has(word.key)
+            ? [word.index]
+            : [],
+        ),
+      ),
+    [turns, struck],
   );
 }

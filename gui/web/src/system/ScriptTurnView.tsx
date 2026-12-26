@@ -45,6 +45,7 @@ type TurnProps = {
   pieces: ScriptPiece[];
   continued: boolean;
   playing: readonly number[];
+  struck: readonly number[];
   selection: ScriptSpan | null;
   selectedCut: string | undefined;
   selectedSuggestion: string | undefined;
@@ -63,6 +64,7 @@ export const TurnView = memo(function TurnView({
   pieces,
   continued,
   playing,
+  struck,
   selection,
   selectedCut,
   selectedSuggestion,
@@ -93,6 +95,7 @@ export const TurnView = memo(function TurnView({
       word={w}
       selected={within(selection, w.index)}
       playing={playing.includes(w.index)}
+      struck={struck.includes(w.index)}
       tabbable={w.index === tabStop}
       found={foundAt(w.index)}
       actions={actions}
@@ -243,6 +246,7 @@ type WordProps = {
   word: ScriptWord;
   selected: boolean;
   playing: boolean;
+  struck: boolean;
   tabbable: boolean;
   found: WordFound | undefined;
   actions: ScriptActions;
@@ -252,6 +256,7 @@ const WordView = memo(function WordView({
   word,
   selected,
   playing,
+  struck,
   tabbable,
   found,
   actions,
@@ -266,13 +271,19 @@ const WordView = memo(function WordView({
       data-stop={index}
       data-word-key={word.key}
       {...(word.anchor ? presenceAnchorProps(word.anchor) : {})}
-      data-state={word.mark?.kind === "suggested" ? undefined : word.mark?.kind}
+      data-state={
+        struck
+          ? "cut"
+          : word.mark?.kind === "suggested"
+            ? undefined
+            : word.mark?.kind
+      }
       data-playing={playing ? "" : undefined}
       data-selected={selected ? "" : undefined}
       {...wordFlagAttributes(word)}
       data-found={found}
       tabIndex={tabbable ? 0 : -1}
-      aria-label={wordLabel(word, { selected, found })}
+      aria-label={wordLabel(word, { selected, found, struck })}
       aria-current={playing ? "true" : undefined}
       onClick={(event) => actions.click(index, event)}
       onKeyDown={(event) => actions.key(event, index)}

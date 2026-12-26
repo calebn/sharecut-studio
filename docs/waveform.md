@@ -659,7 +659,10 @@ sessionSec)` applies it to every zoom path (keys, pinch, wheel, Fit,
 `hydrate`, document updates), `state/dawStore.ts` `zoomReclampPatch`
 re-clamps the zoom, keeping the time at the view centre, and is merged into
 the same store update as the new project, so no frame shows an over-ceiling
-zoom.
+zoom. In fit mode (not user-zoomed, not following, a timeline on screen),
+a `setProject` that changes the length also writes its fit zoom and scroll 0 in that update
+(`fitZoomPatch`), so a cut lays the lanes out once. `TimelineView` still fits
+on mount, resize and history preview.
 
 The ceiling was chosen under every engine's layout limit. Blink and WebKit store layout coordinates as `LayoutUnit`, a 32-bit fixed-point value in 1/64 px, so they saturate at 2³¹ / 64 ≈ 33.5 M px (Blink `platform/geometry/layout_unit.h`, WebKit `platform/LayoutUnit.h`). Gecko stores `nscoord` in app units, 60 per CSS px, capped at `nscoord_MAX` = 2³⁰, so about 17.9 M px (`gfx/src/nsCoord.h`). These figures come from the engine sources, and no test here measures them. `gui/web/e2e-compat/deep-zoom.spec.ts` checks the 15 M px ceiling itself on Chromium and WebKit (ruler ticks, tiles, envelope and scroll range within 1 px).
 

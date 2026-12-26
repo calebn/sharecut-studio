@@ -169,6 +169,7 @@ function moveHistory(
       if (landed !== null) retireOwnCommandHead(observation);
       if (action === "undo") {
         restoreConsumedRange(projectPath, expectedHeadId);
+        useDawStore.getState().clearLandedCut();
         notifyHistoryUndone(projectPath, expectedHeadId);
       }
       return { status: "ok" };

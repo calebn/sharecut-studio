@@ -107,6 +107,8 @@ export type ScriptPaneProps = ScriptCallbacks & {
   /** The words under the playhead. Two tracks can speak at once. */
   playing?: number | readonly number[];
   playheadWord?: number;
+  /** Words drawn struck and named "(cut)" while the host's transcript still has them. */
+  struck?: readonly number[];
   selection?: ScriptSelection | null;
   carets?: readonly ScriptCaret[];
   /** Find hits, by their word indices, and which one is current. */
@@ -151,6 +153,7 @@ export type ScriptPaneProps = ScriptCallbacks & {
 };
 
 const NO_MATCHES: readonly FindHit[] = [];
+const NOT_STRUCK: readonly number[] = [];
 const READY: ScriptStatus = { kind: "ready" };
 
 export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
@@ -161,6 +164,7 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
       layout = "desktop",
       playing,
       playheadWord,
+      struck = NOT_STRUCK,
       selection: selectionHost = null,
       carets = NO_CARETS,
       matches = NO_MATCHES,
@@ -264,6 +268,7 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
       unsure,
       playingList,
       playingByTurn,
+      struckByTurn,
       selectionByTurn,
       ownCaret,
       caretsByTurn,
@@ -274,6 +279,7 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
       showCutText,
       editing,
       playing,
+      struck,
       selection,
       carets,
       matches,
@@ -611,6 +617,7 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
                     pieces={piecesByTurn[turnIndex] ?? []}
                     continued={continuesSpeaker(turn, turns[turnIndex - 1])}
                     playing={playingByTurn[turnIndex] ?? []}
+                    struck={struckByTurn[turnIndex] ?? NOT_STRUCK}
                     selection={selectionByTurn[turnIndex] ?? null}
                     selectedCut={
                       selection?.kind === "cut" &&
