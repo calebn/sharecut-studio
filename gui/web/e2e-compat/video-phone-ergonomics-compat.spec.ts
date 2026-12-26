@@ -78,17 +78,26 @@ async function expectSlotTopContained(slot: Locator): Promise<void> {
   const scrollOverflow = await slot.evaluate((el) => ({
     scrollWidth: el.scrollWidth,
     clientWidth: el.clientWidth,
+    scrollHeight: el.scrollHeight,
+    clientHeight: el.clientHeight,
   }));
   expect(scrollOverflow.scrollWidth).toBeLessThanOrEqual(
     scrollOverflow.clientWidth + SUBPIXEL_TOLERANCE,
+  );
+  expect(scrollOverflow.scrollHeight).toBeLessThanOrEqual(
+    scrollOverflow.clientHeight + SUBPIXEL_TOLERANCE,
   );
   const slotPill = slot.locator(".video-monitor-slot-top > .pill");
   await expect(slotPill).toBeVisible();
   const pillBox = await slotPill.boundingBox();
   expect(pillBox).not.toBeNull();
   expect(pillBox!.x).toBeGreaterThanOrEqual(slotBox!.x - SUBPIXEL_TOLERANCE);
+  expect(pillBox!.y).toBeGreaterThanOrEqual(slotBox!.y - SUBPIXEL_TOLERANCE);
   expect(pillBox!.x + pillBox!.width).toBeLessThanOrEqual(
     slotBox!.x + slotBox!.width + SUBPIXEL_TOLERANCE,
+  );
+  expect(pillBox!.y + pillBox!.height).toBeLessThanOrEqual(
+    slotBox!.y + slotBox!.height + SUBPIXEL_TOLERANCE,
   );
 }
 
@@ -171,6 +180,9 @@ async function expectLongNamePhoneStudioClean(
   expect(camSelectBox!.height).toBeGreaterThanOrEqual(MIN_TOUCH_PX);
   expect(camSelectBox!.x + camSelectBox!.width).toBeLessThanOrEqual(
     singleSlotBox!.x + singleSlotBox!.width + SUBPIXEL_TOLERANCE,
+  );
+  expect(camSelectBox!.y + camSelectBox!.height).toBeLessThanOrEqual(
+    singleSlotBox!.y + singleSlotBox!.height + SUBPIXEL_TOLERANCE,
   );
 
   await layoutGroup.getByRole("button", { name: "Split", exact: true }).click();

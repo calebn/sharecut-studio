@@ -67,7 +67,19 @@ html[data-shell="phone"] .video-monitor .ui-control {
 }
 
 html[data-shell="phone"] .video-monitor-slot {
-  padding: var(--space-1);
+  padding: var(--space-0) var(--space-1);
+}
+
+html[data-shell="phone"] .video-monitor .video-monitor-cam-select {
+  min-block-size: var(--touch-fixed);
+  min-inline-size: min(var(--touch-fixed), 100%);
+  padding-block: var(--space-0);
+  padding-inline: var(--space-1);
+}
+
+html[data-shell="phone"] .video-monitor-slot-top > .pill {
+  padding-inline: var(--space-1);
+  font-size: var(--font-size-micro);
 }
 
 html[data-shell="phone"] .video-monitor-toolbar .ui-segmented {
@@ -197,12 +209,13 @@ html[data-shell="phone"] .video-monitor-toolbar .ui-segmented {
 }
 
 .video-monitor-cam-select {
-  flex: 0 1 auto;
+  display: block;
+  flex: 1 1 3.5rem;
   min-inline-size: 0;
   max-inline-size: 100%;
-  block-size: auto;
-  white-space: normal;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   text-align: start;
 }
 
@@ -210,9 +223,9 @@ html[data-shell="phone"] .video-monitor-toolbar .ui-segmented {
   flex: 0 1 auto;
   min-inline-size: 0;
   max-inline-size: 100%;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .video-monitor-footer {
