@@ -18,7 +18,7 @@ import {
   copyOverlayFile,
   useOverlayFileCopyId,
 } from "../video/overlayFileCopy";
-import { timesHead } from "../video/timesHead";
+import { savedHead, timesHead } from "../video/timesHead";
 import {
   CLIP_BEGINNING,
   chosenEndText,
@@ -561,7 +561,7 @@ export function useVideoOverlays(
     await sendCommand(async (targetPath, signal) => {
       if (kind === "lower_third") {
         const text = lowerThirdTextPayload(draft);
-        return {
+        const command = {
           kind: "add",
           payload: {
             kind,
@@ -571,7 +571,8 @@ export function useVideoOverlays(
             z,
             ...text,
           },
-        };
+        } as const;
+        return overlayCommandAt(command, readAt);
       }
       const { ref, media_path } = await copyOverlayFile(
         {
@@ -616,8 +617,9 @@ export function useVideoOverlays(
     };
     const { kind } = overlay;
     const file = editDraft.mediaPath.trim();
+    // The form shows the times that the host gave.
+    const readAt = savedHead();
     if (kind !== "lower_third" && file !== seedEditDraft(overlay).mediaPath) {
-      const readAt = timesHead();
       await sendCommand(async (targetPath, signal) => {
         const kept = await copyOverlayFile(
           { projectPath: targetPath, path: file, kind, overlayId: overlay.id },
@@ -638,7 +640,7 @@ export function useVideoOverlays(
       ...next,
       ref: kind === "lower_third" ? editDraft.ref.trim() : overlay.ref,
     });
-    if (command) await sendCommand(() => command);
+    if (command) await sendCommand(() => overlayCommandAt(command, readAt));
     else clearEditingForPath(projectPath);
   }, [
     active,

@@ -33,9 +33,10 @@ export const TRANSCRIPT_REFINE_REFUSAL =
 /** The server refused an undo or redo because history moved past `expectedHeadId`. */
 export const HISTORY_STALE_CODE = "history_stale";
 
-/** True when the host kept a crop that is newer than the one an auto-frame worked out. */
+/** The host kept a crop that is newer than the one an auto-frame worked out. */
+export const CROP_CHANGED_CODE = "crop_changed";
 export const isCropChanged = (failure: unknown): boolean =>
-  failure instanceof ApiError && failure.code === "crop_changed";
+  failure instanceof ApiError && failure.code === CROP_CHANGED_CODE;
 
 /** An Undo or Redo the server declined in plain words; nothing changed and nothing needs attention. */
 export const HISTORY_REFUSAL_CODES: ReadonlySet<string | null> = new Set([

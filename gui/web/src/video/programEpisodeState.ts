@@ -102,7 +102,8 @@ export function reduceEditedLivePin(
   headId: string,
 ): ProgramSession {
   const pin = prev.livePin;
-  if (!pin?.stretches) return prev;
+  // It began over an own trim that was on its way, and that has landed by this step.
+  if (!pin?.stretches) return reduceLivePinHead(prev, headId);
   return {
     ...prev,
     livePin: {

@@ -9,7 +9,7 @@ import {
   type UpdateOverlayPayload,
 } from "../types/documentCommands.generated";
 import type { HistoryEntryId } from "../types/project";
-import { atHead, timesHead } from "./timesHead";
+import { atHead } from "./timesHead";
 import { sendVideoEdit, type VideoEditReply } from "./videoEdits";
 import type { LowerThirdTextDraft } from "./videoOverlaysDraft";
 
@@ -118,10 +118,10 @@ export function overlayEditCommand(
   return { kind: "update", payload: { overlay_id, ...rest, ...times } };
 }
 
-/** *command* with the step of History that its times were read at, unless it has one already. */
+/** *command* with the step of History that its times were read at (`timesHead`). */
 export function overlayCommandAt(
   command: OverlayCommand,
-  headId: HistoryEntryId | null = timesHead(),
+  headId: HistoryEntryId | null,
 ): OverlayCommand {
   switch (command.kind) {
     case "add":
@@ -141,8 +141,4 @@ export const sendOverlayCommand = (
   projectPath: string,
   command: OverlayCommand,
 ): Promise<VideoEditReply> =>
-  sendVideoEdit(
-    projectPath,
-    TYPE_OF[command.kind],
-    overlayCommandAt(command).payload,
-  );
+  sendVideoEdit(projectPath, TYPE_OF[command.kind], command.payload);

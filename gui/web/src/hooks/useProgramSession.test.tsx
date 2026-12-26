@@ -1,5 +1,10 @@
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { resetDocumentAuthority } from "../document/authorityState";
+import {
+  beginDocumentDraft,
+  finishDocumentDraft,
+} from "../document/pendingDrafts";
 import { useDawStore } from "../state/dawStore";
 import { minimalProject } from "../test/fixtures";
 import {
@@ -204,6 +209,35 @@ describe("useProgramSession", () => {
       expect(sent).toHaveBeenCalledExactlyOnceWith(PATH, {
         kind: "pin",
         payload: { cam: "cam-2", start: 11, end: 20, times_head_id: "first" },
+      });
+    });
+
+    it("begins over an own trim that is on its way in the show with that trim", () => {
+      resetDocumentAuthority(PATH);
+      beginDocumentDraft("trim", "TrimClipEdge", {
+        clip_id: "c1",
+        edge: "out",
+        source_sec: 5,
+        mode: "ripple",
+      });
+      start();
+      expect(
+        useDawStore.getState().programSession?.livePin?.stretches,
+      ).toBeUndefined();
+      editAt(11.5, "someone else's");
+      finishDocumentDraft("trim");
+      editAt(12, "trimmed");
+      editAt(20, "second");
+      pauseAt(31);
+      expect(sent).toHaveBeenCalledExactlyOnceWith(PATH, {
+        kind: "pin",
+        payload: {
+          cam: "cam-2",
+          start: 20,
+          end: 31,
+          times_head_id: "second",
+          watched: [{ start: 11, end: 20, times_head_id: "trimmed" }],
+        },
       });
     });
 

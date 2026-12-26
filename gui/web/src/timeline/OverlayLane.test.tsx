@@ -10,6 +10,11 @@ import { submitDocumentCommand } from "../api";
 import { executePointerCommand } from "../commands/pointer";
 import { registerDawCommands } from "../commands/register";
 import { seekTransport } from "../commands/seek";
+import { noteDocumentSeq, resetDocumentSeq } from "../document/cursor";
+import {
+  beginDocumentDraft,
+  finishDocumentDraft,
+} from "../document/pendingDrafts";
 import { ModelsContext } from "../models/useModels";
 import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
@@ -20,6 +25,7 @@ import {
   programView,
 } from "../test/programFixtures";
 import { modelStatus, modelsApi, registryRows } from "../test/renderWithModels";
+import type { HistoryEntryId } from "../types/project";
 import type { ProgramOverlayView } from "../types/project.generated";
 import { OverlayLane } from "./OverlayLane";
 
@@ -256,6 +262,118 @@ describe("OverlayLane", () => {
     expect(end).toHaveAttribute("aria-valuenow", "15");
   });
 
+  describe("when someone cuts 10 seconds before an overlay at 20", () => {
+    const AT_20 = programOverlay("title", 20, 23, {
+      kind: "lower_third",
+      label: "Ada",
+    });
+    /** The project at a step of History, as the server's save *seq* left it. */
+    const land = (head: string, start: number, end: number, seq: number) =>
+      act(() => {
+        noteDocumentSeq(seq);
+        setOverlays([{ ...AT_20, start, end }]);
+        useDawStore.setState(({ project }) => ({
+          project: project && {
+            ...project,
+            history: { ...project.history, head_id: head as HistoryEntryId },
+          },
+        }));
+      });
+    const answers: ((seq: number) => void)[] = [];
+    const title = () => bar("Lower third: Ada");
+    const trimEnd = () =>
+      screen.getByRole("slider", { name: "Trim end of Lower third: Ada" });
+    /** Moves it a second later. */
+    const drag = () => {
+      press(title(), 500);
+      pull(title(), 520);
+      drop(title());
+    };
+
+    beforeEach(() => {
+      resetDocumentSeq();
+      answers.length = 0;
+      vi.mocked(submitDocumentCommand).mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            answers.push((seq) =>
+              resolve({
+                command: { payload: { result: { changed: true } } },
+                history_head_id: `h${seq}`,
+                server_seq: seq,
+              }),
+            );
+          }),
+      );
+      show();
+      land("h0", 20, 23, 1);
+    });
+
+    it("sends a second drag with the step that its times are of, though it goes out late", async () => {
+      drag();
+      drag();
+      expect(sent()).toHaveLength(0);
+      await waitFor(() => expect(sent()).toHaveLength(1));
+      land("h2", 10, 13, 2);
+      land("h3", 11, 14, 3);
+      await act(async () => answers[0]?.(3));
+      await waitFor(() => expect(sent()).toHaveLength(2));
+      expect(sent().map(([, , payload]) => payload)).toEqual([
+        { overlay_id: "title", start: 21, times_head_id: "h0" },
+        { overlay_id: "title", start: 22, times_head_id: "h0" },
+      ]);
+    });
+
+    it("starts a later drag from where the host put the one before", async () => {
+      drag();
+      await waitFor(() => expect(sent()).toHaveLength(1));
+      land("h3", 11, 14, 3);
+      await act(async () => answers[0]?.(3));
+      expect(item("Lower third: Ada")).toHaveStyle({ left: "220px" });
+      drag();
+      await waitFor(() => expect(sent()).toHaveLength(2));
+      expect(sent()[1]?.[2]).toEqual({
+        overlay_id: "title",
+        start: 12,
+        times_head_id: "h3",
+      });
+    });
+
+    it("keeps a trim by key that was held while the move before it was answered", async () => {
+      drag();
+      await waitFor(() => expect(sent()).toHaveLength(1));
+      fireEvent.keyDown(trimEnd(), { key: "ArrowRight", shiftKey: true });
+      land("h3", 11, 14, 3);
+      await act(async () => answers[0]?.(3));
+      fireEvent.keyUp(trimEnd(), { key: "ArrowRight" });
+      await waitFor(() => expect(sent()).toHaveLength(2));
+      expect(sent()[1]?.slice(1)).toEqual([
+        "TrimOverlay",
+        {
+          overlay_id: "title",
+          end: expect.closeTo(24.1),
+          times_head_id: "h0",
+        },
+      ]);
+    });
+
+    it("names no step while an own ripple trim is on its way", async () => {
+      beginDocumentDraft("trim", "TrimClipEdge", {
+        clip_id: "c1",
+        edge: "out",
+        source_sec: 5,
+        mode: "ripple",
+      });
+      try {
+        drag();
+        await waitFor(() => expect(sent()).toHaveLength(1));
+        expect(sent()[0]?.[2]).toEqual({ overlay_id: "title", start: 21 });
+      } finally {
+        finishDocumentDraft("trim");
+      }
+    });
+  });
+
   it("stays put while another edit lands before its own", async () => {
     show();
     const photo = bar("Still: photo.png");
@@ -265,6 +383,20 @@ describe("OverlayLane", () => {
     await waitFor(() => expect(sent()).toHaveLength(1));
     act(() => setOverlays([...OVERLAYS]));
     expect(item("Still: photo.png")).toHaveStyle({ left: "280px" });
+  });
+
+  it("sends a drag though the host rounds the time it began at differently", async () => {
+    show();
+    const photo = bar("Still: photo.png");
+    press(photo, 300);
+    pull(photo, 340);
+    act(() =>
+      setOverlays(
+        OVERLAYS.map((o) => ({ ...o, start: o.start * (1 + Number.EPSILON) })),
+      ),
+    );
+    drop(photo);
+    await waitFor(() => expect(sent()).toHaveLength(1));
   });
 
   it("forgets a drag that is cancelled while another edit is on its way", async () => {

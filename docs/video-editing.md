@@ -1016,8 +1016,10 @@ command stays in Commands and shortcuts. The bar then shows a summary such as "D
 ### Times read before an edit
 
 `AddOverlay`, `MoveOverlay`, `TrimOverlay`, `UpdateOverlay` and `PinShot` can carry `times_head_id`, the
-step of History (`history.head_id`) that their times were read at. The app always sends it
-(`video/timesHead.ts`). When the show has moved on, the host takes the times through every edit made
+step of History (`history.head_id`) that their times were read at. The app reads it with the
+times, not when it sends them (`video/timesHead.ts`), and sends none while a ripple trim of its own is on
+its way: the screen shows the show after that trim, overlays and shots too, and the document queue sends
+the trim first. When the show has moved on, the host takes the times through every edit made
 since, with the code that moves the overlays and shots that are there (`moved_program` in
 `edits/program_remap.py`, used by `services/media/_times_read_at.py`), so a late overlay or pin lands where
 one that was there all along is. A drag of a clip or a cut that leaves silence moves neither. A pin
