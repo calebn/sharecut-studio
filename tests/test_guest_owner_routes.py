@@ -10,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
+from podcast_mcp.export.render_record import write_export_render
 from podcast_mcp.gui.routes import pipeline, review_editor, review_share
 from podcast_mcp.gui.routes.deps import host_gate
 from podcast_mcp.gui.server import create_app
@@ -161,6 +162,8 @@ def _editor_job_id(world, name: str) -> str:
         export = world.ws.project.export_dir()
         export.mkdir(parents=True, exist_ok=True)
         (export / "test_episode.mp3").write_bytes(b"mp3")
+        project = load_project(world.ws.path)
+        write_export_render(project, project.history.edit_head_id(), [export / "test_episode.mp3"])
         return "j1"
     if name == "render_preview_status":
         job = Job(

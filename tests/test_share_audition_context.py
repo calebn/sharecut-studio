@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -227,7 +226,7 @@ def test_share_audition_context_mcp_urls_and_image(
     png = share_audition_context_image(token, start=0.2, end=1.5, track_id="host", kind="wave")
     artifacts = ws.project.artifacts_dir().resolve()
     assert artifacts in png.resolve().parents
-    assert png.name == "waveform_200_1500.png"
+    assert png.name.startswith("shared_waveform_200_1500_")
     assert calls["n"] == first_renders
 
 
@@ -465,7 +464,7 @@ def test_share_audition_png_keys_use_milliseconds(
     png = share_audition_context_image(
         share["token"], start=0.9, end=1.1, track_id="host", kind="wave"
     )
-    assert png.name == "waveform_900_1100.png"
+    assert png.name.startswith("shared_waveform_900_1100_")
 
 
 def test_share_audition_context_image_rejects_outside_workspace(
@@ -476,10 +475,11 @@ def test_share_audition_context_image_rejects_outside_workspace(
     token = share["token"]
     _stub_ffmpeg_pngs(monkeypatch)
 
-    def outside(*_args, **_kwargs):
-        return Path("/tmp/not-in-workspace.png")
-
-    monkeypatch.setattr("podcast_mcp.services.collaboration.share._audition_png_path", outside)
+    outside = tmp_workspace.parent / "outside"
+    outside.mkdir()
+    diagnostics = ws.project.artifacts_dir() / "diagnostics"
+    diagnostics.mkdir(parents=True, exist_ok=True)
+    (diagnostics / "host").symlink_to(outside, target_is_directory=True)
     with pytest.raises(PermissionError):
         share_audition_context_image(token, start=0.0, end=1.0, track_id="host", kind="wave")
 

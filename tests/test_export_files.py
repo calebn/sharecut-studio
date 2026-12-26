@@ -26,6 +26,7 @@ from tests.polling import wait_for
 
 from podcast_mcp.export.chapters import render_chapters_json
 from podcast_mcp.export.names import MAX_EXPORT_STEM_BYTES, caption_file_name, sanitize_export_stem
+from podcast_mcp.export.render_record import write_export_render
 from podcast_mcp.gui.host_reveal import reveal_in_file_manager
 from podcast_mcp.gui.routes import export_files as export_files_routes
 from podcast_mcp.gui.routes import export_ticket, review_editor
@@ -36,6 +37,7 @@ from podcast_mcp.models import (
     ChapterMarker,
     EpisodeProject,
     ReviewMixVersion,
+    SocialClipCandidate,
     Transcript,
     TranscriptWord,
     load_project,
@@ -840,8 +842,35 @@ def test_an_export_this_server_did_not_start_still_holds_downloads(ws, folder, c
     assert client.get(url, params={"path": str(ws.path)}).status_code == 200
 
 
+def _reference_clip(ws: ProjectWorkspace) -> None:
+    folder = ws.project.export_dir()
+    (folder / "clips" / "cold-open_c1.json").write_text(
+        json.dumps({"edit_head_id": ws.project.history.edit_head_id()}), encoding="utf-8"
+    )
+    ws.project.social_clip_candidates = [
+        SocialClipCandidate(
+            id="c1",
+            title="Cold open",
+            track_id="host",
+            start=0.0,
+            end=0.4,
+            exported_path=str(
+                (folder / "clips" / "cold-open_c1.wav").relative_to(ws.project.workspace_path())
+            ),
+        )
+    ]
+    save_project(ws.project, ws.path)
+
+
+def _exported_from_current_edit(ws: ProjectWorkspace, folder: Path) -> None:
+    stem = sanitize_export_stem(ws.project.name)
+    head = ws.project.history.edit_head_id()
+    write_export_render(ws.project, head, [folder / f"{stem}.wav", folder / f"{stem}.mp3"])
+
+
 @pytest.fixture
 def world(ws, folder):
+    _exported_from_current_edit(ws, folder)
     review = "files-version"
     tokens = {
         role: ShareService(ws).create(
@@ -859,6 +888,7 @@ def test_an_editor_lists_and_downloads_without_the_render_opt_in(world, monkeypa
     monkeypatch.delenv("PODCAST_GUEST_RENDER", raising=False)
     base = GUEST.format(token=world.tokens["editor"])
     stem = sanitize_export_stem(world.ws.project.name)
+    _reference_clip(world.ws)
 
     listed = world.client.get(base)
     file = world.client.get(f"{base}/{stem}.mp3", headers={"Range": "bytes=0-9"})
