@@ -13,7 +13,7 @@ from podcast_mcp.engines.ranges import SPAN_EPS_S
 from podcast_mcp.models import Clip, EpisodeProject
 from podcast_mcp.services.record.landing_edits import session_edits
 from podcast_mcp.services.record.landing_math import record_source_prefix
-from podcast_mcp.services.record.landing_plan import LandInputs
+from podcast_mcp.services.record.landing_plan import RecordedTakes
 
 
 @dataclass(frozen=True)
@@ -29,7 +29,7 @@ class TakeRange:
 
 def take_range(
     project: EpisodeProject,
-    inputs: LandInputs,
+    inputs: RecordedTakes,
     session_id: str,
     take: int,
     *,

@@ -16,7 +16,7 @@ from podcast_mcp.edits.session_cuts import (
 )
 from podcast_mcp.models import Clip, EpisodeProject
 from podcast_mcp.services.record.landing_math import record_source_id, record_source_prefix
-from podcast_mcp.services.record.landing_plan import LandInputs
+from podcast_mcp.services.record.landing_plan import RecordedTakes
 from podcast_mcp.services.record.landing_spans import clip_spans_for
 from podcast_mcp.services.record.state import HOST_PARTICIPANT_ID
 
@@ -68,7 +68,7 @@ class LandedEdits:
 
 def session_edits(
     project: EpisodeProject,
-    inputs: LandInputs,
+    inputs: RecordedTakes,
     session_id: str,
     arriving: Collection[str],
     *,
