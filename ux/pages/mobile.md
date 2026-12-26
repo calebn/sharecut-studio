@@ -293,6 +293,12 @@ focused Undo, focus goes to the sheet Close. An open modal keeps its own focus.
 
 ## Floating feedback
 
+On a phone, held upright or sideways, the collapsed player has room only for an
+audio error's icon, so a message says the error once. It waits while another
+message is showing, such as **Undo** after an edit or the line that says how much
+space **Free up space…** freed. Only an error message with no action gives way to
+it.
+
 Outside the compact inspector, feedback floats above the bottom chrome when
 there is room. Its position accounts for the card's width, so a comment composer
 beside the card does not push it upward. Visible comment and guest-name fields

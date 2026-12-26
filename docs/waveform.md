@@ -273,6 +273,12 @@ a ref whose path escapes is skipped. A cross-lane clip that pins another lane's
 file through `source_id` gets its own `source:` ref, whose key matches the
 `track:` ref of the same file, so its pyramid is hard-linked instead of rebuilt.
 
+A raw ref whose original **Free up space** deleted stays `ready` while its
+pyramid is on disk: `media_index` rebuilds the key from the size and mtime in the
+storage sync ledger, so tiles are served to the host and to share guests without
+the file. A PCM window needs the file and answers 404, so deep zoom keeps the
+finest pyramid level.
+
 [`services/media/waveform.py`](../src/podcast_mcp/services/media/waveform.py) adds:
 
 - **`media_index(project_path)`:** the refs of one project, cached in an LRU
