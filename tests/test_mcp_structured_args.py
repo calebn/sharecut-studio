@@ -105,7 +105,7 @@ async def test_client_array_of_objects_reaches_export_audio(tmp_path, encoding) 
             "export_audio_tool",
             {"project_path": path, "formats": _as_sent(formats, encoding)},
         )
-    pipe.return_value.export_audio.assert_called_once_with(formats, cancel_check=ANY)
+    pipe.return_value.export_audio.assert_called_once_with(formats, cancel_check=ANY, replaceable=())
 
 
 @pytest.mark.asyncio

@@ -33,6 +33,7 @@ from podcast_mcp.services.pipeline import (
     refuse_held_agent_dropped_gates,
     refuse_held_agent_run_settings,
     refuse_held_agent_transcript_overwrite,
+    run_defaults_for,
     stale_stream_notices,
 )
 from podcast_mcp.util.coded_error import CodedError, CodedFileExistsError, CodedValueError
@@ -523,7 +524,7 @@ def _hold_audio_export(
     from podcast_mcp.services.document_sync import submit_host_command_result
 
     ws = service.ws
-    request = held_audio_request(ws.project, service.run_defaults(), formats)
+    request = held_audio_request(ws.project, run_defaults_for(ws.path), formats)
     return submit_host_command_result(ws.path, "ExportAudio", request, client_id="mcp:host")
 
 
@@ -551,7 +552,7 @@ def _export_part(
             raise
         request = held_part_request(
             ws.project,
-            service.run_defaults(),
+            run_defaults_for(ws.path),
             formats,
             start_s=asked.start_s,
             end_s=asked.end_s,
