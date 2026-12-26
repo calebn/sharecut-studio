@@ -294,7 +294,8 @@ What waits for approval and saved social clips move the same way (`edits/timelin
 - A suggested range or cut whose own audio an edit changed stays where it was and is refused at approval. Restore of that edit makes it good again.
 - A recorded session waiting to replace a range moves to where the range now starts and keeps its length when an edit changes the inside of that range. Accept refuses it when the range is longer or shorter than it was, until a Restore puts it back.
 - A cut inside a social clip shortens it, and its earlier export then lists as out of date. A cut that takes all of it removes the clip. Restore opens a clip that the cut was inside of, but one whose start or end was cut stays short; History Undo brings everything back.
-- A held command (`COMMAND` proposal) runs with the times it was sent with. Its row counts the changes made since.
+- A held overlay or pin (`AddOverlay`, `MoveOverlay`, `TrimOverlay`, `UpdateOverlay`, `PinShot`) lands on the words it was proposed for: approving it takes its times through the edits made since, as if it had been there ([video-editing.md § Times read before an edit](video-editing.md#times-read-before-an-edit)). When all of those words were cut it is refused (`times_cut`) and stays pending. Its row still shows the times it was proposed with.
+- Any other held command (`COMMAND` proposal) runs with the times it was sent with. The row of a held command counts the changes made since.
 
 Agents do not need a separate remap call after tighten/NL ripple cuts.
 

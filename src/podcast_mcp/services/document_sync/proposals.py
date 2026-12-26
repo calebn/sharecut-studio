@@ -400,6 +400,9 @@ def _replay_held(
         stays(str(exc), getattr(exc, "code", "invalid_payload"))
         return
     stamp_agent_credit(proposal.command_type, payload, item.author)
+    if payload.get("times_head_id", "") is None:
+        # An overlay or a pin goes to the words that it was proposed for.
+        payload["times_head_id"] = proposal.base_head_id
     inner = DocumentCommand(
         type=cast(DocumentCommandType, proposal.command_type),
         payload=payload,
