@@ -93,7 +93,8 @@ remain unchanged. An outgoing pause fade preserves an earlier incoming join.
 `editorial.sound_actions` stores `SoundActionRecord` rows: a non-speech sound that Apply
 suggested actions lowered or left, or that a person kept in the Review Queue, as a source-second span on `track_id` (and `source_id`)
 with `action` `lower` or `leave`. The `apply_sound_actions` step skips a proposed sound that
-a record mostly covers, even after the editor removed its lower by hand.
+a record mostly covers, even after the editor removed its lower by hand. A speaker split copies
+the rows to every lane, and Move to another speaker copies those of the moved span, with its lower.
 
 `editorial.retained_bleed_alignments` stores local direct-phrase timing decisions.
 Each `RetainedBleedAlignmentDecision` names the direct and retained-bleed track,

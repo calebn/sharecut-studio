@@ -20,11 +20,13 @@ from podcast_mcp.edits.speaker_split import (
     move_lane_span,
     split_track_by_speaker,
 )
+from podcast_mcp.edits.suggested_actions import is_decided_sound, record_sound_action
 from podcast_mcp.edits.timeline_ops import _write_ripple_delete
 from podcast_mcp.edits.transcript_reuse import plan_transcription, run_transcribe_plan
 from podcast_mcp.engines.balance import balance_status
 from podcast_mcp.engines.ctc_forced_align import RetimeStats
 from podcast_mcp.engines.models.word_aligner import word_aligner_model
+from podcast_mcp.engines.mute_regions import add_source_mute
 from podcast_mcp.engines.speaker_split import SpeakerAttribution, SpeakerTurn
 from podcast_mcp.engines.transcribe import (
     TranscribeJob,
@@ -35,6 +37,9 @@ from podcast_mcp.engines.transcribe import (
 from podcast_mcp.engines.word_align import WordAlignResult
 from podcast_mcp.models import (
     Clip,
+    ClipMuteRegion,
+    EditDecision,
+    EditDecisionType,
     EpisodeProject,
     MediaAsset,
     SpeakerSplitCrosstalk,
@@ -240,3 +245,106 @@ def test_moving_a_line_makes_a_lanes_level_stale(recording: EpisodeProject) -> N
     balance_tracks(recording, load_defaults())
     move_lane_span(recording, LaneSpanMove(ANA, BEN, 1.35, 2.5))
     assert [balance_status(recording, track)["stale"] for track in recording.tracks] == [True, True]
+
+
+def _laugh(track_id: str) -> EditDecision:
+    return EditDecision(
+        id=f"laugh_{track_id}",
+        track_id=track_id,
+        type=EditDecisionType.REMOVE,
+        start=3.62,
+        end=4.2,
+        reason="filler:acoustic:likely_laugh",
+        applied=False,
+    )
+
+
+@pytest.mark.parametrize("mode", ["owner", "both", "lane"])
+def test_a_laugh_you_kept_stays_decided_for_whoever_gets_it(
+    recording: EpisodeProject, mode: SpeakerSplitCrosstalk
+) -> None:
+    record_sound_action(recording, _laugh(ANA), "leave")
+    _split(recording, mode)
+    lanes = [track.id for track in recording.tracks]
+    assert len(lanes) == (3 if mode == "lane" else 2)
+    assert all(is_decided_sound(recording, _laugh(lane)) for lane in lanes)
+
+    # The other person still has it when one of the two is removed.
+    recording.editorial.sound_actions = [
+        row for row in recording.editorial.sound_actions if row.track_id != ANA
+    ]
+    assert is_decided_sound(recording, _laugh(BEN))
+
+
+def test_a_lowered_laugh_stays_lowered_when_it_moves_to_the_other_person(
+    recording: EpisodeProject,
+) -> None:
+    _split(recording)
+    clips = {clip.track_id: clip for clip in recording.clips}
+    lowered = ClipMuteRegion(start_s=3.62, end_s=4.2, fade_out_ms=40, fade_in_ms=40, gain_db=-12.0)
+    assert add_source_mute(clips[BEN], lowered)
+    record_sound_action(recording, _laugh(BEN), "lower")
+    record_sound_action(
+        recording, _laugh(BEN).model_copy(update={"start": 6.0, "end": 7.0}), "leave"
+    )
+
+    move_lane_span(recording, LaneSpanMove(BEN, ANA, 3.4, 4.4))
+    soft = [region for region in clips[ANA].mute_regions if region.gain_db is not None]
+    assert [(region.start_s, region.end_s, region.gain_db) for region in soft] == [
+        (3.62, 4.2, -12.0)
+    ]
+    moved = [r for r in recording.editorial.sound_actions if r.track_id == ANA]
+    assert [(row.start_s, row.action) for row in moved] == [(3.62, "lower")]
+
+
+def test_a_cut_laugh_comes_back_lowered_for_the_person_it_moved_to(
+    recording: EpisodeProject,
+) -> None:
+    _split(recording)
+    lowered = ClipMuteRegion(start_s=3.62, end_s=4.2, fade_out_ms=40, fade_in_ms=40, gain_db=-12.0)
+    for clip in recording.clips:
+        if clip.track_id == BEN:
+            assert add_source_mute(clip, lowered)
+    removal = RippleRemoval.of([TrackExtent(lane, 3.5, 4.3) for lane in (ANA, BEN)])
+    _write_ripple_delete(recording, removal, defaults=load_defaults())
+    move_lane_span(recording, LaneSpanMove(BEN, ANA, 3.4, 4.4))
+    record = recording.editorial.edit_log[-1]
+    assert isinstance(record.inverse, ReinsertClips)
+    apply_reinsert(recording, record, record.inverse, defaults=load_defaults())
+    soft = {
+        (region.start_s, region.end_s, region.gain_db)
+        for clip in recording.clips
+        if clip.track_id == ANA
+        for region in clip.mute_regions
+        if region.gain_db is not None
+    }
+    assert soft == {(3.62, 4.2, -12.0)}
+
+
+def test_a_laugh_lowered_after_an_earlier_cut_does_not_lower_what_the_cut_brings_back(
+    recording: EpisodeProject,
+) -> None:
+    _split(recording)
+    removal = RippleRemoval.of([TrackExtent(lane, 3.5, 4.3) for lane in (ANA, BEN)])
+    _write_ripple_delete(recording, removal, defaults=load_defaults())
+    lowered = ClipMuteRegion(start_s=5.0, end_s=5.6, fade_out_ms=40, fade_in_ms=40, gain_db=-12.0)
+    for clip in recording.clips:
+        if clip.track_id == BEN:
+            add_source_mute(clip, lowered)
+    move_lane_span(recording, LaneSpanMove(BEN, ANA, 3.4, 6.0))
+    record = recording.editorial.edit_log[-1]
+    assert isinstance(record.inverse, ReinsertClips)
+    cut = [clip for seam in record.inverse.tracks for clip in seam.removed]
+    assert cut and all(region.gain_db is None for clip in cut for region in clip.mute_regions)
+    kept = [r for c in recording.clips if c.track_id == ANA for r in c.mute_regions if r.gain_db]
+    assert {(region.start_s, region.end_s) for region in kept} == {(5.0, 5.6)}
+
+
+def test_audio_that_joins_a_lowered_laugh_leaves_it_lowered(recording: EpisodeProject) -> None:
+    _split(recording, "both")
+    clips = {clip.track_id: clip for clip in recording.clips}
+    lowered = ClipMuteRegion(start_s=3.62, end_s=4.2, fade_out_ms=40, fade_in_ms=40, gain_db=-12.0)
+    assert add_source_mute(clips[BEN], lowered)
+    move_lane_span(recording, LaneSpanMove(ANA, BEN, 3.4, 4.4))
+    soft = [region for region in clips[BEN].mute_regions if region.gain_db is not None]
+    assert [(region.start_s, region.end_s) for region in soft] == [(3.62, 4.2)]
