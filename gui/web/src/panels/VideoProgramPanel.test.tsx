@@ -228,7 +228,7 @@ describe("VideoProgramPanel", () => {
     );
     expect(sent).toHaveBeenLastCalledWith(PROJECT_PATH, {
       kind: "pin",
-      payload: { cam: "cam-2", start: 9, end: 12 },
+      payload: { cam: "cam-2", start: 9, end: 12, times_head_id: "root" },
     });
 
     await expectNoA11yViolations(container);
@@ -256,7 +256,7 @@ describe("VideoProgramPanel", () => {
     expect(sent).toHaveBeenCalledTimes(1);
     expect(sent).toHaveBeenLastCalledWith(PROJECT_PATH, {
       kind: "pin",
-      payload: { cam: "cam-2", start: 9, end: 11 },
+      payload: { cam: "cam-2", start: 9, end: 11, times_head_id: "root" },
     });
   });
 

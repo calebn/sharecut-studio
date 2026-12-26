@@ -34,13 +34,14 @@ function announceReply(
   }
   if (reply.changed && reply.stillLocked.length === 0) {
     if (command.kind === "pin") {
-      const { cam, also, start, end } = command.payload;
+      const { cam, also, end } = command.payload;
+      const [from, to] = reply.shotSpan ?? [command.payload.start, end];
       live.announceStatus(
         toastCopy(
           "program.switched",
           cameraLabel(live.project?.video, cam, (also?.length ?? 0) + 1),
-          formatTimeShort(start),
-          end == null ? null : formatTimeShort(end),
+          formatTimeShort(from),
+          end == null || to == null ? null : formatTimeShort(to),
         ),
         { undo: reply.historyHead },
       );

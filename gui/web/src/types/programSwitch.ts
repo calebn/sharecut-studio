@@ -18,8 +18,16 @@ export type PickWant =
   | { readonly kind: "wide" }
   | { readonly kind: "grid"; readonly size: number };
 
+/** Where a live switch went on when the show was edited, and the show it was then. */
+export type LiveStretch = {
+  readonly fromSec: number;
+  readonly headId: string;
+};
+
 export type ProgramLivePin = {
   readonly kind: PickWant["kind"];
   readonly pick: ProgramPick;
   readonly startedAtSec: number;
+  /** From its beginning on, one more for each edit since. The host places them. */
+  readonly stretches?: readonly LiveStretch[];
 };

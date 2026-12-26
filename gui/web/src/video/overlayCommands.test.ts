@@ -4,12 +4,13 @@ import {
   overlayCommandReply,
   overlayEntry,
 } from "../test/videoOverlaysFixtures";
+import { parseHistoryEntryId } from "../types/project";
 import {
   type OverlayCommand,
+  overlayCommandAt,
   overlayEditCommand,
   sendOverlayCommand,
 } from "./overlayCommands";
-
 import type { LowerThirdTextDraft } from "./videoOverlaysDraft";
 
 vi.mock("../api", async (importOriginal) => ({
@@ -195,5 +196,30 @@ describe("sendOverlayCommand", () => {
       queued: true,
       historyHead: null,
     });
+  });
+});
+
+describe("overlayCommandAt", () => {
+  const head = parseHistoryEntryId("then");
+  const move: OverlayCommand = {
+    kind: "move",
+    payload: { overlay_id: "ov", start: 4 },
+  };
+
+  it("names the show that the times were read in, once", () => {
+    const then = overlayCommandAt(move, head);
+    expect(then.payload).toEqual({
+      overlay_id: "ov",
+      start: 4,
+      times_head_id: "then",
+    });
+    expect(overlayCommandAt(then, parseHistoryEntryId("now"))).toEqual(then);
+  });
+
+  it.each<OverlayCommand>([
+    { kind: "remove", payload: { overlay_id: "ov" } },
+    { kind: "update", payload: { overlay_id: "ov", z: 1 } },
+  ])("leaves a command without a time as it is", (command) => {
+    expect(overlayCommandAt(command, head)).toEqual(command);
   });
 });

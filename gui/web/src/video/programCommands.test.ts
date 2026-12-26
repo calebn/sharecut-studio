@@ -63,6 +63,8 @@ describe("sendProgramCommand", () => {
           summary: "Director made 3 switches",
           still_locked: ["s4"],
           shot_id: "s9",
+          shot_start_sec: 2,
+          shot_end_sec: 7.5,
         },
         { history_head_id: "head-3" },
       ),
@@ -76,6 +78,7 @@ describe("sendProgramCommand", () => {
       stillLocked: ["s4"],
       queued: false,
       shotId: "s9",
+      shotSpan: [2, 7.5],
       historyHead: "head-3",
     });
 
@@ -95,6 +98,7 @@ describe("parseProgramReply", () => {
       stillLocked: [],
       queued: true,
       shotId: null,
+      shotSpan: null,
       historyHead: null,
     });
     expect(
@@ -106,6 +110,7 @@ describe("parseProgramReply", () => {
       stillLocked: ["a"],
       queued: false,
       shotId: null,
+      shotSpan: null,
       historyHead: null,
     });
     expect(parseProgramReply(envelope({ shot_id: 4 })).shotId).toBeNull();
