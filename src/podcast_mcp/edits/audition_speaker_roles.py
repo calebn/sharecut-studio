@@ -5,8 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from podcast_mcp.engines.clip_origin import origin_resolver
 from podcast_mcp.engines.ranges import SPAN_EPS_S
-from podcast_mcp.engines.session_timeline import origin_resolver
 from podcast_mcp.models import EpisodeProject
 
 # Half of the shortest span scored when a lane has no words in the window.

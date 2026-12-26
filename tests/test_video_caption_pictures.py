@@ -2,17 +2,21 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import re
 import subprocess
+import threading
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 
+import httpx
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
+from tests.polling import wait_for
 from tests.test_video_reframe_routes import _make_client, _save_project_fixture
 from tests.test_video_render_fallback import _HW_WITH_SW_PROBE
 from tests.test_video_render_service import _HW_PROBE, _setup_video_ws
@@ -33,6 +37,7 @@ from podcast_mcp.engines.video_captions import (
     render_ass,
 )
 from podcast_mcp.engines.video_fonts import VIDEO_FONTS
+from podcast_mcp.gui.routes import video_reframe
 from podcast_mcp.models import EpisodeProject, Overlay, TranscriptWord, load_project, save_project
 from podcast_mcp.models.video import VideoFont
 from podcast_mcp.services.app import ProjectWorkspace
@@ -91,6 +96,95 @@ def test_the_cues_match_the_script_an_export_burns_in(project_path: Path) -> Non
         for row in shown
     ]
     assert [cue["lines"] for cue in body["cues"]] == [["Hello"], ["world"]]
+
+
+class _SlowCues:
+    """Stands in for the caption timing: each read waits until it is let on."""
+
+    def __init__(self, patch: pytest.MonkeyPatch) -> None:
+        self.heads: list[str | None] = []
+        self.began = asyncio.Event()
+        self.go = threading.Event()
+        self._loop = asyncio.get_running_loop()
+        patch.setattr(video_reframe, "program_caption_timing", self._read)
+
+    def _read(self, project: EpisodeProject, *_args: object, **_kwargs: object) -> tuple[()]:
+        self.heads.append(project.meta.name)
+        self._loop.call_soon_threadsafe(self.began.set)
+        assert self.go.wait(10)
+        if project.meta.name == "refused":
+            raise CodedValueError("No words.", code="no_caption_words")
+        return ()
+
+
+def _rename(path: Path, name: str) -> None:
+    project = load_project(path)
+    project.meta.name = name
+    save_project(project, path)
+
+
+async def _until_waiting(asked: Sequence[asyncio.Task[httpx.Response]]) -> None:
+    """Long enough for requests to be read, while the host has nothing to answer them with."""
+    await asyncio.wait(asked, timeout=0.3)
+    assert not any(task.done() for task in asked)
+
+
+def test_quick_edits_leave_the_host_free_for_other_requests(
+    project_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = _client(project_path).app
+    states: list[str] = []
+    revision = video_reframe.file_revision
+    monkeypatch.setattr(
+        video_reframe, "file_revision", lambda path: states.append(revision(path)) or states[-1]
+    )
+
+    async def run() -> None:
+        slow = _SlowCues(monkeypatch)
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as client:
+            _rename(project_path, "first")
+            asked = [asyncio.create_task(client.get(CUES))]
+            await asyncio.wait_for(slow.began.wait(), 10)
+            asked.append(asyncio.create_task(client.get(CUES)))
+            # More than the threads that the other routes have, each after an edit.
+            for edit in range(60):
+                _rename(project_path, f"edit {edit}")
+                asked.append(asyncio.create_task(client.get(CUES)))
+                await asyncio.to_thread(wait_for, lambda: len(states) >= len(asked))
+            assert len(set(states)) == 61
+            await _until_waiting(asked)
+            # The web app drops its request at the next edit. That takes nothing from the rest.
+            asked.pop(1).cancel()
+            asked.pop(5).cancel()
+            other = await asyncio.wait_for(client.get("/api/video/timeline"), 10)
+            assert other.status_code == 200, other.text
+            slow.go.set()
+            answers = await asyncio.wait_for(asyncio.gather(*asked), 10)
+        assert {(a.status_code, a.text) for a in answers} == {(200, '{"cues":[]}')}
+        assert slow.heads == ["first", "edit 59"]
+
+    asyncio.run(run())
+
+
+def test_everyone_who_waits_is_told_why_there_are_no_cues(
+    project_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = _client(project_path).app
+    _rename(project_path, "refused")
+
+    async def run() -> None:
+        slow = _SlowCues(monkeypatch)
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as client:
+            asked = [asyncio.create_task(client.get(CUES)) for _ in range(3)]
+            await asyncio.wait_for(slow.began.wait(), 10)
+            await _until_waiting(asked)
+            slow.go.set()
+            answers = await asyncio.wait_for(asyncio.gather(*asked), 10)
+        assert [(a.status_code, a.json()["detail"]) for a in answers] == [(409, "No words.")] * 3
+
+    asyncio.run(run())
 
 
 @needs_text_ffmpeg

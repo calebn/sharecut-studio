@@ -681,7 +681,9 @@ def test_a_record_that_is_read_is_the_newest_and_outlives_an_unread_one(
 # window instead of from the render (bit-identical), windowed_recording_rms_cache mixes stereo through
 # ffmpeg (additive FFmpegEngine.mix_stereo_pcm, which track_evidence never calls). load_mono_full is
 # untouched, so recorded samples and keys are unchanged.
-EVIDENCE_CODE_PIN = "912ba5698aa38b52"
+# #6035: raw_samples_on_timeline and raw_tracks_on_timeline are annotated to take any sequence of
+# spans, so recorded samples and keys are unchanged.
+EVIDENCE_CODE_PIN = "653eff3d41f7f137"
 EVIDENCE_RECORD_REV_PIN = 3
 
 

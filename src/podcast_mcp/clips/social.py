@@ -224,7 +224,7 @@ def propose_social_clips(
     limit = max_clips or int(cfg.get("max_candidates", 12))
     combined = derive_combined_transcript(project, defaults=defaults)
     duration_sec = _episode_duration(project, combined)
-    st = SessionTimeline(project)
+    st = SessionTimeline(project, frozen=True)
     pyramids: _PyramidCache = {}
 
     scored: list[SocialClipCandidate] = []
@@ -250,7 +250,7 @@ def propose_social_clips(
             utt.track_id,
             utt.start,
             utt.end,
-            source_ids=placement_ids(project, utt.track_id, utt.source_id),
+            source_ids=placement_ids(st, utt.track_id, utt.source_id),
         )
         if play is None:
             continue

@@ -56,7 +56,7 @@ from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.project.transcript_context import ReplacementRule, TranscriptContext
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document.transcript import TranscriptService
-from podcast_mcp.services.media._video_export_pieces import piece_relative_words
+from podcast_mcp.services.media._video_export_pieces import CaptionWords
 from podcast_mcp.services.media.bounce import BounceRequest, BounceService
 
 SECRET = "zebrasecret"
@@ -143,8 +143,8 @@ SURFACES = {
     "gui_view": lambda ws: _view(ws.project),
     "guest_view": lambda ws: guest_transcript(_view(ws.project), words=GuestWords.SELECTABLE),
     "join_cutaway": lambda ws: map_edit_boundaries(ws.project),
-    "video_burn_in": lambda ws: piece_relative_words(
-        SessionTimeline(ws.project), ws.project, 0.0, 4.0
+    "video_burn_in": lambda ws: CaptionWords(SessionTimeline(ws.project), ws.project).in_piece(
+        0.0, 4.0
     ),
     "low_confidence": lambda ws: list_low_confidence(ws.project, 0.5),
     "review_triage": lambda ws: build_review_triage_bundle(ws.project, defaults=_defaults(ws)),
@@ -210,7 +210,7 @@ def test_burned_in_captions_skip_words_another_recording_would_place(ws):
     shutil.copy(project.workspace_path() / project.sources[0].path, project.workspace_path() / rel)
     project.sources.append(SourceRecording(id=other, path=rel, speaker="Guest", label=other))
     project.clips.append(_clip("c", 2.0, 5.0, 4.0).model_copy(update={"source_id": other}))
-    words = piece_relative_words(SessionTimeline(project), project, 0.0, 8.0)
+    words = CaptionWords(SessionTimeline(project), project).in_piece(0.0, 8.0)
     assert SECRET not in json.dumps(words)
 
 

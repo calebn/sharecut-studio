@@ -8,9 +8,8 @@ from pathlib import Path
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.engines import utterance_runs
+from podcast_mcp.engines import session_timeline
 from podcast_mcp.engines.session_timeline import SessionTimeline
-from podcast_mcp.export import readable_placements
 from podcast_mcp.export.caption_neighbours import OtherTracks
 from podcast_mcp.export.transcript import (
     readable_transcript_entries,
@@ -166,9 +165,11 @@ def test_the_clips_of_a_recording_are_looked_up_once(
 
         return call
 
-    for module in (utterance_runs, readable_placements):
-        monkeypatch.setattr(module, "clip_plays_lane", counted("lane", module.clip_plays_lane))
-    for name in ("_placements_index", "map_placements_word_spans"):
+    player = session_timeline.lane_player
+    monkeypatch.setattr(
+        session_timeline, "lane_player", lambda *args: counted("lane", player(*args))
+    )
+    for name in ("_placements_index", "map_clip_word_spans"):
         monkeypatch.setattr(SessionTimeline, name, counted(name, getattr(SessionTimeline, name)))
 
     recordings = len(project.transcripts)
@@ -181,10 +182,11 @@ def test_the_clips_of_a_recording_are_looked_up_once(
         looked.clear()
         render()
         assert looked["_placements_index"] == recordings
-        assert looked["lane"] <= recordings * clips
+        # Once each for whether there are any, their order, where they are and what is muted.
+        assert looked["lane"] <= 4 * recordings * clips
 
     looked.clear()
     readable_transcript_entries(project)
     assert looked["lane"] == recordings * clips
     # One clip lies under each word, so a run never visits the rest.
-    assert looked["map_placements_word_spans"] == recordings * CUTS
+    assert looked["map_clip_word_spans"] == recordings * CUTS

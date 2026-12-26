@@ -33,7 +33,8 @@ from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
 from podcast_mcp.edits.speech_energy_guard import PeerSpeechBlocked
 from podcast_mcp.edits.tighten_reasons import is_pause_reason
 from podcast_mcp.edits.transcript_search import derive_combined_transcript, search_transcript
-from podcast_mcp.engines.session_timeline import SessionTimeline, clip_plays_lane
+from podcast_mcp.engines.clip_origin import lane_player
+from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import (
     CombinedTranscript,
     CutIntent,
@@ -517,7 +518,8 @@ def coalesce_edits(
             if any(row.source_timeline_span is not None for row in group):
                 tid = pending_ops.require_track_id(survivor)
                 st = timeline or SessionTimeline(project)
-                has_lane_clips = any(clip_plays_lane(project, clip, tid) for clip in project.clips)
+                plays = lane_player(project)
+                has_lane_clips = any(plays(clip, tid) for clip in project.clips)
                 selected_source_ids = project.equivalent_source_ids(tid, survivor.source_id)
                 s_lo, s_hi = SourceSec(survivor.start), SourceSec(survivor.end)
                 if None in selected_source_ids and not has_lane_clips:

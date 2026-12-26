@@ -4,10 +4,10 @@ import json
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 
 from podcast_mcp.config.defaults import EffectiveConfig
+from podcast_mcp.engines.clip_origin import origin_resolver
 from podcast_mcp.engines.clips_ops import MuteIndex, crossfade_borrow_sec
 from podcast_mcp.engines.mute_regions import IgnoredWordRegions
 from podcast_mcp.engines.play_audit import mix_gains, premix_is_stale, premix_path, stem_is_fresh
-from podcast_mcp.engines.session_timeline import origin_resolver
 from podcast_mcp.engines.timed_pieces import expand_timed_pieces
 from podcast_mcp.models import Clip, EpisodeProject
 from podcast_mcp.util.batch_scope import batch_scope

@@ -13,10 +13,10 @@ from pathlib import Path
 from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
+from podcast_mcp.engines.clip_origin import origin_resolver
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.play_audit import proxy_render_hash
 from podcast_mcp.engines.proxy_artifact_hash import recording_bindings, track_artifact_hash
-from podcast_mcp.engines.session_timeline import origin_resolver
 from podcast_mcp.engines.source_proxy_audio import (
     SourceProxyInputs,
     SourceProxySelection,

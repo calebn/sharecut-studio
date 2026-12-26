@@ -14,11 +14,11 @@ from pathlib import Path
 import numpy as np
 
 from podcast_mcp.config.defaults import EffectiveConfig
+from podcast_mcp.engines.clip_origin import origin_resolver
 from podcast_mcp.engines.clips_ops import MuteIndex
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.heard_audio import Span, lane_spans, merge_spans
 from podcast_mcp.engines.mute_regions import IgnoredWordRegions
-from podcast_mcp.engines.session_timeline import origin_resolver
 from podcast_mcp.engines.source_proxy_audio import render_source_proxy_inputs
 from podcast_mcp.models import EpisodeProject, load_project
 from podcast_mcp.models.timeline import ProxyManifestGeneration, ProxyPublishedArtifact
