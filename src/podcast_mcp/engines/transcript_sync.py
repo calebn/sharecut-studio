@@ -8,6 +8,7 @@ shifted or remapped. Consumers that need timeline positions map through
 
 from __future__ import annotations
 
+import math
 from bisect import bisect_right
 from collections.abc import Collection, Iterator, Mapping
 from contextlib import contextmanager
@@ -16,6 +17,7 @@ from itertools import islice
 from operator import itemgetter
 
 from podcast_mcp.config.defaults import EffectiveConfig
+from podcast_mcp.engines.off_record import hides_unplayed_words
 from podcast_mcp.engines.ranges import SPAN_EPS_S, overlaps_remove_range
 from podcast_mcp.engines.session_timeline import (
     map_timeline_spans_over_clips,
@@ -222,6 +224,58 @@ def word_shares(project: EpisodeProject, track_ids: set[str]) -> WordShares:
     return shares
 
 
+def archive_unplayed_words(project: EpisodeProject, keys: Collection[TranscriptKey]) -> None:
+    """Archive the words of new transcripts that lie in what the edits already took out.
+
+    A transcription hears whole recordings. A word goes when half of it or less plays. A recording
+    that no clip plays yet keeps all its words, and so does one made in a session, whose readers
+    get only the words that play.
+    """
+    for tr in project.transcripts:
+        if tr.key not in keys or hides_unplayed_words(project, tr):
+            continue
+        heard = _heard_spans(project, tr)
+        if not heard and not _all_cut(project, tr):
+            continue
+        length = _recording_length(project, tr)
+        if heard and (length is None or heard[-1][1] >= length - SPAN_EPS_S):
+            # A word may be timed a little past the end of the file.
+            heard[-1] = heard[-1][0], math.inf
+        kept, gone = [], []
+        for ordinal, word in tr.active_words_with_ordinals():
+            if _heard_share(word, heard) <= 0.5:
+                gone.append(ArchivedTranscriptWord(ordinal=ordinal, word=word))
+            else:
+                kept.append(word)
+        if gone:
+            tr.archived_words = [*tr.archived_words, *gone]
+            set_words(tr, kept)
+
+
+def _all_cut(project: EpisodeProject, transcript: Transcript) -> bool:
+    track = project.track_by_id(transcript.track_id)
+    return transcript.source_id is None and track is not None and track.timeline_empty
+
+
+def _recording_length(project: EpisodeProject, transcript: Transcript) -> float | None:
+    if transcript.source_id is not None:
+        source = project.source_by_id(transcript.source_id)
+        return None if source is None else source.duration_sec
+    track = project.track_by_id(transcript.track_id)
+    return None if track is None or track.media is None else track.media.duration_sec
+
+
+@contextmanager
+def words_come_back(project: EpisodeProject, track_ids: set[str]) -> Iterator[None]:
+    """Restore the archived words that a change of these tracks' clips gives sound back to.
+
+    A change that fails restores none, so its caller only has to put the clips back.
+    """
+    before = word_shares(project, track_ids)
+    yield
+    _give_back(project, track_ids, before, word_shares(project, track_ids))
+
+
 @contextmanager
 def words_follow_clips(project: EpisodeProject, track_ids: set[str]) -> Iterator[None]:
     """Archive the words that a change of these tracks' clips takes, and restore what it gives back.
@@ -244,6 +298,12 @@ def words_follow_clips(project: EpisodeProject, track_ids: set[str]) -> Iterator
                 kept.append(word)
         if len(kept) < len(tr.words):
             set_words(tr, kept)
+    _give_back(project, track_ids, before, after)
+
+
+def _give_back(
+    project: EpisodeProject, track_ids: set[str], before: WordShares, after: WordShares
+) -> None:
     back = {
         key
         for key, share in after.items()

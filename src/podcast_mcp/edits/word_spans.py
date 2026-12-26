@@ -22,7 +22,7 @@ span measures the same voice again, so a second pass changes nothing.
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any, NamedTuple
 
@@ -32,7 +32,8 @@ from podcast_mcp.edits.voiced_runs import VoicedRun, voiced_runs
 from podcast_mcp.engines.analysis_policy import AnalysisPolicy
 from podcast_mcp.engines.pcm_cache import TrackRmsCache
 from podcast_mcp.engines.transcribe import dialogue_transcribe_jobs
-from podcast_mcp.models import EpisodeProject, TranscriptWord
+from podcast_mcp.engines.transcript_sync import archive_unplayed_words
+from podcast_mcp.models import EpisodeProject, Transcript, TranscriptWord
 from podcast_mcp.util.text import lexicon_form
 
 log = logging.getLogger(__name__)
@@ -156,4 +157,13 @@ def trim_project_word_spans(
             log.warning("word-span trim skipped for %s: %s", job.label, exc)
             continue
         counts[job.label] = trim_implausible_words(transcript.words, audio, caps)
+    return counts
+
+
+def settle_new_words(
+    project: EpisodeProject, new: Iterable[Transcript], defaults: dict[str, Any]
+) -> dict[str, SpanCounts]:
+    """Trim the word times of a transcription, then leave out the ``new`` words that don't play."""
+    counts = trim_project_word_spans(project, defaults)
+    archive_unplayed_words(project, {t.key for t in new})
     return counts

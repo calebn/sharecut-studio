@@ -161,6 +161,12 @@ passes one). Saving a change marks the vocabulary as needing transcription;
 **Re-transcribe** runs the pipeline from `transcribe_tracks` through downstream
 steps.
 
+A transcription hears whole recordings, also after cuts and trims. Words of which half or less
+still plays go to the archived words (`settle_new_words`), so the Script shows only what you
+hear, and Restore, a trim, a move or Line up that plays them again brings them back. A recording
+that no clip plays yet, such as a take that waits for Accept, keeps all its words. A recording made
+in a session keeps them too, and readers get only the ones that play (`engines/off_record.py`).
+
 Vocabulary status avoids another full project load on an unchanged saved-file
 revision after its first validated read. It caches only immutable transcript revision
 and hand-edit metadata, up to 16 file revisions per process. It always reloads the

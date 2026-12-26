@@ -12,12 +12,15 @@ import pytest
 from model_pin_helpers import plant_pinned_word_aligner
 from pause_policy_public_helpers import RATE, room, voice, write_wav
 from podcast_mcp.config.defaults import load_defaults
+from podcast_mcp.edits.reinsert import apply_reinsert
+from podcast_mcp.edits.ripple import RippleRemoval, TrackExtent
 from podcast_mcp.edits.speaker_split import (
     LaneSpanMove,
     SplitMediaIdentity,
     move_lane_span,
     split_track_by_speaker,
 )
+from podcast_mcp.edits.timeline_ops import _write_ripple_delete
 from podcast_mcp.edits.transcript_reuse import plan_transcription, run_transcribe_plan
 from podcast_mcp.engines.balance import balance_status
 from podcast_mcp.engines.ctc_forced_align import RetimeStats
@@ -40,6 +43,7 @@ from podcast_mcp.models import (
     Transcript,
     TranscriptWord,
 )
+from podcast_mcp.models.editorial import ReinsertClips
 from podcast_mcp.pipeline.steps import balance_tracks, transcribe_tracks
 from podcast_mcp.services.pipeline.config import transcribe_run_config
 
@@ -127,6 +131,23 @@ def test_transcribing_again_gives_the_same_words_as_the_split(
     _transcribe(recording)
     assert _words(recording) == split_words == HEARD_BY
     assert asr.call_count == 1  # The stored result of the whole recording serves every lane.
+
+
+def test_restoring_a_cut_after_a_new_transcription_gives_each_lane_its_own_words(
+    recording: EpisodeProject, asr: Mock
+) -> None:
+    _split(recording)
+    removal = RippleRemoval.of([TrackExtent(lane, 1.3, 4.4) for lane in (ANA, BEN)])
+    _write_ripple_delete(recording, removal, defaults=load_defaults())
+    defaults = load_defaults()
+    defaults["transcribe"]["overwrite"] = True
+    transcribe_tracks(recording, defaults)
+    assert _words(recording) == {ANA: ["hello"], BEN: ["hi"]}
+
+    record = recording.editorial.edit_log[-1]
+    assert isinstance(record.inverse, ReinsertClips)
+    apply_reinsert(recording, record, record.inverse, defaults=load_defaults())
+    assert _words(recording) == HEARD_BY
 
 
 def test_transcribing_one_lane_leaves_the_other_alone(recording: EpisodeProject, asr: Mock) -> None:

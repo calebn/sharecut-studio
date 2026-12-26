@@ -66,9 +66,11 @@ def align_tracks(project: EpisodeProject, defaults: dict[str, Any]) -> StepSumma
     from podcast_mcp.edits.clipped_onsets import flag_clipped_word_starts
     from podcast_mcp.edits.conversation_align import run_conversation_align
     from podcast_mcp.edits.late_recording import join_earlier_cuts
+    from podcast_mcp.models.words_revision import set_words
 
     joined = join_earlier_cuts(project, defaults=defaults)
     clips = [clip.model_copy(deep=True) for clip in project.clips]
+    words = [(tr, tr.words, tr.archived_words) for tr in project.transcripts]
     try:
         before = ALIGN_GATE.load(project)
     except ValueError:
@@ -101,10 +103,14 @@ def align_tracks(project: EpisodeProject, defaults: dict[str, Any]) -> StepSumma
         elif not (was_reviewed and ALIGN_GATE.data_is_clear(project, before)):
             ALIGN_GATE.mark_pending(project, notes="after align_tracks")
         # Judges everything before it changes words or comments, so a failure here
-        # leaves them as they were and only the clips need restoring.
+        # leaves them as they were. Aligning may have brought words back, though.
         onsets = flag_clipped_word_starts(project, defaults)
     except Exception:
         project.clips = clips
+        for transcript, active, archived in words:
+            if transcript.archived_words is not archived:
+                set_words(transcript, active)
+                transcript.archived_words = archived
         raise
     if stored is None:
         align_reuse.record_run(
@@ -178,7 +184,7 @@ def transcribe_tracks(project: EpisodeProject, defaults: dict[str, Any]) -> Step
         retimed_labels,
         run_transcribe_plan,
     )
-    from podcast_mcp.edits.word_spans import trim_project_word_spans
+    from podcast_mcp.edits.word_spans import settle_new_words
     from podcast_mcp.engines.analysis_policy import AnalysisPolicy
     from podcast_mcp.engines.asr_options import AsrOptions
     from podcast_mcp.engines.models.word_aligner import word_aligner_model
@@ -248,7 +254,7 @@ def transcribe_tracks(project: EpisodeProject, defaults: dict[str, Any]) -> Step
     )
     repaired_loops = repair_reused_loops(project, plan)
     # Word times are final here; trim before the reused-transcript silence flags read spans.
-    span_trims = trim_project_word_spans(project, defaults)
+    span_trims = settle_new_words(project, transcripts, defaults)
     reflag_skipped = refresh_reused_silence_flags(project, plan, options)
     job_keys = {j.key for j in jobs}
     words = sum(len(t.words) for t in project.transcripts if t.key in job_keys)

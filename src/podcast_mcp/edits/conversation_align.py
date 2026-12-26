@@ -71,6 +71,7 @@ from podcast_mcp.edits.split_align import fold_split_lanes, settle_split_lanes
 from podcast_mcp.engines import bleed_latency
 from podcast_mcp.engines.clips_ops import clips_for_track
 from podcast_mcp.engines.transcript_align import WordToken, raise_if_cancelled
+from podcast_mcp.engines.transcript_sync import words_come_back
 from podcast_mcp.models import EpisodeProject, Track
 from podcast_mcp.util.progress import resolve_progress_task
 
@@ -589,9 +590,10 @@ def run_conversation_align(
         keep_cut_lanes(folded.view, result)
     clips = [clip.model_copy(deep=True) for clip in project.clips]
     try:
-        apply_alignment_plans(folded.view, result, defaults=defaults)
-        settle_split_lanes(folded, result)
-        write_alignment_artifact(project, result)
+        with words_come_back(project, {track.id for track in project.tracks}):
+            apply_alignment_plans(folded.view, result, defaults=defaults)
+            settle_split_lanes(folded, result)
+            write_alignment_artifact(project, result)
     except Exception:
         project.clips = clips
         align_artifact_path(project).unlink(missing_ok=True)

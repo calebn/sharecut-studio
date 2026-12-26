@@ -91,11 +91,26 @@ def boundary_word_index(
     return ordered, intervals
 
 
-def heard_transcript(project: EpisodeProject, transcript: Transcript) -> Transcript:
+def _recorded_ids(project: EpisodeProject, transcript: Transcript) -> frozenset[str | None] | None:
     if not any(RECORD_SOURCE_ID.match(source.id) for source in project.sources):
-        return transcript
+        return None
     ids = project.equivalent_source_ids(transcript.track_id, transcript.source_id)
-    if not any(source_id and RECORD_SOURCE_ID.match(source_id) for source_id in ids):
+    recorded = any(source_id and RECORD_SOURCE_ID.match(source_id) for source_id in ids)
+    return ids if recorded else None
+
+
+def hides_unplayed_words(project: EpisodeProject, transcript: Transcript) -> bool:
+    """Whether readers get the transcript without the words that no clip plays.
+
+    So it is for a recording made in a session, where they may be off the record. They have to
+    stay in ``words`` for that.
+    """
+    return _recorded_ids(project, transcript) is not None
+
+
+def heard_transcript(project: EpisodeProject, transcript: Transcript) -> Transcript:
+    ids = _recorded_ids(project, transcript)
+    if ids is None:
         return transcript
     spans = tuple(merge_intervals(_on_record_spans(project, transcript, ids), gap=1e-9))
     rest = tuple(
