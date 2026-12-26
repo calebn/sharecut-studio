@@ -1065,11 +1065,17 @@ segments from the records on device storage.
   hear the held, on-device and stopped lines; the sending line and its moving
   percent are not spoken. There is no video
   line while the send is unchecked, and audio that is still saving, partly saved
-  or not recorded keeps its own line. Leave stays
+  or not recorded keeps its own line. A
+  [sent piece marked as not added](#a-sent-piece-the-host-could-not-add) changes
+  three of these: the dock shows its line while the send is unchecked too, screen
+  readers hear whichever video line the dock shows, the sending one and its
+  percent included, and once nothing else is being sent the pill reads
+  `Recording ended.`. Leave stays
   available when only video is left. After the take, Leave asks first while video
   is sending or waiting, is held for any reason other than a host that is not set
   up to receive video, or exists only on the page. Leaving, or the host ending the room, stops sending.
-  The guest can [save a copy](#saving-a-copy-of-unsent-video) of each unsent piece.
+  The guest can [save a copy](#saving-a-copy-of-unsent-video) of each unsent piece
+  and each marked one.
 - **Bucket origin.** The browser sends each part straight to the bucket, so the
   page's `connect-src` has to allow the bucket's origin. Studio's own policy
   allows only itself and loopback, and the relay's guest policy only itself, so
@@ -1079,18 +1085,19 @@ segments from the records on device storage.
 
 ### Saving a copy of unsent video
 
-A guest whose video has not reached the host can take each unsent piece off the
-browser as an MP4 (`panels/VideoCopies.tsx`, `keeper/videoCopies.ts`).
+A guest whose video has not reached the host, or reached it but could not be
+added to the project, can take each such piece off the browser as an MP4 (`panels/VideoCopies.tsx`, `keeper/videoCopies.ts`).
 
 - **Where.** In the room, under the send row, between and after takes and never
   while a take is recording or paused. The list opens by itself the first time
-  the send is held or stopped, or a [sent piece could not be
+  the send is held or stopped, or the room learns that a [sent piece could not be
   added](#a-sent-piece-the-host-could-not-add); otherwise, while video is sending
   or waiting, it stays closed. The "You left the room" and "session has ended" covers show it open
-  while video is unsent or unchecked and the device holds a piece. The recovery
+  while video is unsent, unchecked or marked as not added and the device holds a
+  piece. The recovery
   link page (`record/useRecoveryVideo.ts`) shows it open in every phase. It has
   no send queue, so once the host holds all the audio it reads Audio saved to
-  project, not Saved to project, until a clean read finds no unsent video. Once
+  project, not Saved to project, until a clean read finds no video to copy. Once
   it has listed a piece it keeps reading that until a reload, even if a later
   read finds none. A take short of audio reads Part of your recording is missing
   instead.
@@ -1099,7 +1106,8 @@ browser as an MP4 (`panels/VideoCopies.tsx`, `keeper/videoCopies.ts`).
   Through Studio's online sharing, the relay stops routing an ended link and
   answers with its "Studio not open yet" page (see **Relay page** below). The cover
   knows no session, so it lists the unsent
-  pieces of every session and participant stored for this site in this browser.
+  pieces, and the pieces marked as not added, of every session and participant
+  stored for this site in this browser.
   When they come from more than one, each row and file name carries a
   `Recording N` number. With no unsent audio and readable audio storage, it adds
   a **Save your video here** notice: "A recovery link sends audio only, so it
@@ -1113,7 +1121,8 @@ browser as an MP4 (`panels/VideoCopies.tsx`, `keeper/videoCopies.ts`).
   session and participant stored for the site. It says it cannot send video. It
   takes the same shared lock to read and writes nothing.
 - **What is offered.** Every piece on the device that has not been sent, except
-  discarded ones, and every [sent piece the host could not add](#a-sent-piece-the-host-could-not-add). In the room a piece still being salvaged after a reload is
+  discarded ones, and every
+  [sent piece marked as not added](#a-sent-piece-the-host-could-not-add). In the room a piece still being salvaged after a reload is
   offered once it is sealed or given up on. A cover lists a piece the keeper is
   still writing as "Finishing this part…" until its lock is free.
 - **What is read.** Saving a copy never writes or deletes a record or an MP4, and
@@ -1122,7 +1131,7 @@ browser as an MP4 (`panels/VideoCopies.tsx`, `keeper/videoCopies.ts`).
   because the camera recording has none. The host imports it as a new video and
   lines it up by eye. A piece or folder that cannot be read leaves the rest of
   the list and shows that not everything was read, with **Check again**. So does
-  storage the browser refuses while unsent video is on the device; a cover also
+  storage the browser refuses while unsent or marked video is on the device; a cover also
   shows it when the send was never checked, and the recovery page and the "This
   link doesn't open a room" cover whenever storage is refused.
 - **Handover.** The share sheet on a touch device that can share the file,
@@ -1149,32 +1158,37 @@ browser as an MP4 (`panels/VideoCopies.tsx`, `keeper/videoCopies.ts`).
 ### A sent piece the host could not add
 
 A piece the host holds but failed to place reads `land_failed`. The host tries it
-again when the project next opens, three tries in all, and the guest is not told
-how many are left, so the page treats the piece as not in the project until a
-status check reads `landed`.
+again once in each later run of Studio that serves the project, three tries in
+all, and the guest is not told how many are left, so the room page treats the
+piece as not in the project until a status check reads `landed`.
 
-- **Device record.** The page adds `unplaced` to the piece's `sent` record, so a
-  reload, the recovery link page, the "This link doesn't open a room" cover and
-  the relay page still offer it. A `landed` status removes the mark.
+- **Device record.** The room page adds `unplaced` to the piece's `sent` record,
+  so a reload, the recovery link page, the "This link doesn't open a room" cover
+  and the relay page still offer it. Only a live room page changes the mark: a
+  `landed` status removes it, and a `failed`, `refused` or `discarded` one
+  replaces the record with an unsent or stopped one.
 - **Wording.** Its row ends "sent, not in the project yet" and the list is headed
   "Video to save from this device (N parts)", and the list opens by itself in the
-  room. Once nothing else is being sent, held or stopped, the camera panel reads
-  "Some of your video was sent but isn't in the project yet. It is still on this
-  device." and the dock "Video not in the project yet · still on this device";
-  until then both show the other video's line. No page that knows of the failure
-  says it can close.
+  room. Once the page has read the device and nothing else is being sent, held or
+  stopped, the camera panel reads "Some of your video was sent but isn't in the
+  project yet. It is still on this device." Until then it keeps its other video
+  line, if it has one. The dock reads "Video not in the project yet · still on
+  this device" once the audio is saved and no other video line applies, also
+  while the send is unchecked. No page that reads the mark says it can close.
 - **Kept.** Only a `landed` piece is ever [freed](#freeing-the-guests-video-copy).
 - **Removed guests.** A piece already marked counts as video that was not saved.
-- **Limit.** Only a live room page learns of the failure, by asking the host
-  when it connects, when the take stops and every 60 seconds while a sent piece
-  has not landed. The host places a piece after it has arrived, so until such a
-  check the room can read "Your video has been sent." and say the page can close
-  for a piece the host has not placed yet or has just failed to. A browser that
-  slows or suspends the page makes this longer. A guest who closed the page
-  before it learned of the failure is offered no copy of that piece on the
-  recovery link page, the dead-link cover or the relay page, which cannot ask
-  the host. The file
-  stays on the device. Video held only on the page is not marked.
+- **Limit.** Only a live room page learns of the failure, or that the piece was
+  placed later, by asking the host when it connects, when the take stops and
+  every 60 seconds while a sent piece has not landed. The host places a piece
+  after it has arrived, so until such a check the room can read "Your video has
+  been sent." and say the page can close for a piece the host has not placed yet
+  or has just failed to. A browser that slows or suspends the page makes this
+  longer. A guest who closed the page before it learned of the failure is offered
+  no copy of that piece on the recovery link page, the dead-link cover or the
+  relay page, which cannot ask the host. The same pages, and a removed guest's
+  page, do not ask whether a marked piece has been placed since, so they can
+  still list it as not in the project: an extra copy, not a lost one. The file
+  stays on the device. A piece held only on the page gets no mark and no warning.
 
 ### Freeing the guest's video copy
 
@@ -2403,7 +2417,7 @@ page" line and no Join again, a saved take says it is in the host's project even
 its local copy waits to be reclaimed, a recording the keeper store can still save or
 recover shows the didn't-finish-saving Cover with **Save my recording** and **Try saving
 again** (and **Join again**, below), and anything else says "You can close this page."
-While video is unsent or unchecked, the left and ended covers say so in place of that line
+While video is unsent, unchecked or marked as not added, the left and ended covers say so in place of that line
 ([While video is unsent](#progressive-upload-and-recovery)) and offer
 [a copy of each piece](#saving-a-copy-of-unsent-video) the device holds.
 

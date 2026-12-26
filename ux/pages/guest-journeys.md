@@ -180,7 +180,7 @@ range (suppressed when the link is pinned or paused).
 | Situation | Guest experience |
 |-----------|------------------|
 | Host pauses live updates (`Pause sharing`) | Header status shows **Updates paused** with "Host paused live updates"; the guest keeps reading, listening to, and commenting on the snapshot captured at pause time (live edits and the host's "Being edited" region marker stop arriving) until the host chooses **Resume sharing** |
-| Host / tunnel offline | Relay offline page — retry later. The host sees the same state in the Invite sheet (“Reconnecting…” or “Not reachable online”) and in the `podcast tunnel` output. On a record link the page also offers local copies of unsent audio and video, and of a sent video piece already known not to be in the project; it cannot send video, and after a video copy it waits a minute before reloading itself, with **Reload page** meanwhile |
+| Host / tunnel offline | Relay offline page — retry later. The host sees the same state in the Invite sheet (“Reconnecting…” or “Not reachable online”) and in the `podcast tunnel` output. On a record link the page also offers local copies of unsent audio and video, and of a sent video piece a room page marked as not in the project; it cannot send video, and after a video copy it waits a minute before reloading itself, with **Reload page** meanwhile |
 | The first episode read fails after Review opens | If focus is lost, it moves to the available retry button so the guest can press Enter. Focus on a control still on screen stays there. |
 | First visit to a link from an older copy of ShareCut, one the sharing service cannot vouch for | The link opens a short page first: "This link is shared through ShareCut", "Someone shared this from their own computer. ShareCut hasn't reviewed it, so only continue if you know and trust the person who sent it.", and **Continue**. Continue opens the link the guest came for, with the same address and query. It shows once per browser session (closing the browser shows it again), only when the browser is opening the page itself, so the page's own requests, the live connection, audio and agent calls never see it. A link from an up-to-date copy never shows it |
 | The host's allowance of online sharing is used up for the month | The link's page reads "This link is paused for now" with "Sharing for this link is paused for now because it has reached its limit. Try again later, or ask the person who sent it to check." An open page's live connection closes and its requests answer the same sentence until the month turns |
@@ -394,8 +394,9 @@ flowchart TD
   piece but could not add it to the project, then once the page has checked and
   nothing else is being sent, held or stopped, the panel reads "Some of your video
   was sent but isn't in the project yet. It is still on this device.", the page
-  does not say it can close, and **Save a copy** is offered for that piece until
-  the host has it in the project. A browser with
+  does not say it can close, and **Save a copy** is offered
+  for that piece until the room page sees the host has it in the project; later
+  pages that cannot ask the host keep offering it. A browser with
   reduced recovery warns "Reduced recovery: a crash could lose about the last
   10 seconds." of video. While your full-quality recording is being written, a refresh
    or navigation asks for the browser's native leave confirmation; dismissing
@@ -506,16 +507,16 @@ flowchart TD
    Video that has not been sent and is stored on the device can be copied off it;
    video held only on the page cannot. Under the
    room's send line, between takes, a list headed "Unsent video on this device
-   (2 parts)" opens when the send is held or stopped, or a sent piece could
-   not be added to the project (it is then headed "Video to save from this
-   device"), and otherwise stays closed while it sends or waits; on the left
-   and ended covers it is open. After the
+   (2 parts)" opens when the send is held or stopped, or the room learns that a
+   sent piece could not be added to the project (it is then headed "Video to
+   save from this device"), and otherwise stays closed while it sends or waits;
+   on the left and ended covers it is open. After the
    room has ended, reopening a link that still reaches Studio shows "This link
-   doesn't open a room", which lists the unsent video stored for this site in
-   this browser with the same **Save a copy** and says a recovery link sends
-   audio only. Through Studio's online sharing, an ended link shows the "Studio
-   not open yet" page instead, which lists the unsent video with **Save a copy**
-   too. Each row
+   doesn't open a room", which lists the unsent video, and any piece marked as
+   not in the project, stored for this site in this browser with the same
+   **Save a copy** and says a recovery link sends audio only. Through Studio's
+   online sharing, an ended link shows the "Studio not open yet" page instead,
+   which lists the same video with **Save a copy** too. Each row
    names the take, part, times and size with **Save a copy**, which opens the
    share sheet on a phone or tablet and downloads elsewhere. The copy has no
    sound. The browser cannot confirm that a download finished, so the page says
