@@ -66,9 +66,24 @@ def unplayed_pending_ids(project: EpisodeProject, ids: set[str] | None = None) -
     return [e.id for e in candidates if edit_timeline_range(project, e, timeline) is None]
 
 
+def _nothing_left(edit: EditDecision) -> bool:
+    """Whether the time that a pending cut or mute names on the timeline was cut out whole."""
+    return (
+        not edit.applied
+        and edit.timebase == "timeline"
+        and edit.type in (EditDecisionType.REMOVE, EditDecisionType.MUTE)
+        and edit.end <= edit.start
+    )
+
+
 def retire_unplayed_pending(project: EpisodeProject) -> int:
-    """Drop pending proposals whose audio was cut away, so none is offered for approval (#1487)."""
+    """Drop pending proposals whose audio was cut away, so none is offered for approval (#1487).
+
+    Every edit that changes the sound ends with this, by hand (``project/history/session.py``) or
+    in a pipeline step that cuts (``pipeline/step_publish.py``).
+    """
     stale = set(unplayed_pending_ids(project))
+    stale |= {edit.id for edit in project.edit_decisions if _nothing_left(edit)}
     if not stale:
         return 0
     project.edit_decisions = [e for e in project.edit_decisions if e.id not in stale]
