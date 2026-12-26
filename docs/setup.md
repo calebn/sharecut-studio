@@ -845,6 +845,7 @@ read pipeline settings.
 | `PODCAST_EXTENSIONS` |  | Comma-separated extension allowlist; set and blank loads none, unset loads all. |
 | `LOCALAPPDATA` |  | Windows per-user data root (sidecar log lookup). |
 | `XDG_STATE_HOME` |  | XDG state root (sidecar log lookup). |
+| `XDG_CURRENT_DESKTOP` |  | Linux desktop (how a long job keeps the computer awake). |
 | `PATH` |  | Executable search path (FFmpeg lookup). |
 
 **Models and engines**

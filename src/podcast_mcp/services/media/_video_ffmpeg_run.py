@@ -27,17 +27,52 @@ def disk_full_said_plainly() -> Iterator[None]:
         ) from exc
 
 
+#: FFmpeg is looked at many times a second, so a step this long is time asleep.
+_ASLEEP_SEC = 5.0
+
+
+class SleptDuringRunError(process.CalledProcessError):
+    """FFmpeg failed in a run during which the computer slept, which can break an encoder."""
+
+
+class LateAfterSleepError(process.TimeoutExpired):
+    """FFmpeg took too long in a run during which the computer slept."""
+
+
+class _AwakeClock:
+    """The seconds this computer was awake. ``time.monotonic`` counts on during sleep on Windows
+    and stands still elsewhere, where only the wall clock shows it."""
+
+    def __init__(self) -> None:
+        self.awake_sec = 0.0
+        self.slept = False
+        self._last = time.monotonic(), time.time()
+
+    def tick(self) -> None:
+        now = time.monotonic(), time.time()
+        step, wall_step = (new - old for new, old in zip(now, self._last, strict=True))
+        self._last = now
+        self.slept = self.slept or max(step, wall_step) > _ASLEEP_SEC
+        self.awake_sec += min(step, _ASLEEP_SEC)
+
+
 def run_video_ffmpeg(argv: Sequence[str], timeout_sec: float) -> None:
-    """Run ffmpeg; inside a ``render_cancel_scope`` a cancel stops the run itself."""
+    """Run ffmpeg for up to *timeout_sec* of time awake; inside a ``render_cancel_scope`` a
+    cancel stops the run itself."""
     cancel_check = current_cancel_check()
-    if cancel_check is None:
-        process.run(argv, check=True, capture_output=True, timeout=timeout_sec)
-        return
-    deadline = time.monotonic() + timeout_sec
+    clock = _AwakeClock()
 
     def stop_requested() -> bool:
-        if time.monotonic() >= deadline:
-            raise process.TimeoutExpired(list(argv), timeout_sec)
-        return cancel_check()
+        clock.tick()
+        if clock.awake_sec >= timeout_sec:
+            late = LateAfterSleepError if clock.slept else process.TimeoutExpired
+            raise late(list(argv), timeout_sec)
+        return cancel_check is not None and cancel_check()
 
-    ffmpeg_runtime._run_cancellable(list(argv), stop_requested)
+    try:
+        ffmpeg_runtime._run_cancellable(list(argv), stop_requested)
+    except process.CalledProcessError as exc:
+        clock.tick()
+        if not clock.slept or is_disk_full(exc):
+            raise
+        raise SleptDuringRunError(exc.returncode, exc.cmd, exc.output, exc.stderr) from exc

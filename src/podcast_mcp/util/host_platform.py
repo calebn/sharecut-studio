@@ -24,6 +24,7 @@ Transcription = Literal["faster_whisper", "whisper_cpp", "unavailable"]
 FileDialog = Literal["osascript", "powershell", "zenity"]
 RevealTool = Literal["open", "explorer", "xdg-open"]
 AuditionPlayer = Literal["afplay", "ffplay"]
+StayAwake = Literal["caffeinate", "execution_state", "systemd-inhibit"]
 
 MEDIA_UNAVAILABLE = "ShareCut can't process audio on this device yet."
 TRANSCRIPTION_UNAVAILABLE = "ShareCut can't transcribe audio on this device yet."
@@ -58,6 +59,8 @@ class HostPlatform:
     file_dialog: FileDialog | None
     reveal_tool: RevealTool | None
     audition_player: AuditionPlayer | None
+    # How a long job asks this host not to go to sleep by itself.
+    stay_awake: StayAwake | None
     homebrew_ffmpeg: bool
     executable_suffix: str
     # Sandboxed and unknown hosts may not hold an outbound tunnel.
@@ -110,6 +113,7 @@ MACOS = HostPlatform(
     file_dialog="osascript",
     reveal_tool="open",
     audition_player="afplay",
+    stay_awake="caffeinate",
     homebrew_ffmpeg=True,
     executable_suffix="",
     can_host_tunnel=True,
@@ -125,6 +129,7 @@ LINUX = HostPlatform(
     file_dialog="zenity",
     reveal_tool="xdg-open",
     audition_player="ffplay",
+    stay_awake="systemd-inhibit",
     homebrew_ffmpeg=False,
     executable_suffix="",
     can_host_tunnel=True,
@@ -140,6 +145,7 @@ WINDOWS = HostPlatform(
     file_dialog="powershell",
     reveal_tool="explorer",
     audition_player="ffplay",
+    stay_awake="execution_state",
     homebrew_ffmpeg=False,
     executable_suffix=".exe",
     can_host_tunnel=True,
@@ -155,6 +161,7 @@ IOS = HostPlatform(
     file_dialog=None,
     reveal_tool=None,
     audition_player=None,
+    stay_awake=None,
     homebrew_ffmpeg=False,
     executable_suffix="",
     can_host_tunnel=False,
@@ -171,6 +178,7 @@ GENERIC_POSIX = HostPlatform(
     file_dialog=None,
     reveal_tool=None,
     audition_player="ffplay",
+    stay_awake=None,
     homebrew_ffmpeg=False,
     executable_suffix="",
     can_host_tunnel=True,
@@ -189,6 +197,7 @@ UNKNOWN = HostPlatform(
     file_dialog=None,
     reveal_tool=None,
     audition_player=None,
+    stay_awake=None,
     homebrew_ffmpeg=False,
     executable_suffix="",
     can_host_tunnel=False,

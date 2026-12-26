@@ -565,18 +565,20 @@ def test_invalid_binary_is_a_failed_job_not_a_crash(tmp_path: Path) -> None:
     assert not runner.calls
 
 
-def test_default_runner_uses_process_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    seen: list[dict[str, Any]] = []
+def test_default_runner_runs_each_command_with_a_time_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    limits: list[float] = []
 
-    def fake_run(argv: Sequence[str], **kwargs: Any) -> None:
-        seen.append(kwargs)
+    def fake_run(argv: Sequence[str], timeout_sec: float) -> None:
+        limits.append(timeout_sec)
         Path(argv[-1]).write_bytes(b"x" * 10)
 
-    monkeypatch.setattr(process, "run", fake_run)
+    monkeypatch.setattr(_video_proxies_build, "run_video_ffmpeg", fake_run)
     service = _service(tmp_path, runner=None)
     result = service.build_camera_proxies(_source(tmp_path, duration=5.0))
     assert result.built == 3
-    assert all(k["check"] and k["capture_output"] and k["timeout"] for k in seen)
+    assert limits == [_video_proxies_build._RUN_TIMEOUT_SEC] * 3
 
 
 def test_default_runner_stops_ffmpeg_on_cancel_and_on_timeout(

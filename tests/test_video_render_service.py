@@ -6,6 +6,7 @@ import hashlib
 import json
 import struct
 import subprocess
+import sys
 from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
@@ -873,9 +874,7 @@ def test_video_render_validation_readiness_and_failure_paths(
     def _raise_cpe(_argv: Sequence[str]) -> None:
         raise process.CalledProcessError(2, ["ffmpeg"])
 
-    monkeypatch.setattr(process, "run", lambda *_a, **_kw: None)
-    svc._default_runner(["ffmpeg", "-version"])
-    monkeypatch.undo()
+    svc._default_runner([sys.executable, "-c", ""])
 
     # Lazy FFmpegEngine error -> ffmpeg_unavailable, plus _raise_cpe cleans up unused runner check
     monkeypatch.setattr(

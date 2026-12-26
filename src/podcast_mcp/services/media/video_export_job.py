@@ -19,6 +19,7 @@ from podcast_mcp.services.media.video_render import (
     VideoRenderService,
 )
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.keep_awake import keep_awake
 
 
 @dataclass(frozen=True)
@@ -78,6 +79,7 @@ def _shown(ws: ProjectWorkspace, clip: SocialClipRequest | None) -> set[str]:
     return program_picture_paths(ws.project)
 
 
+@keep_awake()
 def render_video_export(
     ws: ProjectWorkspace,
     request: VideoExportRequest,
