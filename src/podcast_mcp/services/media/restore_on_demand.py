@@ -54,13 +54,13 @@ _REASONS = {
 
 # Each reason in words, so the cause still reads where Studio drops the code.
 _WHY = {
-    "offline": "the bucket couldn't be reached",
+    "offline": "the bucket couldn't be reached or the file couldn't be saved",
     "missing_remote": "the copy is gone from the bucket",
     "checksum_mismatch": "the copy in the bucket doesn't match",
-    "profile_unavailable": "this computer has no profile for that bucket",
+    "profile_unavailable": "this computer can't use that bucket",
     "local_changed": "the file on this computer has changed",
     "disk_full": "this computer is out of space",
-    "failed": "the download failed",
+    "failed": "the fetch didn't work",
     "cancelled": "the fetch was stopped",
 }
 

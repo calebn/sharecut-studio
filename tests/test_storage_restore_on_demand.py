@@ -4,6 +4,7 @@ import itertools
 import json
 import logging
 import shutil
+import sys
 import threading
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -498,6 +499,20 @@ def _offline(store: MemStore, _profiles: ByoProfileStore, mp: pytest.MonkeyPatch
 def _no_profile(_store: MemStore, profiles: ByoProfileStore, mp: pytest.MonkeyPatch) -> None:
     empty = ByoProfileStore(Path(_store.__class__.__name__) / "no-such-profiles")
     mp.setattr(storage_restore, "ByoProfileStore", lambda: empty)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows ignores the mode bits")
+def test_a_fetch_that_never_starts_does_not_blame_a_download(
+    freed: Freed, store: MemStore, profiles: ByoProfileStore
+) -> None:
+    profiles.secrets_path.chmod(0o644)
+
+    with pytest.raises(SourceReleasedError) as raised:
+        mcp_pipeline.bounce_audio_tool(str(freed[0]), formats=["wav"])
+
+    assert store.downloads == []
+    assert "(failed)" in str(raised.value)
+    assert "download" not in str(raised.value)
 
 
 @pytest.mark.parametrize(
