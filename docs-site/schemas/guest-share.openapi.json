@@ -6659,7 +6659,7 @@
         "additionalProperties": false,
         "properties": {
           "files": {
-            "description": "The file names asked for; approval replaces no other file.",
+            "description": "The file names asked for; approval replaces no other file, apart from the feed file and artwork copy an episode export refreshes.",
             "items": {
               "type": "string"
             },
@@ -6791,7 +6791,7 @@
             "type": "number"
           },
           "files": {
-            "description": "The file names asked for; approval replaces no other file.",
+            "description": "The file names asked for; approval replaces no other file, apart from the feed file and artwork copy an episode export refreshes.",
             "items": {
               "type": "string"
             },
@@ -7223,7 +7223,7 @@
             "title": "End S"
           },
           "files": {
-            "description": "The file names asked for; approval replaces no other file.",
+            "description": "The file names asked for; approval replaces no other file, apart from the feed file and artwork copy an episode export refreshes.",
             "items": {
               "type": "string"
             },

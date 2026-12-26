@@ -759,14 +759,14 @@ export interface ExpectedEnvelopePoint {
 }
 
 export interface ExportAudioPayload {
-  /** The file names asked for; approval replaces no other file. */
+  /** The file names asked for; approval replaces no other file, apart from the feed file and artwork copy an episode export refreshes. */
   files: Array<string>;
   /** Nested config, only what differs from the defaults this install loads. */
   settings: Record<string, JsonValue>;
 }
 
 export interface ExportPartPayload {
-  /** The file names asked for; approval replaces no other file. */
+  /** The file names asked for; approval replaces no other file, apart from the feed file and artwork copy an episode export refreshes. */
   files: Array<string>;
   /** Nested config, only what differs from the defaults this install loads. */
   settings: Record<string, JsonValue>;
@@ -790,7 +790,7 @@ export interface ExportTranscriptPayload {
 }
 
 export interface ExportVideoPayload {
-  /** The file names asked for; approval replaces no other file. */
+  /** The file names asked for; approval replaces no other file, apart from the feed file and artwork copy an episode export refreshes. */
   files: Array<string>;
   preset: string;
   /** Null renders the show. */

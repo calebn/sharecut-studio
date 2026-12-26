@@ -399,7 +399,7 @@ def pipeline_set_config_tool(
     While the host's ``agent_review`` is ``required``, an assistant cannot set
     ``unattended=true``, ``reset``, turn a review gate step off (unticking ``align_tracks``
     turns the align gate off with it), set ``transcribe.overwrite_edited``, change a gate mode
-    or the speaker count, or set or change ``export.formats[].extra_args``.
+    or the speaker count, or pass ``export.formats[].extra_args`` other than the staged ones.
     """
     from podcast_mcp.services.pipeline import (
         build_config_payload,
@@ -574,9 +574,9 @@ def _export_part(
 def render_final(project_path: str) -> str:
     """Render the final mastered export and return its path.
 
-    At agent review `required` (the default) an assistant's render writes no feed file; a second
-    line of the reply says to call `feed_write`. If a file it would write is already there, the
-    whole call waits: the reply is ``pending_host_approval``, so stop and do not retry. An
+    At agent review `required` (the default) an assistant's render that runs at once writes no
+    feed file; a second line of the reply says to call `feed_write`. If a file it would write is
+    already there, the whole call waits: the reply is ``pending_host_approval``, so stop and do not retry. An
     assistant is also refused (`actor_not_permitted`) while the staged export formats carry
     ``extra_args``.
     """
@@ -626,7 +626,7 @@ def export_audio_tool(
     (``number``, ``name``, ``replaced``) and ``file_ids``.
 
     At agent review `required` (the default) an assistant's export of the episode (no range, no
-    ``target``) writes no feed file; the result's ``feed`` says to call ``feed_write``. If any
+    ``target``) that runs at once writes no feed file; the result's ``feed`` says to call ``feed_write``. If any
     file of the episode export is already there, the whole call waits, and so does
     ``overwrite=true`` of a Part name that is taken: the reply is ``pending_host_approval``,
     nothing is written until the host approves it in Studio, so stop and do not retry. A
