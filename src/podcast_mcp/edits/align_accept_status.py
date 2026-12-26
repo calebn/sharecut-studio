@@ -6,6 +6,7 @@ import hashlib
 import json
 from collections import defaultdict
 from dataclasses import dataclass
+from functools import partial
 from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
@@ -484,4 +485,5 @@ ALIGN_GATE = ReviewGate(
     payload_extras=_payload_extras,
     report_extras=_report_extras,
     unattended_check=_unattended_check,
+    older_fingerprint=partial(alignment_fingerprint, pin_names=True),
 )

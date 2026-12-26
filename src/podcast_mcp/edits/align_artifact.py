@@ -130,7 +130,12 @@ def write_alignment_artifact(project: EpisodeProject, result: AlignResult) -> Pa
     return path
 
 
-def alignment_fingerprint(project: EpisodeProject) -> str:
+def alignment_fingerprint(project: EpisodeProject, *, pin_names: bool = False) -> str:
+    """Digest of where the clips are, and of what put them there.
+
+    An offset set by hand counts without the name it is filed under, which a rename changes.
+    ``pin_names`` gives the digest that older accepts stored.
+    """
     parts: list[str] = []
     for clip in sorted(project.clips, key=lambda c: (c.track_id, c.id)):
         part = (
@@ -142,9 +147,13 @@ def alignment_fingerprint(project: EpisodeProject) -> str:
             part += f":t{clip.timeline_end:.4f}:{steps}"
         parts.append(part)
     meta = project.meta.ingest_alignment or {}
+    pins: set[str] = set()
     for key in sorted(meta.keys()):
         a = meta[key]
-        parts.append(
-            f"{key}:{a.session_start_in_file_sec:.4f}:{a.content_align_sec:.4f}:{a.align_method}"
-        )
+        part = f"{a.session_start_in_file_sec:.4f}:{a.content_align_sec:.4f}:{a.align_method}"
+        if a.align_method == "manual" and not pin_names:
+            pins.add(part)
+        else:
+            parts.append(f"{key}:{part}")
+    parts += sorted(pins)
     return short_digest("|".join(parts))
