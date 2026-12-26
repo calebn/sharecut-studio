@@ -78,6 +78,16 @@ describe("RecordButton", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
+  it("a held Enter does not ask to stop, a fresh one does", () => {
+    render(<RecordButton face="live" onStart={vi.fn()} onStop={vi.fn()} />);
+    const stop = screen.getByRole("button", { name: "Stop take" });
+    const keep = { name: "Keep recording" };
+    fireEvent.keyDown(stop, { key: "Enter", repeat: true });
+    expect(screen.queryByRole("button", keep)).toBeNull();
+    fireEvent.keyDown(stop, { key: "Enter" });
+    expect(screen.getByRole("button", keep)).toBeInTheDocument();
+  });
+
   it("starts a take on a press when idle, and resumes when paused", () => {
     const onStart = vi.fn();
     const { rerender } = render(
