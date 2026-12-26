@@ -90,12 +90,69 @@ export function unsentRecordingCover(
   };
 }
 
+export function removedTitle(host: string): string {
+  return `${host.charAt(0).toUpperCase()}${host.slice(1)} removed you`;
+}
+
+export function refusedLine(host: string): string {
+  return `${host.charAt(0).toUpperCase()}${host.slice(1)} isn't accepting more recordings from you.`;
+}
+
+/** A removed guest this page can send nothing more for: their copy is theirs. */
+function closedSendCover(
+  actions: KeeperRecoveryActions,
+  refused: boolean,
+  host: string,
+  saved: boolean,
+  /** This device still holds audio or unsent video of theirs. */
+  holdsRecording: boolean,
+): CoverProps {
+  const lines = saved ? [`Your recording is saved to ${host}'s project.`] : [];
+  if (refused) {
+    lines.push(refusedLine(host));
+  } else if (holdsRecording) {
+    lines.push("This page can't send anything more from you.");
+  }
+  if (actions.download) {
+    lines.push(
+      refused || saved
+        ? "Your copy stays in this browser. You can save it to your device."
+        : `Your copy stays in this browser. If ${host} doesn't have it, save it and send it to them.`,
+    );
+  }
+  if (actions.downloaded) lines.push("Check your downloads.");
+  return {
+    ...page,
+    glyph: "door-open",
+    title: removedTitle(host),
+    children: lines.join(" "),
+    primary: actions.download
+      ? {
+          label: actions.downloaded ? "Save it again" : "Save my recording",
+          onClick: actions.download,
+          busy: actions.busy,
+          busyLabel: runningLabel(actions, "download"),
+        }
+      : undefined,
+  };
+}
+
 export function removedSendCover(
   source: UnsentSource,
   send: RemovedSend,
   host: string,
+  saved = false,
 ): CoverProps {
   const { phase } = send;
+  if (phase.kind === "closed") {
+    return closedSendCover(
+      source.keeperActions,
+      phase.refused,
+      host,
+      saved,
+      phase.takes !== null,
+    );
+  }
   if (phase.kind === "unsent") {
     return unsentRecordingCover(
       {

@@ -470,10 +470,13 @@ export function useGuestRoom(
     seat: producer ? null : removedSeat,
     settled: captureSettled,
     sink,
+    removedByHost,
   });
   const lastSeen = useLastSeenTake(snapshot);
   const removedTakes =
-    removedSend.found ?? (error === RECORD_ACCESS_REMOVED ? lastSeen : null);
+    removedSend.found ??
+    (removedSend.phase.kind === "closed" ? removedSend.phase.takes : null) ??
+    (error === RECORD_ACCESS_REMOVED ? lastSeen : null);
   const keeperSessionId =
     snapshot?.session_id ??
     carried?.sessionId ??
@@ -657,7 +660,10 @@ export function useGuestRoom(
     failure,
     clearError,
     accessEnded,
-    removed: removedByHost || removedSend.found !== null,
+    removed:
+      removedByHost ||
+      removedSend.found !== null ||
+      removedSend.phase.kind === "closed",
     removedSend,
     inviteClosed,
     mic,

@@ -207,6 +207,7 @@ Host/agent capabilities without a ShareCut Studio `command` id (pipeline, transc
 | ----- | ------ | --- | --- | ----- | --------- |
 | Apply suggested actions | project | — | `podcast edit apply-suggested` | `podcast-tighten-dialogue` | yes |
 | Discard recording take | project | `record_discard_take_tool` | `podcast record discard-take` | `podcast-record-session` | yes |
+| Stop adding a removed guest's recordings | project | `record_refuse_removed_audio_tool` | `podcast record refuse-removed-audio` | `podcast-record-session` | yes |
 | Show who lands on which track | session | `record_tracks_tool` | `podcast record tracks` | `podcast-record-session` | yes |
 | Move a person to a track | project | `record_assign_track_tool` | `podcast record assign-track` | `podcast-record-session` | yes |
 | List staged sessions | project | `list_session_suggestions_tool` | `podcast review session-suggestions` | `podcast-record-session` | yes |

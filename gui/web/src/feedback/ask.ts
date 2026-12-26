@@ -13,12 +13,21 @@ export type ConfirmQuestion = {
   actionLabel: string;
   /** Danger styling for an action that discards work; primary otherwise. */
   danger: boolean;
+  /** One extra the action can also do, as an unticked checkbox. */
+  option?: ConfirmOption;
+};
+
+export type ConfirmOption = {
+  /** What ticking it also does. */
+  label: string;
+  /** Its consequence, shown under the label. */
+  hint: string;
 };
 
 export type Question = ConfirmQuestion;
 
-/** Go ahead (true) or back out (false or null). */
-export type Answer = boolean | null;
+/** Go ahead (true, or "with-option" when its checkbox is ticked) or back out. */
+export type Answer = boolean | "with-option" | null;
 
 export type PendingQuestion = {
   id: number;
@@ -42,11 +51,22 @@ function open(question: Question, settle: (answer: Answer) => void): void {
 
 /** True when the person chooses the action; false when they keep, cancel or close. */
 export function askConfirm(
-  question: Omit<ConfirmQuestion, "kind">,
+  question: Omit<ConfirmQuestion, "kind" | "option">,
 ): Promise<boolean> {
   return new Promise((resolve) =>
     open({ kind: "confirm", ...question }, (answer) =>
       resolve(answer === true),
+    ),
+  );
+}
+
+/** `askConfirm` with a checkbox: null when backed out, else whether it was ticked. */
+export function askConfirmWithOption(
+  question: Omit<ConfirmQuestion, "kind">,
+): Promise<{ ticked: boolean } | null> {
+  return new Promise((resolve) =>
+    open({ kind: "confirm", ...question }, (answer) =>
+      resolve(answer ? { ticked: answer === "with-option" } : null),
     ),
   );
 }

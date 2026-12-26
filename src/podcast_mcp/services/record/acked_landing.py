@@ -125,7 +125,7 @@ def land_acked(
             and not marked
             and kind == UPLOAD_KIND_ROOM_TONE
             and (
-                landing.room_tone_waits_for_first_take()
+                landing.room_tone_waits_for_first_take(participant_id)
                 or bool(current and room_tone_waits_on_host(current))
             )
         )

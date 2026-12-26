@@ -114,8 +114,14 @@ export function isTransientUploadFailure(error: unknown): boolean {
 export function isSegmentRefusal(error: unknown): boolean {
   return (
     isPermanentRejection(error) &&
+    !isRemovedRefusal(error) &&
     !(error instanceof ApiError && error.code === "invalid_lease")
   );
+}
+
+/** The host removed this guest and accepts no more recordings from them. */
+export function isRemovedRefusal(error: unknown): boolean {
+  return error instanceof ApiError && error.code === "record_removed_refused";
 }
 
 /** True when the server permanently rejected the recovery token or participant. */

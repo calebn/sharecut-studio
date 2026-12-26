@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, NotRequired
 
 from pydantic import BaseModel, Field
 
@@ -16,8 +16,11 @@ from podcast_mcp.services.record import (
     RecordRole,
     RecoveryLinkSummary,
     RecoveryStatus,
-    RemovedPerson,
+    RemovedAudio,
     SessionVideo,
+)
+from podcast_mcp.services.record import (
+    RemovedPerson as SessionRemovedPerson,
 )
 from podcast_mcp.services.session_sync import CommandAuditWire
 
@@ -228,6 +231,15 @@ class RecordSessionParticipantResponse(BaseModel):
     #: Takes with an owed segment that has not arrived and has no line: none of them, or part.
     absent_takes: list[int] = Field(default_factory=list)
     partly_absent_takes: list[int] = Field(default_factory=list)
+
+
+class RemovedPerson(SessionRemovedPerson):
+    """A removed person's row as the route answers it."""
+
+    #: Their recordings still in temporary storage (guest inbox).
+    inbox: NotRequired[list[RecordInboxItemResponse]]
+    #: Whether the host can still refuse the audio they have not added, or has.
+    audio: NotRequired[RemovedAudio | None]
 
 
 class RecordSessionSummaryResponse(BaseModel):

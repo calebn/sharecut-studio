@@ -25,7 +25,7 @@ import { emitRecordE2ee, isRecordE2ee } from "./monitor/e2eeBus";
 import { emitRecordLive, isRecordLiveFrame } from "./monitor/liveBus";
 import { isLiveRefusal } from "./monitor/liveChannel";
 import { emitRecordSignal, isRecordSignal } from "./monitor/signalBus";
-import { stampLease } from "./participantLease";
+import { rememberRemoval, stampLease } from "./participantLease";
 import { type RecordSnapshot, shouldApplyRecordSnapshot } from "./types";
 
 /**
@@ -359,13 +359,13 @@ export function useRecordSync(
               endAccess(RECORD_INVITE_CLOSED, ctx);
               return;
             }
-            if (
-              msg.code === "participant_removed" ||
-              msg.code === "forbidden"
-            ) {
-              if (msg.code === "participant_removed") {
-                setRemovedByHost(true);
-              }
+            if (msg.code === "participant_removed") {
+              setRemovedByHost(true);
+              void rememberRemoval(token);
+              endAccess(RECORD_ACCESS_REMOVED, ctx);
+              return;
+            }
+            if (msg.code === "forbidden") {
               if (!joined) {
                 endAccess(RECORD_ACCESS_REMOVED, ctx);
               } else {

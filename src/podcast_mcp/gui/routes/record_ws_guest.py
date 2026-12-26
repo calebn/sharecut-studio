@@ -31,7 +31,7 @@ from podcast_mcp.services.record import (
     GuestRecordTurns,
     RecordRole,
     RecordSessionService,
-    closed_invite_frame,
+    closing_frame,
     record_hub_key,
 )
 
@@ -109,7 +109,7 @@ class GuestRecordSocket:
         guard = self.guard = await self.admission.conn.start(
             lambda: self.attachment.connection_valid(self.ports.share_valid),
             send_gate=self.attachment.participant_runtime_valid,
-            invalid_frame=partial(closed_invite_frame, self.attachment, self.ports.share_valid),
+            invalid_frame=partial(closing_frame, self.attachment, self.ports.share_valid),
         )
         # No cross-process lease (#695): only this GUI process writes record state (WebRTC
         # signaling); `podcast record land` writes the session journal, which the session

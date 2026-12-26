@@ -394,6 +394,14 @@ export const TOAST_COPY = {
     `Could not revoke the recovery link for ${name}: ${reason}`,
   "record.recoveryLinkRevoked": (name: string) =>
     `Recovery link revoked for ${name}.`,
+  "record.stopAddingAudioDone": (name: string) =>
+    `ShareCut won't accept any more audio from ${name}.`,
+  "record.stopAddingAudioFailed": (name: string) =>
+    `Couldn't confirm that recordings from ${name} were stopped. Try again.`,
+  "record.removeUnconfirmed": (name: string) =>
+    `Couldn't confirm that ${name} was removed, so their audio wasn't stopped. Check the room.`,
+  "record.removedStillAdding": (name: string) =>
+    `Removed ${name}, but couldn't confirm that their recordings were stopped. Ending the room stops their page sending more.`,
   "record.renameSessionFailed": (reason: string) =>
     `Could not rename the session: ${reason}`,
   "record.pickupGone": (kind: "replace" | "insert") =>

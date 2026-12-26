@@ -86,6 +86,8 @@ export {
   inboxDate,
   inboxLines,
   lastCheckedLine,
+  REMOVED_GUESTS_HEADING,
+  removedInboxLines,
 } from "./inboxModel";
 export {
   type BrowserVideoCaptureFactories,
@@ -178,7 +180,6 @@ export {
   attentionCopy,
   canOfferLink,
   conflictCause,
-  endedSessionsToDisplay,
   hasRecoveryTakes,
   isPlacementConflict,
   LATE_PLACEMENT_NOTE,
@@ -222,6 +223,7 @@ export { StorageHeadroomWarning } from "./StorageHeadroomWarning";
 export { SAVE_STATE_COPY, type SegmentAckRow } from "./saveStatus";
 export {
   recordedUntilLines,
+  removedName,
   removedPersonLabel,
   sessionVideoLines,
 } from "./sessionVideo";
@@ -270,7 +272,10 @@ export {
   useHostRoom,
 } from "./useHostRoom";
 export { useInputPeakDb } from "./useInputPeakDb";
-export { useLastEndedSession } from "./useLastEndedSession";
+export {
+  useDisplayedSessions,
+  useLastEndedSession,
+} from "./useLastEndedSession";
 export { useMutedSpeech } from "./useMutedSpeech";
 export { useOpenSessionName } from "./useOpenSessionName";
 export {

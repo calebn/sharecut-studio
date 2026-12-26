@@ -61,6 +61,7 @@ AGENT_REFUSED_TOOLS = (
 AGENT_REFUSED_AT_REQUIRED_TOOLS = (
     "cancel_export_tool",
     "record_discard_take_tool",
+    "record_refuse_removed_audio_tool",
     "update_listen_link_tool",
 )
 

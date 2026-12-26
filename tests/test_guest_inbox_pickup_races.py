@@ -135,8 +135,10 @@ def discard(rig: Rig) -> None:
 
 
 def remove(rig: Rig) -> None:
+    """After the broker had the upload whole: the removal does not reach back to it."""
     rig.room.submit(
-        _cmd("RemoveParticipant", payload={"participant_id": rig.guest}), now_wall_ms=4_000
+        _cmd("RemoveParticipant", payload={"participant_id": rig.guest}),
+        now_wall_ms=rig.broker.now_ns // 1_000_000 + 1,
     )
 
 
@@ -146,12 +148,11 @@ def withdraw_consent(rig: Rig) -> None:
 
 DECISIONS = [
     (discard, "take_discarded"),
-    (remove, "participant_removed"),
     (withdraw_consent, "consent_withdrawn"),
 ]
 
 
-@pytest.mark.parametrize(("decide", "kind"), DECISIONS, ids=["discard", "removal", "consent"])
+@pytest.mark.parametrize(("decide", "kind"), DECISIONS, ids=["discard", "consent"])
 @pytest.mark.parametrize("when", ["during_download", "before_land"])
 def test_a_host_decision_during_a_pass_keeps_the_audio_out(
     rig: Rig, monkeypatch: pytest.MonkeyPatch, decide, kind: str, when: str
@@ -169,7 +170,7 @@ def test_a_host_decision_during_a_pass_keeps_the_audio_out(
     assert isinstance(rig.broker.state(ref), Closed)
 
 
-@pytest.mark.parametrize(("decide", "kind"), DECISIONS, ids=["discard", "removal", "consent"])
+@pytest.mark.parametrize(("decide", "kind"), DECISIONS, ids=["discard", "consent"])
 def test_a_decision_after_landing_means_no_proof(
     rig: Rig, monkeypatch: pytest.MonkeyPatch, decide, kind: str
 ) -> None:
@@ -187,6 +188,31 @@ def test_a_decision_after_landing_means_no_proof(
 
     assert outcome != SavedToProject()
     assert not isinstance(rig.broker.state(ref), Saved)
+
+
+@pytest.mark.parametrize("when", ["during_download", "before_land", "after_land"])
+def test_a_removal_during_a_pass_lets_a_finished_upload_land(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, when: str
+) -> None:
+    ref = rig.stage()
+    if when == "during_download":
+        during_download(rig, lambda: remove(rig))
+    elif when == "before_land":
+        before_the_land(monkeypatch, lambda: remove(rig))
+    else:
+        land = pickup_module.land_acked
+
+        def landed_then_removed(*args: object):
+            outcome = land(*args)
+            remove(rig)
+            return outcome
+
+        monkeypatch.setattr(pickup_module, "land_acked", landed_then_removed)
+
+    assert rig.pickup() == [SavedToProject()]
+
+    assert landed_audio(rig) == [pcm_wav_header(len(PCM)) + PCM]
+    assert isinstance(rig.broker.state(ref), Saved)
 
 
 @pytest.mark.parametrize("when", ["after_the_last_part", "before_land"])
@@ -293,14 +319,14 @@ def guest_withdraws(rig: Rig, ref: AttemptRef) -> None:
     rig.broker.apply(ref, GuestWithdrew())
 
 
-STOPS = ["withdraw", "discard", "removal", "consent", "link"]
+STOPS = ["withdraw", "discard", "consent", "link"]
 
 
 def stop(rig: Rig, ref: AttemptRef, how: str) -> None:
     if how == "withdraw":
         guest_withdraws(rig, ref)
     else:
-        acts = {"discard": discard, "removal": remove, "consent": withdraw_consent}
+        acts = {"discard": discard, "consent": withdraw_consent}
         acts.get(how, link_revoke)(rig)
 
 

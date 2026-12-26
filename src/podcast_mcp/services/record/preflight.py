@@ -20,6 +20,7 @@ from podcast_mcp.services.record.state import (
     removed_send_limits,
 )
 from podcast_mcp.services.record.upload import RecordUploadService
+from podcast_mcp.services.record.upload_verified import refused_people
 
 #: How long an upload counts as "saving" after the latest trusted Stop, saved chunk (on any of
 #: that person's segments) or rejoin of that person. Later than this it is "never finished":
@@ -75,6 +76,7 @@ def unsaved_takes(project: EpisodeProject, *, now_wall_ms: int | None = None) ->
     uploads = RecordUploadService(project)
     rows = uploads.status(session_id=session_id)["segments"]
     tombstoned = uploads.tombstoned_takes(session_id)
+    refused = refused_people(uploads, session_id)
     by_pid = {p.participant_id: p for p in snap.participants}
     have = {(int(r["take_index"]), str(r["participant_id"]), int(r["segment_index"])) for r in rows}
     have_max: dict[tuple[int, str], int] = {}
@@ -118,7 +120,7 @@ def unsaved_takes(project: EpisodeProject, *, now_wall_ms: int | None = None) ->
             cannot_send = (
                 person is not None
                 and person.removed
-                and index not in removed_send_limits(snap, pid, now_wall_ms=now)
+                and (pid in refused or index not in removed_send_limits(snap, pid, now_wall_ms=now))
             )
             if cannot_send or quiet is None or quiet > UPLOAD_GRACE_MS:
                 stalled.add((index, pid, segment))

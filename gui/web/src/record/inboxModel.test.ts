@@ -6,6 +6,7 @@ import {
   inboxDate,
   inboxLines,
   lastCheckedLine,
+  removedInboxLines,
 } from "./inboxModel";
 import {
   anyNeedsAttention,
@@ -160,6 +161,11 @@ describe("inboxModel", () => {
       "Take 1 is in temporary storage, but it couldn't be added.",
       LINK,
     ],
+    [
+      "past_removal",
+      "Take 1 is in temporary storage. It wasn't added because with it the take would run past what Ava had recorded when you removed them.",
+      KEEP,
+    ],
   ])("says %s for one take", (reason, text, next) => {
     const line = one({ reason });
     expect(line.text).toBe(text);
@@ -219,6 +225,14 @@ describe("inboxModel", () => {
         NOW,
       ),
     ).toHaveLength(2);
+  });
+
+  it("says several held takes of a removed person in the plural", () => {
+    const held = (take_index: number) =>
+      item({ state: "needs_attention", reason: "past_removal", take_index });
+    expect(only({ inbox: [held(1), held(0)] }).text).toBe(
+      "Takes 1 and 2 are in temporary storage. They weren't added because with them the takes would run past what Ava had recorded when you removed them.",
+    );
   });
 
   it("offers no next step for the host's own row and no link without a link button", () => {
@@ -560,5 +574,106 @@ describe("recoveryModel with temporary storage", () => {
       "A recording needs attention. Open Record to see it.",
     );
     expect(attentionCopy(null, true)).toBe("A recording needs attention.");
+  });
+});
+
+describe("inboxModel for someone the host removed", () => {
+  const gone = (inbox: InboxItem[]) => ({
+    participant_id: "p_dara",
+    display_name: "Dara",
+    recorded_until: [],
+    video: null,
+    inbox,
+  });
+  const held = (over: Partial<InboxItem> = {}) =>
+    item({ state: "needs_attention", reason: "past_removal", ...over });
+  const removedSession = (state: "open" | "ended", inbox: InboxItem[]) =>
+    session({
+      state,
+      participants: [],
+      removed_people: [gone(inbox)],
+    });
+
+  it("asks them for their copy and never offers a recovery link", () => {
+    for (const reason of ["past_removal", "other", "land_failed"] as const) {
+      const [line] = removedInboxLines(gone([held({ reason })]), NOW);
+      expect(line?.next).toBe(
+        "Ask Dara to keep their copy and send it to you.",
+      );
+      expect(line?.usesLink).toBe(false);
+    }
+  });
+
+  it("keeps a refused person's row in an open room, after the rows with lines", () => {
+    const open = session({
+      state: "open",
+      participants: [],
+      removed_people: [
+        {
+          ...gone([]),
+          participant_id: "p_noor",
+          display_name: "Noor",
+          audio: "refused",
+        },
+        { ...gone([held()]), audio: "can_refuse" },
+        { ...gone([]), participant_id: "p_sam", audio: "can_refuse" },
+      ],
+    });
+    expect(
+      groupRows([open], [], NOW).map((row) => [
+        row.removed?.name,
+        row.removed?.audio,
+        row.lines.length,
+      ]),
+    ).toEqual([
+      ["Dara", "can_refuse", 1],
+      ["Noor", "refused", 0],
+    ]);
+  });
+
+  it("says their room tone is added only with a take of theirs", () => {
+    const [line] = removedInboxLines(
+      gone([
+        item({ reason: "first_take", kind: "room_tone", take_index: null }),
+      ]),
+      NOW,
+    );
+    expect(line?.text).toBe(
+      "Room tone is in temporary storage. It's added only if a take of Dara's is added.",
+    );
+    expect(line?.next).toBeNull();
+  });
+
+  it("does not promise the room tone beside a take that was held", () => {
+    const lines = removedInboxLines(
+      gone([
+        item({
+          envelope_id: "bed",
+          reason: "first_take",
+          kind: "room_tone",
+          take_index: null,
+        }),
+        held({ envelope_id: "take" }),
+      ]),
+      NOW,
+    );
+    expect(lines.map((line) => line.text)).toEqual([
+      "Take 1 is in temporary storage. It wasn't added because with it the take would run past what Dara had recorded when you removed them.",
+      "Room tone is in temporary storage. It's added only if a take of Dara's is added.",
+    ]);
+  });
+
+  it("names their row in an open room and lights the badge for it", () => {
+    const open = [removedSession("open", [held()])];
+    expect(groupRows(open, [], NOW).map((row) => row.title)).toEqual([
+      "Dara (removed), Session 3",
+    ]);
+    expect(anyNeedsAttention(open, [], NOW)).toBe(true);
+  });
+
+  it("keeps an ended session on the stage for their item", () => {
+    const ended = removedSession("ended", [held()]);
+    const later = session({ session_id: "s2", participants: [] });
+    expect(endedSessionsToDisplay([ended, later], true, NOW)).toEqual([ended]);
   });
 });

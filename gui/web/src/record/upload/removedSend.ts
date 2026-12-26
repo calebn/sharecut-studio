@@ -9,7 +9,7 @@ import { sliceClipRegions } from "../keeper/clipRegions";
 import type { ByteSink } from "../keeper/store";
 import { videoSendKey } from "../keeper/videoSendQueue";
 import { keeperPcmParts } from "./chunker";
-import { isSegmentRefusal } from "./http";
+import { isRemovedRefusal, isSegmentRefusal } from "./http";
 import { uploadKeeperWav } from "./pump";
 import {
   recoverLocalKeepers,
@@ -274,6 +274,7 @@ export async function sendRemovedRecording(args: {
   const videoHeld = new Set(videoPlan.held);
   let videoSent = videoHeld.size;
   let videoUnsent = videoPlan.unsent;
+  let videoTurnedDown = false;
   for (const source of videoPlan.send) {
     signal.throwIfAborted();
     const taken = await video.send(source, signal, (stored) =>
@@ -285,6 +286,7 @@ export async function sendRemovedRecording(args: {
       if (videoPlan.whole.has(key)) videoHeld.add(key);
     } else {
       videoUnsent += 1;
+      videoTurnedDown = true;
     }
     doneBytes += source.segment.bytes;
   }
@@ -301,7 +303,7 @@ export async function sendRemovedRecording(args: {
     try {
       verified = await transport.status(signal);
     } catch (error) {
-      if (!isPermanentRejection(error)) throw error;
+      if (!isPermanentRejection(error) || isRemovedRefusal(error)) throw error;
       return unsent();
     }
     const unconfirmed = sent.some(({ file, segmentIndex }) => {
@@ -314,6 +316,11 @@ export async function sendRemovedRecording(args: {
       return !row?.file_ack;
     });
     if (unconfirmed) return { kind: "pending" };
+  } else if (videoTurnedDown) {
+    // A video refusal says only no; the status says whether it was the host's.
+    await transport.status(signal).catch((error: unknown) => {
+      if (isRemovedRefusal(error)) throw error;
+    });
   }
   return refused > 0 || videoUnsent > 0
     ? unsent()

@@ -16,6 +16,14 @@ from podcast_mcp.util.workspace_admission import WorkspaceRef
 _BYTES_PER_MS = 96
 
 
+def _past_cut(join_offset_ms: int, segment_bytes: int, take_bytes: int, cut: RemovedCut) -> bool:
+    """Whether a segment ends after the cut, or its take holds more audio than was agreed."""
+    return (
+        join_offset_ms * _BYTES_PER_MS + segment_bytes > (cut.end_ms + 1) * _BYTES_PER_MS
+        or take_bytes > cut.total_ms * _BYTES_PER_MS
+    )
+
+
 class PartRows:
     _conn: sqlite3.Connection
     _lock: threading.RLock
@@ -128,6 +136,41 @@ class PartRows:
             for row in rows
         ]
 
+    def file_past_removal(
+        self,
+        key: tuple[str, int, str, int],
+        pcm_bytes: int,
+        join_offset_ms: int | None,
+        cut: RemovedCut,
+    ) -> bool:
+        """Whether a whole file for *key* runs past the removal.
+
+        It replaces what is held for its own segment, and the take's other segments count
+        beside it. Without an offset of its own it sits where landing would read it: at the
+        stored one, else at 0.
+        """
+        session_id, take_index, participant_id, segment_index = key
+        with store_access(self._workspace_ref, self._lock):
+            stored = self._conn.execute(
+                """
+                SELECT join_offset_ms FROM record_upload_files
+                WHERE session_id = ? AND take_index = ? AND participant_id = ?
+                  AND segment_index = ?
+                """,
+                key,
+            ).fetchone()
+            others = self._conn.execute(
+                """
+                SELECT COALESCE(SUM(byte_length), 0) FROM record_upload_parts
+                WHERE session_id = ? AND take_index = ? AND participant_id = ?
+                  AND segment_index != ?
+                """,
+                (session_id, take_index, participant_id, segment_index),
+            ).fetchone()[0]
+        if join_offset_ms is None:
+            join_offset_ms = int((stored and stored["join_offset_ms"]) or 0)
+        return _past_cut(join_offset_ms, pcm_bytes, pcm_bytes + int(others), cut)
+
     def refuse_past_removal(
         self,
         key: tuple[str, int, str, int],
@@ -187,9 +230,6 @@ class PartRows:
         take_bytes = size + sum(length for _segment, length in others)
         if not segment_bytes:
             raise RecordUploadError("missing parts")
-        if (
-            join_offset_ms * _BYTES_PER_MS + segment_bytes > (cut.end_ms + 1) * _BYTES_PER_MS
-            or take_bytes > cut.total_ms * _BYTES_PER_MS
-        ):
+        if _past_cut(join_offset_ms, segment_bytes, take_bytes, cut):
             raise RecordUploadError("audio runs past the removal")
         return recut

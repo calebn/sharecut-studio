@@ -1,4 +1,8 @@
-import type { InboxItem, RecordSessionParticipant } from "./types";
+import type {
+  InboxItem,
+  RecordSessionParticipant,
+  RecordSessionSummary,
+} from "./types";
 
 /** The items whose temporary copy is not yet due for deletion. */
 export function liveItems(
@@ -6,6 +10,13 @@ export function liveItems(
   now: number,
 ): InboxItem[] {
   return (items ?? []).filter((item) => Date.parse(item.delete_by) > now);
+}
+
+/** Every item on a session's people, the ones the host removed included. */
+export function sessionInboxItems(session: RecordSessionSummary): InboxItem[] {
+  return [...session.participants, ...(session.removed_people ?? [])].flatMap(
+    (person) => person.inbox ?? [],
+  );
 }
 
 /**

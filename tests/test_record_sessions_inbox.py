@@ -14,6 +14,7 @@ from tests.test_guest_inbox_held_rows import shown
 from podcast_mcp.engines.guest_inbox_wire import ROOM_TONE_TAKE_INDEX
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import load_project, record_artifacts_dir
+from podcast_mcp.services.collaboration.share import ShareService
 from podcast_mcp.services.record.acked_landing import land_acked
 from podcast_mcp.services.record.inbox.outcomes import About
 from podcast_mcp.services.record.inbox.view import (
@@ -29,6 +30,7 @@ from podcast_mcp.services.record.sessions_inbox import (
 )
 from podcast_mcp.services.record.upload import sha256_hex
 from podcast_mcp.services.record.upload_marks import InboxSegment
+from test_record_landing import _cmd
 
 TAKE = About("s", "p", 0)
 
@@ -36,7 +38,7 @@ TAKE = About("s", "p", 0)
 def facts(**over: object) -> InboxFacts:
     fields = {
         "settled": frozenset(),
-        "removed": frozenset(),
+        "removed": {},
         "tombstoned": frozenset(),
         "owed": {},
         "arrived": {},
@@ -73,11 +75,10 @@ def placed(listed: list[dict], *items: ViewItem) -> tuple[list, list]:
 
 
 @pytest.mark.parametrize("reason", get_args(ItemReason))
-def test_only_the_envelope_the_disk_settled_or_the_host_dropped_goes(reason: str) -> None:
+def test_only_the_envelope_the_disk_settled_or_the_host_discarded_goes(reason: str) -> None:
     for gone in (
         {"settled": frozenset({"aa"})},
         {"tombstoned": frozenset({0})},
-        {"removed": frozenset({"p"})},
     ):
         assert placed(sessions(person(), **gone), item(reason)) == ([], [])
     kept, rest = placed(
@@ -189,7 +190,7 @@ def row(take: int, segment: int, digest: str) -> dict:
 def test_an_envelope_settles_only_by_its_exact_segment_and_digest(
     noted: InboxSegment, rows: list, landed: set, settled: bool
 ) -> None:
-    builder = InboxFactsBuilder([noted], set(), frozenset(), [])
+    builder = InboxFactsBuilder([noted], set(), {}, [])
     builder.person("p", rows, landed, set(), {})
 
     assert (builder.facts().settled == {"aa"}) is settled
@@ -198,7 +199,7 @@ def test_an_envelope_settles_only_by_its_exact_segment_and_digest(
 @pytest.mark.parametrize(("digest", "settled"), [("d1", True), ("d2", False)])
 def test_room_tone_settles_only_by_the_same_saved_bed(digest: str, settled: bool) -> None:
     bed = {"participant_id": "p", "file_sha256": digest, "landed": True}
-    builder = InboxFactsBuilder([note(ROOM_TONE_TAKE_INDEX)], set(), frozenset(), [bed])
+    builder = InboxFactsBuilder([note(ROOM_TONE_TAKE_INDEX)], set(), {}, [bed])
 
     assert (builder.facts().settled == {"aa"}) is settled
 
@@ -238,3 +239,61 @@ def test_an_open_takes_line_stays(
     rig.pickup()
 
     assert shown(rig)[1] == ["take_open"]
+
+
+def test_a_removed_persons_items_sit_on_their_row() -> None:
+    listed = sessions(person("other"), removed={"p": "Ada (2)"})
+    listed[0]["removed_people"] = [
+        {"participant_id": "p", "display_name": "Ada", "recorded_until": [], "video": None}
+    ]
+
+    body = with_inbox(listed, InboxView(0, (item("past_removal"),)))
+
+    (row,) = body["sessions"][0]["removed_people"]
+    assert row["display_name"] == "Ada"
+    assert [i["reason"] for i in row["inbox"]] == ["past_removal"]
+    assert body["inbox_other"] == []
+
+
+def test_a_removed_person_with_only_an_item_gets_a_row() -> None:
+    listed = sessions(person("other"), removed={"p": "Ada (2)", "quiet": "Ben"})
+
+    body = with_inbox(listed, InboxView(0, (item("past_removal"),)))
+
+    (row,) = body["sessions"][0]["removed_people"]
+    assert (row["participant_id"], row["display_name"]) == ("p", "Ada (2)")
+    assert (row["recorded_until"], row["video"], len(row["inbox"])) == ([], None, 1)
+    assert body["inbox_other"] == []
+
+
+@pytest.mark.parametrize("ended", [False, True])
+def test_the_route_shows_a_removed_guests_held_recording_without_a_recovery_link(
+    minimal_project: Path, sample_wav: Path, monkeypatch: pytest.MonkeyPatch, ended: bool
+) -> None:
+    rig = make_rig(minimal_project, sample_wav, monkeypatch, stop=False)
+    rig.room.submit(
+        _cmd("RemoveParticipant", payload={"participant_id": rig.guest}), now_wall_ms=500
+    )
+    rig.room.submit(_cmd("Stop"), now_wall_ms=1_000)
+    rig.broker.now_ns = 501 * 1_000_000
+    rig.stage()
+    rig.pickup()
+    if ended:
+        ShareService(rig.workspace()).revoke_room(rig.session_id)
+    view = record_artifacts_dir(load_project(rig.project_file).workspace_dir) / VIEW_FILENAME
+    # The fake broker's clock is in the past, so its dates are over: move them forward.
+    data = json.loads(view.read_text())
+    for row in data["items"]:
+        row["expires_ns"] = 4 * 10**18
+    view.write_text(json.dumps(data))
+    client = TestClient(create_app(), base_url="http://127.0.0.1:8765")
+
+    response = client.get("/api/record/sessions", params={"path": str(rig.project_file)})
+
+    assert response.status_code == 200, response.text
+    (session,) = response.json()["sessions"]
+    assert rig.guest not in [p["participant_id"] for p in session["participants"]]
+    (gone,) = session["removed_people"]
+    assert gone["participant_id"] == rig.guest
+    assert [i["reason"] for i in gone["inbox"]] == ["past_removal"]
+    assert "recovery_link" not in gone

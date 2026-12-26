@@ -932,6 +932,10 @@ export type RecordParticipantLease = {
   participant_id: string;
   lease: string;
   issuedAt?: number;
+  /** The host removed this participant: a link that has since ended still says so. */
+  removed?: true;
+  /** And accepts no more recordings from them. */
+  refused?: true;
 };
 
 export async function saveRecordParticipant(
