@@ -21,7 +21,8 @@ TOGETHER_OPERATIONS = frozenset({"land_video_segment"})
 
 
 MOVES_PARAM = "timeline_moves"
-"""What the step moved on the timeline (``project/history/moves.py``). Absent when nothing did."""
+"""What the step moved on the timeline (``project/history/moves.py``): nothing when it is empty.
+Nobody knows when it is null, or absent as in the steps of older versions."""
 UNDONE_PARAM = "undone_moves"
 """The steps that were undone when this one took their place, each with what it moved."""
 KEPT_PARAMS = frozenset({MOVES_PARAM, UNDONE_PARAM})

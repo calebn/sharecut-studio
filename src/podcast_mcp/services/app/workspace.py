@@ -9,14 +9,17 @@ from pathlib import Path
 from typing import Any, TypeVar
 
 from podcast_mcp.config.defaults import EffectiveConfig
+from podcast_mcp.edits.timeline_moves import keep_for_history, take_for_history
 from podcast_mcp.models.document_sync import SavedDocumentCommand
 from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME, EpisodeProject, project_not_found
+from podcast_mcp.models.history import HISTORY_ROOT_ID, ProjectHistory
 from podcast_mcp.project.history import HistoryManager, HistoryStatus, run_mutation
 from podcast_mcp.project.history.author import (
     SYSTEM_AUTHOR,
     history_author,
     share_history_author,
 )
+from podcast_mcp.project.history.moves import joined_moves
 from podcast_mcp.project.history.rollback import (
     HistoryRollbackPolicy,
     RollbackOutcome,
@@ -365,14 +368,11 @@ class ProjectWorkspace:
         ``save_merged`` does that after the commit.
         """
         assert self._merge_base is not None
-        base_history = self._merge_base.get("history") or {}
-        base_entries = base_history.get("entries") or []
-        base_cursor = base_history.get("cursor", -1)
-        if 0 <= base_cursor < len(base_entries):
-            base_id = base_entries[base_cursor]["id"]
-            saved_ids = {entry["id"] for entry in (saved.get("history") or {}).get("entries", [])}
-            if base_id not in saved_ids:
-                raise ProjectMergeConflict([HISTORY_LINEAGE_CONFLICT], advice=advice)
+        base = ProjectHistory.model_validate(self._merge_base["history"])
+        theirs = ProjectHistory.model_validate(saved["history"])
+        base_id = base.head_id()
+        if base_id != HISTORY_ROOT_ID and base_id not in {entry.id for entry in theirs.entries}:
+            raise ProjectMergeConflict([HISTORY_LINEAGE_CONFLICT], advice=advice)
         mgr = self.history()
         if history_label is not None:
             mgr.record(self.project, history_label)
@@ -380,6 +380,11 @@ class ProjectWorkspace:
             return self.project
         adopted = merged_project(
             self._merge_base, project_merge_data(self.project), saved, advice=advice
+        )
+        unrecorded = take_for_history(self.project)
+        keep_for_history(
+            adopted,
+            joined_moves(adopted.history, base_id, self.project.history, theirs, unrecorded),
         )
         with history_author(SYSTEM_AUTHOR):
             mgr.record(adopted, MERGED_HISTORY_LABEL)

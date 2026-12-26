@@ -1024,9 +1024,10 @@ one that was there all along is. A drag of a clip or a cut that leaves silence m
 that a move took apart becomes two, and may lie across time without a picture, as a pin that was
 there can. Every step keeps what it moved ([history.md](history.md)), so Undo, Redo and going back
 to an earlier point count too. The command is refused with `times_cut` when less than 0.05 s of it is
-left, and with `times_unknown` when History no longer holds the step. Without `times_head_id` the times are
-those of the show as it is now; `submit_document_command_tool` and `podcast doc submit` can send it. An
-overlay or pin that an assistant proposed carries the step it was proposed at.
+left, and with `times_unknown` when History no longer holds the step, or when one of the steps in
+between is from an older version of the app, which did not keep what moved. Without `times_head_id`
+the times are those of the show as it is now; `submit_document_command_tool` and `podcast doc submit`
+can send it. An overlay or pin that an assistant proposed carries the step it was proposed at.
 
 ## Local recording
 

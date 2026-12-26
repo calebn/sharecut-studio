@@ -8,6 +8,7 @@ live switch during which someone cut.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from itertools import pairwise
 from typing import Any
 
 from podcast_mcp.edits.timeline_moves import (
@@ -33,20 +34,22 @@ _Moves = tuple[TimelineMove, ...]
 
 def with_moves(
     params: dict[str, Any] | None, moves: _Moves | None, replaced: Sequence[HistoryEntry]
-) -> dict[str, Any] | None:
+) -> dict[str, Any]:
     """*params* of a new step with what it moved, and the undone steps that it takes the place of.
 
     A time read at one of those is as good as any other: someone started a copy, and then took
     back their last cut and made another.
     """
-    kept: dict[str, Any] = {}
-    if moves is None or moves:
-        kept[MOVES_PARAM] = None if moves is None else stored_moves(moves)
+    kept: dict[str, Any] = {MOVES_PARAM: _stored(moves)}
     if replaced:
-        rows = [[entry.id, (entry.params or {}).get(MOVES_PARAM, [])] for entry in replaced]
+        rows = [[entry.id, (entry.params or {}).get(MOVES_PARAM)] for entry in replaced]
         earlier = (replaced[0].params or {}).get(UNDONE_PARAM, [])
         kept[UNDONE_PARAM] = [*earlier, rows][-_UNDONE_KEPT:]
-    return {**(params or {}), **kept} if kept else params
+    return {**(params or {}), **kept}
+
+
+def _stored(moves: _Moves | None) -> list[list[Any]] | None:
+    return None if moves is None else stored_moves(moves)
 
 
 class _Unknown(Exception):
@@ -60,7 +63,7 @@ def _read(rows: Any) -> _Moves:
 
 
 def _made_by(entries: Sequence[HistoryEntry]) -> _Moves:
-    return tuple(m for e in entries for m in _read((e.params or {}).get(MOVES_PARAM, [])))
+    return tuple(m for e in entries for m in _read((e.params or {}).get(MOVES_PARAM)))
 
 
 def _place(history: ProjectHistory, step_id: str) -> tuple[int, _Moves]:
@@ -93,3 +96,55 @@ def moves_between(history: ProjectHistory, start_id: str, end_id: str) -> _Moves
         return (*undone(out), *way, *into)
     except _Unknown:
         return None
+
+
+def joined_moves(
+    joined: ProjectHistory,
+    base_id: str,
+    ours: ProjectHistory,
+    theirs: ProjectHistory,
+    unrecorded: _Moves | None,
+) -> _Moves | None:
+    """Make the steps of two sides fit in one row, and say what moves from the last one to now.
+
+    Both went on from the step *base_id* without each other's edits, so where a step of one
+    comes after a step of the other, it takes those back (mutates *joined*). The project now has
+    the edits of both, with what *ours* moved since its last step (*unrecorded*).
+    """
+
+    def since_base(side: ProjectHistory, step_id: str) -> _Moves | None:
+        return moves_between(side, base_id, step_id)
+
+    side_of = {entry.id: side for side in (theirs, ours) for entry in side.entries}
+    follows = {
+        entry.id: before.id for side in (theirs, ours) for before, entry in pairwise(side.entries)
+    }
+    for before, entry in pairwise(joined.entries):
+        if follows.get(entry.id) != before.id:
+            moved = _way(
+                since_base(side_of[before.id], before.id), since_base(side_of[entry.id], entry.id)
+            )
+            # The step of the other side took the place of the same undone ones, and keeps them.
+            entry.params = {**(entry.asked or {}), MOVES_PARAM: _stored(moved)}
+    last = joined.head_id()
+    return _way(
+        since_base(side_of.get(last, ours), last),
+        _of_both(
+            _then(since_base(ours, ours.head_id()), unrecorded),
+            since_base(theirs, theirs.head_id()),
+        ),
+    )
+
+
+def _then(first: _Moves | None, second: _Moves | None) -> _Moves | None:
+    return None if first is None or second is None else (*first, *second)
+
+
+def _way(start: _Moves | None, end: _Moves | None) -> _Moves | None:
+    """From one place to another, from what moved to each of them since the same step."""
+    return _then(None if start is None else undone(start), end)
+
+
+def _of_both(ours: _Moves | None, theirs: _Moves | None) -> _Moves | None:
+    """What two sides moved; when both did, nobody knows how one's moves go after the other's."""
+    return None if ours and theirs else _then(ours, theirs)

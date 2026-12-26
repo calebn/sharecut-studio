@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import random
 import wave
 from collections.abc import Callable, Sequence
@@ -13,10 +14,19 @@ from tests.ripple_helpers import ripple_cut
 from tests.video_fixtures import TALK_SEC, talk_project
 
 from actors import HOST_AGENT
-from podcast_mcp.models import EpisodeProject, Overlay, load_project, save_project
-from podcast_mcp.models.history import MOVES_PARAM, UNDONE_PARAM
+from podcast_mcp.edits.program_remap import moved_program
+from podcast_mcp.edits.timeline_moves import (
+    CutOut,
+    keep_for_history,
+    take_moves,
+    watching_moves,
+)
+from podcast_mcp.models import EpisodeProject, Overlay, Program, load_project, save_project
+from podcast_mcp.models.history import KEPT_PARAMS, MOVES_PARAM, UNDONE_PARAM
 from podcast_mcp.pipeline import runner
-from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.project.history.moves import moves_between
+from podcast_mcp.project.store import WriteGrantKind, write_grant
+from podcast_mcp.services.app import MERGED_HISTORY_LABEL, ProjectWorkspace
 from podcast_mcp.services.document.history import HistoryService
 from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.services.document_sync.commands import DocumentCommand
@@ -429,6 +439,63 @@ def test_times_from_a_step_nobody_knows_are_refused_in_words(tmp_path: Path, com
     assert refused.value.code == "times_unknown"
 
 
+def _as_an_older_version_left_it(path: Path) -> None:
+    """Without what each step moved, which older versions of the app did not keep."""
+    for file in (path, path.parent / "history" / "index.json"):
+        data = json.loads(file.read_text())
+        for entry in data.get("history", data)["entries"]:
+            entry["params"] = {
+                k: v for k, v in (entry["params"] or {}).items() if k not in KEPT_PARAMS
+            } or None
+        file.write_text(json.dumps(data))
+
+
+def _go_back(path: Path) -> None:
+    entries = load_project(path).history.entries
+    _send(
+        path,
+        "RestoreHistory",
+        target={"entry_id": entries[-2].id},
+        expected_head_id=_head(path),
+    )
+
+
+@pytest.mark.parametrize(
+    ("before", "since"),
+    [
+        pytest.param((), (undo,), id="undone"),
+        pytest.param((), (undo, cut(50, 52)), id="undone and another made"),
+        pytest.param((), (_go_back,), id="gone back"),
+        pytest.param((undo,), (redo,), id="brought back"),
+    ],
+)
+def test_times_from_across_a_cut_of_an_older_version_are_refused(
+    tmp_path: Path, before: tuple[Edit, ...], since: tuple[Edit, ...]
+) -> None:
+    path = _show(tmp_path)
+    cut(30, 36)(path)
+    cut(10, 12)(path)
+    for edit in before:
+        edit(path)
+    _as_an_older_version_left_it(path)
+    late = {"kind": "lower_third", "ref": "track-0", "start": 40.0, "end": 44.0}
+    late["times_head_id"] = _head(path)
+    for edit in since:
+        edit(path)
+    assert _refusal(lambda: _send(path, "AddOverlay", **late)) == "times_unknown"
+
+
+def test_a_show_from_an_older_version_goes_on_with_new_edits(tmp_path: Path) -> None:
+    path = _show(tmp_path, [(40.0, 44.0)])
+    cut(10, 12)(path)
+    _as_an_older_version_left_it(path)
+    head = _head(path)
+    for edit in (cut(20, 26), gap(5, 3), undo, cut(1, 2), undo, redo):
+        edit(path)
+    _send(path, "SetTrackFader", track_id="track-0", fader_db=-3.0)
+    _placed_like_what_was_there(path, head, [(38.0, 42.0)])
+
+
 def test_a_cut_of_a_pipeline_run_moves_times_read_before_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -463,6 +530,70 @@ def test_history_shows_nothing_of_the_moves_it_keeps(tmp_path: Path) -> None:
     listed = HistoryService(ProjectWorkspace.open(path)).list_entries().model_dump_json()
     assert MOVES_PARAM not in listed
     assert UNDONE_PARAM not in listed
+
+
+def _run_step(path: Path, monkeypatch: pytest.MonkeyPatch, meanwhile: Edit) -> None:
+    """A run of a step that changes a volume, while someone edits."""
+
+    def step(project: EpisodeProject, _defaults: dict[str, Any]) -> str:
+        meanwhile(path)
+        project.tracks[0].fader_db = -3.0
+        return "louder"
+
+    monkeypatch.setitem(runner._STEP_MAP, "tighten_from_transcript", step)
+    PipelineService(ProjectWorkspace.open(path)).run(only_step="tighten_from_transcript")
+
+
+@pytest.mark.parametrize("brought_back", range(4))
+def test_undo_after_an_edit_made_during_a_step_takes_times_along(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, brought_back: int
+) -> None:
+    """History keeps the step as it was made, without the edit, and then the two together."""
+    path = _show(tmp_path, SPANS)
+    start = _head(path)
+
+    def meanwhile(during: Path) -> None:
+        cut(30, 36)(during)
+        gap(5, 3)(during)
+
+    _run_step(path, monkeypatch, meanwhile)
+    labels = [entry.label for entry in load_project(path).history.entries]
+    assert labels[-2:] == ["after tighten_from_transcript", MERGED_HISTORY_LABEL]
+    there = {_head(path): _overlay(path, "there-7")}
+    while _head(path) != start:
+        undo(path)
+        there[_head(path)] = _overlay(path, "there-7")
+    for _ in range(brought_back):
+        redo(path)
+    history = load_project(path).history
+    for head, span in there.items():
+        moves = moves_between(history, head, history.head_id())
+        assert moves is not None
+        row = Overlay(id="it", kind="still", ref="it", start=span[0], end=span[1])
+        program = Program(overlays=[row])
+        for move in moves:
+            program = moved_program(program, move)
+        (row,) = program.overlays
+        assert (row.start, row.end) == pytest.approx(_overlay(path, "there-7"))
+
+
+def test_what_a_job_moved_before_its_step_is_recorded_counts_once(tmp_path: Path) -> None:
+    path = _show(tmp_path)
+    start = _head(path)
+    job = ProjectWorkspace.open(path)
+    job.checkpoint()
+    with watching_moves(job.project):
+        ripple_cut(job.project, 30.0, 36.0, use_inaudible_opt=False)
+        keep_for_history(job.project, take_moves(job.project))
+    _send(path, "SetTrackFader", track_id="track-0", fader_db=-3.0)
+    with write_grant(WriteGrantKind.DISPATCHER):
+        job.save_merged()
+        merged = _head(path)
+        job.project.tracks[1].fader_db = -2.0
+        job.save_merged("after a step")
+    history = load_project(path).history
+    assert moves_between(history, start, merged) == (CutOut(((30.0, 36.0),)),)
+    assert moves_between(history, merged, history.head_id()) == ()
 
 
 def test_what_an_assistant_proposed_lands_on_its_words_after_later_cuts(tmp_path: Path) -> None:

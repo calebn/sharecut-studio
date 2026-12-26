@@ -1881,7 +1881,7 @@ def test_one_undo_takes_back_every_segment_of_a_take(world: World) -> None:
     landed = world.media()
     assert len(landed) == 2
     step = world.project().history.entries[-1]
-    assert (step.operation, step.params) == (
+    assert (step.operation, step.asked) == (
         "land_video_segment",
         {"session_id": world.sid, "take_index": 0},
     )
