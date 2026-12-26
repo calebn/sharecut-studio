@@ -451,7 +451,6 @@ function GuestRoomSession({
     sends: Boolean(room.videoUploader) && videoCapable,
     onAir,
   });
-  // A removed page's own send says what is left, in place of the room's summary.
   const removedPhase = room.removedSend.phase;
   const removedVideoLeft =
     removedPhase.kind === "unsent" ||

@@ -33,11 +33,7 @@ import {
 
 type Grant = NonNullable<RecordUploadStatus["removed_send"]>;
 
-/**
- * Nothing ending this close to the removal is sent: this page's recording clock
- * runs behind the host's, and the host checks the length it measures.
- */
-export const REMOVED_VIDEO_MARGIN_SEC = 0.5;
+const CLOCK_LAG_MARGIN_SEC = 0.5;
 
 export type RemovedVideoPlan = {
   send: UploadSource[];
@@ -72,8 +68,7 @@ type Verdict =
   | {
       kind: "send";
       segment: SegmentIdentity & SegmentFacts;
-      /** Why the file does not go whole. */
-      left: "nothing" | "unsent" | "cut";
+      leftBehind: "nothing" | "unsent" | "cut";
     };
 
 async function judge(args: {
@@ -113,32 +108,32 @@ async function judge(args: {
   const { v, rung, startSec } = record;
   const startMs = startSec * 1000;
   const endMs = startMs + facts.durationSec * 1000;
-  // A page that missed a pause recorded through it, so its file runs well past.
-  const missed = granted.pauses.find(
+  const missedPause = granted.pauses.find(
     (pause) =>
       pause.at_ms > startMs + 1 &&
-      pause.at_ms < endMs - REMOVED_VIDEO_MARGIN_SEC * 1000,
+      pause.at_ms < endMs - CLOCK_LAG_MARGIN_SEC * 1000,
   );
-  const cutSec = Math.min(granted.limit_ms, missed?.at_ms ?? Infinity) / 1000;
-  const maxSec = cutSec - REMOVED_VIDEO_MARGIN_SEC - startSec;
+  const cutSec =
+    Math.min(granted.limit_ms, missedPause?.at_ms ?? Infinity) / 1000;
+  const maxSec = cutSec - CLOCK_LAG_MARGIN_SEC - startSec;
   const identity = { v, take, segment, rung, startSec };
   if (facts.durationSec <= maxSec) {
     return {
       kind: "send",
       segment: { ...identity, ...facts },
-      left: "nothing",
+      leftBehind: "nothing",
     };
   }
-  if (startSec >= cutSec) return { kind: missed ? "unsent" : "nothing" };
-  const left = missed ? "unsent" : "cut";
+  if (startSec >= cutSec) return { kind: missedPause ? "unsent" : "nothing" };
+  const leftBehind = missedPause ? "unsent" : "cut";
   const prefix = await wholeFragments(
     file.slice(0, facts.bytes),
     signal,
     maxSec,
   );
   return prefix
-    ? { kind: "send", segment: { ...identity, ...prefix }, left }
-    : { kind: left };
+    ? { kind: "send", segment: { ...identity, ...prefix }, leftBehind }
+    : { kind: leftBehind };
 }
 
 export function createRemovedVideo(deps: {
@@ -148,8 +143,7 @@ export function createRemovedVideo(deps: {
   locks: LockManager | null;
 }): RemovedVideo {
   const { participantId, uploader, openRoot, locks } = deps;
-  // Kept across passes, so a part the host keeps refusing is given up on.
-  const uploads = new Map<string, SegmentUpload>();
+  const uploadsAcrossPasses = new Map<string, SegmentUpload>();
 
   return {
     async plan(sessionId, grant, signal) {
@@ -159,8 +153,7 @@ export function createRemovedVideo(deps: {
       let unsent = 0;
       let cutShort = false;
       let lastTakeIndex = -1;
-      // What can't be read counts as unsent, and never holds back the audio.
-      const unreadable = () => {
+      const countUnreadableAsUnsent = () => {
         signal.throwIfAborted();
         unsent += 1;
       };
@@ -185,9 +178,10 @@ export function createRemovedVideo(deps: {
           signal,
         });
         const key = videoSendKey(take, segment);
-        const left = verdict.kind === "send" ? verdict.left : verdict.kind;
-        if (left === "unsent") unsent += 1;
-        if (left === "cut") cutShort = true;
+        const leftBehind =
+          verdict.kind === "send" ? verdict.leftBehind : verdict.kind;
+        if (leftBehind === "unsent") unsent += 1;
+        if (leftBehind === "cut") cutShort = true;
         if (verdict.kind === "held") held.push(key);
         if (verdict.kind !== "send") return;
         const source = await openSegmentFileSource(
@@ -200,7 +194,7 @@ export function createRemovedVideo(deps: {
           return;
         }
         send.push(source);
-        if (verdict.left === "nothing") whole.add(key);
+        if (verdict.leftBehind === "nothing") whole.add(key);
       };
 
       const planTake = async (
@@ -215,7 +209,6 @@ export function createRemovedVideo(deps: {
           signal.throwIfAborted();
           const read = (locked: boolean) =>
             planSegment(dir, take, segment, locked);
-          // Shared: waits for a segment still being sealed, not for a copy.
           await (locks
             ? locks.request(
                 videoSegmentLockName(sessionId, take, participantId, segment),
@@ -223,7 +216,7 @@ export function createRemovedVideo(deps: {
                 () => read(true),
               )
             : read(false)
-          ).catch(unreadable);
+          ).catch(countUnreadableAsUnsent);
         }
       };
 
@@ -236,11 +229,11 @@ export function createRemovedVideo(deps: {
           ));
         if (session) {
           for (const take of await names(session, /^\d+$/)) {
-            await planTake(session, take).catch(unreadable);
+            await planTake(session, take).catch(countUnreadableAsUnsent);
           }
         }
       } catch {
-        unreadable();
+        countUnreadableAsUnsent();
       }
       return { send, held, whole, unsent, cutShort, lastTakeIndex };
     },
@@ -248,8 +241,8 @@ export function createRemovedVideo(deps: {
     async send(source, signal, onStored) {
       const { take, segment, sha256 } = source.segment;
       const key = `${videoSendKey(take, segment)}:${sha256}`;
-      const upload = uploads.get(key) ?? uploader.handler(source);
-      uploads.set(key, upload);
+      const upload = uploadsAcrossPasses.get(key) ?? uploader.handler(source);
+      uploadsAcrossPasses.set(key, upload);
       try {
         while ((await upload.step(signal)) !== "done") {
           onStored(upload.storedBytes());
