@@ -1,4 +1,5 @@
-"""Keep the rendered pieces of video exports from filling the disk (#6038)."""
+"""Keep the rendered pieces of video exports, and what killed ones left, from filling the disk
+(#6038)."""
 
 from __future__ import annotations
 
@@ -8,7 +9,7 @@ import re
 import shutil
 import stat
 import time
-from collections.abc import Collection
+from collections.abc import Collection, Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -27,7 +28,13 @@ PIECE_DIR_REL = "cache/video_chunks"
 _STALE_PART_SEC = 24 * 60 * 60.0
 #: A synced project that was not exported for this long may be gone.
 _LEFT_BEHIND_SEC = 30 * 24 * 60 * 60.0
-_PART_PREFIXES = (".part-", ".sub-", ".concat-", ".captions-")
+#: A file made after a look at the running exports is never this old.
+_CRASHED_PART_SEC = 60.0
+#: The names of the temporary files that ``tempfile`` makes for a render.
+_PART_NAME = re.compile(
+    r"\.((part|clipchunk|sub-\d+)-[a-z0-9_]{8}\.mp4|concat-[a-z0-9_]{8}\.txt"
+    r"|captions-[a-z0-9_]{8}\.ass)"
+)
 _PIECE_NAME = re.compile(r"[0-9a-f]{64}\.mp4")
 
 
@@ -87,20 +94,75 @@ def _piece_dirs(workspace: Path) -> list[Path]:
     return [folder for root, folder in dirs if folder.is_relative_to(root)]
 
 
+def _export_dirs(workspace: Path) -> list[Path]:
+    """The folders that take *workspace*'s finished videos, without one that is a link."""
+    export = workspace.expanduser().resolve() / "export"
+    return [folder for folder in (export, export / "clips") if folder.resolve() == folder]
+
+
+def _part_files(folder: Path, *, before: float) -> Iterator[tuple[Path, int]]:
+    """The half made files of a render in *folder* last written *before* then, and their bytes."""
+    with contextlib.suppress(OSError):
+        for path in list(folder.iterdir()):
+            if _PART_NAME.fullmatch(path.name):
+                with contextlib.suppress(OSError):
+                    info = path.lstat()
+                    if stat.S_ISREG(info.st_mode) and info.st_mtime < before:
+                        yield path, info.st_size
+
+
+def _crashed_parts(workspace: Path, folders: Collection[Path]) -> list[tuple[Path, int]]:
+    """What killed exports left half made in *folders*: nothing while any export may write there."""
+    now = time.time()  # before the look, for an export that starts now
+    if video_pieces_in_use(workspace):
+        return []
+    # A cloud drive brings the files of an export on another computer, but not its lock.
+    synced = resolve_video_cache_location(workspace).redirected_for_cloud_sync
+    before = now - (_STALE_PART_SEC if synced else _CRASHED_PART_SEC)
+    return [part for folder in folders for part in _part_files(folder, before=before)]
+
+
+def _drop_parts(parts: Iterable[tuple[Path, int]]) -> int:
+    freed = 0
+    for path, size in parts:
+        with contextlib.suppress(OSError):
+            path.unlink()
+            freed += size
+    return freed
+
+
+def crashed_export_bytes(workspace: Path) -> int:
+    """The bytes in the export folder that the next export frees before it starts."""
+    return sum(size for _, size in _crashed_parts(workspace, _export_dirs(workspace)))
+
+
+def drop_crashed_parts(workspace: Path) -> int:
+    """Remove what killed exports of *workspace* left half made and return the bytes freed.
+
+    A whole show can be gigabytes. For an export to call before it takes its own marker.
+    """
+    folders = [*_export_dirs(workspace), *_piece_dirs(workspace)]
+    return _drop_parts(_crashed_parts(workspace, folders))
+
+
 def piece_storage(workspace: Path) -> PieceStorage:
-    """The space *workspace*'s finished export pieces take, and whether a render needs them now."""
-    size = sum(piece_bytes(folder) for folder in _piece_dirs(workspace))
+    """The space that *workspace*'s export pieces and what killed exports left take, and whether
+    a render needs them now."""
+    folders = _piece_dirs(workspace)
+    crashed = _crashed_parts(workspace, [*_export_dirs(workspace), *folders])
+    size = sum(piece_bytes(folder) for folder in folders) + sum(size for _, size in crashed)
     return PieceStorage(size, video_pieces_in_use(workspace))
 
 
 def clear_pieces(workspace: Path) -> int:
-    """Remove *workspace*'s finished export pieces and return the bytes freed.
+    """Remove *workspace*'s export pieces, and what killed exports left; return the bytes freed.
 
     The next export makes them again. While a render counts on them they all stay.
     """
     if video_pieces_in_use(workspace):
         return 0
-    return sum(_drop_pieces(folder, before=None) for folder in _piece_dirs(workspace))
+    freed = drop_crashed_parts(workspace)
+    return freed + sum(_drop_pieces(folder, before=None) for folder in _piece_dirs(workspace))
 
 
 def _drop_pieces(folder: Path, *, before: float | None) -> int:
@@ -120,14 +182,7 @@ def _drop_pieces(folder: Path, *, before: float | None) -> int:
 
 def _drop_stale_parts(folder: Path) -> None:
     """Remove what a killed render left half made in *folder*."""
-    before = time.time() - _STALE_PART_SEC
-    with contextlib.suppress(OSError):
-        for path in list(folder.iterdir()):
-            if path.name.startswith(_PART_PREFIXES):
-                with contextlib.suppress(OSError):
-                    info = path.lstat()
-                    if stat.S_ISREG(info.st_mode) and info.st_mtime < before:
-                        path.unlink()
+    _drop_parts(_part_files(folder, before=time.time() - _STALE_PART_SEC))
 
 
 def drop_left_behind(workspace: Path) -> None:

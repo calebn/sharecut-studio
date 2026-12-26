@@ -24,6 +24,7 @@ from podcast_mcp.services.media._video_ffmpeg_run import disk_full_said_plainly
 from podcast_mcp.services.media._video_master import check_master, held_master
 from podcast_mcp.services.media._video_piece_cache import (
     PIECE_DIR_REL,
+    drop_crashed_parts,
     drop_left_behind,
     piece_root,
     prune_pieces,
@@ -353,6 +354,7 @@ class VideoRenderService:
         choice = self.check_project_video(ws, options)
         opts = choice.opts
         cancel_cb = cancel_check if cancel_check is not None else current_cancel_check()
+        drop_crashed_parts(ws.path.parent)
         with (
             disk_full_said_plainly(),
             render_cancel_scope(cancel_cb),
@@ -571,9 +573,11 @@ class VideoRenderService:
         choice = self.check_project_social_clip(ws, clip_id, start_sec, end_sec, options)
         opts = choice.opts
         cancel_cb = cancel_check if cancel_check is not None else current_cancel_check()
+        drop_crashed_parts(ws.path.parent)
         with (
             disk_full_said_plainly(),
             render_cancel_scope(cancel_cb),
+            video_pieces_marker(ws.path.parent),
             held_master(
                 ws,
                 opts.master_audio_path,

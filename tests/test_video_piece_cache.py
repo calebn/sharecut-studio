@@ -18,7 +18,7 @@ from tests.test_video_export_master import episode as episode  # the fixture
 
 from podcast_mcp.engines import video_cache
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.media import _video_piece_cache, video_export
+from podcast_mcp.services.media import _video_piece_cache, video_export, video_render
 from podcast_mcp.services.media._video_piece_cache import (
     clear_pieces,
     other_piece_disk,
@@ -80,15 +80,19 @@ def test_only_pieces_and_old_part_files_are_removed(tmp_path: Path) -> None:
     mine = tmp_path / "holiday.mp4"
     mine.write_bytes(b"v" * 500)
     _age(mine, 400)
-    crashed = tmp_path / ".part-crashed.mp4"
+    crashed = tmp_path / ".part-crashed0.mp4"
     crashed.write_bytes(b"v")
     _age(crashed, 3)
-    writing = tmp_path / ".part-now.mp4"
+    writing = tmp_path / ".part-writing_.mp4"
     writing.write_bytes(b"v")
     # Another export's own link to a master mixed days ago.
     held = tmp_path / ".master-1-abc.wav"
     held.write_bytes(b"v")
     _age(held, 3)
+    # Not a name that a render gives.
+    other = tmp_path / ".part-of my show.mp4"
+    other.write_bytes(b"v")
+    _age(other, 3)
 
     prune_pieces(tmp_path, [], disk_usage=_disk(1))
 
@@ -96,6 +100,7 @@ def test_only_pieces_and_old_part_files_are_removed(tmp_path: Path) -> None:
     assert not crashed.exists()
     assert writing.exists()
     assert held.exists()
+    assert other.exists()
 
 
 def test_an_export_tidies_up_and_the_next_one_still_reuses_its_pieces(
@@ -172,6 +177,120 @@ def test_clearing_waits_while_an_export_counts_on_the_pieces(episode: Any) -> No
     assert mine.exists()
 
 
+_LEFT_IN = {
+    "export": (".part-a1b2c3d4.mp4",),
+    "export/clips": (
+        ".part-e5f6g7h8.mp4",
+        ".clipchunk-i9j0k_l1.mp4",
+        ".sub-12-m2n3o4p5.mp4",
+        ".concat-q6r7s8t9.txt",
+        ".captions-u0v1w2x3.ass",
+    ),
+    "cache/video_chunks": (".part-y4z5a6b7.mp4",),
+}
+
+
+def _killed_exports_left(workspace: Path) -> list[Path]:
+    """What a computer that went off during exports leaves, a quarter of an hour ago."""
+    left = [workspace / folder / name for folder, names in _LEFT_IN.items() for name in names]
+    for path in left:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"v" * 10)
+        _age(path, 0.01)
+    return left
+
+
+def _export_clip(ws: Any, runner: Any) -> None:
+    service = video_render.VideoRenderService(probe=_PROBE, runner=runner, ffmpeg_bin="ffmpeg")
+    service.render_project_social_clip(ws, clip_id="best", start_sec=1.0, end_sec=3.0)
+
+
+@pytest.mark.parametrize("export", [_render, _export_clip])
+def test_the_next_export_removes_what_a_killed_one_left(
+    episode: Any, export: Callable[[Any, Any], Any]
+) -> None:
+    left = _killed_exports_left(episode.path.parent)
+    mine = episode.path.parent / "export" / ".part-one.mp4"
+    mine.write_bytes(b"v")
+    _age(mine, 400)
+    there: list[bool] = []
+
+    export(
+        episode, _WhileMuxing(episode, lambda: there.append(any(path.exists() for path in left)))
+    )
+
+    # Gone before the first piece, which needs the room.
+    assert set(there) == {False}
+    assert mine.exists()
+
+
+def test_clearing_removes_what_a_killed_export_left(episode: Any) -> None:
+    workspace = episode.path.parent
+    left = _killed_exports_left(workspace)
+    just_now = workspace / "export" / ".part-00000000.mp4"
+    just_now.write_bytes(b"v")
+
+    assert piece_storage(workspace).bytes == 10 * len(left)
+    assert clear_pieces(workspace) == 10 * len(left)
+    assert not any(path.exists() for path in left)
+    assert just_now.exists()
+
+
+@pytest.mark.parametrize("export", [_render, _export_clip])
+def test_the_files_of_an_export_in_another_window_stay(
+    episode: Any, export: Callable[[Any, Any], Any]
+) -> None:
+    workspace = episode.path.parent
+    left: list[Path] = []
+
+    def another_window() -> None:
+        # As old as a file can get while FFmpeg waits for a slow drive.
+        left.extend(_killed_exports_left(workspace))
+        clear_pieces(workspace)
+        _render(episode, _Muxed(episode))
+
+    export(episode, _WhileMuxing(episode, another_window))
+
+    assert left
+    assert all(path.exists() for path in left)
+
+
+def test_a_killed_export_is_cleaned_up_only_in_the_projects_own_folders(
+    episode: Any, tmp_path: Path
+) -> None:
+    workspace = episode.path.parent
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    outside = elsewhere / ".part-a1b2c3d4.mp4"
+    outside.write_bytes(b"v")
+    _age(outside, 3)
+    (workspace / "export").mkdir(exist_ok=True)
+    (workspace / "export" / "clips").symlink_to(elsewhere, target_is_directory=True)
+    link = workspace / "export" / ".part-e5f6g7h8.mp4"
+    link.symlink_to(outside)
+
+    assert clear_pieces(workspace) == 0
+    _render(episode, _Muxed(episode))
+
+    assert outside.exists()
+    assert link.is_symlink()
+
+
+def test_what_a_killed_export_left_does_not_block_the_next_one(episode: Any) -> None:
+    def status() -> str:
+        return video_export.check_video_export_readiness(
+            episode, probe=_PROBE, disk_usage=lambda _path: SimpleNamespace(free=1_000_000)
+        ).status
+
+    assert status() == "blocked"
+    left = episode.path.parent / "export" / ".part-a1b2c3d4.mp4"
+    left.parent.mkdir(exist_ok=True)
+    with left.open("wb") as file:
+        file.truncate(50_000_000)
+    _age(left, 0.01)
+    assert status() != "blocked"
+
+
 def test_a_linked_folder_never_reaches_another_projects_pieces(tmp_path: Path) -> None:
     other = tmp_path / "a" / "cache" / "video_chunks"
     other.mkdir(parents=True)
@@ -219,6 +338,22 @@ def test_a_project_that_a_cloud_drive_syncs_keeps_its_pieces_on_this_computer(
     assert not before.exists()
     assert clear_pieces(folder) > 0
     assert not piece.exists()
+
+
+def test_an_export_on_another_computer_keeps_its_files_in_a_synced_project(
+    synced: ProjectWorkspace,
+) -> None:
+    """The cloud drive brings the half made file here, and not that its export still runs."""
+    export = synced.path.parent / "export"
+    theirs, crashed = export / ".part-abcd1234.mp4", export / ".part-efgh5678.mp4"
+    for path, hours in ((theirs, 1), (crashed, 30)):
+        path.write_bytes(b"v")
+        then = time.time() - hours * 3600
+        os.utime(path, (then, then))
+    _render(synced, _Muxed(synced))
+    clear_pieces(synced.path.parent)
+    assert theirs.exists()
+    assert not crashed.exists()
 
 
 def test_pieces_in_a_synced_project_count_before_its_next_export(synced: ProjectWorkspace) -> None:

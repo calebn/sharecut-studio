@@ -203,7 +203,7 @@ function VideoStoragePanel({ projectPath }: { projectPath: string }) {
           ? [{ label: "Other files", bytes: otherBytes }]
           : []),
         ...(exportPartBytes > 0
-          ? [{ label: "Finished export parts", bytes: exportPartBytes }]
+          ? [{ label: "Export parts", bytes: exportPartBytes }]
           : []),
         { label: "In use", bytes: pinnedBytes },
         { label: "Can be cleared", bytes: reclaimableBytes },
