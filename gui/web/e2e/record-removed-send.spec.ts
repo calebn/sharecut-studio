@@ -7,7 +7,11 @@ import {
 } from "./keeperOpfs";
 import { CHROMIUM_FAKE_MEDIA_ARGS } from "./launchOptions";
 import { LAPTOP, type LiveTake, withLiveTake } from "./recordLiveTake";
-import { ensureHostRecordCommand, hostRecordSnapshot } from "./recordRoom";
+import {
+  ensureHostRecordCommand,
+  hostRecordSnapshot,
+  removeGuest,
+} from "./recordRoom";
 
 const SAVED = "Saved to project. You can close this page.";
 const SEAL_LAG_SEC = 0.5;
@@ -44,15 +48,8 @@ async function blockUploads(guest: Page) {
   return upload;
 }
 
-async function removeGuest({ host, projectPath, guestId }: LiveTake) {
-  const removed = await host.request.post("/api/record/command", {
-    data: {
-      path: projectPath,
-      command_type: "RemoveParticipant",
-      payload: { participant_id: guestId },
-    },
-  });
-  expect(removed.ok(), await removed.text()).toBeTruthy();
+async function removeGuestMidTake({ host, projectPath, guestId }: LiveTake) {
+  await removeGuest(host, projectPath, guestId);
   const snapshot = (await hostRecordSnapshot(host, projectPath)) as unknown as {
     takes: {
       session_start_wall_ms: number;
@@ -124,7 +121,7 @@ test.describe("a guest the host removes mid-take", () => {
       const { guest, host, projectPath, guestKeeper, guestNet } = take;
       const upload = await blockUploads(guest);
       await guestNet.drop();
-      const removedAtSec = await removeGuest(take);
+      const removedAtSec = await removeGuestMidTake(take);
       const past = Math.ceil((removedAtSec + 3) * ONE_SECOND_KEEPER_PCM_BYTES);
       await expect
         .poll(() => keeperSegmentWavBytes(guest, guestKeeper, 0), {
@@ -153,7 +150,7 @@ test.describe("a guest the host removes mid-take", () => {
     await withLiveTake(browser, LAPTOP, async (take) => {
       const { guest, host, projectPath, guestKeeper } = take;
       const upload = await blockUploads(guest);
-      const removedAtSec = await removeGuest(take);
+      const removedAtSec = await removeGuestMidTake(take);
       await expect(
         guest.getByRole("button", { name: "Save my recording" }),
       ).toBeVisible({ timeout: 60_000 });
@@ -194,7 +191,7 @@ test.describe("a guest the host removes mid-take", () => {
       await recordsSeconds(3);
       await ensureHostRecordCommand(host, projectPath, "Resume", "recording");
       await recordsSeconds(3);
-      const removedWallSec = await removeGuest(take);
+      const removedWallSec = await removeGuestMidTake(take);
       await recordsSeconds(1);
       await ensureHostRecordCommand(host, projectPath, "Stop", "stopped");
       const [pause] =
