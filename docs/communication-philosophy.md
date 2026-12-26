@@ -275,17 +275,19 @@ is the fix, enforced in copy review.
   Join sheet pattern: the disabled "Join and record" button + an
   `aria-describedby` reason next to it. `Button`, `ToggleButton` and `CommandButton` omit the
   native `disabled` prop: pass `disabledReason="..."` (what is missing
-  and what to do), and the control is disabled, described with it and
-  shows it in its tooltip. A reason touch users must see (no hover) also gets a visible
+  and what to do). A string reason is a gate: the control renders
+  `aria-disabled`, keeps the same node in the Tab order, is described with
+  the reason, shows it in its tooltip on hover and keyboard focus, and
+  nothing a press does runs it, a form submit included. A lock that
+  another control may have caused, such as a shared busy flag, is a gate
+  too. A reason touch users must see (no hover or focus) also gets a visible
   note: `useDisabledReasonNote(reason)` returns the `<p>` and the
   `aria-describedby` to spread on the control. Only `undefined` means enabled; an empty or whitespace-only
-  reason uses "This action is unavailable right now." `CommandButton`
-  preserves an explicit blank reason and guards pointer activation. These
-  generic shared controls still use native disabled buttons with tooltip-only
-  reasons, which a keyboard or touch user does not see. A control a person
-  reaches by key or touch uses `aria-disabled` instead, keeps the same node
-  focusable, guards activation, and points to a visible reason beside it
-  (`aria-describedby`). Remove the reason to restore activation. Applies to
+  reason uses "This action is unavailable right now." Native `disabled`
+  stays for a short wait the control itself caused: pass
+  `disabledReason={selfWait("...")}` from the control whose own press or
+  submit sent the request. Inputs and selects stay native. Remove the
+  reason to restore activation. The same rule covers hand-rolled controls:
   transport Play, Land mid-take, Start with blockers, Leave while uploads pend,
   Find's Replace all ("No matches to replace. Change the search
   first.", "Enter text to find first.", "Enter replacement text with a letter or a number to replace."),
@@ -302,8 +304,7 @@ is the fix, enforced in copy review.
   announces it politely, without moving focus, while hover and focus alone show
   nothing; the reason is also a screen-reader-only description plus the tooltip,
   so the dense transport does not shift, and while history is loading they have no reason).
-  Native `disabled` stays for a short wait the control itself caused, such as
-  a boundary edit saving; the footer's play action is the exception, which
+  The footer's play action
   stays `aria-disabled` while its preview prepares (no note then, the busy
   label is the status). The Track Inspector’s Effects switches stay disabled
   during a save. The Effects section keeps a shared visible wait note in view,
@@ -1119,3 +1120,4 @@ shipped at the port; #1031 shipped it. The adjacent MCP note shipped in #1027.
 - 2026-12-26 Guest camera video can come straight from the guest's page to the host's Record page (#6041), so the Record stage says "Ann's video is coming in, 1.2 GB so far. Keep this page open." ("Video from Ann and Bob is coming in, …" for several; once the take has stopped, "…, 1.2 GB so far, up to 300 MB to go."), then nothing once all of it is here or it has been quiet for 15 s. When it broke off it reads "Ann's video stopped coming in after 1.2 GB. The rest is still on Ann's device, and it goes on when their page is open in the room.", or "… because this computer is out of space. Free up some space and it goes on by itself.". The growing amount is not read aloud; "Ann's video is coming in. Keep this page open." is, once for each guest in a room, and each stop is once. End room asks while some of a guest's video is still on their device, as their page tells the room, with a bucket or without: "End room with some of Ann's video still missing?", in the form of the question about missing audio, with "Up to 300 MB of it is still on their device and can't be sent once the room has ended. They can save a copy there and send it to you." ("The rest is still on their device …" when the amount isn't known), **Keep room** and **End room without the rest**. Video that waits while the guest's audio is sent first is not called stopped. The guest's camera panel reads "Your video can't reach the host's computer over this connection yet. It is still on this device, and we'll keep trying while this page is open. Another network may work." when the two computers can't connect without a relay, and "Your video can't be sent yet, because this page doesn't have the room's encryption keys. It is still on this device, and we'll keep trying while this page is open." without a room key. "The host's computer isn't set up to receive video yet." is now "The host's computer can't take video right now.", because it now means that the host's page isn't in the room or doesn't answer. No new term.
 - 2026-12-26 A guest whose device can't store their camera video reads why (#6040): "This device couldn't save your video. Your audio is recorded separately. To try again, turn the camera off and on." in the camera panel, in place of the storage error's own words, and the panel stops saying "Capturing". What was saved before is still sent. No new term.
 - 2026-12-27 A guest whose device fills up reads why their video stopped (#6894): "Stopped video to protect your audio recording, because this device is almost out of space. Free some space before the next take to record video again." in the camera panel, in place of "This device couldn't save your video.", which stays for other faults. Video doesn't come back in that take, so the line stays until the next one. The panel no longer says how much room is left for video, because no browser tells it; it says "An hour of video needs about 4.5 GB on this device." No new term.
+- 2026-12-26 A keyboard reaches a gated control and shows why (#6763). A `disabledReason` string on a shared button now renders `aria-disabled` in place of native `disabled`: Tab stops on it, its tooltip shows the reason, and pressing it does nothing. Native `disabled` stays for a short wait the control itself caused, marked `selfWait(...)`. No copy changed. No new term.
