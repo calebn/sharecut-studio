@@ -141,6 +141,9 @@ SHARED: dict[str, str] = {
     "podcast_mcp.util.model_manifest:_sha256_for": "Keyed by path, size and mtime.",
     "podcast_mcp.util.timeline_zoom:load_timeline_zoom": "Static contract file in the repo.",
     "podcast_mcp.engines.bleed_echo:_cached_profiles": "Keyed by every profile input.",
+    "podcast_mcp.engines.debleed_spectral:_tap_pairs_match_einsum": (
+        "No key; the answer depends only on the numpy build."
+    ),
     "podcast_mcp.engines.asr_silence:_cached_silent_fraction": "Keyed by every input.",
     "podcast_mcp.engines.session_timeline:_build_index": "Keyed by the full clip tuple.",
     "podcast_mcp.util.dsp:_band_gain_curve": (
