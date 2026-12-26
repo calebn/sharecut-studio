@@ -685,7 +685,7 @@ describe("VideoMonitor", () => {
     expect(monitor).not.toHaveAttribute("aria-busy");
     expect(
       within(monitor).getByRole("button", { name: "Refresh" }),
-    ).not.toBeDisabled();
+    ).toBeEnabled();
     await expectNoA11yViolations(container);
   });
 

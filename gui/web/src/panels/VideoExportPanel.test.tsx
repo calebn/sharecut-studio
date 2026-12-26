@@ -102,10 +102,10 @@ describe("VideoExportPanel", () => {
     expectTip(episode, text);
     expect(
       screen.getByRole("button", { name: "Export clip" }),
-    ).not.toBeDisabled();
+    ).toBeEnabled();
 
     act(() => showEpisode(PROJECT_PATH, captions(false)));
-    await waitFor(() => expect(episode).not.toBeDisabled());
+    await waitFor(() => expect(episode).toBeEnabled());
 
     // An edit elsewhere checks again too, and leaves the last render's error up.
     vi.mocked(renderVideoExport).mockRejectedValue(
@@ -633,8 +633,8 @@ describe("VideoExportPanel", () => {
     expectTip(renderSocialBtn, "Master audio export required");
 
     await user.click(screen.getByRole("button", { name: "Check again" }));
-    await waitFor(() => expect(renderVideoBtn).not.toBeDisabled());
-    expect(renderSocialBtn).not.toBeDisabled();
+    await waitFor(() => expect(renderVideoBtn).toBeEnabled());
+    expect(renderSocialBtn).toBeEnabled();
 
     await user.click(renderVideoBtn);
     await waitFor(() =>
