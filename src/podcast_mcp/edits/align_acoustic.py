@@ -13,6 +13,7 @@ from podcast_mcp.edits.align_plan import (
     LOCKED_METHODS,
     REFERENCE_METHOD,
     UNCONFIRMED_HOLD,
+    UNSURE_METHODS,
     ClipAlignPlan,
 )
 from podcast_mcp.engines.align import ACOUSTIC_MIN_PEAK_Z, ROBUST_CLIP_SIGMA
@@ -266,6 +267,34 @@ def _confirm_small_bleed(
         "bleed_near_identity",
         0.0,
         f"bleed={bleed_off:+.3f}s disagrees with {acoustic.detail}; held at 0",
+    )
+
+
+def kept_in_place(
+    scored: ClipAlignPlan, in_place: ClipAlignPlan, together: bool, large_move_sec: float
+) -> ClipAlignPlan:
+    """The scored plan for a clip beside a room recording, or its place when that says more.
+
+    Only the waveforms themselves prove a move. Without them a clip that one clock placed with
+    the reference stays locked. Another one also stays, but a person is asked when the words
+    and pauses put it elsewhere.
+    """
+    place = in_place.offset_sec
+    if scored.method == "bleed_acoustic" or scored.acoustic_confirmed:
+        return replace(scored, room_offset_sec=place)
+    if together:
+        return in_place
+    if scored.method in UNSURE_METHODS:
+        return replace(scored, offset_sec=place, room_offset_sec=place)
+    if abs(scored.offset_sec - place) <= large_move_sec:
+        return replace(scored, room_offset_sec=place)
+    return replace(
+        scored,
+        offset_sec=place,
+        method=UNCONFIRMED_HOLD,
+        candidate_offset_sec=scored.offset_sec,
+        room_offset_sec=place,
+        detail=f"{scored.detail}; no waveform proof, left where it was - listen and nudge if real",
     )
 
 

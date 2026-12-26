@@ -121,6 +121,7 @@ def write_alignment_artifact(project: EpisodeProject, result: AlignResult) -> Pa
                 "skipped_reason": p.skipped_reason,
                 "proposal": p.proposal,
                 **_timing_steps(p),
+                **({} if p.room_offset_sec is None else {"room_offset_sec": p.room_offset_sec}),
                 **{k: (placed.get((p.track_id, p.clip_id)) or {}).get(k) for k in _PLACEMENT_KEYS},
             }
             for p in result.plans

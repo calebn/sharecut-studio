@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from podcast_mcp.edits import align_lag_steps
-from podcast_mcp.edits.align_plan import ClipAlignPlan
+from podcast_mcp.edits.align_plan import ClipAlignPlan, guessed
 from podcast_mcp.edits.align_speech import transcript_for_clip
 from podcast_mcp.engines.alignment_key import (
     ingest_alignment_entry,
@@ -13,7 +13,7 @@ from podcast_mcp.engines.alignment_key import (
 from podcast_mcp.engines.off_record import RECORD_SOURCE_ID
 from podcast_mcp.engines.session_timeline import shift_at
 from podcast_mcp.engines.transcript_align import WordToken
-from podcast_mcp.models import Clip, EpisodeProject, Track, TrackRole
+from podcast_mcp.models import Clip, EpisodeProject, SpeakerIngestAlignment, Track, TrackRole
 
 DURATION_EPS_SEC = 0.05  # same_length only when durations match within probe noise
 MIN_OVERLAP_SEC = 1e-3  # clips that meet at a cut overlap by a rounding
@@ -104,8 +104,17 @@ def _lock_plan(
     same_len: bool,
     pre_aligned: bool,
     ref_clips: list[Clip],
+    realign: bool,
 ) -> ClipAlignPlan | None:
-    """Lock for a manifest-pinned clip or an equal-duration set (None → score normally)."""
+    """Lock for a pinned clip, a room recording or an equal-duration set (None → score).
+
+    ``realign`` lifts every lock but one: the scorer compares with one reference file, so
+    beside several files of a room session it can't tell more than the session's clock.
+    """
+    together = recorded_together(clip, ref_clips)
+    if realign:
+        several = len({ref.source_id for ref in ref_clips}) > 1
+        return room_place_plan(project, track, clip, ref_clips) if together and several else None
     if _manifest_pinned(project, track, clip):
         return ClipAlignPlan(
             track_id=track.id,
@@ -118,6 +127,8 @@ def _lock_plan(
             ),
             same_length_prior=same_len,
         )
+    if together and (in_place := room_place_plan(project, track, clip, ref_clips)):
+        return in_place
     if same_len and pre_aligned:
         return ClipAlignPlan(
             track_id=track.id,
@@ -131,6 +142,48 @@ def _lock_plan(
             same_length_prior=True,
         )
     return None
+
+
+def room_place_plan(
+    project: EpisodeProject, track: Track, clip: Clip, ref_clips: list[Clip]
+) -> ClipAlignPlan | None:
+    """Keep *clip* where the record room, or whoever put it beside a room recording, put it.
+
+    None when neither it nor the reference beside it comes from the room, or when an earlier
+    run already went by words and pauses. Those tell less than the session's clock, and they
+    compare one file with another: someone who came in late, or whose file starts anew after
+    a dropout, starts at zero in each. Bleed still corrects the last milliseconds.
+    """
+    beside = beside_reference(clip, ref_clips)[0] or next(iter(_same_kind(clip, ref_clips)), None)
+    if beside is None or (_room_session(clip) is None and _room_session(beside) is None):
+        return None
+    entry = ingest_alignment_entry(project, track, clip)
+    if entry is not None and guessed(entry.align_method) and _at_shift(clip, entry):
+        return None
+    place = _base_shift(clip) - _reference_shift_at(clip, ref_clips)
+    return ClipAlignPlan(
+        track_id=track.id,
+        clip_id=clip.id,
+        offset_sec=place,
+        method="hold",
+        detail="recorded in the record room; locked where the session clock put it",
+        room_offset_sec=place,
+    )
+
+
+def _at_shift(clip: Clip, entry: SpeakerIngestAlignment) -> bool:
+    return abs(_base_shift(clip) - entry.source_to_timeline_shift_sec) <= DURATION_EPS_SEC
+
+
+def recorded_together(clip: Clip, ref_clips: list[Clip]) -> bool:
+    """Whether the reference has a file of the same room session, so one clock placed both."""
+    session = _room_session(clip)
+    return session is not None and any(_room_session(ref) == session for ref in ref_clips)
+
+
+def _room_session(clip: Clip) -> str | None:
+    found = RECORD_SOURCE_ID.match(clip.source_id or "")
+    return found.group(1) if found else None
 
 
 def _base_shift(clip: Clip) -> float:

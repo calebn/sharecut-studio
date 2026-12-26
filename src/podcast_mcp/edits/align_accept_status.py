@@ -20,6 +20,7 @@ from podcast_mcp.edits.align_plan import (
     LOCKED_METHODS,
     REFERENCE_METHOD,
     UNCONFIRMED_HOLD,
+    UNSURE_METHODS,
     large_move_sec_from_defaults,
 )
 from podcast_mcp.edits.review_gate import (
@@ -74,9 +75,18 @@ def align_threshold_sec(payload: dict[str, Any] | None, defaults: EffectiveConfi
 
 def _plan_move_sec(p: dict[str, Any]) -> float:
     """Signed move a plan row stands for: the scorer candidate for ``unconfirmed_hold``."""
+    room = float(p.get("room_offset_sec") or 0.0)
     if p.get("method") == UNCONFIRMED_HOLD and p.get("candidate_offset_sec") is not None:
-        return float(p["candidate_offset_sec"])
-    return float(p.get("offset_sec") or 0.0)
+        return float(p["candidate_offset_sec"]) - room
+    return float(p.get("offset_sec") or 0.0) - room
+
+
+def _explains_place(p: dict[str, Any], *, threshold: float) -> bool:
+    """Whether the row says why its clip sits there: locked, or near where the room put it."""
+    if p.get("method") in LOCKED_METHODS:
+        return True
+    room = p.get("room_offset_sec") is not None and p.get("method") not in UNSURE_METHODS
+    return room and abs(_plan_move_sec(p)) <= threshold
 
 
 _PROSE_FIELDS = frozenset({"detail", "proposal"})
@@ -256,13 +266,13 @@ def _unexplained_drift(
     """(max |relative drift| per non-reference dialogue track, tracks whose drift needs a person).
 
     A clip is exempt while it, or the clip it was split from, still sits where align
-    locked it (hold/manual) or where a person accepted it (``accepted_rows``): its
+    locked it (hold/manual, or near where the room put it) or where a person accepted it (``accepted_rows``): its
     relative drift within ``threshold`` of the recorded one. Moved since, it counts.
     An accepted take has a clock of its own, so it neither drifts nor says who does.
     """
     project = without_accepted_takes(project)
     ref_id = str(payload["reference_track_id"])
-    locked = [p for p in payload.get("plans") or [] if p.get("method") in LOCKED_METHODS]
+    locked = [p for p in payload.get("plans") or [] if _explains_place(p, threshold=threshold)]
     st = SessionTimeline(project)
     tracks: dict[str, float] = {}
     flagged: dict[str, float] = {}

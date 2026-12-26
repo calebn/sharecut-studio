@@ -25,6 +25,7 @@ from podcast_mcp.edits.align_plan import (
     AlignResult,
     ClipAlignPlan,
     _list_preview,
+    guessed,
 )
 from podcast_mcp.edits.align_settle import cut_lanes
 from podcast_mcp.edits.align_speech import _weighted_median
@@ -214,8 +215,10 @@ def apply_alignment_plans(
                 plan.timing = clip.timing.model_copy(deep=True) if clip.timing else None
                 plan.method = BLEED_LAG_METHOD
             if not at_record:
+                # Beside a room recording a clip stays because of its place, not of the guess.
+                kept = plan.room_offset_sec is not None and guessed(plan.method)
                 align_meta[key] = SpeakerIngestAlignment.from_source_to_timeline_shift(
-                    shift, align_method=plan.method
+                    shift, align_method="hold" if kept else plan.method
                 )
             if placed.timing_guard_kept and plan.method not in (REFERENCE_METHOD, BLEED_LAG_METHOD):
                 retained_timed_clips.add((track.id, clip.id))
