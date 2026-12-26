@@ -107,6 +107,40 @@ def test_delete_vs_untouched_deletes_and_delete_vs_edit_conflicts(tmp_path):
         merge_project_data(base, ours, theirs)
 
 
+def test_a_change_to_what_the_other_side_took_out_names_what_changed(tmp_path):
+    base = _base(tmp_path)
+    ours, theirs = copy.deepcopy(base), copy.deepcopy(base)
+    for gone, kept in ((ours, theirs), (theirs, ours)):
+        gone["timeline"]["tracks"] = [_track(base, "host")]
+        kept["timeline"]["tracks"] = copy.deepcopy(base["timeline"]["tracks"])
+        _track(kept, "guest")["gain_db"] = 3.0
+        with pytest.raises(ProjectMergeConflict) as exc:
+            merge_project_data(base, ours, theirs)
+        assert exc.value.paths == ["timeline.tracks[guest].gain_db"]
+
+
+def test_the_transcripts_of_two_recordings_on_one_track_merge(tmp_path):
+    base = _base(tmp_path)
+    base["transcripts"]["per_track"] = [{"track_id": "host", "source_id": None, "words": []}]
+    ours, theirs = copy.deepcopy(base), copy.deepcopy(base)
+    ours["transcripts"]["per_track"][0]["words"] = [{"text": "a"}]
+    theirs["transcripts"]["per_track"].append({"track_id": "host", "source_id": "b", "words": []})
+    rows = merge_project_data(base, ours, theirs)["transcripts"]["per_track"]
+    assert [(row["source_id"], len(row["words"])) for row in rows] == [(None, 1), ("b", 0)]
+
+
+def test_volume_points_from_both_sides_are_in_order(tmp_path):
+    base = _base(tmp_path)
+    base["mix"]["automation_envelopes"] = [
+        {"track_id": "host", "parameter": "volume", "points": [{"id": "a", "time": 9.0}]}
+    ]
+    ours, theirs = copy.deepcopy(base), copy.deepcopy(base)
+    for side, name, at in ((ours, "o", 3.0), (theirs, "t", 12.0)):
+        side["mix"]["automation_envelopes"][0]["points"].append({"id": name, "time": at})
+    [env] = merge_project_data(base, ours, theirs)["mix"]["automation_envelopes"]
+    assert [p["id"] for p in env["points"]] == ["o", "a", "t"]
+
+
 def test_theirs_reorder_kept_when_ours_did_not_reorder(tmp_path):
     base = _base(tmp_path)
     ours, theirs = copy.deepcopy(base), copy.deepcopy(base)
@@ -231,6 +265,12 @@ def test_unkeyed_lists_conflict_as_a_whole():
         (["timeline.program.shots[shot-0102].end"], "The video changed"),
         (["timeline.clips[c1].timeline_start", "timeline.duration_sec"], "The cuts changed"),
         (["timeline.tracks[host].gain_db"], "A track's settings changed"),
+        (["timeline.tracks[host]"], "The tracks changed"),
+        (
+            ["timeline.clips[c1].gain_db", "timeline.clips[c1].fade_in_ms"],
+            "A clip's settings changed",
+        ),
+        (["timeline.clips[c1]"], "The cuts changed"),
         (["transcripts.per_track[host].words"], "The transcript changed"),
         (["timeline.clips[c1].gain", "mix.automation_envelopes[a/volume]"], "The project changed"),
         (["(merged project is invalid)"], "The project changed"),
