@@ -1539,6 +1539,7 @@ def _path_resolves(project: EpisodeProject) -> int:
 
     with patch.object(Path, "resolve", counted):
         range_media_seal(project, "host")
+    assert calls, "the seal resolved no path on the calling thread"
     return calls
 
 

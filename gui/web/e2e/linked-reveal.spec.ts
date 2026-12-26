@@ -676,9 +676,14 @@ test("H: Show selection reveals both surfaces even right after a wheel", async (
 test("H: Show selection while playing reveals both surfaces and unpins both", async ({
   page,
 }) => {
+  test.slow();
   await openLong(page);
   await clickScriptWord(page, FAR);
   await startPlaying(page);
+  const startedAt = (await readAll(page)).playheadSec;
+  await expect
+    .poll(async () => (await readAll(page)).playheadSec, { timeout: 75_000 })
+    .not.toBe(startedAt);
   await freezeClock(page);
   await parkTimelineAway(page);
   const show = page.getByRole("button", { name: "Show selection" });
