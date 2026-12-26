@@ -1,3 +1,10 @@
+"""The guest's side of a video segment's upload: presign, complete and status.
+
+The parts go to the bucket, or straight to this computer through the host's page (#6041).
+Everything but where a part is put is the same: the ledger, consent, quotas, retries and
+landing. A row's object key says which of the two stores holds it.
+"""
+
 from __future__ import annotations
 
 import logging
@@ -5,19 +12,26 @@ import time
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
+from pathlib import Path
 from types import TracebackType
+from typing import Literal
 
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import CorsStatus
 from podcast_mcp.services.record.service import RecordSessionService
 from podcast_mcp.services.record.state import RecordSnapshot, find_participant
 from podcast_mcp.services.record.upload import RecordUploadError
-from podcast_mcp.services.record.upload_direct import plan_video_multipart, video_segment_object_key
+from podcast_mcp.services.record.upload_direct import (
+    is_peer_video_key,
+    plan_video_multipart,
+    video_segment_object_key,
+)
 from podcast_mcp.services.record.video_kept import kept_segments
 from podcast_mcp.services.record.video_landing_authority import (
     removed_cut,
     segment_agreed,
 )
+from podcast_mcp.services.record.video_peer_store import PeerVideoStore
 from podcast_mcp.services.record.video_segment_store import (
     VideoSegmentKey,
     VideoSegmentReason,
@@ -52,6 +66,7 @@ from podcast_mcp.util.object_store import (
     MultipartUploadGoneError,
     ObjectStoreClient,
     PartChecksumMode,
+    PartStore,
     part_checksum_b64,
     upload_part_headers,
 )
@@ -90,14 +105,25 @@ class GuestVideoPart:
 
 
 @dataclass(frozen=True)
+class GuestVideoTicketPart:
+    """A part for the host's page: the ticket stands in for a bucket's URL."""
+
+    n: int
+    ticket: str
+    content_length: int
+
+
+@dataclass(frozen=True)
 class GuestVideoTarget:
+    #: ``direct`` to the bucket, or ``peer``: over the data channel to the host's page.
+    mode: Literal["direct", "peer"]
     state: str
     checksum: PartChecksumMode
     part_bytes: int
     part_count: int
     expires_at_ms: int
     uploaded: tuple[int, ...]
-    parts: tuple[GuestVideoPart, ...]
+    parts: tuple[GuestVideoPart, ...] | tuple[GuestVideoTicketPart, ...]
 
 
 @dataclass(frozen=True)
@@ -126,6 +152,16 @@ class _RecheckRefused(Exception):
         self.cause = cause
 
 
+@dataclass(frozen=True)
+class _PartStores:
+    workspace: Path
+    bucket: ObjectStoreClient | None
+
+    def of(self, object_key: str) -> PartStore | None:
+        """The store that holds this object; None for a bucket that is no longer set up."""
+        return PeerVideoStore(self.workspace) if is_peer_video_key(object_key) else self.bucket
+
+
 def _store(ws: ProjectWorkspace) -> VideoSegmentStore:
     return cached_video_segment_store(
         sync_db_path(ws.project), workspace_ref=project_ref(ws.project)
@@ -140,14 +176,14 @@ def _traceback_only(
 
 
 @contextmanager
-def _bucket() -> Iterator[None]:
+def _store_call() -> Iterator[None]:
     try:
         yield
     except (CodedError, _RecheckRefused):
         raise
     except Exception as exc:
         log.warning(
-            "video bucket call failed (%s)", type(exc).__name__, exc_info=_traceback_only(exc)
+            "video store call failed (%s)", type(exc).__name__, exc_info=_traceback_only(exc)
         )
         raise VideoStoreUnavailableError("the video store is unavailable") from None
 
@@ -163,10 +199,8 @@ def _target_of(row: VideoSegmentRow) -> VideoMultipartSegmentTarget:
     )
 
 
-def _abort(
-    client: ObjectStoreClient, row: VideoSegmentRow, object_key: str, upload_id: str
-) -> None:
-    with _bucket():
+def _abort(client: PartStore, row: VideoSegmentRow, object_key: str, upload_id: str) -> None:
+    with _store_call():
         abort_video_multipart(
             client,
             session_id=row.session_id,
@@ -212,13 +246,31 @@ def _put_url_status(
             exc_info=_traceback_only(exc),
         )
         return None
-    with _bucket():
+    with _store_call():
         return put_allowed(url, _PUT_HEADER[mode])
+
+
+def _abort_replaced(stores: _PartStores, old: VideoSegmentRow, object_key: str) -> str:
+    """End the replaced upload. One in the store that the segment leaves may stay behind.
+
+    That store may be the reason to leave: a bucket's own rule clears it after 14 days, and the
+    landing worker clears the host's folder.
+    """
+    assert old.upload_id is not None
+    old_store = stores.of(old.object_key)
+    leaves = is_peer_video_key(old.object_key) != is_peer_video_key(object_key)
+    if old_store is not None:
+        try:
+            _abort(old_store, old, old.object_key, old.upload_id)
+        except VideoStoreUnavailableError:
+            if not leaves:
+                raise
+    return old.upload_id
 
 
 def _reserve(
     store: VideoSegmentStore,
-    client: ObjectStoreClient,
+    stores: _PartStores,
     key: VideoSegmentKey,
     object_key: str,
     request: GuestVideoPresign,
@@ -237,29 +289,28 @@ def _reserve(
                 aborted_upload_id=aborted,
             )
         except VideoUploadNotAbortedError as exc:
-            aborted = exc.row.upload_id
-            assert aborted is not None
-            _abort(client, exc.row, exc.row.object_key, aborted)
+            aborted = _abort_replaced(stores, exc.row, object_key)
             continue
         old = result.replaced
         if (
             old is not None
             and old.upload_id is not None
             and old.object_key != result.row.object_key
+            and (old_store := stores.of(old.object_key)) is not None
         ):
-            with suppress(VideoStoreUnavailableError), _bucket():
-                client.delete_object(old.object_key)
+            with suppress(VideoStoreUnavailableError), _store_call():
+                old_store.delete_object(old.object_key)
         return result.row
     raise VideoStoreUnavailableError("the video segment keeps changing")
 
 
 def _attach(
     store: VideoSegmentStore,
-    client: ObjectStoreClient,
+    client: PartStore,
     row: VideoSegmentRow,
     expected: str | None,
 ) -> VideoSegmentRow:
-    with _bucket():
+    with _store_call():
         planned = plan_video_multipart(
             client,
             row.session_id,
@@ -268,6 +319,7 @@ def _attach(
             row.segment_index,
             row.declared_bytes,
             row.sha256,
+            peer=is_peer_video_key(row.object_key),
         )
     done = store.set_upload_id(row.key, row.sha256, planned.upload_id, expected=expected)
     current = done.row
@@ -278,10 +330,12 @@ def _attach(
     return current
 
 
-def _same_request(row: VideoSegmentRow, request: GuestVideoPresign) -> VideoSegmentRow:
+def _same_request(
+    row: VideoSegmentRow, request: GuestVideoPresign, object_key: str
+) -> VideoSegmentRow:
     if row.sha256 != request.sha256 or row.declared_bytes != request.declared_bytes:
         raise VideoSegmentConflictError("the video segment was replaced by other bytes")
-    if row.state in {_S.FAILED, _S.EXPIRED}:
+    if row.state in {_S.FAILED, _S.EXPIRED} or row.object_key != object_key:
         raise VideoStoreUnavailableError("the video segment changed during the upload")
     return row
 
@@ -290,9 +344,10 @@ def _answer(
     row: VideoSegmentRow,
     mode: PartChecksumMode,
     uploaded: tuple[int, ...] = (),
-    parts: tuple[GuestVideoPart, ...] = (),
+    parts: tuple[GuestVideoPart, ...] | tuple[GuestVideoTicketPart, ...] = (),
 ) -> GuestVideoTarget:
     return GuestVideoTarget(
+        "peer" if is_peer_video_key(row.object_key) else "direct",
         row.state.value,
         mode,
         VIDEO_PART_BYTES,
@@ -304,13 +359,13 @@ def _answer(
 
 
 def _list_target(
-    client: ObjectStoreClient,
+    client: PartStore,
     row: VideoSegmentRow,
     mode: PartChecksumMode,
     digests: Mapping[int, str],
 ) -> GuestVideoTarget | None:
     assert row.upload_id is not None
-    with _bucket():
+    with _store_call():
         try:
             if not digests:
                 stored = client.list_parts(row.object_key, row.upload_id)
@@ -326,6 +381,13 @@ def _list_target(
             )
         except (MultipartUploadGoneError, VideoUploadGoneError):
             return None
+    uploaded = tuple(part.part_number for part in result.uploaded_parts)
+    if is_peer_video_key(row.object_key):
+        tickets = tuple(
+            GuestVideoTicketPart(part.part_number, part.url, part.content_length)
+            for part in result.presigned_parts
+        )
+        return _answer(row, mode, uploaded, tickets)
     parts = tuple(
         GuestVideoPart(
             part.part_number,
@@ -337,7 +399,7 @@ def _list_target(
         )
         for part in result.presigned_parts
     )
-    return _answer(row, mode, tuple(part.part_number for part in result.uploaded_parts), parts)
+    return _answer(row, mode, uploaded, parts)
 
 
 def guest_video_span(
@@ -381,6 +443,31 @@ def guest_video_consented(
     return segment_agreed(snap, person, take, *span, reserved_ns=reserved_ns)
 
 
+def _bucket_mode(
+    client: ObjectStoreClient | None,
+    object_key: str,
+    put_allowed: Callable[[str, str], CorsStatus],
+) -> PartChecksumMode | None:
+    """How the bucket checks parts, or None when the guest's browser can't send it any."""
+    if client is None:
+        return None
+    with _store_call():
+        mode = client.probe_part_checksum_mode()
+    status = _put_url_status(client, object_key, mode, put_allowed)
+    if status == "unknown":
+        raise VideoStoreUnavailableError("the video store could not be checked")
+    return mode if status == "ok" else None
+
+
+def _kept_here(held: VideoSegmentRow, request: GuestVideoPresign) -> bool:
+    """Whether this computer already got these bytes whole, whatever the bucket says now."""
+    return (
+        held.state not in {_S.OPEN, _S.FAILED, _S.EXPIRED}
+        and (held.sha256, held.declared_bytes) == (request.sha256, request.declared_bytes)
+        and is_peer_video_key(held.object_key)
+    )
+
+
 def presign_guest_video(
     ws: ProjectWorkspace,
     client: ObjectStoreClient | None,
@@ -389,40 +476,45 @@ def presign_guest_video(
     participant_id: str,
     request: GuestVideoPresign,
     put_allowed: Callable[[str, str], CorsStatus],
+    host_takes_it: bool,
 ) -> GuestVideoTarget | None:
-    if client is None:
-        return None
+    """Where to put the parts: the bucket, else the host's page while it is connected."""
     digests = _checked_parts(request)
-    with _bucket():
-        mode = client.probe_part_checksum_mode()
-    if any(len(digest) != _DIGEST_CHARS[mode] for digest in digests.values()):
-        raise RecordUploadError("invalid part digest length")
-    key = VideoSegmentKey(session_id, request.take_index, participant_id, request.segment_index)
-    object_key = video_segment_object_key(
-        session_id, participant_id, request.take_index, request.segment_index, request.sha256
-    )
-    status = _put_url_status(client, object_key, mode, put_allowed)
-    if status == "unknown":
-        raise VideoStoreUnavailableError("the video store could not be checked")
-    if status != "ok":
-        return None
     store = _store(ws)
-    row = _reserve(store, client, key, object_key, request)
+    key = VideoSegmentKey(session_id, request.take_index, participant_id, request.segment_index)
+    held = store.get(key)
+    if held is not None and _kept_here(held, request):
+        return _answer(held, "sha256")
+    stores = _PartStores(ws.project.workspace_path(), client)
+    slot = (session_id, participant_id, request.take_index, request.segment_index, request.sha256)
+    object_key = video_segment_object_key(*slot)
+    mode = _bucket_mode(client, object_key, put_allowed)
+    if mode is None:
+        if not host_takes_it:
+            return None
+        object_key = video_segment_object_key(*slot, peer=True)
+        mode = "sha256"
+    if any(len(digest) != _DIGEST_CHARS[mode] for digest in digests.values()):
+        # Made for the other store: the guest asks again and hears of the change.
+        raise VideoStoreUnavailableError("the upload goes to another store now")
+    row = _reserve(store, stores, key, object_key, request)
     if row.state is not _S.OPEN:
         return _answer(row, mode)
+    parts = stores.of(object_key)
+    assert parts is not None
     if row.upload_id is None:
-        row = _attach(store, client, row, None)
+        row = _attach(store, parts, row, None)
     for attempt in range(2):
-        row = _same_request(row, request)
+        row = _same_request(row, request, object_key)
         if row.state is not _S.OPEN:
             return _answer(row, mode)
         if row.upload_id is None:
             break
-        answer = _list_target(client, row, mode, digests)
+        answer = _list_target(parts, row, mode, digests)
         if answer is not None:
             return answer
         if attempt == 0:
-            row = _attach(store, client, row, row.upload_id)
+            row = _attach(store, parts, row, row.upload_id)
     raise VideoStoreUnavailableError("the video upload keeps disappearing")
 
 
@@ -441,7 +533,7 @@ def _settled(store: VideoSegmentStore, row: VideoSegmentRow) -> CompleteOutcome:
 
 def _drive_complete(
     store: VideoSegmentStore,
-    client: ObjectStoreClient,
+    client: PartStore,
     row: VideoSegmentRow,
     recheck: Callable[[], None],
 ) -> CompleteOutcome:
@@ -465,7 +557,7 @@ def _drive_complete(
         ).applied
 
     try:
-        with _bucket():
+        with _store_call():
             complete_video_multipart(
                 client,
                 target=_target_of(row),
@@ -489,7 +581,7 @@ def _drive_complete(
             or current.upload_id != upload_id
         ):
             return _settled(store, row)
-        with _bucket():
+        with _store_call():
             discard_rejected_upload(
                 client, target=_target_of(row), object_key=row.object_key, upload_id=upload_id
             )
@@ -521,6 +613,7 @@ def complete_guest_video(
     recheck: Callable[[], None],
 ) -> CompleteOutcome:
     store = _store(ws)
+    stores = _PartStores(ws.project.workspace_path(), client)
     key = VideoSegmentKey(session_id, take_index, participant_id, segment_index)
     row = store.get(key)
     for _ in range(2):
@@ -532,7 +625,7 @@ def complete_guest_video(
             raise VideoObjectRejectedError("the video segment was rejected")
         if row.state not in {_S.OPEN, _S.COMPLETING}:
             return CompleteOutcome(row.state.value, False)
-        if client is None:
+        if stores.of(row.object_key) is None:
             raise VideoStoreUnavailableError("there is no video store")
         if row.upload_id is None:
             raise VideoUploadGoneError("there is no video upload to complete")
@@ -542,10 +635,11 @@ def complete_guest_video(
         row = moved.row
         if moved.applied:
             break
-    if row is None or row.state is not _S.COMPLETING or client is None:
+    parts = None if row is None else stores.of(row.object_key)
+    if row is None or row.state is not _S.COMPLETING or parts is None:
         raise VideoStoreUnavailableError("the video segment changed during completion")
     try:
-        outcome = _drive_complete(store, client, row, recheck)
+        outcome = _drive_complete(store, parts, row, recheck)
     except CodedError:
         ended = _purge_if_ended(store, row)
         if ended is not None:
@@ -582,6 +676,7 @@ __all__ = [
     "GuestVideoPresign",
     "GuestVideoStatus",
     "GuestVideoTarget",
+    "GuestVideoTicketPart",
     "complete_guest_video",
     "guest_video_consented",
     "guest_video_span",

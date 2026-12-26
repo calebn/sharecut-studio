@@ -19,7 +19,13 @@ from pydantic import (
 )
 
 from podcast_mcp.edits.comments import COMMENT_BODY_MAX
-from podcast_mcp.services.collaboration import CAP_COMMENT, CAP_JOIN, CAP_MONITOR, CAP_RECOVER
+from podcast_mcp.services.collaboration import (
+    CAP_COMMENT,
+    CAP_JOIN,
+    CAP_MONITOR,
+    CAP_RECOVER,
+    CAP_VIDEO,
+)
 from podcast_mcp.services.record.live_comments import (
     RecordLiveCommentError,
     parse_comment_id,
@@ -27,6 +33,7 @@ from podcast_mcp.services.record.live_comments import (
 from podcast_mcp.services.record.state import (
     HOST_PARTICIPANT_ID,
     MAX_REPORTED_SEGMENTS,
+    MAX_REPORTED_VIDEO_BYTES,
     RecordRole,
     SessionTarget,
     parse_session_target,
@@ -55,6 +62,7 @@ RecordCommandType = Literal[
     "UpdateName",
     "Comment",
     "SegmentReport",
+    "VideoReport",
 ]
 
 COMMAND_TYPES: frozenset[str] = frozenset(
@@ -79,6 +87,7 @@ COMMAND_TYPES: frozenset[str] = frozenset(
         "UpdateName",
         "Comment",
         "SegmentReport",
+        "VideoReport",
     }
 )
 
@@ -97,8 +106,9 @@ HOST_ONLY: frozenset[str] = frozenset(
 )
 HOST_OR_PRODUCER_COMMENT: frozenset[str] = frozenset({"SetGuestsSeeNotes"})
 REQUIRES_JOIN_CAP: frozenset[str] = frozenset(
-    {"Consent", "SetMuted", "SegmentReport", "StorageBlocked"}
+    {"Consent", "SetMuted", "SegmentReport", "StorageBlocked", "VideoReport"}
 )
+REQUIRES_VIDEO_CAP: frozenset[str] = frozenset({"VideoReport"})
 REQUIRES_COMMENT_CAP: frozenset[str] = frozenset({"Comment"})
 
 
@@ -165,6 +175,13 @@ class SegmentReportPayload(BaseModel):
     @classmethod
     def _clamp(cls, value: int) -> int:
         return min(value, MAX_REPORTED_SEGMENTS)
+
+
+class VideoReportPayload(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    take_index: StrictInt = Field(ge=0)
+    #: None while their camera is being recorded, or when the page can't tell how much it is.
+    left_bytes: StrictInt | None = Field(ge=0, le=MAX_REPORTED_VIDEO_BYTES)
 
 
 class SetTargetPayload(BaseModel):
@@ -281,6 +298,7 @@ _PAYLOAD_MODELS: dict[str, type[BaseModel]] = {
     "UpdateName": UpdateNamePayload,
     "Comment": CommentPayload,
     "SegmentReport": SegmentReportPayload,
+    "VideoReport": VideoReportPayload,
 }
 
 
@@ -378,5 +396,7 @@ def authorize_record_command(
         raise RecordAuthzError("live room capability required")
     if command_type in REQUIRES_JOIN_CAP and role != "host" and CAP_JOIN not in capabilities:
         raise RecordAuthzError("join capability required")
+    if command_type in REQUIRES_VIDEO_CAP and role != "host" and CAP_VIDEO not in capabilities:
+        raise RecordAuthzError("video capability required")
     if command_type in REQUIRES_COMMENT_CAP and role != "host" and CAP_COMMENT not in capabilities:
         raise RecordAuthzError("comment capability required")

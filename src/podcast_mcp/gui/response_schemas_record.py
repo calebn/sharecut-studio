@@ -51,6 +51,7 @@ class RecordTakeStateResponse(BaseModel):
     pauses: list[RecordPauseEntryResponse] = Field(default_factory=list)
     consented_participant_ids: list[str]
     segment_reports: dict[str, int] = Field(default_factory=dict)
+    video_left: dict[str, int | None] = Field(default_factory=dict)
     consent_windows: dict[str, list[RecordConsentWindowResponse]] = Field(default_factory=dict)
     discarded: bool = False
 

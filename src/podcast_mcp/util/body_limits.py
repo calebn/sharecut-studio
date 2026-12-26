@@ -20,6 +20,12 @@ _DEFAULT_WS_MAX = 16 * 1024 * 1024
 _MEDIA_UPLOAD_SUFFIXES = ("/media/upload", "/daw/media/upload")
 SEGMENT_IMPORT_PREVIEW_PATH = "/api/segments/import/preview"
 KIT_IMPORT_PREVIEW_PATH = "/api/kits/import/preview"
+#: One 16 MiB part of guest video from the host's own page (#6041); its ticket says how long
+#: it is, and the route stops there.
+RECORD_VIDEO_PART_PATH = "/api/record/video/part"
+_OWN_CAP_PATHS = frozenset(
+    {SEGMENT_IMPORT_PREVIEW_PATH, KIT_IMPORT_PREVIEW_PATH, RECORD_VIDEO_PART_PATH}
+)
 _RECORD_UPLOAD_MARKERS = ("/api/record/upload", "/api/rec/")
 RECORD_UPLOAD_MAX_PART_BYTES = 5 * 1024 * 1024
 
@@ -161,9 +167,7 @@ class MaxBodySizeMiddleware:
         self.limit = int(limit)
 
     def _is_media_upload(self, path: str) -> bool:
-        if path in (SEGMENT_IMPORT_PREVIEW_PATH, KIT_IMPORT_PREVIEW_PATH) or any(
-            path.endswith(suffix) for suffix in _MEDIA_UPLOAD_SUFFIXES
-        ):
+        if path in _OWN_CAP_PATHS or path.endswith(_MEDIA_UPLOAD_SUFFIXES):
             return True
         return is_record_upload_path(path)
 

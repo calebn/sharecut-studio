@@ -46,6 +46,31 @@ class VideoPresignResponse(BaseModel):
     parts: list[VideoPartUrl] | None = None
 
 
+class VideoPartTicket(BaseModel):
+    """A part for the host's page (#6041): ``ticket`` stands in for a bucket's URL."""
+
+    n: int
+    content_length: int
+    ticket: str
+
+
+class VideoPeerPresignResponse(BaseModel):
+    """The parts go over a data channel to the host's page, which puts them (#6041)."""
+
+    mode: Literal["peer"]
+    state: str
+    checksum: Literal["sha256"]
+    part_bytes: int
+    part_count: int
+    expires_at_ms: int
+    uploaded: list[int]
+    parts: list[VideoPartTicket]
+
+
+class VideoPartStoredResponse(BaseModel):
+    stored: Literal[True]
+
+
 class VideoCompleteRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

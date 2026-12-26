@@ -1030,6 +1030,7 @@ RECORD_WS_COMMAND_PAYLOADS: dict[str, dict[str, object]] = {
     "UpdateName": {"display_name": "Guest"},
     "Comment": {"id": "live-c1", "body": "comment"},
     "SegmentReport": {"take_index": 0, "segments": 1},
+    "VideoReport": {"take_index": 0, "left_bytes": 1},
 }
 
 

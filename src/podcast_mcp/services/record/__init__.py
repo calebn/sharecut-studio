@@ -176,6 +176,7 @@ if TYPE_CHECKING:
         presign_guest_video,
     )
     from podcast_mcp.services.record.video_landing_worker import VideoLandingWorker
+    from podcast_mcp.services.record.video_peer_part import PeerPartWrite, open_peer_part
     from podcast_mcp.services.record.video_segment_store import (
         ReserveResult,
         TransitionResult,
@@ -272,6 +273,7 @@ __all__ = [
     "LandWaiting",
     "Landed",
     "LeaseInUseError",
+    "PeerPartWrite",
     "PresignedVideoPart",
     "PresignedVideoPartsResult",
     "RecordAuthzError",
@@ -363,6 +365,7 @@ __all__ = [
     "load_session_recovery_state",
     "measure_keeper_drifts",
     "observer_view",
+    "open_peer_part",
     "owed_segments",
     "parse_input_device",
     "parse_participant_id",
@@ -589,6 +592,8 @@ _MODULE_BY_NAME = {
     "GuestVideoPresign": "video_guest_upload",
     "GuestVideoStatus": "video_guest_upload",
     "GuestVideoTarget": "video_guest_upload",
+    "PeerPartWrite": "video_peer_part",
+    "open_peer_part": "video_peer_part",
     "complete_guest_video": "video_guest_upload",
     "guest_video_consented": "video_guest_upload",
     "guest_video_span": "video_guest_upload",

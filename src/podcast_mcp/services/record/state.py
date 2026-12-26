@@ -24,6 +24,8 @@ MEDIA_SERVER_RECORDED_CAP = 10
 DEFAULT_PRODUCER_CAP = 2
 HOST_PARTICIPANT_ID = "p_host"
 MAX_REPORTED_SEGMENTS = 5000
+#: 1 PiB: far past any recording, and exact as a number in the browser.
+MAX_REPORTED_VIDEO_BYTES = 2**50
 MAX_KEEPER_SEGMENTS = 1000
 """Segments one participant can have in one take: indices 0 to 999.
 
@@ -76,6 +78,9 @@ class TakeState(BaseModel):
     pauses: list[PauseEntry] = Field(default_factory=list)
     consented_participant_ids: list[str]
     segment_reports: dict[str, int] = Field(default_factory=dict)
+    # Per participant, how much camera video of this take their page still has to send
+    # (#6041): 0 once all of it is sent, None while the amount isn't known.
+    video_left: dict[str, int | None] = Field(default_factory=dict)
     # Per participant, when they were in this take: one window from Start (or a
     # mid-take Accept) that a Decline closes and a later Accept follows with a
     # new one. Takes stored before this field have none; readers then fall back
@@ -250,6 +255,12 @@ def _current_take(snap: RecordSnapshot) -> TakeState | None:
         if take.take_index == snap.take_index:
             return take
     return snap.takes[-1] if snap.takes else None
+
+
+def host_runs_live(snap: RecordSnapshot) -> bool:
+    """Whether the host's page joins the live room: not once they declined their own recording."""
+    host = find_participant(snap, HOST_PARTICIPANT_ID)
+    return host is None or host.consented is not False
 
 
 def find_participant(snap: RecordSnapshot, participant_id: str | None) -> ParticipantState | None:

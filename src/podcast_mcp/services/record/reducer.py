@@ -279,6 +279,21 @@ def _apply_host_return(snap: RecordSnapshot, *, now_wall_ms: int) -> RecordSnaps
     return snap
 
 
+def _note_report(snap: RecordSnapshot, cmd: RecordCommand) -> RecordSnapshot:
+    """What a page says of its own part of a take: its segments, or the video it has left to send."""
+    pid = _require_self(snap, cmd).participant_id
+    index = int(cmd.payload["take_index"])
+    take = next((t for t in snap.takes if t.take_index == index), None)
+    if take is None:
+        raise RecordStateError("unknown take")
+    if cmd.type == "VideoReport":
+        take.video_left[pid] = cmd.payload["left_bytes"]
+    else:
+        reported = take.segment_reports.get(pid, 0)
+        take.segment_reports[pid] = max(reported, int(cmd.payload["segments"]))
+    return snap
+
+
 _SELF_FLAGS: dict[str, tuple[str, str]] = {
     "SetMuted": ("muted", "muted"),
     "HeadphonesAck": ("headphones_ack", "ok"),
@@ -335,16 +350,8 @@ def apply_record_command(
         if cmd.role != "host":
             _require_self(out, cmd)
         return out
-    if ctype == "SegmentReport":
-        person = _require_self(out, cmd)
-        index = int(cmd.payload["take_index"])
-        take = next((t for t in out.takes if t.take_index == index), None)
-        if take is None:
-            raise RecordStateError("unknown take")
-        take.segment_reports[person.participant_id] = max(
-            take.segment_reports.get(person.participant_id, 0), int(cmd.payload["segments"])
-        )
-        return out
+    if ctype in ("SegmentReport", "VideoReport"):
+        return _note_report(out, cmd)
     if ctype == "Start":
         without = cmd.payload.get("without") or []
         expected = cmd.payload.get("expected_take_index")

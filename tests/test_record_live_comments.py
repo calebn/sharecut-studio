@@ -863,6 +863,16 @@ def test_every_record_command_type_journals_inside_one_write_transaction(
         now_wall_ms=55_000,
         capabilities=caps,
     )
+    svc.submit(
+        _cmd(
+            "VideoReport",
+            pid=guest,
+            role="guest",
+            payload={"take_index": 0, "left_bytes": 1},
+        ),
+        now_wall_ms=56_000,
+        capabilities=[*caps, "video"],
+    )
     svc.submit(_cmd("RemoveParticipant", payload={"participant_id": guest}), now_wall_ms=60_000)
     svc.submit(_cmd("Leave"), now_wall_ms=70_000)
     assert {row["type"] for row in svc._store.commands_after(0)} == set(COMMAND_TYPES)

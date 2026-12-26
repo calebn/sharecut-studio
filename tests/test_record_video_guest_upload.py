@@ -104,6 +104,7 @@ def presign(room: VideoRoom, client: Any, payload: bytes = PAYLOAD, **over: Any)
         participant_id=room.guests[0].pid,
         request=request(payload, **over),
         put_allowed=lambda _url, _header: "ok",
+        host_takes_it=False,
     )
 
 

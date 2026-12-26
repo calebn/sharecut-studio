@@ -64,6 +64,14 @@ class VideoStoreUnavailableError(RecordUploadError):
         self.purge_owed = purge_owed
 
 
+class VideoTicketInvalidError(RecordUploadError):
+    code = "video_ticket_invalid"
+
+
+class VideoDiskFullError(RecordUploadError):
+    code = "disk_full"
+
+
 class VideoUploadNotAbortedError(VideoStoreUnavailableError):
     def __init__(self, row: VideoSegmentRow) -> None:
         super().__init__("the replaced video upload is still open")
@@ -141,12 +149,14 @@ __all__ = [
     "VIDEO_SESSION_MAX_ROWS",
     "VIDEO_START_MAX_SEC",
     "VideoAttemptsExceededError",
+    "VideoDiskFullError",
     "VideoObjectRejectedError",
     "VideoPartsMissingError",
     "VideoQuotaExceededError",
     "VideoSegmentConflictError",
     "VideoSegmentTooLargeError",
     "VideoStoreUnavailableError",
+    "VideoTicketInvalidError",
     "VideoUploadGoneError",
     "VideoUploadNotAbortedError",
     "check_video_declared",

@@ -52,6 +52,9 @@ class SignalPayload(BaseModel):
     #: ``video``: for the data channel that takes a guest's camera video to the host's page
     #: (#6041), not for the live monitor. The monitor ignores a signal with a purpose.
     purpose: Literal["video"] | None = None
+    #: The video connection a signal is for, as its offer named it, so an answer that comes late
+    #: is never taken for a newer offer's.
+    connection_id: str | None = Field(default=None, min_length=1, max_length=64)
     connected_wall_ms: int | None = Field(default=None, ge=0)
     description: SignalDescription | None = None
     candidate: SignalCandidate | None = None

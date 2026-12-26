@@ -6,7 +6,6 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import cast
 
 from podcast_mcp.project.io import resolve_project_path
 from podcast_mcp.services.app import ProjectWorkspace
@@ -20,7 +19,7 @@ from podcast_mcp.services.media import (
     DownloadRangeFailed,
 )
 from podcast_mcp.services.record.upload import RecordUploadService
-from podcast_mcp.services.record.upload_direct import video_segment_relpath
+from podcast_mcp.services.record.upload_direct import is_peer_video_key, video_segment_relpath
 from podcast_mcp.services.record.video_landing_authority import (
     Verdict,
     VerdictKind,
@@ -28,6 +27,7 @@ from podcast_mcp.services.record.video_landing_authority import (
     take_live,
 )
 from podcast_mcp.services.record.video_landing_land import land_staged_row
+from podcast_mcp.services.record.video_peer_store import PeerVideoStore
 from podcast_mcp.services.record.video_segment_probe import (
     NotVideoError,
     ProbeToolMissingError,
@@ -63,8 +63,11 @@ from podcast_mcp.services.record.video_upload_multipart import (
 from podcast_mcp.services.session_sync import session_dir_for_workspace
 from podcast_mcp.util.object_store import (
     MultipartUploadGoneError,
+    ObjectHead,
     ObjectRange,
     ObjectStoreClient,
+    PartStore,
+    StoredObjects,
 )
 from podcast_mcp.util.write_failure import is_disk_full
 
@@ -102,8 +105,10 @@ class WorkerMemory:
     waiting_logged: int = -1
 
 
-class CancellableClient:
-    def __init__(self, client: ObjectStoreClient, cancel: Callable[[], bool]) -> None:
+class CancellableObjects:
+    """The staged objects, read until *cancel* says stop."""
+
+    def __init__(self, client: StoredObjects, cancel: Callable[[], bool]) -> None:
         self._client = client
         self._cancel = cancel
 
@@ -114,8 +119,11 @@ class CancellableClient:
             raise DownloadCancelled("The download was cancelled.")
         return self._client.get_range(object_key, start, end, if_match=if_match, into=into)
 
-    def __getattr__(self, name: str) -> object:
-        return getattr(self._client, name)
+    def head_object(self, object_key: str) -> ObjectHead | None:
+        return self._client.head_object(object_key)
+
+    def delete_object(self, object_key: str) -> None:
+        self._client.delete_object(object_key)
 
 
 class _CasLost(Exception):
@@ -168,7 +176,13 @@ class VideoLandingCycle:
             )
         return self._store
 
-    def client(self) -> ObjectStoreClient | None:
+    def _part_store(self, row: VideoSegmentRow) -> PartStore | None:
+        """The store that holds this row's upload; None for a bucket that can't be reached."""
+        if is_peer_video_key(row.object_key):
+            return PeerVideoStore(self._root)
+        return self._bucket()
+
+    def _bucket(self) -> ObjectStoreClient | None:
         if not self._client_read:
             self._client_read = True
             try:
@@ -204,11 +218,19 @@ class VideoLandingCycle:
             return False
         sweep_video_staging(self._root)
         store = self.store()
+        PeerVideoStore(self._root).sweep(self._peer_keys_in_use)
         for row in store.non_terminal_rows():
             if row.state is _S.LAND_FAILED and row.land_attempts < LAND_RETRY_LIMIT:
                 store.transition(row.key, row.sha256, _S.LAND_FAILED, _S.STAGED)
         self._mem.primed.add(self._root)
         return False
+
+    def _peer_keys_in_use(self) -> set[str]:
+        store = self.store()
+        coming = {_S.OPEN, _S.COMPLETING, _S.UPLOADED}
+        rows = [row for row in store.non_terminal_rows() if row.state in coming]
+        keys = {row.object_key for row in [*rows, *store.rows_owing_purge()]}
+        return {key for key in keys if is_peer_video_key(key)}
 
     def _heal(self) -> bool:
         store = self.store()
@@ -279,7 +301,7 @@ class VideoLandingCycle:
             sha256=row.sha256,
             keep_final=rel in used,
         )
-        client = self.client()
+        client = self._part_store(row)
         if client is None:
             return False
         try:
@@ -423,7 +445,7 @@ class VideoLandingCycle:
     def _stage_row(self, row: VideoSegmentRow) -> bool:
         if self.verdict(row) is None:
             return False
-        client = self.client()
+        client = self._part_store(row)
         if client is None:
             self.defer(row, _R.STORE_UNREACHABLE)
             return False
@@ -447,11 +469,10 @@ class VideoLandingCycle:
             if not moved.applied:
                 raise _CasLost
 
-        wrapped = cast(ObjectStoreClient, CancellableClient(client, cancelled))
         try:
             stage_video_segment(
                 self._root,
-                wrapped,
+                CancellableObjects(client, cancelled),
                 target=self._target(row),
                 object_key=row.object_key,
                 on_staged=on_staged,
@@ -500,7 +521,7 @@ class VideoLandingCycle:
         )
         return done.applied
 
-    def _reject_not_video(self, row: VideoSegmentRow, client: ObjectStoreClient) -> bool:
+    def _reject_not_video(self, row: VideoSegmentRow, client: PartStore) -> bool:
         try:
             client.delete_object(row.object_key)
         except Exception as exc:
@@ -530,7 +551,7 @@ class VideoLandingCycle:
     def _settle_unknown(self, row: VideoSegmentRow) -> bool:
         if row.state is not _S.OPEN:
             return False
-        client = self.client()
+        client = self._part_store(row)
         if (
             client is not None
             and self.now() - row.resumed_ns > VIDEO_OPEN_EXPIRY_S * NS
@@ -547,7 +568,7 @@ class VideoLandingCycle:
         verdict = self.apply_verdict(row, decided)
         if verdict is None:
             return False
-        client = self.client()
+        client = self._part_store(row)
         if client is None:
             self.defer(row, _R.STORE_UNREACHABLE)
             return False
@@ -578,7 +599,7 @@ class VideoLandingCycle:
         self._mem.rechecks[row_id(row)] = self.now() + OPEN_RECHECK_NS
         return False
 
-    def _readiness(self, row: VideoSegmentRow, client: ObjectStoreClient) -> VideoUploadReadiness:
+    def _readiness(self, row: VideoSegmentRow, client: PartStore) -> VideoUploadReadiness:
         if not row.upload_id:
             return VideoUploadReadiness.MISSING
         return video_upload_ready(
@@ -601,7 +622,7 @@ class VideoLandingCycle:
             self.defer(back.row, _R.STORE_UNREACHABLE)
         return False
 
-    def _complete(self, row: VideoSegmentRow, client: ObjectStoreClient) -> bool:
+    def _complete(self, row: VideoSegmentRow, client: PartStore) -> bool:
         store = self.store()
         if not row.upload_id:
             return self._reopen(row)

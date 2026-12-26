@@ -79,6 +79,7 @@ from podcast_mcp.services.record.state import (
     empty_record_snapshot,
     find_participant,
     guest_upload_consented,
+    host_runs_live,
     parse_session_target,
     pre_roll_left_ms,
     recording_ms,
@@ -662,11 +663,12 @@ class RecordSessionService(LeaveGrace, leaves=_LEAVES):
                 return InviteClosure.REMOVED
             return None
 
-    def host_connected(self) -> bool:
-        """Whether a host page's record socket is open in this room, here in this process."""
+    def host_takes_direct_video(self) -> bool:
+        """A host page is in this room, in this process, and has room keys (#6041)."""
         with _CONN_LOCK:
             connected = bool(_HOST_CONNS.get(self._hub_key))
-        return connected and self._model().session_id == self.session_id
+        snap = self._model()
+        return connected and snap.session_id == self.session_id and host_runs_live(snap)
 
     def signal(
         self,
