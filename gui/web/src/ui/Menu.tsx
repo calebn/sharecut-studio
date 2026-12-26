@@ -337,7 +337,6 @@ export function Menu({
 }
 
 type MenuItemProps = {
-  /** A menu row is always a gate, never a `selfWait`. */
   disabledReason?: string;
   children: ReactNode;
   onSelect?: () => void;
