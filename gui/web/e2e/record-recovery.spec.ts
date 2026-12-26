@@ -5,6 +5,14 @@ import { type Browser, expect, type Page, test } from "@playwright/test";
 import { PCM_WAV_HEADER_BYTES, pcmWavHeader } from "../src/audio/wavHeader";
 import { KEEPER_OPFS_ROOT } from "../src/record/keeper/opfsPath";
 import { KEEPER_CHANNELS, KEEPER_SAMPLE_RATE } from "../src/record/keeper/pcm";
+import {
+  videoSegmentFileName,
+  videoSegmentLockName,
+} from "../src/record/keeper/videoKeeperWriterHelpers";
+import {
+  parseVideoSegmentRecord,
+  videoSegmentRecordName,
+} from "../src/record/keeper/videoSegmentRecord";
 import { RECORD_UPLOAD_PART_PCM_BYTES } from "../src/record/upload/chunker";
 import { expectReadingSurfaceAxeClean } from "./axe";
 import {
@@ -1242,5 +1250,332 @@ test.describe("guest post-session recovery UX", () => {
       "put-1-ok",
       "commit-1",
     ]);
+  });
+});
+
+type SeededPiece = {
+  sessionId: string;
+  participantId: string;
+  take: number;
+  segment: number;
+  state: "open" | "sealed" | "sent" | "stopped";
+  code?: string;
+  fileBytes: number;
+  recordBytes?: number;
+};
+
+function pieceRecord(piece: SeededPiece): string {
+  const identity = {
+    v: 1,
+    take: piece.take,
+    segment: piece.segment,
+    rung: "1080p30",
+    startSec: 65,
+    state: piece.state,
+  };
+  const text = JSON.stringify(
+    piece.state === "open"
+      ? identity
+      : {
+          ...identity,
+          bytes: piece.recordBytes ?? piece.fileBytes,
+          durationSec: 10,
+          sha256: "a".repeat(64),
+          ...(piece.state === "sent" ? { atMs: 1 } : {}),
+          ...(piece.code ? { code: piece.code } : {}),
+        },
+  );
+  expect(parseVideoSegmentRecord(text, piece.segment)?.state).toBe(piece.state);
+  return text;
+}
+
+async function seedVideoPiece(page: Page, piece: SeededPiece): Promise<void> {
+  await page.evaluate(
+    async ({ parts, fileName, recordName, record, fileBytes }) => {
+      let dir = await navigator.storage.getDirectory();
+      for (const part of parts) {
+        dir = await dir.getDirectoryHandle(part, { create: true });
+      }
+      for (const [name, data] of [
+        [fileName, new Uint8Array(fileBytes).map((_, i) => i % 251)],
+        [recordName, record],
+      ] as const) {
+        const handle = await dir.getFileHandle(name, { create: true });
+        const stream = await handle.createWritable();
+        await stream.write(data);
+        await stream.close();
+      }
+    },
+    {
+      parts: [
+        KEEPER_OPFS_ROOT,
+        piece.sessionId,
+        String(piece.take),
+        piece.participantId,
+      ],
+      fileName: videoSegmentFileName(piece.segment),
+      recordName: videoSegmentRecordName(piece.segment),
+      record: pieceRecord(piece),
+      fileBytes: piece.fileBytes,
+    },
+  );
+}
+
+async function opfsSnapshot(page: Page): Promise<string[]> {
+  return page.evaluate(async () => {
+    const found: string[] = [];
+    const walk = async (dir: FileSystemDirectoryHandle, path: string) => {
+      for await (const [name, handle] of dir.entries()) {
+        const at = `${path}/${name}`;
+        if (handle.kind === "directory") {
+          await walk(handle as FileSystemDirectoryHandle, at);
+          continue;
+        }
+        const file = await (handle as FileSystemFileHandle).getFile();
+        const digest = await crypto.subtle.digest(
+          "SHA-256",
+          await file.arrayBuffer(),
+        );
+        found.push(
+          `${at} ${String(file.size)} ${String(file.lastModified)} ${new Uint8Array(digest).join(".")}`,
+        );
+      }
+    };
+    await walk(await navigator.storage.getDirectory(), "");
+    return found.sort();
+  });
+}
+
+async function routeOfflineRelay(page: Page, token: string) {
+  const relay = { online: false, loads: 0 };
+  await page.route("**/api/relay/offline-record.js", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/javascript; charset=utf-8",
+      body: readOfflineRelayScript(),
+    }),
+  );
+  await page.route(`**/rec/${token}`, (route) => {
+    relay.loads += 1;
+    return route.fulfill({
+      status: 503,
+      contentType: "text/html; charset=utf-8",
+      body: buildOfflineRelayHtml(),
+    });
+  });
+  await page.route(`**/api/rec/${token}/bootstrap`, (route) =>
+    route.fulfill({
+      status: relay.online ? 200 : 503,
+      contentType: "application/json",
+      body: "{}",
+    }),
+  );
+  return relay;
+}
+
+const PIECE = {
+  sessionId: "sess-video",
+  participantId: "p_guest",
+  take: 0,
+  fileBytes: 4096,
+} as const;
+const CANNOT_SEND =
+  "This page can't send video. Save a copy of each part below and send the files to the host.";
+const UNREAD = "We couldn't read all the video on this device.";
+
+test.describe("unsent video on the relay's offline page", () => {
+  test("a video-only guest saves copies, read only, and the page does not reload over them", async ({
+    page,
+    context,
+  }) => {
+    const token = "rec-video-only";
+    const relay = await routeOfflineRelay(page, token);
+    await page.goto("/api/health");
+    await seedVideoPiece(page, {
+      ...PIECE,
+      segment: 0,
+      state: "sealed",
+      recordBytes: 3000,
+    });
+    await seedVideoPiece(page, { ...PIECE, segment: 1, state: "sent" });
+    await seedVideoPiece(page, {
+      ...PIECE,
+      segment: 2,
+      state: "stopped",
+      code: "take_discarded",
+    });
+    await seedVideoPiece(page, {
+      ...PIECE,
+      segment: 3,
+      state: "stopped",
+      code: "too_large",
+    });
+    await seedVideoPiece(page, { ...PIECE, segment: 4, state: "open" });
+    await seedVideoPiece(page, { ...PIECE, segment: 5, state: "open" });
+    const writer = await context.newPage();
+    await writer.goto("/api/health");
+    await writer.evaluate(
+      (name) =>
+        new Promise<void>((held) => {
+          void navigator.locks.request(name, () => {
+            held();
+            return new Promise<void>(() => undefined);
+          });
+        }),
+      videoSegmentLockName(PIECE.sessionId, 0, PIECE.participantId, 5),
+    );
+    const before = await opfsSnapshot(writer);
+
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.goto(`/rec/${token}`);
+    await expect(
+      page.getByRole("heading", {
+        name: "Unsent video on this device (4 parts)",
+      }),
+    ).toBeVisible();
+    await expect(page.getByText(CANNOT_SEND)).toBeVisible();
+    await expect(page.getByText(/send automatically/i)).toHaveCount(0);
+    await expect(page.getByText("Recordings to send")).toHaveCount(0);
+    await expect(
+      page.getByText("Finishing this part…").filter({ visible: true }),
+    ).toHaveCount(1);
+    await expect(
+      page.getByRole("button", { name: /^Save a copy of / }),
+    ).toHaveCount(3);
+    await expect(
+      page.getByText("Take 1, part 5 · 4 KiB · may end early"),
+    ).toBeVisible();
+    await expectReadingSurfaceAxeClean(page);
+
+    const saving = page.waitForEvent("download");
+    await page
+      .getByRole("button", { name: "Save a copy of take 1, part 1" })
+      .click();
+    const download = await saving;
+    expect(download.suggestedFilename()).toBe(
+      "video-take-1-part-1-from-01m05s.mp4",
+    );
+    expect(readFileSync((await download.path())!)).toEqual(
+      Buffer.from(new Uint8Array(3000).map((_, i) => i % 251)),
+    );
+    await expect(
+      page.getByRole("button", { name: "Save again: take 1, part 1" }),
+    ).toBeVisible();
+
+    relay.online = true;
+    await expect(
+      page.getByText(
+        "The host is online. Reload this page after your video has finished downloading.",
+      ),
+    ).toBeVisible({ timeout: 15_000 });
+    expect(relay.loads).toBe(1);
+    expect(await opfsSnapshot(writer)).toEqual(before);
+
+    await writer.close();
+    await expect(
+      page.getByRole("button", { name: "Save a copy of take 1, part 6" }),
+    ).toBeVisible({ timeout: 15_000 });
+    await page.getByRole("button", { name: "Reload page" }).click();
+    await expect.poll(() => relay.loads).toBe(2);
+  });
+
+  test("audio and video say which sends, and several recordings are numbered", async ({
+    page,
+  }) => {
+    const token = "rec-audio-video";
+    const relay = await routeOfflineRelay(page, token);
+    await page.goto("/api/health");
+    await seedOpfsKeeper(page, {
+      sessionId: "sess-video",
+      participantId: "p_guest",
+      takeIndex: 0,
+      segmentIndex: 0,
+      pcmBytes: 96_000,
+    });
+    for (const sessionId of ["sess-video", "sess-zed"]) {
+      await seedVideoPiece(page, {
+        ...PIECE,
+        sessionId,
+        segment: 0,
+        state: "sealed",
+      });
+    }
+    await page.goto(`/rec/${token}`);
+    await expect(
+      page.getByText(/Keep this tab open to send automatically/),
+    ).toBeVisible();
+    await expect(
+      page.getByText(
+        "This page can't send video. Only your audio sends automatically. Save a copy of each part below and send the files to the host.",
+      ),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", {
+        name: "Save a copy of recording 2, take 1, part 1",
+      }),
+    ).toBeVisible();
+
+    await seedVideoPiece(page, {
+      ...PIECE,
+      sessionId: "sess-zed",
+      segment: 0,
+      state: "sent",
+    });
+    await page
+      .getByRole("button", {
+        name: "Save a copy of recording 2, take 1, part 1",
+      })
+      .click();
+    await expect(
+      page.getByRole("listitem").getByText("This part has been sent."),
+    ).toBeVisible();
+
+    relay.online = true;
+    await expect.poll(() => relay.loads, { timeout: 15_000 }).toBe(2);
+  });
+
+  test("storage it cannot read is said, never read as no video", async ({
+    page,
+  }) => {
+    const token = "rec-video-unread";
+    await routeOfflineRelay(page, token);
+    await page.goto("/api/health");
+    await seedVideoPiece(page, { ...PIECE, segment: 0, state: "sealed" });
+    await seedVideoPiece(page, { ...PIECE, segment: 1, state: "sealed" });
+    await page.addInitScript((name) => {
+      const read = FileSystemDirectoryHandle.prototype.getFileHandle;
+      const refusal = window as unknown as { allowVideo?: boolean };
+      FileSystemDirectoryHandle.prototype.getFileHandle = function (
+        file,
+        options,
+      ) {
+        return file === name && !refusal.allowVideo
+          ? Promise.reject(new DOMException("refused", "SecurityError"))
+          : read.call(this, file, options);
+      };
+    }, videoSegmentRecordName(1));
+    await page.goto(`/rec/${token}`);
+    await expect(page.getByText(UNREAD)).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Save a copy of take 1, part 1" }),
+    ).toBeVisible();
+    await page.evaluate(() => {
+      (window as unknown as { allowVideo: boolean }).allowVideo = true;
+    });
+    await page.getByRole("button", { name: "Check again" }).click();
+    await expect(
+      page.getByRole("button", { name: "Save a copy of take 1, part 2" }),
+    ).toBeVisible();
+    await expect(page.getByText(UNREAD)).toBeHidden();
+
+    await page.addInitScript(() => {
+      navigator.storage.getDirectory = () =>
+        Promise.reject(new DOMException("refused", "SecurityError"));
+    });
+    await page.reload();
+    await expect(page.getByText(UNREAD)).toBeVisible();
+    await expect(
+      page.getByText(/Browser storage couldn't be read/),
+    ).toBeVisible();
   });
 });
