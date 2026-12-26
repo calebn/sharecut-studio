@@ -198,7 +198,10 @@ class ReviewService:
         Built under ``publish``'s state lock from the in-memory project the premix was staged
         from: no reload, no write. Comments and history stay out (they are served live).
         """
-        from podcast_mcp.services.collaboration.frozen_view import build_timeline_snapshot
+        from podcast_mcp.services.collaboration.frozen_view import (
+            build_timeline_snapshot,
+            only_verified_spans,
+        )
         from podcast_mcp.services.document import HistoryListResult
         from podcast_mcp.services.document_sync import dump_projection_in_place
 
@@ -215,7 +218,7 @@ class ReviewService:
         dumped = dump_projection_in_place(
             self.ws, projection="full", audience="guest", history=no_history
         )
-        return build_timeline_snapshot(dumped, self.ws.project)
+        return only_verified_spans(build_timeline_snapshot(dumped, self.ws.project), self.ws)
 
     def _clean_uncommitted_media(
         self,

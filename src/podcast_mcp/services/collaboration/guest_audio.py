@@ -5,8 +5,8 @@ from pathlib import Path
 from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
-from podcast_mcp.engines.heard_audio import heard_spans, heard_within
-from podcast_mcp.engines.play_audit import mix_gains, premix_is_stale, premix_path, stem_is_fresh
+from podcast_mcp.engines.heard_audio import heard_spans, heard_within, premix_matches_timeline
+from podcast_mcp.engines.play_audit import premix_path, stem_is_fresh
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.frozen_view import (
@@ -24,12 +24,6 @@ from podcast_mcp.services.collaboration.share_pause import paused_snapshot_for
 from podcast_mcp.services.media import review_guest_audio_path
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.workspace_admission import operation, project_ref
-
-
-def premix_matches_timeline(project: EpisodeProject, defaults: EffectiveConfig) -> bool:
-    return not premix_is_stale(project, defaults) and all(
-        stem_is_fresh(project, tid, defaults=defaults) for tid in mix_gains(project)
-    )
 
 
 def require_current_range_mix(project: EpisodeProject, defaults: EffectiveConfig) -> None:

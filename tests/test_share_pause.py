@@ -793,6 +793,9 @@ def test_a_link_paused_with_a_recording_missing_cannot_vouch_for_the_premix(
     world: AlignedShareWorld,
 ) -> None:
     token = world.tokens["live_viewer"]
+    render_stems(world)
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ReviewService(ProjectWorkspace.open(world.path)).publish(label="verified")
     live = world.client.get(_api(world, "live_viewer", "daw/proxy/manifest")).json()
     chunk_url = next(iter(live["tracks"].values()))["urls"][0]
     recording = world.path.parent / "raw" / "reference.wav"
@@ -800,7 +803,7 @@ def test_a_link_paused_with_a_recording_missing_cannot_vouch_for_the_premix(
     recording.unlink()
     premix = load_project(world.path).artifacts_dir() / "premix.wav"
     project = load_project(world.path)
-    published = version_mp3_path(project, project.review.versions[0].id)
+    published = version_mp3_path(project, project.review.versions[-1].id)
     assert published is not None
 
     assert _pause_res(world, "live_viewer").status_code == 200

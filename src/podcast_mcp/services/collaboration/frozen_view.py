@@ -18,7 +18,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from podcast_mcp.engines.heard_audio import heard_spans
+from podcast_mcp.engines.heard_audio import heard_spans, premix_matches_timeline
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.collaboration.review_versions import (
     REVIEW_ARTIFACTS_RELDIR,
@@ -100,6 +100,12 @@ def build_timeline_snapshot(dumped: Mapping[str, Any], project: EpisodeProject) 
     return TimelineSnapshot(
         format=TIMELINE_SNAPSHOT_FORMAT, view=view, picture=picture, heard=heard_spans(project)
     )
+
+
+def only_verified_spans(snapshot: TimelineSnapshot, ws: Any) -> TimelineSnapshot:
+    if not premix_matches_timeline(ws.project, ws.effective_config()):
+        snapshot.pop("heard", None)
+    return snapshot
 
 
 def is_frozen_role(caps: Sequence[str] | None) -> bool:

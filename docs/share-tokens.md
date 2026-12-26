@@ -560,7 +560,9 @@ The host keeps every file.
   still plays all of them, so moving clips or changing volume keeps it and Undo brings it back.
   After a cut, a clip delete, a fully muted span, an ignored word or a track mute it answers
   `409 review_mix_out_of_date` until the host publishes again. A version published before spans were
-  recorded is refused the same way.
+  recorded is refused the same way. So is a version published while its mix could not be checked
+  against the edit: a track's stem was missing or out of date, or there was no `premix.wav` (an
+  episode that only has `mastered.wav`). Refresh, then publish again.
 - **Premix and stems** (`daw/audio?kind=premix`, `stem`, `processed`). A live link serves them only
   while they are current, the rule range playback already uses, and otherwise answers
   `409 shared_audio_out_of_date`. A muted track's stem answers `409 shared_track_muted`.
@@ -570,7 +572,8 @@ The host keeps every file.
 - **Pinned and Listen links** keep their published version's mix, including a pinned play-only
   link. A pinned Editor link sees the live edit, so it follows the live-link rule.
 - **Paused links** are judged against the timeline saved at pause. Pause saves the premix only when
-  it is current.
+  it is current. A link paused before spans were recorded stops serving its saved premix and its
+  published mix until the host resumes and pauses it again.
 
 The live page itself plays proxy chunks, so none of this stops playback there.
 

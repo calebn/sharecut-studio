@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import shutil
 import uuid
-from collections.abc import Collection, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -75,7 +75,11 @@ def _body(
 
 
 def build_aligned_share_world(
-    tmp_path: Path, links: Mapping[str, list[str]], *, unpinned: Collection[str] = ()
+    tmp_path: Path,
+    links: Mapping[str, list[str]],
+    *,
+    unpinned: Collection[str] = (),
+    before_publish: Callable[[Path], None] | None = None,
 ) -> AlignedShareWorld:
     destination = tmp_path / "aligned"
     shutil.copytree(
@@ -93,6 +97,9 @@ def build_aligned_share_world(
         shutil.copy(
             destination / "raw" / "reference.wav", workspace.project.artifacts_dir() / "premix.wav"
         )
+        if before_publish is not None:
+            before_publish(path)
+            workspace.reload()
         version = ReviewService(workspace).publish(label="fixture")["id"]
         tokens = {
             link: ShareService(workspace).create(
@@ -106,9 +113,13 @@ def build_aligned_share_world(
 
 
 def render_stems(world: AlignedShareWorld) -> None:
+    render_project_stems(world.path)
+
+
+def render_project_stems(path: Path) -> None:
     with write_grant(WriteGrantKind.DISPATCHER):
-        workspace = ProjectWorkspace.open(world.path)
+        workspace = ProjectWorkspace.open(path)
         for track in workspace.project.tracks:
             PlayService(workspace).ensure_stem(track.id)
-    premix = load_project(world.path).artifacts_dir() / "premix.wav"
+    premix = load_project(path).artifacts_dir() / "premix.wav"
     premix.write_bytes(premix.read_bytes())

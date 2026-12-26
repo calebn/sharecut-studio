@@ -21,7 +21,11 @@ from podcast_mcp.models.review_mix import ReviewMixVersion
 from podcast_mcp.project.history.rollback import RollbackOutcome
 from podcast_mcp.project.store import drop_orphaned_history
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.collaboration.frozen_view import UNAVAILABLE_CODE, build_timeline_snapshot
+from podcast_mcp.services.collaboration.frozen_view import (
+    UNAVAILABLE_CODE,
+    build_timeline_snapshot,
+    only_verified_spans,
+)
 from podcast_mcp.services.collaboration.review_shares import (
     create_listen_share,
     list_shares,
@@ -131,7 +135,7 @@ def _build_locked_timeline_snapshot(ws: ProjectWorkspace) -> TimelineSnapshot:
         snapshots=[],
     )
     dumped = dump_projection_in_place(ws, projection="full", audience="guest", history=no_history)
-    return build_timeline_snapshot(dumped, ws.project)
+    return only_verified_spans(build_timeline_snapshot(dumped, ws.project), ws)
 
 
 def _write_and_verify_stage_snapshot(stage_dir: Path, snapshot: TimelineSnapshot) -> None:

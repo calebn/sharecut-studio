@@ -3,8 +3,10 @@ from __future__ import annotations
 import json
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 
+from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.engines.clips_ops import MuteIndex, crossfade_borrow_sec
 from podcast_mcp.engines.mute_regions import IgnoredWordRegions
+from podcast_mcp.engines.play_audit import mix_gains, premix_is_stale, premix_path, stem_is_fresh
 from podcast_mcp.engines.session_timeline import origin_resolver
 from podcast_mcp.engines.timed_pieces import expand_timed_pieces
 from podcast_mcp.models import Clip, EpisodeProject
@@ -104,4 +106,12 @@ def heard_within(
         for key, spans in published.items()
         for start, end in spans
         for low, high in without_spans((start, end), [(a, b) for a, b in shared.get(key, ())])
+    )
+
+
+def premix_matches_timeline(project: EpisodeProject, defaults: EffectiveConfig) -> bool:
+    return (
+        premix_path(project).is_file()
+        and not premix_is_stale(project, defaults)
+        and all(stem_is_fresh(project, tid, defaults=defaults) for tid in mix_gains(project))
     )
