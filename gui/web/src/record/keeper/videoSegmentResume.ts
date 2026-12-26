@@ -187,6 +187,9 @@ export async function resumeVideoSegments(
             landed: !onDisk,
             kept: false,
             device,
+            ...(onDisk && record.state === "sent" && record.unplaced
+              ? { unplaced: true }
+              : {}),
           },
           {
             source: null,

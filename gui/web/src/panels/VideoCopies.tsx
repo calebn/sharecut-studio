@@ -55,6 +55,7 @@ function partLine({
   bytes,
   span,
   writing,
+  unplaced,
 }: VideoCopy) {
   return [
     recording ? `Recording ${String(recording)}` : null,
@@ -64,6 +65,7 @@ function partLine({
       : null,
     formatByteCount(bytes),
     span || writing ? null : "may end early",
+    unplaced ? "sent, not in the project yet" : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -193,11 +195,14 @@ export function VideoCopies({
     list?.sent.has(copy.key)
       ? "sent"
       : (pressed.get(copy.key)?.outcome ?? "idle");
-  const unsent = rows.filter((copy) => !SPENT.has(outcomeOf(copy))).length;
+  const waiting = rows.filter((copy) => !SPENT.has(outcomeOf(copy)));
+  const title = waiting.some((copy) => copy.unplaced)
+    ? "Video to save from this device"
+    : "Unsent video on this device";
   const heading =
-    unsent === 0
+    waiting.length === 0
       ? "Video parts"
-      : `Unsent video on this device (${String(unsent)} ${unsent === 1 ? "part" : "parts"})`;
+      : `${title} (${String(waiting.length)} ${waiting.length === 1 ? "part" : "parts"})`;
   const saidRow = rows.find((copy) => copy.key === said);
 
   const body = (

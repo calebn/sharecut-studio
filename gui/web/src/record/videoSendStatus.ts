@@ -20,6 +20,7 @@ export type VideoSendSummary = {
   readonly sentBytes: number;
   readonly percent: number;
   readonly unsentCount: number;
+  readonly unplacedCount: number;
   readonly pageOnly: boolean;
   readonly onDevice: boolean;
   readonly inProject: boolean;
@@ -38,6 +39,7 @@ export const NO_VIDEO_SEND: VideoSendSummary = {
   sentBytes: 0,
   percent: 0,
   unsentCount: 0,
+  unplacedCount: 0,
   pageOnly: false,
   onDevice: false,
   inProject: false,
@@ -103,12 +105,14 @@ export function videoSendSummary(
   let totalBytes = 0;
   let sentBytes = 0;
   let unsentCount = 0;
+  let unplacedCount = 0;
   let pageOnly = false;
   let onDevice = false;
   for (const entry of view.entries) {
     if (entry.state === "sent") {
       totalBytes += entry.bytes;
       sentBytes += entry.bytes;
+      if (entry.unplaced && entry.durable) unplacedCount += 1;
       continue;
     }
     if (entry.state === "queued" || entry.state === "held") {
@@ -130,6 +134,7 @@ export function videoSendSummary(
     sentBytes,
     percent,
     unsentCount,
+    unplacedCount,
     pageOnly,
     onDevice,
     ...keptOf(view.entries),
@@ -146,7 +151,12 @@ export function parkedVideoSend(summary: VideoSendSummary): VideoSendSummary {
   return summary;
 }
 
-export function videoAllowsClose({ phase, reason }: VideoSendSummary): boolean {
+export function videoAllowsClose({
+  phase,
+  reason,
+  unplacedCount,
+}: VideoSendSummary): boolean {
+  if (unplacedCount > 0) return false;
   return (
     phase === "none" ||
     phase === "sent" ||
@@ -181,10 +191,15 @@ export function asksBeforeLeave(summary: VideoSendSummary): boolean {
 }
 
 export function videoDockLine(
-  { phase, reason, percent, pageOnly }: VideoSendSummary,
+  { phase, reason, percent, pageOnly, unplacedCount }: VideoSendSummary,
   host: string,
 ): string | undefined {
-  if (reason === "gone" || reason === "discarded") return undefined;
+  const unplaced =
+    unplacedCount > 0
+      ? "Video not in the project yet · still on this device"
+      : undefined;
+  if (reason === "discarded") return unplaced;
+  if (reason === "gone") return undefined;
   switch (phase) {
     case "sending":
     case "waiting":
@@ -198,7 +213,7 @@ export function videoDockLine(
     case "none":
     case "checking":
     case "sent":
-      return undefined;
+      return unplaced;
   }
 }
 
@@ -216,10 +231,17 @@ export function videoCover<T extends { readonly children?: unknown }>(
   const kept = text.replace(CLOSE_PAGE, "").trim();
   const rest = kept && !SENTENCE_END.test(kept) ? `${kept}.` : kept;
   if (summary.unsentCount === 0) {
-    const unchecked = "We couldn't check whether all your video was sent.";
+    const line =
+      summary.unplacedCount > 0
+        ? "Some of your video was sent but isn't in the project yet. It is still on this device."
+        : "We couldn't check whether all your video was sent.";
+    const lead =
+      audioSaved && summary.unplacedCount > 0
+        ? `Your audio is saved to ${host}'s project.`
+        : rest;
     return {
       ...cover,
-      children: rest ? `${rest} ${unchecked}` : unchecked,
+      children: lead ? `${lead} ${line}` : line,
     };
   }
   const video = summary.pageOnly

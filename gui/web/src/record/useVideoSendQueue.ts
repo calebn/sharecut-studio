@@ -275,7 +275,9 @@ export function useVideoSendQueue(params: {
         all.filter((e) => e.durable && offersCopy(e)).map((e) => e.key),
       );
       const sent = new Set(
-        all.filter((e) => e.state === "sent").map((e) => e.key),
+        all
+          .filter((e) => e.state === "sent" && !offersCopy(e))
+          .map((e) => e.key),
       );
       if (
         !scansDisk ||
@@ -305,7 +307,7 @@ export function useVideoSendQueue(params: {
   const copies: VideoCopiesSource = {
     version: entries
       .filter((e) => e.durable && offersCopy(e))
-      .map((e) => e.key)
+      .map((e) => (e.state === "sent" ? `${e.key}:unplaced` : e.key))
       .sort()
       .join(","),
     load: loadCopies,

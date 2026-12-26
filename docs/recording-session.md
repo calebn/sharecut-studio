@@ -1106,7 +1106,7 @@ browser as an MP4 (`panels/VideoCopies.tsx`, `keeper/videoCopies.ts`).
   [Recordings to send](#post-session-upload-recovery) notice instead ends by
   saying a recovery link sends audio only.
 - **What is offered.** Every piece on the device that has not been sent, except
-  discarded ones. In the room a piece still being salvaged after a reload is
+  discarded ones, and every [sent piece the host could not add](#a-sent-piece-the-host-could-not-add). In the room a piece still being salvaged after a reload is
   offered once it is sealed or given up on. A cover lists a piece the keeper is
   still writing as "Finishing this part…" until its lock is free.
 - **What is read.** Saving a copy never writes or deletes a record or an MP4, and
@@ -1138,6 +1138,28 @@ browser as an MP4 (`panels/VideoCopies.tsx`, `keeper/videoCopies.ts`).
   `sent` record failed to write is offered although it was sent. So is a part a
   removed guest's page sent whole, on the "This link doesn't open a room" cover,
   because that send writes no `sent` record.
+
+### A sent piece the host could not add
+
+A piece the host holds but failed to place reads `land_failed`. The host tries it
+again when the project next opens, three tries in all, and the guest is not told
+how many are left, so the page treats the piece as not in the project until a
+status check reads `landed`.
+
+- **Device record.** The page adds `unplaced` to the piece's `sent` record, so a
+  reload, the recovery link page and the "This link doesn't open a room" cover
+  still offer it. A `landed` status removes the mark.
+- **Wording.** Its row ends "sent, not in the project yet" and the list is headed
+  "Video to save from this device (N parts)". The camera panel reads "Some of
+  your video was sent but isn't in the project yet. It is still on this device.",
+  and no page says it can close. The dock reads "Video not in the project yet ·
+  still on this device", and the list opens by itself in the room.
+- **Kept.** Only a `landed` piece is ever [freed](#freeing-the-guests-video-copy).
+- **Removed guests.** A piece already marked counts as video that was not saved.
+- **Limit.** Only a live room page learns of the failure. A guest who closed the
+  page before the host tried to place the piece sees it listed as sent on the
+  recovery link page and the dead-link cover, which cannot ask the host. It stays
+  on the device. Video held only on the page is not marked.
 
 ### Freeing the guest's video copy
 

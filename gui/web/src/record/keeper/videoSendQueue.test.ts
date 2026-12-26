@@ -12,7 +12,11 @@ import {
   VideoUploadFaultError,
 } from "../upload/videoSegmentUpload";
 import type { SegmentOutcomeRecord } from "./videoKeeperWriterHelpers";
-import { createVideoSendQueue, type SendEntry } from "./videoSendQueue";
+import {
+  createVideoSendQueue,
+  offersCopy,
+  type SendEntry,
+} from "./videoSendQueue";
 import { createVideoUploadPacer, type PacerClock } from "./videoUploadPacer";
 
 function manualClock() {
@@ -109,6 +113,9 @@ function fakeRecord(events: string[] = []) {
     },
     reopen: async () => videoSource(0, 0),
     reclaim: async () => "removed",
+    unplaced: async (on) => {
+      events.push(`unplaced:${String(on)}`);
+    },
   };
   return record;
 }
@@ -274,7 +281,7 @@ describe("video send queue reconcile", () => {
     return { h, source, record };
   }
 
-  it.each(["uploaded", "staged", "completing", "land_failed", "vanished"])(
+  it.each(["uploaded", "staged", "completing", "vanished"])(
     "leaves a %s row alone",
     async (state) => {
       const { h, source } = await sent();
@@ -283,6 +290,27 @@ describe("video send queue reconcile", () => {
       expect(h.only()).toBe(before[0]);
     },
   );
+
+  it("offers a piece the host could not add until the host has it", async () => {
+    const events: string[] = [];
+    const { h, source } = await sent(events);
+    expect(offersCopy(h.only())).toBe(false);
+
+    await h.queue.reconcile(
+      [statusRow(source, "land_failed")],
+      h.queue.entries(),
+    );
+    expect(offersCopy(h.only())).toBe(true);
+    expect(events).toEqual(["sent", "unplaced:true"]);
+    expect(h.queue.reclaimable()).toEqual([]);
+
+    await h.queue.reconcile([statusRow(source, "staged")], h.queue.entries());
+    expect(offersCopy(h.only())).toBe(true);
+
+    await h.queue.reconcile([statusRow(source, "landed")], h.queue.entries());
+    expect(offersCopy(h.only())).toBe(false);
+    expect(events).toEqual(["sent", "unplaced:true", "unplaced:false"]);
+  });
 
   it("leaves a segment with no row alone", async () => {
     const { h } = await sent();

@@ -130,7 +130,9 @@ async function judge(args: {
   signal: AbortSignal;
 }): Promise<Verdict> {
   const { record, facts, file, granted, missedAtMs, signal } = args;
-  if (record?.state === "sent") return { kind: "held" };
+  if (record?.state === "sent") {
+    return { kind: record.unplaced ? "unsent" : "held" };
+  }
   if (record?.state === "stopped" && isDiscardedCode(record.code)) {
     return { kind: "nothing" };
   }
