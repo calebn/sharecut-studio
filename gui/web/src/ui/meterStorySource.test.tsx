@@ -166,7 +166,7 @@ describe("actual meter stories", () => {
     act(() => raf.fire(9000));
     expect(clear).toBeEnabled();
     fireEvent.click(clear);
-    expect(clear).toBeDisabled();
+    expect(clear).toBeGated();
     view.unmount();
     expect(raf.pendingCount()).toBe(0);
   });

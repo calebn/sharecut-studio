@@ -58,7 +58,7 @@ describe("ToggleButton", () => {
     const button = within(document.body).getByRole("button", {
       name: "Comments",
     });
-    expect(button).toBeDisabled();
+    expect(button).toBeGated();
     expect(button).toHaveAccessibleDescription(
       "This action is unavailable right now.",
     );

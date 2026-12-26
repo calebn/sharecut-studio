@@ -513,7 +513,7 @@ describe("EndedSessionCard", () => {
       menuMount({}, { busy: true });
       expect(
         screen.getByRole("button", { name: "Track for Ava: Ava" }),
-      ).toBeDisabled();
+      ).toBeGated();
     });
   });
 
@@ -639,7 +639,7 @@ describe("EndedSessionCard", () => {
         />,
       );
       const rename = screen.getByRole("button", { name: "Rename session" });
-      expect(rename).toBeDisabled();
+      expect(rename).toBeGated();
       expectTip(rename, BUSY_REASON);
     });
 

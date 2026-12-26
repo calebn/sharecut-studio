@@ -1,4 +1,9 @@
-import { type ButtonHTMLAttributes, type ReactNode, useId } from "react";
+import {
+  type ButtonHTMLAttributes,
+  type MouseEvent,
+  type ReactNode,
+  useId,
+} from "react";
 import {
   type DisabledReason,
   unavailableReason,
@@ -19,6 +24,13 @@ export {
  * with the reason in place"). Write the reason as what is missing and what to
  * do, for example "Add a name to save."
  *
+ * A string is a gate: the control renders `aria-disabled`, stays in the Tab
+ * order, does nothing when pressed, and shows the reason on keyboard focus. Use
+ * it for every lock, including one another control may have caused.
+ * `selfWait(...)` keeps native `disabled`, only for the control whose own press
+ * or submit sent the request it waits on. A caller's `onKeyDown` that acts on
+ * its own must check the reason itself.
+ *
  * The reason is the control's tip and its description, unless the caller points
  * `aria-describedby` at a visible note.
  * Place that visible note beside the control where there is room (touch has no
@@ -31,10 +43,18 @@ export type DisabledReasonProps = {
 /** Reason for a control that waits on an action already running. */
 export const BUSY_REASON = "Wait for the current action to finish.";
 
+/** A gate's click: no action, no form submit, and no parent row hears it. */
+function swallow(event: MouseEvent) {
+  event.preventDefault();
+  event.stopPropagation();
+}
+
 /**
- * A button's props with its reason applied. Spread the result last. A gate and a
- * `selfWait` both render native `disabled` with the reason as the tip. Handlers
- * are returned unchanged; native `disabled` is what keeps them from firing.
+ * A button's props with its reason applied. Spread the result last. A
+ * `selfWait` renders native `disabled` and leaves the handlers alone. A gate
+ * renders `aria-disabled`, swallows the click and drops the handlers a press
+ * would reach. Pointer release, keydown, focus and blur stay, so a hold can end
+ * and arrows and Escape work.
  *
  * `tip` is the control's tip while it can run. `shown` is its visible text, which
  * a reason that repeats it does not describe twice. `own` is the control's own
@@ -50,9 +70,24 @@ export function gateProps<P extends ButtonHTMLAttributes<HTMLButtonElement>>(
   }: { tip?: TipSpec; shown?: string; own?: Described } = {},
 ): P {
   const text = unavailableReason(reason);
-  return text === undefined
-    ? { ...props, ...tip(idle, own) }
-    : { ...props, disabled: true, ...tipUnless(text, shown, own) };
+  if (text === undefined) return { ...props, ...tip(idle, own) };
+  const said = tipUnless(text, shown, own);
+  if (typeof reason !== "string") {
+    return { ...props, disabled: true, ...said };
+  }
+  const {
+    onClickCapture: _capture,
+    onDoubleClick: _double,
+    onMouseDown: _mouse,
+    onPointerDown: _pointer,
+    ...kept
+  } = props;
+  return {
+    ...(kept as P),
+    "aria-disabled": true,
+    onClick: swallow,
+    ...said,
+  };
 }
 
 /**

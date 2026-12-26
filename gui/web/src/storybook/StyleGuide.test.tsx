@@ -37,7 +37,7 @@ describe("StyleGuide", () => {
     expect(screen.getByRole("status")).toHaveTextContent(
       "No project data changed.",
     );
-    expect(screen.getByRole("button", { name: "Unavailable" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Unavailable" })).toBeGated();
     expect(
       screen.getByRole("textbox", { name: "Episode name" }),
     ).toHaveAccessibleDescription(

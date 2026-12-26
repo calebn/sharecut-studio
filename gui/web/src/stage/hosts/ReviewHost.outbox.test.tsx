@@ -166,7 +166,7 @@ describe("a comment kept for the host", () => {
     expect(await screen.findAllByText("Sending…")).not.toHaveLength(0);
     expect(
       screen.getByRole("button", { name: "Don't send: comment by Ana" }),
-    ).toBeDisabled();
+    ).toBeGated();
   });
 
   it("is called back with Don't send, and Undo puts it back where it was", async () => {

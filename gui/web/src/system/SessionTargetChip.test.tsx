@@ -231,6 +231,6 @@ describe("SessionTargetChip", () => {
         disabledReason="Waiting for the last change"
       />,
     );
-    expect(screen.getByRole("button")).toBeDisabled();
+    expect(screen.getByRole("button")).toBeGated();
   });
 });

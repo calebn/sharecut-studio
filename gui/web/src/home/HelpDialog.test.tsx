@@ -147,9 +147,7 @@ describe("HelpDialog", () => {
     expect(screen.getByText("Preview what's included")).toBeInTheDocument();
     expect(screen.getByText("report.json")).toBeInTheDocument();
     expect(screen.getByText("README.txt")).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Submit report" }),
-    ).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Submit report" })).toBeGated();
     await user.type(
       screen.getByLabelText("Describe the problem"),
       "Opening an episode fails",
@@ -434,9 +432,7 @@ describe("HelpDialog", () => {
     expect(
       screen.queryByText(/Report queued for publication/),
     ).not.toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Submit report" }),
-    ).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Submit report" })).toBeGated();
     await user.click(screen.getByRole("button", { name: "Submit report" }));
     expect(submitMock).toHaveBeenCalledTimes(1);
     await user.click(screen.getByRole("button", { name: CREATE_LABEL }));

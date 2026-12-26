@@ -271,10 +271,10 @@ describe("GuestDeliver Editor layout and files", () => {
     const mp3 = await screen.findByRole("button", {
       name: /^Download ep\.mp3/,
     });
-    expect(mp3).toBeDisabled();
+    expect(mp3).toBeGated();
     expect(
       screen.getByRole("button", { name: /^Download all 3 files/ }),
-    ).toBeDisabled();
+    ).toBeGated();
     expect(screen.queryByRole("link", { name: /^Download/ })).toBeNull();
     expect(
       screen.getAllByText("Exporting now. Download when it finishes.").length,

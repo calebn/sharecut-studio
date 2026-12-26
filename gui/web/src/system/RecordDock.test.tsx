@@ -53,7 +53,7 @@ describe("RecordDock", () => {
         onStop={vi.fn()}
       />,
     );
-    expect(screen.getByRole("button", { name: "Stop take" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Stop take" })).toBeGated();
   });
 
   it("guest: Mute is the 64 px primary, then Comment, Comments, Leave", () => {
@@ -625,7 +625,7 @@ describe("RecordDock", () => {
       );
       expect(visibleWords()).toEqual(["Mute", "Comment", "Stop", "More"]);
       expect(hintText()).toBe("Resume");
-      expect(screen.getByRole("button", { name: "Stop take" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Stop take" })).toBeGated();
     });
 
     it("keeps names unchanged and prints no Comments word", () => {
@@ -663,7 +663,7 @@ describe("RecordDock", () => {
         />,
       );
       expect(note()).toHaveTextContent("Waiting for Ava to join");
-      expect(recordButton()).toBeDisabled();
+      expect(recordButton()).toBeGated();
       expect(recordButton()).toHaveAttribute("aria-describedby", note()?.id);
     });
 
@@ -689,7 +689,7 @@ describe("RecordDock", () => {
       expect(status).toHaveTextContent(
         "Wait for the current action to finish.",
       );
-      expect(recordButton()).toBeDisabled();
+      expect(recordButton()).toBeGated();
       expect(recordButton()).toHaveAccessibleDescription(
         "Wait for the current action to finish.",
       );
@@ -715,7 +715,7 @@ describe("RecordDock", () => {
       const resume = screen.getByRole("button", { name: "Resume recording" });
       const stop = screen.getByRole("button", { name: "Stop take" });
       for (const button of [resume, stop]) {
-        expect(button).toBeDisabled();
+        expect(button).toBeGated();
         expect(button).toHaveAttribute("aria-describedby", note()?.id);
         expect(button).toHaveAccessibleDescription(
           "Wait for the current action to finish.",

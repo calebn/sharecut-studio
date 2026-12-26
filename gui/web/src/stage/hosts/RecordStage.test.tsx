@@ -1160,7 +1160,7 @@ describe("Record stage", () => {
     await waitFor(() =>
       expect(record()).toHaveAccessibleDescription("Joining the room."),
     );
-    expect(record()).toBeDisabled();
+    expect(record()).toBeGated();
   });
 
   describe("with a guest who has not joined", () => {
@@ -1359,7 +1359,7 @@ describe("Record stage", () => {
         }),
       );
       mount();
-      await waitFor(() => expect(record()).toBeDisabled());
+      await waitFor(() => expect(record()).toBeGated());
       expect(record()).toHaveAccessibleDescription(
         "Your mic is off. Start is available when a guest has accepted.",
       );
@@ -1458,7 +1458,7 @@ describe("Record stage", () => {
       ).focus();
       await userEvent.keyboard("{Enter}");
       await waitFor(() => expect(starts()).toHaveLength(1));
-      expect(record()).toBeDisabled();
+      expect(record()).toBeGated();
       await act(async () => release());
       await waitFor(() => expect(record()).toHaveFocus());
     });
@@ -2471,7 +2471,7 @@ describe("Record stage", () => {
   it("starts a take on R only when the Record button is enabled", async () => {
     setRoom({ participants: [], start_blockers: [{ code: "no_recorder" }] });
     mount();
-    await waitFor(() => expect(record()).toBeDisabled());
+    await waitFor(() => expect(record()).toBeGated());
     await userEvent.keyboard("r");
     expect(
       exec.mock.calls.filter((call: unknown[]) => call[0] === "room.take"),
@@ -2610,7 +2610,7 @@ describe("Record stage capture and storage", () => {
     expect(
       await screen.findByText("This device couldn't save the recording."),
     ).toBeVisible();
-    expect(record()).toBeDisabled();
+    expect(record()).toBeGated();
     await userEvent.click(
       screen.getByRole("button", { name: "Retry recording" }),
     );
@@ -2627,7 +2627,7 @@ describe("Record stage capture and storage", () => {
     );
     setRoom({ participants: [avaGuest()] });
     mount();
-    expect(record()).toBeDisabled();
+    expect(record()).toBeGated();
     expect(record()).toHaveAccessibleDescription(
       "Preparing device storage for your full-quality recording…",
     );
@@ -2686,7 +2686,7 @@ describe("Record stage capture and storage", () => {
     roomTone.status = "capturing";
     setRoom({ participants: [avaGuest()] });
     mount();
-    expect(record()).toBeDisabled();
+    expect(record()).toBeGated();
     await waitFor(() =>
       expect(record()).toHaveAccessibleDescription(
         "Recording room tone. Start is available when it finishes.",
@@ -2782,7 +2782,7 @@ describe("Record stage capture and storage", () => {
     });
     mount(capture);
     await openDevices();
-    expect(screen.getByRole("button", { name: /^Input:/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^Input:/ })).toBeGated();
   });
 
   it("offers Retry in Devices when the host mic is denied", async () => {
@@ -2818,7 +2818,7 @@ describe("Record stage capture and storage", () => {
     });
     const { unmount } = mount({ ...capture, keeperFinalizing: true });
     await openDevices();
-    expect(screen.getByRole("button", { name: /^Input:/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^Input:/ })).toBeGated();
     unmount();
     mount(capture);
     await openDevices();
@@ -3093,7 +3093,7 @@ describe("Record stage Room tone", () => {
       setRoom(patch as Partial<ReturnType<typeof recordSnapshot>>);
       mount();
       const dialog = await openMore();
-      expect(tone(dialog)).toBeDisabled();
+      expect(tone(dialog)).toBeGated();
       expect(tone(dialog)).toHaveAccessibleDescription(reason);
       await userEvent.click(tone(dialog));
       expect(exec).not.toHaveBeenCalledWith(
@@ -3159,7 +3159,7 @@ describe("Record stage Room tone", () => {
     });
     mount();
     const dialog = await openMore();
-    expect(tone(dialog)).toBeDisabled();
+    expect(tone(dialog)).toBeGated();
     expect(tone(dialog)).toHaveAccessibleDescription(
       "Room tone starts once a guest has accepted recording.",
     );
@@ -3188,7 +3188,7 @@ describe("Record stage Room tone", () => {
     await waitFor(() =>
       expect(tone(dialog)).toHaveAccessibleDescription(BUSY_REASON),
     );
-    expect(tone(dialog)).toBeDisabled();
+    expect(tone(dialog)).toBeGated();
   });
 });
 
@@ -3828,7 +3828,7 @@ describe("Record stage take controls", () => {
     mount();
     await waitFor(() => expect(record()).toBeEnabled());
     await userEvent.click(record());
-    await waitFor(() => expect(record()).toBeDisabled());
+    await waitFor(() => expect(record()).toBeGated());
     expect(exec).toHaveBeenCalledTimes(1);
     await act(async () => {
       resolveCommand({ status: "ok" });
@@ -4605,7 +4605,7 @@ describe("Record stage session target", () => {
     await userEvent.click(
       screen.getByRole("menuitemradio", { name: "At the start" }),
     );
-    await waitFor(() => expect(target).toBeDisabled());
+    await waitFor(() => expect(target).toBeGated());
     const local = container.querySelector(".sys-record-target-wait");
     expect(local).toHaveTextContent("Wait for the current action to finish.");
     expect(local).not.toHaveAttribute("role", "status");
@@ -5053,7 +5053,7 @@ describe("Record stage session target", () => {
       await screen.findByRole("button", { name: "Record without a guest" }),
     );
     await waitFor(() => expect(document.activeElement).toBe(body));
-    expect(record()).toBeDisabled();
+    expect(record()).toBeGated();
     act(() =>
       useRecordHostStore.getState().setSnapshot({
         ...lobby,
@@ -5415,7 +5415,7 @@ describe("Record stage session target", () => {
       await screen.findByRole("button", { name: "Record" }),
     );
     const trigger = () => chip("Lands at the end · after 52:10");
-    await waitFor(() => expect(trigger()).toBeDisabled());
+    await waitFor(() => expect(trigger()).toBeGated());
     finish({ status: "ok" });
     await waitFor(() => expect(trigger()).toBeEnabled());
   });

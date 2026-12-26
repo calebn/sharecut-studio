@@ -245,7 +245,7 @@ export const PickupTakeSwitcher: Story = {
     await expect(card.getByText("Take 2 of 3")).toBeInTheDocument();
     await expect(card.getByText("9.1 s · 25 words")).toBeInTheDocument();
     const next = card.getByRole("button", { name: "Next take" });
-    await expect(next).toBeDisabled();
+    await expect(next).toBeGated();
     await expect(next).toHaveAttribute(
       "data-tip",
       "Take 3 cannot be placed: It is shorter than the 25 s it replaces.",
@@ -258,7 +258,7 @@ export const PickupTakeSwitcher: Story = {
     ).toBeInTheDocument();
     await expect(
       card.getByRole("button", { name: "Previous take" }),
-    ).toBeDisabled();
+    ).toBeGated();
   }),
 };
 

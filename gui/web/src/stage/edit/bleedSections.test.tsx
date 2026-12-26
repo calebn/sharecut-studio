@@ -236,9 +236,7 @@ describe("automatic reduction sheet content", () => {
     expect(screen.getByRole("status")).toHaveTextContent(
       "Checking automatic regions…",
     );
-    expect(
-      screen.getByRole("button", { name: "Refresh regions" }),
-    ).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Refresh regions" })).toBeGated();
     await act(async () =>
       read.reject(new Error("Could not inspect. Refresh regions.")),
     );
@@ -289,14 +287,12 @@ describe("automatic reduction sheet content", () => {
       "Saving Restore choice…",
     );
     expect(bleedKeepReason()).toBe("Saving Restore choice…");
-    expect(
-      screen.getByRole("button", { name: "Refresh regions" }),
-    ).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Refresh regions" })).toBeGated();
     expect(
       screen
         .getAllByRole("button")
         .filter((button) => button.closest(".sys-inspector-rows"))
-        .every((button) => button.hasAttribute("disabled")),
+        .every((button) => button.getAttribute("aria-disabled") === "true"),
     ).toBe(true);
     await keep();
     expect(restoreClipBleed).toHaveBeenCalledTimes(1);

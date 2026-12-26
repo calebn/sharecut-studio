@@ -66,7 +66,7 @@ describe("JoinSheet guest", () => {
   it("disables Join and record with the first unmet reason inline", () => {
     render(<Harness mic={{ status: "idle" }} name="Jon" />);
     const join = primary("Join and record");
-    expect(join).toBeDisabled();
+    expect(join).toBeGated();
     expect(join).toHaveAccessibleDescription("Allow your microphone first");
     expect(screen.getByText("Allow your microphone first")).toBeVisible();
   });
@@ -729,7 +729,7 @@ describe("JoinSheet input and storage", () => {
 
   it("locks the picker while a take runs and says why", () => {
     render(<Harness {...READY} mic={withDevices({ inputLocked: true })} />);
-    expect(screen.getByRole("button", { name: /^Input:/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^Input:/ })).toBeGated();
     expect(
       screen.getByText("Can't change while a take is running."),
     ).toBeVisible();
@@ -754,7 +754,7 @@ describe("JoinSheet input and storage", () => {
         onBlockerAction={onBlockerAction}
       />,
     );
-    expect(primary("Join and record")).toBeDisabled();
+    expect(primary("Join and record")).toBeGated();
     expect(primary("Join and record")).toHaveAccessibleDescription(
       "Fix storage first",
     );
@@ -773,7 +773,7 @@ describe("JoinSheet input and storage", () => {
         blocker={{ text: "Use another browser.", unavailable: true }}
       />,
     );
-    expect(primary("Join and record")).toBeDisabled();
+    expect(primary("Join and record")).toBeGated();
     expect(screen.queryByText(/recorded in full quality/)).toBeNull();
     expect(screen.queryByRole("button", { name: "Details" })).toBeNull();
     expect(
@@ -938,7 +938,7 @@ describe("JoinSheet producer", () => {
 
   it("waits for a name", () => {
     render(<Harness seat="producer" />);
-    expect(primary("Join to listen")).toBeDisabled();
+    expect(primary("Join to listen")).toBeGated();
     expect(screen.getByText("Add your name first")).toBeVisible();
   });
 
@@ -1035,7 +1035,7 @@ describe("JoinSheet headphones on a phone", () => {
         .map((button) => button.textContent),
     ).toEqual(["Wearing", "Not wearing"]);
     const join = primary("Join and record");
-    expect(join).toBeDisabled();
+    expect(join).toBeGated();
     expect(join).toHaveAccessibleDescription(
       "Say if you're wearing headphones first",
     );
@@ -1150,7 +1150,7 @@ describe("JoinSheet headphones on a phone", () => {
     expect(
       screen.getByRole("button", { name: "I'm wearing headphones" }),
     ).toHaveAttribute("aria-pressed", "false");
-    expect(primary("Join and record")).toBeDisabled();
+    expect(primary("Join and record")).toBeGated();
     expect(primary("Join and record")).toHaveAccessibleDescription(
       "Put on headphones first",
     );

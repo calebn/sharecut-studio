@@ -2019,7 +2019,7 @@ describe("ReviewQueue header chrome", () => {
       view({ findMoreDisabled: "Wait for the settings to load." }),
     );
     const button = screen.getByRole("button", { name: "Find more" });
-    expect(button).toBeDisabled();
+    expect(button).toBeGated();
     expect(button).toHaveTextContent("Find more");
     expect(button).toHaveAttribute("aria-describedby");
     expectTip(button, "Wait for the settings to load.");

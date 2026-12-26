@@ -716,7 +716,7 @@ describe("host export loudness", () => {
     const missing = screen.getByRole("button", { name: "OPUS · unavailable" });
     expect(missing).toHaveAttribute("aria-pressed", "true");
     const feed = await feedExport();
-    expect(feed).toBeDisabled();
+    expect(feed).toBeGated();
     expectTip(feed, "Remove unavailable formats before exporting.");
     await userEvent.click(feed);
     expect(server.exportRequests).toEqual([]);

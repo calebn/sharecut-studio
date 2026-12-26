@@ -74,7 +74,7 @@ describe("CommandButton", () => {
         </DawProvider>,
       );
       const button = screen.getByRole("button", { name: "Play" });
-      expect(button).toBeDisabled();
+      expect(button).toBeGated();
       expect(button).toHaveAccessibleDescription(
         "This action is unavailable right now.",
       );

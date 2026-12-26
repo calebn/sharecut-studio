@@ -761,7 +761,7 @@ describe("RoomView as the host", () => {
   it("disables Record while the room reconnects", () => {
     hostRoom({ phase: { kind: "reconnecting", paused: false, clockSec: 43 } });
     const record = screen.getByRole("button", { name: "Record" });
-    expect(record).toBeDisabled();
+    expect(record).toBeGated();
     expectTip(record, "Reconnecting");
   });
 
@@ -813,7 +813,7 @@ describe("RoomView as the host", () => {
       },
     });
     const record = screen.getByRole("button", { name: "Record" });
-    expect(record).toBeDisabled();
+    expect(record).toBeGated();
     expectTip(
       record,
       "Your mic is off. Start is available when a guest has accepted.",
@@ -931,7 +931,7 @@ describe("RoomView as the host", () => {
         renderRoom({ phase, declined: { onJoin: vi.fn() } });
         expect(
           screen.getByRole("button", { name: "Join recording" }),
-        ).toBeDisabled();
+        ).toBeGated();
         expect(screen.getByText("You can join after this take.")).toBeVisible();
       },
     );
@@ -950,7 +950,7 @@ describe("RoomView as the host", () => {
       renderRoom({ phase, declined: { onJoin: vi.fn() } });
       expect(
         screen.getByRole("button", { name: "Join recording" }),
-      ).toBeDisabled();
+      ).toBeGated();
       expect(screen.getByText(reason)).toBeVisible();
     });
 
@@ -999,7 +999,7 @@ describe("RoomView as the host", () => {
       expect(join).toHaveFocus();
 
       rerender(<DeclinedScrim {...props} phase={LIVE} />);
-      expect(join).toBeDisabled();
+      expect(join).toBeGated();
       join.blur();
       await userEvent.tab();
       expect(bar).toHaveFocus();
@@ -1178,7 +1178,7 @@ describe("RoomView as the host", () => {
         phase: { kind: "waiting" },
         recordDisabledReason: "Joining the room.",
       });
-      expect(screen.getByRole("button", { name: "Record" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Record" })).toBeGated();
       expectTip(
         screen.getByRole("button", { name: "Record" }),
         "Joining the room.",
@@ -1330,7 +1330,7 @@ describe("RoomView as the host", () => {
           },
         });
         const button = screen.getByRole("button", { name: "End room" });
-        expect(button).toBeDisabled();
+        expect(button).toBeGated();
         expectTip(button, "Ending the room is already under way.");
       });
     });

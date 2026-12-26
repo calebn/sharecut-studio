@@ -343,7 +343,7 @@ it.each([true, false])(
       });
       expect(input).toBe(before);
       expect(input).toHaveValue("valid draft");
-      expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Save" })).toBeGated();
       fireEvent.submit(input.closest("form")!);
       expect(wire.correct).not.toHaveBeenCalled();
     }
@@ -381,11 +381,11 @@ it("keeps a draft through failed Detail and normal retry", async () => {
   publish(project(false), 2);
   await act(async () => request.reject(new Error("Detail unavailable")));
   expect(input).toHaveValue("valid retained");
-  expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Save" })).toBeGated();
   expect(screen.getAllByText("The transcript didn't load")).toHaveLength(1);
   await userEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(wire.detail).toHaveBeenCalledTimes(2);
-  expect(screen.getByRole("button", { name: "Try again" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Try again" })).toBeGated();
   await act(async () =>
     retry.resolve({
       server_seq: 2,
@@ -454,7 +454,7 @@ it.each(["restored", "original"])(
 
     publish(restorationProject(restored, false, 5), 4);
     expect(draft).toHaveValue("original draft for B");
-    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save" })).toBeGated();
     fireEvent.submit(draft.closest("form")!);
     expect(wire.correct).not.toHaveBeenCalled();
     await act(async () =>
@@ -513,7 +513,7 @@ it.each(["desktop", "phone"] as const)(
     await select(/valid/);
     expect(open()).toBeEnabled();
     publish(project(false), 2);
-    expect.soft(open()).toBeDisabled();
+    expect.soft(open()).toBeGated();
     expect
       .soft(open())
       .toHaveAccessibleDescription(
@@ -523,7 +523,7 @@ it.each(["desktop", "phone"] as const)(
     expect(open()).toBeEnabled();
     await select(/valid/);
     await act(async () => request.reject(new Error("Detail unavailable")));
-    expect.soft(open()).toBeDisabled();
+    expect.soft(open()).toBeGated();
     expect
       .soft(open())
       .toHaveAccessibleDescription("The transcript didn't load. Try again.");
@@ -538,7 +538,7 @@ it.each(["desktop", "phone"] as const)(
     act(() => useDawStore.setState({ stage: "review" }));
     await select(/valid/);
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect.soft(open()).toBeDisabled();
+    expect.soft(open()).toBeGated();
     await act(async () =>
       retry.resolve({
         server_seq: 2,

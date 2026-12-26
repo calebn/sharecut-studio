@@ -147,7 +147,7 @@ export const ShowSetupEmpty: Story = {
     await expect(
       view.queryAllByRole("button", { name: /Set up your show/ }),
     ).toHaveLength(0);
-    await expect(view.getByRole("button", { name: "Create" })).toBeDisabled();
+    await expect(view.getByRole("button", { name: "Create" })).toBeGated();
     const name = view.getByLabelText("Show name");
     await userEvent.type(name, SHOW_TITLE);
     await expect(view.getByRole("button", { name: "Create" })).toBeEnabled();
@@ -178,7 +178,7 @@ export const Checks: Story = {
     await expect(view.getByText("2 things left")).toBeInTheDocument();
     await expect(
       view.getByRole("button", { name: "Copy feed item" }),
-    ).toBeDisabled();
+    ).toBeGated();
     await expect(
       view.getAllByText("1 thing needed before you can write the feed file."),
     ).not.toHaveLength(0);
@@ -354,7 +354,7 @@ const checklistPlay: Story["play"] = async ({ canvasElement }) => {
   await expect(needs.getByText("Set it up above")).toBeVisible();
   await expect(needs.getByText("Episode hosting address")).toBeVisible();
   const write = view.getByRole("button", { name: "Write feed file" });
-  await expect(write).toBeDisabled();
+  await expect(write).toBeGated();
   await expect(write).toHaveAccessibleDescription(
     "2 things needed before you can write the feed file.",
   );
@@ -396,7 +396,7 @@ export const BlockedWithFix: Story = {
     const view = within(canvasElement);
     await expect(
       view.getByRole("button", { name: "Write feed file" }),
-    ).toBeDisabled();
+    ).toBeGated();
     await userEvent.click(view.getByRole("button", { name: "Add address" }));
     await expect(
       view.getByRole("textbox", { name: "Edit episode hosting address" }),

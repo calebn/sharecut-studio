@@ -562,7 +562,7 @@ describe("ModelsSheet", () => {
     ).toHaveAttribute("aria-valuenow", "26");
     await expectNoA11yViolations(document.body);
     const get = screen.getByRole("button", { name: "Get Noise reduction" });
-    expect(get).toBeDisabled();
+    expect(get).toBeGated();
     expect(get).toHaveAccessibleDescription("Another download is running");
     const cancel = screen.getByRole("button", {
       name: "Cancel Transcription download",
@@ -579,7 +579,7 @@ describe("ModelsSheet", () => {
       within(screen.getByRole("group", { name: "Size" })).getAllByRole(
         "button",
       )[0],
-    ).toBeDisabled();
+    ).toBeGated();
   });
 
   it("shows unified missing-tools copy and the setup guide link in a browser", async () => {

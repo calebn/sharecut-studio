@@ -45,7 +45,7 @@ it("shows why both export fixes wait and leaves other Feed commands available", 
   );
   await user.click(await screen.findByRole("menuitem", { name: /^Checks \(/ }));
   for (const button of [readiness(), check()]) {
-    expect(button).toBeDisabled();
+    expect(button).toBeGated();
     expect(button).toHaveAccessibleDescription(reason);
     await user.click(button);
   }
@@ -90,6 +90,6 @@ it("keeps the inaccessible readiness action hidden and the editor check access r
     screen.getByRole("button", { name: "More for Show notes and feed" }),
   );
   await user.click(await screen.findByRole("menuitem", { name: /^Checks \(/ }));
-  expect(check()).toBeDisabled();
+  expect(check()).toBeGated();
   expect(check()).toHaveAccessibleDescription("Only the host can change this.");
 });

@@ -627,9 +627,9 @@ describe("VideoExportPanel", () => {
     const renderSocialBtn = screen.getByRole("button", {
       name: "Export clip",
     });
-    expect(renderVideoBtn).toBeDisabled();
+    expect(renderVideoBtn).toBeGated();
     expectTip(renderVideoBtn, "Master audio export required");
-    expect(renderSocialBtn).toBeDisabled();
+    expect(renderSocialBtn).toBeGated();
     expectTip(renderSocialBtn, "Master audio export required");
 
     await user.click(screen.getByRole("button", { name: "Check again" }));

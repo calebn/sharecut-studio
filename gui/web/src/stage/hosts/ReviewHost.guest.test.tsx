@@ -208,7 +208,7 @@ describe("Review queue for a guest", () => {
     expect(
       screen.getByText("The host checks the unsure word first."),
     ).toBeVisible();
-    expect(screen.getByRole("button", { name: "Cut" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cut" })).toBeGated();
     expect(screen.queryByText(/to decide one by one/)).toBeNull();
     for (const label of [/Fix/, /Looks right/])
       expect(screen.queryByRole("button", { name: label })).toBeNull();

@@ -20,7 +20,7 @@ export const Populated: Story = {
     const canvas = within(canvasElement);
     await expect(await canvas.findByText("3 steps")).toBeVisible();
     await expect(canvas.getByRole("button", { name: "Undo" })).toBeEnabled();
-    await expect(canvas.getByRole("button", { name: "Redo" })).toBeDisabled();
+    await expect(canvas.getByRole("button", { name: "Redo" })).toBeGated();
   },
 };
 
@@ -122,7 +122,7 @@ export const Previewing: Story = {
     await userEvent.click(row);
     await expect(row).toHaveAttribute("aria-pressed", "true");
     await waitFor(() =>
-      expect(canvas.getByRole("button", { name: "Undo" })).toBeDisabled(),
+      expect(canvas.getByRole("button", { name: "Undo" })).toBeGated(),
     );
   },
 };

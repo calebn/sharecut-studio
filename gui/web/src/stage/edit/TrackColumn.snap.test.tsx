@@ -108,7 +108,7 @@ describe("TrackColumn Snap magnet", () => {
     expect(snap).toHaveAttribute("aria-pressed", "false");
   });
 
-  it("is unavailable without a project, in the loading column too, and takes no tab stop", async () => {
+  it("is unavailable without a project, in the loading column too, and takes Tab to say why", async () => {
     const user = userEvent.setup();
     useDawStore.setState({ project: null });
     render(<TrackColumn />);
@@ -117,9 +117,9 @@ describe("TrackColumn Snap magnet", () => {
       "true",
     );
     const snap = screen.getByRole("button", NAME);
-    expect(snap).toBeDisabled();
+    expect(snap).toBeGated();
     await user.tab();
-    expect(snap).not.toHaveFocus();
+    expect(snap).toHaveFocus();
   });
 
   it("has no accessibility violations", async () => {

@@ -278,7 +278,7 @@ export const Creating: Story = {
     const dialog = await openDialog(canvasElement);
     await expect(
       within(dialog).getByRole("button", { name: "Exporting…" }),
-    ).toBeDisabled();
+    ).toBeGated();
   },
 };
 
@@ -301,7 +301,7 @@ export const BundleReady: Story = {
     ).toBeVisible();
     await expect(
       within(dialog).getByRole("button", { name: "Submit report" }),
-    ).toBeDisabled();
+    ).toBeGated();
   },
 };
 

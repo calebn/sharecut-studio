@@ -184,7 +184,7 @@ describe("social clip content", () => {
     expect(title).toHaveAccessibleDescription(
       /Wait for the current action to finish.*Title changed elsewhere/,
     );
-    expect(discard).toBeDisabled();
+    expect(discard).toBeGated();
     await user.click(discard);
     expect(title).toHaveValue("My title");
 

@@ -22,7 +22,7 @@ type Story = StoryObj<typeof ComposerHarness>;
 export const Empty: Story = {
   play: playInCanvas(async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByRole("button", { name: "Post" })).toBeDisabled();
+    await expect(canvas.getByRole("button", { name: "Post" })).toBeGated();
     await userEvent.type(
       canvas.getByRole("textbox", { name: "Comment" }),
       "Lose the cough{Enter}",

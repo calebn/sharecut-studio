@@ -261,8 +261,8 @@ describe("pending timing queue settlement", () => {
         "Wait for the current action to finish.",
       ),
     );
-    expect(screen.getByRole("button", { name: "Cut" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Keep" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cut" })).toBeGated();
+    expect(screen.getByRole("button", { name: "Keep" })).toBeGated();
   });
 
   it("blocks a shorten or lower Cut from the bar while this edit's timing is queued", async () => {

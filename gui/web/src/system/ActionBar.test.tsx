@@ -779,7 +779,7 @@ describe("ActionBar dock", () => {
       />,
     );
     const keep = screen.getByRole("button", { name: /Keep/ });
-    expect(keep).toBeDisabled();
+    expect(keep).toBeGated();
     expect(keep).toHaveAccessibleDescription("Restore the later cut first.");
     expect(screen.getByText("Restore the later cut first.")).toBeVisible();
     expect(
@@ -888,7 +888,7 @@ describe("ActionBar inline", () => {
         onVerb={vi.fn()}
       />,
     );
-    expect(screen.getByRole("button", { name: "Cut" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cut" })).toBeGated();
     expectTip(
       screen.getByRole("button", { name: "Cut" }),
       "Check the word first.",
@@ -941,7 +941,7 @@ describe("ActionBar floating", () => {
     const reason = within(bar).getByText("Restore the later cut first.");
     expect(reason).toBeVisible();
     const keep = within(bar).getByRole("button", { name: "Keep" });
-    expect(keep).toBeDisabled();
+    expect(keep).toBeGated();
     expect(keep).toHaveAccessibleDescription("Restore the later cut first.");
     expect(
       within(bar).getByRole("button", { name: "Hear" }),
@@ -1159,9 +1159,9 @@ describe("ActionBar split item", () => {
 
   it("gates the verb and its chevron with the same reason", () => {
     inline({ ...exportSplit, disabledReason: "Select a range first." });
-    expect(screen.getByRole("button", { name: /^Export$/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^Export$/ })).toBeGated();
     const chevron = screen.getByRole("button", { name: "Export options" });
-    expect(chevron).toBeDisabled();
+    expect(chevron).toBeGated();
     expectTip(chevron, "Select a range first.");
   });
 
@@ -1293,7 +1293,7 @@ describe("ActionBar dock with a split item", () => {
           />,
         );
         const keep = screen.getByRole("button", { name: "Keep" });
-        expect(keep).toBeDisabled();
+        expect(keep).toBeGated();
         expectTip(keep, UNAVAILABLE_REASON);
         expect(keep).toHaveAccessibleDescription(UNAVAILABLE_REASON);
         expect(screen.getByText(UNAVAILABLE_REASON)).toBeVisible();

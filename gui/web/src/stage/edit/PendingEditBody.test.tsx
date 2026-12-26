@@ -238,8 +238,8 @@ describe("PendingEditBody", () => {
           expect(screen.getByRole("button", { name: "Keep" })).toBeEnabled();
         });
       else {
-        expect(screen.getByRole("button", { name: "Cut" })).toBeDisabled();
-        expect(screen.getByRole("button", { name: "Keep" })).toBeDisabled();
+        expect(screen.getByRole("button", { name: "Cut" })).toBeGated();
+        expect(screen.getByRole("button", { name: "Keep" })).toBeGated();
         expect(
           screen.getByText(
             "Only the host or an Editor can review exact range proposals.",

@@ -64,7 +64,7 @@ export const VerbWaiting: Story = {
   play: async ({ canvasElement }) => {
     await expect(
       within(canvasElement).getByRole("button", { name: "Cut" }),
-    ).toBeDisabled();
+    ).toBeGated();
   },
 };
 

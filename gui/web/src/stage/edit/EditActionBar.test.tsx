@@ -167,11 +167,11 @@ describe("EditActionBar on the phone dock", () => {
     );
     const cancel = () => screen.getByRole("button", { name: "Cancel export" });
     const { rerender } = render(view({ jobId: null, cancelling: false }));
-    expect(cancel()).toBeDisabled();
+    expect(cancel()).toBeGated();
     rerender(view({ jobId: "b1", cancelling: false }));
     expect(cancel()).toBeEnabled();
     rerender(view({ jobId: "b1", cancelling: true }));
-    expect(cancel()).toBeDisabled();
+    expect(cancel()).toBeGated();
   });
 
   it("disables Export when another export starts and enables it when that ends", () => {
@@ -185,7 +185,7 @@ describe("EditActionBar on the phone dock", () => {
         activityJob: { id: "p1", kind: "pipeline", status: "running" } as never,
       }),
     );
-    expect(exportButton()).toBeDisabled();
+    expect(exportButton()).toBeGated();
 
     act(() => useDawStore.setState({ activityJob: null }));
     expect(exportButton()).toBeEnabled();
@@ -259,7 +259,7 @@ describe("EditActionBar on the phone dock", () => {
     });
     render(<EditActionBar form="dock" root={null} />);
     const keep = screen.getByRole("button", { name: "Keep" });
-    expect(keep).toBeDisabled();
+    expect(keep).toBeGated();
     expect(keep).toHaveAccessibleDescription("Undo this in History");
   });
 
@@ -309,7 +309,7 @@ describe("EditActionBar on the phone dock", () => {
     host(EDIT_SELECTIONS.rangeOnAllTracks, { rangeBusy: true });
     render(<EditActionBar form="dock" root={null} />);
     const cut = screen.getByRole("button", { name: "Cut" });
-    expect(cut).toBeDisabled();
+    expect(cut).toBeGated();
     expectTip(cut, "Range action in progress");
   });
 
@@ -332,8 +332,8 @@ describe("EditActionBar on the phone dock", () => {
       expect(cut()).toBeEnabled();
       expect(keep()).toBeEnabled();
       act(() => useDawStore.setState(busy));
-      expect(cut()).toBeDisabled();
-      expect(keep()).toBeDisabled();
+      expect(cut()).toBeGated();
+      expect(keep()).toBeGated();
       act(() =>
         useDawStore.setState({
           pendingDecisionInFlight: null,
@@ -464,8 +464,8 @@ describe("EditActionBar on an exact range proposal", () => {
   it("says in visible text why Cut and Keep are off for a viewer who cannot review it", () => {
     host(EDIT_SELECTIONS.suggestion, { project: exactProject(), ...commenter });
     const { container } = render(<EditActionBar form="dock" root={null} />);
-    expect(screen.getByRole("button", { name: "Cut" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Keep" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cut" })).toBeGated();
+    expect(screen.getByRole("button", { name: "Keep" })).toBeGated();
     expect(container.querySelector(".sys-actions-reason")).toHaveTextContent(
       HINT,
     );

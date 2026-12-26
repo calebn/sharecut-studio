@@ -590,7 +590,7 @@ describe("Review host pickups", () => {
           "This take cannot be placed: It is shorter than the range.",
         ),
       );
-      expect(accept).toBeDisabled();
+      expect(accept).toBeGated();
       press("Enter");
       expect(sent("AcceptSessionSuggestion")).toHaveLength(0);
     });
@@ -605,7 +605,7 @@ describe("Review host pickups", () => {
           "Take 3 cannot be placed: It is shorter than the range.",
         ),
       );
-      expect(next).toBeDisabled();
+      expect(next).toBeGated();
       await userEvent.click(next);
       expect(sent("SelectSessionTake")).toHaveLength(0);
     });

@@ -451,7 +451,7 @@ describe("several clips: fade shape", () => {
       { ...second, join_left_clip_id: "c1", join_in_mode: "cut" },
     ]);
     const button = choice("Fade in shape", "S");
-    expect(button).toBeDisabled();
+    expect(button).toBeGated();
     const reason =
       "Shape ignored: every selected clip's join here is a cut or a crossfade";
     expectTip(button, reason);
@@ -485,7 +485,7 @@ describe("several clips: fade shape", () => {
       expect(field).toHaveAccessibleDescription(reason);
     }
     for (const shape of shapes) {
-      expect(shape).toBeDisabled();
+      expect(shape).toBeGated();
       expect(shape).toHaveAccessibleDescription(reason);
     }
     await key("Fade in", "ArrowUp");

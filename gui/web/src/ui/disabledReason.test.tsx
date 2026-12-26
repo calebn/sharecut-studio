@@ -84,7 +84,8 @@ describe("unavailableReason and isUnavailable", () => {
       expected === undefined
         ? {}
         : {
-            disabled: true,
+            "aria-disabled": true,
+            onClick: expect.any(Function),
             "data-tip": expected,
             "aria-describedby": expect.any(String),
           },
@@ -227,8 +228,9 @@ const CASES: [string, Case][] = [
             face: "paused",
             busy: reason !== undefined,
             onStart: () => undefined,
-            onStop: act,
+            onStop: () => undefined,
           }}
+          onStop={act}
         />
       ),
     },

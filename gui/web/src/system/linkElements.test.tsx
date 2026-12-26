@@ -143,7 +143,7 @@ describe("LinkRow", () => {
       "data-placeholder",
       "true",
     );
-    expect(screen.getByRole("button", { name: "Copy" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Copy" })).toBeGated();
     expectTip(
       screen.getByRole("button", { name: "Copy" }),
       "This link has no address to copy yet.",
@@ -564,7 +564,7 @@ describe("LinkRow pin, people count, More and role", () => {
     expect(pin).toHaveAttribute("aria-pressed", "true");
     expect(pin).toHaveAttribute("aria-disabled", "true");
     expect(pin).toHaveAttribute("aria-describedby", note.id);
-    expect(pin).toBeEnabled();
+    expect(pin).toBeGated();
     pin.focus();
     expect(pin).toHaveFocus();
     await userEvent.click(pin);

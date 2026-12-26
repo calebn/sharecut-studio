@@ -92,7 +92,7 @@ export const UndoUnavailable: Story = {
     const canvas = within(canvasElement);
     const status = canvasElement.querySelector(".ui-toast-region")!;
     await waitFor(() => expect(status).toHaveTextContent(MESSAGE));
-    await expect(canvas.getByRole("button", { name: "Undo" })).toBeDisabled();
+    await expect(canvas.getByRole("button", { name: "Undo" })).toBeGated();
   },
 };
 

@@ -262,9 +262,7 @@ describe("VideoCollectMedia", () => {
 
   it("waits while another camera action runs", () => {
     renderCollect({ busy: true });
-    expect(
-      screen.getByRole("button", { name: "Collect media" }),
-    ).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Collect media" })).toBeGated();
   });
 
   it("cancel drops the plan without copying", async () => {

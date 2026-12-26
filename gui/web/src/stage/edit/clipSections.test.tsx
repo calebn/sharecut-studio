@@ -624,7 +624,7 @@ describe("clip content", () => {
     expect(
       screen.getByRole("switch", { name: "Auto reduction" }),
     ).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Show regions" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Show regions" })).toBeGated();
 
     act(() => {
       useDawStore.setState({
@@ -1124,7 +1124,7 @@ describe("clip join rows", () => {
     );
     expect(
       group("Start join").getByRole("button", { name: "Hard edge" }),
-    ).toBeDisabled();
+    ).toBeGated();
   });
 
   it("describes both joins with the same wait note during a join save", () => {
@@ -1156,7 +1156,7 @@ describe("clip join rows", () => {
     }
     for (const name of ["Start join", "End join"])
       for (const option of group(name).getAllByRole("button")) {
-        expect(option).toBeDisabled();
+        expect(option).toBeGated();
         expect(option).toHaveAccessibleDescription(BUSY_REASON);
         expect(option.getAttribute("aria-describedby")).toBe(status.id);
       }
@@ -1179,7 +1179,7 @@ describe("clip join rows", () => {
     await key("Source start", "ArrowUp");
     expect(
       group("Start join").getByRole("button", { name: "Hard edge" }),
-    ).toBeDisabled();
+    ).toBeGated();
     expect(
       screen.getByRole("spinbutton", { name: "Start join length" }),
     ).toHaveAttribute("aria-readonly", "true");
@@ -1197,13 +1197,11 @@ describe("clip join rows", () => {
   it("disables Ripple delete and auto reduction controls while a join saves", () => {
     open([clip, second], {}, second);
     act(() => useDawStore.setState({ joinMutationInFlight: true }));
-    expect(
-      screen.getByRole("button", { name: "Ripple delete" }),
-    ).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Ripple delete" })).toBeGated();
     expect(
       screen.getByRole("switch", { name: "Auto reduction" }),
     ).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Show regions" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Show regions" })).toBeGated();
   });
 
   it("clears a join refusal when the clip's own fade changes", async () => {
@@ -1642,7 +1640,7 @@ describe("fade shape", () => {
     open([clip, cut], {}, cut);
     const pressed = choice("Fade in shape", "S");
     expect(pressed).toHaveAttribute("aria-pressed", "true");
-    expect(pressed).toBeDisabled();
+    expect(pressed).toBeGated();
     expectTip(pressed, "Shape ignored: the join into this clip is a cut");
     expect(
       screen.getByText("Shape ignored: the join into this clip is a cut", {
@@ -1655,7 +1653,7 @@ describe("fade shape", () => {
     expect(choice("Fade out shape", "S")).toBeEnabled();
     cleanup();
     open([clip, cut], {}, clip);
-    expect(choice("Fade out shape", "Linear")).toBeDisabled();
+    expect(choice("Fade out shape", "Linear")).toBeGated();
     expectTip(
       choice("Fade out shape", "Linear"),
       "Shape ignored: the join after this clip is a cut",
@@ -1669,7 +1667,7 @@ describe("fade shape", () => {
       join_crossfade_ms: 200,
     };
     open([clip, blended], {}, blended);
-    expect(choice("Fade in shape", "Linear")).toBeDisabled();
+    expect(choice("Fade in shape", "Linear")).toBeGated();
     expectTip(
       choice("Fade in shape", "Linear"),
       "Shape ignored: the crossfade into this clip replaces its fade-in",

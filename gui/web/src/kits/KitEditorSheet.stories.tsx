@@ -66,9 +66,7 @@ export const Empty: Story = {
     await expect(
       sheet().getByText(/Add the segments this kit puts/),
     ).toBeVisible();
-    await expect(
-      sheet().getByRole("button", { name: "Save kit" }),
-    ).toBeDisabled();
+    await expect(sheet().getByRole("button", { name: "Save kit" })).toBeGated();
     await expect(
       sheet().getByText("1 segment can't be read and isn't listed."),
     ).toBeVisible();
@@ -134,9 +132,7 @@ export const Saving: Story = {
     await userEvent.click(sheet().getByRole("button", { name: "Save kit" }));
     await expect(await sheet().findByText("Saving the kit…")).toBeVisible();
     await expect(args.send).toHaveBeenCalledOnce();
-    await expect(
-      sheet().getByRole("button", { name: "Cancel" }),
-    ).toBeDisabled();
+    await expect(sheet().getByRole("button", { name: "Cancel" })).toBeGated();
   },
 };
 

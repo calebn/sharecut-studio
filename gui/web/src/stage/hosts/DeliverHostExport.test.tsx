@@ -128,7 +128,7 @@ describe("Export on the Deliver stage", () => {
     await waitFor(() =>
       expect(within(formats).getAllByRole("button")).toHaveLength(4),
     );
-    expect(within(formats).getByRole("button", { name: "WAV" })).toBeDisabled();
+    expect(within(formats).getByRole("button", { name: "WAV" })).toBeGated();
     expect(
       within(formats).getByRole("button", { name: /^MP3/ }),
     ).toHaveAttribute("aria-pressed", "true");
@@ -157,7 +157,7 @@ describe("Export on the Deliver stage", () => {
     );
     await userEvent.click(mp3);
     expect(mp3).toHaveAttribute("aria-pressed", "false");
-    expect.soft(exportButton()).toBeDisabled();
+    expect.soft(exportButton()).toBeGated();
     expect
       .soft(exportButton())
       .toHaveAttribute("data-tip", "Choose a format first.");
@@ -244,11 +244,11 @@ describe("Export on the Deliver stage", () => {
     expect(mp3()).toHaveAttribute("aria-pressed", "true");
     await user.click(mp3());
     expect(mp3()).toHaveAttribute("aria-pressed", "false");
-    expect(exportButton()).toBeDisabled();
+    expect(exportButton()).toBeGated();
     expectTip(exportButton(), "Choose a format first.");
 
     for (const control of await feedControls()) {
-      expect.soft(control).toBeDisabled();
+      expect.soft(control).toBeGated();
       expect
         .soft(control)
         .toHaveAccessibleDescription("Choose a format first.");
@@ -339,7 +339,7 @@ describe("Export on the Deliver stage", () => {
           page().getByText(/Project target preview is −16\.0 LUFS/),
         ).toBeVisible();
         const pendingAction = await action();
-        expect.soft(pendingAction).toBeDisabled();
+        expect.soft(pendingAction).toBeGated();
         expect
           .soft(pendingAction)
           .toHaveAccessibleDescription("Wait for the settings to load.");
@@ -494,7 +494,7 @@ describe("Export on the Deliver stage", () => {
       "aria-valuenow",
       "25",
     );
-    expect(exportButton()).toBeDisabled();
+    expect(exportButton()).toBeGated();
   });
 
   it("announces a stall through the shell channel without a toast", async () => {
@@ -883,7 +883,7 @@ describe("Export on the Deliver stage", () => {
     server.holdConfig = new Promise(() => undefined);
     render(<Host />);
     const button = await screen.findAllByRole("button", { name: "Export" });
-    expect(button[0]).toBeDisabled();
+    expect(button[0]).toBeGated();
     expectTip(button[0], "Wait for the settings to load.");
     expect(server.exportRequests).toEqual([]);
   });
@@ -892,7 +892,7 @@ describe("Export on the Deliver stage", () => {
     asHost("share:abc");
     render(<Host />);
     const button = await screen.findAllByRole("button", { name: "Export" });
-    expect(button[0]).toBeDisabled();
+    expect(button[0]).toBeGated();
     expectTip(button[0], "Host-only (not available on review links)");
   });
 });
@@ -959,7 +959,7 @@ describe("the export command", () => {
       expect(useDawStore.getState().chrome.exportRequested).toBe(false),
     );
     expect(server.exportRequests).toEqual([]);
-    expect(exportButton()).toBeDisabled();
+    expect(exportButton()).toBeGated();
     expectTip(exportButton(), "Choose a format first.");
     expect(screen.queryByText("Exported")).toBeNull();
   });

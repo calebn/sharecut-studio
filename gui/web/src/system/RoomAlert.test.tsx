@@ -76,7 +76,7 @@ describe("RoomAlert", () => {
       />,
     );
     expect(screen.getByText("Saving room tone…")).toBeVisible();
-    expect(screen.getByRole("button", { name: "End early" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "End early" })).toBeGated();
     expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
   });
 

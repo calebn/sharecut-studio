@@ -14,30 +14,9 @@ import { resetFeedbackRepeatForTests } from "../state/uiSlice";
 import { resetBarFocusCarryForTests } from "../system/useBarFocusRescue";
 import { resetWaveformQualityTierForTests } from "../waveform/qualityTier";
 import { resetQuestions } from "./ask";
+import { gateMatchers } from "./gateMatchers";
 
-declare module "vitest" {
-  interface Assertion<R, T> {
-    /** A gate: `aria-disabled`, no native `disabled`, and `data-tip` when a reason is given. */
-    toBeGated(reason?: unknown): R;
-  }
-}
-
-expect.extend({
-  toBeGated(element: Element, reason?: unknown) {
-    const native = element.matches(":disabled");
-    const aria = element.getAttribute("aria-disabled");
-    const tip = element.getAttribute("data-tip");
-    return {
-      pass:
-        !native &&
-        aria === "true" &&
-        (reason === undefined || this.equals(tip, reason)),
-      message: () =>
-        `expected the element ${this.isNot ? "not " : ""}to be gated: ` +
-        `native disabled=${native}, aria-disabled=${aria}, data-tip=${tip}`,
-    };
-  },
-});
+expect.extend(gateMatchers);
 
 if (typeof document !== "undefined") {
   const playerAb = document.createElement("style");

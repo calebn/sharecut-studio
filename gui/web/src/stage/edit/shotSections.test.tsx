@@ -91,12 +91,12 @@ describe("Shot sections", () => {
     ).toHaveAttribute("aria-pressed", "true");
     expect(
       within(chips).getByRole("button", { name: "Third Cam (3)" }),
-    ).toBeDisabled();
+    ).toBeGated();
     expectTip(
       within(chips).getByRole("button", { name: "Third Cam (3)" }),
       "Still syncing",
     );
-    expect(within(chips).getByRole("button", { name: "4-up" })).toBeDisabled();
+    expect(within(chips).getByRole("button", { name: "4-up" })).toBeGated();
     expect(screen.getByText("Why this angle")).toBeInTheDocument();
     expect(
       screen.getByText("The director may re-cut this after an edit nearby"),
@@ -208,7 +208,7 @@ describe("Shot sections", () => {
         .patchProgramSession({ inFlightShotIds: ["shot-1"] }),
     );
     const pin = screen.getByRole("button", { name: "Pin shot" });
-    expect(pin).toBeDisabled();
+    expect(pin).toBeGated();
     expectTip(pin, "Saving…");
   });
 

@@ -179,7 +179,7 @@ describe("GroundedCopyTray", () => {
     const badAccept = within(badCard as HTMLElement).getByRole("button", {
       name: "Accept",
     });
-    expect(badAccept).toBeDisabled();
+    expect(badAccept).toBeGated();
     await user.click(badAccept);
     expect(copy.accept).not.toHaveBeenCalled();
 

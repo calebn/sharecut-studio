@@ -197,7 +197,7 @@ describe("Invite End room", () => {
       />,
     );
     const end = screen.getByRole("button", { name: /^End room created/ });
-    expect(end).toBeDisabled();
+    expect(end).toBeGated();
     expect(end).toHaveAccessibleDescription(
       "Wait for the current action to finish.",
     );

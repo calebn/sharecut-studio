@@ -396,11 +396,11 @@ describe("PrepareView structure", () => {
       />,
     );
     const tight = screen.getByRole("button", { name: "Tight" });
-    expect(tight).toBeDisabled();
+    expect(tight).toBeGated();
     expect(tight).toHaveAttribute("aria-pressed", "false");
     const group = within(screen.getByRole("radiogroup", { name: "Loudness" }));
     for (const radio of group.getAllByRole("radio")) {
-      expect(radio).toBeDisabled();
+      expect(radio).toBeGated();
       expect(radio).not.toBeChecked();
     }
     expect(screen.getByText("Loading saved settings")).toBeVisible();

@@ -152,7 +152,7 @@ describe("MicRow input chip", () => {
         onInputChange={vi.fn()}
       />,
     );
-    expect(chip()).toBeDisabled();
+    expect(chip()).toBeGated();
     expect(chip()).toHaveAccessibleDescription(
       "Can't change while a take is running.",
     );

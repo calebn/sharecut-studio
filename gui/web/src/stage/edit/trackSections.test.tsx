@@ -312,7 +312,7 @@ describe("track content", () => {
         .filter((status) => status.textContent === reason),
     ).toEqual([metadata]);
     for (const button of within(kind).getAllByRole("button")) {
-      expect(button).toBeDisabled();
+      expect(button).toBeGated();
       expect(button).toHaveAccessibleDescription(reason);
     }
     const localEffect = document.getElementById(
@@ -720,7 +720,7 @@ describe("track content", () => {
     ])("is disabled with its reason beside it: %#", (track, reason) => {
       open(track);
       const button = screen.getByRole("button", { name: "Split speakers…" });
-      expect(button).toBeDisabled();
+      expect(button).toBeGated();
       expect(button).toHaveAccessibleDescription(reason);
       expect(screen.getByText(reason, { selector: "p" })).toBeVisible();
     });
@@ -852,7 +852,7 @@ describe("track content", () => {
           "Session 1: Ava (current)",
         ]);
         const use = screen.getByRole("button", { name: "Use this room tone" });
-        expect(use).toBeDisabled();
+        expect(use).toBeGated();
         expectTip(use, "Choose a session first");
 
         await user.selectOptions(picker, "Session 1: Ava (current)");
@@ -920,7 +920,7 @@ describe("track content", () => {
       expect(checking).not.toHaveAttribute("role");
       expect(
         screen.getByRole("button", { name: "Duck music under speech" }),
-      ).toBeDisabled();
+      ).toBeGated();
       const ready = await screen.findByText(
         "Lowers 1 music track by 18 dB while people speak. Your own volume points above the dip are lowered during speech, never raised, and restored when you duck again.",
         {},
@@ -985,7 +985,7 @@ describe("track content", () => {
       ).toBeVisible();
       expect(
         screen.getByRole("button", { name: "Duck music under speech" }),
-      ).toBeDisabled();
+      ).toBeGated();
     });
 
     it("says why there is nothing to duck, without calling it an error", async () => {
@@ -1029,7 +1029,7 @@ describe("track content", () => {
       expect(screen.queryByText(/You can still duck/)).toBeNull();
       expect(
         screen.getByRole("button", { name: "Duck music under speech" }),
-      ).toBeDisabled();
+      ).toBeGated();
     });
 
     it("keeps Duck enabled to retry with empty args when dry-run returns 409 (changed)", async () => {

@@ -131,7 +131,7 @@ describe("VideoImportPlan", () => {
       />,
     );
     const button = screen.getByRole("button", { name: "Import 1 file" });
-    expect(button).toBeDisabled();
+    expect(button).toBeGated();
     expect(button).toHaveAccessibleDescription(
       "Choose at least one camera file.",
     );
@@ -139,7 +139,7 @@ describe("VideoImportPlan", () => {
 
   it("waits while the import runs", () => {
     show(videoImportPlan(), true);
-    expect(screen.getByRole("button", { name: "Working…" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Working…" })).toBeGated();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeGated();
   });
 });

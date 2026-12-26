@@ -515,7 +515,7 @@ describe("Cut all on the toast", () => {
     const button = await screen.findByRole("button", { name: "Cut all" });
     await userEvent.dblClick(button);
     expect(submitDocumentCommand).toHaveBeenCalledTimes(2);
-    expect(button).toBeDisabled();
+    expect(button).toBeGated();
     await act(async () => {
       pending.resolve({ type: "Applied", history_head_id: "h2" });
     });

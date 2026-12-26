@@ -126,7 +126,7 @@ describe("LastExportRow", () => {
     const button = screen.getByRole("button", {
       name: /^Last export: Download all 2 files/,
     });
-    expect(button).toBeDisabled();
+    expect(button).toBeGated();
     expect(button).toHaveAccessibleDescription(RUNNING_REASON);
     expect(screen.getByText(RUNNING_REASON)).toBeInTheDocument();
   });

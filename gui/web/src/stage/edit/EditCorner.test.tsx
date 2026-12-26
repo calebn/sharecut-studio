@@ -224,7 +224,7 @@ describe("EditCorner", () => {
     useDawStore.setState({ pointerKind: "coarse", project: null });
     render(<EditCorner />);
     const range = screen.getByRole("button", { name: "Select range" });
-    expect(range).toBeDisabled();
+    expect(range).toBeGated();
   });
 });
 

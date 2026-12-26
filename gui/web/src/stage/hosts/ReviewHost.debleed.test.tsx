@@ -160,7 +160,7 @@ it("shows progress and Stop on a running item and refuses Reject", async () => {
     "40",
   );
   expect(button(/^Approve/)).toBeNull();
-  expect(button("Reject")).toBeDisabled();
+  expect(button("Reject")).toBeGated();
   expectTip(button("Reject"), "Stop it first");
   await userEvent.click(screen.getByRole("button", { name: "Stop" }));
   expect(cancelPipelineRun).toHaveBeenCalledWith("job-1");
@@ -372,7 +372,7 @@ it.each([
   async (_name, end, said, undo) => {
     await openPolled();
     expect(button("Stop")).not.toBeNull();
-    expect(button("Reject")).toBeDisabled();
+    expect(button("Reject")).toBeGated();
     expect(wire.command).not.toHaveBeenCalled();
 
     await act(async () => useDawStore.setState({ stage: "edit" }));

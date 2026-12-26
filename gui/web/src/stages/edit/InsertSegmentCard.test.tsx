@@ -116,7 +116,7 @@ describe("InsertSegmentCard anchored", () => {
     const damaged = screen.getByRole("radio", { name: /outro-77de/ });
     expect(damaged).toBeDisabled();
     expect(screen.getByText(/no readable audio/)).toBeVisible();
-    expect(insertButton()).toBeDisabled();
+    expect(insertButton()).toBeGated();
     await expectNoA11yViolations(baseElement);
   });
 
@@ -260,7 +260,7 @@ describe("InsertSegmentCard anchored", () => {
     });
     render(<Anchored handlers={handlers} />);
     await pick(/Cold open/);
-    expect(insertButton()).toBeDisabled();
+    expect(insertButton()).toBeGated();
     await pick(/Acme sponsor read/);
     expect(pending).toHaveLength(2);
     expect(pending[0]!.signal.aborted).toBe(true);
@@ -274,7 +274,7 @@ describe("InsertSegmentCard anchored", () => {
       ),
     );
     expect(screen.queryByText(/Adds 1:39/)).toBeNull();
-    expect(insertButton()).toBeDisabled();
+    expect(insertButton()).toBeGated();
     await act(async () =>
       pending[1]!.resolve(
         insertPreview({
@@ -319,7 +319,7 @@ describe("InsertSegmentCard anchored", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "The timeline changed after this preview.",
     );
-    expect(insertButton()).toBeDisabled();
+    expect(insertButton()).toBeGated();
     expect(screen.queryByText(/Preview, from the saved episode/)).toBeNull();
     expect(handlers.onClose).not.toHaveBeenCalled();
     expect(loadPreview).toHaveBeenCalledTimes(1);
@@ -450,7 +450,7 @@ describe("InsertSegmentCard anchored", () => {
         await act(async () => finishPreview(newer));
       }
 
-      expect(insertButton()).toBeDisabled();
+      expect(insertButton()).toBeGated();
       expect(screen.queryByText("Adds 0:22 at 10:00.")).toBeNull();
       expect(onInsert).toHaveBeenCalledTimes(1);
       await userEvent.click(
@@ -480,7 +480,7 @@ describe("InsertSegmentCard anchored", () => {
     render(<Anchored handlers={handlersOf({ loadPreview })} />);
     await pick(/Cold open/);
     expect(await screen.findByText(/cannot be read/)).toBeVisible();
-    expect(insertButton()).toBeDisabled();
+    expect(insertButton()).toBeGated();
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("Adds 0:22 at 0:00.")).toBeVisible();
   });
@@ -610,7 +610,7 @@ describe("InsertSegmentCard anchored", () => {
     );
     await userEvent.keyboard("{Escape}");
     expect(handlers.onClose).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeGated();
     await act(async () => fail(new Error("offline")));
     expect(
       await screen.findByText("That did not insert. Try again."),
@@ -916,7 +916,7 @@ describe("InsertSegmentCard placement", () => {
     await screen.findByText("Adds 0:22 at 0:42.");
     expect(insertButton()).toBeEnabled();
     await choose();
-    expect(insertButton()).toBeDisabled();
+    expect(insertButton()).toBeGated();
     expect(screen.queryByText("Adds 0:22 at 0:42.")).toBeNull();
     expect(pending[1]!.placement).toBe("own_lane");
     await act(async () =>
@@ -925,7 +925,7 @@ describe("InsertSegmentCard placement", () => {
     expect(await screen.findByText(/on a new track/)).toBeVisible();
     expect(insertButton()).toBeEnabled();
     await userEvent.click(ripple());
-    expect(insertButton()).toBeDisabled();
+    expect(insertButton()).toBeGated();
   });
 
   it.each([

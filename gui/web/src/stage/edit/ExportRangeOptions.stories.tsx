@@ -96,7 +96,7 @@ export const NoSoloedTrack: Story = {
     const soloed = await within(canvasElement).findByRole("button", {
       name: "Soloed",
     });
-    await expect(soloed).toBeDisabled();
+    await expect(soloed).toBeGated();
     await expect(soloed).toHaveAttribute(
       "data-tip",
       "Solo one or more tracks first.",
@@ -129,7 +129,7 @@ export const SelectedTracks: Story = {
     await expect(
       await view.findByRole("button", { name: "Selected tracks" }),
     ).toHaveAttribute("aria-pressed", "true");
-    await expect(view.getByRole("button", { name: "Full mix" })).toBeDisabled();
+    await expect(view.getByRole("button", { name: "Full mix" })).toBeGated();
   },
 };
 

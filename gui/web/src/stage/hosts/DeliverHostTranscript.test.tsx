@@ -239,9 +239,7 @@ describe("Transcript on the Deliver stage", () => {
     );
     await waitFor(() => expect(server.exportRequests).toHaveLength(1));
     expect((await screen.findAllByText(RUNNING)).length).toBeGreaterThan(0);
-    expect(
-      screen.getByRole("button", { name: "Export 2 files" }),
-    ).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Export 2 files" })).toBeGated();
   });
 
   it("blocks Transcript Export while a bounce runs and leaves its files alone when it finishes", async () => {
@@ -254,9 +252,7 @@ describe("Transcript on the Deliver stage", () => {
     await act(async () => await startBounce(FULL_MIX));
     await waitFor(() => expect(server.bounceRequests).toHaveLength(1));
     expect((await screen.findAllByText(RUNNING)).length).toBeGreaterThan(0);
-    expect(
-      screen.getByRole("button", { name: "Export 2 files" }),
-    ).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Export 2 files" })).toBeGated();
     await act(async () => server.settle(BOUNCE_FINISHED));
     await waitFor(() =>
       expect([...useDawStore.getState().jobFeedback.values()]).toContainEqual({

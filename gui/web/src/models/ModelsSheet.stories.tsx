@@ -178,7 +178,7 @@ export const Downloading: Story = {
     await expect(within(sheet).getByText("420 MB of 1.6 GB")).toBeVisible();
     await expect(
       within(sheet).getByRole("button", { name: "Get Noise reduction" }),
-    ).toBeDisabled();
+    ).toBeGated();
   },
 };
 

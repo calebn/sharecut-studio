@@ -208,7 +208,7 @@ describe("ModelNeedRowView, need placement", () => {
     const get = screen.getByRole("button", {
       name: "Get the transcription model",
     });
-    expect((get as HTMLButtonElement).disabled).toBe(true);
+    expect(get).toBeGated();
     expect(screen.getByText("Another download is running")).toBeTruthy();
   });
 

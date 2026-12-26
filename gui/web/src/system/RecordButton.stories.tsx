@@ -138,7 +138,7 @@ export const Busy: Story = {
   play: async ({ canvasElement }) => {
     await expect(
       within(canvasElement).getByRole("button", { name: "Record" }),
-    ).toBeDisabled();
+    ).toBeGated();
   },
 };
 

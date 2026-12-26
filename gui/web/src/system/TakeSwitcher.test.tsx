@@ -36,7 +36,7 @@ describe("TakeSwitcher", () => {
   it("disables a neighbour that Accept would refuse, with the reason", async () => {
     const onSelect = vi.fn();
     render(<TakeSwitcher {...props({ onSelect })} />);
-    expect(next()).toBeDisabled();
+    expect(next()).toBeGated();
     expectTip(next(), "Take 3 cannot be placed: Too short.");
     await userEvent.click(next());
     expect(onSelect).not.toHaveBeenCalled();
@@ -44,7 +44,7 @@ describe("TakeSwitcher", () => {
 
   it("disables Previous on the first take and Next on the last", () => {
     const { rerender } = render(<TakeSwitcher {...props({ selected: 0 })} />);
-    expect(previous()).toBeDisabled();
+    expect(previous()).toBeGated();
     expectTip(previous(), "This is the first take.");
     rerender(
       <TakeSwitcher

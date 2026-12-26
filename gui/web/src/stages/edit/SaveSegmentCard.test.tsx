@@ -163,7 +163,7 @@ describe("SaveSegmentCard anchored", () => {
     );
     await userEvent.keyboard("{Escape}");
     expect(handlers.onClose).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeGated();
     fail(new Error("offline"));
     expect(
       await screen.findByText("That did not save. Try again."),

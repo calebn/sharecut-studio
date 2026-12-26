@@ -269,7 +269,7 @@ describe("VideoStorageSection", () => {
         name: "Clear unused cache",
       });
       if (!clearable) {
-        expect(clear).toBeDisabled();
+        expect(clear).toBeGated();
         expect(clear).toHaveAttribute(
           "data-tip",
           "A video export is using these parts. Refresh when it ends.",
@@ -326,7 +326,7 @@ describe("VideoStorageSection", () => {
       name: "Clear unused cache",
     });
 
-    expect(button).toBeDisabled();
+    expect(button).toBeGated();
     expect(button).toHaveAttribute(
       "data-tip",
       "No unused video cache to clear.",
@@ -370,10 +370,10 @@ describe("VideoStorageSection", () => {
     expect(section).toHaveAttribute("aria-busy", "true");
     expect(
       within(section).getByRole("button", { name: "Clearing unused cache…" }),
-    ).toBeDisabled();
+    ).toBeGated();
     expect(
       within(section).getByRole("button", { name: "Refresh" }),
-    ).toBeDisabled();
+    ).toBeGated();
 
     pendingEvict.resolve(videoEvictionResult());
 
@@ -385,7 +385,7 @@ describe("VideoStorageSection", () => {
     expect(section).not.toHaveAttribute("aria-busy");
     expect(
       within(section).getByRole("button", { name: "Clear unused cache" }),
-    ).toBeDisabled();
+    ).toBeGated();
   });
 
   it("shows an inline error when clearing fails and keeps previous state", async () => {
@@ -475,7 +475,7 @@ describe("VideoStorageSection", () => {
 
     await user.click(retryBtn);
     expect(section).toHaveAttribute("aria-busy", "true");
-    expect(retryBtn).toBeDisabled();
+    expect(retryBtn).toBeGated();
     expectTip(retryBtn, "Refreshing video cache status.");
 
     retryPending.resolve(videoStorageStatus());
@@ -536,9 +536,9 @@ describe("VideoStorageSection", () => {
 
     await user.click(refreshBtn);
     expect(section).toHaveAttribute("aria-busy", "true");
-    expect(refreshBtn).toBeDisabled();
+    expect(refreshBtn).toBeGated();
     expectTip(refreshBtn, "Refreshing video cache status.");
-    expect(clearBtn).toBeDisabled();
+    expect(clearBtn).toBeGated();
     expect(clearBtn).toHaveAttribute(
       "data-tip",
       "Refreshing video cache status.",

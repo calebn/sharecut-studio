@@ -27,6 +27,7 @@ import {
   SegmentedControl,
   ToggleButton,
 } from "../ui";
+import { selfWait } from "../ui/disabledReason";
 import type { PillTone } from "../ui/pillClassName";
 import { readHandheld } from "../utils/handheldScreen";
 import { RecordLiveTileVideo } from "./RecordLiveTileVideo";
@@ -427,7 +428,7 @@ export function RecordLiveVideoBody({
               <Button
                 disabledReason={
                   browserKeeper.persisting
-                    ? "Requesting persistent storage."
+                    ? selfWait("Requesting persistent storage.")
                     : undefined
                 }
                 onClick={browserKeeper.onRequestPersist}

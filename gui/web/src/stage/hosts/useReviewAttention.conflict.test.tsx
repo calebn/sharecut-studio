@@ -187,7 +187,7 @@ describe("the live guest conflict row", () => {
       render(<Queue />);
       await settle();
       const hear = screen.getByRole("button", { name: /^Hear your cut/ });
-      expect(hear).toBeDisabled();
+      expect(hear).toBeGated();
       expectTip(hear, "This share cannot play audio");
     });
 

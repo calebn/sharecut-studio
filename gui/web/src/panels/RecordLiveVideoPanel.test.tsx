@@ -754,7 +754,7 @@ describe("RecordLiveVideoPanel", () => {
     );
 
     const enableBtn = screen.getByRole("button", { name: "Enable camera" });
-    expect(enableBtn).toBeDisabled();
+    expect(enableBtn).toBeGated();
     expect(enableBtn.getAttribute("data-tip")).toBe(
       "Host enforced audio-priority mode.",
     );
@@ -787,7 +787,7 @@ describe("RecordLiveVideoPanel", () => {
     const promptingBtn = screen.getByRole("button", {
       name: "Requesting camera…",
     });
-    expect(promptingBtn).toBeDisabled();
+    expect(promptingBtn).toBeGated();
     expect(promptingBtn.getAttribute("data-tip")).toBe(
       "Waiting for browser camera permission.",
     );

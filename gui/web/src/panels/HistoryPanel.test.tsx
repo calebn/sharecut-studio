@@ -390,7 +390,7 @@ describe("HistoryPanel list", () => {
     }
     expect(executePointerCommand).not.toHaveBeenCalled();
     for (const name of ["Undo", "Redo"]) {
-      expect(screen.getByRole("button", { name })).toBeDisabled();
+      expect(screen.getByRole("button", { name })).toBeGated();
     }
   });
 
@@ -405,8 +405,8 @@ describe("HistoryPanel list", () => {
     });
     const undo = screen.getByRole("button", { name: "Undo" });
     const redo = screen.getByRole("button", { name: "Redo" });
-    expect(undo).toBeDisabled();
-    expect(redo).toBeDisabled();
+    expect(undo).toBeGated();
+    expect(redo).toBeGated();
     expectTip(undo, "Nothing to undo");
     expectTip(redo, "Nothing to redo");
   });

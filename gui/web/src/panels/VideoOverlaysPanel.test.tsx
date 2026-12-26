@@ -242,7 +242,7 @@ describe("VideoOverlaysPanel", () => {
     const endInput = screen.getByLabelText("End");
     await user.clear(endInput);
     await user.type(endInput, "0");
-    expect(screen.getByRole("button", { name: "Add overlay" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Add overlay" })).toBeGated();
 
     await user.clear(endInput);
     await user.type(endInput, "5");
@@ -400,7 +400,7 @@ describe("VideoOverlaysPanel", () => {
     render(panel);
     const cancel = await screen.findByRole("button", { name: "Cancel copy" });
     // One file at a time, so nobody adds it twice.
-    expect(screen.getByRole("button", { name: "Add overlay" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Add overlay" })).toBeGated();
     await user.click(cancel);
     expect(ended?.aborted).toBe(true);
     expect(endOverlayCopy).toHaveBeenCalledExactlyOnceWith(sent);
@@ -627,9 +627,7 @@ describe("VideoOverlaysPanel", () => {
     const editEnd = within(editForm).getByLabelText("End");
     await user.clear(editEnd);
     await user.type(editEnd, "1");
-    expect(
-      within(editForm).getByRole("button", { name: "Save" }),
-    ).toBeDisabled();
+    expect(within(editForm).getByRole("button", { name: "Save" })).toBeGated();
 
     await user.click(within(editForm).getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("form", { name: `Edit ${HOST}` })).toBeNull();

@@ -43,11 +43,11 @@ it("shows availability, native import evidence and the WAV alternative before st
   });
   const user = userEvent.setup();
   const { rerender } = render(<DawSession {...props} />);
-  expect(button()).toBeDisabled();
+  expect(button()).toBeGated();
   const format = screen.getByLabelText("DAW format");
   await user.selectOptions(format, "aaf");
   expect(await screen.findByText("AAF writer is unavailable.")).toBeVisible();
-  expect(button()).toBeDisabled();
+  expect(button()).toBeGated();
   expect(
     screen.getByText(
       /Logic Pro 12.4 and Ardour 8.12.*Pro Tools import is unverified/,
@@ -81,7 +81,7 @@ it("retries an availability check and a refused job without starting twice", asy
   );
   await user.click(button());
   fireEvent.click(button());
-  expect(button()).toBeDisabled();
+  expect(button()).toBeGated();
   expect(exportDawSession).toHaveBeenCalledTimes(2);
   run.resolve("daw-abc/session-sesx.zip");
   expect(
@@ -122,7 +122,7 @@ it("shows the real phase on re-entry and cancels only that episode’s job", asy
   ).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Cancel" }));
   expect(cancelPipelineRun).toHaveBeenCalledWith(tracked.id);
-  expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Cancel" })).toBeGated();
   view.rerender(<DawSession {...props} key="two" projectPath="/two" />);
   expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
   expect(screen.getByLabelText("DAW format")).toBeEnabled();
