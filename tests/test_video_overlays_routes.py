@@ -1,4 +1,4 @@
-"""Host HTTP route tests for the video overlay list and layout routes."""
+"""Host HTTP route tests for the video overlay list and picture routes."""
 
 from __future__ import annotations
 
@@ -30,11 +30,7 @@ from podcast_mcp.util.coded_error import CodedValueError
 
 _ALL_ROUTE_SPECS: tuple[tuple[str, str, dict[str, Any] | None], ...] = (
     ("GET", "/api/video/overlays", None),
-    (
-        "POST",
-        "/api/video/overlays/layout",
-        {"t_sec": 2.0, "aspect": "16:9"},
-    ),
+    ("GET", "/api/video/overlays/lt_host/picture", None),
 )
 
 
@@ -102,7 +98,7 @@ def _make_client(*, served_project: Path | None) -> TestClient:
     return TestClient(app)
 
 
-def test_video_disabled_list_hidden_and_layout_403(
+def test_video_disabled_list_hidden_and_picture_403(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("PODCAST_VIDEO", "0")
@@ -121,7 +117,7 @@ def test_video_disabled_list_hidden_and_layout_403(
         assert resp.headers["X-Sharecut-Error-Code"] == "video_disabled"
 
 
-def test_no_active_project_list_hidden_and_layout_400(
+def test_no_active_project_list_hidden_and_picture_400(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("PODCAST_VIDEO", "1")
@@ -138,7 +134,7 @@ def test_no_active_project_list_hidden_and_layout_400(
         assert resp.headers["X-Sharecut-Error-Code"] == "no_active_project"
 
 
-def test_audio_only_project_list_hidden_and_layout_409(
+def test_audio_only_project_list_hidden_and_picture_409(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("PODCAST_VIDEO", "1")
@@ -157,9 +153,7 @@ def test_audio_only_project_list_hidden_and_layout_409(
         assert resp.headers["X-Sharecut-Error-Code"] == "no_video"
 
 
-def test_list_and_layout_read_the_stored_overlays(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_list_reads_the_stored_overlays(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PODCAST_VIDEO", "1")
     workspace = tmp_path / "ep_read"
     proj_path = _save_project_fixture(workspace, with_video=True)
@@ -204,33 +198,8 @@ def test_list_and_layout_read_the_stored_overlays(
     assert list_data["overlays"][2]["framing"]["9:16"]["zoom"] == 1.2
     assert str(workspace) not in listed.text
 
-    # Layout plan at t_sec=13.0 (desktop rows vs phone single row with drop_conflicts)
-    desktop_layout = client.post(
-        "/api/video/overlays/layout",
-        json={"t_sec": 13.0, "aspect": "16:9", "width": 1920, "height": 1080},
-    )
-    assert desktop_layout.status_code == 200
-    dl = desktop_layout.json()
-    assert dl["active_count"] == 2
-    assert {item["overlay_id"] for item in dl["items"]} == {"broll_1", "still_cover"}
 
-    phone_drop = client.post(
-        "/api/video/overlays/layout",
-        json={
-            "t_sec": 13.0,
-            "aspect": "9:16",
-            "width": 1080,
-            "height": 1920,
-            "phone_single_row": True,
-            "drop_phone_conflicts": True,
-        },
-    )
-    assert phone_drop.status_code == 200
-    assert phone_drop.json()["phone_single_row"] is True
-    assert phone_drop.json()["active_count"] == 1
-
-
-def test_a_layout_refusal_keeps_its_code_and_hides_host_paths(
+def test_a_refusal_keeps_its_code_and_hides_host_paths(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("PODCAST_VIDEO", "1")
@@ -238,12 +207,15 @@ def test_a_layout_refusal_keeps_its_code_and_hides_host_paths(
     client = _make_client(served_project=proj_path)
 
     for message, detail in (
-        ("Rows conflict", "Rows conflict"),
-        (f"Conflict on {tmp_path}/raw/clip.mp4", "Request failed"),
+        ("The picture is gone.", "The picture is gone."),
+        (
+            f"Can't read {tmp_path}/raw/clip.mp4",
+            "The file of an overlay can't be used. Choose it again in Overlays.",
+        ),
     ):
         error = CodedValueError(message, code="invalid_arguments")
-        monkeypatch.setattr(vo_routes, "plan_project_overlay_layout", Mock(side_effect=error))
-        refused = client.post("/api/video/overlays/layout", json={"phone_single_row": True})
+        monkeypatch.setattr(vo_routes, "draw_overlay_picture", Mock(side_effect=error))
+        refused = client.get("/api/video/overlays/lt_host/picture")
         assert refused.status_code == 400
         assert refused.headers["X-Sharecut-Error-Code"] == "invalid_arguments"
         assert refused.json()["detail"] == detail
@@ -262,25 +234,6 @@ def test_scrub_relpath(tmp_path: Path) -> None:
     assert vo_routes._scrub_relpath("~/secret.png", workspace) == "secret.png"
     assert vo_routes._scrub_relpath("../escape/x.mp4", workspace) == "x.mp4"
     assert vo_routes._scrub_relpath("raw/overlays/slide.png", workspace) == "raw/overlays/slide.png"
-
-
-@pytest.mark.parametrize(
-    "raw_body", ['{"fit_mode": "stretch"}', '{"t_sec": NaN}', '{"width": 0}', '{"unexpected": 1}']
-)
-def test_hostile_request_payloads_rejected_422(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, raw_body: str
-) -> None:
-    monkeypatch.setenv("PODCAST_VIDEO", "1")
-    proj_path = _save_project_fixture(tmp_path / "ep_422", with_video=True)
-    client = _make_client(served_project=proj_path)
-
-    resp = client.post(
-        "/api/video/overlays/layout",
-        content=raw_body,
-        headers={"Content-Type": "application/json"},
-    )
-    assert resp.status_code == 422
-    assert resp.headers["X-Sharecut-Error-Code"] == "invalid_request"
 
 
 def test_host_binding_authz_untrusted_session_and_project_pinning(
@@ -313,25 +266,21 @@ def test_host_binding_authz_untrusted_session_and_project_pinning(
     monkeypatch.setenv("PODCAST_SESSION_TOKEN", "host-secret-token")
     remote_client = TestClient(client.app, client=("203.0.113.10", 50000))
 
-    no_tok = remote_client.post("/api/video/overlays/layout", json={"t_sec": 0.0})
+    no_tok = remote_client.get("/api/video/overlays")
     assert no_tok.status_code == 403
     assert no_tok.headers["X-Sharecut-Error-Code"] == "authz_denied"
 
-    guest_tok = remote_client.post(
-        "/api/video/overlays/layout",
-        json={"t_sec": 0.0},
-        headers={"X-Podcast-Token": "guest-share-token"},
+    guest_tok = remote_client.get(
+        "/api/video/overlays", headers={"X-Podcast-Token": "guest-share-token"}
     )
     assert guest_tok.status_code == 403
     assert guest_tok.headers["X-Sharecut-Error-Code"] == "authz_denied"
 
-    host_tok = remote_client.post(
-        "/api/video/overlays/layout",
-        json={"t_sec": 0.0},
-        headers={"X-Podcast-Token": "host-secret-token"},
+    host_tok = remote_client.get(
+        "/api/video/overlays", headers={"X-Podcast-Token": "host-secret-token"}
     )
     assert host_tok.status_code == 200
-    assert host_tok.json()["active_count"] == 0
+    assert host_tok.json()["total_count"] == 0
 
     untrusted_platform = type(
         "_Untrusted",

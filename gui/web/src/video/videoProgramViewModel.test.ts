@@ -11,7 +11,6 @@ import {
 } from "./programSwitchState";
 import {
   buildAngleStripItems,
-  buildDirectTheShowCard,
   buildProgramToolbarState,
   buildShotInspectorModel,
   PROGRAM_MODES,
@@ -56,21 +55,12 @@ const live = (
 
 describe("videoProgramViewModel", () => {
   describe("audio-only sovereignty", () => {
-    it("hides all 4 view models when hasVideo is false or cameras are empty", () => {
+    it("hides every view model when hasVideo is false or cameras are empty", () => {
       const switchState = createProgramSwitchState({ hasVideo: false });
       for (const scenario of [
         { hasVideo: false, cameras: makeCameras(2) },
         { hasVideo: true, cameras: [] as ProgramCameraView[] },
       ]) {
-        const card = buildDirectTheShowCard({
-          hasVideo: scenario.hasVideo,
-          program: program(scenario.cameras),
-          cardDismissed: false,
-        });
-        expect(card.visible).toBe(false);
-        expect(card.hiddenReason).toBe(
-          scenario.hasVideo ? "no_cameras" : "audio_only",
-        );
         expect(buildAngleStripItems({ ...scenario, switchState })).toEqual({
           visible: false,
           items: [],
@@ -103,75 +93,6 @@ describe("videoProgramViewModel", () => {
         expect(inspector.heading).toBe("Shot");
         expect(inspector.overlayPlaceholderVisible).toBe(false);
       }
-    });
-  });
-
-  describe("buildDirectTheShowCard", () => {
-    const card = (
-      cameras: ProgramCameraView[],
-      over: { mode?: ProgramMode; shots?: typeof SAMPLE_SHOTS } = {},
-      cardDismissed = false,
-      hasVideo = true,
-    ) =>
-      buildDirectTheShowCard({
-        hasVideo,
-        program: program(cameras, {
-          mode: over.mode ?? "manual",
-          shots: over.shots ?? [],
-        }),
-        cardDismissed,
-      });
-
-    it("modes are exactly auto and manual", () => {
-      expect([...PROGRAM_MODES]).toEqual(["auto", "manual"]);
-    });
-
-    it("shows for a fresh manual project with two synced cameras and no shots", () => {
-      expect(card(makeCameras(3, [2]))).toEqual({
-        visible: true,
-        title: "Direct the show",
-        ctaLabel: "Direct the show",
-        secondaryLabel: "Keep manual",
-        summary:
-          "Automatically switch 2 synced cameras by active speaker, then review any cut.",
-        syncedCameraCount: 2,
-        unsyncedCount: 1,
-        hiddenReason: null,
-      });
-    });
-
-    it("hides in auto and once any shot exists", () => {
-      const two = makeCameras(2);
-      expect(card(two, { mode: "auto" }).hiddenReason).toBe("directing");
-      expect(card(two, { shots: SAMPLE_SHOTS }).hiddenReason).toBe(
-        "already_directed",
-      );
-      expect(card(two, {}, true).hiddenReason).toBe("dismissed");
-    });
-
-    it("returns deterministic hiddenReason precedence across the other states", () => {
-      expect(card([], {}, true, false)).toMatchObject({
-        visible: false,
-        hiddenReason: "audio_only",
-        syncedCameraCount: 0,
-        unsyncedCount: 0,
-      });
-      expect(card([], { mode: "auto" }, true).hiddenReason).toBe("no_cameras");
-      expect(card(makeCameras(1), { mode: "auto" }, true)).toMatchObject({
-        hiddenReason: "single_camera_only",
-        syncedCameraCount: 1,
-      });
-      expect(card(makeCameras(2, [1]), { mode: "auto" }, true)).toMatchObject({
-        hiddenReason: "waiting_for_sync",
-        syncedCameraCount: 1,
-        unsyncedCount: 1,
-        summary: "Waiting for 1 camera to finish syncing.",
-      });
-      expect(card(makeCameras(3, [0, 1]))).toMatchObject({
-        hiddenReason: "waiting_for_sync",
-        unsyncedCount: 2,
-        summary: "Waiting for 2 cameras to finish syncing.",
-      });
     });
   });
 
@@ -617,23 +538,23 @@ describe("videoProgramViewModel", () => {
       ];
 
       expect(() =>
-        buildDirectTheShowCard(
-          null as unknown as Parameters<typeof buildDirectTheShowCard>[0],
+        buildProgramToolbarState(
+          null as unknown as Parameters<typeof buildProgramToolbarState>[0],
         ),
       ).toThrow(RangeError);
       expect(() =>
-        buildDirectTheShowCard({
+        buildProgramToolbarState({
           hasVideo: true,
           program: program(dupes),
-          cardDismissed: false,
+          switchState: validState,
         }),
       ).toThrow(RangeError);
       for (const bad of ["toString", "__proto__", "assisted"]) {
         expect(() =>
-          buildDirectTheShowCard({
+          buildProgramToolbarState({
             hasVideo: true,
             program: program(validCams, { mode: bad as ProgramMode }),
-            cardDismissed: false,
+            switchState: validState,
           }),
         ).toThrow(RangeError);
       }

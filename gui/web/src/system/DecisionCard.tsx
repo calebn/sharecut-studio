@@ -9,6 +9,7 @@ import {
 import { presenceColorVar } from "../presence/colors";
 import { Button, EmptyState } from "../ui";
 import { unavailableReason } from "../ui/disabledReason";
+import { formatSpan } from "../utils/formatSpan";
 import { AbAudition } from "./AbAudition";
 import {
   ActionBarInline,
@@ -25,7 +26,7 @@ import {
   type SuggestionWaveformProps,
 } from "./SuggestionWaveform";
 import { SystemIcon } from "./SystemIcon";
-import { formatSpan, hasCutsSaved, type TimeRange } from "./seconds";
+import { hasCutsSaved, type TimeRange } from "./seconds";
 import { TakeSwitcher, type TakeSwitcherProps } from "./TakeSwitcher";
 import { useSwipeDecision } from "./useSwipeDecision";
 import { iconOf } from "./verbDisplay";

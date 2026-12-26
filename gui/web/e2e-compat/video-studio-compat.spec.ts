@@ -232,7 +232,12 @@ test.describe("video studio cross-browser compatibility", () => {
     await cropSlider.press("ArrowRight");
     await expect(
       reframeRegion.locator(".video-reframe-readout").first(),
-    ).toContainText("cx=0.55");
+    ).toContainText("Crop at 55% across, 50% down, zoom 1x");
+    await expect.poll(() => stub.shotCommandCalls.length).toBe(1);
+    expect(stub.shotCommandCalls[0]).toMatchObject({
+      type: "SetShotFraming",
+      payload: { shot_id: "shot-1", framing: { aspect: "9:16", cx: 0.55 } },
+    });
 
     await expectNoHorizontalOverflow(page);
     if (ownsStudioAxe({ suite: "compat", engine: browserName })) {
@@ -241,7 +246,7 @@ test.describe("video studio cross-browser compatibility", () => {
     expect(pageErrors).toEqual([]);
   });
 
-  test("fills overlay playhead/speaker quick-picks, saves an inline edit, and jumps to Monitor on Chromium and WebKit", async ({
+  test("fills overlay times from the playhead, picks a person, saves an inline edit, and jumps to Monitor on Chromium and WebKit", async ({
     page,
     browserName,
   }) => {
@@ -279,25 +284,30 @@ test.describe("video studio cross-browser compatibility", () => {
     await addForm
       .getByRole("button", { name: "Use playhead", exact: true })
       .click();
-    await expect(addForm.getByLabel("Start (s)")).toHaveValue("0.0");
-    await expect(addForm.getByLabel("End (s)")).toHaveValue("4.0");
+    await expect(addForm.getByLabel("Start", { exact: true })).toHaveValue(
+      "0:00.0",
+    );
+    await expect(addForm.getByLabel("End", { exact: true })).toHaveValue(
+      "0:04.0",
+    );
 
-    const quickPick = addForm.getByRole("group", {
-      name: "Speaker quick-pick",
+    const person = addForm.getByRole("combobox", {
+      name: "Person",
+      exact: true,
     });
-    const firstSpeakerButton = quickPick.getByRole("button").first();
-    const expectedSpeaker = (await firstSpeakerButton.innerText()).trim();
-    await firstSpeakerButton.click();
-    await expect(addForm.getByLabel("Speaker ID")).toHaveValue(expectedSpeaker);
+    await expect(person).toHaveValue("");
+    await person.selectOption({ index: 1 });
+    await expect(person).not.toHaveValue("");
 
     await overlaysRegion
-      .getByRole("button", { name: "Edit overlay ov-1", exact: true })
+      .getByRole("button", {
+        name: "Edit lower third Someone not in this episode, 0:02 to 0:06",
+        exact: true,
+      })
       .click();
-    const editForm = overlaysRegion.locator(
-      'form[aria-label="Edit overlay ov-1"]',
-    );
+    const editForm = overlaysRegion.locator("form.video-overlays-edit-form");
     await expect(editForm).toBeVisible();
-    await editForm.getByLabel("End (s)").fill("8.5");
+    await editForm.getByLabel("End", { exact: true }).fill("8.5");
     await editForm.getByRole("button", { name: "Save", exact: true }).click();
     await expect(editForm).toHaveCount(0);
     expect(stub.overlayCommandCalls).toEqual([
@@ -307,8 +317,8 @@ test.describe("video studio cross-browser compatibility", () => {
       },
     ]);
     await expect(
-      overlaysRegion.getByRole("list", { name: "Overlay timeline items" }),
-    ).toContainText("2.0s–8.5s");
+      overlaysRegion.getByRole("list", { name: "Overlays" }),
+    ).toContainText("0:02 to 0:09");
 
     await expectNoHorizontalOverflow(page);
     if (ownsStudioAxe({ suite: "compat", engine: browserName })) {
@@ -317,7 +327,7 @@ test.describe("video studio cross-browser compatibility", () => {
 
     await overlaysRegion
       .getByRole("button", {
-        name: "Preview overlay ov-1 in Monitor",
+        name: "Preview lower third Someone not in this episode, 0:02 to 0:09",
         exact: true,
       })
       .click();
@@ -358,9 +368,11 @@ test.describe("video studio cross-browser compatibility", () => {
     await expect(camerasRegion.getByText("Rotated 90°")).toBeVisible();
 
     const discoverGroup = camerasRegion.getByRole("group", {
-      name: "Discover vendor folder",
+      name: "Scan a recording folder",
     });
-    await discoverGroup.getByLabel("Vendor folder").fill("imports/riverside");
+    await discoverGroup
+      .getByLabel("Recording folder")
+      .fill("imports/riverside");
     await discoverGroup
       .getByRole("button", { name: "Scan folder", exact: true })
       .click();
@@ -374,7 +386,7 @@ test.describe("video studio cross-browser compatibility", () => {
 
     await discoverGroup
       .getByRole("button", {
-        name: "Use Alice group 1 for import",
+        name: "Use for import: Alice, recording 1",
         exact: true,
       })
       .click();
@@ -412,15 +424,12 @@ test.describe("video studio cross-browser compatibility", () => {
     ).toHaveAttribute("aria-pressed", "true");
     await expect(
       reframeRegion.locator(".video-reframe-readout").first(),
-    ).toContainText("cx=0.35 cy=0.25 zoom=1.40x");
+    ).toContainText("Crop at 35% across, 25% down, zoom 1.4x");
     await expect(
       reframeRegion.getByRole("button", { name: "Captions off", exact: true }),
     ).toHaveAttribute("aria-pressed", "false");
     await expect(
-      reframeRegion.getByText("1 lines", { exact: true }),
-    ).toBeVisible();
-    await expect(
-      reframeRegion.getByText("Saved captions (off, bold_gold, 1 lines)."),
+      reframeRegion.getByText("1 line", { exact: true }),
     ).toBeVisible();
 
     await expectNoHorizontalOverflow(page);
@@ -430,7 +439,7 @@ test.describe("video studio cross-browser compatibility", () => {
     expect(pageErrors).toEqual([]);
   });
 
-  test("renders Export video and social clip with Burn captions, then opens Monitor on Chromium and WebKit", async ({
+  test("exports the episode and a clip with Burn captions, then opens Monitor on Chromium and WebKit", async ({
     page,
     browserName,
   }) => {
@@ -459,20 +468,20 @@ test.describe("video studio cross-browser compatibility", () => {
     await expect(exportRegion).toBeVisible();
 
     await exportRegion
-      .getByRole("button", { name: "Render video", exact: true })
+      .getByRole("button", { name: "Export video", exact: true })
       .click();
     await expect(
-      exportRegion.getByText(
-        /Rendered youtube_1080p to export\/youtube_1080p\.mp4/,
-      ),
+      exportRegion.getByText("Exported youtube_1080p.mp4 (102 KB, 2:01).", {
+        exact: true,
+      }),
     ).toBeVisible();
     expect(stub.exportRenderCalls).toHaveLength(1);
 
     const clipsGroup = exportRegion.getByRole("group", {
-      name: "Episode social clips",
+      name: "Clip ideas",
     });
     await clipsGroup.getByRole("button", { name: /Best hook/ }).click();
-    await expect(exportRegion.getByLabel("Clip ID")).toHaveValue("clip-hook");
+    await expect(exportRegion.getByLabel("Clip name")).toHaveValue("Best hook");
 
     const burnBtn = exportRegion.getByRole("button", {
       name: "Burn captions",
@@ -481,16 +490,17 @@ test.describe("video studio cross-browser compatibility", () => {
     await burnBtn.click();
     await expect(burnBtn).toHaveAttribute("aria-pressed", "true");
     await exportRegion
-      .getByRole("button", { name: "Render social clip", exact: true })
+      .getByRole("button", { name: "Export clip", exact: true })
       .click();
     await expect(
       exportRegion.getByText(
-        /Rendered social clip clip-hook to export\/clips\/clip-hook\.mp4.*burned in/,
+        "Exported Best-hook.mp4 (33 KB, 0:30). It has captions.",
+        { exact: true },
       ),
     ).toBeVisible();
     expect(stub.socialClipRenderCalls).toHaveLength(1);
     expect(stub.socialClipRenderCalls[0]?.payload).toMatchObject({
-      clip_id: "clip-hook",
+      clip_id: "Best-hook",
       burn_captions: true,
     });
 
@@ -656,7 +666,7 @@ test.describe("video studio cross-browser compatibility", () => {
         framing: { cx: 0.42, cy: 0.31, zoom: 1.35 },
       });
       await expect(
-        dialog.getByText(/Found a face in 22 of 24 frames\./),
+        dialog.getByText(/· Found a face in 22 of 24 frames\./),
       ).toBeVisible();
       // The new crop is the picture itself while the preview plays the show.
       await expect(picture).toHaveAttribute("data-framed", "true");

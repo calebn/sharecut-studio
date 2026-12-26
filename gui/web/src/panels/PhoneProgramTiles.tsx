@@ -3,8 +3,25 @@ import { useVideoProgram } from "../hooks/useVideoProgram";
 import { useDawStore } from "../state/dawStore";
 import { Pill, SegmentedControl, ToggleButton } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
-import { PICK_REFUSED } from "../video/programPayloads";
 import { angleTiles, pressAngle } from "./angleTiles";
+
+/**
+ * Why a button is refused, for the eye: touch has no hover, and the button
+ * already carries this for a screen reader.
+ */
+export function PhoneRefusal({
+  label,
+  reason,
+}: {
+  readonly label: string;
+  readonly reason: string;
+}) {
+  return (
+    <p className="phone-video-meta" aria-hidden="true">
+      {`${label}: ${reason}`}
+    </p>
+  );
+}
 
 /**
  * The phone's camera, wide and grid buttons. They switch the Program with the
@@ -13,9 +30,12 @@ import { angleTiles, pressAngle } from "./angleTiles";
  */
 export function PhoneProgramTiles({
   onSwitch,
+  outOfSync,
 }: {
   /** A press switched the Program, so the preview shows the show again. */
   readonly onSwitch: () => void;
+  /** What to say of a camera that isn't in sync. */
+  readonly outOfSync: string;
 }) {
   const program = useDawStore((s) => s.project?.video);
   const hostPath = useDawStore((s) => s.programSession?.hostPath ?? "");
@@ -24,7 +44,7 @@ export function PhoneProgramTiles({
     projectPath: hostPath,
     program,
   });
-  const tiles = angleTiles(model);
+  const tiles = angleTiles(model, outOfSync);
   return (
     <>
       <div
@@ -55,11 +75,7 @@ export function PhoneProgramTiles({
       </div>
       {tiles.map(({ item, refused }) =>
         refused === undefined ? null : (
-          // Touch has no hover, and the button already carries this for a
-          // screen reader.
-          <p key={item.id} className="phone-video-meta" aria-hidden="true">
-            {`${item.label}: ${refused}`}
-          </p>
+          <PhoneRefusal key={item.id} label={item.label} reason={refused} />
         ),
       )}
     </>
@@ -69,8 +85,10 @@ export function PhoneProgramTiles({
 /** Previews and reframes the camera the show has on screen, or a picked one. */
 export function PhoneFramedCamera({
   model,
+  outOfSync,
 }: {
   readonly model: PhoneVideoControlsModel;
+  readonly outOfSync: string;
 }) {
   return (
     <SegmentedControl label="Camera to reframe" role="radiogroup">
@@ -92,11 +110,7 @@ export function PhoneFramedCamera({
           aria-checked={tile.active}
           pressed={tile.active}
           disabledReason={
-            model.busy
-              ? BUSY_REASON
-              : !tile.synced
-                ? PICK_REFUSED.camera_unsynced
-                : undefined
+            model.busy ? BUSY_REASON : tile.synced ? undefined : outOfSync
           }
           onClick={() => model.selectCamera(tile.cameraId)}
         >

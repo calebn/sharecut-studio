@@ -158,7 +158,7 @@ describe("describeVideoCacheLocation", () => {
       badge: "Local cache",
       title: "Kept on this computer",
       explanation:
-        "Your project is in Dropbox, so video caches stay on this computer to avoid syncing gigabytes of temporary files.",
+        "Your project is in Dropbox, so its video previews stay on this computer and are not synced.",
       cacheDisplayPath: "~/Library/Caches/ShareCut/video/ep-1",
       providerDisplayName: "Dropbox",
     });

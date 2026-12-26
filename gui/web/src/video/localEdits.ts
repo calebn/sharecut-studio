@@ -73,6 +73,14 @@ export function queueSentEdits<T>(
   return { ...edits, [key]: { values, queued } };
 }
 
+function valuesWithout<T>(own: LocalEdits<T>, sent: Partial<T>): Partial<T> {
+  return Object.fromEntries(
+    Object.entries(own.values).filter(
+      ([field, value]) => sent[field as keyof T] !== value,
+    ),
+  ) as Partial<T>;
+}
+
 /** What stays local after `sent` reached the server: only values changed since. */
 export function dropSentEdits<T>(
   edits: EditsByKey<T>,
@@ -81,14 +89,22 @@ export function dropSentEdits<T>(
 ): EditsByKey<T> {
   const own = ownGet(edits, key);
   if (!own) return edits;
-  const left = Object.fromEntries(
-    Object.entries(own.values).filter(
-      ([field, value]) => sent[field as keyof T] !== value,
-    ),
-  ) as Partial<T>;
+  const left = valuesWithout(own, sent);
   return Object.keys(left).length > 0
     ? { ...edits, [key]: { values: left } }
     : omitRecordKey(edits, key);
+}
+
+/** Puts back `sent`, which was not saved. What waits offline still shows. */
+export function takeBackEdits<T>(
+  edits: EditsByKey<T>,
+  key: string,
+  sent: Partial<T>,
+): EditsByKey<T> {
+  const own = ownGet(edits, key);
+  return own?.queued
+    ? { ...edits, [key]: { ...own, values: valuesWithout(own, sent) } }
+    : dropSentEdits(edits, key, sent);
 }
 
 export function omitRecordKey<V>(

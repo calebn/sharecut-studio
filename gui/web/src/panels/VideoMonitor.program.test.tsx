@@ -86,7 +86,7 @@ async function openMonitor(
     </ModelsContext.Provider>,
   );
   const viewport = await screen.findByRole("region", {
-    name: "Compositor viewport",
+    name: "Picture",
   });
   await waitFor(() => expect(fetchCameraTimelines).toHaveBeenCalled());
   await act(async () => undefined);

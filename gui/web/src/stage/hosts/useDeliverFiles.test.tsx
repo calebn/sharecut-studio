@@ -17,9 +17,10 @@ vi.mock("../../api", async (importOriginal) => ({
   saveExportedFileCopy: mocks.saveCopy,
 }));
 
+import { hostFileAccess } from "../../services/hostFileAccess";
 import { useDawStore } from "../../state/dawStore";
 import { ApiError } from "../../utils/apiError";
-import { hostFileAccess, useDeliverFiles } from "./useDeliverFiles";
+import { useDeliverFiles } from "./useDeliverFiles";
 
 const PATH = "/tmp/ep/episode.sharecut";
 const ENTRY = {

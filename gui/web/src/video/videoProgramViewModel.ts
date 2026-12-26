@@ -1,6 +1,6 @@
 /**
  * Pure view models for VID-09 multi-camera Program UI (`#6139`):
- * first-run "Direct the show" card, Desktop angle strip, Program toolbar,
+ * Desktop angle strip, Program toolbar,
  * and Inspector "Shot" view model. Zero DOM/window/storage dependencies.
  */
 
@@ -9,6 +9,8 @@ import type {
   ProgramShotView,
   ProgramView,
 } from "../types/project.generated";
+import { formatSpan } from "../utils/formatSpan";
+import { cameraName } from "./cameraNames";
 import {
   gridLabel,
   gridOf,
@@ -36,14 +38,6 @@ export const PROGRAM_MODES = [
 type ProgramInput = Pick<ProgramView, "mode" | "cameras" | "shots">;
 export const PROGRAM_LAYOUTS = ["single", "wide", ...PROGRAM_GRIDS] as const;
 export type ProgramLayout = (typeof PROGRAM_LAYOUTS)[number];
-export type DirectShowHiddenReason =
-  | "audio_only"
-  | "no_cameras"
-  | "single_camera_only"
-  | "waiting_for_sync"
-  | "directing"
-  | "already_directed"
-  | "dismissed";
 const LOCK_SOURCES = ["pin", "reviewed", "comment"] as const;
 export type ShotLockSource = (typeof LOCK_SOURCES)[number];
 export type ShotInspectorExtras = {
@@ -144,54 +138,6 @@ function validateSwitchState(state: unknown): ProgramSwitchState {
   };
 }
 
-export function buildDirectTheShowCard(input: {
-  readonly hasVideo: boolean;
-  readonly program: ProgramInput;
-  readonly cardDismissed: boolean;
-}) {
-  reqObj(input, "input");
-  const hasVideo = reqBool(input.hasVideo, "hasVideo");
-  const cameras = validateCameras(input.program.cameras);
-  const cardDismissed = reqBool(input.cardDismissed, "cardDismissed");
-  const mode = oneOf(input.program.mode, PROGRAM_MODES, "programMode");
-  const shotCount = reqNonNeg(input.program.shots.length, "shots", true);
-  const syncedRaw = cameras.filter((c) => c.synced).length;
-  const syncedCameraCount = hasVideo ? syncedRaw : 0;
-  const unsyncedCount = hasVideo ? cameras.length - syncedRaw : 0;
-  const hiddenReason: DirectShowHiddenReason | null = !hasVideo
-    ? "audio_only"
-    : cameras.length === 0
-      ? "no_cameras"
-      : cameras.length < 2
-        ? "single_camera_only"
-        : syncedCameraCount < 2
-          ? "waiting_for_sync"
-          : mode === "auto"
-            ? "directing"
-            : shotCount > 0
-              ? "already_directed"
-              : cardDismissed
-                ? "dismissed"
-                : null;
-  const wait = `Waiting for ${String(unsyncedCount)} camera${unsyncedCount === 1 ? "" : "s"} to finish syncing.`;
-  const summary =
-    hiddenReason === null
-      ? `Automatically switch ${String(syncedCameraCount)} synced cameras by active speaker, then review any cut.`
-      : hiddenReason === "waiting_for_sync"
-        ? wait
-        : "";
-  return {
-    visible: hiddenReason === null,
-    title: "Direct the show" as const,
-    ctaLabel: "Direct the show" as const,
-    secondaryLabel: "Keep manual" as const,
-    summary,
-    syncedCameraCount,
-    unsyncedCount,
-    hiddenReason,
-  };
-}
-
 export const syncedCameraCount = (
   view: Pick<ProgramView, "cameras"> | null | undefined,
 ): number => view?.cameras.filter((c) => c.synced).length ?? 0;
@@ -216,21 +162,19 @@ export const programShown = (
 ): view is Pick<ProgramView, "cameras" | "shots"> =>
   view != null && (syncedCameraCount(view) >= 2 || view.shots.length > 0);
 
-const camName = (cam: ProgramCameraView, idx: number) =>
-  cam.label.trim() || `Camera ${String(idx + 1)}`;
-
 function toCameraTile(
   cam: ProgramCameraView,
-  idx: number,
+  cameras: readonly ProgramCameraView[],
   live: ProgramSwitchState["activeLivePin"],
   eff: ProgramLayout | null,
   activeId: string | null,
   previewIdx: number | null,
 ) {
+  const idx = cameras.indexOf(cam);
   const hint = idx < 9 ? String(idx + 1) : null;
   const pinned =
     live !== null && live.kind === "camera" && live.pick.cam === cam.id;
-  const name = camName(cam, idx);
+  const name = cameraName(cam, cameras);
   const previewing = previewIdx === idx;
   const active =
     pinned || (!live && (!eff || eff === "single") && activeId === cam.id);
@@ -333,8 +277,8 @@ export function buildAngleStripItems(input: {
     ? (liveGrid ?? (liveWide ? "wide" : "single"))
     : activeLayout;
   const syncedCount = cameras.filter((c) => c.synced).length;
-  const items = cameras.map((cam, i) =>
-    toCameraTile(cam, i, live, eff, activeId, state.previewCameraIndex),
+  const items = cameras.map((cam) =>
+    toCameraTile(cam, cameras, live, eff, activeId, state.previewCameraIndex),
   );
   if (withLayouts) {
     const shown = isGrid(eff) ? eff : null;
@@ -418,7 +362,7 @@ export function buildProgramToolbarState(input: {
     previewBanner:
       idx === null
         ? null
-        : `Previewing ${cameras[idx] ? camName(cameras[idx], idx) : `Camera ${String(idx + 1)}`} · Esc to return`,
+        : `Previewing ${cameras[idx] ? cameraName(cameras[idx], cameras) : `Camera ${String(idx + 1)}`} · Esc to return`,
   };
 }
 
@@ -491,7 +435,9 @@ export function buildShotInspectorModel(input: {
   const lockedBy = optOneOf(shot.locked_by, LOCK_SOURCES, "lockedBy");
   const layout = layoutOf(shot.layout);
   const camIdx = cameras.findIndex((c) => c.id === shot.cam);
-  const camLabel = cameras[camIdx] ? camName(cameras[camIdx], camIdx) : null;
+  const camLabel = cameras[camIdx]
+    ? cameraName(cameras[camIdx], cameras)
+    : null;
   const cameraLabel =
     layout === "split_2up"
       ? "2-up split"
@@ -517,7 +463,7 @@ export function buildShotInspectorModel(input: {
     cameraLabel,
     speakerName,
     durationSec,
-    durationLabel: `${durationSec.toFixed(1)} s`,
+    durationLabel: formatSpan(durationSec),
     lockedBy,
     lockStatus: lockedBy ? (LOCK_LABELS.get(lockedBy) ?? null) : null,
     pinned: source === "pinned",

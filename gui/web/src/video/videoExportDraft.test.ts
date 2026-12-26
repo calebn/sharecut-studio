@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { SocialClipView } from "../types/project";
 import {
+  clipFileStem,
   extractSocialClipOptions,
   formatSocialPlayheadRange,
+  outputNameReason,
+  validateSocialClip,
+  videoFileName,
 } from "./videoExportDraft";
 
 function clip(overrides: Partial<SocialClipView> = {}): SocialClipView {
@@ -76,13 +80,15 @@ describe("videoExportDraft", () => {
       {
         id: "clip-approved-a",
         label: "Approved first",
+        name: "Approved first",
         startSec: 12,
         endSec: 36,
         approved: true,
       },
       {
         id: "clip-approved-b",
-        label: "clip-approved-b",
+        label: "Untitled clip",
+        name: "Untitled clip",
         startSec: 30,
         endSec: 55,
         approved: true,
@@ -90,6 +96,7 @@ describe("videoExportDraft", () => {
       {
         id: "clip-early",
         label: "Early question",
+        name: "Early question",
         startSec: 5,
         endSec: 20,
         approved: false,
@@ -97,6 +104,7 @@ describe("videoExportDraft", () => {
       {
         id: "clip-late",
         label: "Late insight line",
+        name: "Late insight line",
         startSec: 45,
         endSec: 75,
         approved: false,
@@ -110,52 +118,126 @@ describe("videoExportDraft", () => {
   it("formats playhead ranges safely with episode duration capping and end-of-timeline clamping", () => {
     // Standard unbounded range
     expect(formatSocialPlayheadRange(12.34)).toEqual({
-      startText: "12.3",
-      endText: "42.3",
+      startText: "0:12.3",
+      endText: "0:42.3",
     });
 
     // Normal range within episode duration
     expect(formatSocialPlayheadRange(10, 30, 120)).toEqual({
-      startText: "10.0",
-      endText: "40.0",
+      startText: "0:10.0",
+      endText: "0:40.0",
     });
 
     // Capped cleanly at episode duration
     expect(formatSocialPlayheadRange(45.2, 30, 60)).toEqual({
-      startText: "45.2",
-      endText: "60.0",
+      startText: "0:45.2",
+      endText: "1:00.0",
     });
 
     // Playhead at or past episode duration pulls start back cleanly so end > start
     expect(formatSocialPlayheadRange(60, 30, 60)).toEqual({
-      startText: "30.0",
-      endText: "60.0",
+      startText: "0:30.0",
+      endText: "1:00.0",
     });
     expect(formatSocialPlayheadRange(95, 30, 60)).toEqual({
-      startText: "30.0",
-      endText: "60.0",
+      startText: "0:30.0",
+      endText: "1:00.0",
     });
 
     // Short episode shorter than default duration
     expect(formatSocialPlayheadRange(25, 30, 18.5)).toEqual({
-      startText: "0.0",
-      endText: "18.5",
+      startText: "0:00.0",
+      endText: "0:18.5",
     });
 
     // Near very end (still < cap) keeps positive range
     expect(formatSocialPlayheadRange(59.9, 30, 60)).toEqual({
-      startText: "59.9",
-      endText: "60.0",
+      startText: "0:59.9",
+      endText: "1:00.0",
     });
 
     // Non-finite and negative inputs fall back cleanly
     expect(formatSocialPlayheadRange(-4, Number.NaN, 60)).toEqual({
-      startText: "0.0",
-      endText: "30.0",
+      startText: "0:00.0",
+      endText: "0:30.0",
     });
     expect(formatSocialPlayheadRange(Number.NaN, 15, null)).toEqual({
-      startText: "0.0",
-      endText: "15.0",
+      startText: "0:00.0",
+      endText: "0:15.0",
     });
+  });
+
+  it("names a clip's file so that two ideas never share one", () => {
+    const clip = (id: string, start: number, title_suggestion: string) => ({
+      id,
+      track_id: "t",
+      start,
+      end: start + 9,
+      score: 1,
+      title_suggestion,
+      approved: false,
+      review_required: false,
+    });
+    const names = extractSocialClipOptions([
+      clip("c1", 1, "Best hook!"),
+      clip("c2", 20, "Best  Hook"),
+      clip("c3", 40, "Лучшее"),
+    ]).map(({ name }) => [name, clipFileStem(name)]);
+    expect(names).toEqual([
+      ["Best hook!", "Best-hook"],
+      ["c2 Best Hook", "c2-Best-Hook"],
+      ["c3 Лучшее", "c3"],
+    ]);
+    expect(clipFileStem("Café, day 2")).toBe("Cafe-day-2");
+    expect(clipFileStem("x".repeat(99))).toHaveLength(80);
+  });
+
+  it("checks a clip's name and times against the episode", () => {
+    const check = (
+      socialClipName: string,
+      socialStartText: string,
+      socialEndText: string,
+      episodeSec = 1800.04,
+    ) =>
+      validateSocialClip(
+        { socialClipName, socialStartText, socialEndText },
+        episodeSec,
+      );
+    expect(check("Best hook", "10:00", "10:30.5")).toEqual({
+      ok: true,
+      clipId: "Best-hook",
+      startSec: 600,
+      endSec: 630.5,
+    });
+    // The field shows the end of the episode rounded up.
+    expect(check("a", "0", "30:00.1")).toMatchObject({ endSec: 1800.04 });
+    const reason = (...given: Parameters<typeof check>) => {
+      const answer = check(...given);
+      return answer.ok ? null : answer.reason;
+    };
+    expect(reason(" ", "0", "5")).toBe("Give the clip a name.");
+    expect(reason("Лучшее", "0", "5")).toBe(
+      "The clip name names its file, so it needs a letter from A to Z or a number.",
+    );
+    expect(reason("a", "soon", "5")).toBe(
+      "Start needs a time. Type it like 1:30.5, or in seconds.",
+    );
+    expect(reason("a", "5", "5")).toBe("The end has to be after the start.");
+    expect(reason("a", "0", "31:00")).toBe("The episode is only 30:00 long.");
+  });
+
+  it("takes a plain file name for the episode, with or without .mp4", () => {
+    expect(videoFileName("Episode 12")).toBe("Episode 12.mp4");
+    expect(videoFileName("final.MP4")).toBe("final.MP4");
+    expect(outputNameReason("  ")).toBeNull();
+    expect(outputNameReason("Episode 12.mp4")).toBeNull();
+    expect(outputNameReason("a/b")).toBe("Use a file name without /, \\ or :.");
+    expect(outputNameReason("Ep3: The pilot")).toBe(
+      "Use a file name without /, \\ or :.",
+    );
+    expect(outputNameReason("~ann")).toBe("Don't start the file name with ~.");
+    expect(outputNameReason(".x")).toBe(
+      "Don't start the file name with a dot.",
+    );
   });
 });

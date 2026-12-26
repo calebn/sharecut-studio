@@ -490,21 +490,10 @@ export {
   replaceTranscriptMatches,
 } from "./api/transcriptReplace";
 export type {
-  EncoderCandidateResponse,
-  ExportChunkSpecResponse,
   ExportVideoHandoffOptions,
   FetchVideoExportReadinessOptions,
-  FrameRateResponse,
-  IncrementalChunkEntryResponse,
-  IncrementalRenderPlanResponse,
-  PlanVideoExportOptions,
-  PlanVideoSocialClipOptions,
-  ProjectChunkExportPlanResponse,
   RenderVideoExportOptions,
   RenderVideoSocialClipOptions,
-  SocialClipExportPlanResponse,
-  SocialClipSidecarResponse,
-  SocialVideoClipPlanResponse,
   SocialVideoClipRenderResponse,
   VideoDeliverReadinessStatus,
   VideoEncoderTier,
@@ -519,8 +508,6 @@ export {
   fetchVideoExportReadiness,
   parseSocialClipRenderResponse,
   parseVideoRenderResponse,
-  planVideoExport,
-  planVideoSocialClip,
   startVideoExport,
   startVideoSocialClip,
 } from "./api/videoExport";
@@ -595,17 +582,12 @@ export type {
   OverlayCanvasAspect,
   OverlayEntryResponse,
   OverlayFileChoice,
-  OverlayFitModeWire,
   OverlayFrameBoxResponse,
   OverlayKindWire,
-  OverlayLayoutItemResponse,
-  OverlayLayoutPlanResponse,
   OverlayListResponse,
   OverlayMediaKind,
   OverlayPickResult,
-  OverlayRectResponse,
   OverlayWireAspect,
-  PlanVideoOverlayLayoutOptions,
 } from "./api/videoOverlays";
 export {
   drawOverlayPicture,
@@ -614,7 +596,6 @@ export {
   fetchVideoOverlays,
   keepOverlayFile,
   pickOverlayFile,
-  planVideoOverlayLayout,
 } from "./api/videoOverlays";
 export type {
   AutoReframeCameraOptions,

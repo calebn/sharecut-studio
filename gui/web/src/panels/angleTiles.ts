@@ -24,10 +24,11 @@ function wantOf(item: AngleStripItem): PickWant {
 }
 
 /** The camera, wide and grid buttons, with the refusals of 1 to 9, W and G. */
-export function angleTiles({
-  angleStrip,
-  cameras,
-}: Pick<VideoProgramModel, "angleStrip" | "cameras">): readonly AngleTile[] {
+export function angleTiles(
+  { angleStrip, cameras }: Pick<VideoProgramModel, "angleStrip" | "cameras">,
+  /** What to say of a camera that isn't in sync. */
+  outOfSync: string,
+): readonly AngleTile[] {
   return angleStrip.items.map((item) => {
     const pick = resolvePick(cameras, wantOf(item), null);
     return {
@@ -36,7 +37,12 @@ export function angleTiles({
         item.gridLayout && !item.ownGrid
           ? `${item.label} (${gridLabel(item.gridLayout)})`
           : item.label,
-      refused: typeof pick === "string" ? PICK_REFUSED[pick] : undefined,
+      refused:
+        typeof pick !== "string"
+          ? undefined
+          : pick === "camera_unsynced"
+            ? outOfSync
+            : PICK_REFUSED[pick],
     };
   });
 }

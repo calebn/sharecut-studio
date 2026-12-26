@@ -39,6 +39,7 @@ PHONE_MAX_EXPORT_WIDTH = 1920
 PHONE_MAX_EXPORT_HEIGHT = 1080
 PHONE_STEP_DOWN_LABEL = "1080p on phone (4K exports on desktop)"
 DEFAULT_CHUNK_DURATION_SEC = 60.0
+NO_ENCODER = "This computer can't make video files yet. See Video encoder in Settings."
 
 _GPL_ENCODERS: frozenset[str] = frozenset({"libx264", "libx264rgb", "libx265"})
 _FOUR_K_PIXELS = 3840 * 2160
@@ -415,7 +416,7 @@ def resolve_preset_availability(
             preset,
             probe,
             dims,
-            "No compatible video encoder is available on this machine.",
+            NO_ENCODER,
         )
 
     if preset.codec == "hevc":
@@ -456,7 +457,7 @@ def resolve_preset_availability(
             preset,
             probe,
             dims,
-            "4K export requires a hardware video encoder; OpenH264 software supports up to 1080p.",
+            "This computer makes video up to 1080p only. Choose YouTube 1080p.",
         )
 
     spec = resolve_h264_level(w, h, rate, tier=probe.tier)

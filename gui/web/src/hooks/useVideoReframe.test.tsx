@@ -31,10 +31,9 @@ import {
   showEpisode,
   shownProgram,
 } from "../test/videoReframeFixtures";
-import {
-  clampNormalizedFrameBox,
-  framingToNormalizedBox,
-} from "../video/videoReframeMath";
+import { ApiError } from "../utils/apiError";
+import { clampNormalizedFrameBox } from "../video/videoReframeMath";
+import { CROP_SETTLE_MS } from "./useCropSaves";
 import { useVideoReframe } from "./useVideoReframe";
 
 vi.mock("../api", async (importOriginal) => {
@@ -97,6 +96,12 @@ async function openPanel() {
   return result;
 }
 
+/** Saves a pressed crop now, as leaving the page does, instead of once the presses rest. */
+const settle = () =>
+  act(async () => {
+    window.dispatchEvent(new Event("pagehide"));
+  });
+
 const saveFraming = (cam: string, framing: unknown) =>
   moveProgram({
     cameras: shownProgram().cameras.map((row) =>
@@ -157,6 +162,8 @@ describe("useVideoReframe", () => {
 
   it("saves and clears a camera framing in one command each, with Undo", async () => {
     const result = await openPanel();
+    expect(result.current.cropTarget).toBe("shot");
+    act(() => result.current.setCropTarget("camera"));
     act(() => {
       result.current.nudgeCenter(0.1, -0.1);
       result.current.stepZoom(0.5);
@@ -167,15 +174,16 @@ describe("useVideoReframe", () => {
       result.current.cropBox.x + result.current.cropBox.w,
     ).toBeLessThanOrEqual(1);
 
-    await act(() => result.current.saveCameraReframe());
-    expect(submitDocumentCommand).toHaveBeenLastCalledWith(
+    await settle();
+    expect(submitDocumentCommand).toHaveBeenCalledExactlyOnceWith(
       PATH,
       "SetCameraFraming",
       { camera_id: "cam-a", framing: box },
     );
-    expect(announceStatus).toHaveBeenLastCalledWith("Saved camera framing", {
-      undo: useDawStore.getState().project?.history.head_id,
-    });
+    expect(announceStatus).toHaveBeenCalledExactlyOnceWith(
+      "Crop at 60% across, 40% down, zoom 1.5x. Saved for the whole camera.",
+      { undo: useDawStore.getState().project?.history.head_id },
+    );
 
     await act(() => result.current.clearCameraReframe());
     expect(submitDocumentCommand).toHaveBeenLastCalledWith(
@@ -200,14 +208,14 @@ describe("useVideoReframe", () => {
     expect(result.current.shotFraming).toBeNull();
 
     const box = { aspect: "9:16", cx: 0.5, cy: 0.5, zoom: 1.5 };
-    await act(() => result.current.saveShotReframe());
+    await settle();
     expect(submitDocumentCommand).toHaveBeenLastCalledWith(
       PATH,
       "SetShotFraming",
       { shot_id: "shot-2", framing: box },
     );
     expect(announceStatus).toHaveBeenLastCalledWith(
-      "Saved shot framing. The shot is pinned.",
+      "Crop at 50% across, 50% down, zoom 1.5x. Saved for this shot, which is now pinned.",
       expect.objectContaining({ undo: expect.any(String) }),
     );
     expect(result.current.shotFraming).toEqual(box);
@@ -228,32 +236,38 @@ describe("useVideoReframe", () => {
     expect(result.current.shotFraming).toBeUndefined();
   });
 
-  it("previews an auto frame, saves an applied one, and lets go of it on Undo", async () => {
+  it("saves an auto frame to the shot or the camera, and lets go of it on Undo", async () => {
     vi.mocked(autoReframeCamera).mockResolvedValue(
       autoReframeResult({ cx: 0.44, cy: 0.38, zoom: 1.5 }),
     );
+    const framing = { aspect: "9:16", cx: 0.44, cy: 0.38, zoom: 1.5 };
     const result = await openPanel();
 
-    await act(() => result.current.runAutoReframe(false));
+    await act(() => result.current.runAutoReframe());
     expect(vi.mocked(autoReframeCamera).mock.lastCall?.[0].shotId).toBe(
-      result.current.playheadShot?.id,
+      "shot-1",
     );
-    expect(submitDocumentCommand).not.toHaveBeenCalled();
-    expect(result.current.framing).toEqual({ cx: 0.44, cy: 0.38, zoom: 1.5 });
-    expect(result.current.autoResult?.face_frames).toBe(22);
-    expect(result.current.autoApplied).toBe(false);
-
-    await act(() => result.current.runAutoReframe(true));
-    expect(vi.mocked(autoReframeCamera).mock.lastCall?.[0].shotId).toBeNull();
     expect(submitDocumentCommand).toHaveBeenCalledExactlyOnceWith(
       PATH,
-      "SetCameraFraming",
-      {
-        camera_id: "cam-a",
-        framing: { aspect: "9:16", cx: 0.44, cy: 0.38, zoom: 1.5 },
-      },
+      "SetShotFraming",
+      { shot_id: "shot-1", framing },
     );
-    expect(result.current.autoApplied).toBe(true);
+    expect(announceStatus).toHaveBeenCalledExactlyOnceWith(
+      "Found a face in 22 of 24 frames. Crop at 44% across, 38% down, zoom 1.5x. Saved for this shot, which is now pinned.",
+      expect.objectContaining({ undo: expect.any(String) }),
+    );
+    expect(result.current.autoResult?.face_frames).toBe(22);
+
+    act(() => result.current.setCropTarget("camera"));
+    expect(result.current.framing).toEqual({ cx: 0.5, cy: 0.5, zoom: 1 });
+    await act(() => result.current.runAutoReframe());
+    expect(vi.mocked(autoReframeCamera).mock.lastCall?.[0].shotId).toBeNull();
+    expect(submitDocumentCommand).toHaveBeenLastCalledWith(
+      PATH,
+      "SetCameraFraming",
+      { camera_id: "cam-a", framing },
+    );
+    expect(result.current.autoResult).not.toBeNull();
 
     act(() => {
       saveFraming("cam-a", null);
@@ -283,11 +297,10 @@ describe("useVideoReframe", () => {
         saveFraming("cam-a", { aspect: "9:16", cx: 0.3, cy: 0.4, zoom: 1.2 });
       });
       const before = result.current.framing;
-      await act(() => result.current.runAutoReframe(true));
+      await act(() => result.current.runAutoReframe());
       expect(submitDocumentCommand).not.toHaveBeenCalled();
       expect(result.current.framing).toEqual(before);
       expect(result.current.autoResult?.source).toBe("fallback");
-      expect(result.current.autoApplied).toBe(false);
       expect(announceStatus).toHaveBeenLastCalledWith(said, {
         toast: false,
         tone: sampled_frames > 0 ? undefined : "error",
@@ -303,7 +316,7 @@ describe("useVideoReframe", () => {
       .mockRejectedValueOnce(faceModelMissing())
       .mockResolvedValue(autoReframeResult());
     const result = await openPanel();
-    await act(() => result.current.runAutoReframe(true));
+    await act(() => result.current.runAutoReframe());
     expect(result.current.error).toBeNull();
     expect(result.current.faceModelAsk?.model).toEqual(FACE_MODEL);
 
@@ -311,8 +324,8 @@ describe("useVideoReframe", () => {
     expect(result.current.faceModelAsk).toBeNull();
     expect(result.current.error).toBe("model needed");
 
-    await act(() => result.current.runAutoReframe(true));
-    expect(result.current.autoApplied).toBe(true);
+    await act(() => result.current.runAutoReframe());
+    expect(result.current.autoResult).not.toBeNull();
   });
 
   it.each(["saved", "nudged"])(
@@ -320,7 +333,7 @@ describe("useVideoReframe", () => {
     async (how) => {
       vi.mocked(autoReframeCamera).mockRejectedValue(faceModelMissing());
       const result = await openPanel();
-      await act(() => result.current.runAutoReframe(true));
+      await act(() => result.current.runAutoReframe());
       act(() => {
         if (how === "nudged") result.current.nudgeCenter(0.1, 0);
         else
@@ -340,58 +353,331 @@ describe("useVideoReframe", () => {
     act(() => result.current.setAspect("4:5"));
     expect(result.current.wireAspectSupported).toBe(false);
     await act(async () => {
-      await result.current.saveCameraReframe();
+      await result.current.clearCameraReframe();
       await result.current.clearShotReframe();
-      await result.current.runAutoReframe(true);
     });
-    expect(autoReframeCamera).not.toHaveBeenCalled();
-    await act(() => result.current.runAutoReframe(false));
-    expect(autoReframeCamera).toHaveBeenCalledOnce();
+    act(() => result.current.stepZoom(0.5));
+    await settle();
+    expect(result.current.framing.zoom).toBe(1.5);
+    expect(announceStatus).toHaveBeenCalledExactlyOnceWith(
+      "Crop at 50% across, 50% down, zoom 1.5x",
+      { toast: false },
+    );
+    await act(() => result.current.runAutoReframe());
+    expect(result.current.framing).toEqual({ cx: 0.48, cy: 0.36, zoom: 1.2 });
     expect(result.current.autoResult).not.toBeNull();
     expect(submitDocumentCommand).not.toHaveBeenCalled();
   });
 
-  it("shows Undo and another window's framing, and keeps only what was changed here", async () => {
-    showEpisode(PATH, { shots: [] });
+  it("saves a run of presses once they rest, with the last crop", async () => {
     const result = await openPanel();
-    act(() => result.current.nudgeCenter(0.1, 0));
-
-    act(() => {
-      saveFraming("cam-a", { aspect: "9:16", cx: 0.2, cy: 0.3, zoom: 2 });
-    });
-    expect(result.current.framing).toEqual({ cx: 0.6, cy: 0.3, zoom: 2 });
-
-    await act(() => result.current.saveCameraReframe());
-    act(() => {
-      saveFraming("cam-a", { aspect: "9:16", cx: 0.2, cy: 0.3, zoom: 2 });
-    });
-    expect(result.current.framing).toEqual({ cx: 0.2, cy: 0.3, zoom: 2 });
-    expect(fetchVideoCameras).toHaveBeenCalledOnce();
+    vi.useFakeTimers();
+    try {
+      for (let press = 0; press < 5; press += 1) {
+        act(() => result.current.stepZoom(0.25));
+        void act(() => vi.advanceTimersByTime(CROP_SETTLE_MS - 1));
+      }
+      expect(submitDocumentCommand).not.toHaveBeenCalled();
+      expect(result.current.framing.zoom).toBe(2.25);
+      await act(() => vi.advanceTimersByTimeAsync(1));
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(submitDocumentCommand).toHaveBeenCalledExactlyOnceWith(
+      PATH,
+      "SetShotFraming",
+      {
+        shot_id: "shot-1",
+        framing: { aspect: "9:16", cx: 0.5, cy: 0.5, zoom: 2.25 },
+      },
+    );
+    expect(announceStatus).toHaveBeenCalledOnce();
   });
 
-  it("follows the project again when a nudge is taken back", async () => {
+  it.each<
+    [string, (panel: ReturnType<typeof useVideoReframe>) => void, string]
+  >([
+    ["another camera", (panel) => panel.setSelectedCameraId("cam-b"), "shot-1"],
+    ["another shape", (panel) => panel.setAspect("1:1"), "shot-1"],
+    ["the camera", (panel) => panel.setCropTarget("camera"), "shot-1"],
+    ["a drag", (panel) => panel.startCropDrag(), "shot-1"],
+  ])("saves pressed steps at once before %s", async (_name, next, shot_id) => {
+    const result = await openPanel();
+    act(() => result.current.nudgeCenter(0.1, 0));
+    act(() => next(result.current));
+    expect(submitDocumentCommand).toHaveBeenCalledExactlyOnceWith(
+      PATH,
+      "SetShotFraming",
+      {
+        shot_id,
+        framing: { aspect: "9:16", cx: 0.6, cy: 0.5, zoom: 1 },
+      },
+    );
+    await act(async () => {});
+  });
+
+  it("saves pressed steps at once when the tab or the studio closes, and says a refusal", async () => {
+    const { result, unmount } = renderHook(() =>
+      useVideoReframe({ enabled: true, projectPath: PATH }),
+    );
+    await waitFor(() => expect(result.current.visible).toBe(true));
+    vi.mocked(submitDocumentCommand).mockRejectedValueOnce(
+      new Error("Host is busy."),
+    );
+    act(() => result.current.nudgeCenter(0.1, 0));
+    unmount();
+    expect(submitDocumentCommand).toHaveBeenCalledOnce();
+    await waitFor(() =>
+      expect(announceStatus).toHaveBeenCalledExactlyOnceWith(
+        "Couldn't save the crop, so it is back as it was. Host is busy.",
+        { tone: "error" },
+      ),
+    );
+  });
+
+  it("saves the shot the presses began on when the playhead leaves it", async () => {
+    const result = await openPanel();
+    act(() => result.current.stepZoom(1));
+    act(() => useDawStore.setState({ playheadSec: 6 }));
+    expect(result.current.framing.zoom).toBe(1);
+    act(() => result.current.stepZoom(0.5));
+    await settle();
+    expect(shownProgram().shots[0]?.framing[0]?.zoom).toBe(2);
+    expect(shownProgram().cameras[0]?.framing[0]?.zoom).toBe(1.5);
+  });
+
+  it("saves nothing for steps that were taken back, and follows the project again", async () => {
     const result = await openPanel();
     act(() => {
       result.current.nudgeCenter(0.1, 0);
       result.current.nudgeCenter(-0.1, 0);
     });
+    await settle();
+    expect(submitDocumentCommand).not.toHaveBeenCalled();
+    expect(announceStatus).toHaveBeenCalledExactlyOnceWith(
+      "Crop at 50% across, 50% down, zoom 1x",
+      { toast: false },
+    );
     act(() => {
       saveFraming("cam-a", { aspect: "9:16", cx: 0.2, cy: 0.3, zoom: 2 });
     });
     expect(result.current.framing).toEqual({ cx: 0.2, cy: 0.3, zoom: 2 });
+  });
+
+  it("sends the last press after the save that runs, and shows it all along", async () => {
+    const result = await openPanel();
+    const first = deferred<undefined>();
+    vi.mocked(submitDocumentCommand).mockImplementationOnce(
+      async (path, type, payload) => {
+        await first.promise;
+        return pictureHost(path, type, payload);
+      },
+    );
+    act(() => result.current.stepZoom(0.5));
+    await settle();
+    act(() => result.current.stepZoom(-0.5));
+    await act(async () => first.resolve(undefined));
+    expect(result.current.framing.zoom).toBe(1);
+    await settle();
+    expect(
+      vi
+        .mocked(submitDocumentCommand)
+        .mock.calls.map(
+          ([, , payload]) =>
+            (payload as { framing: { zoom: number } }).framing.zoom,
+        ),
+    ).toEqual([1.5, 1]);
+    expect(shownProgram().shots[0]?.framing[0]?.zoom).toBe(1);
+  });
+
+  /** Holds the next save until `land` or `refuse`. */
+  const heldSave = () => {
+    const gate = deferred<undefined>();
+    vi.mocked(submitDocumentCommand).mockImplementationOnce(
+      async (path, type, payload) => {
+        await gate.promise;
+        return pictureHost(path, type, payload);
+      },
+    );
+    return {
+      land: () => act(async () => gate.resolve(undefined)),
+      refuse: () =>
+        act(async () => {
+          gate.reject(new Error("Host is busy."));
+        }),
+    };
+  };
+  const REFUSED =
+    "Couldn't save the crop, so it is back as it was. Host is busy.";
+
+  describe.each(["shot", "camera"] as const)(
+    "a refused Clear of a %s's crop pressed before",
+    (target) => {
+      /** Zooms in and clears at once, and gives both saves. */
+      const zoomAndClear = async () => {
+        const result = await openPanel();
+        act(() => result.current.setCropTarget(target));
+        const zoomed = heldSave();
+        const cleared = heldSave();
+        act(() => result.current.stepZoom(0.5));
+        act(() => {
+          void (target === "shot"
+            ? result.current.clearShotReframe()
+            : result.current.clearCameraReframe());
+        });
+        expect(submitDocumentCommand).toHaveBeenCalledTimes(2);
+        return { result, zoomed, cleared };
+      };
+
+      it("shows no crop when the save was refused too", async () => {
+        const { result, zoomed, cleared } = await zoomAndClear();
+        await zoomed.refuse();
+        await cleared.refuse();
+        expect(result.current.framing.zoom).toBe(1);
+        expect(result.current.error).toBe(REFUSED);
+      });
+
+      it("follows the project from the saved crop on", async () => {
+        const { result, zoomed, cleared } = await zoomAndClear();
+        await zoomed.land();
+        await cleared.refuse();
+        expect(result.current.framing.zoom).toBe(1.5);
+        expect(result.current.error).toBe(REFUSED);
+        act(() => {
+          moveProgram({
+            cameras: shownProgram().cameras.map((row) => ({
+              ...row,
+              framing: [],
+            })),
+            shots: shownProgram().shots.map((row) => ({ ...row, framing: [] })),
+          });
+        });
+        expect(result.current.framing.zoom).toBe(1);
+      });
+
+      it("is said when the crop pressed since is the one it kept", async () => {
+        const { result, zoomed, cleared } = await zoomAndClear();
+        await zoomed.land();
+        act(() => {
+          result.current.stepZoom(0.5);
+          result.current.stepZoom(-0.5);
+        });
+        await cleared.refuse();
+        announceStatus.mockClear();
+        await settle();
+        expect(submitDocumentCommand).toHaveBeenCalledTimes(2);
+        expect(result.current.framing.zoom).toBe(1.5);
+        expect(result.current.error).toBe(REFUSED);
+        expect(announceStatus).not.toHaveBeenCalled();
+      });
+    },
+  );
+
+  it("takes back a camera's pressed crop when a drag that replaced it is refused too", async () => {
+    showEpisode(PATH, {
+      shots: [
+        programShot("shot-1", 0, 5, "cam-a", {
+          framing: [{ aspect: "9:16", cx: 0.3, cy: 0.5, zoom: 1 }],
+        }),
+      ],
+    });
+    const result = await openPanel();
+    act(() => result.current.setCropTarget("camera"));
+    const zoomed = heldSave();
+    const dragged = heldSave();
+    act(() => result.current.stepZoom(0.5));
+    act(() => result.current.setCropTarget("shot"));
+    act(() => {
+      result.current.startCropDrag();
+      result.current.moveCropDrag(0.1, 0);
+      void result.current.endCropDrag("camera");
+    });
+    await zoomed.refuse();
+    await dragged.refuse();
+    act(() => result.current.setCropTarget("camera"));
+    expect(result.current.framing).toEqual({ cx: 0.5, cy: 0.5, zoom: 1 });
+    expect(result.current.error).toBe(REFUSED);
+  });
+
+  it("sends a crop pressed away and back again when its first save is refused", async () => {
+    const result = await openPanel();
+    const first = heldSave();
+    act(() => result.current.stepZoom(0.5));
+    await settle();
+    act(() => {
+      result.current.stepZoom(0.5);
+      result.current.stepZoom(-0.5);
+    });
+    await first.refuse();
+    expect(result.current.framing.zoom).toBe(1.5);
+    await settle();
+    expect(shownProgram().shots[0]?.framing[0]?.zoom).toBe(1.5);
+    expect(result.current.framing.zoom).toBe(1.5);
+    expect(result.current.error).toBeNull();
+    expect(announceStatus).toHaveBeenCalledExactlyOnceWith(
+      "Crop at 50% across, 50% down, zoom 1.5x. Saved for this shot, which is now pinned.",
+      expect.objectContaining({ undo: expect.any(String) }),
+    );
+  });
+
+  it("sends nothing for a crop pressed back to what the project holds, and says the refusal", async () => {
+    const result = await openPanel();
+    const first = heldSave();
+    act(() => result.current.stepZoom(0.5));
+    await settle();
+    act(() => result.current.stepZoom(-0.5));
+    await first.refuse();
+    await settle();
+    expect(submitDocumentCommand).toHaveBeenCalledOnce();
+    expect(result.current.framing.zoom).toBe(1);
+    expect(result.current.error).toBe(REFUSED);
+    expect(announceStatus).not.toHaveBeenCalled();
+  });
+
+  it("puts a refused crop back, and names a shot that is gone without its id", async () => {
+    const result = await openPanel();
+    vi.mocked(submitDocumentCommand).mockRejectedValueOnce(
+      new ApiError("No shot 'shot-1'.", "shot_not_found", 404),
+    );
+    act(() => result.current.stepZoom(1));
+    await settle();
+    expect(result.current.framing.zoom).toBe(1);
+    expect(result.current.error).toBe(
+      "Couldn't save the crop, so it is back as it was. That shot changed after an edit. Pick it again.",
+    );
+    act(() => result.current.stepZoom(1));
+    await settle();
+    expect(result.current.error).toBeNull();
+    expect(shownProgram().shots[0]?.framing[0]?.zoom).toBe(2);
+  });
+
+  it("has Undo wait for steps that are not sent yet", async () => {
+    clearRegisteredCommands();
+    registerHistoryCommands();
+    const undone = vi.fn();
+    vi.mocked(undoHistory).mockImplementation(async () => {
+      undone(shownProgram().shots[0]?.framing[0]?.zoom);
+      return null;
+    });
+    const result = await openPanel();
+    act(() => result.current.stepZoom(1));
+    let undo!: ReturnType<typeof execute>;
+    act(() => {
+      undo = execute("history.undo");
+    });
+    await act(async () => {
+      await undo;
+    });
+    expect(undone).toHaveBeenCalledExactlyOnceWith(2);
   });
 
   it("keeps the toast and Undo when the history head moves before the reply", async () => {
     const reply = deferred<Record<string, unknown>>();
     vi.mocked(submitDocumentCommand).mockReturnValue(reply.promise);
     const result = await openPanel();
-    let saving!: Promise<void>;
-    act(() => {
-      result.current.stepZoom(0.5);
-    });
-    act(() => {
-      saving = result.current.saveCameraReframe();
-    });
+    act(() => result.current.setCropTarget("camera"));
+    act(() => result.current.stepZoom(0.5));
+    await settle();
     let head = "";
     act(() => {
       head = saveFraming("cam-a", {
@@ -401,17 +687,14 @@ describe("useVideoReframe", () => {
         zoom: 1.5,
       });
     });
-    expect(result.current.busy).toBe(true);
     await act(async () => {
       reply.resolve({
         command: { payload: { result: { changed: true } } },
         history_head_id: head,
       });
-      await saving;
     });
-    expect(result.current.busy).toBe(false);
     expect(announceStatus).toHaveBeenCalledExactlyOnceWith(
-      "Saved camera framing",
+      "Crop at 50% across, 50% down, zoom 1.5x. Saved for the whole camera.",
       { undo: head },
     );
   });
@@ -420,18 +703,23 @@ describe("useVideoReframe", () => {
     const result = await openPanel();
     vi.mocked(submitDocumentCommand).mockResolvedValue({ queued: true });
     act(() => result.current.stepZoom(0.5));
-    await act(() => result.current.saveCameraReframe());
+    await settle();
     expect(announceStatus).toHaveBeenCalledExactlyOnceWith(
       "Framing change queued. Reconnect to send it.",
     );
     expect(result.current.framing.zoom).toBe(1.5);
 
-    act(() => result.current.stepCaptionsMaxLines(1));
-    await act(() => result.current.saveCaptionsConfig());
+    await act(async () => {
+      result.current.stepCaptionsMaxLines(1);
+      result.current.setCaptionsEnabled(true);
+    });
     expect(announceStatus).toHaveBeenLastCalledWith(
       "Caption change queued. Reconnect to send it.",
     );
-    expect(result.current.captions.maxLines).toBe(3);
+    expect(result.current.captions).toMatchObject({
+      enabled: true,
+      maxLines: 3,
+    });
     expect(result.current.error).toBeNull();
     expect(fetchVideoCameras).toHaveBeenCalledOnce();
 
@@ -445,35 +733,36 @@ describe("useVideoReframe", () => {
     expect(result.current.captions.maxLines).toBe(2);
   });
 
-  it("lets go of a queued crop on Undo, and keeps only what was nudged after it", async () => {
+  it("lets go of a queued crop on Undo", async () => {
     const result = await openPanel();
     vi.mocked(submitDocumentCommand).mockResolvedValue({ queued: true });
     act(() => result.current.stepZoom(0.5));
-    await act(() => result.current.saveCameraReframe());
+    await settle();
+    vi.mocked(submitDocumentCommand).mockRejectedValueOnce(
+      new Error("Host is busy."),
+    );
     act(() => result.current.nudgeCenter(0.1, 0));
-    expect(result.current.framing).toEqual({ cx: 0.6, cy: 0.5, zoom: 1.5 });
+    await settle();
+    // The refused step goes back to the crop that waits.
+    expect(result.current.framing).toEqual({ cx: 0.5, cy: 0.5, zoom: 1.5 });
 
     act(() => {
       saveFraming("cam-a", null);
     });
-    expect(result.current.framing).toEqual({ cx: 0.6, cy: 0.5, zoom: 1 });
+    expect(result.current.framing).toEqual({ cx: 0.5, cy: 0.5, zoom: 1 });
   });
 
-  it("is quiet when nothing changed and shows a refusal", async () => {
+  it("is quiet when the project already had the crop", async () => {
     const result = await openPanel();
     vi.mocked(submitDocumentCommand).mockResolvedValueOnce({
       command: { payload: { result: { changed: false } } },
     });
-    await act(() => result.current.saveShotReframe());
-    vi.mocked(submitDocumentCommand).mockRejectedValueOnce(
-      new Error("No shot shot-1."),
-    );
-    await act(() => result.current.saveShotReframe());
-    expect(result.current.error).toBe("No shot shot-1.");
+    await act(() => result.current.clearShotReframe());
+    expect(submitDocumentCommand).toHaveBeenCalledOnce();
     expect(announceStatus).not.toHaveBeenCalled();
   });
 
-  it("sends only the caption settings that changed and follows the project for the rest", async () => {
+  it("saves each caption setting as it changes, and follows the project for the rest", async () => {
     showEpisode(PATH, {
       captions: { enabled: false, style_id: "bold_gold", max_lines: 8 },
     });
@@ -488,53 +777,131 @@ describe("useVideoReframe", () => {
       fmt: "ass",
       highlightActiveWord: false,
     });
-    await act(() => result.current.saveCaptionsConfig());
-    expect(submitDocumentCommand).not.toHaveBeenCalled();
 
+    for (const [change, payload, said] of [
+      [
+        () => result.current.stepCaptionsMaxLines(-1),
+        { max_lines: 3 },
+        "Captions take up to 3 lines",
+      ],
+      [
+        () => result.current.setCaptionsEnabled(true),
+        { enabled: true },
+        "Captions are on",
+      ],
+      [
+        () => result.current.setCaptionsStyleId("clean"),
+        { style_id: "clean" },
+        "Captions use the Clean style",
+      ],
+    ] as const) {
+      vi.mocked(submitDocumentCommand).mockClear();
+      await act(async () => change());
+      expect(submitDocumentCommand).toHaveBeenCalledExactlyOnceWith(
+        PATH,
+        "SetCaptions",
+        payload,
+      );
+      expect(announceStatus).toHaveBeenLastCalledWith(
+        said,
+        expect.objectContaining({ undo: expect.any(String) }),
+      );
+    }
+    expect(announceStatus).toHaveBeenCalledTimes(3);
+
+    vi.mocked(submitDocumentCommand).mockClear();
     act(() => {
-      result.current.stepCaptionsMaxLines(-1);
+      result.current.setCaptionsStyleId("clean");
       result.current.setCaptionsFormat("srt");
       result.current.setHighlightActiveWord(true);
-    });
-    act(() => {
       moveProgram({
         captions: { enabled: true, style_id: "bold", max_lines: 8 },
       });
     });
+    expect(submitDocumentCommand).not.toHaveBeenCalled();
     expect(result.current.captions).toEqual({
       enabled: true,
       styleId: "bold",
-      maxLines: 3,
+      maxLines: 4,
       fmt: "srt",
       highlightActiveWord: true,
     });
-    await act(() => result.current.saveCaptionsConfig());
-    expect(submitDocumentCommand).toHaveBeenCalledExactlyOnceWith(
-      PATH,
-      "SetCaptions",
-      { max_lines: 3 },
-    );
-    expect(announceStatus).toHaveBeenLastCalledWith(
-      "Saved caption settings",
-      expect.objectContaining({ undo: expect.any(String) }),
-    );
-    expect(result.current.savedCaptions?.max_lines).toBe(3);
 
-    act(() => {
-      result.current.setCaptionsEnabled(false);
-      result.current.setCaptionsStyleId("clean");
-    });
-    await act(() => result.current.saveCaptionsConfig());
-    expect(submitDocumentCommand).toHaveBeenLastCalledWith(
-      PATH,
-      "SetCaptions",
-      { enabled: false, style_id: "clean" },
-    );
-    await act(() => result.current.renderCaptions());
+    await act(() => result.current.makeCaptionFile());
     expect(renderVideoCaptions).toHaveBeenCalledWith(
       expect.objectContaining({ fmt: "srt", highlightActiveWord: true }),
     );
-    expect(result.current.renderedCaptions?.fmt).toBe("srt");
+    expect(result.current.captionFile?.fmt).toBe("srt");
+    await act(async () => result.current.stepCaptionsMaxLines(-1));
+    expect(result.current.captionFile).toBeNull();
+  });
+
+  it("offers a caption file only while the show is as it was when the file was made", async () => {
+    const result = await openPanel();
+    vi.mocked(renderVideoCaptions).mockResolvedValue(renderedCaptions());
+    await act(async () => result.current.stepCaptionsMaxLines(1));
+    await act(() => result.current.makeCaptionFile());
+    expect(result.current.captionFile).not.toBeNull();
+    act(() => useDawStore.setState({ playheadSec: 6 }));
+    await act(() => result.current.refresh());
+    expect(result.current.captionFile).not.toBeNull();
+
+    // Undo, another tab or an assistant.
+    act(() => {
+      moveProgram({ captions: { ...shownProgram().captions, max_lines: 2 } });
+    });
+    expect(result.current.captionFile).toBeNull();
+
+    const file = deferred<ReturnType<typeof renderedCaptions>>();
+    vi.mocked(renderVideoCaptions).mockReturnValueOnce(file.promise);
+    let made!: Promise<void>;
+    await act(async () => {
+      made = result.current.makeCaptionFile();
+    });
+    // A word is corrected while the file is made.
+    act(() => {
+      moveProgram({});
+    });
+    await act(async () => {
+      file.resolve(renderedCaptions());
+      await made;
+    });
+    expect(result.current.captionFile).toBeNull();
+  });
+
+  it("keeps every quick caption change, and puts a refused one back", async () => {
+    const result = await openPanel();
+    const first = deferred<undefined>();
+    let tail: Promise<unknown> = first.promise;
+    vi.mocked(submitDocumentCommand).mockImplementation(
+      (path, type, payload) => {
+        const saved = tail.then(() => pictureHost(path, type, payload));
+        tail = saved;
+        return saved;
+      },
+    );
+    act(() => {
+      result.current.stepCaptionsMaxLines(1);
+      result.current.stepCaptionsMaxLines(1);
+    });
+    expect(
+      vi
+        .mocked(submitDocumentCommand)
+        .mock.calls.map(([, , payload]) => payload),
+    ).toEqual([{ max_lines: 3 }, { max_lines: 4 }]);
+    expect(result.current.captions.maxLines).toBe(4);
+    await act(async () => first.resolve(undefined));
+    await waitFor(() => expect(shownProgram().captions.max_lines).toBe(4));
+    expect(result.current.captions.maxLines).toBe(4);
+
+    vi.mocked(submitDocumentCommand).mockRejectedValueOnce(
+      new Error("Host is busy."),
+    );
+    await act(async () => result.current.setCaptionsEnabled(true));
+    expect(result.current.captions.enabled).toBe(false);
+    expect(result.current.error).toBe(
+      "Couldn't save the caption change, so it is back as it was. Host is busy.",
+    );
   });
 
   it("isolates loads, errors, and in-flight mutation aborts across projectPath switches", async () => {
@@ -562,7 +929,7 @@ describe("useVideoReframe", () => {
     await waitFor(() => expect(result.current.visible).toBe(true));
 
     act(() => {
-      void result.current.runAutoReframe(true);
+      void result.current.runAutoReframe();
     });
     expect(result.current.busy).toBe(true);
 
@@ -580,10 +947,11 @@ describe("useVideoReframe", () => {
     vi.mocked(submitDocumentCommand).mockRejectedValueOnce(
       new Error("Shot locked"),
     );
-    await act(async () => {
-      await result.current.saveShotReframe();
-    });
-    expect(result.current.error).toBe("Shot locked");
+    act(() => result.current.stepZoom(1));
+    await settle();
+    const refused =
+      "Couldn't save the crop, so it is back as it was. Shot locked";
+    expect(result.current.error).toBe(refused);
 
     await act(async () => {
       pendingAuto.resolve(autoReframeResult());
@@ -592,7 +960,7 @@ describe("useVideoReframe", () => {
     // The crop computed for the project that was left is not saved.
     expect(submitDocumentCommand).toHaveBeenCalledOnce();
     expect(result.current.cameras[0]!.camera_id).toBe("cam-a");
-    expect(result.current.error).toBe("Shot locked");
+    expect(result.current.error).toBe(refused);
   });
 
   it("follows a camera and shot focused from elsewhere, and keeps manual picks through re-renders and echoes", async () => {
@@ -735,7 +1103,7 @@ describe("useVideoReframe", () => {
       expect(result.current.framing).toEqual({ cx: 0.6, cy: 0.5, zoom: 1 });
     });
 
-    it("keeps an unsaved change on its own shot and aspect", async () => {
+    it("keeps a change on its own shot and aspect", async () => {
       showEpisode(PATH, { shots: twoShots() });
       const result = await openPanel();
       act(() => result.current.stepZoom(1));
@@ -748,6 +1116,7 @@ describe("useVideoReframe", () => {
       expect(result.current.framing.zoom).toBe(1);
       at(6);
       expect(result.current.aspect).toBe("1:1");
+      await settle();
     });
 
     it("lets go of a crop queued offline when the Program moves", async () => {
@@ -755,23 +1124,21 @@ describe("useVideoReframe", () => {
       const result = await openPanel();
       vi.mocked(submitDocumentCommand).mockResolvedValue({ queued: true });
       act(() => result.current.stepZoom(1));
-      await act(() => result.current.saveShotReframe());
+      await settle();
       expect(result.current.framing.zoom).toBe(2);
-      act(() => result.current.stepZoom(1));
-      await act(() => result.current.saveCameraReframe());
+      act(() => result.current.setCropTarget("camera"));
+      act(() => result.current.stepZoom(2));
+      await settle();
+      act(() => result.current.setCropTarget("shot"));
       at(6);
       expect(result.current.framing.zoom).toBe(3);
       at(1);
-      expect(result.current.framing.zoom).toBe(3);
+      expect(result.current.framing.zoom).toBe(2);
 
-      act(() => {
-        moveProgram({ shots: twoShots([own]) });
-      });
       act(() => {
         moveProgram({ shots: twoShots() });
       });
-      // Only the change that was not saved to this shot is left.
-      expect(result.current.framing).toEqual({ cx: 0.5, cy: 0.5, zoom: 3 });
+      expect(result.current.framing).toEqual({ cx: 0.5, cy: 0.5, zoom: 1 });
       at(6);
       expect(result.current.framing.zoom).toBe(1);
     });
@@ -779,11 +1146,12 @@ describe("useVideoReframe", () => {
     it("saves to the shot the playhead is on when the button is pressed", async () => {
       showEpisode(PATH, { shots: twoShots() });
       const result = await openPanel();
-      const saveAtStart = result.current.saveShotReframe;
-      await act(async () => {
+      const { stepZoom } = result.current;
+      act(() => {
         useDawStore.setState({ playheadSec: 6 });
-        await saveAtStart();
+        stepZoom(1);
       });
+      await settle();
       expect(submitDocumentCommand).toHaveBeenCalledExactlyOnceWith(
         PATH,
         "SetShotFraming",
@@ -796,7 +1164,8 @@ describe("useVideoReframe", () => {
       const result = await openPanel();
       at(60);
       expect(result.current.playheadShot?.id).toBe("shot-1");
-      await act(() => result.current.saveShotReframe());
+      act(() => result.current.stepZoom(1));
+      await settle();
       expect(submitDocumentCommand).toHaveBeenCalledExactlyOnceWith(
         PATH,
         "SetShotFraming",
@@ -1011,14 +1380,15 @@ describe("useVideoReframe", () => {
 
       it("keeps the error of another save that failed first", async () => {
         const result = await openPanel();
-        act(() => result.current.stepCaptionsMaxLines(1));
         const captions = holdSave();
-        act(() => void result.current.saveCaptionsConfig());
+        act(() => result.current.stepCaptionsMaxLines(1));
         release(result, 0.1);
         await captions.fail("Captions are locked.");
         await waitFor(() => expect(ownCrop()?.cx).toBe(0.6));
-        expect(result.current.error).toBe("Captions are locked.");
-        expect(result.current.captions.maxLines).toBe(3);
+        expect(result.current.error).toBe(
+          "Couldn't save the caption change, so it is back as it was. Captions are locked.",
+        );
+        expect(result.current.captions.maxLines).toBe(2);
       });
 
       it("lets go of an error that the next drag of the crop made good", async () => {
@@ -1064,7 +1434,7 @@ describe("useVideoReframe", () => {
         });
         const result = await openPanel();
         const auto = autoFrame();
-        act(() => void result.current.runAutoReframe(false));
+        act(() => void result.current.runAutoReframe());
         const save = holdSave();
         release(result, 0.1);
         let undo!: ReturnType<typeof execute>;
@@ -1087,7 +1457,7 @@ describe("useVideoReframe", () => {
         async (saveTo) => {
           const result = await openPanel();
           const auto = autoFrame();
-          act(() => void result.current.runAutoReframe(false));
+          act(() => void result.current.runAutoReframe());
           release(result, 0.1, saveTo);
           await auto.land();
           expect((saveTo === "shot" ? ownCrop() : cameraCrop())?.cx).toBe(0.6);
@@ -1095,10 +1465,11 @@ describe("useVideoReframe", () => {
         },
       );
 
-      it("is not undone by an Apply auto-frame that began before it", async () => {
+      it("is not undone by a camera's auto-frame that began before it", async () => {
         const result = await openPanel();
+        act(() => result.current.setCropTarget("camera"));
         const auto = autoFrame();
-        act(() => void result.current.runAutoReframe(true));
+        act(() => void result.current.runAutoReframe());
         release(result, 0.1, "camera");
         await auto.land();
         expect(sent()).toEqual([["SetCameraFraming", 0.6]]);
@@ -1108,13 +1479,16 @@ describe("useVideoReframe", () => {
       it("keeps its error when an auto-frame ends after it", async () => {
         const result = await openPanel();
         const auto = autoFrame();
-        act(() => void result.current.runAutoReframe(false));
+        act(() => void result.current.runAutoReframe());
         const save = holdSave();
         release(result, 0.1);
         await save.fail("Host is busy.");
         await auto.land();
-        expect(result.current.error).toBe("Host is busy.");
-        expect(result.current.framing.cx).toBe(0.6);
+        expect(result.current.error).toBe(
+          "Couldn't save the crop, so it is back as it was. Host is busy.",
+        );
+        expect(result.current.framing.cx).toBe(0.5);
+        expect(sent()).toEqual([["SetShotFraming", 0.6]]);
       });
 
       it("reaches its own project after a switch, and leaves the next one free to save", async () => {
@@ -1141,9 +1515,9 @@ describe("useVideoReframe", () => {
         });
         await waitFor(() => expect(result.current.visible).toBe(true));
         expect(result.current.busy).toBe(false);
-        act(() => void result.current.saveCameraReframe());
+        release(result, 0.1, "camera");
         await first.land();
-        await waitFor(() => expect(cameraCrop()?.cx).toBe(0.7));
+        await waitFor(() => expect(cameraCrop()?.cx).toBe(0.8));
         expect(
           vi
             .mocked(submitDocumentCommand)
@@ -1169,44 +1543,27 @@ describe("useVideoReframe", () => {
       });
     });
 
-    it("keeps a crop that was not saved, with the error", async () => {
+    it("puts back a crop that was not saved, with the error", async () => {
       const result = await openPanel();
       vi.mocked(submitDocumentCommand).mockRejectedValueOnce(
         new Error("Host is busy."),
       );
       await drag(result, 0.1, "shot");
-      expect(result.current.error).toBe("Host is busy.");
-      expect(result.current.framing.cx).toBe(0.6);
+      expect(result.current.error).toBe(
+        "Couldn't save the crop, so it is back as it was. Host is busy.",
+      );
+      expect(result.current.framing.cx).toBe(0.5);
       act(() => {
         saveFraming("cam-a", { aspect: "9:16", cx: 0.5, cy: 0.3, zoom: 1 });
       });
-      expect(result.current.framing).toEqual({ cx: 0.6, cy: 0.3, zoom: 1 });
-      await act(() => result.current.saveShotReframe());
+      expect(result.current.framing).toEqual({ cx: 0.5, cy: 0.3, zoom: 1 });
+      await drag(result, 0.1, "shot");
       expect(shownProgram().shots[0]?.framing[0]?.cx).toBe(0.6);
       expect(result.current.error).toBeNull();
     });
-
-    it("shows a crop the camera did not get, also on a shot with its own", async () => {
-      showEpisode(PATH, {
-        shots: [
-          programShot("shot-1", 0, 5, "cam-a", {
-            framing: [{ aspect: "9:16", cx: 0.3, cy: 0.5, zoom: 1 }],
-          }),
-        ],
-      });
-      const result = await openPanel();
-      vi.mocked(submitDocumentCommand).mockRejectedValueOnce(
-        new Error("Host is busy."),
-      );
-      await drag(result, 0.1, "camera");
-      expect(result.current.error).toBe("Host is busy.");
-      expect(result.current.framing.cx).toBe(0.4);
-      await act(() => result.current.saveCameraReframe());
-      expect(shownProgram().cameras[0]?.framing[0]?.cx).toBe(0.4);
-    });
   });
 
-  it("derives portrait sourceAspect from rotated media and keeps setNormalizedCropBox aspect-aware", async () => {
+  it("derives portrait sourceAspect from rotated media", async () => {
     vi.mocked(fetchVideoCameras).mockResolvedValue({
       visible: true,
       cameras: [
@@ -1233,21 +1590,9 @@ describe("useVideoReframe", () => {
     );
     await waitFor(() => expect(result.current.visible).toBe(true));
     expect(result.current.sourceAspect).toBeCloseTo(9 / 16, 6);
-
-    act(() => {
-      result.current.setAspect("16:9");
-    });
-    const box16x9 = framingToNormalizedBox(
-      { cx: 0.45, cy: 0.6, zoom: 2 },
-      { targetAspect: "16:9", sourceAspect: 9 / 16 },
-    );
-    act(() => {
-      result.current.setNormalizedCropBox(box16x9);
-    });
-    expect(result.current.framing).toEqual({ cx: 0.45, cy: 0.6, zoom: 2 });
   });
 
-  it("starts each camera from its saved framing and keeps its own unsaved changes", async () => {
+  it("starts each camera from its saved framing and keeps its own changes", async () => {
     showEpisode(PATH, {
       cameras: [
         programCamera("cam-a", {
@@ -1274,7 +1619,7 @@ describe("useVideoReframe", () => {
     expect(result.current.framing).toEqual({ cx: 0.4, cy: 0.4, zoom: 1.75 });
     act(() => result.current.resetFraming());
     expect(result.current.framing).toEqual({ cx: 0.5, cy: 0.5, zoom: 1 });
-    expect(submitDocumentCommand).not.toHaveBeenCalled();
+    await settle();
   });
 
   it("keeps a camera's crop for each shape, and clears only the one shown", async () => {
@@ -1283,8 +1628,9 @@ describe("useVideoReframe", () => {
       cameras: [programCamera("cam-a", { framing: [wide] })],
     });
     const result = await openPanel();
+    act(() => result.current.setCropTarget("camera"));
     act(() => result.current.stepZoom(1));
-    await act(() => result.current.saveCameraReframe());
+    await settle();
     const upright = { aspect: "9:16", cx: 0.35, cy: 0.4, zoom: 2 };
     expect(shownProgram().cameras[0]?.framing).toEqual([wide, upright]);
     act(() => result.current.setAspect("16:9"));

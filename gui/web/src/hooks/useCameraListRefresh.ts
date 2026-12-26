@@ -28,6 +28,22 @@ function listKey(rows: readonly (readonly [string, ListedCamera])[]): string {
   );
 }
 
+/** What an edit can change in the list of cameras, so an equal key means an equal list. */
+export function cameraListKey(cameras: readonly VideoCameraResponse[]): string {
+  return listKey(
+    cameras.map((row) => [
+      row.camera_id,
+      {
+        ...row,
+        media_ids: row.media.map((media) => media.media_id),
+        synced_media_ids: row.media
+          .filter((media) => media.synced)
+          .map((media) => media.media_id),
+      },
+    ]),
+  );
+}
+
 /**
  * Reads the cameras again once the project, which every edit of anyone brings up
  * to date, lists others than `cameras`. `cameras` is null while none are loaded.
@@ -42,20 +58,7 @@ export function useCameraListRefresh(
       ? listKey((project.video?.cameras ?? []).map((row) => [row.id, row]))
       : null,
   );
-  const loaded =
-    cameras &&
-    listKey(
-      cameras.map((row) => [
-        row.camera_id,
-        {
-          ...row,
-          media_ids: row.media.map((media) => media.media_id),
-          synced_media_ids: row.media
-            .filter((media) => media.synced)
-            .map((media) => media.media_id),
-        },
-      ]),
-    );
+  const loaded = cameras && cameraListKey(cameras);
   const refreshRef = useRef(refresh);
   /** Asked once for each list, so one the host answers otherwise is no endless loop. */
   const askedRef = useRef<string | null>(null);

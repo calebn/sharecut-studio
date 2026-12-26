@@ -23,10 +23,7 @@ export function MonitorCameraSlots({
   readonly reloadEpoch: number;
   readonly selectedCameraId?: string | null;
   /** What to draw over a camera on screen. */
-  readonly children?: (
-    entry: CameraMonitorState,
-    slot: CameraSlotPlan,
-  ) => ReactNode;
+  readonly children?: (entry: CameraMonitorState) => ReactNode;
 }) {
   return cameras.map((entry) => {
     const cameraId = entry.camera.camera_id;
@@ -51,7 +48,7 @@ export function MonitorCameraSlots({
           sourceUv={slot?.sourceUv}
           reloadEpoch={reloadEpoch}
         />
-        {slot && children?.(entry, slot)}
+        {slot && children?.(entry)}
       </div>
     );
   });

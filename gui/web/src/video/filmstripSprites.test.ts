@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { videoManifest } from "../test/videoMonitorFixtures";
 import {
   buildCameraFilmstrip,
-  filmstripTileAtSec,
   resolveSpriteSheet,
   sanitizeSpriteAssetPath,
   scrubSecFromRatio,
@@ -162,14 +161,5 @@ describe("filmstripSprites", () => {
     expect(scrubSecFromRatio(0.5, 120)).toBe(60);
     expect(scrubSecFromRatio(1.5, 120)).toBe(120);
     expect(scrubSecFromRatio(0.5, 0)).toBe(0);
-
-    const track = buildCameraFilmstrip({
-      manifest: videoManifest({ duration_sec: 60 }),
-    });
-    const nearest = filmstripTileAtSec(track, 30);
-    expect(nearest).not.toBeNull();
-    expect(Math.abs((nearest?.sourceSec ?? 0) - 30)).toBeLessThanOrEqual(
-      track.tileStrideSec,
-    );
   });
 });

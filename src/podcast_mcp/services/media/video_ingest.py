@@ -58,7 +58,7 @@ from podcast_mcp.models import (
     MediaStorage,
     SourceRecording,
 )
-from podcast_mcp.models.video import MediaKind
+from podcast_mcp.models.video import MediaKind, camera_name
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media._camera_files import FileToRead, ReadyFile, ready_files
 from podcast_mcp.services.media._video_file_check import is_another_file
@@ -395,7 +395,7 @@ def files_of(project: EpisodeProject, camera: Camera | None) -> Mapping[str, str
         return {}
     sources = (project.source_by_id(media.source_id) for media in camera.media)
     storage = (source.storage for source in sources if source is not None)
-    held = f"is already in {camera.label.strip() or camera.id}."
+    held = f"is already in {camera_name(camera, project.timeline.cameras)}."
     return {row.quick_fp: held for row in storage if row is not None and row.quick_fp}
 
 
@@ -575,7 +575,10 @@ def _search_roots(roots: Sequence[Path]) -> list[Path]:
     for raw in _require_path_seq(roots, "search_roots"):
         root = Path(raw).expanduser()
         if ".." in root.parts or root.is_symlink() or not root.is_dir():
-            raise _refuse(f"{root.name or str(root)!r} is not a plain folder to search.")
+            raise _refuse(
+                f"ShareCut can't search {root.name or root}. Choose the folder itself, not a link "
+                "to it, on a drive that is connected."
+            )
         checked.append(root.resolve())
     if not checked:
         raise _refuse("Give at least one folder to search.")
@@ -593,7 +596,9 @@ def relink_camera_media(
     _, _, source = locate_camera_media(ws.project, camera_id, media_id)
     stored = source.storage
     if stored is None or stored.quick_fp is None or stored.size_bytes is None:
-        raise _refuse("This file has no recorded fingerprint, so it cannot be relinked.")
+        raise _refuse(
+            "ShareCut has no record of this file to know it again by. Remove it and import it again."
+        )
     roots = _search_roots(search_roots)
     target = RelinkTarget(
         media_id=media_id,

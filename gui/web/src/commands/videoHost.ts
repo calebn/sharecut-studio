@@ -2,6 +2,8 @@ import { selectionSpan } from "../edit/editSelection";
 import { useDawStore } from "../state/dawStore";
 import { scriptColumnShown } from "../utils/editArrangement";
 import { toastCopy } from "../utils/toastCatalog";
+import { cameraName } from "../video/cameraNames";
+import { cameraOutOfSync, camerasFitting } from "../video/cameraSync";
 import { editPicture } from "../video/editPicturePref";
 import { dispatchProgram } from "../video/programDispatch";
 import {
@@ -44,6 +46,7 @@ async function switchTo(
   const { programSession, project, selection } = s;
   const video = project?.video;
   if (!programSession || !project || !video) return { status: "ok" };
+  const program = { ...video, fitting: camerasFitting(s) };
   const targetId =
     programSession.reviewShotId ??
     (selection?.kind === "shot" ? selection.id : null);
@@ -54,7 +57,7 @@ async function switchTo(
         programSession,
         intent,
         { start: shot.start, end: shot.end },
-        video,
+        program,
         shot.id,
       );
       s.setProgramSession(step.session);
@@ -72,7 +75,7 @@ async function switchTo(
         programSession,
         intent,
         { start: span.start, end: span.end },
-        video,
+        program,
       );
       s.setProgramSession(step.session);
       return dispatchProgram({
@@ -111,7 +114,8 @@ function togglePin(args: Record<string, unknown>): Promise<ExecuteResult> {
 }
 
 function setShotAngle(args: Record<string, unknown>): Promise<ExecuteResult> {
-  const { programSession, project } = useDawStore.getState();
+  const s = useDawStore.getState();
+  const { programSession, project } = s;
   const shot = shotOf(args);
   const cameras = project?.video?.cameras ?? [];
   const cam = cameras.find((c) => c.id === args.cam);
@@ -124,8 +128,11 @@ function setShotAngle(args: Record<string, unknown>): Promise<ExecuteResult> {
     (c) => !c.synced,
   );
   if (blocked) {
-    const note = `${blocked.label.trim() || "That camera"} is still syncing.`;
-    useDawStore.getState().announceStatus(note, { toast: false });
+    const note = cameraOutOfSync(
+      cameraName(blocked, cameras),
+      camerasFitting(s),
+    );
+    s.announceStatus(note, { toast: false });
     return Promise.resolve({ status: "disabled", reason: note, told: true });
   }
   return dispatchProgram({

@@ -7,7 +7,7 @@ import logging
 import os
 import re
 import shutil
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -63,7 +63,9 @@ from podcast_mcp.util.zip_stream import ZipMember, stored_zip_length
 
 log = logging.getLogger(__name__)
 
-ExportedFileKind = Literal["audio", "transcript", "chapters", "feed", "bounce", "part", "daw"]
+ExportedFileKind = Literal[
+    "audio", "transcript", "chapters", "feed", "bounce", "part", "daw", "video"
+]
 
 CLIPS_DIRNAME = "clips"
 
@@ -79,6 +81,13 @@ _TRANSCRIPT_LABELS = {
 _JSON_CHAPTERS_MEDIA = "application/json"
 _CHAPTERS_EXTENSION = "chapters.json"
 _FEED_MEDIA = "application/rss+xml"
+_VIDEO_MEDIA = "video/mp4"
+#: What the video studio writes: the show, and the edit as a file for another video editor.
+_VIDEO_EXPORT_MEDIA = {
+    "mp4": _VIDEO_MEDIA,
+    "otio": "application/json",
+    "fcpxml": "application/xml",
+}
 
 
 @dataclass(frozen=True)
@@ -251,22 +260,24 @@ class ExportFilesService:
             (f"{stem}.{ext}", "audio", media, None) for ext, media in AUDIO_EXPORT_MEDIA.items()
         ]
 
-        def audio_children(dirname: str, kind: ExportedFileKind) -> None:
+        def children(dirname: str, kind: ExportedFileKind, media: Mapping[str, str]) -> None:
             folder = export_root / dirname
             if not folder.is_dir() or folder.is_symlink():
                 return
             wanted.extend(
-                (f"{dirname}/{p.name}", kind, AUDIO_EXPORT_MEDIA[p.suffix[1:].lower()], None)
+                (f"{dirname}/{p.name}".removeprefix("/"), kind, media[p.suffix[1:].lower()], None)
                 for p in sorted(folder.iterdir())
-                if p.suffix[1:].lower() in AUDIO_EXPORT_MEDIA
+                if p.suffix[1:].lower() in media
                 and is_plain_file_name(p.name)
                 and not p.name.startswith(".")
                 and PARTIAL_TEMP.search(p.name) is None
             )
 
-        audio_children(CLIPS_DIRNAME, "audio")
+        children(CLIPS_DIRNAME, "audio", AUDIO_EXPORT_MEDIA)
         if self.host_files:
-            audio_children(BOUNCES_DIRNAME, "bounce")
+            children(BOUNCES_DIRNAME, "bounce", AUDIO_EXPORT_MEDIA)
+            children("", "video", _VIDEO_EXPORT_MEDIA)
+            children(CLIPS_DIRNAME, "video", {"mp4": _VIDEO_MEDIA})
         wanted.extend(
             (f"{stem}.{fmt}", "transcript", TRANSCRIPT_MIME[fmt], fmt) for fmt in TRANSCRIPT_FORMATS
         )
@@ -555,6 +566,10 @@ class ExportFilesService:
                 return "Unmastered export"
             case "part":
                 return "Part"
+            case "video":
+                if suffix != "mp4":
+                    return "For another video editor"
+                return "Video clip" if found.id.startswith(f"{CLIPS_DIRNAME}/") else "Video"
 
 
 def _canonical_audio_current(

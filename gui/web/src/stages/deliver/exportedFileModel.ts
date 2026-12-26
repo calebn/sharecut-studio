@@ -30,8 +30,6 @@ export function archiveLabel({ count, bytes }: ExportArchive): string {
 
 export const RUNNING_REASON = "Exporting now. Download when it finishes.";
 
-export type FileAccess = "download" | "reveal";
-
 const KIND_TITLES: Record<ExportedFileKind, string> = {
   audio: "Audio",
   transcript: "Transcript",
@@ -40,11 +38,12 @@ const KIND_TITLES: Record<ExportedFileKind, string> = {
   bounce: "Exports of a selection",
   part: "Parts",
   daw: "DAW sessions",
+  video: "Video",
 };
 
 /**
  * Files from the same kind sit together; inside a kind the order the server sent is kept.
- * Kinds missing from `order` (`part`) get no group.
+ * Kinds missing from `order` (`part`, and `video`, which the Video studio has) get no group.
  */
 export function groupByKind(files: readonly ExportedFile[]) {
   const order: ExportedFileKind[] = [

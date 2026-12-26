@@ -8,6 +8,10 @@ const keptLine = (kept: number) =>
 const restoredText = (removedSec: number) =>
   removedSec > 0 ? `Restored ${removedSec.toFixed(1)} s` : "Restored cut";
 
+/** Where a crop looks, in the words of the crop's own controls. */
+export const cropPlace = (cx: number, cy: number, zoom: number) =>
+  `${Math.round(cx * 100)}% across, ${Math.round(cy * 100)}% down, zoom ${Number(zoom.toFixed(2))}x`;
+
 type ToastEntry = string | ((...args: never[]) => string);
 
 /**
@@ -25,8 +29,15 @@ export const TOAST_COPY = {
   "approval.failed": (detail: string) => `Couldn't update approval. ${detail}`,
   "approval.hostCleared": "Cleared live approval.",
   "approval.reapproved": "Re-approved the updated cut.",
+  "captions.copied": "Captions copied. Paste them into a text file.",
+  "captions.lines": (lines: number) =>
+    `Captions take up to ${lines} ${plural(lines, "line")}`,
   "captions.queued": "Caption change queued. Reconnect to send it.",
-  "captions.saved": "Saved caption settings",
+  "captions.saveFailed": (reason: string) =>
+    `Couldn't save the caption change, so it is back as it was. ${reason}`,
+  "captions.style": (style: string) => `Captions use the ${style} style`,
+  "captions.turned": (on: boolean) =>
+    on ? "Captions are on" : "Captions are off",
   "chapters.addedAt": (title: string, clock: string) =>
     `Added ${title} at ${clock}`,
   "chapters.needsTitle": (kept: string) =>
@@ -175,12 +186,16 @@ export const TOAST_COPY = {
     return `Found a face in ${found.face_frames} of ${found.sampled_frames} frames.${found.split_recommended ? " Split view suggested." : ""}`;
   },
   "framing.cameraCleared": "Cleared camera framing",
-  "framing.cameraSaved": "Saved camera framing",
   "framing.crop": (cx: number, cy: number, zoom: number) =>
-    `Crop at ${Math.round(cx * 100)}% across, ${Math.round(cy * 100)}% down, zoom ${zoom}x`,
+    `Crop at ${cropPlace(cx, cy, zoom)}`,
   "framing.queued": "Framing change queued. Reconnect to send it.",
+  "framing.saveFailed": (reason: string) =>
+    `Couldn't save the crop, so it is back as it was. ${reason}`,
+  "framing.savedForCamera": (cx: number, cy: number, zoom: number) =>
+    `Crop at ${cropPlace(cx, cy, zoom)}. Saved for the whole camera.`,
+  "framing.savedForShot": (cx: number, cy: number, zoom: number) =>
+    `Crop at ${cropPlace(cx, cy, zoom)}. Saved for this shot, which is now pinned.`,
   "framing.shotCleared": "Cleared shot framing",
-  "framing.shotSaved": "Saved shot framing. The shot is pinned.",
   "history.backToNow": "Back to now.",
   "history.goBackOffline": "Go back needs a connection. Nothing changed.",
   "history.goBackStale":
@@ -243,6 +258,7 @@ export const TOAST_COPY = {
   "models.removeFailed": (name: string, detail: string) =>
     `Couldn't remove ${name}. ${detail}`,
   "models.removed": (name: string) => `${name} removed.`,
+  "video.frameSaved": "Saved this frame for review links.",
   "videoColors.queued": "Color change queued. Reconnect to send it.",
   "videoColors.saved": "Saved the colors",
   "videoFont.queued": "Font change queued. Reconnect to send it.",

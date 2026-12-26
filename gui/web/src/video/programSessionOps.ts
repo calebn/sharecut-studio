@@ -1,5 +1,6 @@
 import { useDawStore } from "../state/dawStore";
 import type { ToastKind } from "../state/types";
+import { camerasFitting } from "./cameraSync";
 import type { ProgramCommand, ProgramReply } from "./programCommands";
 import {
   type ProgramStep,
@@ -29,7 +30,8 @@ export function readPlayheadSec(): number {
 export function runSwitchIntent(
   intent: ProgramSwitchKeyIntent,
 ): ProgramOpResult | null {
-  const { programSession, project, isPlaying } = useDawStore.getState();
+  const s = useDawStore.getState();
+  const { programSession, project, isPlaying } = s;
   const video = project?.video;
   if (!programSession || !video) return null;
   return commit(
@@ -37,7 +39,7 @@ export function runSwitchIntent(
       programSession,
       intent,
       readPlayheadSec(),
-      video,
+      { ...video, fitting: camerasFitting(s) },
       isPlaying,
     ),
     programSession.hostPath,

@@ -1,4 +1,4 @@
-"""Host-only HTTP adapter that lists video overlays and plans their layout.
+"""Host-only HTTP adapter that lists video overlays and draws their pictures.
 
 Overlays change through the document commands (``AddOverlay`` and its siblings).
 """
@@ -11,16 +11,14 @@ from pathlib import Path, PurePosixPath
 from typing import Literal, TypeVar, cast
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt
+from pydantic import BaseModel, ConfigDict, Field
 
 from podcast_mcp.gui.routes.deps import coded_http_error, resolve_project
 from podcast_mcp.models import load_project
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import (
-    OverlayPlanOptions,
     draw_overlay_picture,
     list_project_overlays,
-    plan_project_overlay_layout,
     project_clip_files,
 )
 from podcast_mcp.util.coded_error import CodedValueError
@@ -31,30 +29,17 @@ router = APIRouter()
 _T = TypeVar("_T")
 
 _DRIVE_PREFIX_RE = re.compile(r"^[A-Za-z]:")
+#: In place of a refusal that names a folder of this computer.
+_HIDDEN_REFUSAL = "The file of an overlay can't be used. Choose it again in Overlays."
 
 WireAspect = Literal["16:9", "9:16", "1:1"]
 CanvasAspect = Literal["16:9", "9:16", "1:1", "4:5"]
 OverlayKindLiteral = Literal["broll", "still", "lower_third"]
-ImageFitMode = Literal["contain", "cover"]
 LowerThirdAlign = Literal["left", "center", "right"]
 
 
 class _FromAttr(BaseModel):
     model_config = ConfigDict(from_attributes=True)
-
-
-class _StrictInput(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-class OverlayLayoutRequest(_StrictInput):
-    t_sec: StrictFloat | StrictInt = Field(default=0.0, allow_inf_nan=False)
-    aspect: CanvasAspect = "16:9"
-    width: StrictInt = Field(default=1920, ge=1)
-    height: StrictInt = Field(default=1080, ge=1)
-    phone_single_row: StrictBool = False
-    drop_phone_conflicts: StrictBool = False
-    fit_mode: ImageFitMode = "cover"
 
 
 class OverlayFrameBoxResponse(BaseModel):
@@ -101,41 +86,9 @@ class OverlayListResponse(_FromAttr):
     overlays_digest: str = ""
 
 
-class OverlayRectResponse(_FromAttr):
-    x: int
-    y: int
-    width: int
-    height: int
-
-
-class OverlayLayoutItemResponse(_FromAttr):
-    overlay_id: str
-    kind: OverlayKindLiteral
-    ref: str
-    row: int
-    start_sec: float
-    end_sec: float
-    z_index: int
-    alpha: float
-    rect: OverlayRectResponse
-    display_name: str | None = None
-    subtitle: str | None = None
-
-
-class OverlayLayoutPlanResponse(_FromAttr):
-    t_sec: float
-    aspect: CanvasAspect
-    width: int
-    height: int
-    phone_single_row: bool
-    active_count: int
-    items: list[OverlayLayoutItemResponse]
-    overlays_digest: str
-
-
 def _coded_error(exc: CodedValueError) -> HTTPException:
     raw = str(exc)
-    detail = "Request failed" if mentions_host_path(raw) else raw
+    detail = _HIDDEN_REFUSAL if mentions_host_path(raw) else raw
     return coded_http_error(400, detail, code=exc.code)
 
 
@@ -245,30 +198,3 @@ def video_overlays_picture(
         lambda: draw_overlay_picture(ws.project, ws.path.parent, overlay_id, aspect, at_sec=at_sec)
     )
     return Response(png, media_type="image/png", headers={"Cache-Control": "no-store"})
-
-
-@router.post("/api/video/overlays/layout", response_model=OverlayLayoutPlanResponse)
-def video_overlays_layout(
-    body: OverlayLayoutRequest,
-    request: Request,
-    path: str | None = Query(None),
-) -> OverlayLayoutPlanResponse:
-    ws = _require_video_workspace(request, path)
-
-    def _run() -> OverlayLayoutPlanResponse:
-        opts = OverlayPlanOptions(
-            phone_single_row=body.phone_single_row,
-            drop_phone_conflicts=body.drop_phone_conflicts,
-            fit_mode=body.fit_mode,
-        )
-        res = plan_project_overlay_layout(
-            ws,
-            t_sec=float(body.t_sec),
-            aspect=cast(WireAspect, body.aspect),
-            width=int(body.width),
-            height=int(body.height),
-            options=opts,
-        )
-        return OverlayLayoutPlanResponse.model_validate(res)
-
-    return _call(_run)

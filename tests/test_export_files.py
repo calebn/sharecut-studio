@@ -283,6 +283,79 @@ def test_the_host_reveals_a_bounce(ws, folder, local, monkeypatch) -> None:
     assert shown == [(folder / "bounces" / "range.wav").resolve()]
 
 
+def test_the_host_lists_downloads_and_reveals_a_video_export(
+    ws, folder, remote, local, monkeypatch
+) -> None:
+    (folder / "episode.mp4").write_bytes(b"video-bytes")
+    (folder / "clips" / "best-hook.mp4").write_bytes(b"clip-bytes")
+    (folder / "handoff.otio").write_text("{}", encoding="utf-8")
+    (folder / "handoff.fcpxml").write_text("<fcpxml/>", encoding="utf-8")
+    listed = remote.get("/api/export/files", params={"path": str(ws.path)}, headers=SESSION)
+    rows = [f for f in listed.json()["files"] if f["kind"] == "video"]
+
+    assert [(f["id"], f["name"], f["label"]) for f in rows] == [
+        ("episode.mp4", "episode.mp4", "Video"),
+        ("handoff.fcpxml", "handoff.fcpxml", "For another video editor"),
+        ("handoff.otio", "handoff.otio", "For another video editor"),
+        ("clips/best-hook.mp4", "best-hook.mp4", "Video clip"),
+    ]
+    ticketed = remote.get(
+        "/api/export/files/episode.mp4", params={"path": str(ws.path), "ticket": rows[0]["ticket"]}
+    )
+    assert (ticketed.status_code, ticketed.content) == (200, b"video-bytes")
+    assert ticketed.headers["content-disposition"].startswith("attachment")
+    assert ticketed.headers["content-type"] == "video/mp4"
+
+    shown: list[Path] = []
+    monkeypatch.setattr(
+        "podcast_mcp.gui.routes.export_files.reveal_in_file_manager",
+        lambda path: shown.append(path) or True,
+    )
+    revealed = local.post(
+        "/api/export/files/reveal", json={"path": str(ws.path), "id": "clips/best-hook.mp4"}
+    )
+    assert revealed.status_code == 200
+    assert shown == [(folder / "clips" / "best-hook.mp4").resolve()]
+
+
+def test_a_video_export_stays_with_the_host_and_out_of_the_archive(ws, folder) -> None:
+    (folder / "episode.mp4").write_bytes(b"video-bytes")
+    host = ExportFilesService(ws, host_files=True)
+
+    assert "video" not in {f.kind for f in ExportFilesService(ws).list()}
+    with pytest.raises(CodedFileNotFoundError):
+        ExportFilesService(ws).open("episode.mp4")
+    plan = plan_archive(host.listed(), stem="x")
+    assert plan is not None
+    assert "episode.mp4" not in {member.name for member in plan.members}
+
+
+@pytest.mark.parametrize(
+    "file_id",
+    [
+        "../raw/cam1.mp4",
+        "clips/../../raw/cam1.mp4",
+        "linked.mp4",
+        ".hidden.mp4",
+        f"episode.4242.{'a' * 32}.partial.mp4",
+    ],
+)
+def test_a_video_id_never_leaves_the_export_folder(ws, folder, local, file_id) -> None:
+    camera = folder.parent / "raw" / "cam1.mp4"
+    camera.parent.mkdir(exist_ok=True)
+    camera.write_bytes(b"camera")
+    (folder / "linked.mp4").symlink_to(camera)
+    (folder / ".hidden.mp4").write_bytes(b"temp")
+    (folder / f"episode.4242.{'a' * 32}.partial.mp4").write_bytes(b"temp")
+
+    with pytest.raises(CodedFileNotFoundError) as refused:
+        ExportFilesService(ws, host_files=True).open(file_id)
+    revealed = local.post("/api/export/files/reveal", json={"path": str(ws.path), "id": file_id})
+
+    assert refused.value.code == "export_file_gone"
+    assert revealed.status_code == 404
+
+
 def test_an_empty_export_folder_lists_nothing(ws) -> None:
     assert ExportFilesService(ws).list() == []
 

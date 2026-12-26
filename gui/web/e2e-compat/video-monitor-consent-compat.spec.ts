@@ -105,7 +105,8 @@ test.describe("video monitor, ingest & consent compat (Chromium & WebKit)", () =
     await retryBtn.click();
 
     const viewport = monitor.getByRole("region", {
-      name: "Compositor viewport",
+      name: "Picture",
+      exact: true,
     });
     await expect(viewport).toBeVisible();
     await expect(viewport.getByText("Host camera")).toBeVisible();

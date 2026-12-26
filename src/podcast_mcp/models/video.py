@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import itertools
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from fractions import Fraction
 from functools import cache
@@ -265,6 +265,20 @@ class Camera(SparseModel):
 
     def unsynced_for(self, lead_source_id: str) -> bool:
         return not self.media or any(media.unsynced_for(lead_source_id) for media in self.media)
+
+
+def camera_name(camera: Camera, cameras: Sequence[Camera]) -> str:
+    """The camera's label, with its number in the show where it has none or shares it.
+
+    ``cameraName`` in the web app follows the same rule, so a message names the camera as its
+    buttons do.
+    """
+    number = next(n for n, other in enumerate(cameras, 1) if other.id == camera.id)
+    label = camera.label.strip()
+    if not label:
+        return f"Camera {number}"
+    shared = any(other.id != camera.id and other.label.strip() == label for other in cameras)
+    return f"{label} (camera {number})" if shared else label
 
 
 class Shot(SparseModel):

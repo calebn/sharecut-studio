@@ -426,10 +426,12 @@ offset, then press its **Sync** button. The same goes when less than a quarter o
 windows that have sound on both sides match, since then the two may share only the show's
 music. A camera with several inputs can have its microphone on any of them: when the first
 sound track of a file does not match, the next ones are tried, up to eight, and each of those
-that has sound takes as long as the first. An offset typed in the form always
-wins over the sound (`POST /api/video/cameras/sync`), is used once, and stays when all
-cameras are synced later. The search is a `video_sync` job in the slot of the video exports,
-with progress and **Cancel**, and the panel's other camera actions wait for it.
+that has sound takes as long as the first. An offset typed in the form is for one file: the
+import it was typed for, or the next **Sync** of one camera or file
+(`POST /api/video/cameras/sync`, which refuses it without a camera). It is used once and wins over
+the sound. **Sync all cameras** always listens, and leaves a file that has an offset where it is.
+The search is a `video_sync` job in the slot of the video exports, with progress and **Cancel**,
+and the panel's other camera actions wait for it.
 
 Sound takes 3 milliseconds for each meter, so a camera ten meters away shows the picture 30
 milliseconds early. **Lip-sync offset** corrects that.
@@ -478,13 +480,14 @@ the list and the check. Adding, moving or removing media stays with the host.
 **Import camera** in the Cameras tab first checks the files and changes nothing
 (`panels/VideoImportPlan.tsx`, `POST /api/video/cameras/preflight`,
 `services/media/_video_import_plan.py`). It lists each file with its size, frame size, length and
-what happens to it (stays where it is, cloned, or copied into the project), then the space the
-copies and previews need and what is free. A file that can't be imported is listed with the
-reason. **Import files** on that card runs the import, and is missing while a file is refused or
+what happens to it (stays where it is, or is copied into the project, which takes no extra space
+where the disk can clone it), then the space the copies and previews need and what is free. A file
+that can't be imported is listed with the reason. **Import files** on that card runs the import, and is missing while a file is refused or
 the disk is too full. A file changed in the form drops the check. Only file headers are read, so a
-100 GB file is checked as fast as a small one. The preview size is an estimate. A storage mode the host
-picks is what the check counts, and a clone this disk can't make counts as a copy. Camera files are
-one per line, since a file name can hold a comma.
+100 GB file is checked as fast as a small one. The preview size is an estimate. What the
+host picks under **Keep files** is what the check counts. **Copy into the project** asks for a clone
+(`storage_mode` `clone`), and one that this disk can't make counts as a copy; `copy` is only in the
+API and the command line. Camera files are one per line, since a file name can hold a comma.
 
 One import is one camera, whatever its files are called: a recording that was stopped and started
 again, or the chapters a camera splits a long one into. **Add to** puts later files in a camera that
@@ -516,7 +519,7 @@ and quick fingerprint recorded at import, and nothing is copied unless the whole
 run fits on the project's disk. Each copy is checked against the recorded
 SHA-256 (hashed now when none was recorded) before the source points at it with
 storage mode `copy`, and all moved sources are saved in one undo step. An
-offline original is reported `offline`: relink it, then collect again.
+original that is gone is reported `offline`: find it again, then collect again.
 A copy is created under a free name and never replaces a file already there.
 Originals are never changed or deleted. Undo points the sources back at the
 originals and keeps the copies, which the next collect reuses instead of copying
@@ -541,7 +544,8 @@ the slot of the video exports, so the mix can still be refreshed meanwhile. The 
 the megabytes copied and **Cancel**, also after it was closed and opened again, and
 its other camera actions wait. A cancel removes the copies made so far and leaves
 the project as it was. A camera file whose original is gone, or that
-this computer cannot read, shows **Offline: relink to use**. One whose place another
+this computer cannot read, shows **Can't find this file**. **Find**,
+with the file's name, looks for it in the folders that were typed or chosen. One whose place another
 file took shows **Changed on disk**, and one freed to your bucket shows **In your
 bucket**. **Use changed file** goes on with it (`search_roots` left out of
 `POST /api/video/cameras/{camera_id}/relink`, `services/media/camera_use_changed.py`), for a file that got a
@@ -680,7 +684,6 @@ enforced-by:
 - gui/web/src/stage/edit/ProgramBar.test.tsx::offers the card, directs the show in one send and says what it did with Undo
 - gui/web/src/video/programPayloads.test.ts::every payload the pure modules produce equals the golden accepts and validates
 - gui/web/src/video/programSwitchState.test.ts::refuses what the server would reject and never builds a null shot id
-- gui/web/src/video/videoProgramViewModel.test.ts::shows for a fresh manual project with two synced cameras and no shots
 -->
 
 The director's output is stored as
@@ -755,7 +758,8 @@ frame, in the app and in an export. The rules live in
 `edits/program_remap.py` moves overlays with every cut, insert, replace and move. The Overlays
 tab sends a move or a trim when that is all a Save did, else an update
 (`video/overlayCommands.ts`), shows a toast with Undo, and reads the list again whenever the
-history moves. A phone edits row 0 only. All five are host only and an agent's edit waits for
+history moves. Its forms count rows from 1 at the bottom, which is `z` 0, and a phone edits that
+row only. All five are host only and an agent's edit waits for
 the host.
 
 **Choose file** in the Overlays tab opens the computer's own file window for a picture (PNG, JPEG or
@@ -800,9 +804,8 @@ export reads a value there that the aspect does not already decide. The rules li
 it with `SetCameraFraming`; `video_picture_tool` `auto_frame` and `podcast video framing auto` compute
 and save in one go (`find_auto_framing`). `ProjectView.video` carries every crop, the caption settings and
 the outputs, so the Reframe tab, the phone controls, the monitor and the Cameras tab follow
-Undo and other windows without a new read. In the Reframe tab only the values a person
-changed stay on screen until they are saved. A change made offline shows until the Program
-next changes. All four are host only and an agent's edit waits for the host.
+Undo and other windows without a new read. The Reframe tab
+saves every change as it is made. A change made offline shows until the Program next changes. All four are host only and an agent's edit waits for the host.
 
 The Reframe tab frames one shot at a time. **Shot** lists the shots of the selected camera
 by their times, to the millisecond where two would read the same. Its first choice, **Shot
@@ -811,25 +814,32 @@ a shot goes to its start when the playhead is not in it, so the picture is its o
 then stays while the show plays on. Coming back to the tab with the playhead outside the
 picked shot follows the playhead again. The tab shows the shot's own crop, or the camera's
 when the shot has none, for the aspect picked in the tab, which starts at 9:16 and stays from
-camera to camera. Unsaved changes are kept apart for each shot and aspect. Without a
-shot of that camera at the playhead, the shot buttons are off and say why.
+camera to camera. **This shot** or **Whole camera** picks whose crop the tab shows and the
+buttons, keys and auto-frame change. Without a shot of that camera at the playhead it is the
+camera's, and **This shot** is off and says why.
 Dragging the crop frame moves it, and letting go saves it once: to the shot the drag began
 on, which the hint names while the drag lasts, or with Shift held to the camera, whose crop
 its shots without one of their own use. Without a shot of that camera, a plain drag saves the
 camera too. Escape puts the crop back. Every drag is sent when it is let go, also while
 another save or an auto-frame runs: the document command queue sends them in order, one undo
-step each, and Undo waits for them. A drag let go while an auto-frame runs is the newer crop, so
-**Preview auto-frame** does not cover it and **Apply auto-frame** does not replace it on the
-camera. A crop that could not be saved stays on screen, unsaved, with the error, unless a later
-drag of the same crop was sent. In 4:5 a drag moves only the preview, which an auto-frame
-result replaces, and the hint says why, and a crop that fills the picture cannot be dragged. The arrow keys, + and -, and 0 move, zoom and
-reset the crop, and **Save shot framing** and **Save camera framing** save it. The buttons that
-nudge, zoom and reset speak the crop they leave, and each auto-frame speaks what it found.
+step each, and Undo waits for them. A crop changed while an auto-frame runs is the newer one, so it
+stays. A crop that could not be saved goes back to how it was, with the error, unless a later
+change of the same crop was sent. A Clear that could not be saved does the same
+(`hooks/useCropSaves.ts`). In 4:5 a drag moves only the preview, which an auto-frame
+result replaces, and the hint says why, and a crop that fills the picture cannot be dragged. The buttons and the arrow keys, + and -,
+and 0 move, zoom and reset the crop. It is saved like a drag once they rest for 400 ms
+(`CROP_SETTLE_MS`), so a held key or five quick presses are one undo step, or at once when the
+tab, camera, shot or aspect changes. Undo waits for that save too. Each save is spoken once,
+with the crop, and an auto-frame's with what it found. The caption switch, style and lines are
+one command and one undo step per press (`hooks/useReframeCaptions.ts`). **Make caption file**
+offers the file as a download; the desktop window can't save downloads, so it copies the text.
+The offer goes with the next edit or Undo, here or in another window, since the file may no longer
+match the show.
 Auto-frame needs the face finder (`video-faces`, 0.2 MB,
 [setup.md](setup.md)). Without it the route answers `model_needed`, and the tab and the phone
 show the row with **Get** and frame by themselves once it is there (`panels/FaceModelNeed.tsx`).
 It looks at 9 moments spread over the parts of the show with this camera, in whichever of its
-files they are, or at 5 moments of the shot for **Preview auto-frame** on a shot (`shot_id`).
+files they are, or at 5 moments of the shot when it frames a shot (`shot_id`).
 When it finds no clear face, or can't read the camera's video, it says so and changes no crop.
 At the end of the show the last shot counts as the shot at the playhead, as in the monitor.
 A line beside the crop's numbers says how sharp it exports: "Sharp" with the source pixels
@@ -1224,8 +1234,11 @@ more cameras are on screen, the playback file stays. The still is the original's
 also in a phone file with uneven frame times or a screen recording that stood still. The host
 keeps the newest 24 of these stills per camera file and gives none of them to guests. **Capture
 frame** makes a still that stays and that a review link can show. Without a playback file there
-yet, the monitor shows the closest still. The badge on each picture names what is on screen,
-and "No video yet" where nothing is ready.
+yet, the monitor shows the closest still. The badge on each picture names what is on screen:
+"Preview quality", "1080p preview" or "Full quality", "No picture here" where the show has
+none from that camera, and "No video yet" where nothing is ready. **Play** stands beside
+**Capture frame**, and above the phone's Controls, on a show without the Program row, which
+has the button otherwise.
 
 ### The picture in Edit
 
@@ -1387,6 +1400,11 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   is the render summary. Cancel stops FFmpeg itself (`_video_ffmpeg_run.py`) and keeps
   the pieces already rendered in the cache, so the next export picks up from there. The
   panel follows the job with `runVideoExport.ts` and shows it in a `JobProgressRow`.
+- **Getting to the file:** `GET /api/export/files` lists the `.mp4`, `.otio` and `.fcpxml` files in
+  `export/` and the `.mp4` files in `export/clips/` as kind `video`, for the host only and never in
+  the archive of all files. The Export panel and the message after an export show one in its folder
+  in the desktop app and download it in a browser (`video/exportedVideo.ts`), through the same
+  routes and checks as Deliver's files.
 - **Piece cache (#6038):** rendered pieces stay in `cache/video_chunks`, so an export after
   an edit renders only what changed. After each export of the whole program,
   `_video_piece_cache.py` drops the pieces unused for longest until the folder fits the
@@ -1504,10 +1522,8 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
 | `GET` | `/api/video/captions/cues` | `host_gate` | `video_reframe:video_captions_cues` |
 | `POST` | `/api/video/captions/picture` | `host_gate` | `video_reframe:video_captions_picture` |
 | `GET` | `/api/video/export/readiness` | `host_gate` | `video_export:video_export_readiness_get` |
-| `POST` | `/api/video/export/plan` | `host_gate` | `video_export:video_export_plan` |
 | `POST` | `/api/video/export/render` | `host_gate` | `video_export:video_export_render` |
 | `POST` | `/api/video/export/handoff` | `host_gate` | `video_export:video_export_handoff` |
-| `POST` | `/api/video/export/social-clip` | `host_gate` | `video_export:video_export_social_clip` |
 | `POST` | `/api/video/export/social-clip/render` | `host_gate` | `video_export:video_export_social_clip_render` |
 | `GET` | `/api/video/frame` | `media_host_gate` | `video_proxies:video_frame` |
 | `GET` | `/api/video/manifest/{quick_fp}` | `host_gate` | `video_proxies:video_manifest` |
@@ -1524,7 +1540,6 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
 | `POST` | `/api/video/openh264/uninstall` | `host_gate` | `video_openh264:openh264_uninstall` |
 | `GET` | `/api/video/overlays` | `host_gate` | `video_overlays:video_overlays_list` |
 | `GET` | `/api/video/overlays/{overlay_id}/picture` | `host_gate` | `video_overlays:video_overlays_picture` |
-| `POST` | `/api/video/overlays/layout` | `host_gate` | `video_overlays:video_overlays_layout` |
 | `POST` | `/api/video/overlays/pick` | `host_gate` | `video_overlay_files:video_overlays_pick` |
 | `POST` | `/api/video/overlays/files` | `host_gate` | `video_overlay_files:video_overlays_file` |
 | `GET` | `/api/video/overlays/files/{copy_id}` | `host_gate` | How far a copy is, by the `copy_id` that started it |

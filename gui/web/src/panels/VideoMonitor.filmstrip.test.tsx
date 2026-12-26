@@ -152,7 +152,9 @@ describe("VideoMonitor filmstrip integration", () => {
       name: "Scrub Guest filmstrip",
     });
     expect(guestSlider).toHaveAttribute("max", "60");
-    expect(within(guestStrip).getByText("Sprites pending")).toBeInTheDocument();
+    expect(
+      within(guestStrip).getByText("No pictures yet."),
+    ).toBeInTheDocument();
 
     fireEvent.change(guestSlider, { target: { value: "60" } });
     await waitFor(() =>

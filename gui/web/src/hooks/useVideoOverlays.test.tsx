@@ -3,14 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   fetchVideoOverlays,
   keepOverlayFile,
-  planVideoOverlayLayout,
   submitDocumentCommand,
 } from "../api";
 import { useDawStore } from "../state/dawStore";
 import {
   overlayCommandReply,
   overlayEntry,
-  overlayLayoutPlanResponse,
   overlayListResponse,
 } from "../test/videoOverlaysFixtures";
 import { useVideoOverlays } from "./useVideoOverlays";
@@ -20,7 +18,6 @@ vi.mock("../api", async (importOriginal) => ({
   fetchVideoOverlays: vi.fn(),
   endOverlayCopy: vi.fn(async () => undefined),
   keepOverlayFile: vi.fn(),
-  planVideoOverlayLayout: vi.fn(),
   submitDocumentCommand: vi.fn(),
 }));
 
@@ -40,7 +37,8 @@ describe("useVideoOverlays", () => {
   beforeEach(() => {
     vi.mocked(submitDocumentCommand).mockResolvedValue(overlayCommandReply());
     useDawStore.setState({ announceStatus });
-    vi.mocked(fetchVideoOverlays).mockResolvedValue(overlayListResponse());
+    // Away from where the tests add theirs.
+    serve([overlayEntry({ start_sec: 60, end_sec: 64 })]);
   });
 
   afterEach(() => {
@@ -77,7 +75,7 @@ describe("useVideoOverlays", () => {
     expect(result.current.overlays).toEqual([]);
   });
 
-  it("loads overlays, sorts deterministically, and executes add/remove/layout preview", async () => {
+  it("loads overlays, sorts deterministically, and adds and removes one", async () => {
     const late = overlayEntry({
       id: "ov-late",
       z: 1,
@@ -99,9 +97,6 @@ describe("useVideoOverlays", () => {
       z: 0,
     });
     serve([late, early]);
-    vi.mocked(planVideoOverlayLayout).mockResolvedValue(
-      overlayLayoutPlanResponse({ aspect: "9:16", width: 1080, height: 1920 }),
-    );
 
     const { result } = renderHook(() =>
       useVideoOverlays({ enabled: true, projectPath: PROJECT_A }),
@@ -165,15 +160,6 @@ describe("useVideoOverlays", () => {
       "ov-new",
       "ov-late",
     ]);
-
-    act(() => {
-      result.current.setLayoutAspect("9:16");
-      result.current.setLayoutTSecText("3");
-    });
-    await act(async () => {
-      await result.current.previewLayout();
-    });
-    expect(result.current.lastLayout?.aspect).toBe("9:16");
   });
 
   it("blocks invalid end <= start bounds without hitting the API", async () => {
@@ -185,27 +171,26 @@ describe("useVideoOverlays", () => {
     });
 
     act(() => {
+      result.current.setRef("ada");
       result.current.setStartText("8");
       result.current.setEndText("4");
     });
     expect(result.current.addValidationError).toBe(
-      "Overlay end time must be after start time.",
+      "The end has to be after the start.",
     );
 
     await act(async () => {
       await result.current.addOverlay();
     });
     expect(submitDocumentCommand).not.toHaveBeenCalled();
-    expect(result.current.error).toBe(
-      "Overlay end time must be after start time.",
-    );
+    expect(result.current.error).toBe("The end has to be after the start.");
 
     act(() => {
       result.current.setEndText("12");
-      result.current.setZText("-1");
+      result.current.setRowText("0");
     });
     expect(result.current.addValidationError).toBe(
-      "Overlay row must be zero or greater.",
+      "Row has to be 1 or a higher whole number.",
     );
   });
 
@@ -309,10 +294,10 @@ describe("useVideoOverlays", () => {
     });
     expect(result.current.editingOverlayId).toBe("ov-1");
     expect(result.current.editDraft).toEqual({
-      startText: "2",
-      endText: "6",
-      zText: "0",
-      sourceStartText: "0",
+      startText: "0:02.0",
+      endText: "0:06.0",
+      rowText: "1",
+      sourceStartText: "0:00.0",
       name: "",
       subtitle: "",
       alignment: "left",
@@ -326,40 +311,36 @@ describe("useVideoOverlays", () => {
       result.current.setEditEndText("6");
     });
     expect(result.current.editValidationError).toBe(
-      "Overlay end time must be after start time.",
+      "The end has to be after the start.",
     );
     await act(async () => {
       await result.current.saveOverlayEdit();
     });
     expect(submitDocumentCommand).not.toHaveBeenCalled();
-    expect(result.current.error).toBe(
-      "Overlay end time must be after start time.",
-    );
+    expect(result.current.error).toBe("The end has to be after the start.");
 
     act(() => {
       result.current.setEditStartText("-1");
       result.current.setEditEndText("6");
     });
     expect(result.current.editValidationError).toBe(
-      "Overlay start time must be zero or greater.",
+      "Start needs a time. Type it like 1:30.5, or in seconds.",
     );
 
     act(() => {
       result.current.setEditStartText("3");
       result.current.setEditEndText("8");
-      result.current.setEditZText("-1");
+      result.current.setEditRowText("0");
     });
     expect(result.current.editValidationError).toBe(
-      "Overlay row must be zero or greater.",
+      "Row has to be 1 or a higher whole number.",
     );
 
     act(() => {
-      result.current.setEditZText("2");
+      result.current.setEditRowText("3");
       result.current.setEditRef("bad\nid");
     });
-    expect(result.current.editValidationError).toBe(
-      "Target ID cannot contain control characters.",
-    );
+    expect(result.current.editValidationError).toBe("Choose a person.");
 
     // A valid edit saves as one command and clears editing state
     act(() => {
@@ -442,8 +423,8 @@ describe("useVideoOverlays", () => {
     expect(result.current.draft).toMatchObject({
       kind: "broll",
       mediaPath: file,
-      endText: "16",
-      sourceStartText: "0",
+      endText: "0:16.0",
+      sourceStartText: "0:00.0",
     });
 
     let adding!: Promise<void>;
@@ -639,6 +620,7 @@ describe("useVideoOverlays", () => {
       result.current.startEditingOverlay("ov-1");
       result.current.setKind("still");
       result.current.setMediaPath("a.png");
+      result.current.setRowText("2");
     });
     let adding!: Promise<void>;
     act(() => {
@@ -687,7 +669,7 @@ describe("useVideoOverlays", () => {
     act(() => result.current.startEditingOverlay("ov-roll"));
     act(() => result.current.setEditSourceStartText("5"));
     act(() => result.current.setEditMediaPath("/Users/ada/new.mp4"));
-    expect(result.current.editDraft?.sourceStartText).toBe("0");
+    expect(result.current.editDraft?.sourceStartText).toBe("0:00.0");
     act(() => result.current.setEditSourceStartText("2"));
     vi.mocked(keepOverlayFile).mockResolvedValue({
       ref: "new",
@@ -730,12 +712,12 @@ describe("useVideoOverlays", () => {
     );
     await waitFor(() => expect(result.current.overlays).toHaveLength(1));
     act(() => result.current.startEditingOverlay("ov-roll"));
-    expect(result.current.editDraft?.sourceStartText).toBe("3");
+    expect(result.current.editDraft?.sourceStartText).toBe("0:03.0");
     act(() => result.current.setEditMediaPath("/Users/ada/new.mp4"));
     // Three seconds into the old clip means nothing in the new one.
-    expect(result.current.editDraft?.sourceStartText).toBe("0");
+    expect(result.current.editDraft?.sourceStartText).toBe("0:00.0");
     act(() => result.current.setEditMediaPath("raw/desk.mp4"));
-    expect(result.current.editDraft?.sourceStartText).toBe("3");
+    expect(result.current.editDraft?.sourceStartText).toBe("0:03.0");
     act(() => result.current.setEditMediaPath("/Users/ada/new.mp4"));
     let saving!: Promise<void>;
     act(() => {
@@ -835,7 +817,7 @@ describe("useVideoOverlays", () => {
     act(() => {
       result.current.setEditStartText("5");
       result.current.setEditEndText("9");
-      result.current.setEditZText("0");
+      result.current.setEditRowText("1");
     });
     await act(async () => {
       await result.current.saveOverlayEdit();
@@ -885,8 +867,8 @@ describe("useVideoOverlays", () => {
     rerender({ historyHead: "head-2" });
     await waitFor(() => expect(result.current.overlays[0]?.start_sec).toBe(17));
     expect(result.current.editDraft).toMatchObject({
-      startText: "17",
-      endText: "23",
+      startText: "0:17.0",
+      endText: "0:23.0",
       ref: "guest",
     });
 
@@ -946,14 +928,16 @@ describe("useVideoOverlays", () => {
     expect(result.current.error).toBeNull();
 
     vi.mocked(submitDocumentCommand).mockRejectedValueOnce(
-      new Error("No overlay 'ov-1'."),
+      new Error("That overlay isn't in the show any more."),
     );
     await remove();
     expect(announceStatus).not.toHaveBeenCalled();
-    expect(result.current.error).toBe("No overlay 'ov-1'.");
+    expect(result.current.error).toBe(
+      "That overlay isn't in the show any more.",
+    );
   });
 
-  it("sends row 0 for a phone add and edit, passes dropPhoneConflicts on preview, and handles desktop↔phone flips", async () => {
+  it("puts an overlay on the bottom row on a phone, and handles desktop↔phone flips", async () => {
     const highRow = overlayEntry({
       id: "ov-high",
       kind: "lower_third",
@@ -965,9 +949,6 @@ describe("useVideoOverlays", () => {
     vi.mocked(fetchVideoOverlays).mockResolvedValue(
       overlayListResponse({ overlays: [highRow] }),
     );
-    vi.mocked(planVideoOverlayLayout).mockResolvedValue(
-      overlayLayoutPlanResponse({ aspect: "9:16", width: 1080, height: 1920 }),
-    );
 
     const { result, rerender } = renderHook(
       ({ isPhone }: { readonly isPhone: boolean }) =>
@@ -977,12 +958,15 @@ describe("useVideoOverlays", () => {
     await waitFor(() => expect(result.current.visible).toBe(true));
     expect(result.current.isPhone).toBe(false);
 
-    // Desktop invalid z=-1 blocks add, then flipping to phone clears block & forces z=0.
+    // A row that isn't one blocks the add; a phone has one row and takes no other.
     act(() => {
-      result.current.setZText("-1");
+      result.current.setRef("ada");
+      result.current.setStartText("0:10");
+      result.current.setEndText("0:14");
+      result.current.setRowText("0");
     });
     expect(result.current.addValidationError).toBe(
-      "Overlay row must be zero or greater.",
+      "Row has to be 1 or a higher whole number.",
     );
 
     rerender({ isPhone: true });
@@ -1012,22 +996,11 @@ describe("useVideoOverlays", () => {
       { overlay_id: "ov-high", z: 0 },
     );
 
-    await act(async () => {
-      await result.current.previewLayout();
-    });
-    expect(planVideoOverlayLayout).toHaveBeenCalledWith(
-      expect.objectContaining({
-        projectPath: PROJECT_A,
-        phoneSingleRow: true,
-        dropPhoneConflicts: true,
-      }),
-    );
-
-    // Flipping back to desktop restores desktop zText validation.
+    // Flipping back to desktop checks the row again.
     rerender({ isPhone: false });
     expect(result.current.isPhone).toBe(false);
     expect(result.current.addValidationError).toBe(
-      "Overlay row must be zero or greater.",
+      "Row has to be 1 or a higher whole number.",
     );
   });
 });

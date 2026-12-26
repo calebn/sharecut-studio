@@ -5,6 +5,7 @@ import {
   editOver,
   queueSentEdits,
   shownEdits,
+  takeBackEdits,
 } from "./localEdits";
 
 describe("localEdits", () => {
@@ -35,6 +36,24 @@ describe("localEdits", () => {
   it("keeps a value set back to the saved one while another is queued", () => {
     const back = editOver(queued, "k", program, saved, () => ({ zoom: 1 }));
     expect(shownEdits(back, "k", programView())).toEqual({ zoom: 1 });
+  });
+
+  it("puts back what was refused, and keeps later changes and what waits offline", () => {
+    expect(takeBackEdits(nudged, "k", { cx: 0.6 })).toEqual({
+      k: { values: {}, queued: queued.k?.queued },
+    });
+    expect(
+      takeBackEdits<typeof saved>(
+        { k: { values: { cx: 0.6, zoom: 2 } } },
+        "k",
+        { cx: 0.6 },
+      ),
+    ).toEqual({ k: { values: { zoom: 2 } } });
+    expect(
+      takeBackEdits<typeof saved>({ k: { values: { cx: 0.6 } } }, "k", {
+        cx: 0.6,
+      }),
+    ).toEqual({});
   });
 
   it("keeps only what changed since the send", () => {

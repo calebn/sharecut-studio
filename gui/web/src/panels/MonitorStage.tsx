@@ -1,17 +1,22 @@
 import type { ComponentProps, CSSProperties } from "react";
 import type { VideoMonitorModel } from "../hooks/useVideoMonitor";
 import { Pill } from "../ui";
-import type { CompositorSlotPlan } from "../video/compositorLayout";
+import { cameraName } from "../video/cameraNames";
+import type {
+  CompositorSlateState,
+  CompositorSlotPlan,
+} from "../video/compositorLayout";
 import { slotPlaceVars } from "../video/monitorFrame";
 import type { MonitorOverlayPreviewBundle } from "../video/monitorOverlays";
+import { SLOT_BADGES } from "../video/slotBadges";
 import { MonitorCameraSlots } from "./MonitorCameraSlots";
 import { ShowLayers } from "./ShowLayers";
 
-const SLATE_LABELS: Record<string, string> = {
+const SLATE_LABELS: Record<CompositorSlateState, string> = {
   no_camera: "No camera assigned",
-  offline: "Camera offline",
+  offline: "Offline",
   preparing_video: "Preparing video",
-  hole_hatch: "No signal in gap",
+  hole_hatch: "No picture here",
 };
 
 function SlateSlot({
@@ -21,10 +26,12 @@ function SlateSlot({
   readonly model: VideoMonitorModel;
   readonly slot: Extract<CompositorSlotPlan, { kind: "slate" }>;
 }) {
-  const label = SLATE_LABELS[slot.slate] ?? "No camera";
-  const camera = model.cameras.find(
-    (entry) => entry.camera.camera_id === slot.cameraId,
-  )?.camera;
+  const cameras = model.cameras.map((entry) => entry.camera);
+  const camera = cameras.find((cam) => cam.camera_id === slot.cameraId);
+  const label =
+    camera && slot.slate === "no_camera"
+      ? SLOT_BADGES.no_video.label
+      : SLATE_LABELS[slot.slate];
   return (
     <div
       className="video-monitor-slot"
@@ -33,7 +40,7 @@ function SlateSlot({
       style={slotPlaceVars(slot, model.framePlan) as CSSProperties}
     >
       <div className="video-monitor-slot-top">
-        <span>{camera ? camera.label.trim() || camera.camera_id : label}</span>
+        {camera ? <span>{cameraName(camera, cameras)}</span> : null}
         <Pill tone="warning">{label}</Pill>
       </div>
     </div>
@@ -42,6 +49,7 @@ function SlateSlot({
 
 /** The picture itself: every camera on screen, slates where one is missing, and overlays. */
 export function MonitorStage({
+  label,
   model,
   overlays,
   projectPath,
@@ -49,6 +57,8 @@ export function MonitorStage({
   playheadSec,
   children,
 }: {
+  /** Its name, where nothing around it is called the picture already. */
+  readonly label?: string;
   readonly model: VideoMonitorModel;
   readonly overlays: MonitorOverlayPreviewBundle | null;
   readonly projectPath: string;
@@ -65,8 +75,8 @@ export function MonitorStage({
         className="video-monitor-stage"
         data-aspect={model.aspectRatio}
         data-layout={model.framePlan.layout}
-        role="region"
-        aria-label="Compositor viewport"
+        role={label && "region"}
+        aria-label={label}
       >
         {model.framePlan.slots.map((slot) =>
           slot.kind === "slate" ? (

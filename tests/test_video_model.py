@@ -50,7 +50,7 @@ from podcast_mcp.models.project_format import (
     migrate_document,
     timeline_json_dict,
 )
-from podcast_mcp.models.video import MAX_SYNC_STEPS, MIN_SYNC_CONFIDENCE, Overlay
+from podcast_mcp.models.video import MAX_SYNC_STEPS, MIN_SYNC_CONFIDENCE, Overlay, camera_name
 from podcast_mcp.project.invariants import (
     ProjectInvariantError,
     project_invariant_violations,
@@ -615,6 +615,16 @@ def test_a_2_21_build_answers_the_http_open_route_with_project_version_newer(
     assert response.headers["X-Sharecut-Error-Code"] == "project_version_newer"
     assert "Update the app" in response.json()["detail"]
     assert str(tmp_path) not in response.json()["detail"]
+
+
+def test_camera_names_follow_the_rule_of_the_web_app() -> None:
+    """The cases of ``cameraNames.test.ts``."""
+    cameras = [
+        Camera(id=f"cam{n}", label=label, follows_track_id="host")
+        for n, label in enumerate(("Ann", " ", "Ann ", "Wide"), 1)
+    ]
+    names = [camera_name(camera, cameras) for camera in cameras]
+    assert names == ["Ann (camera 1)", "Camera 2", "Ann (camera 3)", "Wide"]
 
 
 def test_camera_source_builders_are_valid_models() -> None:

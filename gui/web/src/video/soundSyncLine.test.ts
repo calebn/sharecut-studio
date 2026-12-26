@@ -41,4 +41,10 @@ describe("camerasImportLine", () => {
       "Ann and Bob were in the show already.",
     );
   });
+
+  it("says what to do about a file that can't be opened", () => {
+    expect(camerasImportLine({ ...nothing, missing: ["Ann"] })).toBe(
+      "ShareCut can't open Ann, or the recording it follows. Find the file again, then press Sync.",
+    );
+  });
 });

@@ -123,29 +123,32 @@ describe("VideoStorageSection", () => {
     });
     expect(bar).toHaveAttribute("aria-valuenow", "10");
 
-    expect(within(section).getByText("540p edit proxies")).toBeInTheDocument();
+    expect(within(section).getByText("Previews (540p)")).toBeInTheDocument();
     expect(within(section).getByText("900.0 MB")).toBeInTheDocument();
-    expect(within(section).getByText("360p proxies")).toBeInTheDocument();
+    expect(within(section).getByText("Previews (360p)")).toBeInTheDocument();
     expect(within(section).getByText("300.0 MB")).toBeInTheDocument();
-    expect(
-      within(section).getByText("1080p local proxies"),
-    ).toBeInTheDocument();
+    expect(within(section).getByText("Previews (1080p)")).toBeInTheDocument();
     expect(within(section).getByText("600.0 MB")).toBeInTheDocument();
-    expect(within(section).getByText("Scrubbing sprites")).toBeInTheDocument();
+    expect(within(section).getByText("Filmstrip pictures")).toBeInTheDocument();
     expect(within(section).getByText("120.0 MB")).toBeInTheDocument();
-    expect(within(section).getByText("Frame stills")).toBeInTheDocument();
+    expect(within(section).getByText("Still pictures")).toBeInTheDocument();
     expect(within(section).getByText("128.0 MB")).toBeInTheDocument();
-    expect(within(section).getByText("Pinned (active)")).toBeInTheDocument();
+    expect(within(section).getByText("In use")).toBeInTheDocument();
     expect(within(section).getByText("548.0 MB")).toBeInTheDocument();
-    expect(within(section).getByText("Reclaimable")).toBeInTheDocument();
+    expect(within(section).getByText("Can be cleared")).toBeInTheDocument();
     expect(within(section).getByText("1.5 GB")).toBeInTheDocument();
     expect(
       within(section).queryByText(/Kept on this computer/),
     ).not.toBeInTheDocument();
 
-    expect(
-      within(section).getByRole("button", { name: "Clear unused cache" }),
-    ).toBeEnabled();
+    const clear = within(section).getByRole("button", {
+      name: "Clear unused cache",
+    });
+    expect(clear).toBeEnabled();
+    expect(clear).toHaveAccessibleDescription(
+      /^Your camera files, exports and the previews in use stay\./,
+    );
+    expect(section).not.toHaveTextContent(/prox|sprite|reclaim|pinned/i);
 
     await expectNoA11yViolations(section);
   });

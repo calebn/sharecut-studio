@@ -6,12 +6,9 @@ import {
   listExportedFiles,
   readGuestExportedFiles,
 } from "../../api";
+import type { FileAccess } from "../../services/hostFileAccess";
 import { isAbortError } from "../../utils/apiError";
-import type {
-  ExportArchive,
-  ExportedFile,
-  FileAccess,
-} from "./exportedFileModel";
+import type { ExportArchive, ExportedFile } from "./exportedFileModel";
 
 export type ExportedFilesLoad = "loading" | "ready" | "error";
 

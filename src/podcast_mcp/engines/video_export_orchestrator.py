@@ -517,11 +517,11 @@ def evaluate_video_deliver_readiness(
     req = math.ceil(Fraction(base_req) * Fraction(str(_v.flt(disk_headroom_multiplier, "m", 1.0))))
     bp = (
         (not has_audio, "The episode has no audible track to mix."),
-        (p.tier == "none" or not p.encoder, "No compatible video encoder available."),
+        (p.tier == "none" or not p.encoder, _vp.NO_ENCODER),
         (av < ob, f"Not enough free disk space. Free about {size_text(max(ob - av, 10**6))} more."),
     )
     wp = (
-        (p.tier == "openh264", "OpenH264 software encoding is slower and limited to 1080p."),
+        (p.tier == "openh264", "Exports are slower on this computer, and go up to 1080p."),
         (
             ob <= av < req,
             f"Little free disk space: this may need {size_text(req)}, and {size_text(av)} is free.",

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchVideoCameras } from "../api";
+import { useDawStore } from "../state/dawStore";
 import { errorMessage, isAbortError } from "../utils/apiError";
 import {
   buildCameraLoadSnapshot,
@@ -9,6 +10,11 @@ import { useCameraListRefresh } from "./useCameraListRefresh";
 import { useProjectMutation } from "./useProjectMutation";
 
 const LOAD_FAILED = "Couldn't read the project cameras. Try again.";
+
+export const programNow = () => useDawStore.getState().project?.video ?? null;
+/** The Program of `path`, or null when another project is open now. */
+export const programOf = (path: string) =>
+  useDawStore.getState().projectPath.trim() === path ? programNow() : null;
 
 /** Runs one action at a time; `onSuccess` is skipped once the project changed. */
 export type RunReframeAction = <T>(
@@ -26,7 +32,7 @@ export function useReframeRequests(active: boolean, projectPath: string) {
   const [errorOwner, setErrorOwner] = useState<string | null>(null);
   const [busyPath, setBusyPath] = useState<string | null>(null);
   const [loadingPath, setLoadingPath] = useState<string | null>(null);
-  const [dragError, setDragError] = useState<{
+  const [saveError, setSaveError] = useState<{
     readonly projectPath: string;
     readonly message: string;
   } | null>(null);
@@ -131,7 +137,7 @@ export function useReframeRequests(active: boolean, projectPath: string) {
       const controller = new AbortController();
       mutationControllerRef.current = controller;
       setBusyPath(projectPath);
-      setDragError(null);
+      setSaveError(null);
       const targetPath = projectPath;
       try {
         let settledNormally = true;
@@ -178,6 +184,19 @@ export function useReframeRequests(active: boolean, projectPath: string) {
     [active, projectPath, runMutation],
   );
 
+  const clearErrors = useCallback(() => {
+    setError(null);
+    setSaveError(null);
+  }, [setError]);
+
+  /** Says that a change was not saved: in the panel, or in a toast once it is closed. */
+  const reportSaveError = useCallback((path: string, message: string) => {
+    if (mountedRef.current) setSaveError({ projectPath: path, message });
+    else if (programOf(path)) {
+      useDawStore.getState().announceStatus(message, { tone: "error" });
+    }
+  }, []);
+
   const scoped =
     active && snapshot?.projectPath === projectPath ? snapshot : null;
   useCameraListRefresh(projectPath, scoped?.cameras ?? null, refresh);
@@ -192,10 +211,10 @@ export function useReframeRequests(active: boolean, projectPath: string) {
     busy: active && busyPath === projectPath,
     error: active
       ? ((errorOwner === projectPath ? error : null) ??
-        (dragError?.projectPath === projectPath ? dragError.message : null))
+        (saveError?.projectPath === projectPath ? saveError.message : null))
       : null,
-    setError,
-    setDragError,
+    clearErrors,
+    reportSaveError,
     patchSnapshot,
     runAction,
     refresh,

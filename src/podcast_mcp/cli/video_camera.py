@@ -233,7 +233,8 @@ def camera_sync_cmd(
     offset: float | None = typer.Option(
         None,
         "--offset",
-        help="Second of the recording at which the file starts, instead of listening",
+        help="Second of the recording at which the file starts, instead of listening. For one "
+        "file, so it needs --camera, and --file for a camera with several",
     ),
     again: bool = typer.Option(
         False, "--again", help="Also measure files that are in sync, as --camera does"
@@ -243,7 +244,7 @@ def camera_sync_cmd(
 ) -> None:
     """Line cameras up with the sound of the track they follow, or put one at --offset."""
     if camera is None and (file is not None or offset is not None):
-        raise typer.BadParameter("--file and --offset need --camera")
+        raise typer.BadParameter("--file and --offset are for one camera, so give --camera")
     if offset is not None and again:
         raise typer.BadParameter("--again listens, so it doesn't go with --offset")
     if camera is not None and offset is not None:

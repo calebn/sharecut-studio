@@ -3,6 +3,7 @@ import type {
   VideoCameraPreflightResponse,
   VideoPreflightFileResponse,
 } from "../api";
+import { focusWasDropped } from "../hooks/useRestoreButtonFocus";
 import { formatBytes } from "../models";
 import { Button, Pill } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
@@ -10,7 +11,7 @@ import { formatTimeShort } from "../utils/time";
 
 const STORED = {
   reference: "stays where it is",
-  clone: "cloned into the project, no extra space",
+  clone: "copied into the project, takes no extra space",
   copy: "copied into the project",
 } as const;
 
@@ -85,7 +86,7 @@ function useKeyboardHandover(onHold: (held: boolean) => void) {
     };
     document.addEventListener("focusin", follow);
     document.addEventListener("pointerdown", follow);
-    if (document.activeElement === document.body) {
+    if (focusWasDropped()) {
       card.current?.focus({ preventScroll: true });
     }
     return () => {
