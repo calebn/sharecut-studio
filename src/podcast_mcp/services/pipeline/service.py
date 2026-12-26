@@ -5,7 +5,7 @@ import hashlib
 import json
 import logging
 import math
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
@@ -16,10 +16,12 @@ from podcast_mcp.edits.envelopes import apply_envelopes as apply_domain_envelope
 from podcast_mcp.engines.stale_audio_streams import stale_stream_files, stale_stream_lines
 from podcast_mcp.engines.timeline_render import timeline_duration_sec
 from podcast_mcp.export.audio import ExportFormatSpec
+from podcast_mcp.export.episode import episode_destinations
 from podcast_mcp.export.names import (
     next_part_number,
     part_export_stem,
     part_stem_number,
+    refuse_existing,
     validate_part_name,
 )
 from podcast_mcp.export.part import (
@@ -146,7 +148,7 @@ class PipelineService:
     def __init__(self, workspace: ProjectWorkspace) -> None:
         self.ws = workspace
 
-    def _run_defaults(self) -> EffectiveConfig:
+    def run_defaults(self) -> EffectiveConfig:
         """The config a run or export uses: the Pipeline tab's staged working set, else shipped defaults."""
         from podcast_mcp.services.pipeline.config import run_defaults_for
 
@@ -168,7 +170,7 @@ class PipelineService:
         from podcast_mcp.services.pipeline.config import merge_pipeline_config
 
         defaults = (
-            dict(merge_pipeline_config(config)) if config is not None else self._run_defaults()
+            dict(merge_pipeline_config(config)) if config is not None else self.run_defaults()
         )
         restore_freed(self.ws, cancel_check=cancel_check)
         with merge_base_marker(self.ws.project):
@@ -473,14 +475,25 @@ class PipelineService:
             ),
         )
 
-    def render_final(self) -> Path:
+    def check_export_replaces(
+        self, defaults: EffectiveConfig, replaceable: Collection[str] | None
+    ) -> None:
+        """Raise ``ExportFilesExistError`` if an episode export would replace another file."""
+        if replaceable is None:
+            return
+        written, removed = episode_destinations(self.ws.project, defaults.get("export", {}))
+        refuse_existing([*written, *removed], replaceable)
+
+    def render_final(self, *, replaceable: Collection[str] | None = None) -> Path:
+        self.check_export_replaces(self.run_defaults(), replaceable)
         # Lock, then checkpoint: the wait can last minutes and the render must see the
         # project as saved when it ends (#482). The steps' own render_lock re-enters this hold.
         restore_freed(self.ws)
         persist = self._save_merged_callback("render final")
         with merge_base_marker(self.ws.project), render_lock(self.ws.project):
             self.ws.checkpoint()
-            PipelineRunner(defaults=self._run_defaults()).run(
+            self.check_export_replaces(self.run_defaults(), replaceable)
+            PipelineRunner(defaults=self.run_defaults()).run(
                 self.ws.project, from_step="master_loudness", saved=SavedProject(persist)
             )
             persist()
@@ -494,9 +507,13 @@ class PipelineService:
         formats: list[dict[str, Any]] | None = None,
         *,
         cancel_check: Callable[[], bool] | None = None,
+        replaceable: Collection[str] | None = None,
+        run_defaults: EffectiveConfig | None = None,
     ) -> AudioExportResult:
+        """Export the episode. ``replaceable`` and ``run_defaults`` as in ``export_part``."""
+        defaults = canonical_export_defaults(run_defaults or self.run_defaults(), formats)
+        self.check_export_replaces(defaults, replaceable)
         restore_freed(self.ws, cancel_check=cancel_check)
-        defaults = canonical_export_defaults(self._run_defaults(), formats)
         captured: list[tuple[ExportFormatSpec, ...]] = []
         persist = self._save_merged_callback("export audio")
         from podcast_mcp.export.episode import export_episode_deliverables
@@ -516,6 +533,7 @@ class PipelineService:
                 # Checkpoint after the wait: a render that held the lock may have committed
                 # edits and published hashes for them meanwhile (#482).
                 self.ws.checkpoint()
+                self.check_export_replaces(defaults, replaceable)
                 edit_head_id = self.ws.project.history.edit_head_id()
                 raise_if_cancel_requested(cancel_check, EXPORT_CANCELLED)
                 prog.set_phase("master", "Preparing mastered WAV…")
@@ -551,6 +569,8 @@ class PipelineService:
         name: str | None = None,
         overwrite: bool = False,
         cancel_check: Callable[[], bool] | None = None,
+        replaceable: Collection[str] | None = None,
+        run_defaults: EffectiveConfig | None = None,
     ) -> PartExport:
         """Export the timeline range ``[start_s, end_s)`` as ``name``, default the next ``<Episode> - Part N``.
 
@@ -562,9 +582,12 @@ class PipelineService:
         name, never the episode's own (``export_part_name_reserved``). ``edit_head_id`` goes to
         ``artifacts/export_parts.json`` for staleness. An overwrite an earlier process left half done
         is rolled back or finished first (``recover_replace_journals``).
+
+        ``replaceable`` names the files this call may replace (``None``: any), and
+        ``run_defaults`` is the config to run with, by default the staged one.
         """
         restore_freed(self.ws, cancel_check=cancel_check)
-        defaults = canonical_export_defaults(self._run_defaults(), formats)
+        defaults = canonical_export_defaults(run_defaults or self.run_defaults(), formats)
         with resolve_progress_task(
             "export_part", "Exporting a part", total=2, prefer_parent=True
         ) as prog:
@@ -587,6 +610,8 @@ class PipelineService:
                 )
                 number = part_stem_number(project.name, stem)
                 existing = existing_part_files(project.export_dir(), project.name, stem, overwrite)
+                if replaceable is not None:
+                    refuse_existing(existing, replaceable)
                 head = project.history.edit_head_id()
                 raise_if_cancel_requested(cancel_check, EXPORT_CANCELLED)
                 prog.set_phase("premix", "Preparing the mix…")
@@ -647,13 +672,13 @@ class PipelineService:
             render_lock(self.ws.project, cancel_check=cancel_check),
         ):
             self.ws.checkpoint()
-            defaults = self._run_defaults()
+            defaults = self.run_defaults()
             checkpoint = capture_variant_checkpoint(self.ws.project)
 
             def commit_guard(source_digest: str, identity: str) -> AbstractContextManager[str]:
                 return project_commit_guard(
                     self.ws,
-                    self._run_defaults,
+                    self.run_defaults,
                     target,
                     formats,
                     source_digest,

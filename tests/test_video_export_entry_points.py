@@ -128,7 +128,7 @@ def test_the_caption_switches_reach_the_render(
         asked.append(given["options"])
         raise CodedValueError("noted", code="invalid_arguments")
 
-    monkeypatch.setattr("podcast_mcp.mcp.tools.video.social_clip_request", note)
+    monkeypatch.setattr("podcast_mcp.services.media.video_export_job.social_clip_request", note)
     monkeypatch.setattr("podcast_mcp.cli.video.social_clip_request", note)
     with pytest.raises(CodedValueError, match="noted"):
         _tool(show, clip_id="best", burn_captions=True, mark_word=False)

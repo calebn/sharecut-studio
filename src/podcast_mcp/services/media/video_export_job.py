@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 
+from podcast_mcp.engines.video_export_presets import get_export_preset
+from podcast_mcp.export.names import refuse_existing
+from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media._video_clip_range import AskedRange
 from podcast_mcp.services.media._video_shown_camera import (
@@ -70,6 +74,36 @@ def social_clip_request(
     )
 
 
+def video_export_request(
+    ws: ProjectWorkspace,
+    *,
+    preset: str,
+    clip_id: str | None,
+    start_s: float | None,
+    end_s: float | None,
+    burn_captions: bool,
+    mark_word: bool,
+) -> VideoExportRequest:
+    """What ``export_video_tool`` asks for. A clip video leaves the sound clip's sidecar alone."""
+    if clip_id is None:
+        return VideoExportRequest(program=VideoRenderOptions(preset_id=preset))
+    options = SocialClipRenderOptions(
+        preset_id=preset,
+        burn_captions=burn_captions,
+        highlight_active_word=mark_word,
+        write_sidecar=False,
+    )
+    clip = social_clip_request(ws, clip_id, start_sec=start_s, end_sec=end_s, options=options)
+    return VideoExportRequest(clip=clip)
+
+
+def video_export_file(project: EpisodeProject, preset: str, clip_id: str | None) -> Path:
+    """The MP4 a render of the show, or of ``clip_id``, writes."""
+    if clip_id is None:
+        return project.export_dir() / f"{get_export_preset(preset).id}.mp4"
+    return project.export_dir() / "clips" / f"{clip_id}.mp4"
+
+
 def check_video_export(ws: ProjectWorkspace, request: VideoExportRequest) -> None:
     """Refuse a request that can't be rendered, before any work starts."""
     service = VideoRenderService()
@@ -89,22 +123,17 @@ def _shown(ws: ProjectWorkspace, clip: AskedRange | None) -> set[str]:
 
 
 @keep_awake()
-def render_video_export(
+def restore_video_originals(
     ws: ProjectWorkspace,
     request: VideoExportRequest,
     *,
     cancel_check: Callable[[], bool] | None = None,
-) -> VideoRenderResult | SocialClipRenderResult:
-    """Render the request. A cancel stops FFmpeg itself, and a show's finished pieces stay cached."""
+) -> None:
+    """Fetch the originals the render reads."""
     clip = request.clip
     asked: AskedRange | None = None
     if clip is not None:
         asked = clip.asked or AskedRange.of(ws.project, clip.clip_id, clip.start_sec, clip.end_sec)
-        start, end = asked.now(ws.project)
-        clip = replace(clip, start_sec=start, end_sec=end)
-        request = replace(request, clip=clip)
-    check_video_export(ws, request)  # before anything is fetched from the bucket
-    service = VideoRenderService()
     options = request.program if clip is None else clip.options
     fetched: set[str] | None = None
     # A download takes hours, and the export shows the edits made meanwhile.
@@ -116,6 +145,42 @@ def render_video_export(
             cancel_check=cancel_check,
         )
         fetched = shown
+
+
+@keep_awake()
+def render_video_export(
+    ws: ProjectWorkspace,
+    request: VideoExportRequest,
+    *,
+    cancel_check: Callable[[], bool] | None = None,
+    replaceable: Collection[str] | None = None,
+) -> VideoRenderResult | SocialClipRenderResult:
+    """Render the request. A cancel stops FFmpeg itself, and a show's finished pieces stay cached.
+
+    ``replaceable`` names the files it may replace (``None``: any); another is refused before
+    the render, or ``ExportFilesExistError`` if it appears during it.
+    """
+    clip = request.clip
+    asked: AskedRange | None = None
+    if clip is not None:
+        asked = clip.asked or AskedRange.of(ws.project, clip.clip_id, clip.start_sec, clip.end_sec)
+        start, end = asked.now(ws.project)
+        clip = replace(clip, start_sec=start, end_sec=end)
+        request = replace(request, clip=clip)
+    check_video_export(ws, request)  # before anything is fetched from the bucket
+    if replaceable is not None:
+        options = request.program if clip is None else clip.options
+        clip_id = None if clip is None else clip.clip_id
+        out = video_export_file(ws.project, str(options.preset_id), clip_id)
+        refuse_existing([out], replaceable)
+        if out.name not in replaceable:
+            if clip is None:
+                request = replace(request, program=replace(request.program, new_only=True))
+            else:
+                clip = replace(clip, options=replace(clip.options, new_only=True))
+                request = replace(request, clip=clip)
+    restore_video_originals(ws, request, cancel_check=cancel_check)
+    service = VideoRenderService()
     if clip is None or asked is None:
         return service.render_project_video(ws, request.program, cancel_check=cancel_check)
     return service.render_project_social_clip(

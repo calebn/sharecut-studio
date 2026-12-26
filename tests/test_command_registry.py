@@ -490,6 +490,24 @@ SNAPSHOT: dict[str, tuple[str, str, str, str]] = {
         "host",
         "hold",
     ),
+    "ExportAudio": (
+        "ExportAudioPayload",
+        "pipeline_runs.settle_export",
+        "host",
+        "hold",
+    ),
+    "ExportPart": (
+        "ExportPartPayload",
+        "pipeline_runs.settle_export",
+        "host",
+        "hold",
+    ),
+    "ExportVideo": (
+        "ExportVideoPayload",
+        "pipeline_runs.settle_export",
+        "host",
+        "hold",
+    ),
     "TransferOriginals": (
         "TransferOriginalsPayload",
         "pipeline_runs.settle_transfer",
@@ -569,7 +587,7 @@ def _agent_label(rule: AgentRule) -> str:
 
 def test_snapshot_covers_every_command_type() -> None:
     assert set(SNAPSHOT) == set(get_args(DocumentCommandType))
-    assert len(SNAPSHOT) == 151
+    assert len(SNAPSHOT) == 154
 
 
 @pytest.mark.parametrize("command_type", sorted(SNAPSHOT))

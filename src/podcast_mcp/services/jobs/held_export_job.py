@@ -1,0 +1,97 @@
+"""The job of an approved audio or video export: fetch, settle the item, then render.
+
+The render holds no project lock, so Studio stays usable for its minutes.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Mapping
+from functools import partial
+from pathlib import Path
+from typing import Any
+
+from podcast_mcp.export.held_exports import NAMES_CHANGED
+from podcast_mcp.export.names import ExportFilesExistError
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.jobs.held_run_job import settle_approval
+from podcast_mcp.services.jobs.job import Job
+from podcast_mcp.services.media import (
+    check_video_export,
+    render_video_export,
+    restore_freed,
+    restore_video_originals,
+    video_export_request,
+)
+from podcast_mcp.services.pipeline import (
+    PipelineService,
+    admit_export,
+    held_run_defaults,
+    reconcile_pending,
+)
+from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.progress.task import raise_if_cancel_requested
+
+
+def _wait_for_reconcile(job: Job) -> None:
+    from podcast_mcp.services.jobs.manager import (
+        EXPORT_PREVIEW_WAIT_S,
+        RECONCILE_POLL_S,
+        TRANSCRIPT_STILL_UPDATING,
+    )
+
+    deadline = time.monotonic() + EXPORT_PREVIEW_WAIT_S
+    while reconcile_pending(Path(job.project_path)):
+        raise_if_cancel_requested(lambda: job.cancel_requested)
+        if time.monotonic() >= deadline:
+            raise CodedValueError(TRANSCRIPT_STILL_UPDATING, code="job_slot_busy")
+        time.sleep(RECONCILE_POLL_S)
+
+
+def run_held_export(job: Job) -> tuple[str, dict[str, Any]]:
+    """Run the approved export. It replaces only the files its request named."""
+    cfg = job.config or {}
+    command_type: str = cfg["command_type"]
+    payload: Mapping[str, Any] = cfg["payload"]
+    path = Path(job.project_path)
+    ws = ProjectWorkspace.open(path)
+
+    def cancel_check() -> bool:
+        return job.cancel_requested
+
+    video = None
+    if command_type == "ExportVideo":
+        video = video_export_request(ws, **{k: v for k, v in payload.items() if k != "files"})
+        check_video_export(ws, video)
+        restore_video_originals(ws, video, cancel_check=cancel_check)
+    else:
+        restore_freed(ws, cancel_check=cancel_check)
+    _wait_for_reconcile(job)
+    settle_approval(job, partial(admit_export, command_type=command_type))
+
+    ws = ProjectWorkspace.open(path)
+    files = payload["files"]
+    try:
+        if video is not None:
+            rendered = render_video_export(ws, video, cancel_check=cancel_check, replaceable=files)
+            return "Video exported", dict(rendered.to_dict())
+        service = PipelineService(ws)
+        if command_type == "ExportPart":
+            part = service.export_part(
+                payload["start_s"],
+                payload["end_s"],
+                name=payload["name"],
+                overwrite=True,
+                cancel_check=cancel_check,
+                replaceable=files,
+                run_defaults=held_run_defaults(payload),
+            )
+            return "Export complete", part.job_result()
+        done = service.export_audio(
+            cancel_check=cancel_check,
+            replaceable=files,
+            run_defaults=held_run_defaults(payload),
+        )
+        return "Export complete", dict(done.job_result())
+    except ExportFilesExistError as exc:
+        raise CodedValueError(NAMES_CHANGED, code="export_names_changed") from exc

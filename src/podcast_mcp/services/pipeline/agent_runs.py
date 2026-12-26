@@ -51,12 +51,12 @@ def _step_names(
     return [name for name, _ in select_pipeline_steps(from_step, only_step, set(skip_steps or ()))]
 
 
-def _diff(run: Mapping[str, Any], base: Mapping[str, Any]) -> Mapping[str, Any]:
+def config_diff(run: Mapping[str, Any], base: Mapping[str, Any]) -> Mapping[str, Any]:
     out: dict[str, Any] = {}
     for key, value in run.items():
         was = base.get(key)
         if isinstance(value, Mapping) and isinstance(was, Mapping):
-            if nested := _diff(value, was):
+            if nested := config_diff(value, was):
                 out[key] = nested
         elif key not in base or value != was:
             out[key] = value
@@ -98,7 +98,7 @@ def plan_agent_run(
         "only_step": only_step,
         "skip_steps": list(skip_steps or []),
         "steps": steps,
-        "settings": _diff(
+        "settings": config_diff(
             held_agent_run_config(run_config), held_agent_run_config(load_defaults())
         ),
     }

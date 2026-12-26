@@ -5,7 +5,8 @@ from typing import TYPE_CHECKING, Any
 
 from mcp.server import MCPServer
 
-from podcast_mcp.export.part import check_part_target, parse_part_request
+from podcast_mcp.export.names import ExportFilesExistError
+from podcast_mcp.export.part import PartRequest, check_part_target, parse_part_request
 from podcast_mcp.feed.writer import FEED_NOT_WRITTEN
 from podcast_mcp.mcp.actor_boundary import refuse_host_agent
 from podcast_mcp.mcp.args import JsonObject, JsonObjectList
@@ -25,6 +26,8 @@ from podcast_mcp.services.pipeline import (
     held_agent_config,
     held_agent_run_config,
     held_agent_skip_steps,
+    held_audio_request,
+    held_part_request,
     parse_export_target,
     plan_agent_run,
     refuse_held_agent_dropped_gates,
@@ -32,7 +35,7 @@ from podcast_mcp.services.pipeline import (
     refuse_held_agent_transcript_overwrite,
     stale_stream_notices,
 )
-from podcast_mcp.util.coded_error import CodedError, CodedValueError
+from podcast_mcp.util.coded_error import CodedError, CodedFileExistsError, CodedValueError
 from podcast_mcp.util.export_marker import export_in_progress
 from podcast_mcp.util.model_missing import ModelMissing
 from podcast_mcp.util.project_state import current_cancel_check
@@ -514,14 +517,63 @@ def render_preview(project_path: str, rerender: bool = True) -> str:
     return to_json(info)
 
 
+def _hold_audio_export(
+    service: PipelineService, formats: JsonObjectList | None
+) -> Mapping[str, Any]:
+    from podcast_mcp.services.document_sync import submit_host_command_result
+
+    ws = service.ws
+    request = held_audio_request(ws.project, service.run_defaults(), formats)
+    return submit_host_command_result(ws.path, "ExportAudio", request, client_id="mcp:host")
+
+
+def _export_part(
+    service: PipelineService, asked: PartRequest, formats: JsonObjectList | None
+) -> Mapping[str, Any]:
+    """Export the Part. An assistant the host reviews overwrites nothing itself: a taken name
+    it asked to overwrite waits for the host."""
+    from podcast_mcp.services.document_sync import submit_host_command_result
+
+    ws = service.ws
+    held = agent_is_held(ws.project)
+    try:
+        part = service.export_part(
+            asked.start_s,
+            asked.end_s,
+            formats,
+            name=asked.name,
+            overwrite=asked.overwrite and not held,
+            cancel_check=current_cancel_check(),
+        )
+    except CodedFileExistsError as exc:
+        taken = ("export_part_name_exists", "export_part_name_taken")
+        if not (held and asked.overwrite and asked.name and exc.code in taken):
+            raise
+        request = held_part_request(
+            ws.project,
+            service.run_defaults(),
+            formats,
+            start_s=asked.start_s,
+            end_s=asked.end_s,
+            name=asked.name,
+        )
+        return submit_host_command_result(ws.path, "ExportPart", request, client_id="mcp:host")
+    return part.job_result()
+
+
 def render_final(project_path: str) -> str:
     """Render the final mastered export and return its path.
 
     At agent review `required` (the default) an assistant's render writes no feed file; a second
-    line of the reply says to call `feed_write`.
+    line of the reply says to call `feed_write`. If a file it would write is already there, the
+    whole call waits: the reply is ``pending_host_approval``, so stop and do not retry.
     """
     ws = ProjectWorkspace.open(project_path)
-    path = PipelineService(ws).render_final()
+    service = PipelineService(ws)
+    try:
+        path = service.render_final(replaceable=() if agent_is_held(ws.project) else None)
+    except ExportFilesExistError:
+        return to_json(_hold_audio_export(service, None))
     return f"{path}\n{FEED_NOT_WRITTEN}" if agent_is_held(ws.project) else str(path)
 
 
@@ -559,30 +611,33 @@ def export_audio_tool(
     (``number``, ``name``, ``replaced``) and ``file_ids``.
 
     At agent review `required` (the default) an assistant's export of the episode (no range, no
-    ``target``) writes no feed file; the result's ``feed`` says to call ``feed_write``.
+    ``target``) writes no feed file; the result's ``feed`` says to call ``feed_write``. If any
+    file of the episode export is already there, the whole call waits, and so does
+    ``overwrite=true`` of a Part name that is taken: the reply is ``pending_host_approval``,
+    nothing is written until the host approves it in Studio, so stop and do not retry. A
+    ``target`` copy never waits.
     """
     parsed_target = parse_export_target(target)
-    part_request = parse_part_request(start_s, end_s, name, overwrite)
-    if part_request is not None:
+    asked_part = parse_part_request(start_s, end_s, name, overwrite)
+    if asked_part is not None:
         check_part_target(parsed_target)
     ws = ProjectWorkspace.open(project_path)
     service = PipelineService(ws)
-    if part_request is not None:
-        part = service.export_part(
-            part_request.start_s,
-            part_request.end_s,
-            formats,
-            name=part_request.name,
-            overwrite=part_request.overwrite,
-            cancel_check=current_cancel_check(),
-        )
-        return to_json(part.job_result())
+    if asked_part is not None:
+        return to_json(_export_part(service, asked_part, formats))
     if parsed_target is not None:
         variant = service.export_variant(
             parsed_target, formats, cancel_check=current_cancel_check()
         )
         return to_json(variant.job_result())
-    result = service.export_audio(formats, cancel_check=current_cancel_check())
+    try:
+        result = service.export_audio(
+            formats,
+            cancel_check=current_cancel_check(),
+            replaceable=() if agent_is_held(ws.project) else None,
+        )
+    except ExportFilesExistError:
+        return to_json(_hold_audio_export(service, formats))
     note = {"feed": FEED_NOT_WRITTEN} if agent_is_held(ws.project) else {}
     return to_json({**result.job_result(), **note})
 

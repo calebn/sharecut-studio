@@ -1,0 +1,347 @@
+"""An assistant's audio or video export that would replace a file waits for the host, then
+runs as a Studio job (#3125)."""
+
+from __future__ import annotations
+
+import json
+import threading
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from mcp.client import Client
+from mcp.types import Implementation
+from tests.test_video_export_entry_points import episode as episode
+from tests.test_video_export_entry_points import show as show
+
+from hold_support import held_items, host, host_reply
+from podcast_mcp.export import episode as episode_export
+from podcast_mcp.export.held_exports import NAMES_CHANGED
+from podcast_mcp.export.names import sanitize_export_stem
+from podcast_mcp.mcp import server as mcp_server
+from podcast_mcp.models import (
+    MediaAsset,
+    Track,
+    TrackRole,
+    Transcript,
+    TranscriptWord,
+    load_project,
+    save_project,
+)
+from podcast_mcp.models.actor import without_actor
+from podcast_mcp.project.store import WriteGrantKind, write_grant
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.document.pending_mapper import map_pending_edits_to_timeline
+from podcast_mcp.services.document_sync import DocumentSyncService
+from podcast_mcp.services.jobs import manager as jobs_manager
+from podcast_mcp.services.jobs import shared_job_manager
+from podcast_mcp.services.jobs.job import Job
+from podcast_mcp.services.media import video_render
+from polling import wait_for
+
+CLAUDE = Implementation(name="claude-code", version="1")
+pytestmark = pytest.mark.asyncio
+
+
+def _edit(path: Path, change: Any) -> None:
+    loaded = load_project(path)
+    change(loaded)
+    with write_grant(WriteGrantKind.DISPATCHER):
+        save_project(loaded)
+
+
+@pytest.fixture
+def project(minimal_project: Path) -> Path:
+    def seed(p: Any) -> None:
+        p.tracks.append(
+            Track(
+                id="host",
+                label="Host",
+                role=TrackRole.DIALOGUE,
+                speaker="Host",
+                media=MediaAsset(path="raw/host.wav", duration_sec=2.0),
+            )
+        )
+        p.timeline.duration_sec = 2.0
+        words = [TranscriptWord(text="hello", start=0.1, end=0.9)]
+        p.transcripts = [Transcript(track_id="host", words=words)]
+
+    _edit(minimal_project, seed)
+    return minimal_project
+
+
+@pytest.fixture
+def jobs(monkeypatch: pytest.MonkeyPatch) -> Iterator[jobs_manager.JobManager]:
+    monkeypatch.setattr(jobs_manager, "_SHARED_JOBS", None)
+    manager = shared_job_manager(reset=True, studio_host=True)
+    yield manager
+    for job in manager.slot_jobs():
+        manager.cancel(job.id)
+        manager.wait(job, timeout=60)
+
+
+async def _call(path: Path, tool: str, **arguments: Any) -> Any:
+    with without_actor():
+        async with Client(mcp_server.mcp, client_info=CLAUDE) as client:
+            return await client.call_tool(tool, {"project_path": str(path), **arguments})
+
+
+async def _ok(path: Path, tool: str, **arguments: Any) -> str:
+    reply = await _call(path, tool, **arguments)
+    assert not reply.is_error, reply.content
+    return reply.content[0].text
+
+
+async def _reply(path: Path, tool: str, **arguments: Any) -> Any:
+    return json.loads(await _ok(path, tool, **arguments))
+
+
+def _export_dir(path: Path) -> Path:
+    return load_project(path).export_dir()
+
+
+def _file(path: Path, extension: str) -> Path:
+    return _export_dir(path) / f"{sanitize_export_stem(load_project(path).name)}.{extension}"
+
+
+def _snapshot(path: Path) -> dict[str, bytes]:
+    root = _export_dir(path)
+    return {str(f.relative_to(root)): f.read_bytes() for f in root.rglob("*") if f.is_file()}
+
+
+def _pending(path: Path) -> list[Any]:
+    return held_items(DocumentSyncService.open(path))
+
+
+def _approve(path: Path, item_id: str) -> dict[str, Any]:
+    return host(DocumentSyncService.open(path), "ApproveEdits", ids=[item_id])
+
+
+def _details(path: Path, item_id: str) -> list[str]:
+    loaded = load_project(path)
+    (row,) = [
+        row
+        for row in map_pending_edits_to_timeline(loaded, loaded.edit_decisions)
+        if row["id"] == item_id
+    ]
+    return row["details"]
+
+
+def _job(manager: jobs_manager.JobManager, item: str) -> Job:
+    return next(j for j in manager.slot_jobs() if j.held is not None and j.held.item_id == item)
+
+
+def _run(path: Path, manager: jobs_manager.JobManager, item: str) -> Job:
+    assert _approve(path, item)["held"][0]["code"] == "running"
+    job = _job(manager, item)
+    manager.wait(job, timeout=90)
+    return job
+
+
+def _review(path: Path, review: str) -> None:
+    _edit(path, lambda p: setattr(p.meta, "agent_review", review))
+
+
+async def _held_episode_export(path: Path, tool: str = "export_audio_tool") -> str:
+    """Export once, spoil the WAV by hand, ask again: the id of the waiting item."""
+    await _ok(path, "export_audio_tool")
+    _file(path, "wav").write_bytes(b"hand made")
+    assert (await _reply(path, tool))["status"] == "pending_host_approval"
+    (item,) = _pending(path)
+    return item.id
+
+
+@pytest.mark.parametrize("tool", ["export_audio_tool", "render_final"])
+async def test_a_replacing_episode_export_waits_and_writes_nothing(
+    project: Path, jobs: jobs_manager.JobManager, tool: str
+) -> None:
+    first = await _reply(project, "export_audio_tool")
+    assert first["paths"] and not _pending(project)
+    _file(project, "wav").write_bytes(b"hand made")
+    before = _snapshot(project)
+
+    assert (await _reply(project, tool))["status"] == "pending_host_approval"
+    assert _snapshot(project) == before
+    (item,) = _pending(project)
+    assert item.command_proposal.command_type == "ExportAudio"
+    details = _details(project, item.id)
+    assert details[0].startswith("Replaces ") and _file(project, "wav").name in details[0]
+    assert "Uses the episode as it is when you approve." in details
+
+    job = _run(project, jobs, item.id)
+
+    assert (job.kind, job.status) == ("export", "ok"), job.error
+    assert _file(project, "wav").read_bytes() != b"hand made"
+    assert not _pending(project)
+
+
+async def test_one_taken_name_among_new_ones_holds_them_all(project: Path) -> None:
+    _export_dir(project).mkdir(parents=True, exist_ok=True)
+    _file(project, "md").write_text("mine", encoding="utf-8")
+
+    reply = await _reply(project, "export_audio_tool")
+
+    assert reply["status"] == "pending_host_approval"
+    assert _snapshot(project) == {_file(project, "md").name: b"mine"}
+    (item,) = _pending(project)
+    lines = _details(project, item.id)
+    assert lines[0] == f"Replaces {_file(project, 'md').name}."
+    assert _file(project, "wav").name in lines[1] and lines[1].startswith("New: ")
+
+
+async def test_the_host_and_agent_review_off_replace_at_once(project: Path) -> None:
+    await _ok(project, "export_audio_tool")
+    _review(project, "off")
+    _file(project, "wav").write_bytes(b"hand made")
+
+    await _ok(project, "export_audio_tool")
+
+    assert _file(project, "wav").read_bytes() != b"hand made"
+    assert not _pending(project)
+
+
+async def test_without_studio_the_item_stays(project: Path, monkeypatch) -> None:
+    item = await _held_episode_export(project)
+    monkeypatch.setattr(jobs_manager, "_SHARED_JOBS", None)
+
+    assert _approve(project, item)["held"][0]["code"] == "approval_needs_studio"
+    assert [e.id for e in _pending(project)] == [item]
+    assert _file(project, "wav").read_bytes() == b"hand made"
+
+
+async def test_a_name_the_request_did_not_have_keeps_the_item(
+    project: Path, jobs: jobs_manager.JobManager
+) -> None:
+    item = await _held_episode_export(project)
+    host(DocumentSyncService.open(project), "RenameProject", name="other")
+    other = _export_dir(project) / "other.md"
+    other.write_text("mine", encoding="utf-8")
+    assert _details(project, item) == [NAMES_CHANGED]
+
+    job = _run(project, jobs, item)
+
+    assert (job.status, job.error_code) == ("error", "export_names_changed"), job.error
+    assert other.read_text(encoding="utf-8") == "mine"
+    assert [e.id for e in _pending(project)] == [item]
+
+
+async def test_the_job_renders_with_the_settings_asked_for(
+    project: Path, jobs: jobs_manager.JobManager
+) -> None:
+    mp3 = [{"ext": "mp3"}]
+    await _ok(project, "export_audio_tool", formats=mp3)
+    _file(project, "mp3").write_bytes(b"hand made")
+    await _ok(project, "export_audio_tool", formats=mp3)
+    (item,) = _pending(project)
+    flac = _file(project, "flac")
+
+    job = _run(project, jobs, item.id)
+
+    assert job.status == "ok", job.error
+    assert _file(project, "mp3").read_bytes() != b"hand made"
+    assert not flac.exists()
+
+
+async def test_the_approved_render_does_not_hold_the_project_lock(
+    project: Path, jobs: jobs_manager.JobManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    item = await _held_episode_export(project)
+    rendering, release = threading.Event(), threading.Event()
+    real = episode_export.render_audio_formats
+
+    def gated(*args: Any, **kwargs: Any) -> Any:
+        rendering.set()
+        assert release.wait(60)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(episode_export, "render_audio_formats", gated)
+    _approve(project, item)
+    job = _job(jobs, item)
+    try:
+        wait_for(rendering.is_set, timeout=60)
+        assert not _pending(project)
+        host_reply(
+            DocumentSyncService.open(project), "RenameProject", name="renamed while rendering"
+        )
+    finally:
+        release.set()
+    jobs.wait(job, timeout=90)
+    assert job.status == "ok", job.error
+
+
+async def test_a_part_overwrite_waits_and_replaces_only_what_it_named(
+    project: Path, jobs: jobs_manager.JobManager
+) -> None:
+    span = {"start_s": 0.0, "end_s": 1.5, "name": "intro"}
+    first = await _reply(project, "export_audio_tool", **span, overwrite=True)
+    assert first["part"]["name"] == "intro" and not _pending(project)
+    wav = _export_dir(project) / "intro.wav"
+    wav.write_bytes(b"hand made")
+
+    refused = await _call(project, "export_audio_tool", **span)
+    assert refused.is_error and "already exists" in refused.content[0].text
+    assert not _pending(project)
+
+    reply = await _reply(project, "export_audio_tool", **span, overwrite=True)
+    assert reply["status"] == "pending_host_approval"
+    assert wav.read_bytes() == b"hand made"
+    (item,) = _pending(project)
+    assert item.command_proposal.command_type == "ExportPart"
+    assert _details(project, item.id)[0].startswith("Replaces ")
+
+    later = _export_dir(project) / "intro.flac"
+    later.write_bytes(b"added later")
+    assert _details(project, item.id) == [NAMES_CHANGED]
+    job = _run(project, jobs, item.id)
+    assert job.error_code == "export_names_changed", job.error
+    assert (wav.read_bytes(), later.read_bytes()) == (b"hand made", b"added later")
+
+    later.unlink()
+    job = _run(project, jobs, item.id)
+    assert job.status == "ok", job.error
+    assert wav.read_bytes() != b"hand made"
+    assert not _pending(project)
+
+
+@pytest.mark.parametrize("clip", [{}, {"clip_id": "best"}], ids=["show", "clip"])
+async def test_a_replacing_video_export_waits_then_renders_as_a_job(
+    show: ProjectWorkspace, jobs: jobs_manager.JobManager, clip: dict[str, str]
+) -> None:
+    first = await _reply(show.path, "export_video_tool", **clip)
+    out = show.path.parent / first["video_relpath" if clip else "output_relpath"]
+    assert not _pending(show.path)
+    out.write_bytes(b"hand made")
+
+    reply = await _reply(show.path, "export_video_tool", **clip)
+
+    assert reply["status"] == "pending_host_approval"
+    assert out.read_bytes() == b"hand made"
+    (item,) = _pending(show.path)
+    assert item.command_proposal.command_type == "ExportVideo"
+    assert _details(show.path, item.id)[0] == f"Replaces {out.name}."
+    job = _run(show.path, jobs, item.id)
+    assert (job.kind, job.status) == ("video_export", "ok"), job.error
+    assert out.read_bytes() == b"mp4"
+    assert not _pending(show.path)
+
+
+@pytest.mark.parametrize("clip", [{}, {"clip_id": "best"}], ids=["show", "clip"])
+async def test_a_video_name_taken_while_rendering_is_not_replaced(
+    show: ProjectWorkspace, monkeypatch: pytest.MonkeyPatch, clip: dict[str, str]
+) -> None:
+    name = "clips/best.mp4" if clip else "youtube_1080p.mp4"
+    out = show.path.parent / "export" / name
+
+    def encode(argv: list[str]) -> None:
+        Path(argv[-1]).write_bytes(b"mp4")
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(b"someone else")
+
+    monkeypatch.setattr(video_render, "_default_runner", encode)
+
+    reply = await _reply(show.path, "export_video_tool", **clip)
+
+    assert reply["status"] == "pending_host_approval"
+    assert out.read_bytes() == b"someone else"
+    assert [p.name for p in out.parent.iterdir() if ".partial." in p.name] == []

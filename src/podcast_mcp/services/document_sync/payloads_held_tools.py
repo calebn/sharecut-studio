@@ -324,6 +324,50 @@ class ExportSocialClipsCommand(DocumentCommandEnvelope):
     payload: ExportSocialClipsPayload
 
 
+class _HeldRunExport(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    files: list[str] = Field(
+        description="The file names asked for; approval replaces no other file."
+    )
+
+
+class ExportAudioPayload(_HeldRunExport):
+    settings: dict[str, JsonValue] = Field(
+        description="Nested config, only what differs from the defaults this install loads."
+    )
+
+
+class ExportAudioCommand(DocumentCommandEnvelope):
+    type: Literal["ExportAudio"] = "ExportAudio"
+    payload: ExportAudioPayload
+
+
+class ExportPartPayload(ExportAudioPayload):
+    start_s: float = Field(allow_inf_nan=False, description="Timeline seconds.")
+    end_s: float = Field(allow_inf_nan=False, description="Timeline seconds.")
+    name: str = Field(min_length=1, max_length=_TEXT_MAX)
+
+
+class ExportPartCommand(DocumentCommandEnvelope):
+    type: Literal["ExportPart"] = "ExportPart"
+    payload: ExportPartPayload
+
+
+class ExportVideoPayload(_HeldRunExport):
+    preset: str = Field(min_length=1, max_length=_TEXT_MAX)
+    clip_id: str | None = Field(max_length=_TEXT_MAX, description="Null renders the show.")
+    start_s: float | None = Field(allow_inf_nan=False)
+    end_s: float | None = Field(allow_inf_nan=False)
+    burn_captions: bool
+    mark_word: bool
+
+
+class ExportVideoCommand(DocumentCommandEnvelope):
+    type: Literal["ExportVideo"] = "ExportVideo"
+    payload: ExportVideoPayload
+
+
 class TransferOriginalsPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -361,5 +405,8 @@ HeldToolCommand = (
     | WriteFeedCommand
     | ExportTranscriptCommand
     | ExportSocialClipsCommand
+    | ExportAudioCommand
+    | ExportPartCommand
+    | ExportVideoCommand
     | TransferOriginalsCommand
 )

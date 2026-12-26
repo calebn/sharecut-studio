@@ -1,0 +1,135 @@
+"""An assistant's audio or video export that would replace a file: the request the host
+approves, its card and the check the job runs first."""
+
+from __future__ import annotations
+
+from collections.abc import Collection, Mapping
+from pathlib import Path
+from typing import Any
+
+from podcast_mcp.config.defaults import EffectiveConfig, load_defaults
+from podcast_mcp.export.episode import episode_destinations
+from podcast_mcp.export.held_exports import NAMES_CHANGED, USES_NOW, names_line
+from podcast_mcp.export.names import classify_part_name, on_disk, validate_part_name
+from podcast_mcp.models import CommandProposal, EditDecisionType, EpisodeProject
+from podcast_mcp.services.media import video_export_file
+from podcast_mcp.services.pipeline.agent_runs import config_diff, settings_lines
+from podcast_mcp.services.pipeline.config import merge_pipeline_config
+from podcast_mcp.services.pipeline.export_config import canonical_export_defaults
+from podcast_mcp.util.coded_error import CodedValueError
+
+EXPORT_COMMANDS = ("ExportAudio", "ExportPart", "ExportVideo")
+_FEED = "Refreshes the feed file too, if the listing is ready."
+
+
+def _settings(defaults: EffectiveConfig, formats: list[dict[str, Any]] | None) -> Mapping[str, Any]:
+    """What the run's config changes from the shipped one; the job may be another process."""
+    return config_diff(canonical_export_defaults(defaults, formats), load_defaults())
+
+
+def held_run_defaults(payload: Mapping[str, Any]) -> EffectiveConfig:
+    """The config the request was made with."""
+    return dict(merge_pipeline_config(payload["settings"]))
+
+
+def held_audio_request(
+    project: EpisodeProject, defaults: EffectiveConfig, formats: list[dict[str, Any]] | None
+) -> dict[str, Any]:
+    """The ``ExportAudio`` payload: the settings and the file names the export has now."""
+    settings = _settings(defaults, formats)
+    export_cfg = merge_pipeline_config(settings).get("export", {})
+    written, removed = episode_destinations(project, export_cfg)
+    return {"settings": settings, "files": [p.name for p in (*written, *removed)]}
+
+
+def held_part_request(
+    project: EpisodeProject,
+    defaults: EffectiveConfig,
+    formats: list[dict[str, Any]] | None,
+    *,
+    start_s: float,
+    end_s: float,
+    name: str,
+) -> dict[str, Any]:
+    """The ``ExportPart`` payload: the range, the settings and the files that name has now."""
+    stem = validate_part_name(name, project.name)
+    existing = classify_part_name(project.export_dir(), project.name, stem)
+    return {
+        "start_s": start_s,
+        "end_s": end_s,
+        "name": stem,
+        "settings": _settings(defaults, formats),
+        "files": [path.name for path in existing],
+    }
+
+
+def held_video_request(project: EpisodeProject, asked: Mapping[str, Any]) -> dict[str, Any]:
+    """The ``ExportVideo`` payload: what ``export_video_tool`` was asked, and the file."""
+    out = video_export_file(project, asked["preset"], asked["clip_id"])
+    return {**asked, "files": [out.name]}
+
+
+def _outputs(
+    project: EpisodeProject, command_type: str, payload: Mapping[str, Any]
+) -> tuple[list[Path], list[Path]]:
+    """The files the export writes, and those it only removes."""
+    if command_type == "ExportVideo":
+        return [video_export_file(project, payload["preset"], payload["clip_id"])], []
+    if command_type == "ExportPart":
+        return classify_part_name(project.export_dir(), project.name, payload["name"]), []
+    return episode_destinations(project, held_run_defaults(payload).get("export", {}))
+
+
+def _unasked(paths: list[Path], asked: Collection[str]) -> bool:
+    return any(path.name not in asked for path in on_disk(paths))
+
+
+def admit_export(project: EpisodeProject, payload: Mapping[str, Any], *, command_type: str) -> None:
+    """Keep the item if the export would now replace a file it was not asked for."""
+    written, removed = _outputs(project, command_type, payload)
+    if _unasked([*written, *removed], payload["files"]):
+        raise CodedValueError(NAMES_CHANGED, code="export_names_changed")
+
+
+def export_run_details(project: EpisodeProject, held: CommandProposal) -> list[str]:
+    """Which files the export replaces, removes and adds now, and the settings it runs with."""
+    payload = held.payload
+    try:
+        written, removed = _outputs(project, held.command_type, payload)
+    except (ValueError, OSError) as exc:
+        return [str(exc)]
+    if _unasked([*written, *removed], payload["files"]):
+        return [NAMES_CHANGED]
+    taken = on_disk(written)
+    rows = (
+        ("Replaces", taken),
+        ("Removes", on_disk(removed)),
+        ("New:", [path for path in written if path not in taken]),
+    )
+    lines = [names_line(verb, paths) for verb, paths in rows if paths]
+    settings = payload.get("settings", {})
+    export = {k: v for k, v in settings.get("export", {}).items() if k != "formats"}
+    shown = {k: v for k, v in {**settings, "export": export}.items() if v != {}}
+    lines += settings_lines(shown)
+    if held.command_type == "ExportAudio":
+        lines.append(_FEED)
+    return [*lines, USES_NOW]
+
+
+def held_export_run_files(project: EpisodeProject) -> set[Path]:
+    """The files these cards read, for the snapshot key."""
+    paths: set[Path] = set()
+    for decision in project.edit_decisions:
+        held = decision.command_proposal
+        if decision.type != EditDecisionType.COMMAND or held is None:
+            continue
+        if held.command_type not in EXPORT_COMMANDS:
+            continue
+        try:
+            written, removed = _outputs(project, held.command_type, held.payload)
+        except (ValueError, OSError):
+            continue
+        paths.update(written, removed)
+        if held.command_type == "ExportPart":
+            paths.update(project.export_dir() / name for name in held.payload["files"])
+    return paths

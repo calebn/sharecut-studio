@@ -21,6 +21,9 @@ HOST_ONLY_COMMANDS = frozenset(
         "WriteFeed",
         "ExportTranscript",
         "ExportSocialClips",
+        "ExportAudio",
+        "ExportPart",
+        "ExportVideo",
         "TransferOriginals",
     }
 )

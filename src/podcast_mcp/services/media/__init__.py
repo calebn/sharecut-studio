@@ -309,7 +309,10 @@ if TYPE_CHECKING:
         VideoExportRequest,
         check_video_export,
         render_video_export,
+        restore_video_originals,
         social_clip_request,
+        video_export_file,
+        video_export_request,
     )
     from podcast_mcp.services.media.video_ingest import (
         CAMERA_FILE_TYPES,
@@ -704,6 +707,7 @@ __all__ = [
     "resolve_project_camera_source",
     "restore_freed",
     "restore_local",
+    "restore_video_originals",
     "review_guest_audio_path",
     "run_restore_job",
     "schedule_guest_object_prune",
@@ -728,6 +732,8 @@ __all__ = [
     "use_changed_file",
     "validate_batch_id",
     "verify_result_to_dict",
+    "video_export_file",
+    "video_export_request",
     "video_prepare_queue",
     "waveform_status",
     "write_alignment_report",

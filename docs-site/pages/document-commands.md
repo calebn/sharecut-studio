@@ -68,8 +68,11 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `DeleteSocialClip` | `id` (string) | — |
 | `DuplicateSegment` | `insert_at` (number), `source_end` (number), `source_start` (number) | — |
 | `EditSelectedRange` | `action` (cut \| mute), `targets` (array[object]) | `mode` (ripple \| gap), `override_audio_checks` (boolean) |
+| `ExportAudio` | `files` (array[string]), `settings` (object) | — |
+| `ExportPart` | `end_s` (number), `files` (array[string]), `name` (string), `settings` (object), `start_s` (number) | — |
 | `ExportSocialClips` | `files` (array[string]), `ids` (array[string]) | — |
 | `ExportTranscript` | `files` (array[string]), `formats` (array[txt \| md \| readable.txt \| srt \| vtt]) | — |
+| `ExportVideo` | `burn_captions` (boolean), `clip_id` (string \| null), `end_s` (number \| null), `files` (array[string]), `mark_word` (boolean), `preset` (string), `start_s` (number \| null) | — |
 | `ExtractRoomToneBed` | `track_id` (string) | — |
 | `FadeJoins` | — | `dry_run` (boolean \| null), `fade_ms` (integer \| null), `speaker` (string \| null), `track_id` (string \| null) |
 | `FillRoomTone` | — | `end_sec` (number \| null), `speaker` (string \| null), `start_sec` (number \| null), `track_id` (string \| null) |
@@ -183,7 +186,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `VerifyTranscript` | `corrections` (array[object]), `track_id` (string) | — |
 | `WriteFeed` | `show_id` (string), `show_title` (string) | — |
 
-_Generated 151 command types._
+_Generated 154 command types._
 
 - Regenerate: `make schema-export`
 - CI / pre-commit: `make generated-check`

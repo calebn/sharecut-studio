@@ -6024,6 +6024,291 @@
       "title": "ExpectedEnvelopePoint",
       "type": "object"
     },
+    "ExportAudioCommand": {
+      "properties": {
+        "causation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Causation Id"
+        },
+        "client_id": {
+          "title": "Client Id",
+          "type": "string"
+        },
+        "client_seq": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Seq"
+        },
+        "command_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "payload": {
+          "$ref": "#/$defs/ExportAudioPayload"
+        },
+        "role": {
+          "default": "viewer",
+          "enum": [
+            "agent",
+            "viewer",
+            "cli",
+            "guest"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "structural_mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Structural Mode"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token"
+        },
+        "type": {
+          "const": "ExportAudio",
+          "default": "ExportAudio",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "payload"
+      ],
+      "title": "ExportAudioCommand",
+      "type": "object"
+    },
+    "ExportAudioPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "files": {
+          "description": "The file names asked for; approval replaces no other file.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Files",
+          "type": "array"
+        },
+        "settings": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "description": "Nested config, only what differs from the defaults this install loads.",
+          "title": "Settings",
+          "type": "object"
+        }
+      },
+      "required": [
+        "files",
+        "settings"
+      ],
+      "title": "ExportAudioPayload",
+      "type": "object"
+    },
+    "ExportPartCommand": {
+      "properties": {
+        "causation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Causation Id"
+        },
+        "client_id": {
+          "title": "Client Id",
+          "type": "string"
+        },
+        "client_seq": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Seq"
+        },
+        "command_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "payload": {
+          "$ref": "#/$defs/ExportPartPayload"
+        },
+        "role": {
+          "default": "viewer",
+          "enum": [
+            "agent",
+            "viewer",
+            "cli",
+            "guest"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "structural_mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Structural Mode"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token"
+        },
+        "type": {
+          "const": "ExportPart",
+          "default": "ExportPart",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "payload"
+      ],
+      "title": "ExportPartCommand",
+      "type": "object"
+    },
+    "ExportPartPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "end_s": {
+          "description": "Timeline seconds.",
+          "title": "End S",
+          "type": "number"
+        },
+        "files": {
+          "description": "The file names asked for; approval replaces no other file.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Files",
+          "type": "array"
+        },
+        "name": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "settings": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "description": "Nested config, only what differs from the defaults this install loads.",
+          "title": "Settings",
+          "type": "object"
+        },
+        "start_s": {
+          "description": "Timeline seconds.",
+          "title": "Start S",
+          "type": "number"
+        }
+      },
+      "required": [
+        "files",
+        "settings",
+        "start_s",
+        "end_s",
+        "name"
+      ],
+      "title": "ExportPartPayload",
+      "type": "object"
+    },
     "ExportSocialClipsCommand": {
       "properties": {
         "causation_id": {
@@ -6297,6 +6582,185 @@
         "files"
       ],
       "title": "ExportTranscriptPayload",
+      "type": "object"
+    },
+    "ExportVideoCommand": {
+      "properties": {
+        "causation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Causation Id"
+        },
+        "client_id": {
+          "title": "Client Id",
+          "type": "string"
+        },
+        "client_seq": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Seq"
+        },
+        "command_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "payload": {
+          "$ref": "#/$defs/ExportVideoPayload"
+        },
+        "role": {
+          "default": "viewer",
+          "enum": [
+            "agent",
+            "viewer",
+            "cli",
+            "guest"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "structural_mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Structural Mode"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token"
+        },
+        "type": {
+          "const": "ExportVideo",
+          "default": "ExportVideo",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "payload"
+      ],
+      "title": "ExportVideoCommand",
+      "type": "object"
+    },
+    "ExportVideoPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "burn_captions": {
+          "title": "Burn Captions",
+          "type": "boolean"
+        },
+        "clip_id": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Null renders the show.",
+          "title": "Clip Id"
+        },
+        "end_s": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "End S"
+        },
+        "files": {
+          "description": "The file names asked for; approval replaces no other file.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Files",
+          "type": "array"
+        },
+        "mark_word": {
+          "title": "Mark Word",
+          "type": "boolean"
+        },
+        "preset": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "title": "Preset",
+          "type": "string"
+        },
+        "start_s": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Start S"
+        }
+      },
+      "required": [
+        "files",
+        "preset",
+        "clip_id",
+        "start_s",
+        "end_s",
+        "burn_captions",
+        "mark_word"
+      ],
+      "title": "ExportVideoPayload",
       "type": "object"
     },
     "ExtractRoomToneBedCommand": {
@@ -23090,8 +23554,11 @@
       "DeleteSocialClip": "#/$defs/DeleteSocialClipCommand",
       "DuplicateSegment": "#/$defs/DuplicateSegmentCommand",
       "EditSelectedRange": "#/$defs/EditSelectedRangeCommand",
+      "ExportAudio": "#/$defs/ExportAudioCommand",
+      "ExportPart": "#/$defs/ExportPartCommand",
       "ExportSocialClips": "#/$defs/ExportSocialClipsCommand",
       "ExportTranscript": "#/$defs/ExportTranscriptCommand",
+      "ExportVideo": "#/$defs/ExportVideoCommand",
       "ExtractRoomToneBed": "#/$defs/ExtractRoomToneBedCommand",
       "FadeJoins": "#/$defs/FadeJoinsCommand",
       "FillRoomTone": "#/$defs/FillRoomToneCommand",
@@ -23576,6 +24043,15 @@
     },
     {
       "$ref": "#/$defs/ExportSocialClipsCommand"
+    },
+    {
+      "$ref": "#/$defs/ExportAudioCommand"
+    },
+    {
+      "$ref": "#/$defs/ExportPartCommand"
+    },
+    {
+      "$ref": "#/$defs/ExportVideoCommand"
     },
     {
       "$ref": "#/$defs/TransferOriginalsCommand"

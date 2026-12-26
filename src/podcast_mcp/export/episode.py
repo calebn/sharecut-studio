@@ -90,17 +90,37 @@ def _record_export_render(
         )
 
 
+def _sidecar_formats(project: EpisodeProject, stem: Path) -> tuple[str, ...]:
+    """md and srt, and a vtt or txt already there; none without a transcript."""
+    if not (project.transcripts or project.combined_transcript):
+        return ()
+    return tuple(
+        fmt
+        for fmt in TRANSCRIPT_FORMATS
+        if fmt != READABLE_TRANSCRIPT_FORMAT
+        and (fmt in ("md", "srt") or stem.with_name(f"{stem.name}.{fmt}").is_file())
+    )
+
+
+def episode_destinations(
+    project: EpisodeProject, export_cfg: dict[str, Any]
+) -> tuple[list[Path], list[Path]]:
+    """The files an episode export writes, and the one it would delete."""
+    stem = project.export_dir() / sanitize_export_stem(project.name)
+    extensions = [spec.ext for spec in resolve_episode_audio_plan(export_cfg)]
+    extensions += _sidecar_formats(project, stem)
+    if project.chapters:
+        extensions.append("chapters.json")
+    written = [stem.with_name(f"{stem.name}.{ext}") for ext in dict.fromkeys(extensions)]
+    removed = [] if project.chapters else [stem.with_name(f"{stem.name}.chapters.json")]
+    return written, removed
+
+
 def _sidecar_contents(
     project: EpisodeProject, defaults: EffectiveConfig, export_cfg: dict[str, Any], stem: Path
 ) -> dict[Path, str]:
     sidecars: dict[Path, str] = {}
-    if project.transcripts or project.combined_transcript:
-        refreshed = tuple(
-            fmt
-            for fmt in TRANSCRIPT_FORMATS
-            if fmt != READABLE_TRANSCRIPT_FORMAT
-            and (fmt in ("md", "srt") or stem.with_name(f"{stem.name}.{fmt}").is_file())
-        )
+    if refreshed := _sidecar_formats(project, stem):
         rendered = render_transcript_formats(
             project, defaults, refreshed, resolve_caption_limits(export_cfg)
         )

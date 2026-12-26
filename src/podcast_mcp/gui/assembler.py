@@ -428,6 +428,7 @@ def projection_dependencies(
     from podcast_mcp.export.held_exports import held_export_files
     from podcast_mcp.project.store import history_index_path
     from podcast_mcp.services.document_sync import file_certificate
+    from podcast_mcp.services.pipeline import held_export_run_files
     from podcast_mcp.util.tracks import stem_path
 
     project = ws.project
@@ -438,6 +439,7 @@ def projection_dependencies(
             paths.add(project.workspace_path() / track.media.path)
     paths.update(project.workspace_path() / source.path for source in project.sources)
     paths.update(held_export_files(project))
+    paths.update(held_export_run_files(project))
     defaults = hashlib.sha256(
         json.dumps(ws.effective_config(), sort_keys=True).encode()
     ).hexdigest()

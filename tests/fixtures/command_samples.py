@@ -350,6 +350,17 @@ SAMPLES: dict[str, Sample] = {
     "WriteFeed": _static(show_id="missing", show_title="Missing"),
     "ExportTranscript": _static(formats=["md"], files=["missing.md"]),
     "ExportSocialClips": _static(ids=["missing"], files=["missing.wav"]),
+    "ExportAudio": _static(settings={}, files=["missing.wav"]),
+    "ExportPart": _static(start_s=0.0, end_s=1.0, name="missing", settings={}, files=[]),
+    "ExportVideo": _static(
+        preset="youtube_1080p",
+        clip_id=None,
+        start_s=None,
+        end_s=None,
+        burn_captions=False,
+        mark_word=True,
+        files=["missing.mp4"],
+    ),
     "TransferOriginals": _static(
         direction="copy", profile="missing", bucket_id="missing", files=1, bytes=1
     ),

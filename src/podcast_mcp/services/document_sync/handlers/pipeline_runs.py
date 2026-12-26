@@ -1,5 +1,5 @@
-"""Document-plane approval of an assistant's pipeline run or storage transfer: settle the
-item, run nothing."""
+"""Document-plane approval of an assistant's pipeline run, storage transfer or export:
+settle the item, run nothing."""
 
 from __future__ import annotations
 
@@ -22,6 +22,12 @@ TRANSFER_NEEDS_STUDIO = (
 )
 
 
+EXPORT_NEEDS_STUDIO = (
+    "Open ShareCut Studio and approve it there, or reject it and export it yourself "
+    "(`podcast pipeline export-audio` or `podcast video export`)."
+)
+
+
 def _settle(ws: ProjectWorkspace, needs_studio: str) -> None:
     from podcast_mcp.services.document_sync.held_runs import owns_a_run
 
@@ -35,6 +41,11 @@ def _settle(ws: ProjectWorkspace, needs_studio: str) -> None:
 def settle_run(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     _settle(ws, NEEDS_STUDIO)
     return {"steps": list(p["steps"])}
+
+
+def settle_export(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
+    _settle(ws, EXPORT_NEEDS_STUDIO)
+    return {"files": list(p["files"])}
 
 
 def settle_transfer(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:

@@ -1107,6 +1107,25 @@ CASES: dict[str, Case] = {
     "ClearReviewApproval": _once(
         lambda r, t: {"approvals": LiveApprovalService.active_approvals(r.ws)}, _approval
     ),
+    "ExportAudio": _once(
+        lambda r, t: {"settings": {}, "files": ["missing.wav"]}, seams=_as_the_runs_own_job
+    ),
+    "ExportPart": _once(
+        lambda r, t: {"start_s": 0.0, "end_s": 1.0, "name": "x", "settings": {}, "files": []},
+        seams=_as_the_runs_own_job,
+    ),
+    "ExportVideo": _once(
+        lambda r, t: {
+            "preset": "youtube_1080p",
+            "clip_id": None,
+            "start_s": None,
+            "end_s": None,
+            "burn_captions": False,
+            "mark_word": True,
+            "files": ["missing.mp4"],
+        },
+        seams=_as_the_runs_own_job,
+    ),
     "TransferOriginals": _once(
         lambda r, t: {
             "direction": "copy",
@@ -1446,6 +1465,9 @@ CANNOT_MOVE_AUDIO: dict[str, Cannot] = {
     "WriteFeed": Cannot("writes the feed file in export/; no audio artifact reads it"),
     "ExportTranscript": Cannot("writes transcript files in export/; no audio artifact reads them"),
     "ExportSocialClips": Cannot("writes clip files in export/clips/; no audio artifact reads them"),
+    "ExportAudio": Cannot("starts an export job; the episode is not edited"),
+    "ExportPart": Cannot("starts an export job; the episode is not edited"),
+    "ExportVideo": Cannot("starts an export job; the episode is not edited"),
     "TransferOriginals": Cannot("starts a copy or get-back job; the episode is not edited"),
     "SetAgentReview": Cannot("a host setting the agent gate reads; no artifact reads it"),
     "SetJoinFadeLimit": Cannot("caps only fades the automatic join writers pick later"),
