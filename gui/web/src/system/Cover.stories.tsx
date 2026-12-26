@@ -396,7 +396,7 @@ export const RemovedSendClosed: Story = {
   args: {
     ...RECORD_REFUSED.args,
     children:
-      "This page can't send your recording any more. Your copy stays in this browser. If Maya doesn't have it, save it and send it to them.",
+      "This page can't send anything more from you. Your copy stays in this browser. If Maya doesn't have it, save it and send it to them.",
     title: "Maya removed you",
   },
 };

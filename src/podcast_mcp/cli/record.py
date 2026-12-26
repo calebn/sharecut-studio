@@ -187,7 +187,7 @@ def record_refuse_removed_audio(
     session_id: str = typer.Option(..., "--session-id"),
     participant_id: str = typer.Option(..., "--participant-id"),
 ) -> None:
-    """Accept no more recordings from a removed guest; what this computer already received stays. Can't be undone."""
+    """Accept no more audio from a removed guest; what this computer already received stays, and camera video already sent can still be added. Can't be undone."""
     try:
         out = refuse_removed_audio(
             ProjectWorkspace.open(project).project, session_id, participant_id

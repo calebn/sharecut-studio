@@ -129,7 +129,7 @@ describe("EndedSessionCard", () => {
       />,
     );
     expect(
-      screen.getByText("ShareCut won't accept any more recordings from Noor."),
+      screen.getByText("ShareCut won't accept any more audio from Noor."),
     ).toBeInTheDocument();
     expect(
       screen.queryByRole("button", {

@@ -178,7 +178,7 @@ export const OnlyStopped: Story = {
       name: "Removed guests",
     });
     await expect(group).toHaveTextContent(
-      "ShareCut won't accept any more recordings from Noor.",
+      "ShareCut won't accept any more audio from Noor.",
     );
     await expect(group).not.toHaveTextContent("temporary");
     await expect(group).not.toHaveTextContent("Last checked");

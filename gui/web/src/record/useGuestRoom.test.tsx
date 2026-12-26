@@ -12,6 +12,7 @@ import {
 } from "../services/offlineQueue/offlineStore";
 import { expectNoA11yViolations } from "../test/a11y";
 import { at, first } from "../test/at";
+import { commandLocks } from "../test/commandLocks";
 import { deferred } from "../test/deferred";
 import { createFakeSyncOpfs, loopbackSyncWriter } from "../test/fakeSyncOpfs";
 import { seedKeeper } from "../test/inbox/keeperRig";
@@ -2238,26 +2239,32 @@ describe("useGuestRoom", () => {
   });
 
   describe("a removed guest whose recordings the host refused", () => {
-    const refusal = () =>
+    const refusal = (code: string) =>
       new Response("{}", {
         status: 403,
-        headers: { "X-Sharecut-Error-Code": "record_removed_refused" },
+        headers: { "X-Sharecut-Error-Code": code },
       });
 
-    async function removedPage(withSnapshot: boolean) {
+    async function removedPage(
+      withSnapshot: boolean,
+      device: "audio" | "video" | "nothing" = "audio",
+      code = "record_removed_refused",
+    ) {
       stubFetch(guestBootstrap, (async (_input, init) => {
         if (init?.method === "POST") return new Response("", { status: 500 });
-        return refusal();
+        return refusal(code);
       }) as typeof fetch);
       const sink = new MemorySink();
-      await seedKeeper(sink, { sessionId: "room1", participantId: "p_g" });
+      if (device === "audio") {
+        await seedKeeper(sink, { sessionId: "room1", participantId: "p_g" });
+      }
       vi.mocked(createOpfsSink).mockResolvedValue(sink);
       vi.mocked(loadRecordParticipant).mockResolvedValue({
         participant_id: "p_g",
         lease: "saved",
       });
       // A reloaded page is answered participant_removed to its Join, before any snapshot.
-      if (!withSnapshot) firstReply = "silent";
+      if (!withSnapshot) stubSocket("silent");
       else joinedAs = { consented: true };
       render(<GuestRoomApp token="guest-tok" />);
       await waitFor(() => expect(sockets).toHaveLength(1));
@@ -2294,6 +2301,77 @@ describe("useGuestRoom", () => {
         refused: true,
       });
       await expectNoA11yViolations(document.body);
+    });
+
+    it.each([
+      ["at the removal", true],
+      ["after a reload", false],
+    ])(
+      "tells a removed guest who recorded nothing only that, %s",
+      async (_when, withSnapshot) => {
+        await removedPage(withSnapshot, "nothing", "invalid_lease");
+
+        expect(
+          await screen.findByRole("heading", { name: "The host removed you" }),
+        ).toBeInTheDocument();
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        });
+        expect(screen.queryByText(/can't send/)).toBeNull();
+        expect(screen.queryByText(/recording/i)).toBeNull();
+        expect(
+          screen.queryByRole("button", { name: "Save my recording" }),
+        ).toBeNull();
+      },
+    );
+
+    it("offers the video copy to a reloaded page whose device holds no audio", async () => {
+      const fs = createFakeSyncOpfs();
+      const piece = "Sharecut Recordings/room1/0/p_g/video-0";
+      fs.seed(`${piece}.mp4`, new Uint8Array(8));
+      fs.seed(
+        `${piece}.json`,
+        new TextEncoder().encode(
+          JSON.stringify({
+            v: 1,
+            take: 0,
+            segment: 0,
+            rung: "1080p30",
+            startSec: 0,
+            state: "sealed",
+            bytes: 8,
+            durationSec: 2,
+            sha256: "a".repeat(64),
+          }),
+        ),
+      );
+      Object.defineProperties(navigator, {
+        storage: {
+          configurable: true,
+          value: { getDirectory: async () => fs.root },
+        },
+        locks: { configurable: true, value: commandLocks() },
+      });
+      try {
+        await removedPage(false, "video");
+
+        expect(
+          await screen.findByRole("button", {
+            name: "Save a copy of take 1, part 1",
+          }),
+        ).toBeInTheDocument();
+        expect(
+          screen.getByText(
+            "The host isn't accepting more recordings from you.",
+          ),
+        ).toBeInTheDocument();
+        expect(
+          screen.queryByRole("button", { name: "Save my recording" }),
+        ).toBeNull();
+      } finally {
+        Reflect.deleteProperty(navigator, "storage");
+        Reflect.deleteProperty(navigator, "locks");
+      }
     });
   });
 

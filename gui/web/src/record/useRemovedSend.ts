@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { isPermanentRejection } from "../utils/apiError";
 import type { ByteSink } from "./keeper/store";
+import { lastUnsentVideoTake } from "./keeper/videoCopies";
 import { openOpfsRoot } from "./keeper/videoKeeperWriterHelpers";
 import { rememberRemoval } from "./participantLease";
 import type { RecordSnapshot } from "./types";
@@ -26,9 +27,15 @@ export type RemovedSendPhase =
   | Extract<RemovedSendResult, { kind: "saved" | "unsent" }>
   /**
    * The host removed this guest and takes nothing more from this page.
-   * `takes` is what this device still holds, null when it holds nothing.
+   * `takes` says where this device's audio or unsent video is, null when
+   * neither was found; `audio` that it holds audio.
    */
-  | { kind: "closed"; refused: boolean; takes: RecordedTakes | null };
+  | {
+      kind: "closed";
+      refused: boolean;
+      takes: RecordedTakes | null;
+      audio: boolean;
+    };
 
 export type RemovedSend = {
   phase: RemovedSendPhase;
@@ -51,17 +58,39 @@ export function removedSendAtRisk(
   return phase.kind === "unsent" && (phase.videoUnsent || !audioCopySaved);
 }
 
-/** This participant's last recorded session and take on this device. */
+/** Where this participant's audio or unsent video is on this device. */
 async function takesOnDevice(
   sink: ByteSink,
   participantId: string,
-): Promise<RecordedTakes | null> {
-  const files = await scanAllOriginKeepers(sink);
-  const own = files.filter((file) => file.participantId === participantId);
-  const last = own.at(-1);
-  return last
-    ? { sessionId: last.sessionId, lastTakeIndex: last.takeIndex }
-    : null;
+): Promise<{ takes: RecordedTakes | null; audio: boolean }> {
+  const files = await scanAllOriginKeepers(sink).catch(() => []);
+  const audio = files
+    .filter((file) => file.participantId === participantId)
+    .map(({ sessionId, takeIndex }) => ({ sessionId, takeIndex }));
+  const video = await openOpfsRoot()
+    .then((root) =>
+      root
+        ? lastUnsentVideoTake({
+            root,
+            participantId,
+            locks: navigator.locks ?? null,
+            signal: new AbortController().signal,
+          })
+        : null,
+    )
+    .catch(() => null);
+  const found = video ? [...audio, video] : audio;
+  const sessionId = found.at(-1)?.sessionId;
+  const takes = found.filter((entry) => entry.sessionId === sessionId);
+  return {
+    takes: sessionId
+      ? {
+          sessionId,
+          lastTakeIndex: Math.max(...takes.map((entry) => entry.takeIndex)),
+        }
+      : null,
+    audio: audio.length > 0,
+  };
 }
 
 /** The session and take of the last snapshot this page had. */
@@ -181,11 +210,9 @@ export function useRemovedSend({
           }
           if (refused) void rememberRemoval(token, { refused });
           window.removeEventListener("online", online);
-          const takes = await takesOnDevice(sink, seat.participantId).catch(
-            () => null,
-          );
+          const held = await takesOnDevice(sink, seat.participantId);
           if (!abort.signal.aborted) {
-            setPhase({ kind: "closed", refused, takes });
+            setPhase({ kind: "closed", refused, ...held });
           }
           return;
         }

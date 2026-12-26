@@ -610,9 +610,16 @@ function GuestRoomSession({
         }
       : null;
 
+  const recordingSaved =
+    outcome?.kind === "saved" &&
+    !snapshot?.takes?.some((take) => take.discarded) &&
+    room.captureSettled &&
+    room.local.kind === "read" &&
+    coversLocalTakes(upload, room.local) &&
+    videoAllowsClose(video.summary);
   const baseCover = guestCoverProps(
     { ...room, upload },
-    { onRetry, phase, outcome },
+    { onRetry, phase, outcome, recordingSaved },
   );
   const audioSaved =
     outcome?.kind === "saved" && room.captureSettled && !room.inviteClosed;

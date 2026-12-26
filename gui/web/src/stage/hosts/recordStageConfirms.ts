@@ -26,7 +26,7 @@ export function confirmRemovePerson(id: string, name: string): void {
   const path = open && !isShareProjectKey(open) ? open : null;
   void askConfirmWithOption({
     title: `Remove ${name} from the room?`,
-    message: `They leave the room and can't rejoin with their link. What they recorded before this can still reach the project if they keep their page open${path ? "; ticking the box below stops what this computer hasn't received yet" : ""}. Nothing they record after this will.`,
+    message: `They leave the room and can't rejoin with their link. What they recorded before this can still reach the project if they keep their page open${path ? "; ticking the box below stops their audio that this computer hasn't received yet" : ""}. Nothing they record after this will.`,
     keepLabel: "Keep in room",
     actionLabel: "Remove",
     danger: true,
@@ -34,7 +34,7 @@ export function confirmRemovePerson(id: string, name: string): void {
       ? {
           option: {
             label: "Also stop adding recordings they already made",
-            hint: "Anything still uploading or in temporary storage won't be added. Recordings already in the episode, or already received from their page, stay. You can't undo this.",
+            hint: "Audio still uploading or in temporary storage won't be added. Anything already in the episode, or already received from their page, stays. You can't undo this.",
           },
         }
       : {}),

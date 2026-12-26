@@ -107,7 +107,7 @@ def record_discard_take_tool(project_path: str, take_index: int) -> str:
 def record_refuse_removed_audio_tool(
     project_path: str, session_id: str, participant_id: str
 ) -> str:
-    """Accept no more recordings from a guest the host removed, for one recording session, open or ended. What is already in the episode stays; recordings still uploading or in temporary storage are never added. A complete file their page already sent to this computer still lands. It can't be undone. Camera video already sent can still be added; their page can send no more of it. At agent review `required` (the default) an assistant is refused (`actor_not_permitted`)."""
+    """Accept no more audio from a guest the host removed, for one recording session, open or ended. What is already in the episode stays; audio still uploading or in temporary storage is never added. A complete file their page already sent to this computer still lands. It can't be undone. Camera video already sent can still be added; their page can send no more of it. At agent review `required` (the default) an assistant is refused (`actor_not_permitted`)."""
     ws = ProjectWorkspace.open(project_path)
     if agent_is_held(ws.project):
         refuse_host_agent(

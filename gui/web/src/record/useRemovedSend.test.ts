@@ -142,6 +142,7 @@ describe("useRemovedSend", () => {
       kind: "closed",
       refused: !told,
       takes: { sessionId: "s1", lastTakeIndex: 2 },
+      audio: true,
     });
     expect(result.current.found).toBeNull();
     expect(pass).toHaveBeenCalledTimes(1);

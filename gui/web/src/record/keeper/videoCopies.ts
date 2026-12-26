@@ -310,3 +310,26 @@ export async function listOriginVideo(params: {
     complete,
   };
 }
+
+/** The last session and take with unsent video of this participant on the device. */
+export async function lastUnsentVideoTake(params: {
+  readonly root: FileSystemDirectoryHandle;
+  readonly participantId: string;
+  readonly locks: LockManager | null;
+  readonly signal: AbortSignal;
+}): Promise<{ sessionId: string; takeIndex: number } | null> {
+  const { root, ...rest } = params;
+  const keepers = await orMissing(
+    opfsDirHandle(root, [KEEPER_OPFS_ROOT], false),
+  );
+  let last: { sessionId: string; takeIndex: number } | null = null;
+  for (const sessionId of keepers ? await directories(keepers) : []) {
+    const { copies } = await listDeviceVideo({ root, sessionId, ...rest });
+    if (copies.length === 0) continue;
+    last = {
+      sessionId,
+      takeIndex: Math.max(...copies.map((copy) => copy.take)),
+    };
+  }
+  return last;
+}

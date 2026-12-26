@@ -98,6 +98,7 @@ type Over = {
   captureSettled?: boolean;
   error?: string;
   identity?: boolean;
+  discarded?: boolean;
   removedSend?: RemovedSendPhase;
 };
 
@@ -152,7 +153,7 @@ function fakeRoom(over: Over = {}) {
       take_index: 0,
       recording_ms: 60_000,
       participants: [host, me],
-      takes: [take],
+      takes: [{ ...take, discarded: over.discarded }],
     }),
     me,
     send: vi.fn(() => true),
@@ -734,12 +735,64 @@ describe("GuestRoomApp offers a copy of unsent video on the covers", () => {
     expect(page()).not.toContain("couldn't check");
   });
 
+  it.each([
+    ["the room sends no video", "saved", null, true],
+    ["their video was all sent", "saved", summary({ phase: "sent" }), true],
+    ["their video has not been sent", "saved", SUMMARIES.held, false],
+    ["their video is not checked yet", "saved", SUMMARIES.checking, false],
+    ["part of a take is missing", "partly-saved", SUMMARIES.never, false],
+    ["the host discarded the take", "saved", SUMMARIES.never, false, true],
+    ["their audio did not all arrive", "failed", SUMMARIES.never, false],
+  ] as const)(
+    "says a refused guest's recording is saved only when %s",
+    async (_when, audio, video, says, discarded: boolean = false) => {
+      device(null);
+      const closed = {
+        accessEnded: true,
+        identity: true,
+        audio,
+        videoUploader: video ? {} : null,
+        discarded,
+        removedSend: {
+          kind: "closed" as const,
+          refused: true,
+          takes: null,
+          audio: false,
+        },
+      };
+      // The video send reports while the room is up, then the guest is removed.
+      const open = {
+        discarded,
+        identity: true,
+        audio,
+        videoUploader: closed.videoUploader,
+      };
+      const view = mount(open, video);
+      view.change(open);
+      if (video) report(parkedVideoSend(video));
+      view.change(closed);
+      await act(async () => {});
+
+      expect(page()).toContain(
+        "Hana isn't accepting more recordings from you.",
+      );
+      expect(
+        page().includes("Your recording is saved to Hana's project."),
+      ).toBe(says);
+    },
+  );
+
   it("offers a video copy to a removed guest the host refused", async () => {
     device("sealed");
     mount({
       accessEnded: true,
       identity: true,
-      removedSend: { kind: "closed", refused: true, takes: null },
+      removedSend: {
+        kind: "closed",
+        refused: true,
+        takes: null,
+        audio: false,
+      },
     });
 
     expect(

@@ -37,7 +37,7 @@ class RefusedAudio(TypedDict):
 def refuse_removed_audio(
     project: EpisodeProject, session_id: str, participant_id: str
 ) -> RefusedAudio:
-    """Accept no more recordings from this removed person of this session, in any room state.
+    """Accept no more audio from this removed person of this session, in any room state.
 
     Raises ``CodedKeyError`` for an unknown session or person, ``CodedValueError`` for someone
     who was not removed, and ``LandBusyError`` while the room is landing; none writes anything.

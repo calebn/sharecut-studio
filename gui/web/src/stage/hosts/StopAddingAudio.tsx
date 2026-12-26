@@ -59,7 +59,7 @@ export function StopAddingAudio({
   if (confirming) {
     return (
       <InlineConfirm
-        prompt={`Stop adding recordings from ${name}? Anything still uploading or in temporary storage won't be added. Recordings already in the episode, or already received from their page, stay. You can't undo this.`}
+        prompt={`Stop adding recordings from ${name}? Audio still uploading or in temporary storage won't be added. Anything already in the episode, or already received from their page, stays. You can't undo this.`}
         keepLabel="Keep adding"
         actionLabel="Stop adding"
         onKeep={close}

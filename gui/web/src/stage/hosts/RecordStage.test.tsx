@@ -622,8 +622,11 @@ describe("Record stage", () => {
   });
 
   it.each([
-    ["succeeds", "ShareCut won't accept any more recordings from Ava."],
-    ["fails", "Removed Ava, but couldn't stop adding their recordings."],
+    ["succeeds", "ShareCut won't accept any more audio from Ava."],
+    [
+      "fails",
+      "Removed Ava, but couldn't confirm that their recordings were stopped.",
+    ],
     ["is not removed", "Couldn't confirm that Ava was removed"],
   ])(
     "with the checkbox ticked, refuses after the removal and says when it %s",
@@ -2184,7 +2187,7 @@ describe("Record stage", () => {
         screen.getByRole("button", { name: "Stop adding" }),
       );
       const said = await screen.findByText(
-        "ShareCut won't accept any more recordings from Noor.",
+        "ShareCut won't accept any more audio from Noor.",
       );
       expect(said).toBeVisible();
       await waitFor(() => expect(said).toHaveFocus());

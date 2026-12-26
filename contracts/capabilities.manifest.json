@@ -2663,7 +2663,7 @@
         "keyboard_reason": "button on the removed person's row",
         "guest": true
       },
-      "tooltip": "Accept no more recordings from a removed guest",
+      "tooltip": "Accept no more audio from a removed guest",
       "presence": {
         "cursor": "none",
         "follow": "none"

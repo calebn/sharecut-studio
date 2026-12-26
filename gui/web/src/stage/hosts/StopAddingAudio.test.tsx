@@ -33,7 +33,7 @@ describe("StopAddingAudio", () => {
     await user.keyboard("{Enter}");
     expect(
       screen.getByRole("group", {
-        name: "Stop adding recordings from Dara? Anything still uploading or in temporary storage won't be added. Recordings already in the episode, or already received from their page, stay. You can't undo this.",
+        name: "Stop adding recordings from Dara? Audio still uploading or in temporary storage won't be added. Anything already in the episode, or already received from their page, stays. You can't undo this.",
       }),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Keep adding" })).toHaveFocus();
@@ -54,7 +54,7 @@ describe("StopAddingAudio", () => {
     expect(onStop).toHaveBeenCalledOnce();
     update({ audio: "refused" });
     expect(
-      screen.getByText("ShareCut won't accept any more recordings from Dara."),
+      screen.getByText("ShareCut won't accept any more audio from Dara."),
     ).toHaveFocus();
     expect(screen.queryByRole("button")).toBeNull();
     await expectNoA11yViolations(container);

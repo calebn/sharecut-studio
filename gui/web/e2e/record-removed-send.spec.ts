@@ -303,6 +303,29 @@ test.describe("a removed guest this page can send nothing more for", () => {
     });
   });
 
+  test("still says a refused guest's recording is saved when all of it was", async ({
+    browser,
+  }) => {
+    test.setTimeout(300_000);
+    await withLiveTake(browser, LAPTOP, async (take) => {
+      const { guest, host, projectPath } = take;
+      await ensureHostRecordCommand(host, projectPath, "Stop", "stopped");
+      await expect(guest.getByText("Saved to project").first()).toBeVisible({
+        timeout: 60_000,
+      });
+      await expect.poll(async () => (await landedClips(take)).length).toBe(1);
+
+      await removeWithTheDialog(take);
+
+      await expect(
+        guest.getByText("Your recording is saved to the host's project."),
+      ).toBeVisible({ timeout: 60_000 });
+      await expect(
+        guest.getByText(/isn't accepting more recordings from you\./),
+      ).toBeVisible();
+    });
+  });
+
   test("asks an ordinary removed guest for no recovery link after End room", async ({
     browser,
   }) => {
