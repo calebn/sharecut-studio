@@ -66,6 +66,11 @@ function renderDefaultPanel(model: VideoWorkspaceModel): ReactNode {
     case "program":
       return (
         <VideoProgramPanel
+          emptyFallback={renderEmptyCamerasFallback(
+            "Add or link a camera in Cameras to switch between cameras here.",
+            () => model.selectTab("cameras"),
+          )}
+          onOpenCameras={() => model.selectTab("cameras")}
           onOpenReframe={model.openReframeForShot}
           onOpenMonitor={(cameraId) => {
             model.selectCamera(cameraId);

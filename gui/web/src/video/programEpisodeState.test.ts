@@ -80,7 +80,9 @@ describe("reduceSwitchIntent", () => {
   it("tells the host why a press was refused and sends nothing", () => {
     const unsynced = reduceSwitchIntent(session(), digit(2), 2, PROGRAM, false);
     expect(unsynced.send).toBeNull();
-    expect(unsynced.notice).toBe("Third is still syncing.");
+    expect(unsynced.notice).toBe(
+      "Third isn't in sync yet. Sync it in Video, Cameras.",
+    );
     const preview = reduceSwitchIntent(
       session(),
       { kind: "preview_camera", cameraIndex: 2, digit: 3 },
@@ -88,8 +90,26 @@ describe("reduceSwitchIntent", () => {
       PROGRAM,
       false,
     );
-    expect(preview.notice).toBe("Third is still syncing.");
+    expect(preview.notice).toBe(
+      "Third isn't in sync yet. Sync it in Video, Cameras.",
+    );
     expect(preview.session.previewIndex).toBeNull();
+    // While a job does it, nobody has to.
+    for (const intent of [
+      digit(2),
+      { kind: "preview_camera", cameraIndex: 2, digit: 3 } as const,
+    ]) {
+      const waiting = reduceSwitchIntent(
+        session(),
+        intent,
+        2,
+        { ...PROGRAM, fitting: "Finding where the cameras fit" },
+        false,
+      );
+      expect(waiting.notice).toBe(
+        "Third isn't in sync yet. Finding where the cameras fit.",
+      );
+    }
     const wide = reduceSwitchIntent(
       session(),
       { kind: "pin_wide" },
@@ -164,7 +184,9 @@ describe("reduceRangePin", () => {
       PROGRAM,
     );
     expect(unsynced.send).toBeNull();
-    expect(unsynced.notice).toBe("Third is still syncing.");
+    expect(unsynced.notice).toBe(
+      "Third isn't in sync yet. Sync it in Video, Cameras.",
+    );
     const missing = reduceRangePin(
       session(),
       { kind: "camera_out_of_range", cameraIndex: 4, digit: 5, cameraCount: 3 },

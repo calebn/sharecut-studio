@@ -4,6 +4,7 @@ import type {
   ProgramShotView,
 } from "../../types/project.generated";
 import { CommandButton } from "../../ui/CommandButton";
+import { cameraName } from "../../video/cameraNames";
 import { gridLabel, gridSize, gridsFor } from "../../video/programGrids";
 import {
   PICK_REFUSED,
@@ -27,7 +28,7 @@ function chipsOf(
   return [
     ...cameras.map((cam, index) => ({
       id: cam.id,
-      label: cam.label.trim() || `Camera ${String(index + 1)}`,
+      label: cameraName(cam, cameras),
       want: { kind: "camera", index } as const,
     })),
     { id: "wide", label: "Wide", want: { kind: "wide" } as const },

@@ -14,6 +14,7 @@ import { useNowSec } from "../../hooks/useNowSec";
 import { useStaleRenderBreakdown } from "../../hooks/useStaleRenderBreakdown";
 import { useSystemShareUrl } from "../../hooks/useSystemShareUrl";
 import { useViewportClass } from "../../hooks/useViewportClass";
+import { hostFileAccess } from "../../services/hostFileAccess";
 import { useOfflineAttention } from "../../services/offlineQueue/offlineAttention";
 import { canApplyPass12 } from "../../shareMode";
 import { DawSession } from "../../stages/deliver/DawSession";
@@ -79,11 +80,7 @@ import { openFeedSource } from "./feedSource";
 import { HostBody } from "./HostBody";
 import { hostStateOf, type LoadFailure } from "./hostModels";
 import { useShareFlow } from "./shareFlowContext";
-import {
-  hostFileAccess,
-  namedExportFiles,
-  useDeliverFiles,
-} from "./useDeliverFiles";
+import { namedExportFiles, useDeliverFiles } from "./useDeliverFiles";
 import { useEpisodePeaks } from "./useEpisodePeaks";
 import { useStallAnnouncement } from "./useStallAnnouncement";
 import { useTranscriptFlow } from "./useTranscriptFlow";

@@ -22,7 +22,7 @@ const STOPPED: Readonly<Record<string, { title: string; detail: string }>> = {
   video_file_changed: {
     title: "A camera file changed since it was imported",
     detail:
-      "Press Use changed file in Cameras if it is the same recording, or relink the original.",
+      "Press Use changed file in Cameras if it is the same recording, or find the original there.",
   },
 };
 

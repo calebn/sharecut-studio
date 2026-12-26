@@ -5,11 +5,12 @@ import {
 } from "../stage/frame/attentionLabel";
 import type { DecisionKind } from "../system/decisionKinds";
 import { KIND_META } from "../system/decisionKinds";
-import { formatSpan, hasCutsSaved } from "../system/seconds";
+import { hasCutsSaved } from "../system/seconds";
 import { verbOf } from "../system/verbDisplay";
 import type { VerbId } from "../system/verbs";
 import { TRANSCRIPT_REFINE_REFUSAL } from "../utils/apiError";
 import { plural } from "../utils/format";
+import { formatSpan } from "../utils/formatSpan";
 import { type ConflictSuggestion, suggestionOf } from "./conflictRows";
 import { unionSeconds } from "./rangeUnion";
 

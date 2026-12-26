@@ -159,7 +159,9 @@ class TestPresetAvailability:
         yt4k = get_export_preset("youtube_4k")
         desk = resolve_preset_availability(yt4k, sw)
         assert desk.available is False
-        assert desk.unavailable_reason is not None and "OpenH264" in desk.unavailable_reason
+        assert desk.unavailable_reason == (
+            "This computer makes video up to 1080p only. Choose YouTube 1080p."
+        )
 
         phone = resolve_preset_availability(yt4k, sw, is_phone=True)
         assert phone.available is True

@@ -81,7 +81,7 @@ export type StartVideoCollectOptions = {
 
 export type SyncVideoCamerasOptions = {
   readonly projectPath: string;
-  readonly cameraId?: string | null;
+  readonly cameraId: string;
   readonly mediaId?: string | null;
   readonly manualOffsetSec: number;
   readonly lipOffsetMs?: number;
@@ -400,7 +400,7 @@ export async function importVideoCameras(
       };
   const storageMode = options.storageMode ?? "auto";
   if (!STORAGE_MODES.has(storageMode)) {
-    throw new Error("Storage mode must be auto, reference, clone, or copy.");
+    throw new Error("storageMode must be auto, reference, clone, or copy.");
   }
   if (
     options.manualOffsetSec !== undefined &&
@@ -664,7 +664,7 @@ export async function startVideoImport(
   return parseStartedJob(await res.json(), "video_import");
 }
 
-/** Puts all cameras, or one, at an offset that was typed (`POST /api/video/cameras/sync`). */
+/** Puts one camera file at an offset that was typed (`POST /api/video/cameras/sync`). */
 export async function syncVideoCameras(
   options: SyncVideoCamerasOptions,
 ): Promise<VideoCameraSyncResponse> {
@@ -677,13 +677,10 @@ export async function syncVideoCameras(
   }
 
   const payload: Record<string, unknown> = {
+    camera_id: options.cameraId,
     lip_offset_ms: lipOffsetMs,
     manual_offset_sec: options.manualOffsetSec,
   };
-  if (options.cameraId !== undefined) {
-    payload.camera_id =
-      options.cameraId === null ? null : options.cameraId.trim() || null;
-  }
   if (options.mediaId !== undefined) {
     payload.media_id =
       options.mediaId === null ? null : options.mediaId.trim() || null;

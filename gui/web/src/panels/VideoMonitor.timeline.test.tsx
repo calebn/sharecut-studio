@@ -64,7 +64,7 @@ async function openMonitor(playheadSec: number, isPlaying = false) {
     </ModelsContext.Provider>,
   );
   const viewport = await screen.findByRole("region", {
-    name: "Compositor viewport",
+    name: "Picture",
   });
   await waitFor(() => expect(fetchCameraTimelines).toHaveBeenCalled());
   return viewport;
@@ -200,7 +200,7 @@ describe("VideoMonitor on an edited show", () => {
       await screen.findByRole("button", { name: "Capture frame" }),
     );
     await waitFor(() => expect(viewport.querySelector("img")).not.toBeNull());
-    expect(within(viewport).getByText("Still frame")).toBeVisible();
+    expect(within(viewport).getByText("Full quality")).toBeVisible();
 
     // A still that does not load gives way to the playback file.
     fireEvent.error(viewport.querySelector("img") as HTMLImageElement);
@@ -212,7 +212,7 @@ describe("VideoMonitor on an edited show", () => {
     const video = viewport.querySelector("video") as HTMLVideoElement;
     fireEvent(video, new Event("loadedmetadata"));
     expect(video.currentTime).toBeCloseTo(8, 5);
-    expect(within(viewport).getByText("540p proxy")).toBeVisible();
+    expect(within(viewport).getByText("Preview quality")).toBeVisible();
     // The first file has nothing built yet.
     playTo(5);
     expect(within(viewport).getByText("No video yet")).toBeVisible();

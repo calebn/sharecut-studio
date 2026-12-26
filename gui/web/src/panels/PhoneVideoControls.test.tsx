@@ -14,10 +14,16 @@ import {
   fetchVideoManifest,
   submitDocumentCommand,
 } from "../api";
+import { registerDawCommands } from "../commands/register";
 import { type ModelsApi, ModelsContext } from "../models/useModels";
 import { useDawStore } from "../state/dawStore";
+import { emptyProgramSession } from "../state/programSessionSlice";
 import { expectNoA11yViolations } from "../test/a11y";
-import { minimalProject, sampleTrack } from "../test/fixtures";
+import {
+  minimalProject,
+  pipelineJobSnapshot,
+  sampleTrack,
+} from "../test/fixtures";
 import { programCamera, programView } from "../test/programFixtures";
 import { modelStatus, modelsApi, registryRows } from "../test/renderWithModels";
 import {
@@ -72,6 +78,7 @@ function clearHostProject() {
     guestMode: null,
     isPlaying: false,
     playheadSec: 0,
+    programSession: null,
   });
 }
 
@@ -191,9 +198,9 @@ describe("PhoneVideoControls", () => {
       ).toBeInTheDocument();
     });
 
-    expect(await screen.findByText("360p mobile")).toBeInTheDocument();
+    expect(await screen.findByText("Preview quality")).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: /cam-a camera/ }),
+      screen.getByRole("button", { name: /Camera 1 camera/ }),
     ).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Aspect 4:5" }),
@@ -225,7 +232,9 @@ describe("PhoneVideoControls", () => {
       );
     });
     expect(
-      screen.getByText(/Camera: Guest angle · Aspect: 9:16/),
+      screen.getByText(
+        "Guest angle · 9:16 · Crop at 45% across, 50% down, zoom 1.25x",
+      ),
     ).toBeInTheDocument();
 
     // For headphones that play late, where the phone does not tell by how much.
@@ -235,6 +244,66 @@ describe("PhoneVideoControls", () => {
     );
     expect(within(lipSync).getByRole("status")).toHaveTextContent("-50 ms");
     await expectNoA11yViolations(container);
+  });
+
+  it("plays the show where no Program row does", async () => {
+    setHostProject();
+    registerDawCommands();
+    render(
+      <ModelsContext.Provider value={models(true)}>
+        <PhoneVideoControls />
+      </ModelsContext.Provider>,
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Play" }));
+    expect(useDawStore.getState().isPlaying).toBe(true);
+    act(() =>
+      useDawStore.setState({
+        programSession: emptyProgramSession(PROJECT_PATH),
+      }),
+    );
+    // With two synced cameras the Program row has the button.
+    expect(screen.queryByRole("button", { name: "Pause" })).toBeNull();
+  });
+
+  it("says where to sync a camera, and that it waits only while a sync runs", async () => {
+    setHostProject([programCamera("cam-a", { synced: false })]);
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [
+        videoCamera({
+          camera_id: "cam-a",
+          label: "Ben",
+          media: [videoCameraMedia({ synced: false })],
+        }),
+      ],
+    });
+    const { container } = render(
+      <ModelsContext.Provider value={models(true)}>
+        <PhoneVideoControls />
+      </ModelsContext.Provider>,
+    );
+    const said = "Not in sync yet. Sync it in Workspace, Cameras.";
+    const tile = await screen.findByRole("button", {
+      name: "Ben camera, not in sync",
+    });
+    expect(tile).toHaveAccessibleDescription(said);
+    expect(screen.getByText(`Ben: ${said}`)).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Zoom in" }),
+    ).toHaveAccessibleDescription(said);
+    await expectNoA11yViolations(container);
+
+    act(() =>
+      useDawStore.setState({
+        videoJob: pipelineJobSnapshot({
+          kind: "video_sync",
+          project_path: PROJECT_PATH,
+        }),
+      }),
+    );
+    expect(tile).toHaveAccessibleName("Ben camera, not in sync");
+    expect(tile).toHaveAccessibleDescription("Finding where the cameras fit.");
+    act(() => useDawStore.setState({ videoJob: null }));
   });
 
   it("shows Retry action when initial camera load fails", async () => {
@@ -260,7 +329,7 @@ describe("PhoneVideoControls", () => {
     });
     await user.click(screen.getByRole("button", { name: "Retry" }));
     await waitFor(() => {
-      expect(screen.getByText("360p mobile")).toBeInTheDocument();
+      expect(screen.getByText("Preview quality")).toBeInTheDocument();
     });
   });
 
@@ -555,7 +624,7 @@ describe("PhoneVideoControls", () => {
       "80.00%",
     );
     expect(
-      screen.getByText(/Aspect: 9:16 · Center \(0\.40, 0\.45\) · Zoom 1\.25x/),
+      screen.getByText(/ · 9:16 · Crop at 40% across, 45% down, zoom 1\.25x$/),
     ).toBeInTheDocument();
 
     await expectNoA11yViolations(container);
@@ -658,10 +727,10 @@ describe("PhoneVideoControls", () => {
       name: "Phone video preview",
     });
     await waitFor(() => expect(preview.querySelector("video")).not.toBeNull());
-    expect(screen.getByText("360p mobile")).toBeInTheDocument();
+    expect(screen.getByText("Preview quality")).toBeInTheDocument();
 
     act(() => useDawStore.setState({ playheadSec: 9 }));
     expect(preview.querySelector("img")).not.toBeNull();
-    expect(screen.getByText("Full-res still")).toBeInTheDocument();
+    expect(screen.getByText("Full quality")).toBeInTheDocument();
   });
 });

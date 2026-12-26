@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { type DawFormat, JobCancelledError, loadDawFormats } from "../../api";
 import { JobProgressRow } from "../../feedback/JobProgressRow";
-import { fileIdsOf } from "../../stage/hosts/bounceResultAction";
+import { fileIdsOf } from "../../services/bounceResultAction";
 import {
   dawStartPending,
   exportDawSession,

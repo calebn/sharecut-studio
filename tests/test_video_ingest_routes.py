@@ -373,11 +373,17 @@ def test_full_import_list_relink_and_sync_lifecycle(
     assert s1[0]["method"] == "manual"
     assert str(tmp_path) not in sync_one.text
 
-    # 7. One offset can't fit the two files of cam2, whose recordings started apart.
-    for whole in ({"camera_id": "cam2"}, {}):
+    # 7. One offset can't fit the two files of cam2, whose recordings started apart, or all
+    # cameras, and nothing moves.
+    before = client.get("/api/video/cameras").json()
+    for whole, pick in (
+        ({"camera_id": "cam2"}, "a file of the camera"),
+        ({}, "the camera it is for"),
+    ):
         refused = client.post("/api/video/cameras/sync", json={**whole, "manual_offset_sec": 2.0})
         assert refused.status_code == 400
-        assert "An offset fits one file" in refused.json()["detail"]
+        assert refused.json()["detail"] == f"An offset fits one file. Pick {pick}."
+    assert client.get("/api/video/cameras").json() == before
 
     # 8. More files for a camera, which keeps its track and label.
     more = _make_video_file(workspace / "raw" / "video", "host_b.mov", b"another")
@@ -453,6 +459,17 @@ def test_relink_missing_and_copies_and_disk_space_and_codec_errors(
     assert missing.headers["X-Sharecut-Error-Code"] == "relink_missing"
     assert str(tmp_path) not in missing.text
 
+    # A folder that is gone, as on a drive that was unplugged.
+    unplugged = client.post(
+        "/api/video/cameras/cam1/relink",
+        json={"media_id": "cam1_m1", "search_roots": [str(tmp_path / "Card 1")]},
+    )
+    assert unplugged.status_code == 400
+    assert unplugged.json()["detail"] == (
+        "ShareCut can't search Card 1. Choose the folder itself, not a link to it, on a drive "
+        "that is connected."
+    )
+
     # Two identical copies in the search folder: either is the file.
     dup_dir = tmp_path / "dup_search"
     _make_video_file(dup_dir, "copy_a.mov", b"unique-video-payload-9999")
@@ -491,9 +508,15 @@ def test_sync_validation_errors_and_empty_camera_media(
     assert by_cam.status_code == 400
     assert by_cam.headers["X-Sharecut-Error-Code"] == "invalid_arguments"
 
-    all_cams = empty_client.post("/api/video/cameras/sync", json={"manual_offset_sec": 1.0})
+    all_cams = empty_client.post("/api/video/cameras/sync/run", json={})
     assert all_cams.status_code == 409
     assert all_cams.headers["X-Sharecut-Error-Code"] == "no_video"
+
+    # A show with one camera and one file has no "all cameras" for an offset either.
+    everyone = client.post("/api/video/cameras/sync", json={"manual_offset_sec": 1.0})
+    assert everyone.status_code == 400
+    assert everyone.headers["X-Sharecut-Error-Code"] == "invalid_arguments"
+    assert everyone.json()["detail"] == "An offset fits one file. Pick the camera it is for."
 
 
 def test_path_scrubbing_for_errors_warnings_details_and_display_paths(
@@ -570,8 +593,10 @@ def test_path_scrubbing_for_errors_warnings_details_and_display_paths(
             detail=f"synced {tmp_path}/secret/cam1.mov",
         )
 
-    monkeypatch.setattr(vi_routes, "sync_camera_to_track", _leaking_sync)
-    sync_res = client.post("/api/video/cameras/sync", json={"manual_offset_sec": 1.0})
+    monkeypatch.setattr(vi_routes, "place_camera", _leaking_sync)
+    sync_res = client.post(
+        "/api/video/cameras/sync", json={"camera_id": "cam1", "manual_offset_sec": 1.0}
+    )
     assert sync_res.status_code == 200
     assert sync_res.json()["results"][0]["detail"] == "Sync updated"
     assert str(tmp_path) not in sync_res.text
@@ -635,6 +660,7 @@ def test_path_traversal_control_chars_and_symlinks_rejected(
         )
         assert res.status_code == 400, bad_root
         assert res.headers["X-Sharecut-Error-Code"] == "invalid_arguments"
+        assert "search_roots" not in res.text
         assert str(tmp_path) not in res.text
 
 

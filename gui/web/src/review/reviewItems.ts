@@ -1,6 +1,6 @@
 import type { SessionTakes } from "../api";
 import type { DecisionKind } from "../system/decisionKinds";
-import { formatSeconds, formatSpan, hasCutsSaved } from "../system/seconds";
+import { formatSeconds, hasCutsSaved } from "../system/seconds";
 import type { TakeOption } from "../system/TakeSwitcher";
 import { selectLowConfidenceStops } from "../transcript/lowConfidence";
 import type {
@@ -19,6 +19,7 @@ import {
   authorDisplayName,
 } from "../utils/agentDisplayName";
 import { isPendingProposalOp } from "../utils/edits";
+import { formatSpan } from "../utils/formatSpan";
 import { pendingTypeLabel } from "../utils/pendingEditLabels";
 import { formatTimeShort } from "../utils/time";
 import { wordSeekSec, wordsForUtterance } from "../utils/transcript";

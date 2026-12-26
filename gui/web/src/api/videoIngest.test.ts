@@ -66,6 +66,7 @@ describe("videoIngest API adapter", () => {
     await expect(
       syncVideoCameras({
         projectPath: "share:guest-token",
+        cameraId: "cam-a",
         manualOffsetSec: 1,
       }),
     ).rejects.toThrow(/shared view/i);
@@ -239,7 +240,11 @@ describe("videoIngest API adapter", () => {
 
     reply({ results: "bad" });
     await expect(
-      syncVideoCameras({ projectPath: PROJECT_PATH, manualOffsetSec: 1 }),
+      syncVideoCameras({
+        projectPath: PROJECT_PATH,
+        cameraId: "cam-a",
+        manualOffsetSec: 1,
+      }),
     ).rejects.toThrow(/unreadable/);
   });
 

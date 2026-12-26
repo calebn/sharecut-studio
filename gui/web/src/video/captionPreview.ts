@@ -29,7 +29,14 @@ export const DEFAULT_CAPTION_RENDER: CaptionRenderOptions = {
   highlightActiveWord: false,
 };
 
-const STYLE_IDS: readonly CaptionStyleId[] = ["default", "bold", "clean"];
+export const CAPTION_STYLES: readonly {
+  readonly id: CaptionStyleId;
+  readonly label: string;
+}[] = [
+  { id: "default", label: "Default" },
+  { id: "bold", label: "Bold" },
+  { id: "clean", label: "Clean" },
+];
 
 function clampCaptionLineLimit(maxLines: number): number {
   if (!Number.isFinite(maxLines)) return MIN_CAPTION_LINES;
@@ -47,7 +54,7 @@ export function shownCaptionSettings(
     enabled: saved?.enabled ?? DEFAULT_CAPTIONS.enabled,
     // Any other name, from before there were styles, looks like the default.
     styleId:
-      STYLE_IDS.find((id) => id === saved?.style_id) ??
+      CAPTION_STYLES.find(({ id }) => id === saved?.style_id)?.id ??
       DEFAULT_CAPTIONS.styleId,
     maxLines: clampCaptionLineLimit(
       saved?.max_lines ?? DEFAULT_CAPTIONS.maxLines,

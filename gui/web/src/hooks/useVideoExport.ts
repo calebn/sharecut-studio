@@ -3,10 +3,6 @@ import {
   exportVideoHandoff,
   fetchVideoExportReadiness,
   JobCancelledError,
-  type ProjectChunkExportPlanResponse,
-  planVideoExport,
-  planVideoSocialClip,
-  type SocialVideoClipPlanResponse,
   type SocialVideoClipRenderResponse,
   type VideoExportReadinessResponse,
   type VideoExportRenderResponse,
@@ -22,18 +18,22 @@ import {
   renderVideoExport,
   renderVideoSocialClip,
 } from "../video/runVideoExport";
+import { timeFieldText } from "../video/timeField";
+import {
+  outputNameReason,
+  validateSocialClip,
+  videoFileName,
+} from "../video/videoExportDraft";
 import { useProjectMutation } from "./useProjectMutation";
 
-const LOAD_FAILED = "Couldn't check video export readiness. Try again.";
+const LOAD_FAILED = "Couldn't check if the video can be exported. Try again.";
 
 type ExportSnapshot = {
   readonly projectPath: string;
   readonly visible: boolean;
   readonly readiness: VideoExportReadinessResponse | null;
-  readonly lastPlan: ProjectChunkExportPlanResponse | null;
   readonly lastRender: VideoExportRenderResponse | null;
   readonly lastHandoff: VideoHandoffExportResponse | null;
-  readonly lastSocialClip: SocialVideoClipPlanResponse | null;
   readonly lastSocialRender: SocialVideoClipRenderResponse | null;
 };
 
@@ -41,7 +41,7 @@ export type VideoExportDraft = {
   readonly presetId: VideoPresetId;
   readonly outputName: string;
   readonly handoffFormat: VideoHandoffFormat;
-  readonly socialClipId: string;
+  readonly socialClipName: string;
   readonly socialStartText: string;
   readonly socialEndText: string;
   readonly socialPresetId: VideoPresetId;
@@ -54,7 +54,6 @@ export type VideoExportDraft = {
 export type UseVideoExportOptions = {
   readonly enabled: boolean;
   readonly projectPath: string;
-  readonly initialClipId?: string;
   /** Changes with what the Program exports, to check readiness again. */
   readonly readinessKey?: string;
 };
@@ -68,16 +67,17 @@ export type VideoExportModel = {
   readonly error: string | null;
   readonly readiness: VideoExportReadinessResponse | null;
   readonly draft: VideoExportDraft;
-  readonly socialRangeError: string | null;
-  readonly lastPlan: ProjectChunkExportPlanResponse | null;
+  /** Why the episode's file can't have the name that was typed, or null. */
+  readonly outputNameError: string | null;
+  /** Why the clip can't be exported as it is typed, or null. */
+  readonly socialClipError: string | null;
   readonly lastRender: VideoExportRenderResponse | null;
   readonly lastHandoff: VideoHandoffExportResponse | null;
-  readonly lastSocialClip: SocialVideoClipPlanResponse | null;
   readonly lastSocialRender: SocialVideoClipRenderResponse | null;
   readonly setPresetId: (presetId: VideoPresetId) => void;
   readonly setOutputName: (outputName: string) => void;
   readonly setHandoffFormat: (fmt: VideoHandoffFormat) => void;
-  readonly setSocialClipId: (clipId: string) => void;
+  readonly setSocialClipName: (name: string) => void;
   readonly setSocialStartText: (value: string) => void;
   readonly setSocialEndText: (value: string) => void;
   readonly setSocialPresetId: (presetId: VideoPresetId) => void;
@@ -85,27 +85,23 @@ export type VideoExportModel = {
   readonly setSocialBurnCaptions: (burn: boolean) => void;
   readonly setSocialMarkWord: (mark: boolean) => void;
   readonly refresh: () => Promise<void>;
-  readonly runExportPlan: () => Promise<void>;
   readonly renderExport: () => Promise<void>;
   readonly runHandoffExport: () => Promise<void>;
-  readonly runSocialClipPlan: () => Promise<void>;
   readonly renderSocialClip: () => Promise<void>;
 };
 
-function defaultDraft(initialClipId: string): VideoExportDraft {
-  return {
-    presetId: "youtube_1080p",
-    outputName: "",
-    handoffFormat: "otio",
-    socialClipId: initialClipId.trim() || "clip-1",
-    socialStartText: "0",
-    socialEndText: "15",
-    socialPresetId: "social_vertical",
-    socialWriteSidecar: false,
-    socialBurnCaptions: false,
-    socialMarkWord: true,
-  };
-}
+const NEW_EXPORT_DRAFT: VideoExportDraft = {
+  presetId: "youtube_1080p",
+  outputName: "",
+  handoffFormat: "otio",
+  socialClipName: "Clip 1",
+  socialStartText: timeFieldText(0),
+  socialEndText: timeFieldText(15),
+  socialPresetId: "social_vertical",
+  socialWriteSidecar: false,
+  socialBurnCaptions: false,
+  socialMarkWord: true,
+};
 
 function mergeSnapshot(
   prev: ExportSnapshot | null,
@@ -122,12 +118,6 @@ function mergeSnapshot(
         : same && prev
           ? prev.readiness
           : null,
-    lastPlan:
-      patch.lastPlan !== undefined
-        ? patch.lastPlan
-        : same && prev
-          ? prev.lastPlan
-          : null,
     lastRender:
       patch.lastRender !== undefined
         ? patch.lastRender
@@ -140,12 +130,6 @@ function mergeSnapshot(
         : same && prev
           ? prev.lastHandoff
           : null,
-    lastSocialClip:
-      patch.lastSocialClip !== undefined
-        ? patch.lastSocialClip
-        : same && prev
-          ? prev.lastSocialClip
-          : null,
     lastSocialRender:
       patch.lastSocialRender !== undefined
         ? patch.lastSocialRender
@@ -155,55 +139,16 @@ function mergeSnapshot(
   };
 }
 
-function validateSocialInputs(draft: VideoExportDraft):
-  | {
-      readonly ok: true;
-      readonly clipId: string;
-      readonly startSec: number;
-      readonly endSec: number;
-    }
-  | { readonly ok: false; readonly reason: string } {
-  const clipId = draft.socialClipId.trim();
-  if (!clipId) {
-    return { ok: false, reason: "Enter a clip ID." };
-  }
-  const startRaw = draft.socialStartText.trim();
-  const endRaw = draft.socialEndText.trim();
-  if (!startRaw || !endRaw) {
-    return { ok: false, reason: "Enter start and end times in seconds." };
-  }
-  const startSec = Number(startRaw);
-  const endSec = Number(endRaw);
-  if (!Number.isFinite(startSec) || startSec < 0) {
-    return {
-      ok: false,
-      reason: "Social clip start time must be zero or greater.",
-    };
-  }
-  if (!Number.isFinite(endSec) || endSec <= startSec) {
-    return {
-      ok: false,
-      reason: "Social clip end time must be after start time.",
-    };
-  }
-  return { ok: true, clipId, startSec, endSec };
-}
-
 /**
  * Host-only Video Export, Handoff & Social Clip hook (`VID-11` Slice 6):
- * coordinates readiness polling on preset change, export planning, NLE
- * handoff export, and social clip planning with single-flight aborts and
- * strict cross-project state/error isolation.
+ * checks readiness when the preset changes, and exports the episode, a clip
+ * or the edit for another video editor, one at a time and with strict
+ * cross-project state/error isolation.
  */
 export function useVideoExport(
   options: UseVideoExportOptions,
 ): VideoExportModel {
-  const {
-    enabled,
-    projectPath,
-    initialClipId = "clip-1",
-    readinessKey,
-  } = options;
+  const { enabled, projectPath, readinessKey } = options;
 
   const [snapshot, setSnapshot] = useState<ExportSnapshot | null>(null);
   const [settledPath, setSettledPath] = useState<string | null>(null);
@@ -229,13 +174,9 @@ export function useVideoExport(
   const projectPathRef = useRef(projectPath);
   const active = enabled && projectPath.trim() !== "";
 
-  const draft = useMemo<VideoExportDraft>(() => {
-    const stored = Object.hasOwn(draftByPath, projectPath)
-      ? draftByPath[projectPath]
-      : undefined;
-    if (stored) return stored;
-    return defaultDraft(initialClipId);
-  }, [draftByPath, initialClipId, projectPath]);
+  const draft = Object.hasOwn(draftByPath, projectPath)
+    ? (draftByPath[projectPath] ?? NEW_EXPORT_DRAFT)
+    : NEW_EXPORT_DRAFT;
 
   const activePresetId = draft.presetId;
 
@@ -393,11 +334,11 @@ export function useVideoExport(
       setDraftByPath((prev) => {
         const base =
           (Object.hasOwn(prev, projectPath) ? prev[projectPath] : undefined) ??
-          defaultDraft(initialClipId);
+          NEW_EXPORT_DRAFT;
         return { ...prev, [projectPath]: { ...base, ...patch } };
       });
     },
-    [active, initialClipId, projectPath],
+    [active, projectPath],
   );
 
   const setPresetId = useCallback(
@@ -412,8 +353,8 @@ export function useVideoExport(
     (handoffFormat: VideoHandoffFormat) => updateDraft({ handoffFormat }),
     [updateDraft],
   );
-  const setSocialClipId = useCallback(
-    (socialClipId: string) => updateDraft({ socialClipId }),
+  const setSocialClipName = useCallback(
+    (socialClipName: string) => updateDraft({ socialClipName }),
     [updateDraft],
   );
   const setSocialStartText = useCallback(
@@ -498,30 +439,16 @@ export function useVideoExport(
     [active, projectPath, runMutation],
   );
 
-  const runExportPlan = useCallback(async (): Promise<void> => {
-    await runAction(
-      (targetPath, signal) =>
-        planVideoExport({
-          projectPath: targetPath,
-          presetId: draft.presetId,
-          signal,
-        }),
-      (targetPath, planResult) => {
-        setSnapshot((prev) =>
-          mergeSnapshot(prev, targetPath, { lastPlan: planResult }),
-        );
-      },
-    );
-  }, [draft.presetId, runAction]);
-
+  const outputNameError = outputNameReason(draft.outputName);
   const renderExport = useCallback(async (): Promise<void> => {
-    const cleanOutputPath = draft.outputName.trim();
+    if (outputNameError !== null) return;
+    const name = draft.outputName.trim();
     await runAction(
       (targetPath) =>
         renderVideoExport({
           projectPath: targetPath,
           presetId: draft.presetId,
-          ...(cleanOutputPath ? { outputPath: cleanOutputPath } : {}),
+          ...(name ? { outputPath: videoFileName(name) } : {}),
         }),
       (targetPath, renderResult) => {
         setSnapshot((prev) =>
@@ -529,7 +456,7 @@ export function useVideoExport(
         );
       },
     );
-  }, [draft.outputName, draft.presetId, runAction]);
+  }, [draft.outputName, draft.presetId, outputNameError, runAction]);
 
   const runHandoffExport = useCallback(async (): Promise<void> => {
     await runAction(
@@ -547,68 +474,20 @@ export function useVideoExport(
     );
   }, [draft.handoffFormat, runAction]);
 
-  const socialValidation = useMemo(() => validateSocialInputs(draft), [draft]);
-
-  const runValidatedSocialAction = useCallback(
-    async <T>(
-      request: (
-        targetPath: string,
-        signal: AbortSignal,
-        validated: {
-          readonly clipId: string;
-          readonly startSec: number;
-          readonly endSec: number;
-        },
-      ) => Promise<T>,
-      onSuccess: (targetPath: string, result: T) => void,
-    ): Promise<void> => {
-      if (!active) return;
-      if (!socialValidation.ok) {
-        renderErrorRef.current = projectPath;
-        setErrorOwner(projectPath);
-        setError(socialValidation.reason);
-        return;
-      }
-      const validated = {
-        clipId: socialValidation.clipId,
-        startSec: socialValidation.startSec,
-        endSec: socialValidation.endSec,
-      };
-      await runAction(
-        (targetPath, signal) => request(targetPath, signal, validated),
-        onSuccess,
-      );
-    },
-    [active, projectPath, runAction, setError, socialValidation],
+  const owned = active && snapshot?.projectPath === projectPath;
+  const visible = owned && snapshot.visible;
+  const readiness = visible ? (snapshot?.readiness ?? null) : null;
+  const episodeSec = readiness?.duration_sec ?? 0;
+  const socialClip = useMemo(
+    () => validateSocialClip(draft, episodeSec),
+    [draft, episodeSec],
   );
 
-  const runSocialClipPlan = useCallback(async (): Promise<void> => {
-    await runValidatedSocialAction(
-      (targetPath, signal, { clipId, startSec, endSec }) =>
-        planVideoSocialClip({
-          projectPath: targetPath,
-          clipId,
-          startSec,
-          endSec,
-          presetId: draft.socialPresetId,
-          writeSidecar: draft.socialWriteSidecar,
-          signal,
-        }),
-      (targetPath, socialResult) => {
-        setSnapshot((prev) =>
-          mergeSnapshot(prev, targetPath, { lastSocialClip: socialResult }),
-        );
-      },
-    );
-  }, [
-    draft.socialPresetId,
-    draft.socialWriteSidecar,
-    runValidatedSocialAction,
-  ]);
-
   const renderSocialClip = useCallback(async (): Promise<void> => {
-    await runValidatedSocialAction(
-      (targetPath, _signal, { clipId, startSec, endSec }) =>
+    if (!socialClip.ok) return;
+    const { clipId, startSec, endSec } = socialClip;
+    await runAction(
+      (targetPath) =>
         renderVideoSocialClip({
           projectPath: targetPath,
           clipId,
@@ -630,11 +509,10 @@ export function useVideoExport(
     draft.socialMarkWord,
     draft.socialPresetId,
     draft.socialWriteSidecar,
-    runValidatedSocialAction,
+    runAction,
+    socialClip,
   ]);
 
-  const owned = active && snapshot?.projectPath === projectPath;
-  const visible = owned && snapshot.visible;
   const requested = active && busyPath === projectPath;
   const videoJob = useDawStore((state) => state.videoJob);
   const renderJob =
@@ -655,18 +533,17 @@ export function useVideoExport(
     busy,
     renderJob,
     error: visibleError,
-    readiness: visible ? (snapshot?.readiness ?? null) : null,
+    readiness,
     draft,
-    socialRangeError: socialValidation.ok ? null : socialValidation.reason,
-    lastPlan: visible ? (snapshot?.lastPlan ?? null) : null,
+    outputNameError,
+    socialClipError: socialClip.ok ? null : socialClip.reason,
     lastRender: visible ? (snapshot?.lastRender ?? null) : null,
     lastHandoff: visible ? (snapshot?.lastHandoff ?? null) : null,
-    lastSocialClip: visible ? (snapshot?.lastSocialClip ?? null) : null,
     lastSocialRender: visible ? (snapshot?.lastSocialRender ?? null) : null,
     setPresetId,
     setOutputName,
     setHandoffFormat,
-    setSocialClipId,
+    setSocialClipName,
     setSocialStartText,
     setSocialEndText,
     setSocialPresetId,
@@ -674,10 +551,8 @@ export function useVideoExport(
     setSocialBurnCaptions,
     setSocialMarkWord,
     refresh,
-    runExportPlan,
     renderExport,
     runHandoffExport,
-    runSocialClipPlan,
     renderSocialClip,
   };
 }

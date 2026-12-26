@@ -1,9 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { pipelineJobSnapshot } from "../test/fixtures";
 import {
-  socialVideoClipPlanResult,
   socialVideoClipRenderResult,
-  videoExportPlanResult,
   videoExportReadiness,
   videoExportRenderResult,
   videoHandoffResult,
@@ -13,8 +11,6 @@ import {
   fetchVideoExportReadiness,
   parseSocialClipRenderResponse,
   parseVideoRenderResponse,
-  planVideoExport,
-  planVideoSocialClip,
   startVideoExport,
   startVideoSocialClip,
 } from "./videoExport";
@@ -48,7 +44,7 @@ describe("videoExport API adapter", () => {
       fetchVideoExportReadiness({ projectPath: "share:guest-token" }),
     ).rejects.toThrow();
     await expect(
-      planVideoExport({ projectPath: "record:rec-token" }),
+      fetchVideoExportReadiness({ projectPath: "record:rec-token" }),
     ).rejects.toThrow();
     await expect(startVideoExport({ projectPath: "   " })).rejects.toThrow(
       /episode path/,
@@ -143,72 +139,6 @@ describe("videoExport API adapter", () => {
     await expect(
       exportVideoHandoff({ projectPath: PROJECT_PATH, fmt: "otio" }),
     ).rejects.toThrow("Invalid video handoff export payload.");
-  });
-
-  it("planVideoExport sends strict payload and validates nested plan", async () => {
-    const expected = videoExportPlanResult({ preset_id: "youtube_4k" });
-    const spy = reply(expected);
-
-    const actual = await planVideoExport({
-      projectPath: PROJECT_PATH,
-      presetId: "youtube_4k",
-      cachedChunkHashes: ["chunk-hash-0"],
-    });
-
-    expect(actual).toEqual(expected);
-    const [url, init] = spy.mock.calls[0] ?? [];
-    expect(url).toBe(`/api/video/export/plan?${PATH_QUERY}`);
-    expect(init?.method).toBe("POST");
-    expect(typeof init?.body).toBe("string");
-    expect(JSON.parse(init?.body as string)).toEqual({
-      preset_id: "youtube_4k",
-      cached_chunk_hashes: ["chunk-hash-0"],
-    });
-  });
-
-  it("planVideoSocialClip enforces client bounds before request and parses sidecar plan", async () => {
-    const spy = reply(socialVideoClipPlanResult());
-
-    await expect(
-      planVideoSocialClip({
-        projectPath: PROJECT_PATH,
-        clipId: "   ",
-        startSec: 0,
-        endSec: 10,
-      }),
-    ).rejects.toThrow("A valid social clip ID is required.");
-
-    await expect(
-      planVideoSocialClip({
-        projectPath: PROJECT_PATH,
-        clipId: "clip-1",
-        startSec: 20,
-        endSec: 15,
-      }),
-    ).rejects.toThrow("Social clip end time must be after start time.");
-    expect(spy).not.toHaveBeenCalled();
-
-    const actual = await planVideoSocialClip({
-      projectPath: PROJECT_PATH,
-      clipId: "clip-1",
-      startSec: 12,
-      endSec: 42,
-      presetId: "social_vertical",
-      writeSidecar: true,
-    });
-
-    expect(actual).toEqual(socialVideoClipPlanResult());
-    const [url, init] = spy.mock.calls[0] ?? [];
-    expect(url).toBe(`/api/video/export/social-clip?${PATH_QUERY}`);
-    expect(init?.method).toBe("POST");
-    expect(typeof init?.body).toBe("string");
-    expect(JSON.parse(init?.body as string)).toEqual({
-      clip_id: "clip-1",
-      start_sec: 12,
-      end_sec: 42,
-      preset_id: "social_vertical",
-      write_sidecar: true,
-    });
   });
 
   it("startVideoExport posts render options and returns the job", async () => {

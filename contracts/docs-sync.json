@@ -436,7 +436,7 @@
           "src/podcast_mcp/services/document/export_files.py",
           "src/podcast_mcp/export/names.py",
           "gui/web/src/stage/hosts/bounceRunner*",
-          "gui/web/src/stage/hosts/bounceResultAction.ts",
+          "gui/web/src/services/bounceResultAction.ts",
           "gui/web/src/stage/edit/ExportRangeOptions.tsx",
           "gui/web/src/edit/exportRange.ts",
           "gui/web/src/commands/bounceRunnerHandle.ts",

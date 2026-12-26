@@ -16,6 +16,7 @@ import {
   importVideoCameras,
   JobCancelledError,
   pickVideoPaths,
+  planVideoCollect,
   planVideoImport,
   relinkVideoCamera,
   removeVideoCamera,
@@ -54,6 +55,7 @@ vi.mock("../api", async (importOriginal) => ({
   fetchVideoCameras: vi.fn(),
   importVideoCameras: vi.fn(),
   pickVideoPaths: vi.fn(),
+  planVideoCollect: vi.fn(),
   planVideoImport: vi.fn(),
   relinkVideoCamera: vi.fn(),
   removeVideoCamera: vi.fn(),
@@ -173,7 +175,9 @@ describe("VideoIngestPanel", () => {
       within(panel).getByLabelText("Camera files (one per line)"),
       "cameras/cam-a.mp4",
     );
-    await user.click(within(panel).getByRole("button", { name: "Copy" }));
+    await user.click(
+      within(panel).getByRole("button", { name: "Copy into the project" }),
+    );
     await user.click(
       within(panel).getByRole("button", { name: "Import camera" }),
     );
@@ -183,7 +187,7 @@ describe("VideoIngestPanel", () => {
     expect(planVideoImport).toHaveBeenCalledWith(
       expect.objectContaining({
         sourcePaths: ["cameras/cam-a.mp4"],
-        storageMode: "copy",
+        storageMode: "clone",
       }),
     );
     expect(importVideoCameras).not.toHaveBeenCalled();
@@ -204,7 +208,7 @@ describe("VideoIngestPanel", () => {
           projectPath: PROJECT_PATH,
           sourcePaths: ["cameras/cam-a.mp4"],
           followsTrackId: "track-1",
-          storageMode: "copy",
+          storageMode: "clone",
         }),
       ),
     );
@@ -215,18 +219,20 @@ describe("VideoIngestPanel", () => {
       ).toHaveFocus(),
     );
 
-    // Blank camera label falls back cleanly to camera_id ("cam-a").
-    expect(await within(panel).findByText("cam-a")).toBeInTheDocument();
+    // A camera without a label goes by its number.
+    expect(await within(panel).findByText("Camera 1")).toBeInTheDocument();
     expect(
-      within(panel).getByText("cameras/cam-a.mp4 · 3840x2160 · hevc · copy"),
+      within(panel).getByText("cameras/cam-a.mp4 · 3840x2160"),
     ).toBeInTheDocument();
 
     const relinkBtn = within(panel).getByRole("button", {
-      name: "Relink media-a",
+      name: "Find Camera A of Camera 1",
     });
     expect(relinkBtn).toBeDisabled();
     await user.type(
-      within(panel).getByLabelText("Relink search folders (one per line)"),
+      within(panel).getByLabelText(
+        "Folders to search for moved files (one per line)",
+      ),
       "/media/roots",
     );
     expect(relinkBtn).toBeEnabled();
@@ -244,18 +250,18 @@ describe("VideoIngestPanel", () => {
 
     await user.type(within(panel).getByLabelText("Manual offset (sec)"), "1.5");
     expect(
-      within(panel).getByRole("button", { name: "cam-a shows everyone" }),
+      within(panel).getByRole("button", { name: "Camera 1 shows everyone" }),
     ).toBeEnabled();
-    await user.click(within(panel).getByRole("button", { name: "Sync cam-a" }));
+    await user.click(
+      within(panel).getByRole("button", { name: "Sync Camera 1" }),
+    );
     await waitFor(() =>
       expect(syncVideoCameras).toHaveBeenCalledWith(
         expect.objectContaining({ cameraId: "cam-a", manualOffsetSec: 1.5 }),
       ),
     );
     expect(
-      await within(panel).findByText(
-        "Moved 1 camera file to the offset you typed.",
-      ),
+      await within(panel).findByText("Moved Camera 1 to the offset you typed."),
     ).toBeInTheDocument();
 
     await expectNoA11yViolations(container);
@@ -483,7 +489,9 @@ describe("VideoIngestPanel", () => {
       "12",
     );
     await user.click(
-      await within(panel).findByRole("button", { name: "Sync GX02.MP4" }),
+      await within(panel).findByRole("button", {
+        name: "Sync GX02.MP4 of Wide",
+      }),
     );
     expect(syncVideoCameras).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -529,9 +537,7 @@ describe("VideoIngestPanel", () => {
     });
     renderPanel();
     const panel = await screen.findByRole("region", { name: "Video cameras" });
-    expect(within(panel).getAllByText("Offline: relink to use")).toHaveLength(
-      1,
-    );
+    expect(within(panel).getAllByText("Can't find this file")).toHaveLength(1);
     expect(within(panel).getAllByText("Changed on disk")).toHaveLength(1);
     expect(within(panel).getAllByText("In your bucket")).toHaveLength(1);
     expect(
@@ -546,6 +552,7 @@ describe("VideoIngestPanel", () => {
       cameras: [
         videoCamera({
           camera_id: "cam-a",
+          label: "Ann",
           media: [
             videoCameraMedia({
               media_id: "m-other",
@@ -559,12 +566,186 @@ describe("VideoIngestPanel", () => {
     vi.mocked(relinkVideoCamera).mockResolvedValue(videoCameraRelinkResult());
     renderPanel();
     await userEvent.click(
-      await screen.findByRole("button", { name: "Use the changed ann.mov" }),
+      await screen.findByRole("button", {
+        name: "Use changed file ann.mov of Ann",
+      }),
     );
     const sent = vi.mocked(relinkVideoCamera).mock.lastCall?.[0];
     expect(sent).toMatchObject({ cameraId: "cam-a", mediaId: "m-other" });
     expect(sent?.searchRoots).toBeUndefined();
   });
+
+  function changedFile(files = 1) {
+    setHostProject();
+    const camera = videoCamera({
+      camera_id: "cam-a",
+      label: "Ann",
+      media: ["ann.mov", "ann2.mov"].slice(0, files).map((label, index) =>
+        videoCameraMedia({
+          media_id: `cam-a_m${index + 1}`,
+          label,
+          file_state: "changed",
+          outside_project: true,
+        }),
+      ),
+    });
+    const media_ids = camera.media.map((media) => media.media_id);
+    // The show has the same camera, so the list isn't read again meanwhile.
+    showEpisode(PROJECT_PATH, {
+      cameras: [
+        programCamera("cam-a", {
+          label: camera.label,
+          follows_track_id: camera.follows_track_id,
+          wide: camera.wide,
+          media_ids,
+          synced_media_ids: media_ids,
+        }),
+      ],
+    });
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [camera],
+    });
+  }
+
+  /** Answers the request of the pressed button, after the browser took the focus off the disabled button. */
+  async function letFocusGo(answer: () => void) {
+    await waitFor(() => expect(document.body).toHaveFocus());
+    await act(async () => answer());
+  }
+
+  it("drops what came of the last action as soon as another one starts", async () => {
+    changedFile();
+    vi.mocked(relinkVideoCamera).mockResolvedValue(videoCameraRelinkResult());
+    vi.mocked(removeVideoCamera).mockRejectedValue(new Error("Disk gone"));
+    const user = userEvent.setup();
+    renderPanel();
+    await user.type(
+      await screen.findByLabelText(
+        "Folders to search for moved files (one per line)",
+      ),
+      "/cards",
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Find ann.mov of Ann" }),
+    );
+    const line = await screen.findByText(
+      "Found ann.mov of Ann again. The show uses it.",
+    );
+    expect(line.closest('[role="status"]')).toHaveAttribute(
+      "aria-atomic",
+      "false",
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Use changed file ann.mov of Ann" }),
+    );
+    expect(
+      await screen.findByText(
+        /^The show uses the changed file ann\.mov of Ann now\./,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/^Found ann\.mov/)).toBeNull();
+    // Collect media is one too.
+    vi.mocked(planVideoCollect).mockRejectedValue(new Error("Disk full"));
+    await user.click(screen.getByRole("button", { name: "Collect media" }));
+    expect(await screen.findByText("Disk full")).toBeInTheDocument();
+    expect(screen.queryByText(/^The show uses the changed file/)).toBeNull();
+    await user.click(
+      screen.getByRole("button", { name: "Use changed file ann.mov of Ann" }),
+    );
+    await screen.findByText(
+      /^The show uses the changed file ann\.mov of Ann now\./,
+    );
+    expect(screen.queryByText("Disk full")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Remove Ann" }));
+    expect(await screen.findByText("Disk gone")).toBeInTheDocument();
+    expect(screen.queryByText(/^The show uses the changed file/)).toBeNull();
+  });
+
+  it("gives the pressed button its focus back once it works again", async () => {
+    changedFile();
+    const relink =
+      deferredPromise<Awaited<ReturnType<typeof relinkVideoCamera>>>();
+    vi.mocked(relinkVideoCamera).mockReturnValue(relink.promise);
+    const user = userEvent.setup();
+    renderPanel();
+    await user.type(
+      await screen.findByLabelText(
+        "Folders to search for moved files (one per line)",
+      ),
+      "/cards",
+    );
+    const find = screen.getByRole("button", { name: "Find ann.mov of Ann" });
+    await user.click(find);
+    const focus = vi.spyOn(HTMLElement.prototype, "focus");
+    await letFocusGo(() => relink.resolve(videoCameraRelinkResult()));
+    expect(find).toHaveFocus();
+    // Someone who scrolled on to read meanwhile stays there.
+    expect(focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
+    focus.mockRestore();
+
+    const reading = deferredPromise<VideoCamerasSnapshot>();
+    vi.mocked(fetchVideoCameras).mockReturnValue(reading.promise);
+    const refresh = screen.getByRole("button", { name: "Refresh cameras" });
+    await user.click(refresh);
+    await letFocusGo(() => reading.reject(new Error("Host is gone")));
+    expect(refresh).toHaveFocus();
+  });
+
+  it("leaves the keyboard alone for someone who went elsewhere meanwhile", async () => {
+    changedFile();
+    const relink =
+      deferredPromise<Awaited<ReturnType<typeof relinkVideoCamera>>>();
+    vi.mocked(relinkVideoCamera).mockReturnValue(relink.promise);
+    const user = userEvent.setup();
+    renderPanel();
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Use changed file ann.mov of Ann",
+      }),
+    );
+    await user.click(document.body);
+    await letFocusGo(() => relink.resolve(videoCameraRelinkResult()));
+    expect(document.body).toHaveFocus();
+  });
+
+  it.each([
+    ["its Find button", "/cards", 2, "Find ann.mov of Ann"],
+    ["the row's next button where Find is off", "", 2, "Sync ann.mov of Ann"],
+    ["the camera's Sync where the row has none", "", 1, "Sync Ann"],
+  ])(
+    "goes from Use changed file, which goes, to %s",
+    async (_where, folder, files, next) => {
+      changedFile(files);
+      const { cameras } = await fetchVideoCameras(PROJECT_PATH);
+      const relink =
+        deferredPromise<Awaited<ReturnType<typeof relinkVideoCamera>>>();
+      vi.mocked(relinkVideoCamera).mockReturnValue(relink.promise);
+      const user = userEvent.setup();
+      renderPanel();
+      const folders = await screen.findByLabelText(
+        "Folders to search for moved files (one per line)",
+      );
+      if (folder) await user.type(folders, folder);
+      await user.click(
+        screen.getByRole("button", { name: "Use changed file ann.mov of Ann" }),
+      );
+      vi.mocked(fetchVideoCameras).mockResolvedValue({
+        visible: true,
+        cameras: cameras.map((camera) => ({
+          ...camera,
+          media: camera.media.map((media) => ({
+            ...media,
+            file_state: "present",
+          })),
+        })),
+      });
+      await letFocusGo(() => relink.resolve(videoCameraRelinkResult()));
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: next })).toHaveFocus(),
+      );
+    },
+  );
 
   it("renders a Reframe button per camera when onOpenReframe is provided and omits it standalone", async () => {
     setHostProject();
@@ -666,12 +847,10 @@ describe("VideoIngestPanel", () => {
     renderPanel(true);
     const panel = await screen.findByRole("region", { name: "Video cameras" });
     expect(
-      within(panel).getByText("cameras/phone-a.mov · 1080x1920 · h264 · copy"),
+      within(panel).getByText("cameras/phone-a.mov · 1080x1920"),
     ).toBeInTheDocument();
     expect(
-      within(panel).getByText(
-        "cameras/phone-b.mov · 1080x1920 · hevc · linked",
-      ),
+      within(panel).getByText("cameras/phone-b.mov · 1080x1920"),
     ).toBeInTheDocument();
   });
 
@@ -729,13 +908,13 @@ describe("VideoIngestPanel", () => {
     const { container } = renderPanel(true);
 
     const panel = await screen.findByRole("region", { name: "Video cameras" });
-    // Each camera names its person, and one whose track isn't known shows that track's id.
+    // Each camera names its person, and one whose track is gone follows no one.
     expect(
       within(panel).getByRole("combobox", { name: "Main Cam follows" }),
     ).toHaveDisplayValue("Ada Lovelace");
     expect(
       within(panel).getByRole("combobox", { name: "Alt Cam follows" }),
-    ).toHaveDisplayValue("trk-legacy");
+    ).toHaveDisplayValue("No one");
 
     // Only people to follow, no intro or music, and the first one is picked.
     const quickPick = within(panel).getByRole("group", { name: "Follows" });
@@ -821,7 +1000,7 @@ describe("VideoIngestPanel", () => {
     await expectNoA11yViolations(container);
   });
 
-  it("scans vendor folders, displays vendor/truncated/track badges, prefills import on click, and handles empty results", async () => {
+  it("scans vendor folders, says what came of it, prefills import on click, and handles empty results", async () => {
     useDawStore.getState().hydrate(
       PROJECT_PATH,
       minimalProject({
@@ -913,7 +1092,7 @@ describe("VideoIngestPanel", () => {
     const { container } = renderPanel(true);
 
     const discoverGroup = await screen.findByRole("group", {
-      name: "Discover vendor folder",
+      name: "Scan a recording folder",
     });
     const scanBtn = within(discoverGroup).getByRole("button", {
       name: "Scan folder",
@@ -921,7 +1100,8 @@ describe("VideoIngestPanel", () => {
     expect(scanBtn).toBeDisabled();
     expectTip(scanBtn, "Enter or choose a folder to scan.");
 
-    const folderInput = within(discoverGroup).getByLabelText("Vendor folder");
+    const folderInput =
+      within(discoverGroup).getByLabelText("Recording folder");
     await user.type(folderInput, "imports/riverside");
     expect(scanBtn).toBeEnabled();
     await user.click(scanBtn);
@@ -936,9 +1116,9 @@ describe("VideoIngestPanel", () => {
     );
     const status = within(discoverGroup).getByRole("status");
     expect(within(status).getByText("Riverside")).toBeInTheDocument();
-    expect(within(status).getByText("Truncated")).toBeInTheDocument();
-    expect(status).toHaveTextContent("Scanned 5 files (2 speakers).");
-    expect(status).toHaveTextContent("1 unmatched");
+    expect(status).toHaveTextContent(
+      "Scanned 5 files (2 speakers). 1 file doesn't match anyone. Only part of this folder was read. Choose a smaller one.",
+    );
 
     expect(
       within(discoverGroup).getByText("Suggested track: Alice Mic"),
@@ -948,13 +1128,13 @@ describe("VideoIngestPanel", () => {
     ).toBeInTheDocument();
     expect(
       within(discoverGroup).getByRole("button", {
-        name: "Use Alice group 2 for import",
+        name: "Use for import: Alice, recording 2",
       }),
     ).toBeInTheDocument();
 
     await user.click(
       within(discoverGroup).getByRole("button", {
-        name: "Use all of Alice for import",
+        name: "Use for import: all of Alice",
       }),
     );
     expect(screen.getByLabelText("Camera files (one per line)")).toHaveValue(
@@ -963,7 +1143,7 @@ describe("VideoIngestPanel", () => {
 
     await user.click(
       within(discoverGroup).getByRole("button", {
-        name: "Use Alice group 1 for import",
+        name: "Use for import: Alice, recording 1",
       }),
     );
     expect(screen.getByLabelText("Camera files (one per line)")).toHaveValue(
@@ -1000,21 +1180,22 @@ describe("VideoIngestPanel", () => {
       ),
     );
 
-    // Audio-only folder with 0 video speakers renders Generic vendor pill + empty note cleanly.
+    // A folder of sound alone, from no app that is known, says so.
     await user.clear(folderInput);
     await user.type(folderInput, "imports/audio");
     await user.click(scanBtn);
     await waitFor(() =>
-      expect(within(discoverGroup).getByText("Generic")).toBeInTheDocument(),
+      expect(
+        within(discoverGroup).getByText("Scanned 1 file (1 speaker)."),
+      ).toBeInTheDocument(),
     );
+    expect(within(discoverGroup).queryByText("Generic")).toBeNull();
     expect(
-      within(discoverGroup).getByText(
-        "No camera candidates found in this folder.",
-      ),
+      within(discoverGroup).getByText("No camera files in this folder."),
     ).toBeInTheDocument();
     expect(
       within(discoverGroup).queryByRole("button", {
-        name: /Use .* for import/,
+        name: /^Use for import/,
       }),
     ).toBeNull();
   });
@@ -1051,7 +1232,9 @@ describe("VideoIngestPanel", () => {
         expect.objectContaining({ folderPath: "/exports/zoom" }),
       ),
     );
-    expect(screen.getByLabelText("Vendor folder")).toHaveValue("/exports/zoom");
+    expect(screen.getByLabelText("Recording folder")).toHaveValue(
+      "/exports/zoom",
+    );
 
     vi.mocked(pickVideoPaths).mockResolvedValueOnce({
       paths: ["/moved, old"],
@@ -1061,7 +1244,9 @@ describe("VideoIngestPanel", () => {
     );
     await waitFor(() =>
       expect(
-        screen.getByLabelText("Relink search folders (one per line)"),
+        screen.getByLabelText(
+          "Folders to search for moved files (one per line)",
+        ),
       ).toHaveValue("/moved, old"),
     );
   });
@@ -1178,7 +1363,7 @@ describe("VideoIngestPanel", () => {
     vi.mocked(planVideoImport).mockResolvedValue(plan);
     const user = userEvent.setup();
     renderPanel();
-    await user.type(await screen.findByLabelText("Vendor folder"), "zoom");
+    await user.type(await screen.findByLabelText("Recording folder"), "zoom");
     await user.click(screen.getByRole("button", { name: "Scan folder" }));
     // Cy has two recordings and nobody knows whose Dee is, so those two are the host's to place.
     expect(
@@ -1259,10 +1444,12 @@ describe("VideoIngestPanel", () => {
     // Ann is done, and Bob alone is left to use for an import.
     expect(screen.getByText("In the show")).toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "Use Ann group 1 for import" }),
+      screen.queryByRole("button", {
+        name: "Use for import: Ann, recording 1",
+      }),
     ).toBeNull();
     expect(
-      screen.getByRole("button", { name: "Use Bob group 1 for import" }),
+      screen.getByRole("button", { name: "Use for import: Bob, recording 1" }),
     ).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Import 2 cameras" }),
@@ -1387,12 +1574,13 @@ describe("VideoIngestPanel", () => {
 
     const panel = screen.getByRole("region", { name: "Video cameras" });
     expect(panel).toHaveAttribute("aria-busy", "true");
-    expect(within(panel).getByRole("status")).toHaveTextContent(
-      "Checking cameras…",
+    expect(within(panel).getByText("Checking cameras…")).toHaveAttribute(
+      "role",
+      "status",
     );
     expect(within(panel).queryByText("No cameras imported yet.")).toBeNull();
     expect(
-      within(panel).getByRole("group", { name: "Discover vendor folder" }),
+      within(panel).getByRole("group", { name: "Scan a recording folder" }),
     ).toBeInTheDocument();
 
     const refreshBtn = within(panel).getByRole("button", {

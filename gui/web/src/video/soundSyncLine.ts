@@ -18,7 +18,7 @@ export function soundSyncLine(result: CameraSoundSyncResult): string {
   }
   if (missing.length > 0) {
     lines.push(
-      `ShareCut can't open ${names.format(missing)}, or the recording it follows. Relink it, then sync again.`,
+      `ShareCut can't open ${names.format(missing)}, or the recording it follows. Find the file again, then press Sync.`,
     );
   }
   return lines.join(" ") || "Every camera is already in sync.";

@@ -7,7 +7,11 @@ import { seekTransport } from "../commands/seek";
 import { type ModelsApi, ModelsContext } from "../models/useModels";
 import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
-import { minimalProject, sampleTrack } from "../test/fixtures";
+import {
+  minimalProject,
+  pipelineJobSnapshot,
+  sampleTrack,
+} from "../test/fixtures";
 import {
   programCamera,
   programShot,
@@ -256,15 +260,100 @@ describe("VideoProgramPanel", () => {
     });
   });
 
-  it("shows an honest empty state for audio-only episodes", async () => {
-    setHostProject(null);
-    const { unmount } = renderPanel(true);
+  it.each([null, programView({ cameras: [] })])(
+    "shows the empty state it is given for a show without cameras",
+    (video) => {
+      setHostProject(video);
+      render(
+        <ModelsContext.Provider value={models(true)}>
+          <VideoProgramPanel emptyFallback={<p>No cameras</p>} />
+        </ModelsContext.Provider>,
+      );
+      expect(screen.getByText("No cameras")).toBeInTheDocument();
+      expect(
+        screen.queryByRole("region", { name: "Program director" }),
+      ).toBeNull();
+    },
+  );
+
+  it("waits for a sync only while one runs, and otherwise says how to start it", async () => {
+    setHostProject(
+      programView({
+        cameras: CAMERAS.map((cam) => ({ ...cam, synced: false })),
+      }),
+    );
+    const onOpenCameras = vi.fn();
+    const { container } = render(
+      <ModelsContext.Provider value={models(true)}>
+        <main>
+          <VideoProgramPanel onOpenCameras={onOpenCameras} />
+        </main>
+      </ModelsContext.Provider>,
+    );
+    const status = screen.getByRole("status");
+    const button = within(
+      screen.getByRole("group", { name: "Camera angle strip" }),
+    ).getByRole("button", { name: /Host Cam/ });
+    const sayWhy = "Not in sync yet. Sync it in Video, Cameras.";
+    expect(button).toHaveAccessibleDescription(sayWhy);
+    expect(status).toHaveTextContent(
+      /^2 cameras aren't in sync yet\. Open Cameras and press Sync\.$/,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Open Cameras" }));
+    expect(onOpenCameras).toHaveBeenCalledOnce();
+    await expectNoA11yViolations(container);
+
+    const job = pipelineJobSnapshot({
+      kind: "video_sync",
+      project_path: PROJECT_PATH,
+    });
+    act(() => useDawStore.setState({ videoJob: job }));
+    expect(status).toHaveTextContent(/^Finding where the cameras fit$/);
+    expect(button).toHaveAccessibleDescription(
+      "Finding where the cameras fit.",
+    );
+    act(() =>
+      useDawStore.setState({ videoJob: { ...job, kind: "video_import" } }),
+    );
+    expect(status).toHaveTextContent(
+      /^Adding cameras, then finding where they fit$/,
+    );
+    act(() =>
+      useDawStore.setState({ videoJob: { ...job, kind: "video_collect" } }),
+    );
+    expect(status).toHaveTextContent(/aren't in sync yet/);
+    expect(button).toHaveAccessibleDescription(sayWhy);
+    act(() => useDawStore.setState({ videoJob: { ...job, status: "failed" } }));
+    expect(status).toHaveTextContent(/aren't in sync yet/);
+    act(() =>
+      useDawStore.setState({
+        videoJob: { ...job, project_path: "/another/episode.sharecut" },
+      }),
+    );
+    expect(status).toHaveTextContent(/aren't in sync yet/);
+    act(() => useDawStore.setState({ videoJob: null }));
+
+    serverProgram(
+      programView({
+        cameras: [CAMERAS[0]!, { ...CAMERAS[1]!, synced: false }],
+      }),
+    );
+    expect(status).toHaveTextContent(/^1 camera isn't in sync yet/);
+    serverProgram(programView({ cameras: CAMERAS.slice(0, 1) }));
+    expect(status).toHaveTextContent(/^This show has one camera\./);
+    serverProgram(FRESH);
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Open Cameras" })).toBeNull();
+  });
+
+  it("names each shot by its times", () => {
+    setHostProject(DIRECTED);
+    renderPanel();
     expect(
-      await screen.findByText(
-        "Add video cameras to enable multi-camera program directing.",
-      ),
-    ).toBeInTheDocument();
-    unmount();
+      within(screen.getByRole("group", { name: "Program shots" }))
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual(["0:00 to 0:06 · Auto", "0:06 to 0:12 · Auto"]);
   });
 
   it("shows the server's refusal when a command fails", async () => {

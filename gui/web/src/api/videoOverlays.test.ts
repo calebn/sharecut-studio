@@ -1,15 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  overlayLayoutPlanResponse,
-  overlayListResponse,
-} from "../test/videoOverlaysFixtures";
+import { overlayListResponse } from "../test/videoOverlaysFixtures";
 import {
   endOverlayCopy,
   fetchOverlayCopy,
   fetchVideoOverlays,
   keepOverlayFile,
   pickOverlayFile,
-  planVideoOverlayLayout,
 } from "./videoOverlays";
 
 const PROJECT_PATH = "/episodes/ep 18/episode.sharecut";
@@ -39,7 +35,7 @@ describe("videoOverlays API adapter", () => {
       fetchVideoOverlays({ projectPath: "share:guest-token" }),
     ).rejects.toThrow();
     await expect(
-      planVideoOverlayLayout({ projectPath: "record:rec-token" }),
+      fetchVideoOverlays({ projectPath: "record:rec-token" }),
     ).rejects.toThrow();
     expect(spy).not.toHaveBeenCalled();
   });
@@ -86,28 +82,6 @@ describe("videoOverlays API adapter", () => {
       fetchVideoOverlays({ projectPath: PROJECT_PATH, width: 0 }),
     ).rejects.toThrow("Canvas width must be a positive whole number.");
     expect(spy).not.toHaveBeenCalled();
-  });
-
-  it("planVideoOverlayLayout sends the canvas for its aspect", async () => {
-    const layoutExpected = overlayLayoutPlanResponse();
-    const layoutSpy = reply(layoutExpected);
-    const layoutActual = await planVideoOverlayLayout({
-      projectPath: PROJECT_PATH,
-      tSec: 3,
-      aspect: "4:5",
-      fitMode: "contain",
-    });
-    expect(layoutActual).toEqual(layoutExpected);
-    const [layoutUrl, layoutInit] = layoutSpy.mock.calls[0] ?? [];
-    expect(layoutUrl).toBe(`/api/video/overlays/layout?${PATH_QUERY}`);
-    expect(typeof layoutInit?.body).toBe("string");
-    expect(JSON.parse(layoutInit?.body as string)).toMatchObject({
-      t_sec: 3,
-      aspect: "4:5",
-      width: 1080,
-      height: 1350,
-      fit_mode: "contain",
-    });
   });
 
   it("asks for a picture or video in the computer's own window", async () => {

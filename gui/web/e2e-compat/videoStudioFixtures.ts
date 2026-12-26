@@ -190,7 +190,7 @@ export type VideoStudioStubState = {
   readonly socialClipRenderCalls: PayloadCall[];
   readonly autoReframeCalls: AutoReframeCall[];
   readonly framingCommandCalls: PayloadCall[];
-  /** Crops and cameras set for one shot. The stub notes them and changes nothing. */
+  /** Crops and cameras set for one shot. The stub keeps the crops and only notes the cameras. */
   readonly shotCommandCalls: OverlayCommandCall[];
   manifestFetchCount: number;
   /** What the stubbed host answers about building previews. */
@@ -509,12 +509,8 @@ export async function enableVideoCapabilityAndStubApi(
     async (route) => {
       const body = parseJsonBody(route.request().postDataJSON());
       const type = strField(body, "type", "");
-      if (type === "SetCameraFraming") {
-        const payload = parseJsonBody(body.payload);
-        state.framingCommandCalls.push({ payload });
-        videoSection.value = framedProgram(
-          (payload.framing ?? null) as ProgramFramingView | null,
-        );
+      const showProgram = async (program: ProgramView) => {
+        videoSection.value = program;
         await route.fulfill({
           status: 200,
           contentType: "application/json",
@@ -523,9 +519,39 @@ export async function enableVideoCapabilityAndStubApi(
             snapshot: patchDocumentEnvelope(documentState, docSections),
           }),
         });
+      };
+      const shown = videoSection.value as ProgramView | null;
+      if (type === "SetCameraFraming") {
+        const payload = parseJsonBody(body.payload);
+        state.framingCommandCalls.push({ payload });
+        await showProgram(
+          framedProgram((payload.framing ?? null) as ProgramFramingView | null),
+        );
         return;
       }
-      if (type === "SetShotFraming" || type === "SetShotAngle") {
+      if (type === "SetCaptions" && shown) {
+        const payload = parseJsonBody(body.payload);
+        await showProgram({
+          ...shown,
+          captions: { ...shown.captions, ...payload },
+        });
+        return;
+      }
+      if (type === "SetShotFraming" && shown) {
+        const payload = parseJsonBody(body.payload);
+        state.shotCommandCalls.push({ type, payload });
+        const framing = (payload.framing ?? null) as ProgramFramingView | null;
+        await showProgram({
+          ...shown,
+          shots: shown.shots.map((shot) =>
+            shot.id === payload.shot_id
+              ? { ...shot, framing: framing ? [framing] : [] }
+              : shot,
+          ),
+        });
+        return;
+      }
+      if (type === "SetShotAngle") {
         const payload = parseJsonBody(body.payload);
         state.shotCommandCalls.push({ type, payload });
         await route.fulfill({

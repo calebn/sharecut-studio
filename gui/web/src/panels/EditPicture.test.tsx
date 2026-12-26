@@ -299,6 +299,11 @@ describe("EditPicture", () => {
 
   describe("in its own window", () => {
     let own: ReturnType<typeof stubPictureWindow>;
+    const stageIn = (page: Document) => {
+      const stage = page.querySelector(".video-monitor-stage");
+      expect(stage).not.toBeNull();
+      return stage as HTMLElement;
+    };
     const showBoth = () =>
       render(
         <ModelsContext.Provider value={models}>
@@ -312,9 +317,7 @@ describe("EditPicture", () => {
           name: "Open the picture in its own window",
         }),
       );
-      return within(own.view.document.body).findByRole("region", {
-        name: "Compositor viewport",
-      });
+      return waitFor(() => stageIn(own.view.document));
     };
     beforeEach(() => {
       own = stubPictureWindow();
@@ -382,7 +385,7 @@ describe("EditPicture", () => {
         name: "Open the picture in its own window",
       });
       expect(again).toHaveFocus();
-      await screen.findByRole("region", { name: "Compositor viewport" });
+      await waitFor(() => stageIn(document));
       expect(again).toHaveFocus();
     });
 

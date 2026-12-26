@@ -1,7 +1,5 @@
 import type {
-  VideoCameraImportResponse,
   VideoCameraPreflightResponse,
-  VideoCameraRelinkResponse,
   VideoCameraResponse,
   VideoFolderDiscoveryResponse,
   VideoStorageMode,
@@ -47,9 +45,10 @@ export type VideoIngestModel = {
   readonly searchRootsText: string;
   readonly folderPathText: string;
   readonly folderDiscovery: VideoFolderDiscoveryResponse | null;
-  readonly lastImport: VideoCameraImportResponse | null;
-  readonly lastRelink: VideoCameraRelinkResponse | null;
-  readonly lastSync: string | null;
+  /** What came of the last action, a line each. Gone as soon as another one starts. */
+  readonly result: readonly string[];
+  /** Drops what the last action said, or failed with, as another starts. */
+  readonly dropResult: () => void;
   readonly setSourcePathsText: (value: string) => void;
   readonly setCameraId: (value: string) => void;
   readonly setFollowsTrackId: (value: string) => void;
@@ -83,7 +82,10 @@ export type VideoIngestModel = {
     cameraId: string,
     mediaId?: string | null,
   ) => Promise<void>;
-  /** Every camera, one of them, or one of its files. */
+  /**
+   * Every camera by its sound, or one of them, or of its files: that one goes to the offset
+   * that was typed, if one was.
+   */
   readonly syncCameras: (
     cameraId?: string | null,
     mediaId?: string | null,
@@ -114,19 +116,22 @@ export function splitLines(text: string): string[] {
     .filter((entry) => entry.length > 0);
 }
 
-export function parseFinite(text: string, label: string): number {
+function parseFinite(text: string, ask: string): number {
   const num = Number(text);
-  if (!Number.isFinite(num)) {
-    throw new Error(`${label} must be a finite number.`);
-  }
+  if (!Number.isFinite(num)) throw new Error(ask);
   return num;
 }
 
-/** The typed offset, or null when the sound is to tell it. */
-export function parseManualOffset(text: string): number | null {
-  return text.trim() ? parseFinite(text, "Manual offset") : null;
+export function parseManualOffset(text: string): number {
+  return parseFinite(
+    text,
+    "Type the manual offset as a number of seconds, like 1.5.",
+  );
 }
 
 export function parseLipOffset(text: string): number {
-  return parseFinite(text, "Lip-sync offset");
+  return parseFinite(
+    text,
+    "Type the lip-sync offset as a number of milliseconds, like 40.",
+  );
 }

@@ -3,7 +3,8 @@ import type { ReviewItem } from "../review/reviewQueueModel";
 import { KIND_META } from "../system/decisionKinds";
 import type { SuggestionSegment } from "../system/Suggestion";
 import { Suggestion } from "../system/Suggestion";
-import { formatSpan, hasCutsSaved } from "../system/seconds";
+import { hasCutsSaved } from "../system/seconds";
+import { formatSpan } from "../utils/formatSpan";
 import {
   FILLER_EXCERPT,
   FILLER_WITH_UNSURE,

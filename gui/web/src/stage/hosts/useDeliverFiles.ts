@@ -1,14 +1,10 @@
-import { isTauri } from "@tauri-apps/api/core";
 import { useMemo } from "react";
 import { revealExportedFile, saveExportedFileCopy } from "../../api";
 import type {
   DeliverFiles,
   NamedExportFiles,
 } from "../../stages/deliver/deliverFiles";
-import type {
-  ExportedFile,
-  FileAccess,
-} from "../../stages/deliver/exportedFileModel";
+import type { ExportedFile } from "../../stages/deliver/exportedFileModel";
 import {
   type ExportedFilesLoad,
   type ExportedFilesOptions,
@@ -31,10 +27,6 @@ const REVEAL_ERRORS = new Map([
   ],
 ]);
 const REVEAL_FAILED = "Studio couldn't show that export file. Try again.";
-
-export function hostFileAccess(): FileAccess {
-  return isTauri() ? "reveal" : "download";
-}
 
 /**
  * The export folder's files for one project path or share key, with what a row does on press.

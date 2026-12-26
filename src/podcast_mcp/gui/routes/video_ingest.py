@@ -40,12 +40,12 @@ from podcast_mcp.services.media import (
     camera_syncs,
     collect_media,
     import_video_camera,
+    place_camera,
     plan_camera_import,
     relink_camera_media,
     remove_camera,
     shown_media_path,
     stored_media_path,
-    sync_camera_to_track,
     use_changed_file,
 )
 from podcast_mcp.util.coded_error import CodedValueError
@@ -101,7 +101,9 @@ class VideoCameraRemoveResponse(_FromAttr):
 
 
 class VideoCameraSyncRequest(BaseModel):
+    #: An offset fits one file, so it is refused without a camera.
     camera_id: StrictStr | None = None
+    #: Which file, for a camera with several.
     media_id: StrictStr | None = None
     manual_offset_sec: StrictFloat | StrictInt = Field(..., allow_inf_nan=False)
     lip_offset_ms: StrictFloat | StrictInt = Field(default=0.0, allow_inf_nan=False)
@@ -345,6 +347,15 @@ def _camera_view(project: EpisodeProject, camera: Camera, workspace: Path) -> Vi
     )
 
 
+def _search_folders(typed: list[str], workspace: Path) -> list[Path]:
+    try:
+        return resolve_input_paths(typed, workspace, field_name="search_roots")
+    except CodedValueError as exc:
+        raise CodedValueError(
+            "Enter each folder's full path. Links and '..' don't work here.", code=exc.code
+        ) from exc
+
+
 def _video_project(project_path: Path) -> EpisodeProject:
     project = load_project(project_path)
     if not project.timeline.cameras:
@@ -352,34 +363,27 @@ def _video_project(project_path: Path) -> EpisodeProject:
     return project
 
 
-def _sync_targets(
+def _check_sync_target(
     project: EpisodeProject, camera_id: str | None, media_id: str | None
-) -> list[tuple[str, str]]:
-    if camera_id is not None and not camera_id.strip():
-        raise CodedValueError("camera_id must be a non-empty string.", code="invalid_arguments")
-    if media_id is not None and not media_id.strip():
-        raise CodedValueError("media_id must be a non-empty string.", code="invalid_arguments")
+) -> None:
+    """Refuse a camera to listen to that isn't there or has no file."""
     if media_id is not None and camera_id is None:
         raise CodedValueError(
             "camera_id is required when media_id is provided.", code="invalid_arguments"
         )
-    if camera_id is not None and media_id is not None:
-        return [(camera_id, media_id)]
-    if camera_id is not None:
-        camera = next((c for c in project.timeline.cameras if c.id == camera_id), None)
-        if camera is None:
-            raise CodedValueError(
-                f"Unknown camera {camera_id!r} in this project.", code="invalid_arguments"
-            )
-        if not camera.media:
-            raise CodedValueError(
-                f"Camera {camera_id!r} has no media to sync.", code="invalid_arguments"
-            )
-        return [(camera.id, m.id) for m in camera.media]
-    targets = [(cam.id, m.id) for cam in project.timeline.cameras for m in cam.media]
-    if not targets:
-        raise CodedValueError("This project has no camera media to sync.", code="no_video")
-    return targets
+    if camera_id is None:
+        if not any(camera.media for camera in project.timeline.cameras):
+            raise CodedValueError("This project has no camera media to sync.", code="no_video")
+        return
+    camera = next((c for c in project.timeline.cameras if c.id == camera_id), None)
+    if camera is None:
+        raise CodedValueError(
+            f"Unknown camera {camera_id!r} in this project.", code="invalid_arguments"
+        )
+    if media_id is None and not camera.media:
+        raise CodedValueError(
+            f"Camera {camera_id!r} has no media to sync.", code="invalid_arguments"
+        )
 
 
 @router.get("/api/video/cameras", response_model=VideoCamerasResponse)
@@ -521,9 +525,7 @@ def video_camera_relink(
             lambda: use_changed_file(ws, camera_id=camera_id, media_id=body.media_id, probe=probe)
         )
     else:
-        roots = answered(
-            lambda: resolve_input_paths(raw_roots, workspace, field_name="search_roots")
-        )
+        roots = answered(lambda: _search_folders(raw_roots, workspace))
         result = answered(
             lambda: relink_camera_media(
                 ws, camera_id=camera_id, media_id=body.media_id, search_roots=roots
@@ -545,36 +547,32 @@ def video_cameras_sync(
     request: Request,
     path: str | None = Query(None),
 ) -> VideoCameraSyncResponse:
-    """Put cameras at an offset that the host typed."""
+    """Put one camera file at an offset that the host typed."""
     require_video_enabled()
     project_path = require_project(request, path)
-    project = _video_project(project_path)
-    targets = answered(lambda: _sync_targets(project, body.camera_id, body.media_id))
-    if len({camera for camera, _media in targets}) < len(targets):
-        # Its files started at different moments, so one offset is wrong for all but one.
+    _video_project(project_path)
+    camera_id = body.camera_id
+    if camera_id is None:
+        # Cameras started at different moments, so one offset is wrong for all but one.
         raise video_error(
             CodedValueError(
-                "An offset fits one file. Pick a file of the camera.", code="invalid_arguments"
+                "An offset fits one file. Pick the camera it is for.",
+                code="invalid_arguments",
             )
         )
-    typed = SyncEvidence(
-        manual_offset_sec=float(body.manual_offset_sec), lip_offset_ms=float(body.lip_offset_ms)
+    placed = answered(
+        lambda: place_camera(
+            ProjectWorkspace.open(project_path),
+            camera_id=camera_id,
+            media_id=body.media_id,
+            offset_sec=float(body.manual_offset_sec),
+            lip_offset_ms=float(body.lip_offset_ms),
+        )
     )
-
-    def _run_sync() -> list[VideoCameraSyncItemResponse]:
-        ws = ProjectWorkspace.open(project_path)
-        items: list[VideoCameraSyncItemResponse] = []
-        for cam_id, med_id in targets:
-            row = sync_camera_to_track(ws, camera_id=cam_id, media_id=med_id, evidence=typed)
-            detail = "Sync updated" if mentions_host_path(row.detail) else row.detail
-            items.append(
-                VideoCameraSyncItemResponse.model_validate(row).model_copy(
-                    update={"detail": detail}
-                )
-            )
-        return items
-
-    return VideoCameraSyncResponse(results=answered(_run_sync))
+    item = VideoCameraSyncItemResponse.model_validate(placed)
+    if mentions_host_path(item.detail):
+        item.detail = "Sync updated"
+    return VideoCameraSyncResponse(results=[item])
 
 
 @router.post("/api/video/cameras/sync/run", response_model=ExportJobStartedResponse)
@@ -585,7 +583,7 @@ def video_cameras_sync_run(
     require_video_enabled()
     project_path = require_project(request, path)
     project = _video_project(project_path)
-    answered(lambda: _sync_targets(project, body.camera_id, body.media_id))
+    answered(lambda: _check_sync_target(project, body.camera_id, body.media_id))
     jobs: JobManager = request.app.state.jobs
     return job_started(lambda: jobs.start_video_sync(project_path, body.model_dump()))
 

@@ -134,7 +134,7 @@ describe("usePhoneVideoControls", () => {
       expect(result.current.activeManifest).not.toBeNull();
     });
     expect(result.current.tierDecision.tier).toBe("proxy_360p");
-    expect(result.current.angleTiles[0]?.label).toBe("cam-a");
+    expect(result.current.angleTiles[0]?.label).toBe("Camera 1");
     expect(
       result.current.reframeButtons.some((btn) => btn.label === "4:5"),
     ).toBe(false);
@@ -152,9 +152,10 @@ describe("usePhoneVideoControls", () => {
         framing: { aspect: "9:16", cx: 0.5, cy: 0.5, zoom: 1.25 },
       },
     ]);
-    expect(announceStatus).toHaveBeenLastCalledWith("Saved camera framing", {
-      undo: useDawStore.getState().project?.history.head_id,
-    });
+    expect(announceStatus).toHaveBeenLastCalledWith(
+      "Crop at 50% across, 50% down, zoom 1.25x",
+      { undo: useDawStore.getState().project?.history.head_id },
+    );
 
     await act(async () => {
       await result.current.stepReframe({ type: "reset" });
@@ -480,6 +481,10 @@ describe("usePhoneVideoControls", () => {
     expect(result.current.faceModelAsk).toBeNull();
     expect(sentFraming()).toBeUndefined();
     expect(result.current.lastAutoReframe?.source).toBe("fallback");
+    expect(announceStatus).toHaveBeenCalledExactlyOnceWith(
+      "Found no clear face, so the crop stays as it is.",
+      { toast: false },
+    );
 
     await act(() =>
       result.current.stepReframe({ type: "nudge_pan", direction: "right" }),
@@ -538,6 +543,10 @@ describe("usePhoneVideoControls", () => {
       isDirty: true,
     });
     expect(result.current.lastAutoReframe?.face_frames).toBe(22);
+    expect(announceStatus).toHaveBeenCalledExactlyOnceWith(
+      "Found a face in 22 of 24 frames. Crop at 36% across, 42% down, zoom 1.5x",
+      expect.objectContaining({ undo: expect.any(String) }),
+    );
 
     vi.mocked(autoReframeCamera).mockRejectedValueOnce(
       new Error("Detector offline"),
@@ -726,7 +735,7 @@ describe("usePhoneVideoControls", () => {
       await saving;
     });
     expect(announceStatus).toHaveBeenCalledExactlyOnceWith(
-      "Saved camera framing",
+      "Crop at 50% across, 50% down, zoom 1.25x",
       { undo: head },
     );
     expect(result.current.busy).toBe(false);
