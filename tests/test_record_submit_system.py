@@ -27,7 +27,8 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.share import ShareService
 from podcast_mcp.services.document_sync import SYSTEM_MUTATION, DocumentSyncService
 from podcast_mcp.services.record.commands import RecordCommand
-from podcast_mcp.services.record.landing import RecordLandingService, record_source_id
+from podcast_mcp.services.record.landing import RecordLandingService
+from podcast_mcp.services.record.landing_math import record_source_id
 from podcast_mcp.services.record.service import (
     RecordSessionService,
     apply_record_ws_message,

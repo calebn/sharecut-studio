@@ -12,7 +12,8 @@ from podcast_mcp.edits.timeline_ops import copy_segment, paste_segment
 from podcast_mcp.models import ChapterMarker, EditMode
 from podcast_mcp.models.clip_timing import ClipTiming
 from podcast_mcp.project.store import WriteGrantKind, write_grant
-from podcast_mcp.services.record.landing import RecordLandingService, record_source_id
+from podcast_mcp.services.record.landing import RecordLandingService
+from podcast_mcp.services.record.landing_math import record_source_id
 from podcast_mcp.services.record.landing_rollback import capture_prior, revert_registration
 from podcast_mcp.services.record.service import RecordSessionService
 from podcast_mcp.services.record.state import HOST_PARTICIPANT_ID

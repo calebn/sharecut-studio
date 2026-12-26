@@ -29,7 +29,8 @@ from podcast_mcp.services.collaboration.share import ShareService
 from podcast_mcp.services.document import HistoryService
 from podcast_mcp.services.document_sync import submit_system_mutation
 from podcast_mcp.services.record import VideoLandingWorker
-from podcast_mcp.services.record.landing import RecordLandingService, room_land_lock
+from podcast_mcp.services.record.landing import RecordLandingService
+from podcast_mcp.services.record.landing_lock import room_land_lock
 from podcast_mcp.services.record.removed_refusal import refuse_removed_audio
 from podcast_mcp.services.record.service import apply_record_ws_message
 from podcast_mcp.services.record.sessions import saved_session_snapshot

@@ -786,9 +786,9 @@ def test_a_removed_person_with_no_takes_does_not_block_a_live_same_named_person(
 
 def _hook_mid_land(monkeypatch, action) -> None:
     """Run ``action`` once, while the first recording is being copied (before the project lock)."""
-    from podcast_mcp.services.record import landing
+    from podcast_mcp.services.record import landing_copy
 
-    real = landing._copy_into_raw
+    real = landing_copy._copy_into_raw
     done: list[bool] = []
 
     def hooked(*args, **kwargs):
@@ -797,7 +797,7 @@ def _hook_mid_land(monkeypatch, action) -> None:
             action()
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(landing, "_copy_into_raw", hooked)
+    monkeypatch.setattr(landing_copy, "_copy_into_raw", hooked)
 
 
 def test_an_assign_made_while_a_land_is_copying_is_honoured(
@@ -1752,7 +1752,7 @@ def test_pending_rows_name_the_people_land_copies(
 ):
     import re
 
-    from podcast_mcp.services.record import landing
+    from podcast_mcp.services.record import landing_copy
     from podcast_mcp.services.record.landing_math import record_source_prefix
     from podcast_mcp.services.record.landing_room_tone import room_tone_bed_owner
 
@@ -1765,7 +1765,7 @@ def test_pending_rows_name_the_people_land_copies(
     _remove(ws, room, ben)
     _remove(ws, room, cy)
     seen: list[tuple[set[str], set[str]]] = []
-    real = landing.pending_rows
+    real = landing_copy.pending_rows
 
     def spy(*args, **kwargs):
         segments, beds = real(*args, **kwargs)
@@ -1774,7 +1774,7 @@ def test_pending_rows_name_the_people_land_copies(
         )
         return segments, beds
 
-    monkeypatch.setattr(landing, "pending_rows", spy)
+    monkeypatch.setattr(landing_copy, "pending_rows", spy)
     RecordLandingService(ws).land(align=lambda _p: None)
     ws.reload()
     pattern = re.compile(rf"^{re.escape(record_source_prefix(room['session_id']))}\d+-(.+)-\d+$")

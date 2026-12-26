@@ -10,9 +10,10 @@ from pydantic import TypeAdapter
 
 from podcast_mcp.services.collaboration import share
 from podcast_mcp.services.collaboration.share import ShareService
-from podcast_mcp.services.record import landing
+from podcast_mcp.services.record import landing, landing_base, landing_deferred, landing_drift
 from podcast_mcp.services.record import landing_results as results
-from podcast_mcp.services.record.landing import RecordLandingService, _item_from_deferred
+from podcast_mcp.services.record.landing import RecordLandingService
+from podcast_mcp.services.record.landing_deferred import _item_from_deferred
 from podcast_mcp.services.record.landing_results import (
     DeferredLandItem,
     DiscardTakeResult,
@@ -113,8 +114,10 @@ def _annotations(module, wanted):
 
 
 def test_local_and_attribute_annotations_are_pinned():
-    assert _annotations(landing, {"self._plan", "due", "drop"}) == [
-        ("self._plan", "Mapping[str, TrackMatch] | None"),
+    assert _annotations(landing_base, {"self._plan"}) == [
+        ("self._plan", "Mapping[str, TrackMatch] | None")
+    ]
+    assert _annotations(landing_deferred, {"due", "drop"}) == [
         ("due", "list[DeferredLandItem]"),
         ("drop", "list[DeferredLandItem]"),
     ]
@@ -175,7 +178,7 @@ def test_return_hints():
     assert hints(svc._delete_take_locked)["return"] is DiscardTakeResult
     assert hints(svc._track_matches)["return"] == Mapping[str, TrackMatch]
     assert (
-        hints(landing._acked_recorded_by_take)["return"]
+        hints(landing_drift._acked_recorded_by_take)["return"]
         == Mapping[int, Mapping[str, list[dict[str, Any]]]]
     )
     assert hints(_item_from_deferred)["return"] is DeferredLandItem

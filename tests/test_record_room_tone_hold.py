@@ -17,14 +17,15 @@ from podcast_mcp.services.document_sync.host_submit import (
     submit_host_document_command,
 )
 from podcast_mcp.services.record import ROOM_TONE_HELD_REASON, ROOM_TONE_KEPT_REASON
-from podcast_mcp.services.record import landing as landing_module
-from podcast_mcp.services.record.landing import RecordLandingService, pending_rows
+from podcast_mcp.services.record import landing_copy as landing_module
+from podcast_mcp.services.record.landing import RecordLandingService
 from podcast_mcp.services.record.landing_room_tone import (
     bed_replace_ask,
     room_tone_bed_owner,
     room_tone_bed_rel,
     room_tone_raw_rel,
 )
+from podcast_mcp.services.record.landing_sources import pending_rows
 from podcast_mcp.services.record.service import RecordSessionService
 from podcast_mcp.services.record.sessions_room_tone import room_tone_summary
 from podcast_mcp.services.record.upload import (

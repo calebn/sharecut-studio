@@ -25,13 +25,15 @@ if TYPE_CHECKING:
         RecordLandingService,
         RecordTakeOpenError,
         SessionSuggestionClosedError,
-        measure_keeper_drifts,
+    )
+    from podcast_mcp.services.record.landing_drift import measure_keeper_drifts
+    from podcast_mcp.services.record.landing_errors import LandBusyError
+    from podcast_mcp.services.record.landing_lock import (
         purge_session_land_rollbacks,
-        record_source_id,
         release_session_land_lock,
         remove_session_land_lock_file,
     )
-    from podcast_mcp.services.record.landing_errors import LandBusyError
+    from podcast_mcp.services.record.landing_math import record_source_id
     from podcast_mcp.services.record.landing_results import RoomToneAsk
     from podcast_mcp.services.record.landing_room_tone import room_tone_waits_on_host
     from podcast_mcp.services.record.live_media import live_request_id
@@ -473,10 +475,10 @@ _MODULE_BY_NAME = {
     "parse_session_target": "state",
     "parse_input_device": "upload",
     "parse_upload_kind": "upload",
-    "purge_session_land_rollbacks": "landing",
+    "purge_session_land_rollbacks": "landing_lock",
     "record_hub_key": "service",
-    "release_session_land_lock": "landing",
-    "remove_session_land_lock_file": "landing",
+    "release_session_land_lock": "landing_lock",
+    "remove_session_land_lock_file": "landing_lock",
     "route_record_ws_message": "service",
     "unsaved_fields": "preflight",
     "unsaved_takes": "preflight",
@@ -518,8 +520,8 @@ _MODULE_BY_NAME = {
     "RefusedAudio": "removed_refusal",
     "LandBusyError": "landing_errors",
     "apply_record_ws_message": "service",
-    "measure_keeper_drifts": "landing",
-    "record_source_id": "landing",
+    "measure_keeper_drifts": "landing_drift",
+    "record_source_id": "landing_math",
     "sha256_hex": "upload",
     "StreamedPartSpec": "upload_stream",
     "ingest_part_from_file": "upload_stream",

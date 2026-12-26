@@ -14,7 +14,7 @@ from typing_extensions import TypedDict
 
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.record.inbox.facts import session_state
-from podcast_mcp.services.record.landing import room_land_lock
+from podcast_mcp.services.record.landing_lock import room_land_lock
 from podcast_mcp.services.record.state import find_participant
 from podcast_mcp.services.record.upload import (
     RecordUploadService,

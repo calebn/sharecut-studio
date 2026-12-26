@@ -18,11 +18,8 @@ from podcast_mcp.edits.session_suggestions import accept_session_suggestion
 from podcast_mcp.models import Clip, Track, TrackRole
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.collaboration.share import ShareService
-from podcast_mcp.services.record.landing import (
-    RecordLandingService,
-    measure_keeper_drifts,
-    wav_pcm_info,
-)
+from podcast_mcp.services.record.landing import RecordLandingService
+from podcast_mcp.services.record.landing_drift import measure_keeper_drifts, wav_pcm_info
 from podcast_mcp.services.record.landing_math import (
     RecordedSpan,
     needs_align_fallback,
