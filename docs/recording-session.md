@@ -1143,8 +1143,8 @@ browser as an MP4 (`panels/VideoCopies.tsx`, `keeper/videoCopies.ts`).
   ([Removed guests](#removed-guests-6521)); it then lists the unsent video too,
   and otherwise offers none. A piece whose
   `sent` record failed to write is offered although it was sent. So is a part a
-  removed guest's page sent whole, on the "This link doesn't open a room" cover,
-  because that send writes no `sent` record.
+  removed guest's page sent whole, on the "This link doesn't open a room" cover
+  and the relay page, because that send writes no `sent` record.
 
 ### Freeing the guest's video copy
 
