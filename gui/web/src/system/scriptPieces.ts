@@ -368,10 +368,10 @@ export type WordFound = "match" | "current";
  */
 export function wordLabel(
   word: ScriptWord,
-  state: { selected: boolean; found?: WordFound },
+  state: { selected: boolean; found?: WordFound; struck?: boolean },
 ): string | undefined {
   const notes = [
-    word.mark?.kind === "cut" ? "cut" : null,
+    word.mark?.kind === "cut" || state.struck ? "cut" : null,
     word.mark?.kind === "muted" ? "muted" : null,
     word.locked ? LOCKED_NOTE : null,
     word.lowConfidence ? "unsure" : null,

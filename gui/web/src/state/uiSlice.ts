@@ -135,6 +135,9 @@ type UiSlice = Pick<
   | "resetTimelineViewportWidth"
   | "rangeArmed"
   | "rangeBusy"
+  | "landedCut"
+  | "markLandedCut"
+  | "clearLandedCut"
   | "inspectorKey"
   | "setInspectorOpen"
   | "moreRequest"
@@ -514,6 +517,23 @@ export const createUiSlice: StateCreator<DawStore, [], [], UiSlice> = (
       set({ rangeArmed: true, rangeDraft, agentRangeScope: null }),
     setRangeDraft: (rangeDraft) => set({ rangeDraft }),
     setAgentRangeScope: (agentRangeScope) => set({ agentRangeScope }),
+    markLandedCut: (utterances, keys) =>
+      set((s) => ({
+        landedCut: {
+          utterances,
+          keys: new Set([
+            ...(s.landedCut?.utterances === utterances ? s.landedCut.keys : []),
+            ...keys,
+          ]),
+        },
+      })),
+    clearLandedCut: (utterances) =>
+      set((s) =>
+        s.landedCut !== null &&
+        (utterances === undefined || s.landedCut.utterances === utterances)
+          ? { landedCut: null }
+          : s,
+      ),
     setRangeBusy: (rangeBusy) =>
       set((s) => ({
         rangeBusy,

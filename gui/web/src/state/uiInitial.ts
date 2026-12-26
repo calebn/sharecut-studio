@@ -3,6 +3,7 @@ import { composerPatch, initialSession } from "./composerSession";
 import type {
   AnnouncedJobKind,
   ChromeFlags,
+  DawStore,
   JobFeedback,
   JobStartToken,
   KnownPerson,
@@ -42,6 +43,7 @@ export function uiProjectInitial() {
     rangeDraft: null as RangeDraft | null,
     agentRangeScope: null as readonly string[] | null,
     rangeBusy: false,
+    landedCut: null as DawStore["landedCut"],
     inspectorKey: null as string | null,
     prepareFocusTrackId: null,
     feedbackToast: null,

@@ -30,7 +30,7 @@ import { scriptRevealOwed, useLinkedReveal } from "./useLinkedReveal";
 import { useScriptCarets } from "./useScriptCarets";
 import { useScriptFind } from "./useScriptFind";
 import { useScriptFixText } from "./useScriptFixText";
-import { useScriptModel } from "./useScriptModel";
+import { useScriptModel, useStruckWords } from "./useScriptModel";
 import { useScriptPlayback } from "./useScriptPlayback";
 import { useScriptSeamRoll } from "./useScriptSeamRoll";
 import { useScriptSelection } from "./useScriptSelection";
@@ -122,6 +122,7 @@ export function ScriptHost({
     revealOwed,
   });
   const { scrollTo } = win;
+  const struck = useStruckWords(win.turns);
   // Asked for from another stage: the timeline has measured by now, so a
   // yielding Script opens in Script focus before any reveal scrolls it. Only
   // loading words defer it; an empty Script must not open itself much later.
@@ -269,6 +270,7 @@ export function ScriptHost({
       <ScriptPane
         ref={pane}
         turns={win.turns}
+        struck={struck}
         status={status}
         layout={phone ? "phone" : "desktop"}
         playing={playback.playing}
