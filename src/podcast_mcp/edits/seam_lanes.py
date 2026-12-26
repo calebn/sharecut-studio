@@ -59,6 +59,7 @@ class SeamLanes:
         self._log = project.editorial.edit_log if log is None else log
         self._clips: dict[str, list[Clip]] = {}
         self._spans: dict[str, HalfOpenIntervalIndex] = {}
+        self._in_order: dict[_SourceKey, set[str]] = {}
         self._edges: dict[tuple[str, SourceSide], dict[str | None, list[tuple[float, int]]]] = {}
 
     @cached_property
@@ -132,9 +133,11 @@ class SeamLanes:
         self, track_id: str, edge: SourceEdge, side: SourceSide, skip: Collection[str]
     ) -> list[Clip]:
         """The clips with that edge that the track still plays in recorded order."""
-        clips = [clip for clip in self.clips(track_id) if clip.source_id == edge.source_id]
-        kept = in_order([(clip.source_start, clip.source_end) for clip in clips])
-        there = {clips[i].id for i in kept}
+        key = (track_id, edge.source_id)
+        if (there := self._in_order.get(key)) is None:
+            clips = [clip for clip in self.clips(track_id) if clip.source_id == edge.source_id]
+            kept = in_order([(clip.source_start, clip.source_end) for clip in clips])
+            there = self._in_order[key] = {clips[i].id for i in kept}
         return [clip for clip in self._found(track_id, edge, side, skip) if clip.id in there]
 
     def shared_seam(self, inverse: ReinsertClips, *, skip: Collection[str]) -> float | None:
