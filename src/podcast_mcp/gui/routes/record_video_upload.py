@@ -13,10 +13,15 @@ import anyio
 import anyio.to_thread
 from fastapi import APIRouter, Header, HTTPException, Request, Response
 
-from podcast_mcp.config.runtime import ObjectStoreConfig, load_object_store_config
+from podcast_mcp.config.runtime import (
+    ObjectStoreConfig,
+    RuntimeConfigError,
+    load_object_store_config,
+)
 from podcast_mcp.gui.response_schemas_record_video import (
     VideoCompleteRequest,
     VideoCompleteResponse,
+    VideoPeerPresignResponse,
     VideoPresignRequest,
     VideoPresignResponse,
     VideoStatusResponse,
@@ -89,6 +94,7 @@ class GuestVideoAccess:
     ws: ProjectWorkspace
     session_id: str
     participant_id: str
+    host_takes_it: bool
 
 
 @dataclass(frozen=True)
@@ -110,7 +116,7 @@ def _store_client() -> ObjectStoreClient | None:
                 assert built is not None
                 _client = (config, built)
             return _client[1]
-    except RuntimeError as exc:
+    except (RuntimeError, RuntimeConfigError) as exc:
         log.warning("object store client unavailable (%s)", type(exc).__name__)
         return None
 
@@ -156,7 +162,7 @@ def authorize_guest_video_upload(
     pid, _removed = require_guest_or_removed_sender(
         session, share_id_of(row), participant_id, lease
     )
-    access = GuestVideoAccess(ws, session_id, pid)
+    access = GuestVideoAccess(ws, session_id, pid, session.host_takes_direct_video())
     if segment is not None:
         if segment.take_index in RecordUploadService(ws.project).tombstoned_takes(session_id):
             raise RecordUploadError("the take was discarded", code="take_discarded")
@@ -197,7 +203,7 @@ async def _bounded(fn: Callable[[], _T]) -> _T:
 
 @router.post(
     "/api/rec/{token}/video/segments/presign",
-    response_model=VideoPresignResponse,
+    response_model=VideoPresignResponse | VideoPeerPresignResponse,
     response_model_exclude_unset=True,
 )
 async def post_record_video_presign(
@@ -207,14 +213,14 @@ async def post_record_video_presign(
     body: VideoPresignRequest,
     x_record_participant: str = Header(..., alias="X-Record-Participant"),
     x_record_lease: str | None = Header(None, alias="X-Record-Lease"),
-) -> VideoPresignResponse:
+) -> VideoPresignResponse | VideoPeerPresignResponse:
     response.headers.update(NO_STORE)
     check_share_token(token, kind=SHARE_KIND_RECORD)
     rate_limit_share(token, "guest_video_upload")
     loopback = is_direct_loopback(request)
     origin = share_public_origin(str(request.base_url))
 
-    def run() -> VideoPresignResponse:
+    def run() -> VideoPresignResponse | VideoPeerPresignResponse:
         segment = GuestVideoSegment(
             body.take_index, body.segment_index, (body.start_session_sec, body.duration_sec)
         )
@@ -231,10 +237,13 @@ async def post_record_video_presign(
             put_allowed=lambda url, header: cached_guest_put_cors(
                 url, origin, request_header=header
             ),
+            host_takes_it=access.host_takes_it,
         )
         if target is None:
             return VideoPresignResponse(mode="unavailable")
-        return VideoPresignResponse.model_validate({"mode": "direct", **asdict(target)})
+        if target.mode == "peer":
+            return VideoPeerPresignResponse.model_validate(asdict(target))
+        return VideoPresignResponse.model_validate(asdict(target))
 
     with _video_boundary("record video presign"):
         try:

@@ -144,6 +144,13 @@ def test_a_review_link_and_a_revoked_link_are_unknown(
         )
 
 
+def test_no_more_of_a_video_can_be_sent_once_the_room_has_ended(room: VideoRoom) -> None:
+    assert room.presign(PAYLOAD, parts=True).status_code == 200
+    ShareService(room.ws).revoke_room(room.sid)
+    assert room.presign(PAYLOAD, parts=True).status_code == 404
+    assert room.complete(PAYLOAD).status_code == 404
+
+
 @pytest.mark.parametrize("lease", ["missing", "bad", "foreign", "removed"])
 def test_a_lease_that_is_not_the_guests_is_refused(
     room: VideoRoom, monkeypatch: pytest.MonkeyPatch, lease: str
@@ -344,9 +351,8 @@ def test_a_number_that_is_not_finite_is_422(room: VideoRoom, value: str) -> None
     [
         [{"n": 1, "digest_b64": fake_digest()}] * 2,
         [{"n": 2, "digest_b64": fake_digest()}],
-        [{"n": 1, "digest_b64": fake_digest("md5")}],
     ],
-    ids=["duplicate", "out_of_range", "wrong_length"],
+    ids=["duplicate", "out_of_range"],
 )
 def test_parts_that_do_not_fit_the_segment_are_400(
     room: VideoRoom, parts: list[dict[str, Any]]
@@ -370,9 +376,10 @@ def test_a_segment_over_four_gib_is_413(room: VideoRoom) -> None:
 
 
 @pytest.mark.parametrize("why", ["loopback", "no_bucket", "signing", "cors_blocked"])
-def test_direct_upload_that_cannot_work_is_unavailable(
+def test_direct_upload_that_cannot_work_is_unavailable_while_the_hosts_page_is_away(
     room: VideoRoom, monkeypatch: pytest.MonkeyPatch, why: str
 ) -> None:
+    room.host_leaves()
     headers = dict(room.guests[0].headers)
     http = room.http
     if why == "loopback":

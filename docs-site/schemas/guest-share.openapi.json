@@ -30172,6 +30172,30 @@
         "title": "VideoPartDigest",
         "type": "object"
       },
+      "VideoPartTicket": {
+        "description": "A part for the host's page (#6041): ``ticket`` stands in for a bucket's URL.",
+        "properties": {
+          "content_length": {
+            "title": "Content Length",
+            "type": "integer"
+          },
+          "n": {
+            "title": "N",
+            "type": "integer"
+          },
+          "ticket": {
+            "title": "Ticket",
+            "type": "string"
+          }
+        },
+        "required": [
+          "n",
+          "content_length",
+          "ticket"
+        ],
+        "title": "VideoPartTicket",
+        "type": "object"
+      },
       "VideoPartUrl": {
         "properties": {
           "content_length": {
@@ -30201,6 +30225,63 @@
           "headers"
         ],
         "title": "VideoPartUrl",
+        "type": "object"
+      },
+      "VideoPeerPresignResponse": {
+        "description": "The parts go over a data channel to the host's page, which puts them (#6041).",
+        "properties": {
+          "checksum": {
+            "const": "sha256",
+            "title": "Checksum",
+            "type": "string"
+          },
+          "expires_at_ms": {
+            "title": "Expires At Ms",
+            "type": "integer"
+          },
+          "mode": {
+            "const": "peer",
+            "title": "Mode",
+            "type": "string"
+          },
+          "part_bytes": {
+            "title": "Part Bytes",
+            "type": "integer"
+          },
+          "part_count": {
+            "title": "Part Count",
+            "type": "integer"
+          },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/VideoPartTicket"
+            },
+            "title": "Parts",
+            "type": "array"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "uploaded": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Uploaded",
+            "type": "array"
+          }
+        },
+        "required": [
+          "mode",
+          "state",
+          "checksum",
+          "part_bytes",
+          "part_count",
+          "expires_at_ms",
+          "uploaded",
+          "parts"
+        ],
+        "title": "VideoPeerPresignResponse",
         "type": "object"
       },
       "VideoPresignRequest": {
@@ -31785,7 +31866,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/VideoPresignResponse"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/VideoPresignResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/VideoPeerPresignResponse"
+                    }
+                  ]
                 }
               }
             },

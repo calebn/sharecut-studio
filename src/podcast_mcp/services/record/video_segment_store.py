@@ -414,7 +414,12 @@ class VideoSegmentStore:
                 and existing.sha256 == digest
                 and existing.declared_bytes == declared
             )
-            if existing is not None and same and existing.state not in {_S.FAILED, _S.EXPIRED}:
+            # An open segment whose upload goes to another store starts over there (#6041).
+            restart = existing is not None and (
+                existing.state in {_S.FAILED, _S.EXPIRED}
+                or (existing.state is _S.OPEN and existing.object_key != object_key)
+            )
+            if existing is not None and same and not restart:
                 if existing.state is _S.OPEN:
                     self._conn.execute(
                         "UPDATE record_video_segments SET start_session_sec = ?, "

@@ -3147,6 +3147,7 @@ export interface RecordTakeStateResponse {
   pauses?: Array<RecordPauseEntryResponse>;
   consented_participant_ids: Array<string>;
   segment_reports?: Record<string, number>;
+  video_left?: Record<string, number | null>;
   consent_windows?: Record<string, Array<RecordConsentWindowResponse>>;
   discarded?: boolean;
 }
@@ -4506,11 +4507,34 @@ export interface VideoManifestStillResponse {
   asset_key: string;
 }
 
+export interface VideoPartStoredResponse {
+  stored: true;
+}
+
+/** A part for the host's page (#6041): ``ticket`` stands in for a bucket's URL. */
+export interface VideoPartTicket {
+  n: number;
+  content_length: number;
+  ticket: string;
+}
+
 export interface VideoPartUrl {
   n: number;
   url: string;
   content_length: number;
   headers: Record<string, string>;
+}
+
+/** The parts go over a data channel to the host's page, which puts them (#6041). */
+export interface VideoPeerPresignResponse {
+  mode: "peer";
+  state: string;
+  checksum: "sha256";
+  part_bytes: number;
+  part_count: number;
+  expires_at_ms: number;
+  uploaded: Array<number>;
+  parts: Array<VideoPartTicket>;
 }
 
 /** The files, or the one folder, as an import and a scan take them. */
@@ -4870,7 +4894,9 @@ export interface ApiRouteResponses {
   readonly "POST /api/rec/{token}/upload/commit": RecordUploadPartResponse;
   readonly "POST /api/rec/{token}/upload/presign": RecordUploadPresignResponse;
   readonly "POST /api/rec/{token}/video/segments/complete": VideoCompleteResponse;
-  readonly "POST /api/rec/{token}/video/segments/presign": VideoPresignResponse;
+  readonly "POST /api/rec/{token}/video/segments/presign":
+    | VideoPresignResponse
+    | VideoPeerPresignResponse;
   readonly "POST /api/record/assign-track": RecordAssignTrackResponse;
   readonly "POST /api/record/command": RecordSnapshotResponse;
   readonly "POST /api/record/discard-take": RecordDiscardTakeResponse;
@@ -4975,6 +5001,7 @@ export interface ApiRouteResponses {
   readonly "POST /auth/password/login": AuthSessionResponse;
   readonly "POST /auth/password/register": AuthSessionResponse;
   readonly "PUT /api/pipeline/config": PipelineConfigResponse;
+  readonly "PUT /api/record/video/part": VideoPartStoredResponse;
   readonly "PUT /api/review/{token}/daw/transcript/vocabulary": GuestTranscriptVocabularyResponse;
   readonly "PUT /api/transcript/vocabulary": TranscriptVocabularyResponse;
 }

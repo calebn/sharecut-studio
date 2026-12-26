@@ -19,7 +19,7 @@ from podcast_mcp.gui.routes import record_video_upload as route
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.share import ShareService
-from podcast_mcp.services.record import RecordSessionService
+from podcast_mcp.services.record import HOST_PARTICIPANT_ID, RecordSessionService
 from podcast_mcp.services.record.commands import RecordCommand
 from podcast_mcp.services.record.service import next_record_client_seq
 from podcast_mcp.services.record.video_segment_store import (
@@ -108,6 +108,9 @@ class VideoRoom:
 
     def status(self, *, guest: int = 0) -> Any:
         return self.http.get(self.url(), headers=self.guests[guest].headers)
+
+    def host_leaves(self) -> None:
+        self.service().disconnect(HOST_PARTICIPANT_ID, connection_id="h1")
 
     def mode(self) -> str:
         return "md5" if self.server.profile.name == "minio" else "sha256"

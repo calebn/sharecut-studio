@@ -984,13 +984,13 @@ def test_a_take_that_starts_during_a_download_cancels_it_and_resumes_after_stop(
     monkeypatch.setattr(cycle_mod, "take_live", flipping)
     monkeypatch.setattr(cycle_mod, "LIVE_CHECK_S", 0.0)
     attempts: list[int] = []
-    real_range = cycle_mod.CancellableClient.get_range
+    real_range = cycle_mod.CancellableObjects.get_range
 
     def counted(self: Any, *args: Any, **kwargs: Any) -> Any:
         attempts.append(1)
         return real_range(self, *args, **kwargs)
 
-    monkeypatch.setattr(cycle_mod.CancellableClient, "get_range", counted)
+    monkeypatch.setattr(cycle_mod.CancellableObjects, "get_range", counted)
     worker = world.worker()
     world.drain(worker)
     assert attempts

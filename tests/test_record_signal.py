@@ -367,9 +367,9 @@ def test_a_video_signal_passes_only_between_the_host_and_a_guest_with_video(
         assert _answer(ava, _video_signal("p_host", 2))["type"] == "Echo"
         got = _drain_until(host, lambda m: m.get("type") == "Signal", n=80)
         assert (got["from"], got["purpose"]) == (ids["ava"], "video")
-        assert _answer(host, _video_signal(ids["ava"], 3))["type"] == "Echo"
+        assert _answer(host, _video_signal(ids["ava"], 3, connection_id="c1"))["type"] == "Echo"
         got = _drain_until(ava, lambda m: m.get("type") == "Signal", n=80)
-        assert (got["from"], got["purpose"]) == ("p_host", "video")
+        assert (got["from"], got["purpose"], got["connection_id"]) == ("p_host", "video", "c1")
 
         assert _answer(ava, _video_signal(ids["bea"], 4))["type"] == "Error"
         assert _answer(cid, _video_signal("p_host", 2))["type"] == "Error"
@@ -377,6 +377,7 @@ def test_a_video_signal_passes_only_between_the_host_and_a_guest_with_video(
         assert _answer(pro, _video_signal("p_host", 2))["type"] == "Error"
         assert _answer(host, _video_signal(ids["pro"], 6))["type"] == "Error"
         assert _answer(ava, _video_signal("p_host", 7, purpose="other"))["type"] == "Error"
+        assert _answer(ava, _video_signal("p_host", 8, connection_id="c" * 65))["type"] == "Error"
         assert _answer(cid, _signal("p_host", "v=0", 3))["type"] == "Echo"
         got = _drain_until(host, lambda m: m.get("type") == "Signal", n=80)
         assert got["from"] == ids["cid"] and "purpose" not in got
