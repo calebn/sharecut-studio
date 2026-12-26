@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ReactNode, useRef } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -277,6 +277,17 @@ describe("a gated control", () => {
       expect(control).not.toHaveAttribute("aria-disabled");
       await user.click(control);
       expect(did() || act.mock.calls.length > 0).toBe(true);
+    },
+  );
+
+  it.each(CASES)(
+    "%s refuses a repeat Enter while it is on",
+    (_, { name, draw }) => {
+      render(<>{draw(undefined, vi.fn())}</>);
+      const control = screen.getByRole("button", { name });
+      const key = { key: "Enter" };
+      expect(fireEvent.keyDown(control, { ...key, repeat: true })).toBe(false);
+      expect(fireEvent.keyDown(control, { ...key, repeat: false })).toBe(true);
     },
   );
 
