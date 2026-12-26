@@ -81,27 +81,33 @@ def _within_window(clip: Clip, span: Span, window: Span) -> Span:
     return max(span[0], low), min(span[1], high)
 
 
-def heard_spans(project: EpisodeProject, window: Span | None = None) -> dict[str, list[Span]]:
-    spans: dict[str, list[Span]] = {}
+def heard_pieces(project: EpisodeProject) -> Iterator[tuple[Clip, Span]]:
     with batch_scope():
-        origin = origin_resolver(project)
         mutes = MuteIndex(project)
         ignored = IgnoredWordRegions(project)
-        origins = {origin(clip) for clip in project.clips}
         for track in project.tracks:
             if track.muted:
                 continue
             clips = [c for c in project.clips if c.track_id == track.id]
-            if not clips:
-                if track.media and not track.timeline_empty and track.id not in origins:
-                    key = source_key(project, track.id, None)
-                    whole = (0.0, _WHOLE_RECORDING_SEC) if window is None else window
-                    spans.setdefault(key, []).append(whole)
+            yield from lane_spans(project, clips, mutes, ignored)
+
+
+def heard_spans(project: EpisodeProject, window: Span | None = None) -> dict[str, list[Span]]:
+    spans: dict[str, list[Span]] = {}
+    with batch_scope():
+        origin = origin_resolver(project)
+        origins = {origin(clip) for clip in project.clips}
+        placed = {clip.track_id for clip in project.clips}
+        for track in project.tracks:
+            if track.muted or track.id in placed:
                 continue
-            for clip, span in lane_spans(project, clips, mutes, ignored):
-                key = source_key(project, origin(clip), clip.source_id)
-                heard = span if window is None else _within_window(clip, span, window)
-                spans.setdefault(key, []).append(heard)
+            if track.media and not track.timeline_empty and track.id not in origins:
+                key = source_key(project, track.id, None)
+                spans.setdefault(key, []).append((0.0, _WHOLE_RECORDING_SEC))
+        for clip, span in heard_pieces(project):
+            key = source_key(project, origin(clip), clip.source_id)
+            heard = span if window is None else _within_window(clip, span, window)
+            spans.setdefault(key, []).append(heard)
     return {key: list(merge_spans(found)) for key, found in spans.items()}
 
 

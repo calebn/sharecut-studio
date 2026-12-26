@@ -16,6 +16,7 @@ from podcast_mcp.edits.edit_log import (
 )
 from podcast_mcp.edits.source_removals import guest_hold_reason, plain_label
 from podcast_mcp.models import EpisodeProject
+from podcast_mcp.models.actor import Guest, SubmitActor
 from podcast_mcp.models.history import StepOwners
 from podcast_mcp.services.document_sync import service_results as sr
 from podcast_mcp.services.document_sync.commands import DocumentCommand
@@ -216,6 +217,10 @@ def build_dry_run_reply(
     return cast(sr.DocumentDryRunReply, reply)
 
 
+def _caps(actor: SubmitActor | None) -> list[str] | None:
+    return sorted(actor.capabilities) if isinstance(actor, Guest) else None
+
+
 def build_retry_reply(
     existing: JournalCommandRow,
     retry_snap: sr.DocumentSnapshot,
@@ -223,6 +228,7 @@ def build_retry_reply(
     history_owners_fn: Callable[[], StepOwners],
     *,
     audience: str,
+    actor: SubmitActor | None = None,
 ) -> sr.DocumentRetryReply | sr.GuestDocumentSubmitReply:
     """Build an idempotent retry reply from an already-journaled command row."""
     payload = existing.get("payload") or {}
@@ -243,7 +249,7 @@ def build_retry_reply(
         from podcast_mcp.services.collaboration import sanitize_guest_document_event, unlink_edits
 
         retry_reply["snapshot"] = unlink_edits(project, retry_snap)
-        sanitized = sanitize_guest_document_event(retry_reply)
+        sanitized = sanitize_guest_document_event(retry_reply, capabilities=_caps(actor))
         return cast(
             sr.GuestDocumentSubmitReply,
             {**sanitized, "_history_owners": history_owners_fn()},
@@ -257,6 +263,7 @@ def build_applied_reply(
     result_payload: Mapping[str, Any],
     *,
     audience: str,
+    actor: SubmitActor | None = None,
     head_before: str | None,
     head_after: str | None,
     guest_snapshot: Mapping[str, Any] | None,
@@ -276,7 +283,9 @@ def build_applied_reply(
         from podcast_mcp.services.collaboration import sanitize_guest_document_event
 
         guest_snap = {"_guest_snapshot": guest_snapshot} if guest_snapshot is not None else {}
-        sanitized = sanitize_guest_document_event({**event, **guest_snap})
+        sanitized = sanitize_guest_document_event(
+            {**event, **guest_snap}, capabilities=_caps(actor)
+        )
         return cast(
             sr.GuestDocumentSubmitReply,
             {"ok": True, **sanitized, "_history_owners": history_owners, **asks, **moved},

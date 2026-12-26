@@ -85,7 +85,6 @@ from podcast_mcp.services.collaboration import (
     episode_peaks,
     frozen_guest_document_state,
     guest_progress_hub,
-    guest_words,
     has_capability,
     lookup_share,
     open_resolved_share_workspace,
@@ -612,7 +611,7 @@ def get_daw_document_state(
         row, ws = require_share_cap(token, CAP_VIEW)
         return sanitize_guest_document_event(
             frozen_guest_document_state(row, ws, DocumentSyncService(ws), phase),
-            words=guest_words(row.get("capabilities")),
+            reading=row.get("capabilities"),
             viewer=share_author(row),
         )["snapshot"]
 
@@ -704,7 +703,7 @@ def post_daw_document_command(token: str, body: DocumentCommandRequest) -> Mappi
             audience="guest",
             trusted_context=command_context_for_share(caps),
         )
-        return sanitize_guest_document_event(event, viewer=viewer)
+        return sanitize_guest_document_event(event, capabilities=caps, viewer=viewer)
 
 
 @router.post("/api/review/{token}/daw/media/upload", response_model=rr.MediaUploadResponse)

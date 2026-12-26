@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from podcast_mcp.engines.clip_origin import lane_player
+from podcast_mcp.engines.heard_audio import Span, heard_pieces, merge_spans
 from podcast_mcp.engines.main_play import main_line
 from podcast_mcp.engines.session_timeline import (
     SessionTimeline,
     SourceSpanMapper,
+    word_source_span,
 )
-from podcast_mcp.models import EpisodeProject, Transcript
+from podcast_mcp.models import Clip, EpisodeProject, Transcript
+from podcast_mcp.util.intervals import HalfOpenIntervalIndex
 from podcast_mcp.util.timebase import TimelineSec
 
 
@@ -89,6 +92,11 @@ class LaneRecordings:
         self._by_row_key: dict[tuple[str, Any], LaneRecording] = {}
         self._clip_plays_lane = lane_player(project)
         self._played: dict[str, tuple[str | None, ...]] = {}
+        self._pieces: list[tuple[Clip, Span]] | None = None
+        self._heard: dict[
+            tuple[str, frozenset[str | None] | None],
+            tuple[tuple[Span, ...], HalfOpenIntervalIndex] | None,
+        ] = {}
 
     def _source_ids(self, track_id: str) -> tuple[str | None, ...]:
         """The ``source_id`` spellings of the clips that play the lane's recordings."""
@@ -158,3 +166,65 @@ class LaneRecordings:
 
     def for_source(self, track_id: str, source_id: str | None) -> LaneRecording:
         return self.for_row({"track_id": track_id, "source_id": source_id})
+
+    def _heard_spans(
+        self, track_id: str, placements: frozenset[str | None] | None
+    ) -> tuple[tuple[Span, ...], HalfOpenIntervalIndex] | None:
+        track = self._project.track_by_id(track_id)
+        if not any(self._clip_plays_lane(clip, track_id) for clip in self._project.clips):
+            if track is not None and (track.muted or track.timeline_empty):
+                return (), HalfOpenIntervalIndex.build(())
+            return None
+        if self._pieces is None:
+            self._pieces = list(heard_pieces(self._project))
+        spans = merge_spans(
+            span
+            for clip, span in self._pieces
+            if self._clip_plays_lane(clip, track_id)
+            and (placements is None or clip.source_id in placements)
+        )
+        return spans, HalfOpenIntervalIndex.build(spans)
+
+    def hears(self, recording: LaneRecording, start: float, end: float) -> bool:
+        key = recording.track_id, recording.placements
+        if key not in self._heard:
+            self._heard[key] = self._heard_spans(*key)
+        found = self._heard[key]
+        if found is None:
+            return True
+        spans, index = found
+        low, high = (float(edge) for edge in word_source_span(start, end))
+        covered = sum(
+            min(high, spans[i][1]) - max(low, spans[i][0])
+            for i in index.overlapping_ordinals(low, high)
+        )
+        return covered * 2 > high - low
+
+    def heard_only(self) -> EpisodeProject:
+        kept = []
+        for transcript in self._project.transcripts:
+            recording = self.for_source(transcript.track_id, transcript.source_id)
+            words = [w for w in transcript.words if self.hears(recording, w.start, w.end)]
+            kept.append(transcript.model_copy(update={"words": words, "archived_words": []}))
+        section = self._project.transcript_data.model_copy(update={"per_track": kept})
+        return self._project.model_copy(update={"transcript_data": section})
+
+    def mark_unheard(self, rows: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        for row in rows:
+            row = dict(row)
+            unsure = row.get("unsure_words")
+            if unsure:
+                row["unsure_words"] = [self._marked(entry) for entry in unsure]
+            out.append(row)
+        return out
+
+    def _marked(self, entry: Mapping[str, Any]) -> Mapping[str, Any]:
+        track_id, source_id = entry["track_id"], entry["source_id"]
+        transcript = self._project.transcript_for_source(track_id, source_id)
+        if transcript is None:
+            return entry
+        word = transcript.words[entry["word_index"]]
+        if self.hears(self.for_source(track_id, source_id), word.start, word.end):
+            return entry
+        return {**entry, "unheard": True}

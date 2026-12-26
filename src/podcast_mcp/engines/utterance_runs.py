@@ -391,3 +391,93 @@ def subset_flagged_word_indices(
             if index < word_count and bool(getattr(words[index], attr, False))
         )
     return sorted(selected) if selected else []
+
+
+def word_in_utterance(word: Any, source_start: float, source_end: float) -> bool:
+    """Whether ``word`` (source-media seconds) overlaps ``[source_start, source_end)``."""
+    return word_in_source_window(word, source_start, source_end)
+
+
+def covered_word_ordinals(
+    words: Sequence[Any],
+    intervals: HalfOpenIntervalIndex,
+    source_start: float,
+    source_end: float,
+) -> set[int]:
+    """Per-track word indices an utterance's own source window covers (#752).
+
+    The one coverage predicate shared by the row's word listing, its
+    ``ignored_word_indices`` and the edge-suppressed coverage check, so they
+    cannot disagree. A zero-length window (``merge_transcripts`` emits one for a
+    lone zero-duration word) is padded like a zero-length word
+    (``word_source_span``), so it covers its own word and any word straddling it.
+    """
+    start, end = word_source_span(source_start, source_end)
+    return {
+        word_index
+        for word_index in intervals.overlapping_ordinals(start, end)
+        if word_in_utterance(words[word_index], start, end)
+    }
+
+
+def covered_text_without_ignored(
+    words: Sequence[Any],
+    intervals: HalfOpenIntervalIndex,
+    source_start: float,
+    source_end: float,
+    text: str,
+    *,
+    has_ignored_word: bool,
+) -> str | None:
+    """Rebuild guest text for a stored row whose current run no longer matches."""
+    boundary = boundary_ordinals(words, intervals, source_end)
+    if not has_ignored_word and not any(
+        getattr(words[index], "ignored", False) for index in boundary
+    ):
+        return None
+
+    ordered = row_word_ordinals(words, intervals, source_start, source_end, text, boundary)
+    return utterance_text(
+        [words[index] for index in ordered if not getattr(words[index], "ignored", False)]
+    )
+
+
+def boundary_ordinals(
+    words: Sequence[Any], intervals: HalfOpenIntervalIndex, source_end: float
+) -> list[int]:
+    point_start, point_end = word_source_span(source_end, source_end)
+    return [
+        index
+        for index in sorted(intervals.overlapping_ordinals(point_start, point_end))
+        if words[index].start == source_end
+        and words[index].end <= source_end
+        and not getattr(words[index], "suppressed", False)
+    ]
+
+
+def row_word_ordinals(
+    words: Sequence[Any],
+    intervals: HalfOpenIntervalIndex,
+    source_start: float,
+    source_end: float,
+    text: str,
+    boundary: Sequence[int],
+) -> list[int]:
+    covered = {
+        index
+        for index in covered_word_ordinals(words, intervals, source_start, source_end)
+        if not getattr(words[index], "suppressed", False)
+    }
+    ordered = sorted(covered)
+    # The saved row can end at the same instant that another point word starts.
+    # Only admit a prefix of those words that reproduces the saved sentence.
+    including_boundary = set(covered)
+    for index in boundary:
+        if index in covered:
+            continue
+        including_boundary.add(index)
+        candidate = sorted(including_boundary)
+        if utterance_text([words[i] for i in candidate]) == text:
+            ordered = candidate
+            break
+    return ordered

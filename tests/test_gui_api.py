@@ -749,7 +749,8 @@ def test_edge_suppressed_word_indices_zero_length_window_is_a_candidate() -> Non
 
 def test_covered_word_ordinals_pads_a_zero_length_window() -> None:
     """A zero-length window covers its own word and a straddling word, not a word ending at it (#752)."""
-    from podcast_mcp.gui.mapper import _covered_word_ordinals, _raw_word_intervals
+    from podcast_mcp.engines.utterance_runs import covered_word_ordinals
+    from podcast_mcp.gui.mapper import _raw_word_intervals
 
     words = [
         TranscriptWord(text="ends-at", start=1.8, end=2.0),
@@ -757,7 +758,7 @@ def test_covered_word_ordinals_pads_a_zero_length_window() -> None:
         TranscriptWord(text="own", start=2.0, end=2.0),
         TranscriptWord(text="after", start=2.5, end=2.6),
     ]
-    assert _covered_word_ordinals(words, _raw_word_intervals(words), 2.0, 2.0) == {1, 2}
+    assert covered_word_ordinals(words, _raw_word_intervals(words), 2.0, 2.0) == {1, 2}
 
 
 def test_map_transcript_zero_length_utterance_lists_straddling_suppressed_word() -> None:
@@ -845,17 +846,16 @@ def test_indexed_word_paths_match_brute_force_on_random_layouts() -> None:
     they hit tied starts, words ending exactly at a window edge and zero-length windows.
     """
     from podcast_mcp.engines.session_timeline import word_source_span
+    from podcast_mcp.engines.utterance_runs import covered_word_ordinals, word_in_utterance
     from podcast_mcp.gui.mapper import (
-        _covered_word_ordinals,
         _edge_suppressed_word_indices,
         _ignored_word_indices_for_utterance,
         _raw_word_intervals,
-        _word_in_utterance,
     )
 
     def brute_covered(words: list[TranscriptWord], start: float, end: float) -> set[int]:
         s, e = word_source_span(start, end)
-        return {i for i, w in enumerate(words) if _word_in_utterance(w, s, e)}
+        return {i for i, w in enumerate(words) if word_in_utterance(w, s, e)}
 
     rng = random.Random(752)
     for _ in range(300):
@@ -871,7 +871,7 @@ def test_indexed_word_paths_match_brute_force_on_random_layouts() -> None:
         covered: set[int] = set()
         for row in rows:
             expected = brute_covered(words, row["start"], row["end"])
-            assert _covered_word_ordinals(words, intervals, row["start"], row["end"]) == expected
+            assert covered_word_ordinals(words, intervals, row["start"], row["end"]) == expected
             covered |= expected
         expected_edge: dict[int, list[int]] = {}
         for i, w in enumerate(words):

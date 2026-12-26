@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from typing import Any, cast
 
 from podcast_mcp.models import EpisodeProject
+from podcast_mcp.models.actor import Guest, SubmitActor
+from podcast_mcp.services.document_sync.capabilities import edit_commands_allowed
 from podcast_mcp.services.document_sync.projection_delta import diff_projection
 from podcast_mcp.services.document_sync.projection_types import ViewProjection
 from podcast_mcp.services.document_sync.service_results import (
@@ -27,7 +29,15 @@ class AppliedSnapshots:
 
     api_snap: DocumentCommandSnapshot
     guest_snapshot: DocumentDeltaSnapshot | DocumentResyncSnapshot | None = None
+    editor_snapshot: DocumentDeltaSnapshot | DocumentResyncSnapshot | None = None
     frozen_snapshot: dict[str, Any] | None = None
+
+    def for_actor(
+        self, actor: SubmitActor
+    ) -> DocumentDeltaSnapshot | DocumentResyncSnapshot | None:
+        if isinstance(actor, Guest) and edit_commands_allowed(sorted(actor.capabilities)):
+            return self.editor_snapshot
+        return self.guest_snapshot
 
 
 def has_guest_listeners(hub: Any, key: str) -> bool:
@@ -47,22 +57,25 @@ def build_applied_snapshots(
     project: EpisodeProject,
 ) -> AppliedSnapshots:
     """Build host delta and, when needed, sanitized guest delta and frozen comment snapshot."""
-    guest_before: dict[str, Any] | None = None
-    guest_after: dict[str, Any] | None = None
+    views: dict[bool, tuple[dict[str, Any], dict[str, Any]]] = {}
     if need_guest_snapshot:
         from podcast_mcp.services.collaboration import sanitize_guest_document_event, unlink_edits
 
-        guest_before = sanitize_guest_document_event({"snapshot": unlink_edits(project, before)})[
-            "snapshot"
-        ]
-        guest_after = sanitize_guest_document_event({"snapshot": unlink_edits(project, api_snap)})[
-            "snapshot"
-        ]
+        for cut_words in (False, True):
+            views[cut_words] = tuple(
+                sanitize_guest_document_event(
+                    {"snapshot": unlink_edits(project, snap)}, cut_words=cut_words
+                )["snapshot"]
+                for snap in (before, api_snap)
+            )
+    guest_before, guest_after = views.get(False, (None, None))
     guest_snapshot: DocumentDeltaSnapshot | DocumentResyncSnapshot | None = None
+    editor_snapshot: DocumentDeltaSnapshot | DocumentResyncSnapshot | None = None
     frozen_snapshot: dict[str, Any] | None = None
     try:
-        if guest_before is not None and guest_after is not None:
-            guest_snapshot = delta_fn(guest_before, guest_after, snap_proj, audience="guest")
+        if views:
+            guest_snapshot = delta_fn(*views[False], snap_proj, audience="guest")
+            editor_snapshot = delta_fn(*views[True], snap_proj, audience="guest")
         host_delta = delta_fn(before, api_snap, snap_proj)
     except (KeyError, TypeError, ValueError):
         log.warning("Document delta construction failed; requesting recovery", exc_info=True)
@@ -70,6 +83,7 @@ def build_applied_snapshots(
         return AppliedSnapshots(
             api_snap=resync,
             guest_snapshot=resync if need_guest_snapshot else None,
+            editor_snapshot=resync if need_guest_snapshot else None,
         )
     if (
         guest_before is not None
@@ -85,6 +99,7 @@ def build_applied_snapshots(
     return AppliedSnapshots(
         api_snap=host_delta,
         guest_snapshot=guest_snapshot,
+        editor_snapshot=editor_snapshot,
         frozen_snapshot=frozen_snapshot,
     )
 
@@ -123,7 +138,13 @@ def _delta_snapshot(
 
 
 _GUEST_ONLY_KEYS = frozenset(
-    {"_guest_snapshot", "_frozen_snapshot", "_history_owners", "_hidden_edit_ids"}
+    {
+        "_guest_snapshot",
+        "_editor_snapshot",
+        "_frozen_snapshot",
+        "_history_owners",
+        "_hidden_edit_ids",
+    }
 )
 
 
@@ -132,8 +153,7 @@ def published_applied(
     *,
     project: EpisodeProject,
     history_owners: Any,
-    guest_snapshot: Mapping[str, Any] | None,
-    frozen_snapshot: Mapping[str, Any] | None,
+    snapshots: AppliedSnapshots | None,
 ) -> Mapping[str, Any]:
     from podcast_mcp.services.collaboration import hidden_edit_ids
 
@@ -142,10 +162,14 @@ def published_applied(
         "_history_owners": history_owners,
         "_hidden_edit_ids": hidden_edit_ids(project),
     }
-    if guest_snapshot is not None:
-        published["_guest_snapshot"] = guest_snapshot
-    if frozen_snapshot is not None:
-        published["_frozen_snapshot"] = frozen_snapshot
+    if snapshots is not None:
+        for key, value in (
+            ("_guest_snapshot", snapshots.guest_snapshot),
+            ("_editor_snapshot", snapshots.editor_snapshot),
+            ("_frozen_snapshot", snapshots.frozen_snapshot),
+        ):
+            if value is not None:
+                published[key] = value
     return published
 
 

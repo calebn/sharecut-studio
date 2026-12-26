@@ -108,7 +108,13 @@ from podcast_mcp.services.collaboration.share_registry import (
     utc_now,
 )
 from podcast_mcp.services.collaboration.share_rows import ShareSidecarCorruptError
-from podcast_mcp.services.document import GuestPost, ListedFiles, WaveformSnapWindow
+from podcast_mcp.services.document import (
+    GuestPost,
+    LaneRecordings,
+    ListedFiles,
+    WaveformSnapWindow,
+    heard_project,
+)
 from podcast_mcp.services.document_sync import (
     TrustedCommandContext,
     ViewProjection,
@@ -1562,7 +1568,7 @@ def guest_words(caps: Sequence[str] | None) -> GuestWords:
 _GUEST_CUTAWAY_WORD_FIELDS = ("track_id", "source_id", "word_index", "text", "start", "end")
 
 
-def _guest_edit_boundaries(boundaries: Any) -> list[dict[str, Any]]:
+def _guest_edit_boundaries(boundaries: Any, *, cut_words: bool = False) -> list[dict[str, Any]]:
     if not isinstance(boundaries, list):
         return []
     out: list[dict[str, Any]] = []
@@ -1572,7 +1578,7 @@ def _guest_edit_boundaries(boundaries: Any) -> list[dict[str, Any]]:
         words = boundary.get("cutaway_word_ids")
         visible = [
             {key: word[key] for key in _GUEST_CUTAWAY_WORD_FIELDS}
-            for word in (words if isinstance(words, list) else [])
+            for word in (words if cut_words and isinstance(words, list) else [])
             if isinstance(word, dict)
             and word.get("suppressed", False) is False
             and all(key in word for key in _GUEST_CUTAWAY_WORD_FIELDS)
@@ -1581,8 +1587,16 @@ def _guest_edit_boundaries(boundaries: Any) -> list[dict[str, Any]]:
     return out
 
 
+def _guest_unsure_words(entries: Any, *, cut_words: bool) -> list[Any]:
+    return [
+        {k: v for k, v in entry.items() if k != "unheard"} if isinstance(entry, dict) else entry
+        for entry in entries
+        if cut_words or not (isinstance(entry, dict) and entry.get("unheard"))
+    ]
+
+
 def sanitize_guest_project_view(
-    view: Mapping[str, Any], *, words: GuestWords = GuestWords.NONE
+    view: Mapping[str, Any], *, words: GuestWords = GuestWords.NONE, cut_words: bool = False
 ) -> Mapping[str, Any]:
     """Strip host filesystem paths from a ProjectView-shaped dict for guests.
 
@@ -1636,9 +1650,9 @@ def sanitize_guest_project_view(
     if full or "social_clips" in out:
         out["social_clips"] = []
     if "edit_boundaries" in out:
-        out["edit_boundaries"] = _guest_edit_boundaries(out["edit_boundaries"])
+        out["edit_boundaries"] = _guest_edit_boundaries(out["edit_boundaries"], cut_words=cut_words)
     if isinstance(out.get("transcript"), dict):
-        out["transcript"] = guest_transcript(out["transcript"], words=words)
+        out["transcript"] = guest_transcript(out["transcript"], words=words, cut_words=cut_words)
         if words is GuestWords.NONE:
             meta = dict(out.get("meta") or {})
             hydra = dict(meta.get("hydration") or {})
@@ -1650,7 +1664,13 @@ def sanitize_guest_project_view(
         # the count alone says a cut needs a look. Host-internal reasons map across all modes.
         out["pending_edits"] = [
             {
-                k: (guest_edit_reason(v) if k == "reason" else v)
+                k: (
+                    guest_edit_reason(v)
+                    if k == "reason"
+                    else _guest_unsure_words(v, cut_words=cut_words)
+                    if k == "unsure_words"
+                    else v
+                )
                 for k, v in row.items()
                 if not (words is not GuestWords.SELECTABLE and k == "unsure_words")
             }
@@ -1683,7 +1703,13 @@ def _guest_file_signature(value: Any) -> _sr.GuestFileSignature | None:
 
 
 def sanitize_guest_document_event(
-    event: Mapping[str, Any], *, words: GuestWords = GuestWords.NONE, viewer: str | None = None
+    event: Mapping[str, Any],
+    *,
+    words: GuestWords = GuestWords.NONE,
+    cut_words: bool = False,
+    capabilities: Sequence[str] | None = None,
+    reading: Sequence[str] | None = None,
+    viewer: str | None = None,
 ) -> Mapping[str, Any]:
     """Sanitize a document-plane hub event for share guests.
 
@@ -1695,6 +1721,10 @@ def sanitize_guest_document_event(
     ``share:<id>``) on a frame that is not a resync, it becomes that viewer's ``can_undo``
     and ``can_redo`` in ``snapshot.history``.
     """
+    if reading is not None:
+        words, capabilities = guest_words(list(reading)), reading
+    if capabilities is not None:
+        cut_words = edit_commands_allowed(list(capabilities))
     known = event.get("_hidden_edit_ids")
     hidden = frozenset(known) if isinstance(known, (set, frozenset, list, tuple)) else frozenset()
     out = dict(guest_scope.unlink_hidden_in_event(event, hidden))
@@ -1702,6 +1732,9 @@ def sanitize_guest_document_event(
     owners = out.pop("_history_owners", None)
     out.pop("_frozen_snapshot", None)
     guest_snapshot = out.pop("_guest_snapshot", None)
+    editor_snapshot = out.pop("_editor_snapshot", None)
+    if cut_words and editor_snapshot is not None:
+        guest_snapshot = editor_snapshot
     if guest_snapshot is not None:
         out["snapshot"] = guest_snapshot
     cmd = out.get("command")
@@ -1714,7 +1747,7 @@ def sanitize_guest_document_event(
             snap = {"server_seq": snap.get("server_seq", 0), "resync": True}
         for key in ("project", "patch"):
             if isinstance(snap.get(key), dict):
-                snap[key] = sanitize_guest_project_view(snap[key], words=words)
+                snap[key] = sanitize_guest_project_view(snap[key], words=words, cut_words=cut_words)
                 if key == "patch" and not snap[key]:
                     del snap[key]
         if "history" in snap:
@@ -1961,7 +1994,9 @@ def share_daw_project_view(token: str, *, phase: str | None = None) -> Mapping[s
         dumped, owners = _frozen_project_view(row, ws, frozen, projection)
     else:
         dumped, owners = dump_projection_locked(ws, projection=projection.value, audience="guest")
-    view = sanitize_guest_project_view(dumped)
+    view = sanitize_guest_project_view(
+        dumped, cut_words=edit_commands_allowed(row.get("capabilities"))
+    )
     if "history" in view:
         return {**view, "history": _with_viewer_flags(view["history"], owners, share_author(row))}
     return view
@@ -2514,10 +2549,13 @@ def share_audition_context_info(
     from podcast_mcp.services.pipeline import prosody_params_for
     from podcast_mcp.util.tracks import dialogue_track_ids
 
-    _, ws = _require_pending_preview_caps(token)
+    row, ws = _require_pending_preview_caps(token)
     with operation(project_ref(ws.project)):
+        shown = guest_scope.guest_visible_project(ws.project)
+        if not edit_commands_allowed(row.get("capabilities")):
+            shown = LaneRecordings(heard_project(shown)).heard_only()
         ctx = build_audition_context(
-            guest_scope.guest_visible_project(ws.project),
+            shown,
             start,
             end,
             detail="summary",

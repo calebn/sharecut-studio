@@ -253,15 +253,18 @@ def test_guest_cutaway_keeps_visible_words_and_geometry_after_editor_cut(guest, 
     [host_boundary] = build_project_view(path).edit_boundaries
     host_words = host_boundary["cutaway_word_ids"]
     assert [word["text"] for word in host_words] == ["welcome", "bleed"]
-    expected = {**host_boundary, "cutaway_word_ids": [host_words[0]]}
+    welcome = host_words[0]
+    kept = [welcome] if role == "editor" else []
+    expected = {**host_boundary, "cutaway_word_ids": kept}
 
-    for event in (reply.json(), frame):
+    of_the_editor = {**host_boundary, "cutaway_word_ids": [welcome]}
+    for event, seen in ((reply.json(), of_the_editor), (frame, expected)):
         delta = event["snapshot"]["delta"]
         assert delta["audience"] == "guest"
         [change] = [op for op in delta["operations"] if op["section"] == "edit_boundaries"]
         [splice] = change["splices"]
         assert "bleed" not in json.dumps(event)
-        assert splice["insert"] == [expected]
+        assert splice["insert"] == [seen]
 
     for phase in ("shell", "full"):
         state = client.get(f"{base}/document/state", params={"phase": phase})
@@ -310,9 +313,9 @@ def test_guest_cutaway_projection_is_an_allowlist_and_can_be_applied_twice():
             {"id": "eb:right:end", "cutaway_word_ids": []},
         ]
     }
-    guest = sanitize_guest_project_view(view)
+    guest = sanitize_guest_project_view(view, cut_words=True)
     assert guest == expected
-    assert sanitize_guest_project_view(guest) == expected
+    assert sanitize_guest_project_view(guest, cut_words=True) == expected
     assert len(boundary["cutaway_word_ids"]) == 5
 
 
@@ -547,7 +550,7 @@ def _host_and_guest_texts(ws: ProjectWorkspace) -> list[tuple[str, str]]:
     mapped = map_transcript_utterances_to_timeline(
         ws.project, ws.project.combined_transcript.model_dump()
     )
-    guest_rows = guest_transcript(mapped, words=GuestWords.READING)["utterances"]
+    guest_rows = guest_transcript(mapped, words=GuestWords.READING, cut_words=True)["utterances"]
     return [
         (host["text"], guest_row["text"])
         for host, guest_row in zip(mapped["utterances"], guest_rows, strict=True)

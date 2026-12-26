@@ -45,15 +45,16 @@ from podcast_mcp.services.document_sync.actor import (
 )
 from podcast_mcp.services.document_sync.agent_forms import shape_agent_payload
 from podcast_mcp.services.document_sync.applied_snapshots import (
+    AppliedSnapshots,
+    build_applied_snapshots,
+    has_guest_listeners,
+    published_applied,
+)
+from podcast_mcp.services.document_sync.applied_snapshots import (
     _delta_snapshot as _delta_snapshot,
 )
 from podcast_mcp.services.document_sync.applied_snapshots import (
     _projected_state as _projected_state,
-)
-from podcast_mcp.services.document_sync.applied_snapshots import (
-    build_applied_snapshots,
-    has_guest_listeners,
-    published_applied,
 )
 from podcast_mcp.services.document_sync.applied_snapshots import (
     host_document_event as host_document_event,
@@ -611,8 +612,7 @@ class DocumentSyncService:
         api_snap: sr.DocumentCommandSnapshot,
         *,
         server_seq: int | None = None,
-        guest_snapshot: Mapping[str, Any] | None = None,
-        frozen_snapshot: Mapping[str, Any] | None = None,
+        snapshots: AppliedSnapshots | None = None,
         history_owners: StepOwners | None = None,
     ) -> sr.DocumentAppliedEvent:
         """Fan out ``Applied`` for journal ``row``. Call under the project lock (and, for a
@@ -630,8 +630,7 @@ class DocumentSyncService:
             event,
             project=self.project,
             history_owners=history_owners or self._history_owners(),
-            guest_snapshot=guest_snapshot,
-            frozen_snapshot=frozen_snapshot,
+            snapshots=snapshots,
         )
         get_hub().publish(self._project_key, published)
         from podcast_mcp.services.media import schedule_guest_object_prune
@@ -787,7 +786,8 @@ class DocumentSyncService:
         before: sr.DocumentSnapshot | None,
         file_before: sr.DocumentFileWire | None,
         need_snapshot: bool,
-        need_guest_snapshot: bool = True,
+        audience: str,
+        actor: SubmitActor,
         audit: CommandAudit | None = None,
     ) -> tuple[sr.DocumentAppliedEvent, Mapping[str, Any] | None, StepOwners]:
         row, _snap, claimed = store.append_and_apply(
@@ -812,10 +812,8 @@ class DocumentSyncService:
             raise RuntimeError("document journal row was claimed outside the project transaction")
         if audit is not None:
             row["audit"] = audit.to_wire()
-        guest_snapshot: Mapping[str, Any] | None = None
-        frozen_snapshot: Mapping[str, Any] | None = None
         if not need_snapshot:
-            api_snap: sr.DocumentCommandSnapshot = {"server_seq": row["server_seq"], "resync": True}
+            built = AppliedSnapshots({"server_seq": row["server_seq"], "resync": True})
         else:
             snap = self._snapshot_or_resync(
                 snap_proj if before is not None else "shell", int(row["server_seq"])
@@ -823,36 +821,37 @@ class DocumentSyncService:
             if file_before is not None and "resync" not in snap:
                 snap["file_before"] = file_before
             if before is not None and before.get("resync"):
-                resync: sr.DocumentResyncSnapshot = {
-                    "server_seq": row["server_seq"],
-                    "resync": True,
-                }
-                api_snap = resync
-                guest_snapshot = resync
+                resync = sr.DocumentResyncSnapshot(server_seq=row["server_seq"], resync=True)
+                built = AppliedSnapshots(resync, guest_snapshot=resync, editor_snapshot=resync)
             elif before is not None and "resync" not in snap:
                 built = build_applied_snapshots(
                     before,
                     snap,
                     snap_proj=snap_proj,
                     server_seq=row["server_seq"],
-                    need_guest_snapshot=need_guest_snapshot,
+                    need_guest_snapshot=(
+                        audience == "guest" or has_guest_listeners(get_hub(), self._project_key)
+                    ),
                     delta_fn=_delta_snapshot,
                     project=self.project,
                 )
-                api_snap = built.api_snap
-                guest_snapshot = built.guest_snapshot
-                frozen_snapshot = built.frozen_snapshot
             else:
-                api_snap = snap
+                built = AppliedSnapshots(snap)
         history_owners = self._history_owners()
         event = self._publish_applied(
-            row,
-            api_snap,
-            guest_snapshot=guest_snapshot,
-            frozen_snapshot=frozen_snapshot,
-            history_owners=history_owners,
+            row, built.api_snap, snapshots=built, history_owners=history_owners
         )
-        return event, guest_snapshot, history_owners
+        return event, built.for_actor(actor), history_owners
+
+    def _retry_snapshot(
+        self, server_seq: int, need_snapshot: bool, file_before: sr.DocumentFileWire | None
+    ) -> sr.DocumentSnapshot:
+        if not need_snapshot:
+            return {"server_seq": server_seq, "resync": True}
+        snap = self.document_snapshot(projection="shell")
+        if file_before is not None and "resync" not in snap:
+            snap["file_before"] = file_before
+        return snap
 
     @gate_recheck.reruns_on_review_change
     def _submit(
@@ -938,15 +937,16 @@ class DocumentSyncService:
             if existing is not None:
                 if command.type == "ImportMediaBatch":
                     _cleanup_committed_import_batch(self.ws.project, command.payload)
-                retry_snap: sr.DocumentSnapshot = (
-                    self.document_snapshot(projection="shell")
-                    if need_snapshot
-                    else {"server_seq": existing["server_seq"], "resync": True}
+                retry_snap = self._retry_snapshot(
+                    existing["server_seq"], need_snapshot, file_before
                 )
-                if need_snapshot and file_before is not None and "resync" not in retry_snap:
-                    retry_snap["file_before"] = file_before
                 return build_retry_reply(
-                    existing, retry_snap, self.project, self._history_owners, audience=audience
+                    existing,
+                    retry_snap,
+                    self.project,
+                    self._history_owners,
+                    audience=audience,
+                    actor=actor,
                 )
             guest_repeat = guest_comment_repeat(self.ws.project, command, trusted_context)
             if guest_repeat is not None:
@@ -980,9 +980,6 @@ class DocumentSyncService:
                 if file_after
                 else None,
             )
-            need_guest_snapshot = audience == "guest" or has_guest_listeners(
-                get_hub(), self._project_key
-            )
             event, guest_snapshot, history_owners = self._append_and_publish(
                 store,
                 command,
@@ -991,7 +988,8 @@ class DocumentSyncService:
                 before=before,
                 file_before=file_before,
                 need_snapshot=need_snapshot,
-                need_guest_snapshot=need_guest_snapshot,
+                audience=audience,
+                actor=actor,
                 audit=audit,
             )
         return build_applied_reply(
@@ -999,6 +997,7 @@ class DocumentSyncService:
             event,
             result_payload,
             audience=audience,
+            actor=actor,
             head_before=head_before,
             head_after=head_after,
             guest_snapshot=guest_snapshot,

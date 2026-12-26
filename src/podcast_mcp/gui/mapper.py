@@ -17,12 +17,16 @@ from podcast_mcp.engines.session_timeline import (
 from podcast_mcp.engines.utterance_runs import (
     RowTextKey,
     TrackWordSummary,
+    boundary_ordinals,
+    covered_text_without_ignored,
+    covered_word_ordinals,
+    row_word_ordinals,
     shown_runs,
     subset_flagged_word_indices,
     track_word_summary,
     utterance_speaker,
     utterance_text,
-    word_in_source_window,
+    word_in_utterance,
 )
 from podcast_mcp.models import (
     AppliedEditRecord,
@@ -68,6 +72,7 @@ def _mapped_word_index(
     is_unsure: Callable[[Any], bool] | None = None,
     *,
     intervals: HalfOpenIntervalIndex | None = None,
+    heard: LaneRecordings | None = None,
 ) -> _MappedWordIndex:
     recording = recording or LaneRecording(track_id, project.transcript_for_track(track_id))
     tr = recording.transcript
@@ -85,36 +90,13 @@ def _mapped_word_index(
         )
         for i, (w, spans) in enumerate(zip(words, mapped, strict=True))
     ]
+    if heard is not None:
+        for word, view in zip(words, views, strict=True):
+            if not heard.hears(recording, word.start, word.end):
+                view["unheard"] = True
     return _MappedWordIndex(
         intervals if intervals is not None else _raw_word_intervals(words), words, views
     )
-
-
-def _word_in_utterance(word: Any, source_start: float, source_end: float) -> bool:
-    """Whether ``word`` (source-media seconds) overlaps ``[source_start, source_end)``."""
-    return word_in_source_window(word, source_start, source_end)
-
-
-def _covered_word_ordinals(
-    words: Sequence[Any],
-    intervals: HalfOpenIntervalIndex,
-    source_start: float,
-    source_end: float,
-) -> set[int]:
-    """Per-track word indices an utterance's own source window covers (#752).
-
-    The one coverage predicate shared by the row's word listing, its
-    ``ignored_word_indices`` and the edge-suppressed coverage check, so they
-    cannot disagree. A zero-length window (``merge_transcripts`` emits one for a
-    lone zero-duration word) is padded like a zero-length word
-    (``word_source_span``), so it covers its own word and any word straddling it.
-    """
-    start, end = word_source_span(source_start, source_end)
-    return {
-        word_index
-        for word_index in intervals.overlapping_ordinals(start, end)
-        if _word_in_utterance(words[word_index], start, end)
-    }
 
 
 def _words_for_utterance(
@@ -134,7 +116,7 @@ def _words_for_utterance(
     ``[source_start, source_end)`` window on this track (#752).
     """
     index = index if index is not None else _mapped_word_index(project, timeline, track_id)
-    selected = _covered_word_ordinals(index.words, index.intervals, source_start, source_end)
+    selected = covered_word_ordinals(index.words, index.intervals, source_start, source_end)
     selected.update(extra_indices)
     return [index.views[i] for i in sorted(selected) if not is_off_record(index.words[i])]
 
@@ -150,7 +132,7 @@ def _flagged_word_indices_for_utterance(
 ) -> list[int]:
     selected = {
         index
-        for index in _covered_word_ordinals(words, intervals, source_start, source_end)
+        for index in covered_word_ordinals(words, intervals, source_start, source_end)
         if bool(getattr(words[index], attr, False))
     }
     selected.update(
@@ -175,50 +157,35 @@ def _ignored_word_indices_for_utterance(
     )
 
 
-def _covered_text_without_ignored(
+def _attach_row_heard_text(
+    row: dict[str, Any],
     words: Sequence[Any],
     intervals: HalfOpenIntervalIndex,
-    source_start: float,
-    source_end: float,
-    text: str,
-    *,
-    has_ignored_word: bool,
-) -> str | None:
-    """Rebuild guest text for a stored row whose current run no longer matches."""
-    point_start, point_end = word_source_span(source_end, source_end)
-    boundary = [
-        index
-        for index in sorted(intervals.overlapping_ordinals(point_start, point_end))
-        if words[index].start == source_end
-        and words[index].end <= source_end
-        and not getattr(words[index], "suppressed", False)
-    ]
-    if not has_ignored_word and not any(
-        getattr(words[index], "ignored", False) for index in boundary
-    ):
-        return None
-
-    covered = {
-        index
-        for index in _covered_word_ordinals(words, intervals, source_start, source_end)
-        if not getattr(words[index], "suppressed", False)
-    }
-    ordered = sorted(covered)
-    # The saved row can end at the same instant that another point word starts.
-    # Only admit a prefix of those words that reproduces the saved sentence.
-    including_boundary = set(covered)
-    for index in boundary:
-        if index in covered:
-            continue
-        including_boundary.add(index)
-        candidate = sorted(including_boundary)
-        if utterance_text([words[i] for i in candidate]) == text:
-            ordered = candidate
-            break
-
-    return utterance_text(
-        [words[index] for index in ordered if not getattr(words[index], "ignored", False)]
+    recording: LaneRecording,
+    heard: LaneRecordings,
+) -> None:
+    if not words:
+        if not row["mappable"]:
+            row["unheard"] = True
+        return
+    source_start, source_end = row["start"], row["end"]
+    text = str(row.get("text") or "")
+    ordered = row_word_ordinals(
+        words,
+        intervals,
+        source_start,
+        source_end,
+        text,
+        boundary_ordinals(words, intervals, source_end),
     )
+    spoken = [i for i in ordered if not getattr(words[i], "ignored", False)]
+    kept = [i for i in spoken if heard.hears(recording, words[i].start, words[i].end)]
+    if len(kept) == len(spoken):
+        return
+    if kept:
+        row["heard_text"] = utterance_text([words[i] for i in kept])
+    else:
+        row["unheard"] = True
 
 
 def _source_gap(word: Any, span: tuple[float, float]) -> float:
@@ -267,7 +234,7 @@ def _edge_suppressed_word_indices(
             word = words[word_index]
             ws, we = word_source_span(word.start, word.end)
             if any(
-                _word_in_utterance(word, *padded_spans[u])
+                word_in_utterance(word, *padded_spans[u])
                 for u in index.overlapping_ordinals(ws, we)
             ):
                 continue
@@ -419,7 +386,10 @@ READING_WORD_FIELDS = (
 
 
 def guest_transcript(
-    transcript: dict[str, Any] | None, *, words: GuestWords = GuestWords.NONE
+    transcript: dict[str, Any] | None,
+    *,
+    words: GuestWords = GuestWords.NONE,
+    cut_words: bool = False,
 ) -> dict[str, Any] | None:
     """A combined-transcript dict for guests.
 
@@ -441,19 +411,28 @@ def guest_transcript(
     for utterance in utterances:
         if not isinstance(utterance, dict):
             continue
-        if utterance.get("suppressed_only"):
+        if utterance.get("suppressed_only") or (not cut_words and utterance.get("unheard")):
             continue
         row = {key: utterance[key] for key in GUEST_UTTERANCE_FIELDS if key in utterance}
         shown = utterance.get("text_without_ignored")
+        if not cut_words:
+            shown = utterance.get("heard_text", shown)
         if isinstance(shown, str):
             # A guest never sees struck words, so their text stays out of the row (#3798).
             row["text"] = shown
         timed = utterance.get("words")
         if words is not GuestWords.NONE and isinstance(timed, list):
             kept = [
-                w
+                {k: v for k, v in w.items() if k != "unheard"} if isinstance(w, dict) else w
                 for w in timed
-                if not (isinstance(w, dict) and (w.get("suppressed") or w.get("ignored")))
+                if not (
+                    isinstance(w, dict)
+                    and (
+                        w.get("suppressed")
+                        or w.get("ignored")
+                        or (not cut_words and w.get("unheard"))
+                    )
+                )
             ]
             row["words"] = (
                 kept
@@ -526,7 +505,7 @@ def _attach_row_word_flags(
         text = str(row.get("text") or "")
         shown = struck_texts[words_key].get((source_start, source_end, text))
         if shown is None:
-            shown = _covered_text_without_ignored(
+            shown = covered_text_without_ignored(
                 words,
                 summary.raw_intervals,
                 source_start,
@@ -620,6 +599,7 @@ def map_transcript_utterances_to_timeline(
                     recording,
                     is_unsure,
                     intervals=summary.raw_intervals,
+                    heard=recordings,
                 )
             row["words"] = _words_for_utterance(
                 project,
@@ -631,6 +611,7 @@ def map_transcript_utterances_to_timeline(
                 extra_indices=extra_indices,
             )
         _attach_row_word_flags(row, words, summary, extra_indices, struck_texts, words_key)
+        _attach_row_heard_text(row, words, summary.raw_intervals, recording, recordings)
         mapped.append(row)
 
     synthetic = _suppressed_only_rows(
