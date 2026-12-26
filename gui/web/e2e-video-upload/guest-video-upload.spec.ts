@@ -655,7 +655,6 @@ for (const [when, onDisk] of [
   });
 }
 
-/** Every video file and sidecar on the guest's device, by name. */
 async function deviceVideoFiles(
   guest: Page,
   sessionId: string,
@@ -693,7 +692,7 @@ async function deviceVideoFiles(
 
 async function devicePrefix(
   guest: Page,
-  path: string[],
+  segments: string[],
   bytes: number,
 ): Promise<Buffer> {
   const base64 = await guest.evaluate(
@@ -709,13 +708,12 @@ async function devicePrefix(
         reader.readAsDataURL(file.slice(0, bytes));
       });
     },
-    { parts: path, bytes },
+    { parts: segments, bytes },
   );
   return Buffer.from(base64, "base64");
 }
 
-/** The picture's length as the host measures it, from the packets. */
-async function videoSeconds(bytes: Buffer, file: string): Promise<number> {
+async function packetSpanSeconds(bytes: Buffer, file: string): Promise<number> {
   await writeFile(file, bytes);
   const { stdout } = await promisify(execFile)("ffprobe", [
     "-v",
@@ -744,6 +742,10 @@ const asksBeforeClosing = (guest: Page) =>
     window.dispatchEvent(event);
     return event.defaultPrevented;
   });
+
+const FRAGMENT_SEC = 2;
+const CLOCK_MARGIN_SEC = 0.5;
+const JITTER_SEC = 0.55;
 
 const CUT_LINE =
   "Saved to project, except the end of your video, which is still on this device. You can close this page.";
@@ -788,7 +790,6 @@ for (const [name, how] of [
 
         await guest.getByRole("button", { name: "Enable camera" }).click();
         await startHostTake(host, roomDlg, projectPath);
-        // One sealed six-second segment, and a second with video in it.
         await expect
           .poll(async () => (await sizes())["video-1.mp4"] ?? 0, {
             timeout: 60_000,
@@ -810,8 +811,7 @@ for (const [name, how] of [
           name: /This session has ended|Your recording didn't finish saving/,
         });
         await expect(removedCover).toBeVisible({ timeout: 90_000 });
-        // Every part with video in it is sealed. A sidecar being rewritten
-        // can't be read, so read again.
+        // A sidecar being rewritten can't be read, so read again.
         await expect
           .poll(
             async () => {
@@ -832,7 +832,6 @@ for (const [name, how] of [
           )
           .toBe(true);
         const before = await files();
-        // Asked once the send has found the files, until it has ended.
         await expect.poll(() => asksBeforeClosing(guest)).toBe(true);
         await expect(guest.getByText(CLOSE_PAGE)).toHaveCount(0);
 
@@ -877,15 +876,17 @@ for (const [name, how] of [
           );
           const sha = createHash("sha256").update(prefix).digest("hex");
           expect(await landedDigests(path.dirname(projectPath))).toContain(sha);
-          // Every part but the last went whole.
           if (index < rows.length - 1) expect(sha).toBe(before[file]!.sha256);
           else expect(sha).not.toBe(before[file]!.sha256);
-          landedSec += await videoSeconds(prefix, test.info().outputPath(file));
+          landedSec += await packetSpanSeconds(
+            prefix,
+            test.info().outputPath(file),
+          );
         }
         let deviceSec = 0;
         for (const [file, { size }] of Object.entries(before)) {
           if (!file.endsWith(".mp4") || size === 0) continue;
-          deviceSec += await videoSeconds(
+          deviceSec += await packetSpanSeconds(
             await devicePrefix(guest, [...folder, file], size),
             test.info().outputPath(`device-${file}`),
           );
@@ -898,8 +899,9 @@ for (const [name, how] of [
             `device ${deviceSec.toFixed(2)} s, landed ${landedSec.toFixed(2)} s`,
         });
         expect(landedSec).toBeLessThanOrEqual(beforeRemovalSec);
-        // One two-second fragment, the 500 ms margin, and half a second of jitter.
-        expect(landedSec).toBeGreaterThan(beforeRemovalSec - 3.05);
+        expect(landedSec).toBeGreaterThan(
+          beforeRemovalSec - (FRAGMENT_SEC + CLOCK_MARGIN_SEC + JITTER_SEC),
+        );
       });
     }, switchE2eProject);
   });

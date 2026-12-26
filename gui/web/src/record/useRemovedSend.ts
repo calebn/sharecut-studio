@@ -115,8 +115,8 @@ export function useRemovedSend({
           participantId: seat.participantId,
           signal: abort.signal,
           watch: {
-            onFiles: ({ hasVideo: video, ...next }) => {
-              hasVideo = video;
+            onFiles: ({ hasVideo: withVideo, ...next }) => {
+              hasVideo = withVideo;
               setFound(next);
               setPhase((current) =>
                 current.kind === "none"

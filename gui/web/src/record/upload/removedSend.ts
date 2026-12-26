@@ -272,8 +272,8 @@ export async function sendRemovedRecording(args: {
     }
     doneBytes += source.segment.bytes;
   }
-  // With no video at all sent, what was cut is not "the end" of anything sent.
-  if (videoPlan.cutShort && videoSent === 0) videoUnsent += 1;
+  const cutWithNothingSent = videoPlan.cutShort && videoSent === 0;
+  if (cutWithNothingSent) videoUnsent += 1;
   const unsent = (): RemovedSendResult => ({
     kind: "unsent",
     videoUnsent: videoUnsent > 0,

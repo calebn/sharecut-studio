@@ -20,7 +20,6 @@ import {
 
 type Grant = NonNullable<RecordUploadStatus["removed_send"]>;
 
-/** Ten seconds in two-second fragments. */
 const fragments = [0, 1, 2, 3, 4].map((i) =>
   fmp4Fragment({ startSec: i * 2, durationSec: 2, fill: i + 1 }),
 );
@@ -182,19 +181,20 @@ describe("removed video plan", () => {
   });
 
   it.each([
-    ["ran under 500 ms past the pause", 9_600, 0],
-    ["began at the pause", 0.0000001, 5],
-  ])("leaves a heard pause alone when the file %s", async (_name, at, from) => {
-    const h = setup();
-    const startSec = from;
-    h.seed(0, 0, whole, { startSec });
-    const at_ms = at < 1 ? startSec * 1000 : at;
-    const plan = await h.plan(
-      grant({ 0: 60_000 }, { pauses: [{ at_ms, length_ms: 4_000 }] }),
-    );
-    expect(facts(plan)).toEqual([prefix("0:0", 5)]);
-    expect(plan.unsent).toBe(0);
-  });
+    ["ran under 500 ms past the pause", 0, 9_600],
+    ["began at the pause", 5, 5_000],
+  ])(
+    "leaves a heard pause alone when the file %s",
+    async (_name, startSec, at_ms) => {
+      const h = setup();
+      h.seed(0, 0, whole, { startSec });
+      const plan = await h.plan(
+        grant({ 0: 60_000 }, { pauses: [{ at_ms, length_ms: 4_000 }] }),
+      );
+      expect(facts(plan)).toEqual([prefix("0:0", 5)]);
+      expect(plan.unsent).toBe(0);
+    },
+  );
 
   it("salvages the whole fragments of a file a reload left open", async () => {
     const h = setup();

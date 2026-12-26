@@ -538,7 +538,6 @@ export function useGuestRoom(
       (captureEnabled &&
         (snapshot?.state === "recording" || snapshot?.state === "paused")),
     "guest",
-    // A reloaded removed page has no snapshot, only its send.
     snapshot !== null || removedSend.phase.kind !== "none",
   );
   const roomTone = useRoomToneCapture({
