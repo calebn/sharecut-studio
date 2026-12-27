@@ -7,7 +7,9 @@ clock, and the room tone of an open mic left no silence for a true step to go in
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -16,6 +18,7 @@ import bleed_helpers as bh
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits import align_lane_clock
 from podcast_mcp.edits.conversation_align import run_conversation_align
+from podcast_mcp.engines import bleed_lag_session
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.clip_timing import ClipTiming, TimingStep
 from podcast_mcp.project.store import WriteGrantKind, write_grant
@@ -61,6 +64,26 @@ def test_false_steps_of_an_earlier_run_are_taken_back(tmp_path: Path) -> None:
         assert _moved_sec(project) > 0.05
         run_conversation_align(project, defaults=load_defaults())
         assert _moved_sec(project) < 0.015
+
+
+@pytest.mark.parametrize("seed", [5, 21])
+def test_lanes_in_place_stay_when_another_reference_reads_them(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, seed: int
+) -> None:
+    """The plan is made again on that reference, and its false steps go too."""
+    solve = bleed_lag_session.solve_session
+
+    def turned(
+        recordings: Mapping[str, Any], preferred: Sequence[str], *args: Any, **kwargs: Any
+    ) -> bleed_lag_session.SessionClock:
+        return solve(recordings, preferred[::-1], *args, **kwargs)
+
+    monkeypatch.setattr(bleed_lag_session, "solve_session", turned)
+    with write_grant(WriteGrantKind.DISPATCHER):
+        project = _in_place(tmp_path, seed)
+        result = run_conversation_align(project, defaults=load_defaults())
+    assert result.reference_track_id == "lana"
+    assert _moved_sec(project) < 0.015
 
 
 def test_steps_the_waveforms_did_not_confirm_say_so(

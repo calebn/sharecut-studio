@@ -5,9 +5,9 @@ from __future__ import annotations
 import numpy as np
 
 import bleed_helpers as bh
-from podcast_mcp.engines.bleed_lag_path import Blocks, Evidence
+from podcast_mcp.engines.bleed_lag_path import Blocks, Evidence, solve_path
 from podcast_mcp.engines.bleed_lag_wave import CHUNK_NATS, wave_fits, whitened
-from podcast_mcp.engines.bleed_latency import HOP_SEC
+from podcast_mcp.engines.bleed_latency import HOP_SEC, LatencySettings
 
 HOP = round(HOP_SEC * bh.RATE)
 REACH = 30
@@ -56,3 +56,17 @@ def test_every_second_of_a_reverberant_copy_votes_for_its_lag() -> None:
     # Three of the four seconds of each half agree at least, and none says more than its share.
     assert (found.fit.min(axis=1) < -3 * CHUNK_NATS).all()
     assert (found.fit.min(axis=1) >= -4 * CHUNK_NATS).all()
+
+
+def test_a_copy_that_shifts_by_less_than_a_step_is_not_reached_by_a_detour() -> None:
+    """A talker who leans away moves the copy 15 ms: no step, nor two through a quiet block."""
+    count, reach = 60, 40
+    firsts = np.arange(count) * 1000
+    blocks = Blocks.of(firsts, firsts + 799, count * 1000)
+    fit = np.zeros((blocks.count, 2 * reach + 1))
+    # Each block's own best lag scatters 10 ms either side of where the copy sits.
+    half = blocks.count // 2
+    for first, stop, at in ((0, half, 0), (half + 1, blocks.count, 3)):
+        fit[np.arange(first, stop), reach + at + np.where(np.arange(first, stop) % 2, 2, -2)] = -5.0
+    path = solve_path(Evidence(fit, np.full(fit.shape, 20.0), 0), blocks, LatencySettings())
+    assert not path.steps
