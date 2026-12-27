@@ -62,4 +62,27 @@ describe("releasePointerFocus", () => {
     stop();
     button.remove();
   });
+
+  it("leaves pointer focus on a button that is busy, not gated", async () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (run: FrameRequestCallback) =>
+      frames.push(run),
+    );
+    const stop = releasePointerFocus();
+    const button = document.body.appendChild(document.createElement("button"));
+    const matches = button.matches.bind(button);
+    vi.spyOn(button, "matches").mockImplementation(
+      (selector) => selector !== ":focus-visible" && matches(selector),
+    );
+    button.focus();
+
+    button.setAttribute("aria-busy", "true");
+    button.setAttribute("aria-disabled", "true");
+    await Promise.resolve();
+    for (const run of frames) run(0);
+
+    expect(document.activeElement).toBe(button);
+    stop();
+    button.remove();
+  });
 });
