@@ -557,8 +557,12 @@ So a cut or deleted word, an unused take, a fully muted word, a struck (ignored)
 track's words are left out of utterance text, `words[]`, cutaway word references, unsure-word
 detail, transcript search and audition context, on HTTP, WebSocket and guest MCP alike. Undo, or a
 restored cut, brings them back. A published version and a paused link hold the filtered words of
-their timeline for every role; a link published or paused before this rule answers that its view is
-unavailable until the host publishes again, or resumes and pauses it again.
+their timeline, so a pinned Viewer or Commenter link and a paused link of any role read only those.
+An Editor link pinned to a version is served live (#5315), so it reads what a live Editor link
+reads. A link published or paused before this rule answers that its view is unavailable until the
+host publishes again, or resumes and pauses it again. On a project that has a saved combined
+transcript and no per-track words, a Viewer or Commenter reads a row only when the timeline plays
+all of it.
 
 An Editor link's editing views keep cut and muted words, because an Editor can restore any cut and
 needs its words to choose what to restore. Words a guest already received cannot be recalled.
@@ -660,8 +664,7 @@ review role reads no words. Cut and muted words reach only an Editor (see
 the cut boundary. An Editor's also preserve the visible cutaway words. Their word references carry only
 track and source IDs, preview index, text, and source times. The host preview
 retains its words and marks suppressed references so the guest projection can
-drop them before building an update. A Viewer's `ignored` flag is kept because the
-Script skips ignored words. Guest utterance rows carry only the supported
+drop them before building an update. Struck words are left out of a guest's `words[]`. Guest utterance rows carry only the supported
 identity, text, timeline, and word-overlay fields. Every projection retains
 the metadata the client compares to decide whether a loaded word overlay is
 still valid, including `locked_word_indices`. The timed words themselves
