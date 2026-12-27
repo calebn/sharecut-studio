@@ -701,3 +701,51 @@ def test_ux_pack_gate_on_the_real_contract() -> None:
     assert ux_pack("gui/web/src/system/roomAlertModel.ts") == [("ux-pack", "violated")]
     assert ux_pack("src/podcast_relay/routes/proxy.py") == [("ux-pack", "violated")]
     assert ux_pack("gui/web/src/record/GuestRoomApp.tsx") == []
+
+
+def test_command_catalog_modules_trigger_shortcut_cheatsheet_and_ux_pack(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.chdir(ROOT)
+    contract = ds.load_contract(None)
+    catalog_files = sorted(
+        p.relative_to(ROOT).as_posix()
+        for p in (ROOT / "gui/web/src/commands").glob("*.ts")
+        if "catalog" in p.name.lower() and ".test." not in p.name and ".stories." not in p.name
+    )
+    assert "gui/web/src/commands/catalog.ts" in catalog_files
+    assert "gui/web/src/commands/catalogTimelineView.ts" in catalog_files
+    assert "gui/web/src/commands/roomToneCatalog.ts" in catalog_files
+    assert "gui/web/src/commands/segmentCatalog.ts" in catalog_files
+    assert len(catalog_files) >= 10
+
+    for rel in catalog_files:
+        report = ds.evaluate(contract, ds.Change(label="t", files=(rel,)))
+        outcomes = {(f.rule.id, f.outcome) for f in report.findings}
+        assert ("sharecut-studio-shortcut-cheatsheet", "advisory") in outcomes, rel
+        assert ("ux-pack", "violated") in outcomes, rel
+
+    satisfied = ds.evaluate(
+        contract,
+        ds.Change(
+            label="t",
+            files=(
+                "gui/web/src/commands/catalogTimelineView.ts",
+                "ux/pages/shortcuts.md",
+            ),
+        ),
+    )
+    satisfied_outcomes = {(f.rule.id, f.outcome) for f in satisfied.findings}
+    assert ("sharecut-studio-shortcut-cheatsheet", "satisfied") in satisfied_outcomes
+    assert ("ux-pack", "satisfied") in satisfied_outcomes
+
+    for test_rel in (
+        "gui/web/src/commands/catalog.test.ts",
+        "gui/web/src/commands/catalogTimelineView.test.ts",
+        "gui/web/src/commands/roomToneCatalog.test.ts",
+        "gui/web/src/commands/governance.test.ts",
+    ):
+        report = ds.evaluate(contract, ds.Change(label="t", files=(test_rel,)))
+        rule_ids = {f.rule.id for f in report.findings}
+        assert "sharecut-studio-shortcut-cheatsheet" not in rule_ids, test_rel
+        assert "ux-pack" not in rule_ids, test_rel
