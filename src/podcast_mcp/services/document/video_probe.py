@@ -45,6 +45,7 @@ class ProgramFramingView(BaseModel):
     cx: float
     cy: float
     zoom: float
+    whole: bool = False
 
 
 class ProgramShotView(BaseModel):
@@ -162,7 +163,9 @@ def camera_frame_probe(project_path: Path | str, camera_id: str, at_sec: float) 
 
 
 def _framing_view(box: FrameBox) -> ProgramFramingView:
-    return ProgramFramingView(aspect=box.aspect, cx=box.cx, cy=box.cy, zoom=box.zoom)
+    return ProgramFramingView(
+        aspect=box.aspect, cx=box.cx, cy=box.cy, zoom=box.zoom, whole=box.whole
+    )
 
 
 def _overlay_view(project: EpisodeProject, overlay: Overlay) -> ProgramOverlayView:

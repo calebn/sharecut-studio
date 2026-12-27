@@ -12,6 +12,8 @@ _MAX_SHOWN_ZOOM = 4.0
 
 
 def _same_crop(a: FrameBox, b: FrameBox) -> bool:
+    if a.whole or b.whole:
+        return a.whole == b.whole
     zooms = min(a.zoom, _MAX_SHOWN_ZOOM), min(b.zoom, _MAX_SHOWN_ZOOM)
     return (
         abs(a.cx - b.cx) <= _CENTER_OFF

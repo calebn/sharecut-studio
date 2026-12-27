@@ -314,6 +314,7 @@ describe("useVideoOverlays", () => {
       endText: "0:06.0",
       rowText: "1",
       sourceStartText: "0:00.0",
+      whole: false,
       name: "",
       subtitle: "",
       alignment: "left",

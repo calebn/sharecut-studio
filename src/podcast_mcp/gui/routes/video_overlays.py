@@ -47,6 +47,7 @@ class OverlayFrameBoxResponse(BaseModel):
     cx: float
     cy: float
     zoom: float
+    whole: bool = False
 
 
 class OverlayClipResponse(_FromAttr):

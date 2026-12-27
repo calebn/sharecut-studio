@@ -44,8 +44,12 @@ export function MonitorCameraSlots({
         <VideoMonitorSlotMedia
           entry={entry}
           fit={slot?.fit ?? "cover"}
-          framing={cropOf(cameraId, slot?.slotIndex === 0)}
-          sourceUv={slot?.sourceUv}
+          {...(slot?.fit === "contain"
+            ? {}
+            : {
+                framing: cropOf(cameraId, slot?.slotIndex === 0),
+                sourceUv: slot?.sourceUv,
+              })}
           reloadEpoch={reloadEpoch}
         />
         {slot && children?.(entry)}

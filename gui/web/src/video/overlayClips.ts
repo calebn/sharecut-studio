@@ -3,6 +3,7 @@ import { type CameraTimeline, INSIDE_END_SEC } from "./cameraTimeline";
 import type { AspectRatio } from "./compositorLayout";
 import {
   computeCameraFitGeometry,
+  type FitMode,
   type NormalizedUvRect,
 } from "./compositorLayout";
 import type { MonitorSlotFraming } from "./monitorSlotMedia";
@@ -60,16 +61,18 @@ export function overlayClipOf(
   };
 }
 
-/** The part of the clip's picture that fills the frame, as an export crops it. */
-export function overlayClipCrop(
+/** How the clip's picture goes into the frame, as an export has it: a part of it, or all. */
+export function overlayClipFit(
   { width, height, framing }: OverlayClip,
   aspect: AspectRatio,
   canvas: { readonly width: number; readonly height: number },
 ): {
-  readonly framing: MonitorSlotFraming;
-  readonly sourceUv: NormalizedUvRect;
+  readonly fit: FitMode;
+  readonly framing?: MonitorSlotFraming;
+  readonly sourceUv?: NormalizedUvRect;
 } {
   const box = savedCropFor(Object.values(framing), aspect);
+  if (box?.whole) return { fit: "contain" };
   const { cx, cy, zoom } = box ?? { cx: 0.5, cy: 0.5, zoom: 1 };
   const { sourceUv } = computeCameraFitGeometry({
     sourceWidth: width,
@@ -80,5 +83,5 @@ export function overlayClipCrop(
     focalY: cy,
     zoom,
   });
-  return { framing: { cx, cy, zoom }, sourceUv };
+  return { fit: "cover", framing: { cx, cy, zoom }, sourceUv };
 }

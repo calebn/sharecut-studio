@@ -8,11 +8,21 @@ const keptLine = (kept: number) =>
 const restoredText = (removedSec: number) =>
   removedSec > 0 ? `Restored ${removedSec.toFixed(1)} s` : "Restored cut";
 
+type FramingWords = {
+  readonly cx: number;
+  readonly cy: number;
+  readonly zoom: number;
+  /** All of the picture shows, whatever crop is kept beside that. */
+  readonly whole?: boolean;
+};
+
 /** Where a crop looks, in the words of the crop's own controls. */
-export const cropPlace = (cx: number, cy: number, zoom: number) =>
+export const cropPlace = ({ cx, cy, zoom }: FramingWords) =>
   `${Math.round(cx * 100)}% across, ${Math.round(cy * 100)}% down, zoom ${Number(zoom.toFixed(2))}x`;
 
 const DECIDED_ELSEWHERE = "Already decided in another window. Nothing changed.";
+const framingWords = (framing: FramingWords) =>
+  framing.whole ? "All of the picture shows" : `Crop at ${cropPlace(framing)}`;
 
 type ToastEntry = string | ((...args: never[]) => string);
 
@@ -194,16 +204,15 @@ export const TOAST_COPY = {
     return `Found a face in ${found.face_frames} of ${found.sampled_frames} frames.${found.split_recommended ? " Split view suggested." : ""}`;
   },
   "framing.cameraCleared": "Cleared camera framing",
-  "framing.crop": (cx: number, cy: number, zoom: number) =>
-    `Crop at ${cropPlace(cx, cy, zoom)}`,
+  "framing.crop": framingWords,
   "framing.newerStays": "The crop changed meanwhile, so the newer one stays.",
   "framing.queued": "Framing change queued. Reconnect to send it.",
   "framing.saveFailed": (reason: string) =>
     `Couldn't save the crop, so it is back as it was. ${reason}`,
-  "framing.savedForCamera": (cx: number, cy: number, zoom: number) =>
-    `Crop at ${cropPlace(cx, cy, zoom)}. Saved for the whole camera.`,
-  "framing.savedForShot": (cx: number, cy: number, zoom: number) =>
-    `Crop at ${cropPlace(cx, cy, zoom)}. Saved for this shot, which is now pinned.`,
+  "framing.savedForCamera": (framing: FramingWords) =>
+    `${framingWords(framing)}. Saved for the whole camera.`,
+  "framing.savedForShot": (framing: FramingWords) =>
+    `${framingWords(framing)}. Saved for this shot, which is now pinned.`,
   "framing.shotCleared": "Cleared shot framing",
   "history.backToNow": "Back to now.",
   "history.goBackOffline": "Go back needs a connection. Nothing changed.",

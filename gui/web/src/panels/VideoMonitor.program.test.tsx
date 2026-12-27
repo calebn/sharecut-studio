@@ -285,6 +285,31 @@ describe("VideoMonitor playing the show", () => {
     expect(left("cam-a")).toBe(shotCrop);
   });
 
+  it("shows a camera whole where it is set to, and crops the next shot of it", async () => {
+    const box = { aspect: "16:9", cx: 0.25, cy: 0.5, zoom: 2 } as const;
+    const { viewport } = await openMonitor(2, {
+      picture: [[0, 15, "cam-a", ["cam-b"]]],
+      program: {
+        cameras: CAMERAS.map((cam) => ({
+          ...cam,
+          framing: cam.id === "cam-a" ? [{ ...box, whole: true }] : [],
+        })),
+        shots: [
+          programShot("one", 0, 5, "cam-a"),
+          programShot("two", 5, 10, "cam-a", { framing: [box] }),
+        ],
+      },
+    });
+    const drawn = (cameraId: string) => {
+      const video = videoOf(viewport, cameraId);
+      return [video?.dataset.fit, video?.dataset.framed];
+    };
+    expect(drawn("cam-a")).toEqual(["contain", undefined]);
+    expect(drawn("cam-b")).toEqual(["cover", undefined]);
+    playTo(6);
+    expect(drawn("cam-a")).toEqual(["cover", "true"]);
+  });
+
   it("acts on the camera on screen", async () => {
     vi.mocked(fetchVideoStill).mockResolvedValue(videoStill());
     const onOpenReframe = vi.fn();

@@ -36,6 +36,7 @@ const kept = {
   z: 1,
   sourceStartSec: 0,
   sourceStartTyped: false,
+  whole: null as boolean | null,
   text,
 };
 
@@ -81,6 +82,12 @@ describe("overlayEditCommand", () => {
       },
     ],
     [
+      "updates only how the picture fits",
+      { whole: true },
+      { kind: "update", payload: { overlay_id: "ov-broll", whole: true } },
+    ],
+    ["sends nothing for the fit it has", { whole: false }, null],
+    [
       "updates where the clip starts",
       { sourceStartSec: 2.5 },
       {
@@ -90,6 +97,22 @@ describe("overlayEditCommand", () => {
     ],
   ])("%s", (_name, change, expected) => {
     expect(overlayEditCommand(broll, { ...kept, ...change })).toEqual(expected);
+  });
+
+  it("fills the frame again with one that shows whole in every shape", () => {
+    const box = (aspect: "16:9" | "9:16" | "1:1") =>
+      ({ aspect, cx: 0.5, cy: 0.5, zoom: 1, whole: true }) as const;
+    const framing = {
+      "16:9": box("16:9"),
+      "9:16": box("9:16"),
+      "1:1": box("1:1"),
+    };
+    const whole = { ...broll, framing };
+    expect(overlayEditCommand(whole, { ...kept, whole: true })).toBeNull();
+    expect(overlayEditCommand(whole, { ...kept, whole: false })).toEqual({
+      kind: "update",
+      payload: { overlay_id: "ov-broll", whole: false },
+    });
   });
 
   it("names the start in the clip again for another clip", () => {

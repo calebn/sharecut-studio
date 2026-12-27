@@ -52,6 +52,7 @@ import { programShown } from "../video/videoProgramViewModel";
 import {
   cameraCropFor,
   clampFramingDraft,
+  framingBox,
   isSameCrop,
   type ShownCrop,
   savedCameraCrops,
@@ -327,6 +328,7 @@ export function usePhoneVideoControls(
       focalX: ownCrop.cx,
       focalY: ownCrop.cy,
       zoom: ownCrop.zoom,
+      whole: ownCrop.whole,
       autoFramed,
     });
   }, [aspect, autoFramed, ownCrop]);
@@ -521,15 +523,15 @@ export function usePhoneVideoControls(
             return;
           }
           foundFace = said;
-          framing = { aspect, ...clampFramingDraft(found) };
+          framing = framingBox(aspect, clampFramingDraft(found));
         } else if (action.type !== "reset") {
           const next = applyCompactReframeAction(reframeState, action);
-          framing = {
-            aspect,
+          framing = framingBox(aspect, {
             cx: next.focalX,
             cy: next.focalY,
             zoom: next.zoom,
-          };
+            whole: next.whole,
+          });
         }
         const camera_id = targetCameraId;
         const others = savedCameraCrops(
@@ -551,7 +553,9 @@ export function usePhoneVideoControls(
                   camera_id,
                   framing,
                   // The host keeps a crop that is newer than the one the faces were found over.
-                  ...(foundFace ? { instead_of: { ...ownCrop, aspect } } : {}),
+                  ...(foundFace
+                    ? { instead_of: framingBox(aspect, ownCrop) }
+                    : {}),
                 }
               : { camera_id, clear: aspect },
           );
@@ -559,7 +563,7 @@ export function usePhoneVideoControls(
             const over = useDawStore.getState().project?.video;
             if (reply.queued && over) queued = { values: sent, over };
             const done = framing
-              ? toastCopy("framing.crop", framing.cx, framing.cy, framing.zoom)
+              ? toastCopy("framing.crop", framing)
               : toastCopy("framing.cameraCleared");
             const said = foundFace ? `${foundFace} ${done}` : done;
             announceVideoEdit(reply, {

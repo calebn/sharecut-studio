@@ -147,6 +147,17 @@ describe("b-roll in the picture", () => {
     expect(played).not.toHaveAttribute("src");
   });
 
+  it("plays a clip that shows whole with none of it cut off", async () => {
+    await at(11, true);
+    const framing = {
+      "16:9": { aspect: "16:9", cx: 0.5, cy: 0.5, zoom: 2, whole: true },
+    };
+    show([{ ...CITY, framing }]);
+    await waitFor(() => expect(video()).not.toBeNull());
+    expect(video()).toHaveAttribute("data-fit", "contain");
+    expect(video()).not.toHaveAttribute("data-framed");
+  });
+
   it("plays on through an edit that leaves the clip as it is", async () => {
     await at(11, true);
     const { rerender } = show();

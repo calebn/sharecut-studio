@@ -12,6 +12,7 @@ from pathlib import Path
 from podcast_mcp.engines.video_colors import SourceColors
 from podcast_mcp.engines.video_encoder_tier import EncoderTier, VideoEncoderProbe
 from podcast_mcp.engines.video_export_presets import OPENH264_MAX_BITRATE_KBPS, VideoCodec
+from podcast_mcp.engines.video_reframe import OverlayCrop, PixelCrop, WholePicture
 from podcast_mcp.util.coded_error import CodedValueError
 
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
@@ -159,6 +160,24 @@ def bt709_steps(colors: SourceColors | None) -> list[str]:
         BT709_TAG,
         "sidedata=mode=delete",  # how bright the HDR picture was meant to be
     ]
+
+
+def fit_steps(
+    crop: PixelCrop | OverlayCrop | WholePicture | None,
+    width: int,
+    height: int,
+    colors: SourceColors | None = None,
+) -> list[str]:
+    """Bring a picture to *width* x *height*: a part of it, or all of it with room beside it."""
+    if isinstance(crop, WholePicture):
+        # The room comes last, so no color table turns its black into something else.
+        return [
+            crop.scale_filter(width, height),
+            *bt709_steps(colors),
+            crop.pad_filter(width, height),
+        ]
+    crop_step = [crop.ffmpeg_filter()] if crop is not None else []
+    return [*crop_step, f"scale={width}:{height}:flags=lanczos", *bt709_steps(colors)]
 
 
 def _reject_gpl_encoder(encoder: str | None) -> None:

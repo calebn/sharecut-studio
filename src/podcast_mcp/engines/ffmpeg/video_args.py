@@ -34,6 +34,7 @@ from podcast_mcp.engines.ffmpeg._video_args_common import (
     escape_ffmpeg_filter_path,
     escape_ffmpeg_filter_text,
     ffmpeg_args_digest,
+    fit_steps,
     resolve_safe_video_encoder,
     validate_cli_path,
 )
@@ -58,7 +59,7 @@ from podcast_mcp.engines.video_proxy_plan import (
     SpriteSheetPlan,
     compute_proxy_dimensions,
 )
-from podcast_mcp.engines.video_reframe import OverlayCrop, PixelCrop
+from podcast_mcp.engines.video_reframe import OverlayCrop, PixelCrop, WholePicture
 
 
 def build_proxy_transcode_args(
@@ -180,7 +181,7 @@ def build_image_picture_args(
     image_path: str | Path,
     output_path: str | Path,
     *,
-    crop: OverlayCrop | None,
+    crop: OverlayCrop | WholePicture | None,
     width: int,
     height: int,
     ffmpeg_bin: str = "ffmpeg",
@@ -189,7 +190,7 @@ def build_image_picture_args(
     w = _int(width, "width", minimum=2)
     h = _int(height, "height", minimum=2)
     source = ("-i", validate_cli_path(image_path, "image_path"))
-    return _png_args(source, _overlay_fit(crop, w, h), output_path, ffmpeg_bin)
+    return _png_args(source, ",".join(fit_steps(crop, w, h)), output_path, ffmpeg_bin)
 
 
 def _png_args(
@@ -201,11 +202,16 @@ def _png_args(
     return (bin_cmd, *_COMMON_HEAD, "-loglevel", "error", *source, "-vf", vf, *output)
 
 
-def _overlay_fit(
-    crop: OverlayCrop | None, width: int, height: int, colors: SourceColors | None = None
-) -> str:
-    crop_step = [crop.ffmpeg_filter()] if crop is not None else []
-    return ",".join([*crop_step, f"scale={width}:{height}:flags=lanczos", *bt709_steps(colors)])
+def build_see_through_probe_args(
+    image_path: str | Path, output_path: str | Path, *, ffmpeg_bin: str = "ffmpeg"
+) -> tuple[str, ...]:
+    """Build FFmpeg argv writing how solid an image is, as 64 x 64 bytes: 255 where nothing shows
+    through it."""
+    bin_cmd = validate_cli_path(ffmpeg_bin, "ffmpeg_bin", allow_in_process_bin=True)
+    source = ("-i", validate_cli_path(image_path, "image_path"))
+    vf = "format=rgba,extractplanes=a,scale=64:64:flags=area"
+    output = ("-frames:v", "1", "-f", "rawvideo", validate_cli_path(output_path, "output_path"))
+    return (bin_cmd, *_COMMON_HEAD, "-loglevel", "error", *source, "-vf", vf, *output)
 
 
 def _seek_into(at_sec: float, length_sec: float | None) -> MediaSeek:
@@ -238,7 +244,7 @@ def build_clip_picture_args(
     output_path: str | Path,
     at_sec: float,
     *,
-    crop: OverlayCrop | None,
+    crop: OverlayCrop | WholePicture | None,
     width: int,
     height: int,
     length_sec: float | None = None,
@@ -253,7 +259,7 @@ def build_clip_picture_args(
     h = _int(height, "height", minimum=2)
     seek, frame = _shown_frame(_flt(at_sec, "at_sec") + _FRAME_SNAP_SEC, length_sec)
     source = ("-noaccurate_seek", *seek.input_args(), "-i", validate_cli_path(clip_path, "clip"))
-    fit = _overlay_fit(crop, w, h, colors)
+    fit = ",".join(fit_steps(crop, w, h, colors))
     return _png_args(source, frame + fit, output_path, ffmpeg_bin)
 
 
@@ -316,7 +322,7 @@ class ChunkOverlayInput:
     overlay: VideoOverlay
     media_path: str | Path
     rect: OverlayRect
-    crop: OverlayCrop | None = None
+    crop: OverlayCrop | WholePicture | None = None
     #: How long b-roll's clip is, where the project knows it.
     media_length_sec: float | None = None
     #: How to read b-roll's colors.
@@ -331,8 +337,8 @@ class ChunkOverlayInput:
             raise _invalid("ChunkOverlayInput supports broll or still MediaOverlayContent only")
         if not isinstance(self.rect, OverlayRect):
             raise _invalid("rect must be an OverlayRect")
-        if self.crop is not None and not isinstance(self.crop, OverlayCrop):
-            raise _invalid("crop must be an OverlayCrop or None")
+        if self.crop is not None and not isinstance(self.crop, OverlayCrop | WholePicture):
+            raise _invalid("crop must be an OverlayCrop, a WholePicture or None")
         object.__setattr__(self, "media_path", validate_cli_path(self.media_path, "media_path"))
 
 
@@ -353,7 +359,7 @@ class ChunkRenderOptions:
     fps: FrameRate | Fraction | tuple[int, int] | int | float = 30
     source_start_sec: float | None = None
     source_mode: ChunkSourceMode = "play"
-    crop: PixelCrop | None = None
+    crop: PixelCrop | WholePicture | None = None
     colors: SourceColors | None = None
     subtitles_ass_path: str | Path | None = None
     overlays: tuple[ChunkOverlayInput, ...] = ()
@@ -369,7 +375,7 @@ def _base_video_input_and_steps(
     dims: tuple[int, int, FrameRate],
     chunk: ExportChunk,
     src_start: float,
-    crop: PixelCrop | None,
+    crop: PixelCrop | WholePicture | None,
     source_mode: ChunkSourceMode,
     colors: SourceColors | None = None,
 ) -> tuple[list[str], list[str]]:
@@ -392,9 +398,7 @@ def _base_video_input_and_steps(
         steps = _frames_on_screen(
             seek, src_start, chunk.duration_sec, rate, count=chunk.frame_count
         )
-    if crop is not None:
-        steps.append(crop.ffmpeg_filter())
-    steps.extend([f"scale={width}:{height}:flags=lanczos", *bt709_steps(colors), "setsar=1"])
+    steps.extend([*fit_steps(crop, width, height, colors), "setsar=1"])
     return _input_from_keyframe(seek, src), steps
 
 
@@ -472,7 +476,7 @@ def _append_overlays_and_ass(
             input_args.extend(["-i", str(item.media_path)])
             ov_trim = "trim=end_frame=1,"
         ov_lbl, next_lbl = f"ov{idx}", f"vc{idx}"
-        fit = _overlay_fit(item.crop, item.rect.width, item.rect.height, item.colors)
+        fit = ",".join(fit_steps(item.crop, item.rect.width, item.rect.height, item.colors))
         chains.append(f"[{idx}:v]{ov_trim}{fit}[{ov_lbl}]")
         chains.append(
             f"[{cur_label}][{ov_lbl}]overlay=x={item.rect.x}:y={item.rect.y}:"

@@ -4,10 +4,12 @@ import type {
   OverlayKindWire,
   OverlayMediaKind,
 } from "../api";
+import { SegmentedControl, ToggleButton } from "../ui";
 import {
   type LowerThirdTextDraft,
   NOT_IN_EPISODE,
   personOf,
+  showsWhole,
   type VideoOverlayEditDraft,
   type VideoOverlayPerson,
 } from "../video/videoOverlaysDraft";
@@ -79,6 +81,44 @@ function PersonField({
   );
 }
 
+const PICTURE_FITS = [
+  { whole: false, label: "Fill the frame" },
+  { whole: true, label: "Show all of it" },
+] as const;
+
+/** Whether b-roll or a still is cropped to the frame or shows whole. */
+function PictureFitField({
+  whole,
+  onChoose,
+}: {
+  readonly whole: boolean;
+  readonly onChoose: (whole: boolean) => void;
+}) {
+  return (
+    <div className="video-overlays-row">
+      <SegmentedControl label="Picture in the frame" role="radiogroup">
+        {PICTURE_FITS.map((fit) => (
+          <ToggleButton
+            key={fit.label}
+            quiet
+            role="radio"
+            aria-checked={whole === fit.whole}
+            pressed={whole === fit.whole}
+            onClick={() => onChoose(fit.whole)}
+          >
+            {fit.label}
+          </ToggleButton>
+        ))}
+      </SegmentedControl>
+      <span className="video-overlays-meta">
+        {whole
+          ? "Where its shape differs from the frame, the room beside it is black."
+          : "Where its shape differs from the frame, its edges are cut off."}
+      </span>
+    </div>
+  );
+}
+
 /** Who or what an overlay shows, when and on which row, in the add form and in the edit form. */
 export function VideoOverlayFields({
   kind,
@@ -96,6 +136,7 @@ export function VideoOverlayFields({
   onTypeFile,
   onChooseFile,
   onText,
+  onWhole,
   children,
 }: {
   readonly kind: OverlayKindWire;
@@ -115,6 +156,7 @@ export function VideoOverlayFields({
   readonly onTypeFile: (path: string) => void;
   readonly onChooseFile: (file: OverlayFileChoice) => void;
   readonly onText: (text: Partial<LowerThirdTextDraft>) => void;
+  readonly onWhole: (whole: boolean) => void;
   /** At the end of the row with the times. */
   readonly children?: ReactNode;
 }) {
@@ -163,7 +205,12 @@ export function VideoOverlayFields({
           speakerName={draft.ref === "" ? "" : nameInVideo(draft.ref)}
           onChange={onText}
         />
-      ) : null}
+      ) : (
+        <PictureFitField
+          whole={showsWhole(kind, draft.whole)}
+          onChoose={onWhole}
+        />
+      )}
     </>
   );
 }

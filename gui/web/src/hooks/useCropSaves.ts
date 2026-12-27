@@ -29,6 +29,7 @@ import {
   cameraCropFor,
   cropScope,
   type FramingDraft,
+  framingBox,
   isSameCrop,
   type ShownCrop,
   savedCameraCrops,
@@ -99,9 +100,7 @@ export const refusalOf = (failure: unknown) =>
 
 /** The crop that an auto-frame was worked out over: the host keeps one that is newer. */
 const insteadOf = (over: ShownCrop | null, aspect: FramingBox["aspect"]) =>
-  over && {
-    instead_of: { aspect, cx: over.cx, cy: over.cy, zoom: over.zoom },
-  };
+  over && { instead_of: framingBox(aspect, over) };
 
 /** Has Undo wait for a save that is not sent yet. The answer lets it go on. */
 function openSave(path: string): () => void {
@@ -126,20 +125,21 @@ function cameraSave(
   const others = savedCameraCrops(now, camera_id).filter(
     (box) => box.aspect !== aspect,
   );
-  const { cx, cy, zoom } = shownCameraCrop(
+  const { cx, cy, zoom, whole } = shownCameraCrop(
     framing ?? cameraCropFor(others, aspect),
     aspect,
   );
+  const values: FramingDraft = { cx, cy, zoom, whole };
   return {
     key: at.cameraKey,
     sent: shownEdits(edits, at.cameraKey, now),
-    values: { cx, cy, zoom },
+    values,
     // A shot with its own crop does not take the camera's.
     ...(at.shotId === null || at.own
       ? {}
       : { shot: { key: at.key, sent: shownEdits(edits, at.key, now) } }),
     done: framing
-      ? toastCopy("framing.savedForCamera", cx, cy, zoom)
+      ? toastCopy("framing.savedForCamera", values)
       : toastCopy("framing.cameraCleared"),
     send: (path) =>
       sendVideoEdit(
@@ -148,7 +148,7 @@ function cameraSave(
         framing
           ? {
               camera_id,
-              framing: { aspect, cx, cy, zoom },
+              framing: framingBox(aspect, values),
               ...insteadOf(over, aspect),
             }
           : { camera_id, clear: aspect },
@@ -165,13 +165,14 @@ function shotSave(
   framing: FramingDraft | null,
   over: ShownCrop | null,
 ): CropSave {
-  const { cx, cy, zoom } = framing ?? at.cameraCrop;
+  const { cx, cy, zoom, whole } = framing ?? at.cameraCrop;
+  const values: FramingDraft = { cx, cy, zoom, whole };
   return {
     key: at.key,
     sent: shownEdits(edits, at.key, programNow()),
-    values: { cx, cy, zoom },
+    values,
     done: framing
-      ? toastCopy("framing.savedForShot", cx, cy, zoom)
+      ? toastCopy("framing.savedForShot", values)
       : toastCopy("framing.shotCleared"),
     send: (path) =>
       sendVideoEdit(path, DocumentCommand.SetShotFraming, {
@@ -179,7 +180,7 @@ function shotSave(
         // The shot can show another camera by the time this lands.
         ...(at.cameraId === null ? {} : { camera_id: at.cameraId }),
         ...(framing
-          ? { framing: { aspect, cx, cy, zoom }, ...insteadOf(over, aspect) }
+          ? { framing: framingBox(aspect, values), ...insteadOf(over, aspect) }
           : { clear: aspect }),
       }),
   };
@@ -231,8 +232,8 @@ export function useCropSaves({
     step: (cur: FramingDraft) => FramingDraft,
   ): void => {
     if (pressedRef.current?.at.key !== at.key) flushNow();
-    const { cx, cy, zoom } = at.crop;
-    const framing = step({ cx, cy, zoom });
+    const { cx, cy, zoom, whole } = at.crop;
+    const framing = step({ cx, cy, zoom, whole });
     if (asWireAspect(at.crop.aspect)) {
       change((prev) => holdEdits(prev, at.key, framing));
     } else previewCrop(at, framing);
@@ -287,12 +288,9 @@ export function useCropSaves({
     }
     if (refusal) reportSaveError(path, refusal);
     else if (programOf(path)) {
-      const { cx, cy, zoom } = framing;
       useDawStore
         .getState()
-        .announceStatus(toastCopy("framing.crop", cx, cy, zoom), {
-          toast: false,
-        });
+        .announceStatus(toastCopy("framing.crop", framing), { toast: false });
     }
   };
 

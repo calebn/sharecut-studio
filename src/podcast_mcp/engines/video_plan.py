@@ -19,7 +19,7 @@ from podcast_mcp.engines.video_plan_layers import (
     Rect,
     framing_for,
     layout_for,
-    pixel_crop,
+    picture_place,
     slot_rects,
 )
 from podcast_mcp.engines.video_plan_pieces import (
@@ -311,14 +311,15 @@ class _Builder:
             box = framing_for(
                 self.output.aspect, self.cameras[src.camera_id], piece.shot, self.output
             )
+            crop, place = picture_place(stream, dest, box)
             out.append(
                 PictureLayer(
                     self._media(src.media_id),
                     src.s_in // _CHUNK_TICKS,
                     src.s_in,
                     src.step,
-                    pixel_crop(stream, dest, box),
-                    dest,
+                    crop,
+                    place,
                     z,
                 )
             )

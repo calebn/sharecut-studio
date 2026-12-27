@@ -22,7 +22,7 @@ import type { ShownPicture } from "./shownPicture";
 import {
   clampFramingDraft,
   deriveSourceSize,
-  type FramingDraft,
+  type FramingLike,
   savedCropFor,
 } from "./videoReframeMath";
 
@@ -36,8 +36,8 @@ type FrameCamera = {
   readonly tierDecision: { readonly tier: VideoFrameSourceTier };
 };
 
-/** The crop of a camera on screen, or null for the whole picture. */
-export type CropOf = (cameraId: string, isLead: boolean) => FramingDraft | null;
+/** The framing of a camera on screen, or null where it has none and fills its tile. */
+export type CropOf = (cameraId: string, isLead: boolean) => FramingLike | null;
 
 export function planMonitorFrame({
   layout,
@@ -76,8 +76,8 @@ export function planMonitorFrame({
         cameraId,
         sourceWidth: size?.width ?? 16,
         sourceHeight: size?.height ?? 9,
-        fit: "cover",
-        ...(framing
+        fit: framing?.whole ? "contain" : "cover",
+        ...(framing && !framing.whole
           ? { focalX: framing.cx, focalY: framing.cy, zoom: framing.zoom }
           : {}),
       };

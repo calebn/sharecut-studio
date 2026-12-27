@@ -23,6 +23,7 @@ describe("phoneEditControls", () => {
         focalX: 0.5,
         focalY: 0.5,
         zoom: 1.0,
+        whole: false,
         autoFramed: false,
         isDirty: false,
       });
@@ -73,6 +74,31 @@ describe("phoneEditControls", () => {
 
       state = applyCompactReframeAction(state, { type: "reset" });
       expect(state).toEqual(createCompactReframeState());
+    });
+
+    it("shows all of the picture and goes back to the crop there was", () => {
+      const zoomed = createCompactReframeState({ zoom: 2, focalX: 0.3 });
+      const whole = applyCompactReframeAction(zoomed, { type: "toggle_whole" });
+      expect(whole).toMatchObject({ whole: true, zoom: 2, focalX: 0.3 });
+      const row = planCompactReframeRow({ state: whole, hasVideo: true });
+      expect(row.find((b) => b.id === "whole")).toMatchObject({
+        label: "Show all of it",
+        active: true,
+        disabled: false,
+      });
+      const off = row.filter((b) => b.disabled).map((b) => b.id);
+      expect(off).toEqual([
+        "zoom_out",
+        "zoom_in",
+        "pan_left",
+        "pan_right",
+        "pan_up",
+        "pan_down",
+        "auto_frame",
+      ]);
+      expect(
+        applyCompactReframeAction(whole, { type: "toggle_whole" }),
+      ).toEqual(zoomed);
     });
 
     it("plans the buttons, and none without video", () => {

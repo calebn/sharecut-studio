@@ -369,8 +369,10 @@ export interface AddOverlayPayload {
   end: number;
   /** Row. A higher row shows on top; one row holds one at a time. */
   z?: number;
-  /** A crop for each output aspect. */
+  /** For each output aspect. A crop, or with whole all of the picture, black beside it. */
   framing?: Record<string, FramingBox> | null;
+  /** Not for a lower third. true shows all of the picture in every aspect, with black beside it; false fills the frame and crops what is over. Without this and framing a still shows whole and b-roll fills the frame. */
+  whole?: boolean | null;
   /** A media file inside the project folder. The same step adds it as source ref. */
   media_path?: string | null;
   /** B-roll only: the second of its clip it starts at. */
@@ -862,6 +864,7 @@ export interface FramingBox {
   cx?: number;
   cy?: number;
   zoom?: number;
+  whole?: boolean;
 }
 
 export interface HistoryEntryTarget {
@@ -1320,7 +1323,7 @@ export interface SetCameraFollowsPayload {
 export interface SetCameraFramingPayload {
   /** The camera to frame. */
   camera_id: string;
-  /** The crop, for its aspect, of this camera's shots that have none of their own. The camera's other aspects keep theirs. */
+  /** The crop, for its aspect, of this camera's shots that have none of their own. The camera's other aspects keep theirs. With whole they show all of the picture instead, black beside it. */
   framing?: FramingBox | null;
   /** Instead of framing: the aspect whose crop to remove. */
   clear?: "16:9" | "9:16" | "1:1" | null;
@@ -1483,7 +1486,7 @@ export interface SetShotFramingPayload {
   shot_id: string;
   /** The camera the crop is for. Once the shot shows another one, the crop is refused (shot_not_found). Without it the crop goes to the camera the shot shows. */
   camera_id?: string | null;
-  /** The crop for its aspect; the shot's other aspects keep theirs. The shot becomes pinned. */
+  /** The crop for its aspect; the shot's other aspects keep theirs. With whole it shows all of the picture instead, black beside it. The shot becomes pinned. */
   framing?: FramingBox | null;
   /** Instead of framing: the aspect whose crop to remove. */
   clear?: "16:9" | "9:16" | "1:1" | null;
@@ -1794,8 +1797,10 @@ export interface UpdateOverlayPayload {
   ref?: string | null;
   /** As in AddOverlay, for a ref the project does not have yet. */
   media_path?: string | null;
-  /** Replaces every crop. An empty object clears them. */
+  /** Replaces every crop. An empty object clears them. A crop, or with whole all of the picture, black beside it. */
   framing?: Record<string, FramingBox> | null;
+  /** As in AddOverlay. The crops stay for when it is false again. */
+  whole?: boolean | null;
   start?: number | null;
   end?: number | null;
   z?: number | null;

@@ -19,6 +19,7 @@ import { type ModelsApi, ModelsContext } from "../models/useModels";
 import { useDawStore } from "../state/dawStore";
 import { emptyProgramSession } from "../state/programSessionSlice";
 import { expectNoA11yViolations } from "../test/a11y";
+import { expectTip } from "../test/expectTip";
 import {
   minimalProject,
   pipelineJobSnapshot,
@@ -235,6 +236,33 @@ describe("PhoneVideoControls", () => {
         "Guest angle · 9:16 · Crop at 45% across, 50% down, zoom 1.25x",
       ),
     ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Show all of it" }));
+    await waitFor(() =>
+      expect(submitDocumentCommand).toHaveBeenLastCalledWith(
+        PROJECT_PATH,
+        "SetCameraFraming",
+        {
+          camera_id: "cam-b",
+          framing: {
+            aspect: "9:16",
+            cx: 0.45,
+            cy: 0.5,
+            zoom: 1.25,
+            whole: true,
+          },
+        },
+      ),
+    );
+    expect(
+      screen.getByText("Guest angle · 9:16 · All of the picture shows"),
+    ).toBeInTheDocument();
+    for (const name of ["Zoom in", "Left", "Auto-frame"]) {
+      expectTip(
+        screen.getByRole("button", { name }),
+        "All of the picture shows. Turn off Show all of it to crop.",
+      );
+    }
 
     // For headphones that play late, where the phone does not tell by how much.
     const lipSync = screen.getByRole("group", { name: "Lip sync" });

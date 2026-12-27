@@ -9,6 +9,7 @@ import type { ProgramFramingView } from "../types/project.generated";
 import {
   cameraCropFor,
   cameraFramingScopeKey,
+  clampFramingDraft,
   clampNormalizedFrameBox,
   cropSharpness,
   cropSharpness4k,
@@ -16,11 +17,15 @@ import {
   deriveSourceAspect,
   dragFraming,
   EXPORT_SIZES,
+  framingBox,
   framingToNormalizedBox,
+  isSameCrop,
   MIN_CROP_SPAN,
   savedCameraCrops,
   savedCropFor,
   shownCameraCrop,
+  stepFramingCenter,
+  stepFramingZoom,
   TARGET_ASPECT_RATIOS,
   targetAspectRatio,
 } from "./videoReframeMath";
@@ -38,20 +43,21 @@ const crops = JSON.parse(
     readonly has: readonly string[];
     readonly for: CropReframeAspect;
     readonly gives: string | null;
-    readonly whole: boolean;
+    /** Made for the shape itself, or borrowed for 4:5, so taken as it is. */
+    readonly own: boolean;
   }[];
 };
 
 describe("videoReframeMath", () => {
   it.each(crops.cases)(
     "gives $for from $has the crop the export takes: $why",
-    ({ has, for: aspect, gives, whole }) => {
+    ({ has, for: aspect, gives, own }) => {
       const box = crops.crops[gives ?? ""] ?? null;
       const held = has.flatMap((name) => crops.crops[name] ?? []);
       expect(cameraCropFor(held, aspect)).toEqual(
-        box && !whole ? { ...box, zoom: 1 } : box,
+        box && !own ? { ...box, zoom: 1, whole: false } : box,
       );
-      expect(savedCropFor(held, aspect)).toEqual(whole ? box : null);
+      expect(savedCropFor(held, aspect)).toEqual(own ? box : null);
     },
   );
 
@@ -121,23 +127,30 @@ describe("videoReframeMath", () => {
     const options = { targetAspect: "9:16", sourceAspect: 16 / 9 } as const;
 
     it("moves with the pointer and stops at the edges", () => {
-      const from = { cx: 0.5, cy: 0.5, zoom: 2 };
+      const from = { cx: 0.5, cy: 0.5, zoom: 2, whole: false };
       expect(dragFraming(from, 0.1, -0.1, options)).toEqual({
         cx: 0.6,
         cy: 0.4,
         zoom: 2,
+        whole: false,
       });
       expect(dragFraming(from, 5, -5, options)).toEqual({
         cx: 0.921,
         cy: 0.25,
         zoom: 2,
+        whole: false,
       });
     });
 
     it("starts from the crop on screen and leaves an axis with no room alone", () => {
       expect(
-        dragFraming({ cx: 0, cy: 0.36, zoom: 1 }, 0.1, 0.3, options),
-      ).toEqual({ cx: 0.258, cy: 0.36, zoom: 1 });
+        dragFraming(
+          { cx: 0, cy: 0.36, zoom: 1, whole: false },
+          0.1,
+          0.3,
+          options,
+        ),
+      ).toEqual({ cx: 0.258, cy: 0.36, zoom: 1, whole: false });
     });
   });
 
@@ -360,12 +373,58 @@ describe("videoReframeMath", () => {
       cx: 1,
       cy: 0,
       zoom: 4,
+      whole: false,
     });
     expect(shownCameraCrop(null, "1:1")).toEqual({
       aspect: "1:1",
       cx: 0.5,
       cy: 0.5,
       zoom: 1,
+      whole: false,
+    });
+  });
+
+  describe("a picture that shows whole", () => {
+    const whole = { cx: 0.2, cy: 0.3, zoom: 2, whole: true };
+
+    it("has no crop to move, and keeps the one it had beside it", () => {
+      expect(
+        framingToNormalizedBox(whole, {
+          targetAspect: "16:9",
+          sourceAspect: 9 / 16,
+        }),
+      ).toEqual({ x: 0, y: 0, w: 1, h: 1 });
+      expect(stepFramingCenter(whole, 0.1, 0.1)).toEqual(whole);
+      expect(stepFramingZoom(whole, 0.25)).toEqual(whole);
+      expect(clampFramingDraft(whole)).toEqual(whole);
+    });
+
+    it("is another framing than the crop beside it", () => {
+      const shown = { aspect: "16:9" as const, ...whole };
+      expect(isSameCrop(shown, shown)).toBe(true);
+      expect(isSameCrop({ ...shown, whole: undefined }, shown)).toBe(false);
+    });
+
+    it("is as sharp as the longer way of the frame lets it be", () => {
+      const upright = { width: 1080, height: 1920 };
+      expect(cropSharpness(upright, whole, "16:9")).toEqual({
+        crop: upright,
+        target: { width: 1920, height: 1080 },
+        enlarged: 1080 / 1920,
+        soft: false,
+      });
+      const small = { width: 640, height: 480 };
+      expect(cropSharpness(small, whole, "9:16")?.enlarged).toBeCloseTo(1.69);
+    });
+
+    it("is saved with its crop, and a crop without a word of it", () => {
+      expect(framingBox("16:9", whole)).toEqual({ aspect: "16:9", ...whole });
+      expect(framingBox("16:9", { ...whole, whole: false })).toEqual({
+        aspect: "16:9",
+        cx: 0.2,
+        cy: 0.3,
+        zoom: 2,
+      });
     });
   });
 });

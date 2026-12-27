@@ -30,6 +30,7 @@ from podcast_mcp.services.media import (
     SampledFrameDetections,
     video_reframe,
 )
+from podcast_mcp.services.media._video_export_paths import resolve_frame_box
 from podcast_mcp.services.media.video_export import _program_fps
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
 
@@ -121,6 +122,56 @@ def test_a_shot_keeps_one_crop_per_aspect_and_clear_takes_one_out(tmp_path: Path
     _send(path, "SetShotFraming", {"shot_id": "s1", "clear": "1:1"})
     assert _shot(path).framing is None
     assert _shot(path, "s2").framing is None
+
+
+@pytest.mark.parametrize(
+    ("command", "target"),
+    [("SetShotFraming", {"shot_id": "s1"}), ("SetCameraFraming", {"camera_id": "camA"})],
+)
+def test_all_of_the_picture_is_one_undo_step_and_the_crop_stays_beside_it(
+    tmp_path: Path, command: str, target: dict[str, str]
+) -> None:
+    path = _episode(tmp_path)
+
+    def held() -> dict[Any, FrameBox]:
+        project = load_project(path)
+        owner = project.timeline.program.shots if "shot_id" in target else project.timeline.cameras
+        return owner[0].framing or {}
+
+    _send(path, command, {**target, "framing": BOX})
+    before = _state(path)
+    _send(path, command, {**target, "framing": {**BOX, "whole": True}})
+    assert held() == {"9:16": FrameBox(aspect="9:16", cx=0.4, zoom=1.5, whole=True)}
+    _undo(path)
+    assert _state(path) == before
+    _send(path, command, {**target, "framing": {**BOX, "whole": True}})
+    _send(path, command, {**target, "framing": {**BOX, "whole": False}})
+    assert held() == {"9:16": FrameBox(aspect="9:16", cx=0.4, zoom=1.5)}
+    assert _state(path) == before
+    assert "whole" not in "".join([_state(path)[0], *_state(path)[1]])  # As every older file.
+    _send(path, command, {**target, "framing": {**BOX, "whole": True}})
+    _send(path, command, {**target, "clear": "9:16"})
+    assert held() == {}
+
+
+def test_a_shot_can_crop_a_camera_that_shows_whole_and_the_other_way_round(tmp_path: Path) -> None:
+    path = _episode(tmp_path)
+    whole = {"aspect": "9:16", "whole": True}
+    _send(path, "SetCameraFraming", {"camera_id": "camA", "framing": whole})
+
+    def shows_whole(aspect: Any) -> bool:
+        box = resolve_frame_box(_shot(path).framing, aspect, load_project(path).timeline.cameras[0])
+        return box is not None and box.whole
+
+    # Each shape has its own choice, and 4:5 goes with 9:16.
+    assert [shows_whole(a) for a in ("9:16", "4:5", "16:9", "1:1")] == [True, True, False, False]
+    _send(path, "SetShotFraming", {"shot_id": "s1", "framing": BOX})
+    assert not shows_whole("9:16")
+    _send(path, "SetShotFraming", {"shot_id": "s1", "clear": "9:16"})
+    assert shows_whole("9:16")
+    _send(path, "SetCameraFraming", {"camera_id": "camA", "framing": BOX})
+    _send(path, "SetShotFraming", {"shot_id": "s1", "framing": whole})
+    assert shows_whole("9:16")
 
 
 def test_a_crop_pins_the_shot_and_clearing_one_changes_no_pin(tmp_path: Path) -> None:
@@ -306,6 +357,11 @@ def test_an_audio_only_project_is_refused(
     [
         (*COMMANDS[0], "Frame shot s1 at 9:16: center 0.4, 0.5, zoom 1.5"),
         ("SetCameraFraming", COMMANDS[1][1], "Frame camera camA at 9:16"),
+        (
+            "SetCameraFraming",
+            {"camera_id": "camA", "framing": {"aspect": "1:1", "whole": True}},
+            "Show all of the picture of camera camA at 1:1",
+        ),
         (*COMMANDS[2], "Set captions (enabled True, style_id bold, max_lines 3)"),
         (*COMMANDS[3], "Export 9:16 at 29.97 fps, 16:9 at 25 fps"),
         (*COMMANDS[4], "Set the video colors: text #FFEE00, highlight #00FF88"),
@@ -374,12 +430,12 @@ def test_the_mcp_tools_change_and_show_the_picture(tmp_path: Path) -> None:
 
     shown = json.loads(video_program_tool(str(path), "show"))
     assert [s["framing"] for s in shown["shots"]] == [
-        [{"aspect": "9:16", "cx": 0.4, "cy": 0.5, "zoom": 1.5}],
+        [{"aspect": "9:16", "cx": 0.4, "cy": 0.5, "zoom": 1.5, "whole": False}],
         [],
     ]
     assert [c["framing"] for c in shown["cameras"]] == [
         [],
-        [{"aspect": "16:9", "cx": 0.5, "cy": 0.5, "zoom": 2.0}],
+        [{"aspect": "16:9", "cx": 0.5, "cy": 0.5, "zoom": 2.0, "whole": False}],
     ]
     assert shown["captions"] == {"enabled": True, "style_id": None, "max_lines": 2}
     assert shown["colors"] == {"text": "#FFFFFF", "box": "#102030", "highlight": "#FFD400"}
@@ -420,6 +476,13 @@ def test_the_cli_changes_the_picture(tmp_path: Path) -> None:
     assert _cli(path, "framing", "camera", "camA", "--clear") == "unchanged\n"
     cleared = _cli(path, "framing", "camera", "camA", "--aspect", "9:16", "--clear")
     assert cleared == "cleared camA 9:16\n"
+    whole = ("--aspect", "1:1", "--whole")
+    for kind, name in (("shot", "s1"), ("camera", "camA")):
+        assert _cli(path, "framing", kind, name, *whole) == f"framed {name} 1:1\n"
+        both = _cli(path, "framing", kind, name, *whole, "--clear", exit_code=2)
+        assert "not both" in both
+    square = {"1:1": FrameBox(aspect="1:1", whole=True)}
+    assert _shot(path).framing == square == load_project(path).timeline.cameras[0].framing
     assert _cli(path, "captions", "--on", "--style", "bold") == "captions changed\n"
     assert load_project(path).timeline.program.captions.style_id == "bold"
     assert _cli(path, "colors", "--box", "102030", "--text", "#ffee00") == "colors changed\n"
@@ -641,6 +704,48 @@ def test_an_agents_auto_frame_waits_for_the_host(
     with acting_as(HOST_AGENT), pytest.raises(HeldForHost, match=r"0\.3"):
         _tool(path, "auto_frame", shot_id="s1")
     assert _shot(path).framing is None
+
+
+@pytest.mark.parametrize("on", ["camera", "shot"])
+def test_auto_frame_leaves_a_picture_that_shows_whole_alone_and_says_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, on: str
+) -> None:
+    path = _episode(tmp_path)
+    asked = _faces(monkeypatch, (0.3, 0.4))
+    whole = {"aspect": "9:16", "whole": True}
+    if on == "camera":
+        _tool(path, "frame_camera", camera_id="camA", framing=whole)
+        targets = [{"camera_id": "camA"}, {"shot_id": "s1"}]
+    else:
+        _tool(path, "frame_shot", shot_id="s1", framing=whole)
+        targets = [{"shot_id": "s1"}]
+    before = _state(path)
+
+    said = "All of the picture shows, so there is no crop to move"
+    for target in targets:
+        kept = _tool(path, "auto_frame", **target)
+        assert kept == {"changed": False, "summary": said, "found": None}
+        flag = "--shot" if "shot_id" in target else "--camera"
+        args = ("framing", "auto", flag, *target.values())
+        assert _cli(path, *args) == said + "\n"
+        assert json.loads(_cli(path, *args, "--json")) == kept
+    assert _state(path) == before
+    assert asked == []
+    # Another shape has its own crop.
+    assert _tool(path, "auto_frame", aspect="1:1", **targets[0])["changed"] is True
+
+
+def test_an_auto_frame_minds_that_the_picture_was_shown_whole_meanwhile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _episode(tmp_path)
+    whole = {"aspect": "9:16", "whole": True}
+    change = {"shot_id": "s1", "framing": whole}
+    _meanwhile(monkeypatch, lambda: _send(path, "SetShotFraming", change))
+    with pytest.raises(CodedError) as refused:
+        _tool(path, "auto_frame", shot_id="s1")
+    assert refused.value.code == "crop_changed"
+    assert (_shot(path).framing or {})["9:16"].whole
 
 
 def test_auto_frame_without_a_clear_face_changes_nothing(

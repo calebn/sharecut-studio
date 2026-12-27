@@ -26,18 +26,22 @@ type LayoutCells = {
   readonly units: readonly [number, number];
   readonly cells: readonly (readonly [number, number, number, number])[];
 };
-const EXPORT_LAYOUTS = (
-  JSON.parse(
-    readFileSync(join(SRC_ROOT, "../../../contracts/video-plan.json"), "utf-8"),
-  ) as {
-    readonly layouts: Readonly<
-      Record<
-        string,
-        { readonly landscape: LayoutCells; readonly portrait: LayoutCells }
-      >
-    >;
-  }
-).layouts;
+const { layouts: EXPORT_LAYOUTS, fits: EXPORT_FITS } = JSON.parse(
+  readFileSync(join(SRC_ROOT, "../../../contracts/video-plan.json"), "utf-8"),
+) as {
+  /** Where an export puts a picture that shows whole. */
+  readonly fits: readonly {
+    readonly source: readonly [number, number];
+    readonly into: readonly [number, number];
+    readonly place: readonly [number, number, number, number];
+  }[];
+  readonly layouts: Readonly<
+    Record<
+      string,
+      { readonly landscape: LayoutCells; readonly portrait: LayoutCells }
+    >
+  >;
+};
 
 const ALL_ASPECT_RATIOS: readonly AspectRatio[] = [
   "16:9",
@@ -304,6 +308,25 @@ describe("compositorLayout", () => {
       expect(zoomed.sourceUv.v0).toBeCloseTo(0.5, 6);
     });
 
+    it.each(EXPORT_FITS)(
+      "shows all of $source in $into where an export does",
+      ({ source, into, place }) => {
+        const { destRect, sourceUv } = computeCameraFitGeometry({
+          sourceWidth: source[0],
+          sourceHeight: source[1],
+          slotRect: { x: 10, y: 20, width: into[0], height: into[1] },
+          fit: "contain",
+        });
+        expect([
+          destRect.x - 10,
+          destRect.y - 20,
+          destRect.width,
+          destRect.height,
+        ]).toEqual(place);
+        expect(sourceUv).toEqual({ u0: 0, v0: 0, u1: 1, v1: 1 });
+      },
+    );
+
     it("letterboxes and pillarboxes strictly inside slotRect in contain mode", () => {
       const slot: PixelRect = { x: 16, y: 24, width: 400, height: 400 };
       const letterboxed = computeCameraFitGeometry({
@@ -314,9 +337,9 @@ describe("compositorLayout", () => {
       });
       expect(letterboxed.destRect).toEqual({
         x: 16,
-        y: 24 + 87,
+        y: 24 + 88,
         width: 400,
-        height: 225,
+        height: 226,
       });
       expect(letterboxed.sourceUv).toEqual({ u0: 0, v0: 0, u1: 1, v1: 1 });
 
@@ -330,9 +353,9 @@ describe("compositorLayout", () => {
         zoom: 2.0,
       });
       expect(zoomedContain.destRect).toEqual({
-        x: 16 + 87,
+        x: 16 + 88,
         y: 24,
-        width: 225,
+        width: 226,
         height: 400,
       });
       expect(zoomedContain.sourceUv.u1 - zoomedContain.sourceUv.u0).toBeCloseTo(

@@ -65,6 +65,7 @@ function actionForReframeButton(
   if (btn.id === "zoom_out") return { type: "zoom_out" };
   if (btn.id === "auto_frame") return { type: "auto_frame_face" };
   if (btn.id === "reset") return { type: "reset" };
+  if (btn.id === "whole") return { type: "toggle_whole" };
   const dir = btn.id.replace(/^pan_/, "") as PanDirection;
   return { type: "nudge_pan", direction: dir };
 }
@@ -74,6 +75,7 @@ function buttonDisabledReason(
   busy: boolean,
   outOfSync: string | undefined,
   hasCamera: boolean,
+  whole: boolean,
 ): string | undefined {
   // The shape is only how the show is looked at.
   if (btn.kind === "aspect") return undefined;
@@ -81,8 +83,9 @@ function buttonDisabledReason(
   if (!hasCamera) return NO_CAMERA_HERE;
   if (outOfSync) return outOfSync;
   if (btn.disabled) {
-    return btn.kind === "reset"
-      ? "Nothing to reset."
+    if (btn.kind === "reset") return "Nothing to reset.";
+    return whole
+      ? "All of the picture shows. Turn off Show all of it to crop."
       : "The crop can't go further.";
   }
   return undefined;
@@ -124,6 +127,7 @@ function PhoneVideoControlsView({
           cx: model.reframeState.focalX,
           cy: model.reframeState.focalY,
           zoom: model.reframeState.zoom,
+          whole: model.reframeState.whole,
         },
         {
           targetAspect: model.reframeState.aspectRatio,
@@ -135,6 +139,7 @@ function PhoneVideoControlsView({
       model.reframeState.focalX,
       model.reframeState.focalY,
       model.reframeState.zoom,
+      model.reframeState.whole,
       sourceAspect,
     ],
   );
@@ -286,8 +291,12 @@ function PhoneVideoControlsView({
               model.busy,
               hasSyncedActiveCamera ? undefined : outOfSync,
               model.activeCamera !== null,
+              model.reframeState.whole,
             );
-            const isToggle = btn.kind === "aspect" || btn.kind === "auto_frame";
+            const isToggle =
+              btn.kind === "aspect" ||
+              btn.kind === "whole" ||
+              btn.kind === "auto_frame";
             return isToggle ? (
               <ToggleButton
                 key={btn.id}
@@ -326,12 +335,12 @@ function PhoneVideoControlsView({
               : [
                   activeCameraLabel,
                   model.reframeState.aspectRatio,
-                  toastCopy(
-                    "framing.crop",
-                    model.reframeState.focalX,
-                    model.reframeState.focalY,
-                    model.reframeState.zoom,
-                  ),
+                  toastCopy("framing.crop", {
+                    cx: model.reframeState.focalX,
+                    cy: model.reframeState.focalY,
+                    zoom: model.reframeState.zoom,
+                    whole: model.reframeState.whole,
+                  }),
                   ...(model.lastAutoReframe
                     ? [toastCopy("framing.autoFound", model.lastAutoReframe)]
                     : []),

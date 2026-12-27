@@ -15,7 +15,12 @@ from collections.abc import Sequence
 from dataclasses import asdict, dataclass, replace
 from typing import Literal
 
-from podcast_mcp.engines.video_reframe import AspectRatio, parse_aspect_ratio
+from podcast_mcp.engines.video_reframe import (
+    AspectRatio,
+    fit_inside,
+    nearest_even,
+    parse_aspect_ratio,
+)
 from podcast_mcp.util.coded_error import CodedValueError
 
 OverlayKind = Literal["broll", "still", "lower_third"]
@@ -204,7 +209,7 @@ def build_speaker_lower_third(
 
 def _even(value: float, minimum: int, maximum: int) -> int:
     hi, lo = maximum - (maximum % 2), minimum + (minimum % 2)
-    return max(0, hi) if hi < lo else max(lo, min(hi, math.floor(value / 2.0 + 0.5) * 2))
+    return max(0, hi) if hi < lo else max(lo, min(hi, nearest_even(value)))
 
 
 def resolve_overlay_rect(
@@ -246,11 +251,7 @@ def resolve_overlay_rect(
         return OverlayRect(0, 0, cw_even, ch_even)
     sw = cw if source_width is None else _int(source_width, "source_width", minimum=1)
     sh = ch if source_height is None else _int(source_height, "source_height", minimum=1)
-    scale = min(cw_even / sw, ch_even / sh)
-    w, h = _even(sw * scale, 2, cw_even), _even(sh * scale, 2, ch_even)
-    cx = _even((cw_even - w) / 2.0, 0, max(0, cw_even - w))
-    cy = _even((ch_even - h) / 2.0, 0, max(0, ch_even - h))
-    return OverlayRect(cx, cy, w, h)
+    return OverlayRect(*fit_inside((sw, sh), cw_even, ch_even))
 
 
 def _validate_overlays(overlays: Sequence[VideoOverlay]) -> tuple[VideoOverlay, ...]:

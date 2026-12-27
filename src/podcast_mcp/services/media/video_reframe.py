@@ -112,14 +112,17 @@ class AutoReframeResult:
 class AutoFraming:
     """What an auto-frame saw, and the ``SetShotFraming`` or ``SetCameraFraming`` fields that save it.
 
-    ``payload`` is None when no face was clear enough: the crop then stays as it is.
+    ``payload`` is None when no face was clear enough: the crop then stays as it is. ``found`` is
+    None when it did not look, as all of the picture shows.
     """
 
-    found: AutoReframeResult
+    found: AutoReframeResult | None
     payload: Mapping[str, Any] | None
 
     @property
     def why_unchanged(self) -> str:
+        if self.found is None:
+            return "All of the picture shows, so there is no crop to move"
         seen = "No clear face" if self.found.sampled_frames else "The camera's video can't be read"
         return f"{seen}, so the crop stays as it is"
 
@@ -396,6 +399,8 @@ def find_auto_framing(
         own, camera = shot.framing, _find_camera(ws.project, shot.cam)
         target = {"shot_id": shot_id, "camera_id": camera.id}
     shown = resolve_frame_box(own, aspect, camera) or FrameBox(aspect=aspect)
+    if shown.whole:
+        return AutoFraming(None, None)
     found = auto_reframe_camera(ws, camera_id=camera.id, aspect=aspect, shot_id=shot_id)
     if found.source == "fallback":
         return AutoFraming(found, None)

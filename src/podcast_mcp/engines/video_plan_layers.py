@@ -5,7 +5,7 @@ from typing import Literal, NamedTuple, get_args
 
 from typing_extensions import TypedDict
 
-from podcast_mcp.engines.video_reframe import NormalizedRect
+from podcast_mcp.engines.video_reframe import NormalizedRect, fit_inside
 from podcast_mcp.models import Camera, Shot
 from podcast_mcp.models.video import Aspect, FrameBox, ProgramOutput, VideoStreamInfo, crop_for
 from podcast_mcp.util.coded_error import CodedValueError
@@ -73,6 +73,15 @@ def framing_for(
 ) -> FrameBox | None:
     own = shot.framing if shot is not None and shot.cam == camera.id else None
     return crop_for(own, aspect) or camera.crop_for(aspect) or output.framing_default
+
+
+def picture_place(stream: VideoStreamInfo, slot: Rect, box: FrameBox | None) -> tuple[Rect, Rect]:
+    """The part of a picture that shows, and where it goes in *slot*."""
+    if box is None or not box.whole:
+        return pixel_crop(stream, slot, box), slot
+    w, h = stream.shown_size
+    x, y, fit_w, fit_h = fit_inside((w, h), slot.w - slot.w % 2, slot.h - slot.h % 2)
+    return Rect(0, 0, w, h), Rect(slot.x + x, slot.y + y, fit_w, fit_h)
 
 
 def pixel_crop(stream: VideoStreamInfo, dest: Rect, box: FrameBox | None) -> Rect:

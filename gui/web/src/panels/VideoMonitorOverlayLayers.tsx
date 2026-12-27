@@ -24,7 +24,7 @@ import type { MonitorSlotMediaInput } from "../video/monitorSlotMedia";
 import {
   type OverlayClip,
   type OverlayClips,
-  overlayClipCrop,
+  overlayClipFit,
 } from "../video/overlayClips";
 import { pictureRuns, pictureSec } from "../video/pictureClock";
 import type { ActiveOverlayLayer } from "../video/videoOverlaysModel";
@@ -151,9 +151,8 @@ function PlayingOverlay({
       <DrawnOverlay {...drawn} style={{}} />
       <VideoMonitorSlotMedia
         entry={entry}
-        fit="cover"
         reloadEpoch={reloadEpoch}
-        {...overlayClipCrop(clip, aspectRatio, canvas)}
+        {...overlayClipFit(clip, aspectRatio, canvas)}
       />
     </div>
   );

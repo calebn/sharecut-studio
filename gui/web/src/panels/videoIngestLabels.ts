@@ -49,12 +49,16 @@ export function syncSummaryLabel(media: VideoCameraMediaResponse): string {
   return ["Synced", SYNC_METHOD_LABELS[used.method]].filter(Boolean).join(" ");
 }
 
-/** A camera's crops, such as "16:9, 9:16 1.40x". */
+/** A camera's crops, such as "16:9 whole, 9:16 1.40x". */
 export function framingBadgeLabel(
   crops: readonly ProgramFramingView[],
 ): string | null {
-  const named = crops.map(({ aspect, zoom }) =>
-    zoom > 1.005 ? `${aspect} ${zoom.toFixed(2)}x` : aspect,
+  const named = crops.map(({ aspect, zoom, whole }) =>
+    whole
+      ? `${aspect} whole`
+      : zoom > 1.005
+        ? `${aspect} ${zoom.toFixed(2)}x`
+        : aspect,
   );
   return named.join(", ") || null;
 }

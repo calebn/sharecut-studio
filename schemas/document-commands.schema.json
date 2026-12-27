@@ -1048,7 +1048,7 @@
             }
           ],
           "default": null,
-          "description": "A crop for each output aspect.",
+          "description": "For each output aspect. A crop, or with whole all of the picture, black beside it.",
           "title": "Framing"
         },
         "kind": {
@@ -1144,6 +1144,19 @@
           "default": null,
           "description": "The history head (history.head_id) of the show that the times were read from. Each edit made since moves them as it would move what is there: times_cut when all of that part was cut, times_unknown when History no longer knows that step. Without it the times are those of the show as it is now.",
           "title": "Times Head Id"
+        },
+        "whole": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Not for a lower third. true shows all of the picture in every aspect, with black beside it; false fills the frame and crops what is over. Without this and framing a still shows whole and b-roll fills the frame.",
+          "title": "Whole"
         },
         "z": {
           "default": 0,
@@ -7419,6 +7432,11 @@
           "minimum": 0,
           "title": "Cy",
           "type": "number"
+        },
+        "whole": {
+          "default": false,
+          "title": "Whole",
+          "type": "boolean"
         },
         "zoom": {
           "default": 1.0,
@@ -14622,7 +14640,7 @@
             }
           ],
           "default": null,
-          "description": "The crop, for its aspect, of this camera's shots that have none of their own. The camera's other aspects keep theirs."
+          "description": "The crop, for its aspect, of this camera's shots that have none of their own. The camera's other aspects keep theirs. With whole they show all of the picture instead, black beside it."
         },
         "instead_of": {
           "anyOf": [
@@ -17707,7 +17725,7 @@
             }
           ],
           "default": null,
-          "description": "The crop for its aspect; the shot's other aspects keep theirs. The shot becomes pinned."
+          "description": "The crop for its aspect; the shot's other aspects keep theirs. With whole it shows all of the picture instead, black beside it. The shot becomes pinned."
         },
         "instead_of": {
           "anyOf": [
@@ -22931,7 +22949,7 @@
             }
           ],
           "default": null,
-          "description": "Replaces every crop. An empty object clears them.",
+          "description": "Replaces every crop. An empty object clears them. A crop, or with whole all of the picture, black beside it.",
           "title": "Framing"
         },
         "media_path": {
@@ -23038,6 +23056,19 @@
           "default": null,
           "description": "The history head (history.head_id) of the show that the times were read from. Each edit made since moves them as it would move what is there: times_cut when all of that part was cut, times_unknown when History no longer knows that step. Without it the times are those of the show as it is now.",
           "title": "Times Head Id"
+        },
+        "whole": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "As in AddOverlay. The crops stay for when it is false again.",
+          "title": "Whole"
         },
         "z": {
           "anyOf": [

@@ -99,6 +99,6 @@ def test_a_camera_crops_each_shape_for_itself(case: dict[str, Any]) -> None:
         {"id": "c", "label": "A", "follows_track_id": "t", "framing": framing}
     )
     box = None if case["gives"] is None else boxes[case["gives"]]
-    if box is not None and not case["whole"]:
-        box = box.model_copy(update={"zoom": 1.0})
+    if box is not None and not case["own"]:
+        box = box.model_copy(update={"zoom": 1.0, "whole": False})
     assert camera.crop_for(case["for"]) == box

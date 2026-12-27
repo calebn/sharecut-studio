@@ -222,6 +222,19 @@ def _vertical() -> Case:
     return project, {}
 
 
+def _shown_whole() -> Case:
+    """An upright phone in a wide show, alone and in a split beside a camera that fills its half."""
+    project = plan_project(10.0, cameras=2)
+    _stream(project, "cam0-m0", width=1080, height=1920)
+    whole = FrameBox(aspect="16:9", cx=0.2, zoom=2.0, whole=True)
+    project.timeline.cameras[0].framing = {"16:9": whole}
+    project.timeline.program.shots = [
+        Shot(id="s0", start=0.0, end=5.0, cam="cam0"),
+        Shot(id="s1", start=5.0, end=10.0, cam="cam1", also=["cam0"]),
+    ]
+    return project, {}
+
+
 def _vfr_and_2997() -> Case:
     shots = [
         Shot(id="s0", start=0.0, end=5.0, cam="cam0"),
@@ -265,6 +278,7 @@ GOLDEN_CASES: dict[str, Callable[[], Case]] = {
     "layouts_2_3_4": _layouts,
     "layouts_5_to_9": _layouts_5_to_9,
     "vertical_9x16": _vertical,
+    "shown_whole": _shown_whole,
     "vfr_and_2997": _vfr_and_2997,
     "drift_ppm": _drift_ppm,
     "captions_overlays": _captions_overlays,

@@ -23,4 +23,25 @@ describe("planMonitorFrame", () => {
     const uv = plan.slots[0]?.sourceUv;
     expect(uv && uv.u1 - uv.u0).toBeCloseTo(shownWidth);
   });
+
+  it("fits a camera that shows whole into its tile, beside one that fills its own", () => {
+    const camera = (camera_id: string, width: number, height: number) => ({
+      camera: videoCamera({
+        camera_id,
+        media: [videoCameraMedia({ quick_fp: camera_id, width, height })],
+      }),
+      quickFp: camera_id,
+      tierDecision: { tier: "proxy_540p" as const },
+    });
+    const plan = planMonitorFrame({
+      layout: "split_2up",
+      aspectRatio: "16:9",
+      cameraIds: ["wide", "phone"],
+      cameras: [camera("wide", 1920, 1080), camera("phone", 1080, 1920)],
+      cropOf: (id) => ({ cx: 0.2, cy: 0.5, zoom: 2, whole: id === "phone" }),
+    });
+    expect(plan.slots.map((slot) => slot.fit)).toEqual(["cover", "contain"]);
+    // The crop beside it plays no part.
+    expect(plan.slots[1]?.sourceUv).toEqual({ u0: 0, v0: 0, u1: 1, v1: 1 });
+  });
 });

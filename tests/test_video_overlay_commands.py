@@ -228,6 +228,70 @@ def test_add_reuses_a_known_source_and_gives_each_overlay_its_own_id(tmp_path: P
     assert [s.id for s in load_project(path).sources].count("desk") == 1
 
 
+_SHAPES = ("16:9", "9:16", "1:1")
+
+
+def _whole_in(overlay: Overlay) -> list[str]:
+    return [aspect for aspect, box in (overlay.framing or {}).items() if box.whole]
+
+
+@pytest.mark.parametrize(
+    ("kind", "given", "whole"),
+    [
+        ("still", {}, True),
+        ("broll", {}, False),
+        ("still", {"whole": False}, False),
+        ("broll", {"whole": True}, True),
+        # Who sends a crop, or says that there is none, means a crop.
+        ("still", {"framing": BOX}, False),
+        ("still", {"framing": {}}, False),
+    ],
+)
+def test_a_new_still_shows_whole_and_new_b_roll_fills_the_frame(
+    tmp_path: Path, kind: str, given: dict[str, Any], whole: bool
+) -> None:
+    path = _episode(tmp_path)
+    before = _state(path)
+    ref = "card" if kind == "still" else "desk"
+    payload = {"kind": kind, "ref": ref, "start": 1.0, "end": 2.0, **given}
+    made = _send(path, "AddOverlay", payload)["overlay_id"]
+    added = _overlays(path)[made]
+    assert _whole_in(added) == (list(_SHAPES) if whole else [])
+    # What was there before looks as it did.
+    assert _overlays(path)["card"].framing is None
+    _undo(path)
+    assert _state(path) == before
+
+
+def test_showing_all_of_it_keeps_the_crops_and_is_one_undo_step(tmp_path: Path) -> None:
+    path = _episode(tmp_path)
+    _send(path, "UpdateOverlay", {"overlay_id": "clip", "framing": BOX})
+    cropped = _state(path)
+    assert _send(path, "UpdateOverlay", {"overlay_id": "clip", "whole": False})["changed"] is False
+
+    _send(path, "UpdateOverlay", {"overlay_id": "clip", "whole": True})
+    overlay = _overlays(path)["clip"]
+    assert _whole_in(overlay) == list(_SHAPES)
+    assert overlay.framing is not None and overlay.framing["16:9"].zoom == 1.5
+    _undo(path)
+    assert _state(path) == cropped
+    _send(path, "UpdateOverlay", {"overlay_id": "clip", "whole": True})
+    _send(path, "MoveOverlay", {"overlay_id": "clip", "start": 30.0})
+    assert _whole_in(_overlays(path)["clip"]) == list(_SHAPES)
+    _send(path, "MoveOverlay", {"overlay_id": "clip", "start": 20.0})
+    _send(path, "UpdateOverlay", {"overlay_id": "clip", "whole": False})
+    assert _state(path) == cropped
+
+
+def test_a_name_title_has_no_picture_to_show_all_of(tmp_path: Path) -> None:
+    path = _episode(tmp_path)
+    title = {"kind": "lower_third", "ref": "track-0", "start": 40.0, "end": 44.0}
+    with pytest.raises(CodedValueError, match="no picture to show all of"):
+        _send(path, "AddOverlay", {**title, "whole": True})
+    made = _send(path, "AddOverlay", title)["overlay_id"]
+    assert _overlays(path)[made].framing is None
+
+
 def test_move_keeps_the_length_and_can_change_the_row(tmp_path: Path) -> None:
     path = _episode(tmp_path)
     _send(path, "MoveOverlay", {"overlay_id": "clip", "start": 1.5, "z": 2})
@@ -516,6 +580,20 @@ def test_the_cli_lists_and_edits(tmp_path: Path) -> None:
         _cli(path, "remove", overlay_id)
     assert _cli(path, "list") == "no overlays\n"
     assert json.loads(_cli(path, "list", "--json"))["total_count"] == 0
+
+
+def test_the_tool_and_the_command_line_show_all_of_it(tmp_path: Path) -> None:
+    path = _episode(tmp_path)
+    _tool(path, "update", overlay_id="clip", look={"whole": True})
+    listed = {item["id"]: item for item in _tool(path, "list")["overlays"]}
+    assert [box["whole"] for box in listed["clip"]["framing"].values()] == [True] * 3
+    assert _cli(path, "fit", "clip", "--fill") == "changed clip\n"
+    assert _overlays(path)["clip"].framing is None
+    assert _cli(path, "fit", "clip", "--whole") == "changed clip\n"
+    assert _cli(path, "fit", "clip", "--whole") == "unchanged clip\n"
+    assert _whole_in(_overlays(path)["clip"]) == list(_SHAPES)
+    _cli(path, "add", "still", "card", "--start", "1", "--end", "2")
+    assert _whole_in(_overlays(path)["still-card-1000"]) == list(_SHAPES)
 
 
 def test_the_cli_says_when_framing_is_not_json(tmp_path: Path) -> None:

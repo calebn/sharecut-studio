@@ -73,6 +73,23 @@ def _round_aligned(value: float, align: int, *, upper: int) -> int:
     return max(align, min(max_aligned, rounded))
 
 
+def nearest_even(value: float) -> int:
+    """The even number nearest to *value*, up where two are."""
+    return math.floor(value / 2.0 + 0.5) * 2
+
+
+def fit_inside(source: tuple[float, float], width: int, height: int) -> tuple[int, int, int, int]:
+    """Where all of a *source* picture shows in an even *width* x *height*: x, y, width, height.
+
+    It is as large as fits, in the middle, on even pixels. ``WholePicture`` has FFmpeg count the
+    same way, and so does ``wholeRect`` in the web app (``contracts/video-plan.json``, ``fits``).
+    """
+    sw, sh = source
+    w = max(2, min(width, nearest_even(height * sw / sh)))
+    h = max(2, min(height, nearest_even(width * sh / sw)))
+    return nearest_even((width - w) / 2), nearest_even((height - h) / 2), w, h
+
+
 def _square_pixels(size: tuple[int, int] | None) -> str:
     return "" if size is None else f"scale={size[0]}:{size[1]}:flags=lanczos,setsar=1,"
 
@@ -117,6 +134,35 @@ class OverlayCrop:
             f"{_square_pixels(self.squared)}crop=w=min(iw\\,ih*{w}/{h})/{self.zoom:.6f}:h=min(ih\\,iw*{h}/{w})/{self.zoom:.6f}"
             f":x=iw*{self.cx:.6f}-ow/2:y=ih*{self.cy:.6f}-oh/2"
         )
+
+
+@dataclass(frozen=True, slots=True)
+class WholePicture:
+    """All of a picture, as large as it fits, in the middle of what it is drawn into.
+
+    FFmpeg works it out from the picture it decoded, as for :class:`OverlayCrop`.
+    """
+
+    #: Whether the show stays in sight beside it, as for a logo that is itself see-through.
+    see_through: bool = False
+    #: As in :class:`PixelCrop`.
+    squared: tuple[int, int] | None = None
+
+    def scale_filter(self, width: int, height: int) -> str:
+        """The ``scale`` to the size of :func:`fit_inside`."""
+        w = f"max(2\\,min({width}\\,2*floor({height}*iw/ih/2+0.5)))"
+        h = f"max(2\\,min({height}\\,2*floor({width}*ih/iw/2+0.5)))"
+        return f"{_square_pixels(self.squared)}scale=w={w}:h={h}:flags=lanczos"
+
+    def pad_filter(self, width: int, height: int) -> str:
+        """What puts it in the middle, for after its colors are right."""
+        color = "black@0" if self.see_through else "black"
+        x, y = (f"2*floor((o{side}-i{side})/4+0.5)" for side in "wh")
+        return f"pad=w={width}:h={height}:x={x}:y={y}:color={color}"
+
+    def ffmpeg_filter(self) -> str:
+        """Its part of a piece's cache key; the piece names the size it is drawn at."""
+        return f"{_square_pixels(self.squared)}whole{'-see-through' if self.see_through else ''}"
 
 
 @dataclass(frozen=True)

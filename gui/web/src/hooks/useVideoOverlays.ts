@@ -84,6 +84,7 @@ export type VideoOverlaysModel = {
   readonly setText: (text: Partial<LowerThirdTextDraft>) => void;
   readonly setSourceStartText: (value: string) => void;
   readonly setRowText: (value: string) => void;
+  readonly setWhole: (whole: boolean) => void;
   readonly startEditingOverlay: (overlayId: string) => void;
   readonly cancelEditingOverlay: () => void;
   readonly setEditStartText: (value: string) => void;
@@ -92,6 +93,7 @@ export type VideoOverlaysModel = {
   readonly setEditRef: (value: string) => void;
   readonly setEditMediaPath: (value: string) => void;
   readonly setEditSourceStartText: (value: string) => void;
+  readonly setEditWhole: (whole: boolean) => void;
   readonly setEditText: (text: Partial<LowerThirdTextDraft>) => void;
   readonly saveOverlayEdit: () => Promise<void>;
   readonly refresh: () => Promise<void>;
@@ -340,6 +342,10 @@ export function useVideoOverlays(
     (rowText: string) => updateDraft({ rowText }),
     [updateDraft],
   );
+  const setWhole = useCallback(
+    (whole: boolean) => updateDraft({ whole }),
+    [updateDraft],
+  );
   const runAction = useCallback(
     async <T>(
       action: (targetPath: string, signal: AbortSignal) => Promise<T>,
@@ -471,6 +477,10 @@ export function useVideoOverlays(
     (sourceStartText: string) => updateEditDraft({ sourceStartText }),
     [updateEditDraft],
   );
+  const setEditWhole = useCallback(
+    (whole: boolean) => updateEditDraft({ whole }),
+    [updateEditDraft],
+  );
   const setEditStartText = useCallback(
     (startText: string) => updateEditDraft({ startText }),
     [updateEditDraft],
@@ -532,7 +542,11 @@ export function useVideoOverlays(
             if (command.payload.kind === "lower_third") {
               updateDraft({ name: "", subtitle: "" });
             } else {
-              updateDraft({ mediaPath: "", sourceStartText: CLIP_BEGINNING });
+              updateDraft({
+                mediaPath: "",
+                sourceStartText: CLIP_BEGINNING,
+                whole: null,
+              });
             }
           } else if (
             ownValue(editingIdByPathRef.current, targetPath) ===
@@ -593,6 +607,7 @@ export function useVideoOverlays(
           z,
           media_path,
           ...(sourceStartSec > 0 ? { source_start: sourceStartSec } : {}),
+          ...(draft.whole === null ? {} : { whole: draft.whole }),
         },
       } as const;
       return overlayCommandAt(command, readAt);
@@ -613,6 +628,7 @@ export function useVideoOverlays(
       ...editValidation,
       sourceStartTyped:
         ownValue(typedByPath, projectPath)?.sourceStartText !== undefined,
+      whole: ownValue(typedByPath, projectPath)?.whole ?? null,
       text: editDraft,
     };
     const { kind } = overlay;
@@ -693,6 +709,7 @@ export function useVideoOverlays(
     setText: updateDraft,
     setSourceStartText,
     setRowText,
+    setWhole,
     startEditingOverlay,
     cancelEditingOverlay,
     setEditStartText,
@@ -702,6 +719,7 @@ export function useVideoOverlays(
     setEditMediaPath,
     setEditText: updateEditDraft,
     setEditSourceStartText,
+    setEditWhole,
     saveOverlayEdit,
     refresh,
     addOverlay,

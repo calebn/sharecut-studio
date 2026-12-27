@@ -12,6 +12,8 @@
  */
 
 :root {
+  /* Beside a camera or picture that shows whole, as an export has it. */
+  --color-picture-room: var(--primitive-black);
   /* Join overlap wash and seam hairline, left side: white on the clip fill in
      both themes. */
   --color-join-wave-left: color-mix(

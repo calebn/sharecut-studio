@@ -168,7 +168,9 @@ def _framing_key(
     framing: Mapping[Aspect, FrameBox] | None, aspect: str, camera: Camera | None = None
 ) -> str:
     c = resolve_frame_box(framing, aspect, camera)
-    return "" if c is None else f"{c.aspect}:{c.cx:.4f}:{c.cy:.4f}:{c.zoom:.4f}"
+    if c is None:
+        return ""
+    return f"{c.aspect}:whole" if c.whole else f"{c.aspect}:{c.cx:.4f}:{c.cy:.4f}:{c.zoom:.4f}"
 
 
 def normalize_shot_cameras(

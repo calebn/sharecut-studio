@@ -22,6 +22,8 @@ export type CompactReframeState = Readonly<{
   focalX: number;
   focalY: number;
   zoom: number;
+  /** All of the picture shows. The crop stays beside it. */
+  whole: boolean;
   autoFramed: boolean;
   isDirty: boolean;
 }>;
@@ -35,6 +37,7 @@ export type CompactReframeAction =
       focalY?: number;
       zoom?: number;
     }>
+  | Readonly<{ type: "toggle_whole" }>
   | Readonly<{ type: "reset" }>;
 export type CompactReframeRowInput = Readonly<{
   state: CompactReframeState;
@@ -42,7 +45,7 @@ export type CompactReframeRowInput = Readonly<{
 }>;
 export type CompactReframeButton = Readonly<{
   id: string;
-  kind: "aspect" | "zoom" | "pan" | "auto_frame" | "reset";
+  kind: "aspect" | "whole" | "zoom" | "pan" | "auto_frame" | "reset";
   label: string;
   ariaLabel: string;
   active: boolean;
@@ -92,6 +95,7 @@ function parseReframeState(v: unknown, strict: boolean): CompactReframeState {
     focalX: unit(g("focalX", 0.5), "fx"),
     focalY: unit(g("focalY", 0.5), "fy"),
     zoom: bnd(g("zoom", 1.0), "zoom", 1, true, 4),
+    whole: bool(g("whole", false), "whole"),
     autoFramed: bool(g("autoFramed", false), "auto"),
   };
   const isDirty = isReframeDirty(base);
@@ -107,6 +111,7 @@ export const createCompactReframeState = (
 
 const isReframeDirty = (n: Omit<CompactReframeState, "isDirty">) =>
   n.aspectRatio !== "16:9" ||
+  n.whole ||
   n.autoFramed ||
   Math.abs(n.focalX - 0.5) > 1e-9 ||
   Math.abs(n.focalY - 0.5) > 1e-9 ||
@@ -125,6 +130,8 @@ export function applyCompactReframeAction(
     return { ...n, isDirty: isReframeDirty(n) };
   };
   if (t === "reset") return createCompactReframeState();
+  if (t === "toggle_whole")
+    return done({ whole: !cur.whole, autoFramed: false });
   if (t === "auto_frame_face")
     return done({
       focalX: unit(act.focalX ?? 0.5, "fx"),
@@ -176,13 +183,14 @@ export function planCompactReframeRow(
       });
     for (const r of RATIOS)
       add(`aspect:${r}`, "aspect", r, false, s.aspectRatio === r);
-    add("zoom_out", "zoom", "Zoom out", s.zoom <= 1);
-    add("zoom_in", "zoom", "Zoom in", s.zoom >= 4);
+    add("whole", "whole", "Show all of it", false, s.whole);
+    add("zoom_out", "zoom", "Zoom out", s.whole || s.zoom <= 1);
+    add("zoom_in", "zoom", "Zoom in", s.whole || s.zoom >= 4);
     const fl = [s.focalX <= 0, s.focalX >= 1, s.focalY <= 0, s.focalY >= 1];
     const lb = ["Left", "Right", "Up", "Down"];
     for (let i = 0; i < 4; i += 1)
-      add(`pan_${PAN_DIRS[i] ?? "left"}`, "pan", lb[i] ?? "", fl[i]);
-    add("auto_frame", "auto_frame", "Auto-frame", false, s.autoFramed);
+      add(`pan_${PAN_DIRS[i] ?? "left"}`, "pan", lb[i] ?? "", s.whole || fl[i]);
+    add("auto_frame", "auto_frame", "Auto-frame", s.whole, s.autoFramed);
     add("reset", "reset", "Reset", !s.isDirty);
   }
   return buttons;
