@@ -4,6 +4,7 @@ import {
   createRecordRoom,
   joinAsGuest,
   markSharecutE2e,
+  openHostMore,
   openHostRecordRoom,
   startHostTake,
   stopHostTake,
@@ -169,7 +170,12 @@ test("a reload and a full disk in a take leave what was recorded before", async 
       await host.unroute("**/host-video/**");
       await stopHostTake(host, reloaded, projectPath);
       // The audio from before the reload waits for the host's word.
-      await host.getByRole("button", { name: "Recover partial take" }).click();
+      const more = await openHostMore(reloaded);
+      await more.getByRole("button", { name: "Recover partial take" }).click();
+      await expect(
+        more.getByText(/^Recovered 1 partial segment/),
+      ).toBeVisible();
+      await host.keyboard.press("Escape");
       await waitForSegmentsAcked(host, projectPath, [HOST], {
         timeout: 90_000,
       });
