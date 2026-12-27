@@ -134,6 +134,15 @@ export function median(values: readonly number[]): number {
   return sorted.length % 2 ? above : (above + (sorted[half - 1] ?? 0)) / 2;
 }
 
+/** Which share of *values* is from *low* to *high*. */
+export const shareWithin = (
+  values: readonly number[],
+  low: number,
+  high: number,
+): number =>
+  values.filter((value) => value >= low && value <= high).length /
+  values.length;
+
 async function output(command: string, args: string[]): Promise<Buffer> {
   const { stdout } = await promisify(execFile)(command, args, {
     encoding: "buffer",

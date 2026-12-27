@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { flashLagsMs, inShow, median, onsets, playedAt } from "./flashAndBeep";
+import {
+  flashLagsMs,
+  inShow,
+  median,
+  onsets,
+  playedAt,
+  shareWithin,
+} from "./flashAndBeep";
 
 describe("onsets", () => {
   it("finds where each beep starts, and not its waves or a quiet room", () => {
@@ -62,5 +69,12 @@ describe("median", () => {
     expect(median([9, -40, 3])).toBe(3);
     expect(median([1, 4, 2, 90])).toBe(3);
     expect(median([])).toBeNaN();
+  });
+});
+
+describe("shareWithin", () => {
+  it("counts those between two limits, and none of nothing", () => {
+    expect(shareWithin([-41, -40, 0, 100], -40, 100)).toBe(0.75);
+    expect(shareWithin([], -40, 100)).toBeNaN();
   });
 });

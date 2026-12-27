@@ -1458,12 +1458,13 @@ puts the picture where that sound is in their full-quality recording.
 - **The file's times count, not the decoder's (`engines/sync_sound_times.py`).** The picture goes by the times in
   the file. FFmpeg drops the lead-in that an Opus header names, up to 80 ms, and closes the gap where the
   browser lost sound, and what is left would then be heard that much too early. So the sound is laid out by
-  when the file plays it. Chromium stamps each piece a few milliseconds off, so half a second of them is taken
-  together and a gap counts from 15 ms.
+  when the file plays it. Chromium stamps each piece a few milliseconds off, so each half second of them is
+  taken together. Many small losses, and stamps by a clock that runs a little fast, are followed that way too.
 - **Lost sound is a jump, not a drift.** An overloaded computer loses a few milliseconds of the recording. In a
   short file that looked like two clocks 1000 ppm apart. As both sounds are one microphone's, windows of 2 s tell
   jumps from 3 ms on, and the picture follows each of them to within a second of where it was. In the first
-  and the last 2 s of a file one can be missed.
+  and the last 2 s of a file one can be missed. A short file is searched from end to end, since someone may
+  speak only near one of them.
 - **One recorder, one shift (`engines/video_segment_sound.py`).** Segments cut from one recorder follow
   each other on the clock and are off by the same time. A segment that can't be heard takes the shift of
   the last one before it that was, or else of the next, also when that one lands later. Two clocks drift, so each segment that was

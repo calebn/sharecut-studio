@@ -128,8 +128,12 @@ def _search(
     camera_span: tuple[float, float],
     lead_span: tuple[float, float],
     window_sec: float = _SEARCH_WINDOW_SEC,
+    to_ends: bool = False,
 ) -> Iterator[list[_Found]]:
-    """Look for stretches of a part of the camera in a part of *lead*, three at a time."""
+    """Look for stretches of a part of the camera in a part of *lead*, three at a time.
+
+    They are nearer to its middle than to its ends, unless *to_ends*.
+    """
     rate = _SEARCH_RATE
     low, high = camera_span
     lead_low, lead_high = lead_span
@@ -137,7 +141,11 @@ def _search(
     if window < _MIN_WINDOW_SEC or lead_high - lead_low < _MIN_WINDOW_SEC:
         return
     fit = max(1, math.floor((high - low) / window))
-    starts = _spread(min(_SEARCH_WINDOWS, fit), low, high - window)
+    count = min(_SEARCH_WINDOWS, fit)
+    if to_ends and count > 1:
+        starts = [float(at) for at in np.linspace(low, high - window, count)]
+    else:
+        starts = _spread(count, low, high - window)
     n = 2**19
     half = round(window * rate)
     step = n - 2 * half
@@ -171,8 +179,8 @@ def _search(
                 continue
             rows.sort(reverse=True)
             z, offset = rows[0]
-            # A small jump within the stretch leaves two peaks that say the same place.
-            rest = next((r[0] for r in rows[1:] if abs(r[1] - offset) > _AGREE_SEC), 1.0)
+            # A small jump within the stretch leaves two peaks. Further apart, one may be an echo.
+            rest = next((r[0] for r in rows[1:] if abs(r[1] - offset) > _STEP_SEC), 1.0)
             found.append(_Found(start + window / 2.0, offset, z, rest))
         yield found
 
@@ -384,7 +392,8 @@ class _Matcher:
                 if after
                 else self.lead.duration_sec,
             ),
-            window_sec=max(half, min(_SEARCH_WINDOW_SEC, (span[1] - span[0]) / 3.0)),
+            # Shorter ones find something anywhere, and a jump that isn't found is no jump.
+            window_sec=max(2 * _MIN_WINDOW_SEC, min(_SEARCH_WINDOW_SEC, (span[1] - span[0]) / 3.0)),
         )
         least = before.offset_sec - _BACK_SEC if before else -math.inf
         most = after.offset_sec + _BACK_SEC if after else math.inf
@@ -674,16 +683,22 @@ def sync_from_sound(
         done = max(done, share)
         on_progress(done)
 
-    search = _search(
-        lead,
-        camera,
-        lambda share: check(share * 0.6),
-        camera_span=(0.0, camera.duration_sec),
-        lead_span=(0.0, lead.duration_sec),
-        # Its place is about known, so short stretches that agree tell more than one long one.
-        window_sec=min(_SEARCH_WINDOW_SEC, max(2 * _MIN_WINDOW_SEC, camera.duration_sec / 3.0))
-        if same_microphone
-        else _SEARCH_WINDOW_SEC,
+    sizes = [_SEARCH_WINDOW_SEC]
+    if same_microphone and camera.duration_sec < 3 * _SEARCH_WINDOW_SEC:
+        # Its place is about known, so short stretches tell more than one long one. Of a file that
+        # is too short for two they leave out the ends, so the long one is next.
+        sizes.insert(0, max(2 * _MIN_WINDOW_SEC, camera.duration_sec / 3.0))
+    search = itertools.chain.from_iterable(
+        _search(
+            lead,
+            camera,
+            lambda share: check(share * 0.6),
+            camera_span=(0.0, camera.duration_sec),
+            lead_span=(0.0, lead.duration_sec),
+            window_sec=size,
+            to_ends=size < _SEARCH_WINDOW_SEC,
+        )
+        for size in sizes
     )
     anchor = next((hit for found in search if (hit := _agreed(found)) is not None), None)
     if anchor is None:

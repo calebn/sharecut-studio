@@ -5,7 +5,7 @@ from __future__ import annotations
 import itertools
 import subprocess
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -22,7 +22,7 @@ from podcast_mcp.engines.camera_frame import CameraFrame, CameraSpan
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.ffmpeg.sound_pieces import SoundPiece
 from podcast_mcp.engines.session_timeline import SessionTimeline
-from podcast_mcp.engines.sync_sound_times import sound_runs
+from podcast_mcp.engines.sync_sound_times import SyncSoundTimes, sound_blocks
 from podcast_mcp.engines.video_segment_sound import SegmentPart, line_up
 from podcast_mcp.engines.video_sync import (
     CameraSyncMeasurement,
@@ -317,14 +317,30 @@ def test_what_the_recording_lost_moves_the_picture_from_there(tmp_path: Path) ->
     assert abs(heard.drift_ppm) < 5.0
 
 
-def test_a_gap_is_told_from_uneven_stamps() -> None:
-    stamps = [0.02 * n + 0.004 * (n % 3) + (0.05 if n >= 60 else 0.0) for n in range(200)]
-    first, second = sound_runs([SoundPiece(at, 0.02) for at in stamps])
-    assert first == pytest.approx((0.0, 0.004), abs=0.001)
-    assert second == pytest.approx((1.2, 0.054), abs=0.001)
-    # Too little to be told, and the sound is one again right away.
-    late = [0.02 * n + (0.05 if 60 <= n < 66 else 0.0) for n in range(200)]
-    assert len(sound_runs([SoundPiece(at, 0.02) for at in late])) == 1
+@pytest.mark.parametrize(
+    "later",
+    [
+        pytest.param(lambda at: 0.01 * np.floor(at / 28.0), id="ten losses of 10 ms"),
+        pytest.param(lambda at: 0.06 * np.floor(at / 90.0), id="three of 60 ms"),
+        pytest.param(lambda at: 200e-6 * at, id="stamps by a clock that runs fast"),
+        pytest.param(lambda at: 0.05 * ((at > 60.0) & (at < 60.1)), id="late for a moment"),
+    ],
+)
+def test_the_sound_is_laid_where_the_file_plays_it(later: Callable[[FloatArray], Any]) -> None:
+    rate, length = 1000, 0.02
+    decoded_at = np.arange(15_000) * length
+    uneven = 0.004 * (np.arange(decoded_at.size) % 3 - 1)
+    stamps = decoded_at + later(decoded_at) + uneven
+    blocks = sound_blocks([SoundPiece(float(at), length) for at in stamps])
+    # Each sample says when it is decoded, so that what is laid out tells how much later it plays.
+    decoded = (np.arange(300 * rate) + 1.0) / rate
+    laid = SyncSoundTimes(blocks, 300.0).lay(decoded, rate, 301.0)
+    [heard_at] = np.nonzero(laid)
+    is_later = (heard_at + 1.0) / rate - laid[heard_at]
+    off = np.abs(is_later - later(laid[heard_at]))
+    # Lips tell nothing of 45 ms, and where a file starts and ends its neighbours meet it.
+    assert np.quantile(off, 0.95) < 0.006
+    assert np.max(off[:rate]) < 0.006 and np.max(off[-rate:]) < 0.006
 
 
 def in_pieces(path: Path, count: int) -> list[tuple[float, bytes]]:

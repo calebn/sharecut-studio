@@ -758,7 +758,8 @@ const CLOCK_MARGIN_SEC = 0.5;
 const JITTER_SEC = 0.55;
 
 // The host allows a file to end 500 ms after a Stop. The page's reading of when its camera
-// started uses that up too: by up to 0.3 s on a busy CI machine (`startDelaySec`).
+// started uses that up too: by up to 0.3 s on a busy CI machine (`startDelaySec`). The host's
+// own tests go to the whole 500 ms.
 const LATE_STOP_MS = 100;
 
 const CUT_LINE =
@@ -789,13 +790,14 @@ for (const [name, how] of [
           const runs: RecorderRun[] = [];
           (window as unknown as { __runs: RecorderRun[] }).__runs = runs;
           window.MediaRecorder = class extends Real {
+            run: RecorderRun | null = null;
             start(timeslice?: number) {
-              runs.push({ from: Date.now(), to: null });
+              this.run = { from: Date.now(), to: null };
+              runs.push(this.run);
               super.start(timeslice);
             }
             stop() {
-              const run = runs.at(-1);
-              if (run) run.to ??= Date.now();
+              if (this.run) this.run.to ??= Date.now();
               super.stop();
             }
           };
