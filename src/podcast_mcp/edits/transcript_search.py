@@ -26,6 +26,7 @@ from podcast_mcp.util.text import lexicon_form, normalize_text
 
 #: Words further apart than this were not said as one phrase.
 PHRASE_PAUSE_SEC = 2.0
+_MOST_PLACES = 100
 
 
 @dataclass
@@ -296,6 +297,7 @@ def search_transcript(
     include_suppressed: bool = False,
     defaults: EffectiveConfig,
 ) -> list[TranscriptMatch]:
+    """The lines that have the words, then the words themselves, the first places of each track."""
     q = normalize_text(query)
     if not q:
         return []
@@ -340,32 +342,35 @@ def search_transcript(
         if speaker and sp and normalize_text(sp) != normalize_text(speaker):
             continue
         window = 16
+        after = 0  # the words of one place are found once
+        most = len(matches) + _MOST_PLACES
         for i in range(len(words)):
-            if not include_suppressed and words[i].suppressed:
+            if len(matches) == most:
+                break
+            if i < after or (not include_suppressed and words[i].suppressed):
                 continue
             for j in range(i, min(len(words), i + window)):
-                if not include_suppressed and any(w.suppressed for w in words[i : j + 1]):
-                    continue
-                if q in heard(words[i : j + 1]):
-                    # The window opens up to 15 words early: keep only the words that match.
-                    first = next(k for k in range(j, i - 1, -1) if q in heard(words[k : j + 1]))
-                    matches.append(
-                        _with_timeline_spans(
-                            timeline,
-                            TranscriptMatch(
-                                track_id=transcript.track_id,
-                                source_id=transcript.source_id,
-                                start=words[first].start,
-                                end=words[j].end,
-                                text=" ".join(w.text for w in words[first : j + 1]),
-                                speaker=sp,
-                                word_start_index=first,
-                                word_end_index=j,
-                            ),
-                        )
-                    )
+                if not include_suppressed and words[j].suppressed:
                     break
-            else:
-                continue
-            break
+                if q not in heard(words[i : j + 1]):
+                    continue
+                # The window opens up to 15 words early: keep only the words that match.
+                first = next(k for k in range(j, i - 1, -1) if q in heard(words[k : j + 1]))
+                matches.append(
+                    _with_timeline_spans(
+                        timeline,
+                        TranscriptMatch(
+                            track_id=transcript.track_id,
+                            source_id=transcript.source_id,
+                            start=words[first].start,
+                            end=words[j].end,
+                            text=" ".join(w.text for w in words[first : j + 1]),
+                            speaker=sp,
+                            word_start_index=first,
+                            word_end_index=j,
+                        ),
+                    )
+                )
+                after = j + 1
+                break
     return matches

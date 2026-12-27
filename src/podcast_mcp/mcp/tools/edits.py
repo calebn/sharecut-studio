@@ -89,7 +89,10 @@ def search_transcript_tool(
     track_id: str | None = None,
     speaker: str | None = None,
 ) -> str:
-    """Search the transcript for text, optionally scoped to a track or speaker."""
+    """Search the transcript for text, optionally scoped to a track or speaker.
+
+    Lists every line that has it, then the words themselves: at most the first 100 places per track.
+    """
     ws = ProjectWorkspace.open(project_path)
     matches = EditService(ws).search(query, track_id=track_id, speaker=speaker)
     return to_json([m.__dict__ for m in matches])
