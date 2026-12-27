@@ -168,7 +168,7 @@ def test_framing_captions_and_outputs_reach_the_program_view(tmp_path: Path) -> 
     path = _manual(tmp_path)
     svc = DocumentSyncService.open(path)
     shot_id = load_project(path).timeline.program.shots[0].id
-    box = {"aspect": "9:16", "cx": 0.4, "cy": 0.5, "zoom": 1.5}
+    box = {"aspect": "9:16", "cx": 0.4, "cy": 0.5, "zoom": 1.5, "whole": True}
     steps: list[tuple[str, dict[str, Any]]] = [
         ("SetShotFraming", {"shot_id": shot_id, "framing": box}),
         ("SetCameraFraming", {"camera_id": "camA", "framing": box}),
