@@ -104,6 +104,41 @@ describe("RecordButton", () => {
     expect(onStop).toHaveBeenCalledTimes(1);
   });
 
+  it("ignores a pointer click whose press began before this button mounted", () => {
+    const onStart = vi.fn();
+    render(<RecordButton face="idle" onStart={onStart} onStop={vi.fn()} />);
+    const button = screen.getByRole("button", { name: "Record" });
+    fireEvent.click(button, { detail: 1 });
+    expect(onStart).not.toHaveBeenCalled();
+
+    fireEvent.pointerDown(button, { button: 0 });
+    fireEvent.pointerUp(button);
+    fireEvent.click(button, { detail: 1 });
+    expect(onStart).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores the click from a press that began on another face", () => {
+    const onStart = vi.fn();
+    const { rerender } = render(
+      <RecordButton face="live" onStart={onStart} onStop={vi.fn()} />,
+    );
+    const button = screen.getByRole("button", { name: "Stop take" });
+    fireEvent.pointerDown(button, { button: 0 });
+    rerender(<RecordButton face="paused" onStart={onStart} onStop={vi.fn()} />);
+    fireEvent.pointerUp(button);
+    fireEvent.click(button, { detail: 1 });
+    expect(onStart).not.toHaveBeenCalled();
+  });
+
+  it("starts from a keyboard click, which has no press", () => {
+    const onStart = vi.fn();
+    render(<RecordButton face="idle" onStart={onStart} onStop={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Record" }), {
+      detail: 0,
+    });
+    expect(onStart).toHaveBeenCalledTimes(1);
+  });
+
   it("does not stop when the button becomes busy mid-hold", () => {
     const onStop = vi.fn();
     const { rerender } = render(
