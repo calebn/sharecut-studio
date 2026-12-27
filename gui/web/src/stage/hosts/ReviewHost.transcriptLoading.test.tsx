@@ -28,7 +28,6 @@ import { ReviewHost } from "./ReviewHost";
 const { loadDetail } = vi.hoisted(() => ({ loadDetail: vi.fn() }));
 vi.mock("../../api/project", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../api/project")>()),
-  // The server sends each word once; the mocks are written seated.
   loadDocumentState: (...args: unknown[]) =>
     Promise.resolve(loadDetail(...args)).then(wireSnapshot),
 }));

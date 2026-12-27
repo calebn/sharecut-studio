@@ -221,6 +221,7 @@ function shellBasis(project: ProjectView): ProjectView {
     },
   };
 }
+
 /** Words arrive once per recording; this puts them on a snapshot's rows. */
 function seatSnapshot(snap: DocumentSnapshot): {
   snap: DocumentSnapshot;
@@ -314,13 +315,11 @@ export function applyDocumentSnapshot(
       // Guest deltas diff word-free views, so they apply to a word-free basis.
       const wordFree =
         delta.projection === "shell" || isGuestAudience(delta.audience);
-      // Without a words op, rows may change only where their words are dropped.
-      if (
-        delta.words
-          ? wordFree
-          : !wordFree &&
-            delta.operations.some((op) => op.section === "utterances")
-      )
+      const wordsOpMissing =
+        !delta.words &&
+        !wordFree &&
+        delta.operations.some((op) => op.section === "utterances");
+      if ((delta.words && wordFree) || wordsOpMissing)
         return invalidate(seq, scope);
       const basis = wordFree
         ? shellBasis(previous)
@@ -371,9 +370,9 @@ export function applyDocumentSnapshot(
     try {
       seated = seatSnapshot(snap);
     } catch (error) {
-      // A load shows its error and stops; a pushed snapshot reloads once.
-      if (phase.kind !== "ready" || opts?.hydrationSeq !== undefined)
-        throw error;
+      const loading =
+        phase.kind !== "ready" || opts?.hydrationSeq !== undefined;
+      if (loading) throw error;
       return invalidate(seq, scope);
     }
     facts = seated.facts;
@@ -409,7 +408,6 @@ export function applyDocumentSnapshot(
   if (passiveCacheMetadata) documentAuthority.cacheMetadataSaves += 1;
   documentAuthority.token = token;
   documentAuthority.project = next;
-  // A guest gets no words op, so it holds no facts.
   if (facts && !isShareProjectKey(scope.path))
     documentAuthority.wordFacts = facts;
   documentAuthority.phase = { kind: "ready" };

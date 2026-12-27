@@ -29,7 +29,6 @@ import { ShareFlowProvider } from "./shareFlow";
 const wire = vi.hoisted(() => ({ detail: vi.fn() }));
 vi.mock("../../api/project", async (original) => ({
   ...(await original<typeof import("../../api/project")>()),
-  // The server sends each word once; the mocks are written seated.
   loadDocumentState: (...args: unknown[]) =>
     Promise.resolve(wire.detail(...args)).then(wireSnapshot),
 }));

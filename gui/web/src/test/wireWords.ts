@@ -46,8 +46,7 @@ export function wireTranscript(transcript: {
     for (const [at, word] of (row.words ?? []).entries()) {
       worded = true;
       const track = word.timing_target?.track_id ?? row.track_id;
-      const source =
-        word.timing_target?.source_id ?? row.source_id ?? (null as null);
+      const source = word.timing_target?.source_id ?? row.source_id ?? null;
       const index = word.word_index ?? at;
       const value = JSON.stringify([fact(word), times(word)]);
       let slot = recordings.findIndex((r) => {

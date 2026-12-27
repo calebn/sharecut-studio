@@ -217,7 +217,6 @@ def _check_recording(recording: object, full: bool) -> None:
         if fact is None:
             continue
         _expect(isinstance(fact, list) and len(fact) == (5 if full else 3))
-        # The guest sanitizer nulls a word that is a host path.
         _expect(isinstance(fact[0], str | None))
         _expect(_is_number(fact[1]) and _is_number(fact[2]))
         if full:

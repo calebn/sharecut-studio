@@ -279,7 +279,6 @@ def diff_projection(before: dict[str, Any], after: dict[str, Any]) -> list[dict[
         if key == _WORDS:
             from podcast_mcp.services.collaboration import words_op
 
-            # Sent even when unchanged: the reader strips its words and seats them again.
             ops.append(dict(words_op(old.get(key), value)))
             continue
         if key in old and old[key] == value:
