@@ -128,11 +128,11 @@ describe("App styles", () => {
     expect(body).toMatch(/min-block-size:\s*var\(--touch-min\)/);
   });
 
-  it("gives every ui-control variant and action pill the touch target on a coarse pointer (#1315, #1388)", () => {
+  it("gives every ui-control variant, segment and action pill the touch target on a coarse pointer (#1315, #1388, #6910)", () => {
     const here = dirname(fileURLToPath(import.meta.url));
     const src = readFileSync(join(here, "styles/partials/ui.css"), "utf8");
     const coarse = src.match(
-      /@media \(pointer: coarse\) \{\s*\.ui-control,\s*button\.pill\.pill--action \{([^}]*)\}/,
+      /@media \(pointer: coarse\) \{\s*\.ui-control,\s*\.ui-segmented > \.ui-control,\s*button\.pill\.pill--action \{([^}]*)\}/,
     );
     expect(coarse).toBeTruthy();
     const body = coarse![1] ?? "";
@@ -143,16 +143,28 @@ describe("App styles", () => {
     ).toBeGreaterThan(src.indexOf(".ui-control--compact {"));
   });
 
-  it("sizes the segmented track to its container on a coarse pointer (#1388)", () => {
+  it("wraps and grows the segmented track cleanly at every pointer and marks active controls in forced colors (#1388, #6910)", () => {
     const here = dirname(fileURLToPath(import.meta.url));
     const read = (f: string) => readFileSync(join(here, f), "utf8");
     const ui = read("styles/partials/ui.css");
-    const track = ui.match(
-      /@media \(pointer: coarse\) \{[^@]*?\.ui-segmented \{([^}]*)\}/,
-    );
+    const playerAb = read("styles/partials/system-player-ab.css");
+    const track = ui.match(/\.ui-segmented \{([^}]*)\}/);
     expect(track).toBeTruthy();
+    expect(track![1]).toMatch(/flex-wrap:\s*wrap/);
+    expect(track![1]).toMatch(/max-inline-size:\s*100%/);
     expect(track![1]).toMatch(/block-size:\s*auto/);
     expect(track![1]).toMatch(/min-block-size:\s*var\(--control-height\)/);
+    const forced = ui.match(/@media \(forced-colors: active\) \{[\s\S]*?\n\}/);
+    expect(forced?.[0]).toMatch(/forced-color-adjust:\s*none/);
+    expect(forced?.[0]).toMatch(/Highlight/);
+    expect(forced?.[0]).toMatch(/HighlightText/);
+    expect(forced?.[0]).toMatch(/:hover/);
+    expect(ui.indexOf("@media (forced-colors: active)")).toBeGreaterThan(
+      ui.indexOf("@media (hover: hover) and (pointer: fine)"),
+    );
+    expect(playerAb).toMatch(
+      /\.sys-player:not\(\.sys-player--expanded\)\s+\.sys-player-ab\.ui-segmented\s*\{[^}]*flex-wrap:\s*nowrap/s,
+    );
   });
 
   it("keeps the native text selection out of the Script on touch (#1029)", () => {

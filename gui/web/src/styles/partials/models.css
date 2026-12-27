@@ -86,6 +86,7 @@
 
 .sys-need-extra .ui-segmented {
   display: flex;
+  flex-wrap: nowrap;
   block-size: auto;
 }
 
@@ -120,16 +121,6 @@
   box-shadow: inset 0 -0.1875rem 0 0 var(--color-accent);
 }
 
-@media (forced-colors: active) {
-  .sys-need-extra .ui-control[aria-pressed="true"] {
-    border-block-end: 0.1875rem solid SelectedItem;
-  }
-
-  .sys-need-line > .sys-status-bar:not([aria-valuenow])::after {
-    border-block-end: 0.25rem solid Highlight;
-  }
-}
-
 .sys-size-bytes {
   color: var(--color-text-secondary);
   font-size: var(--font-size-ui);
@@ -138,6 +129,22 @@
 
 .sys-need-extra .ui-control[aria-pressed="true"] .sys-size-bytes {
   color: var(--color-chip-selected-fg);
+}
+
+@media (forced-colors: active) {
+  .sys-need-extra .ui-control[aria-pressed="true"] {
+    border-block-end: 0.1875rem solid SelectedItem;
+  }
+
+  .sys-need-extra .ui-control[aria-pressed="true"] .sys-size-bytes {
+    --sys-size-fc-ink: HighlightText;
+
+    color: var(--sys-size-fc-ink);
+  }
+
+  .sys-need-line > .sys-status-bar:not([aria-valuenow])::after {
+    border-block-end: 0.25rem solid Highlight;
+  }
 }
 
 .sys-size-note {

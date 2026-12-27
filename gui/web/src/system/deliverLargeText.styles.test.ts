@@ -41,7 +41,6 @@ describe("Deliver page at 200 to 300% text (#3787)", () => {
   it("changes nothing outside large text", () => {
     expect(outsideLargeText).not.toMatch(/\.dv-page[^{}]*\{[^}]*flex-wrap/);
     expect(outsideLargeText).not.toMatch(/\.dv-page[^{]*\.fd-value/);
-    expect(ui).not.toMatch(/\.ui-segmented\s*\{[^}]*flex-wrap/);
     expect(feed).not.toMatch(/min\((?:8|5\.5|14)rem,\s*(?:40|100)%\)/);
   });
 

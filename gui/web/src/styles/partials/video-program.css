@@ -141,6 +141,12 @@
   color: var(--color-text-secondary);
 }
 
+@media (forced-colors: active) {
+  .ui-control[aria-pressed="true"] .video-program-hotkey {
+    color: inherit;
+  }
+}
+
 .video-program-review-bar {
   display: flex;
   flex-wrap: wrap;

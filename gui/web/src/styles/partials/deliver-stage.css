@@ -96,6 +96,12 @@
   font-size: var(--font-size-small);
 }
 
+@media (forced-colors: active) {
+  .dv-chips .ui-control[aria-pressed="true"] .dv-chip-size {
+    color: inherit;
+  }
+}
+
 .dv-field-label {
   min-inline-size: 5rem;
   color: var(--color-text-secondary);

@@ -27,3 +27,20 @@
 .sys-join-footer .sys-join-reason {
   font-size: var(--font-size-body);
 }
+
+@media (forced-colors: active) {
+  .sys-headphones-choice > .ui-control[aria-pressed="true"] {
+    --sys-rec-fc-on: Highlight;
+    --sys-rec-fc-ink: HighlightText;
+    --sys-rec-fc-edge: ButtonText;
+
+    forced-color-adjust: none;
+    border-color: var(--sys-rec-fc-edge);
+    background: var(--sys-rec-fc-on);
+    color: var(--sys-rec-fc-ink);
+  }
+
+  .sys-headphones-choice > .ui-control[aria-pressed="true"]:focus-visible {
+    outline-color: var(--sys-rec-fc-ink);
+  }
+}
