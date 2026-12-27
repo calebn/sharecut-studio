@@ -94,8 +94,15 @@ describe("videoIngest API adapter", () => {
       source_paths: ["cameras/cam-a.mp4"],
       camera_id: null,
       storage_mode: "auto",
+      new_people_paths: [],
+      new_person_label: null,
     });
 
+    const odd = { people: [{ label: "Ava", files: ["ava.mp4"] }] };
+    reply({ ...videoImportPlan(), ...odd });
+    await expect(
+      planVideoImport({ projectPath: PROJECT_PATH, sourcePaths: ["a.mp4"] }),
+    ).rejects.toThrow("unreadable");
     reply({ ...videoImportPlan(), files: [{ path: 3 }] });
     await expect(
       planVideoImport({ projectPath: PROJECT_PATH, sourcePaths: ["a.mp4"] }),
@@ -356,6 +363,7 @@ describe("videoIngest API adapter", () => {
 
     const result = {
       imported: ["Ann"],
+      new_people: [],
       present: [],
       refused: [{ label: "Bob", reason: "The disk is full." }],
       synced: ["Ann"],

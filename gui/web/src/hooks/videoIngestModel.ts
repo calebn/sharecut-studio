@@ -9,13 +9,16 @@ export type DiscoveredCameraCandidate = {
   readonly sourcePaths: readonly string[];
   readonly label: string;
   readonly suggestedTrackId: string | null;
+  /** They have no track to follow, and no audio file that could become one. */
+  readonly newPerson?: boolean;
 };
 
 /** The camera of one person in a scanned folder. */
 export type FolderCamera = {
   readonly sourcePaths: readonly string[];
   readonly label: string;
-  readonly followsTrackId: string;
+  /** Null for a new person, who gets a track from the sound of the files. */
+  readonly followsTrackId: string | null;
 };
 
 export type ImportDraft = {
@@ -23,6 +26,8 @@ export type ImportDraft = {
   /** The camera that gets the files; empty for a new one. */
   readonly cameraId: string;
   readonly followsTrackId: string;
+  /** The files are of someone who isn't in the show yet: their sound makes the track. */
+  readonly newPerson: boolean;
   readonly label: string;
   readonly storageMode: VideoStorageMode;
   readonly manualOffsetText: string;
@@ -52,6 +57,7 @@ export type VideoIngestModel = {
   readonly setSourcePathsText: (value: string) => void;
   readonly setCameraId: (value: string) => void;
   readonly setFollowsTrackId: (value: string) => void;
+  readonly setNewPerson: () => void;
   readonly setCameraLabel: (value: string) => void;
   readonly setStorageMode: (mode: VideoStorageMode) => void;
   readonly setManualOffsetText: (value: string) => void;
@@ -65,8 +71,8 @@ export type VideoIngestModel = {
   ) => void;
   /** What the import would do, once checked. */
   readonly importPlan: VideoCameraPreflightResponse | null;
-  /** How many cameras the checked files become, one for each person; 0 for the form's one. */
-  readonly importPlanPeople: number;
+  /** Whose cameras the checked files become, one for each person; empty for the form's one. */
+  readonly importPlanPeople: readonly FolderCamera[];
   /** Checks the files in the form, or those of several people of a scanned folder. */
   readonly checkImport: (people?: readonly FolderCamera[]) => Promise<void>;
   readonly dropImportPlan: () => void;
@@ -96,7 +102,9 @@ export type VideoIngestModel = {
   readonly reload: () => Promise<void>;
 };
 
-export function defaultImportDraft(defaultTrackId: string): ImportDraft {
+export function defaultImportDraft(
+  defaultTrackId: string,
+): Omit<ImportDraft, "newPerson"> {
   return {
     sourcePathsText: "",
     cameraId: "",

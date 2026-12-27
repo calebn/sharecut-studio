@@ -9,6 +9,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  type CamerasImportResult,
   cancelPipelineRun,
   discoverVideoCameraFolder,
   fetchVideoCameras,
@@ -1167,7 +1168,8 @@ describe("VideoIngestPanel", () => {
     // Only people to follow, no intro or music, and the first one is picked.
     const quickPick = within(panel).getByRole("group", { name: "Follows" });
     const buttons = within(quickPick).getAllByRole("button");
-    expect(buttons).toHaveLength(2);
+    expect(buttons).toHaveLength(3);
+    expect(buttons[2]).toHaveAccessibleName("New person");
     expect(buttons[0]).toHaveTextContent("Ada Lovelace");
     expect(buttons[0]).toHaveAttribute("aria-pressed", "true");
     expect(buttons[1]).toHaveTextContent("Guest Mic");
@@ -1641,6 +1643,7 @@ describe("VideoIngestPanel", () => {
         status: "ok",
         result: {
           imported: ["Ann"],
+          new_people: [],
           present: [],
           refused: [{ label: "Bob", reason: "The disk is full." }],
           synced: ["Ann"],
@@ -1782,7 +1785,7 @@ describe("VideoIngestPanel", () => {
     expect(screen.queryByText(/one camera each/)).toBeNull();
   });
 
-  it("can't import a camera into a show without a person to follow", async () => {
+  async function emptyShow() {
     useDawStore
       .getState()
       .hydrate(PROJECT_PATH, minimalProject({ tracks: [] }));
@@ -1792,16 +1795,154 @@ describe("VideoIngestPanel", () => {
       cameras: [],
     });
     const user = userEvent.setup();
-    renderPanel();
+    const { container } = renderPanel();
+    await screen.findByLabelText("Camera files (one per line)");
+    return { user, container };
+  }
+
+  function importOfPeople(result: Partial<CamerasImportResult>) {
+    const job = pipelineJobSnapshot({ id: "i1", kind: "video_import" });
+    vi.mocked(startVideoImport).mockResolvedValue(job);
+    vi.mocked(followJobToOk).mockResolvedValue({
+      ...job,
+      status: "ok",
+      result: {
+        imported: [],
+        new_people: [],
+        present: [],
+        refused: [],
+        synced: [],
+        not_heard: [],
+        missing: [],
+        changed: [],
+        sync_failed: false,
+        ...result,
+      },
+    });
+  }
+
+  it("starts a show from camera files, one new person each", async () => {
+    const { user, container } = await emptyShow();
+    const file = first(videoImportPlan().files);
+    vi.mocked(planVideoImport).mockResolvedValue(
+      videoImportPlan({
+        ready: false,
+        files: [
+          file,
+          file,
+          file,
+          { ...file, refusal: "wide.mp4 has no sound." },
+        ],
+        people: [
+          { label: "Ben", files: [2] },
+          { label: "Ava", files: [0] },
+          { label: "Cy", files: [1] },
+        ],
+      }),
+    );
+    expect(screen.getByRole("button", { name: "New person" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    // Their sound is the track, so there is no offset to type.
+    expect(screen.queryByLabelText("Manual offset (sec)")).toBeNull();
+    expect(screen.getByLabelText("Their name (optional)")).toBeInTheDocument();
+    await expectNoA11yViolations(container);
     await user.type(
-      await screen.findByLabelText("Camera files (one per line)"),
-      "/shoot/A.MOV",
+      screen.getByLabelText("Camera files (one per line)"),
+      "/shoot/Ava.mp4\n/shoot/Cy.mp4\n/shoot/Ben.mp4\n/shoot/wide.mp4",
     );
-    expect(screen.queryByRole("group", { name: "Follows" })).toBeNull();
-    expectTip(
-      screen.getByRole("button", { name: "Import camera" }),
-      "Add the show's sound first. A camera follows one person's track.",
+    await user.click(screen.getByRole("button", { name: "Import camera" }));
+    const files = [
+      "/shoot/Ava.mp4",
+      "/shoot/Cy.mp4",
+      "/shoot/Ben.mp4",
+      "/shoot/wide.mp4",
+    ];
+    expect(planVideoImport).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sourcePaths: files,
+        newPeoplePaths: files,
+        newPersonLabel: "",
+      }),
     );
+    importOfPeople({
+      imported: ["Ben", "Ava"],
+      new_people: ["Ben", "Ava"],
+      refused: [{ label: "Cy", reason: "The disk is full." }],
+    });
+    await user.click(
+      await screen.findByRole("button", { name: "Import the others" }),
+    );
+    expect(
+      await screen.findByText(
+        "Added Ben and Ava, each with their sound and camera. Cy wasn't imported: The disk is full.",
+      ),
+    ).toBeInTheDocument();
+    expect(startCameraImport).not.toHaveBeenCalled();
+    expect(first(vi.mocked(startVideoImport).mock.calls)[0].cameras).toEqual([
+      { label: "Ben", sourcePaths: ["/shoot/Ben.mp4"], followsTrackId: null },
+      { label: "Ava", sourcePaths: ["/shoot/Ava.mp4"], followsTrackId: null },
+      { label: "Cy", sourcePaths: ["/shoot/Cy.mp4"], followsTrackId: null },
+    ]);
+    // What didn't come in stays to try again.
+    expect(screen.getByLabelText("Camera files (one per line)")).toHaveValue(
+      "/shoot/Cy.mp4\n/shoot/wide.mp4",
+    );
+    // The show has people now, and the next file is of someone new too.
+    act(() =>
+      useDawStore.getState().hydrate(
+        PROJECT_PATH,
+        minimalProject({
+          tracks: [sampleTrack({ id: "ava", label: "Ava" })],
+        }),
+      ),
+    );
+    expect(screen.getByRole("button", { name: "New person" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await user.click(screen.getByRole("button", { name: "Ava" }));
+    expect(screen.getByLabelText("Manual offset (sec)")).toBeInTheDocument();
+  });
+
+  it("adds everyone of a folder of videos without audio files", async () => {
+    const { user } = await emptyShow();
+    const { people, ...found } = scannedPeople();
+    vi.mocked(discoverVideoCameraFolder).mockResolvedValue({
+      ...found,
+      people: people.slice(0, 2).map((person) => ({
+        ...person,
+        audio_paths: [],
+        suggested_track_id: null,
+      })),
+    });
+    await user.type(screen.getByLabelText("Recording folder"), "zoom");
+    await user.click(screen.getByRole("button", { name: "Scan folder" }));
+    expect(
+      await screen.findByText(
+        "New in the show, with the sound of their files: Ann, Bob.",
+      ),
+    ).toBeInTheDocument();
+    vi.mocked(planVideoImport).mockResolvedValue(
+      videoImportPlan({ people: [{ label: "Bob take", files: [1] }] }),
+    );
+    await user.click(screen.getByRole("button", { name: "Add 2 people" }));
+    // Ann's file is bad, and the folder says what Bob is called.
+    importOfPeople({ imported: ["Bob"], new_people: ["Bob"] });
+    await user.click(await screen.findByRole("button", { name: "Add Bob" }));
+    expect(
+      await screen.findByText("Added Bob with their sound and camera."),
+    ).toBeInTheDocument();
+    expect(first(vi.mocked(startVideoImport).mock.calls)[0].cameras).toEqual([
+      { label: "Bob", sourcePaths: ["zoom/Bob-0.mp4"], followsTrackId: null },
+    ]);
+
+    // One of them alone fills the form in as a new person.
+    await user.click(
+      screen.getByRole("button", { name: "Use for import: Ann, recording 1" }),
+    );
+    expect(screen.getByLabelText("Their name (optional)")).toHaveValue("Ann");
   });
 
   it("shows Checking cameras status while loading, supports Refresh cameras recovery and reload, and sets aria-busy", async () => {

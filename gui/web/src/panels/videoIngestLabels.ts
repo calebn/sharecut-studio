@@ -148,8 +148,39 @@ export function buildCandidateGroups(
 }
 
 /**
+ * Whether somebody of a scanned folder who has no track can get one from the sound of their
+ * video. In a folder with audio files a video may be a second camera of someone who has one.
+ */
+export function canBeNewPerson(
+  person: VideoFolderPersonResponse,
+  people: readonly VideoFolderPersonResponse[],
+): boolean {
+  return (
+    !person.suggested_track_id &&
+    people.every(({ audio_paths }) => audio_paths.length === 0)
+  );
+}
+
+/** What pressing the button for everyone of a scanned folder would do, before a check. */
+export function everyoneLine(cameras: readonly FolderCamera[]): string {
+  const labels = (isNew: boolean) =>
+    cameras
+      .filter(({ followsTrackId }) => (followsTrackId === null) === isNew)
+      .map(({ label }) => label)
+      .join(", ");
+  return [
+    labels(false) &&
+      `${labels(false)}: one camera each, following their own track.`,
+    labels(true) &&
+      `New in the show, with the sound of their files: ${labels(true)}.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+/**
  * The people of a scanned folder whose camera needs no choice: one recording that isn't in
- * the show yet, and a track of their own to follow.
+ * the show yet, and a track of their own to follow or none at all.
  */
 export function folderCameras(
   people: readonly VideoFolderPersonResponse[],
@@ -165,12 +196,17 @@ export function folderCameras(
     const shared = withVideo.some(
       (other) => other !== person && other.suggested_track_id === track?.id,
     );
-    return only && more.length === 0 && track && !shared && !only.inShow
+    const name = person.speaker_label.toLowerCase();
+    const isNew =
+      canBeNewPerson(person, people) &&
+      !tracks.some(({ label }) => label.toLowerCase() === name);
+    const clear = track ? !shared : isNew;
+    return only && more.length === 0 && clear && !only.inShow
       ? [
           {
             sourcePaths: only.paths,
             label: person.speaker_label,
-            followsTrackId: track.id,
+            followsTrackId: track?.id ?? null,
           },
         ]
       : [];

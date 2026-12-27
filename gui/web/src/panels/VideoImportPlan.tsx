@@ -4,10 +4,13 @@ import type {
   VideoPreflightFileResponse,
 } from "../api";
 import { focusWasDropped } from "../hooks/useRestoreButtonFocus";
+import type { FolderCamera } from "../hooks/videoIngestModel";
 import { formatBytes } from "../models";
 import { Button, Pill } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
 import { formatTimeShort } from "../utils/time";
+
+const NO_PEOPLE: readonly FolderCamera[] = [];
 
 const STORED = {
   reference: "stays where it is",
@@ -22,6 +25,8 @@ function storedLine(file: VideoPreflightFileResponse): string | null {
     ? "in the project folder already"
     : STORED[file.storage_mode];
 }
+
+const names = new Intl.ListFormat("en", { type: "conjunction" });
 
 const filesLabel = (count: number) =>
   count === 1 ? "1 file" : `${count} files`;
@@ -42,11 +47,11 @@ function fileLine(file: VideoPreflightFileResponse): string {
 
 /** The space the import takes, in one sentence. Previews are an estimate. */
 function spaceLine(plan: VideoCameraPreflightResponse): string {
-  const previews = `about ${formatBytes(plan.preview_bytes)} for previews`;
-  const needs =
-    plan.copy_bytes > 0
-      ? `${formatBytes(plan.copy_bytes)} to copy and ${previews}`
-      : previews;
+  const needs = names.format([
+    ...(plan.copy_bytes > 0 ? [`${formatBytes(plan.copy_bytes)} to copy`] : []),
+    ...(plan.sound_bytes ? [`${formatBytes(plan.sound_bytes)} for sound`] : []),
+    `about ${formatBytes(plan.preview_bytes)} for previews`,
+  ]);
   const free =
     typeof plan.free_bytes === "number"
       ? ` ${formatBytes(plan.free_bytes)} is free.`
@@ -56,15 +61,47 @@ function spaceLine(plan: VideoCameraPreflightResponse): string {
     : `Needs ${needs}.${free}`;
 }
 
-/** Which camera the files are for, where that is not plain from the form. */
+const sameTimeLine = (them: string, then: string) =>
+  `Some were recorded at the same time. If they are ${them}, ${then}`;
+
+/** Who comes into the show with the sound of their files, or null for nobody. */
+function newPeopleLine(
+  plan: VideoCameraPreflightResponse,
+  added: readonly FolderCamera[],
+): string | null {
+  const [person, ...more] = added;
+  if (!person) return null;
+  const files = person.sourcePaths.length === 1 ? "this file" : "these files";
+  if (more.length > 0) {
+    return `${names.format(added.map(({ label }) => label))} become new people. Each gets a track with the sound of their own files, and their camera beside it.`;
+  }
+  return [
+    `${person.label} becomes a new person, with a track from the sound of ${files} and their camera beside it.`,
+    plan.same_time
+      ? sameTimeLine("two people", "import one person at a time.")
+      : null,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+/** Whose the files are, where that is not plain from the form. */
 function cameraLine(
   plan: VideoCameraPreflightResponse,
   accepted: number,
   camera: string | undefined,
-  people: number,
+  people: readonly FolderCamera[],
 ): string | null {
   if (accepted === 0) return null;
-  if (people > 0) return "Each person gets a camera of their own.";
+  if (people.length > 0) {
+    const added = people.filter((person) => person.followsTrackId === null);
+    return [
+      added.length < people.length && "Each person gets a camera of their own.",
+      newPeopleLine(plan, added),
+    ]
+      .filter(Boolean)
+      .join(" ");
+  }
   const told = [
     camera
       ? `Added to ${camera}.`
@@ -72,10 +109,21 @@ function cameraLine(
         ? "They become one camera."
         : null,
     plan.same_time
-      ? "Some were recorded at the same time. If they are two cameras, import one camera at a time."
+      ? sameTimeLine("two cameras", "import one camera at a time.")
       : null,
   ];
   return told.filter(Boolean).join(" ") || null;
+}
+
+function importLabel(accepted: number, people: readonly FolderCamera[]) {
+  const [person, ...more] = people;
+  if (!person) return `Import ${filesLabel(accepted)}`;
+  if (people.some(({ followsTrackId }) => followsTrackId !== null)) {
+    return `Import ${people.length} cameras`;
+  }
+  return more.length === 0
+    ? `Add ${person.label}`
+    : `Add ${people.length} people`;
 }
 
 /**
@@ -112,7 +160,7 @@ function useKeyboardHandover(onHold: (held: boolean) => void) {
 export function VideoImportPlan({
   plan,
   camera,
-  people = 0,
+  people = NO_PEOPLE,
   busy,
   blocked,
   onImport,
@@ -122,8 +170,8 @@ export function VideoImportPlan({
   readonly plan: VideoCameraPreflightResponse;
   /** The camera that gets the files, or none for a new one. */
   readonly camera?: string;
-  /** How many people the files are of, each with a camera; 0 when all are of one camera. */
-  readonly people?: number;
+  /** Whose cameras the files are, one each; empty when all are of the one camera of the form. */
+  readonly people?: readonly FolderCamera[];
   readonly busy: boolean;
   /** Why the import can't run now, such as no track to follow. */
   readonly blocked?: string;
@@ -137,7 +185,10 @@ export function VideoImportPlan({
   const accepted = plan.files.filter((file) => !file.refusal).length;
   // Each person's camera is imported on its own, so a bad file only leaves out its own.
   const others =
-    !plan.ready && people > 0 && accepted > 0 && plan.enough_space !== false;
+    !plan.ready &&
+    people.length > 0 &&
+    accepted > 0 &&
+    plan.enough_space !== false;
   const busyReason = busy ? BUSY_REASON : undefined;
   return (
     <div
@@ -152,6 +203,9 @@ export function VideoImportPlan({
         {plan.files.map((file, index) => (
           <li key={`${file.path}:${index}`} className="video-ingest-row">
             <span className="video-ingest-meta">{fileLine(file)}</span>
+            {file.sound_note ? (
+              <span className="video-ingest-meta">{file.sound_note}</span>
+            ) : null}
             {file.refusal ? <Pill tone="warning">{file.refusal}</Pill> : null}
           </li>
         ))}
@@ -163,7 +217,7 @@ export function VideoImportPlan({
             : "None of these files can be imported.",
           cameraLine(plan, accepted, camera, people),
           plan.files.length > accepted && accepted > 0
-            ? people > 0
+            ? people.length > 0
               ? "The marked files are left out."
               : "Take the marked files out to import the rest."
             : null,
@@ -182,7 +236,7 @@ export function VideoImportPlan({
               ? "Working…"
               : others
                 ? "Import the others"
-                : `Import ${people > 0 ? `${people} cameras` : filesLabel(accepted)}`}
+                : importLabel(accepted, people)}
           </Button>
         ) : null}
         <Button disabledReason={busyReason} onClick={onCancel}>
