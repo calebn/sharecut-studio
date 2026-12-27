@@ -18,7 +18,7 @@ from podcast_mcp.services.record import (
     RecordUploadError,
     refuse_removed_audio,
 )
-from podcast_mcp.util.coded_error import CodedKeyError, CodedValueError
+from podcast_mcp.util.coded_error import CodedKeyError, CodedValueError, describe_error
 
 record_app = typer.Typer(help="Host control of a live recording room.")
 
@@ -31,10 +31,10 @@ def _invoke(project: Path, op: Callable[[RecordControlService], Any]) -> None:
     try:
         out = op(_svc(project))
     except FileNotFoundError as exc:
-        typer.echo(str(exc), err=True)
+        typer.echo(describe_error(exc), err=True)
         raise typer.Exit(1) from exc
     except (RecordStateError, RecordLandingError, CodedValueError) as exc:
-        typer.echo(str(exc), err=True)
+        typer.echo(describe_error(exc), err=True)
         raise typer.Exit(1) from exc
     shown = out.model_dump(mode="json") if isinstance(out, BaseModel) else out
     typer.echo(json.dumps(shown, indent=2))
@@ -197,7 +197,7 @@ def record_refuse_removed_audio(
             ProjectWorkspace.open(project).project, session_id, participant_id
         )
     except (CodedValueError, CodedKeyError, LandBusyError, RecordUploadError) as exc:
-        typer.echo(str(exc), err=True)
+        typer.echo(describe_error(exc), err=True)
         raise typer.Exit(1) from exc
     typer.echo(json.dumps(out, indent=2))
 

@@ -311,4 +311,6 @@ def describe_error(exc: BaseException) -> str:
     """The message, plus ``(code <code>)`` when ``exc`` is a ``CodedError``."""
     if isinstance(exc, CodedError):
         return f"{exc} (code {exc.code})"
+    if isinstance(exc, KeyError) and len(exc.args) == 1 and isinstance(exc.args[0], str):
+        return exc.args[0]
     return str(exc)

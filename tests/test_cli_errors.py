@@ -230,9 +230,13 @@ def test_publish_version_with_a_stale_mix_prints_the_stale_mix_code(minimal_proj
 
 
 def test_describe_error_leaves_an_uncoded_error_unchanged():
-    from podcast_mcp.util.coded_error import describe_error
+    from podcast_mcp.util.coded_error import CodedKeyError, describe_error
 
     assert describe_error(ValueError("bad input")) == "bad input"
+    assert describe_error(KeyError("missing token")) == "missing token"
+    assert describe_error(CodedKeyError("missing token", code="share_not_found")) == (
+        "missing token (code share_not_found)"
+    )
 
 
 def test_busy_project_without_holder_details_explains_how_to_retry():
@@ -276,3 +280,53 @@ def test_busy_cli_reports_observed_wait_and_honest_holder_limits(kind, holder_pi
     else:
         assert "Kernel-observed holder PID 4242 at timeout; the holder may change" in result.stderr
     assert "/private" not in result.stderr
+
+
+def test_local_cli_catches_use_describe_error_without_keyerror_quotes(minimal_project, monkeypatch):
+    from podcast_mcp.services.collaboration import ShareService
+    from podcast_mcp.util.coded_error import CodedKeyError, CodedValueError
+
+    review_missing = runner.invoke(
+        app, ["review", "set-active", "--project", str(minimal_project), "--id", "v-missing"]
+    )
+    assert review_missing.exit_code == 1
+    assert not review_missing.stderr.strip().startswith("'")
+    assert not review_missing.stderr.strip().endswith("'")
+
+    comment_missing = runner.invoke(
+        app, ["comment", "get", "--project", str(minimal_project), "--id", "c-missing"]
+    )
+    assert comment_missing.exit_code == 1
+    assert comment_missing.stderr.strip() == "comment not found: c-missing (code comment_not_found)"
+
+    def _boom_pause(self, *_args, **_kwargs):
+        raise CodedValueError("Only live review links can be paused.", code="share_pause_not_live")
+
+    monkeypatch.setattr(ShareService, "set_paused", _boom_pause)
+    paused_err = runner.invoke(
+        app, ["review", "pause-share", "--project", str(minimal_project), "--token", "tok"]
+    )
+    assert paused_err.exit_code == 1
+    assert paused_err.stderr.strip() == (
+        "Only live review links can be paused. (code share_pause_not_live)"
+    )
+
+    def _boom_refuse(*_args, **_kwargs):
+        raise CodedKeyError("unknown participant p1", code="participant_not_found")
+
+    monkeypatch.setattr("podcast_mcp.cli.record.refuse_removed_audio", _boom_refuse)
+    rec_err = runner.invoke(
+        app,
+        [
+            "record",
+            "refuse-removed-audio",
+            "--project",
+            str(minimal_project),
+            "--session-id",
+            "s1",
+            "--participant-id",
+            "p1",
+        ],
+    )
+    assert rec_err.exit_code == 1
+    assert rec_err.stderr.strip() == "unknown participant p1 (code participant_not_found)"

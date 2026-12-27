@@ -382,4 +382,4 @@ def test_tool_set_clip_fade_unknown_clip(ws, minimal_project):
     with pytest.raises(CodedValueError) as raised:
         set_clip_fade_tool(str(minimal_project), "zz", 1, 1)
     assert raised.value.code == "clip_not_found"
-    assert str(raised.value) == "unknown clip_id: 'zz'"
+    assert str(raised.value) == "unknown clip_id: 'zz'; call list_clips_tool to see valid clip IDs"

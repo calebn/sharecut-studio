@@ -90,7 +90,7 @@ def set_mode_cmd(
     project: str = _PROJECT,
     mode: str = typer.Argument(..., help="local or hybrid"),
     target: str = typer.Option("hosted", "--target", help="hosted or byo"),
-    profile: str | None = typer.Option(None, "--profile", help="BYO profile name"),
+    profile: str | None = typer.Option(None, "--profile", help="BYO bucket name"),
     apply: bool = typer.Option(False, "--apply", help="Write the change; without it, only show it"),
     as_json: bool = typer.Option(False, "--json"),
 ) -> None:
@@ -267,13 +267,13 @@ def collect_cmd(
 
 @byo_app.command("list")
 def byo_list_cmd(as_json: bool = typer.Option(False, "--json")) -> None:
-    """List your bucket profiles."""
+    """List your saved buckets."""
     rows = list_profiles()
     if as_json:
         typer.echo(_json(rows))
         return
     if not rows:
-        typer.echo("No profiles yet. Add one with `podcast storage byo add`.")
+        typer.echo("No buckets yet. Add one with `podcast storage byo add`.")
     for row in rows:
         key = "" if row["has_key"] else "  NO KEY"
         typer.echo(f"{row['name']}  {row['bucket']}  {row['endpoint_url']}{key}")
@@ -295,10 +295,10 @@ def byo_add_cmd(
         help="Access key id. The secret key is not an option: set "
         "PODCAST_STORAGE_SECRET_ACCESS_KEY or type it at the prompt.",
     ),
-    replace: bool = typer.Option(False, "--replace", help="Overwrite a profile of this name"),
+    replace: bool = typer.Option(False, "--replace", help="Overwrite a bucket of this name"),
     forget_missing: bool = _FORGET_MISSING,
 ) -> None:
-    """Save a bucket profile. The key goes to a private file on this computer, not the project.
+    """Save a bucket. The key goes to a private file on this computer, not the project.
 
     The secret access key is never a command-line option, so it stays out of shell history and
     process lists: set PODCAST_STORAGE_SECRET_ACCESS_KEY, or type it at the prompt.
@@ -317,14 +317,14 @@ def byo_add_cmd(
         on_forgotten=_say_forgotten,
         profiles=ByoProfileStore(),
     )
-    typer.echo(f"Saved profile {name}. Check it with: podcast storage byo check {name}")
+    typer.echo(f"Saved bucket {name}. Check it with: podcast storage byo check {name}")
 
 
 @byo_app.command("check")
 def byo_check_cmd(
     name: str = typer.Argument(..., metavar="NAME"), as_json: bool = typer.Option(False, "--json")
 ) -> None:
-    """Reach the bucket with the profile's key."""
+    """Reach the bucket with its key."""
     result = check_profile(name)
     if as_json:
         typer.echo(_json(result))
@@ -340,12 +340,12 @@ def byo_check_cmd(
 def byo_remove_cmd(
     name: str = typer.Argument(..., metavar="NAME"), forget_missing: bool = _FORGET_MISSING
 ) -> None:
-    """Forget a bucket profile and its key. Projects that name it open as Local.
+    """Forget a bucket and its key. Projects that name it open as Local.
 
     Refused while a project has originals freed to its bucket, or one that cannot be reached or
     read (restore them first).
     """
     if not remove_profile(name, forget_missing=forget_missing, on_forgotten=_say_forgotten):
-        typer.echo(f"There is no profile named {name}.", err=True)
+        typer.echo(f"There is no bucket named {name}.", err=True)
         raise typer.Exit(1)
-    typer.echo(f"Removed profile {name}.")
+    typer.echo(f"Removed bucket {name}.")

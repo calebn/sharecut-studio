@@ -314,19 +314,33 @@ def test_byo_check_uses_the_profile_key_and_reports_an_unreachable_bucket(
 def test_byo_add_cli_takes_the_secret_from_the_environment(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(
-        "podcast_mcp.cli.storage.ByoProfileStore", lambda: ByoProfileStore(tmp_path / "cli")
-    )
+    monkeypatch.setenv("PODCAST_CONFIG_DIR", str(tmp_path / "cli"))
+    empty_list = runner.invoke(app, ["storage", "byo", "list"])
+    assert empty_list.exit_code == 0
+    assert "No buckets yet." in empty_list.output
+    assert "profile" not in empty_list.output.lower()
+
     result = runner.invoke(
         app,
         ["storage", "byo", "add", "mine", "--endpoint", "https://s3.example.test", "--bucket", "b"],
         env={
+            "PODCAST_CONFIG_DIR": str(tmp_path / "cli"),
             "PODCAST_STORAGE_ACCESS_KEY_ID": "id",
             "PODCAST_STORAGE_SECRET_ACCESS_KEY": SECRET,
         },
     )
     assert result.exit_code == 0 and SECRET not in result.output
+    assert "Saved bucket mine." in result.output
+    assert "profile" not in result.output.lower()
     assert ByoProfileStore(tmp_path / "cli").get("mine") is not None
+
+    removed = runner.invoke(app, ["storage", "byo", "remove", "mine"])
+    assert removed.exit_code == 0
+    assert "Removed bucket mine." in removed.output
+    missing = runner.invoke(app, ["storage", "byo", "remove", "mine"])
+    assert missing.exit_code == 1
+    assert "There is no bucket named mine." in missing.stderr
+    assert "profile" not in (removed.output + missing.stderr).lower()
 
 
 def test_no_byo_object_shows_the_secret_in_repr_str_or_dump(profiles: ByoProfileStore) -> None:

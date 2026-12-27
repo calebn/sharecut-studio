@@ -9,6 +9,7 @@ import typer
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import CommentService
 from podcast_mcp.services.document_sync import DocumentCommandType, submit_host_command_result
+from podcast_mcp.util.coded_error import describe_error
 
 comment_app = typer.Typer(help="Timeline review comments and action items.")
 
@@ -19,7 +20,7 @@ def _run_comment_command(
     try:
         result = submit_host_command_result(project, command_type, payload, client_id="cli")
     except (ValueError, KeyError) as exc:
-        typer.echo(str(exc), err=True)
+        typer.echo(describe_error(exc), err=True)
         raise typer.Exit(1) from exc
     typer.echo(json.dumps(result, indent=2))
 
@@ -86,7 +87,7 @@ def comment_get_cmd(
     try:
         comment = CommentService(ws).get(comment_id)
     except KeyError as exc:
-        typer.echo(str(exc), err=True)
+        typer.echo(describe_error(exc), err=True)
         raise typer.Exit(1) from exc
     typer.echo(json.dumps(comment.model_dump(), indent=2))
 

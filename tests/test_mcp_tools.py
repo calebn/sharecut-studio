@@ -600,6 +600,8 @@ def test_play_transcript_query_errors_mcp(tmp_path):
     path = mcp_server.episode_create(str(ws))
     none = json.loads(mcp_server.play_transcript_query_tool(path, "zzz", dry_run=True))
     assert none["ok"] is False
+    assert none["error_code"] == "no_transcript_matches"
+    assert "search_transcript_tool" in none["error"]
 
     proj = load_project(Path(path))
     proj.combined_transcript = CombinedTranscript(
@@ -618,21 +620,36 @@ def test_play_transcript_query_errors_mcp(tmp_path):
         mcp_server.play_transcript_query_tool(path, "hello", match_index=9, dry_run=True)
     )
     assert bad_idx["ok"] is False
+    assert bad_idx["error_code"] == "match_index_out_of_range"
+    assert bad_idx["match_index"] == 9
+    assert "0..0" in bad_idx["error"]
+    assert "search_transcript_tool" in bad_idx["error"]
     assert "match_index" in bad_idx["error"]
 
 
-def test_play_transcript_query_removed_timeline_mcp(tmp_path):
+def test_play_transcript_query_removed_timeline_mcp(tmp_path, sample_wav):
+    from shutil import copyfile
     from unittest.mock import patch
 
     from podcast_mcp.edits.transcript_search import TranscriptMatch
+    from podcast_mcp.models import MediaAsset, Track
 
     ws = tmp_path / "workspace"
     path = mcp_server.episode_create(str(ws))
+    proj = load_project(Path(path))
+    raw_dest = ws / "raw" / "host.wav"
+    raw_dest.parent.mkdir(parents=True, exist_ok=True)
+    copyfile(sample_wav, raw_dest)
+    proj.timeline.tracks.append(
+        Track(id="host", label="Host", media=MediaAsset(path="raw/host.wav"))
+    )
+    save_project(proj, Path(path))
+
     match = TranscriptMatch(
         track_id="host",
         source_id=None,
-        start=1.0,
-        end=2.0,
+        start=0.1,
+        end=0.4,
         text="gone",
         speaker="Host",
         timeline_start=None,
@@ -641,8 +658,20 @@ def test_play_transcript_query_removed_timeline_mcp(tmp_path):
     with patch("podcast_mcp.mcp.tools.play.EditService") as edit_cls:
         edit_cls.return_value.search.return_value = [match]
         out = json.loads(mcp_server.play_transcript_query_tool(path, "gone", dry_run=True))
+        raw_out = json.loads(
+            mcp_server.play_transcript_query_tool(
+                path, "gone", padding_sec=0.05, processed=False, dry_run=True
+            )
+        )
     assert out["ok"] is False
+    assert out["error_code"] == "match_removed_from_timeline"
     assert "removed" in out["error"]
+    assert "processed=False" in out["error"]
+    assert "search_transcript_tool" in out["error"]
+    assert raw_out["ok"] is True
+    assert raw_out["play"]["tier"] == "raw"
+    assert raw_out["play"]["source"] == "track:host"
+    assert Path(raw_out["play"]["wav"]).is_file()
 
 
 def test_session_state_mcp_tools(tmp_path):
@@ -1077,3 +1106,28 @@ def test_set_envelope_refuses_a_time_past_the_timeline_end(tmp_path):
     assert json.loads(mcp_server.set_envelope(path, "music", [{"time": 30, "value": 1}]))["pending"]
     with pytest.raises(ValueError, match="from 0 to 30 seconds, the end of the timeline"):
         mcp_server.set_envelope(path, "music", [{"time": 31, "value": 1}])
+
+
+def test_clip_not_found_mcp_tools_suggest_list_clips(tmp_path):
+    from podcast_mcp.mcp.tools.bleed import set_clip_auto_reduction_tool
+    from podcast_mcp.mcp.tools.timeline import (
+        set_clip_fade_tool,
+        set_clip_gain_tool,
+        set_clips_fade_tool,
+        set_clips_gain_tool,
+    )
+    from podcast_mcp.util.coded_error import CodedValueError
+
+    path = mcp_server.episode_create(str(tmp_path / "clip-hints"))
+    calls = (
+        lambda: set_clip_fade_tool(path, "missing", fade_in_ms=10, fade_out_ms=20),
+        lambda: set_clips_fade_tool(path, ["missing"], fade_in_delta_ms=10),
+        lambda: set_clip_gain_tool(path, "missing", -3.0),
+        lambda: set_clips_gain_tool(path, ["missing"], -3.0),
+        lambda: set_clip_auto_reduction_tool(path, "missing", True),
+    )
+    for call in calls:
+        with pytest.raises(CodedValueError) as raised:
+            call()
+        assert raised.value.code == "clip_not_found"
+        assert "; call list_clips_tool to see valid clip IDs" in str(raised.value)

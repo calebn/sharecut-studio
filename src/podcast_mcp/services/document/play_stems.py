@@ -318,6 +318,28 @@ class _PlayStems(_PlayCache):
             raise CodedValueError("end must be after start", code="range_end_before_start")
         return req.source, req.start_sec, req.end_sec
 
+    def _extract_raw_span(
+        self,
+        track_id: str,
+        media: Path,
+        ext_start: float,
+        ext_end: float,
+        *,
+        cache_start: float,
+        cache_end: float,
+        rerender: bool,
+    ) -> Path:
+        out = self._cache_path(
+            f"raw_{track_id}",
+            cache_start,
+            cache_end,
+            media,
+            extra=_raw_extract_extra(ext_start, ext_end, several=has_several_audio_streams(media)),
+        )
+        if rerender or not out.is_file():
+            _extract_atomic(media, out, ext_start, ext_end)
+        return out
+
     def _resolve_audio(
         self,
         source: str,
@@ -340,17 +362,15 @@ class _PlayStems(_PlayCache):
             )
             # The key carries the source range read, so moving a clip's source mapping never
             # replays the old bytes for the same timeline window (#4878).
-            out = self._cache_path(
-                f"raw_{tid}",
-                timeline_start,
-                timeline_end,
+            out = self._extract_raw_span(
+                tid,
                 media,
-                extra=_raw_extract_extra(
-                    ext_start, ext_end, several=has_several_audio_streams(media)
-                ),
+                ext_start,
+                ext_end,
+                cache_start=timeline_start,
+                cache_end=timeline_end,
+                rerender=rerender,
             )
-            if rerender or not out.is_file():
-                _extract_atomic(media, out, ext_start, ext_end)
             return out, "raw", ext_start, ext_end, False
         if source == "premix":
             path, busy = self._ensure_premix(rerender=rerender)

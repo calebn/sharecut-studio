@@ -8,10 +8,10 @@ from typing import Any
 from podcast_mcp.engines.timemap import TimelineMapError
 from podcast_mcp.models import TrackRole
 from podcast_mcp.util.atomic_json import copy_file_atomic
-from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.coded_error import CodedFileNotFoundError, CodedValueError
 from podcast_mcp.util.hashing import short_digest
 from podcast_mcp.util.process import run
-from podcast_mcp.util.tracks import track_has_audio
+from podcast_mcp.util.tracks import recording_audio_path, track_has_audio
 
 from .play_boundary import _PlayBoundary
 from .play_cache import _with_workspace
@@ -75,6 +75,49 @@ class PlayService(_PlaySession, _PlayFollow, _PlayBoundary):
                 timeline_end=timeline_end,
             )
         return result
+
+    @_with_workspace
+    def play_source_span(
+        self,
+        track_id: str,
+        source_id: str | None,
+        source_start_sec: float,
+        source_end_sec: float,
+        *,
+        dry_run: bool = False,
+        player: str | None = None,
+        rerender: bool = False,
+    ) -> PlayResult:
+        """Extract and optionally play raw source-recording seconds (e.g. removed timeline cuts)."""
+        ext_start = max(0.0, float(source_start_sec))
+        ext_end = max(ext_start + 0.05, float(source_end_sec))
+        media = recording_audio_path(self.project, track_id, source_id)
+        if not media.is_file():
+            raise CodedFileNotFoundError(
+                f"raw media for track {track_id} not found", code="file_not_found"
+            )
+        wav_path = self._extract_raw_span(
+            track_id,
+            media.resolve(),
+            ext_start,
+            ext_end,
+            cache_start=ext_start,
+            cache_end=ext_end,
+            rerender=rerender,
+        )
+        self._mark_play_cache_used(wav_path)
+        cmd = None if dry_run else self._player_command(player, wav_path)
+        if cmd:
+            run(cmd, check=True)
+        return PlayResult(
+            wav_path=wav_path,
+            player_cmd=cmd,
+            source_label=f"source:{source_id}" if source_id is not None else f"track:{track_id}",
+            start_sec=ext_start,
+            end_sec=ext_end,
+            tier="raw",
+            render_busy=False,
+        )
 
     def _play_compare(
         self,
