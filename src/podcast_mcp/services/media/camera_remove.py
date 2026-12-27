@@ -8,6 +8,7 @@ from dataclasses import asdict, dataclass
 from typing import Any
 
 from podcast_mcp.edits.program_direct import redirect_program
+from podcast_mcp.edits.program_remap import shot_on
 from podcast_mcp.engines.camera_frame import CameraSpan, camera_syncs
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import EpisodeProject, Shot
@@ -107,20 +108,11 @@ def _without(project: EpisodeProject, camera_id: str) -> list[Shot]:
         return []
     shown = [cam for shot in shots for cam in (shot.cam, *shot.also) if cam != camera_id]
     stand_in = (shown or [left[0].id])[0]
+    kept = {camera.id for camera in project.timeline.cameras} - {camera_id}
     out: list[Shot] = []
     for shot in shots:
-        also = [cam for cam in shot.also if cam != camera_id]
-        changes: dict[str, Any] = {}
-        if shot.cam == camera_id:
-            cam, *also = also or [stand_in]
-            # Its framing, pin and check were for the picture that went.
-            changes = {"cam": cam, "framing": None, "source": "auto", "reviewed": False}
-            changes["reason"] = None
-        elif also != shot.also and shot.reason == "layout_override" and not also:
-            changes["reason"] = "manual_pin"
-        kept = shot.model_copy(update={**changes, "also": also})
-        out.append(kept)
-        stand_in = kept.cam
+        out.append(shot_on(shot, kept, stand_in))
+        stand_in = out[-1].cam
     return out
 
 

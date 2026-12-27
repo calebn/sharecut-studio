@@ -729,7 +729,10 @@ and opens it at the destination. An overlay that lies wholly in the moved part g
 one row up where another overlay goes on across the destination, and one that only partly
 lies in it loses that part, as in a cut. The shots go with the moved part too, pinned and
 reviewed ones as they were; one that reaches out of it is split there, and so is one that the
-part lands in. Time added before the
+part lands in. A ripple cut's record keeps the shots and overlays that it took away or
+shortened (`edits/seam_program.py`), and Restore puts them back as they were with their audio:
+a shot or an overlay that someone changed since keeps the change, and one whose camera or file
+left the project stays out. Time added before the
 first shot or after the last one has no stored shot; there the picture falls back as
 in any hole.
 

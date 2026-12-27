@@ -47,7 +47,14 @@ def forget_track(project: EpisodeProject, track_id: str) -> None:
     project.editorial.edit_log = [_restorable_without(r, track_id, clip_ids) for r in log]
     track = project.track_by_id(track_id)
     shown = (track.speaker or track.label or "").strip() if track is not None else ""
-    for overlay in project.timeline.program.overlays:
+    cut_away = [
+        anchor.overlay
+        for record in project.editorial.edit_log
+        if isinstance(record.inverse, ReinsertClips)
+        for anchor in record.inverse.anchors
+        if anchor.overlay is not None
+    ]
+    for overlay in [*project.timeline.program.overlays, *cut_away]:
         if overlay.kind == "lower_third" and overlay.ref == track_id and not overlay.name:
             overlay.name = shown or overlay.name  # a name title goes on saying who it was
 
