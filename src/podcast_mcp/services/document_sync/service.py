@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import copy
-import json
 import logging
 import sqlite3
 import threading
@@ -40,9 +39,7 @@ from podcast_mcp.services.document import (
 )
 from podcast_mcp.services.document_sync import gate_recheck, proposals
 from podcast_mcp.services.document_sync import service_results as sr
-from podcast_mcp.services.document_sync.actor import (
-    audit_kind,
-)
+from podcast_mcp.services.document_sync.actor import audit_kind
 from podcast_mcp.services.document_sync.agent_forms import shape_agent_payload
 from podcast_mcp.services.document_sync.applied_snapshots import (
     AppliedSnapshots,
@@ -50,9 +47,7 @@ from podcast_mcp.services.document_sync.applied_snapshots import (
     has_guest_listeners,
     published_applied,
 )
-from podcast_mcp.services.document_sync.applied_snapshots import (
-    _delta_snapshot as _delta_snapshot,
-)
+from podcast_mcp.services.document_sync.applied_snapshots import _delta_snapshot as _delta_snapshot
 from podcast_mcp.services.document_sync.applied_snapshots import (
     _projected_state as _projected_state,
 )
@@ -68,6 +63,7 @@ from podcast_mcp.services.document_sync.commands import (
 from podcast_mcp.services.document_sync.errors import (
     DocumentSequenceConflictError,
     names_missing_target,
+    same_command_edit,
 )
 from podcast_mcp.services.document_sync.expected_file import check_expected_file
 from podcast_mcp.services.document_sync.handlers import history as history_handlers
@@ -109,6 +105,7 @@ from podcast_mcp.services.document_sync.snapshot_cache import (
     OwnershipGuard,
     SnapshotKey,
     file_certificate,
+    resolve_cached_snapshot_wire,
     snapshot_cache,
     state_token,
 )
@@ -269,24 +266,6 @@ def _history_wire(hist: HistoryListResult, edit_head_id: str) -> sr.DocumentHist
     }
 
 
-def _edit_key(command_type: str, payload: dict[str, Any]) -> str:
-    """What a command does: type + payload without the ``result`` the journal stores."""
-    body = {key: value for key, value in payload.items() if key != "result"}
-    if command_type == "StripSilence":
-        from podcast_mcp.services.document_sync.payloads import validate_payload
-
-        body = dict(validate_payload(command_type, body))
-    return json.dumps(
-        {"type": command_type, "payload": body}, sort_keys=True, separators=(",", ":")
-    )
-
-
-def _same_edit(row: Mapping[str, Any], command: DocumentCommand) -> bool:
-    return _edit_key(str(row["type"]), dict(row["payload"])) == _edit_key(
-        command.type, command.payload
-    )
-
-
 def existing_document_command(
     store: SyncStore, command: DocumentCommand
 ) -> JournalCommandRow | None:
@@ -301,14 +280,16 @@ def existing_document_command(
     if command.client_seq is not None:
         row = store.find_by_client_seq(command.client_id, command.client_seq)
         if row is not None:
-            if row["command_id"] != command.command_id and not _same_edit(row, command):
+            if row["command_id"] != command.command_id and not same_command_edit(row, command):
                 raise DocumentSequenceConflictError(
                     f"client_seq {command.client_seq} of {command.client_id!r} already names a "
                     "different edit; send a new edit with a new client_seq"
                 )
             return row
     row = store.find_by_command_id(command.command_id)
-    if row is not None and (row["client_id"] != command.client_id or not _same_edit(row, command)):
+    if row is not None and (
+        row["client_id"] != command.client_id or not same_command_edit(row, command)
+    ):
         # Scoped to the sender: another client's command_id never returns its row (or result).
         raise DocumentSequenceConflictError("command_id already names a different edit")
     return row
@@ -446,6 +427,18 @@ class DocumentSyncService:
         self._writing = False
 
     @classmethod
+    def snapshot_wire(
+        cls,
+        project_path: str | Path,
+        *,
+        projection: str,
+        encode_wire: Callable[[Mapping[str, Any]], bytes],
+    ) -> bytes:
+        return resolve_cached_snapshot_wire(
+            snapshot_cache, project_path, projection=projection, encode_wire=encode_wire
+        )
+
+    @classmethod
     def open(cls, project_path: str | Path) -> DocumentSyncService:
         from podcast_mcp.project.io import adopt_retired_entry_file, resolve_project_path
 
@@ -518,11 +511,12 @@ class DocumentSyncService:
         )
 
     def _before_snapshot(self, projection: str) -> sr.DocumentSnapshot:
-        key = self._snapshot_key(projection)
-        cached = snapshot_cache.get(key)
-        if cached is not None:
-            return cast(sr.DocumentSnapshot, cached)
-        return self.document_snapshot(projection=projection)
+        cached = snapshot_cache.get(self._snapshot_key(projection))
+        return (
+            cast(sr.DocumentSnapshot, cached)
+            if cached is not None
+            else self.document_snapshot(projection=projection)
+        )
 
     def document_snapshot(self, *, projection: str = "shell") -> sr.DocumentSnapshot:
         """Comments + history groups + projected ProjectView / patch for peer DAW merge."""
@@ -532,6 +526,8 @@ class DocumentSyncService:
             if not self._writing and self.project.document_sync.last_command is not None:
                 journal_saved_command(self.store, self.project)
             certificate = self._snapshot_key(projection)
+            if not self._writing and (cached := snapshot_cache.get(certificate)) is not None:
+                return cast(sr.DocumentSnapshot, cached)
             server_seq = self._current_server_seq()
             hist = HistoryService(self.ws).list_entries()
             edit_head_id = self.project.history.edit_head_id()
@@ -556,13 +552,12 @@ class DocumentSyncService:
                     **dumped,
                     "history": {**dumped["history"], "edit_head_id": edit_head_id},
                 }
-                self._stage_snapshot(certificate, api_snap)
-                return cast(sr.DocumentSnapshot, api_snap)
-            if proj in (ViewProjection.DETAIL, ViewProjection.TRANSCRIPT_AUDIO) and isinstance(
-                dumped.get("history"), dict
-            ):
-                dumped = {**dumped, "history": history}
-            api_snap["patch"] = dumped
+            else:
+                if proj in (ViewProjection.DETAIL, ViewProjection.TRANSCRIPT_AUDIO) and isinstance(
+                    dumped.get("history"), dict
+                ):
+                    dumped = {**dumped, "history": history}
+                api_snap["patch"] = dumped
             self._stage_snapshot(certificate, api_snap)
             return cast(sr.DocumentSnapshot, api_snap)
 
@@ -584,24 +579,20 @@ class DocumentSyncService:
 
     def _snapshot_or_resync(self, projection: str, server_seq: int) -> sr.DocumentSnapshot:
         """``projection`` snapshot, else SHELL, else a ``resync`` marker at ``server_seq``."""
-        try:
-            return self.document_snapshot(projection=projection)
-        except Exception:
-            log.warning(
-                "Document %s snapshot failed at server_seq %d; falling back to shell",
-                projection,
-                server_seq,
-                exc_info=True,
-            )
+        candidates = (projection, "shell") if projection != "shell" else ("shell",)
+        for candidate in candidates:
             try:
-                return self.document_snapshot(projection="shell")
+                return self.document_snapshot(projection=candidate)
             except Exception:
+                note = "; sending resync" if candidate == "shell" else "; falling back to shell"
                 log.warning(
-                    "Document shell snapshot failed at server_seq %d; sending resync",
+                    "Document %s snapshot failed at server_seq %d%s",
+                    candidate,
                     server_seq,
+                    note,
                     exc_info=True,
                 )
-                return {"server_seq": server_seq, "resync": True}
+        return {"server_seq": server_seq, "resync": True}
 
     def _history_owners(self) -> StepOwners:
         return self.ws.history().step_owners(self.ws.project)
@@ -668,12 +659,13 @@ class DocumentSyncService:
         for suffix in ("", "-wal", "-shm", "-journal"):
             with suppress(OSError):
                 Path(f"{db_path}{suffix}").unlink(missing_ok=True)
-        if remove_session_dir:
-            with suppress(OSError):
-                db_path.parent.rmdir()
-        if remove_artifacts_dir:
-            with suppress(OSError):
-                db_path.parent.parent.rmdir()
+        for empty_dir, flag in (
+            (db_path.parent, remove_session_dir),
+            (db_path.parent.parent, remove_artifacts_dir),
+        ):
+            if flag:
+                with suppress(OSError):
+                    empty_dir.rmdir()
 
     @contextmanager
     def _journal_write_lock(self) -> Iterator[SyncStore]:
@@ -1095,6 +1087,7 @@ class DocumentSyncService:
         trusted_context: TrustedCommandContext = PROGRAMMATIC_COMMAND,
     ) -> Mapping[str, Any]:
         from podcast_mcp.services.document_sync.capabilities import STRUCTURAL_COMMANDS
+        from podcast_mcp.services.document_sync.payloads import validate_payload
         from podcast_mcp.services.document_sync.policy import (
             AGENT_CREDITED_COMMANDS,
             AUTHORED_COMMANDS,
@@ -1118,8 +1111,6 @@ class DocumentSyncService:
             "ProposeTighten",
             *history_handlers.HISTORY_COMMANDS,
         }:
-            from podcast_mcp.services.document_sync.payloads import validate_payload
-
             validated = dict(validate_payload(command.type, command.payload))
             command = replace(command, payload=validated)
         authorize_own_targets(gate, command.type, command.payload, self.ws)
@@ -1138,15 +1129,13 @@ class DocumentSyncService:
                 gate, payload.get("skip_unsure") is True
             )
         if command.type == "EditSelectedRange":
-            from podcast_mcp.services.document_sync.payloads import validate_payload
-
             payload = dict(validate_payload(command.type, payload))
             mode = range_mode(gate)
             payload["_range_policy"] = mode.value
             payload["_range_reason"] = range_reason(gate, mode)
             payload["_action_id"] = command.command_id
-            payload["_boundary_intent"] = trusted_context.boundary_intent
         if command.type in {
+            "EditSelectedRange",
             "UpdatePendingEdit",
             "ApproveEdits",
             "CutRange",

@@ -184,7 +184,7 @@ def test_a_full_load_leaves_the_shell_predecessor_cached(minimal_project):
         svc.document_snapshot()
         assert svc.document_snapshot(projection="full")["state_token"] == full["state_token"]
         svc.submit(command("AddChapter", {"time": 0, "title": "Chapter"}), actor=HOST_PERSON)
-    assert hits == [("shell", True)]
+    assert hits == [("shell", False), ("full", False), ("shell", True)]
 
 
 def test_crash_saved_command_repairs_before_snapshot_and_next_delta(minimal_project):
@@ -431,7 +431,7 @@ def test_uncertified_raw_write_during_projection_is_reloaded_on_recovery(minimal
         return projection
 
     with patch("podcast_mcp.gui.assembler.dump_project_projection", concurrent_raw_write):
-        assert svc.document_snapshot()["resync"] is True
+        assert svc.document_snapshot(projection="detail")["resync"] is True
     recovered = svc.document_snapshot()
     assert recovered["project"]["meta"]["name"] == "next_episode"
 

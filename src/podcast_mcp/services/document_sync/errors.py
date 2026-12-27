@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
-from typing import TypeGuard
+import json
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any, TypeGuard
 
 from pydantic import ValidationError
 
 from podcast_mcp.edits.comments import COMMENT_BODY_MAX
 from podcast_mcp.models import FADER_MAX_DB, FADER_MIN_DB
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
+
+if TYPE_CHECKING:
+    from podcast_mcp.services.document_sync.commands import DocumentCommand
 
 
 class DocumentConflictError(CodedError, ValueError):
@@ -142,3 +147,21 @@ def coded_payload_error(command_type: str, exc: ValidationError) -> CodedValueEr
         f"{'.'.join(str(part) for part in err['loc']) or 'payload'}: {err['msg']}" for err in errors
     )
     return CodedValueError(f"{command_type}: {problems}", code="invalid_payload")
+
+
+def _edit_key(command_type: str, payload: dict[str, Any]) -> str:
+    """Canonical edit comparison key: type + payload excluding stored ``result``."""
+    body = {key: value for key, value in payload.items() if key != "result"}
+    if command_type == "StripSilence":
+        from podcast_mcp.services.document_sync.payloads import validate_payload
+
+        body = dict(validate_payload(command_type, body))
+    return json.dumps(
+        {"type": command_type, "payload": body}, sort_keys=True, separators=(",", ":")
+    )
+
+
+def same_command_edit(row: Mapping[str, Any], command: DocumentCommand) -> bool:
+    return _edit_key(str(row["type"]), dict(row["payload"])) == _edit_key(
+        command.type, command.payload
+    )
