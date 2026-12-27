@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from copy import deepcopy
+from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import Any
 
@@ -66,6 +67,19 @@ class TranscriptContextBusyError(RuntimeError):
     """Another writer holds the transcript context lock."""
 
 
+@dataclass(frozen=True)
+class VocabularyPlan:
+    terms: list[str]
+    guest_names: list[str]
+    base_revision: str | None
+    #: Other settings the same update would change. The vocabulary command cannot carry them.
+    beyond_vocabulary: tuple[str, ...]
+
+
+# A save keeps the stored learned rules and sets the revision itself, whatever the update says.
+_VOCABULARY_FIELDS = {"terms", "guest_names", "vocabulary_revision", "learned_replacements"}
+
+
 class TranscriptPrecorrectService:
     def __init__(self, workspace: ProjectWorkspace) -> None:
         self.ws = workspace
@@ -126,23 +140,36 @@ class TranscriptPrecorrectService:
         """
         with self._context_lock():
             current = self.load_context()
-            merged = {**context_to_dict(current), **(values or {})}
-            if terms:
-                merged["terms"] = [*(merged.get("terms") or []), *terms]
-            if guest_names:
-                merged["guest_names"] = [*(merged.get("guest_names") or []), *guest_names]
-            for key, removals in (("terms", remove_terms), ("guest_names", remove_guest_names)):
-                if removals:
-                    removed = set(_clean_vocabulary(removals))
-                    merged[key] = [
-                        str(value).strip()
-                        for value in merged.get(key) or []
-                        if str(value).strip() not in removed
-                    ]
-                if merged.get(key) != getattr(current, key):
-                    merged[key] = _clean_vocabulary([str(v) for v in merged.get(key) or []])
-            next_ctx = context_from_dict(merged)
+            next_ctx = _merged_context(
+                current, values or {}, terms, guest_names, remove_terms, remove_guest_names
+            )
             return self._save_context_locked(next_ctx, current)
+
+    def plan_vocabulary(
+        self,
+        *,
+        values: dict[str, Any] | None = None,
+        terms: list[str] | None = None,
+        guest_names: list[str] | None = None,
+        remove_terms: list[str] | None = None,
+        remove_guest_names: list[str] | None = None,
+    ) -> VocabularyPlan:
+        """What ``update_context`` would save with these arguments, writing nothing."""
+        current = self.load_context()
+        merged = _merged_context(
+            current, values or {}, terms, guest_names, remove_terms, remove_guest_names
+        )
+        return VocabularyPlan(
+            terms=merged.terms,
+            guest_names=merged.guest_names,
+            base_revision=current.vocabulary_revision,
+            beyond_vocabulary=tuple(
+                f.name
+                for f in fields(TranscriptContext)
+                if f.name not in _VOCABULARY_FIELDS
+                and getattr(merged, f.name) != getattr(current, f.name)
+            ),
+        )
 
     def get_vocabulary(self) -> TranscriptVocabularyView:
         return _vocabulary_response(
@@ -298,6 +325,33 @@ class TranscriptPrecorrectService:
         if report is None:
             return {**identity, "report_status": "unavailable"}
         return {**report, **identity, "report_status": "available"}
+
+
+def _merged_context(
+    current: TranscriptContext,
+    values: dict[str, Any],
+    terms: list[str] | None,
+    guest_names: list[str] | None,
+    remove_terms: list[str] | None,
+    remove_guest_names: list[str] | None,
+) -> TranscriptContext:
+    merged: dict[str, Any] = {**context_to_dict(current), **values}
+    for key, added, removals in (
+        ("terms", terms, remove_terms),
+        ("guest_names", guest_names, remove_guest_names),
+    ):
+        if added:
+            merged[key] = [*(merged.get(key) or []), *added]
+        if removals:
+            removed = set(_clean_vocabulary(removals))
+            merged[key] = [
+                str(value).strip()
+                for value in merged.get(key) or []
+                if str(value).strip() not in removed
+            ]
+        if merged.get(key) != getattr(current, key):
+            merged[key] = _clean_vocabulary([str(v) for v in merged.get(key) or []])
+    return context_from_dict(merged)
 
 
 def _clean_vocabulary(values: list[str]) -> list[str]:

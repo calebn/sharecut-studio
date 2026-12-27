@@ -1,7 +1,9 @@
 """What each CLI command does when a coding agent runs it (#3125).
 
 Every built-in leaf command is in exactly one table. ``RUNS`` commands run: they read, submit a document
-command (whose own gate holds or refuses an agent), or are the assistant's to run. ``WAITS``
+command (whose own gate holds or refuses an agent), or are the assistant's to run. Those in
+``SUBMITS_WHEN_HELD`` submit only for an agent at agent review ``required`` and write directly
+otherwise. ``WAITS``
 commands write without that gate, so at agent review ``required`` an agent is refused.
 ``EXPORTS`` commands run but may not replace a file. An extension's command is in no table and
 runs, as its MCP tools do: the extension answers for what it writes.
@@ -18,11 +20,18 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NoReturn
 
 from podcast_mcp.config.runtime import is_loopback_host
 from podcast_mcp.export.names import ExportFilesExistError
-from podcast_mcp.models.actor import HostAgent, agent_is_held, author_of, peek_actor
+from podcast_mcp.models.actor import (
+    Actor,
+    HostAgent,
+    agent_is_held,
+    author_of,
+    current_actor,
+    peek_actor,
+)
 from podcast_mcp.util.atomic_file import name_taken
 from podcast_mcp.util.coded_error import CodedPermissionError
 
@@ -114,6 +123,13 @@ GATED = (
     )
 )
 
+SUBMITS_WHEN_HELD = (
+    _ops("align", "done waive")
+    | _ops("edit", "debleed set-debleed")
+    | _ops("speaker", "attribute gate-track move-lane-span set-speaker-count split")
+    | _ops("transcript", "context.set glossary.add glossary.remove refine-done refine-waive")
+)
+
 OPEN = (
     _ops("", "bootstrap render-preview setup tunnel")
     | _ops("episode", "export-aaf export-audition export-reaper init upgrade")
@@ -129,7 +145,7 @@ OPEN = (
     | _ops("transcript", "glossary.suggest")
 )
 
-RUNS = READS | GATED | OPEN
+RUNS = READS | GATED | SUBMITS_WHEN_HELD | OPEN
 
 EXPORTS: Mapping[str, str] = {
     "clips.export": "export_social_clips_tool",
@@ -191,6 +207,7 @@ PATHS: Mapping[str, Mapping[str, PathUse]] = {
     "review.backup-registry": {"dest": _KEPT},
     "segment.export": {"out": _NEW_FILE},
     "segment.import": {"file": _READ},
+    "transcript.context.set": {"context_file": _READ},
     "tunnel": {"config": _READ},
     "video.camera.check": {"paths": _READ},
 }
@@ -260,12 +277,8 @@ class Waits:
 
 
 WAITS: Mapping[str, Waits] = {
-    "align.done": Waits("align_done_tool"),
-    "align.waive": Waits("align_waive_tool"),
-    "edit.debleed": Waits("debleed_tracks_tool"),
     "edit.join-label": Waits(),
     "edit.join-train": Waits(),
-    "edit.set-debleed": Waits("set_track_debleed_tool"),
     "episode.add-track": Waits(),
     "episode.mark-streams-current": Waits(),
     "feed.copy.accept": Waits(),
@@ -289,11 +302,6 @@ WAITS: Mapping[str, Waits] = {
     "review.set-active": Waits("set_active_review_version_tool"),
     "review.update-listen-link": Waits(),
     "segment.remove": Waits(),
-    "speaker.attribute": Waits("speaker_attribute_tool", _dry_run),
-    "speaker.gate-track": Waits("speaker_gate_track_tool", _dry_run),
-    "speaker.move-lane-span": Waits("speaker_move_lane_span_tool"),
-    "speaker.set-speaker-count": Waits("speaker_set_count_tool"),
-    "speaker.split": Waits("speaker_split_tool", _dry_run),
     "storage.byo.add": Waits(),
     "storage.byo.remove": Waits(),
     "storage.collect": Waits(runs_when=_not_applied),
@@ -302,11 +310,6 @@ WAITS: Mapping[str, Waits] = {
     "storage.set-mode": Waits(runs_when=_not_applied),
     "storage.sync": Waits("storage_sync_tool", _verify_only),
     "transcribe": Waits("transcribe_track"),
-    "transcript.context.set": Waits("set_transcript_vocabulary_tool"),
-    "transcript.glossary.add": Waits("add_glossary_entry_tool"),
-    "transcript.glossary.remove": Waits("remove_glossary_entry_tool"),
-    "transcript.refine-done": Waits("transcript_refine_done_tool"),
-    "transcript.refine-waive": Waits("transcript_refine_waive_tool"),
     "video.camera.import": Waits(),
     "video.camera.relink": Waits(),
     "video.camera.remove": Waits(),
@@ -325,10 +328,11 @@ def review_required(project: Any) -> bool:
 def runs_in_caller(op: str, argv: list[str]) -> bool:
     """Whether an agent's held ``op`` must not reach an older Studio.
 
-    That Studio would run what is refused here, or save an agent's copy as the host's.
+    That Studio would run what is refused or held here, or save an agent's copy as the host's.
     """
     if (
         op not in RUNS
+        or op in SUBMITS_WHEN_HELD
         or op == "feed.copy.propose"
         or any(use.writes for use in PATHS.get(op, {}).values())
     ):
@@ -344,7 +348,7 @@ def refused_for_agent(op: str, params: Params) -> bool:
     return review_required(params.get("project"))
 
 
-def _refusal(op: str, actor: HostAgent, tool: str | None, why: str = "") -> CodedPermissionError:
+def _refusal(op: str, actor: Actor, tool: str | None, why: str = "") -> CodedPermissionError:
     instead = (
         f"Use the ShareCut MCP tool {tool}, which asks the host or says what to do instead"
         if tool
@@ -379,6 +383,14 @@ def refuse_waiting_command(op: str, params: Params) -> None:
         )
     why = f"{taken} is already there: name a new one. Replacing it with "
     raise _refusal(op, actor, None, why)
+
+
+def refuse_beyond_vocabulary(settings: Collection[str]) -> NoReturn:
+    why = (
+        "Only terms and guest names can wait for the host, and this would also change "
+        f"{', '.join(settings)}. With that, "
+    )
+    raise _refusal("transcript.context.set", current_actor(), None, why)
 
 
 @contextmanager

@@ -1480,8 +1480,8 @@ def test_a_studio_on_127_0_0_2_is_bypassed_when_the_caller_opts_out(
 
 def test_waiting_command_from_an_agent_never_reaches_an_older_studio(studio: StudioRun) -> None:
     args = ("align", "waive", "--project", str(studio.project), "--reason", "x")
-    refused = podcast(*args, env={"CLAUDECODE": "1"})
-    assert refused.returncode == 1 and "actor_not_permitted" in refused.stderr
+    held = podcast(*args, env={"CLAUDECODE": "1"})
+    assert held.returncode == 0 and held.stdout.startswith("Held for host review: "), held.stderr
     assert studio.commands == []
     off = podcast("episode", "set-agent-review", "--project", str(studio.project), "--mode", "off")
     assert off.returncode == 0, off.stderr

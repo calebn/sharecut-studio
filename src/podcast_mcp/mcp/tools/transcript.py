@@ -17,8 +17,12 @@ from podcast_mcp.services.collaboration import export_slot
 from podcast_mcp.services.document import AnalysisService, TranscriptService
 from podcast_mcp.services.document_sync import (
     host_command_result,
+    submit_gate_stamp,
+    submit_glossary_add,
+    submit_glossary_remove,
     submit_host_command_result,
     submit_host_document_command,
+    submit_vocabulary,
     validate_payload,
 )
 from podcast_mcp.services.media import (
@@ -133,17 +137,8 @@ def set_transcript_vocabulary_tool(
     approval.
     """
     ws = ProjectWorkspace.open(project_path)
-    service = TranscriptPrecorrectService(ws)
-    if not service.check_vocabulary(
-        terms=terms, guest_names=guest_names, base_revision=base_revision
-    ):
-        return to_json(service.get_vocabulary())
     return to_json(
-        submit_host_command_result(
-            project_path,
-            "SetTranscriptVocabulary",
-            {"terms": terms, "guest_names": guest_names, "base_revision": base_revision},
-        )
+        submit_vocabulary(ws, terms=terms, guest_names=guest_names, base_revision=base_revision)
     )
 
 
@@ -173,13 +168,7 @@ def add_glossary_entry_tool(project_path: str, heard: str, corrected: str) -> st
     host approves to read the entry id. At agent review `off` it applies at once.
     """
     ws = ProjectWorkspace.open(project_path)
-    if (known := GlossaryLearnService(ws).preflight_add(heard, corrected)) is not None:
-        return to_json(known)
-    return to_json(
-        submit_host_command_result(
-            project_path, "AddGlossaryEntry", {"heard": heard, "corrected": corrected}
-        )
-    )
+    return to_json(submit_glossary_add(ws, heard, corrected))
 
 
 def apply_glossary_entries_tool(
@@ -219,15 +208,7 @@ def remove_glossary_entry_tool(project_path: str, entry_id: str) -> str:
     until the host approves; stop and wait, do not retry).
     """
     ws = ProjectWorkspace.open(project_path)
-    if (row := GlossaryLearnService(ws).entry(entry_id)) is None:
-        return to_json({"removed": False, "entry": None})
-    return to_json(
-        submit_host_command_result(
-            project_path,
-            "RemoveGlossaryEntry",
-            {"entry_id": entry_id, "match": row["match"], "replace": row["replace"]},
-        )
-    )
+    return to_json(submit_glossary_remove(ws, entry_id))
 
 
 def list_glossary_entries_tool(project_path: str) -> str:
@@ -275,10 +256,8 @@ def _stamp_refine(
     text: str | None,
     fingerprint: str | None,
 ) -> str:
-    payload = TranscriptRefineService(ProjectWorkspace.open(project_path)).stamp_payload(
-        status, text, expected_fingerprint=fingerprint
-    )
-    return to_json(submit_host_command_result(project_path, "StampReviewGate", payload))
+    gate = TranscriptRefineService(ProjectWorkspace.open(project_path))
+    return to_json(submit_gate_stamp(gate, status, text, expected_fingerprint=fingerprint))
 
 
 def transcript_refine_done_tool(

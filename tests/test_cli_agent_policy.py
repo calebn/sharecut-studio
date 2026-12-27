@@ -47,9 +47,6 @@ def _leaves(command: Any, path: tuple[str, ...] = ()) -> dict[str, Any]:
 
 LEAVES = _leaves(typer.main.get_command(app))
 APPLY = (
-    "speaker.attribute",
-    "speaker.gate-track",
-    "speaker.split",
     "storage.collect",
     "storage.release-local",
     "storage.set-mode",
@@ -204,6 +201,7 @@ def test_every_command_is_classified_once() -> None:
     tables = [
         agent_policy.READS,
         agent_policy.GATED,
+        agent_policy.SUBMITS_WHEN_HELD,
         agent_policy.OPEN,
         frozenset(agent_policy.EXPORTS),
         frozenset(agent_policy.WAITS),
@@ -341,14 +339,15 @@ def test_off_runs_a_waiting_command_but_never_the_setting(
     project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     off = ["episode", "set-agent-review", "--project", str(project), "--mode", "off"]
-    waive = ["align", "waive", "--project", str(project), "--reason", "x"]
+    label = ["edit", "join-label", "--project", str(project), "--join", "3"]
+    label += ["--verdict", "pass", "--track", "a"]
     assert RUN.invoke(app, off).exit_code == 1
-    assert RUN.invoke(app, waive).exit_code == 1
+    assert RUN.invoke(app, label).exit_code == 1
     monkeypatch.setenv("PODCAST_ACTOR", "host")
-    assert RUN.invoke(app, waive).exit_code == 0
+    assert RUN.invoke(app, label).exit_code == 0
     assert RUN.invoke(app, off).exit_code == 0
     monkeypatch.delenv("PODCAST_ACTOR")
-    assert RUN.invoke(app, waive).exit_code == 0
+    assert RUN.invoke(app, label).exit_code == 0
     assert RUN.invoke(app, [*off[:-1], "required"]).exit_code == 1
 
 
@@ -697,4 +696,49 @@ def test_an_agent_replaces_no_caption_file(tmp_path: Path) -> None:
     assert first.exit_code == 0, first.output
     before = _files(project.parent)
     _refused(captions)
+    assert _files(project.parent) == before
+
+
+@pytest.mark.parametrize(
+    ("text", "flags"),
+    [
+        (None, ["--show-title", "New"]),
+        (None, ["--show-title", "New", "--term", "Zed"]),
+        ("filler_tokens: [umm]\nterms: [Zed]\n", []),
+    ],
+)
+@pytest.mark.usefixtures("agent")
+def test_a_context_update_beyond_the_vocabulary_is_refused_whole(
+    text: str | None, flags: list[str], project: Path, tmp_path: Path
+) -> None:
+    given = list(flags)
+    if text is not None:
+        (tmp_path / "context.yaml").write_text(text, encoding="utf-8")
+        given += ["--file", str(tmp_path / "context.yaml")]
+    before = _files(project.parent)
+    _refused(["transcript", "context", "set", "--project", str(project), *given])
+    assert _files(project.parent) == before
+
+
+@pytest.mark.usefixtures("agent")
+def test_the_shown_context_with_one_more_term_waits(project: Path, tmp_path: Path) -> None:
+    where = ["--project", str(project)]
+    shown = json.loads(RUN.invoke(app, ["transcript", "context", "show", *where]).stdout)
+    context = tmp_path / "context.yaml"
+    update = ["transcript", "context", "set", *where, "--file", str(context)]
+    context.write_text(json.dumps(shown), encoding="utf-8")
+    before = _files(project.parent)
+    same = RUN.invoke(app, update)
+    assert same.exit_code == 0 and json.loads(same.stdout)["terms"] == [], same.output
+    assert _files(project.parent) == before
+    context.write_text(json.dumps({**shown, "terms": ["Zed"]}), encoding="utf-8")
+    assert RUN.invoke(app, update).stdout.startswith("Held for host review: ")
+
+
+@pytest.mark.usefixtures("agent")
+def test_a_check_of_an_older_transcript_is_refused_and_queues_nothing(project: Path) -> None:
+    before = _files(project.parent)
+    argv = ["transcript", "refine-done", "--project", str(project)]
+    ran = RUN.invoke(app, [*argv, "--expected-fingerprint", "older"])
+    assert ran.exit_code == 1 and "transcript_changed" in ran.stderr
     assert _files(project.parent) == before
