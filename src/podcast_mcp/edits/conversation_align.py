@@ -8,11 +8,12 @@ Never blades or splits media.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Set
 from dataclasses import dataclass
 from pathlib import Path
 
 from podcast_mcp.config.defaults import EffectiveConfig
+from podcast_mcp.edits import align_lane_clock
 from podcast_mcp.edits.align_acoustic import (
     ACOUSTIC_AGREE_SEC,
     ACOUSTIC_FLOOR_SEC,
@@ -76,6 +77,7 @@ from podcast_mcp.edits.align_speech import (
 )
 from podcast_mcp.edits.split_align import fold_split_lanes, settle_split_lanes
 from podcast_mcp.engines import bleed_latency
+from podcast_mcp.engines.bleed_lag_segments import LagSteps
 from podcast_mcp.engines.clips_ops import clips_for_track
 from podcast_mcp.engines.transcript_align import WordToken, raise_if_cancelled
 from podcast_mcp.engines.transcript_sync import words_come_back
@@ -344,6 +346,9 @@ def _plan_with_steadier_reference(
 ) -> AlignResult:
     """Plan every clip against the reference, again against a steadier one if it is the odd lane.
 
+    When a lane's latency steps or drifts and :mod:`edits.align_lane_clock` can read it, the
+    reference and every lane it reached come from there. What follows is for the rest.
+
     The longest file is the default reference, and a recorder whose clock runs slow or
     whose jitter buffer stalls records the longest file. Its drift and steps then run
     through every pair it is in: the other lanes are flagged for them, or placed on its
@@ -353,6 +358,14 @@ def _plan_with_steadier_reference(
     is tried only when the first plan flags a lane and the lane is in a stepped pair. A track
     labelled Host is never replaced.
     """
+    settings = _latency_settings(defaults)
+    clock = align_lane_clock.session_clock(project, settings)
+    if clock is not None:
+        result = plan_conversation_alignment(
+            project, defaults=defaults, reference_id=clock.reference, clocked=clock.lanes.keys()
+        )
+        align_lane_clock.place_on_clock(project, result, clock, settings)
+        return result
     result = plan_conversation_alignment(project, defaults=defaults)
     odd = _unsteady_lane(result.latency) if result.latency else None
     odd = odd or _rated_reference(project, result)
@@ -378,11 +391,20 @@ def _plan_with_steadier_reference(
     return trial
 
 
+def _latency_settings(defaults: EffectiveConfig) -> bleed_latency.LatencySettings:
+    cfg = defaults.get("align") or {}
+    return bleed_latency.LatencySettings(
+        tolerance_sec=float(cfg.get("bleed_lag_tolerance_sec", bleed_latency.TOLERANCE_SEC)),
+        deadband_sec=float(cfg.get("bleed_lag_deadband_sec", bleed_latency.DEADBAND_SEC)),
+    )
+
+
 def plan_conversation_alignment(
     project: EpisodeProject,
     *,
     defaults: EffectiveConfig,
     reference_id: str | None = None,
+    clocked: Set[str] = frozenset(),
 ) -> AlignResult:
     # Scorer-only knobs are read inline; shared ones use *_from_defaults accessors.
     cfg = defaults.get("align") or {}
@@ -406,10 +428,7 @@ def plan_conversation_alignment(
         fn=defaults.get("_align_acoustic_fn"),
     )
     max_word_sec = float(cfg.get("max_word_audibility_sec", MAX_WORD_AUDIBILITY_SEC))
-    latency_settings = bleed_latency.LatencySettings(
-        tolerance_sec=float(cfg.get("bleed_lag_tolerance_sec", bleed_latency.TOLERANCE_SEC)),
-        deadband_sec=float(cfg.get("bleed_lag_deadband_sec", bleed_latency.DEADBAND_SEC)),
-    )
+    latency_settings = _latency_settings(defaults)
     cancel_check = defaults.get("_pipeline_cancel_check")
     if cancel_check is not None and not callable(cancel_check):
         cancel_check = None
@@ -572,9 +591,12 @@ def plan_conversation_alignment(
                 prog.advance(1, message=f"Pass {pass_i + 1}: clip {clip.id}")
         raise_if_cancelled(cancel_check)
         prog.set_phase("bleed_latency", "Measuring each lane's lag behind its bleed…")
-        latency, lag_segments = _bleed_latency_stage(
-            project, units, offsets, ref_track.id, ref_clips, latency_settings, realign=realign
-        )
+        latency = None
+        lag_segments: dict[str, LagSteps] = {}
+        if {t.id for t in tracks} - {ref_track.id, *clocked}:
+            latency, lag_segments = _bleed_latency_stage(
+                project, units, offsets, ref_track.id, ref_clips, latency_settings, realign=realign
+            )
     plans = list(offsets.values())
     # Stable order: reference first, then by track/clip
     plans.sort(key=lambda p: (0 if p.method == REFERENCE_METHOD else 1, p.track_id, p.clip_id))
