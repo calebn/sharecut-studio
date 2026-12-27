@@ -1705,7 +1705,6 @@ def _guest_file_signature(value: Any) -> _sr.GuestFileSignature | None:
 def sanitize_guest_document_event(
     event: Mapping[str, Any],
     *,
-    words: GuestWords = GuestWords.NONE,
     cut_words: bool = False,
     capabilities: Sequence[str] | None = None,
     reading: Sequence[str] | None = None,
@@ -1721,6 +1720,7 @@ def sanitize_guest_document_event(
     ``share:<id>``) on a frame that is not a resync, it becomes that viewer's ``can_undo``
     and ``can_redo`` in ``snapshot.history``.
     """
+    words = GuestWords.NONE
     if reading is not None:
         words, capabilities = guest_words(list(reading)), reading
     if capabilities is not None:

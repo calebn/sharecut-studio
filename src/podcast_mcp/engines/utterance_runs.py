@@ -393,11 +393,6 @@ def subset_flagged_word_indices(
     return sorted(selected) if selected else []
 
 
-def word_in_utterance(word: Any, source_start: float, source_end: float) -> bool:
-    """Whether ``word`` (source-media seconds) overlaps ``[source_start, source_end)``."""
-    return word_in_source_window(word, source_start, source_end)
-
-
 def covered_word_ordinals(
     words: Sequence[Any],
     intervals: HalfOpenIntervalIndex,
@@ -416,7 +411,7 @@ def covered_word_ordinals(
     return {
         word_index
         for word_index in intervals.overlapping_ordinals(start, end)
-        if word_in_utterance(words[word_index], start, end)
+        if word_in_source_window(words[word_index], start, end)
     }
 
 
@@ -469,8 +464,6 @@ def row_word_ordinals(
         if not getattr(words[index], "suppressed", False)
     }
     ordered = sorted(covered)
-    # The saved row can end at the same instant that another point word starts.
-    # Only admit a prefix of those words that reproduces the saved sentence.
     including_boundary = set(covered)
     for index in boundary:
         if index in covered:

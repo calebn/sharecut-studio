@@ -846,7 +846,7 @@ def test_indexed_word_paths_match_brute_force_on_random_layouts() -> None:
     they hit tied starts, words ending exactly at a window edge and zero-length windows.
     """
     from podcast_mcp.engines.session_timeline import word_source_span
-    from podcast_mcp.engines.utterance_runs import covered_word_ordinals, word_in_utterance
+    from podcast_mcp.engines.utterance_runs import covered_word_ordinals, word_in_source_window
     from podcast_mcp.gui.mapper import (
         _edge_suppressed_word_indices,
         _ignored_word_indices_for_utterance,
@@ -855,7 +855,7 @@ def test_indexed_word_paths_match_brute_force_on_random_layouts() -> None:
 
     def brute_covered(words: list[TranscriptWord], start: float, end: float) -> set[int]:
         s, e = word_source_span(start, end)
-        return {i for i, w in enumerate(words) if word_in_utterance(w, s, e)}
+        return {i for i, w in enumerate(words) if word_in_source_window(w, s, e)}
 
     rng = random.Random(752)
     for _ in range(300):
