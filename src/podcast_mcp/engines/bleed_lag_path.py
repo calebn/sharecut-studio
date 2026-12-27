@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import itertools
 import math
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 
 import numpy as np
@@ -170,10 +170,15 @@ def block_fits(
     *,
     lane_talks: bool,
     other_over_lane_db: float,
+    crowd: np.ndarray,
     centre: int,
     reach: int,
 ) -> Evidence:
     """Each block's correlation cost at every lag, over frames where the talker out-levels the copy.
+
+    ``crowd[f]`` is the loudest a third talker is around the other recording's frame ``f``. Where
+    it beats the talker by ``DOMINANCE_DB`` both mics carry copies of that third voice, and the
+    lag between two copies says nothing about either recording's latency.
 
     The cost is ``w / 2 * log(1 - r^2)`` with ``r`` the block's own level correlation and ``w``
     its independent samples less the three a correlation spends, as in
@@ -186,6 +191,7 @@ def block_fits(
     talker, copy = (near, other) if lane_talks else (other, near)
     copy_over_talker = other_over_lane_db if lane_talks else -other_over_lane_db
     use = (talker > PEER_OPEN_DB) & (talker - copy >= DOMINANCE_DB + copy_over_talker)
+    use &= crowd - talker < DOMINANCE_DB
     width = 2 * reach + 1
     fit, weight = np.zeros((blocks.count, width)), np.zeros((blocks.count, width))
     for b, (a, e) in enumerate(zip(blocks.bounds, blocks.bounds[1:], strict=False)):
@@ -453,7 +459,17 @@ def _middle(values: np.ndarray, weight: np.ndarray, share: float = 0.5) -> float
     return float(values[order][np.searchsorted(total, total[-1] * share)]) if total[-1] else 0.0
 
 
-def link(lane: Recording, other: Recording, settings: LatencySettings) -> _Link | None:
+def _crowd(size: int, thirds: Iterable[Recording], reach: int) -> np.ndarray:
+    """The loudest any of ``thirds`` talks within ``reach`` hops of each of ``size`` frames."""
+    loudest = np.full(size + 2 * reach, LEVEL_FLOOR_DB)
+    for third in thirds:
+        loudest = np.maximum(loudest, _window(third.level, -reach, size + reach, LEVEL_FLOOR_DB))
+    return _running_max(loudest, 2 * reach + 1)
+
+
+def link(
+    lane: Recording, other: Recording, thirds: Iterable[Recording], settings: LatencySettings
+) -> _Link | None:
     """The lane's lag path behind ``other``, from the bleed in both directions; None without a copy.
 
     With path delays ``d`` the lane's voice on the other mic reads latency less ``d``, and the
@@ -467,6 +483,7 @@ def link(lane: Recording, other: Recording, settings: LatencySettings) -> _Link 
     """
     blocks, smallest = lane.blocks, _smallest(settings)
     wide = _wide_reach(max(lane.level.size, other.level.size))
+    crowd = _crowd(other.level.size, thirds, wide)
 
     def fits(talks: bool, centre: int, reach: int) -> Evidence:
         return block_fits(
@@ -475,6 +492,7 @@ def link(lane: Recording, other: Recording, settings: LatencySettings) -> _Link 
             blocks,
             lane_talks=talks,
             other_over_lane_db=other.reference_db - lane.reference_db,
+            crowd=crowd,
             centre=centre,
             reach=reach,
         )
@@ -642,9 +660,13 @@ def solve_session(
     links: dict[tuple[str, str], _Link | None] = {}
     lanes = dict(recordings)
 
-    def between(lane: str, other: Recording, key: str) -> _Link | None:
+    def thirds(*pair: str) -> list[Recording]:
+        return [recordings[track] for track in recordings if track not in pair]
+
+    def between(lane: str, other: str) -> _Link | None:
+        key = other if other == reference else f"{other} placed"
         if (lane, key) not in links:
-            links[lane, key] = link(lanes[lane], other, settings)
+            links[lane, key] = link(lanes[lane], clock[other], thirds(lane, other), settings)
         return links[lane, key]
 
     steady = dict.fromkeys(preferred, 0)
@@ -652,7 +674,7 @@ def solve_session(
     for first, second in itertools.combinations(preferred, 2):
         # The other track's steps fall anywhere in this lane's speech, so none is ruled out.
         free = replace(lanes[second], blocks=lanes[second].blocks.anywhere())
-        found = link(free, lanes[first], settings)
+        found = link(free, lanes[first], thirds(first, second), settings)
         if found is None or not found.path.steady:
             moving |= {frozenset((first, second))} if found else set()
         else:
@@ -674,15 +696,7 @@ def solve_session(
 
     def solve(track: str) -> bool:
         others = sorted(set(clock) - {track}, key=lambda t: (t != reference, t))
-        found = [
-            one
-            for other in others
-            if (
-                one := between(
-                    track, clock[other], f"{other} placed" if other != reference else other
-                )
-            )
-        ]
+        found = [one for other in others if (one := between(track, other))]
         anchor = next((one for one in found if one.latency_hops is not None), None)
         if anchor is None:
             return False
