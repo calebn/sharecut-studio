@@ -31,7 +31,7 @@ from podcast_mcp.services.pipeline import (
     parse_export_target,
     plan_agent_run,
     refuse_held_agent_dropped_gates,
-    refuse_held_agent_extra_args,
+    refuse_held_agent_export_args,
     refuse_held_agent_run_settings,
     refuse_held_agent_transcript_overwrite,
     run_defaults_for,
@@ -519,12 +519,6 @@ def render_preview(project_path: str, rerender: bool = True) -> str:
     return to_json(info)
 
 
-def _refuse_extra_args(ws: ProjectWorkspace, formats: JsonObjectList | None) -> None:
-    if agent_is_held(ws.project):
-        asked = {"export": {"formats": formats}}
-        refuse_held_agent_extra_args(run_defaults_for(ws.path) if formats is None else asked)
-
-
 def _hold_audio_export(
     service: PipelineService, formats: JsonObjectList | None
 ) -> Mapping[str, Any]:
@@ -582,7 +576,7 @@ def render_final(project_path: str) -> str:
     """
     ws = ProjectWorkspace.open(project_path)
     service = PipelineService(ws)
-    _refuse_extra_args(ws, None)
+    refuse_held_agent_export_args(ws, None)
     try:
         path = service.render_final(replaceable=() if agent_is_held(ws.project) else None)
     except ExportFilesExistError:
@@ -638,7 +632,7 @@ def export_audio_tool(
         check_part_target(parsed_target)
     ws = ProjectWorkspace.open(project_path)
     service = PipelineService(ws)
-    _refuse_extra_args(ws, formats)
+    refuse_held_agent_export_args(ws, formats)
     if asked_part is not None:
         return to_json(_export_part(service, asked_part, formats))
     if parsed_target is not None:
