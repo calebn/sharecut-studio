@@ -1,6 +1,6 @@
 /**
  * Transcript words arrive once, as facts per recording; this seats them on their rows.
- * The server side is `gui/transcript_words.py`. A position in `facts` is its `word_index`
+ * The server side is `services/collaboration/transcript_words.py`. A position in `facts` is its `word_index`
  * and null is a hole. Anything unexpected throws: never guess a transcript.
  */
 import type { CombinedUtterance, TranscriptWordView } from "../types/project";
