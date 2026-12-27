@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
+from podcast_mcp.edits.review_gate import ReviewSource, ShareSource
 from podcast_mcp.edits.transcript_precorrect import run_precorrect_transcript
 from podcast_mcp.edits.transcript_refine_status import (
     REFINE_GATE,
@@ -27,7 +28,10 @@ from podcast_mcp.pipeline import steps
 from podcast_mcp.pipeline.runner import PipelineRunner
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import EditService, TranscriptService
-from podcast_mcp.services.media.transcript_refine import TranscriptRefineService
+from podcast_mcp.services.media.transcript_refine import (
+    TranscriptGateMovedError,
+    TranscriptRefineService,
+)
 from podcast_mcp.services.pipeline.service import PipelineService
 
 LAB_CASE = Path(__file__).parent / "fixtures" / "lab_tighten" / "caleb_um_pause"
@@ -681,3 +685,56 @@ def test_mark_checked_after_a_text_change_checks_again(minimal_project):
     again = svc.mark_checked()
     assert again["status"] == "done"
     assert again["updated_at"] != first["updated_at"]
+
+
+_NON_USER_REOPEN_SOURCES: tuple[ReviewSource, ...] = (
+    "agent",
+    "cli",
+    "mcp",
+    "unattended",
+    ShareSource("share:cool-guest-token"),
+)
+
+
+@pytest.mark.refine_gate
+@pytest.mark.parametrize("status", ["done", "waived"])
+@pytest.mark.parametrize("source", _NON_USER_REOPEN_SOURCES)
+def test_reopen_refuses_non_user_stamps(minimal_project, status: str, source: ReviewSource) -> None:
+    _with_words(minimal_project)
+    svc = TranscriptRefineService(ProjectWorkspace.open(minimal_project))
+    if status == "done":
+        svc.mark_done(notes="reviewed", source=source)
+    else:
+        svc.waive(reason="waived elsewhere", source=source)
+    sidecar = REFINE_GATE.path(svc.ws.project)
+    before_bytes = sidecar.read_bytes()
+    before_record = REFINE_GATE.load(svc.ws.project)
+    assert before_record is not None
+
+    with pytest.raises(TranscriptGateMovedError, match="Nothing was undone"):
+        svc.reopen(
+            expected_status=status,
+            expected_updated_at=str(before_record["updated_at"]),
+        )
+
+    assert sidecar.read_bytes() == before_bytes
+    assert REFINE_GATE.load(svc.ws.project) == before_record
+    assert svc.gate_status()["clear"] is True
+
+
+@pytest.mark.refine_gate
+@pytest.mark.parametrize("status", ["done", "waived"])
+def test_reopen_accepts_user_stamps(minimal_project, status: str) -> None:
+    _with_words(minimal_project)
+    svc = TranscriptRefineService(ProjectWorkspace.open(minimal_project))
+    if status == "done":
+        stamped = svc.mark_checked(source="user")
+    else:
+        stamped = svc.waive(reason="Cut anyway", source="user")
+
+    reopened = svc.reopen(
+        expected_status=status,
+        expected_updated_at=str(stamped["updated_at"]),
+    )
+
+    assert (reopened["status"], reopened["clear"]) == ("pending", False)

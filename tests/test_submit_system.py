@@ -473,7 +473,7 @@ def test_transcript_refine_service_uses_dispatcher_and_keeps_lock_order(
 
     monkeypatch.setattr(svc.gate, "mark_done", observe_depth)
     fp = svc.status()["fingerprint"]
-    done = svc.mark_done(notes="checked", source="cli", expected_fingerprint=fp)
+    done = svc.mark_done(notes="checked", source="user", expected_fingerprint=fp)
     assert done["status"] == "done"
     assert tx_depths == [1]
     assert write_counts() == {"dispatcher": 1}

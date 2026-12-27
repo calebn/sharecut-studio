@@ -7,6 +7,7 @@ import pytest
 from filelock import Timeout
 
 from podcast_mcp.config.defaults import load_defaults
+from podcast_mcp.edits.review_gate import ReviewSource, ShareSource
 from podcast_mcp.edits.tighten_hits import is_tighten_reason, join_risk_from_decision
 from podcast_mcp.engines.transcribe import TranscriptionEngine
 from podcast_mcp.gui.mapper import (
@@ -4969,3 +4970,32 @@ def test_api_transcript_refine_reopen_makes_the_gate_block_again(minimal_project
     _reopen(client, minimal_project, "waived", waived.json()["updated_at"])
 
     assert REFINE_GATE.is_clear(load_project(minimal_project)) is False
+
+
+@pytest.mark.parametrize("status", ["done", "waived"])
+@pytest.mark.parametrize(
+    "source",
+    ["agent", "cli", "mcp", "unattended", ShareSource("share:cool-guest-token")],
+)
+def test_api_transcript_refine_reopen_refuses_non_user_stamps(
+    minimal_project, status: str, source: ReviewSource
+) -> None:
+    from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
+    from podcast_mcp.models import load_project
+
+    client = _refine_client(minimal_project)
+    proj = load_project(minimal_project)
+    if status == "done":
+        stamped = REFINE_GATE.mark_done(proj, source=source, notes="checked elsewhere")
+    else:
+        stamped = REFINE_GATE.mark_waived(proj, reason="waived elsewhere", source=source)
+    sidecar = minimal_project.parent / "artifacts" / "transcript_refine_status.json"
+    before_bytes = sidecar.read_bytes()
+
+    res = _reopen(client, minimal_project, status, stamped["updated_at"])
+
+    assert res.status_code == 409
+    assert res.headers["X-Sharecut-Error-Code"] == "transcript_gate_moved"
+    assert sidecar.read_bytes() == before_bytes
+    assert REFINE_GATE.is_clear(load_project(minimal_project)) is True
+    assert _gate_status(client, minimal_project)["clear"] is True
