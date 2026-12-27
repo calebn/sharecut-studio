@@ -19,19 +19,19 @@ repos:
         entry: python3 scripts/decisions_index.py --check
         language: system
         pass_filenames: false
-        files: ^(docs/.*\.md|scripts/decisions_index\.py|contracts/docs-sync\.json|Makefile|tests/.*\.py|gui/web/(src|e2e)/.*\.(test|spec)\.tsx?)$
+        files: ^(docs/.*\.md|scripts/decisions_index\.py|contracts/docs-sync\.json|Makefile|tests/.*\.py|gui/web/(src|e2e(?:-[a-z-]+)?)/.*\.(test|spec)\.tsx?)$
       - id: keymap-cheatsheet
         name: Keymap cheatsheet docs stay generated
         entry: bash -c 'cd gui/web && npx vite-node scripts/generate-keymap-cheatsheet.ts --check'
         language: system
         pass_filenames: false
-        files: ^(gui/web/src/keymap/|gui/web/src/commands/catalog\.ts|gui/web/scripts/generate-keymap-cheatsheet\.ts|docs/daw-shortcuts\.md|ux/pages/shortcuts\.md)
+        files: ^(gui/web/src/keymap/|gui/web/src/commands/(?!.*\.test\.tsx?$)(?:[^/]*[cC]atalog[^/]*\.ts|gestures\.ts)$|gui/web/scripts/generate-keymap-cheatsheet\.ts$|docs/daw-shortcuts\.md$|ux/pages/shortcuts\.md$)
       - id: capabilities-manifest
         name: Capability manifest covers COMMANDS / keymap / MCP / skills
         entry: bash -c 'python3 scripts/check_capabilities_manifest.py && python3 scripts/export_capabilities_docs.py --check'
         language: system
         pass_filenames: false
-        files: ^(contracts/capabilities\.manifest\.json|contracts/edit-surface\.json|schemas/capabilities\.manifest\.schema\.json|schemas/edit-surface\.schema\.json|schemas/document-commands\.schema\.json|gui/web/src/|scripts/check_capabilities_manifest\.py|src/podcast_mcp/services/document_sync/registry\.py|scripts/export_capabilities_docs\.py|docs-site/pages/capabilities\.md|docs-site/schemas/capabilities\.manifest\.schema\.json|gui/web/src/commands/catalog\.ts|gui/web/src/keymap/registry\.ts|src/podcast_mcp/mcp/tools/|\.agents/skills/)
+        files: ^(contracts/capabilities\.manifest\.json|contracts/edit-surface\.json|schemas/capabilities\.manifest\.schema\.json|schemas/edit-surface\.schema\.json|schemas/document-commands\.schema\.json|gui/web/src/|scripts/check_capabilities_manifest\.py|scripts/export_capabilities_docs\.py|scripts/mcp_tool_discovery\.py$|src/podcast_mcp/services/document_sync/(?:registry[^/]*|[^/]*payloads[^/]*|command_spec|commands|capabilities)\.py$|src/podcast_mcp/util/mcp_profiles\.py$|docs/mcp-setup\.md$|docs-site/pages/capabilities\.md|docs-site/schemas/capabilities\.manifest\.schema\.json|src/podcast_mcp/mcp/tools/|src/podcast_mcp/cli/|src/podcast_mcp/services/remote_mcp/|\.agents/skills/)
       - id: project-writers
         name: Direct project writers only shrink
         entry: python3 scripts/check_project_writers.py
@@ -43,13 +43,13 @@ repos:
         entry: bash -c 'PODCAST_PROGRESS_COMPLIANCE=warn python3 scripts/check_progress.py'
         language: system
         pass_filenames: false
-        files: ^(contracts/progress-exemptions\.json|contracts/progress-richness\.json|schemas/progress-exemptions\.schema\.json|schemas/progress-richness\.schema\.json|scripts/check_progress\.py|src/podcast_mcp/util/progress/|src/podcast_mcp/mcp/|src/podcast_mcp/cli/|src/podcast_mcp/pipeline/|src/podcast_mcp/services/remote_mcp/)
+        files: ^(contracts/progress-exemptions\.json|contracts/progress-richness\.json|schemas/progress-exemptions\.schema\.json|schemas/progress-richness\.schema\.json|scripts/check_progress\.py|scripts/mcp_tool_discovery\.py|src/podcast_mcp/util/progress/|src/podcast_mcp/mcp/|src/podcast_mcp/cli/|src/podcast_mcp/pipeline/|src/podcast_mcp/services/remote_mcp/)
       - id: document-command-schema
         name: Document-command JSON Schema + docs-site stay generated
         entry: python3 scripts/export_document_command_schema.py --check
         language: system
         pass_filenames: false
-        files: ^(src/podcast_mcp/services/document_sync/payloads\.py|scripts/export_document_command_schema\.py|schemas/document-commands\.schema\.json|docs-site/pages/document-commands\.md|docs-site/schemas/document-commands\.schema\.json)
+        files: ^(src/podcast_mcp/services/document_sync/(?:[^/]*payloads[^/]*|commands|expected_file)\.py$|scripts/export_document_command_schema\.py$|schemas/document-commands\.schema\.json$|docs-site/pages/document-commands\.md$|docs-site/schemas/document-commands\.schema\.json$)
       - id: service-boundaries
         name: Service contexts import each other through public facades
         entry: uv run --frozen pytest -q --no-cov -p no:randomly tests/test_service_boundaries.py
@@ -61,4 +61,4 @@ repos:
         entry: python3 scripts/export_docs_site_contract.py --check
         language: system
         pass_filenames: false
-        files: ^(scripts/export_docs_site_contract\.py|src/podcast_mcp/services/remote_mcp/allowlist\.py|src/podcast_mcp/gui/routes/review_share\.py|src/podcast_mcp/gui/routes/remote_mcp\.py|docs-site/pages/share-http\.md|docs-site/pages/remote-mcp\.md|docs-site/schemas/guest-share\.openapi\.json)
+        files: ^(scripts/export_docs_site_contract\.py$|src/podcast_mcp/services/remote_mcp/|src/podcast_mcp/gui/routes/(?:review_[^/]*|record_[^/]*|remote_mcp|live_approvals)\.py$|src/podcast_mcp/gui/response_schemas_(?:review|record[^/]*)\.py$|docs-site/pages/share-http\.md$|docs-site/pages/remote-mcp\.md$|docs-site/schemas/guest-share\.openapi\.json$)
