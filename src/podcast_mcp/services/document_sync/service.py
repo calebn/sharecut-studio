@@ -43,6 +43,7 @@ from podcast_mcp.services.document_sync.actor import audit_kind
 from podcast_mcp.services.document_sync.agent_forms import shape_agent_payload
 from podcast_mcp.services.document_sync.applied_snapshots import (
     AppliedSnapshots,
+    Predecessor,
     build_applied_snapshots,
     has_guest_listeners,
     hold_predecessor,
@@ -777,13 +778,12 @@ class DocumentSyncService:
         result_payload: Mapping[str, Any],
         *,
         snap_proj: str,
-        before: sr.DocumentSnapshot | None,
+        predecessor: Predecessor,
         file_before: sr.DocumentFileWire | None,
         need_snapshot: bool,
         audience: str,
         actor: SubmitActor,
         audit: CommandAudit | None = None,
-        replacement: str = "shell",
     ) -> tuple[sr.DocumentAppliedEvent, Mapping[str, Any] | None, StepOwners]:
         row, _snap, claimed = store.append_and_apply(
             command_id=command.command_id,
@@ -810,6 +810,7 @@ class DocumentSyncService:
         if not need_snapshot:
             built = AppliedSnapshots({"server_seq": row["server_seq"], "resync": True})
         else:
+            before, replacement = predecessor.to_diff(self.ws.project)
             snap = self._snapshot_or_resync(
                 snap_proj if before is not None else replacement, int(row["server_seq"])
             )
@@ -956,7 +957,6 @@ class DocumentSyncService:
                 gate=gate,
                 trusted_context=trusted_context,
             )
-            before, replacement = predecessor.to_diff(self.ws.project)
             head_after = self.ws.project.history.head_id()
             file_after = _file_wire(self.ws.loaded_file_revision)
             audit = CommandAudit(
@@ -975,13 +975,12 @@ class DocumentSyncService:
                 command,
                 result_payload,
                 snap_proj=snap_proj,
-                before=before,
+                predecessor=predecessor,
                 file_before=file_before,
                 need_snapshot=need_snapshot,
                 audience=audience,
                 actor=actor,
                 audit=audit,
-                replacement=replacement,
             )
         return build_applied_reply(
             command,
