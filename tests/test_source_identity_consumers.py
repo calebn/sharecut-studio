@@ -720,7 +720,22 @@ def test_auto_filler_keeps_witnessed_window_when_optimizer_would_enter_next_take
     assert record.params["use_inaudible_opt"] is False
 
 
-@pytest.mark.parametrize("stale_geometry", ["moved", "duplicate", "uncovered"])
+def test_pending_source_remove_resizes_beside_a_copy_of_its_words(tmp_path) -> None:
+    project = _two_take_project(tmp_path)
+    decision = cut_words(
+        project, "host", 0, 0, source_id="B", use_inaudible_opt=False, defaults=load_defaults()
+    )
+    copy = project.clips[1].model_copy(update={"id": "b-again", "timeline_start": 30})
+    project.clips.append(copy)
+    resized = update_pending_edit(
+        project, decision.id, start=1.2, end=1.8, snap=False, defaults=load_defaults()
+    )
+    place = resized.source_timeline_span
+    assert place is not None
+    assert (place.start, place.end) == pytest.approx((11.2, 11.8))
+
+
+@pytest.mark.parametrize("stale_geometry", ["moved", "uncovered"])
 def test_pending_source_remove_resize_keeps_geometry_holds(tmp_path, stale_geometry: str) -> None:
     project = _two_take_project(tmp_path)
     decision = cut_words(
@@ -729,18 +744,6 @@ def test_pending_source_remove_resize_keeps_geometry_holds(tmp_path, stale_geome
     if stale_geometry == "moved":
         project.clips[1].timeline_start += 1
         new_bounds = (0.05, 0.45)
-    elif stale_geometry == "duplicate":
-        project.clips.append(
-            Clip(
-                id="b-overlap",
-                track_id="host",
-                source_id="B",
-                source_start=1.0,
-                source_end=2.0,
-                timeline_start=30,
-            )
-        )
-        new_bounds = (1.2, 1.8)
     else:
         new_bounds = (1.9, 2.5)
     before = decision.model_copy(deep=True)

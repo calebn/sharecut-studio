@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from podcast_mcp.engines.clip_origin import origin_resolver
 from podcast_mcp.engines.clips_ops import clip_split_origin
+from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import (
     AppliedEditRecord,
     Clip,
@@ -17,6 +18,7 @@ from podcast_mcp.models import (
     EditDecisionType,
     EpisodeProject,
 )
+from podcast_mcp.util.timebase import SourceSec
 
 if TYPE_CHECKING:
     from podcast_mcp.edits.cut_effects import PadEffect
@@ -76,24 +78,26 @@ class SourceIntervalIndex:
             tuple(accumulate((clip.source_end for clip in ordered), max)),
         )
 
-    def has_overlapping(
+    def played_sec(
         self,
         lo: float,
         hi: float,
         pad_origins: Mapping[str, PadEffect],
         pad_origin_keys: set[str | None] | None,
         written_by_edit: Mapping[str, AppliedEditRecord],
-    ) -> bool:
+    ) -> float:
+        """How long the clips play ``[lo, hi)``, twice over where two do; recorded pads aside."""
         if hi - lo <= 1e-6:
-            return False
+            return 0.0
         start, stop = bisect_left(self.end_reach, lo), bisect_right(self.starts, hi)
-        return any(
-            min(hi, clip.source_end) - max(lo, clip.source_start) > 1e-6
+        return sum(
+            played
+            for clip in self.clips[start:stop]
+            if (played := min(hi, clip.source_end) - max(lo, clip.source_start)) > 1e-6
             and (
                 pad_origin_keys is None
                 or not is_recorded_pad(clip, pad_origins, written_by_edit, pad_origin_keys)
             )
-            for clip in self.clips[start:stop]
         )
 
 
@@ -162,24 +166,38 @@ def find_unremoved_sources(
     ]
     if not checks:
         return set()
-    clip_index = build_clip_source_index(candidate)
-    equiv_cache: dict[tuple[str, str | None], frozenset[str | None]] = {}
     pad_origin_keys: set[str | None] | None = set(pad_origins) if pad_origins else None
-    bad: set[str] = set()
-    for edit, _row in checks:
+    equiv_cache: dict[tuple[str, str | None], frozenset[str | None]] = {}
+
+    def played_sec(
+        index: Mapping[tuple[str, str | None], SourceIntervalIndex], edit: EditDecision
+    ) -> float:
         assert edit.track_id is not None
         key = (edit.track_id, edit.source_id)
         if key not in equiv_cache:
             equiv_cache[key] = before.equivalent_source_ids(*key)
-        if any(
-            bucket.has_overlapping(
-                edit.start, edit.end, pad_origins, pad_origin_keys, written_by_edit
-            )
+        return sum(
+            bucket.played_sec(edit.start, edit.end, pad_origins, pad_origin_keys, written_by_edit)
             for sid in equiv_cache[key]
-            if (bucket := clip_index.get((edit.track_id, sid))) is not None
-        ):
-            bad.add(edit.id)
-    return bad
+            if (bucket := index.get((edit.track_id, sid))) is not None
+        )
+
+    after = build_clip_source_index(candidate)
+    left = [(edit, played) for edit, _row in checks if (played := played_sec(after, edit)) > 1e-6]
+    if not left:
+        return set()
+    # A cut takes the words where the episode has them, and leaves a copy of their passage alone.
+    was, timeline = build_clip_source_index(before), SessionTimeline(before)
+
+    def elsewhere_sec(edit: EditDecision) -> float:
+        assert edit.track_id is not None
+        names = equiv_cache[edit.track_id, edit.source_id]
+        start, end = SourceSec(edit.start), SourceSec(edit.end)
+        places = timeline.map_placements_source_span(edit.track_id, names, start, end)
+        once = sum(float(b - a) for a, b in places) <= edit.end - edit.start + 1e-6
+        return 0.0 if once else played_sec(was, edit) - (edit.end - edit.start)
+
+    return {edit.id for edit, played in left if played > elsewhere_sec(edit) + 1e-6}
 
 
 def trim_receipt_ok(

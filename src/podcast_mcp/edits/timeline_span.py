@@ -9,6 +9,7 @@ from podcast_mcp.util.timebase import SourceSec, TimelineSec, timeline_span_dict
 
 __all__ = [
     "map_source_span_fields",
+    "shown_where_approval_cuts",
     "source_remove_matches_approval_placement",
     "source_remove_timeline_spans",
     "timeline_span_dicts",
@@ -58,6 +59,17 @@ def source_remove_matches_approval_placement(
     )
 
 
+def shown_where_approval_cuts(timeline: SessionTimeline, edit: EditDecision) -> bool:
+    """Whether a cut has one place of its own, as one does whose words play in a copy too."""
+    if edit.type != EditDecisionType.REMOVE or edit.timebase != "source" or edit.track_id is None:
+        return False
+    if edit.source_id is not None or edit.source_timeline_span is not None:
+        return True
+    start, end = SourceSec(edit.start), SourceSec(edit.end)
+    spans = timeline.map_source_span(edit.track_id, start, end)
+    return sum(float(b - a) for a, b in spans) > (edit.end - edit.start) * 1.001
+
+
 def source_remove_timeline_spans(
     project: EpisodeProject, edit: EditDecision, timeline: SessionTimeline | None = None
 ) -> list[dict[str, float]] | None:
@@ -78,4 +90,6 @@ def source_remove_timeline_spans(
         spans = []
     if not spans:
         return None
+    if edit.source_id is None and (own := validated_source_edit_span(project, edit, timeline)):
+        spans = [own]  # approval cuts there and leaves a copy of the passage alone
     return timeline_span_dicts(spans)

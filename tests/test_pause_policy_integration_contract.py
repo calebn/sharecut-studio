@@ -13,6 +13,7 @@ from pause_policy_public_helpers import (
     prepare_pause,
     primary_spans,
     project,
+    replay_on_music,
     room,
     voice,
     workspace,
@@ -448,20 +449,12 @@ def test_enabled_public_proposal_emits_the_same_clean_twin_id_in_both_orders(
 ):
     configure(monkeypatch, defaults(acoustic=True))
     result = _acoustic_project(tmp_path, guest="quiet")
-    result.clips.append(
-        Clip(
-            id="replayed-host",
-            track_id="host",
-            source_start=0.2,
-            source_end=4.45,
-            timeline_start=9,
-        )
-    )
     result.timeline.duration_sec = 13.25
     tracks = {t.id: t for t in result.tracks}
     transcripts = {t.track_id: t for t in result.transcripts}
     result.tracks = [tracks[tid] for tid in order]
     result.transcripts = [transcripts[tid] for tid in order]
+    replay_on_music(result, 0.2, 4.45)
     ws = workspace(result)
 
     held = inspect_source_remove(ws.project, pause("replayed-host", end=4.45, gap=None))
@@ -482,7 +475,7 @@ def test_enabled_public_proposal_emits_the_same_clean_twin_id_in_both_orders(
     assert [d.id for d in saved.edit_decisions] == ["cut_pause_200_5000_84983c60f7"]
     assert saved.editorial.edit_log == []
     assert primary_spans(saved, "guest") == [(0, 6, 0)]
-    assert primary_spans(saved) == [(0, 6, 0), (0.2, 4.45, 9)]
+    assert primary_spans(saved) == [(0, 6, 0)]
 
 
 @pytest.mark.parametrize("gap", [0.25, 0.35])

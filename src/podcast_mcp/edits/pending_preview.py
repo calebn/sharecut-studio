@@ -12,6 +12,7 @@ from podcast_mcp.edits import verdict_cache
 from podcast_mcp.edits.audio_check_override import audio_check_override
 from podcast_mcp.edits.timeline_span import (
     map_source_span_fields,
+    shown_where_approval_cuts,
     source_remove_matches_approval_placement,
     source_remove_timeline_spans,
 )
@@ -118,11 +119,7 @@ def _timeline_span(
         start = float(edit.start)
         end = float(edit.end)
         return start, end, True
-    if (
-        type_val == EditDecisionType.REMOVE.value
-        and edit.timebase == "source"
-        and (edit.source_id is not None or edit.source_timeline_span is not None)
-    ):
+    if shown_where_approval_cuts(timeline, edit):
         spans = source_remove_timeline_spans(project, edit, timeline)
         if spans is None:
             return 0.0, 0.0, False

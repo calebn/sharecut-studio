@@ -8,6 +8,7 @@ from __future__ import annotations
 import math
 from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
+from heapq import nsmallest
 from itertools import pairwise
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
@@ -18,6 +19,7 @@ from podcast_mcp.edits.session_air import GeometricPause, MeasuredPause
 from podcast_mcp.edits.tighten_reasons import is_pause_reason
 from podcast_mcp.engines.clip_origin import origin_resolver
 from podcast_mcp.engines.clips_ops import uses_crossfade_join
+from podcast_mcp.engines.main_play import main_line
 from podcast_mcp.engines.mute_regions import IgnoredWordRegions
 from podcast_mcp.engines.room_tone import room_tone_source_id
 from podcast_mcp.engines.session_timeline import (
@@ -51,6 +53,10 @@ if TYPE_CHECKING:
 
 
 SOURCE_GEOMETRY_TOLERANCE_SEC = 1e-6
+_DRIFT = 1e-3
+"""How much longer or shorter a clip's clock may make a word than its recording has it."""
+_WORDS_BESIDE = 40
+"""How many words on each side of a pause are looked at for the one that plays next to it."""
 
 
 class DuplicateSourceOccurrence(ValueError):
@@ -174,6 +180,9 @@ def inspect_source_remove_placement(
         else:
             spans = []
         expected = edit.source_timeline_span
+        if len(spans) > 1:  # it also plays in a copy of its passage
+            nearest = min(abs(float(start) - expected.start) for start, _ in spans)
+            spans = [s for s in spans if abs(float(s[0]) - expected.start) == nearest]
         if (
             len(spans) != 1
             or abs(float(spans[0][1] - spans[0][0]) - (edit.end - edit.start)) > 1e-6
@@ -197,7 +206,9 @@ def inspect_source_remove_placement(
     else:
         if edit.source_id is not None:
             return CutScopeHold(edit.id, (), "source_geometry")
-        span = st.exact_source_span(track_id, SourceSec(edit.start), SourceSec(edit.end))
+        span = st.exact_source_span(
+            track_id, SourceSec(edit.start), SourceSec(edit.end)
+        ) or _placed_in_the_episode(st, edit)
     if span is None:
         track = project.track_by_id(track_id)
         origin = origin_resolver(project)
@@ -220,6 +231,29 @@ def inspect_source_remove_placement(
         return CutScopeHold(
             edit.id, (), "source_geometry" if edit.scope == "track" else "operation_scope"
         )
+    return span
+
+
+def _placed_in_the_episode(
+    st: SessionTimeline, edit: EditDecision
+) -> tuple[TimelineSec, TimelineSec] | None:
+    """Where the episode plays the words of a cut that a teaser, say, plays as well."""
+    track_id = require_track_id(edit)
+    names = st.equivalent_source_ids(track_id, None)
+    start, end = SourceSec(edit.start), SourceSec(edit.end)
+    places = st.map_placements_source_span(track_id, names, start, end)
+    if sum(float(b - a) for a, b in places) <= (edit.end - edit.start) * (1 + _DRIFT):
+        return None  # it plays once
+    if any(
+        clip.track_id != track_id and clip.source_start < edit.end and clip.source_end > edit.start
+        for clip in st.lane_clips(track_id)
+        if clip.source_id in names
+    ):
+        return None  # another track plays the recording, not a copy of the passage
+    line = main_line(st, track_id, source_ids=names)
+    span = None if line is None else line.exact_source_span(track_id, start, end)
+    if span is None or _witnessed_source_span_has_unsafe_overlap(st, edit, *span):
+        return None
     return span
 
 
@@ -399,6 +433,58 @@ def _placements_of(
     return placements
 
 
+def _word_spans(
+    st: SessionTimeline,
+    track_id: str,
+    words: Sequence[TranscriptWord],
+    place: tuple[float, float] | None,
+    *,
+    after: bool,
+) -> list[tuple[TimelineSec, TimelineSec] | None]:
+    """Where words beside a pause play: next to *place*, the pause's own, if the show repeats."""
+    if place is None:
+        return [st.exact_source_span(track_id, SourceSec(w.start), SourceSec(w.end)) for w in words]
+    names = st.equivalent_source_ids(track_id, None)
+    found = st.map_placements_word_spans(track_id, names, [(w.start, w.end) for w in words])
+    eps = SOURCE_GEOMETRY_TOLERANCE_SEC
+    out: list[tuple[TimelineSec, TimelineSec] | None] = []
+    for word, spans in zip(words, found, strict=True):
+        beside = [
+            span
+            for span in spans
+            if abs(float(span[1] - span[0]) / (word.end - word.start) - 1) <= _DRIFT
+            and (span[0] >= place[1] - eps if after else span[1] <= place[0] + eps)
+        ]
+        out.append(min(beside, default=None) if after else max(beside, default=None))
+    return out
+
+
+def _spans_beside(
+    st: SessionTimeline,
+    track_id: str,
+    words: tuple[TranscriptWord, TranscriptWord],
+    place: tuple[float, float] | None,
+) -> tuple[tuple[TimelineSec, TimelineSec] | None, tuple[TimelineSec, TimelineSec] | None]:
+    (before,) = _word_spans(st, track_id, words[:1], place, after=False)
+    (after,) = _word_spans(st, track_id, words[1:], place, after=True)
+    return before, after
+
+
+def _repeated_place(
+    st: SessionTimeline, track_id: str, span: tuple[float, float] | None
+) -> tuple[float, float] | None:
+    """*span* where the show plays a part of the track twice or out of order, else ``None``."""
+    names = st.equivalent_source_ids(track_id, None)
+    return span if span and main_line(st, track_id, source_ids=names) is not None else None
+
+
+def _overlaps(image: TimelineClipSpan, start: TimelineSec, end: TimelineSec) -> bool:
+    return (
+        image.timeline_start < end - SOURCE_GEOMETRY_TOLERANCE_SEC
+        and image.timeline_end > start + SOURCE_GEOMETRY_TOLERANCE_SEC
+    )
+
+
 def original_pause_support(
     project: EpisodeProject,
     track_id: str,
@@ -406,11 +492,12 @@ def original_pause_support(
     observation: GeometricPause | MeasuredPause,
     *,
     timeline: SessionTimeline | None = None,
+    span: tuple[float, float] | None = None,
 ) -> OriginalQuietSupport | CutRejected:
     st = timeline or SessionTimeline(project)
+    place = _repeated_place(st, track_id, span)
     before, after = words
-    before_span = st.exact_source_span(track_id, SourceSec(before.start), SourceSec(before.end))
-    after_span = st.exact_source_span(track_id, SourceSec(after.start), SourceSec(after.end))
+    before_span, after_span = _spans_beside(st, track_id, words, place)
     if before_span is None or after_span is None or before_span[1] > after_span[0]:
         return CutRejected("source_geometry")
     origin = project.track_by_id(track_id)
@@ -515,7 +602,9 @@ def original_pause_support(
         duplicated = [
             (float(other.source_start), float(other.source_end))
             for other in same_media
-            if other.clip is not clip and not _inside_known_pad(other.clip, known_pads)
+            if other.clip is not clip
+            and not _inside_known_pad(other.clip, known_pads)
+            and (place is None or _overlaps(other, before_span[1], after_span[0]))
         ]
         silenced = [
             (region.start_s, region.end_s)
@@ -554,13 +643,32 @@ def original_pause_support(
 
 
 def pause_neighbours(
-    project: EpisodeProject, track_id: str, start: float, end: float
+    project: EpisodeProject,
+    track_id: str,
+    start: float,
+    end: float,
+    *,
+    timeline: SessionTimeline | None = None,
+    span: tuple[float, float] | None = None,
 ) -> tuple[TranscriptWord | None, TranscriptWord | None]:
     """The kept words a pause sits between, from the transcript with no source id.
 
     A lane of a speaker split that says nothing on one side of the pause has the next word
-    that another lane of the split says there: they are one recording.
+    that another lane of the split says there: they are one recording. With *span*, the pause's
+    place, a word cut there can still play in a copy of the passage: it is not beside the pause.
     """
+    st = timeline or SessionTimeline(project)
+    place = _repeated_place(st, track_id, span)
+
+    def nearest(words: list[TranscriptWord], *, after: bool) -> TranscriptWord | None:
+        count = 1 if place is None else _WORDS_BESIDE
+        words = nsmallest(count, words, key=lambda w: w.start if after else -w.end)
+        if place is None:
+            return next(iter(words), None)
+        spans = _word_spans(st, track_id, words, place, after=after)
+        heard = [(span, word) for span, word in zip(spans, words, strict=True) if span is not None]
+        pick = min if after else max
+        return pick(heard, key=lambda found: found[0], default=(None, None))[1]
 
     def around(lanes: Iterable[str]) -> tuple[TranscriptWord | None, TranscriptWord | None]:
         words = [
@@ -571,8 +679,8 @@ def pause_neighbours(
             if not word.suppressed and not word.ignored and word.end > word.start
         ]
         return (
-            max((w for w in words if w.end <= start + 1e-6), key=lambda w: w.end, default=None),
-            min((w for w in words if w.start >= end - 1e-6), key=lambda w: w.start, default=None),
+            nearest([w for w in words if w.end <= start + 1e-6], after=False),
+            nearest([w for w in words if w.start >= end - 1e-6], after=True),
         )
 
     before, after = around([track_id])
@@ -589,15 +697,15 @@ def pause_words(
     end: float,
     *,
     timeline: SessionTimeline | None = None,
+    span: tuple[float, float] | None = None,
 ) -> tuple[TranscriptWord, TranscriptWord] | CutRejected:
-    before, after = pause_neighbours(project, track_id, start, end)
+    before, after = pause_neighbours(project, track_id, start, end, timeline=timeline, span=span)
     if before is None or after is None:
         return CutRejected("no_air")
     st = timeline or SessionTimeline(project)
-    for word in (before, after):
-        span = st.exact_source_span(track_id, SourceSec(word.start), SourceSec(word.end))
-        if span is None:
-            return CutRejected("source_geometry")
+    place = _repeated_place(st, track_id, span)
+    if None in _spans_beside(st, track_id, (before, after), place):
+        return CutRejected("source_geometry")
     return before, after
 
 
@@ -619,8 +727,8 @@ def held_pause_observation_span(
     """The timeline span a held pause is observed over and the gap between its words."""
     track_id = require_track_id(edit)
     st = timeline or SessionTimeline(project)
-    before_span = st.exact_source_span(track_id, SourceSec(words[0].start), SourceSec(words[0].end))
-    after_span = st.exact_source_span(track_id, SourceSec(words[1].start), SourceSec(words[1].end))
+    place = _repeated_place(st, track_id, span)
+    before_span, after_span = _spans_beside(st, track_id, words, place)
     assert before_span is not None and after_span is not None
     reach = fade_reach_sec(project, edit, defaults)
     return HeldPauseSpan(
