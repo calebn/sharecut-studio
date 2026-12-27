@@ -223,7 +223,6 @@ class TunnelClient:
             return []
 
     async def _register_frame(self, shares: list[dict[str, Any]]) -> dict[str, Any]:
-        """A relay adds ``store_origins`` to the ``connect-src`` of this host's guest pages."""
         store_origins = await asyncio.to_thread(guest_store_origins)
         return msg("register", shares=shares, store_origins=store_origins)
 

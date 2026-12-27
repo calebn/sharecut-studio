@@ -89,7 +89,6 @@ class TunnelSession:
     refused_shares: int = 0
     limit_kind: str = ""
     video_budget: str = ""
-    # Where this host's guest pages may fetch besides the relay (``parse_store_origins``).
     store_origins: tuple[str, ...] = ()
     share_tokens: set[str] = field(default_factory=set)
     capabilities: dict[str, list[str]] = field(default_factory=dict)
@@ -319,6 +318,7 @@ class RelayState:
         shares: list[dict[str, Any]],
         *,
         expected_session: TunnelSession | None = None,
+        store_origins: tuple[str, ...] = (),
     ) -> None:
         from podcast_mcp.util.relay_protocol.share_claims import verify_share_claim
 
@@ -337,6 +337,7 @@ class RelayState:
             previous = set(session.share_tokens)
             session.share_tokens.clear()
             session.capabilities.clear()
+            session.store_origins = store_origins
             accepted: set[str] = set()
             cap = session.meter.max_shares if session.meter is not None else 0
             session.refused_shares = 0

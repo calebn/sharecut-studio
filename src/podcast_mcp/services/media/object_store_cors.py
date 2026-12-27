@@ -49,7 +49,6 @@ Fetcher = Callable[[str, str], "Mapping[str, str] | None"]
 def guest_store_origins() -> list[str]:
     """The origins of the URLs a guest's page gets for the configured store; empty without one.
 
-    Read off signed URLs, so a CDN endpoint and the store client's addressing are covered.
     Signing sends nothing to the store.
     """
     try:

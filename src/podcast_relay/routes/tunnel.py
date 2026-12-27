@@ -174,9 +174,12 @@ def build_tunnel_router(state: RelayState) -> APIRouter:
                         shares = data.get("shares") or []
                         if not isinstance(shares, list):
                             shares = []
-                        # Before the shares are routed, so no guest request reads the old value.
-                        session.store_origins = parse_store_origins(data.get("store_origins"))
-                        await state.update_shares(host_id, shares, expected_session=session)
+                        await state.update_shares(
+                            host_id,
+                            shares,
+                            expected_session=session,
+                            store_origins=parse_store_origins(data.get("store_origins")),
+                        )
                         session.limit_kind = state.limit_kind(session)
                         ack = msg("register", ok=True, share_count=len(session.share_tokens))
                         if session.limit_kind:

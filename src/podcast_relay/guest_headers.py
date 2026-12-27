@@ -23,7 +23,6 @@ ENFORCED = "Content-Security-Policy"
 # group, and ``report-uri`` serves browsers without it.
 CSP_REPORT_PATH = "/api/relay/csp-report"
 CSP_REPORT_GROUP = "csp"
-# A host declares its bucket endpoint and, at most, a CDN in front of it.
 MAX_STORE_ORIGINS = 2
 _MAX_ORIGIN_CHARS = len("https://") + 253
 _ORIGIN = re.compile(r"https://(?P<host>[a-z0-9.-]+)(?::(?P<port>[0-9]{1,5}))?")
