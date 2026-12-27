@@ -28,7 +28,10 @@ export function LowerThirdTextFields({
   const id = useId();
   return (
     <div className="video-overlays-row">
-      <label className="video-overlays-field" htmlFor={`${id}-name`}>
+      <label
+        className="video-overlays-field video-overlays-field--wide"
+        htmlFor={`${id}-name`}
+      >
         <span>Name</span>
         <input
           id={`${id}-name`}
@@ -40,7 +43,10 @@ export function LowerThirdTextFields({
           onChange={(event) => onChange({ name: event.target.value })}
         />
       </label>
-      <label className="video-overlays-field" htmlFor={`${id}-subtitle`}>
+      <label
+        className="video-overlays-field video-overlays-field--wide"
+        htmlFor={`${id}-subtitle`}
+      >
         <span>Line under the name</span>
         <input
           id={`${id}-subtitle`}
