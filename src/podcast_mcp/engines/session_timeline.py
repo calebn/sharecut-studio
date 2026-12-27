@@ -777,6 +777,23 @@ class SessionTimeline(CameraFrameMixin, FrozenLookups):
             return self._index(track_id)
         return self._placements_index(track_id, frozenset(source_ids)) or _build_index(())
 
+    def clock_spans(
+        self, track_id: str, source_ids: Collection[str | None] | None
+    ) -> list[_ClipKey] | None:
+        """What ``source_span_mapper`` maps through, as plain numbers; None is identity."""
+        idx = self._snapshot_index(track_id, source_ids)
+        if idx is None:
+            return None
+        return [(s.timeline_start, s.source_start, s.source_end, s.scale) for s in idx.by_source]
+
+    @classmethod
+    def map_words_over_spans(
+        cls, spans: Sequence[Sequence[float]] | None, words: Sequence[tuple[float, float]]
+    ) -> list[list[tuple[TimelineSec, TimelineSec]]]:
+        """:meth:`map_word_spans` over the numbers :meth:`clock_spans` gave."""
+        keys = None if spans is None else tuple((a, b, c, d) for a, b, c, d in spans)
+        return cls._map_word_spans(None if keys is None else _build_index(keys), words)
+
     def source_pieces(
         self,
         track_id: str,
