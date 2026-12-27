@@ -298,6 +298,36 @@ test.describe("gated controls take keyboard focus and do nothing", () => {
       }
       await expect(wav).toBeFocused();
       await expect.poll(colors).toEqual(off);
+
+      // The composer submit has a look of its own at rest.
+      await page
+        .getByRole("group", { name: "Player" })
+        .getByRole("button", { name: "Comment", exact: true })
+        .click();
+      const post = page.getByRole("button", { name: "Post", exact: true });
+      await expect(post).toHaveAttribute("aria-disabled", "true");
+      const painted = (el: Element) => {
+        const style = getComputedStyle(el);
+        return [style.color, style.borderTopColor];
+      };
+      await expect.poll(() => post.evaluate(painted)).toEqual(off);
+
+      // A labelled dock needs a touch guest mid-take, so the built stylesheet
+      // gets its markup: a held Leave room dims the disc and keeps the word.
+      await page.evaluate(() => {
+        document.body.insertAdjacentHTML(
+          "beforeend",
+          '<div class="sys-dock" data-labelled><button class="sys-dock-btn" data-testid="held-leave" aria-disabled="true"><span class="sys-dock-label">Leave</span></button></div>',
+        );
+      });
+      const leave = page.getByTestId("held-leave");
+      await expect.poll(() => leave.evaluate(painted)).toEqual(off);
+      const word = await leave
+        .locator(".sys-dock-label")
+        .evaluate((el) =>
+          getComputedStyle(el).getPropertyValue("-webkit-text-fill-color"),
+        );
+      expect(word).not.toBe(grayText);
     });
   });
 

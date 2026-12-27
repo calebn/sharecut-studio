@@ -73,6 +73,7 @@
 @import "./partials/system-comment.css";
 @import "./partials/system-notes.css";
 @import "./partials/system-record.css";
+@import "./partials/system-gate-forced-colors.css";
 @import "./partials/video-copies.css";
 @import "./partials/system-record-recovery-inbox.css";
 @import "./partials/system-record-phone-status.css";
