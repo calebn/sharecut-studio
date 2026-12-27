@@ -432,8 +432,9 @@ def test_two_hour_four_track_warm_state_latency_and_zero_word_validation(
         cold_payload = cold.json()
         if phase == "full":
             total_words = sum(
-                len(utt.get("words") or [])
-                for utt in cold_payload["project"]["transcript"]["utterances"]
+                fact is not None
+                for recording in cold_payload["project"]["transcript"]["words"]["recordings"]
+                for fact in recording["facts"]
             )
             assert total_words == 32000
 
