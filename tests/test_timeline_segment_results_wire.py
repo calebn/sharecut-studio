@@ -179,18 +179,15 @@ def test_service_duplicate_segment_empty_range_error(ws):
     for start, end in ((3.0, 1.0), (1.0, 1.0)):
         with pytest.raises(CodedValueError) as raised:
             TimelineService(ws).duplicate_segment(start, end, 8.0)
-        assert raised.value.code == "out_of_range"
+        assert raised.value.code == "range_end_before_start"
     assert _labels(ws) == []
 
 
 def test_service_duplicate_segment_empty_project(empty_ws):
-    result = _wire(TimelineService(empty_ws).duplicate_segment(0, 2, 8))
-    _pin(
-        result,
-        DUP_KEYS,
-        '{"operation": "duplicate_segment", "affected_tracks": [], '
-        '"clip_count": 0, "timeline_duration_sec": null}',
-    )
+    with pytest.raises(CodedValueError) as raised:
+        TimelineService(empty_ws).duplicate_segment(0, 2, 8)
+    assert raised.value.code == "out_of_range"
+    assert _labels(empty_ws) == []
 
 
 def test_service_paste_segment_ripple_int_args_echo_ints(ws):
