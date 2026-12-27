@@ -23,7 +23,7 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
-from podcast_mcp.engines.bleed_lag_levels import MAX_LINEAR_DRIFT_RATE, _drift_levels
+from podcast_mcp.engines.bleed_lag_levels import MAX_LINEAR_DRIFT_RATE
 from podcast_mcp.engines.bleed_lag_segments import (
     CONFIDENCE_NATS,
     EDGE_SEC,
@@ -36,7 +36,6 @@ from podcast_mcp.engines.bleed_latency import (
     HOP_SEC,
     MAX_LAG_SEC,
     MIN_LEVEL_WINDOWS,
-    WINDOW_SEC,
     LatencySettings,
 )
 from podcast_mcp.engines.envelope_lag import LEVEL_FLOOR_DB, MIN_CORRELATION, PEER_OPEN_DB
@@ -54,6 +53,17 @@ NULL_SHIFTS = (-3, 3)
 NULL_MARGIN = 2.0
 # Share of the talk that has to trail its copy to prove latency for a lane that steps.
 TRAILING_SHARE = 0.1
+# How a stepping lane's levels show its rate: talk summed over chunks this long, at most this
+# many of them, compared a minute or more apart. On the dev sessions of #5589 the true rate
+# scores over twice any rate this far from it when levels recur, and no rate does otherwise.
+LEVEL_CHUNK_SEC = 15.0
+MAX_LEVEL_CHUNKS = 200
+LEVEL_APART_SEC = 60.0
+LEVEL_RATE_WIDTH = 40e-6
+LEVEL_MARGIN = 2.0
+# The fastest a recorder's crystal runs off (50-150 ppm is usual): over it, a rate fitted
+# next to free steps is more often steps nobody could place.
+MAX_STEPPING_RATE = 150e-6
 _MID_DB = PEER_OPEN_DB / 2
 
 
@@ -373,20 +383,34 @@ def _cheapest(
 
 
 def _level_rate(path: LagPath, blocks: Blocks, deadband_sec: float) -> float | None:
-    """The rate that puts a path's levels on the fewest parallel lines; None when they fit none.
+    """The rate that puts a path's levels on parallel lines; None when no rate stands out.
 
     Steps can follow a drift by themselves, so the audio alone hardly tells the two apart. A
     buffer that comes back to a level it held before does: on a drifting clock it comes back
-    displaced by the drift (:mod:`~podcast_mcp.engines.bleed_lag_levels`).
+    displaced by the drift. Each rate scores the talk that sits on one line with other talk a
+    minute or more away, and the best has to score ``LEVEL_MARGIN`` times any other rate.
     """
-    windows = (blocks.middle * HOP_SEC // WINDOW_SEC).astype(int)
-    heaviest = np.lexsort((path.weight, windows))[np.flatnonzero(np.diff(windows, append=-1))]
-    heaviest = heaviest[path.weight[heaviest] > 0]
-    if heaviest.size < MIN_LEVEL_WINDOWS:
+    chunk = max(LEVEL_CHUNK_SEC, float(blocks.bounds[-1]) * HOP_SEC / MAX_LEVEL_CHUNKS)
+    chunks = (blocks.middle * HOP_SEC // chunk).astype(int)
+    keys, group = np.unique(np.stack([chunks, path.levels]), axis=1, return_inverse=True)
+    talk = np.bincount(group.ravel(), path.weight)
+    held = talk > 0
+    if np.count_nonzero(held) < MIN_LEVEL_WINDOWS:
         return None
-    lags = path.lag_hops(blocks.middle)[heaviest] * HOP_SEC
-    found = _drift_levels(blocks.middle[heaviest] * HOP_SEC, lags, deadband_sec)
-    return found[1] if found else None
+    middle = np.bincount(group.ravel(), path.weight * blocks.middle)[held] / talk[held] * HOP_SEC
+    lags = keys[1, held] * HOP_SEC + path.rate * (middle - path.origin_sec)
+    apart = middle[:, None] - middle
+    first, second = np.nonzero(apart > LEVEL_APART_SEC)
+    weight = talk[held][first] * talk[held][second]
+    gap, apart = (lags[:, None] - lags)[first, second], apart[first, second]
+    rates = np.linspace(-MAX_LINEAR_DRIFT_RATE, MAX_LINEAR_DRIFT_RATE, 301)
+    near = deadband_sec / 2
+    score = np.array(
+        [weight @ np.maximum(0.0, 1 - np.abs(gap - rate * apart) / near) for rate in rates]
+    )
+    best = int(np.argmax(score))
+    others = score[np.abs(rates - rates[best]) > LEVEL_RATE_WIDTH]
+    return float(rates[best]) if score[best] > LEVEL_MARGIN * others.max() else None
 
 
 def solve_path(evidence: Evidence, blocks: Blocks, settings: LatencySettings) -> LagPath:
@@ -395,7 +419,8 @@ def solve_path(evidence: Evidence, blocks: Blocks, settings: LatencySettings) ->
     Rates are tried on a grid that moves the ends of the recording by a deadband, then around
     the best one by a hop. A rate stands only when it moves the lag by more than the tolerance
     across the recording and pays for itself, or when the levels of the path line up on it
-    (:func:`_level_rate`) and the audio does not speak against it.
+    (:func:`_level_rate`) and the audio follows it at the price of a step at most. A lane that steps without
+    such levels can trade steps for rate, so there only a rate a clock really runs at stands.
     """
     raw, holds = evidence.fit, blocks.holds
     span = float(blocks.bounds[-1]) * HOP_SEC
@@ -420,13 +445,14 @@ def solve_path(evidence: Evidence, blocks: Blocks, settings: LatencySettings) ->
     if not drifts(rates[best]) or costs[-1] - costs[best] < math.log(2 * reach * near + 1):
         best = -1
     path = _path_at(float(rates[best]), evidence, blocks, settings)
-    if path.steps:
-        level = _level_rate(path, blocks, settings.deadband_sec)
-        if level is not None:
-            level = level if drifts(level) else 0.0
-            if totals(np.array([level]))[0] <= costs[best] + CONFIDENCE_NATS:
-                path = _path_at(level, evidence, blocks, settings)
-    return path
+    if not path.steps:
+        return path
+    level = _level_rate(path, blocks, settings.deadband_sec)
+    if level is None:
+        fast = abs(path.rate) > MAX_STEPPING_RATE
+        return _path_at(0.0, evidence, blocks, settings) if fast else path
+    trial = _path_at(level if drifts(level) else 0.0, evidence, blocks, settings)
+    return trial if trial.gain + trial.step_cost >= path.gain else path
 
 
 def _path_at(
