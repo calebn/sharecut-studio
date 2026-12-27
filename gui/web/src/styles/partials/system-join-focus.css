@@ -28,6 +28,12 @@
   font-size: var(--font-size-body);
 }
 
+/* Focus scrolls the sheet by whole pixels, so leave room below a footer control
+   or a fraction of it stays past the edge. */
+.sys-join-footer .ui-control {
+  scroll-margin-block-end: var(--space-1);
+}
+
 @media (forced-colors: active) {
   .sys-headphones-choice > .ui-control[aria-pressed="true"] {
     --sys-rec-fc-on: Highlight;
