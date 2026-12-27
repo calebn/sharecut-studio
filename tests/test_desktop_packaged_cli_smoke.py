@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from podcast_mcp.engines.debleed_kernel_report import KernelReport
 from script_loader import load_script
 
 smoke = load_script("desktop/smoke_packaged_cli")
@@ -35,7 +36,7 @@ def test_runs_native_launcher_in_scratch_and_propagates_its_failure(
 
     def run(command, **options):
         invocations.append(command)
-        assert options["check"] is True
+        assert options["check"] is (command[-1] != "doctor")
         if command[0] == "hdiutil":
             if command[1] == "attach":
                 mount = Path(command[-2])
@@ -71,6 +72,8 @@ def test_runs_native_launcher_in_scratch_and_propagates_its_failure(
         assert options["env"]["PODCAST_CONFIG_DIR"] == str(scratch / "config")
         if status:
             return run_child([sys.executable, "-c", f"raise SystemExit({status})"], **options)
+        if command[-1] == "doctor":
+            return subprocess.CompletedProcess(command, 0, stdout=f"{smoke.KERNELS_COMPILED}\n")
         return run_child([*SOURCE_CLI, *command[1 + len(mode) :]], **options)
 
     monkeypatch.setattr(smoke.subprocess, "run", run)
@@ -80,7 +83,7 @@ def test_runs_native_launcher_in_scratch_and_propagates_its_failure(
         assert raised.value.returncode == status
     else:
         smoke.smoke(kind, bundle_dir)
-    cli_calls = 1 if status else 3
+    cli_calls = 1 if status else 4
     assert len(invocations) == cli_calls + (2 if kind == "app" else 1)
     assert not Path(invocations[1][-1]).exists()
 
@@ -94,6 +97,66 @@ def source_launcher(monkeypatch: pytest.MonkeyPatch) -> None:
         yield SOURCE_CLI
 
     monkeypatch.setattr(smoke, "packaged_launcher", launcher)
+
+
+def _doctor_prints(monkeypatch: pytest.MonkeyPatch, output: str, code: int = 0) -> None:
+    run_child = subprocess.run
+
+    def run(command, **options):
+        if command[-1] == "doctor":
+            child = f"import sys; sys.stdout.write({output!r}); sys.exit({code})"
+            return run_child([sys.executable, "-c", child], **options)
+        return run_child(command, **options)
+
+    monkeypatch.setattr(smoke.subprocess, "run", run)
+
+
+@pytest.mark.parametrize(
+    "system, machine, line, passes",
+    [
+        ("Linux", "x86_64", smoke.KERNELS_COMPILED, True),
+        ("Windows", "AMD64", smoke.KERNELS_COMPILED, True),
+        ("Darwin", "arm64", smoke.KERNELS_APPLE_SILICON, True),
+        ("Darwin", "x86_64", smoke.KERNELS_APPLE_SILICON, False),
+        ("Linux", "x86_64", smoke.KERNELS_APPLE_SILICON, False),
+        ("Linux", "x86_64", "[ok] de-bleed kernels: numpy (not built)", False),
+        ("Darwin", "arm64", "[warn] de-bleed kernels: band correlation: rejected", False),
+    ],
+)
+def test_smoke_requires_the_compiled_kernels(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    source_launcher: None,
+    system: str,
+    machine: str,
+    line: str,
+    passes: bool,
+) -> None:
+    monkeypatch.setattr(smoke.platform, "system", lambda: system)
+    monkeypatch.setattr(smoke.platform, "machine", lambda: machine)
+    _doctor_prints(monkeypatch, f"[ok] ffmpeg\n{line}\n", code=1)
+
+    if passes:
+        smoke.smoke("app", tmp_path)
+    else:
+        with pytest.raises(ValueError, match="kernels are not in use"):
+            smoke.smoke("app", tmp_path)
+
+
+@pytest.mark.parametrize(
+    "states, apple_silicon, accepted",
+    [
+        (("compiled", "compiled", "compiled"), False, smoke.KERNELS_COMPILED),
+        (("compiled", "numpy differs", "compiled"), True, smoke.KERNELS_APPLE_SILICON),
+    ],
+)
+def test_smoke_expects_the_lines_doctor_prints(
+    states: tuple[str, ...], apple_silicon: bool, accepted: str
+) -> None:
+    names = ("band correlation", "Wiener sums", "postfilter gain")
+    report = KernelReport(dict(zip(names, states, strict=True)), apple_silicon)
+
+    assert accepted == f"[ok] {report.line}"
 
 
 def test_smoke_flow_fails_when_the_words_are_not_stored(

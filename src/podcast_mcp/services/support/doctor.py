@@ -189,6 +189,7 @@ def run_doctor_checks(
         )
     )
 
+    report.checks.append(_debleed_kernel_check())
     report.checks.extend(_model_checks())
     report.checks.extend(_segment_library_checks(deep=deep))
     report.checks.extend(_kit_library_checks())
@@ -214,6 +215,16 @@ def run_doctor_checks(
             report.checks.append(DoctorCheck("warn", f"timebase: {issue}", err=True))
 
     return report
+
+
+def _debleed_kernel_check() -> DoctorCheck:
+    from podcast_mcp.engines.debleed_kernel_report import kernel_report
+
+    kernels = kernel_report()
+    # Only the packaged launcher declares a bundled FFmpeg, and every installer ships kernels.
+    packaged = bool(settings.raw("PODCAST_MCP_FFMPEG_BUNDLE"))
+    healthy = kernels.complete or (not kernels.built and not packaged)
+    return DoctorCheck("ok" if healthy else "warn", kernels.line, err=not healthy)
 
 
 def _own_advice_when_missing(model_id: str) -> bool:

@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from podcast_mcp.engines.debleed_kernel_report import KernelReport
 from script_loader import load_script
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -536,6 +537,12 @@ exit 1
         ]
     else:
         assert all(command[0] not in {"build", "import"} for command in commands)
+
+
+def test_linux_appimage_smoke_requires_the_line_doctor_prints_for_compiled_kernels() -> None:
+    text = (ROOT / "scripts/desktop/smoke_linux_appimage.sh").read_text(encoding="utf-8")
+    report = KernelReport({"band correlation": "compiled"}, apple_silicon=False)
+    assert f'grep -qxF "[ok] {report.line}" <<<"$doctor_out"' in text
 
 
 def test_linux_smoke_names_its_failing_command_and_never_pipes_into_grep_q() -> None:

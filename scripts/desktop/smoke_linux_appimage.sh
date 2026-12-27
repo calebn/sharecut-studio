@@ -81,6 +81,14 @@ if [[ "$outer_gui_status" -ne 2 ]]; then
   exit 1
 fi
 
+echo "==> AppImage --cli doctor (compiled de-bleed kernels)"
+doctor_out="$(timeout 180 "$IMG" --cli doctor 2>&1)" || true
+if ! grep -qxF "[ok] de-bleed kernels: compiled" <<<"$doctor_out"; then
+  echo "error: the AppImage does not run the compiled de-bleed kernels:" >&2
+  echo "$doctor_out" >&2
+  exit 1
+fi
+
 echo "==> sharecut-sidecar --cli --help"
 if ! prints_usage "$SIDECAR" --cli --help; then
   echo "error: sharecut-sidecar --cli --help did not print CLI usage" >&2

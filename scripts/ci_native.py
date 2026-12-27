@@ -272,6 +272,7 @@ NATIVE_RULES = tuple(
             (
                 "src/podcast_mcp/engines/_debleed_ckernels.c",
                 "src/podcast_mcp/engines/debleed_kernels.py",
+                "src/podcast_mcp/engines/debleed_kernel_report.py",
                 "src/podcast_mcp/engines/debleed_pair_frames.py",
                 "src/podcast_mcp/engines/debleed_spectral.py",
                 "tests/test_debleed_kernels.py",
