@@ -23,6 +23,11 @@ from podcast_mcp.engines.video_probe_parser import (
     video_stream_info_from_probe,
 )
 from podcast_mcp.engines.video_segment_landing import SegmentLedgerAnchor as SegmentLedgerAnchor
+from podcast_mcp.engines.video_segment_leads import (
+    LeadFile,
+    rows_beside,
+    rows_moved,
+)
 from podcast_mcp.engines.video_segment_sound import SegmentPart, is_near_clock, line_up
 from podcast_mcp.models import (
     Camera,
@@ -49,6 +54,7 @@ logger = logging.getLogger(__name__)
 
 _CLIENT_ID = "system:video_segment_landing"
 _SEGMENT_META_VERSION = 1
+_NO_LEAD = "none"
 _CTRL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 _SHA256_HEX_RE = re.compile(r"\A[0-9a-fA-F]{64}\Z")
 
@@ -292,28 +298,68 @@ def _picture_sec(meta: _SegmentMeta, video: VideoStreamInfo) -> float:
     return float(video.duration_sec) - max(0.0, first - video.start_pts_sec)
 
 
-def _landed_parts(project: EpisodeProject, cam: Camera, take_id: str) -> list[SegmentPart]:
+def _landed_parts(
+    project: EpisodeProject, cam: Camera, take_id: str, leads: Sequence[LeadFile]
+) -> list[SegmentPart]:
     """The take's segments that are on *cam*, by the clock and where they are now."""
+    starts = {lead.source_id: lead.start_sec for lead in leads}
     parts: list[SegmentPart] = []
     for media in cam.media:
         if media.kind != "segment" or _segment_take_id(media.label) != take_id:
             continue
         meta = _decode_segment_meta(media.label, media.id)
         src = project.source_by_id(media.source_id)
-        if src is None or src.video is None or not meta.anchors or not media.sync:
+        row = next((row for row in media.sync if row.id == media.landed_row_id), None)
+        if src is None or src.video is None or not meta.anchors or row is None:
             continue
+        first, lead_start = meta.anchors[0].media_pts_sec, starts.get(row.lead_source_id)
         parts.append(
             SegmentPart(
                 media.id,
-                media.sync[0].lead_source_id,
+                row.lead_source_id,
                 meta.start_session_sec,
                 _picture_sec(meta, src.video),
-                meta.anchors[0].media_pts_sec,
-                meta.sync_offset_sec,
-                media.sync[0],
+                first,
+                # Its lead can be another one by now than the one it landed with.
+                meta.sync_offset_sec
+                if lead_start is None
+                else meta.start_session_sec - lead_start - first,
+                row,
+                frozenset(other.lead_source_id for other in media.sync),
             )
         )
     return parts
+
+
+def _picture_pts(meta: _SegmentMeta, video: VideoStreamInfo) -> tuple[float, float]:
+    first = min((anchor.media_pts_sec for anchor in meta.anchors), default=0.0)
+    return first, first + _picture_sec(meta, video)
+
+
+def follow_leads(project: EpisodeProject, take_id: str, leads: Sequence[LeadFile]) -> set[str]:
+    """Give the landed camera files of a take a sync row for each audio file they were recorded
+    beside, and say which files changed. *leads* are the person's audio files of the take, also
+    those that just left the project: their rows still tell where the camera is."""
+    there = {source.id for source in project.sources}
+    changed: set[str] = set()
+    for media in (media for camera in project.timeline.cameras for media in camera.media):
+        source = project.source_by_id(media.source_id)
+        if segment_media_take_id(media) != take_id or source is None or source.video is None:
+            continue
+        meta = _decode_segment_meta(media.label, media.id)
+        pts = _picture_pts(meta, source.video)
+        clock = CameraSync(
+            id=media.landed_row_id,
+            lead_source_id=take_id,
+            offset_sec=pts[0] - meta.start_session_sec,
+            method="ledger",
+            confidence=meta.sync_confidence,
+        )
+        rows = rows_beside(media, pts, clock, leads, there)
+        if rows != media.sync:
+            media.sync = rows
+            changed.add(media.id)
+    return changed
 
 
 def _plan_from_project_media(
@@ -326,17 +372,21 @@ def _plan_from_project_media(
     v, st = src.video, src.storage
     if not st.sha256 or not st.quick_fp or not st.size_bytes:
         raise _err(f"Segment media {media.id!r} is missing sha256/quick_fp/size metadata.")
-    if not media.sync:
-        raise _err(f"Segment media {media.id!r} is missing a sync row.")
     head = (media.id, meta.take_id, meta.participant_id, cam.id, meta.segment_index, meta.rung_id)
     tail = (v.width, v.height, float(v.fps_num) / float(v.fps_den), meta.start_session_sec)
     seconds = _picture_sec(meta, v)
     desc = _eng.CameraMediaDescriptor(
         *head, *tail, seconds, int(st.size_bytes), st.sha256, st.quick_fp, False
     )
-    row = media.sync[0]
-    stat: Literal["synced", "unsynced"] = "synced" if row.usable else "unsynced"
-    sargs = (media.id, row.lead_source_id, meta.sync_offset_sec, meta.sync_method)
+    # None once the audio file it was recorded beside is taken back, until one lands again.
+    row = next(iter(media.sync), None)
+    stat: Literal["synced", "unsynced"] = "synced" if row and row.usable else "unsynced"
+    sargs = (
+        media.id,
+        row.lead_source_id if row else _NO_LEAD,
+        meta.sync_offset_sec,
+        meta.sync_method,
+    )
     sync_row = _eng.CameraSyncRow(*sargs, meta.sync_confidence, stat, meta.anchors)
     return _eng.SegmentLandingPlan(media=desc, sync=sync_row, remux_required=False)
 
@@ -477,6 +527,7 @@ def _persist_landed_segment(
     new_camera: Camera | None,
     undo_group: Mapping[str, Any] | None,
     heard: _sync_eng.CameraSyncMeasurement | None,
+    leads: Sequence[LeadFile],
 ) -> CameraSync:
     m, sy = plan.media, plan.sync
     meta_str = _encode_segment_meta(plan)
@@ -486,8 +537,15 @@ def _persist_landed_segment(
         m.media_id, sy.lead_source_id, sy.offset_sec, 0.0, steps, 0.0, method, sy.confidence, False
     )
     first = sy.anchors[0].media_pts_sec
+    beside = (m.start_session_sec, m.start_session_sec + m.duration_sec)
     part = SegmentPart(
-        m.media_id, sy.lead_source_id, m.start_session_sec, m.duration_sec, first, sy.offset_sec
+        m.media_id,
+        sy.lead_source_id,
+        m.start_session_sec,
+        m.duration_sec,
+        first,
+        sy.offset_sec,
+        other_leads=frozenset(lead.source_id for lead in leads if lead.is_beside(*beside)),
     )
     if heard is not None and (
         heard.lead_source_id != sy.lead_source_id or not is_near_clock(part, heard)
@@ -501,12 +559,17 @@ def _persist_landed_segment(
                 raise SegmentCameraTakenError(cam_id)
             project.timeline.cameras.append(new_camera.model_copy(deep=True))
         cam = _require_camera(project, cam_id)
-        placed = line_up(part, heard, _landed_parts(project, cam, m.take_id))
-        row = sync_row(placed.pop(m.media_id, meas), f"sync_{m.media_id}")
+        parts = _landed_parts(project, cam, m.take_id, leads)
+        placed = line_up(part, heard, parts)
+        cmedia = CameraMedia(id=m.media_id, source_id=m.media_id, kind="segment", label=meta_str)
+        row = sync_row(placed.pop(m.media_id, meas), cmedia.landed_row_id)
+        cmedia.sync = [row]
+        ends = {other.media_id: other.last_pts_sec for other in parts}
         before = camera_media_spans(project, set(placed)) if placed else []
         for media in cam.media:
             if media.id in placed:
-                media.sync[0] = sync_row(placed[media.id], media.sync[0].id)
+                moved = sync_row(placed[media.id], media.landed_row_id)
+                media.sync = rows_moved(media, moved, ends[media.id])
         store = MediaStorage(
             mode="copy", quick_fp=m.quick_fp, sha256=m.sha256, size_bytes=m.durable_bytes
         )
@@ -519,11 +582,9 @@ def _persist_landed_segment(
             storage=store,
         )
         project.sources.append(src)
-        cmedia = CameraMedia(
-            id=m.media_id, source_id=m.media_id, kind="segment", label=meta_str, sync=[row]
-        )
         cam.media.append(cmedia)
-        redirect_after_media(project, {m.media_id, *placed}, before)
+        followed = follow_leads(project, m.take_id, leads)
+        redirect_after_media(project, {m.media_id, *placed, *followed}, before)
         if violations := project_invariant_violations(project):
             raise _err(f"Segment landing violated project invariants: {violations[0]}")
         return row
@@ -550,6 +611,7 @@ def land_video_segment(
     verified: FileStamp | None = None,
     undo_group: Mapping[str, Any] | None = None,
     heard: _sync_eng.CameraSyncMeasurement | None = None,
+    leads: Sequence[LeadFile] = (),
 ) -> LandVideoSegmentResult:
     """Verify, continuity-check, and atomically record one landed recording segment.
 
@@ -559,7 +621,8 @@ def land_video_segment(
     land one after another with the same ``undo_group`` (by default their take) undo together.
     ``heard`` is where the file's own sound puts it (``hear_segment``, which reads the files for
     seconds, so before any lock). Without it the clock's place stays, unless the sound of another
-    segment of the same recorder was heard.
+    segment of the same recorder was heard. ``leads`` are the person's audio files of the take:
+    the segment follows each one it was recorded beside.
     """
     if not isinstance(segment, VideoSegmentSpec):
         raise _err("segment must be a VideoSegmentSpec.")
@@ -640,6 +703,7 @@ def land_video_segment(
             new_camera=new_camera,
             undo_group=undo_group,
             heard=heard,
+            leads=leads,
         )
         method, confidence = saved.method, saved.confidence
     head = (m.media_id, out_src_id, cam.id, m.take_id, m.segment_index, m.rung_id, out_rel)

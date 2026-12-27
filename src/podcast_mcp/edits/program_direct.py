@@ -6,7 +6,12 @@ from typing import Literal
 
 from podcast_mcp.edits.program_remap import new_shot_ids
 from podcast_mcp.edits.timeline_moves import TimelineMove, edited_spans, keep_for_history
-from podcast_mcp.engines.camera_frame import CONTINUITY_TOL_SEC, PAD_SOURCE_PREFIXES, CameraSpan
+from podcast_mcp.engines.camera_frame import (
+    CONTINUITY_TOL_SEC,
+    PAD_SOURCE_PREFIXES,
+    CameraFrame,
+    CameraSpan,
+)
 from podcast_mcp.engines.session_timeline import SessionTimeline, SourceSpanMapper
 from podcast_mcp.engines.utterance_runs import recording_span_mapper, transcript_word_runs
 from podcast_mcp.engines.video_director import redirect_window
@@ -183,10 +188,21 @@ def _seams(
         a
         for track_id in dialogue_track_ids(project)
         for a, _, seam in _lane_clips(timeline, track_id)
-        if seam
+        if seam and not _rolls_on(timeline, project, track_id, a)
     )
     edges = {round(t, 6) for t in itertools.chain(joins, *spans) if 0.0 < t < duration}
     return [AudioSeam(t, kind="cut") for t in sorted(edges)]
+
+
+def _rolls_on(timeline: SessionTimeline, project: EpisodeProject, track_id: str, at: float) -> bool:
+    """Whether the picture of *track_id* has no jump at a join: the microphone began a new file."""
+    frames = [
+        timeline.camera_frame_at(camera, at)
+        for camera in project.timeline.cameras
+        if camera.follows_track_id == track_id
+    ]
+    shown = [frame for frame in frames if isinstance(frame, CameraFrame)]
+    return bool(shown) and not any(frame.seam for frame in shown)
 
 
 def _gap(n: int, a: float, b: float) -> DirectorShot:
@@ -355,14 +371,23 @@ def redirect_after_moves(project: EpisodeProject, moves: Sequence[TimelineMove])
 
 def camera_media_spans(project: EpisodeProject, media_ids: set[str]) -> list[tuple[float, float]]:
     """Where cameras have a picture from the files *media_ids*."""
+    return [span for spans in spans_by_file(project, media_ids).values() for span in spans]
+
+
+def spans_by_file(
+    project: EpisodeProject, media_ids: set[str]
+) -> dict[str, list[tuple[float, float]]]:
+    """Where cameras have a picture from each of the files *media_ids*."""
     timeline = SessionTimeline(project, frozen=True)
-    return [
-        (span.timeline_start, span.timeline_end)
-        for camera in project.timeline.cameras
-        if any(media.id in media_ids for media in camera.media)
-        for span in timeline.camera_spans(camera, 0.0, duration_of(project))
-        if isinstance(span, CameraSpan) and span.media_id in media_ids
-    ]
+    out: dict[str, list[tuple[float, float]]] = {}
+    for camera in project.timeline.cameras:
+        if any(media.id in media_ids for media in camera.media):
+            for span in timeline.camera_spans(camera, 0.0, duration_of(project)):
+                if isinstance(span, CameraSpan) and span.media_id in media_ids:
+                    out.setdefault(span.media_id, []).append(
+                        (span.timeline_start, span.timeline_end)
+                    )
+    return out
 
 
 def redirect_after_media(

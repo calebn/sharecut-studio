@@ -306,7 +306,7 @@ for _mod, _syms in (
         "video_segment_landing",
         "CameraContinuityAuditResult LandVideoSegmentResult SegmentContinuitySpanResult "
         "SegmentLedgerAnchor VideoSegmentSpec audit_camera_segment_continuity "
-        "find_landed_segment land_video_segment segment_media_take_id",
+        "find_landed_segment follow_leads land_video_segment segment_media_take_id",
     ),
     ("video_segment_sound", "hear_segment"),
 ):

@@ -9,6 +9,7 @@ from itertools import accumulate, chain, islice, pairwise
 from typing import TYPE_CHECKING, Literal
 
 from podcast_mcp.models import Camera, CameraMedia, CameraSync, EpisodeProject, Shot
+from podcast_mcp.models.video import SyncStep
 from podcast_mcp.util.coded_error import CodedKeyError
 
 if TYPE_CHECKING:
@@ -17,6 +18,9 @@ if TYPE_CHECKING:
 HOLD_LAST_FRAME_MAX_SEC = 0.5
 MIN_PIECE_FRAMES = 2
 CONTINUITY_TOL_SEC = 1e-6
+#: Two recordings of one person say where they start to a few milliseconds. A picture that jumps
+#: by less than a frame doesn't show it.
+_RUNS_ON_SEC = 0.04
 PAD_SOURCE_PREFIXES = ("room-tone-", "synth-room-tone-")
 _EDGE = 1e-9
 #: More than any rounding of a time in a show.
@@ -153,6 +157,8 @@ class _Lane:
     #: By recording. A camera can have a file for every few minutes, and every look at the
     #: picture asks for them.
     files: dict[str, _SyncedFiles] = field(default_factory=dict)
+    #: By two recordings, how much more the second one's clock reads, where a file tells.
+    apart: dict[tuple[str, str], float | None] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -277,7 +283,15 @@ def camera_syncs(project: EpisodeProject, camera: Camera) -> dict[str, list[Came
     # None stays: no sync is for a recording that the project doesn't know.
     leads = {lead for lead in leads if not (lead or "").startswith(PAD_SOURCE_PREFIXES)}
     played = {lead for _, lead in plays}
-    moved = any(row.lead_source_id in played - leads for file in camera.media for row in file.sync)
+
+    def left(file: CameraMedia) -> bool:
+        landed = {row.lead_source_id for row in file.landed_sync}
+        other = {row.lead_source_id for row in file.sync} - landed
+        # Where one clip of a take was put on another track, the rest of the take is still here.
+        away = landed & played if landed.isdisjoint(leads) else set()
+        return bool(away or other & (played - leads))
+
+    moved = any(left(file) for file in camera.media)
 
     def fits(media: CameraMedia, lead: str) -> bool:
         unused_take = media.kind == "segment" and not moved and lead not in played
@@ -322,17 +336,38 @@ def _build_lane(
     )
 
 
-def _continuous(before: _Piece, after: _Piece) -> bool:
-    return (
-        before.lead is not None
-        and before.lead == after.lead
-        and abs(before.shift_end - after.shift_start) <= CONTINUITY_TOL_SEC
-    )
+def _continuous(lane: _Lane, before: _Piece, after: _Piece) -> bool:
+    """Whether the camera rolls on from *before* to *after*: no time was cut out between them.
+
+    They can also be two recordings that one file of the camera was made beside.
+    """
+    if before.lead is None or after.lead is None:
+        return False
+    jump = before.shift_end - after.shift_start
+    if before.lead == after.lead:
+        return abs(jump) <= CONTINUITY_TOL_SEC
+    apart = _apart(lane, before.lead, after.lead)
+    return apart is not None and abs(jump - apart) <= _RUNS_ON_SEC
+
+
+def _apart(lane: _Lane, one: str, other: str) -> float | None:
+    if (one, other) not in lane.apart:
+        ends = {file.media.id: file for file in _synced_files(lane, one).usable}
+        lane.apart[one, other] = next(
+            (
+                row_lead_sec(file.row, file.window[1])
+                - row_lead_sec(ends[file.media.id].row, file.window[1])
+                for file in _synced_files(lane, other).usable
+                if file.media.id in ends
+            ),
+            None,
+        )
+    return lane.apart[one, other]
 
 
 def _piece_map(lane: _Lane, index: int) -> _Map:
     piece = lane.pieces[index]
-    seam = index > 0 and not _continuous(lane.pieces[index - 1], piece)
+    seam = index > 0 and not _continuous(lane, lane.pieces[index - 1], piece)
     return _Map(
         piece.start,
         piece.end,
@@ -352,7 +387,7 @@ def _run_map(lane: _Lane, gap: int) -> _Map:
     end = after.start if after is not None else math.inf
     if before is None:
         return _Map(start, end, None, 0.0, 0.0, "hold", hole="no_lead_clip")
-    if after is not None and _continuous(before, after):
+    if after is not None and _continuous(lane, before, after):
         return _Map(start, end, after.lead, start - after.shift_start, 1.0, "continuity")
     if end - start > HOLD_LAST_FRAME_MAX_SEC + _EDGE:
         return _Map(start, end, None, 0.0, 0.0, "hold", hole="long_gap")
@@ -431,6 +466,35 @@ def on_moved_clock(row: CameraSync, moved_sec: float) -> CameraSync:
     A tool that writes a file again can set its clock back to 0.
     """
     return row.model_copy(update={"offset_sec": row.offset_sec + moved_sec})
+
+
+def steps_later(row: CameraSync, later_sec: float) -> tuple[float, list[SyncStep]]:
+    """The steps of *row* on a lead's clock that reads *later_sec* more, and what those from
+    before it starts add to the row's offset."""
+    added, steps = 0.0, []
+    for step in row.steps:
+        at = step.at_sec + later_sec
+        if at > 0.0:
+            steps.append(step.model_copy(update={"at_sec": at}))
+        else:
+            added += step.delta_sec * (1.0 + row.drift_ppm * 1e-6)
+    return added, steps
+
+
+def on_other_lead(
+    row: CameraSync, lead_source_id: str, later_sec: float, row_id: str
+) -> CameraSync:
+    """*row* for another recording of the same clock, which reads *later_sec* more."""
+    added, steps = steps_later(row, later_sec)
+    offset = row.offset_sec - later_sec * (1.0 + row.drift_ppm * 1e-6) + added
+    return row.model_copy(
+        update={
+            "id": row_id,
+            "lead_source_id": lead_source_id,
+            "offset_sec": offset,
+            "steps": steps,
+        }
+    )
 
 
 def _pauses(row: CameraSync) -> list[tuple[float, float]]:

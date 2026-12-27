@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import logging
 import time
-from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -19,12 +18,13 @@ from podcast_mcp.services.media import (
 )
 from podcast_mcp.services.record.landing_errors import RecordLandingError
 from podcast_mcp.services.record.landing_lock import room_land_lock
-from podcast_mcp.services.record.landing_math import duration_s, record_source_id
+from podcast_mcp.services.record.landing_math import record_source_id
 from podcast_mcp.services.record.landing_video import video_take_id
-from podcast_mcp.services.record.state import TakeState, owed_segments
-from podcast_mcp.services.record.take_wall import shown_length, starts_in_take
+from podcast_mcp.services.record.state import owed_segments
+from podcast_mcp.services.record.take_wall import shown_length
 from podcast_mcp.services.record.upload import RecordUploadService
 from podcast_mcp.services.record.upload_direct import video_segment_relpath
+from podcast_mcp.services.record.video_audio_files import audio_spans, lead_files
 from podcast_mcp.services.record.video_landing_authority import (
     OVERRUN_TOLERANCE_SEC,
     Verdict,
@@ -32,7 +32,6 @@ from podcast_mcp.services.record.video_landing_authority import (
     decide,
 )
 from podcast_mcp.services.record.video_landing_lead import (
-    AudioSpan,
     Lead,
     choose_lead,
     pick_camera,
@@ -47,7 +46,6 @@ from podcast_mcp.services.record.video_upload_multipart import MISMATCH_SUFFIX
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.fingerprint import FileStamp, file_stamp
 from podcast_mcp.util.hashing import sha256_file
-from podcast_mcp.util.wav import WAV_HEADER_BYTES
 from podcast_mcp.util.workspace_admission import operation, project_ref
 from podcast_mcp.util.workspace_paths import resolve_under_workspace
 from podcast_mcp.util.write_failure import ProjectWriteFailedError, is_disk_full
@@ -124,41 +122,13 @@ def _prelock(
     return True
 
 
-def _spans(
-    project: EpisodeProject, uploads: RecordUploadService, row: VideoSegmentRow, take: TakeState
-) -> tuple[list[AudioSpan], int]:
-    status = uploads.status(session_id=row.session_id, participant_id=row.participant_id)
-    acked = sorted(
-        (
-            seg
-            for seg in status["segments"]
-            if int(seg["take_index"]) == row.take_index and seg.get("file_ack")
-        ),
-        key=lambda seg: int(seg["segment_index"]),
-    )
-    files: list[tuple[float, float]] = []
-    spans: list[AudioSpan] = []
-    for seg in acked:
-        index = int(seg["segment_index"])
-        source = project.source_by_id(
-            record_source_id(row.session_id, row.take_index, row.participant_id, index)
-        )
-        landed = source.duration_sec if seg.get("landed") and source is not None else None
-        # Where the files after it begin also hangs on one that is still on its way to the project.
-        samples = max(0, int(seg.get("byte_length") or 0) - WAV_HEADER_BYTES) // 2
-        length = duration_s(samples) if landed is None else landed
-        files.append((int(seg.get("join_offset_ms") or 0) / 1000.0, length))
-        spans.append(AudioSpan(index, 0.0, landed or None, landed is not None))
-    starts = starts_in_take(take, files)
-    placed = [replace(span, start_sec=start) for span, start in zip(spans, starts, strict=True)]
-    return placed, max((span.segment_index for span in spans), default=-1)
-
-
 def _find_lead(
     project: EpisodeProject, row: VideoSegmentRow, verdict: Verdict, length: float
 ) -> tuple[Lead, str] | None:
     assert verdict.take is not None and verdict.person is not None
-    spans, have_max = _spans(project, RecordUploadService(project), row, verdict.take)
+    uploads = RecordUploadService(project)
+    spans = audio_spans(project, uploads, row.session_id, row.participant_id, verdict.take)
+    have_max = max((span.segment_index for span in spans), default=-1)
     owed = owed_segments(verdict.take, verdict.person, have_max)
     lead = choose_lead(start_sec=verdict.start_sec, length_sec=length, spans=spans, owed=owed)
     if lead is None:
@@ -297,6 +267,7 @@ def _land_locked(
         if found_lead is None:
             cycle.defer(row, _R.WAITING_AUDIO)
             return False
+        assert verdict.take is not None
         lead, track_id = found_lead
         camera_id, exists = pick_camera(project, track_id=track_id, take_id=take_id)
         new_camera = None
@@ -339,6 +310,13 @@ def _land_locked(
             # Everyone's video of the take undoes together, as its audio does.
             undo_group={"session_id": row.session_id, "take_index": row.take_index},
             heard=heard,
+            leads=lead_files(
+                project,
+                RecordUploadService(project),
+                row.session_id,
+                row.participant_id,
+                verdict.take,
+            ),
         )
     except Exception as exc:
         log.warning("video landing failed (%s)", type(exc).__name__, exc_info=True)

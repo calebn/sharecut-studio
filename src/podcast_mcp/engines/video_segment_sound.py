@@ -42,6 +42,12 @@ class SegmentPart:
     clock_offset_sec: float
     #: Where it is now; None for the one that is landing.
     row: CameraSync | None = None
+    #: The other audio files of the person that it was recorded beside.
+    other_leads: frozenset[str] = frozenset()
+
+    @property
+    def leads(self) -> frozenset[str]:
+        return self.other_leads | {self.lead_source_id}
 
     @property
     def end_sec(self) -> float:
@@ -97,7 +103,7 @@ def _gap(before: SegmentPart, after: SegmentPart, shifts: tuple[float, float]) -
     """
     gap = after.start_sec + shifts[1] - before.end_sec - shifts[0]
     most = _DRIFT_MAX * max(before.length_sec, after.length_sec) + _FRAME_SEC
-    return gap if before.lead_source_id == after.lead_source_id and 0.0 < gap <= most else 0.0
+    return gap if before.leads & after.leads and 0.0 < gap <= most else 0.0
 
 
 def line_up(

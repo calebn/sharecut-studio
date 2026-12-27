@@ -95,7 +95,7 @@ class _File:
     name: str
     media_id: str
     source: SourceRecording
-    #: The recording of the track that the camera follows, if it has one.
+    #: The recording that it follows, if the camera's track has one.
     lead: SourceRecording | None
     #: Its sync to that recording as the listening begins.
     row: CameraSync | None
@@ -119,13 +119,13 @@ def _files(
         locate_camera_media(project, camera_id, media_id)
     files = []
     for camera in cameras:
-        lead = followed_recording(project, camera)
-        if lead is None and camera_id:
-            lead_source(project, dialogue_track(project, camera.follows_track_id))  # says why
+        if camera_id:
+            lead_source(project, dialogue_track(project, camera.follows_track_id))  # or says why
         for media in camera.media:
             source = project.source_by_id(media.source_id)
             if source is None or media_id not in (None, media.id):
                 continue
+            lead = followed_recording(project, camera, media)
             if remeasure or lead is None or media.unsynced_for(lead.id):
                 name = camera_name(camera, project.timeline.cameras)
                 if len(camera.media) > 1:

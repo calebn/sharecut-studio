@@ -4,6 +4,7 @@ import logging
 from collections.abc import Collection
 
 from podcast_mcp.edits.cut_replay import forget_source
+from podcast_mcp.engines.video_segment_leads import drop_lost_leads
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import find_landed_segment, segment_media_take_id
@@ -130,9 +131,7 @@ def drop_take_media(
             if not kept_media:
                 emptied.add(cam.id)
     project.sources = [src for src in project.sources if src.id not in gone]
-    for cam in project.timeline.cameras:
-        for media in cam.media:
-            media.sync = [row for row in media.sync if row.lead_source_id not in gone]
+    drop_lost_leads(project)
     named: set[str] = set()
     for shot in project.timeline.program.shots:
         named.add(shot.cam)

@@ -79,7 +79,8 @@ def _heard_lines(heard: Mapping[str, Any]) -> list[str]:
 
 def _file_line(row: CameraFileRow) -> str:
     if row.synced:
-        sync = f"in sync at {row.starts_at_sec or 0.0:.3f}s ({row.sync_method})"
+        at = f" at {row.starts_at_sec:.3f}s" if row.starts_at_sec is not None else ""
+        sync = f"in sync{at} ({row.sync_method})"
     else:
         sync = "not in sync"
     return f"  {row.media_id}  {row.name}  {row.state}  {sync}"
@@ -238,7 +239,7 @@ def camera_sync_cmd(
     offset: float | None = typer.Option(
         None,
         "--offset",
-        help="Second of the recording at which the file starts, instead of listening. For one "
+        help="Second at which the file starts, counted as list shows it, instead of listening. For one "
         "file, so it needs --camera, and --file for a camera with several",
     ),
     again: bool = typer.Option(

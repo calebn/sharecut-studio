@@ -35,7 +35,7 @@ def register(mcp: MCPServer) -> None:
             "every camera with its id, label, the track it follows, wide (it shows everyone) and "
             "its files; a file has media_id, name, path, state (present, changed for another "
             "file in its place, missing, or released for one that is only in the bucket), "
-            "duration_sec, synced, and the sync it has: sync_method, confidence and starts_at_sec, the second of the recording at which the file starts. "
+            "duration_sec, synced, and the sync it has: sync_method, confidence and starts_at_sec, the second at which the file starts in the recording lead_source_id. "
             "The show uses a camera only where it is synced. action check: paths, camera files "
             "(for a new camera, or camera_id to add them to one) or one folder with everyone's; "
             "a path is absolute or from the project folder. For files it says per file how it "

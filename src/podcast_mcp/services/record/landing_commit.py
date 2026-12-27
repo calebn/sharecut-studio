@@ -70,6 +70,11 @@ from podcast_mcp.services.record.recovery_results import (
     CONFLICT_PARTIAL_ALREADY_PLACED,
 )
 from podcast_mcp.services.record.track_match import TrackMatch
+from podcast_mcp.services.record.video_audio_files import (
+    follow_landed_audio,
+    settle_cameras,
+    shown_in_auto,
+)
 
 AlignFn = Callable[[EpisodeProject], None]
 
@@ -147,6 +152,7 @@ class LandingCommit(LandingCopy, LandingDeferred):
             else []
         )
         placed.touched.update(shifted)
+        shown = shown_in_auto(project)
         for item in usable:
             track_id, item["label"] = track_for(matches, item)
             if staged:
@@ -184,6 +190,9 @@ class LandingCommit(LandingCopy, LandingDeferred):
                 align(project)
         elif placed.touched:
             record_invalidation(project, track_ids=sorted(placed.touched), reason="other")
+        if usable:
+            followed = follow_landed_audio(project, self._upload, self.session_id, snap.takes)
+            settle_cameras(project, shown, followed)
         if staged:
             held = self._hold_comments(project, write.comments, inputs.offsets, inputs.anchor_s)
             return {
