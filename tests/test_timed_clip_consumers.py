@@ -7,11 +7,8 @@ from unittest.mock import patch
 import pytest
 
 from podcast_mcp.engines.room_tone import _pool_spans_in_use
-from podcast_mcp.engines.session_timeline import (
-    SessionTimeline,
-    clip_source_at_timeline,
-    same_source_timeline_overlaps,
-)
+from podcast_mcp.engines.session_timeline import SessionTimeline, clip_source_at_timeline
+from podcast_mcp.engines.source_overlaps import same_source_timeline_overlaps
 from podcast_mcp.models import (
     Clip,
     EpisodeProject,

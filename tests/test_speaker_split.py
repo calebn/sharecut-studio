@@ -24,7 +24,7 @@ from podcast_mcp.edits.speaker_split import (
     split_track_by_speaker,
 )
 from podcast_mcp.engines.mute_regions import source_span_is_muted
-from podcast_mcp.engines.session_timeline import same_source_timeline_overlaps
+from podcast_mcp.engines.source_overlaps import same_source_timeline_overlaps
 from podcast_mcp.engines.speaker_split import (
     FRAME_SEC,
     RATE,

@@ -12,7 +12,7 @@ from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.engines.audio import MixAudio
 from podcast_mcp.engines.clips_ops import update_timeline_duration
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
-from podcast_mcp.engines.session_timeline import same_source_timeline_overlaps
+from podcast_mcp.engines.source_overlaps import same_source_timeline_overlaps
 from podcast_mcp.engines.timeline_render import render_track_from_timeline
 from podcast_mcp.models import (
     Clip,

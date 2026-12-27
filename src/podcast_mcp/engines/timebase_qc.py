@@ -5,7 +5,8 @@ from __future__ import annotations
 from dataclasses import asdict
 from typing import Any
 
-from podcast_mcp.engines.session_timeline import SessionTimeline, same_source_timeline_overlaps
+from podcast_mcp.engines.session_timeline import SessionTimeline
+from podcast_mcp.engines.source_overlaps import same_source_timeline_overlaps
 from podcast_mcp.models import EpisodeProject
 
 # Whisper stamps words in 20 ms steps; an inversion within one step is a zero-length word,
