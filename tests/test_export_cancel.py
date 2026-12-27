@@ -434,7 +434,7 @@ def test_cli_ctrl_c_after_the_files_are_written_reports_it_came_too_late(
 
     from podcast_mcp.services.pipeline import AudioExportResult
 
-    def finish_after_interrupt(self, formats=None, *, cancel_check=None):
+    def finish_after_interrupt(self, formats=None, *, cancel_check=None, replaceable=None):
         os.kill(os.getpid(), signal.SIGINT)
         assert cancel_check()
         return AudioExportResult([tmp_path / "out.mp3"], None)

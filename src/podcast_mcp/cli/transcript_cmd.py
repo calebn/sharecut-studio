@@ -9,6 +9,7 @@ import typer
 import yaml
 from pydantic import ValidationError
 
+from podcast_mcp.cli.agent_policy import new_files_only
 from podcast_mcp.cli.context import get_progress
 from podcast_mcp.cli.cut_speech import cli_actor
 from podcast_mcp.export.transcript import CaptionLimits, format_clock, resolve_caption_limits
@@ -379,7 +380,10 @@ def transcript_export_cmd(
         max_chars_per_line=max_chars_per_line,
         max_lines=max_lines,
     )
-    result = TranscriptService(ws).export(chosen, dry_run=dry_run, with_text=text, limits=limits)
+    with new_files_only(ws.project, "transcript.export") as replaceable:
+        result = TranscriptService(ws).export(
+            chosen, dry_run=dry_run, with_text=text, limits=limits, replaceable=replaceable
+        )
     if as_json:
         typer.echo(json.dumps(asdict(result), indent=2))
         return

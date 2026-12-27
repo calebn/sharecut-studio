@@ -33,6 +33,7 @@ import typer
 import typer.main
 import uvicorn
 
+from fixtures.command_samples import build_fixture_project
 from podcast_mcp.cli.handoff import (
     NOT_HANDED_OFF,
     is_group,
@@ -1475,3 +1476,32 @@ def test_a_studio_on_127_0_0_2_is_bypassed_when_the_caller_opts_out(
     assert result.returncode == 0, result.stderr
     assert alias_studio.commands == []
     assert comment_bodies(alias_studio.project) == ["hello"]
+
+
+def test_waiting_command_from_an_agent_never_reaches_an_older_studio(studio: StudioRun) -> None:
+    args = ("align", "waive", "--project", str(studio.project), "--reason", "x")
+    refused = podcast(*args, env={"CLAUDECODE": "1"})
+    assert refused.returncode == 1 and "actor_not_permitted" in refused.stderr
+    assert studio.commands == []
+    off = podcast("episode", "set-agent-review", "--project", str(studio.project), "--mode", "off")
+    assert off.returncode == 0, off.stderr
+    ran = podcast(*args, env={"CLAUDECODE": "1"})
+    assert ran.returncode == 0, ran.stderr
+    assert [argv[:2] for argv in studio.commands][-1] == ["align", "waive"]
+
+
+def test_an_agents_export_over_a_file_is_refused_without_reaching_studio(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = build_fixture_project(tmp_path / "episode")
+    export = ("transcript", "export", "--project", str(project), "--format", "md")
+    run, stop = _start_studio(project, monkeypatch)
+    try:
+        first = podcast(*export)
+        assert first.returncode == 0, first.stderr
+        run.commands.clear()
+        refused = podcast(*export, env={"CLAUDECODE": "1"})
+        assert refused.returncode == 1 and "export_transcript" in refused.stderr, refused.stderr
+        assert run.commands == []
+    finally:
+        stop()

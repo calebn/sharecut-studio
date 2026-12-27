@@ -8,6 +8,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Any
 
+from podcast_mcp.cli.agent_policy import refuse_waiting_command
 from podcast_mcp.cli.context import get_progress
 from podcast_mcp.cli.model_offer import offer_download
 from podcast_mcp.util.model_missing import ModelMissing
@@ -55,6 +56,7 @@ def install_cli_progress(app: Any) -> None:
 
         @functools.wraps(callback)
         def wrapped(*args: Any, **kwargs: Any) -> Any:
+            refuse_waiting_command(op_id, kwargs)
             with cli_progress_task(op_id):
                 offered: set[tuple[str, str]] = set()
                 while True:
@@ -69,7 +71,18 @@ def install_cli_progress(app: Any) -> None:
         _WRAPPED_CALLBACKS.add(wrapped)
         return wrapped
 
+    def _guard_group(callback: Callable[..., Any], op_id: str) -> Callable[..., Any]:
+        @functools.wraps(callback)
+        def guarded(*args: Any, **kwargs: Any) -> Any:
+            refuse_waiting_command(op_id, kwargs)
+            return callback(*args, **kwargs)
+
+        return guarded
+
     def _walk(typer_app: Any, prefix: str = "") -> None:
+        own = getattr(typer_app, "registered_callback", None)
+        if prefix and own is not None and own.invoke_without_command:
+            own.callback = _guard_group(own.callback, prefix.rstrip("."))
         for cmd in getattr(typer_app, "registered_commands", []) or []:
             cb = getattr(cmd, "callback", None)
             if cb is None:

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import typer
 
+from podcast_mcp.cli.agent_policy import new_files_only
 from podcast_mcp.cli.cancel import CANCELLED_EXIT_CODE, sigint_cancel
 from podcast_mcp.cli.video_camera import camera_app
 from podcast_mcp.models.video import Aspect
@@ -547,10 +548,12 @@ def video_outputs_cmd(
     _picture_edit(project, "SetOutputs", "outputs changed", json_out, change)
 
 
-def _export(ws: ProjectWorkspace, request: VideoExportRequest, json_out: bool) -> None:
-    with sigint_cancel() as cancel_requested:
+def _export(ws: ProjectWorkspace, request: VideoExportRequest, json_out: bool, op: str) -> None:
+    with sigint_cancel() as cancel_requested, new_files_only(ws.project, op) as replaceable:
         try:
-            result = render_video_export(ws, request, cancel_check=cancel_requested).to_dict()
+            result = render_video_export(
+                ws, request, cancel_check=cancel_requested, replaceable=replaceable
+            ).to_dict()
         except CancelledProgress:
             typer.echo("Export cancelled. A file from an earlier export is unchanged.", err=True)
             raise typer.Exit(CANCELLED_EXIT_CODE) from None
@@ -577,7 +580,12 @@ def video_export_cmd(
 ) -> None:
     """Export the show as a video with the current mix, to export/."""
     options = VideoRenderOptions(preset_id=preset)
-    _export(ProjectWorkspace.open(project), VideoExportRequest(program=options), json_out)
+    _export(
+        ProjectWorkspace.open(project),
+        VideoExportRequest(program=options),
+        json_out,
+        "video.export",
+    )
 
 
 @video_app.command("clip")
@@ -604,4 +612,4 @@ def video_clip_cmd(
         write_sidecar=False,
     )
     clip = social_clip_request(ws, clip_id, start_sec=start, end_sec=end, options=options)
-    _export(ws, VideoExportRequest(clip=clip), json_out)
+    _export(ws, VideoExportRequest(clip=clip), json_out, "video.clip")

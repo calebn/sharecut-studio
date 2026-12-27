@@ -5,6 +5,7 @@ from pathlib import Path
 
 import typer
 
+from podcast_mcp.cli.agent_policy import new_files_only
 from podcast_mcp.cli.cut_speech import cli_actor
 from podcast_mcp.models import JOIN_FADE_LIMIT_MAX_MS
 from podcast_mcp.models.agent_policy import AgentReview
@@ -255,7 +256,8 @@ def export_transcript_cmd(
     project: Path = typer.Option(..., "--project"),
 ) -> None:
     ws = ProjectWorkspace.open(project)
-    result = TranscriptService(ws).export(["md"])
+    with new_files_only(ws.project, "export-transcript") as replaceable:
+        result = TranscriptService(ws).export(["md"], replaceable=replaceable)
     typer.echo(f"Wrote {result.files[0].path}")
 
 

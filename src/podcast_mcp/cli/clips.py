@@ -5,6 +5,7 @@ from pathlib import Path
 
 import typer
 
+from podcast_mcp.cli.agent_policy import new_files_only
 from podcast_mcp.cli.cancel import CANCELLED_EXIT_CODE, sigint_cancel
 from podcast_mcp.cli.cut_speech import cli_actor
 from podcast_mcp.services.app import ProjectWorkspace
@@ -86,7 +87,10 @@ def clips_export_cmd(
     id_list = [x.strip() for x in ids.split(",") if x.strip()] if ids else None
     with sigint_cancel() as cancel_requested:
         try:
-            exported = ClipService(ws).export(id_list, cancel_check=cancel_requested)
+            with new_files_only(ws.project, "clips.export") as replaceable:
+                exported = ClipService(ws).export(
+                    id_list, cancel_check=cancel_requested, replaceable=replaceable
+                )
         except CancelledProgress:
             typer.echo("Export cancelled.", err=True)
             raise typer.Exit(CANCELLED_EXIT_CODE) from None

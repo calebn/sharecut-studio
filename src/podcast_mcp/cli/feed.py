@@ -8,6 +8,8 @@ from typing import Any
 
 import typer
 
+from podcast_mcp.models.actor import agent_is_held
+from podcast_mcp.models.feed import PinAuthor
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import (
     FeedService,
@@ -24,6 +26,11 @@ _STATUS_MAP: dict[str, ProposalStatus] = {
 }
 
 feed_app = typer.Typer(help="The podcast listing: show notes, chapters, people and the feed.")
+
+
+def _pin_author(ws: ProjectWorkspace) -> PinAuthor:
+    return "agent" if agent_is_held(ws.project) else "person"
+
 
 _PROJECT = typer.Option(..., "--project", "-p", help="Path to episode.sharecut")
 
@@ -198,7 +205,8 @@ def feed_set_cmd(
     The empty string goes back to automatic. `show` links this episode to a show by name,
     creating it when new. Episode values undo with history; show values do not.
     """
-    view = FeedService(ProjectWorkspace.open(project)).set(key, _value(value), "person")
+    ws = ProjectWorkspace.open(project)
+    view = FeedService(ws).set(key, _value(value), _pin_author(ws))
     typer.echo(_edited(view, key))
 
 
@@ -208,7 +216,8 @@ def feed_unset_cmd(
     project: Path = _PROJECT,
 ) -> None:
     """Drop a pin so the value goes back to automatic. A show value is dropped from the show, not undoable."""
-    view = FeedService(ProjectWorkspace.open(project)).unset(key, "person")
+    ws = ProjectWorkspace.open(project)
+    view = FeedService(ws).unset(key, _pin_author(ws))
     typer.echo(_edited(view, key))
 
 
@@ -292,12 +301,13 @@ def feed_copy_propose_cmd(
         raise CodedValueError("'show_notes' must be a JSON list", code="invalid_input_file")
     if clip_copy is not None and not isinstance(clip_copy, list):
         raise CodedValueError("'clip_copy' must be a JSON list", code="invalid_input_file")
-    data = GroundedCopyService(ProjectWorkspace.open(project)).propose(
+    ws = ProjectWorkspace.open(project)
+    data = GroundedCopyService(ws).propose(
         show_notes=show_notes,
         clip_copy=clip_copy,
         include_detected_callouts=include_callouts,
         replace_pending=replace_pending,
-        author="person",
+        author=_pin_author(ws),
     )
     typer.echo(json.dumps(data, indent=2, ensure_ascii=False))
 
