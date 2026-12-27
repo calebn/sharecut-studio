@@ -251,7 +251,7 @@ def off_ms(found: CameraSyncMeasurement, at_sec: float, offset_sec: float) -> fl
     return (map_media_to_lead_sec(at_sec, found) - at_sec - offset_sec) * 1000
 
 
-@pytest.mark.parametrize("lost_ms", [5.0, 12.0, 20.0, 40.0, -10.0, -30.0])
+@pytest.mark.parametrize("lost_ms", [12.0, 20.0, 40.0, -15.0, -30.0])
 @pytest.mark.parametrize("at_sec", [4.0, 6.5, 9.0])
 def test_a_few_lost_milliseconds_of_one_microphone_are_a_jump_and_no_drift(
     at_sec: float, lost_ms: float
@@ -270,7 +270,14 @@ def test_many_losses_of_one_microphone_in_a_long_file() -> None:
     assert found.status == "synced" and abs(found.drift_ppm) < 1.0
     lost = sum(ms for _at, ms in holes)
     assert off_ms(found, 15.0, 1.5) == pytest.approx(0.0, abs=0.5)
-    assert off_ms(found, 270.0, 1.5) == pytest.approx(lost, abs=0.5)
+    assert off_ms(found, 270.0, 1.5) == pytest.approx(lost, abs=10.0)
+
+
+def test_sound_that_comes_and_goes_by_a_few_milliseconds_cuts_no_picture() -> None:
+    camera = with_holes(lead_part(10.0, 130.0), [(4.0 + 3 * n, 6.0 * (-1) ** n) for n in range(38)])
+    found = sync(lead_part(8.5, 131.5), camera, same_microphone=True)
+    assert found.status == "synced" and found.steps == ()
+    assert off_ms(found, 60.0, 1.5) == pytest.approx(0.0, abs=10.0)
 
 
 @pytest.mark.parametrize(

@@ -54,6 +54,8 @@ _SAME_WINDOW_SEC = 2.0
 _SAME_WINDOWS = 600
 _SAME_STEP_SEC = 0.003
 _SAME_MAX_STEPS = 100
+# A third of a picture. Each jump that is followed cuts the camera into one more piece.
+_FOLLOWED_SEC = 0.010
 _MAX_CONFIDENCE = 10.0
 # A window counts as one with sound from this share of the usual loudness.
 _LOUD_SHARE = 0.2
@@ -627,6 +629,21 @@ def _steps(
     return tuple(steps), placed
 
 
+def _followed(steps: Sequence[SyncStep]) -> tuple[SyncStep, ...]:
+    """The jumps after which the picture would be off by more than nobody sees.
+
+    A busy computer moves the sound by a few milliseconds and back all the time.
+    """
+    followed: list[SyncStep] = []
+    due = 0.0
+    for step in steps:
+        due += step.delta_sec
+        if abs(due) > _FOLLOWED_SEC:
+            followed.append(SyncStep(step.at_sec, due))
+            due = 0.0
+    return tuple(followed)
+
+
 def _quiet(kept: Sequence[_Window]) -> tuple[float, float]:
     """What counts as silence in the recording and in the camera, next to those that matched."""
     lead = _LOUD_SHARE * float(np.median([row.lead_rms for row in kept]))
@@ -745,4 +762,4 @@ def sync_from_sound(
     ):
         confidence = 0.0
     detail = f"{len(kept)} of {len(windows)} windows agree ({offset:+.4f} s)."
-    return result(offset, confidence, detail, line.slope * 1e6, steps)
+    return result(offset, confidence, detail, line.slope * 1e6, _followed(steps))
