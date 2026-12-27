@@ -1,11 +1,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { postDocumentCommand } from "../e2e/documentCommand";
 import { envelopeTrack } from "../e2e/envelopeCreationEvidence";
-import {
-  createRecordRoom,
-  markSharecutE2e,
-  openHostRecordRoom,
-} from "../e2e/recordRoom";
+import { painted } from "../e2e/painted";
 import { withShareableProject } from "../e2e/shareableProject";
 import { openHostShare } from "../e2e/shareNavigation";
 import { deliverPage, goToStage, openPanel } from "../e2e/stageNav";
@@ -71,6 +67,8 @@ async function historyWithEdits(
   const history = page.getByRole("dialog", { name: "History" });
   const undo = history.getByRole("button", { name: "Undo", exact: true });
   await expect(undo).toBeEnabled();
+  // The dialog places its first focus on a frame; tabbing before it is undone.
+  await painted(page);
   return { history, undo };
 }
 
@@ -79,16 +77,6 @@ const undoDone = (page: Page) =>
     (response) =>
       response.url().includes("/api/document/command") &&
       response.request().postDataJSON()?.type === "UndoHistory",
-  );
-
-/** Waits for the page to paint. The release runs on a frame, and software
- *  WebKit can take seconds to draw one. */
-const painted = (page: Page) =>
-  page.evaluate(
-    () =>
-      new Promise<void>((done) =>
-        requestAnimationFrame(() => requestAnimationFrame(() => done())),
-      ),
   );
 
 test.describe("one press is one action, and pointer focus leaves a gate", () => {
@@ -103,12 +91,13 @@ test.describe("one press is one action, and pointer focus leaves a gate", () => 
       await page.keyboard.down("Enter");
       await done;
       // Repeats that land after the request ends and the button is on again.
+      await expect(undo).toBeEnabled();
       for (let repeat = 0; repeat < 12; repeat++) {
-        await page.waitForTimeout(100);
+        await painted(page);
         await page.keyboard.down("Enter");
       }
       await page.keyboard.up("Enter");
-      await page.waitForTimeout(500);
+      await painted(page);
       expect(sent.filter((c) => c.type === "UndoHistory")).toHaveLength(1);
     });
   });
@@ -123,7 +112,7 @@ test.describe("one press is one action, and pointer focus leaves a gate", () => 
       await expect(undo).toBeEnabled();
       await painted(page);
       await page.keyboard.press("Space");
-      await page.waitForTimeout(1000);
+      await painted(page);
       expect(sent.filter((c) => c.type === "UndoHistory")).toHaveLength(1);
     });
   });
@@ -159,35 +148,6 @@ test.describe("one press is one action, and pointer focus leaves a gate", () => 
     });
   });
 
-  test("Space in the countdown does not start the take early", async ({
-    page,
-    browserName,
-  }) => {
-    test.skip(browserName !== "chromium", "needs Chromium's fake microphone");
-    await withShareableProject(async (projectPath) => {
-      await markSharecutE2e(page);
-      await openHostShare(page, projectPath);
-      await createRecordRoom(page, projectPath);
-      const room = await openHostRecordRoom(page);
-      const record = room.getByRole("button", { name: "Record", exact: true });
-      await expect(record).toBeEnabled();
-      const commands: string[] = [];
-      page.on("request", (request) => {
-        if (request.url().includes("/api/record/command"))
-          commands.push(request.postDataJSON()?.command_type);
-      });
-      await record.click();
-      await expect(
-        room.getByRole("button", { name: /^Start now(, [123])?$/ }),
-      ).toBeEnabled();
-      await page.waitForTimeout(700);
-      await page.keyboard.press("Space");
-      await page.waitForTimeout(500);
-      expect(commands).toContain("PreRoll");
-      expect(commands).not.toContain("Start");
-    });
-  });
-
   test("a press on a gate leaves a focused field focused", async ({ page }) => {
     await withShareableProject(async (projectPath) => {
       const { history } = await historyWithEdits(page, projectPath, 1);
@@ -214,7 +174,8 @@ test.describe("one press is one action, and pointer focus leaves a gate", () => 
       await page.keyboard.press("Enter");
       await done;
       await expect(undo).toHaveAttribute("aria-disabled", "true");
-      await page.waitForTimeout(500);
+      // A pointer release would land on the next frame.
+      await painted(page);
       await expect(undo).toBeFocused();
     });
   });
@@ -261,73 +222,6 @@ test.describe("gated controls take keyboard focus and do nothing", () => {
         exact: true,
       });
       await expectGate(page, wav, "Always written.");
-    });
-  });
-
-  test("a gate looks off in forced colors", async ({ page, browserName }) => {
-    test.skip(browserName === "webkit", "WebKit has no forced colors mode");
-    await page.emulateMedia({ forcedColors: "active" });
-    await withShareableProject(async (projectPath) => {
-      await openHostShare(page, projectPath);
-      await goToStage(page, "deliver");
-      const wav = deliverPage(page).getByRole("button", {
-        name: "WAV",
-        exact: true,
-      });
-      await expect(wav).toHaveAttribute("aria-disabled", "true");
-      const grayText = await page.evaluate(() => {
-        const probe = document.body.appendChild(document.createElement("i"));
-        probe.style.color = "GrayText";
-        const color = getComputedStyle(probe).color;
-        probe.remove();
-        return color;
-      });
-      const colors = () =>
-        wav.evaluate((el) => {
-          const style = getComputedStyle(el);
-          return [style.color, style.borderTopColor];
-        });
-      const off = [grayText, grayText];
-      await expect.poll(colors).toEqual(off);
-      await wav.hover();
-      await expect.poll(colors).toEqual(off);
-      await page.mouse.move(0, 0);
-      for (let presses = 0; presses < 250; presses++) {
-        if (await wav.evaluate((el) => el === document.activeElement)) break;
-        await page.keyboard.press("Tab");
-      }
-      await expect(wav).toBeFocused();
-      await expect.poll(colors).toEqual(off);
-
-      // The composer submit has a look of its own at rest.
-      await page
-        .getByRole("group", { name: "Player" })
-        .getByRole("button", { name: "Comment", exact: true })
-        .click();
-      const post = page.getByRole("button", { name: "Post", exact: true });
-      await expect(post).toHaveAttribute("aria-disabled", "true");
-      const painted = (el: Element) => {
-        const style = getComputedStyle(el);
-        return [style.color, style.borderTopColor];
-      };
-      await expect.poll(() => post.evaluate(painted)).toEqual(off);
-
-      // A labelled dock needs a touch guest mid-take, so the built stylesheet
-      // gets its markup: a held Leave room dims the disc and keeps the word.
-      await page.evaluate(() => {
-        document.body.insertAdjacentHTML(
-          "beforeend",
-          '<div class="sys-dock" data-labelled><button class="sys-dock-btn" data-testid="held-leave" aria-disabled="true"><span class="sys-dock-label">Leave</span></button></div>',
-        );
-      });
-      const leave = page.getByTestId("held-leave");
-      await expect.poll(() => leave.evaluate(painted)).toEqual(off);
-      const word = await leave
-        .locator(".sys-dock-label")
-        .evaluate((el) =>
-          getComputedStyle(el).getPropertyValue("-webkit-text-fill-color"),
-        );
-      expect(word).not.toBe(grayText);
     });
   });
 

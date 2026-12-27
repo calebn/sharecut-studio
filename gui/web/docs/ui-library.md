@@ -23,7 +23,7 @@ Import from [`src/ui/index.ts`](../src/ui/index.ts) (or `../ui`). Hooks used by 
 ## Styling
 
 - Colors / space / radius: CSS variables from [`src/styles/theme/`](../src/styles/theme/) only.
-- Library layout styles: [`src/styles/partials/ui.css`](../src/styles/partials/ui.css) (Dialog/Menu/Field + **`.ui-control`**).
+- Library layout styles: [`src/styles/partials/ui.css`](../src/styles/partials/ui.css) (Dialog/Menu/Field + **`.ui-control`**). The disabled and gated look is in [`src/styles/partials/ui-gate.css`](../src/styles/partials/ui-gate.css).
 - Stylelint: no raw hex outside theme files.
 
 ### Disabled reasons
