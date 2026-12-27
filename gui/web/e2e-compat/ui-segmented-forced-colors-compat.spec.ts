@@ -126,7 +126,6 @@ async function buttonPalette(locator: Locator) {
   });
 }
 
-/** The only choice left: off, readable, and still marked as the choice. */
 async function expectForcedGatedChoice(
   gated: Locator,
   unchosen: Locator,
