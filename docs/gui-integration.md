@@ -478,7 +478,8 @@ side, legal limits, and cancellation instructions without changing transcript
 flow. Focus departure, ancestor scroll, or resize cancels stale placement.
 Dragging past the activation threshold commits on pointer up; a tap or native
 keyboard activation opens the host-only precision dialog instead. The window
-keymap leaves bare Space/Enter on a focused native button to that button;
+keymap leaves bare Space/Enter on a focused native button to that button, and
+holding Enter on any button or link presses it once (`ui/pressOnce.ts`);
 Space on the timeline canvas still controls transport. It edits a
 signed offset with 10 ms and 1 ms nudges and shows source positions, legal
 bounds, and full versus partial archived-word restoration. Its **Listen current**

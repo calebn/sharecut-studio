@@ -6,11 +6,13 @@ import { initTheme } from "./hooks/useTheme";
 import { seedLoadingClock } from "./stage/frame/loadingClock";
 import { readBootName } from "./state/bootName";
 import { releasePointerFocus } from "./ui/focusTarget";
+import { pressOncePerHold } from "./ui/pressOnce";
 import { installTooltips } from "./ui/tooltip";
 
 initTheme();
 installTooltips();
 releasePointerFocus();
+pressOncePerHold();
 captureBootProjectFile();
 
 // Read before the first render replaces what the server wrote there.

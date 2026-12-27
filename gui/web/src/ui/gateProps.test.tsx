@@ -10,10 +10,7 @@ describe("gateProps", () => {
   const props = { onClick, "aria-describedby": "note" };
 
   it.each([null, undefined])("leaves the props alone for %s", (reason) => {
-    expect(gateProps(reason, props)).toEqual({
-      ...props,
-      onKeyDown: expect.any(Function),
-    });
+    expect(gateProps(reason, props)).toEqual(props);
   });
 
   it.each([

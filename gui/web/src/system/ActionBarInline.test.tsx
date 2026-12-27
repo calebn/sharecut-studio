@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { expectNoA11yViolations } from "../test/a11y";
+import { pressOncePerHold } from "../ui/pressOnce";
 import { UNAVAILABLE_REASON } from "../utils/disabledReason";
 import {
   ActionBarInline,
@@ -162,6 +163,12 @@ describe("ActionPrompt note", () => {
 });
 
 describe("ActionPrompt held keys", () => {
+  let stop: () => void;
+  beforeEach(() => {
+    stop = pressOncePerHold();
+  });
+  afterEach(() => stop());
+
   it("ignores an auto-repeated Enter on Cut anyway and confirms a deliberate one", async () => {
     const onConfirm = vi.fn();
     render(<ActionPrompt verb="cut" onConfirm={onConfirm} />);

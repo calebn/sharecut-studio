@@ -57,6 +57,8 @@ const KEYDOWN_LISTENER_ALLOWLIST = new Set([
   "stage/edit/useViewAnchor.ts",
   "ui/useDialogModal.ts",
   "ui/useMenuKeyboard.ts",
+  // Cancels a repeat Enter on a button or link, so one press is one click (#6763, #6510).
+  "ui/pressOnce.ts",
   // Escape hides the tooltip without handling the key, so the keymap and dialogs still get it.
   "ui/tooltip.ts",
   "commands/governance.test.ts",
@@ -94,8 +96,6 @@ const KEYDOWN_LISTENER_ALLOWLIST = new Set([
 ]);
 
 const ON_KEY_DOWN_ALLOWLIST = new Set([
-  // Cancels a repeat Enter, so one press is one click (#6763).
-  "ui/disabledReason.tsx",
   // Escape with focus inside the message card dismisses it.
   "ui/Toast.tsx",
   "system/Player.tsx",
