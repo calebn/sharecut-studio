@@ -657,7 +657,7 @@ selecting words, commenting and suggesting stay with the roles that hold them.
 Suppressed words never reach a guest of any role, and a share that holds no
 review role reads no words. Cut and muted words reach only an Editor (see
 [Guest transcript words](#guest-transcript-words)). Guest document snapshots and edit updates preserve
-the cut boundary, and an Editor's also the visible cutaway words. Their word references carry only
+the cut boundary. An Editor's also preserve the visible cutaway words. Their word references carry only
 track and source IDs, preview index, text, and source times. The host preview
 retains its words and marks suppressed references so the guest projection can
 drop them before building an update. A Viewer's `ignored` flag is kept because the

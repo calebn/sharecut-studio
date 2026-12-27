@@ -26,7 +26,7 @@ from podcast_mcp.engines.utterance_runs import (
     track_word_summary,
     utterance_speaker,
     utterance_text,
-    word_in_utterance,
+    word_in_source_window,
 )
 from podcast_mcp.models import (
     AppliedEditRecord,
@@ -234,7 +234,7 @@ def _edge_suppressed_word_indices(
             word = words[word_index]
             ws, we = word_source_span(word.start, word.end)
             if any(
-                word_in_utterance(word, *padded_spans[u])
+                word_in_source_window(word, *padded_spans[u])
                 for u in index.overlapping_ordinals(ws, we)
             ):
                 continue
