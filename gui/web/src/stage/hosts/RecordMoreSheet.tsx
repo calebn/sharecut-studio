@@ -1,5 +1,7 @@
 import { type ComponentProps, useEffect, useId } from "react";
+import { useViewportClass } from "../../hooks/useViewportClass";
 import { UploadStatus } from "../../record";
+import { useDawStore } from "../../state/dawStore";
 import { Sheet } from "../../system/Sheet";
 import { Button, ToggleButton } from "../../ui";
 import { BUSY_REASON } from "../../ui/disabledReason";
@@ -68,6 +70,9 @@ export function RecordMoreSheet({
   const micHelpId = useId();
   const toneHelpId = useId();
   const preRollHelpId = useId();
+  // Its floating button would cover the dock (video-workspace.css).
+  const phone = useViewportClass() === "phone";
+  const hasVideo = useDawStore((s) => s.programSession !== null);
   const waitReason = busy ? BUSY_REASON : undefined;
   const preRollUnavailable = preRollReason ?? waitReason;
   const micUnavailable = micReason ?? waitReason;
@@ -179,6 +184,16 @@ export function RecordMoreSheet({
             "Records 1 minute of room tone on ready devices. To replace your saved room tone, use Devices."}
         </p>
         <Button onClick={onInvite}>Invite and links…</Button>
+        {phone && hasVideo ? (
+          <Button
+            onClick={() => {
+              onClose();
+              useDawStore.getState().patchProgramSession({ studioOpen: true });
+            }}
+          >
+            Video studio…
+          </Button>
+        ) : null}
       </div>
     </Sheet>
   );

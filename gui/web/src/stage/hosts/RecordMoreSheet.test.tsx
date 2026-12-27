@@ -1,5 +1,8 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { PHONE_MQ } from "../../hooks/useViewportClass";
+import { useDawStore } from "../../state/dawStore";
+import { emptyProgramSession } from "../../state/programSessionSlice";
 import { notesNaming } from "../../test/readableText";
 import { RecordMoreSheet, type RecordMoreSheetProps } from "./RecordMoreSheet";
 
@@ -53,6 +56,45 @@ describe("RecordMoreSheet Guests see comments", () => {
       ),
     ).toBeInTheDocument();
     expect(notesNaming(document.body)).toEqual([]);
+  });
+});
+
+describe("RecordMoreSheet Video studio", () => {
+  const studio = () => screen.queryByRole("button", { name: "Video studio…" });
+  const shell = (phone: boolean) =>
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: phone && query === PHONE_MQ,
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+
+  beforeEach(() => {
+    useDawStore.setState({ programSession: emptyProgramSession("/ep") });
+  });
+  afterEach(() => {
+    useDawStore.setState({ programSession: null });
+    vi.unstubAllGlobals();
+  });
+
+  it("opens the studio on a phone, whose dock has no room for its button", () => {
+    shell(true);
+    const onClose = vi.fn();
+    sheet({ onClose });
+    fireEvent.click(studio()!);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(useDawStore.getState().programSession?.studioOpen).toBe(true);
+  });
+
+  it("isn't there on a computer, or without video", () => {
+    shell(false);
+    const view = sheet();
+    expect(studio()).toBeNull();
+    view.unmount();
+    shell(true);
+    useDawStore.setState({ programSession: null });
+    sheet();
+    expect(studio()).toBeNull();
   });
 });
 
