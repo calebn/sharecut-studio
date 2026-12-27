@@ -16,6 +16,7 @@ from podcast_mcp.engines.video_segment_landing import SEGMENT_OVERLAP_MAX_SEC
 from podcast_mcp.engines.video_sync import (
     MAX_LINEAR_DRIFT_PPM,
     CameraSyncMeasurement,
+    SyncStep,
     map_media_to_lead_sec,
 )
 from podcast_mcp.models.video import CameraSync
@@ -27,6 +28,8 @@ _SAME_RUN_SEC = SEGMENT_OVERLAP_MAX_SEC
 #: How far two clocks drift apart at most, and the last frame's length, which a browser guesses.
 _DRIFT_MAX = 300e-6
 _FRAME_SEC = 0.04
+#: How much of an end moves to meet the next segment, where the rest has to stay.
+_END_SEC = 1.0
 
 
 @dataclass(frozen=True)
@@ -106,6 +109,23 @@ def _gap(before: SegmentPart, after: SegmentPart, shifts: tuple[float, float]) -
     return gap if before.leads & after.leads and 0.0 < gap <= most else 0.0
 
 
+def _ends_moved(
+    part: SegmentPart, measured: CameraSyncMeasurement, first: float, last: float
+) -> CameraSyncMeasurement:
+    """*measured*, with only the ends of *part* later by *first* and by *last*: its steps are what was
+    lost and when, so what lies between them stays."""
+    if not measured.steps:
+        return measured
+    end = min(_END_SEC, part.length_sec / 4.0)
+    ends = SyncStep(part.first_pts_sec + end, -first), SyncStep(part.last_pts_sec - end, last)
+    steps = [*measured.steps, *(step for step in ends if step.delta_sec)]
+    return replace(
+        measured,
+        offset_sec=measured.offset_sec + first,
+        steps=tuple(sorted(steps, key=lambda step: step.at_sec)),
+    )
+
+
 def line_up(
     part: SegmentPart, measured: CameraSyncMeasurement | None, others: Sequence[SegmentPart]
 ) -> dict[str, CameraSyncMeasurement]:
@@ -141,7 +161,7 @@ def line_up(
     if measured is None or (not measured.steps and (first, last) != (begin, end)):
         out = {part.media_id: part.moved(first, last, confidence)}
     else:
-        out = {part.media_id: replace(measured, offset_sec=measured.offset_sec + first - begin)}
+        out = {part.media_id: _ends_moved(part, measured, first - begin, last - end)}
     for side, shift in ((reversed(before), first), (after, last)):
         for other in side:
             if other.row is None or other.row.method != "ledger":

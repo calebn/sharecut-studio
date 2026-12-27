@@ -16,6 +16,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
+from podcast_mcp.engines.sync_sound_times import sync_sound_times
 from podcast_mcp.engines.video_probe_parser import parse_video_probe_payload
 from podcast_mcp.engines.video_segment_sound import SOUND_SHIFT_MAX_SEC
 from podcast_mcp.engines.video_sound_sync import sync_from_sound
@@ -28,18 +29,16 @@ log = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class _Stretch:
-    """A stretch of a file's sound, read once for each rate. Its own time starts at zero."""
+    """A stretch of a file's sound, loaded once for each rate. Its own time starts at zero."""
 
-    sound: FileSound
-    begin_sec: float
+    load: Callable[[int], FloatArray | NDArray[np.float32]]
     duration_sec: float
     kept: dict[int, NDArray[np.float32]] = field(default_factory=dict)
 
     def read(self, start_sec: float, duration_sec: float, sample_rate: int) -> FloatArray:
         whole = self.kept.get(sample_rate)
         if whole is None:
-            read = self.sound.read(self.begin_sec, self.duration_sec, sample_rate)
-            whole = self.kept[sample_rate] = read.astype(np.float32)
+            whole = self.kept[sample_rate] = self.load(sample_rate).astype(np.float32)
         out = np.zeros(round(duration_sec * sample_rate), dtype=np.float64)
         first = round(start_sec * sample_rate)
         low, high = max(0, first), min(whole.size, first + out.size)
@@ -74,9 +73,14 @@ def hear_segment(
         end = min(lead_seconds, clock + offset_sec + seconds + SOUND_SHIFT_MAX_SEC)
         if end <= begin:
             return None
+        lead, camera = FileSound(lead_path, lead_seconds), FileSound(path, seconds)
+        times = sync_sound_times(path, clock)
         found = sync_from_sound(
-            _Stretch(FileSound(lead_path, lead_seconds), begin, end - begin),
-            _Stretch(FileSound(path, seconds, engine.audio_start_sec(path)), 0.0, seconds),
+            _Stretch(lambda rate: lead.read(begin, end - begin, rate), end - begin),
+            _Stretch(
+                lambda rate: times.lay(camera.read(0.0, times.decoded_sec, rate), rate, seconds),
+                seconds,
+            ),
             media_id=path.stem,
             lead_source_id=lead_source_id,
             same_microphone=True,

@@ -20,9 +20,16 @@ from tests.video_guest_fixtures import VideoRoom, video_room
 
 from podcast_mcp.engines.camera_frame import CameraFrame, CameraSpan
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
+from podcast_mcp.engines.ffmpeg.sound_pieces import SoundPiece
 from podcast_mcp.engines.session_timeline import SessionTimeline
+from podcast_mcp.engines.sync_sound_times import sound_runs
 from podcast_mcp.engines.video_segment_sound import SegmentPart, line_up
-from podcast_mcp.engines.video_sync import CameraSyncMeasurement, FloatArray
+from podcast_mcp.engines.video_sync import (
+    CameraSyncMeasurement,
+    FloatArray,
+    SyncStep,
+    map_media_to_lead_sec,
+)
 from podcast_mcp.models.video import CameraSync
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import DownloadCancelled, video_segment_sound
@@ -252,6 +259,74 @@ def test_a_cancelled_worker_lands_nothing_and_one_that_waited_listens_once(
     assert [row.method for row in syncs(room)] == ["audio"]
 
 
+def browser_file(path: Path, sound: FloatArray, *, lead_in: int, how: str = "null") -> Path:
+    """A file as Chromium makes it: Opus in pieces of 60 ms, whose header says how many samples a
+    decoder has to leave out, and both tracks from zero. *how* changes the pieces."""
+    argv = [FFmpegEngine().ffmpeg, "-v", "error", "-y"]
+    argv += ["-i", str(_wav(path.with_suffix(".wav"), sound))]
+    argv += ["-f", "lavfi", "-i", "color=navy:s=64x48:r=30", "-t", str(sound.size / RATE)]
+    argv += ["-map", "0:a", "-map", "1:v", "-c:v", "mpeg4", "-c:a", "libopus", "-ar", "48000"]
+    argv += ["-frame_duration", "60", "-bsf:a", how]
+    argv += ["-movflags", "+empty_moov+default_base_moof", "-frag_duration", "2000000"]
+    subprocess.run([*argv, "-f", "mp4", str(path)], check=True)
+    data = bytearray(path.read_bytes())
+    at = data.index(b"dOps") + 6
+    data[at : at + 2] = lead_in.to_bytes(2, "big")
+    path.write_bytes(data)
+    return path
+
+
+def hear(path: Path, lead: FloatArray, about: float) -> CameraSyncMeasurement:
+    heard = video_segment_sound.hear_segment(
+        path,
+        _wav(path.with_name("lead.wav"), lead),
+        lead_source_id="lead",
+        offset_sec=about,
+        first_pts_sec=0.0,
+        length_sec=13.0,
+    )
+    assert heard is not None
+    return heard
+
+
+@pytest.mark.parametrize(
+    ("lead_in", "how"),
+    [
+        pytest.param(312, "null", id="the encoder's own lead-in"),
+        pytest.param(3840, "null", id="a longer one"),
+        pytest.param(3840, "noise=drop='between(n,60,61)'", id="120 ms lost in the browser"),
+        pytest.param(312, "setts=ts='TS+240*mod(N*7,3)-240*gt(N,0)'", id="uneven stamps"),
+    ],
+)
+def test_the_picture_goes_by_the_times_in_a_browsers_file(
+    tmp_path: Path, lead_in: int, how: str
+) -> None:
+    path = browser_file(tmp_path / "cam.mp4", voice(5, 18), lead_in=lead_in, how=how)
+    heard = hear(path, VOICE, about=5.3)
+    for at in (1.0, 6.0, 12.0):
+        assert map_media_to_lead_sec(at, heard) - at == pytest.approx(5.0, abs=0.006)
+    assert abs(heard.drift_ppm) < 5.0
+
+
+def test_what_the_recording_lost_moves_the_picture_from_there(tmp_path: Path) -> None:
+    path = browser_file(tmp_path / "cam.mp4", voice(5, 18), lead_in=3840)
+    lost = np.concatenate([voice(0, 11), voice(11.012, 24)])
+    heard = hear(path, lost, about=5.0)
+    assert map_media_to_lead_sec(3.0, heard) == pytest.approx(8.0, abs=0.002)
+    assert map_media_to_lead_sec(9.0, heard) == pytest.approx(13.988, abs=0.002)
+    assert abs(heard.drift_ppm) < 5.0
+
+
+def test_a_gap_is_told_from_uneven_stamps() -> None:
+    stamps = [0.02 * n + 0.004 * (n % 3) + (0.05 if n >= 60 else 0.0) for n in range(200)]
+    first, second = sound_runs([SoundPiece(at, 0.02) for at in stamps])
+    assert first == pytest.approx((0.0, 0.004), abs=0.001)
+    assert second == pytest.approx((1.2, 0.054), abs=0.001)
+    # Too little to be told, and the sound is one again right away.
+    late = [0.02 * n + (0.05 if 60 <= n < 66 else 0.0) for n in range(200)]
+    assert len(sound_runs([SoundPiece(at, 0.02) for at in late])) == 1
+
+
 def in_pieces(path: Path, count: int) -> list[tuple[float, bytes]]:
     """*path* as the page cuts one recording into segments, with where each one starts."""
     data = path.read_bytes()
@@ -359,6 +434,17 @@ def test_segments_that_drift_apart_still_meet() -> None:
     assert now.shift_at(300.0) == pytest.approx(0.100, abs=1e-6)
     assert now.shift_at(600.0) == pytest.approx(0.130, abs=1e-6)
     assert now.shift_at(450.0) == pytest.approx(0.115, abs=1e-6)
+
+
+def test_segments_that_lost_sound_meet_and_only_their_ends_move() -> None:
+    first = part("a", 0.0, moved(part("a", 0.0), 0.100))
+    last = part("c", 600.0, moved(part("c", 600.0), 0.140))
+    lost = replace(moved(part("b", 300.0), 0.120), steps=(SyncStep(450.0, 0.010),))
+    now = part("b", 300.0, line_up(part("b", 300.0), lost, [first, last])["b"])
+    assert now.shift_at(300.0) == pytest.approx(0.100, abs=1e-6)
+    assert now.shift_at(302.0) == pytest.approx(0.120, abs=1e-6)
+    assert now.shift_at(598.0) == pytest.approx(0.130, abs=1e-6)
+    assert now.shift_at(599.9) == pytest.approx(0.140, abs=1e-6)
 
 
 @pytest.mark.parametrize(

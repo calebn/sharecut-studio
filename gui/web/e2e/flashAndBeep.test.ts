@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { flashLagsMs, inShow, onsets } from "./flashAndBeep";
+import { flashLagsMs, inShow, median, onsets, playedAt } from "./flashAndBeep";
 
 describe("onsets", () => {
   it("finds where each beep starts, and not its waves or a quiet room", () => {
@@ -31,5 +31,36 @@ describe("inShow and flashLagsMs", () => {
     expect(inShow([1], { ...shown, rate: 0 })).toEqual([]);
     expect(flashLagsMs(flashes, [11.03, 13, 14])).toEqual([-30, 20]);
     expect(flashLagsMs([1], [])).toEqual([Number.POSITIVE_INFINITY]);
+  });
+});
+
+describe("playedAt", () => {
+  const pieces = (at: (n: number) => number) =>
+    Array.from({ length: 60 }, (_, n) => ({ at: at(n), length: 0.06 }));
+
+  it("counts the lead-in that a decoder leaves out", () => {
+    const found = playedAt(
+      [1, 2],
+      pieces((n) => 0.08 + n * 0.06),
+    );
+    expect(found[0]).toBeCloseTo(1.08);
+    expect(found[1]).toBeCloseTo(2.08);
+  });
+
+  it("counts sound that was lost, and not how unevenly the browser stamps", () => {
+    const stamped = pieces(
+      (n) => n * 0.06 + (n >= 25 ? 0.12 : 0) + ((n * 7) % 3) * 0.004,
+    );
+    const [before, after] = playedAt([0.9, 2.4], stamped);
+    expect(Math.abs((before ?? 0) - 0.904)).toBeLessThan(0.001);
+    expect(Math.abs((after ?? 0) - 2.524)).toBeLessThan(0.001);
+  });
+});
+
+describe("median", () => {
+  it("is the middle one, or between the two in the middle", () => {
+    expect(median([9, -40, 3])).toBe(3);
+    expect(median([1, 4, 2, 90])).toBe(3);
+    expect(median([])).toBeNaN();
   });
 });

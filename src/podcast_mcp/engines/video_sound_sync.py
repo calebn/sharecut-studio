@@ -48,6 +48,12 @@ _FINE_BAND_HZ = (100.0, 4000.0)
 _FINE_AGREE_SEC = 0.010
 # One frame. Below it, a jump is not seen, and a room's reflections look the same.
 _STEP_SEC = 0.035
+# Two recordings of one microphone have no reflections between them, so short windows are exact and
+# show what an overloaded computer lost of either.
+_SAME_WINDOW_SEC = 2.0
+_SAME_WINDOWS = 600
+_SAME_STEP_SEC = 0.003
+_SAME_MAX_STEPS = 100
 _MAX_CONFIDENCE = 10.0
 # A window counts as one with sound from this share of the usual loudness.
 _LOUD_SHARE = 0.2
@@ -60,6 +66,8 @@ _MAX_JUMP_SEARCHES = 32
 _FILL_WINDOWS = 8
 # How far apart two clocks drift at most, give or take. More is measured, but takes longer.
 _USUAL_DRIFT = 100e-6
+# Hardly any two clocks drift apart by more. A few lost milliseconds in a short file look like it.
+_MAX_USUAL_DRIFT = 300e-6
 _PLACE_WINDOW_SEC = 2.0
 _PLACE_CLEAR = 1.5
 _LOBE_SEC = 0.010
@@ -154,7 +162,7 @@ def _search(
                 corr = np.abs(np.fft.irfft(spectrum * wanted, n)[:step])
                 scale = float(np.sqrt(np.mean(corr**2))) + 1e-12
                 lobe = round(_LOBE_SEC * rate)
-                for _ in range(2):
+                for _ in range(3):
                     at = int(np.argmax(corr))
                     peaks[start].append((float(corr[at]) / scale, (begin + at) / rate - start))
                     corr[max(0, at - lobe) : at + lobe + 1] = 0.0
@@ -163,7 +171,8 @@ def _search(
                 continue
             rows.sort(reverse=True)
             z, offset = rows[0]
-            rest = next((r[0] for r in rows[1:] if abs(r[1] - offset) > 2 * _LOBE_SEC), 1.0)
+            # A small jump within the stretch leaves two peaks that say the same place.
+            rest = next((r[0] for r in rows[1:] if abs(r[1] - offset) > _AGREE_SEC), 1.0)
             found.append(_Found(start + window / 2.0, offset, z, rest))
         yield found
 
@@ -257,8 +266,8 @@ def _walk(
     return out
 
 
-def _agree(a: _Window, b: _Window) -> bool:
-    room = _STEP_SEC + _USUAL_DRIFT * abs(a.at_sec - b.at_sec)
+def _agree(a: _Window, b: _Window, least_step: float = _STEP_SEC) -> bool:
+    room = least_step + _USUAL_DRIFT * abs(a.at_sec - b.at_sec)
     return abs(a.offset_sec - b.offset_sec) <= room
 
 
@@ -386,13 +395,15 @@ class _Matcher:
         return None
 
 
-def _grid(lead: Sound, camera: Sound, anchor: _Found, window: float) -> list[float]:
-    """The middles of windows spread over all that the two have in common."""
+def _grid(
+    lead: Sound, camera: Sound, anchor: _Found, window: float, step: float, most: int
+) -> list[float]:
+    """The middles of windows spread over all that the two have in common, *most* at the most."""
     first = max(0.0, -anchor.offset_sec) + window / 2.0
     last = min(camera.duration_sec, lead.duration_sec - anchor.offset_sec) - window / 2.0
     if last < first:
         return []
-    count = min(_FINE_WINDOWS, max(1, math.floor((last - first) / (window * 0.8)) + 1))
+    count = min(most, max(1, math.floor((last - first) / step) + 1))
     return [first + (last - first) * k / max(1, count - 1) for k in range(count)]
 
 
@@ -417,11 +428,25 @@ def _slope(parts: Sequence[Sequence[_Window]]) -> float:
     return float(np.clip(np.median(slopes), -limit, limit)) if slopes else 0.0
 
 
-def _fit(rows: Sequence[_Window]) -> _Line:
+def _off(rows: Sequence[_Window], slope: float) -> float:
+    """How far *rows* are from the best line of *slope* through them, all together."""
+    starts = [row.start(slope) for row in rows]
+    middle = float(np.median(starts))
+    return math.fsum(abs(start - middle) for start in starts)
+
+
+def _jump_in(part: Sequence[_Window], slope: float) -> int | None:
+    """Where *part* splits if one small jump explains it better than a drift of *slope*."""
+    apart = {k: _off(part[:k], 0.0) + _off(part[k:], 0.0) for k in range(1, len(part))}
+    k = min(apart, key=lambda k: apart[k], default=None)
+    return k if k is not None and apart[k] < _off(part, slope) else None
+
+
+def _fit(rows: Sequence[_Window], least_step: float = _STEP_SEC) -> _Line:
     """Split *rows* where the offset jumps, and leave out those that agree with no other."""
     runs: list[list[_Window]] = []
     for row in rows:
-        if runs and _agree(runs[-1][-1], row):
+        if runs and _agree(runs[-1][-1], row, least_step):
             runs[-1].append(row)
         else:
             runs.append([row])
@@ -429,7 +454,7 @@ def _fit(rows: Sequence[_Window]) -> _Line:
 
     def differ(a: _Window, b: _Window) -> bool:
         change = b.offset_sec - a.offset_sec - slope * (b.at_sec - a.at_sec)
-        return abs(change) > _STEP_SEC
+        return abs(change) > least_step
 
     parts: list[list[_Window]] = []
     for k, row in enumerate(rows):
@@ -441,8 +466,22 @@ def _fit(rows: Sequence[_Window]) -> _Line:
         parts = [list(rows)]
     if any(len(part) > 2 for part in parts):
         slope = _slope(parts)
+    if abs(slope) > _MAX_USUAL_DRIFT:
+        longest = max(range(len(parts)), key=lambda k: len(parts[k]))
+        part = parts[longest]
+        if (at := _jump_in(part, slope)) is not None:
+            parts[longest : longest + 1] = [part[:at], part[at:]]
+            slope = 0.0
     offsets = [float(np.median([row.start(slope) for row in part])) for part in parts]
     return _Line(slope, parts, offsets)
+
+
+def _fit_same(rows: Sequence[_Window]) -> _Line:
+    """The same for two recordings of one microphone, which show far smaller jumps."""
+    least_step = _SAME_STEP_SEC
+    while len((line := _fit(rows, least_step)).parts) > _SAME_MAX_STEPS and least_step < _STEP_SEC:
+        least_step *= 2.0
+    return line
 
 
 def _place_step(
@@ -561,6 +600,11 @@ def _steps(
         low, high = parts[k][-1], parts[k + 1][0]
         between = (low.at_sec - low.length_sec / 2.0, high.at_sec + high.length_sec / 2.0)
         ends = (low.offset_sec, high.offset_sec)
+        change = offsets[k + 1] - offsets[k]
+        if abs(change) <= 2 * _FINE_AGREE_SEC:
+            # Too small to tell the two sides apart closer than their windows do.
+            steps.append(SyncStep((low.at_sec + high.at_sec) / 2.0, change))
+            continue
         at_sec = _place_step(lead, camera, between, ends)
         loud = _LOUD_SHARE * min(low.camera_rms, high.camera_rms)
         part, unexplained = _around_step(lead, camera, at_sec, ends, loud, check)
@@ -569,7 +613,7 @@ def _steps(
             offsets.insert(k + 1, float(np.median([row.start(line.slope) for row in part])))
         else:
             placed = placed and not unexplained
-            steps.append(SyncStep(at_sec, offsets[k + 1] - offsets[k]))
+            steps.append(SyncStep(at_sec, change))
     return tuple(steps), placed
 
 
@@ -607,7 +651,8 @@ def sync_from_sound(
     """Measure *camera* against *lead*. ``on_progress`` gets 0 to 1 and may raise to stop.
 
     With *same_microphone* both are quiet at the same moments, so a window that is silent on
-    both sides says nothing. A camera's own microphone always hears something of the room.
+    both sides says nothing, and jumps of a few milliseconds are found too. A camera's own
+    microphone always hears something of the room.
     """
 
     def result(
@@ -635,6 +680,10 @@ def sync_from_sound(
         lambda share: check(share * 0.6),
         camera_span=(0.0, camera.duration_sec),
         lead_span=(0.0, lead.duration_sec),
+        # Its place is about known, so short stretches that agree tell more than one long one.
+        window_sec=min(_SEARCH_WINDOW_SEC, max(2 * _MIN_WINDOW_SEC, camera.duration_sec / 3.0))
+        if same_microphone
+        else _SEARCH_WINDOW_SEC,
     )
     anchor = next((hit for found in search if (hit := _agreed(found)) is not None), None)
     if anchor is None:
@@ -644,16 +693,20 @@ def sync_from_sound(
     def one_more() -> None:
         nonlocal matched
         matched += 1
-        check(0.6 + 0.35 * min(1.0, matched / _FINE_WINDOWS))
+        check(0.6 + 0.35 * min(1.0, matched / max(_FINE_WINDOWS, len(grid))))
 
-    window = min(_FINE_WINDOW_SEC, camera.duration_sec)
-    grid = _grid(lead, camera, anchor, window)
+    if same_microphone:
+        window = min(_SAME_WINDOW_SEC, camera.duration_sec)
+        grid = _grid(lead, camera, anchor, window, window / 2.0, _SAME_WINDOWS)
+    else:
+        window = min(_FINE_WINDOW_SEC, camera.duration_sec)
+        grid = _grid(lead, camera, anchor, window, window * 0.8, _FINE_WINDOWS)
     matcher = _Matcher(lead, camera, window, one_more, _MAX_JUMP_SEARCHES)
     placed = matcher.place(grid, anchor)
     rows = [row for row in placed if row.found]
     if not rows:
         return result(anchor.offset_sec, 0.0, "The two sounds match in too few places.")
-    line = _fit(rows)
+    line = _fit_same(rows) if same_microphone else _fit(rows)
     kept = [
         row
         for part, start in zip(line.parts, line.offsets, strict=True)

@@ -411,7 +411,8 @@ a camera with several, measures again (`POST /api/video/cameras/sync/run`,
 `services/media/camera_sound_sync.py`). The camera's own microphone hears the words of the
 track the camera follows. A few stretches of it are looked for in the whole recording, then
 up to 48 short windows are matched closely (`engines/video_sound_sync.py`). That gives the
-offset, the drift between the two clocks and each jump of a frame or more. Where a stretch
+offset, the drift between the two clocks and each jump of a frame or more. A drift past 300 ppm is taken for a
+smaller jump where one explains the windows better, as in a short file that lost some sound. Where a stretch
 of the camera matches no place next to it, as after a paused recorder, that stretch is
 looked for in the part of the recording that is left for it. Around each jump, 2 second
 windows look for a part too short for the others, down to about 3 seconds between two pauses;
