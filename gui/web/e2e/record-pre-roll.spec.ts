@@ -213,7 +213,9 @@ for (const { name, options, large } of [
               ).toHaveText(WAIT);
             }
             await expect(live).toHaveCount(1);
-            await expect(active).toBeFocused();
+            // A gate keeps keyboard focus; a tap's focus is let go.
+            if (options.hasTouch) await expect(active).not.toBeFocused();
+            else await expect(active).toBeFocused();
             await expectUncovered(active);
             await expectUncovered(note);
             const waiting = await active.boundingBox();
