@@ -93,6 +93,7 @@ MODULE_BY_NAME: dict[str, str] = {
     "part_checksum_support": "bucket_setup",
     "setup_bucket_cors": "bucket_setup",
     "setup_bucket_lifecycle": "bucket_setup",
+    "AlignMode": "ingest",
     "IngestService": "ingest",
     "import_folder_report_to_dict": "ingest",
     "suggest_alignment_for_manifest": "ingest",

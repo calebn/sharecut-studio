@@ -4,7 +4,6 @@ from pathlib import Path
 
 from mcp.server import MCPServer
 
-from podcast_mcp.ingest.manifest import IngestManifest
 from podcast_mcp.mcp.serialize import to_json
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import PlayRequest, PlayService
@@ -46,7 +45,7 @@ def ingest_suggest_alignment_tool(
     diag_dir: str | None = None,
 ) -> str:
     """Propose session_start offsets for multitrack ingest before consolidate."""
-    manifest = IngestManifest.load(Path(manifest_path))
+    manifest = IngestService.load_manifest(Path(manifest_path))
     result = suggest_alignment_for_manifest(
         manifest,
         Path(audio_dir),
