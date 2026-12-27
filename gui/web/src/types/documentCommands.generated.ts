@@ -864,6 +864,7 @@ export interface MoveByTextPayload {
 
 export interface MoveClipsPayload {
   clips: Array<ClipMoveItem>;
+  times_head_id?: string | null;
 }
 
 export interface MoveLaneSpanPayload {

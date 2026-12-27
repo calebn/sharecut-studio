@@ -81,6 +81,7 @@ import { TakesTray } from "../../system/TakesTray";
 import { dbToFraction } from "../../ui/metering";
 import { takeAutoRoom } from "../../utils/openIntent";
 import { toastCopy } from "../../utils/toastCatalog";
+import { timesHead } from "../../video/timesHead";
 import { copyWhenReady } from "./copyWhenReady";
 import { selectHandoffClips } from "./handoffSelection";
 import { hostStateOf, type LoadFailure } from "./hostModels";
@@ -259,7 +260,10 @@ function RecordStageBody({
     if (clips.length === 0) {
       return;
     }
-    const result = await executePointerCommand("edit.moveClips", { clips });
+    const result = await executePointerCommand("edit.moveClips", {
+      clips,
+      timesHeadId: timesHead(),
+    });
     if (result.status !== "ok") {
       failRemap(result.status === "disabled" ? result.reason : "try again");
     }

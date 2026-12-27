@@ -645,7 +645,7 @@ def move_clips(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     if not isinstance(raw, list):
         raise CodedValueError("clips must be a list", code="clips_not_list")
     clips = [dict(x) if not isinstance(x, dict) else x for x in raw]
-    return TimelineService(ws).move_clips(clips).model_dump()
+    return TimelineService(ws).move_clips(clips, p.get("times_head_id")).model_dump()
 
 
 def paste_segment(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:

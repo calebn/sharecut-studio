@@ -5,6 +5,8 @@ import { canApplyPass12 } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
 import { selectedClipIdsOf } from "../state/selection";
 import type { DawState } from "../state/types";
+import type { HistoryEntryId } from "../types/project";
+import { timesHead } from "../video/timesHead";
 import {
   allClipsFromTracks,
   type ClipMoveItem,
@@ -21,6 +23,7 @@ type Capture = {
   anchorId: string;
   movingIds: string[];
   trackIds: string[];
+  headId: HistoryEntryId | null;
 };
 type Placement = {
   capture: Capture;
@@ -109,6 +112,7 @@ export function beginClipPlacement(anchorId: string): number | null {
       ? [...selectedClipIdsOf(s.selection)]
       : [anchorId],
     trackIds: basis.tracks.map((track) => track.id),
+    headId: timesHead(),
   };
   publish({
     kind: "preview",
@@ -194,6 +198,7 @@ export async function applyClipPlacement(token: number): Promise<void> {
   try {
     const result = await executePointerCommand("edit.moveClips", {
       clips: active.placements,
+      timesHeadId: active.capture.headId,
       placementToken: token,
     });
     const settled = getClipPlacement();

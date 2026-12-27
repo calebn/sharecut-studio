@@ -80,7 +80,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `LabelSpeakerWindow` | `end_sec` (number), `start_sec` (number), `track_id` (string) | — |
 | `MarkShotsReviewed` | — | `shot_ids` (array \| null) |
 | `MoveByText` | `destination_query` (string), `source_query` (string) | `position` (string) |
-| `MoveClips` | `clips` (array[object]) | — |
+| `MoveClips` | `clips` (array[object]) | `times_head_id` (string \| null) |
 | `MoveLaneSpan` | `from_lane` (string), `source_end` (number), `source_start` (number), `to_lane` (string) | — |
 | `MoveOverlay` | `overlay_id` (string), `start` (number) | `times_head_id` (string \| null), `z` (integer \| null) |
 | `MoveSegment` | `insert_at` (number), `source_end` (number), `source_start` (number) | — |

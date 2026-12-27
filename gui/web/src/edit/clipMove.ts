@@ -1,5 +1,5 @@
 import { magnetSec, uniqueTicks } from "../timeline/snapOverlay";
-import type { ClipRow, TrackView } from "../types/project";
+import type { ClipRow, HistoryEntryId, TrackView } from "../types/project";
 import { EMPTY_ARR, EMPTY_OBJ, EMPTY_SET } from "../utils/empty";
 import { originTrackId, sourceSecOnClipToTimeline } from "../utils/timebase";
 
@@ -7,6 +7,18 @@ export type ClipMoveItem = {
   clip_id: string;
   timeline_start: number;
   track_id: string;
+};
+
+/** A drag of clips, with the view that it began in. */
+export type ClipMoveGesture = {
+  anchorId: string;
+  movingIds: string[];
+  clips: readonly ClipRow[];
+  trackIds: string[];
+  /** The step of History that `clips` is at. */
+  headId: HistoryEntryId | null;
+  /** Lane the last preview showed; the drop commits there. */
+  destTrackId?: string;
 };
 
 export type ClipMovePointerInfo = {
