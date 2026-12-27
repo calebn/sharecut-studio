@@ -190,7 +190,7 @@ def test_build_composite_chunk_render_args_tiles_crop_overlays_and_ass() -> None
         end_sec=0.8,
         content=MediaOverlayContent(asset_id="src_ov", source_start_sec=0.0),
     )
-    # 3-up mixing play + cross-aspect source_dims (triggers crop), hold, slate, overlay & ASS
+    # 3-up mixing play + cross-aspect source_dims (triggers crop), hold, overlay & ASS
     tiles = (
         CompositeTileInput(
             camera_id="cam_a",
@@ -208,9 +208,8 @@ def test_build_composite_chunk_render_args_tiles_crop_overlays_and_ass() -> None
         ),
         CompositeTileInput(
             camera_id="cam_c",
-            source_path=None,
-            source_start_sec=None,
-            source_mode="slate",
+            source_path="raw/cam_c.mp4",
+            source_start_sec=1.0,
         ),
     )
     argv = build_composite_chunk_render_args(
@@ -245,11 +244,7 @@ def test_build_composite_chunk_render_args_tiles_crop_overlays_and_ass() -> None
     )
     assert "crop=720:540:100:0,scale=960:540:flags=lanczos,setsar=1[tile2]" in fc
     assert "[comp1][tile2]overlay=x=960:y=0:shortest=0[comp2]" in fc
-    # Tile 3 black slate tile (bottom right)
-    assert (
-        "[3:v]setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709,setsar=1[tile3]"
-        in fc
-    )
+    # Tile 3 (bottom right)
     assert "[comp2][tile3]overlay=x=960:y=540:shortest=0[comp3]" in fc
     assert "overlay=x=0:y=0:enable='between(t,0.183333,0.783333)'[vc4]" in fc
     assert "[vc4]ass=filename=export/caps.ass:fontsdir=" in fc
@@ -294,20 +289,17 @@ def test_composite_input_validation_errors() -> None:
     avail = resolve_preset_availability(preset, probe, fps=30)
     chunk = ExportChunk(0, 0, 30, 30, 0.0, 1.0, 1.0, "")
     t_ok = CompositeTileInput("cam_a", "raw/cam_a.mp4", 0.0)
-    bad_mode: Any = "bad"
+    bad_mode: Any = "slate"
+    no_path: Any = None
     bad_crop: Any = "bad_crop"
 
-    t_slate_with_path = CompositeTileInput(
-        "cam_c", "raw/cam_c.mp4", None, "slate", source_dims=(640, 480)
-    )
-    assert t_slate_with_path.source_path == "raw/cam_c.mp4"
     bad_tiles: Any = "not-a-seq"
     bad_item: Any = ["not-a-tile"]
     bad_dims: Any = (1920,)
     for bad_fn in (
         lambda: CompositeTileInput("", "raw/a.mp4"),
         lambda: CompositeTileInput("cam_a", "raw/a.mp4", source_mode=bad_mode),
-        lambda: CompositeTileInput("cam_a", None, source_mode="play"),
+        lambda: CompositeTileInput("cam_a", no_path),
         lambda: CompositeTileInput("cam_a", "raw/a.mp4", crop=bad_crop),
         lambda: CompositeTileInput("cam_a", "raw/a.mp4", source_dims=(1, 1080)),
         lambda: CompositeTileInput("cam_a", "raw/a.mp4", source_dims=bad_dims),

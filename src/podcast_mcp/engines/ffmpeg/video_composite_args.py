@@ -5,12 +5,11 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 from podcast_mcp.engines.ffmpeg._video_args_common import BT709_TAG
 from podcast_mcp.engines.ffmpeg.video_args import (
-    _SOURCE_MODES,
     ChunkRenderOptions,
-    ChunkSourceMode,
     _active_chunk_overlays,
     _append_overlays_and_ass,
     _assemble_chunk_render_argv,
@@ -63,14 +62,18 @@ class CompositeTileRect:
                 raise _invalid(f"{name} must be even, got {checked}")
 
 
+#: A camera without a picture is not in the grid, so no tile is black.
+TileSourceMode = Literal["play", "hold"]
+
+
 @dataclass(frozen=True, slots=True)
 class CompositeTileInput:
     """One camera tile participating in a composite (2-up to 9-up) slice render."""
 
     camera_id: str
-    source_path: str | Path | None = None
+    source_path: str | Path
     source_start_sec: float | None = None
-    source_mode: ChunkSourceMode = "play"
+    source_mode: TileSourceMode = "play"
     crop: PixelCrop | None = None
     source_dims: tuple[int, int] | None = None
     colors: SourceColors | None = None
@@ -78,17 +81,10 @@ class CompositeTileInput:
     def __post_init__(self) -> None:
         if not isinstance(self.camera_id, str) or not self.camera_id.strip():
             raise _invalid("camera_id must be a non-empty string")
-        if not isinstance(self.source_mode, str) or self.source_mode not in _SOURCE_MODES:
-            raise _invalid("tile source_mode must be 'play', 'hold', or 'slate'")
-        if self.source_mode != "slate":
-            if self.source_path is None:
-                raise _invalid("tile source_path is required when source_mode is 'play' or 'hold'")
-            clean_path = validate_cli_path(self.source_path, "tile.source_path")
-            object.__setattr__(self, "source_path", clean_path)
-        elif self.source_path is not None:
-            object.__setattr__(
-                self, "source_path", validate_cli_path(self.source_path, "tile.source_path")
-            )
+        if self.source_mode not in ("play", "hold"):
+            raise _invalid("tile source_mode must be 'play' or 'hold'")
+        clean_path = validate_cli_path(self.source_path, "tile.source_path")
+        object.__setattr__(self, "source_path", clean_path)
         if self.crop is not None and not isinstance(self.crop, PixelCrop):
             raise _invalid("tile crop must be a PixelCrop or None")
         if self.source_dims is not None:
@@ -173,7 +169,7 @@ def _tile_aspect_crop(
 ) -> PixelCrop | None:
     if tile.crop is not None:
         return tile.crop
-    if tile.source_mode == "slate" or tile.source_dims is None:
+    if tile.source_dims is None:
         return None
     return compute_tile_cover_crop(tile.source_dims, rect)
 
@@ -238,9 +234,8 @@ def build_composite_chunk_render_args(
             else _flt(tile.source_start_sec, f"tiles[{idx - 1}].source_start_sec")
         )
         tile_crop = _tile_aspect_crop(tile, rect)
-        src_str = None if tile.source_path is None else str(tile.source_path)
         t_in, t_steps = _base_video_input_and_steps(
-            src=src_str,
+            src=str(tile.source_path),
             dims=(rect.width, rect.height, rate),
             chunk=chunk,
             src_start=src_start,
@@ -281,6 +276,7 @@ def build_composite_chunk_render_args(
 __all__ = [
     "CompositeTileInput",
     "CompositeTileRect",
+    "TileSourceMode",
     "build_composite_chunk_render_args",
     "compute_composite_tile_rects",
     "compute_tile_cover_crop",

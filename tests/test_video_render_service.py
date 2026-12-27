@@ -2621,7 +2621,7 @@ def test_video_render_multicam_shot_also_split_grid_and_cache(
         ]
     )
     # Shot 1: [0, 1] single camera (also repeats cam_a -> deduped to 1-up!),
-    # Shot 2: [1, 2] 3-up with cam_b past EOF -> cam_b falls to slate while cam_a & cam_c play!
+    # Shot 2: [1, 2] 3-up with cam_b past EOF -> the grid closes up to cam_a & cam_c.
     ws.project.timeline.program.shots = [
         Shot(id="sh_s1", start=0.0, end=1.0, cam="cam_a", also=["cam_a"]),
         Shot(id="sh_s2", start=1.0, end=2.0, cam="cam_a", also=["cam_b", "cam_c", "cam_b"]),
@@ -2639,8 +2639,8 @@ def test_video_render_multicam_shot_also_split_grid_and_cache(
     )
     assert len(slices) == 2
     assert slices[0].tiles == ()
-    assert [t.camera_id for t in slices[1].tiles] == ["cam_a", "cam_b", "cam_c"]
-    assert [t.source_mode for t in slices[1].tiles] == ["play", "slate", "play"]
+    assert [t.camera_id for t in slices[1].tiles] == ["cam_a", "cam_c"]
+    assert [t.source_mode for t in slices[1].tiles] == ["play", "play"]
     assert sum(sl.chunk.frame_count for sl in slices) == 60
 
     calls: list[list[str]] = []
@@ -2649,7 +2649,7 @@ def test_video_render_multicam_shot_also_split_grid_and_cache(
     )
     assert res.chunks_rendered == 1
     assert (
-        "[comp2][tile3]overlay=x=960:y=540:shortest=0[comp3]"
+        "[comp1][tile2]overlay=x=960:y=0:shortest=0[comp2]"
         in (calls[1][calls[1].index("-filter_complex") + 1])
     )
 
@@ -2672,7 +2672,7 @@ def test_video_render_multicam_shot_also_split_grid_and_cache(
         in (social_calls[0][social_calls[0].index("-filter_complex") + 1])
     )
 
-    # Mid-shot co-camera EOF splits cleanly inside Shot.also, coalesces continuous tiles, and caps at 4 cameras
+    # Mid-shot co-camera EOF splits cleanly inside Shot.also, and coalesces continuous tiles
     ws.project.sources[2] = SourceRecording(
         id="src_cam_b",
         label="Cam B",
@@ -2703,24 +2703,9 @@ def test_video_render_multicam_shot_also_split_grid_and_cache(
     assert len(mid_slices) == 2
     assert len(mid_slices[0].tiles) == 3
     assert [t.source_mode for t in mid_slices[0].tiles] == ["play", "play", "play"]
-    assert [t.source_mode for t in mid_slices[1].tiles] == ["play", "slate", "play"]
+    assert [t.camera_id for t in mid_slices[1].tiles] == ["cam_a", "cam_c"]
 
-    # Window splitting by Shot.also + cap at 9 unique cameras + coalescing continuity
-    ws.project.timeline.program.shots = [
-        Shot(id="sh_a", start=0.0, end=1.0, cam="cam_a", also=[]),
-        Shot(
-            id="sh_b",
-            start=1.0,
-            end=2.0,
-            cam="cam_a",
-            also=[f"cam_{c}" for c in "bcdefghij"],
-        ),
-    ]
-    split_win = vsrc._split_windows_by_shot_also(ws.project, [("cam_a", None, 0.0, 2.0)])
-    assert split_win == [
-        (("cam_a",), None, 0.0, 1.0),
-        (tuple(f"cam_{c}" for c in "abcdefghi"), None, 1.0, 2.0),
-    ]
+    # Coalescing continuity
     t_base = mid_slices[0].tiles
     c_a = mid_slices[0].chunk
     c_b = replace(
@@ -2734,7 +2719,7 @@ def test_video_render_multicam_shot_also_split_grid_and_cache(
         duration_sec=0.5,
     )
     cont_tiles = tuple(
-        replace(t, source_start_sec=(t.source_start_sec or 0.0) + c_a.duration_sec) for t in t_base
+        replace(t, source_start_sec=t.source_start_sec + c_a.duration_sec) for t in t_base
     )
     assert vsrc._slices_continuous(
         replace(mid_slices[0], chunk=c_a), replace(mid_slices[0], chunk=c_b, tiles=cont_tiles)
@@ -2742,17 +2727,12 @@ def test_video_render_multicam_shot_also_split_grid_and_cache(
     assert not vsrc._slices_continuous(mid_slices[0], replace(mid_slices[0], tiles=()))
     assert not vsrc._slices_continuous(mid_slices[0], mid_slices[1])
     assert vsrc._tile_continuous(
-        replace(t_base[1], source_mode="slate", source_start_sec=None),
-        replace(t_base[1], source_mode="slate", source_start_sec=None),
-        0.5,
-    )
-    assert vsrc._tile_continuous(
         replace(t_base[0], source_mode="hold", source_start_sec=0.4),
         replace(t_base[0], source_mode="hold", source_start_sec=0.4),
         0.5,
     )
 
-    # Unknown / blank camera IDs in Shot.also never clone cam_a; unknown yields slate & blank collapses cleanly
+    # Unknown / blank camera IDs in Shot.also take no place
     ws.project.timeline.program.shots = [
         Shot(id="sh_blank", start=0.0, end=1.0, cam="cam_a", also=["  ", "cam_a"]),
         Shot(id="sh_unknown", start=1.0, end=2.0, cam="cam_a", also=["missing_cam"]),
@@ -2766,11 +2746,7 @@ def test_video_render_multicam_shot_also_split_grid_and_cache(
         unk_plan.chunks[0],
         unk_plan.render_plan.entries[0],
     )
-    assert len(unk_slices) == 2
-    assert unk_slices[0].tiles == ()
-    assert [t.camera_id for t in unk_slices[1].tiles] == ["cam_a", "missing_cam"]
-    assert [t.source_mode for t in unk_slices[1].tiles] == ["play", "slate"]
-    assert unk_slices[1].tiles[1].src_file is None
+    assert [(sl.tiles, sl.source_id) for sl in unk_slices] == [((), slices[0].source_id)]
     with pytest.raises(CodedValueError) as err_empty:
         vsrc.resolve_chunk_shot_slices(
             ws.project,
@@ -3429,7 +3405,7 @@ def test_composite_tile_camera_and_shot_framing_cache_and_rotated_dims(
     assert sl_right[0].tiles[1].crop is not None
     assert sl_right[0].tiles[1].crop.x > sl_land[0].tiles[1].crop.x
 
-    # 3-up with unknown co-camera produces slate tile with crop=None.
+    # 3-up with unknown co-camera is a 2-up of the others.
     ws.project.timeline.program.shots = [
         Shot(id="s3", start=0.0, end=2.0, cam="cam_a", also=["cam_b", "cam_ghost"])
     ]
@@ -3438,8 +3414,7 @@ def test_composite_tile_camera_and_shot_framing_cache_and_rotated_dims(
     sl_3up = vsrc.resolve_chunk_shot_slices(
         ws.project, srcs, tl, p_3up.chunks[0], p_3up.render_plan.entries[0]
     )
-    assert len(sl_3up[0].tiles) == 3
-    assert sl_3up[0].tiles[2].source_mode == "slate" and sl_3up[0].tiles[2].crop is None
+    assert [tile.camera_id for tile in sl_3up[0].tiles] == ["cam_a", "cam_b"]
 
     # 2-up portrait with rotated 90deg cam_c (effective 1080x1920 in 1080x960 tile -> cy=0.2 pans top).
     ws.project.timeline.program.shots = [

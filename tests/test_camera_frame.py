@@ -29,7 +29,15 @@ from podcast_mcp.engines.camera_frame import (
 )
 from podcast_mcp.engines.clips_ops import move_clips
 from podcast_mcp.engines.session_timeline import SessionTimeline
-from podcast_mcp.models import CameraMedia, CameraSync, EpisodeProject, Shot, Track, TrackRole
+from podcast_mcp.models import (
+    Camera,
+    CameraMedia,
+    CameraSync,
+    EpisodeProject,
+    Shot,
+    Track,
+    TrackRole,
+)
 from podcast_mcp.models.clip_timing import ClipTiming
 from podcast_mcp.models.timeline import ClipMuteRegion
 
@@ -590,17 +598,139 @@ def test_picture_spans_merge_equal_shots_and_carry_the_also_cameras() -> None:
     spans = SessionTimeline(two_camera_project(shots)).picture_spans(0.0, 40.0)
     assert spans == [
         PictureSpan(0.0, 20.0, "frame", CAMERA_ID),
-        PictureSpan(20.0, 40.0, "frame", CAMERA_ID, ("cam1",)),
+        PictureSpan(20.0, 28.0, "frame", CAMERA_ID, ("cam1",)),
+        PictureSpan(28.0, 40.0, "frame", CAMERA_ID),
     ]
 
 
-def test_picture_spans_drop_the_also_cameras_on_another_angle() -> None:
-    shots = [Shot(id="a", start=0.0, end=40.0, cam="cam1", also=[CAMERA_ID])]
-    spans = SessionTimeline(two_camera_project(shots)).picture_spans(20.0, 40.0)
-    assert spans == [
-        PictureSpan(20.0, 28.0, "frame", "cam1", (CAMERA_ID,)),
-        PictureSpan(28.0, 40.0, "angle", CAMERA_ID),
+def grid_project(
+    away: dict[str, list[tuple[float, float]]],
+    shots: list[Shot] | None = None,
+    cameras: str = "abcd",
+) -> EpisodeProject:
+    """A minute with *cameras*, each without a picture for its seconds *away*."""
+
+    def camera(name: str) -> Camera:
+        edges = [0.0, *itertools.chain.from_iterable(away.get(name, [])), 60.0]
+        files = [
+            media_file(
+                f"{name}{n}",
+                sync_to(f"{name}{n}", offset_sec=100.0 - lo),
+                start_pts=100.0,
+                duration=hi - lo,
+            )
+            for n, (lo, hi) in enumerate(zip(edges[::2], edges[1::2], strict=True))
+            if hi > lo
+        ]
+        return make_camera(name, files)
+
+    return lane_project(
+        [lane_clip("c1", 0.0, 0.0, 60.0)],
+        cameras=[camera(name) for name in cameras],
+        shots=shots or [Shot(id="s", start=0.0, end=60.0, cam="a", also=["b", "c"])],
+    )
+
+
+def seen(project: EpisodeProject) -> list[tuple[float, float, str]]:
+    """The cameras on screen, the lead first, checked against the picture at a moment."""
+    timeline = SessionTimeline(project, frozen=True)
+    out = []
+    for span in timeline.picture_spans(0.0, 60.0):
+        if span.end - span.start < 1e-9:  # rounding, too short for a frame
+            continue
+        cameras = "".join((span.camera_id or "-", *span.also))
+        for at in (span.start, (span.start + span.end) / 2, span.end - 1e-4):
+            picture = timeline.picture_at(at)
+            assert "".join((picture.camera_id or "-", *picture.also)) == cameras, at
+            assert picture.kind == span.kind
+        out.append((round(span.start, 6), round(span.end, 6), cameras))
+    return out
+
+
+@pytest.mark.parametrize(
+    ("away", "left"),
+    [("a", "bc"), ("b", "ac"), ("c", "ab"), ("ab", "c"), ("ac", "b"), ("bc", "a")],
+)
+def test_a_grid_closes_up_to_the_cameras_with_a_picture_and_opens_again(
+    away: str, left: str
+) -> None:
+    project = grid_project({name: [(20.0, 30.0)] for name in away})
+    assert seen(project) == [(0.0, 20.0, "abc"), (20.0, 30.0, left), (30.0, 60.0, "abc")]
+
+
+def test_a_grid_without_any_picture_shows_another_angle_as_a_single_camera_does() -> None:
+    gone = {name: [(20.0, 30.0)] for name in "abc"}
+    assert seen(grid_project(gone))[1] == (20.0, 30.0, "d")
+    assert seen(grid_project({**gone, "d": [(20.0, 30.0)]}))[1] == (20.0, 30.0, "-")
+
+
+def test_cameras_that_leave_a_grid_one_after_the_other_close_it_twice() -> None:
+    project = grid_project({"a": [(20.0, 40.0)], "c": [(30.0, 50.0)]})
+    assert seen(project) == [
+        (0.0, 20.0, "abc"),
+        (20.0, 30.0, "bc"),
+        (30.0, 40.0, "b"),
+        (40.0, 50.0, "ab"),
+        (50.0, 60.0, "abc"),
     ]
+
+
+def test_a_camera_away_over_the_edge_of_a_shot_is_away_in_both() -> None:
+    shots = [
+        Shot(id="s", start=0.0, end=25.0, cam="a", also=["b"]),
+        Shot(id="t", start=25.0, end=60.0, cam="b", also=["c", "d"]),
+    ]
+    assert seen(grid_project({"b": [(20.0, 30.0)]}, shots)) == [
+        (0.0, 20.0, "ab"),
+        (20.0, 25.0, "a"),
+        (25.0, 30.0, "cd"),
+        (30.0, 60.0, "bcd"),
+    ]
+
+
+def test_a_camera_that_stops_for_good_leaves_the_grid_for_good() -> None:
+    assert seen(grid_project({"b": [(20.0, 60.0)]})) == [(0.0, 20.0, "abc"), (20.0, 60.0, "ac")]
+    assert seen(grid_project({"a": [(0.0, 20.0)]})) == [(0.0, 20.0, "bc"), (20.0, 60.0, "abc")]
+
+
+@pytest.mark.parametrize("name", "abc")
+def test_a_camera_that_is_away_for_a_moment_keeps_its_place_on_its_last_frame(name: str) -> None:
+    project = grid_project({name: [(20.0, 20.5), (40.0, 40.501)]})
+    timeline = SessionTimeline(project, frozen=True)
+    left = "abc".replace(name, "")
+    assert [(lo, hi, cams) for lo, hi, cams in seen(project) if cams != "abc"] == [
+        (40.0, 40.501, left)
+    ]
+    held = timeline.camera_frame_at(name, 20.2)
+    assert isinstance(held, CameraFrame)
+    # The last frame of the file that ends there, not the first one of the next.
+    assert (held.how, held.media_id) == ("hold", f"{name}0")
+    assert held.pts_sec == pytest.approx(120.0, abs=1e-6)
+    assert held.pts_sec < 120.0
+    (hold,) = timeline.camera_spans(name, 20.1, 20.3)
+    assert isinstance(hold, CameraSpan)
+    assert (hold.timeline_start, hold.timeline_end, hold.how) == (20.1, 20.3, "hold")
+    assert hold.pts_at(20.25) == held.pts_sec
+    assert timeline.camera_frame_at(name, 40.2) == Hole(name, "outside_media")
+    assert timeline.camera_spans(name, 40.1, 40.3) == [
+        HoleSpan(40.1, 40.3, Hole(name, "outside_media"))
+    ]
+
+
+def test_one_camera_alone_also_holds_its_last_frame_between_two_files() -> None:
+    shots = [Shot(id="s", start=0.0, end=60.0, cam="a")]
+    assert seen(grid_project({"a": [(20.0, 20.4)]}, shots)) == [
+        (0.0, 20.0, "a"),
+        (20.0, 20.4, "a"),
+        (20.4, 60.0, "a"),
+    ]
+
+
+def test_nothing_is_held_before_the_first_picture_or_after_the_last() -> None:
+    away = {"a": [(0.0, 0.3), (59.7, 60.0)]}
+    timeline = SessionTimeline(grid_project(away), frozen=True)
+    assert timeline.camera_frame_at("a", 0.1) == Hole("a", "outside_media")
+    assert timeline.camera_frame_at("a", 59.8) == Hole("a", "outside_media")
 
 
 def test_a_camera_with_many_files_is_lined_up_once(monkeypatch: pytest.MonkeyPatch) -> None:

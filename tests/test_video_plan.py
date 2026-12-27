@@ -370,7 +370,7 @@ def test_a_cut_that_changes_the_dominant_camera_keeps_the_keys() -> None:
     assert first_piece("cam0") == first_piece("cam1")
 
 
-def test_a_shot_slot_whose_camera_has_no_picture_shows_a_slate() -> None:
+def test_a_grid_closes_up_when_a_camera_has_no_picture() -> None:
     project = plan_project(40.0, cameras=2)
     project.timeline.program.shots[0].also = ["cam1"]
     short = next(s for s in project.sources if s.id == "cam1-m0")
@@ -380,8 +380,10 @@ def test_a_shot_slot_whose_camera_has_no_picture_shows_a_slate() -> None:
     early = sample_at(plan, 30)["layers"]
     late = sample_at(plan, 900)["layers"]
     assert [layer.get("mediaKey") for layer in early] == ["qfp:fp-cam0-m0", "qfp:fp-cam1-m0"]
-    assert late[1] == {"slate": "no_camera", "dest": [960, 0, 960, 1080], "z": 1}
-    assert plan.pieces[-1].layout == "split_2up"
+    assert [(layer["mediaKey"], layer["dest"], layer["crop"]) for layer in late] == [
+        ("qfp:fp-cam0-m0", [0, 0, 1920, 1080], [0, 0, 1920, 1080])
+    ]
+    assert plan.pieces[-1].layout == "single"
 
 
 def test_with_no_usable_camera_the_whole_frame_is_a_slate() -> None:

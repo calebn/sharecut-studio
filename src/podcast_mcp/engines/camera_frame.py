@@ -52,6 +52,8 @@ class Picture:
     kind: PictureKind
     camera_id: str | None
     frame: CameraFrame | None
+    #: The other cameras of the shot that have a picture, beside it in the frame.
+    also: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -593,6 +595,41 @@ def _map_spans(lane: _Lane, m: _Map, lo: float, hi: float) -> list[CameraSpan | 
     return out
 
 
+def _lane_spans(lane: _Lane, start: float, end: float) -> list[CameraSpan | HoleSpan]:
+    spans: list[CameraSpan | HoleSpan] = []
+    for m in _maps_in(lane, start, end):
+        spans.extend(_map_spans(lane, m, max(m.start, start), min(m.end, end)))
+    return _coalesce(spans)
+
+
+def _held(lane: _Lane, t: float) -> CameraSpan | None:
+    """The last picture before the hole at *t*, if the hole is short enough to hold it."""
+    reach = HOLD_LAST_FRAME_MAX_SEC + _WIDER_SEC
+    before: CameraSpan | None = None
+    for span in _lane_spans(lane, t - reach, t + reach):
+        if isinstance(span, HoleSpan):
+            continue
+        if span.timeline_end <= t + _EDGE:
+            before = span
+            continue
+        if before is None:
+            return None
+        start, end = before.timeline_end, span.timeline_start
+        if end - start > HOLD_LAST_FRAME_MAX_SEC + _EDGE:
+            return None
+        last = before.pts_at(start) - _EDGE
+        return replace(
+            before,
+            timeline_start=start,
+            timeline_end=end,
+            pts_start=last,
+            scale=0.0,
+            how="hold",
+            seam_at=None,
+        )
+    return None
+
+
 def _joins(before: CameraSpan | HoleSpan, after: CameraSpan | HoleSpan) -> bool:
     if isinstance(before, HoleSpan) and isinstance(after, HoleSpan):
         return before.hole == after.hole
@@ -647,15 +684,26 @@ class CameraFrameMixin:
 
     def camera_frame_at(self, camera: Camera | str, t: float) -> CameraFrame | Hole:
         lane = self._camera_lane(camera)
-        return _frame(lane, _map_at(lane, t), t)
+        found = _frame(lane, _map_at(lane, t), t)
+        held = _held(lane, t) if isinstance(found, Hole) else None
+        if held is None:
+            return found
+        return CameraFrame(
+            held.camera_id, held.media_id, held.pts_start, held.lead_source_id, held.how
+        )
 
     def camera_spans(
         self, camera: Camera | str, start: float, end: float
     ) -> list[CameraSpan | HoleSpan]:
+        """Where *camera* has which picture. One that is away for a moment holds its last frame."""
         lane = self._camera_lane(camera)
-        spans: list[CameraSpan | HoleSpan] = []
-        for m in _maps_in(lane, start, end):
-            spans.extend(_map_spans(lane, m, max(m.start, start), min(m.end, end)))
+        spans = _lane_spans(lane, start, end)
+        for index, span in enumerate(spans):
+            lo, hi = span.timeline_start, span.timeline_end
+            if isinstance(span, HoleSpan) and hi - lo <= HOLD_LAST_FRAME_MAX_SEC + _EDGE:
+                held = _held(lane, (lo + hi) / 2.0)
+                if held is not None:
+                    spans[index] = replace(held, timeline_start=lo, timeline_end=hi)
         return _coalesce(spans)
 
     def eligible_cameras(self, t: float) -> list[str]:
@@ -670,12 +718,22 @@ class CameraFrameMixin:
         return self._picture_at(t, shots, _shot_at(shots, t))
 
     def _picture_at(self, t: float, shots: Sequence[Shot], current: Shot | None) -> Picture:
-        """*shots* is sorted by start and *current* is the one playing at *t*."""
-        cameras = self._project.timeline.cameras
-        if current is not None and any(cam.id == current.cam for cam in cameras):
-            first = _usable(self.camera_frame_at(current.cam, t), allow_hold=True)
-            if first is not None:
-                return Picture("hold" if first.how == "hold" else "frame", first.camera_id, first)
+        """*shots* is sorted by start and *current* is the one playing at *t*.
+
+        A grid closes up to those of its cameras that have a picture.
+        """
+        known = {cam.id: cam for cam in self._project.timeline.cameras}
+        chosen = () if current is None else dict.fromkeys((current.cam, *current.also))
+        found = [self.camera_frame_at(known[cam_id], t) for cam_id in chosen if cam_id in known]
+        shown = [frame for frame in found if isinstance(frame, CameraFrame)]
+        if shown:
+            first, *others = shown
+            return Picture(
+                "hold" if first.how == "hold" else "frame",
+                first.camera_id,
+                first,
+                tuple(frame.camera_id for frame in others),
+            )
         order = self._angle_order(current, shots, t)
         for allow_hold in (False, True):
             for cam_id in order:
@@ -720,8 +778,7 @@ class CameraFrameMixin:
                 ended += 1
             current = _shot_at(islice(shots, ended, None), mid)
             picture = self._picture_at(mid, shots, current)
-            also = tuple(current.also) if current and current.cam == picture.camera_id else ()
-            piece = PictureSpan(lo, hi, picture.kind, picture.camera_id, also)
+            piece = PictureSpan(lo, hi, picture.kind, picture.camera_id, picture.also)
             if out and replace(out[-1], end=hi) == replace(piece, start=out[-1].start):
                 out[-1] = replace(out[-1], end=hi)
             else:

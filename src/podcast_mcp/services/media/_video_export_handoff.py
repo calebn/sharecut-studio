@@ -26,7 +26,11 @@ from podcast_mcp.services.media._video_export_paths import (
     resolve_frame_box,
 )
 from podcast_mcp.services.media._video_export_rate import camera_frame_rate, footage_frame_rate
-from podcast_mcp.services.media._video_shown_camera import active_shot, shown_windows
+from podcast_mcp.services.media._video_shown_camera import (
+    active_shot,
+    shot_framing,
+    shown_windows,
+)
 from podcast_mcp.util.coded_error import CodedValueError
 
 _HANDOFF_EPS = 1e-9
@@ -249,60 +253,39 @@ def _handoff_video_parts(
     timeline = SessionTimeline(project, frozen=True)
     aspect = _canvas_aspect(defaults[1], defaults[2])
     assets: dict[str, _vh.HandoffMediaAsset] = {}
-    clips: list[_vh.HandoffClip] = []
-    sec_buckets: dict[int, list[_vh.HandoffClip]] = {}
+    lanes: dict[int, list[_vh.HandoffClip]] = {0: []}
     used_ids: set[str] = set()
+    unsynced = {cam_id for cam_id, cam in cams.items() if not camera_syncs(project, cam)}
 
-    for n, (cam_id, _sid, start, end) in enumerate(shown_windows(project, timeline, defaults[3])):
-        cam, shot = cams[cam_id], active_shot(project, cam_id, start, end)
-        base_id = shot.id if shot is not None and shot.id not in used_ids else f"angle_{n}"
+    for n, (shown, _sid, start, end) in enumerate(shown_windows(project, timeline, defaults[3])):
+        shot = active_shot(project, start, end)
+        own = shot is not None and shown[0] in (shot.cam, *shot.also)
+        base_id = shot.id if shot and own and shot.id not in used_ids else f"angle_{n}"
         used_ids.add(base_id)
-        also = shot.also if shot is not None else ()
-        known_cams = [cid for cid in normalize_shot_cameras(cam_id, also) if cid in cams]
-        layout = layout_for(len(known_cams))
-        pri_segments = _resolve_camera_shot_segments(
-            project, timeline, cam, ws_root, defaults, assets, (start, end)
-        )
-        trk = project.track_by_id(cam.follows_track_id)
-        meta = _framing_meta(resolve_frame_box(shot.framing if shot else None, aspect, cam))
-        clips.extend(
-            _build_camera_shot_clips(
-                base_clip_id=base_id,
-                cam=cam,
-                segments=pri_segments,
-                layout=layout,
-                speaker=trk.speaker if trk else None,
-                meta=meta,
-            )
-        )
-
-        for lane_idx, sec_id in enumerate(known_cams[1:], start=1):
-            sec_cam = cams[sec_id]
-            sec_segments = _resolve_camera_shot_segments(
-                project,
-                timeline,
-                sec_cam,
-                ws_root,
-                defaults,
-                assets,
-                (start, end),
-            )
-            sec_trk = project.track_by_id(sec_cam.follows_track_id)
-            sec_meta = _framing_meta(resolve_frame_box(None, aspect, sec_cam))
-            sec_buckets.setdefault(lane_idx, []).extend(
+        # No picture says when an unsynced camera of a grid was away, so the editor gets it whole.
+        to_line_up = [cam_id for cam_id in (shot.also if shot else ()) if cam_id in unsynced]
+        on_screen = normalize_shot_cameras(shown[0], (*shown[1:], *to_line_up))
+        for lane, cam_id in enumerate(on_screen):
+            cam = cams[cam_id]
+            track = project.track_by_id(cam.follows_track_id)
+            framing = shot_framing(project, cam_id, start, end)
+            lanes.setdefault(lane, []).extend(
                 _build_camera_shot_clips(
-                    base_clip_id=f"{base_id}__also_{sec_id}",
-                    cam=sec_cam,
-                    segments=sec_segments,
-                    layout=layout,
-                    speaker=sec_trk.speaker if sec_trk else None,
-                    meta=sec_meta,
+                    base_clip_id=base_id if lane == 0 else f"{base_id}__also_{cam_id}",
+                    cam=cam,
+                    segments=_resolve_camera_shot_segments(
+                        project, timeline, cam, ws_root, defaults, assets, (start, end)
+                    ),
+                    layout=layout_for(len(on_screen)),
+                    speaker=track.speaker if track else None,
+                    meta=_framing_meta(resolve_frame_box(framing, aspect, cam)),
                 )
             )
 
+    clips = lanes.pop(0)
     sec_tracks = [
         _vh.HandoffVideoTrack(name=f"V{lane + 1}", clips=tuple(lclips), lane=lane)
-        for lane, lclips in sorted(sec_buckets.items())
+        for lane, lclips in sorted(lanes.items())
     ]
     return assets, clips, sec_tracks
 

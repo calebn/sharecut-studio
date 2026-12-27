@@ -185,6 +185,38 @@ describe("VideoMonitor playing the show", () => {
     expect(slate).toHaveTextContent("No camera assigned");
   });
 
+  it("closes a grid up while one camera is away, and keeps the other's video", async () => {
+    const { viewport } = await openMonitor(11, {
+      picture: [
+        [10, 12, "cam-b", ["cam-a"]],
+        [12, 14, "cam-a", []],
+        [14, 15, "cam-b", ["cam-a"]],
+      ],
+    });
+    const host = videoOf(viewport, "cam-a");
+    const place = () => {
+      const { style } =
+        host?.closest<HTMLElement>(".video-monitor-slot") ?? document.body;
+      return ["--slot-left", "--slot-width", "--slot-height"].map((name) =>
+        Number.parseFloat(style.getPropertyValue(name)),
+      );
+    };
+    expect(place()[0]).toBeGreaterThan(50);
+
+    // The first camera of the shot is away, so the other one has the whole frame.
+    playTo(13);
+    expect(viewport).toHaveAttribute("data-layout", "single");
+    expect(shown(viewport)).toEqual(["Host"]);
+    expect(place()).toEqual([0, 100, 100]);
+    expect(slots(viewport, "slate")).toEqual([]);
+    expect(videoOf(viewport, "cam-a")).toBe(host);
+
+    playTo(14.5);
+    expect(viewport).toHaveAttribute("data-layout", "split_2up");
+    expect(place()[0]).toBeGreaterThan(50);
+    expect(videoOf(viewport, "cam-a")).toBe(host);
+  });
+
   it("keeps the next camera's video through the cut", async () => {
     const { viewport } = await openMonitor(2);
     await loaded(viewport, "cam-a", "cam-b");
