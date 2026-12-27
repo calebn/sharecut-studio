@@ -670,6 +670,8 @@ test("1280x800: the laptop publishes no room-sheet state and keeps the Comments 
     await expect(host.locator(".sys-room-view-rail")).toBeVisible();
     await expect(panel(host)).toHaveCount(0);
     await expectNoRoomSheetState(host);
+    // The storage line arrives after its own fetch and moves the rail down.
+    await expect(host.getByText(/^Recordings are saved/)).toBeVisible();
     const before = await boxes();
     await host.setViewportSize({ width: 1281, height: 800 });
     await host.setViewportSize({ width: 1280, height: 800 });
