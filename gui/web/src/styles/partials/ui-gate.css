@@ -74,7 +74,8 @@
 }
 
 /* GrayText can't be read on Highlight, so a gate that is also the pressed
-   choice keeps the plain face and an underline marks the choice. */
+   choice keeps the plain face. A bar along its foot marks the choice, under an
+   icon as under text, and takes no space. */
 @media (forced-colors: active) {
   .ui-control.ui-control:not([data-ui-kind="tab"], .trk-btn):is(
     [aria-pressed="true"],
@@ -87,8 +88,11 @@
     color: var(--gate-ink);
     border-color: var(--gate-ink);
     -webkit-text-fill-color: var(--gate-ink);
-    background: var(--gate-face);
-    text-decoration: underline 0.125rem;
+    background-color: var(--gate-face);
+    background-image: linear-gradient(var(--gate-ink), var(--gate-ink));
+    background-position: bottom;
+    background-repeat: no-repeat;
+    background-size: 100% 0.1875rem;
   }
 }
 
