@@ -77,6 +77,9 @@ async def _server_error(request: Request, exc: Exception) -> PlainTextResponse:
 
 
 def add_nosniff(app: FastAPI) -> None:
-    """``nosniff`` on every HTTP response, the 500 sent from outside the middleware included."""
+    """``nosniff`` on every HTTP response, the 500 sent from outside the middleware included.
+
+    Websocket handshakes (the 101 and the 403 rejection) are not covered.
+    """
     app.add_middleware(_NoSniff)
     app.add_exception_handler(Exception, _server_error)
