@@ -2164,9 +2164,11 @@ def test_guest_upload_ingest_crash_hides_secret_and_logs_original(
         raise ValueError(diagnostic)
 
     monkeypatch.setattr(RecordUploadService, "ingest_part", fail)
+    from podcast_mcp.gui.routes.guest_errors import GUEST_INTERNAL_ERROR
+
     response = _post_keeper(client, room["guest"]["token"], pid, lease, take=0)
     assert response.status_code == 500
-    assert response.json() == {"detail": "internal error"}
+    assert response.json() == {"detail": GUEST_INTERNAL_ERROR}
     assert diagnostic in str([r.exc_info[1] for r in caplog.records if r.exc_info])
     assert (
         RecordUploadService(ws.project).status(session_id=room["session_id"], participant_id=pid)[

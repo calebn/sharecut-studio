@@ -23,6 +23,7 @@ from podcast_mcp.gui.routes import (
     review_picture,
     review_share,
 )
+from podcast_mcp.gui.routes.guest_errors import GUEST_INTERNAL_ERROR
 from podcast_mcp.gui.routes.guest_ws_common import GUEST_MALFORMED_LIMIT
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import (
@@ -79,7 +80,7 @@ REVIEW_AUDIO_GONE_MESSAGE = (
     "This review's audio isn't available right now; ask the host to republish."
 )
 PLANTED_SECRET = "planted-credential-0xC0FFEE-do-not-leak"
-INTERNAL_ERROR = {"detail": "internal error"}
+INTERNAL_ERROR = {"detail": GUEST_INTERNAL_ERROR}
 SHARE_CAPS = ["view", "play", "comment", "reply", "action", "suggest", "edit", "mcp"]
 
 
@@ -700,7 +701,7 @@ class Fault:
     def socket_close(self) -> list[object]:
         if self.coded:
             return [4403, GENERIC_GUEST_MESSAGE]
-        return [1011, "internal error"]
+        return [1011, GUEST_INTERNAL_ERROR]
 
     def tool_result(self, tool: str, site: Site) -> dict[str, object]:
         if not self.coded and self.is_key_error and site.not_found == WORD_NOT_FOUND:
@@ -1136,7 +1137,7 @@ def test_record_signal_fault_crosses_the_registered_socket_boundary(
 
     assert hits == [1]
     assert closed.value.code == 1011
-    assert closed.value.reason == "internal error"
+    assert closed.value.reason == GUEST_INTERNAL_ERROR
     assert secret in str(
         [record.exc_info[1] for record in caplog.records[since:] if record.exc_info]
     )

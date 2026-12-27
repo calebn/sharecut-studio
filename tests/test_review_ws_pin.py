@@ -11,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from podcast_mcp.gui.routes import review_share
+from podcast_mcp.gui.routes.guest_errors import GUEST_INTERNAL_ERROR
 from podcast_mcp.gui.routes.guest_ws_common import GuestWsConnection
 from podcast_mcp.gui.routes.ws_quiescence import WsQuiesceParticipant
 from podcast_mcp.gui.server import create_app
@@ -263,7 +264,7 @@ def test_a_binary_frame_closes_as_an_internal_error(workspace):
     with _connect(token) as (socket, wire):
         _hello(socket)
         socket.send_bytes(b"{}")
-        assert _closed(socket) == (1011, "internal error")
+        assert _closed(socket) == (1011, GUEST_INTERNAL_ERROR)
         assert wire.finished.wait(5)
     assert _clients(workspace) == []
     _assert_released(workspace, token)
@@ -347,7 +348,7 @@ def test_setup_and_teardown_run_in_order(workspace, monkeypatch):
 
 @pytest.mark.parametrize(
     ("error", "close"),
-    [(RuntimeError("boom"), (1011, "internal error")), (WorkspaceQuiescingError(), None)],
+    [(RuntimeError("boom"), (1011, GUEST_INTERNAL_ERROR)), (WorkspaceQuiescingError(), None)],
 )
 def test_a_failed_heartbeat_releases_the_claim(workspace, monkeypatch, error, close):
     token = _share(workspace)

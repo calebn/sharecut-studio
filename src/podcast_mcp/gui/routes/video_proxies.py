@@ -11,7 +11,11 @@ from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr
 
 from podcast_mcp.gui.pinned_file_response import PinnedFileResponse
-from podcast_mcp.gui.routes.deps import coded_http_error, resolve_project
+from podcast_mcp.gui.routes.deps import (
+    coded_http_error,
+    resolve_project,
+    safe_coded_detail,
+)
 from podcast_mcp.gui.routes.review_picture import SHOWN_FRAME_HEADERS
 from podcast_mcp.models import EpisodeProject, load_project
 from podcast_mcp.services.app import ProjectWorkspace
@@ -187,8 +191,7 @@ def _require_video_enabled() -> None:
 
 
 def _coded_error(exc: CodedValueError) -> HTTPException:
-    raw = str(exc)
-    detail = "Request failed" if mentions_host_path(raw) else raw
+    detail = safe_coded_detail(exc)
     status = (
         404
         if exc.code in _NOT_FOUND_CODES

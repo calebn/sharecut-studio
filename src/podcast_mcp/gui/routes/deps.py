@@ -99,6 +99,20 @@ def coded_http_error(
     )
 
 
+SCRUBBED_PATH_DETAIL = (
+    "That request couldn't be completed. Check the selected file or project and try again."
+)
+
+
+def safe_coded_detail(exc: CodedError) -> str:
+    """Return ``str(exc)`` unless it exposes a host path, logging the withheld raw text."""
+    raw = str(exc)
+    if mentions_host_path(raw):
+        logger.warning("Refusal %s withheld a host path: %r", exc.code, raw)
+        return SCRUBBED_PATH_DETAIL
+    return raw
+
+
 def document_conflict_error(
     exc: DocumentConflictError, *, for_guest: bool = False
 ) -> HTTPException:

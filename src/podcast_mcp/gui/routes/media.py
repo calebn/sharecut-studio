@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
 from filelock import Timeout
@@ -28,10 +30,11 @@ from podcast_mcp.services.media import (
     write_upload_chunk,
 )
 from podcast_mcp.util.body_limits import BodyTooLarge, payload_too_large_response, read_body_capped
-from podcast_mcp.util.coded_error import GuardRefusal
+from podcast_mcp.util.coded_error import GuardRefusal, guest_message_for_code
 from podcast_mcp.util.workspace_admission import operation, project_ref
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 @router.post("/api/media/upload", response_model=MediaUploadResponse)
@@ -72,7 +75,10 @@ async def upload_media(
             except (Timeout, GuardRefusal):
                 raise
             except Exception as exc:
-                raise coded_http_error(400, f"invalid audio: {exc}", code="invalid_audio") from exc
+                logger.warning("media upload failed", exc_info=exc)
+                raise coded_http_error(
+                    400, guest_message_for_code("invalid_audio"), code="invalid_audio"
+                ) from exc
 
     return await run_in_threadpool(_write_upload)
 

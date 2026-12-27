@@ -6,8 +6,16 @@ const WINDOWS_PATH =
   /\b[A-Za-z]:[\\/][^\s]*[^\s.,;:!?]|\\\\[\w.$-]+\\[^\s]*[^\s.,;:!?]/g;
 const SNAKE_CODE = /\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/;
 const UUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/;
+const REQUEST_FAILED = /\bRequest failed\s*\(\d+\)/i;
+const INTERNAL_ERROR = /\binternal error\b/i;
+const HOST_OFFLINE = /\bhost offline\b/i;
+const PODCAST_TUNNEL = /\bpodcast tunnel\b/i;
+const SOMETHING_WENT_WRONG = /\bSomething went wrong\b/i;
 
-const NEXT_STEP = "Try again, or report a problem from Commands and shortcuts.";
+const HOST_NEXT_STEP =
+  "Try again, or report a problem from Commands and shortcuts.";
+const GUEST_NEXT_STEP = "Try again in a moment.";
+const FALLBACK_LINE = "That didn't go through";
 
 const hasPath = (text: string) =>
   new RegExp(POSIX_PATH.source).test(text) ||
@@ -17,7 +25,12 @@ const hasOtherInternals = (text: string) =>
   ENV_NAME.test(text) ||
   SNAKE_CODE.test(text) ||
   UUID.test(text) ||
-  /\bTraceback\b/.test(text);
+  /\bTraceback\b/.test(text) ||
+  REQUEST_FAILED.test(text) ||
+  INTERNAL_ERROR.test(text) ||
+  HOST_OFFLINE.test(text) ||
+  PODCAST_TUNNEL.test(text) ||
+  SOMETHING_WENT_WRONG.test(text);
 
 const carriesInternals = (text: string) =>
   hasPath(text) || hasOtherInternals(text);
@@ -26,17 +39,22 @@ const carriesInternals = (text: string) =>
 const namePath = (text: string) =>
   text.replace(POSIX_PATH, "the file").replace(WINDOWS_PATH, "the file");
 
+export type PlainErrorOptions = {
+  nextStep?: boolean;
+  guest?: boolean;
+};
+
 /**
  * A failure message safe to show. Sentences that carry an environment
- * variable name, a path, an id, a machine code or stack text are replaced:
+ * variable name, a path, an id, a machine code or stack/transport text are replaced:
  * a path alone becomes "the file", a first sentence keeps the words before
  * its colon, anything else goes. Later clean sentences stay, and when the
- * cause was lost with no next step left, the diagnostics step is added unless
- * `nextStep` is false.
+ * cause was lost with no next step left, a recovery step is added unless
+ * `nextStep` is false (`guest` omits host-only diagnostics advice).
  */
 export function plainError(
   message: string,
-  { nextStep = true }: { nextStep?: boolean } = {},
+  { nextStep = true, guest = false }: PlainErrorOptions = {},
 ): string {
   if (!carriesInternals(message)) return message;
   // A machine code in parentheses is no use to a person.
@@ -60,10 +78,12 @@ export function plainError(
       kept.push(namePath(sentence));
     }
   });
-  if (kept.length === 0) kept.push("Something went wrong");
+  if (kept.length === 0) kept.push(FALLBACK_LINE);
   const text = kept
     .map((sentence) => sentence.replace(/^./, (c) => c.toUpperCase()))
     .map((sentence) => (/[.!?]$/.test(sentence) ? sentence : `${sentence}.`));
-  if (changed && !advice && nextStep) text.push(NEXT_STEP);
+  if (changed && !advice && nextStep) {
+    text.push(guest ? GUEST_NEXT_STEP : HOST_NEXT_STEP);
+  }
   return text.join(" ");
 }

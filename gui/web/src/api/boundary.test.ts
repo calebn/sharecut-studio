@@ -98,7 +98,7 @@ describe("boundary API", () => {
         name: "ApiError",
         code: "authentication_required",
         status,
-        message: `Request failed (${status})`,
+        message: "Sign in or check your access, then try again.",
       });
     },
   );

@@ -26,6 +26,10 @@ from podcast_mcp.util.project_state import PROJECT_BUSY_CODE
 from podcast_mcp.util.tool_refusal import ToolRefusal, tool_refusal
 from podcast_mcp.util.write_failure import ProjectWriteFailedError
 
+GUEST_INTERNAL_ERROR = (
+    "That didn't work. Try again in a moment, or ask the host to check this link."
+)
+
 
 def _refusal(exc: BaseException, logger: logging.Logger, operation: str) -> ToolRefusal | None:
     refusal = tool_refusal(exc, for_guest=True)
@@ -40,7 +44,7 @@ def guest_http_error(
     """Project an opted-in refusal, or log a crash and return a fixed HTTP 500."""
     refusal = _refusal(exc, logger, operation)
     if refusal is None:
-        return coded_http_error(500, "internal error", code="internal_error")
+        return coded_http_error(500, GUEST_INTERNAL_ERROR, code="internal_error")
     code = refusal.code
     if code == PROJECT_BUSY_CODE:
         return coded_http_error(503, refusal.message, code=code)
@@ -106,6 +110,6 @@ def guest_ws_error(exc: BaseException, *, logger: logging.Logger, operation: str
     """Return safe frame detail, domain code, and a bounded admission close reason."""
     refusal = _refusal(exc, logger, operation)
     if refusal is None:
-        return _WsError("internal error", "internal_error", 1011)
+        return _WsError(GUEST_INTERNAL_ERROR, "internal_error", 1011)
     close_code = 1013 if refusal.code == PROJECT_BUSY_CODE else 4403
     return _WsError(refusal.message, refusal.code, close_code)

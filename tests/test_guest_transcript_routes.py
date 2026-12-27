@@ -321,9 +321,11 @@ def test_a_bare_error_in_a_service_is_the_fixed_500(world, monkeypatch) -> None:
         TranscriptPrecorrectService, "set_vocabulary", raising(RuntimeError(PLANTED))
     )
 
+    from podcast_mcp.gui.routes.guest_errors import GUEST_INTERNAL_ERROR
+
     res = _guest(world, "transcript_vocabulary_put")
 
-    assert (res.status_code, res.json()) == (500, {"detail": "internal error"})
+    assert (res.status_code, res.json()) == (500, {"detail": GUEST_INTERNAL_ERROR})
     assert PLANTED not in res.text
 
 

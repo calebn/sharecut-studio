@@ -90,9 +90,13 @@ export async function runAnnouncedJob(
       if (!summary && !cancellation) throw new Error(opts.failLabel);
     } catch (error) {
       assertCurrent();
+      const detail = errorMessage(error);
+      const copy = detail.startsWith("That didn't go through.")
+        ? `${opts.failLabel.replace(/\.$/, "")}${detail.slice("That didn't go through".length)}`
+        : plainError(joinSentences([opts.failLabel, detail]));
       s.finishJobResult(owner, {
         kind: "failure",
-        copy: plainError(joinSentences([opts.failLabel, errorMessage(error)])),
+        copy,
       });
       throw error;
     }

@@ -127,10 +127,13 @@ describe("apiFetch error mapping", () => {
     }).toEqual({ message: "upstream unavailable", code: null, status: 502 });
   });
 
-  it("names the status when the body is empty", async () => {
+  it("maps an empty body to plain status-family guidance", async () => {
     stubFetch(async () => new Response("", { status: 500 }));
     const error = await failure(apiFetch(HOST_KEY, { host: "/api/x" }));
-    expect(error.message).toBe("Request failed (500)");
+    expect(error.message).toBe(
+      "ShareCut couldn't complete that right now. Try again in a moment.",
+    );
+    expect(error.message).not.toMatch(/Request failed|\(500\)/);
   });
 
   it("maps an unreachable server to network_error with no status", async () => {

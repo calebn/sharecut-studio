@@ -11,11 +11,15 @@ from typing import TypeVar
 from fastapi import HTTPException, Request
 
 from podcast_mcp.gui.response_schemas_media import ExportJobStartedResponse
-from podcast_mcp.gui.routes.deps import coded_exception_error, coded_http_error, resolve_project
+from podcast_mcp.gui.routes.deps import (
+    coded_exception_error,
+    coded_http_error,
+    resolve_project,
+    safe_coded_detail,
+)
 from podcast_mcp.services.jobs import Job, JobSlotBusyError
 from podcast_mcp.services.media import VideoImportOptions
 from podcast_mcp.util.coded_error import CodedValueError
-from podcast_mcp.util.redact import mentions_host_path
 from podcast_mcp.util.video_gate import video_enabled
 from podcast_mcp.util.workspace_paths import resolve_within
 from podcast_mcp.util.write_failure import ProjectWriteFailedError
@@ -38,8 +42,7 @@ def base_options(request: Request) -> VideoImportOptions:
 
 
 def video_error(exc: CodedValueError) -> HTTPException:
-    raw = str(exc)
-    detail = "Request failed" if mentions_host_path(raw) else raw
+    detail = safe_coded_detail(exc)
     status = 404 if exc.code in _NOT_FOUND_CODES else 409 if exc.code in _CONFLICT_CODES else 400
     return coded_http_error(status, detail, code=exc.code)
 

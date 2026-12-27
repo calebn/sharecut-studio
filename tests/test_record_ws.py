@@ -2157,8 +2157,10 @@ def test_guest_record_setup_crash_is_private_and_releases_admission(
             if stage == "snapshot":
                 _join(socket, name="Ava")
             socket.receive_json()
+    from podcast_mcp.gui.routes.guest_errors import GUEST_INTERNAL_ERROR
+
     assert failure.value.code == 1011
-    assert failure.value.reason == "internal error"
+    assert failure.value.reason == GUEST_INTERNAL_ERROR
     assert diagnostic in str([r.exc_info[1] for r in caplog.records if r.exc_info])
     limiter = get_host_limiters().guest_ws_concurrent
     assert limiter.try_enter(token).allowed
@@ -2189,8 +2191,10 @@ def test_guest_record_command_crash_closes_safely_and_disconnects(
             for _ in range(20):
                 frame = socket.receive_json()
                 assert diagnostic not in str(frame)
+    from podcast_mcp.gui.routes.guest_errors import GUEST_INTERNAL_ERROR
+
     assert failure.value.code == 1011
-    assert failure.value.reason == "internal error"
+    assert failure.value.reason == GUEST_INTERNAL_ERROR
     assert diagnostic in str([r.exc_info[1] for r in caplog.records if r.exc_info])
     people = RecordSessionService(ws.project, session_id=room["session_id"]).snapshot()[
         "participants"

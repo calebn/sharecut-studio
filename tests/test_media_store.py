@@ -733,7 +733,10 @@ def test_host_media_upload_maps_probe_errors(minimal_project, monkeypatch):
         headers={"Content-Type": "application/octet-stream"},
     )
     assert res.status_code == 400
-    assert "invalid audio" in res.json()["detail"]
+    assert res.json() == {
+        "detail": "This upload is not a playable audio file. Choose a supported audio file and try again."
+    }
+    assert "ffprobe exploded" not in res.text
 
 
 def test_host_media_upload_maps_lock_timeout_to_project_busy(minimal_project, monkeypatch):
@@ -808,8 +811,11 @@ def test_guest_media_upload_probe_crashes_are_private(
         content=b"x",
         headers={"Content-Type": "application/octet-stream"},
     )
+    from podcast_mcp.gui.routes.guest_errors import GUEST_INTERNAL_ERROR
+
     assert res.status_code == 500
-    assert res.json() == {"detail": "internal error"}
+    assert res.json() == {"detail": GUEST_INTERNAL_ERROR}
+    assert "internal error" not in res.text
     assert res.headers["x-sharecut-error-code"] == "internal_error"
     assert any(row.exc_info and diagnostic in str(row.exc_info[1]) for row in caplog.records)
 

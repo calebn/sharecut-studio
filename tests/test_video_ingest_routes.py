@@ -572,8 +572,11 @@ def test_path_scrubbing_for_errors_details_and_display_paths(
         RUN_IMPORT,
         json={"camera": {"source_paths": [str(clip)], "follows_track_id": "host"}},
     )
+    from podcast_mcp.gui.routes.deps import SCRUBBED_PATH_DETAIL
+
     assert err.status_code == 400
-    assert err.json()["detail"] == "Request failed"
+    assert err.json()["detail"] == SCRUBBED_PATH_DETAIL
+    assert "Request failed" not in err.text
     assert str(tmp_path) not in err.text
 
     def _leaking_sync(*_args: Any, **_kwargs: Any) -> SyncCameraResult:

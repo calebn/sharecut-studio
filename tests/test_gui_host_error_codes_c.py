@@ -91,11 +91,14 @@ def test_missing_static_asset(tmp_path, path):
 
 
 def test_guest_internal_error_is_generic_and_coded():
+    from podcast_mcp.gui.routes.guest_errors import GUEST_INTERNAL_ERROR
+
     exc = guest_http_error(
         RuntimeError("secret /path"), logger=logging.getLogger("t"), operation="op"
     )
     assert exc.status_code == 500
-    assert exc.detail == "internal error"
+    assert exc.detail == GUEST_INTERNAL_ERROR
+    assert "internal error" not in str(exc.detail)
     assert exc.headers is not None and exc.headers[CODE] == "internal_error"
 
 
@@ -402,7 +405,11 @@ def test_export_refusals(minimal_project, monkeypatch, client, exc, status, code
     ("exc", "code", "detail"),
     [
         (ValueError("bad name"), "media_upload_invalid", "bad name"),
-        (OSError("corrupt"), "invalid_audio", "invalid audio: corrupt"),
+        (
+            OSError("corrupt /secret/path"),
+            "invalid_audio",
+            "This upload is not a playable audio file. Choose a supported audio file and try again.",
+        ),
     ],
 )
 def test_media_upload_refusals(minimal_project, monkeypatch, client, exc, code, detail):

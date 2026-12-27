@@ -427,13 +427,15 @@ def test_body_share_token_auth_faults_use_the_generic_guest_error(
     def fail(*_args, **_kwargs):
         raise ValueError(f"identity store failed at {secret}")
 
+    from podcast_mcp.gui.routes.guest_errors import GUEST_INTERNAL_ERROR
+
     monkeypatch.setattr(identity_store, "create_magic_link", fail)
     magic = client.post(
         "/auth/magic-link",
         json={"email": "fault@example.com", "share_token": "private-share-token"},
     )
     assert magic.status_code == 500
-    assert magic.json() == {"detail": "internal error"}
+    assert magic.json() == {"detail": GUEST_INTERNAL_ERROR}
     assert secret not in magic.text and "private-share-token" not in magic.text
 
     user = identity_store.create_or_get_email_user("agent@example.com")
@@ -441,14 +443,14 @@ def test_body_share_token_auth_faults_use_the_generic_guest_error(
     monkeypatch.setattr(identity_store, "acl_allows", fail)
     agent = client.post("/auth/agent-credential", json={"share_token": "private-share-token"})
     assert agent.status_code == 500
-    assert agent.json() == {"detail": "internal error"}
+    assert agent.json() == {"detail": GUEST_INTERNAL_ERROR}
     assert secret not in agent.text and "private-share-token" not in agent.text
 
     monkeypatch.setattr(identity_store, "acl_allows", lambda *_args: {"role": "editor"})
     monkeypatch.setattr(identity_store, "mint_agent_credential", fail)
     agent_mint = client.post("/auth/agent-credential", json={"share_token": "private-share-token"})
     assert agent_mint.status_code == 500
-    assert agent_mint.json() == {"detail": "internal error"}
+    assert agent_mint.json() == {"detail": GUEST_INTERNAL_ERROR}
     assert secret not in agent_mint.text and "private-share-token" not in agent_mint.text
 
 

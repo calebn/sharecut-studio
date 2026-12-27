@@ -37,6 +37,27 @@ describe("errorMessage", () => {
     expect(errorMessage("plain")).toBe("plain");
     expect(errorMessage(42)).toBe("42");
   });
+
+  it("scrubs internal errors, paths, and raw Request failed statuses via plainError", () => {
+    expect(errorMessage(new Error("internal error"))).not.toMatch(
+      /internal error/i,
+    );
+    expect(
+      errorMessage(new ApiError("Request failed (502)", null, 502)),
+    ).not.toMatch(/Request failed/i);
+    expect(
+      errorMessage(new Error("Open failed: /Users/host/ep1/project.json")),
+    ).toBe(
+      "Open failed. Try again, or report a problem from Commands and shortcuts.",
+    );
+    const guestMsg = errorMessage(
+      new Error("Open failed: /Users/host/ep1/project.json"),
+      undefined,
+      { guest: true },
+    );
+    expect(guestMsg).toBe("Open failed. Try again in a moment.");
+    expect(guestMsg).not.toMatch(/report a problem/i);
+  });
 });
 
 describe("readApiFailure for a dead review link", () => {
@@ -202,22 +223,41 @@ describe("readApiFailure", () => {
     expect(error.retryAfterSec).toBeNull();
   });
 
-  it("maps a bare JSON string host-offline body to the actionable copy", async () => {
+  it("maps a bare JSON string host-offline body to plain guest-actionable copy", async () => {
     const error = await readApiFailure(
       new Response(JSON.stringify("Host offline"), { status: 502 }),
     );
     expect(error.message).toBe(
-      "Host offline. Ask them to run podcast tunnel and try again.",
+      "This link isn't reachable right now. Ask the host to open ShareCut and try again.",
     );
+    expect(error.message).not.toMatch(/host offline|podcast tunnel/i);
   });
 
-  it("maps a nested host-offline detail to the actionable copy", async () => {
+  it("maps a nested host-offline detail to plain guest-actionable copy", async () => {
     const error = await readApiFailure(
       new Response(JSON.stringify({ detail: { detail: "Host offline" } }), {
         status: 502,
       }),
     );
-    expect(error.message).toMatch(/run podcast tunnel/);
+    expect(error.message).not.toMatch(/host offline|podcast tunnel/i);
+    expect(error.message).toMatch(/ask the host/i);
+  });
+
+  it("maps empty bodies to status-family guidance instead of raw Request failed (status)", async () => {
+    for (const [status, pattern] of [
+      [401, /Sign in or check your access/i],
+      [404, /isn't available right now/i],
+      [408, /took too long/i],
+      [409, /changed while you were working/i],
+      [413, /too large/i],
+      [429, /Too many requests/i],
+      [502, /couldn't complete that right now/i],
+      [400, /couldn't be completed/i],
+    ] as const) {
+      const error = await readApiFailure(new Response("", { status }));
+      expect(error.message).toMatch(pattern);
+      expect(error.message).not.toMatch(/Request failed|\(\d{3}\)/i);
+    }
   });
 
   it("stops unwrapping past the supported nesting depth", async () => {

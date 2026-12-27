@@ -15,6 +15,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from podcast_mcp.gui.routes import guest_ws_common as common
 from podcast_mcp.gui.routes import record_share, review_share
+from podcast_mcp.gui.routes.guest_errors import GUEST_INTERNAL_ERROR
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import load_project, save_project
 from podcast_mcp.services.app import ProjectWorkspace
@@ -295,7 +296,7 @@ def test_failed_guest_claim_preserves_existing_live_presence(shared_workspace, m
                 with client.websocket_connect(path) as failed:
                     failed.receive_json()
             assert failure.value.code == 1011
-            assert failure.value.reason == "internal error"
+            assert failure.value.reason == GUEST_INTERNAL_ERROR
             assert any(row["client_id"] == client_id for row in service.snapshot()["clients"])
 
 

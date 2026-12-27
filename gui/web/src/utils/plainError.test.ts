@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import { plainError } from "./plainError";
 
 const NEXT = "Try again, or report a problem from Commands and shortcuts.";
+const GUEST_NEXT = "Try again in a moment.";
 
 it.each([
   // Internals go; the first sentence's lead stays, with the next step.
@@ -13,14 +14,29 @@ it.each([
     "Open failed: /home/ben/episodes/ep1/project.json is unreadable",
     `Open failed. ${NEXT}`,
   ],
-  ["PODCAST_MCP_FFMPEG is not set", `Something went wrong. ${NEXT}`],
+  ["PODCAST_MCP_FFMPEG is not set", `That didn't go through. ${NEXT}`],
   ["Export failed. See log: C:\\Users\\a\\x.wav", `Export failed. ${NEXT}`],
   ["Restore failed: bleed_restore_changed", `Restore failed. ${NEXT}`],
+  [
+    "Render failed: 3fa8f64-5717-4562-b3fc-2c963f66afa6",
+    "Render failed: 3fa8f64-5717-4562-b3fc-2c963f66afa6",
+  ],
   [
     "Render failed: 3fa85f64-5717-4562-b3fc-2c963f66afa6 not found",
     `Render failed. ${NEXT}`,
   ],
-  ["Traceback (most recent call last): boom", `Something went wrong. ${NEXT}`],
+  [
+    "Traceback (most recent call last): boom",
+    `That didn't go through. ${NEXT}`,
+  ],
+  ["internal error", `That didn't go through. ${NEXT}`],
+  ["Save failed: internal error", `Save failed. ${NEXT}`],
+  ["Request failed (502)", `That didn't go through. ${NEXT}`],
+  [
+    "Host offline. Ask them to run podcast tunnel.",
+    `That didn't go through. ${NEXT}`,
+  ],
+  ["Something went wrong", `That didn't go through. ${NEXT}`],
   // A lone path becomes "the file", and later sentences stay.
   [
     "Could not read C:\\Users\\a\\Documents\\ep1.wav. Check the file is not open elsewhere.",
@@ -58,6 +74,8 @@ it.each([
     "Can't undo: the project changed since.",
     "Can't undo: the project changed since.",
   ],
+  ["Status request failed", "Status request failed"],
+  ["Origin range request failed", "Origin range request failed"],
 ])("%s", (message, shown) => {
   expect(plainError(message)).toBe(shown);
 });
@@ -69,5 +87,19 @@ it("keeps the cause of a sentence that also names its machine code", () => {
     ),
   ).toBe(
     "Could not fetch from your bucket: the copy is gone from the bucket. Try again.",
+  );
+});
+
+it("omits host-only report-a-problem advice when guest is true", () => {
+  const scrubbed = plainError("Could not open /Users/bob/ep1/mix.wav", {
+    guest: true,
+  });
+  expect(scrubbed).toBe(`Could not open the file. ${GUEST_NEXT}`);
+  expect(scrubbed).not.toMatch(/report a problem/i);
+  expect(plainError("internal error", { guest: true })).toBe(
+    `That didn't go through. ${GUEST_NEXT}`,
+  );
+  expect(plainError("Request failed (503)", { guest: true })).toBe(
+    `That didn't go through. ${GUEST_NEXT}`,
   );
 });
