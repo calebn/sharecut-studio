@@ -77,7 +77,7 @@ def frame_rms_db(
     else:
         if max_frames is not None:
             samples = samples[: max(max_frames - 1, 0) * hop + frame]
-        # Square each sample once, not once per window it is in: same bytes, a third of the work.
+        # Square each sample once, not once per window that holds it.
         squares = np.square(samples, dtype=np.float64)
         windows = np.lib.stride_tricks.sliding_window_view(squares, frame)[::hop]
         if max_frames is not None:

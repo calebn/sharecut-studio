@@ -156,18 +156,21 @@ class Evidence:
         )
 
 
+def _merged(extreme: np.ufunc, values: np.ndarray, shift: int) -> np.ndarray:
+    """``extreme`` of each element and the one ``shift`` before it along the last axis."""
+    out = values.copy()
+    extreme(values[..., shift:], values[..., :-shift], out=out[..., shift:])
+    return out
+
+
 def _trailing(extreme: np.ufunc, values: np.ndarray, width: int) -> np.ndarray:
     """``extreme`` of each element and up to ``width - 1`` before it along the last axis."""
-    out = values.copy()
-    # In place: the passes are the whole cost of the path search, and fresh arrays double it.
     span = 1
     while span * 2 <= width:
-        extreme(out[..., span:], out[..., :-span], out=out[..., span:])
+        values = _merged(extreme, values, span)
         span *= 2
     rest = width - span
-    if rest:
-        extreme(out[..., rest:], out[..., :-rest], out=out[..., rest:])
-    return out
+    return _merged(extreme, values, rest) if rest else values
 
 
 def running_max(values: np.ndarray, width: int) -> np.ndarray:
