@@ -60,7 +60,10 @@ describe("useHostCloseGuard", () => {
     expect(desktopCloseGuardArmed()).toBe(false);
     rerender(recordSnapshot({ state: "recording" }));
     rerender(null);
-    act(() => useRecordHostStore.setState({ noRoom: true }));
+    act(() => useRecordHostStore.getState().setConnected(true));
+    expect(desktopCloseGuardArmed()).toBe(true);
+    // The server says that there is no room: it was ended elsewhere.
+    act(() => useRecordHostStore.getState().settleRecord());
     expect(desktopCloseGuardArmed()).toBe(false);
   });
 });

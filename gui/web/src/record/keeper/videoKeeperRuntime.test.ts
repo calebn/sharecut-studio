@@ -566,6 +566,27 @@ describe("a fragment that cannot be written", () => {
     expect(claims.claim).toHaveBeenCalledTimes(512);
   });
 
+  it("says so after ten seconds when each number takes long to refuse", async () => {
+    const clock = vi.spyOn(performance, "now").mockReturnValue(0);
+    const claims = {
+      claim: vi.fn(async () => {
+        clock.mockReturnValue(performance.now() + 4_000);
+        return false;
+      }),
+      release: () => undefined,
+      take: () => null,
+      releaseAll: () => undefined,
+    };
+    const h = createHarness({
+      overrides: {
+        writer: createVideoOpfsWriter(createCrashableVideoStorage(), claims),
+      },
+    });
+    await expect(h.runtime.start()).rejects.toThrow(NOT_SAVED);
+    expect(claims.claim).toHaveBeenCalledTimes(3);
+    clock.mockRestore();
+  });
+
   it("stops video when the next segment's file cannot be opened", async () => {
     const h = createHarness();
     await h.runtime.start();

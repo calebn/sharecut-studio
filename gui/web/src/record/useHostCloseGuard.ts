@@ -1,5 +1,5 @@
 import { useDesktopCloseGuard } from "../desktop/useDesktopCloseGuard";
-import { useRecordHostStore } from "./hostStore";
+import { recordRoomStatus, useRecordHostStore } from "./hostStore";
 import type { RecordSnapshot } from "./types";
 import { useAskBeforeUnload } from "./useAskBeforeUnload";
 
@@ -19,7 +19,7 @@ export function useHostCloseGuard({
   const startPending = useRecordHostStore((s) => s.startPending);
   const unsavedVideo = useRecordHostStore((s) => s.unsavedHostVideo.size > 0);
   const roomGone = useRecordHostStore(
-    (s) => s.noRoom || s.endedSessionId !== null,
+    (s) => recordRoomStatus(s) === "none" || s.endedSessionId !== null,
   );
   useAskBeforeUnload(unsavedVideo);
   useDesktopCloseGuard(

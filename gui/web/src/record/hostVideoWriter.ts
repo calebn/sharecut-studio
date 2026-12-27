@@ -13,6 +13,8 @@ const RETRY_FIRST_MS = 500;
 const RETRY_MAX_MS = 5000;
 /** Refusals that need no word: the host discarded the take or declined. */
 const QUIET = ["take_discarded", "record_consent_required"];
+/** The project's disk is not connected. */
+const AWAY = "project_not_found";
 /** The server closed the segment itself, some time after the take. */
 const CLOSED = "video_upload_gone";
 
@@ -56,10 +58,11 @@ type Segment = OpenedSegment & {
   finished: boolean;
 };
 
-/** A refusal that asking again won't change; null for a server that is away or busy. */
+/** A refusal that asking again won't change; null for a server or a disk that is away or busy. */
 function refusalOf(error: unknown): string | null {
   if (!(error instanceof ApiError)) return null;
   const { status, code } = error;
+  if (code === AWAY) return null;
   const final = status === 507 || (status !== null && status < 500);
   return final ? (code ?? "") : null;
 }

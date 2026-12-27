@@ -123,6 +123,7 @@ describe("createHostVideoWriter", () => {
   it.each([
     ["is away", new ApiError("gone", "network_error")],
     ["is busy", refusal(503, "video_store_error")],
+    ["can't find the project's disk", refusal(404, "project_not_found")],
     ["answers too late", new DOMException("late", "TimeoutError")],
   ])("goes on where it was when the server %s", async (_name, error) => {
     const { writer, start, now, files, log, state } = setup();
