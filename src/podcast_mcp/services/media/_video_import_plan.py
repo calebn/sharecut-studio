@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime
-from itertools import combinations
+from itertools import combinations, count
 from pathlib import Path
 from typing import Any
 
@@ -13,28 +13,34 @@ from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.ffmpeg.probe import ProbeInvalidData
 from podcast_mcp.engines.video_identity import compute_quick_fp
 from podcast_mcp.engines.video_ingest_plan import (
+    CameraChapterGroup,
     StorageMode,
     VideoPreflightInput,
     group_camera_chapters,
+    person_of,
     plan_video_ingest_preflight,
 )
 from podcast_mcp.engines.video_probe_parser import VideoProbeMetadata, parse_video_probe_payload
+from podcast_mcp.engines.video_sound import video_sound
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media._video_new_person import silent_reason, sound_to_make
 from podcast_mcp.services.media.video_ingest import (
     VIDEO_DIR,
     VideoImportOptions,
     VideoProbeFn,
     checked_source_path,
     file_in_project,
+    files_in_cameras,
     files_of,
     known_camera,
     preflight_input,
     requested_storage_mode,
 )
+from podcast_mcp.services.media.video_sound_file import SoundToMake, which_sound
 from podcast_mcp.util.coded_error import CodedValueError
 
-__all__ = ["CameraImportPlan", "PlannedCameraFile", "plan_camera_import"]
+__all__ = ["CameraImportPlan", "PlannedCameraFile", "PlannedPerson", "plan_camera_import"]
 
 #: Clocks in camera files count whole seconds.
 _TOGETHER_SEC = 2.0
@@ -54,6 +60,16 @@ class PlannedCameraFile:
     copy_bytes: int
     preview_bytes: int
     refusal: str | None
+    #: Which sound track is used, where the file has several and makes a new person.
+    sound_note: str | None = None
+
+
+@dataclass(frozen=True)
+class PlannedPerson:
+    """A new person, and their files by place in the list that was asked about."""
+
+    label: str
+    files: tuple[int, ...]
 
 
 @dataclass(frozen=True)
@@ -67,13 +83,18 @@ class CameraImportPlan:
     free_bytes: int | None
     enough_space: bool | None
     same_time: bool
+    #: What the sound of the files takes as tracks of its own.
+    sound_bytes: int = 0
+    #: Who the files make, when they are to make new people.
+    people: tuple[PlannedPerson, ...] = ()
 
     @property
     def ready(self) -> bool:
         return self.enough_space is not False and all(row.refusal is None for row in self.files)
 
     def to_dict(self) -> Mapping[str, Any]:
-        return {**asdict(self), "files": [asdict(row) for row in self.files], "ready": self.ready}
+        rows = {name: [asdict(row) for row in getattr(self, name)] for name in ("files", "people")}
+        return {**asdict(self), **rows, "ready": self.ready}
 
 
 def _look(
@@ -134,6 +155,40 @@ def _recorded_together(groups: Sequence[Sequence[VideoProbeMetadata]]) -> bool:
     )
 
 
+def _new_people(
+    project: EpisodeProject,
+    label: str | None,
+    groups: Sequence[CameraChapterGroup],
+    metas: Mapping[Path, VideoProbeMetadata],
+) -> list[tuple[str, list[Path]]]:
+    """Who the recordings are of: one person for each name, or all of the one that was typed.
+
+    The recordings of one person follow each other. Two that ran at the same time are of two
+    people, whatever their files are called.
+    """
+    if label is not None and label.strip():
+        files = [path for group in groups for path in group.files]
+        return [(label.strip(), files)] if files else []
+    people: list[tuple[str, list[CameraChapterGroup]]] = []
+    for group in groups:
+        name, meta = person_of(group), [metas[path] for path in group.files]
+        for other, theirs in people:
+            before = [metas[path] for one in theirs for path in one.files]
+            if other == name and not _recorded_together([before, meta]):
+                theirs.append(group)
+                break
+        else:
+            people.append((name, [group]))
+    taken = {(track.label or track.id).casefold() for track in project.tracks}
+    named: list[tuple[str, list[Path]]] = []
+    for name, theirs in people:
+        numbers = (name if n == 1 else f"{name} {n}" for n in count(1))
+        free = next(one for one in numbers if one.casefold() not in taken)
+        taken.add(free.casefold())
+        named.append((free, [path for group in theirs for path in group.files]))
+    return named
+
+
 def _noted_time(text: str | None) -> float | None:
     try:
         return datetime.fromisoformat(text).timestamp() if text else None
@@ -148,10 +203,13 @@ def plan_camera_import(
     camera_id: str | None = None,
     options: VideoImportOptions | None = None,
     storage_mode: str = "auto",
+    people_from: Collection[Path] = (),
+    label: str | None = None,
 ) -> CameraImportPlan:
     """Plan ``import_video_camera`` for these files, of a new camera or *camera_id*. Changes nothing.
 
-    A file that can't be imported is listed with its reason instead of failing the plan.
+    The files in *people_from* make new people with their sound, all of them the one called
+    *label* if that is given. A file that can't be imported is listed with its reason instead of failing the plan.
     Only headers are read, so a large file answers as fast as a small one.
     """
     requested = requested_storage_mode(storage_mode)
@@ -159,9 +217,12 @@ def plan_camera_import(
     probe = opts.probe if opts.probe is not None else FFmpegEngine().probe_video_json
     known = known_camera(ws.project, camera_id) if camera_id is not None else None
     held = dict(files_of(ws.project, known))
+    in_show = files_in_cameras(ws.project) if people_from else {}
     refused: list[PlannedCameraFile] = []
     seen: dict[Path, tuple[VideoPreflightInput, VideoProbeMetadata]] = {}
-    for raw in source_paths:
+    asked: dict[Path, int] = {}
+    sounds: dict[Path, SoundToMake] = {}
+    for place, raw in enumerate(source_paths):
         try:
             found, meta, digest = _look(ws.project, raw, probe)
         except CodedValueError as exc:
@@ -173,21 +234,32 @@ def plan_camera_import(
         if found.path in seen:
             refused.append(_refused(raw, f"{raw.name} is listed twice."))
             continue
-        if digest in held:
-            refused.append(_refused(raw, f"{raw.name} {held[digest]}"))
+        is_new = raw in people_from
+        if told := held.get(digest) or (in_show.get(digest) if is_new else None):
+            refused.append(_refused(raw, f"{raw.name} {told}"))
             continue
+        if is_new:
+            if video_sound(meta.audio_streams) is None:
+                refused.append(_refused(raw, silent_reason(raw.name)))
+                continue
+            sounds[found.path] = sound_to_make(found.path, meta)
+            found = replace(found, sound_bytes=sounds[found.path].bytes)
         held[digest] = f"is the same file as {raw.name}."
         seen[found.path] = (found, meta)
+        asked[found.path] = place
 
     groups = group_camera_chapters(list(seen))
     # The order the import joins the files in.
     ordered = [seen[path] for group in groups for path in group.files]
+    metas = {path: meta for path, (_found, meta) in seen.items()}
     plan = plan_video_ingest_preflight(
         [found for found, _meta in ordered],
         ws.project.raw_dir() / VIDEO_DIR,
         volume_probe=opts.volume_probe,
         requested_mode=requested,
     )
+    can_come = {row.path for row in plan.items if row.accepted}
+    of_new = [group for group in groups if can_come.intersection(sounds).issuperset(group.files)]
     files = [
         PlannedCameraFile(
             path=str(row.path),
@@ -200,6 +272,9 @@ def plan_camera_import(
             copy_bytes=row.copy_bytes,
             preview_bytes=row.preview_bytes,
             refusal=row.refusal_reason,
+            sound_note=(
+                which_sound(row.path.name, sounds[row.path].sound) if row.path in sounds else None
+            ),
         )
         for row, (_found, meta) in zip(plan.items, ordered, strict=True)
     ]
@@ -210,5 +285,10 @@ def plan_camera_import(
         preview_bytes=plan.total_preview_bytes,
         free_bytes=plan.destination_free_bytes,
         enough_space=plan.has_sufficient_space,
-        same_time=_recorded_together([[seen[p][1] for p in group.files] for group in groups]),
+        same_time=_recorded_together([[metas[p] for p in group.files] for group in groups]),
+        sound_bytes=plan.total_sound_bytes,
+        people=tuple(
+            PlannedPerson(name, tuple(asked[path] for path in paths))
+            for name, paths in _new_people(ws.project, label, of_new, metas)
+        ),
     )

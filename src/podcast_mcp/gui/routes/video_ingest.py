@@ -65,6 +65,10 @@ class VideoCameraPreflightRequest(_StrictInput):
     #: The camera that gets the files; leave it out for a new one.
     camera_id: StrictStr | None = Field(default=None, min_length=1)
     storage_mode: Literal["auto", "reference", "clone", "copy"] = "auto"
+    #: Those of ``source_paths`` whose sound is to make new people.
+    new_people_paths: list[StrictStr] = Field(default_factory=list)
+    #: The name of one new person whom all of them are of. Without it they are told by file name.
+    new_person_label: StrictStr | None = None
 
 
 class VideoCameraRelinkRequest(BaseModel):
@@ -183,6 +187,14 @@ class VideoPreflightFileResponse(_FromAttr):
     copy_bytes: int
     preview_bytes: int
     refusal: str | None = None
+    #: Which sound track a new person gets, where the file has several.
+    sound_note: str | None = None
+
+
+class VideoPlannedPersonResponse(_FromAttr):
+    label: str
+    #: Their files, by place in the ``source_paths`` of the request.
+    files: list[int]
 
 
 class VideoCameraPreflightResponse(_FromAttr):
@@ -197,6 +209,9 @@ class VideoCameraPreflightResponse(_FromAttr):
     enough_space: bool | None = None
     #: Some files were recorded at the same time, so they may be of two cameras.
     same_time: bool = False
+    #: What the sound of new people takes on the disk.
+    sound_bytes: int = 0
+    people: list[VideoPlannedPersonResponse] = Field(default_factory=list)
 
 
 class VideoCameraSyncItemResponse(_FromAttr):
@@ -362,10 +377,15 @@ def video_cameras_preflight(
     project_path = require_project(request, path)
     workspace = project_path.parent
     found: list[Path] = []
+    places: list[int] = []
+    new: set[Path] = set()
     unusable: list[VideoPreflightFileResponse] = []
-    for raw in body.source_paths:
+    for place, raw in enumerate(body.source_paths):
         try:
             found.append(resolve_input_path(raw, workspace, field_name="source_paths"))
+            places.append(place)
+            if raw in body.new_people_paths:
+                new.add(found[-1])
         except (CodedValueError, OSError, RuntimeError):  # RuntimeError: no such ~user
             unusable.append(
                 VideoPreflightFileResponse(
@@ -383,9 +403,13 @@ def video_cameras_preflight(
             camera_id=body.camera_id,
             options=base_options(request),
             storage_mode=body.storage_mode,
+            people_from=new,
+            label=body.new_person_label,
         )
     )
     wire = VideoCameraPreflightResponse.model_validate(plan)
+    for person in wire.people:
+        person.files = [places[at] for at in person.files]
     wire.files.extend(unusable)
     wire.ready = wire.ready and not unusable
     for row in wire.files:

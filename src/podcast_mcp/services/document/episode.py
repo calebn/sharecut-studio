@@ -54,7 +54,11 @@ from podcast_mcp.services.document.media_import import (
     stage_external_audio_for_commit,
 )
 from podcast_mcp.services.document.speaker_rename import follow_speaker_rename
-from podcast_mcp.services.media import reserved_raw_paths, schedule_track_waveforms
+from podcast_mcp.services.media import (
+    prepare_new_track,
+    reserved_raw_paths,
+    schedule_track_waveforms,
+)
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.project_state import project_file_revision
 from podcast_mcp.util.text import is_utf8
@@ -202,7 +206,7 @@ class EpisodeService:
         _validate_track_names(label=label, speaker=speaker)
         label, speaker = _one_line(label), _one_line(speaker)
         with operation(project_ref(self.ws.project)):
-            audio, store, media, copied = stage_external_audio_for_commit(
+            audio, store, media, copied, note = stage_external_audio_for_commit(
                 Path(self.ws.project.workspace_dir),
                 file_path,
                 reserved_raw_paths(self.ws.project),
@@ -247,14 +251,8 @@ class EpisodeService:
                 if copied:
                     rollback_uncommitted_raw_files(self.ws.project, rev_before, [audio])
                 raise
-            track = self.ws.project.track_by_id(track_id)
-            if track is not None:
-                schedule_track_waveforms(
-                    self.ws.project, track, defaults=self.ws.effective_config()
-                )
-                if track.role == TrackRole.DIALOGUE:
-                    schedule_room_tone_pool(self.ws.project, track_id)
-            return f"Added track {track_id}"
+            prepare_new_track(self.ws, track_id)
+            return f"Added track {track_id}. {note}" if note else f"Added track {track_id}"
 
     def add_empty_track(
         self,
@@ -303,7 +301,7 @@ class EpisodeService:
         if self.ws.project.track_by_id(track_id) is None:
             raise unknown_track(track_id)
         with operation(project_ref(self.ws.project)):
-            audio, store, media, copied = stage_external_audio_for_commit(
+            audio, store, media, copied, _ = stage_external_audio_for_commit(
                 Path(self.ws.project.workspace_dir),
                 file_path,
                 reserved_raw_paths(self.ws.project),

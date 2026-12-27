@@ -63,7 +63,7 @@ def episode_cat(
 def track_add(
     project: Path = typer.Option(..., "--project", help="episode.sharecut"),
     id: str = typer.Option(..., "--id", help="Track id"),
-    file: Path = typer.Option(..., "--file", help="Audio file path"),
+    file: Path = typer.Option(..., "--file", help="Audio file, or a video file for its sound"),
     label: str | None = typer.Option(None, "--label", help="Display label"),
     role: str = typer.Option("dialogue", "--role", help="Track role"),
     speaker: str | None = typer.Option(None, "--speaker", help="Speaker name"),

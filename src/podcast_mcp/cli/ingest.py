@@ -46,7 +46,7 @@ def _parse_speaker_overrides(items: list[str] | None) -> dict[str, str]:
 
 @ingest_app.command("import")
 def ingest_import_cmd(
-    audio_dir: Path = typer.Argument(..., help="Folder of recorder export audio"),
+    audio_dir: Path = typer.Argument(..., help="Folder of recorder export audio or video"),
     out: Path | None = typer.Option(None, "--out", help="Write ingest.yaml here"),
     speaker: list[str] | None = typer.Option(
         None,
@@ -56,7 +56,11 @@ def ingest_import_cmd(
     dry_run: bool = typer.Option(False, "--dry-run", help="Scan only; do not write"),
     as_json: bool = typer.Option(False, "--json", help="Print the report as JSON"),
 ) -> None:
-    """Scan a recorder export folder and write ingest.yaml (audio-only, no copy)."""
+    """Scan a recorder export folder and write ingest.yaml (no copy).
+
+    A folder with only videos gives one track for each, from its sound. Beside audio files a video
+    is somebody's camera and is left out, unless --speaker names its person.
+    """
     result = IngestService.import_recorder_folder(
         audio_dir,
         out_manifest=out,
@@ -67,7 +71,7 @@ def ingest_import_cmd(
     if as_json:
         typer.echo(json.dumps(payload, indent=2))
         return
-    typer.echo(f"Scanned {len(result.files)} audio file(s) in {result.audio_dir}")
+    typer.echo(f"Scanned {len(result.files)} file(s) in {result.audio_dir}")
     if result.vendor_hint != "unknown":
         typer.echo(f"Vendor hint: {result.vendor_hint} (informational; no layout assumptions)")
     for row in result.files:

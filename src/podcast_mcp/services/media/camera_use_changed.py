@@ -25,13 +25,13 @@ from podcast_mcp.models.video import VideoStreamInfo, camera_name
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media._camera_files import reading
 from podcast_mcp.services.media._whole_read import whole_read
+from podcast_mcp.services.media.camera_relink import RelinkVideoMediaResult
 from podcast_mcp.services.media.camera_sync import (
     locate_camera_media,
     locate_same_media,
     submit_camera_mutation,
 )
 from podcast_mcp.services.media.video_ingest import (
-    RelinkVideoMediaResult,
     VideoProbeFn,
     checked_source_path,
 )

@@ -791,7 +791,6 @@ class TestParseVideoProbePayload:
             {"streams": [_make_video_stream(codec_tag_string=["avc1"])]},
             {"streams": [_make_video_stream(index=-1)]},
             {"streams": [_make_video_stream(index=True)]},
-            {"streams": [_make_video_stream(), {"codec_type": "audio"}]},
             {
                 "streams": [
                     _make_video_stream(),

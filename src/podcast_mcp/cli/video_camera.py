@@ -40,6 +40,12 @@ _STORAGE = typer.Option("auto", "--storage", help="auto, reference (keep in plac
 _SAME_TIME = (
     "Some were recorded at the same time. If they are two cameras, import one camera at a time."
 )
+_NEW = typer.Option(
+    False,
+    "--new-person",
+    help="The files' own sound becomes the track of a new person, called --label. In a folder, "
+    "everyone without a track comes in like that",
+)
 _LIP = typer.Option(0.0, "--lip-offset", help="Milliseconds the picture is late in the file")
 
 
@@ -109,6 +115,7 @@ def camera_check_cmd(
     project: Path = _PROJECT,
     camera: str | None = typer.Option(None, "--camera", help="Camera the files are to go to"),
     storage: str = _STORAGE,
+    new_person: bool = _NEW,
     json_out: bool = _JSON,
 ) -> None:
     """What an import would do with these files or this folder. Changes nothing.
@@ -116,7 +123,9 @@ def camera_check_cmd(
     Exits 1 if there is nothing to import, or a file or the disk stops it.
     """
     ws = ProjectWorkspace.open(project, adopt=False)
-    plan = check_camera_paths(ws, _full(paths), camera_id=camera, storage_mode=storage)
+    plan = check_camera_paths(
+        ws, _full(paths), camera_id=camera, storage_mode=storage, new_person=new_person
+    )
     _say(plan, json_out, *(_folder_lines(plan) if "cameras" in plan else _plan_lines(plan)))
     if not plan["ready"]:
         raise typer.Exit(1)
@@ -124,7 +133,8 @@ def camera_check_cmd(
 
 def _folder_lines(plan: Mapping[str, Any]) -> list[str]:
     lines = [
-        f"{row['label']}: {len(row['source_paths'])} file(s), follows {row['follows_track_id']}"
+        f"{row['label']}: {len(row['source_paths'])} file(s), "
+        + (f"follows {track}" if (track := row["follows_track_id"]) else "a new person")
         for row in plan["cameras"]
     ]
     lines += [f"{row['label']}: not taken. {row['reason']}" for row in plan["left_out"]]
@@ -133,7 +143,8 @@ def _folder_lines(plan: Mapping[str, Any]) -> list[str]:
 
 def _room_line(plan: Mapping[str, Any]) -> str:
     room = "" if plan["enough_space"] is not False else " There isn't enough disk space."
-    return f"Copies {plan['copy_bytes']} bytes, previews take {plan['preview_bytes']}.{room}"
+    sound = f"the sound takes {plan['sound_bytes']}, " if plan["sound_bytes"] else ""
+    return f"Copies {plan['copy_bytes']} bytes, {sound}previews take {plan['preview_bytes']}.{room}"
 
 
 def _plan_lines(plan: Mapping[str, Any]) -> list[str]:
@@ -141,6 +152,8 @@ def _plan_lines(plan: Mapping[str, Any]) -> list[str]:
     for row in plan["files"]:
         kept = f"{row['storage_mode']}, {row['size_bytes']} bytes"
         lines.append(f"{row['path']}: {row['refusal'] or kept}")
+        if row["sound_note"]:
+            lines.append(row["sound_note"])
     if plan["same_time"]:
         lines.append(_SAME_TIME)
     return [*lines, _room_line(plan)]
@@ -161,22 +174,29 @@ def camera_import_cmd(
     ),
     lip_offset: float = _LIP,
     storage: str = _STORAGE,
+    new_person: bool = _NEW,
     json_out: bool = _JSON,
 ) -> None:
     """Import one camera's files, or a folder with everyone's, and line them up by sound.
 
-    A folder takes the people whose name is a track's; the others need their files and --track.
+    A folder takes the people whose name is a track's; the others need their files and --track,
+    or --new-person, which makes a track of the files' own sound with the camera in step.
     Exits 1 if someone is left out or the folder has no camera files. A camera whose sound does
     not match is in the show, and the output says so.
     """
     files = _full(paths)
     if len(files) == 1 and files[0].is_dir():
         if track or camera or label or offset is not None:
-            raise typer.BadParameter("a folder takes only --storage and --lip-offset")
-        _import_folder(project, files[0], storage, lip_offset, json_out)
+            raise typer.BadParameter("a folder takes only --storage, --lip-offset and --new-person")
+        _import_folder(project, files[0], storage, lip_offset, new_person, json_out)
         return
-    if (track is None) == (camera is None):
-        raise typer.BadParameter("give --track for a new camera, or --camera to add files to one")
+    if [track is not None, camera is not None, new_person].count(True) != 1:
+        raise typer.BadParameter(
+            "give --track for a new camera, --new-person to make a track of its sound too, or "
+            "--camera to add files to one"
+        )
+    if new_person and offset is not None:
+        raise typer.BadParameter("a new person's camera is in step already, so leave out --offset")
     if len(files) > 1:
         ws = ProjectWorkspace.open(project, adopt=False)
         if check_camera_paths(ws, files, camera_id=camera, storage_mode=storage)["same_time"]:
@@ -191,10 +211,13 @@ def camera_import_cmd(
             storage_mode=storage,
             offset_sec=offset,
             lip_offset_ms=lip_offset,
+            new_person=new_person,
             cancel_check=cancel_requested,
         )
     lines = [f"{done.camera.camera_id}  {done.camera.label}: {len(done.camera.media)} file(s)"]
     lines += _heard_lines(done.sound.to_dict()) if done.sound is not None else []
+    if new_person:
+        lines.append(f"New track {done.camera.follows_track_id}, with the sound of the camera")
     if done.sync_failed:
         lines.append("The camera is in, but it could not be lined up. Run sync.")
     if done.sync_cancelled:
@@ -205,10 +228,16 @@ def camera_import_cmd(
 
 
 def _import_folder(
-    project: Path, folder: Path, storage: str, lip_offset: float, json_out: bool
+    project: Path,
+    folder: Path,
+    storage: str,
+    lip_offset: float,
+    new_people: bool,
+    json_out: bool,
 ) -> None:
     ws = ProjectWorkspace.open(project)
-    cameras, left = cameras_in_folder(ws, plan_vendor_video_folder(ws, folder, anywhere=True))
+    found = plan_vendor_video_folder(ws, folder, anywhere=True)
+    cameras, left = cameras_in_folder(ws, found, new_people=new_people)
     with _cancellable("The cameras before it stay in the show.") as cancel_requested:
         done = import_cameras(
             project,
@@ -220,6 +249,7 @@ def _import_folder(
     refused = [*done.refused, *left]
     result = done.to_dict()
     lines = [f"Imported: {', '.join(done.imported)}"] if done.imported else []
+    lines += [f"New in the show: {', '.join(done.new_people)}"] if done.new_people else []
     lines += [f"Already in the show: {', '.join(done.present)}"] if done.present else []
     lines += [f"{row.label}: not taken. {row.reason}" for row in refused]
     lines += _heard_lines(result)

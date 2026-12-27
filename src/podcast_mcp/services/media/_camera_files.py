@@ -28,7 +28,7 @@ from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.fingerprint import file_stamp
 from podcast_mcp.util.process import pid_is_alive
 
-__all__ = ["FileToRead", "HowFar", "ReadyFile", "reading", "ready_files"]
+__all__ = ["FileToRead", "HowFar", "ReadyFile", "reading", "ready_files", "staging_folder"]
 
 _CHUNK = 8 * 1024 * 1024
 _OWNER = re.compile(r"\.import-(\d+)-")
@@ -159,6 +159,16 @@ def _staging(folder: Path) -> Path:
     staging = folder / f".import-{os.getpid()}-{secrets.token_hex(8)}"
     staging.mkdir()
     return staging
+
+
+@contextmanager
+def staging_folder(folder: Path) -> Iterator[Path]:
+    """A folder in *folder* for files that are not in the show yet, gone again at the end."""
+    staging = _staging(folder)
+    try:
+        yield staging
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
 
 
 @contextmanager

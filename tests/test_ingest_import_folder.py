@@ -5,6 +5,7 @@ import wave
 from pathlib import Path
 
 import pytest
+from tests.test_video_sound import beep, video_with
 from typer.testing import CliRunner
 
 from podcast_mcp.cli.ingest import _parse_speaker_overrides
@@ -13,6 +14,8 @@ from podcast_mcp.engines.ffmpeg import AudioProbe, FFmpegEngine
 from podcast_mcp.ingest.import_folder import derive_speaker_label, scan_recorder_folder
 from podcast_mcp.ingest.manifest import IngestManifest
 from podcast_mcp.mcp import server as mcp_server
+from podcast_mcp.models import EpisodeProject, save_project
+from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media.ingest import IngestService, _unique_speaker_name
 
 
@@ -186,7 +189,7 @@ def test_scan_missing_dir(tmp_path: Path) -> None:
 def test_scan_empty_folder(tmp_path: Path) -> None:
     audio = tmp_path / "rec"
     audio.mkdir()
-    with pytest.raises(ValueError, match="no audio files"):
+    with pytest.raises(ValueError, match="no audio or video files"):
         scan_recorder_folder(audio)
 
 
@@ -544,3 +547,51 @@ def test_a_file_that_is_no_audio_is_left_out_and_named(tmp_path: Path) -> None:
     (audio / "host.wav").unlink()
     with pytest.raises(ValueError, match="could be read as audio"):
         scan_recorder_folder(audio)
+
+
+def test_a_folder_with_only_videos_gives_a_track_for_each(tmp_path: Path) -> None:
+    folder = tmp_path / "rec"
+    video_with(folder / "riverside_ava_raw-video.mp4", beep(2.0, at=0.5))
+    video_with(folder / "Ben.mov", beep(2.0), beep(2.0), codec="pcm_s16le")
+    video_with(folder / "wide.mp4")
+    report = IngestService.import_recorder_folder(folder)
+    assert [(row["filename"], row["speaker_label"]) for row in report.files] == [
+        ("Ben.mov", "Ben"),
+        ("riverside_ava_raw-video.mp4", "Ava"),
+    ]
+    assert "no sound in: wide.mp4" in report.warnings
+    assert "Ben.mov has 2 sound tracks. The first is used." in report.warnings
+
+    root = tmp_path / "ep"
+    ws = ProjectWorkspace.open(save_project(EpisodeProject.create("Ep", str(root))))
+    service = IngestService(ws)
+    manifest = IngestManifest.load(folder / "ingest.yaml")
+    service.apply_consolidated_tracks(service.consolidate_to_dialogue_tracks(manifest, folder))
+    tracks = ProjectWorkspace.open(ws.path).project.tracks
+    assert [track.media.path for track in tracks if track.media] == ["raw/ben.wav", "raw/ava.wav"]
+
+
+def test_a_video_beside_audio_files_is_a_camera(tmp_path: Path) -> None:
+    folder = tmp_path / "rec"
+    _write_wav(folder / "ava_audio.wav")
+    for name in ("ava_video.mp4", "Ben.mp4"):
+        video_with(folder / name, beep(2.0))
+    report = IngestService.import_recorder_folder(folder, dry_run=True)
+    assert [row["filename"] for row in report.files] == ["ava_audio.wav"]
+    assert [row["filename"] for row in report.skipped] == ["ava_video.mp4", "Ben.mp4"]
+    assert report.warnings == [
+        "left out as cameras, because the folder has audio files: ava_video.mp4, Ben.mp4. For "
+        "someone who has no audio file here, name the person of the video: "
+        '--speaker "ava_video.mp4=Name"'
+    ]
+    named = IngestService.import_recorder_folder(
+        folder, dry_run=True, speakers_override={"Ben": "Benedict"}
+    )
+    assert [row["speaker_label"] for row in named.files] == ["Ava", "Benedict"]
+    assert [row["filename"] for row in named.skipped] == ["ava_video.mp4"]
+
+
+def test_a_folder_whose_videos_are_all_silent_has_nothing_to_import(tmp_path: Path) -> None:
+    video_with(tmp_path / "rec" / "wide.mp4")
+    with pytest.raises(ValueError, match="no file with sound found"):
+        scan_recorder_folder(tmp_path / "rec")

@@ -219,9 +219,9 @@ for _mod, _syms in (
     (
         "video_ingest",
         "CAMERA_FILE_TYPES ImportVideoCameraResult "
-        "VideoImportOptions check_camera_import check_relink import_video_camera "
-        "relink_camera_media",
+        "VideoImportOptions check_camera_import import_video_camera",
     ),
+    ("camera_relink", "check_relink relink_camera_media"),
     (
         "camera_batch_import",
         "CamerasImportResult CameraToImport cameras_in_folder "
@@ -238,6 +238,7 @@ for _mod, _syms in (
         "sync_camera_to_track",
     ),
     ("camera_remove", "remove_camera"),
+    ("video_sound_file", "add_video_sound prepare_new_track"),
     ("camera_use_changed", "check_changed_file use_changed_file"),
     ("camera_sound_sync", "CameraSoundSyncResult sync_cameras_from_sound"),
     ("_video_import_plan", "CameraImportPlan plan_camera_import"),

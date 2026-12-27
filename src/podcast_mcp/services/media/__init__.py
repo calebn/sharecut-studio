@@ -52,6 +52,7 @@ if TYPE_CHECKING:
         shown_media_path,
         stored_media_path,
     )
+    from podcast_mcp.services.media.camera_relink import check_relink, relink_camera_media
     from podcast_mcp.services.media.camera_remove import remove_camera
     from podcast_mcp.services.media.camera_sound_sync import (
         CameraSoundSyncResult,
@@ -346,9 +347,7 @@ if TYPE_CHECKING:
         ImportVideoCameraResult,
         VideoImportOptions,
         check_camera_import,
-        check_relink,
         import_video_camera,
-        relink_camera_media,
     )
     from podcast_mcp.services.media.video_overlay_files import (
         OverlayMediaKind,
@@ -435,6 +434,7 @@ if TYPE_CHECKING:
         segment_media_take_id,
     )
     from podcast_mcp.services.media.video_segment_sound import hear_segment
+    from podcast_mcp.services.media.video_sound_file import add_video_sound, prepare_new_track
     from podcast_mcp.services.media.waveform import (
         StaleWaveformKeyError,
         WaveformBusyError,
@@ -596,6 +596,7 @@ __all__ = [
     "accepted_proxy_chunk_path",
     "active_features",
     "add_profile",
+    "add_video_sound",
     "admin_config_path",
     "alignment_report",
     "announcing_restores",
@@ -720,6 +721,7 @@ __all__ = [
     "plan_storage",
     "plan_vendor_video_folder",
     "played_picture_asset",
+    "prepare_new_track",
     "presigned_proxy_urls",
     "presigned_review_audio_url",
     "preview_places",
