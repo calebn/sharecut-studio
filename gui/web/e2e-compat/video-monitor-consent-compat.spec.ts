@@ -735,7 +735,10 @@ test.describe("video monitor, ingest & consent compat (Chromium & WebKit)", () =
       const w = window as unknown as { __trackedVideos?: HTMLVideoElement[] };
       return {
         trackedCount: (w.__trackedVideos ?? []).length,
-        liveVideos: document.querySelectorAll("video").length,
+        // Edit shows its own picture again once the studio is closed.
+        liveVideos: Array.from(document.querySelectorAll("video")).filter(
+          (el) => !el.closest('section[aria-label="Picture"]'),
+        ).length,
       };
     });
     expect(summary.trackedCount).toBeGreaterThan(0);
