@@ -7,15 +7,12 @@ import hashlib
 import http.client
 import re
 import ssl
-import threading
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Protocol
 from urllib.parse import urljoin, urlparse
-
-import yaml
 
 from podcast_mcp import settings
 from podcast_mcp.config.defaults import cache_dir
@@ -29,9 +26,9 @@ from podcast_mcp.engines.video_openh264 import (
     OpenH264TransitionInput,
 )
 from podcast_mcp.util import host_platform
-from podcast_mcp.util.atomic_file import read_text_shared
-from podcast_mcp.util.atomic_json import write_bytes_atomic, write_text_atomic
+from podcast_mcp.util.atomic_json import write_bytes_atomic
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.host_prefs import mutate_host_prefs, read_host_prefs_best_effort
 
 MAX_REDIRECTS = 5
 _REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
@@ -40,7 +37,6 @@ _MAX_RATIO_INT = int(_eng.MAX_BZIP2_EXPANSION_RATIO)
 _EMPTY_SHA256 = hashlib.sha256(b"").hexdigest()
 _CTRL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 _WIN_ABS_RE = re.compile(r"\A[A-Za-z]:\\", re.ASCII)
-_PREFS_LOCK = threading.Lock()
 _OS_MAP: Mapping[str, _eng.TargetOS] = MappingProxyType(
     {"macos": "macos", "ios": "ios", "linux": "linux", "windows": "windows", "nt": "windows"}
 )
@@ -99,7 +95,6 @@ class OpenH264ServiceMutation:
 
 @dataclass(frozen=True, slots=True)
 class _PrefsSnapshot:
-    raw_entries: tuple[tuple[str, Any], ...]
     video_ever_used: bool
     state: OpenH264InstallState
 
@@ -142,41 +137,12 @@ def _parse_install_state(raw: object) -> OpenH264InstallState:
         return OpenH264InstallState()
 
 
-def _read_prefs_unlocked(path: Path) -> _PrefsSnapshot:
-    """The saved preferences; raises ``OSError`` when the file is there and can't be read."""
-    empty = _PrefsSnapshot((), False, OpenH264InstallState())
-    if not path.is_file():
-        return empty
-    try:
-        loaded = yaml.safe_load(read_text_shared(path))
-    except (UnicodeDecodeError, yaml.YAMLError):
-        return empty
-    if not isinstance(loaded, dict):
-        return empty
-    entries = tuple((k, v) for k, v in loaded.items() if isinstance(k, str))
-    raw_used = loaded.get("video_ever_used")
+def _prefs_snapshot(data: Mapping[str, Any]) -> _PrefsSnapshot:
+    raw_used = data.get("video_ever_used")
     return _PrefsSnapshot(
-        entries,
         isinstance(raw_used, bool) and raw_used,
-        _parse_install_state(loaded.get("openh264")),
+        _parse_install_state(data.get("openh264")),
     )
-
-
-def _write_prefs_unlocked(
-    path: Path, *, state: OpenH264InstallState | None = None, video_ever_used: bool | None = None
-) -> _PrefsSnapshot:
-    current = _read_prefs_unlocked(path)
-    payload: dict[str, Any] = dict(current.raw_entries)
-    next_used = current.video_ever_used if video_ever_used is None else video_ever_used
-    next_state = current.state if state is None else state
-    if video_ever_used is not None or "video_ever_used" in payload:
-        payload["video_ever_used"] = next_used
-    if state is not None:
-        payload["openh264"] = asdict(next_state)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    text = yaml.safe_dump(payload, sort_keys=True, allow_unicode=True)
-    write_text_atomic(path, text, creation_mode=0o666)
-    return _PrefsSnapshot(tuple(payload.items()), next_used, next_state)
 
 
 def _validate_https_url(url: str, *, code: str) -> tuple[str, int, str]:
@@ -415,18 +381,23 @@ class OpenH264Service:
         return self._root() / "openh264" / version
 
     def _load_prefs(self) -> _PrefsSnapshot:
-        with _PREFS_LOCK:
-            try:
-                return _read_prefs_unlocked(self._root() / "prefs.yaml")
-            except OSError:
-                return _PrefsSnapshot((), False, OpenH264InstallState())
+        return _prefs_snapshot(read_host_prefs_best_effort(self._root() / "prefs.yaml"))
 
     def _save_prefs(
         self, *, state: OpenH264InstallState | None = None, video_ever_used: bool | None = None
     ) -> _PrefsSnapshot:
-        with _PREFS_LOCK:
-            path = self._root() / "prefs.yaml"
-            return _write_prefs_unlocked(path, state=state, video_ever_used=video_ever_used)
+        def _update(payload: dict[str, Any]) -> _PrefsSnapshot:
+            current = _prefs_snapshot(payload)
+            next_used = current.video_ever_used if video_ever_used is None else video_ever_used
+            next_state = current.state if state is None else state
+            if video_ever_used is not None or "video_ever_used" in payload:
+                payload["video_ever_used"] = next_used
+            if state is not None:
+                payload["openh264"] = asdict(next_state)
+            return _PrefsSnapshot(next_used, next_state)
+
+        _, snapshot = mutate_host_prefs(self._root() / "prefs.yaml", _update)
+        return snapshot
 
     def _verify_cached_binary(self, state: OpenH264InstallState) -> str | None:
         version = state.installed_version or OPENH264_PINNED_VERSION

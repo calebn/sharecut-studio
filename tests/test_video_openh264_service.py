@@ -196,6 +196,22 @@ def test_prefs_persistence_preserves_whisper_model_and_recovers_corrupt(
     prefs_file.write_bytes(b"\xff\xfe\xfd")
     assert svc2.get_status().state == OpenH264InstallState()
 
+    # Writes fail closed without wiping corrupt, non-mapping, or invalid-UTF8 prefs.yaml.
+    for raw_corrupt in (
+        b"whisper_model: large-v3\n:::not-yaml:::\n\t[",
+        b"- a\n- list\n",
+        b"\xff\xfe\xfd",
+    ):
+        prefs_file.write_bytes(raw_corrupt)
+        with pytest.raises(CodedValueError) as mark_exc:
+            svc2.mark_video_used()
+        assert mark_exc.value.code == "host_prefs_corrupt"
+        assert prefs_file.read_bytes() == raw_corrupt
+        with pytest.raises(CodedValueError) as enable_exc:
+            svc2.enable(acknowledged_cisco_notice=True)
+        assert enable_exc.value.code == "host_prefs_corrupt"
+        assert prefs_file.read_bytes() == raw_corrupt
+
     # Default cache_root uses PODCAST_MCP_CACHE.
     monkeypatch.setenv("PODCAST_MCP_CACHE", str(tmp_path / "env_cache"))
     default_svc = OpenH264Service(platform=_MACOS_ARM64)
@@ -785,6 +801,30 @@ def test_http_routes_video_gate_lifecycle_errors_and_host_security(
     r_502 = client.post("/api/video/openh264/enable", json={"acknowledged_cisco_notice": True})
     assert r_502.status_code == 502
     assert r_502.headers["X-Sharecut-Error-Code"] == "openh264_insecure_redirect"
+
+    # Corrupt prefs.yaml -> 400 host_prefs_corrupt; lock timeout -> 409 host_prefs_busy.
+    corrupt_root = tmp_path / "corrupt_http"
+    corrupt_root.mkdir()
+    corrupt_bytes = b"whisper_model: large-v3\n{broken"
+    (corrupt_root / "prefs.yaml").write_bytes(corrupt_bytes)
+    app.state.openh264_service = OpenH264Service(
+        cache_root=corrupt_root,
+        platform=_LINUX_X64,
+        hw_encoder_probe=lambda: False,
+        pinned_digests={("linux", "x86_64"): digest},
+    )
+    r_corrupt = client.post("/api/video/openh264/enable", json={"acknowledged_cisco_notice": True})
+    assert r_corrupt.status_code == 400
+    assert r_corrupt.headers["X-Sharecut-Error-Code"] == "host_prefs_corrupt"
+    assert (corrupt_root / "prefs.yaml").read_bytes() == corrupt_bytes
+
+    def _raise_busy(*_a: object, **_kw: object) -> tuple[dict[str, Any], Any]:
+        raise CodedValueError("busy", code="host_prefs_busy")
+
+    with patch("podcast_mcp.services.media.openh264.mutate_host_prefs", side_effect=_raise_busy):
+        r_busy = client.post("/api/video/openh264/enable", json={"acknowledged_cisco_notice": True})
+    assert r_busy.status_code == 409
+    assert r_busy.headers["X-Sharecut-Error-Code"] == "host_prefs_busy"
 
     # Default service fallback when app.state.openh264_service is absent.
     del app.state.openh264_service

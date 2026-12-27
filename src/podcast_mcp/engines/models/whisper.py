@@ -13,14 +13,15 @@ import re
 from pathlib import Path
 from typing import Any
 
-import yaml
-
 from podcast_mcp import settings
 from podcast_mcp.engines.models import whisper_cpp_models
 from podcast_mcp.util.asset_sources import DownloadProgress, OnProgress, notice_sink
-from podcast_mcp.util.atomic_file import read_text_shared
-from podcast_mcp.util.atomic_json import write_text_atomic
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.host_prefs import (
+    host_prefs_path,
+    mutate_host_prefs,
+    read_host_prefs_best_effort,
+)
 from podcast_mcp.util.model_manifest import (
     PinnedSnapshot,
     PinnedSnapshotMissingError,
@@ -197,9 +198,7 @@ WHISPER_PINS: dict[str, PinnedSnapshot] = {
 
 
 def prefs_path() -> Path:
-    from podcast_mcp.config.defaults import cache_dir
-
-    return cache_dir() / "prefs.yaml"
+    return host_prefs_path()
 
 
 def normalize_whisper_model(model: str) -> str:
@@ -260,25 +259,8 @@ def _env_whisper_model() -> str | None:
         return None
 
 
-def _prefs_mapping(path: Path) -> dict[str, Any]:
-    """The saved preferences; raises ``OSError`` when the file is there and can't be read."""
-    if not path.is_file():
-        return {}
-    try:
-        loaded = yaml.safe_load(read_text_shared(path)) or {}
-    except (UnicodeDecodeError, yaml.YAMLError):
-        return {}
-    return loaded if isinstance(loaded, dict) else {}
-
-
 def read_whisper_model_pref() -> str | None:
-    path = prefs_path()
-    if not path.is_file():
-        return None
-    try:
-        data = _prefs_mapping(path)
-    except OSError:
-        return None
+    data = read_host_prefs_best_effort(prefs_path())
     value = data.get("whisper_model")
     if not isinstance(value, str) or not value.strip():
         return None
@@ -291,14 +273,13 @@ def read_whisper_model_pref() -> str | None:
 def persist_whisper_model(model: str) -> str:
     """Write the machine Whisper preference under the cache dir."""
     canonical = validate_whisper_model(model)
-    path = prefs_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    existing = _prefs_mapping(path)
-    existing["whisper_model"] = canonical
-    write_text_atomic(
-        path, yaml.safe_dump(existing, sort_keys=True, allow_unicode=True), creation_mode=0o666
-    )
-    return canonical
+
+    def _update(prefs: dict[str, Any]) -> str:
+        prefs["whisper_model"] = canonical
+        return canonical
+
+    _, saved = mutate_host_prefs(prefs_path(), _update)
+    return saved
 
 
 def resolve_whisper_model(*, requested: str | None = None) -> str:
@@ -533,7 +514,7 @@ def bootstrap_whisper_model(
     if persist:
         try:
             persist_whisper_model(canonical)
-        except (OSError, yaml.YAMLError) as exc:
+        except (OSError, CodedValueError) as exc:
             persist_error = str(exc)
     return {
         "ok": True,

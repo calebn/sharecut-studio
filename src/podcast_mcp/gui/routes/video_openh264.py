@@ -24,6 +24,7 @@ _CONFLICT_CODES = frozenset(
         "openh264_invalid_transition",
         "openh264_manifest_unpinned",
         "openh264_platform_mismatch",
+        "host_prefs_busy",
     }
 )
 _BAD_GATEWAY_CODES = frozenset(

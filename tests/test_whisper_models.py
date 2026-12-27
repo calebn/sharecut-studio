@@ -25,6 +25,7 @@ from podcast_mcp.engines.models.whisper import (
     whisper_model_problem,
 )
 from podcast_mcp.util import model_manifest
+from podcast_mcp.util.coded_error import CodedValueError
 
 
 @pytest.fixture(autouse=True)
@@ -101,27 +102,33 @@ def test_normalize_rejects_empty() -> None:
 def test_persist_ignores_non_dict_existing_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Non-mapping prefs.yaml fails closed without wiping existing bytes."""
     monkeypatch.setenv("PODCAST_MCP_CACHE", str(tmp_path / "cache"))
     from podcast_mcp.engines.models.whisper import persist_whisper_model, prefs_path
 
     path = prefs_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("- not a mapping\n", encoding="utf-8")
-    persist_whisper_model("tiny.en")
-    data = yaml.safe_load(path.read_text(encoding="utf-8"))
-    assert data["whisper_model"] == "tiny.en"
+    raw = b"- not a mapping\n"
+    path.write_bytes(raw)
+    with pytest.raises(CodedValueError) as exc_info:
+        persist_whisper_model("tiny.en")
+    assert exc_info.value.code == "host_prefs_corrupt"
+    assert path.read_bytes() == raw
 
 
 def test_persist_overwrites_corrupt_yaml(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Corrupt YAML prefs.yaml fails closed without wiping partial/unrelated keys."""
     monkeypatch.setenv("PODCAST_MCP_CACHE", str(tmp_path / "cache"))
     from podcast_mcp.engines.models.whisper import persist_whisper_model, prefs_path
 
     path = prefs_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("{not yaml", encoding="utf-8")
-    persist_whisper_model("base.en")
-    data = yaml.safe_load(path.read_text(encoding="utf-8"))
-    assert data["whisper_model"] == "base.en"
+    raw = b"video_ever_used: true\n{not yaml"
+    path.write_bytes(raw)
+    with pytest.raises(CodedValueError) as exc_info:
+        persist_whisper_model("base.en")
+    assert exc_info.value.code == "host_prefs_corrupt"
+    assert path.read_bytes() == raw
 
 
 def test_apply_overlay_skips_non_dict_transcribe() -> None:
