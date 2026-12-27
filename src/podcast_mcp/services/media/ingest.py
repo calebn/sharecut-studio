@@ -29,6 +29,7 @@ from podcast_mcp.engines.session_timeline import (
 from podcast_mcp.ingest.consolidate import (
     AlignMode,
     ConsolidateResult,
+    alignment_report,
     consolidate_speakers,
     require_speaker_audio,
     session_content_offset,
@@ -189,6 +190,9 @@ def _waveform_file_start(project: EpisodeProject, track: Track) -> float:
 class IngestService:
     def __init__(self, workspace: ProjectWorkspace) -> None:
         self.ws = workspace
+
+    load_manifest = staticmethod(IngestManifest.load)
+    alignment_report = staticmethod(alignment_report)
 
     @staticmethod
     def import_recorder_folder(

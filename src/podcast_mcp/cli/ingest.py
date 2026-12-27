@@ -5,10 +5,9 @@ from pathlib import Path
 
 import typer
 
-from podcast_mcp.ingest.consolidate import AlignMode, alignment_report
-from podcast_mcp.ingest.manifest import IngestManifest
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import (
+    AlignMode,
     IngestService,
     import_folder_report_to_dict,
     suggest_alignment_for_manifest,
@@ -110,8 +109,8 @@ def ingest_report_cmd(
         help="Per-track transcript JSON for context/anchor alignment",
     ),
 ) -> None:
-    m = IngestManifest.load(manifest)
-    rows = alignment_report(
+    m = IngestService.load_manifest(manifest)
+    rows = IngestService.alignment_report(
         m,
         audio_dir,
         analysis_start_sec=analysis_start,
@@ -140,7 +139,7 @@ def ingest_suggest_cmd(
     diag_dir: Path | None = typer.Option(None, "--diag-dir"),
     out: Path | None = typer.Option(None, "--out"),
 ) -> None:
-    m = IngestManifest.load(manifest)
+    m = IngestService.load_manifest(manifest)
     result = suggest_alignment_for_manifest(
         m,
         audio_dir,
@@ -217,7 +216,7 @@ def ingest_consolidate_cmd(
         help="Per-track transcript JSON (minimize overlapping speech vs first speaker)",
     ),
 ) -> None:
-    m = IngestManifest.load(manifest)
+    m = IngestService.load_manifest(manifest)
     if analysis_start is None:
         analysis_start = extract_start if extract_start is not None else 60.0
     ws = ProjectWorkspace.open(project)

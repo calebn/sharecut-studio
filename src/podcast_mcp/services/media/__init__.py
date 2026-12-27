@@ -111,6 +111,7 @@ if TYPE_CHECKING:
         validate_batch_id,
     )
     from podcast_mcp.services.media.ingest import (
+        AlignMode,
         IngestService,
         import_folder_report_to_dict,
         suggest_alignment_for_manifest,
@@ -439,6 +440,7 @@ __all__ = [
     "REC_UPLOADS_PREFIX",
     "SPLIT_COMMAND",
     "AdminCredentials",
+    "AlignMode",
     "AutoFraming",
     "AutoReframeResult",
     "BounceRequest",

@@ -39,7 +39,12 @@ _ADAPTER_EXCEPTIONS = {
 }
 
 
-_DOMAIN_PACKAGES = ("podcast_mcp.edits", "podcast_mcp.engines", "podcast_mcp.pipeline")
+_DOMAIN_PACKAGES = (
+    "podcast_mcp.edits",
+    "podcast_mcp.engines",
+    "podcast_mcp.ingest",
+    "podcast_mcp.pipeline",
+)
 _ADAPTER_NAMES = ("gui", "cli", "mcp")
 _ADAPTER_DOMAIN_ALLOWLIST_SIZE = 30
 _ADAPTER_DOMAIN_ALLOWLIST: dict[str, set[str]] = {
