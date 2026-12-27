@@ -8,8 +8,7 @@ from typing import Any
 
 import typer
 
-from podcast_mcp.models.actor import HostAgent, peek_actor
-from podcast_mcp.models.feed import PinAuthor
+from podcast_mcp.models.actor import writer_label
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import (
     FeedService,
@@ -26,10 +25,6 @@ _STATUS_MAP: dict[str, ProposalStatus] = {
 }
 
 feed_app = typer.Typer(help="The podcast listing: show notes, chapters, people and the feed.")
-
-
-def _pin_author() -> PinAuthor:
-    return "agent" if isinstance(peek_actor(), HostAgent) else "person"
 
 
 _PROJECT = typer.Option(..., "--project", "-p", help="Path to episode.sharecut")
@@ -205,7 +200,9 @@ def feed_set_cmd(
     The empty string goes back to automatic. `show` links this episode to a show by name,
     creating it when new. Episode values undo with history; show values do not.
     """
-    view = FeedService(ProjectWorkspace.open(project)).set(key, _value(value), _pin_author())
+    view = FeedService(ProjectWorkspace.open(project)).set(
+        key, _value(value), writer_label("person")
+    )
     typer.echo(_edited(view, key))
 
 
@@ -215,7 +212,7 @@ def feed_unset_cmd(
     project: Path = _PROJECT,
 ) -> None:
     """Drop a pin so the value goes back to automatic. A show value is dropped from the show, not undoable."""
-    view = FeedService(ProjectWorkspace.open(project)).unset(key, _pin_author())
+    view = FeedService(ProjectWorkspace.open(project)).unset(key, writer_label("person"))
     typer.echo(_edited(view, key))
 
 
@@ -304,7 +301,7 @@ def feed_copy_propose_cmd(
         clip_copy=clip_copy,
         include_detected_callouts=include_callouts,
         replace_pending=replace_pending,
-        author=_pin_author(),
+        author=writer_label("person"),
     )
     typer.echo(json.dumps(data, indent=2, ensure_ascii=False))
 

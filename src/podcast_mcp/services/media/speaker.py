@@ -38,6 +38,7 @@ from podcast_mcp.engines.speaker_split import RATE, SpeakerAttribution, attribut
 from podcast_mcp.engines.voice_preview import voice_preview
 from podcast_mcp.engines.waveform_media import schedule_track_waveforms
 from podcast_mcp.models import EpisodeProject, SpeakerSplitCrosstalk
+from podcast_mcp.models.actor import writer_label
 from podcast_mcp.project.transcript_context import (
     TranscriptContext,
     context_lock,
@@ -99,8 +100,9 @@ class SpeakerService:
         self,
         count: int,
         *,
-        source: str = "user",
+        source: str | None = None,
     ) -> SpeakerCountSaved:
+        source = source or writer_label("user")
         workspace = self.ws.project.workspace_path()
         with context_lock(workspace):
             ctx = self._load_context()

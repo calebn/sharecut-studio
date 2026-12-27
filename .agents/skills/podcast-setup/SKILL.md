@@ -98,11 +98,11 @@ can pick a smaller size.
 
 Optional native window: see `gui/desktop/` and `docs/desktop-packaging.md`.
 
-6. Create a first episode workspace:
+6. Create a first episode workspace. The host runs `add-track`: from a coding agent's terminal it is refused at agent review `required` (the default).
 
 ```bash
 podcast episode init --dir /path/to/my_episode
-podcast track add --project /path/to/my_episode/episode.sharecut \
+podcast episode add-track --project /path/to/my_episode/episode.sharecut \
   --id host --file /path/to/host.wav --role dialogue --speaker Host
 ```
 

@@ -8,7 +8,6 @@ from typing import Any
 
 from filelock import Timeout
 
-from podcast_mcp.models.actor import HostAgent, peek_actor
 from podcast_mcp.project.history.session import run_pending_epilogue
 from podcast_mcp.project.transcript_context import context_lock
 from podcast_mcp.services.app import ProjectWorkspace
@@ -94,7 +93,4 @@ def remove_glossary_entry(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[st
 
 
 def set_expected_speaker_count(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
-    source = "agent" if isinstance(peek_actor(), HostAgent) else "user"
-    return _write(
-        ws, lambda: SpeakerService(ws).set_expected_speaker_count(p["count"], source=source)
-    )
+    return _write(ws, lambda: SpeakerService(ws).set_expected_speaker_count(p["count"]))
