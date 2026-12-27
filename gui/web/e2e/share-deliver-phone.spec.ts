@@ -1026,7 +1026,6 @@ for (const { cell, theme } of withAppearance(CELLS)) {
             .soft(mEpisode.scrollWidth)
             .toBeLessThanOrEqual(mEpisode.innerWidth);
           expect(mEpisode.segmentedWrap.length).toBeGreaterThan(0);
-          // Segments may always wrap, and at normal text they still fit one row.
           expect.soft([...new Set(mEpisode.segmentedWrap)]).toEqual(["wrap"]);
           if (rootPx === 16)
             expect.soft([...new Set(mEpisode.segmentedRows)]).toEqual([1]);

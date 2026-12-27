@@ -162,7 +162,6 @@ test.describe("Clear selection at 200% text", () => {
     const enlarged = await page.addStyleTag({
       content: "html { font-size: 200%; }",
     });
-    // The dock folds into Tools a moment after the text grows.
     await expect(async () => {
       expect(await openToolsIfFolded(page)).toBe(true);
     }).toPass();

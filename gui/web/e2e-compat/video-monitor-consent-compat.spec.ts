@@ -731,7 +731,6 @@ test.describe("video monitor, ingest & consent compat (Chromium & WebKit)", () =
         videoErrors: [],
       });
 
-    // The Edit stage picture stands aside while the studio is open and comes back now.
     const picture = page.getByRole("region", { name: "Picture" });
     await expect(picture.locator("video").first()).toBeVisible();
     const returned = await page.evaluate(() => {
@@ -752,7 +751,6 @@ test.describe("video monitor, ingest & consent compat (Chromium & WebKit)", () =
     expect(returned.studioVideos).toBeGreaterThan(0);
     expect(returned.outsidePicture).toBe(0);
 
-    // Hiding it lets its file go too, so no player is left.
     await picture.getByRole("button", { name: "Hide picture" }).click();
     await expect(page.locator("video")).toHaveCount(0);
     await expect

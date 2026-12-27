@@ -25,7 +25,6 @@ export function useProgramSession(hostPath: string): void {
     const { selection, setProgramSession } = useDawStore.getState();
     setProgramSession({
       ...emptyProgramSession(hostPath),
-      // This code loads after the timeline draws, so a shot may be pressed already.
       timelineShotId: selection?.kind === "shot" ? selection.id : null,
     });
     return () => {
