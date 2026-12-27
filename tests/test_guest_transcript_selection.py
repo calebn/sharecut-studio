@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from podcast_mcp.edits.range_target import range_geometry, range_media_seal
 from podcast_mcp.engines.transcript_sync import rebuild_combined
 from podcast_mcp.gui.assembler import build_project_view
-from podcast_mcp.gui.mapper import guest_transcript, map_transcript_utterances_to_timeline
+from podcast_mcp.gui.mapper import map_transcript_utterances_to_timeline
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import (
     Clip,
@@ -29,6 +29,7 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.models.editorial import ExactRangeTarget, RangeInterval
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.collaboration.guest_transcript_rows import guest_transcript
 from podcast_mcp.services.collaboration.share import (
     guest_selects_transcript_words,
     guest_words,

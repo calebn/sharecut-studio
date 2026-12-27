@@ -10,6 +10,8 @@ import math
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any, cast
 
+from podcast_mcp.services.collaboration import transcript_words as tw
+
 if TYPE_CHECKING:
     from podcast_mcp.services.collaboration.review_versions import TimelineSnapshot
 
@@ -41,8 +43,6 @@ def _index(value: object) -> int:
 
 
 def _stored_word(word: object) -> tuple[tuple[str, str | None], int, list[Any], list[float] | None]:
-    from podcast_mcp.gui import transcript_words as tw
-
     _expect(isinstance(word, Mapping))
     view = cast(Mapping[str, Any], word)
     target = view.get("timing_target")
@@ -76,8 +76,6 @@ def _stored_word(word: object) -> tuple[tuple[str, str | None], int, list[Any], 
 
 
 def _words_from_rows(utterances: list[Any]) -> tuple[list[dict[str, Any]], Mapping[str, Any]]:
-    from podcast_mcp.gui import transcript_words as tw
-
     keys: list[tuple[str, str | None]] = []
     held: list[dict[int, tuple[list[Any], list[float] | None]]] = []
     rows: list[dict[str, Any]] = []

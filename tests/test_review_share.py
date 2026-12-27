@@ -484,7 +484,7 @@ def test_sanitize_guest_words_modes(patch):
 
 @pytest.mark.parametrize("bad", [False, True, 0, None, "none"], ids=repr)
 def test_guest_transcript_fails_closed_on_a_non_enum_words_value(bad):
-    from podcast_mcp.gui.mapper import guest_transcript
+    from podcast_mcp.services.collaboration.guest_transcript_rows import guest_transcript
     from podcast_mcp.services.collaboration.share import sanitize_guest_project_view
 
     shown = guest_transcript(_words_view(patch=True)["transcript"], words=bad)
@@ -538,7 +538,7 @@ def test_guest_gets_no_transcript_from_a_malformed_one(mode, transcript):
 
 @pytest.mark.parametrize("mode", ["NONE", "READING", "SELECTABLE"])
 def test_guest_utterance_rows_carry_only_allowlisted_keys(mode):
-    from podcast_mcp.gui.mapper import guest_transcript
+    from podcast_mcp.services.collaboration.guest_transcript_rows import guest_transcript
     from podcast_mcp.services.collaboration.share_capabilities import GuestWords
 
     shared_fields = {
@@ -574,7 +574,7 @@ def test_guest_utterance_rows_carry_only_allowlisted_keys(mode):
 
 @pytest.mark.parametrize("mode", ["NONE", "READING", "SELECTABLE"])
 def test_guest_rows_keep_locked_word_indices_in_every_mode(mode):
-    from podcast_mcp.gui.mapper import guest_transcript
+    from podcast_mcp.services.collaboration.guest_transcript_rows import guest_transcript
     from podcast_mcp.services.collaboration.share_capabilities import GuestWords
 
     transcript = {
@@ -594,7 +594,7 @@ def test_guest_rows_keep_locked_word_indices_in_every_mode(mode):
 
 @pytest.mark.parametrize("mode", ["READING", "SELECTABLE"])
 def test_guest_timed_words_keep_indices_when_hidden_words_are_omitted(mode):
-    from podcast_mcp.gui.mapper import guest_transcript
+    from podcast_mcp.services.collaboration.guest_transcript_rows import guest_transcript
     from podcast_mcp.services.collaboration.share_capabilities import GuestWords
 
     timed = [
