@@ -69,17 +69,16 @@ def picture_windows(
 
 
 def active_shot(project: EpisodeProject, w0: float, w1: float) -> Shot | None:
-    for sh in sorted(project.timeline.program.shots, key=lambda s: (s.start, s.end, s.id)):
-        if sh.start < w1 - WINDOW_EPS and sh.end > w0 + WINDOW_EPS:
-            return sh
-    return None
+    there = (
+        shot
+        for shot in project.timeline.program.shots
+        if shot.start < w1 - WINDOW_EPS and shot.end > w0 + WINDOW_EPS
+    )
+    return min(there, key=lambda s: (s.start, s.end, s.id), default=None)
 
 
-def shot_framing(
-    project: EpisodeProject, cam_id: str, w0: float, w1: float
-) -> Mapping[Aspect, FrameBox] | None:
-    """The crops of the shot there, which are for its own camera and no other."""
-    shot = active_shot(project, w0, w1)
+def shot_framing(shot: Shot | None, cam_id: str) -> Mapping[Aspect, FrameBox] | None:
+    """The crops of *shot*, which are for its own camera and no other."""
     return shot.framing if shot is not None and shot.cam == cam_id else None
 
 
@@ -111,7 +110,7 @@ class CameraFiles:
         """What to tell someone whose export can't start, or ``None`` when it can."""
         if self.missing:
             return (
-                f"Files of {_names(self.missing.values())} are missing, offline or changed since "
+                f"Files of {listed(self.missing.values())} are missing, offline or changed since "
                 "the import. Find them again in Cameras."
             )
         return None if self.found else "No camera has a file. Import one in Cameras."
@@ -123,11 +122,11 @@ class CameraFiles:
             return None
         return (
             f"The show was edited while its export started, and files of "
-            f"{_names(self.in_bucket.values())} are only in your bucket. Export it again."
+            f"{listed(self.in_bucket.values())} are only in your bucket. Export it again."
         )
 
 
-def _names(labels: Iterable[str]) -> str:
+def listed(labels: Iterable[str]) -> str:
     names = tuple(dict.fromkeys(labels))
     return " and ".join(filter(None, (", ".join(names[:-1]), *names[-1:])))
 
@@ -214,9 +213,9 @@ def sync_refusal(project: EpisodeProject, cameras: Sequence[Camera]) -> str | No
         camera_name(camera, project.timeline.cameras) for camera in cameras if not camera.media
     ]
     if empty:
-        return f"{_names(empty)} has no video. Choose another camera for those shots."
+        return f"{listed(empty)} has no video. Choose another camera for those shots."
     to_sync = [_name_to_sync(project, camera) for camera in cameras]
-    return f"First sync {_names(to_sync)} in Cameras." if to_sync else None
+    return f"First sync {listed(to_sync)} in Cameras." if to_sync else None
 
 
 def _shown_sources(project: EpisodeProject, start: float, end: float) -> Mapping[str, str]:

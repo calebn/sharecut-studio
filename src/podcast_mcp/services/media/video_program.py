@@ -29,6 +29,7 @@ from podcast_mcp.models.video import Aspect, FrameBox, ShotSource, camera_name
 from podcast_mcp.project.history.program_times import Span, joined, pin_spans, time_put_in
 from podcast_mcp.services.media._newer_crop import keep_newer_crop
 from podcast_mcp.services.media._video_export_paths import resolve_frame_box
+from podcast_mcp.services.media._video_shown_camera import listed
 from podcast_mcp.services.media.camera_sync import dialogue_track
 from podcast_mcp.util.coded_error import CodedValueError
 
@@ -341,7 +342,11 @@ def _check_cameras(
     end: float,
     put_in: Sequence[Span] = (),
 ) -> None:
-    """Refuse a camera without a picture from *start* to *end*, but for the time that was *put_in*."""
+    """Refuse cameras that leave a part of *start* to *end* without a picture.
+
+    The time that was *put_in* may have none. A grid closes up while one of its cameras is away, so
+    each camera needs a picture somewhere, and one of them at every moment.
+    """
     cameras = {c.id: c for c in project.timeline.cameras}
     names = {c.id: camera_name(c, project.timeline.cameras) for c in project.timeline.cameras}
     for camera_id in camera_ids:
@@ -350,33 +355,36 @@ def _check_cameras(
         if not camera_syncs(project, cameras[camera_id]):
             raise _refuse(f"{names[camera_id]} is unsynced.", code="camera_unsynced")
     timeline = SessionTimeline(project, frozen=True)
-    for camera_id in camera_ids:
-        covered = [
-            (max(sp.timeline_start, start), min(sp.timeline_end, end))
-            for sp in timeline.camera_spans(cameras[camera_id], start, end)
-            if isinstance(sp, CameraSpan) and sp.timeline_end > start and sp.timeline_start < end
-        ]
-        fine = joined(
-            [
-                *covered,
-                *((max(lo, start), min(hi, end)) for lo, hi in put_in if lo < end and hi > start),
+    fine = [(max(lo, start), min(hi, end)) for lo, hi in put_in if lo < end and hi > start]
+    if _parts_without(fine, start, end):
+        for camera_id in camera_ids:
+            covered = [
+                (max(sp.timeline_start, start), min(sp.timeline_end, end))
+                for sp in timeline.camera_spans(cameras[camera_id], start, end)
+                if isinstance(sp, CameraSpan)
+                and sp.timeline_end > start
+                and sp.timeline_start < end
             ]
-        )
-        if sum(hi - lo for lo, hi in fine) >= end - start - _EPS:
-            continue
-        if covered:
-            edges = zip(
-                [start, *(hi for _, hi in fine)], [*(lo for lo, _ in fine), end], strict=True
-            )
-            holes = [f"{lo:g}s to {hi:g}s" for lo, hi in edges if hi > lo + _EPS]
-            raise _refuse(
-                f"{names[camera_id]} has no media from {' and '.join(holes)}.",
-                code="camera_has_no_media_here",
-            )
+            if not covered:
+                raise _refuse(
+                    f"{names[camera_id]} has no media between {start:g}s and {end:g}s.",
+                    code="camera_has_no_media_here",
+                )
+            fine.extend(covered)
+    if holes := _parts_without(fine, start, end):
+        who = listed(names[camera_id] for camera_id in camera_ids)
+        parts = " and ".join(f"{lo:g}s to {hi:g}s" for lo, hi in holes)
         raise _refuse(
-            f"{names[camera_id]} has no media between {start:g}s and {end:g}s.",
+            f"{who} {'have' if len(set(camera_ids)) > 1 else 'has'} no media from {parts}.",
             code="camera_has_no_media_here",
         )
+
+
+def _parts_without(spans: Sequence[Span], start: float, end: float) -> list[Span]:
+    """The parts of *start* to *end* that none of the *spans* in it covers."""
+    fine = joined(spans)
+    edges = zip([start, *(hi for _, hi in fine)], [*(lo for lo, _ in fine), end], strict=True)
+    return [(lo, hi) for lo, hi in edges if hi > lo + _EPS]
 
 
 def _layout_reason(also: Sequence[str]) -> str:

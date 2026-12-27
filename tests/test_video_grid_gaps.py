@@ -13,6 +13,7 @@ from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe, probe_video_encoder_tier
 from podcast_mcp.engines.video_export_presets import FrameRate
+from podcast_mcp.engines.video_handoff import render_fcpxml, render_otio
 from podcast_mcp.models import (
     Camera,
     CameraMedia,
@@ -29,6 +30,7 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.models.timeline import MediaAsset
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media import _video_render_sources, _video_shown_camera
 from podcast_mcp.services.media import video_render as svc
 from podcast_mcp.services.media._video_export_handoff import build_handoff_spec
 from podcast_mcp.services.media._video_export_notes import black_parts
@@ -46,7 +48,9 @@ from podcast_mcp.services.media.video_export import (
     plan_project_social_clip,
     plan_project_video_export,
 )
+from podcast_mcp.services.media.video_program import apply_pin_shot, apply_set_shot_angle
 from podcast_mcp.util.binaries import FFmpegPairResolutionError
+from podcast_mcp.util.coded_error import CodedValueError
 
 _PROBE = VideoEncoderProbe("hw", "h264_videotoolbox", "ok", ("h264_videotoolbox",), (), "a" * 64)
 _LENGTH = 6.0
@@ -207,6 +211,122 @@ def test_a_shot_of_one_camera_closes_a_short_gap_between_its_files(tmp_path: Pat
     assert [lead for _, _, lead, _ in picture_rows(ws.project)] == ["b"]
 
 
+def _handed(ws: ProjectWorkspace) -> list[list[tuple[str, float, float, float]]]:
+    """By track, each clip: its file, its start and length in the show, and its start in the file."""
+    spec = build_handoff_spec(ws.project, ws.path.parent.resolve(), None)
+    assert render_otio(spec) and render_fcpxml(spec)
+    return [
+        [
+            (
+                clip.asset_id,
+                round(clip.timeline_start_sec, 3),
+                round(clip.duration_sec, 3),
+                round(clip.source_start_sec, 3),
+            )
+            for clip in clips
+        ]
+        for clips in (spec.video_clips, *(track.clips for track in spec.extra_video_tracks))
+    ]
+
+
+def test_a_hand_off_plays_no_picture_twice_where_the_export_holds_one(tmp_path: Path) -> None:
+    alone = _episode(tmp_path / "b", _FILES, [Shot(id="s1", start=0.0, end=_LENGTH, cam="b")])
+    assert _handed(alone) == [[("b0", 0.0, 1.0, 0.0), ("b1", 1.3, 4.7, 0.0)]]
+    pair = _episode(
+        tmp_path / "db", _FILES, [Shot(id="s1", start=0.0, end=_LENGTH, cam="d", also=["b"])]
+    )
+    assert _handed(pair)[1] == [("b0", 0.0, 1.0, 0.0), ("b1", 1.3, 4.7, 0.0)]
+
+
+def test_a_held_frame_inside_a_file_plays_on_in_a_hand_off_until_the_file_ends(
+    tmp_path: Path,
+) -> None:
+    files: Files = {"a": [(0.0, 3.2, _RED), (4.0, _LENGTH, _RED)]}
+    ws = _episode(tmp_path / "ep", files, [Shot(id="s1", start=0.0, end=5.5, cam="a")])
+    (clip,) = ws.project.timeline.clips
+    clip.source_end = 3.0
+    ws.project.timeline.clips.append(
+        clip.model_copy(
+            update={
+                "id": "c2",
+                "timeline_start": 3.4,
+                "source_start": 4.0,
+                "source_end": _LENGTH,
+            }
+        )
+    )
+    # 0.4 s are held, and the file has 0.2 s more.
+    assert _handed(ws)[0][:3] == [
+        ("a0", 0.0, 3.0, 0.0),
+        ("a0", 3.0, 0.2, 3.0),
+        ("a1", 3.4, 2.0, 0.0),
+    ]
+
+
+@pytest.mark.parametrize("order", ["ad", "da"])
+def test_a_hand_off_has_the_unsynced_camera_of_a_grid_wherever_it_stands(
+    tmp_path: Path, order: str
+) -> None:
+    files: Files = {"a": [(0.0, _LENGTH, _RED)], "d": [(0.0, _LENGTH, _BLUE)]}
+    shot = Shot(id="s1", start=0.0, end=_LENGTH, cam=order[0], also=[order[1]])
+    ws = _episode(tmp_path / "ep", files, [shot])
+    ws.project.timeline.cameras[1].media[0].sync.clear()
+    assert _handed(ws) == [[("a0", 0.0, _LENGTH, 0.0)], [("d0", 0.0, _LENGTH, 0.0)]]
+    # A shot of that camera alone shows the other one, as the export does.
+    shot.also = []
+    ws.project.timeline.program.shots = [shot]
+    assert _handed(ws) == [[("a0", 0.0, _LENGTH, 0.0)]]
+
+
+def test_a_grid_can_be_chosen_over_a_stretch_where_one_of_its_cameras_is_away(
+    tmp_path: Path,
+) -> None:
+    files: Files = {
+        "a": [(0.0, 3.0, _RED), (5.0, _LENGTH, _RED)],
+        "c": [(0.0, 2.0, _BLUE), (4.0, _LENGTH, _BLUE)],
+        "d": [(0.0, _LENGTH, _BLUE)],
+        "e": [(5.0, _LENGTH, _GREEN)],
+    }
+    ws = _episode(tmp_path / "ep", files, [Shot(id="s1", start=0.0, end=_LENGTH, cam="d")])
+    project = ws.project
+
+    def refused(cam: str, also: list[str], start: float, end: float) -> str:
+        with pytest.raises(CodedValueError) as pin:
+            apply_pin_shot(project, cam, start, end, also)
+        assert pin.value.code == "camera_has_no_media_here"
+        return str(pin.value)
+
+    assert "e has no media between 0s and 4s." in refused("d", ["e"], 0.0, 4.0)
+    assert "e has no media between 0s and 4s." in refused("e", ["d"], 0.0, 4.0)
+    assert "a and c have no media from 3s to 4s." in refused("a", ["c"], 0.0, _LENGTH)
+    assert "c has no media from 2s to 4s." in refused("c", [], 0.0, _LENGTH)
+
+    assert apply_set_shot_angle(project, "s1", "c", ["d"]).changed
+    assert apply_pin_shot(project, "d", 1.0, _LENGTH, ["a", "c"]).changed
+    assert [(shot.start, shot.cam, shot.also) for shot in project.timeline.program.shots] == [
+        (0.0, "c", ["d"]),
+        (1.0, "d", ["a", "c"]),
+    ]
+
+
+def test_planning_looks_at_the_shots_once_for_each_piece(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = _episode(tmp_path / "ep", _WHOLE, [_GRID])
+    asked: list[float] = []
+    real = _video_shown_camera.active_shot
+
+    def active_shot(project: EpisodeProject, start: float, end: float) -> Shot | None:
+        asked.append(start)
+        return real(project, start, end)
+
+    for module in (_video_shown_camera, _video_render_sources):
+        monkeypatch.setattr(module, "active_shot", active_shot, raising=False)
+    (piece, *others) = _slices(ws)
+    assert len(piece.tiles) == 3
+    assert len(asked) == len(set(asked)) <= len(others) + 2
+
+
 def test_a_camera_that_takes_over_has_its_own_crop(tmp_path: Path) -> None:
     of_shot = FrameBox(aspect="16:9", cx=0.2, cy=0.5, zoom=4.0)
     of_camera = FrameBox(aspect="16:9", cx=0.5, cy=0.5, zoom=2.0)
@@ -268,7 +388,6 @@ def test_a_hand_off_moves_the_cameras_up_as_the_grid_closes(tmp_path: Path) -> N
         [(0.0, "a0", three), (2.0, "a0", two), (3.0, "b1", "single"), (4.0, "a1", three)],
         [
             (0.0, "b0", three),
-            (1.0, "b0", three),
             (1.3, "b1", three),
             (2.0, "b1", two),
             (4.0, "b1", three),

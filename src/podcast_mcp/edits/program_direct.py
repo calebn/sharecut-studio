@@ -195,13 +195,16 @@ def _seams(
 
 
 def _rolls_on(timeline: SessionTimeline, project: EpisodeProject, track_id: str, at: float) -> bool:
-    """Whether the picture of *track_id* has no jump at a join: the microphone began a new file."""
+    """Whether the picture of *track_id* has no jump at a join: the microphone began a new file.
+
+    A camera on its last frame isn't rolling.
+    """
     frames = [
         timeline.camera_frame_at(camera, at)
         for camera in project.timeline.cameras
         if camera.follows_track_id == track_id
     ]
-    shown = [frame for frame in frames if isinstance(frame, CameraFrame)]
+    shown = [frame for frame in frames if isinstance(frame, CameraFrame) and frame.how != "hold"]
     return bool(shown) and not any(frame.seam for frame in shown)
 
 
