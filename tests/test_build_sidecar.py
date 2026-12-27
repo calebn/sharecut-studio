@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import os
+import runpy
 import shutil
 import subprocess
 import sys
@@ -370,6 +372,7 @@ def test_ensure_recompiles_stale_script_launcher(
     monkeypatch.setattr(mod, "freeze_python", _fail)
     monkeypatch.setattr(mod, "ensure_ffmpeg_payload", lambda *_a: None)
     monkeypatch.setattr(mod, "assert_ffmpeg_arnndn", lambda *_a: None)
+    monkeypatch.setattr(mod, "assert_runtime_has_kernels", lambda *_a: None)
 
     assert mod.main(["--ensure", "--out", str(tmp_path), "--triple", "aarch64-apple-darwin"]) == 0
     assert compiled == [launcher]
@@ -678,6 +681,7 @@ def test_payload_is_ensured_before_runtime_completion(monkeypatch, tmp_path, reu
     monkeypatch.setattr(mod, "compile_launchers", lambda *_a: order.append("launchers"))
     monkeypatch.setattr(mod, "ensure_ffmpeg_payload", lambda *_a: order.append("pair"))
     monkeypatch.setattr(mod, "assert_ffmpeg_arnndn", lambda *_a: None)
+    monkeypatch.setattr(mod, "assert_runtime_has_kernels", lambda *_a: None)
     monkeypatch.setattr(mod, "write_freeze_complete", lambda *_a: order.append("complete"))
     assert mod.main(["--ensure", "--out", str(tmp_path)]) == 0
     assert order == (
@@ -719,6 +723,7 @@ def test_sidecar_lifecycle_acquires_the_same_prebuilt_pair(monkeypatch, tmp_path
     monkeypatch.setattr(mod, "compile_launchers", lambda *_a: None)
     monkeypatch.setattr(mod, "stage_owner_cdn", lambda: None)
     monkeypatch.setattr(mod, "assert_ffmpeg_arnndn", lambda *_a: None)
+    monkeypatch.setattr(mod, "assert_runtime_has_kernels", lambda *_a: None)
     monkeypatch.setattr(mod, "unstage_owner_cdn", lambda: None)
     monkeypatch.setattr(mod.subprocess, "run", lambda argv, **kwargs: calls.append(argv))
     args = ["--out", str(tmp_path), "--triple", "x86_64-pc-windows-msvc"]
@@ -805,6 +810,16 @@ def test_freeze_smoke_requires_packaged_defaults(tmp_path: Path) -> None:
     (pkg / "defaults").mkdir()
     (pkg / "defaults" / "pipeline.yaml").write_text("tighten: {x: 1}\n", encoding="utf-8")
     assert subprocess.run(cmd, env=env, capture_output=True).returncode == 0
+
+
+def test_kernel_smoke_fails_a_runtime_without_the_compiled_kernels() -> None:
+    mod = _load_build_sidecar()
+    hidden = "import sys; sys.modules['podcast_mcp.engines._debleed_ckernels'] = None; "
+    result = subprocess.run(
+        [sys.executable, "-c", hidden + mod.KERNEL_SMOKE], capture_output=True, text=True
+    )
+    assert result.returncode != 0
+    assert "de-bleed kernels: numpy (not built)" in result.stdout
 
 
 _LOCK_TEXT = """
@@ -1053,7 +1068,7 @@ def test_model_runtime_smoke_runs_in_the_repo_venv(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
 
 
-def test_assert_frozen_interpreter_runs_four_checks_with_timeout_and_venv_cwd(
+def test_assert_frozen_interpreter_runs_five_checks_with_timeout_and_venv_cwd(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     mod = _load_build_sidecar()
@@ -1063,14 +1078,15 @@ def test_assert_frozen_interpreter_runs_four_checks_with_timeout_and_venv_cwd(
         mod.subprocess, "check_call", lambda args, **kw: calls.append((list(args), kw))
     )
     mod.assert_frozen_interpreter(py)
-    assert [args[:2] for args, _ in calls] == [[str(py), "-c"]] * 4
+    assert [args[:2] for args, _ in calls] == [[str(py), "-c"]] * 5
     assert [args[2] for args, _ in calls] == [
         mod.FREEZE_SMOKE,
         mod.TLS_SMOKE,
         mod.DEFAULTS_SMOKE,
         mod.MODEL_RUNTIME_SMOKE,
+        mod.KERNEL_SMOKE,
     ]
-    assert [kw.get("timeout") for _, kw in calls] == [120, 60, 120, 300]
+    assert [kw.get("timeout") for _, kw in calls] == [120, 60, 120, 300, 120]
     for _args, kw in calls:
         assert Path(kw["cwd"]) == py.parent
 
@@ -1086,7 +1102,7 @@ def test_assert_frozen_interpreter_accepts_a_relative_venv_python(
     py.chmod(0o755)
     monkeypatch.chdir(tmp_path)
     mod.assert_frozen_interpreter(Path("venv/bin/python"))
-    assert log.read_text().split() == ["-c"] * 4
+    assert log.read_text().split() == ["-c"] * 5
 
 
 @pytest.mark.parametrize("relative", [False, True])
@@ -1106,7 +1122,7 @@ def test_assert_frozen_interpreter_runs_the_venv_symlink_not_its_target(
     monkeypatch.chdir(tmp_path)
     mod.assert_frozen_interpreter(Path("venv/bin/python") if relative else py)
     ran = log.read_text().split()
-    assert len(ran) == 4
+    assert len(ran) == 5
     assert {Path(p).name for p in ran} == {"python"}
     assert {Path(p).parent.parent.name for p in ran} == {"venv"}
 
@@ -1229,6 +1245,7 @@ def _wire_main(monkeypatch: pytest.MonkeyPatch, mod, *, reuse: bool) -> list[str
     monkeypatch.setattr(
         mod, "assert_ffmpeg_arnndn", lambda *_a, **_k: order.append("arnndn"), raising=False
     )
+    monkeypatch.setattr(mod, "assert_runtime_has_kernels", lambda *_a: None)
     monkeypatch.setattr(mod, "write_freeze_complete", lambda *_a: order.append("complete"))
     return order
 
@@ -1281,11 +1298,11 @@ def test_main_skips_the_arnndn_check_outside_the_freeze_paths(monkeypatch, tmp_p
     assert "arnndn" not in order
 
 
-def test_the_project_install_ignores_an_exported_kernel_opt_in(
+def test_the_project_install_compiles_the_kernels_whatever_the_shell_exports(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     mod = _load_build_sidecar()
-    monkeypatch.setenv("PODCAST_BUILD_KERNELS", "1")
+    monkeypatch.setenv("PODCAST_BUILD_KERNELS", "0")
     project_installs: list[str] = []
 
     def fake_check_call(command, *, env=None, **_kwargs) -> None:
@@ -1296,4 +1313,113 @@ def test_the_project_install_ignores_an_exported_kernel_opt_in(
 
     mod.install_locked_project("uv", tmp_path / "python")
 
-    assert project_installs == ["0"]
+    assert project_installs == ["1"]
+
+
+@pytest.mark.parametrize(
+    "site_packages, binary",
+    [
+        ("venv/lib/python3.12/site-packages", "_debleed_ckernels.abi3.so"),
+        ("venv/Lib/site-packages", "_debleed_ckernels.pyd"),
+    ],
+)
+def test_a_reused_freeze_needs_the_compiled_kernels(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, site_packages: str, binary: str
+) -> None:
+    mod = _load_build_sidecar()
+    runtime = tmp_path / "sharecut-runtime"
+    engines = runtime / site_packages / "podcast_mcp" / "engines"
+    engines.mkdir(parents=True)
+    # A pure install carries the source, which must not pass for a binary.
+    (engines / "_debleed_ckernels.c").write_text("", encoding="utf-8")
+    mod.write_freeze_complete(runtime)
+    monkeypatch.setattr(mod, "require_rustc", lambda: None)
+    monkeypatch.setattr(mod, "runtime_is_complete", lambda *_a, **_k: True)
+    monkeypatch.setattr(mod, "assert_production_web_dist", lambda *_a: None)
+    monkeypatch.setattr(mod, "ensure_ffmpeg_payload", lambda *_a: None)
+    monkeypatch.setattr(mod, "assert_ffmpeg_arnndn", lambda *_a: None)
+    monkeypatch.setattr(mod, "compile_launchers", lambda *_a: None)
+    # Nothing from the reused runtime may run: the release job that signs also takes this path.
+    monkeypatch.setattr(mod.subprocess, "check_call", _fail)
+    monkeypatch.setattr(mod.subprocess, "check_output", _fail)
+    monkeypatch.delenv("APPLE_SIGNING_IDENTITY", raising=False)
+    argv = ["--ensure", "--out", str(tmp_path), "--triple", "x86_64-unknown-linux-gnu"]
+
+    with pytest.raises(SystemExit, match="REBUILD_SIDECAR=1"):
+        mod.main(argv)
+    assert not mod.freeze_complete_path(runtime).exists()
+
+    (engines / binary).write_bytes(b"")
+    mod.write_freeze_complete(runtime)
+    assert mod.main(argv) == 0
+
+
+def _project_install(
+    mod, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> tuple[dict[str, str], str]:
+    seen: list[tuple[dict[str, str], str]] = []
+
+    def check_call(cmd: list[str], **kwargs: object) -> None:
+        if cmd[-1] == str(mod.ROOT):
+            constraints = Path(cmd[cmd.index("--build-constraints") + 1])
+            seen.append((kwargs["env"], constraints.read_text(encoding="utf-8")))
+
+    with monkeypatch.context() as patch:
+        patch.setattr(mod.subprocess, "check_call", check_call)
+        mod.install_locked_project("uv", tmp_path / "python")
+    ((env, constraints),) = seen
+    return env, constraints
+
+
+def test_the_shells_compiler_flags_do_not_reach_the_shipped_kernels(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mod = _load_build_sidecar()
+    flags = ("CFLAGS", "CPPFLAGS", "LDFLAGS", "CL", "_CL_", "ARCHFLAGS")
+    for name in flags:
+        monkeypatch.setenv(name, "-march=native")
+    monkeypatch.setenv("CC", "my-cc")
+
+    env, _ = _project_install(mod, monkeypatch, tmp_path)
+
+    assert not set(flags) & env.keys()
+    assert env["CC"] == "my-cc"
+
+
+def test_the_macos_kernels_are_built_for_the_apps_oldest_system(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mod = _load_build_sidecar()
+    config = json.loads(mod.TAURI_CONFIG.read_text(encoding="utf-8"))
+    oldest = config["bundle"]["macOS"]["minimumSystemVersion"]
+    monkeypatch.setenv("MACOSX_DEPLOYMENT_TARGET", "26.0")
+    monkeypatch.setattr(mod.sys, "platform", "darwin")
+
+    env, _ = _project_install(mod, monkeypatch, tmp_path)
+
+    assert env["MACOSX_DEPLOYMENT_TARGET"] == oldest
+    # The wheel hook tags from the same variable, so the tag follows the build.
+    hook = runpy.run_path(str(ROOT / "hatch_build.py"))
+    monkeypatch.setenv("MACOSX_DEPLOYMENT_TARGET", env["MACOSX_DEPLOYMENT_TARGET"])
+    monkeypatch.delenv("ARCHFLAGS", raising=False)
+    monkeypatch.setattr("packaging.tags.platform_tags", lambda: iter(["macosx_26_0_arm64"]))
+    monkeypatch.setattr("platform.machine", lambda: "arm64")
+    assert hook["_platform_tag"]() == f"macosx_{oldest.replace('.', '_')}_arm64"
+
+
+def test_the_project_build_takes_only_locked_and_hashed_build_packages(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mod = _load_build_sidecar()
+
+    _, constraints = _project_install(mod, monkeypatch, tmp_path)
+
+    pins = dict(line.split(" ", 1)[0].split("==") for line in constraints.splitlines())
+    assert {"hatchling", "setuptools", "packaging", "pathspec", "pluggy"} <= pins.keys()
+    locked = mod.locked_versions(mod.LOCK_FILE.read_text(encoding="utf-8"), tuple(pins))
+    assert {name: {version} for name, version in pins.items()} == locked
+    assert all(" --hash=sha256:" in line for line in constraints.splitlines())
+    # hatch_build.py pins its own setuptools; a lock bump must move both or the freeze fails.
+    monkeypatch.setenv("PODCAST_BUILD_KERNELS", "1")
+    hook = runpy.run_path(str(ROOT / "hatch_build.py"))["SharecutBuildHook"]
+    assert hook.dependencies(None) == [f"setuptools=={pins['setuptools']}"]

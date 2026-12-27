@@ -58,6 +58,15 @@ def _compile_args(msvc: bool) -> list[str]:
     ]
 
 
+def _link_args(msvc: bool) -> list[str]:
+    """The user's CFLAGS reach the link line too, so fast math is turned off there as well.
+
+    With fast math on the link line, clang, and gcc before 13, add start-up code to a shared
+    library that flushes denormals to zero for the whole process as soon as the module loads.
+    """
+    return [] if msvc else ["-O3", "-fno-fast-math", "-fno-unsafe-math-optimizations"]
+
+
 def _compile_kernels(root: Path, work: Path) -> Path:
     """Compile the extension under *work* and return the binary."""
     from setuptools import Distribution, Extension
@@ -68,6 +77,7 @@ def _compile_kernels(root: Path, work: Path) -> Path:
             msvc = self.compiler.compiler_type == "msvc"
             for extension in self.extensions:
                 extension.extra_compile_args = _compile_args(msvc)
+                extension.extra_link_args = _link_args(msvc)
             super().build_extensions()
 
     name = f"{_KERNELS_PACKAGE.replace('/', '.')}.{_KERNELS_MODULE}"

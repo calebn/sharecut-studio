@@ -29,6 +29,12 @@ GUI_EXTRAS = ("gui", "aaf")
 PYTHON_VERSION = "3.12"
 LOCK_FILE = ROOT / "uv.lock"
 LOCK_CHECKED_PACKAGES = ("typer", "click")
+# The build backend and what hatch_build.py asks for; their dependencies come from uv.lock.
+BUILD_REQUIREMENTS = ("hatchling", "setuptools")
+# A shell's flags, such as -march=native or /arch:AVX2, would put instructions in the shipped
+# kernels that a user's CPU may lack. CC stays.
+COMPILER_FLAG_ENV = ("CFLAGS", "CPPFLAGS", "LDFLAGS", "CL", "_CL_", "ARCHFLAGS")
+TAURI_CONFIG = ROOT / "gui" / "desktop" / "src-tauri" / "tauri.conf.json"
 FREEZE_COMPLETE = ".freeze-complete"
 PYTHON_HOME_MARKER = ".python-home"
 E2E_WEB_MARKERS = (b"__SHARECUT_E2E", b"__recordSignalCount")
@@ -416,6 +422,14 @@ MODEL_RUNTIME_SMOKE = (
 )
 
 
+KERNEL_SMOKE = (
+    "from podcast_mcp.engines.debleed_kernel_report import kernel_report; "
+    "r = kernel_report(); "
+    "print(r.line); "
+    "assert r.complete, r.line"
+)
+
+
 def managed_cpython_executable(uv: str, *, env: dict[str, str]) -> str:
     """Return uv-managed 3.12, not a repo ``.venv`` / PATH interpreter."""
     py = subprocess.check_output(
@@ -436,13 +450,14 @@ def managed_cpython_executable(uv: str, *, env: dict[str, str]) -> str:
 
 
 def assert_frozen_interpreter(venv_py: Path) -> None:
-    """Fail the freeze if the venv cannot import stdlib + uvicorn, has an OpenSSL older than 3.5, lacks the packaged defaults, or cannot run the models."""
+    """Fail the freeze if the venv cannot import stdlib + uvicorn, has an OpenSSL older than 3.5, lacks the packaged defaults, cannot run the models, or does not run the compiled kernels."""
     venv_py = Path(os.path.abspath(venv_py))
     for smoke, timeout in (
         (FREEZE_SMOKE, 120),
         (TLS_SMOKE, 60),
         (DEFAULTS_SMOKE, 120),
         (MODEL_RUNTIME_SMOKE, 300),
+        (KERNEL_SMOKE, 120),
     ):
         subprocess.check_call([str(venv_py), "-c", smoke], cwd=venv_py.parent, timeout=timeout)
 
@@ -499,6 +514,36 @@ def install_extension_wheels(uv: str, venv_py: Path, directory: Path) -> None:
         raise SystemExit("extension wheels did not add a podcast_mcp.extensions entry point")
 
 
+def build_constraints(lock_text: str) -> str:
+    """Constraint lines that pin and hash the project build's own dependencies to uv.lock."""
+    packages = tomllib.loads(lock_text).get("package", [])
+    pending, seen, lines = list(BUILD_REQUIREMENTS), set(), []
+    while pending:
+        name = pending.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        entries = [package for package in packages if package["name"] == name]
+        if len(entries) != 1:
+            raise SystemExit(f"uv.lock must hold exactly one version of {name} to build with")
+        entry = entries[0]
+        artifacts = [*entry.get("wheels", []), *([entry["sdist"]] if "sdist" in entry else [])]
+        hashes = " ".join(f"--hash={artifact['hash']}" for artifact in artifacts)
+        lines.append(f"{name}=={entry['version']} {hashes}")
+        pending.extend(dependency["name"] for dependency in entry.get("dependencies", []))
+    return "".join(f"{line}\n" for line in sorted(lines))
+
+
+def kernel_build_env() -> dict[str, str]:
+    """The environment that compiles the kernels for the machines the app supports."""
+    env = {name: value for name, value in os.environ.items() if name not in COMPILER_FLAG_ENV}
+    env["PODCAST_BUILD_KERNELS"] = "1"
+    if sys.platform == "darwin":
+        config = json.loads(TAURI_CONFIG.read_text(encoding="utf-8"))
+        env["MACOSX_DEPLOYMENT_TARGET"] = config["bundle"]["macOS"]["minimumSystemVersion"]
+    return env
+
+
 def install_locked_project(uv: str, venv_py: Path) -> None:
     """Install exactly the versions in uv.lock, then the project itself without deps."""
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
@@ -520,11 +565,24 @@ def install_locked_project(uv: str, venv_py: Path) -> None:
         subprocess.check_call(
             [uv, "pip", "install", "--python", str(venv_py), "-r", str(requirements)]
         )
-    # Desktop payloads stay pure Python whatever the shell exports.
-    subprocess.check_call(
-        [uv, "pip", "install", "--python", str(venv_py), "--no-deps", str(ROOT)],
-        env={**os.environ, "PODCAST_BUILD_KERNELS": "0"},
-    )
+        constraints = Path(tmp) / "build-constraints.txt"
+        constraints.write_text(
+            build_constraints(LOCK_FILE.read_text(encoding="utf-8")), encoding="utf-8"
+        )
+        subprocess.check_call(
+            [
+                uv,
+                "pip",
+                "install",
+                "--python",
+                str(venv_py),
+                "--build-constraints",
+                str(constraints),
+                "--no-deps",
+                str(ROOT),
+            ],
+            env=kernel_build_env(),
+        )
 
 
 def locked_versions(lock_text: str, names: tuple[str, ...]) -> dict[str, set[str]]:
@@ -818,6 +876,20 @@ def ensure_ffmpeg_payload(runtime: Path, triple: str) -> None:
     subprocess.run(command, check=True, timeout=600)
 
 
+def assert_runtime_has_kernels(runtime: Path) -> None:
+    """Fail when a reused freeze holds no compiled de-bleed kernels.
+
+    This looks for the binary and runs nothing: ``--ensure`` also runs in the release job that
+    holds signing credentials, on an extension runtime whose Python must not run there.
+    """
+    found = runtime.glob("venv/**/site-packages/podcast_mcp/engines/_debleed_ckernels*")
+    if not any(path.suffix in {".so", ".pyd"} for path in found):
+        raise SystemExit(
+            f"reused freeze has no compiled de-bleed kernels: {runtime}. Freeze it again: "
+            "set REBUILD_SIDECAR=1 for the AppImage build, or run scripts/build_sidecar.py"
+        )
+
+
 def assert_ffmpeg_arnndn(runtime: Path, windows: bool) -> None:
     """Fail the freeze if the packaged FFmpeg is missing or lacks the arnndn filter."""
     ffmpeg = runtime / "ffmpeg" / "bin" / ("ffmpeg.exe" if windows else "ffmpeg")
@@ -912,6 +984,7 @@ def main(argv: list[str] | None = None) -> int:
         assert_production_web_dist(runtime / "web-dist")
         ensure_ffmpeg_payload(runtime, triple)
         assert_ffmpeg_arnndn(runtime, windows)
+        assert_runtime_has_kernels(runtime)
         # Always rebuild the launcher: a cached one may predate `--cli` or be a
         # --dry-run shell script. Cheap next to the freeze, which is reused.
         compile_launchers(binaries, triple)

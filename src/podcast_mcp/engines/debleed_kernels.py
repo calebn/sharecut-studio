@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import importlib
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from types import ModuleType
 
 import numpy as np
@@ -29,6 +29,8 @@ _BANDS = 24
 _PROBE_WINDOWS = (5, 13, 41)
 # Every remainder mod 4: a vectorized loop's tail differs with it.
 _PROBE_BINS = (32, 33, 34, 35)
+# Past 8192 frames einsum works through a buffer, so one case is that long.
+_PROBE_SPECTRA = ((64, 33, 7), (8200, 2, 2))
 
 
 def load_extension() -> ModuleType | None:
@@ -84,7 +86,40 @@ def select_normal_equations(
     """
     if extension is None:
         return reference
+    compiled = _compiled_sums(reference, extension)
 
+    def probe() -> bool:
+        return all(_same_bytes(compiled(x, y), reference(x, y)) for x, y in _probe_spectra())
+
+    def expected() -> bool:
+        return only_numpy_rounds_differently(reference, extension)
+
+    return compiled if _matches("Wiener sums", probe, expected) else reference
+
+
+def only_numpy_rounds_differently(reference: NormalEquations, extension: ModuleType) -> bool:
+    """Whether the Wiener probe fails because of numpy's rounding and not the compiled sums.
+
+    True when the compiled sums return the bytes of a plain in-order sum, rounding every
+    product, and ``reference`` does not. numpy on Apple Silicon fuses multiply-add there.
+    A compiled kernel that is wrong itself differs from the plain sum, so this is False.
+    """
+    compiled = _compiled_sums(reference, extension)
+    try:
+        with np.errstate(all="ignore"):
+            numpy_differs = False
+            for x, y in _probe_spectra():
+                plain = _plain_sums(x, y)
+                if not _same_bytes(compiled(x, y), plain):
+                    return False
+                numpy_differs = numpy_differs or not _same_bytes(reference(x, y), plain)
+            return numpy_differs
+    except Exception:
+        log.debug("compiled de-bleed Wiener sums could not be compared", exc_info=True)
+        return False
+
+
+def _compiled_sums(reference: NormalEquations, extension: ModuleType) -> NormalEquations:
     def compiled(x: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         if not (
             _takes(x, np.complex128, 3)
@@ -99,16 +134,31 @@ def select_normal_equations(
         extension.normal_equations(x, y, cov, rhs)
         return cov, rhs
 
-    def probe() -> bool:
-        # Past 8192 frames einsum works through a buffer, so one case is that long.
-        for shape in ((64, 33, 7), (8200, 2, 2)):
-            x, y = _probe_spectrum(shape, 1), _probe_spectrum(shape[:2], 2)
-            got, want = compiled(x, y), reference(x, y)
-            if any(a.tobytes() != b.tobytes() for a, b in zip(got, want, strict=True)):
-                return False
-        return True
+    return compiled
 
-    return compiled if _matches("Wiener sums", probe) else reference
+
+def _probe_spectra() -> Iterator[tuple[np.ndarray, np.ndarray]]:
+    for shape in _PROBE_SPECTRA:
+        yield _probe_spectrum(shape, 1), _probe_spectrum(shape[:2], 2)
+
+
+def _plain_sums(x: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """The Wiener sums in frame order from +0.0. Separate real ufuncs keep every product unfused."""
+
+    def total(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+        real = a.real * b.real - a.imag * b.imag
+        imag = a.real * b.imag + a.imag * b.real
+        out = np.empty(real.shape[1:], dtype=np.complex128)
+        out.real = 0.0 + np.add.accumulate(real)[-1]
+        out.imag = 0.0 + np.add.accumulate(imag)[-1]
+        return out
+
+    conj = np.conj(x)
+    return total(conj[..., :, None], x[..., None, :]), total(conj, y[..., None])
+
+
+def _same_bytes(got: tuple[np.ndarray, ...], want: tuple[np.ndarray, ...]) -> bool:
+    return all(a.tobytes() == b.tobytes() for a, b in zip(got, want, strict=True))
 
 
 def select_gain_recursion(reference: GainRecursion, extension: ModuleType | None) -> GainRecursion:
@@ -161,7 +211,9 @@ def _takes(a: np.ndarray, dtype: type, ndim: int) -> bool:
     return a.dtype == dtype and a.ndim == ndim and a.flags.c_contiguous and a.flags.aligned
 
 
-def _matches(kernel: str, probe: Callable[[], bool]) -> bool:
+def _matches(
+    kernel: str, probe: Callable[[], bool], expected: Callable[[], bool] | None = None
+) -> bool:
     try:
         # The probes overflow and underflow on purpose, whatever np.seterr the host set.
         with np.errstate(all="ignore"):
@@ -170,7 +222,10 @@ def _matches(kernel: str, probe: Callable[[], bool]) -> bool:
         log.warning("compiled de-bleed %s failed its probe; using numpy", kernel, exc_info=True)
         return False
     if not matches:
-        log.warning("compiled de-bleed %s does not match numpy here; using numpy", kernel)
+        if expected is not None and expected():
+            log.info("numpy rounds the de-bleed %s differently here; using numpy", kernel)
+        else:
+            log.warning("compiled de-bleed %s does not match numpy here; using numpy", kernel)
     return matches
 
 

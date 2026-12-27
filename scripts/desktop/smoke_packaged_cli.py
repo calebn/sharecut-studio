@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import platform
 import subprocess
 import tempfile
 from collections.abc import Iterator
@@ -13,6 +14,10 @@ from contextlib import contextmanager
 from pathlib import Path
 
 SEED_WORDS = ("packaged", "words")
+KERNELS_COMPILED = "[ok] de-bleed kernels: compiled"
+KERNELS_APPLE_SILICON = (
+    "[ok] de-bleed kernels: compiled; Wiener sums on numpy (expected on Apple Silicon)"
+)
 
 
 def one_bundle(bundle_dir: Path, pattern: str) -> Path:
@@ -88,11 +93,30 @@ def check_project_with_words(command: list[str], scratch: Path) -> None:
         raise ValueError(f"the project did not keep its words: read {read_back}")
 
 
+def check_kernels(command: list[str], scratch: Path) -> None:
+    doctor = subprocess.run(
+        [*command, "doctor"],
+        cwd=scratch,
+        env={**os.environ, "PODCAST_CONFIG_DIR": str(scratch / "config")},
+        check=False,
+        timeout=180,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        encoding="utf-8",
+        errors="replace",
+    )
+    apple_silicon = platform.system() == "Darwin" and platform.machine() == "arm64"
+    accepted = {KERNELS_COMPILED} | ({KERNELS_APPLE_SILICON} if apple_silicon else set())
+    if accepted.isdisjoint(doctor.stdout.splitlines()):
+        raise ValueError(f"the de-bleed kernels are not in use:\n{doctor.stdout}")
+
+
 def smoke(bundle_kind: str, bundle_dir: Path) -> None:
     with tempfile.TemporaryDirectory(prefix="sharecut-packaged-cli-") as temp_dir:
         scratch = Path(temp_dir).resolve()
         with packaged_launcher(bundle_kind, bundle_dir, scratch) as command:
             check_project_with_words(command, scratch)
+            check_kernels(command, scratch)
 
 
 def main() -> None:

@@ -1283,7 +1283,8 @@ PODCAST_BUILD_KERNELS=1 uv sync --extra dev --extra gui       # same, for a uv c
 |---|---|
 | `PODCAST_BUILD_KERNELS=1` | compiled, or the build fails |
 | unset (PyPI wheel, `install.sh`) | pure Python; numpy runs |
-| desktop and iOS payload scripts | pure Python; they set the variable to `0` |
+| desktop sidecar freeze (`scripts/build_sidecar.py`) | compiled, or the freeze fails; it sets the variable to `1` |
+| iOS payload script (`scripts/ios/build_payload.py`) | pure Python; it sets the variable to `0` |
 
 A pure wheel still carries the `.c` source, uncompiled. On Linux the opt-in
 wheel is tagged for the host (`linux_x86_64`, say), not `manylinux`, so it is for
@@ -1293,11 +1294,22 @@ kernel, which uses the limited API, so an opt-in build fails there.
 
 The hook compiles with `-O3 -ffp-contract=off` and fast math turned off
 (`-fno-fast-math` and its parts, which override your `CFLAGS`; `/O2 /fp:precise`
-on MSVC) and no `-march`, with setuptools fetched only for an opt-in build. At import,
+on MSVC) and no `-march`, with setuptools fetched only for an opt-in build. Your
+`CFLAGS` also reach the link line, where fast math can add start-up code that
+changes float behaviour for the whole process, so gcc and clang get
+`-O3 -fno-fast-math -fno-unsafe-math-optimizations` there too. At import,
 `engines/debleed_kernels.py` runs each kernel and its numpy body on a probe and
 keeps each C one only if its own bytes match. A missing module or an array it does not
 take means numpy, and so does a module that cannot load or does not match, with a
-warning in the log. Two differences from numpy's bytes remain possible: when an
+warning in the log.
+
+On Apple Silicon numpy fuses multiply-add in the Wiener sums, so the C sums,
+which do not, fail the probe and numpy runs them. The other two kernels run
+compiled. Because that is expected, it is logged at info level, and only when the
+C sums return the bytes of a plain in-order sum and numpy does not. A C kernel
+that is wrong itself still warns.
+
+Two differences from numpy's bytes remain possible: when an
 input has NaN or infinity, a NaN in the output may differ in its sign or payload
 bits, and with a minimum gain of zero a zero gain may differ in sign. To go back
 to numpy, reinstall a wheel install without the variable; in an editable checkout,
@@ -1306,13 +1318,16 @@ delete
 reinstall or a `git pull` leaves that in-tree binary in place, stale if the `.c`
 changed, so delete it or rebuild with the variable.
 `[tool.uv] cache-keys` lists the variable and the `.c`
-file, so uv rebuilds when either changes. To check which one runs:
+file, so uv rebuilds when either changes.
 
-```bash
-python -c "from podcast_mcp.engines import debleed_pair_frames as f, debleed_spectral as s
-print(f._correlate.__name__, s._normal_equations.__name__, s._gain_recursion.__name__)"
-# compiled for each C kernel in use, else the numpy function's name
-```
+`podcast doctor` prints which run (`engines/debleed_kernel_report.py`):
+
+| `de-bleed kernels:` line | Status | Meaning |
+|---|---|---|
+| `compiled` | ok | all three run in C |
+| `compiled; Wiener sums on numpy (expected on Apple Silicon)` | ok | the case above |
+| `numpy (not built)` | ok | a pure install; warn in the desktop app, where the binary is missing |
+| each kernel with its state | warn | a built kernel is not in use: `does not load`, `rejected` by its probe, or `numpy differs` off Apple Silicon |
 
 ### Public review share (optional)
 

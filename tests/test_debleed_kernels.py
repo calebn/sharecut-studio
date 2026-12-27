@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import importlib.util
 import logging
+import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -16,6 +18,7 @@ import pytest
 from podcast_mcp.engines import debleed_kernels
 from podcast_mcp.engines import debleed_pair_frames as frames
 from podcast_mcp.engines import debleed_spectral as spectral
+from podcast_mcp.engines.debleed_kernel_report import kernel_report
 from test_debleed_band_correlation import KINDS, _bands
 from test_debleed_spectral_wiener import KINDS as SPECTRUM_KINDS
 from test_debleed_spectral_wiener import _spec
@@ -272,6 +275,25 @@ def test_an_asked_for_compile_puts_the_binary_where_it_is_imported_from(
     hook.finalize(version, build_data, "")
 
 
+@pytest.mark.skipif(sys.platform == "win32" or shutil.which("clang") is None, reason="needs clang")
+def test_fast_math_in_cflags_does_not_reach_the_process_through_the_link(tmp_path: Path) -> None:
+    source = tmp_path / "a.c"
+    source.write_text("int one(void) { return 1; }\n", encoding="utf-8")
+    library = tmp_path / "a.so"
+    link = _hatch_build()._link_args(msvc=False)
+    subprocess.run(
+        ["clang", "-shared", "-fPIC", "-ffast-math", str(source), "-o", str(library), *link],
+        check=True,
+        timeout=60,
+    )
+    probe = (
+        "import ctypes, sys; ctypes.CDLL(sys.argv[1]); "
+        "smallest = float.fromhex('0x1p-1022'); assert smallest / 2.0 > 0.0"
+    )
+
+    subprocess.run([sys.executable, "-c", probe, str(library)], check=True, timeout=60)
+
+
 def test_an_asked_for_compile_that_fails_fails_the_build(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -320,6 +342,14 @@ def test_the_wheel_tag_follows_the_macos_build_target(
     monkeypatch.setattr(module.sys, "platform", platform)
 
     assert module._platform_tag() == tag
+
+
+def test_a_built_extension_runs_every_kernel_it_must() -> None:
+    report = kernel_report()
+    if not report.built:
+        pytest.skip("built without compiled kernels")
+
+    assert report.complete, report.line
 
 
 def _in_order_sum(a: np.ndarray, b: np.ndarray) -> np.ndarray:
@@ -689,6 +719,56 @@ def test_matching_spectral_kernels_are_used_for_the_arrays_they_take() -> None:
     args = (*planes, 0.86, 0.2, True, _WEIGHTS)
     assert gains(*args).tobytes() == reference_gain(*args).tobytes()
     assert calls == ["gain"]
+
+
+@needs_extension
+def test_compiled_wiener_sums_round_every_product_on_every_platform() -> None:
+    for x, y in debleed_kernels._probe_spectra():
+        with np.errstate(all="ignore"):
+            conj = np.conj(x)
+            want = (
+                _in_order_sum(conj[..., :, None], x[..., None, :]),
+                _in_order_sum(conj, y[..., None]),
+            )
+
+        for mine, theirs in zip(_sums(x, y), want, strict=True):
+            assert mine.tobytes() == theirs.tobytes()
+
+
+def _plain_wiener_sums(x, y, cov, rhs) -> None:
+    conj = np.conj(x)
+    cov[...] = _in_order_sum(conj[..., :, None], x[..., None, :])
+    rhs[...] = _in_order_sum(conj, y[..., None])
+
+
+def _numpy_that_rounds_otherwise(x, y) -> tuple[np.ndarray, np.ndarray]:
+    cov = np.empty((x.shape[1], x.shape[2], x.shape[2]), dtype=np.complex128)
+    rhs = np.empty((x.shape[1], x.shape[2]), dtype=np.complex128)
+    _plain_wiener_sums(x, y, cov, rhs)
+    rhs.real[-1, 0] = np.nextafter(rhs.real[-1, 0], np.inf)
+    return cov, rhs
+
+
+def _plain_sums_one_ulp_off(x, y, cov, rhs) -> None:
+    _plain_wiener_sums(x, y, cov, rhs)
+    rhs.real[0, 0] = np.nextafter(rhs.real[0, 0], np.inf)
+
+
+@pytest.mark.parametrize(
+    "kernel, level",
+    [(_plain_wiener_sums, logging.INFO), (_plain_sums_one_ulp_off, logging.WARNING)],
+    ids=["only numpy differs", "wrong kernel where numpy differs too"],
+)
+def test_only_a_wrong_kernel_is_warned_about_where_numpy_rounds_otherwise(
+    kernel, level: int, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG, logger=debleed_kernels.__name__)
+    fake = cast(ModuleType, SimpleNamespace(normal_equations=kernel))
+
+    chosen = debleed_kernels.select_normal_equations(_numpy_that_rounds_otherwise, fake)
+
+    assert chosen is _numpy_that_rounds_otherwise
+    assert [r.levelno for r in caplog.records] == [level]
 
 
 def test_a_lone_bin_of_wiener_sums_stays_with_numpy() -> None:
