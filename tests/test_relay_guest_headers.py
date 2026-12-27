@@ -141,18 +141,24 @@ async def test_a_proxied_page_carries_the_policy_and_drops_the_host_s_own(
     assert res.headers["x-content-type-options"] == "nosniff"
 
 
+@pytest.mark.parametrize(
+    ("enforce", "header", "absent"),
+    [
+        ("0", "content-security-policy-report-only", "content-security-policy"),
+        ("1", "content-security-policy", "content-security-policy-report-only"),
+    ],
+)
 @pytest.mark.asyncio
-async def test_a_relay_with_no_signing_key_adds_no_headers(
-    monkeypatch: pytest.MonkeyPatch,
+async def test_a_relay_with_no_signing_key_sends_the_policy_without_a_reporting_group(
+    monkeypatch: pytest.MonkeyPatch, enforce: str, header: str, absent: str
 ) -> None:
     monkeypatch.setenv("PODCAST_RELAY_HOST_TOKENS", "secret")
     monkeypatch.setenv("PODCAST_RELAY_RATE_LIMIT", "0")
+    monkeypatch.setenv("PODCAST_RELAY_CSP_ENFORCE", enforce)
 
     res = await _proxied_page(create_relay_app())
 
     assert res.status_code == 200
-    assert {
-        "content-security-policy-report-only",
-        "reporting-endpoints",
-        "x-content-type-options",
-    }.isdisjoint(res.headers)
+    assert res.headers[header] == POLICY.removesuffix("; report-to csp")
+    assert res.headers.get_list("x-content-type-options") == ["nosniff"]
+    assert {absent, "reporting-endpoints"}.isdisjoint(res.headers)
