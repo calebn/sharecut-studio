@@ -27,6 +27,7 @@ import {
   transcriptSpanText,
   transcriptWordAnchor,
   transcriptWordRange,
+  transcriptWordStretches,
   turnKey,
   turnSeekSec,
   utteranceSeekSec,
@@ -597,6 +598,73 @@ describe("indexed transcript word lookup", () => {
       end: 3,
       text: "the quick fox",
     });
+  });
+});
+
+describe("transcriptWordStretches", () => {
+  const show = (at: readonly (readonly [number, number] | null)[]) => ({
+    transcript: {
+      utterances: [
+        u({
+          text: "",
+          start: 0,
+          end: 99,
+          words: at.map((heard, word_index) => ({
+            text: `w${word_index}`,
+            word_index,
+            start: 50 + word_index,
+            end: 50.8 + word_index,
+            mappable: heard !== null,
+            timeline_start: heard?.[0] ?? null,
+            timeline_end: heard?.[1] ?? null,
+          })),
+        }),
+      ],
+    },
+  });
+  const inOrder = [
+    [0, 1],
+    [1, 2],
+    [9, 10],
+    [10, 11],
+  ] as const;
+
+  it("is one stretch over a pause, a cut or an insert", () => {
+    expect(transcriptWordStretches(show(inOrder), "host", 0, 3)).toEqual([
+      { start: 0, end: 11 },
+    ]);
+  });
+
+  it("leaves out words that were cut, whose seconds are the recording's", () => {
+    const afterACut = show([
+      [51, 52],
+      null,
+      null,
+      [52, 53],
+      [53, 54],
+      null,
+      [54, 55],
+    ]);
+    expect(transcriptWordStretches(afterACut, "host", 3, 6)).toEqual([
+      { start: 52, end: 55 },
+    ]);
+    expect(
+      transcriptWordRange(afterACut, "host", 2, 4, { boundsOnly: true }),
+    ).toEqual({ start: 52, end: 54 });
+    expect(transcriptWordRange(afterACut, "host", 1, 2)).toBeNull();
+    expect(transcriptWordStretches(afterACut, "host", 1, 2)).toEqual([]);
+  });
+
+  it("is one for each place, in the order they are heard", () => {
+    const moved = [inOrder[1], inOrder[2], inOrder[0], inOrder[3]];
+    expect(transcriptWordStretches(show(moved), "host", 2, 1)).toEqual([
+      { start: 0, end: 1 },
+      { start: 9, end: 10 },
+    ]);
+    expect(transcriptWordStretches(show(moved), "host", 0, 2)).toEqual([
+      { start: 0, end: 10 },
+    ]);
+    expect(transcriptWordStretches(show(moved), "guest", 0, 2)).toEqual([]);
   });
 });
 

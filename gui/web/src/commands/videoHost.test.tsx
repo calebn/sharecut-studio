@@ -8,6 +8,7 @@ import {
   minimalProject,
   pipelineJobSnapshot,
   sampleTrack,
+  wordsPlayingAt,
 } from "../test/fixtures";
 import {
   programCamera,
@@ -180,6 +181,25 @@ describe("video.switchAngle", () => {
     ]);
     expect(session()?.gridLayout).toBe("split_2up");
     expect(toast()?.message).toBe("Switched to a 2-up grid from 0:02 to 0:07");
+  });
+
+  it("pins no camera over the time between words that were moved apart", async () => {
+    mount();
+    useDawStore.setState((state) => ({
+      project: { ...state.project!, transcript: wordsPlayingAt([2, 30, 10]) },
+      selection: {
+        kind: "transcriptRange",
+        trackId: "host",
+        startWordIndex: 0,
+        endWordIndex: 1,
+      },
+    }));
+    const result = await act(() => execute("video.grid"));
+    expect(result).toMatchObject({
+      status: "disabled",
+      reason: expect.stringContaining("play in different places"),
+    });
+    expect(sent).not.toHaveBeenCalled();
   });
 
   it("says a camera is not set up and sends nothing", async () => {

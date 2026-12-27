@@ -295,6 +295,16 @@ describe("editFacts", () => {
       expect(editFacts(words(2, 2), offset(), ctx).holdsCut).toBe(false);
     });
 
+    it("is false for a cut between two words that were moved apart", () => {
+      const moved = structuredClone(offset());
+      const [one, two, three] = moved.transcript!.utterances[0]!.words!;
+      Object.assign(one!, { timeline_start: 1, timeline_end: 2 });
+      Object.assign(two!, { timeline_start: 7, timeline_end: 8 });
+      Object.assign(three!, { timeline_start: 2.5, timeline_end: 3.5 });
+      expect(editFacts(words(0, 1), moved, ctx).holdsCut).toBe(false);
+      expect(editFacts(words(0, 2), moved, ctx).holdsCut).toBe(true);
+    });
+
     it("is false for a join with no record on file", () => {
       expect(editFacts(words(1, 2), offset([]), ctx).holdsCut).toBe(false);
     });

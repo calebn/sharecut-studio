@@ -103,7 +103,8 @@ function joinIndexedTexts(texts: Map<number, string>): string {
 }
 
 /**
- * Inclusive indexed range on a track; uses mapped times when present. `text`
+ * Inclusive indexed range on a track; uses mapped times when present, and no word
+ * that was cut out. `text`
  * lists each `word_index` once, in index order. It is a clipboard/presence
  * copy, not a guard, so a duplicate that disagrees keeps its first listing.
  */
@@ -142,16 +143,67 @@ export function transcriptWordRange(
     hi,
     options?.sourceId,
   )) {
-    start = Math.min(start, word.timeline_start ?? word.start);
-    end = Math.max(end, word.timeline_end ?? word.end);
     if (texts) {
       addIndexedText(texts, index, word.text);
     }
+    // The seconds of a word that was cut out are the recording's, not the show's.
+    if (word.mappable === false) continue;
+    start = Math.min(start, word.timeline_start ?? word.start);
+    end = Math.max(end, word.timeline_end ?? word.end);
   }
   if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) {
     return null;
   }
   return texts ? { start, end, text: joinIndexedTexts(texts) } : { start, end };
+}
+
+/**
+ * Where the words of an index range play, in the order they are heard. More than
+ * one stretch when other words of the recording play between them: Script keeps
+ * the recorded order, so words next to each other there can be minutes apart
+ * once a part was moved.
+ */
+export function transcriptWordStretches(
+  project: Pick<ProjectView, "transcript"> | null,
+  trackId: string,
+  startWordIndex: number,
+  endWordIndex: number,
+  sourceId?: string | null,
+): { start: number; end: number }[] {
+  const lo = Math.min(startWordIndex, endWordIndex);
+  const hi = Math.max(startWordIndex, endWordIndex);
+  const hull = transcriptWordRange(project, trackId, lo, hi, {
+    boundsOnly: true,
+    sourceId,
+  });
+  if (!hull) return [];
+  const heard = [
+    ...trackWordsInRange(
+      project,
+      trackId,
+      Number.NEGATIVE_INFINITY,
+      Number.POSITIVE_INFINITY,
+      sourceId,
+    ),
+  ]
+    .filter(({ word }) => word.mappable !== false)
+    .map(({ index, word }) => ({
+      chosen: index >= lo && index <= hi,
+      start: word.timeline_start ?? word.start,
+      end: word.timeline_end ?? word.end,
+    }))
+    .filter(({ start }) => start >= hull.start && start <= hull.end)
+    .sort((a, b) => a.start - b.start);
+  const stretches: { start: number; end: number }[] = [];
+  let apart = true;
+  for (const { chosen, start, end } of heard) {
+    const last = stretches.at(-1);
+    if (!chosen) apart = true;
+    else if (last && !apart) last.end = Math.max(last.end, end);
+    else stretches.push({ start, end });
+    if (chosen) apart = false;
+  }
+  return stretches;
 }
 
 /** Snapshot of loaded word text by `word_index` on one track (#650). A disagreeing duplicate listing maps to `null`; a `word_index` not in the snapshot is simply absent. */

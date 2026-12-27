@@ -30,6 +30,32 @@ export function wavResponse(seconds: number): Response {
   return new Response(bytes.buffer as ArrayBuffer, { status: 200 });
 }
 
+/** A transcript of one speaker whose words, in recorded order, play at *at*. */
+export function wordsPlayingAt(
+  at: readonly number[],
+  trackId = "host",
+): NonNullable<ProjectView["transcript"]> {
+  return {
+    utterances: [
+      {
+        track_id: trackId,
+        speaker: "Host",
+        start: 0,
+        end: at.length,
+        text: "",
+        words: at.map((timeline_start, word_index) => ({
+          text: "word",
+          word_index,
+          start: word_index,
+          end: word_index + 1,
+          timeline_start,
+          timeline_end: timeline_start + 1,
+        })),
+      },
+    ],
+  };
+}
+
 /** Minimal ProjectView for unit tests that need DawProvider / store hydrate. */
 export function minimalProject(
   overrides: Partial<ProjectView> = {},
