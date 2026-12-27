@@ -1,5 +1,3 @@
-"""Pins share paths no other test ran before share.py was split (#6492)."""
-
 from __future__ import annotations
 
 import logging

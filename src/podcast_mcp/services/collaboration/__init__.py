@@ -770,7 +770,7 @@ _SHARE_EXPORTS = {
         "admitted_share_workspace lookup_share open_resolved_share_workspace open_share_workspace "
         "require_share_cap require_share_edit share_allows_mcp share_episode_name"
     ),
-    "share_comments": ("share_add_comment share_add_reply share_set_action_done"),
+    "share_comments": "share_add_comment share_add_reply share_set_action_done",
     "share_playback": (
         "resolve_share_audio_redirect share_audio_path share_daw_audio_path "
         "share_daw_waveform_snap share_daw_waveform_status share_daw_waveform_tiles "
@@ -783,12 +783,12 @@ _SHARE_EXPORTS = {
         "share_pending_preview_info share_pending_preview_span share_pending_preview_wav "
         "share_pending_preview_wav_cached"
     ),
-    "share_record_mint": ("RecordStaleLinksError"),
+    "share_record_mint": "RecordStaleLinksError",
     "share_sanitize": (
         "drop_absolute_path_strings guest_words sanitize_guest_document_event "
         "sanitize_guest_session_event sanitize_guest_session_snapshot"
     ),
-    "share_service_base": ("sweep_all_pending"),
+    "share_service_base": "sweep_all_pending",
     "share_views": (
         "frozen_guest_document_state share_daw_meta share_daw_project_view share_project_view"
     ),
