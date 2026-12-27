@@ -283,4 +283,79 @@ describe("a held agent command in the Review Queue", () => {
     );
     expect(onBulkIds).toHaveBeenCalledWith(["edit:cmd_2"]);
   });
+
+  it("renders span-less held commands as Unplaced without 0:00 or AbAudition while spanning commands keep audition", async () => {
+    const entries = reviewEntriesOf([
+      held({
+        id: "cmd_spanless",
+        command_type: "RunPipeline",
+        label: "Run pipeline (tighten)",
+        timeline_start: null,
+        timeline_end: null,
+        timeline_spans: [],
+        mappable: false,
+      }),
+      held({
+        id: "cmd_spanning",
+        command_type: "MoveLaneSpan",
+        label: "Move 12s to 15s",
+        timeline_start: 12,
+        timeline_end: 15,
+        timeline_spans: [{ start: 12, end: 15 }],
+        mappable: true,
+      }),
+    ]);
+
+    const spanless = entries[0];
+    const spanning = entries[1];
+    expect(spanless?.item.at).toBe(Number.POSITIVE_INFINITY);
+    expect(spanless?.content.row.time).toBe("Unplaced");
+    expect(spanless?.content.card.time).toBe("Unplaced");
+    expect(spanless?.content.card.change).toBeUndefined();
+
+    expect(spanning?.item.at).toBe(12);
+    expect(spanning?.content.row.time).toBe("0:12");
+    expect(spanning?.content.card.change).toEqual({ start: 12, end: 15 });
+
+    const { container, rerender } = render(
+      <DecisionCard
+        kind="proposal"
+        verb="approve"
+        keepLabel="Reject"
+        onVerb={vi.fn()}
+        onKeep={vi.fn()}
+        title={spanless?.content.card.title ?? ""}
+        time={spanless?.content.card.time ?? ""}
+        suggestedBy={spanless?.content.card.suggestedBy}
+        notes={spanless?.content.card.notes}
+        change={spanless?.content.card.change}
+        audition={{ side: "A", onSide: vi.fn() }}
+      />,
+    );
+    expect(screen.getByText("Unplaced")).toBeInTheDocument();
+    expect(screen.queryByText("0:00")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("group", { name: "Audition" }),
+    ).not.toBeInTheDocument();
+    await expectNoA11yViolations(container);
+
+    rerender(
+      <DecisionCard
+        kind="proposal"
+        verb="approve"
+        keepLabel="Reject"
+        onVerb={vi.fn()}
+        onKeep={vi.fn()}
+        title={spanning?.content.card.title ?? ""}
+        time={spanning?.content.card.time ?? ""}
+        suggestedBy={spanning?.content.card.suggestedBy}
+        notes={spanning?.content.card.notes}
+        change={spanning?.content.card.change}
+        audition={{ side: "A", onSide: vi.fn() }}
+      />,
+    );
+    expect(screen.getByText("0:12")).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Audition" })).toBeInTheDocument();
+    await expectNoA11yViolations(container);
+  });
 });

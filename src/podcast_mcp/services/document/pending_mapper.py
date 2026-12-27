@@ -293,6 +293,37 @@ def _map_source_track_spans(
     )
 
 
+def _unplaced_span(
+    decision: EditDecision,
+    *,
+    source_start: float | None = None,
+    source_end: float | None = None,
+) -> _MappedSpan:
+    return _MappedSpan(
+        mappable=False,
+        timeline_spans=[],
+        timeline_start=None,
+        timeline_end=None,
+        source_start=source_start,
+        source_end=source_end,
+        source_start_timeline=None,
+        source_end_timeline=None,
+        timebase=str(decision.timebase),
+    )
+
+
+def _command_has_no_span(decision: EditDecision) -> bool:
+    from podcast_mcp.services.document_sync import COMMANDS
+
+    held = decision.command_proposal
+    if held is None:
+        return False
+    spec = COMMANDS.get(held.command_type)
+    if spec is None:
+        return False
+    return spec.describe(held.payload).span is None
+
+
 def _map_decision_spans(
     project: EpisodeProject,
     timeline: SessionTimeline,
@@ -313,7 +344,11 @@ def _map_decision_spans(
             timebase=str(decision.timebase),
             exact_range_track_ids=target.track_ids,
         )
-    if decision.type in _PENDING_OP_TYPES or decision.type == EditDecisionType.COMMAND:
+    if decision.type == EditDecisionType.COMMAND:
+        if _command_has_no_span(decision):
+            return _unplaced_span(decision)
+        return _timeline_span_for_op(decision)
+    if decision.type in _PENDING_OP_TYPES:
         return _timeline_span_for_op(decision)
     if type_val == "split" or decision.timebase == "timeline":
         at = float(decision.start)
@@ -331,16 +366,10 @@ def _map_decision_spans(
             timebase=str(decision.timebase),
         )
     if decision.track_id is None:
-        return _MappedSpan(
-            mappable=False,
-            timeline_spans=[],
-            timeline_start=None,
-            timeline_end=None,
+        return _unplaced_span(
+            decision,
             source_start=decision.start,
             source_end=decision.end,
-            source_start_timeline=None,
-            source_end_timeline=None,
-            timebase=str(decision.timebase),
         )
     return _map_source_track_spans(project, timeline, decision, type_val)
 
