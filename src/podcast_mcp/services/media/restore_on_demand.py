@@ -246,7 +246,14 @@ def restore_freed(
         return project
     if not wait:
         _request_restore(ws.path, guest=guest)
-    _restore_missing(ws, cancel_check, picture, sound=sound)
+    with _guard:
+        _cancelled.discard(ws.path)
+    try:
+        _restore_missing(ws, cancel_check, picture, sound=sound)
+    except CancelledProgress:
+        with _guard:
+            _cancelled.add(ws.path)
+        raise
     return ws.reload()
 
 
