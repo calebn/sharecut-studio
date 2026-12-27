@@ -56,7 +56,7 @@ variant per recording job and audio hash. A pruned cache may require ASR again;
 stored project transcripts and undo history remain authoritative.
 
 Vocabulary edits are available through the host's CLI `context set --remove-term NAME`
-(and `--remove-guest-name NAME`, refused from your terminal by default) or MCP `get_transcript_vocabulary_tool` /
+(and `--remove-guest-name NAME`, which from your terminal wait for the host by default) or MCP `get_transcript_vocabulary_tool` /
 `set_transcript_vocabulary_tool`. Read first and pass its exact revision as the
 required `base_revision`; null is valid only when the read revision is null.
 The MCP setter replaces both lists and preserves other context. An agent's call is
@@ -68,7 +68,7 @@ ASR prompts and leave existing words unchanged.
 
 ## Workspace setup
 
-Host CLI (an agent uses `set_transcript_vocabulary_tool` and `add_glossary_entry_tool`; the CLI command takes no hold and is refused from your terminal by default. Never set `PODCAST_ACTOR=host` or unset your agent's variables to get past a refusal):
+Host CLI (an agent uses `set_transcript_vocabulary_tool` and `add_glossary_entry_tool`; from your terminal the CLI commands wait for the host by default, and `context set` is refused if it would change more than terms and guest names, `--show-title` included. Put all the terms in one `context set`: approving one waiting update makes another refuse as changed. Never set `PODCAST_ACTOR=host` or unset your agent's variables to get past a refusal):
 
 ```bash
 podcast transcript context set --project PATH --show-title "..." --guest-name "..." --term "..."
