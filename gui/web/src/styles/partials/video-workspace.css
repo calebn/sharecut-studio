@@ -85,6 +85,15 @@ html[data-shell="phone"] .video-studio-host > .ui-control {
   min-block-size: var(--touch-min);
 }
 
+/* The host's Record dock can be a row or a column, of any height: there the
+   dock's More sheet opens the studio instead (#6929). */
+html[data-shell="phone"]
+  .stage-frame:not(.stage-frame--guest):has(.sys-dock[data-seat="host"])
+  ~ .video-studio-host
+  > .ui-control {
+  display: none;
+}
+
 /* On phone Edit, keep the floating Video trigger clear of the Action bar dock
    and the floating timeline corner above it (stage-edit.css). The :has() skips
    the root and guest frames: WebKit moves a follower's Script otherwise. */

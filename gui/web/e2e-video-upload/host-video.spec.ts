@@ -191,3 +191,33 @@ test("a reload and a full disk in a take leave what was recorded before", async 
     });
   }, switchE2eProject);
 });
+
+test("on a phone the Video studio opens from More, and covers no dock control", async ({
+  browser,
+}) => {
+  await withShareableProject(async (projectPath) => {
+    await withBrowserPages(browser, [LAPTOP], async (pages) => {
+      const [host] = pages as [Page];
+      await markSharecutE2e(host);
+      await openProject(host, projectPath, { query: "&e2e=1" });
+      await expect(host.getByRole("heading", { level: 1 })).toBeVisible();
+      await createRecordRoom(host, projectPath);
+      const roomDlg = await openHostRecordRoom(host);
+      const floating = host.getByRole("button", { name: "Video", exact: true });
+      await expect(floating).toBeVisible();
+      for (const [width, height] of [
+        [667, 375],
+        [390, 844],
+      ] as const) {
+        await host.setViewportSize({ width, height });
+        await expect(floating).toBeHidden();
+        const more = await openHostMore(roomDlg);
+        await more.getByRole("button", { name: "Video studio…" }).click();
+        const studio = host.getByRole("dialog", { name: "Video studio" });
+        await expect(studio).toBeVisible();
+        await host.keyboard.press("Escape");
+        await expect(studio).toBeHidden();
+      }
+    });
+  });
+});

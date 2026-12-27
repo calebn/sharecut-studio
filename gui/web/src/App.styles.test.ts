@@ -438,6 +438,10 @@ describe("App styles", () => {
     expect(videoCss).toMatch(
       /html\[data-shell="phone"\] \.video-studio-host > \.ui-control\s*\{[^}]*min-inline-size:\s*var\(--touch-min\)[^}]*min-block-size:\s*var\(--touch-min\)/,
     );
+    // Over the host's Record dock it isn't shown at all (#6929).
+    expect(videoCss).toMatch(
+      /:has\(\.sys-dock\[data-seat="host"\]\)\s*~ \.video-studio-host\s*> \.ui-control\s*\{\s*display:\s*none/,
+    );
     expect(videoCss).toContain("--action-dock-height");
     expect(videoCss).toContain("--phone-edit-corner-height");
     expect(videoCss).not.toMatch(
