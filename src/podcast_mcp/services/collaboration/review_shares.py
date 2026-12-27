@@ -10,7 +10,6 @@ token back from the registry.
 from __future__ import annotations
 
 import logging
-import threading
 import uuid
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from pathlib import Path
@@ -42,13 +41,17 @@ from podcast_mcp.services.collaboration.share_registry import (
     share_is_usable,
 )
 from podcast_mcp.services.collaboration.share_results import ShareRegistryRow
-from podcast_mcp.services.collaboration.share_rows import read_rows, save_rows
+from podcast_mcp.services.collaboration.share_rows import (
+    ShareSidecarCorruptError,
+    read_rows,
+    save_rows,
+    sidecar_lock,
+)
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.datetime_utils import now_iso as _now_iso
 from podcast_mcp.util.mcp_profiles import DEFAULT_MCP_PROFILE, normalize_mcp_profile
 
 _SHARES_NAME = "shares.json"
-_sidecar_lock = threading.Lock()
 log = logging.getLogger(__name__)
 
 
@@ -133,7 +136,7 @@ def _claim_and_save_share(project: EpisodeProject, template: dict[str, Any]) -> 
     token = str(row["token"])
     try:
         path = shares_path(project)
-        with _sidecar_lock:
+        with sidecar_lock(path):
             rows = read_rows(path)
             rows.append(dict(row))
             save_rows(path, rows)
@@ -419,7 +422,7 @@ def repair_listen_sidecar(workspace: Path, active_rows: Iterable[ShareRegistryRo
     if not tracked:
         return
     path = shares_path_for_workspace(workspace)
-    with _sidecar_lock:
+    with sidecar_lock(path):
         rows = read_rows(path)
         by_id = {str(r.get("id") or ""): i for i, r in enumerate(rows)}
         changed = False
@@ -490,15 +493,13 @@ def registry_only_shares(workspace: Path) -> list[ShareRegistryRow]:
 def end_registry_only_share(workspace: Path, token: str) -> bool:
     """End a link that only the registry holds; False when it is gone or has a sidecar row now."""
     registry = get_share_registry()
-    with _sidecar_lock:
+    path = shares_path_for_workspace(workspace)
+    with sidecar_lock(path):
         row = registry.get_active(token)
         if row is None:
             return False
         share_id = str(row.get("id") or "")
-        if any(
-            str(r.get("id") or "") == share_id
-            for r in read_rows(shares_path_for_workspace(workspace))
-        ):
+        if any(str(r.get("id") or "") == share_id for r in read_rows(path)):
             return False
         registry.demote_to_cooldown(token, reason="revoked")
     return True
@@ -555,7 +556,7 @@ def revoke_share_for_workspace(workspace: Path, token: str) -> bool:
     if share_id is None:
         return False
     path = shares_path_for_workspace(workspace)
-    with _sidecar_lock:
+    with sidecar_lock(path):
         rows = read_rows(path)
         found = False
         for row in rows:
@@ -638,7 +639,7 @@ def _rewrite_rows(
     change: Callable[[dict[str, Any]], Mapping[str, Any]],
 ) -> None:
     path = shares_path_for_workspace(workspace)
-    with _sidecar_lock:
+    with sidecar_lock(path):
         ids = set(select_ids())
         rows = read_rows(path)
         updated = [dict(change(row)) if str(row.get("id")) in ids else row for row in rows]
@@ -653,13 +654,13 @@ def drop_share(project: EpisodeProject, token: str) -> bool:
     found = False
     if share_id is not None:
         try:
-            with _sidecar_lock:
+            with sidecar_lock(path):
                 rows = read_rows(path)
                 kept = [row for row in rows if row.get("id") != share_id]
                 found = len(kept) != len(rows)
                 if found:
                     save_rows(path, kept)
-        except (Timeout, OSError):
+        except (Timeout, OSError, ShareSidecarCorruptError):
             # The link must stop working either way; its row stays behind, without a token.
             log.warning("could not remove the saved row of a dropped share")
     released = get_share_registry().release_claim(token)
@@ -673,11 +674,11 @@ def update_sidecar_share_pause(
     paused: bool,
     paused_at: str | None,
 ) -> None:
-    """Mirror pause state onto ``shares.json`` under ``_sidecar_lock``."""
+    """Mirror pause state onto ``shares.json`` under the cross-process sidecar lock."""
     if not share_id:
         return
     path = shares_path_for_workspace(workspace)
-    with _sidecar_lock:
+    with sidecar_lock(path):
         rows = read_rows(path)
         changed = False
         for row in rows:
@@ -707,7 +708,7 @@ def touch_share_last_used_for_workspace(workspace: Path, token: str) -> str | No
         return None
     share_id = _active_share_id(token)
     path = shares_path_for_workspace(workspace)
-    with _sidecar_lock:
+    with sidecar_lock(path):
         rows = read_rows(path)
         changed = False
         for row in rows:

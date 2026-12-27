@@ -14,8 +14,10 @@ from fastapi import WebSocket
 from filelock import Timeout
 from starlette.concurrency import run_in_threadpool
 
+from podcast_mcp.gui.routes.guest_errors import guest_ws_error
 from podcast_mcp.services.collaboration import lookup_share
 from podcast_mcp.services.remote_mcp import get_host_limiters, host_rate_limit_enabled
+from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.ws_delivery import SerializedWsWriter
 
 log = logging.getLogger(__name__)
@@ -26,6 +28,13 @@ GUEST_SHARE_RECHECK_ON_FRAME_S = 5.0
 GUEST_WS_INVALID_TOKEN_REASON = "invalid or revoked share token"
 GUEST_WS_CONCURRENCY_REASON = "guest ws concurrency limit"
 GUEST_WS_REVOKED_REASON = "share revoked or expired"
+_REVIEW_WS_UNAVAILABLE_CODES = frozenset(
+    {
+        "frozen_review_view_unavailable",
+        "paused_review_view_unavailable",
+        "share_sidecar_corrupt",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -35,6 +44,14 @@ class GuestWsClose:
 
 
 GuestWsValidation = bool | GuestWsClose
+
+
+def review_ws_unavailable_close(exc: CodedValueError) -> GuestWsClose | None:
+    """Map share-unavailability coded errors to their closing WebSocket frame."""
+    if exc.code not in _REVIEW_WS_UNAVAILABLE_CODES:
+        return None
+    failure = guest_ws_error(exc, logger=log, operation="review availability")
+    return GuestWsClose(failure.close_code, failure.close_reason)
 
 
 async def guest_ws_reject(websocket: WebSocket, code: int, reason: str) -> None:

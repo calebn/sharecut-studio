@@ -36,6 +36,7 @@ from podcast_mcp.gui.routes.guest_ws_common import (
     admit_guest_ws,
     guest_ws_reject,
     guest_ws_share_row,
+    review_ws_unavailable_close,
 )
 from podcast_mcp.gui.routes.review_picture import mark_spent_picture
 from podcast_mcp.gui.routes.review_ws_guest import (
@@ -869,10 +870,9 @@ def _resolve_review_ws(
             raise
         return GuestWsClose(WS_CLOSE_RELOCATING, WS_CLOSE_RELOCATING_REASON)
     except CodedValueError as exc:
-        if exc.code not in {"frozen_review_view_unavailable", "paused_review_view_unavailable"}:
+        if (close := review_ws_unavailable_close(exc)) is None:
             raise
-        failure = guest_ws_error(exc, logger=log, operation="review availability")
-        return GuestWsClose(failure.close_code, failure.close_reason)
+        return close
     except (KeyError, PermissionError, FileNotFoundError) as exc:
         if isinstance(exc, CodedKeyError) and exc.code == "review_version_not_found":
             return GuestWsClose(1013, guest_message_for_code(exc.code))

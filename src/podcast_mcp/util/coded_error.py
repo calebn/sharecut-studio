@@ -150,6 +150,7 @@ _GUEST_MESSAGES = {
     "share_not_found": "This link isn't available right now; ask the host to check it.",
     "share_pause_audio_unavailable": "This link couldn't be paused. Ask the host to check the episode's audio.",
     "share_pause_not_live": "Only live review links can be paused.",
+    "share_sidecar_corrupt": "The host's sharing setup needs attention; ask the host to check it.",
     "shared_audio_out_of_date": "This audio is older than the current edit, so this link can't download it. Ask the host to refresh the mix.",
     "shared_track_muted": "This track is muted in the episode, so this link can't download its audio.",
     "share_paused": "Live updates are paused right now. You can still play and leave comments.",
