@@ -108,15 +108,49 @@ describe("applyWordsOp", () => {
     expect(() => applyWordsOp(new Map(), op)).toThrow("unknown base_rev");
   });
 
-  it("refuses a splice past the end", () => {
-    const [first, ...rest] = op.recordings;
-    const bad = {
-      ...op,
-      recordings: [
-        { ...first, splices: [{ index: 0, delete: 999, insert: [] }] },
-        ...rest,
-      ],
-    } as WordsOp;
-    expect(() => applyWordsOp(held, bad)).toThrow("splice range");
+  const splice = (edit: object) => ({
+    recordings: [
+      {
+        ...op.recordings[0],
+        splices: [{ index: 0, delete: 0, insert: [], ...edit }],
+      },
+      ...op.recordings.slice(1),
+    ],
+  });
+
+  it.each([
+    ["a splice past the end", splice({ delete: 999 }), "splice range"],
+    ["a negative delete", splice({ index: 2, delete: -2 }), "not a count"],
+    ["a missing delete", splice({ delete: undefined }), "not a number"],
+    [
+      "an inserted text time",
+      splice({ insert: [["hi", "0", 1, null, 0]] }),
+      "not a number",
+    ],
+    ["a fractional run", { runs: [[[0, 0, 1.5]]] }, "not a count"],
+    [
+      "a bad fact in a new recording",
+      {
+        recordings: [
+          { ...after.recordings[0], facts: [["hi", 0, 1]] },
+          ...op.recordings.slice(1),
+        ],
+      },
+      "list length",
+    ],
+    [
+      "a fixed clock of the wrong length",
+      {
+        recordings: [
+          { ...op.recordings[0], clock: { kind: "fixed", times: [] } },
+          ...op.recordings.slice(1),
+        ],
+      },
+      "list length",
+    ],
+  ])("refuses %s", (_, changed, message) => {
+    expect(() =>
+      applyWordsOp(held, { ...op, ...changed } as unknown as WordsOp),
+    ).toThrow(message);
   });
 });

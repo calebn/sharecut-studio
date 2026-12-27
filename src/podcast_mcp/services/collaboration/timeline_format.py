@@ -27,7 +27,11 @@ def _expect(ok: bool) -> None:
 
 
 def _number(value: object) -> float:
-    _expect(type(value) in (int, float) and math.isfinite(cast(float, value)))
+    _expect(type(value) in (int, float))
+    try:
+        _expect(math.isfinite(cast(float, value)))
+    except OverflowError:
+        raise _Malformed from None
     return cast(float, value)
 
 
@@ -135,7 +139,10 @@ STEPS: Mapping[int, Callable[[Mapping[str, Any]], dict[str, Any]]] = {
 
 
 def upgrade_timeline_snapshot(raw: object) -> TimelineSnapshot | None:
-    """*raw* at the current format, or None for an unknown format or a malformed word."""
+    """*raw* at the current format, or None for an unknown format or a malformed format 1 word.
+
+    A snapshot already at the current format comes back unchecked.
+    """
     if not isinstance(raw, Mapping):
         return None
     snapshot = dict(raw)
