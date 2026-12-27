@@ -1,5 +1,5 @@
 /* A composer submit and a labelled dock button have a look of their own at
-   rest, which outranks ui.css's gray gate. Imported after both. */
+   rest, which outranks ui-gate.css's gray gate. Imported after both. */
 @media (forced-colors: active) {
   .ui-control.sys-composer-submit[aria-disabled="true"],
   .sys-dock[data-labelled] .sys-dock-btn[aria-disabled="true"] {

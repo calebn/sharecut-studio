@@ -488,6 +488,15 @@ with axe before the collected results are asserted.
 | the tip of a 450-word cut stays inside the window | `gui/web/e2e-compat/tooltip.spec.ts` | CSS / layout | Pass | Pass | Not run |
 | a tap and a 600 ms hold open nothing | `gui/web/e2e-compat/tooltip.spec.ts` | CSS / layout | Pass | Pass | Not run |
 | Tab out of the View popover shows the eye's tip after a tap | `gui/web/e2e-compat/tooltip.spec.ts` | Core flow | Pass | Pass | Not run |
+| a held Enter on Undo sends one undo | `gui/web/e2e-compat/gated-controls.spec.ts` | Core flow | Pass | Pass | Not run |
+| Space after a clicked Undo does not undo again | `gui/web/e2e-compat/gated-controls.spec.ts` | Core flow | Pass | Pass | Not run |
+| Space plays after Zoom out is clicked into its limit | `gui/web/e2e-compat/gated-controls.spec.ts` | Core flow | Pass | Pass | Not run |
+| a press on a gate leaves a focused field focused | `gui/web/e2e-compat/gated-controls.spec.ts` | Core flow | Pass | Pass | Not run |
+| keyboard focus stays on Undo after it gates | `gui/web/e2e-compat/gated-controls.spec.ts` | Core flow | Pass | Pass | Not run |
+| a History button and the snapshot submit | `gui/web/e2e-compat/gated-controls.spec.ts` | Core flow | Pass | Pass | Not run |
+| an export format toggle | `gui/web/e2e-compat/gated-controls.spec.ts` | Core flow | Pass | Pass | Not run |
+| a command button | `gui/web/e2e-compat/gated-controls.spec.ts` | Core flow | Pass | Pass | Not run |
+| an Action bar verb | `gui/web/e2e-compat/gated-controls.spec.ts` | Core flow | Pass | Pass | Not run |
 | holding and dragging a seam edge, with nothing focused, opens nothing | `gui/web/e2e-compat/tooltip.spec.ts` | Core flow | Pass | Pass | Not run |
 | 932x430: the edited lane stays beside the card and Time and Remove are in reach | `gui/web/e2e-compat/landscape-envelope-sheet.spec.ts` | CSS / layout | Pass | Pass | Not run |
 | 932x430: Time, Level and Remove are visible with the lane, and with the keyboard up | `gui/web/e2e-compat/landscape-envelope-sheet.spec.ts` | CSS / layout | Pass | Pass | Not run |

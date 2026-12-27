@@ -18,6 +18,7 @@
 @import "./partials/inline-confirm.css";
 @import "./partials/level-meter.css";
 @import "./partials/ask-dialog.css";
+@import "./partials/ui-gate.css";
 @import "./partials/system-loudness.css";
 @import "./partials/tooltip.css";
 @import "./partials/toast-progress.css";

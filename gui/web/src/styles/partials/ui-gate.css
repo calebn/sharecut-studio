@@ -1,0 +1,84 @@
+/* How a disabled or gated control looks. Imported straight after ui.css. */
+
+/* A focused gate keeps its ring at 3:1 (WCAG 1.4.11): opacity would dim the
+   outline with the control, so the dim moves to the label and icon. Gate rules
+   that dim with opacity read --gate-opacity. A composer submit and a labelled
+   dock already look off without it. */
+[aria-disabled="true"]:focus-visible {
+  --gate-opacity: 1;
+}
+
+:is(
+  .ui-control:not(.sys-composer-submit),
+  .sys-icon-btn,
+  .sys-record-btn,
+  .sys-dock:not([data-labelled]) .sys-dock-btn,
+  .sys-listen-dock-comment,
+  .sys-actions-dock-btn,
+  .sys-adv-switch,
+  .sys-adv-reset,
+  .sys-adv-select
+)[aria-disabled="true"]:focus-visible {
+  --gate-ink: color-mix(in srgb, currentcolor 50%, transparent);
+
+  -webkit-text-fill-color: var(--gate-ink);
+}
+
+:is(
+    .ui-control:not(.sys-composer-submit),
+    .sys-icon-btn,
+    .sys-record-btn,
+    .sys-dock:not([data-labelled]) .sys-dock-btn,
+    .sys-listen-dock-comment,
+    .sys-actions-dock-btn,
+    .sys-adv-reset
+  )[aria-disabled="true"]:focus-visible
+  :is(svg, img) {
+  opacity: 0.5;
+}
+
+.sys-adv-switch[aria-disabled="true"]:focus-visible::before {
+  opacity: 0.5;
+}
+
+/* Forced colors gives native disabled GrayText and aria-disabled nothing. */
+@media (forced-colors: active) {
+  :is(
+    .ui-control:not(.sys-composer-submit),
+    .sys-icon-btn,
+    .sys-record-btn,
+    .sys-dock:not([data-labelled]) .sys-dock-btn,
+    .sys-listen-dock-comment,
+    .sys-actions-dock-btn,
+    .sys-adv-switch,
+    .sys-adv-reset,
+    .sys-adv-select
+  )[aria-disabled="true"],
+  :is(
+    .ui-control:not(.sys-composer-submit),
+    .sys-icon-btn,
+    .sys-record-btn,
+    .sys-dock:not([data-labelled]) .sys-dock-btn,
+    .sys-listen-dock-comment,
+    .sys-actions-dock-btn,
+    .sys-adv-switch,
+    .sys-adv-reset,
+    .sys-adv-select
+  )[aria-disabled="true"]:focus-visible {
+    --gate-ink: GrayText;
+
+    color: var(--gate-ink);
+    border-color: var(--gate-ink);
+    -webkit-text-fill-color: var(--gate-ink);
+  }
+}
+
+/* A gated menu row and the reason under its label. */
+.ui-menu-panel button[role="menuitem"][aria-disabled="true"] {
+  cursor: default;
+}
+
+.ui-menu-item-reason {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-micro);
+}
