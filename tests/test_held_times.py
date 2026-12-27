@@ -10,7 +10,8 @@ import pytest
 
 from actors import HOST_AGENT, HOST_PERSON
 from late_view import Show
-from podcast_mcp.models.actor import SubmitActor
+from podcast_mcp.mcp.tools.timeline import set_effect_bypass_tool
+from podcast_mcp.models.actor import SubmitActor, acting_as
 from podcast_mcp.project.io import copy_relocated_workspace
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
@@ -20,6 +21,8 @@ from podcast_mcp.services.document import (
     map_pending_edits_to_timeline,
 )
 from podcast_mcp.services.document_sync.commands import DocumentCommand
+from podcast_mcp.services.document_sync.errors import DocumentConflictError
+from podcast_mcp.services.document_sync.held import HeldForHost
 from podcast_mcp.services.document_sync.service import DocumentSyncService
 
 CUT = {"mode": "ripple", "use_inaudible_opt": False, "override_audio_checks": True}
@@ -315,3 +318,28 @@ def test_a_duplicated_project_can_use_what_waits_in_it(show, tmp_path) -> None:
         assert _approve(one, moved, cut, chapter, gone) == {gone: "held_times_changed"}
         assert _layout(one) == [(0, 0, 30), (50, 60, 61), (51, 64, 65), (82, 100, 105)]
         assert [c.time for c in one.sync.ws.project.editorial.chapters] == [51]
+
+
+def test_the_effect_an_assistant_meant_is_switched_after_the_chain_changed(show) -> None:
+    for name in ("deesser", "agate", "afftdn"):
+        _submit(show, "AddEffect", {"track_id": "host", "effect": name}, HOST_PERSON)
+
+    def chain() -> dict[str, bool]:
+        [found] = show.sync.ws.project.mix.processing_chains
+        return {effect.effect: effect.bypass for effect in found.effects}
+
+    with acting_as(HOST_AGENT), pytest.raises(HeldForHost):
+        set_effect_bypass_tool(str(show.sync.ws.path), 1, True, track_id="host")
+    show.sync.ws.reload()
+    [waiting] = show.sync.ws.project.edit_decisions
+    assert "effect agate" in _row(show, waiting.id)["label"]
+    _submit(show, "RemoveEffect", {"track_id": "host", "effect": "deesser"}, HOST_PERSON)
+    assert _approve(show, waiting.id) == {}
+    assert chain() == {"agate": True, "afftdn": False}
+
+    _submit(show, "RemoveEffect", {"track_id": "host", "effect": "agate"}, HOST_PERSON)
+    late = {"track_id": "host", "effect_index": 0, "bypass": False, "effect": "agate"}
+    with pytest.raises(DocumentConflictError) as gone:
+        _submit(show, "SetEffectBypass", late, HOST_PERSON)
+    assert gone.value.code == "effect_changed"
+    assert chain() == {"afftdn": False}

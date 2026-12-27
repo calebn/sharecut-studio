@@ -22529,6 +22529,18 @@
             "title": "Bypass",
             "type": "boolean"
           },
+          "effect": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Name of the effect at effect_index when it was picked. If another one is there now, the only one with this name is switched, else effect_changed.",
+            "title": "Effect"
+          },
           "effect_index": {
             "title": "Effect Index",
             "type": "integer"

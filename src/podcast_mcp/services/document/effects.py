@@ -97,12 +97,13 @@ class EffectsService(WorkspaceService):
         speaker: str | None = None,
         effect_index: int,
         bypass: bool,
+        effect: str | None = None,
     ) -> EffectBypassResult:
         tid = self._resolve(track_id, speaker)
         return self.ws.mutate(
             "before set effect bypass",
             "after set effect bypass",
-            lambda p: set_effect_bypass(p, tid, effect_index, bypass),
+            lambda p: set_effect_bypass(p, tid, effect_index, bypass, effect),
             operation="set_effect_bypass",
             params={
                 "track_id": tid,
@@ -110,6 +111,10 @@ class EffectsService(WorkspaceService):
                 "bypass": bypass,
             },
         )
+
+    def effect_name(self, track_id: str, effect_index: int) -> str | None:
+        names = [row["effect"] for row in list_track_effects(self.ws.project, track_id)]
+        return names[effect_index] if 0 <= effect_index < len(names) else None
 
     def list_effects(
         self,

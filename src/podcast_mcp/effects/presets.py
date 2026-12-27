@@ -31,6 +31,7 @@ from podcast_mcp.engines.effect_filters import (
 )
 from podcast_mcp.engines.level_profile import LevelProfile
 from podcast_mcp.models import EpisodeProject, ProcessingChain, ProcessingEffect
+from podcast_mcp.util.coded_error import CodedValueError
 
 PresetSpec = list[dict[str, Any]]
 
@@ -214,14 +215,26 @@ def set_effect_bypass(
     track_id: str,
     effect_index: int,
     bypass: bool,
+    effect: str | None = None,
 ) -> EffectBypassResult:
-    """Toggle bypass on one effect by index without removing it from the chain."""
+    """Toggle bypass on one effect by index without removing it from the chain.
+
+    ``effect`` is the name it had when it was picked: the chain may have changed since.
+    """
     chain = next(
         (c for c in project.processing_chains if c.track_id == track_id),
         None,
     )
     if chain is None:
         raise ValueError(f"no processing chain for track_id={track_id!r}")
+    names = [row.effect for row in chain.effects]
+    if effect is not None and effect not in names[max(effect_index, 0) :][:1]:
+        if names.count(effect) != 1:
+            raise CodedValueError(
+                "That effect is no longer where it was on this track. Pick it again.",
+                code="effect_changed",
+            )
+        effect_index = names.index(effect)
     if effect_index < 0 or effect_index >= len(chain.effects):
         raise ValueError(
             f"effect_index {effect_index} out of range for track {track_id!r} "

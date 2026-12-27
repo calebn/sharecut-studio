@@ -551,6 +551,11 @@ class SetEffectBypassPayload(BaseModel):
     track_id: str
     effect_index: int
     bypass: bool
+    effect: str | None = Field(
+        default=None,
+        description="Name of the effect at effect_index when it was picked. If another one is "
+        "there now, the only one with this name is switched, else effect_changed.",
+    )
 
 
 class AddEffectPayload(BaseModel):

@@ -524,11 +524,13 @@ export async function setEffectBypass(
   trackId: string,
   effectIndex: number,
   bypass: boolean,
+  effect: string,
 ): Promise<void> {
   await submitDocumentCommand(projectPath, DocumentCommand.SetEffectBypass, {
     track_id: trackId,
     effect_index: effectIndex,
     bypass,
+    effect,
   });
 }
 
