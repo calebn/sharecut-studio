@@ -977,6 +977,27 @@ def test_cancelling_an_export_job_stops_its_restore(
     assert not original.exists() and _leftovers(original) == [] and _released(path)
 
 
+def test_a_guest_play_does_not_restart_a_download_cancelled_with_an_export(
+    api: TestClient, freed: Freed, store: MemStore, sample_wav: Path
+) -> None:
+    path, original, _ = freed
+    url = _manifest_url(_share_token(path, sample_wav))
+    gate = _Gate(store)
+
+    job = api.post("/api/export/bounce", json={"path": str(path), "formats": ["wav"]})
+    assert job.status_code == 200, job.text
+    assert gate.reached.wait(30)
+    assert shared_job_manager().cancel() is not None
+    gate.open.set()
+    _settle()
+    again = api.get(url, params={"restore": "true"})
+    _settle()
+
+    assert again.headers["X-Sharecut-Error-Code"] == "source_released", again.text
+    assert len(store.downloads) == 1
+    assert not original.exists()
+
+
 def _free_the_track_media(path: Path, profiles: ByoProfileStore, store: MemStore) -> None:
     restore_freed(ProjectWorkspace.open(path))
     made = load_project(path)
