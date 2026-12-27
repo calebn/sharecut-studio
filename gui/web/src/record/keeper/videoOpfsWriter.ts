@@ -250,6 +250,8 @@ const ignore = () => undefined;
 
 /** As many segments as the host takes from one person in a session. */
 const SEGMENT_NUMBERS_TRIED = 512;
+/** Each file that is held costs a worker and a wait: a device that answers so for all of them is broken. */
+const SEGMENT_SEARCH_MS = 10_000;
 
 export function createVideoOpfsWriter(
   backend: VideoSegmentStorageBackend,
@@ -341,7 +343,12 @@ export function createVideoOpfsWriter(
   return {
     open: async (segmentIndex) => {
       const first = assertSegmentIndex(segmentIndex);
-      for (let idx = first; idx < first + SEGMENT_NUMBERS_TRIED; idx += 1) {
+      const until = performance.now() + SEGMENT_SEARCH_MS;
+      for (
+        let idx = first;
+        idx < first + SEGMENT_NUMBERS_TRIED && performance.now() < until;
+        idx += 1
+      ) {
         if (claims && !(await claims.claim(idx))) continue;
         try {
           if (await openEmpty(idx)) return idx;

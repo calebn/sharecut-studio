@@ -87,6 +87,7 @@ describe("the host's video stops while another stage is open", () => {
           saving: false,
           stopped: { why: "disk_full", takeIndex },
           held: true,
+          stuck: false,
         },
       }),
     );

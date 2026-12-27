@@ -313,8 +313,9 @@ describe("HostRoomVideo", () => {
     await act(() => vi.advanceTimersByTimeAsync(5000));
     expect(screen.getByText("Your video is on the timeline.")).toBeTruthy();
     const asked = server.fetch.mock.calls.length;
+    // From then on it only looks now and then whether the disk fills up.
     await act(() => vi.advanceTimersByTimeAsync(60_000));
-    expect(server.fetch).toHaveBeenCalledTimes(asked);
+    expect(server.fetch).toHaveBeenCalledTimes(asked + 2);
   });
 
   it("goes on recording while another stage is open, and tells that the camera is on", async () => {
@@ -466,6 +467,8 @@ describe("HostRoomVideo", () => {
       lost: true,
       faulty: false,
     });
+    act(() => screen.getByRole("radio", { name: "Audio only" }).click());
+    expect(useRecordHostStore.getState().hostCamera.lost).toBe(false);
   });
 
   it.each<[string, Partial<RecordSnapshot>, boolean]>([
@@ -545,6 +548,10 @@ describe("HostRoomVideo", () => {
     await act(() => vi.advanceTimersByTimeAsync(5000));
     expect(await screen.findByText(RECORDED)).toBeTruthy();
     expect(screen.queryByText(low)).toBeNull();
+    // Also when it fills up again before the take.
+    server.state.free = GB;
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    expect(await screen.findByText(low)).toBeTruthy();
   });
 
   it("says that a discarded take has no video", async () => {

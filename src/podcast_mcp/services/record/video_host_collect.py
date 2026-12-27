@@ -63,7 +63,7 @@ def _shorten(
         files.cut(segment, first.offset, rest, start_sec)
     rows = cycle.store().rows_for_participant(segment.session_id, HOST_PARTICIPANT_ID)
     taken = [row.segment_index for row in rows if row.take_index == segment.take_index]
-    files.number_rest(segment, max(taken, default=-1))
+    files.number_rest(segment, taken)
     return fragments[:count]
 
 

@@ -4,9 +4,9 @@ The host's page and this server run on one computer, so the page appends each fr
 is recorded and keeps none of it:
 
     artifacts/record/video_host/{session}/{take}/
-        0003_312.04_1080p30.mp4          still growing, or broken off
-        0003_312.04_1080p30_closed.mp4   nothing is added to it any more
-        0003_rest_3912.5_1080p30.mp4     cut off segment 3, not numbered yet
+        0024_312.04_1080p30.mp4          still growing, or broken off
+        0024_312.04_1080p30_closed.mp4   nothing is added to it any more
+        0024_rest_3912.5_1080p30.mp4     cut off segment 24, not numbered yet
 
 A name says all that the file itself doesn't, so a crash or a restart leaves nothing to mend.
 Once no take runs, the landing worker moves the segments on (``video_host_collect.py``).
@@ -19,10 +19,11 @@ import logging
 import os
 import re
 import shutil
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from functools import partial
+from itertools import count
 from pathlib import Path
 from typing import IO
 
@@ -57,6 +58,8 @@ LOCK_NAME = "video-host.lock"
 LOCK_TIMEOUT_S = 10.0
 #: The file is synced each time it grows past another of these: about every 13 s at 1080p.
 SYNC_BYTES = 16 * 1024**2
+#: Numbers from one opened segment to the next, so that what is cut off one lands before the next.
+NUMBER_STEP = 8
 _NAME = re.compile(
     r"(?P<segment>\d{4})_(?P<start>[0-9.e-]+)_(?P<rung>[A-Za-z0-9]+)"
     r"(?P<closed>_closed)?\.mp4"
@@ -150,19 +153,26 @@ class HostVideoFiles:
                 "There is not enough free disk space for camera video. Free some space."
             )
 
-    def _next_index(self, session_id: str, take_index: int, after: int) -> int:
+    def _held(self, session_id: str, take_index: int) -> set[int]:
         folder = self._folder(session_id, take_index)
-        held = [s.segment_index for s in _segments(folder, session_id, take_index)]
-        return parse_video_index(max([after, *held]) + 1, name="segment_index")
+        return {s.segment_index for s in _segments(folder, session_id, take_index)}
 
     def open(
-        self, session_id: str, take_index: int, *, start_sec: float, rung_id: str, after: int
+        self,
+        session_id: str,
+        take_index: int,
+        *,
+        start_sec: float,
+        rung_id: str,
+        taken: Collection[int],
     ) -> HostVideoSegment:
-        """Start a segment, numbered after *after* and after all that are here."""
+        """Start a segment, numbered after all that are here and all in *taken*."""
         folder = self._folder(session_id, take_index)
         with self._writing():
             self._need_room(0)
-            index = self._next_index(session_id, take_index, after)
+            last = max([*taken, *self._held(session_id, take_index)], default=-NUMBER_STEP)
+            number = (last // NUMBER_STEP + 1) * NUMBER_STEP
+            index = parse_video_index(number, name="segment_index")
             made = HostVideoSegment(
                 session_id, take_index, index, start_sec, rung_id, False, folder
             )
@@ -263,12 +273,13 @@ class HostVideoFiles:
         except OSError as exc:
             raise video_write_error(exc) from exc
 
-    def number_rest(self, segment: HostVideoSegment, after: int) -> None:
-        """Make what was cut off *segment* a closed segment, numbered like a new one."""
+    def number_rest(self, segment: HostVideoSegment, taken: Collection[int]) -> None:
+        """Make what was cut off *segment* a closed segment, with the next free number after it."""
         folder = segment.path.parent
         with self._writing():
             for path in sorted(folder.glob(f"{segment.segment_index:04d}_rest_*.mp4")):
-                index = self._next_index(segment.session_id, segment.take_index, after)
+                used = {*taken, *self._held(segment.session_id, segment.take_index)}
+                index = next(n for n in count(segment.segment_index + 1) if n not in used)
                 start = float(path.name.split("_")[2])
                 made = replace(segment, segment_index=index, start_session_sec=start)
                 retry_windows_sharing(partial(os.rename, path, folder / made.name))

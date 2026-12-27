@@ -27,6 +27,7 @@ const lines = (over: Partial<Facts> = {}) =>
     discarded: false,
     preflight: preflight(),
     saving: false,
+    stuck: false,
     stopped: null,
     takeIndex: 0,
     status: none,
@@ -64,6 +65,9 @@ describe("hostVideoLines", () => {
   it("follows the video onto the timeline", () => {
     expect(lines({ saving: true })).toEqual([
       "Saving the end of your video to the project. Keep this page open.",
+    ]);
+    expect(lines({ saving: true, stuck: true })).toEqual([
+      expect.stringMatching(/can't be saved to the project right now\./),
     ]);
     const next =
       "Your video is saved to the project and goes on the timeline next.";

@@ -64,6 +64,7 @@ function CurrentRoomVideo({
             takeIndex: snapshot.take_index,
             preflight,
             saving: state.saving,
+            stuck: state.stuck,
             stopped: stoppedInTake(state, snapshot.take_index),
             status,
             faulty,

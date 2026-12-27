@@ -245,6 +245,7 @@ describe("RecordStage live video wiring (VID-16 Slice 2)", () => {
             takeIndex: state.snapshot?.take_index ?? -1,
           },
           held: true,
+          stuck: false,
         },
       })),
     );

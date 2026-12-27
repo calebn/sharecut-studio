@@ -17,10 +17,10 @@ const settle = () => vi.advanceTimersByTimeAsync(0);
 function server() {
   const files: number[][] = [];
   const log: string[] = [];
-  const state: { error: unknown } = { error: null };
+  const state: { error: unknown; at: string } = { error: null, at: "" };
   const answer = async (line: string) => {
     log.push(line);
-    if (state.error) throw state.error;
+    if (state.error && line.startsWith(state.at)) throw state.error;
   };
   const http: HostVideoHttp = {
     open: async ({ take_index, start_session_sec, rung_id }) => {
@@ -67,7 +67,12 @@ describe("createHostVideoWriter", () => {
 
   it("writes each fragment as it comes, in order, and finishes the segment", async () => {
     const { writer, start, now, files, log } = setup();
-    expect(now()).toEqual({ saving: false, stopped: null, held: false });
+    expect(now()).toEqual({
+      saving: false,
+      stopped: null,
+      held: false,
+      stuck: false,
+    });
     start(12.5);
     void writer.append(0, bytes(2, 1));
     await settle();
@@ -127,15 +132,22 @@ describe("createHostVideoWriter", () => {
     state.error = error;
     void writer.append(0, bytes(2, 2));
     writer.finish?.(0, 4);
-    await vi.advanceTimersByTimeAsync(20_000);
-    expect(now()).toEqual({ saving: true, stopped: null, held: false });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(now()?.stuck).toBe(false);
+    await vi.advanceTimersByTimeAsync(18_000);
+    expect(now()).toEqual({
+      saving: true,
+      stopped: null,
+      held: false,
+      stuck: true,
+    });
     // Not a request each moment, but one at least every five seconds.
     const tries = log.length;
     expect(tries).toBeLessThan(10);
     state.error = null;
     await vi.advanceTimersByTimeAsync(5000);
     expect(files).toEqual([[1, 1, 2, 2]]);
-    expect(now()?.saving).toBe(false);
+    expect(now()).toMatchObject({ saving: false, stuck: false });
   });
 
   it("stops once it is too far ahead of the server, and not before", async () => {
@@ -149,6 +161,7 @@ describe("createHostVideoWriter", () => {
       saving: false,
       stopped: { why: "behind", takeIndex: 2 },
       held: true,
+      stuck: false,
     });
   });
 
@@ -169,7 +182,12 @@ describe("createHostVideoWriter", () => {
       void writer.append(0, bytes(2));
       void writer.append(0, bytes(2));
       await settle();
-      expect(now()).toEqual({ saving: false, stopped, held: true });
+      expect(now()).toEqual({
+        saving: false,
+        stopped,
+        held: true,
+        stuck: false,
+      });
       const asked = log.length;
       void writer.append(0, bytes(2));
       writer.finish?.(0, 8);
@@ -178,16 +196,31 @@ describe("createHostVideoWriter", () => {
 
       // The reason stands until some is saved again, so no line blinks.
       writer.allow();
-      expect(now()).toEqual({ saving: false, stopped, held: false });
+      expect(now()).toEqual({
+        saving: false,
+        stopped,
+        held: false,
+        stuck: false,
+      });
       start(30);
       await settle();
-      expect(now()).toEqual({ saving: false, stopped, held: true });
+      expect(now()).toEqual({
+        saving: false,
+        stopped,
+        held: true,
+        stuck: false,
+      });
       state.error = null;
       writer.allow();
       start(60);
       void writer.append(0, bytes(1));
       await settle();
-      expect(now()).toEqual({ saving: true, stopped: null, held: false });
+      expect(now()).toEqual({
+        saving: true,
+        stopped: null,
+        held: false,
+        stuck: false,
+      });
     },
   );
 
@@ -206,12 +239,36 @@ describe("createHostVideoWriter", () => {
       saving: false,
       stopped: { why: "behind", takeIndex: 2 },
       held: false,
+      stuck: false,
     });
     state.error = null;
     start(0, 3);
     void writer.append(0, bytes(3));
     await settle();
     expect(files[1]).toHaveLength(3);
+    expect(now()?.stopped).toBeNull();
+  });
+
+  it("still says so when a segment from before then is saved after it", async () => {
+    const { writer, start, now, files, state } = setup();
+    start();
+    void writer.append(0, bytes(2));
+    await settle();
+    state.error = new ApiError("gone", "network_error");
+    void writer.append(0, bytes(2));
+    writer.finish?.(0, 4);
+    start(4);
+    void writer.append(0, bytes(3));
+    await settle();
+    state.error = refusal(409, "video_upload_gone");
+    state.at = "append 2/0";
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(files.map((file) => file.length)).toEqual([2, 3]);
+    expect(now()?.stopped).toEqual({ why: "behind", takeIndex: 2 });
+    writer.finish?.(0, 3);
+    start(8);
+    void writer.append(0, bytes(1));
+    await settle();
     expect(now()?.stopped).toBeNull();
   });
 
@@ -223,7 +280,12 @@ describe("createHostVideoWriter", () => {
     state.error = refusal(409, "video_upload_gone");
     writer.finish?.(0, 2);
     await settle();
-    expect(now()).toEqual({ saving: false, stopped: null, held: false });
+    expect(now()).toEqual({
+      saving: false,
+      stopped: null,
+      held: false,
+      stuck: false,
+    });
   });
 
   it("names the take that loses its video, not the one the refused segment is of", async () => {
@@ -245,7 +307,12 @@ describe("createHostVideoWriter", () => {
       void writer.append(0, bytes(2));
       writer.finish?.(0, 2);
       await settle();
-      expect(now()).toEqual({ saving: false, stopped: null, held: false });
+      expect(now()).toEqual({
+        saving: false,
+        stopped: null,
+        held: false,
+        stuck: false,
+      });
     },
   );
 });

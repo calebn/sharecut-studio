@@ -110,6 +110,8 @@ type RecordHostState = {
   setKeeperStorage: (sink: ByteSink | null, error: string | null) => void;
   /** A late websocket snapshot for an ended room must not re-apply it. */
   endedSessionId: string | null;
+  /** The server says that this project has no open room. */
+  noRoom: boolean;
   /** The Record stage's End room is stopping, saving or revoking: no other door may end the room. */
   endingRoom: boolean;
   setEndingRoom: (ending: boolean) => void;
@@ -235,6 +237,7 @@ export const useRecordHostStore = create<RecordHostState>((set) => ({
   setKeeperStorage: (keeperSink, keeperStorageError) =>
     set({ keeperSink, keeperStorageError }),
   endedSessionId: null,
+  noRoom: false,
   endingRoom: false,
   setEndingRoom: (endingRoom) => set({ endingRoom }),
   markEnded: (sessionId) =>
@@ -310,6 +313,7 @@ export const useRecordHostStore = create<RecordHostState>((set) => ({
         snapshot.take_index !== state.snapshot.take_index;
       return {
         ...cleared,
+        noRoom: false,
         ...(snapshot
           ? { recordAttachFailed: false, recordSettled: true }
           : null),

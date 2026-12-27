@@ -336,7 +336,12 @@ describe("useEndRoom", () => {
       const saving = (saves: boolean) =>
         act(() =>
           useRecordHostStore.setState({
-            hostVideo: { saving: saves, stopped: null, held: false },
+            hostVideo: {
+              saving: saves,
+              stopped: null,
+              held: false,
+              stuck: false,
+            },
           }),
         );
       saving(true);
