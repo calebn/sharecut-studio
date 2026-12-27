@@ -94,6 +94,8 @@ MODULE_BY_NAME: dict[str, str] = {
     "setup_bucket_cors": "bucket_setup",
     "setup_bucket_lifecycle": "bucket_setup",
     "AlignMode": "ingest",
+    "IngestManifest": "ingest",
+    "alignment_report": "ingest",
     "IngestService": "ingest",
     "import_folder_report_to_dict": "ingest",
     "suggest_alignment_for_manifest": "ingest",

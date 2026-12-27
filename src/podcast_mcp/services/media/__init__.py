@@ -112,7 +112,9 @@ if TYPE_CHECKING:
     )
     from podcast_mcp.services.media.ingest import (
         AlignMode,
+        IngestManifest,
         IngestService,
+        alignment_report,
         import_folder_report_to_dict,
         suggest_alignment_for_manifest,
         suggest_result_to_dict,
@@ -489,6 +491,7 @@ __all__ = [
     "GlossarySuggestion",
     "HeldTransfer",
     "ImportVideoCameraResult",
+    "IngestManifest",
     "IngestService",
     "LandVideoSegmentResult",
     "OpenH264HttpResponse",
@@ -572,6 +575,7 @@ __all__ = [
     "active_features",
     "add_profile",
     "admin_config_path",
+    "alignment_report",
     "announcing_restores",
     "applied_report",
     "apply_add_overlay",
