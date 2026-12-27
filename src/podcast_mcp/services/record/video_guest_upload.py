@@ -30,6 +30,7 @@ from podcast_mcp.services.record.video_kept import kept_segments
 from podcast_mcp.services.record.video_landing_authority import (
     removed_cut,
     segment_agreed,
+    segment_start_sec,
 )
 from podcast_mcp.services.record.video_peer_store import PeerVideoStore
 from podcast_mcp.services.record.video_segment_store import (
@@ -420,6 +421,7 @@ def guest_video_consented(
     participant_id: str,
     *,
     take_index: int,
+    segment_index: int,
     span: tuple[float, float] | None,
     reserved_ns: int | None = None,
 ) -> bool:
@@ -440,7 +442,9 @@ def guest_video_consented(
         return participant_id in take.consented_participant_ids or bool(
             take.consent_windows.get(participant_id)
         )
-    return segment_agreed(snap, person, take, *span, reserved_ns=reserved_ns)
+    key = VideoSegmentKey(session.session_id, take_index, participant_id, segment_index)
+    start_sec = segment_start_sec(session.project, take, key, span[0])
+    return segment_agreed(snap, person, take, start_sec, span[1], reserved_ns=reserved_ns)
 
 
 def _bucket_mode(

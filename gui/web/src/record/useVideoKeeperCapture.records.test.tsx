@@ -104,7 +104,13 @@ describe("createSegmentRecordKeeper", () => {
       },
       0,
     );
-    keeper.opened({ segmentIndex: 0, startSec: 1, rung: "1080p30" });
+    keeper.opened({
+      segmentIndex: 0,
+      startSec: 1,
+      clockSec: 1,
+      atSec: 0,
+      rung: "1080p30",
+    });
     keeper.close();
     const written = await navigator.locks.request(
       "seg:0",
@@ -161,6 +167,8 @@ describe("useVideoKeeperCapture segment records", () => {
         segment: 0,
         rung: "1080p30",
         startSec: 40,
+        clockSec: 40,
+        atSec: 0,
         state: "open",
       }),
     );

@@ -75,7 +75,13 @@ async function record(
   data: Uint8Array,
 ): Promise<void> {
   const keeper = createSegmentRecordKeeper(entry.records!, 0);
-  keeper.opened({ segmentIndex: segment, startSec: 5, rung: "1080p30" });
+  keeper.opened({
+    segmentIndex: segment,
+    startSec: 5,
+    clockSec: 5,
+    atSec: 0,
+    rung: "1080p30",
+  });
   await entry.writer.append(segment, data);
   await entry.writer.flush(segment);
   await keeper

@@ -29,10 +29,10 @@ const SYNC_SOUND_BPS = 64_000;
  */
 const SOUND_LOOK_MS = 500;
 const SOUND_GONE_LOOKS = 2000 / SOUND_LOOK_MS;
-/** What a recorder may take to stop once its sound stalled. */
+/** What a recorder may take to stop once its sound or its camera stalled. */
 const STALLED_STOP_MS = 3000;
-/** No camera needs longer for its first picture; more is a wrong reading. */
-const MAX_START_DELAY_SEC = 1;
+/** No camera that runs needs longer for its first picture; more is a wrong reading. */
+export const MAX_START_DELAY_SEC = 1;
 
 export type BrowserVideoFragment = {
   readonly data: Uint8Array;
@@ -46,6 +46,13 @@ export type BrowserVideoFragment = {
 
 export type MediaStreamTrackLike = {
   readonly id?: string;
+  /** The camera gives no pictures for now, as in a phone call. */
+  readonly muted?: boolean;
+  readonly addEventListener?: (
+    type: "unmute",
+    listener: (event: { readonly timeStamp: number }) => void,
+    options: { once: true },
+  ) => void;
   readonly stop?: () => void;
 };
 
@@ -344,6 +351,14 @@ function startK3Capture(
   let firstStartSec: number | null = null;
   let soundWatch: ReturnType<typeof setInterval> | undefined;
   let looksSinceFragment = 0;
+  const camera = resolvePrimaryVideoTrack(options.stream);
+  let waitedSec = 0;
+  if (camera.muted) {
+    const unmuted = ({ timeStamp }: { readonly timeStamp: number }) => {
+      waitedSec = Math.max(0, timeStamp - startedMs) / 1000;
+    };
+    camera.addEventListener?.("unmute", unmuted, { once: true });
+  }
   let stalled = false;
   let stopPromise: Promise<void> | null = null;
   let settleRecorderStop: (() => void) | null = null;
@@ -369,7 +384,10 @@ function startK3Capture(
         const recordedSec = last.startSec + last.durationSec - firstStartSec;
         const delaySec = (arrivedMs - startedMs) / 1000 - recordedSec;
         startDelaySec = roundSec(
-          Math.min(Math.max(0, delaySec), MAX_START_DELAY_SEC),
+          Math.min(
+            Math.max(waitedSec, delaySec),
+            waitedSec + MAX_START_DELAY_SEC,
+          ),
         );
       }
       for (const fragment of fragments) {
@@ -426,6 +444,12 @@ function startK3Capture(
     let looksGone = 0;
     soundWatch = setInterval(() => {
       if (recorder?.state !== "recording") return;
+      // No fragment comes without a picture, and one alone would have none either.
+      if (camera.muted) {
+        looksGone = 0;
+        looksSinceFragment = 0;
+        return;
+      }
       looksGone = sound.isRunning() ? 0 : looksGone + 1;
       looksSinceFragment += 1;
       if (looksGone < SOUND_GONE_LOOKS && looksSinceFragment < patience) return;
@@ -482,7 +506,9 @@ function startK3Capture(
               settleRecorderStop = null;
               rejectRecorderStop = null;
             });
-            await (stalled
+            const mayHang =
+              stalled || camera.muted || options.sound?.isRunning() === false;
+            await (mayHang
               ? raceTimeout(stopped, STALLED_STOP_MS, () => undefined)
               : stopped);
           }

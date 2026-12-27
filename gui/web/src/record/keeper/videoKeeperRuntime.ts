@@ -6,6 +6,7 @@
  * `deps`; this file touches no browser global.
  */
 
+import { MAX_START_DELAY_SEC } from "./browserVideoCapture";
 import { concatBytes } from "./fmp4";
 import * as Ladder from "./pressureLadder";
 import { isOutOfRoom } from "./syncWriterProtocol";
@@ -26,6 +27,10 @@ const COMPUTE_LEVELS = ["nominal", "fair", "serious", "critical"];
 export type OpenedSegment = {
   readonly segmentIndex: number;
   readonly startSec: number;
+  /** Where the room's clock was when the recorder began; pauses are measured from it. */
+  readonly clockSec: number;
+  /** How long the recorder had run by then: more than 0 for a segment cut from an earlier one. */
+  readonly atSec: number;
   readonly rung: Journal.ActiveVideoRungId;
 };
 
@@ -100,11 +105,11 @@ export type VideoKeeperRuntimeDeps = {
   readonly audioClockSec?: () => number;
   readonly takeClockSec?: () => number;
   /**
-   * How much the room asked for of a recording that began at `startSec` of the
+   * How much the room asked for of a recording that began at `clockSec` of the
    * take's clock and is `lengthSec` long: less when this page heard late of a
    * pause, of Stop or that the person is not recorded any more.
    */
-  readonly askedForSec?: (startSec: number, lengthSec: number) => number;
+  readonly askedForSec?: (clockSec: number, lengthSec: number) => number;
   readonly writer: VideoWriterSink;
   readonly digestSha256: (
     segmentIndex: number,
@@ -207,6 +212,9 @@ class VideoKeeperRuntimeImpl {
   private caps: Capabilities.VideoKeeperCapabilityReport | null = null;
   private journal: Journal.KeeperJournalState | null = null;
   private takeBaseSec = 0;
+  private clockBaseSec = 0;
+  /** What the camera took to its first picture, as far as `clockBaseSec` leaves it out. */
+  private startDelaySec = 0;
   /** The writer was told where the open segment starts. */
   private announced = false;
   private ladder: Ladder.PressureLadderState | null = null;
@@ -322,12 +330,13 @@ class VideoKeeperRuntimeImpl {
     }
     try {
       await this.openFirstSegment(caps, rung as Journal.ActiveVideoRungId);
-      this.takeBaseSec = checkNumber(
+      this.clockBaseSec = checkNumber(
         this.deps.takeClockSec?.() ?? 0,
         "takeClockSec",
         MAX_INT,
         false,
       );
+      this.takeBaseSec = this.clockBaseSec;
       this.deps.onSegmentOpened?.(this.openedSegment(this.journal));
     } catch (error) {
       this.deps.writer.finish?.(this.deps.initialSegmentIndex ?? 0, 0);
@@ -379,6 +388,8 @@ class VideoKeeperRuntimeImpl {
     return {
       segmentIndex,
       startSec: this.takeBaseSec + segmentStartedSec,
+      clockSec: this.clockBaseSec,
+      atSec: segmentStartedSec,
       rung,
     };
   }
@@ -391,6 +402,9 @@ class VideoKeeperRuntimeImpl {
     if (this.announced) return;
     this.announced = true;
     this.takeBaseSec += startDelaySec;
+    // It can be read too high by this much, and a cutoff must not come too early.
+    this.startDelaySec = Math.min(startDelaySec, MAX_START_DELAY_SEC);
+    this.clockBaseSec += startDelaySec - this.startDelaySec;
     const segment = this.openedSegment(journal);
     this.deps.writer.opened?.(this.deps.takeIndex, segment);
     if (startDelaySec > 0) this.deps.onSegmentOpened?.(segment);
@@ -514,11 +528,12 @@ class VideoKeeperRuntimeImpl {
    * gives where on the recording that was.
    */
   private async cutLateEnd(): Promise<number> {
-    const { journal, takeBaseSec, deps } = this;
+    const { journal, clockBaseSec, startDelaySec, deps } = this;
     if (!journal) return 0;
     const lengthSec = journal.lastCommittedPtsSec;
-    const endSec = deps.askedForSec?.(takeBaseSec, lengthSec) ?? lengthSec;
-    const cut = Journal.dropFragmentsFrom(journal, endSec);
+    const askedSec = deps.askedForSec?.(clockBaseSec, lengthSec) ?? lengthSec;
+    if (askedSec >= lengthSec) return lengthSec;
+    const cut = Journal.dropFragmentsFrom(journal, askedSec);
     if (cut !== journal) {
       this.journal = cut;
       // The digest and the upload go by the journal, also where the file stays longer.
@@ -526,7 +541,7 @@ class VideoKeeperRuntimeImpl {
         .truncate?.(cut.segmentIndex, cut.durableLenBytes)
         .catch(noop);
     }
-    return endSec;
+    return Math.max(0, askedSec - startDelaySec);
   }
 
   /** Seals the open segment after its pending bytes are durable. */

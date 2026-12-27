@@ -12,6 +12,12 @@ export type SegmentIdentity = {
   readonly startSec: number;
 };
 
+/** Where on the take's clock its recorder began, and how long that had run by its start. */
+type RecorderClock = {
+  readonly clockSec?: number;
+  readonly atSec?: number;
+};
+
 export type SegmentFacts = {
   readonly bytes: number;
   readonly durationSec: number;
@@ -20,7 +26,7 @@ export type SegmentFacts = {
 
 export type VideoSegmentRecord = SegmentIdentity &
   (
-    | { readonly state: "open" }
+    | ({ readonly state: "open" } & RecorderClock)
     | ({ readonly state: "sealed" } & SegmentFacts)
     | ({
         readonly state: "sent";
@@ -65,7 +71,7 @@ export function parseVideoSegmentRecord(
   } catch {
     return null;
   }
-  const { v, take, segment, rung, startSec, state } = raw;
+  const { v, take, segment, rung, startSec, clockSec, atSec, state } = raw;
   if (
     v !== 1 ||
     !isCount(take) ||
@@ -76,7 +82,11 @@ export function parseVideoSegmentRecord(
     return null;
   }
   const id: SegmentIdentity = { v, take, segment: fileIndex, rung, startSec };
-  if (state === "open") return { ...id, state };
+  if (state === "open") {
+    return isSeconds(clockSec) && isSeconds(atSec)
+      ? { ...id, state, clockSec, atSec }
+      : { ...id, state };
+  }
   const { bytes, durationSec, sha256, atMs, code, unplaced } = raw;
   if (!isCount(bytes) || !isSeconds(durationSec) || !isDigest(sha256)) {
     return null;
@@ -195,8 +205,9 @@ export function createSegmentRecorder(
   };
 
   return {
-    opened(id: SegmentIdentity): Promise<void> {
-      return write({ ...identityFields(id), state: "open" });
+    opened(id: SegmentIdentity & RecorderClock): Promise<void> {
+      const { clockSec, atSec } = id;
+      return write({ ...identityFields(id), clockSec, atSec, state: "open" });
     },
     sealed(id: SegmentIdentity, facts: SegmentFacts): Promise<void> {
       return write({

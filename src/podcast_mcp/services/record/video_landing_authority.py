@@ -11,6 +11,7 @@ from podcast_mcp.services.record.sessions import load_session_recovery_state
 from podcast_mcp.services.record.state import (
     RECORDED_ROLES,
     REMOVED_SEND_MS,
+    REMOVED_SEND_SLACK_MS,
     ParticipantState,
     RecordSnapshot,
     RemovedCut,
@@ -21,13 +22,18 @@ from podcast_mcp.services.record.state import (
     take_consent_bounds,
     take_recording_duration_ms,
 )
+from podcast_mcp.services.record.take_wall import clock_sec, starts_in_take
 from podcast_mcp.services.record.upload import RecordUploadService
 from podcast_mcp.services.record.upload_verified import refused_people
 from podcast_mcp.services.record.video_segment_probe import VideoSegmentFacts
 from podcast_mcp.services.record.video_segment_store import (
+    VideoSegmentKey,
     VideoSegmentReason,
     VideoSegmentRow,
+    cached_video_segment_store,
 )
+from podcast_mcp.services.session_sync import sync_db_path
+from podcast_mcp.util.workspace_admission import project_ref
 
 log = logging.getLogger(__name__)
 
@@ -51,6 +57,8 @@ class Verdict:
     person: ParticipantState | None = None
     #: When a removed person's send of this take closes; None when they have none.
     send_until_wall_ms: int | None = None
+    #: Where the file is put, in seconds since Start with the pauses in them (``take_wall``).
+    start_sec: float = 0.0
 
     def send_closed(self, now_ns: int) -> bool:
         """Whether the host removed this person and they can no longer send this take."""
@@ -103,6 +111,43 @@ def _declined_spans(
     return spans
 
 
+def segment_start_sec(
+    project: EpisodeProject,
+    take: TakeState,
+    key: VideoSegmentKey,
+    start_session_sec: float,
+    *,
+    apart: bool = False,
+) -> float:
+    """Where a segment starts, in seconds since Start, by what its page said of it and of those
+    before it. With *apart*, where it is put on the timeline, clear of those."""
+    store = cached_video_segment_store(sync_db_path(project), workspace_ref=project_ref(project))
+    before = [
+        (row.start_session_sec, row.duration_sec)
+        for row in store.rows_for_participant(key.session_id, key.participant_id)
+        if row.take_index == key.take_index and row.segment_index < key.segment_index
+    ]
+    return starts_in_take(take, [*before, (start_session_sec, 0.0)], apart=apart)[-1]
+
+
+def _runs_into_a_decline(
+    take: TakeState, participant_id: str, start_ms: float, end_ms: float, slack_ms: int
+) -> bool:
+    """Whether a file goes on after a Decline or a removal, also one in a pause it missed."""
+    windows = take.consent_windows[participant_id]
+    for index, window in enumerate(windows):
+        left = window.end_wall_ms
+        if left is None or (take.stopped_wall_ms is not None and left >= take.stopped_wall_ms):
+            continue
+        back = windows[index + 1].start_wall_ms if index + 1 < len(windows) else None
+        began = take.session_start_wall_ms
+        if end_ms > left - began + slack_ms and (
+            back is None or start_ms < back - began - ROUNDING_MS
+        ):
+            return True
+    return False
+
+
 def outside_consent(
     take: TakeState,
     participant_id: str,
@@ -115,15 +160,19 @@ def outside_consent(
 
     A guest who declines mid-take, or whom the host removes, keeps the video from
     the spans they had agreed to, like audio; only what overlaps the rest is
-    dropped. ``duration_sec`` is None while only the start is known. A take stored
-    before consent windows existed falls back to its roster.
+    dropped. ``start_sec`` is since Start with the pauses in it, so one that its page missed
+    is no time they were recorded. ``duration_sec`` is None while only the start is known. A
+    take stored before consent windows existed falls back to its roster.
     """
     if not take.consent_windows:
         return participant_id not in take.consented_participant_ids
     if not take.consent_windows.get(participant_id):
         return True
-    start_ms = start_sec * 1000
-    end_ms = start_ms if duration_sec is None else start_ms + duration_sec * 1000
+    end_sec = start_sec + (duration_sec or 0.0)
+    slack_ms = ROUNDING_MS if cut is None or cut.cut_running else REMOVED_SEND_SLACK_MS
+    if _runs_into_a_decline(take, participant_id, start_sec * 1000, end_sec * 1000, slack_ms):
+        return True
+    start_ms, end_ms = (clock_sec(take, at) * 1000 for at in (start_sec, end_sec))
     stopped = take.stopped_wall_ms is not None
     for begin, end in _declined_spans(take, participant_id, cut):
         if end is not None and start_ms >= end - ROUNDING_MS:
@@ -147,8 +196,11 @@ def removed_cut(
     return limits.get(take_index)
 
 
-def _past_cut(cut: RemovedCut, start_sec: float, duration_sec: float | None) -> bool:
-    return (start_sec + (duration_sec or 0)) * 1000 > cut.end_ms + ROUNDING_MS
+def _past_cut(
+    take: TakeState, cut: RemovedCut, start_sec: float, duration_sec: float | None
+) -> bool:
+    end_sec = clock_sec(take, start_sec + (duration_sec or 0))
+    return end_sec * 1000 > cut.end_ms + ROUNDING_MS
 
 
 def segment_agreed(
@@ -161,6 +213,8 @@ def segment_agreed(
     reserved_ns: int | None,
 ) -> bool:
     """Whether a segment is agreed time, and from before the removal if there was one.
+
+    ``start_sec`` is what ``segment_start_sec`` says.
 
     ``reserved_ns`` is the ledger row's ``resumed_ns``, None when there is no row. A row
     reserved before the removal answers to the consent windows only.
@@ -175,7 +229,7 @@ def segment_agreed(
     cut = removed_cut(snap, person, take.take_index)
     return (
         cut is not None
-        and not _past_cut(cut, start_sec, duration_sec)
+        and not _past_cut(take, cut, start_sec, duration_sec)
         and not outside_consent(take, pid, start_sec, duration_sec, cut=cut)
     )
 
@@ -205,16 +259,18 @@ def decide(project: EpisodeProject, row: VideoSegmentRow) -> Verdict:
         return Verdict(VerdictKind.REFUSED, VideoSegmentReason.NOT_RECORDED_ROLE)
     probed = row.probe_json
     length = None if probed is None else VideoSegmentFacts.from_json(probed).duration_sec
-    if not segment_agreed(
-        snap, person, take, row.start_session_sec, length, reserved_ns=row.resumed_ns
-    ):
+    start_sec = segment_start_sec(project, take, row.key, row.start_session_sec)
+    if not segment_agreed(snap, person, take, start_sec, length, reserved_ns=row.resumed_ns):
         return Verdict(VerdictKind.REFUSED, VideoSegmentReason.CONSENT_WITHDRAWN)
     until = None
     cut = removed_cut(snap, person, take.take_index)
     # Someone the host accepts no more from can send nothing: only what is all stored lands.
     if cut is not None and person.removed_wall_ms is not None and not refused:
         until = person.removed_wall_ms + REMOVED_SEND_MS
-    return Verdict(VerdictKind.GO, take=take, person=person, send_until_wall_ms=until)
+    placed = segment_start_sec(project, take, row.key, row.start_session_sec, apart=True)
+    return Verdict(
+        VerdictKind.GO, take=take, person=person, send_until_wall_ms=until, start_sec=placed
+    )
 
 
 __all__ = [
@@ -225,5 +281,6 @@ __all__ = [
     "outside_consent",
     "removed_cut",
     "segment_agreed",
+    "segment_start_sec",
     "take_live",
 ]

@@ -12,8 +12,10 @@ _HALF = 0.5
 
 @dataclass(frozen=True)
 class AudioSpan:
+    """An audio file of the person, from *start_sec* since Start with the pauses in it."""
+
     segment_index: int
-    join_sec: float
+    start_sec: float
     length_sec: float | None
     landed: bool
 
@@ -21,20 +23,20 @@ class AudioSpan:
 @dataclass(frozen=True)
 class Lead:
     segment_index: int
-    join_sec: float
+    start_sec: float
     length_sec: float
 
 
 def _overlap(start: float, length: float, span: AudioSpan) -> float:
     assert span.length_sec is not None
-    low = max(start, span.join_sec)
-    high = min(start + length, span.join_sec + span.length_sec)
+    low = max(start, span.start_sec)
+    high = min(start + length, span.start_sec + span.length_sec)
     return max(0.0, high - low)
 
 
 def _distance(start: float, length: float, span: AudioSpan) -> float:
     assert span.length_sec is not None
-    return max(span.join_sec - (start + length), start - (span.join_sec + span.length_sec), 0.0)
+    return max(span.start_sec - (start + length), start - (span.start_sec + span.length_sec), 0.0)
 
 
 def _closest(start: float, length: float, spans: Sequence[AudioSpan]) -> AudioSpan:
@@ -43,7 +45,7 @@ def _closest(start: float, length: float, spans: Sequence[AudioSpan]) -> AudioSp
         key=lambda span: (
             _overlap(start, length, span),
             -_distance(start, length, span),
-            span.join_sec,
+            span.start_sec,
         ),
     )
 
@@ -66,7 +68,7 @@ def choose_lead(
 
 def _lead(span: AudioSpan) -> Lead:
     assert span.length_sec is not None
-    return Lead(span.segment_index, span.join_sec, span.length_sec)
+    return Lead(span.segment_index, span.start_sec, span.length_sec)
 
 
 def pick_camera(project: EpisodeProject, *, track_id: str, take_id: str) -> tuple[str, bool]:

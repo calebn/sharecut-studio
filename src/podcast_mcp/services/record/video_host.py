@@ -14,6 +14,7 @@ from podcast_mcp.services.record.state import (
     RecordSnapshot,
     find_participant,
 )
+from podcast_mcp.services.record.take_wall import take_sec
 from podcast_mcp.services.record.upload import RecordUploadError, RecordUploadService
 from podcast_mcp.services.record.video_host_files import HostVideoFiles
 from podcast_mcp.services.record.video_landing_authority import segment_agreed
@@ -82,7 +83,7 @@ def open_host_video(
     if (
         host is None
         or take is None
-        or not segment_agreed(snap, host, take, start_sec, None, reserved_ns=None)
+        or not segment_agreed(snap, host, take, take_sec(take, start_sec), None, reserved_ns=None)
     ):
         raise CodedPermissionError("the host is not being recorded", code="record_consent_required")
     ledger = _ledger(ws)

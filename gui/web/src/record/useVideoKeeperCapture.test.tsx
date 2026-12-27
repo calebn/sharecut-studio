@@ -91,6 +91,31 @@ function makeAdapter(
   };
 }
 
+/** The contexts of the sync sound, which a test can interrupt. */
+function stubSyncSound(): { state: string }[] {
+  const contexts: { state: string }[] = [];
+  vi.stubGlobal(
+    "AudioContext",
+    class {
+      state = "suspended";
+      createMediaStreamDestination = () => ({
+        stream: { getAudioTracks: () => [{ enabled: true }] },
+      });
+      createConstantSource = () => ({
+        offset: { value: 1 },
+        connect: () => undefined,
+        start: () => undefined,
+      });
+      resume = async () => {
+        this.state = "running";
+        contexts.push(this);
+      };
+      close = async () => undefined;
+    },
+  );
+  return contexts;
+}
+
 function flushOnStopRecorder(recording: Uint8Array): MediaRecorderLike {
   let state = "inactive";
   const recorder: MediaRecorderLike = {
@@ -496,26 +521,7 @@ describe("useVideoKeeperCapture", () => {
 
   it("records on with the picture alone, in a segment of its own, when the sound stalls", async () => {
     vi.useFakeTimers();
-    vi.stubGlobal(
-      "AudioContext",
-      class {
-        state = "suspended";
-        createMediaStreamDestination = () => ({
-          stream: { getAudioTracks: () => [{ enabled: true }] },
-        });
-        createConstantSource = () => ({
-          offset: { value: 1 },
-          connect: () => undefined,
-          start: () => undefined,
-        });
-        resume = async () => {
-          this.state = "running";
-          contexts.push(this);
-        };
-        close = async () => undefined;
-      },
-    );
-    const contexts: { state: string }[] = [];
+    const contexts = stubSyncSound();
     let clockSec = 10;
     const bitrates: (number | undefined)[] = [];
     const spans: [number, number][] = [];
@@ -564,6 +570,62 @@ describe("useVideoKeeperCapture", () => {
       });
       expect(spans.map(([index]) => index)).toEqual([0, 1]);
       expect(spans[1]?.[1]).toBeGreaterThanOrEqual(17);
+    } finally {
+      unmount();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the last pictures when a pause meets a recorder that is stopping, and doesn't start again", async () => {
+    vi.useFakeTimers();
+    const contexts = stubSyncSound();
+    const sizes: number[] = [];
+    const recording = concatBytes(
+      fmp4Init(),
+      fmp4Fragment({ startSec: 0, durationSec: 2 }),
+    );
+    let made = 0;
+    const { result, unmount } = renderHook(() =>
+      useVideoKeeperCapture({
+        enabled: true,
+        cameraGranted: true,
+        adapter: makeAdapter({
+          probeWorkerMediaStreamTrackProcessor: async () => false,
+        }),
+        writer: makeMemoryWriter(),
+        digestSha256: async () => "1".padStart(64, "0"),
+        pacerOptions: { clock: makeFakeClock() },
+        mediaStream: { getVideoTracks: () => [{ id: "live-cam" }] },
+        captureFactories: {
+          isMediaRecorderTypeSupported: () => true,
+          joinTracks: (tracks) => ({ getVideoTracks: () => tracks }),
+          createMediaRecorder: () => {
+            made += 1;
+            const recorder = flushOnStopRecorder(recording);
+            const { stop } = recorder;
+            recorder.stop = () => setTimeout(() => stop?.call(recorder), 1000);
+            return recorder;
+          },
+        },
+        onSegmentSealed: (segment) => sizes.push(segment.durableLenBytes),
+      }),
+    );
+    try {
+      await act(async () => {
+        await result.current.startRecording();
+      });
+      // After 2 s without its sound the recorder is asked to stop.
+      for (const context of contexts) context.state = "interrupted";
+      await act(() => vi.advanceTimersByTimeAsync(2500));
+      await act(async () => {
+        const paused = result.current.stopRecording();
+        await vi.advanceTimersByTimeAsync(5000);
+        await paused;
+      });
+      expect(sizes).toEqual([recording.length]);
+      expect(made).toBe(1);
+      expect(result.current.status?.phase).toBe("stopped");
     } finally {
       unmount();
       vi.unstubAllGlobals();
@@ -1174,27 +1236,6 @@ describe("useVideoKeeperCapture upload pipe defects", () => {
     unmount();
   });
 
-  it("starts the segment after a pause where the one before it ended", async () => {
-    const spans: [number, number][] = [];
-    const { result, unmount } = renderHook(() =>
-      useVideoKeeperCapture({
-        ...hookOptions(),
-        writer: makeMemoryWriter(),
-        onSegmentSealed: (segment) =>
-          spans.push([segment.segmentStartedSec, segment.segmentEndedSec]),
-      }),
-    );
-
-    await recordSegment(() => result.current, new Uint8Array([1]));
-    await recordSegment(() => result.current, new Uint8Array([2]));
-
-    expect(spans).toEqual([
-      [0, 2],
-      [2, 4],
-    ]);
-    unmount();
-  });
-
   it("starts at the true clock again after a pause it heard of late", async () => {
     let clockSec = 30;
     const spans: [number, number, number][] = [];
@@ -1230,6 +1271,45 @@ describe("useVideoKeeperCapture upload pipe defects", () => {
     expect(spans).toEqual([
       [30, 31, 5],
       [31.1, 33.1, 1],
+    ]);
+    unmount();
+  });
+
+  it("starts at the true clock after a pause it missed, and keeps all up to the next one", async () => {
+    let clockSec = 0;
+    const kept: [number, number][] = [];
+    const { result, unmount } = renderHook(() =>
+      useVideoKeeperCapture({
+        ...hookOptions(),
+        writer: makeMemoryWriter(),
+        takeClockSec: () => clockSec,
+        // The room paused at 26 s of its clock.
+        askedForSec: (_take, startSec, lengthSec) =>
+          Math.min(lengthSec, 26 - startSec),
+        onSegmentSealed: (segment) =>
+          kept.push([segment.segmentStartedSec, segment.durableLenBytes]),
+      }),
+    );
+    const recordFor = async (lengthSec: number) => {
+      await act(async () => {
+        await result.current.startRecording();
+        for (let ptsSec = 2; ptsSec <= lengthSec; ptsSec += 2) {
+          await result.current.pushFragment({
+            data: new Uint8Array(5),
+            durationSec: 2,
+            ptsSec,
+          });
+        }
+        await result.current.stopRecording();
+      });
+    };
+    // Offline over a pause of 10 s: 20 s of picture, 10 s on the room's clock.
+    await recordFor(20);
+    clockSec = 10;
+    await recordFor(16);
+    expect(kept).toEqual([
+      [0, 50],
+      [10, 40],
     ]);
     unmount();
   });

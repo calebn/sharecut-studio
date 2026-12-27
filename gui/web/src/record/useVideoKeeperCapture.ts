@@ -192,7 +192,6 @@ export function useVideoKeeperCapture(
     takeKey: "",
     nextSegmentIndex: 0,
     totalDurableBytes: 0,
-    endSec: 0,
   });
   const runtimeTakeKeyRef = useRef("");
 
@@ -334,7 +333,6 @@ export function useVideoKeeperCapture(
       takeKey: "",
       nextSegmentIndex: 0,
       totalDurableBytes: 0,
-      endSec: 0,
     };
 
     const owned = ownedOpfsWriterRef.current;
@@ -463,8 +461,8 @@ export function useVideoKeeperCapture(
   const stopRecording =
     useCallback(async (): Promise<VideoKeeperStatus | null> => {
       recordingEpochRef.current += 1;
+      // Kept until it stopped: whoever else stops meanwhile waits for its last pictures.
       const capture = captureRef.current;
-      captureRef.current = null;
       const runtime = runtimeRef.current;
       const runtimeOwned = runtimeOwnedWriterRef.current;
       const showStopped = (stopped: VideoKeeperStatus) => {
@@ -494,6 +492,7 @@ export function useVideoKeeperCapture(
         }
         return null;
       } finally {
+        if (captureRef.current === capture) captureRef.current = null;
         if (runtimeOwnedWriterRef.current === runtimeOwned) {
           runtimeOwnedWriterRef.current = null;
         }

@@ -421,7 +421,13 @@ export function createSegmentRecordKeeper(
     release();
   };
   return {
-    opened: ({ segmentIndex, startSec, rung }: OpenedSegment): void => {
+    opened: ({
+      segmentIndex,
+      startSec,
+      clockSec,
+      atSec,
+      rung,
+    }: OpenedSegment): void => {
       const before = unsealed.get(segmentIndex);
       const lock = before
         ? { granted: before.written, release: before.release }
@@ -433,6 +439,8 @@ export function createSegmentRecordKeeper(
           segment: segmentIndex,
           rung,
           startSec,
+          clockSec,
+          atSec,
         }),
       );
       unsealed.set(segmentIndex, { written, release: lock.release });
