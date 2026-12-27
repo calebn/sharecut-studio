@@ -462,7 +462,8 @@ def test_three_cuts_over_one_point_restore_to_the_same_levels(tmp_path):
     for start, end in [(8.0, 9.0), (6.0, 8.0), (5.0, 7.0)]:
         removal = RippleRemoval.of([TrackExtent("host", start, end)])
         _write_ripple_delete(project, removal, defaults=load_defaults())
-    for record in reversed(project.editorial.edit_log):
+    while project.editorial.edit_log:
+        record = project.editorial.edit_log.pop()
         apply_reinsert(project, record, record.inverse, defaults=load_defaults())
     whole = [EnvPoint(*p) for p in points]
     now = [EnvPoint(*p) for p in _curve(project)]

@@ -432,20 +432,28 @@ def move_segment(
             code="range_end_before_start",
         )
     duration = source_end - source_start
-    insert_point = insert_at
-    if insert_at > source_end:
-        insert_point = insert_at - duration
-    elif insert_at > source_start:
-        insert_point = source_start
+    insert_point = insert_at - duration if insert_at > source_end else insert_at
     tracks = ripple_track_ids(project)
+    if source_start <= insert_at <= source_end:  # it is there already
+        return _moved_summary(project, tracks, source_start, source_end, insert_at)
     extracted_by_track: dict[str, list[Clip]] = {}
     for tid in tracks:
+        clips = clips_for_track(project, tid)
         extracted_by_track[tid] = extract_clips_in_timeline_range(
-            clips_for_track(project, tid),
+            clips,
             source_start,
             source_end,
             edge_fade=RangeEdgeFade.cut(split_micro_fade_ms(defaults)),
         )
+        # A clip that moves whole stays the same clip, so that a cut still knows its room tone.
+        whole = {
+            (c.source_id, c.source_start, c.timeline_start - source_start): c.id
+            for c in clips
+            if source_start <= c.timeline_start and c.timeline_end <= source_end
+        }
+        for piece in extracted_by_track[tid]:
+            key = (piece.source_id, piece.source_start, piece.timeline_start)
+            piece.id = whole.get(key, piece.id)
     # Clip-only ripple: the words are on source clocks, so they follow their clips.
     ripple_remove_clips(
         project, [(source_start, source_end)], tracks, defaults=defaults, levels=False
@@ -458,6 +466,16 @@ def move_segment(
         set_track_clips(project, tid, merged)
     move_review_anchors_with_segment(project, source_start, source_end, insert_point)
     update_timeline_duration(project)
+    return _moved_summary(project, tracks, source_start, source_end, insert_at)
+
+
+def _moved_summary(
+    project: EpisodeProject,
+    tracks: list[str],
+    source_start: float,
+    source_end: float,
+    insert_at: float,
+) -> dict[str, Any]:
     return change_summary(
         project,
         operation="move_segment",

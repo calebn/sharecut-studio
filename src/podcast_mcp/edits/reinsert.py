@@ -21,6 +21,13 @@ from podcast_mcp.edits.envelope_ripple import cut_levels, restore_levels
 from podcast_mcp.edits.interval_remap import remap_interval_for_cut, span_back_home
 from podcast_mcp.edits.ripple import ripple_insert_clips, ripple_track_ids
 from podcast_mcp.edits.seam_clips import captured_clips, clips_back_home, clips_left_at
+from podcast_mcp.edits.seam_copies import (
+    SeamConflict,
+    is_near,
+    seam_among_copies,
+    seam_gone,
+    side_gone,
+)
 from podcast_mcp.edits.seam_lanes import SRC_EPS, SeamLanes, SourceSide, pad_shifts
 from podcast_mcp.edits.timeline_follow import follow_restore
 from podcast_mcp.edits.waiting_sessions import (
@@ -60,14 +67,6 @@ from podcast_mcp.util.tracks import dialogue_track_ids
 
 _TL_EPS = 1e-4
 _ANCHOR_EPS = 1e-6
-
-
-@dataclass(frozen=True)
-class SeamConflict:
-    code: str
-    message: str
-    track_id: str | None = None
-    blocked_by: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -241,9 +240,6 @@ def locate_seam(
 ) -> SeamLocation | SeamConflict:
     """Pass one ``lanes`` when locating many seams of an unchanging project."""
     lanes = lanes or SeamLanes(project)
-    padded = lanes.dialogue
-    pad_ids = set(inverse.pad.clip_ids) if inverse.pad is not None else set()
-    times: list[float] = []
     for seam in inverse.tracks:
         if project.track_by_id(seam.track_id) is None:
             return SeamConflict(
@@ -251,8 +247,36 @@ def locate_seam(
                 f"Track {seam.track_id} is no longer in the project.",
                 seam.track_id,
             )
+    pad_ids = set(inverse.pad.clip_ids) if inverse.pad is not None else set()
+    time = _seam_time(record, inverse, lanes, pad_ids)
+    if lanes.plays_twice(inverse, skip=pad_ids):
+        places = lanes.places(inverse, skip=pad_ids)
+        if places:
+            time = seam_among_copies(record, inverse, lanes, places)
+    elif (
+        not isinstance(time, SeamConflict)
+        and (lanes.side_cut(record.id, inverse) or not lanes.original_at(inverse, time, pad_ids))
+        and not is_near(time, lanes.history.seam(record), inverse)
+    ):
+        # Nothing plays twice, but it can be the copy that is left. A part that moved is one too.
+        time = side_gone(record, inverse, lanes) or time
+    if isinstance(time, SeamConflict):
+        return time
+    ripple = tuple(ripple_track_ids(project, record.track_ids))
+    pad_conflict = _check_pad(lanes, inverse, time, [t for t in ripple if t in lanes.dialogue])
+    return SeamLocation(time, ripple) if pad_conflict is None else pad_conflict
+
+
+def _seam_time(
+    record: AppliedEditRecord, inverse: ReinsertClips, lanes: SeamLanes, pad_ids: Collection[str]
+) -> float | SeamConflict:
+    """Where the cut's seam is when nothing beside it plays twice."""
+    times: list[float] = []
+    for seam in inverse.tracks:
         # The pad is inserted on dialogue tracks only; an edited track beside them stays put.
-        shift_left, shift_right = pad_shifts(inverse.pad if seam.track_id in padded else None)
+        shift_left, shift_right = pad_shifts(
+            inverse.pad if seam.track_id in lanes.dialogue else None
+        )
         left = right = None
         sides: tuple[tuple[SourceEdge | None, SourceSide], ...] = (
             (seam.pre, "source_end"),
@@ -263,20 +287,7 @@ def locate_seam(
                 continue
             clip = lanes.find(seam.track_id, edge, side, skip=pad_ids)
             if clip is None:
-                blockers = lanes.blockers(record.id, seam.track_id, edge)
-                return SeamConflict(
-                    "seam_gone",
-                    (
-                        f"Later edits changed the audio next to this cut on {seam.track_id}. "
-                        + (
-                            f"Restore {', '.join(blockers)} first."
-                            if blockers
-                            else "Use History Undo."
-                        )
-                    ),
-                    seam.track_id,
-                    blockers,
-                )
+                return seam_gone(seam.track_id, lanes.blockers(record.id, seam.track_id, edge))
             if side == "source_end":
                 left = clip
             else:
@@ -284,11 +295,6 @@ def locate_seam(
         if left is not None and right is not None:
             gap = right.timeline_start - left.timeline_end
             if abs(gap - (shift_right - shift_left)) > _TL_EPS:
-                # One side can play twice, like where a teaser and its passage end together.
-                place = lanes.meeting_place(seam, inverse.pad, skip=pad_ids)
-                if place is not None:
-                    times.append(place)
-                    continue
                 return SeamConflict(
                     "seam_not_adjacent",
                     f"Something was placed between the two sides of this cut on {seam.track_id}.",
@@ -301,17 +307,10 @@ def locate_seam(
     if not times:
         return SeamConflict("seam_not_found", "This cut has no clip left to anchor it on.")
     if max(times) - min(times) > _TL_EPS:
-        shared = lanes.shared_seam(inverse, skip=pad_ids)
-        if shared is None:
-            return SeamConflict(
-                "seam_misaligned", "The tracks no longer meet at one point for this cut."
-            )
-        times = [shared]
-    ripple = tuple(ripple_track_ids(project, record.track_ids))
-    pad_conflict = _check_pad(lanes, inverse, times[0], [t for t in ripple if t in padded])
-    if pad_conflict is not None:
-        return pad_conflict
-    return SeamLocation(times[0], ripple)
+        return SeamConflict(
+            "seam_misaligned", "The tracks no longer meet at one point for this cut."
+        )
+    return times[0]
 
 
 def _check_pad(

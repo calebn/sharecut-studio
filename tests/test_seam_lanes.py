@@ -131,9 +131,8 @@ def test_lookups_match_a_plain_read(seed):
             assert lanes.find("a", edge, side, skip=skip) is expected
         assert lanes.blockers("r3", "a", edge) == tuple(
             r.id
-            for r in log
-            if r.id != "r3"
-            and any(
+            for r in log[4:]  # after r3
+            if any(
                 p.source_id == edge.source_id
                 and p.source_start - SRC_EPS <= edge.sec <= p.source_end + SRC_EPS
                 for p in r.inverse.tracks[0].removed

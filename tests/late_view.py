@@ -55,7 +55,7 @@ class Show:
         self.send("SetTrackFader", {"track_id": "guest", "fader_db": -1.0})
         self.seen = self.sync.ws.project.history.head_id()
 
-    def send(self, kind: str, payload: dict[str, Any]) -> None:
+    def send(self, kind: str, payload: dict[str, Any]) -> Any:
         self._sent += 1
         reply = self.sync.submit(
             DocumentCommand(
@@ -68,6 +68,7 @@ class Show:
             actor=HOST_PERSON,
         )
         assert reply["ok"], reply
+        return reply
 
     def cut(self, start: float, end: float) -> None:
         self.send(

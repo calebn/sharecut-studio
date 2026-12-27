@@ -9,7 +9,8 @@ from typing import TYPE_CHECKING, Any, Literal
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.audition_context import DEFAULT_SKEW_WARN_SEC, build_audition_context
 from podcast_mcp.edits.range_target import range_is_current
-from podcast_mcp.edits.reinsert import SeamConflict, locate_seam
+from podcast_mcp.edits.reinsert import locate_seam
+from podcast_mcp.edits.seam_copies import SeamConflict
 from podcast_mcp.edits.timeline_span import (
     source_remove_timeline_spans,
     validated_source_edit_span,

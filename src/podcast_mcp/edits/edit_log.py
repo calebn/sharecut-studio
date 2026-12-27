@@ -20,7 +20,8 @@ from podcast_mcp.edits.pipeline_restorers import (
     plan_restore_gate_fill,
     plan_restore_track_levels,
 )
-from podcast_mcp.edits.reinsert import SeamConflict, apply_reinsert, locate_seam
+from podcast_mcp.edits.reinsert import apply_reinsert, locate_seam
+from podcast_mcp.edits.seam_copies import SeamConflict
 from podcast_mcp.edits.seam_lanes import SeamLanes
 from podcast_mcp.edits.split_restorer import (
     SplitConflict,
