@@ -200,8 +200,12 @@ def check_camera_paths(
     camera_id: str | None = None,
     storage_mode: str = "auto",
     new_person: bool = False,
+    label: str | None = None,
 ) -> Mapping[str, Any]:
-    """What an import would do with camera files, or with one folder. Changes nothing."""
+    """What an import would do with camera files, or with one folder. Changes nothing.
+
+    With *new_person* files make one new person for each name, or all the one called *label*.
+    """
     if len(paths) != 1 or not paths[0].is_dir():
         plan = plan_camera_import(
             ws,
@@ -209,10 +213,13 @@ def check_camera_paths(
             camera_id=camera_id,
             storage_mode=storage_mode,
             people_from=paths if new_person else (),
+            label=label,
         )
         return plan.to_dict()
     if camera_id is not None:
         raise CodedValueError("A folder is not of one camera.", code="invalid_arguments")
+    if label is not None:
+        raise CodedValueError("A folder is not of one person.", code="invalid_arguments")
     found = plan_vendor_video_folder(ws, paths[0], anywhere=True)
     cameras, left = cameras_in_folder(ws, found, new_people=new_person)
     files = [path for camera in cameras for path in camera.source_paths]

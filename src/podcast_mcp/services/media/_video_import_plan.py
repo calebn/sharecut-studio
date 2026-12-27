@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime
-from itertools import combinations, count
+from itertools import combinations
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +16,7 @@ from podcast_mcp.engines.video_ingest_plan import (
     CameraChapterGroup,
     StorageMode,
     VideoPreflightInput,
+    free_name,
     group_camera_chapters,
     person_of,
     plan_video_ingest_preflight,
@@ -179,13 +180,10 @@ def _new_people(
         else:
             people.append((name, [group]))
     taken = {(track.label or track.id).casefold() for track in project.tracks}
-    named: list[tuple[str, list[Path]]] = []
-    for name, theirs in people:
-        numbers = (name if n == 1 else f"{name} {n}" for n in count(1))
-        free = next(one for one in numbers if one.casefold() not in taken)
-        taken.add(free.casefold())
-        named.append((free, [path for group in theirs for path in group.files]))
-    return named
+    return [
+        (free_name(name, taken), [path for group in theirs for path in group.files])
+        for name, theirs in people
+    ]
 
 
 def _noted_time(text: str | None) -> float | None:

@@ -20,6 +20,7 @@ from podcast_mcp.engines.track_media import (
     refresh_timeline_duration,
 )
 from podcast_mcp.engines.video_probe_parser import VideoProbeMetadata
+from podcast_mcp.engines.video_sound import SoundOfFile, video_sound
 from podcast_mcp.engines.video_sync import LedgerAnchor
 from podcast_mcp.models import (
     EpisodeProject,
@@ -56,9 +57,9 @@ def sound_of_person(path: Path, meta: VideoProbeMetadata) -> SoundToMake:
     """What to take out of a file that is to make a new person. Refused without sound."""
     return sound_to_make(
         path,
-        meta.audio_streams,
-        start_sec=meta.container_start_sec,
-        duration_sec=meta.duration_sec or 0.0,
+        SoundOfFile(
+            video_sound(meta.audio_streams), meta.container_start_sec, meta.duration_sec or 0.0
+        ),
         if_silent=", so it can't make a new person. Pick whose camera it is",
     )
 

@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+import re
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from podcast_mcp.ingest.consolidate import ConsolidateResult, output_stem
+from podcast_mcp.ingest.consolidate import (
+    ConsolidateResult,
+    output_stem,
+    speaker_ids,
+    speaker_slug,
+)
 from podcast_mcp.models.storage_carry import with_remote_copy
 from podcast_mcp.models.timeline import SourceRecording
 from podcast_mcp.util.workspace_paths import resolve_within
@@ -19,7 +25,7 @@ def _unused_id(preferred: str, taken: set[str]) -> str:
     return candidate
 
 
-def earlier_outputs(sources: Sequence[SourceRecording], track_id: Callable[[str], str]) -> set[str]:
+def earlier_outputs(sources: Sequence[SourceRecording]) -> set[str]:
     """The files an earlier consolidate extracted, which this run may rewrite.
 
     One with a bucket copy is not among them, nor one that any other source also names.
@@ -30,7 +36,7 @@ def earlier_outputs(sources: Sequence[SourceRecording], track_id: Callable[[str]
         path = Path(source.path)
         extracted = (
             source.speaker is not None
-            and source.id.startswith(f"{track_id(source.speaker)}_src")
+            and re.match(rf"{speaker_slug(source.speaker)}(_\d+)?_src", source.id) is not None
             and source.label == path.name
             and path.parent == Path("raw")
             and not with_remote_copy([source])
@@ -43,7 +49,6 @@ def consolidated_sources(
     result: ConsolidateResult,
     ws_path: Path,
     durations: Mapping[Path, float],
-    track_id: Callable[[str], str],
     kept: Sequence[SourceRecording],
 ) -> list[SourceRecording]:
     """One row per extracted file, under an id that no ``kept`` row holds.
@@ -51,6 +56,7 @@ def consolidated_sources(
     The id carries the number of a numbered file name.
     """
     taken = {source.id for source in kept}
+    track_ids = speaker_ids(result.speaker_tracks)
     made: list[SourceRecording] = []
     for alignment in result.alignments:
         for i, aligned in enumerate(alignment.sources):
@@ -63,7 +69,7 @@ def consolidated_sources(
             number = Path(rel).stem.removeprefix(output_stem(alignment.name, i))
             made.append(
                 SourceRecording(
-                    id=_unused_id(f"{track_id(alignment.name)}_src{i}{number}", taken),
+                    id=_unused_id(f"{track_ids[alignment.name]}_src{i}{number}", taken),
                     path=rel,
                     speaker=alignment.name,
                     label=src_path.name,

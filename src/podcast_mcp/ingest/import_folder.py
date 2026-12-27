@@ -7,10 +7,10 @@ from pathlib import Path
 from typing import Literal
 
 from podcast_mcp.engines.ffmpeg import AudioProbe, FFmpegEngine
+from podcast_mcp.engines.ffmpeg.probe import ProbeIncomplete
 from podcast_mcp.engines.video_identity import is_video_media_path
-from podcast_mcp.engines.video_ingest_plan import video_person
-from podcast_mcp.engines.video_probe_parser import parse_audio_streams
-from podcast_mcp.engines.video_sound import VideoSound, video_sound
+from podcast_mcp.engines.video_ingest_plan import short_name, video_person
+from podcast_mcp.engines.video_sound import sound_of_file
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.process import CalledProcessError
 from podcast_mcp.util.workspace_paths import resolve_within
@@ -152,12 +152,14 @@ def scan_recorder_folder(
     files: list[ScannedFile] = []
     silent: list[Path] = []
     unreadable: list[Path] = []
+    unchecked: list[Path] = []
     several: list[str] = []
     total_duration = 0.0
     for index, path in enumerate(kept, start=1):
         try:
             if is_video_media_path(path):
-                sound, duration = _video_sound(probe_engine, path)
+                found = sound_of_file(path)
+                sound, duration = found.sound, found.duration_sec
                 if sound is None:
                     silent.append(path)
                     continue
@@ -168,6 +170,9 @@ def scan_recorder_folder(
                 probe = _probe_audio(probe_engine, path)
                 duration = probe.require_duration_sec()
                 rate, channels = probe.sample_rate, probe.channels
+        except ProbeIncomplete:
+            unchecked.append(path)
+            continue
         except (CalledProcessError, CodedValueError):
             unreadable.append(path)
             continue
@@ -192,12 +197,13 @@ def scan_recorder_folder(
         )
 
     if not files:
-        raise CodedValueError(
+        said = [
             f"no file in {audio_dir} could be read as audio: {_names(unreadable)}"
             if unreadable
-            else f"no file with sound found in {audio_dir}",
-            code="ingest_no_audio_files",
-        )
+            else f"no file with sound found in {audio_dir}"
+        ]
+        said += [_unchecked_text(unchecked)] if unchecked else []
+        raise CodedValueError("; ".join(said), code="ingest_no_audio_files")
     skipped_rows = [
         ScannedFile(
             path=path,
@@ -207,12 +213,12 @@ def scan_recorder_folder(
             sample_rate=0,
             channels=0,
         )
-        for i, path in enumerate([*skipped, *cameras, *silent, *unreadable], start=1)
+        for i, path in enumerate([*skipped, *cameras, *silent, *unreadable, *unchecked], start=1)
     ]
     vendor_hint = detect_vendor_hint(root.name, *(p.name for p in kept), *(p.name for p in skipped))
     warnings = [
         *_scan_warnings(files),
-        *_left_out_warnings(skipped, cameras, silent, unreadable),
+        *_left_out_warnings(skipped, cameras, silent, unreadable, unchecked),
         *several,
     ]
     return FolderScan(
@@ -226,6 +232,10 @@ def scan_recorder_folder(
 
 def _names(paths: Sequence[Path]) -> str:
     return ", ".join(path.name for path in paths)
+
+
+def _unchecked_text(paths: Sequence[Path]) -> str:
+    return f"couldn't be checked: {_names(paths)}. Try again"
 
 
 def _named_videos(
@@ -245,6 +255,7 @@ def _left_out_warnings(
     cameras: Sequence[Path],
     silent: Sequence[Path],
     unreadable: Sequence[Path],
+    unchecked: Sequence[Path],
 ) -> list[str]:
     warnings: list[str] = []
     if skipped:
@@ -259,6 +270,8 @@ def _left_out_warnings(
         warnings.append("no sound in: " + _names(silent))
     if unreadable:
         warnings.append("could not be opened or read as audio: " + _names(unreadable))
+    if unchecked:
+        warnings.append(f"left out: {_unchecked_text(unchecked)}")
     return warnings
 
 
@@ -279,7 +292,7 @@ def _require_readable_dir(audio_dir: Path) -> Path:
 
 def _speaker_label(path: Path, index: int) -> str:
     if is_video_media_path(path):
-        return video_person(path)
+        return short_name(video_person(path))
     return derive_speaker_label(path.name, fallback_index=index)
 
 
@@ -335,16 +348,6 @@ def _partition_mix_files(candidates: list[Path]) -> tuple[list[Path], list[Path]
     if keep:
         return keep, mix
     return candidates, []
-
-
-def _video_sound(engine: FFmpegEngine, path: Path) -> tuple[VideoSound | None, float]:
-    """The sound that a video gives, as its import takes it, and how long the file is."""
-    payload = engine.probe_video_json(path)
-    try:
-        duration = float(payload.get("format", {}).get("duration"))
-    except (TypeError, ValueError):
-        raise CodedValueError(f"{path.name} has no length", code="probe_failed") from None
-    return video_sound(parse_audio_streams(payload)), duration
 
 
 def _probe_audio(engine: FFmpegEngine, path: Path) -> AudioProbe:

@@ -40,6 +40,7 @@ from podcast_mcp.engines.video_ingest_plan import (
     group_camera_chapters,
     person_of,
     plan_video_ingest_preflight,
+    short_name,
 )
 from podcast_mcp.engines.video_probe_parser import (
     VideoProbeMetadata,
@@ -607,7 +608,7 @@ def check_camera_import(
         for group in groups
         for path in group.files
     )
-    default = person_of(groups[0]) if new_person else inspected[0].path.stem
+    default = short_name(person_of(groups[0])) if new_person else inspected[0].path.stem
     if new_person:
         refuse_long_name((label or default).strip())
     dest_dir = ws.project.raw_dir() / VIDEO_DIR

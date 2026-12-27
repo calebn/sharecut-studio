@@ -122,15 +122,23 @@ def camera_check_cmd(
     camera: str | None = typer.Option(None, "--camera", help="Camera the files are to go to"),
     storage: str = _STORAGE,
     new_person: bool = _NEW,
+    label: str | None = typer.Option(None, "--label", help="Name of the one new person"),
     json_out: bool = _JSON,
 ) -> None:
     """What an import would do with these files or this folder. Changes nothing.
 
     Exits 1 if there is nothing to import, or a file or the disk stops it.
     """
+    if label is not None and not new_person:
+        raise typer.BadParameter("--label goes with --new-person here")
     ws = ProjectWorkspace.open(project, adopt=False)
     plan = check_camera_paths(
-        ws, _full(paths), camera_id=camera, storage_mode=storage, new_person=new_person
+        ws,
+        _full(paths),
+        camera_id=camera,
+        storage_mode=storage,
+        new_person=new_person,
+        label=label,
     )
     _say(plan, json_out, *(_folder_lines(plan) if "cameras" in plan else _plan_lines(plan)))
     if not plan["ready"]:
@@ -162,8 +170,8 @@ def _plan_lines(plan: Mapping[str, Any]) -> list[str]:
             lines.append(row["sound_note"])
     for person in plan["people"]:
         lines.append(f"{person['label']}: {len(person['files'])} file(s), a new person")
-    if plan["same_time"] and not plan["people"]:  # two people are told apart by it
-        lines.append(_SAME_TIME)
+    if plan["same_time"] and len(plan["people"]) < 2:  # several people are told apart by it
+        lines.append(_SAME_TIME_PEOPLE if plan["people"] else _SAME_TIME)
     return [*lines, _room_line(plan)]
 
 

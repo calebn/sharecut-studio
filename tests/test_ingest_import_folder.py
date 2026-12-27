@@ -1,27 +1,35 @@
 from __future__ import annotations
 
 import json
+import math
+import subprocess
 import wave
 from pathlib import Path
+from typing import Any
 
+import numpy as np
 import pytest
 from tests.test_video_sound import beep, beep_at, cut_in_half, samples, video_with
 from typer.testing import CliRunner
 
 from podcast_mcp.cli.ingest import _parse_speaker_overrides
 from podcast_mcp.cli.main import app
-from podcast_mcp.engines.ffmpeg import AudioProbe, FFmpegEngine
+from podcast_mcp.engines.ffmpeg import AudioProbe, FFmpegEngine, runtime
+from podcast_mcp.engines.ffmpeg.probe import ProbeIncomplete
+from podcast_mcp.ingest.consolidate import report_reach_sec
 from podcast_mcp.ingest.import_folder import derive_speaker_label, scan_recorder_folder
 from podcast_mcp.ingest.manifest import IngestManifest
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.models import EpisodeProject, save_project
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media import ingest, ingest_listen, video_sound_file
 from podcast_mcp.services.media.ingest import (
     IngestService,
     _unique_speaker_name,
     suggest_alignment_for_manifest,
 )
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.write_failure import ProjectWriteFailedError
 
 
 def _write_wav(
@@ -697,7 +705,7 @@ def test_the_offsets_of_an_ingest_are_measured_in_the_sound_that_it_takes(
     heard: dict[str, list[float]] = {}
 
     def listen(way: str, path: Path) -> None:
-        heard.setdefault(way, []).append(beep_at(samples(path), 48_000))
+        heard.setdefault(way, []).append(beep_at(samples(path), 8000))
 
     def offsets(groups: list[tuple[str, list[Path]]], **_given: object) -> dict[str, object]:
         listen("report", next(paths[0] for name, paths in groups if name == "Late"))
@@ -723,3 +731,175 @@ def test_the_offsets_of_an_ingest_are_measured_in_the_sound_that_it_takes(
         "suggest": [pytest.approx(1.7, abs=0.002)],
         "report": [pytest.approx(1.7, abs=0.002)],
     }
+
+
+def test_a_video_whose_header_has_no_length_is_not_called_damaged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # As a browser writes one, or a recorder that crashed.
+    folder = tmp_path / "rec"
+    video_with(folder / "Ava.mkv", beep(3.0), codec="flac", late=0.5, extra=("-live", "1"))
+    header = FFmpegEngine().probe_video_json(folder / "Ava.mkv")["format"]
+    assert "duration" not in header
+    report = IngestService.import_recorder_folder(folder, dry_run=True)
+    assert [(row["filename"], row["duration_sec"]) for row in report.files] == [
+        ("Ava.mkv", pytest.approx(3.5, abs=0.01))
+    ]
+    assert report.warnings == []
+
+    def fails(_self: object, path: Path) -> dict[str, object]:
+        raise ProbeIncomplete(f"ffprobe failed to execute for {path.name}")
+
+    video_with(folder / "Ben.mp4", beep(2.0))
+    whole = FFmpegEngine.probe_video_json
+    monkeypatch.setattr(
+        FFmpegEngine,
+        "probe_video_json",
+        lambda self, path: fails(self, path) if path.stem == "Ben" else whole(self, path),
+    )
+    report = IngestService.import_recorder_folder(folder, dry_run=True)
+    assert report.warnings == ["left out: couldn't be checked: Ben.mp4. Try again"]
+    assert [row["filename"] for row in report.skipped] == ["Ben.mp4"]
+    (folder / "Ava.mkv").unlink()
+    with pytest.raises(CodedValueError, match=r"couldn't be checked: Ben\.mp4\. Try again$"):
+        scan_recorder_folder(folder)
+
+
+def _new_ingest(tmp_path: Path) -> IngestService:
+    project = EpisodeProject.create("Ep", str(tmp_path / "ep"))
+    return IngestService(ProjectWorkspace.open(save_project(project)))
+
+
+def test_whole_videos_need_their_sound_once_on_the_disk_and_a_part_of_it_twice(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = tmp_path / "rec"
+    video_with(folder / "Ava.mov", beep(4.0), codec="pcm_s16le")
+    service, manifest = _new_ingest(tmp_path), _speakers(Ava="Ava.mov")
+    sound = 4 * 48_000 * 2
+    cut: list[Path] = []
+    whole = FFmpegEngine.extract_segment
+
+    def extract(self: FFmpegEngine, src: Path, *args: Any, **given: Any) -> Path:
+        cut.append(src)
+        return whole(self, src, *args, **given)
+
+    monkeypatch.setattr(FFmpegEngine, "extract_segment", extract)
+    monkeypatch.setattr(video_sound_file, "free_bytes", lambda _folder: round(1.4 * sound))
+    done = service.consolidate_to_dialogue_tracks(manifest, folder)
+    assert cut == [] and beep_at(samples(done.speaker_tracks["Ava"]), 48_000) == 1.0
+    part = {"extract_start_sec": 0.5}
+    service.consolidate_to_dialogue_tracks(manifest, folder, **part, extract_duration_sec=1.0)
+    assert len(cut) == 1
+    with pytest.raises(ProjectWriteFailedError, match="There isn't enough disk space"):
+        service.consolidate_to_dialogue_tracks(manifest, folder, **part)
+    # The one file of two people is moved for the last of them only.
+    monkeypatch.setattr(video_sound_file, "free_bytes", lambda _folder: round(2.1 * sound))
+    both = service.consolidate_to_dialogue_tracks(_speakers(Ava="Ava.mov", Ben="Ava.mov"), folder)
+    assert len(cut) == 2
+    ava, ben = (samples(both.speaker_tracks[name]) for name in ("Ava", "Ben"))
+    assert np.array_equal(ava, ben)
+    assert not list((tmp_path / "ep" / "raw").glob(".*"))
+
+
+def test_a_search_for_offsets_writes_only_what_it_listens_to(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder, temp = tmp_path / "rec", tmp_path / "temp"
+    temp.mkdir()
+    monkeypatch.setattr("tempfile.tempdir", str(temp))
+    video_with(folder / "Ann.mov", beep(4.0, channels=2), codec="pcm_s16le")
+    video_with(folder / "Ben.mov", beep(4.0, channels=6, at=2.0), codec="pcm_s16le")
+    seen: dict[str, tuple[int, int, str | None, float, float]] = {}
+
+    def look(_manifest: object, _dir: object, **given: Any) -> str:
+        for name, path in [("Ann", given["ref_path"]), *given["guests"]]:
+            assert path.parent.parent == temp and path.parent.name.startswith(".import-")
+            info, sound = FFmpegEngine().probe(path), samples(path)
+            seen[name] = (
+                info.sample_rate, info.channels, info.sample_fmt, info.duration_sec,
+                beep_at(sound, 8000),
+            )  # fmt: skip
+        return "done"
+
+    monkeypatch.setattr(ingest, "_suggest_alignment_for_manifest", look)
+    monkeypatch.setattr(ingest_listen, "_DRIFT_START_SEC", 0.0)
+    manifest = _speakers(Ann="Ann.mov", Ben="Ben.mov")
+    windows = {"analysis_duration_sec": 0.5, "sweep_start_max": 1.0, "sweep_step": 0.5}
+    assert suggest_alignment_for_manifest(manifest, folder, **windows) == "done"
+    # The last start, two windows after each other, and a second more.
+    assert seen == {
+        "Ann": (8000, 1, "s16", pytest.approx(3.0, abs=0.01), pytest.approx(1.0, abs=0.001)),
+        "Ben": (8000, 1, "s16", pytest.approx(3.0, abs=0.01), pytest.approx(2.0, abs=0.001)),
+    }
+    assert list(temp.iterdir()) == []
+
+
+def test_how_far_a_report_can_listen() -> None:
+    manifest = _speakers(Ann="a.mov", Ben="b.mov")
+    manifest.speakers[1].session_start_in_file_sec = 30.0
+    window = {"analysis_start_sec": 60.0, "analysis_duration_sec": 90.0}
+    # Nine windows, and the furthest that two recordings can be apart.
+    assert report_reach_sec(manifest, **window, transcript_path=None) == 30 + 60 + 9 * 90 + 180
+    manifest.speakers[1].session_offset_sec = -500.0
+    assert report_reach_sec(manifest, **window, transcript_path=None) == 30 + 60 + 9 * 90 + 500
+    assert report_reach_sec(manifest, **window, transcript_path=Path("w.json")) == math.inf
+
+
+@pytest.mark.parametrize("command", ["suggest", "report", "consolidate", "copy", "add-track"])
+def test_a_full_disk_is_one_plain_sentence_on_the_command_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: str
+) -> None:
+    folder = tmp_path / "rec"
+    video_with(folder / "Ann.mov", beep(2.0), codec="pcm_s16le")
+    video_with(folder / "Ben.mov", beep(2.0), codec="pcm_s16le")
+    project = str(_new_ingest(tmp_path).ws.path)
+    written = folder / "ingest.yaml"
+    written.write_text(json.dumps(_speakers(Ann="Ann.mov", Ben="Ben.mov").model_dump()))
+    argv = ["ingest", command, "--audio-dir", str(folder), "--manifest", str(written)]
+    if command in ("consolidate", "copy"):
+        argv = [*argv, "--project", project]
+        argv[1] = "consolidate"
+    if command == "add-track":
+        file = str(folder / "Ann.mov")
+        argv = ["episode", "add-track", "--project", project, "--id", "ann", "--file", file]
+
+    def full(*_args: object, **_given: object) -> None:
+        raise subprocess.CalledProcessError(1, ["ffmpeg"], stderr=b"No space left on device")
+
+    said = "The disk is full, so the sound of Ann.mov can't be taken out. Free some space, then"
+    if command == "copy":
+        argv += ["--extract-start", "0.5"]
+        monkeypatch.setattr(FFmpegEngine, "extract_segment", full)
+        said = "The disk is full, so the project could not be written. Free some space, then"
+    else:
+        monkeypatch.setattr(runtime, "_run_cancellable", full)
+    result = CliRunner().invoke(app, argv)
+    assert isinstance(result.exception, SystemExit) and result.exit_code == 1
+    assert f"Error: {said} try again." in result.output
+    assert list((tmp_path / "ep" / "raw").rglob("*")) == []
+
+
+def test_speakers_without_latin_letters_get_ids_of_their_own(tmp_path: Path) -> None:
+    folder = tmp_path / "rec"
+    names = {"Иван": 0.5, "Борис": 1.0, "Speaker 2": 1.5}
+    for name, at in names.items():
+        video_with(folder / f"{name}.mov", beep(2.0, at=at), codec="pcm_s16le")
+    service = _new_ingest(tmp_path)
+
+    manifest = _speakers(**{name: f"{name}.mov" for name in names})
+    for _time in range(2):  # the second time rewrites the files instead of adding more
+        done = service.consolidate_to_dialogue_tracks(manifest, folder)
+        service.apply_consolidated_tracks(done)
+        project = ProjectWorkspace.open(service.ws.path).project
+        raw = project.workspace_path()
+        assert [
+            (track.id, track.speaker, beep_at(samples(raw / track.media.path), 48_000))
+            for track in project.tracks
+            if track.media is not None
+        ] == [
+            ("speaker", "Иван", 0.5),
+            ("speaker_3", "Борис", 1.0),
+            ("speaker_2", "Speaker 2", 1.5),
+        ]
+    assert len(list((tmp_path / "ep" / "raw").glob("*.wav"))) == 3

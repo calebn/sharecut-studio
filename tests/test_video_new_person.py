@@ -32,6 +32,7 @@ from podcast_mcp.services.media import (
     import_cameras,
     import_video_camera,
     plan_camera_import,
+    plan_vendor_video_folder,
     remove_camera,
     video_ingest,
 )
@@ -271,6 +272,24 @@ def test_a_name_that_the_show_has_gets_a_number(
     assert list(_planned(ProjectWorkspace.open(ws.path), files, monkeypatch)) == ["Ava 2"]
 
 
+def test_long_names_that_differ_in_the_last_word_are_two_people(
+    ws: ProjectWorkspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    title = "Everything We Never Told Anyone About The Long Winter Of The Tea Traders In Town"
+    files = [tmp_path / "rec" / f"{title} {name}.mp4" for name in ("Ava", "Ben")]
+    planned = _planned(ws, files, monkeypatch)
+    start = "Everything We Never Told Anyone About T…"
+    assert {name: name[:40] for name in planned} == dict.fromkeys(planned, start)
+    assert [name[-7:] for name in planned] == ["own Ava", "own Ben"]
+    assert all(len(name) <= 80 for name in planned)
+    found = plan_vendor_video_folder(ws, tmp_path / "rec", anywhere=True)
+    assert [person.speaker_label for person in found.people] == list(planned)
+    # Where only the middle differs, the shortened names are equal, and one gets a number.
+    middles = [f"{'a' * 60} {name} {'b' * 60}.mp4" for name in ("Ava", "Ben")]
+    first, second = _planned(ws, [tmp_path / name for name in middles], monkeypatch)
+    assert second == f"{first} 2"
+
+
 def test_the_check_counts_the_sound_and_says_which_track(
     ws: ProjectWorkspace, tmp_path: Path
 ) -> None:
@@ -421,11 +440,11 @@ def test_a_name_that_no_file_can_have_is_refused_before_anything_is_read(
     with pytest.raises(CodedValueError, match="too long"):
         plan_camera_import(ws, source_paths=[video], people_from=[video], label="a" * 300)
     assert _now(ws).tracks == [] and not (ws.path.parent / "raw" / "video").exists()
-    # The name of a file is only cut.
+    # The name of a file is only shortened.
     long = video.rename(tmp_path / f"{'ab ' * 70}.mp4")
     plan = plan_camera_import(ws, source_paths=[long], people_from=[long])
     done = import_cameras(ws.path, cameras=[CameraToImport((long,), plan.people[0].label, None)])
-    assert len(done.imported[0]) == 80 and done.refused == ()
+    assert 70 < len(done.imported[0]) <= 80 and done.refused == ()
 
 
 def test_the_command_line_warns_of_files_that_ran_at_the_same_time_and_of_a_cut_off_one(
@@ -439,6 +458,14 @@ def test_the_command_line_warns_of_files_that_ran_at_the_same_time_and_of_a_cut_
     warning = "Warning: Some were recorded at the same time. If they are two people, import one "
     assert warning in _cli(ws, "import", *files, "--new-person", "--label", "Room")
     assert "same time" not in _cli(ws, "check", *files, "--new-person", exit_code=1)
+    more = [
+        video_with(tmp_path / f"{name}.mkv", beep(4.0, at=at), codec="flac", extra=clock)
+        for name, at in (("Dee", 1.5), ("Eli", 2.0))
+    ]
+    assert "same time" not in _cli(ws, "check", *more, "--new-person")
+    checked = _cli(ws, "check", *more, "--new-person", "--label", "Hall")
+    assert warning.removeprefix("Warning: ") in checked and "Hall: 2 file(s)" in checked
+    assert "--label goes with --new-person" in _cli(ws, "check", *more, "--label", "A", exit_code=2)
 
     cut = tmp_path / "Cy.mkv"
     cut.write_bytes(cut_in_half(video_with(tmp_path / "x.mkv", beep(4.0, at=0.7), codec="flac")))

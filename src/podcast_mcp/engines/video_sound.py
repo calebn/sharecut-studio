@@ -7,12 +7,22 @@ the file has no sound: second *t* of the WAV is then second *t* of the file, all
 
 from __future__ import annotations
 
+import math
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from podcast_mcp.engines.ffmpeg.runtime import _UNTRUSTED_PROTOCOLS
-from podcast_mcp.engines.video_probe_parser import UNKNOWN_CODEC, AudioStreamInfo
+from podcast_mcp.engines.ffmpeg import FFmpegEngine
+from podcast_mcp.engines.ffmpeg.probe import ProbeIncomplete, ProbeInvalidData
+from podcast_mcp.engines.mono_downmix import channel_mean_pan_filter
+from podcast_mcp.engines.video_probe_parser import (
+    UNKNOWN_CODEC,
+    AudioStreamInfo,
+    parse_audio_streams,
+)
+from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.process import SubprocessError
 
 #: A hole or an overlap up to this long, about one frame of picture, is left as it is. Some
 #: recorders write timestamps that wobble by a few milliseconds.
@@ -20,6 +30,19 @@ _HOLE_SEC = 0.035
 #: Below a sample at any rate, so that the sound starts on its own sample.
 _SAME_SEC = 1e-6
 _FALLBACK_RATE = 48_000
+#: What the search for the offsets between recordings listens to: this rate, mono, 16 bit.
+_HEARD_RATE = 8_000
+#: Who writes a line of FFmpeg's log: ``[aac @ 0x55d0]``.
+_LOG_NAME_RE = re.compile(r"\[([^\]@]+?) @ [^\]]*\]")
+#: Trouble with reading the file. Other complaints are about what is in it, as a missing chapter
+#: list, or about the picture, which FFmpeg looks at to open the file.
+_READ_TROUBLE_RE = re.compile(
+    r"partial file|ended prematurely|during demuxing|read error|input/output error"
+    r"|ebml number|master element|error while decoding stream",
+    re.IGNORECASE,
+)
+#: Decoders that are not called after their codec.
+_DECODER_NAMES = {"dts": "dca"}
 
 
 @dataclass(frozen=True)
@@ -34,6 +57,7 @@ class VideoSound:
     source_channels: int
     #: When it ends on the clock of the file, where the file says so.
     end_sec: float | None = None
+    end_is_sure: bool = False
 
     @property
     def channels(self) -> int:
@@ -57,35 +81,37 @@ class VideoSound:
         width = {"pcm_s16le": 2, "pcm_s24le": 3, "pcm_f32le": 4}[self.wav_codec]
         return round(duration_sec * self.sample_rate) * self.channels * width
 
-    def wav_args(self, ffmpeg: str, source: Path, dest: Path) -> list[str]:
+    def heard_bytes(self, duration_sec: float) -> int:
+        """What :meth:`heard_args` writes of that much sound."""
+        return round(duration_sec * _HEARD_RATE) * 2
+
+    def wav_args(self, engine: FFmpegEngine, source: Path, dest: Path) -> list[str]:
         """The FFmpeg run that writes the WAV. Its clock starts with the file's."""
+        out = ["-c:a", self.wav_codec]
+        return engine.sound_args(source, dest, self.index, self._in_step(), out)
+
+    def heard_args(
+        self, engine: FFmpegEngine, source: Path, dest: Path, up_to_sec: float
+    ) -> list[str]:
+        """The run that writes only what a search for offsets listens to, on the same clock."""
+        out = ["-ar", str(_HEARD_RATE), "-c:a", "pcm_s16le"]
+        if math.isfinite(up_to_sec):
+            out += ["-t", f"{up_to_sec:.3f}"]
+        mono = f"{self._in_step()},{channel_mean_pan_filter(self.channels)}"
+        return engine.sound_args(source, dest, self.index, mono, out)
+
+    def damage_in(self, log: bytes) -> bool:
+        """Whether the *log* of a run tells of trouble with this sound or with reading the file."""
+        decoder = _DECODER_NAMES.get(self.codec_name, self.codec_name)
+        for line in log.decode("utf-8", "replace").splitlines():
+            names = _LOG_NAME_RE.findall(line)
+            if _READ_TROUBLE_RE.search(line) or any(decoder in name for name in names):
+                return True
+        return False
+
+    def _in_step(self) -> str:
         in_step = f"aresample=async=1:first_pts=0:min_comp={_SAME_SEC:f}:min_hard_comp={_HOLE_SEC}"
-        layout = ",aformat=channel_layouts=stereo" if self.source_channels > 2 else ""
-        return [
-            ffmpeg,
-            "-nostdin",
-            "-hide_banner",
-            "-v",
-            "error",
-            "-y",
-            "-protocol_whitelist",
-            _UNTRUSTED_PROTOCOLS,
-            "-i",
-            str(source),
-            "-map",
-            f"0:a:{self.index}",
-            "-map_metadata",
-            "-1",
-            "-af",
-            f"{in_step}{layout}",
-            "-c:a",
-            self.wav_codec,
-            "-f",
-            "wav",
-            "-rf64",
-            "auto",
-            str(dest),
-        ]
+        return in_step + (",aformat=channel_layouts=stereo" if self.source_channels > 2 else "")
 
 
 def video_sound(streams: Sequence[AudioStreamInfo]) -> VideoSound | None:
@@ -105,7 +131,52 @@ def video_sound(streams: Sequence[AudioStreamInfo]) -> VideoSound | None:
         sample_rate=stream.sample_rate or _FALLBACK_RATE,
         source_channels=stream.channels or 1,
         end_sec=stream.end_sec,
+        end_is_sure=stream.end_is_sure,
     )
+
+
+@dataclass(frozen=True)
+class SoundOfFile:
+    """The sound that a video gives, or None, and the clock and the length of the file."""
+
+    sound: VideoSound | None
+    start_sec: float
+    duration_sec: float
+
+
+def sound_of_file(path: Path) -> SoundOfFile:
+    """Look into the video *path*. What it raises says in plain words what is wrong with it.
+
+    ``ProbeIncomplete`` is for a file that couldn't be looked at now, as on a slow disk.
+    """
+    engine = FFmpegEngine()
+    try:
+        payload = engine.probe_video_json(path)
+        header = payload.get("format", {})
+        sound = video_sound(parse_audio_streams(payload))
+        start = float(header.get("start_time") or 0.0)
+        length = float(header.get("duration") or 0.0)
+        if sound is not None and not length:
+            # A browser, or a recorder that crashed, leaves it out. Then the sound tells it.
+            length = _heard_length_sec(engine, path)
+        return SoundOfFile(sound, start, length)
+    except ProbeInvalidData as exc:
+        raise CodedValueError(
+            f"{path.name} can't be read. It may be damaged or still copying.", code="probe_failed"
+        ) from exc
+    except (ValueError, SubprocessError, OSError) as exc:
+        raise ProbeIncomplete(f"{path.name} couldn't be checked. Try again.") from exc
+
+
+def _heard_length_sec(engine: FFmpegEngine, path: Path) -> float:
+    """How long the file is by the packets of its sound, which takes reading all of it."""
+    found = engine.probe(path, untrusted=True)
+    if found.scan_timed_out:
+        raise ProbeIncomplete("reading the packets took too long")
+    try:
+        return found.audio_start_sec + found.require_duration_sec()
+    except CodedValueError as exc:
+        raise ProbeInvalidData(str(exc)) from exc
 
 
 @dataclass(frozen=True)
@@ -117,4 +188,4 @@ class SoundWav:
     codec: str
 
 
-__all__ = ["SoundWav", "VideoSound", "video_sound"]
+__all__ = ["SoundOfFile", "SoundWav", "VideoSound", "sound_of_file", "video_sound"]

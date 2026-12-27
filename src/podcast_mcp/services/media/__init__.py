@@ -108,11 +108,13 @@ if TYPE_CHECKING:
         AlignMode,
         IngestManifest,
         IngestService,
-        alignment_report,
         import_folder_report_to_dict,
         suggest_alignment_for_manifest,
         suggest_result_to_dict,
         verify_result_to_dict,
+    )
+    from podcast_mcp.services.media.ingest_listen import (
+        alignment_report_for_manifest,
         write_alignment_report,
     )
     from podcast_mcp.services.media.media_store import (
@@ -389,11 +391,7 @@ if TYPE_CHECKING:
         segment_media_take_id,
     )
     from podcast_mcp.services.media.video_segment_sound import hear_segment
-    from podcast_mcp.services.media.video_sound_file import (
-        add_video_sound,
-        prepare_new_track,
-        video_wavs,
-    )
+    from podcast_mcp.services.media.video_sound_file import add_video_sound, prepare_new_track
     from podcast_mcp.services.media.waveform import (
         StaleWaveformKeyError,
         WaveformBusyError,
@@ -520,7 +518,7 @@ __all__ = [
     "add_profile",
     "add_video_sound",
     "admin_config_path",
-    "alignment_report",
+    "alignment_report_for_manifest",
     "announcing_restores",
     "applied_report",
     "apply_add_overlay",
@@ -704,7 +702,6 @@ __all__ = [
     "video_export_file",
     "video_export_request",
     "video_prepare_queue",
-    "video_wavs",
     "waveform_status",
     "write_alignment_report",
     "write_upload_chunk",

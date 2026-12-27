@@ -55,6 +55,7 @@ CROSS_SPEAKER_MIN_LIVE_SEC = 60.0
 # a second later window confirms the same lag within CROSS_SPEAKER_AGREE_SEC (#5589).
 CROSS_SPEAKER_EXTRA_WINDOWS = 8
 CROSS_SPEAKER_AGREE_SEC = 0.02
+CROSS_SPEAKER_MAX_LAG_SEC = 180.0
 
 
 @dataclass
@@ -658,7 +659,7 @@ def cross_speaker_offsets(
     *,
     analysis_start_sec: float,
     analysis_duration_sec: float = 90.0,
-    max_lag_sec: float = 180.0,
+    max_lag_sec: float = CROSS_SPEAKER_MAX_LAG_SEC,
     session_starts_in_file: dict[str, float] | None = None,
 ) -> dict[str, AlignmentResult]:
     """

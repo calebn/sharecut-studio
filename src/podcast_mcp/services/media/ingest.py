@@ -1,10 +1,8 @@
 from __future__ import annotations
 
-import re
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
 
 import yaml
 
@@ -34,8 +32,8 @@ from podcast_mcp.ingest.consolidate import (
     require_speaker_audio,
     session_content_offset,
     speaker_ids,
+    videos_cut,
 )
-from podcast_mcp.ingest.consolidate import alignment_report as alignment_report
 from podcast_mcp.ingest.import_folder import (
     DEFAULT_MAX_FILES,
     DEFAULT_MAX_TOTAL_DURATION_SEC,
@@ -57,6 +55,7 @@ from podcast_mcp.models import (
 from podcast_mcp.models.actor import HostAgent, peek_actor
 from podcast_mcp.models.storage_carry import with_remote_copy
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media.ingest_listen import drift_window, suggest_reach_sec
 from podcast_mcp.services.media.ingest_results import (
     ImportedFileRow,
     ImportFolderPayload,
@@ -66,10 +65,14 @@ from podcast_mcp.services.media.ingest_results import (
 )
 from podcast_mcp.services.media.ingest_sources import consolidated_sources, earlier_outputs
 from podcast_mcp.services.media.restore_on_demand import restore_freed
-from podcast_mcp.services.media.video_sound_file import video_wavs
+from podcast_mcp.services.media.video_sound_file import (
+    full_disk_told,
+    video_wavs,
+    wavs_to_hear,
+)
 from podcast_mcp.services.media.waveform import schedule_track_waveforms
 from podcast_mcp.util.atomic_file import name_taken
-from podcast_mcp.util.atomic_json import write_json_atomic, write_text_atomic
+from podcast_mcp.util.atomic_json import write_text_atomic
 from podcast_mcp.util.binaries import resolve_ffmpeg_pair
 from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
 from podcast_mcp.util.progress import ProgressTask, resolve_progress_task
@@ -277,15 +280,16 @@ class IngestService:
             )
         restore_freed(self.ws)
         raw_dir = Path(self.ws.project.workspace_dir) / "raw"
-        named = (path for _name, paths in manifest.resolve_sources(audio_dir) for path in paths)
-        with video_wavs(named, raw_dir) as videos:
+        groups = manifest.resolve_sources(audio_dir)
+        cut = videos_cut(groups, extract_start_sec, extract_duration_sec)
+        with full_disk_told(raw_dir), video_wavs(groups, raw_dir, cut) as videos:
             result = consolidate_speakers(
                 manifest,
                 audio_dir,
                 raw_dir,
                 files=IngestFiles(
                     reserved_raw_paths(self.ws.project),
-                    earlier_outputs(self.ws.project.sources, _track_id),
+                    earlier_outputs(self.ws.project.sources),
                     videos.wavs,
                 ),
                 analysis_start_sec=analysis_start_sec,
@@ -411,6 +415,7 @@ class IngestService:
             for source in alignment.sources
         }
         ws_path = self.ws.project.workspace_path().resolve()
+        track_ids = speaker_ids(result.speaker_tracks)
         media_by_speaker = {}
         for name, wav in result.speaker_tracks.items():
             try:
@@ -434,11 +439,10 @@ class IngestService:
             p.timeline.tracks = []
             p.timeline.clips = []
             align_meta: dict[str, SpeakerIngestAlignment] = {}
-            p.sources = consolidated_sources(result, ws_path, source_durations, _track_id, kept)
+            p.sources = consolidated_sources(result, ws_path, source_durations, kept)
 
-            ids = speaker_ids(media_by_speaker)
             for name, media in media_by_speaker.items():
-                tid = ids[name]
+                tid = track_ids[name]
                 track = Track(id=tid, label=name, role=TrackRole.DIALOGUE, speaker=name)
                 p.timeline.tracks.append(track)
                 track.media = media
@@ -524,8 +528,10 @@ def suggest_alignment_for_manifest(
         )
     require_speaker_audio(groups)
     candidates_raw = _frange(sweep_start_min, sweep_start_max, sweep_step)
+    starts = [*candidates_raw, _manual_session_start(manifest, ref_name)]
+    reach = suggest_reach_sec(starts, analysis_start_sec, analysis_duration_sec)
     with (
-        video_wavs(paths[0] for _name, paths in groups) as videos,
+        wavs_to_hear((paths[0] for _name, paths in groups), reach) as videos,
         resolve_progress_task(
             "ingest.suggest",
             "Suggesting ingest alignment",
@@ -656,18 +662,18 @@ def _suggest_alignment_for_manifest(
         if guest_name == primary_guest:
             suggest_candidates = guest_candidates
             progress.set_phase("drift", "Checking alignment drift…")
-            drift = check_drift(
+            drift_start, drift_length = drift_window(analysis_start_sec, analysis_duration_sec)
+            drift_warning = check_drift(
                 ref_path,
                 guest_path,
                 session_start_reference=ref_start,
                 session_start_source=best_start,
-                window_duration_sec=min(analysis_duration_sec, 60.0),
+                window_duration_sec=drift_length,
                 window_a_start=analysis_start_sec,
-                window_b_start=max(analysis_start_sec + analysis_duration_sec, 240.0),
+                window_b_start=drift_start,
                 rms_cache=rms_cache,
                 ffmpeg_pair=ffmpeg_pair,
-            )
-            drift_warning = drift.warning
+            ).warning
             if waveform_top_n > 0:
                 progress.set_phase("waveforms", "Rendering alignment comparison waveforms…")
                 for cand in guest_candidates[:waveform_top_n]:
@@ -704,11 +710,6 @@ def _suggest_alignment_for_manifest(
         waveform_paths=waveform_paths,
         drift_warning=drift_warning,
     )
-
-
-def _track_id(name: str) -> str:
-    s = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
-    return s or "speaker"
 
 
 def _manual_session_start(manifest: IngestManifest, name: str) -> float:
@@ -749,10 +750,6 @@ def _yaml_snippet_for_manifest(
         speakers.append(row)
     data["speakers"] = speakers
     return yaml.safe_dump(data, sort_keys=False, allow_unicode=True)
-
-
-def write_alignment_report(path: Path, rows: list[dict[str, Any]]) -> Path:
-    return write_json_atomic(path, rows)
 
 
 def suggest_result_to_dict(result: SuggestResult) -> SuggestPayload:

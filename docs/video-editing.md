@@ -487,16 +487,18 @@ the list and the check. Adding, moving or removing media stays with the host.
 ### A new person from a camera file
 
 Under **Follows**, **New person** makes the track from the sound of the camera file and puts the
-camera beside it (#6033). It is the choice in a show that has no people yet, so a show can start from
-video files alone. Several files make one person each, called after their files. Files of one name
-that ran one after the other are one person with one camera, and a typed name makes all the files that
-person's. A file without sound can't be chosen for it and says why. The check says who comes in and
-counts the sound in the space needed. **Add Ava** or **Add 2 people** runs the import, and each person
-is one undo step with their track and camera together. In a scanned folder without audio files the
-button takes everyone who has no track. In a folder with audio files nobody is made new, since a
-video there is more often a second camera of someone whose own recording lies beside it. The scan
-decides that for the tab and the command line alike and says why, such as "Add Ann.wav to the show
-first. It has their sound." (`new_person_refusal` in `services/media/_video_ingest_folder.py`).
+camera beside it (#6033). It is the choice in a show that has no people yet, so a show can start
+from video files alone. Several files make one person each, called after their files. Files of one
+name that ran one after the other are one person with one camera. A name of more than 80 characters
+is shown and stored by its start and its end, and people are told apart by all of it. A typed name
+makes all the files that person's. A file without sound can't be chosen for it and says why. The
+check says who comes in and counts the sound in the space needed. **Add Ava** or **Add 2 people**
+runs the import, and each person is one undo step with their track and camera together. In a scanned
+folder without audio files the button takes everyone who has no track. In a folder with audio files
+nobody is made new, since a video there is more often a second camera of someone whose own recording
+lies beside it. The scan decides that for the tab and the command line alike and says why, such as
+"Add Ann.wav to the show first. It has their sound." (`new_person_refusal` in
+`services/media/_video_ingest_folder.py`).
 
 The sound is written as a WAV in `raw/` like any imported audio, by `add_video_sound` in
 `services/media/video_sound_file.py`:
@@ -514,7 +516,9 @@ The sound is written as a WAV in `raw/` like any imported audio, by `add_video_s
   Cancel or a full disk leaves nothing behind. So does another file in the place of one that isn't
   copied, which is noticed before the save.
 - A file that was cut off or damaged comes in, and the result says so: "The sound of Ava.mkv stops at
-  0:30 instead of 1:00." or "Parts of the sound of Ava.mp4 can't be read and may be missing."
+  0:30 instead of 1:00." (without the second time where the file isn't sure of its length, as one that
+  was written in pieces) or "Parts of the sound of Ava.mp4 can't be read and may be missing."
+  Only what FFmpeg says about this sound, or about reading the file, counts as damage.
 
 Nothing new is stored in the project: a track and a camera, as if both had been imported. So an older
 app opens it, and removing the camera leaves the track. The CLI has it as `podcast video camera import
