@@ -198,6 +198,7 @@ test("every flash of a recorded camera is at its beep on the timeline", async ({
 
       const found = await measured(host, projectPath);
       const numbers = `flashes and own sound after the beeps, in ms: ${JSON.stringify(found)}`;
+      process.stdout.write(`${numbers}\n`);
       for (const { stretches } of found) {
         // The first file goes on for a moment after the pause, and lost sound cuts a file into
         // several stretches, so each file is judged as a whole.
