@@ -300,3 +300,45 @@ def test_a_small_jump_in_a_short_camera_file_is_no_drift(
     assert found.status == "synced" and found.drift_ppm == 0.0
     assert off_ms(found, 1.0, 40.0) == pytest.approx(0.0, abs=1.0)
     assert off_ms(found, seconds - 2.0, 40.0) == pytest.approx(lost_ms, abs=1.0)
+
+
+@pytest.mark.parametrize("lost_ms", [300.0, 450.0, 800.0])
+@pytest.mark.parametrize("at_sec", [4.0, 6.5, 9.0])
+def test_more_lost_sound_in_a_short_file_of_one_microphone_is_a_jump_too(
+    at_sec: float, lost_ms: float
+) -> None:
+    camera = with_holes(lead_part(5.0, 18.0), [(at_sec, lost_ms)])
+    found = sync(lead_part(3.5, 19.5), camera, same_microphone=True)
+    assert found.status == "synced"
+    assert off_ms(found, at_sec - 1.5, 1.5) == pytest.approx(0.0, abs=0.5)
+    assert off_ms(found, at_sec + 1.5, 1.5) == pytest.approx(lost_ms, abs=0.5)
+
+
+@pytest.mark.parametrize("near_end", [False, True], ids=["the start", "the end"])
+@pytest.mark.parametrize("seconds", [5.0, 13.0, 30.0])
+def test_a_short_file_of_one_microphone_that_only_speaks_near(
+    seconds: float, near_end: bool
+) -> None:
+    lead = speech(seconds + 3.0, seed=7) * 1e-3
+    said = round((1.5 + (seconds - 1.8 if near_end else 0.0)) * RATE)
+    lead[said : said + round(1.8 * RATE)] *= 1e3
+    # The two files round the quiet room differently, and nothing else is in it.
+    size = round(seconds * RATE)
+    rounding = np.random.default_rng(3).standard_normal(size) * float(np.std(lead)) * 0.01
+    camera = lead[round(1.5 * RATE) :][:size] + rounding
+    found = sync(lead, camera, same_microphone=True)
+    assert found.status == "synced"
+    assert found.offset_sec == pytest.approx(1.5, abs=0.001)
+
+
+@pytest.mark.parametrize("seconds", [13.0, 30.0])
+@pytest.mark.parametrize("later_sec", [0.05, 0.12])
+def test_a_short_camera_is_not_put_at_an_echo_that_is_louder_than_the_voice(
+    later_sec: float, seconds: float
+) -> None:
+    voice = lead_part(40.0, 40.0 + seconds)
+    camera = voice.copy()
+    count = round(later_sec * RATE)
+    camera[count:] += 1.1 * voice[:-count]
+    camera += np.random.default_rng(3).standard_normal(voice.size) * 0.02
+    assert sync(LEAD, camera).status == "unsynced"

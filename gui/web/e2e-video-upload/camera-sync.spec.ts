@@ -7,8 +7,8 @@ import {
   flashesIn,
   flashLagsMs,
   inShow,
-  median,
   ownBeepsIn,
+  shareWithin,
   stubFlashAndBeep,
 } from "../e2e/flashAndBeep";
 import { LAPTOP } from "../e2e/recordLiveTake";
@@ -38,16 +38,20 @@ const HOST = "p_host";
 /**
  * How far the beeps in a camera's file may be from the same beeps in the recording: this is what
  * Studio does with the file, whatever the camera was late by. It is the same sound, so only the
- * encoder's own delay (6.5 ms) and the browser's uneven stamps are left. Of a whole file, since
- * an overloaded computer can lose some sound close to an end, where nothing tells.
+ * encoder's own delay (6.5 ms) and the browser's uneven stamps are left. A beep or so of a file
+ * may be further, since an overloaded computer can lose some sound close to an end, where nothing
+ * tells.
  */
 const SOUND_OFF_MS = 20;
+const SOUND_SHARE = 0.75;
 /**
- * How far a flash may be from its beep. Most of it is this test's camera, a canvas: it is painted
- * every 8 ms, drawn every 17 ms and gives a picture every 33 ms. The browser's file has the first
- * sound and the first picture at the same moment, though they can be a picture (33 ms) apart.
+ * How long before and after its beep a flash may come. Most of it is this test's camera, a canvas:
+ * it is painted every 8 ms, drawn every 17 ms and gives a picture every 33 ms, all of which makes it
+ * late. Early it can only be by what the browser's file takes off: its first sound and its first
+ * picture start at the same moment, though they can be a picture (33 ms) apart.
  */
-const FLASH_OFF_MS = 100;
+const FLASH_EARLY_MS = 40;
+const FLASH_LATE_MS = 100;
 /** A flash at an edge of a stretch can have lost its beep to the cut. */
 const EDGE_SEC = 0.25;
 const ONE_CLOCK_PPM = 300;
@@ -207,14 +211,15 @@ test("every flash of a recorded camera is at its beep on the timeline", async ({
           const flashes = own.flatMap((stretch) => stretch.flashes);
           const sound = own.flatMap((stretch) => stretch.sound);
           expect(sound.length, numbers).toBeGreaterThanOrEqual(2);
-          expect(Math.abs(median(sound)), numbers).toBeLessThanOrEqual(
-            SOUND_OFF_MS,
-          );
+          expect(
+            shareWithin(sound, -SOUND_OFF_MS, SOUND_OFF_MS),
+            numbers,
+          ).toBeGreaterThanOrEqual(SOUND_SHARE);
           expect(flashes.length, numbers).toBeGreaterThanOrEqual(2);
           expect(
-            Math.max(...flashes.map(Math.abs)),
+            shareWithin(flashes, -FLASH_EARLY_MS, FLASH_LATE_MS),
             numbers,
-          ).toBeLessThanOrEqual(FLASH_OFF_MS);
+          ).toBe(1);
         }
       }
       const first = found.flatMap(({ sync }) => sync?.map((rows) => rows?.[0]));

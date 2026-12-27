@@ -20,15 +20,14 @@ from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.ffmpeg.sound_pieces import SoundPiece, read_sound_pieces
 from podcast_mcp.engines.video_sync import FloatArray
 
-#: A browser says when each piece came, a few milliseconds off. Over half a second that evens out.
-_EVEN_SEC = 0.5
-#: Less can't be told from that, and no one sees it.
-_GAP_SEC = 0.015
+#: A browser says when each piece came, a few milliseconds off. Over half a second that evens out, and
+#: sound that it lost there moves only what comes after it.
+_BLOCK_SEC = 0.5
 #: An Opus encoder's own delay. A browser's times are those of the sound that went into it.
 _OPUS_DELAY_SEC = 312 / 48_000
 
 
-class SoundRun(NamedTuple):
+class SoundBlock(NamedTuple):
     """The decoded sound from *from_sec* on is played *later_sec* later than it is decoded."""
 
     from_sec: float
@@ -37,60 +36,45 @@ class SoundRun(NamedTuple):
 
 @dataclass(frozen=True)
 class SyncSoundTimes:
-    runs: tuple[SoundRun, ...]
+    blocks: tuple[SoundBlock, ...]
     decoded_sec: float
 
     def lay(self, decoded: FloatArray, sample_rate: int, seconds: float) -> NDArray[np.float32]:
         """The first *seconds* as the file plays them, with silence where it has no sound."""
         out = np.zeros(round(seconds * sample_rate), dtype=np.float32)
-        ends = [*(run.from_sec for run in self.runs[1:]), self.decoded_sec]
-        for run, end_sec in zip(self.runs, ends, strict=True):
-            first = round(run.from_sec * sample_rate)
+        ends = [*(block.from_sec for block in self.blocks[1:]), self.decoded_sec]
+        for block, end_sec in zip(self.blocks, ends, strict=True):
+            first = round(block.from_sec * sample_rate)
             piece = decoded[first : round(end_sec * sample_rate)]
-            at = first + round(run.later_sec * sample_rate)
+            at = first + round(block.later_sec * sample_rate)
             low, high = max(0, at), min(out.size, at + piece.size)
             if high > low:
                 out[low:high] = piece[low - at : high - at]
         return out
 
 
-def sound_runs(pieces: Sequence[SoundPiece]) -> tuple[SoundRun, ...]:
-    """Split the sound where the file plays it later, or earlier, for good."""
+def sound_blocks(pieces: Sequence[SoundPiece]) -> tuple[SoundBlock, ...]:
+    """How much later than it is decoded the file plays each half second of its sound."""
     lengths = np.array([piece.length_sec for piece in pieces])
     begins = np.cumsum(lengths) - lengths
     later = np.array([piece.at_sec for piece in pieces]) - begins
-    count = max(5, round(_EVEN_SEC / float(np.median(lengths))))
-    changes = np.array(
-        [
-            abs(float(np.median(later[k : k + count]) - np.median(later[max(0, k - count) : k])))
-            for k in range(1, len(pieces))
-        ]
-    )
-    starts = [0]
-    k = 1
-    while k < len(pieces):
-        beside = k
-        while beside < len(pieces) and changes[beside - 1] > _GAP_SEC:
-            beside += 1
-        if beside > k:
-            starts.append(k + int(np.argmax(np.abs(np.diff(later[k - 1 : beside])))))
-        k = beside + 1
+    count = max(5, round(_BLOCK_SEC / float(np.median(lengths))))
     return tuple(
-        SoundRun(float(begins[low]), float(np.median(later[low:high])))
-        for low, high in zip(starts, [*starts[1:], len(pieces)], strict=True)
+        SoundBlock(float(begins[k]), float(np.median(later[k : k + count])))
+        for k in range(0, len(pieces), count)
     )
 
 
 def sync_sound_times(path: Path, clock_sec: float) -> SyncSoundTimes:
     """The times of the sound of *path*, from *clock_sec*, where the clock in the file starts."""
     codec, pieces = read_sound_pieces(FFmpegEngine().ffprobe, path)
-    runs = sound_runs(pieces)
+    blocks = sound_blocks(pieces)
     # Where the file allows for it, its sound starts at zero already.
-    delay = min(_OPUS_DELAY_SEC, max(0.0, runs[0].later_sec)) if codec == "opus" else 0.0
+    delay = min(_OPUS_DELAY_SEC, max(0.0, blocks[0].later_sec)) if codec == "opus" else 0.0
     return SyncSoundTimes(
-        tuple(run._replace(later_sec=run.later_sec - clock_sec - delay) for run in runs),
+        tuple(block._replace(later_sec=block.later_sec - clock_sec - delay) for block in blocks),
         sum(piece.length_sec for piece in pieces),
     )
 
 
-__all__ = ["SoundRun", "SyncSoundTimes", "sound_runs", "sync_sound_times"]
+__all__ = ["SoundBlock", "SyncSoundTimes", "sound_blocks", "sync_sound_times"]
