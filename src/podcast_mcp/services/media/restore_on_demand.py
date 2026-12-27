@@ -13,6 +13,7 @@ import logging
 import threading
 from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 
 from filelock import Timeout
@@ -69,6 +70,17 @@ _LOCK_POLL_SEC = 0.25
 _guard = threading.Lock()
 _failed: dict[Path, SourceReleasedError] = {}
 _cancelled: set[Path] = set()
+_guest_job: ContextVar[bool] = ContextVar("guest_job", default=False)
+
+
+@contextmanager
+def restoring_for_guest(guest: bool) -> Iterator[None]:
+    """A *guest*'s job neither stops nor resumes fetching for the other guests."""
+    token = _guest_job.set(guest)
+    try:
+        yield
+    finally:
+        _guest_job.reset(token)
 
 
 class SourceRestoringError(CodedError):
@@ -246,15 +258,24 @@ def restore_freed(
         return project
     if not wait:
         _request_restore(ws.path, guest=guest)
-    with _guard:
-        _cancelled.discard(ws.path)
+    host = not _guest_job.get()
+    if host:
+        with _guard:
+            _cancelled.discard(ws.path)
     try:
         _restore_missing(ws, cancel_check, picture, sound=sound)
     except CancelledProgress:
-        with _guard:
-            _cancelled.add(ws.path)
+        if host:
+            with _guard:
+                _cancelled.add(ws.path)
         raise
     return ws.reload()
 
 
-__all__ = ["RestoreUnderLockError", "SourceRestoringError", "restore_freed", "run_restore_job"]
+__all__ = [
+    "RestoreUnderLockError",
+    "SourceRestoringError",
+    "restore_freed",
+    "restoring_for_guest",
+    "run_restore_job",
+]
