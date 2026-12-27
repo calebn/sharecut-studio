@@ -41,6 +41,9 @@ type Row = {
   byte_length: number;
 };
 
+/** From when to when a recorder ran, by the page's clock; null while it does. */
+type RecorderRun = { from: number; to: number | null };
+
 type Removal = { name: string; row: Row | null };
 
 type Probe = Window & {
@@ -782,10 +785,17 @@ for (const [name, how] of [
         await installGuestProbe(guest, "puts");
         await guest.addInitScript(() => {
           const Real = window.MediaRecorder;
+          const runs: RecorderRun[] = [];
+          (window as unknown as { __runs: RecorderRun[] }).__runs = runs;
           window.MediaRecorder = class extends Real {
             start(timeslice?: number) {
-              sessionStorage.setItem("e2e-recorder-at", String(Date.now()));
+              runs.push({ from: Date.now(), to: null });
               super.start(timeslice);
+            }
+            stop() {
+              const run = runs.at(-1);
+              if (run) run.to ??= Date.now();
+              super.stop();
             }
           };
         });
@@ -806,8 +816,9 @@ for (const [name, how] of [
           })
           .toBeGreaterThan(0);
         await guest.waitForTimeout(1_000);
-        const recorderAt = Number(
-          await guest.evaluate(() => sessionStorage.getItem("e2e-recorder-at")),
+        // More than one where the sound stalled: the picture then goes on alone.
+        const runs = await guest.evaluate(
+          () => (window as unknown as { __runs: RecorderRun[] }).__runs,
         );
         if (how === "offline") await net.drop();
         const removedAt = Date.now();
@@ -901,16 +912,19 @@ for (const [name, how] of [
             test.info().outputPath(`device-${file}`),
           );
         }
-        const beforeRemovalSec = (removedAt - recorderAt) / 1000;
+        const beforeRemovalSec =
+          runs.reduce((ms, { from, to }) => ms + (to ?? removedAt) - from, 0) /
+          1000;
         test.info().annotations.push({
           type: "lengths",
           description:
-            `removal ${beforeRemovalSec.toFixed(2)} s after the recorder started, ` +
+            `${beforeRemovalSec.toFixed(2)} s recorded before the removal, in ${runs.length} runs, ` +
             `device ${deviceSec.toFixed(2)} s, landed ${landedSec.toFixed(2)} s`,
         });
         expect(landedSec).toBeLessThanOrEqual(beforeRemovalSec);
         expect(landedSec).toBeGreaterThan(
-          beforeRemovalSec - (FRAGMENT_SEC + CLOCK_MARGIN_SEC + JITTER_SEC),
+          beforeRemovalSec -
+            (FRAGMENT_SEC + CLOCK_MARGIN_SEC + runs.length * JITTER_SEC),
         );
       });
     }, switchE2eProject);
