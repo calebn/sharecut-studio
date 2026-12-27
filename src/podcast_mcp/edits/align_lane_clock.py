@@ -1,6 +1,6 @@
 """Puts lanes whose latency steps or drifts on the reference's clock (#5589).
 
-:mod:`podcast_mcp.engines.bleed_lag_path` reads each lane's rate and steps together from the
+:mod:`podcast_mcp.engines.bleed_lag_session` reads each lane's rate and steps together from the
 files; this turns them into clip plans: one offset and one timing map per clip, with the rate as
 ``drift_ppm`` and each step in a silence. A session where nothing steps or drifts is not touched.
 """
@@ -28,7 +28,7 @@ from podcast_mcp.edits.align_plan import (
     ClipAlignPlan,
 )
 from podcast_mcp.edits.align_timing import _same_steps, _timing_for
-from podcast_mcp.engines import bleed_lag_path, bleed_lag_segments, bleed_latency
+from podcast_mcp.engines import bleed_lag_path, bleed_lag_segments, bleed_lag_session, bleed_latency
 from podcast_mcp.engines.clips_ops import clips_for_track
 from podcast_mcp.engines.envelope_lag import stream_level_and_peak_db
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
@@ -57,7 +57,7 @@ def _lane_file(project: EpisodeProject, track: Track, clips: list[Clip]) -> Path
     return next(iter(paths)) if len(paths) == 1 else None
 
 
-def _recording(path: Path) -> tuple[bleed_lag_path.Recording, np.float32]:
+def _recording(path: Path) -> tuple[bleed_lag_session.Recording, np.float32]:
     samples = load_mono_full(path, sample_rate=LATENCY_RATE)
     profile = track_profile(samples, LATENCY_RATE)
     gain = np.float32(profile.voice_gain)
@@ -68,7 +68,7 @@ def _recording(path: Path) -> tuple[bleed_lag_path.Recording, np.float32]:
     )
     spurts = bleed_lag_segments.talk_spurts(level, peak)
     blocks = bleed_lag_path.Blocks.of(*spurts, level.size)
-    return bleed_lag_path.Recording(level, blocks, profile.path_reference_db), gain
+    return bleed_lag_session.Recording(level, blocks, profile.path_reference_db), gain
 
 
 def session_clock(
@@ -76,7 +76,7 @@ def session_clock(
     settings: bleed_latency.LatencySettings,
     solved: bleed_latency.LatencySolution | None,
     cancel_check: Callable[[], bool] | None = None,
-) -> bleed_lag_path.SessionClock | None:
+) -> bleed_lag_session.SessionClock | None:
     """Each lane's latency behind the best reference, when a lane steps or drifts.
 
     Measured from whole files, so it needs lanes that read one file each. A track labelled Host
@@ -88,7 +88,7 @@ def session_clock(
     """
     tracks = list({t.id: t for t, _c, _tok, _d in dialogue_align_units(project)}.values())
     files: dict[str, tuple[Path, np.float32]] = {}
-    recordings: dict[str, bleed_lag_path.Recording] = {}
+    recordings: dict[str, bleed_lag_session.Recording] = {}
 
     def check() -> None:
         raise_if_cancelled(cancel_check)
@@ -116,7 +116,7 @@ def session_clock(
                     recordings[track.id], files[track.id] = recording, (path, gain)
             if usual.id not in recordings:
                 return None
-            found = bleed_lag_path.solve_session(
+            found = bleed_lag_session.solve_session(
                 recordings,
                 sorted(recordings, key=lambda t: (t != usual.id, -recordings[t].level.size, t)),
                 settings,
@@ -138,7 +138,7 @@ def session_clock(
 def _lane_plan(
     plan: ClipAlignPlan,
     clip: Clip,
-    lane: bleed_lag_path.LaneClock,
+    lane: bleed_lag_session.LaneClock,
     segments: tuple[bleed_lag_segments.LagSegment, ...],
     ref_shift: float,
     settings: bleed_latency.LatencySettings,
@@ -178,7 +178,7 @@ def _lane_plan(
 def place_on_clock(
     project: EpisodeProject,
     result: AlignResult,
-    clock: bleed_lag_path.SessionClock,
+    clock: bleed_lag_session.SessionClock,
     settings: bleed_latency.LatencySettings,
 ) -> None:
     """Replace the plans of every lane on ``clock``, and what the older solve said of them."""
@@ -227,7 +227,7 @@ def place_on_clock(
         )
 
 
-def _doubts(track: str, lane: bleed_lag_path.LaneClock) -> list[str]:
+def _doubts(track: str, lane: bleed_lag_session.LaneClock) -> list[str]:
     """Where the host has to listen, since the lane's clock may be off there."""
     found = []
     if lane.uncut_sec >= UNSURE_NOTE_SEC:
@@ -246,7 +246,7 @@ def _doubts(track: str, lane: bleed_lag_path.LaneClock) -> list[str]:
 
 
 def _latency(
-    track: bleed_latency.TrackLatency, lane: bleed_lag_path.LaneClock
+    track: bleed_latency.TrackLatency, lane: bleed_lag_session.LaneClock
 ) -> bleed_latency.TrackLatency:
     return bleed_latency.TrackLatency(
         track.track_id,

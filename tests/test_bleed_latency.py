@@ -11,6 +11,7 @@ import pytest
 import bleed_helpers as bh
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.align_acoustic import AcousticOffset
+from podcast_mcp.edits.align_plan import AlignResult
 from podcast_mcp.edits.conversation_align import plan_conversation_alignment, run_conversation_align
 from podcast_mcp.edits.split_align import equal_duration_dialogue
 from podcast_mcp.engines.bleed_latency import TrackLatency, measure_bleed_latency
@@ -19,6 +20,7 @@ from podcast_mcp.models import (
     Transcript,
     TranscriptWord,
 )
+from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document.history import HistoryService
 from podcast_mcp.services.pipeline.service import PipelineService
@@ -234,20 +236,27 @@ def test_manifest_pin_keeps_placement_and_proposes_the_shift(
     assert "audra: bleed lag -0.12s proposed" in result.summary()
 
 
+def _align(ws: ProjectWorkspace) -> AlignResult:
+    """The whole step, lane clocks included: a flag the first plan sets has to survive them."""
+    with write_grant(WriteGrantKind.DISPATCHER):
+        return run_conversation_align(ws.project, defaults=load_defaults())
+
+
 def test_conflicting_pairs_leave_placement_and_flag_it(tmp_path: Path) -> None:
     ws = bh.workspace(tmp_path, bh.tracks(bleed={"caleb": {"audra": 0.3}, "audra": {"caleb": 0.0}}))
 
-    result = plan_conversation_alignment(ws.project, defaults=load_defaults())
+    result = _align(ws)
 
     audra = next(p for p in result.plans if p.track_id == "audra")
     assert (audra.method, audra.offset_sec) == ("hold", 0.0)
     assert "bleed lag pairs conflict: audra" in result.summary()
+    assert bh.geometry(ws, "audra") == (0.0, 240.0, 0.0)
 
 
 def test_loudspeaker_loop_keeps_placement_and_proposes_even_on_realign(tmp_path: Path) -> None:
     ws = bh.workspace(tmp_path, bh.tracks(bleed={"caleb": {"lana": 0.15}}))
 
-    result = plan_conversation_alignment(ws.project, defaults=load_defaults())
+    result = _align(ws)
     PipelineService(ws).run(
         only_step="align_tracks", unattended=True, config={"align": {"realign": True}}
     )
@@ -320,7 +329,9 @@ def test_align_settings_override_tolerance_and_deadband(tmp_path: Path) -> None:
     )
 
     def audra(ws: ProjectWorkspace, align: dict[str, float]) -> tuple[str, float, str | None]:
-        result = plan_conversation_alignment(ws.project, defaults={"align": align})
+        untouched = ws.project.model_copy(deep=True)
+        with write_grant(WriteGrantKind.DISPATCHER):
+            result = run_conversation_align(untouched, defaults={"align": align})
         plan = next(p for p in result.plans if p.track_id == "audra")
         found = result.latency.track("audra") if result.latency else None
         return plan.method, round(plan.offset_sec, 2), found.reason if found else None
