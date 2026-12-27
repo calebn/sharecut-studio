@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import subprocess
+import threading
 import time
 from pathlib import Path
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -858,3 +861,87 @@ def test_write_complete_upload_from_parts_failure_leaves_no_temp_or_dest(
         )
     assert list((root / "raw").glob("broken*.wav")) == []
     assert list((root / "raw").glob(".*.tmp")) == []
+
+
+@pytest.mark.parametrize("via_guest", [False, True], ids=["host_upload", "guest_upload"])
+def test_media_upload_routes_offload_project_open_and_probe_off_event_loop(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch, via_guest
+):
+    """Concurrent ASGI requests complete while upload project-open/assembly/ffprobe wait."""
+    audio_bytes = sample_wav.read_bytes()
+    if via_guest:
+        _client, _view, _comment, edit_tok = _guest_share_client(
+            minimal_project, sample_wav, tmp_workspace, monkeypatch
+        )
+        upload_url = f"/api/review/{edit_tok}/daw/media/upload?filename=concurrent.wav"
+    else:
+        upload_url = f"/api/media/upload?path={minimal_project}&filename=concurrent.wav"
+
+    app = create_app(served_project=None)
+    real_open = ProjectWorkspace.open
+    real_probe = FFmpegEngine.probe
+    open_threads: list[int] = []
+    probe_threads: list[int] = []
+    probe_release = threading.Event()
+
+    async def exercise() -> None:
+        loop = asyncio.get_running_loop()
+        loop_thread = threading.get_ident()
+        probe_entered = asyncio.Event()
+
+        def tracked_open(cls, path, *args, **kwargs):
+            open_threads.append(threading.get_ident())
+            return real_open(path, *args, **kwargs)
+
+        def blocked_probe(self, path: Path, *, untrusted: bool = False):
+            probe_threads.append(threading.get_ident())
+            loop.call_soon_threadsafe(probe_entered.set)
+            if not probe_release.wait(10.0):
+                raise TimeoutError("parent coroutine did not release probe barrier")
+            return real_probe(self, path, untrusted=untrusted)
+
+        monkeypatch.setattr(ProjectWorkspace, "open", classmethod(tracked_open))
+        monkeypatch.setattr(FFmpegEngine, "probe", blocked_probe)
+
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app, client=("127.0.0.1", 50000)),
+            base_url="http://127.0.0.1",
+        ) as async_client:
+            upload_task = asyncio.create_task(
+                async_client.post(
+                    upload_url,
+                    content=audio_bytes,
+                    headers={"Content-Type": "application/octet-stream"},
+                )
+            )
+            entered_wait = asyncio.create_task(probe_entered.wait())
+            done, _ = await asyncio.wait(
+                {entered_wait, upload_task},
+                timeout=10.0,
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            assert entered_wait in done, (
+                f"upload finished before probe: {upload_task.result().status_code} "
+                f"{upload_task.result().text}"
+                if upload_task in done
+                else "timed out waiting for probe"
+            )
+            assert not upload_task.done()
+
+            # /api/health must answer on the event loop before probe_release is set.
+            health = await asyncio.wait_for(async_client.get("/api/health"), timeout=5.0)
+            assert health.status_code == 200
+            assert not upload_task.done()
+
+            probe_release.set()
+            upload_res = await asyncio.wait_for(upload_task, timeout=10.0)
+
+        assert upload_res.status_code == 200, upload_res.text
+        assert upload_res.json()["complete"] is True
+        assert open_threads and all(tid != loop_thread for tid in open_threads)
+        assert probe_threads and all(tid != loop_thread for tid in probe_threads)
+
+    try:
+        asyncio.run(exercise())
+    finally:
+        probe_release.set()

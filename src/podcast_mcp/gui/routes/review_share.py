@@ -726,9 +726,9 @@ async def post_daw_media_upload(
         data = await read_body_capped(request, limit)
     except BodyTooLarge as exc:
         return payload_too_large_response(exc.limit)
-
     with guest_boundary(log, "review media upload"):
-        return share_upload_media(
+        return await run_in_threadpool(
+            share_upload_media,
             token,
             filename=filename,
             data=data,
