@@ -39,6 +39,7 @@ _NO_INLINE_IMPORTS = (
     "pipeline_restorers",
     "range_edits",
     "range_target",
+    "receipt_index",
     "source_removals",
     "speech_energy_guard",
     "split_restorer",
