@@ -1,7 +1,13 @@
 import type { ByteStream } from "./store";
 import {
+  connectSyncWriter,
+  type ReadyState,
+  type SyncWriterConn,
+  type SyncWriterWorker,
+  timedOut,
+} from "./syncWriterConn";
+import {
   type SyncWriterInMsg,
-  type SyncWriterOutMsg,
   SyncWriterUnavailableError,
 } from "./syncWriterProtocol";
 
@@ -13,7 +19,6 @@ const SYNC_WRITER_FILE_OP_BYTES_PER_MS = 5_000;
 const SYNC_WRITER_FILE_IDLE_MS = 60_000;
 /** Consecutive slow or crashed worker starts before in-place writes stay off for this tab. */
 export const SYNC_WRITER_MAX_START_FAILURES = 2;
-const KEEPER_STORAGE_TIMEOUT_NAME = "KeeperStorageTimeoutError";
 
 export type SyncWriterClientOptions = {
   readyTimeoutMs?: number;
@@ -22,16 +27,6 @@ export type SyncWriterClientOptions = {
   fileIdleMs?: number;
   canFallBack?: () => boolean;
   now?: () => number;
-};
-
-type ReadyState = "supported" | "unsupported" | "failed";
-
-export type SyncWriterWorker = {
-  postMessage(msg: SyncWriterInMsg, transfer?: Transferable[]): void;
-  terminate(): void;
-  onmessage: ((ev: MessageEvent<SyncWriterOutMsg>) => void) | null;
-  onerror: ((ev: Event) => void) | null;
-  onmessageerror: ((ev: MessageEvent) => void) | null;
 };
 
 export type SyncWriterClient = {
@@ -43,19 +38,6 @@ export type SyncWriterClient = {
     header: Uint8Array,
     byteLength: number,
   ): Promise<void>;
-};
-
-type Pending = { resolve: () => void; reject: (error: Error) => void };
-
-type Conn = {
-  worker: SyncWriterWorker;
-  ready: Promise<ReadyState>;
-  request(
-    build: (id: number) => SyncWriterInMsg,
-    transfer?: Transferable[],
-  ): Promise<void>;
-  fail(error: Error): void;
-  dead(): boolean;
 };
 
 type FileOp = {
@@ -78,13 +60,6 @@ function defaultCanFallBack(): boolean {
   return typeof handle?.prototype?.createWritable === "function";
 }
 
-function timedOut(): Error {
-  return Object.assign(
-    new Error("The full-quality recording file operation timed out."),
-    { name: KEEPER_STORAGE_TIMEOUT_NAME },
-  );
-}
-
 export function createSyncWriterClient(
   spawn: () => SyncWriterWorker | null,
   {
@@ -95,12 +70,15 @@ export function createSyncWriterClient(
     canFallBack = defaultCanFallBack,
     now = () => Date.now(),
   }: SyncWriterClientOptions = {},
-): SyncWriterClient {
+): SyncWriterClient & {
+  /** A worker of its own that has the file at `path` open. */
+  openConn(path: string): Promise<SyncWriterConn>;
+} {
   let latched: "unsupported" | "failed" | null = null;
   let startFailures = 0;
-  let spare: Conn | null = null;
+  let spare: SyncWriterConn | null = null;
   let spareTimer: ReturnType<typeof setTimeout> | null = null;
-  let fileConn: Conn | null = null;
+  let fileConn: SyncWriterConn | null = null;
   let idleTimer: ReturnType<typeof setTimeout> | null = null;
   let pumping = false;
   const queue: FileOp[] = [];
@@ -113,89 +91,10 @@ export function createSyncWriterClient(
     }
   };
 
-  const connect = (onDead?: () => void): Conn | null => {
-    let spawned: SyncWriterWorker | null;
-    try {
-      spawned = spawn();
-    } catch {
-      spawned = null;
-    }
-    if (!spawned) {
-      return null;
-    }
-    const worker = spawned;
-    const pending = new Map<number, Pending>();
-    let nextId = 1;
-    let isReady = false;
-    /** Set once the worker is gone; every later request rejects with it at once. */
-    let failure: Error | null = null;
-    let resolveReady: (state: ReadyState) => void = () => undefined;
-    const ready = new Promise<ReadyState>((resolve) => {
-      resolveReady = resolve;
-    });
-    const timer = setTimeout(() => resolveReady("failed"), readyTimeoutMs);
-    const settleReady = (state: ReadyState) => {
-      clearTimeout(timer);
-      resolveReady(state);
-    };
-    /** Terminate the worker (releasing its sync access handle) and reject everything outstanding. */
-    const fail = (error: Error) => {
-      failure ??= error;
-      for (const p of pending.values()) {
-        p.reject(failure);
-      }
-      pending.clear();
-      worker.terminate();
-    };
-    const onFailure = () => {
-      if (!isReady) {
-        settleReady("failed");
-        return;
-      }
-      fail(
-        new Error("The full-quality recording writer stopped unexpectedly."),
-      );
-      onDead?.();
-    };
-    worker.onerror = onFailure;
-    worker.onmessageerror = onFailure;
-    worker.onmessage = (ev) => {
-      const msg = ev.data;
-      if (msg.type === "ready") {
-        isReady = true;
-        settleReady(msg.supported ? "supported" : "unsupported");
-        return;
-      }
-      const p = pending.get(msg.id);
-      if (!p) {
-        return;
-      }
-      pending.delete(msg.id);
-      if (msg.type === "error") {
-        p.reject(Object.assign(new Error(msg.message), { name: msg.name }));
-      } else {
-        p.resolve();
-      }
-    };
-    return {
-      worker,
-      ready,
-      request: (build, transfer) =>
-        new Promise<void>((resolve, reject) => {
-          if (failure) {
-            reject(failure);
-            return;
-          }
-          const id = nextId++;
-          pending.set(id, { resolve, reject });
-          worker.postMessage(build(id), transfer);
-        }),
-      fail,
-      dead: () => failure !== null,
-    };
-  };
+  const connect = (onDead?: () => void) =>
+    connectSyncWriter(spawn, readyTimeoutMs, onDead);
 
-  const dropSpare = (conn: Conn) => {
+  const dropSpare = (conn: SyncWriterConn) => {
     if (spare === conn) {
       spare = null;
     }
@@ -224,7 +123,7 @@ export function createSyncWriterClient(
     }, 0);
   };
 
-  const takeSpare = (): Conn | null => {
+  const takeSpare = (): SyncWriterConn | null => {
     const conn = spare;
     spare = null;
     if (!conn) {
@@ -401,41 +300,47 @@ export function createSyncWriterClient(
       void pump();
     });
 
+  const openConn = async (path: string): Promise<SyncWriterConn> => {
+    if (latched) {
+      throw new SyncWriterUnavailableError(latched);
+    }
+    const conn = takeSpare() ?? connect();
+    if (!conn) {
+      latched = "unsupported";
+      throw new SyncWriterUnavailableError("unsupported");
+    }
+    const state = await conn.ready;
+    if (state !== "supported") {
+      const error = unavailableFor(state);
+      conn.worker.terminate();
+      throw error;
+    }
+    const openTimeout = new Error(
+      `full-quality recording writer open timed out after ${openTimeoutMs}ms`,
+    );
+    const openTimer = setTimeout(() => conn.fail(openTimeout), openTimeoutMs);
+    try {
+      await conn.request((id) => ({ type: "open", id, path }));
+    } catch (error) {
+      conn.worker.terminate();
+      if (error === openTimeout) {
+        // A hung createSyncAccessHandle() is a slow start: the worker is
+        // gone, so fall back to createWritable() for this segment.
+        noteStartFailure();
+        throw new SyncWriterUnavailableError("failed", { cause: error });
+      }
+      throw error;
+    } finally {
+      clearTimeout(openTimer);
+    }
+    startFailures = 0;
+    return conn;
+  };
+
   return {
+    openConn,
     async open(path: string): Promise<ByteStream> {
-      if (latched) {
-        throw new SyncWriterUnavailableError(latched);
-      }
-      const conn = takeSpare() ?? connect();
-      if (!conn) {
-        latched = "unsupported";
-        throw new SyncWriterUnavailableError("unsupported");
-      }
-      const state = await conn.ready;
-      if (state !== "supported") {
-        const error = unavailableFor(state);
-        conn.worker.terminate();
-        throw error;
-      }
-      const openTimeout = new Error(
-        `full-quality recording writer open timed out after ${openTimeoutMs}ms`,
-      );
-      const openTimer = setTimeout(() => conn.fail(openTimeout), openTimeoutMs);
-      try {
-        await conn.request((id) => ({ type: "open", id, path }));
-      } catch (error) {
-        conn.worker.terminate();
-        if (error === openTimeout) {
-          // A hung createSyncAccessHandle() is a slow start: the worker is
-          // gone, so fall back to createWritable() for this segment.
-          noteStartFailure();
-          throw new SyncWriterUnavailableError("failed", { cause: error });
-        }
-        throw error;
-      } finally {
-        clearTimeout(openTimer);
-      }
-      startFailures = 0;
+      const conn = await openConn(path);
       scheduleSpare();
       let end = 0;
       let closed = false;

@@ -1,4 +1,6 @@
 /** Messages between keeper `syncWriterClient` and `syncWriter.worker` (one worker per open segment). */
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
 import {
   decodeJournal,
   encodeJournal,
@@ -18,7 +20,13 @@ const KEEPER_REWRITE_CHANGED_MESSAGE =
 export type SyncWriterInMsg =
   | { type: "open"; id: number; path: string }
   | { type: "write"; id: number; bytes: ArrayBuffer; offset: number }
+  | { type: "flush"; id: number }
+  | { type: "truncate"; id: number; byteLength: number }
+  | { type: "size"; id: number }
+  | { type: "read"; id: number; start: number; end: number }
   | { type: "close"; id: number }
+  /** One file's parts in order; the last one is answered with the SHA-256. */
+  | { type: "hash"; id: number; part: Blob; last: boolean }
   | { type: "probe"; id: number; path: string }
   | { type: "writeFile"; id: number; path: string; bytes: ArrayBuffer }
   | {
@@ -31,7 +39,7 @@ export type SyncWriterInMsg =
 
 export type SyncWriterOutMsg =
   | { type: "ready"; supported: boolean }
-  | { type: "result"; id: number }
+  | { type: "result"; id: number; value?: number | string | ArrayBuffer }
   | { type: "error"; id: number; name: string; message: string };
 
 /** Structural subset of FileSystemSyncAccessHandle; methods may return promises on Safari < 16.4. */
@@ -73,7 +81,18 @@ export function createSyncWriterHandler(
 ): (msg: SyncWriterInMsg) => Promise<SyncWriterOutMsg> {
   let handle: SyncAccessHandleLike | null = null;
   let flushedAt = 0;
+  let hash: ReturnType<typeof sha256.create> | null = null;
   const fileOps = createFileOpsHandler(engine);
+  const opened = (): SyncAccessHandleLike => {
+    if (!handle) {
+      throw new Error("The full-quality recording writer is not open");
+    }
+    return handle;
+  };
+  const flush = async () => {
+    await opened().flush();
+    flushedAt = engine.now();
+  };
   return async (msg) => {
     try {
       switch (msg.type) {
@@ -83,20 +102,43 @@ export function createSyncWriterHandler(
               "The full-quality recording writer is already open",
             );
           }
-          handle = await engine.openHandle(msg.path);
+          handle = await contended(engine, () => engine.openHandle(msg.path));
           flushedAt = engine.now();
           break;
         }
         case "write": {
-          if (!handle) {
-            throw new Error("The full-quality recording writer is not open");
-          }
-          await writeExactly(handle, new Uint8Array(msg.bytes), msg.offset);
+          await writeExactly(opened(), new Uint8Array(msg.bytes), msg.offset);
           if (engine.now() - flushedAt >= KEEPER_FLUSH_INTERVAL_MS) {
-            await handle.flush();
-            flushedAt = engine.now();
+            await flush();
           }
           break;
+        }
+        case "flush": {
+          await flush();
+          break;
+        }
+        case "truncate": {
+          await opened().truncate(msg.byteLength);
+          break;
+        }
+        case "size": {
+          const value = await opened().getSize();
+          return { type: "result", id: msg.id, value };
+        }
+        case "read": {
+          const value = new ArrayBuffer(msg.end - msg.start);
+          await readExactly(opened(), new Uint8Array(value), msg.start);
+          return { type: "result", id: msg.id, value };
+        }
+        case "hash": {
+          hash ??= sha256.create();
+          hash.update(new Uint8Array(await msg.part.arrayBuffer()));
+          if (!msg.last) {
+            break;
+          }
+          const value = bytesToHex(hash.digest());
+          hash = null;
+          return { type: "result", id: msg.id, value };
         }
         case "close": {
           if (handle) {
@@ -136,6 +178,28 @@ export function createSyncWriterHandler(
   };
 }
 
+/** Waits out a lock that another handle on the file is about to let go. */
+async function contended<T>(
+  engine: SyncWriterEngine,
+  op: () => Promise<T>,
+): Promise<T> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await op();
+    } catch (error) {
+      const name = errorField(error, "name");
+      const wait = SYNC_WRITER_CONTENTION_BACKOFF_MS[attempt];
+      if (
+        wait === undefined ||
+        (name !== "NoModificationAllowedError" && name !== "InvalidStateError")
+      ) {
+        throw error;
+      }
+      await engine.sleep(wait);
+    }
+  }
+}
+
 type FileOpMsg = Extract<
   SyncWriterInMsg,
   { type: "probe" | "writeFile" | "rewriteHeader" }
@@ -144,27 +208,8 @@ type FileOpMsg = Extract<
 function createFileOpsHandler(
   engine: SyncWriterEngine,
 ): (msg: FileOpMsg) => Promise<void> {
-  const contended = async <T>(op: () => Promise<T>): Promise<T> => {
-    for (let attempt = 0; ; attempt += 1) {
-      try {
-        return await op();
-      } catch (error) {
-        const name = errorField(error, "name");
-        const wait = SYNC_WRITER_CONTENTION_BACKOFF_MS[attempt];
-        if (
-          wait === undefined ||
-          (name !== "NoModificationAllowedError" &&
-            name !== "InvalidStateError")
-        ) {
-          throw error;
-        }
-        await engine.sleep(wait);
-      }
-    }
-  };
-
   const open = (path: string, create: boolean): Promise<SyncAccessHandleLike> =>
-    contended(() => engine.openHandle(path, { create }));
+    contended(engine, () => engine.openHandle(path, { create }));
 
   const commit = async (path: string, bytes: Uint8Array): Promise<void> => {
     const handle = await open(path, true);
@@ -178,7 +223,7 @@ function createFileOpsHandler(
   };
 
   const rollForward = async (path: string, journal: string): Promise<void> => {
-    const raw = await contended(() => engine.readFile(journal));
+    const raw = await contended(engine, () => engine.readFile(journal));
     if (!raw) {
       return;
     }

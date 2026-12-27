@@ -1,3 +1,5 @@
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
 import { describe, expect, it, vi } from "vitest";
 import {
   createFakeSyncOpfs,
@@ -144,6 +146,93 @@ describe("createSyncWriterHandler", () => {
     await handler({ type: "open", id: 1, path: "a.wav" });
     const out = await handler({ type: "open", id: 2, path: "b.wav" });
     expect(out.type).toBe("error");
+  });
+});
+
+describe("an open file's other requests", () => {
+  const open = async (content: Uint8Array) => {
+    const fs = createFakeSyncOpfs();
+    fs.seed("v.mp4", content);
+    const handler = createSyncWriterHandler(fs.engine());
+    await handler({ type: "open", id: 1, path: "v.mp4" });
+    return { fs, handler };
+  };
+
+  it("answers its size and any part of it, and cuts and flushes it", async () => {
+    const { fs, handler } = await open(patternBytes(10, 1));
+    expect(await handler({ type: "size", id: 2 })).toEqual({
+      type: "result",
+      id: 2,
+      value: 10,
+    });
+    expect(await handler({ type: "read", id: 3, start: 2, end: 6 })).toEqual({
+      type: "result",
+      id: 3,
+      value: patternBytes(10, 1).slice(2, 6).buffer,
+    });
+    await handler({ type: "truncate", id: 4, byteLength: 4 });
+    await handler({ type: "flush", id: 5 });
+    fs.restart();
+    expect(fs.bytes("v.mp4")).toEqual(patternBytes(10, 1).slice(0, 4));
+  });
+
+  it("answers a read past the end with an error, never with fewer bytes", async () => {
+    const { handler } = await open(patternBytes(10, 1));
+    expect(
+      await handler({ type: "read", id: 2, start: 8, end: 12 }),
+    ).toMatchObject({
+      type: "error",
+      message: expect.stringContaining("2 of 4"),
+    });
+  });
+
+  it("are refused without one", async () => {
+    const { handler } = setup();
+    for (const msg of [
+      { type: "flush", id: 1 },
+      { type: "size", id: 1 },
+      { type: "truncate", id: 1, byteLength: 0 },
+      { type: "read", id: 1, start: 0, end: 1 },
+    ] as const) {
+      expect(await handler(msg)).toMatchObject({ type: "error" });
+    }
+  });
+
+  it("wait out a lock that is being let go", async () => {
+    const { handler, openHandle } = setup();
+    openHandle.mockRejectedValueOnce(
+      new DOMException("held", "NoModificationAllowedError"),
+    );
+    expect(await handler({ type: "open", id: 1, path: "v.mp4" })).toEqual({
+      type: "result",
+      id: 1,
+    });
+  });
+});
+
+describe("hash", () => {
+  it("answers the last part with the whole file's SHA-256, then starts over", async () => {
+    const { handler } = setup();
+    const part = (length: number, seed: number) =>
+      ({
+        arrayBuffer: async () => patternBytes(length, seed).buffer,
+      }) as unknown as Blob;
+    for (let round = 0; round < 2; round += 1) {
+      expect(
+        await handler({ type: "hash", id: 1, part: part(5, 1), last: false }),
+      ).toEqual({ type: "result", id: 1 });
+      expect(
+        await handler({ type: "hash", id: 2, part: part(3, 2), last: true }),
+      ).toEqual({
+        type: "result",
+        id: 2,
+        value: bytesToHex(
+          sha256(
+            new Uint8Array([...patternBytes(5, 1), ...patternBytes(3, 2)]),
+          ),
+        ),
+      });
+    }
   });
 });
 

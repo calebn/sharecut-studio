@@ -6,8 +6,8 @@ import {
   SYNC_WRITER_READY_TIMEOUT_MS,
   type SyncWriterClient,
   type SyncWriterClientOptions,
-  type SyncWriterWorker,
 } from "./syncWriterClient";
+import type { SyncWriterWorker } from "./syncWriterConn";
 import {
   type SyncWriterInMsg,
   type SyncWriterOutMsg,
