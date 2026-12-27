@@ -623,6 +623,17 @@ export interface ClipTiming {
   drift_ppm?: number;
 }
 
+export interface CopiedCurve {
+  track_id: string;
+  points: Array<EnvelopePoint>;
+}
+
+/** Whole curves as they were at the copy, and the second where the copied part began. */
+export interface CopiedLevels {
+  start: number;
+  curves: Array<CopiedCurve>;
+}
+
 export interface CorrectTranscriptPhrasePayload {
   track_id: string;
   /** The recording whose words word_index counts. Required on a track recorded as several takes (refused with word_source_required); optional on a track with one transcript. */
@@ -954,6 +965,7 @@ export interface PasteSegmentPayload {
   insert_at: number;
   duration: number;
   extracts?: Array<PasteExtract | Record<string, unknown>>;
+  levels?: CopiedLevels | null;
   /** ripple: close or open the time on every dialogue track, so speakers stay in sync. gap: leave silence (or paste over) and move nothing else. */
   mode: EditMode;
 }

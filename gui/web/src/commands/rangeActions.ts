@@ -15,7 +15,11 @@ import {
   TRANSCRIPT_REFRESHING,
 } from "../edit/rangeSelection";
 import { roomToneGaps } from "../edit/roomToneGaps";
-import { CUT_EDGE_FADE, extractClipsInRange } from "../edit/selectionClipboard";
+import {
+  CUT_EDGE_FADE,
+  extractClipsInRange,
+  levelsOf,
+} from "../edit/selectionClipboard";
 import {
   hasShareCapability,
   isShareProjectKey,
@@ -272,24 +276,26 @@ export async function runRangeAction(
       if (action === "cut" && applies && result.type === "Applied") {
         const start = target.intervals[0]!.start,
           end = target.intervals.at(-1)!.end;
+        const extracts = target.intervals.flatMap((r) =>
+          extractClipsInRange(
+            state.project!,
+            r.start,
+            r.end,
+            CUT_EDGE_FADE,
+            target.track_ids,
+          ).map((c) => ({
+            ...c,
+            relative_timeline_start:
+              c.relative_timeline_start + r.start - start,
+          })),
+        );
         setClipboard({
           mode: "cut",
           timelineStart: start,
           timelineEnd: end,
           trackIds: target.track_ids,
-          extracts: target.intervals.flatMap((r) =>
-            extractClipsInRange(
-              state.project!,
-              r.start,
-              r.end,
-              CUT_EDGE_FADE,
-              target.track_ids,
-            ).map((c) => ({
-              ...c,
-              relative_timeline_start:
-                c.relative_timeline_start + r.start - start,
-            })),
-          ),
+          extracts,
+          levels: levelsOf(state.project, extracts, start),
         });
       }
       if (result.queued === true) {

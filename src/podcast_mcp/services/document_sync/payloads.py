@@ -33,6 +33,7 @@ from podcast_mcp.edits.strip_silence import (
     DEFAULT_STRIP_OVER_VOICE_FLOOR_DB,
 )
 from podcast_mcp.edits.timeline_ops import DEFAULT_SHORTEN_GAP_SEC
+from podcast_mcp.models.clipboard import CopiedLevels
 from podcast_mcp.models.editorial import EditMode, ExactRangeTarget, RangeInterval
 from podcast_mcp.models.pending_ops import ENVELOPE_POINTS_MAX, EnvelopePoint
 from podcast_mcp.models.timeline import (
@@ -924,6 +925,7 @@ class PasteSegmentPayload(BaseModel):
     insert_at: float
     duration: float
     extracts: list[PasteExtract | dict[str, Any]] = Field(default_factory=list)
+    levels: CopiedLevels | None = None
     mode: EditModeField
 
 

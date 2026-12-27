@@ -23,7 +23,12 @@ from podcast_mcp.edits.comment_remap import (
 )
 from podcast_mcp.edits.cut_speech import cut_speech_params
 from podcast_mcp.edits.edit_log import archive_timeline_op, seam_source_by_track
-from podcast_mcp.edits.envelope_ripple import capture_levels, move_levels
+from podcast_mcp.edits.envelope_ripple import (
+    capture_levels,
+    copy_levels,
+    move_levels,
+    paste_levels,
+)
 from podcast_mcp.edits.inaudible_cuts import optimize_timeline_cut_range
 from podcast_mcp.edits.join_modes import (
     auto_join_fade_cap_ms,
@@ -122,6 +127,7 @@ from podcast_mcp.models import (
     SplitClipPair,
     TrackRole,
 )
+from podcast_mcp.models.clipboard import CopiedLevels
 from podcast_mcp.util.change_summary import change_summary
 from podcast_mcp.util.coded_error import CodedError, CodedKeyError, CodedValueError
 from podcast_mcp.util.media_identity import same_recording
@@ -770,7 +776,8 @@ def duplicate_segment(
             source_end,
             edge_fade=RangeEdgeFade.cut(split_micro_fade_ms(defaults)),
         )
-    insert_gap(project, insert_at, duration, defaults=defaults, shift_anchors=True)
+    insert_gap(project, insert_at, duration, defaults=defaults, shift_anchors=True, levels=False)
+    copy_levels(project, source_start, source_end, insert_at, tracks)
     for tid in tracks:
         clips = clips_for_track(project, tid)
         merged = place_clips_at(clips, extracted_by_track[tid], insert_at)
@@ -786,7 +793,8 @@ def copy_segment(
     end: float,
     track_ids: list[str] | None = None,
 ) -> dict[str, Any]:
-    """The clipboard Studio Copy holds for ``[start, end)``: ``duration`` + ``extracts``.
+    """The clipboard Studio Copy holds for ``[start, end)``: ``duration`` + ``extracts``, and
+    ``levels``, the volume curve of each copied track, where one of them has any.
 
     Mirrors ``extractClipsInRange`` (``gui/web/src/edit/selectionClipboard.ts``) in copy
     mode: every track with clips in range, or only ``track_ids``. A copy keeps each clip's
@@ -822,7 +830,19 @@ def copy_segment(
             clips_for_track(project, tid), start, end, edge_fade=RangeEdgeFade.keep_clip_fades()
         )
     ]
-    return {"duration": end - start, "extracts": extracts}
+    drawn = {
+        env.track_id: [p.model_dump() for p in env.points]
+        for env in project.mix.automation_envelopes
+        if env.is_volume
+    }
+    curves = [
+        {"track_id": tid, "points": drawn.get(tid, [])}
+        for tid in tracks
+        if any(e["track_id"] == tid for e in extracts)
+    ]
+    any_drawn = any(curve["points"] for curve in curves)
+    levels = {"levels": {"start": start, "curves": curves}} if any_drawn else {}
+    return {"duration": end - start, "extracts": extracts, **levels}
 
 
 DEFAULT_SHORTEN_GAP_SEC = 0.35
@@ -928,6 +948,7 @@ def paste_segment(
     extracts: list[dict[str, Any]],
     *,
     mode: EditMode,
+    levels: CopiedLevels | None = None,
     defaults: EffectiveConfig,
 ) -> dict[str, Any]:
     """Paste pre-extracted clips at ``insert_at`` on their own tracks.
@@ -961,6 +982,8 @@ def paste_segment(
                     clips, insert_at, insert_at + duration, defaults=defaults
                 )
             set_track_clips(project, tid, place_clips_at(clips, extracted, insert_at))
+    if levels is not None:
+        paste_levels(project, levels, insert_at, duration, by_track)
     sync_comment_anchors(project)
     update_timeline_duration(project)
     return change_summary(

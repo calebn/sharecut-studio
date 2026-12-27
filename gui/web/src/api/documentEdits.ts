@@ -15,6 +15,7 @@ import { useDawStore } from "../state/dawStore";
 import { holdMixForApproval } from "../state/debleedRuns";
 import { HISTORY_PREVIEW_REASON } from "../state/historyPreviewSlice";
 import {
+  type CopiedLevels,
   DocumentCommand,
   type DocumentCommandType,
 } from "../types/documentCommands.generated";
@@ -912,6 +913,7 @@ export async function pasteSegment(
   duration: number,
   extracts: Array<Record<string, unknown>>,
   mode: "ripple" | "gap",
+  levels?: CopiedLevels,
 ): Promise<HistoryEntryId | null> {
   return replyHistoryHead(
     await submitDocumentCommand(projectPath, DocumentCommand.PasteSegment, {
@@ -919,6 +921,7 @@ export async function pasteSegment(
       duration,
       extracts,
       mode,
+      ...(levels ? { levels } : {}),
     }),
   );
 }

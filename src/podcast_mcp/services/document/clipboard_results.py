@@ -2,7 +2,16 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, SerializerFunctionWrapHandler, model_serializer
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+)
+
+from podcast_mcp.models.clipboard import CopiedLevels
+from podcast_mcp.models.video import omit_default
 
 _OPTIONAL_KEYS = (
     "gain_db",
@@ -47,3 +56,4 @@ class ClipboardResult(BaseModel):
 
     duration: float | int
     extracts: list[ClipboardExtract]
+    levels: CopiedLevels | None = Field(default=None, exclude_if=omit_default)

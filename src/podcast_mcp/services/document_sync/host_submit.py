@@ -209,6 +209,7 @@ def submit_paste_segment(
         "duration": clipboard.get("duration"),
         "extracts": clipboard.get("extracts"),
         "mode": mode.value,
+        **({"levels": clipboard["levels"]} if clipboard.get("levels") else {}),
     }
     return submit_host_command_result(project_path, "PasteSegment", payload, client_id=client_id)
 

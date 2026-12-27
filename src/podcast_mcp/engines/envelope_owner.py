@@ -131,11 +131,29 @@ def line_points(points: Iterable[EnvPoint]) -> list[EnvPoint]:
     return [p for p in base_points(points) if not p.id.startswith(_LOOSE_RAMPS)]
 
 
+def as_drawn(points: Iterable[EnvPoint], seam: str) -> list[EnvPoint]:
+    """The loose curve without a mix's fades, which belong to the ends of a track.
+
+    The inner ends of the fades hold the user's line, unless all that is left of it is full
+    volume. Those stay, as points with ``seam`` in front of their id, which a mix leaves alone.
+    """
+    kept = [(p, original_id(p.id)) for p in points]
+    kept = [(p, own_id) for p, own_id in kept if not own_id.startswith(_LOOSE_RAMPS)]
+    if all(is_fade(p) and p.value == 1.0 for p in base_points(p for p, _ in kept)):
+        return [p for p, own_id in kept if not own_id.startswith(_LOOSE_FADES)]
+    return [
+        p._replace(id=p.id.replace(own_id, f"{seam}{slot}", 1)) if (slot := _slot(own_id)) else p
+        for p, own_id in kept
+    ]
+
+
+def _slot(own_id: str) -> str | None:
+    return next((slot for slot in SLOTS if own_id.startswith(f"{FADE_PREFIX}{slot}:{_MARK}")), None)
+
+
 def fade_slot(point: EnvPoint) -> str | None:
     """Which of a mix's four fade points a loose one is, None if it is something else."""
-    return next(
-        (slot for slot in SLOTS if point.id.startswith(f"{FADE_PREFIX}{slot}:{_MARK}")), None
-    )
+    return _slot(point.id)
 
 
 def on_a_ramp(beside: Sequence[EnvPoint]) -> bool:

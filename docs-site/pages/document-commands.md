@@ -87,7 +87,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `MoveLaneSpan` | `from_lane` (string), `source_end` (number), `source_start` (number), `to_lane` (string) | — |
 | `MoveOverlay` | `overlay_id` (string), `start` (number) | `times_head_id` (string \| null), `z` (integer \| null) |
 | `MoveSegment` | `insert_at` (number), `source_end` (number), `source_start` (number) | — |
-| `PasteSegment` | `duration` (number), `insert_at` (number), `mode` (ripple \| gap) | `extracts` (array[object]) |
+| `PasteSegment` | `duration` (number), `insert_at` (number), `mode` (ripple \| gap) | `extracts` (array[object]), `levels` (object \| null) |
 | `PinShot` | `cam` (string), `start` (number) | `also` (array[string]), `end` (number \| null), `times_head_id` (string \| null), `watched` (array[object]) |
 | `PrecorrectTranscript` | — | — |
 | `ProposeChapter` | `time` (number), `title` (string) | `end` (number \| null), `reason` (string), `review_required` (boolean), `url` (string \| null) |

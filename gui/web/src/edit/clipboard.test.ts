@@ -322,6 +322,34 @@ describe("selectionClipboard", () => {
     expect(payload?.timelineEnd).toBe(2);
   });
 
+  it("takes the volume curves of the copied tracks along, and no others", () => {
+    const project = sampleProject();
+    const points = [{ id: "p", time: 1.5, value: 0 }];
+    project.envelopes = ["host", "guest", "music"].map((track_id) => ({
+      track_id,
+      parameter: "volume",
+      points: track_id === "guest" ? [] : points,
+    }));
+    const sel: Selection = {
+      kind: "transcriptRange",
+      trackId: "host",
+      startWordIndex: 0,
+      endWordIndex: 1,
+    };
+    expect(payloadFromSelection(project, sel, "copy")?.levels).toEqual({
+      start: 1,
+      curves: [
+        { track_id: "host", points },
+        { track_id: "guest", points: [] },
+      ],
+    });
+    project.envelopes = [];
+    expect(payloadFromSelection(project, sel, "copy")?.levels).toEqual({
+      start: 1,
+      curves: ["host", "guest"].map((track_id) => ({ track_id, points: [] })),
+    });
+  });
+
   it("leaves the music under copied words where it is, as Duplicate does", () => {
     const project = sampleProject();
     project.tracks[1]!.role = "music";

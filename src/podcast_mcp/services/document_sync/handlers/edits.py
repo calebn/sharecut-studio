@@ -19,6 +19,7 @@ from podcast_mcp.edits.edit_log import RestoreResult
 from podcast_mcp.edits.range_edits import RangeEditResult
 from podcast_mcp.models import CutIntent, EditMode, FadeCurve
 from podcast_mcp.models.actor import is_guest_author
+from podcast_mcp.models.clipboard import CopiedLevels
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import (
     AnalysisService,
@@ -662,6 +663,7 @@ def paste_segment(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
             float(p["duration"]),
             [dict(x) for x in extracts],
             mode=EditMode(p["mode"]),
+            levels=CopiedLevels.model_validate(p["levels"]) if p.get("levels") else None,
         )
         .model_dump()
     )
