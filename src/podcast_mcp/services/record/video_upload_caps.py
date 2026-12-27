@@ -72,6 +72,12 @@ class VideoDiskFullError(RecordUploadError):
     code = "disk_full"
 
 
+class VideoGapError(RecordUploadError):
+    """The host's page is further than the file here, whose size the message tells."""
+
+    code = "video_gap"
+
+
 class VideoUploadNotAbortedError(VideoStoreUnavailableError):
     def __init__(self, row: VideoSegmentRow) -> None:
         super().__init__("the replaced video upload is still open")
@@ -150,6 +156,7 @@ __all__ = [
     "VIDEO_START_MAX_SEC",
     "VideoAttemptsExceededError",
     "VideoDiskFullError",
+    "VideoGapError",
     "VideoObjectRejectedError",
     "VideoPartsMissingError",
     "VideoQuotaExceededError",

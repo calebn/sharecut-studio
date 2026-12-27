@@ -20,6 +20,11 @@ from podcast_mcp.services.media import (
 )
 from podcast_mcp.services.record.upload import RecordUploadService
 from podcast_mcp.services.record.upload_direct import is_peer_video_key, video_segment_relpath
+from podcast_mcp.services.record.video_host_collect import (
+    collect_host_video,
+    remove_discarded_host_video,
+)
+from podcast_mcp.services.record.video_host_files import HostVideoFiles
 from podcast_mcp.services.record.video_landing_authority import (
     Verdict,
     VerdictKind,
@@ -85,6 +90,7 @@ LIVE_CHECK_S = 5.0
 LAND_RETRY_LIMIT = 3
 OPEN_RECHECK_NS = 60 * NS
 PURGE_CAP_NS = 2 * 60 * NS
+QUIET_NS = 20 * NS
 
 _SHORT_REASONS = frozenset({_R.WAITING_AUDIO, _R.PROJECT_BUSY})
 
@@ -195,12 +201,19 @@ class VideoLandingCycle:
     def now(self) -> int:
         return self._clock()
 
+    def is_quiet(self, path: Path) -> bool:
+        """Whether the host's page, which tries again for a while, can be done with this file."""
+        changed = max(int(path.stat().st_mtime * NS), self._mem.started_ns)
+        return self.now() - changed >= QUIET_NS
+
     def run(self) -> bool:
         if self._prime():
             return True
         store = self.store()
-        if not store.non_terminal_rows() and not store.rows_owing_purge():
+        host = HostVideoFiles(self._root)
+        if not (store.non_terminal_rows() or store.rows_owing_purge() or host.takes()):
             return False
+        remove_discarded_host_video(self)
         if self._heal():
             return True
         if self._purge():
@@ -210,7 +223,7 @@ class VideoLandingCycle:
             self._mark_take_open()
             return False
         self._log_waiting()
-        worked = self._land() or self._stage() or self._settle()
+        worked = self._land() or self._stage() or collect_host_video(self) or self._settle()
         return worked or self._acted
 
     def _prime(self) -> bool:

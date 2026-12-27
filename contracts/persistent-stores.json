@@ -239,7 +239,8 @@
         "artifacts/record/ingest-*.lock",
         "artifacts/record/land-*.lock",
         "artifacts/record/room.lock",
-        "artifacts/record/video-landing.lock"
+        "artifacts/record/video-landing.lock",
+        "artifacts/record/video-host.lock"
       ],
       "owner": "src/podcast_mcp/util/project_state.py",
       "role": "derived",
@@ -254,6 +255,7 @@
         "shares.json.lock",
         "room.lock",
         "video-landing.lock",
+        "video-host.lock",
         "render.lock",
         "transcript_context.yaml.lock"
       ],
@@ -440,7 +442,7 @@
         "record",
         ".partial.lock"
       ],
-      "note": "Keeper uploads, guest video that came without a bucket (video_peer_uploads) and chunk staging for a recording room before they land on the timeline."
+      "note": "Keeper uploads, guest video that came without a bucket (video_peer_uploads), the host's own camera video as it is recorded (video_host) and chunk staging for a recording room before they land on the timeline."
     },
     {
       "id": "precorrect-reports",

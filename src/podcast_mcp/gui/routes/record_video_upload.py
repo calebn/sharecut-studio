@@ -191,7 +191,7 @@ def _video_boundary(operation: str) -> Iterator[None]:
         raise
 
 
-def _wake(request: Request) -> None:
+def wake_video_landing(request: Request) -> None:
     worker = getattr(request.app.state, "video_landing_worker", None)
     if worker is not None:
         worker.wake()
@@ -250,7 +250,7 @@ async def post_record_video_presign(
             return await _bounded(run)
         except VideoStoreUnavailableError as exc:
             if exc.purge_owed:
-                _wake(request)
+                wake_video_landing(request)
             raise
 
 
@@ -299,7 +299,7 @@ async def post_record_video_complete(
     with _video_boundary("record video complete"):
         state, wake = await _bounded(run)
     if wake:
-        _wake(request)
+        wake_video_landing(request)
     return VideoCompleteResponse(state=state)
 
 
