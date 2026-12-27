@@ -729,8 +729,8 @@ rules its MCP tools follow:
 `segment remove` belong to no episode, so an assistant is always refused. So is replacing a file
 with a command that names no episode, such as `kit export`.
 
-With agent review `off`, only the wait for the host and the refusals in this section that protect
-it are gone. The command still runs as the assistant, not as the host, with the rules that
+With agent review `off`, an assistant's command does not wait for the host, and the refusals above
+are gone except those that apply always or at either setting. The command still runs as the assistant, not as the host, with the rules that
 assistant has over MCP. It cannot change `set-agent-review`, and it cannot do what only the host
 may do to another author's item, for example edit or delete the host's comment, rename or delete
 the host's snapshot, or approve an edit. `undo`, `redo` and `history restore` are refused to it

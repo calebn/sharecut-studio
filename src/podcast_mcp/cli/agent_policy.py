@@ -113,8 +113,6 @@ GATED = (
     )
 )
 
-# Links and live recording are the assistant's (owner, 2026-12-24); the rest writes something new
-# outside the saved episode, or only derived files, as its MCP twin does.
 OPEN = (
     _ops("", "bootstrap render-preview setup tunnel")
     | _ops("episode", "export-aaf export-audition export-reaper init upgrade")
@@ -132,7 +130,6 @@ OPEN = (
 
 RUNS = READS | GATED | OPEN
 
-# Write a new file at once. ``new_files_only`` refuses an agent a name that is taken.
 EXPORTS: Mapping[str, str] = {
     "clips.export": "export_social_clips_tool",
     "export-transcript": "export_transcript",
@@ -210,7 +207,6 @@ def _replaces(use: PathUse, path: Path) -> bool:
 
 
 def _replaced_path(op: str, params: Params) -> Path | None:
-    """The first path ``op`` names at which it would replace something."""
     uses = PATHS.get(op, {})
     for name, value in params.items():
         if name == "project":

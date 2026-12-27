@@ -31,7 +31,7 @@ podcast transcript precorrect --project PATH --apply
 Progress is automatic on MCP/CLI (relay tool headlines; do not invent status). Spec: [docs/progress.md](../../docs/progress.md). Long CLI runs: `--json-progress` ([cli-progress.md](../../docs/cli-progress.md)).
 
 Vocabulary edits are available through the host's CLI `context set --remove-term NAME`
-(and `--remove-guest-name NAME`, the host's, refused from your terminal by default) or MCP `get_transcript_vocabulary_tool` /
+(and `--remove-guest-name NAME`, refused from your terminal by default) or MCP `get_transcript_vocabulary_tool` /
 `set_transcript_vocabulary_tool`. Read first and pass its exact revision as the
 required `base_revision`; null is valid only when the read revision is null.
 The MCP setter replaces both lists and preserves other context. An agent's call is
