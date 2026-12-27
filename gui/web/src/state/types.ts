@@ -151,6 +151,8 @@ export interface CommentDraft {
   endSec: number | null;
   trackIds?: string[];
   intervals?: { start: number; end: number }[];
+  /** The step of History that these times were read at; the server takes them past later edits. */
+  headId?: HistoryEntryId | null;
 }
 
 /** From `atSec` into a preview's file, the show's picture runs on from `showSec`. */

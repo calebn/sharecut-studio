@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { useDawStore } from "../state/dawStore";
 import { noComposer } from "../test/composerStore";
 import { minimalProject } from "../test/fixtures";
+import { HISTORY_ROOT_ID } from "../types/project";
 import { registerEditComposer } from "./editComposerMount";
 import { clearRegisteredCommands } from "./execute";
 import { executePointerCommand } from "./pointer";
@@ -38,6 +39,7 @@ describe("comment.draftAt pauses the episode it opens a comment on in the phone 
     expect(useDawStore.getState().commentDraft).toEqual({
       startSec: 86,
       endSec: null,
+      headId: HISTORY_ROOT_ID,
     });
     expect(useDawStore.getState().composer.draft?.resume).toBe(true);
   });

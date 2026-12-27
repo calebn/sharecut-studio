@@ -1,7 +1,9 @@
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { dispatchComposer } from "../commands/composer";
 import { useDawStore } from "../state/dawStore";
 import { minimalProject } from "../test/fixtures";
+import { parseHistoryEntryId } from "../types/project";
 import { usePostComment } from "./usePostComment";
 
 const createComment = vi.hoisted(() => vi.fn());
@@ -25,6 +27,36 @@ describe("usePostComment track scope", () => {
       expect.anything(),
       expect.objectContaining({ trackIds: [] }),
     );
+  });
+});
+
+describe("usePostComment after an edit landed while the person typed", () => {
+  it("sends the step that the draft's times were read at, else the one on screen", async () => {
+    createComment.mockReset().mockResolvedValue(null);
+    const at = (head: string) => {
+      const project = minimalProject();
+      return {
+        ...project,
+        history: { ...project.history, head_id: parseHistoryEntryId(head)! },
+      };
+    };
+    useDawStore.getState().hydrate("/tmp/p.json", at("before-cut"));
+    dispatchComposer({
+      type: "type",
+      text: "T",
+      fresh: { startSec: 5, endSec: null },
+    });
+    act(() => useDawStore.getState().setProject(at("after-cut")));
+    const { result } = renderHook(() => usePostComment());
+    const steps: unknown[] = [];
+    for (const body of ["Typed over the cut", "Posted at once"]) {
+      await act(async () => {
+        await result.current.post({ body, author: "Sam" });
+      });
+      steps.push(createComment.mock.lastCall?.[1].timesHeadId);
+      act(() => dispatchComposer({ type: "discard" }));
+    }
+    expect(steps).toEqual(["before-cut", "after-cut"]);
   });
 });
 

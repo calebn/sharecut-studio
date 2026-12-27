@@ -302,6 +302,11 @@ class ShareCommentRequest(GuestRequest):
     timeline_end: float | None = None
     edit_decision_id: str | None = None
     track_ids: list[str] | None = None
+    times_head_id: str | None = Field(
+        default=None,
+        max_length=GUEST_ID_MAX_CHARS,
+        description="The History head that the times were read at. Edits made since take them along.",
+    )
     comment_id: str | None = Field(
         default=None,
         pattern=_CLIENT_POST_ID_PATTERN,

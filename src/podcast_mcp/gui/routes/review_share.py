@@ -757,19 +757,7 @@ def post_review_comment(token: str, req: ShareCommentRequest) -> dict[str, Any]:
     _check_token(token)
     _rate_limit(token, "mutate")
     with guest_boundary(log, "review request"):
-        return {
-            "comment": share_add_comment(
-                token,
-                body=req.body,
-                author=req.author,
-                timeline_start=req.timeline_start,
-                timeline_end=req.timeline_end,
-                timeline_spans=req.timeline_spans,
-                edit_decision_id=req.edit_decision_id,
-                track_ids=req.track_ids,
-                comment_id=req.comment_id,
-            )
-        }
+        return {"comment": share_add_comment(token, **req.model_dump())}
 
 
 @router.post(

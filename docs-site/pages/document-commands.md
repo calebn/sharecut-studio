@@ -34,7 +34,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `AcceptSessionSuggestion` | `suggestion_id` (string) | `override_audio_checks` (boolean), `take_index` (integer \| null) |
 | `AddAction` | `comment_id` (string), `text` (string) | — |
 | `AddChapter` | `time` (number), `title` (string) | — |
-| `AddComment` | `author` (string), `body` (string), `timeline_start` (number) | `action_texts` (array \| null), `edit_decision_id` (string \| null), `timeline_end` (number \| null), `timeline_spans` (array \| null), `track_ids` (array \| null) |
+| `AddComment` | `author` (string), `body` (string), `timeline_start` (number) | `action_texts` (array \| null), `edit_decision_id` (string \| null), `timeline_end` (number \| null), `timeline_spans` (array \| null), `times_head_id` (string \| null), `track_ids` (array \| null) |
 | `AddEffect` | `track_id` (string) | `effect` (string \| null), `params` (object \| null), `preset` (string \| null) |
 | `AddGlossaryEntry` | `corrected` (string), `heard` (string) | — |
 | `AddOverlay` | `end` (number), `kind` (broll \| still \| lower_third), `ref` (string), `start` (number) | `align` (left \| center \| right \| null), `framing` (object \| null), `media_path` (string \| null), `name` (string \| null), `source_start` (number \| null), `subtitle` (string \| null), `times_head_id` (string \| null), `z` (integer) |

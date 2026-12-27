@@ -34,34 +34,56 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.models.clip_timing import ClipTiming
 from podcast_mcp.models.editorial import RangeInterval
+from podcast_mcp.models.timeline import TimelineSection
 
 log = logging.getLogger(__name__)
 
 _EPS = 1e-6
 # A range ends with the audio before its last second, not with what comes after a cut there.
 _END_STEP = 1e-3
+# How many clip edges on each side of a second tell how far the show around it moved.
+_NEAR = 24
+# Moves this close are one move: lining up a track shifts its words by some hundredths.
+_SAME_MOVE = 0.1
+# Two speakers have about as many edges each, so a few more are no sign of who moved.
+_CLEARLY = 1.5
 
 
 def heard_episode(project: EpisodeProject, view: Mapping[str, Any]) -> EpisodeProject:
     """*project* with the clips of a published ``ProjectView``, for reading its timeline only."""
-    lanes = view["clips"]["tracks"]
-    clips = [clip for tid, rows in lanes.items() for clip in _heard_lane(project, tid, rows)]
+    lanes = {
+        tid: [clip for row in rows if (clip := _heard_clip(row)) is not None]
+        for tid, rows in view["clips"]["tracks"].items()
+    }
     # A track the host has removed since still plays in the published view.
     gone = [
         Track(id=row["id"], label=row["label"], role=TrackRole(row["role"]))
         for row in view["tracks"]
         if project.track_by_id(row["id"]) is None
     ]
+    return _with_lanes(project, lanes, gone)
+
+
+def seen_episode(project: EpisodeProject, timeline: TimelineSection) -> EpisodeProject:
+    """*project* with the clips of the *timeline* it had at another step of History."""
+    lanes: dict[str, list[Clip]] = {}
+    for clip in timeline.clips:
+        lanes.setdefault(clip.track_id, []).append(clip)
+    gone = [track for track in timeline.tracks if project.track_by_id(track.id) is None]
+    return _with_lanes(project, lanes, gone)
+
+
+def _with_lanes(
+    project: EpisodeProject, lanes: Mapping[str, Sequence[Clip]], gone: Sequence[Track]
+) -> EpisodeProject:
+    clips = [clip for tid, lane in lanes.items() for clip in _heard_lane(project, tid, lane)]
     timeline = project.timeline.model_copy(
         update={"clips": clips, "tracks": [*project.tracks, *gone]}
     )
     return project.model_copy(update={"timeline": timeline})
 
 
-def _heard_lane(
-    project: EpisodeProject, track_id: str, rows: Sequence[Mapping[str, Any]]
-) -> list[Clip]:
-    clips = [clip for row in rows if (clip := _heard_clip(row)) is not None]
+def _heard_lane(project: EpisodeProject, track_id: str, clips: Sequence[Clip]) -> list[Clip]:
     # Putting a cleaned copy in the place of a track's recording drops its name from the clips.
     unnamed = {c.id for c in project.clips if c.track_id == track_id and c.source_id is None}
     replaced = {clip.source_id for clip in clips if clip.id in unnamed}
@@ -110,6 +132,7 @@ class CommentMap:
         self._from = SessionTimeline(here, frozen=True)
         self._to = SessionTimeline(there, frozen=True)
         self._hits: dict[float, float | None] = {}
+        self._played: dict[float, list[float]] = {}
 
     def second(self, sec: float) -> float:
         """The second of ``there`` that plays what ``here`` plays at *sec*.
@@ -166,13 +189,42 @@ class CommentMap:
 
     def _hit(self, sec: float) -> float | None:
         if sec not in self._hits:
-            anchors = anchor_interval_to_sources(self._here, sec, None, timeline=self._from)
-            self._hits[sec] = (
-                resolve_point_anchors(self._to, anchors, self._same_play(anchors[0], sec))
-                if anchors
-                else None
-            )
+            plays = self._plays(sec)
+            self._hits[sec] = self._with_the_show(sec, plays) if plays else None
         return self._hits[sec]
+
+    def _plays(self, sec: float) -> list[float]:
+        """Where ``there`` plays what each speaker says at *sec* of ``here``."""
+        if sec not in self._played:
+            self._played[sec] = [
+                play
+                for anchor in anchor_interval_to_sources(self._here, sec, None, timeline=self._from)
+                if (play := resolve_point_anchors(self._to, [anchor], self._same_play(anchor, sec)))
+                is not None
+            ]
+        return self._played[sec]
+
+    def _with_the_show(self, sec: float, plays: Sequence[float]) -> float:
+        """The one of *plays* that moved as the show around it did, when a voice moved by itself.
+
+        That is the one that moved least, unless clearly more of the audio near it moved as
+        another did: after an intro was put in front, say.
+        """
+        least = min(plays, key=lambda play: abs(play - sec))
+        if max(plays) - min(plays) < _EPS:
+            return least
+        at = bisect_right(self._edges, sec)
+        moves = [
+            play - edge
+            for edge in self._edges[max(0, at - _NEAR) : at + _NEAR]
+            for play in self._plays(edge)
+        ]
+
+        def alike(play: float) -> int:
+            return sum(abs(move - (play - sec)) <= _SAME_MOVE for move in moves)
+
+        most = max(plays, key=alike)
+        return most if alike(most) > _CLEARLY * alike(least) else least
 
     def _same_play(self, anchor: CommentSourceAnchor, sec: float) -> float:
         """The same one of several plays of *anchor*, counted from the start, or *sec*."""
@@ -206,11 +258,10 @@ class CommentMap:
         return sorted(found)
 
 
-def anchor_to_version(
-    project: EpisodeProject, comment: TimelineComment, view: Mapping[str, Any]
+def anchor_to_heard(
+    project: EpisodeProject, comment: TimelineComment, heard: EpisodeProject
 ) -> TimelineComment:
-    """Keep *comment*, just added with seconds of the published *view*, at the audio they name."""
-    heard = heard_episode(project, view)
+    """Keep *comment*, just added with seconds of *heard*, at the audio they name there."""
     timeline = SessionTimeline(heard, frozen=True)
     typed = comment.model_copy(
         update={

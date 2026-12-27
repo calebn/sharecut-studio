@@ -82,6 +82,7 @@ import {
 } from "../../utils/pendingReviewPass";
 import type { PreviewMode } from "../../utils/playRange";
 import { formatTimeMs } from "../../utils/time";
+import { timesHead } from "../../video/timesHead";
 import { commentCardOf } from "../hosts/commentCardData";
 import { PendingPreview } from "./PendingPreview";
 import { PendingProposalSummary } from "./pendingProposalSummary";
@@ -517,6 +518,7 @@ export function PendingEditBody({
         trackIds: edit.track_ids ?? [edit.track_id],
         timelineSpans: edit.exact_range?.intervals,
         editDecisionId: edit.id,
+        timesHeadId: timesHead(),
       });
       askAttempt.current = null;
       const token = shareTokenFromKey(projectPath);

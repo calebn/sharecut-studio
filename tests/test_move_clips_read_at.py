@@ -2,85 +2,13 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 import pytest
 
-from actors import HOST_PERSON
+from late_view import Show
 from podcast_mcp.edits.timeline_moves import CutOut, Moved, Opened, Swapped, starts_after
-from podcast_mcp.models import Clip, MediaAsset, Track, TrackRole
-from podcast_mcp.project.store import WriteGrantKind, write_grant
-from podcast_mcp.services.app.workspace import ProjectWorkspace
-from podcast_mcp.services.document_sync.commands import DocumentCommand
-from podcast_mcp.services.document_sync.service import DocumentSyncService
 
 
-class _Show:
-    """Host: d 0-30, c 60-65, e 100-105. Guest: g 0-30."""
-
-    def __init__(self, root) -> None:
-        self._sent = 0
-        with write_grant(WriteGrantKind.DISPATCHER):
-            ws = ProjectWorkspace.open(root)
-            ws.project.timeline.tracks = [
-                Track(
-                    id=name,
-                    label=name,
-                    role=TrackRole.DIALOGUE,
-                    media=MediaAsset(path=f"raw/{name}.wav", duration_sec=400.0),
-                )
-                for name in ("host", "guest")
-            ]
-            ws.project.timeline.tracks.append(
-                Track(id="music", label="music", role=TrackRole.MUSIC)
-            )
-            ws.project.timeline.clips = [
-                Clip(
-                    id=name,
-                    track_id=track,
-                    source_start=start,
-                    source_end=start + long,
-                    timeline_start=start,
-                )
-                for name, track, start, long in (
-                    ("d", "host", 0.0, 30.0),
-                    ("c", "host", 60.0, 5.0),
-                    ("e", "host", 100.0, 5.0),
-                    ("g", "guest", 0.0, 30.0),
-                )
-            ]
-            ws.save()
-        self.sync = DocumentSyncService(ws)
-        self.send("SetTrackFader", {"track_id": "guest", "fader_db": -1.0})
-        self.seen = self.sync.ws.project.history.head_id()
-
-    def send(self, kind: str, payload: dict[str, Any]) -> None:
-        self._sent += 1
-        reply = self.sync.submit(
-            DocumentCommand(
-                type=kind,
-                payload=payload,
-                client_id="one-window",
-                client_seq=self._sent,
-                role="viewer",
-            ),
-            actor=HOST_PERSON,
-        )
-        assert reply["ok"], reply
-
-    def cut(self, start: float, end: float) -> None:
-        self.send(
-            "CutRange",
-            {
-                "start": start,
-                "end": end,
-                "mode": "ripple",
-                "track_ids": ["host", "guest"],
-                "use_inaudible_opt": False,
-                "override_audio_checks": True,
-            },
-        )
-
+class _Show(Show):
     def move(self, head: str | None = "seen", track: str = "host", **starts: float) -> list[float]:
         self.send(
             "MoveClips",
@@ -93,9 +21,6 @@ class _Show:
             },
         )
         return [self.start(name) for name in starts]
-
-    def start(self, name: str) -> float:
-        return next(c.timeline_start for c in self.sync.ws.project.clips if c.id == name)
 
 
 @pytest.fixture

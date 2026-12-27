@@ -3,11 +3,17 @@
 from __future__ import annotations
 
 import builtins
+import logging
 from collections.abc import Mapping
 from typing import Any, NamedTuple
 
 from podcast_mcp.edits.comment_anchors import resolve_comment_from_anchors
-from podcast_mcp.edits.comment_versions import anchor_reply_to_version, anchor_to_version
+from podcast_mcp.edits.comment_versions import (
+    anchor_reply_to_version,
+    anchor_to_heard,
+    heard_episode,
+    seen_episode,
+)
 from podcast_mcp.edits.comments import (
     add_action_item,
     add_comment,
@@ -21,6 +27,7 @@ from podcast_mcp.edits.comments import (
 )
 from podcast_mcp.models.editorial import RangeInterval, TimelineComment
 from podcast_mcp.models.episode import EpisodeProject
+from podcast_mcp.models.timeline import TimelineSection
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document.comment_results import (
     CommentActionItemResult,
@@ -29,14 +36,18 @@ from podcast_mcp.services.document.comment_results import (
 )
 from podcast_mcp.util.coded_error import CodedKeyError
 
+log = logging.getLogger(__name__)
 
-class GuestPost(NamedTuple):
-    """What a share link's post adds to a comment or reply."""
+
+class PostOrigin(NamedTuple):
+    """Where a comment or reply comes from, beyond its own fields."""
 
     receipt: bool = False
     """Remember the id, so that a repeat after a deletion is refused."""
     heard: Mapping[str, Any] | None = None
     """The published ``ProjectView`` the guest hears, when their link does not play the live edit."""
+    times_head_id: str | None = None
+    """The step of History that a comment's times were read at. Edits made since take it along."""
 
 
 class CommentService:
@@ -75,9 +86,9 @@ class CommentService:
         timeline_spans: builtins.list[RangeInterval] | None = None,
         comment_id: str | None = None,
         review_version_id: str | None = None,
-        guest: GuestPost | None = None,
+        origin: PostOrigin | None = None,
     ) -> TimelineComment:
-        receipt, heard = guest or GuestPost()
+        receipt, heard, times_head_id = origin or PostOrigin()
 
         def mutate(p: EpisodeProject) -> TimelineComment:
             comment = add_comment(
@@ -93,13 +104,26 @@ class CommentService:
                 comment_id=comment_id,
                 review_version_id=review_version_id,
             )
-            if heard is not None:
-                comment = anchor_to_version(p, comment, heard)
+            seen = self._seen(p, times_head_id) if heard is None else heard_episode(p, heard)
+            if seen is not None:
+                comment = anchor_to_heard(p, comment, seen)
             if receipt:
                 p.document_sync.guest_post_receipts[f"comment:{comment.id}"] = True
             return comment
 
         return self.ws.mutate("before add comment", "after add comment", mutate)
+
+    def _seen(self, project: EpisodeProject, head_id: str | None) -> EpisodeProject | None:
+        """The episode at *head_id*; None when nothing changed since or that step is gone."""
+        if head_id is None or head_id == project.history.head_id():
+            return None
+        try:
+            step = self.ws.history().target(project, entry_id=head_id, snapshot_id=None)
+            timeline = TimelineSection.model_validate(step.snapshot.timeline)
+        except ValueError:  # gone from History, or its file can't be read
+            log.info("a comment is placed as given: its step can't be read", exc_info=True)
+            return None
+        return None if timeline.clips == project.clips else seen_episode(project, timeline)
 
     def update(
         self,
@@ -186,9 +210,9 @@ class CommentService:
         body: str,
         author: str,
         reply_id: str | None = None,
-        guest: GuestPost | None = None,
+        origin: PostOrigin | None = None,
     ) -> CommentReplyResult:
-        receipt, heard = guest or GuestPost()
+        receipt, heard, _ = origin or PostOrigin()
 
         def mutate(p: EpisodeProject) -> CommentReplyResult:
             reply = add_reply(p, comment_id, body=body, author=author, reply_id=reply_id)

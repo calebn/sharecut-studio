@@ -39,6 +39,19 @@ id to read it back or collide with it; another guest name repeating the key is r
 review page uses this to keep a comment typed while the host is away and send it once when the
 host answers (`gui-viewer.md`, "A guest's comment while the host is away").
 
+`AddComment` and that guest `POST` take an optional `times_head_id`: the step of History
+(`history.head_id`) that the comment's times were read at. The review page reads it when a comment
+is started and keeps it with a comment that waits for the host. When the show was edited while the
+person typed, or before the comment arrived, the comment is anchored to the audio that its times
+named in the show of that step, as a guest's comment on a published version is
+(`anchor_to_heard` in `edits/comment_versions.py`), and so are the times typed in it. So it ends up
+where one that was there all along would be, and is marked `audio_removed` when all that it names
+was cut. When one of the voices heard there was moved by itself, it stays with the voices that
+moved as the show around it did. One on words that a re-recorded line has replaced since was written about the old
+recording, so it is marked `audio_removed` instead of going to the new line. With a step that
+History no longer holds, the times are those of the show as it is now.
+A guest who hears a published version has the times of that version, whatever the step.
+
 See [episode-format-v2.md](episode-format-v2.md) § Review comments.
 
 ## Comment MCP tools

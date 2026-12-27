@@ -11,12 +11,13 @@ from podcast_mcp.edits.comment_anchors import resolve_comment_from_anchors
 from podcast_mcp.models import EpisodeProject, TimelineComment
 from podcast_mcp.models.editorial import RangeInterval
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.document import CommentReplyResult, CommentService, GuestPost
+from podcast_mcp.services.document import CommentReplyResult, CommentService, PostOrigin
 from podcast_mcp.services.document_sync.commands import DocumentCommand, TrustedCommandContext
 from podcast_mcp.util.coded_error import CodedValueError
 
 
 def add_comment(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
+    origin = p.get("_origin") or PostOrigin()
     return (
         CommentService(ws)
         .add(
@@ -30,7 +31,7 @@ def add_comment(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
             edit_decision_id=p.get("edit_decision_id"),
             comment_id=p.get("_comment_id"),
             review_version_id=p.get("_review_version_id"),
-            guest=p.get("_guest_post") or GuestPost(),
+            origin=origin._replace(times_head_id=p.get("times_head_id")),
         )
         .model_dump()
     )
@@ -74,7 +75,7 @@ def add_reply(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
             body=p["body"],
             author=p["author"],
             reply_id=p.get("_reply_id"),
-            guest=p.get("_guest_post") or GuestPost(),
+            origin=p.get("_origin") or PostOrigin(),
         )
         .model_dump()
     )
@@ -107,13 +108,13 @@ def attach_guest_comment_context(
             payload["_comment_id"] = trusted_context.comment_id
         if trusted_context.review_version_id is not None:
             payload["_review_version_id"] = trusted_context.review_version_id
-        if trusted_context.guest_post is not None:
-            payload["_guest_post"] = trusted_context.guest_post
+        if trusted_context.origin is not None:
+            payload["_origin"] = trusted_context.origin
     elif command_type == "AddReply":
         if trusted_context.reply_id is not None:
             payload["_reply_id"] = trusted_context.reply_id
-        if trusted_context.guest_post is not None:
-            payload["_guest_post"] = trusted_context.guest_post
+        if trusted_context.origin is not None:
+            payload["_origin"] = trusted_context.origin
 
 
 def guest_comment_repeat(
