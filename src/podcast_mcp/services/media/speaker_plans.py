@@ -23,6 +23,7 @@ from podcast_mcp.edits.speaker_plans import (
     read_plan,
     read_split_plan,
     recording_key,
+    restart_grace,
     write_plan,
 )
 from podcast_mcp.edits.speaker_split import LaneSpanMove, move_lane_span
@@ -133,6 +134,7 @@ class SpeakerPlanService:
         plan = read_plan(self.ws.project, kind, token)
         if plan.inputs.track_id != track_id:
             raise CodedValueError("This plan_token was computed for another track", code=MISMATCH)
+        restart_grace(self.ws.project, kind, token)
         return plan
 
     def split_plan(
@@ -180,6 +182,7 @@ class SpeakerPlanService:
                 "This plan_token was computed for other speakers; run the dry run again",
                 code=MISMATCH,
             )
+        restart_grace(self.ws.project, "split", token)
         return plan
 
     def preview_split(self, plan: SplitPlan) -> SplitPreview:
@@ -215,10 +218,11 @@ class SpeakerPlanService:
         }
 
     def keep(self, plan: SpeakerPlan | SplitPlan) -> str:
-        """Store ``plan`` for a preview or a hold, first dropping old plans nothing names."""
+        """Write ``plan`` first, then drop old plans outside pending holds and this digest."""
         try:
-            drop_orphan_plans(self.ws.project, self.pending_digests())
-            return write_plan(self.ws.project, plan)
+            digest = write_plan(self.ws.project, plan)
+            drop_orphan_plans(self.ws.project, self.pending_digests() | {digest})
+            return digest
         except OSError as exc:
             if (failure := project_write_failed(exc, self.ws.path.parent)) is None:
                 raise

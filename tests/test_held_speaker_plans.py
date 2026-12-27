@@ -4,6 +4,7 @@ import errno
 import json
 import os
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -655,3 +656,85 @@ async def test_a_read_only_project_previews_without_a_token_and_refuses_the_appl
     message = await _call_error(svc, tool, dry_run=False, **arguments)
     assert "could not write to the project folder" in message
     assert held_items(svc) == []
+
+
+@pytest.mark.parametrize(("kind", "_tool", "arguments"), PLAN_TOOLS)
+def test_keep_writes_plan_and_protects_digest_before_dropping_orphans(
+    svc: DocumentSyncService,
+    monkeypatch: pytest.MonkeyPatch,
+    kind: speaker_plans.PlanKind,
+    _tool: str,
+    arguments: dict[str, Any],
+) -> None:
+    plans = speaker_plans.SpeakerPlanService(svc.ws)
+    plan = plans.plan(kind, track_id=arguments.get("track_id"))
+    digest = plans.keep(plan)
+    (path,) = _plan_files(svc)
+    old_mtime = path.stat().st_mtime - PLAN_GRACE_SEC - 60
+    os.utime(path, (old_mtime, old_mtime))
+
+    seen: list[tuple[bool, float, set[str]]] = []
+    real_drop = speaker_plans.drop_orphan_plans
+
+    def spy_drop(project: Any, named: Any) -> None:
+        named_set = set(named)
+        seen.append((path.exists(), path.stat().st_mtime, named_set))
+        real_drop(project, named_set)
+
+    monkeypatch.setattr(speaker_plans, "drop_orphan_plans", spy_drop)
+    assert plans.keep(plan) == digest
+    assert len(seen) == 1
+    existed, mtime, named_set = seen[0]
+    assert existed is True
+    assert mtime > old_mtime
+    assert digest in named_set
+    assert path.exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("kind", "tool", "arguments"), PLAN_TOOLS)
+async def test_stored_refreshes_grace_and_survives_interleaved_cleanup(
+    svc: DocumentSyncService,
+    monkeypatch: pytest.MonkeyPatch,
+    kind: speaker_plans.PlanKind,
+    tool: str,
+    arguments: dict[str, Any],
+) -> None:
+    token = (await _call(svc, tool, **arguments))["plan_token"]
+    (path,) = _plan_files(svc)
+    old_mtime = path.stat().st_mtime - PLAN_GRACE_SEC - 60
+    os.utime(path, (old_mtime, old_mtime))
+
+    plans = speaker_plans.SpeakerPlanService(svc.ws)
+    with pytest.raises(CodedError):
+        plans.stored(kind, "wrong-track", token)
+    assert path.stat().st_mtime == pytest.approx(old_mtime, abs=1.0)
+
+    plans.stored(kind, arguments.get("track_id"), token)
+    refreshed_mtime = path.stat().st_mtime
+    assert refreshed_mtime > old_mtime
+    assert refreshed_mtime >= time.time() - PLAN_GRACE_SEC
+    drop_orphan_plans(svc.ws.project, set())
+    assert path.exists()
+
+    os.utime(path, (old_mtime, old_mtime))
+    other_kind: speaker_plans.PlanKind = "attribute" if kind == "gate" else "gate"
+    real_refuse = speaker_plans.SpeakerPlanService.refuse_if_stale
+    interleaved: list[bool] = []
+
+    def cleanup_between_stored_and_keep(self: speaker_plans.SpeakerPlanService, plan: Any) -> None:
+        drop_orphan_plans(self.ws.project, set())
+        other = speaker_plans.SpeakerPlanService(self.ws)
+        other.keep(other.plan(other_kind))
+        interleaved.append(path.exists())
+        real_refuse(self, plan)
+
+    monkeypatch.setattr(
+        speaker_plans.SpeakerPlanService, "refuse_if_stale", cleanup_between_stored_and_keep
+    )
+    held = await _call(svc, tool, dry_run=False, plan_token=token, **arguments)
+    assert held["status"] == "pending_host_approval"
+    assert interleaved == [True]
+    assert path.exists()
+    result = _approve(svc, held["proposal_ids"])
+    assert (result["approved_ids"], result["held"]) == (held["proposal_ids"], [])

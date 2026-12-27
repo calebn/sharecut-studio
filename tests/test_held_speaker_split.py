@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import errno
 import os
+import time
 import wave
 from pathlib import Path
 from typing import Any
@@ -17,6 +18,7 @@ from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.services.document_sync.handlers import speaker_plans as handlers
 from podcast_mcp.services.media import speaker as speaker_service
 from podcast_mcp.services.media import speaker_plans
+from podcast_mcp.util.coded_error import CodedError
 from test_combined_commit_contract import _split_seams
 from test_held_speaker_plans import (
     _approve,
@@ -311,4 +313,79 @@ async def test_an_apply_at_off_keeps_the_plan_a_held_item_names(svc: DocumentSyn
     svc.ws.reload()
     host(svc, "UndoHistory", expected_head_id=svc.ws.project.history.head_id())
     assert _approve(svc, ids)["held"] == []
+    assert len(_lanes(svc)) == 2
+
+
+def test_keep_writes_split_plan_and_protects_digest_before_dropping_orphans(
+    svc: DocumentSyncService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plans = speaker_plans.SpeakerPlanService(svc.ws)
+    plan = plans.split_plan("host", speaker_count=2, names=["Ana", "Ben"])
+    digest = plans.keep(plan)
+    (path,) = _plan_files(svc)
+    old_mtime = path.stat().st_mtime - PLAN_GRACE_SEC - 60
+    os.utime(path, (old_mtime, old_mtime))
+
+    seen: list[tuple[bool, float, set[str]]] = []
+    real_drop = speaker_plans.drop_orphan_plans
+
+    def spy_drop(project: Any, named: Any) -> None:
+        named_set = set(named)
+        seen.append((path.exists(), path.stat().st_mtime, named_set))
+        real_drop(project, named_set)
+
+    monkeypatch.setattr(speaker_plans, "drop_orphan_plans", spy_drop)
+    assert plans.keep(plan) == digest
+    assert len(seen) == 1
+    existed, mtime, named_set = seen[0]
+    assert existed is True
+    assert mtime > old_mtime
+    assert digest in named_set
+    assert path.exists()
+
+
+@pytest.mark.asyncio
+async def test_stored_split_refreshes_grace_and_survives_interleaved_cleanup(
+    svc: DocumentSyncService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    token = (await _call(svc, TOOL, **PREVIEW))["plan_token"]
+    (path,) = _plan_files(svc)
+    old_mtime = path.stat().st_mtime - PLAN_GRACE_SEC - 60
+    os.utime(path, (old_mtime, old_mtime))
+
+    plans = speaker_plans.SpeakerPlanService(svc.ws)
+    with pytest.raises(CodedError):
+        plans.stored_split("host", token, speaker_count=3)
+    assert path.stat().st_mtime == pytest.approx(old_mtime, abs=1.0)
+
+    plans.stored_split("host", token, speaker_count=2, names=["Ana", "Ben"])
+    refreshed_mtime = path.stat().st_mtime
+    assert refreshed_mtime > old_mtime
+    assert refreshed_mtime >= time.time() - PLAN_GRACE_SEC
+    drop_orphan_plans(svc.ws.project, set())
+    assert path.exists()
+
+    os.utime(path, (old_mtime, old_mtime))
+    real_refuse = speaker_plans.SpeakerPlanService.refuse_if_split_stale
+    interleaved: list[bool] = []
+
+    def cleanup_between_stored_and_keep(self: speaker_plans.SpeakerPlanService, plan: Any) -> None:
+        drop_orphan_plans(self.ws.project, set())
+        other = speaker_plans.SpeakerPlanService(self.ws)
+        other.keep(other.plan("attribute"))
+        interleaved.append(path.exists())
+        real_refuse(self, plan)
+
+    monkeypatch.setattr(
+        speaker_plans.SpeakerPlanService,
+        "refuse_if_split_stale",
+        cleanup_between_stored_and_keep,
+    )
+    _no_second_hearing(monkeypatch)
+    held = await _call(svc, TOOL, **APPLY, plan_token=token)
+    assert held["status"] == "pending_host_approval"
+    assert interleaved == [True]
+    assert path.exists()
+    result = _approve(svc, held["proposal_ids"])
+    assert (result["approved_ids"], result["held"]) == (held["proposal_ids"], [])
     assert len(_lanes(svc)) == 2
