@@ -9,8 +9,6 @@ from typing import Any
 
 from fastapi import APIRouter, Query, Request
 
-from podcast_mcp.feed.grounded_copy import ProposalStatus
-from podcast_mcp.feed.urls import is_local_art
 from podcast_mcp.gui.response_schemas import (
     FeedServedResponse,
     GroundedCopyCheckResponse,
@@ -26,7 +24,12 @@ from podcast_mcp.gui.schemas import (
     GroundedCopyDecideRequest,
 )
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.document import FeedService, GroundedCopyService
+from podcast_mcp.services.document import (
+    FeedService,
+    GroundedCopyService,
+    ProposalStatus,
+    is_local_art,
+)
 from podcast_mcp.util.coded_error import CodedValueError
 
 router = APIRouter()

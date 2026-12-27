@@ -42,6 +42,7 @@ _ADAPTER_EXCEPTIONS = {
 _DOMAIN_PACKAGES = (
     "podcast_mcp.edits",
     "podcast_mcp.engines",
+    "podcast_mcp.feed",
     "podcast_mcp.ingest",
     "podcast_mcp.pipeline",
 )
@@ -229,6 +230,11 @@ def test_architecture_edges_are_allowed_and_allowlists_match_the_tree_exactly() 
         ("from podcast_mcp.pipeline.meta import X", "podcast_mcp.cli.pipeline", set()),
         ("from podcast_mcp import edits", "podcast_mcp.cli.review", {"domain:podcast_mcp.edits"}),
         ("from . import edits", "podcast_mcp.cli.review", set()),
+        (
+            "from podcast_mcp.feed.model import FeedEdit",
+            "podcast_mcp.gui.schemas",
+            {"domain:podcast_mcp.feed.model"},
+        ),
         (
             "from podcast_mcp.gui import job_events",
             "podcast_mcp.mcp.tools.review",

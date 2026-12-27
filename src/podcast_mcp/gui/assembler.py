@@ -430,10 +430,9 @@ def projection_dependencies(
 
     from podcast_mcp.engines.play_audit import premix_hash_path, premix_path, stem_hash_path
     from podcast_mcp.export.held_exports import held_export_files
-    from podcast_mcp.feed.grounded_copy_store import grounded_copy_path
-    from podcast_mcp.feed.inputs import feed_path
     from podcast_mcp.models import workspace_artifacts_dir
     from podcast_mcp.project.store import history_index_path
+    from podcast_mcp.services.document import feed_path, grounded_copy_path
     from podcast_mcp.services.document_sync import file_certificate, live_listen_stamp
     from podcast_mcp.services.pipeline import held_export_run_files, reconcile_pending
     from podcast_mcp.util.tracks import stem_path

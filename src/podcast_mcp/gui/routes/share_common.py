@@ -8,13 +8,16 @@ from typing import Any
 
 from fastapi import Request
 
-from podcast_mcp.feed.fields import guest_pinnable
-from podcast_mcp.feed.model import FeedEdit, SetEdit
-from podcast_mcp.feed.resolve import pin_row
 from podcast_mcp.gui.middleware_host_binding import origin_is_loopback
 from podcast_mcp.gui.routes.guest_errors import guest_http_error
 from podcast_mcp.services.collaboration import SHARE_KIND_REVIEW, lookup_share
-from podcast_mcp.services.document import SHOW_KEY
+from podcast_mcp.services.document import (
+    SHOW_KEY,
+    FeedEdit,
+    SetEdit,
+    guest_pinnable,
+    pin_row,
+)
 from podcast_mcp.services.remote_mcp import (
     check_host_bucket,
     get_host_limiters,

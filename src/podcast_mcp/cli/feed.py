@@ -8,9 +8,13 @@ from typing import Any
 
 import typer
 
-from podcast_mcp.feed.grounded_copy import ProposalStatus
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.document import FeedService, GroundedCopyService, describe_fields
+from podcast_mcp.services.document import (
+    FeedService,
+    GroundedCopyService,
+    ProposalStatus,
+    describe_fields,
+)
 from podcast_mcp.util.coded_error import CodedValueError
 
 _STATUS_MAP: dict[str, ProposalStatus] = {
