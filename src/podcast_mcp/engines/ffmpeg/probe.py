@@ -87,6 +87,8 @@ class AudioProbe:
     # (default-flagged, else most channels, lowest index on ties); None when ffprobe
     # lacked the fields to tell. The packet-count term of FFmpeg's score is not modelled.
     legacy_default_audio_index: int | None = 0
+    # The length had to come from the packets, and reading them all took too long.
+    scan_timed_out: bool = False
 
     def require_duration_sec(self, *, maximum_sec: float | None = None) -> float:
         """Return a known positive first-audio extent suitable for stored geometry."""
@@ -148,6 +150,10 @@ class _AudioExtentUnavailable(Exception):
     pass
 
 
+class _AudioExtentTimedOut(_AudioExtentUnavailable):
+    pass
+
+
 def _read_audio_extent(ffprobe: str, path: str, *, untrusted: bool) -> tuple[float, float]:
     cmd = [
         ffprobe,
@@ -206,7 +212,9 @@ def _read_audio_extent(ffprobe: str, path: str, *, untrusted: bool) -> tuple[flo
         rc = proc.wait()
         with lock:
             finished = True
-            if expired or rc or end <= 0 or first_pts is None:
+            if expired:
+                raise _AudioExtentTimedOut
+            if rc or end <= 0 or first_pts is None:
                 raise _AudioExtentUnavailable
         return first_pts, end
     finally:
@@ -469,6 +477,7 @@ class ProbeMixin:
         if bitrate_estimated:
             audio_duration = None
         scan_failed = False
+        scan_timed_out = False
         rebases_reads = False
         audio_start = 0.0
         scan_end: float | None = None
@@ -480,7 +489,10 @@ class ProbeMixin:
                 or bitrate_estimated
                 or _stream_duration_unreliable(data)
             ):
-                scan = self._scan_audio_extent(path, untrusted=untrusted)
+                try:
+                    scan = self._scan_audio_extent(path, untrusted=untrusted)
+                except _AudioExtentTimedOut:
+                    scan, scan_timed_out = None, True
                 # Container headers can be stale or short, so they never bound the scan; only an
                 # impossible value (a forged pts) fails it.
                 if scan is None or not 0 < scan[1] - scan[0] <= MAX_PROBED_AUDIO_EXTENT_SEC:
@@ -514,6 +526,7 @@ class ProbeMixin:
             sample_fmt=stream.get("sample_fmt") or None,
             audio_stream_count=len(audio_streams),
             legacy_default_audio_index=_legacy_audio_pick(audio_streams),
+            scan_timed_out=scan_timed_out,
         )
 
     def _first_decoded_pts(self: FFmpegSelf, path: Path, *, untrusted: bool) -> float | None:
@@ -540,7 +553,10 @@ class ProbeMixin:
     def _scan_audio_extent(
         self: FFmpegSelf, path: Path, *, untrusted: bool
     ) -> tuple[float, float] | None:
-        """a:0's first packet pts and the end of its last packet, or None when the scan fails."""
+        """a:0's first packet pts and the end of its last packet, or None when the scan fails.
+
+        A scan that ran out of time raises ``_AudioExtentTimedOut``.
+        """
         try:
             resolved = path.resolve()
             if is_in_process_media_tool(self.ffprobe):
@@ -554,5 +570,7 @@ class ProbeMixin:
                 file_revision(resolved),
                 untrusted,
             )
+        except _AudioExtentTimedOut:
+            raise
         except (OSError, _AudioExtentUnavailable):
             return None

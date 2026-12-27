@@ -135,6 +135,8 @@ class AudioStreamInfo:
     is_default: bool = False
     #: When it ends on the clock of the file, where the file says so.
     end_sec: float | None = None
+    #: The file lists all of its sound. One that is written in pieces lists only those that are there.
+    end_is_sure: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -611,6 +613,7 @@ def _parse_audio_stream(
         start_time_sec=start,
         is_default=_is_marked(stream, "default"),
         end_sec=end,
+        end_is_sure=end is not None and (length is None or "nb_frames" in stream),
     )
 
 

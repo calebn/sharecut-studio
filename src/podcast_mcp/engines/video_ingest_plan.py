@@ -8,6 +8,7 @@ import re
 import shutil
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
+from itertools import count
 from pathlib import Path
 from typing import Literal
 
@@ -684,7 +685,23 @@ def _normalize_speaker_label(stem: str, noise: frozenset[str] = _VENDOR_NOISE_TO
     words = [p for p in raw_parts if p.lower() not in noise and not p.isdigit()]
     if not words:
         return None
-    return " ".join(_title_word(w) for w in words)[:_NAME_MAX_CHARS].rstrip()
+    return " ".join(_title_word(w) for w in words)
+
+
+def short_name(name: str) -> str:
+    """*name* as it is shown and stored: of a long one the start and the end, which can differ."""
+    half = _NAME_MAX_CHARS // 2
+    is_long = len(name) > _NAME_MAX_CHARS
+    return f"{name[: half - 1].rstrip()}…{name[-half:].lstrip()}" if is_long else name
+
+
+def free_name(name: str, taken: set[str]) -> str:
+    """:func:`short_name` of *name*, with a number where *taken* has it. It is taken after that."""
+    shown = short_name(name)
+    numbers = (shown if n == 1 else f"{shown} {n}" for n in count(1))
+    free = next(one for one in numbers if one.casefold() not in taken)
+    taken.add(free.casefold())
+    return free
 
 
 def is_card_folder(name: str) -> bool:
@@ -730,12 +747,12 @@ def _video_label(path: Path, root: Path | None) -> str:
 
 
 def video_person(path: Path) -> str:
-    """Whose video *path* is, by its name or by that of the folder it is in."""
+    """Whose video *path* is, by its name or by that of the folder it is in, however long."""
     return _video_label(path, None)
 
 
 def person_of(group: CameraChapterGroup) -> str:
-    """Whose recording *group* is, by the name of its first file."""
+    """Whose recording *group* is, by the name of its first file, however long."""
     path = group.files[0]
     chapter = _CHAPTER_SUFFIX_RE.match(path.stem) if group.camera_family != "gopro" else None
     if chapter is not None and len(group.files) > 1:
@@ -770,9 +787,10 @@ def pair_vendor_folder_media(
         labels_by_key.setdefault(key, label)
         (audio_by_speaker if is_audio else video_by_speaker).setdefault(key, []).append(path)
 
+    taken: set[str] = set()
     people = tuple(
         VendorPersonMedia(
-            speaker_label=labels_by_key[key],
+            speaker_label=free_name(labels_by_key[key], taken),
             audio_paths=tuple(sorted(audio_by_speaker.get(key, ()), key=str)),
             video_paths=tuple(sorted(video_by_speaker.get(key, ()), key=str)),
         )

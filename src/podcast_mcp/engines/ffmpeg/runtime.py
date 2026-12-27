@@ -20,8 +20,10 @@ from podcast_mcp.util.process import (
 from podcast_mcp.util.process import run as run
 from podcast_mcp.util.progress import CancelledProgress, raise_if_cancel_requested
 
-# Bytes of ffmpeg stderr kept for a failed decode's error message, or to tell a clean run.
+# Bytes of ffmpeg stderr kept for a failed decode's error message.
 PCM_STDERR_TAIL_BYTES = 2048
+# Bytes of the log of a finished run. A camera's picture can fill the start of it with complaints.
+_LOG_BYTES = 1 << 20
 # Guest-safe input protocols (same whitelist as ``probe(untrusted=True)``).
 _UNTRUSTED_PROTOCOLS = "file,crypto,data"
 CANCEL_POLL_SEC = 0.1
@@ -74,7 +76,7 @@ def _run_cancellable(cmd: list[str], cancel_check: Callable[[], bool]) -> bytes:
             err.seek(0)
             raise CalledProcessError(rc, cmd, stderr=err.read())
         err.seek(0)
-        return err.read(PCM_STDERR_TAIL_BYTES)
+        return err.read(_LOG_BYTES)
 
 
 def _capture_cancellable(argv: list[str], cancel_check: Callable[[], bool]) -> bytes:

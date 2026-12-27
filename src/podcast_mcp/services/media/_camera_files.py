@@ -15,7 +15,7 @@ import secrets
 import shutil
 import time
 from collections.abc import Callable, Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -181,6 +181,8 @@ def _staging(folder: Path) -> Path:
     # Not mkdtemp: on Windows its folder is private to one account, and so are the files made in it.
     staging = folder / f".import-{os.getpid()}-{secrets.token_hex(8)}"
     staging.mkdir()
+    with suppress(OSError):  # some disks have no modes
+        staging.chmod(0o700)  # nobody else listens in, where *folder* is for everyone's files
     return staging
 
 

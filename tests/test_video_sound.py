@@ -5,6 +5,7 @@ from __future__ import annotations
 import errno
 import json
 import subprocess
+import sys
 import wave
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,7 @@ from typer.testing import CliRunner
 
 from podcast_mcp.cli.main import app
 from podcast_mcp.engines.ffmpeg import FFmpegEngine, runtime
+from podcast_mcp.engines.ffmpeg.probe import _AudioExtentTimedOut
 from podcast_mcp.engines.video_probe_parser import AudioStreamInfo, parse_audio_streams
 from podcast_mcp.engines.video_sound import VideoSound, video_sound
 from podcast_mcp.models import EpisodeProject, save_project
@@ -24,7 +26,7 @@ from podcast_mcp.services.document import EpisodeService
 from podcast_mcp.services.media import _camera_files, video_sound_file
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.progress import CancelledProgress, NullProgress, bind_progress
-from podcast_mcp.util.write_failure import DiskSpaceShortError
+from podcast_mcp.util.write_failure import ProjectWriteFailedError
 
 BEEP_SEC = 1.0
 
@@ -287,6 +289,84 @@ def test_a_file_that_was_cut_off_or_damaged_comes_in_and_says_so(
     assert EpisodeService(ws).add_track("short", str(short)) == "Added track short"
 
 
+@pytest.mark.parametrize(
+    ("line", "counts"),
+    [
+        ("[h264 @ 0x55d0] co located POCs unavailable", False),
+        ("[in#0/mov,mp4,m4a,3gp,3g2,mj2 @ 0x5] Referenced QT chapter track not found", False),
+        ("[mov,mp4,m4a,3gp,3g2,mj2 @ 0x5] Referenced QT chapter track not found", False),
+        ("[aac @ 0x5] Input buffer exhausted before END element found", True),
+        ("[aist#0:1/aac @ 0x5] [dec:aac @ 0x6] Error submitting packet to decoder: x", True),
+        ("Error while decoding stream #0:1: Invalid data found when processing input", True),
+        ("[mov,mp4,m4a,3gp,3g2,mj2 @ 0x5] stream 1, offset 0x77d36: partial file", True),
+        ("[in#0/matroska,webm @ 0x5] File ended prematurely", True),
+        ("[in#0/matroska,webm @ 0x5] Error during demuxing: Input/output error", True),
+        ("[matroska,webm @ 0x5] Element at 0x1 ending at 0x9 exceeds containing master el"
+         "ement ending at 0x5", True),
+    ],
+)  # fmt: skip
+def test_only_trouble_with_the_sound_or_with_reading_the_file_is_damage(
+    line: str, counts: bool
+) -> None:
+    sound = VideoSound(0, 1, "aac", 48_000, 2)
+    before = "[h264 @ 0x55d0] co located POCs unavailable\n"
+    assert sound.damage_in(f"{before}{line}\n".encode()) is counts
+
+
+def test_a_missing_chapter_list_says_nothing_about_the_sound(
+    ws: ProjectWorkspace, tmp_path: Path
+) -> None:
+    chapters = tmp_path / "chapters.txt"
+    chapters.write_text(
+        ";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1\nSTART=0\nEND=2\ntitle=One\n", encoding="utf-8"
+    )
+    plain = video_with(tmp_path / "plain.mov", beep(4.0), codec="pcm_s16le")
+    video = tmp_path / "Ava.mov"
+    argv = ["ffmpeg", "-v", "error", "-i", str(plain), "-i", str(chapters)]
+    argv += ["-map", "0:v", "-map", "0:a", "-map_chapters", "1", "-c", "copy", str(video)]
+    subprocess.run(argv, check=True)
+    # Both tracks name the list by its number.
+    three, missing = (b"chap" + number.to_bytes(4, "big") for number in (3, 99))
+    video.write_bytes(video.read_bytes().replace(three, missing))
+    log = subprocess.run(
+        ["ffmpeg", "-v", "error", "-i", str(video), "-f", "null", "-"], capture_output=True
+    ).stderr
+    assert b"Referenced QT chapter track not found" in log
+    assert EpisodeService(ws).add_track("ava", str(video)) == "Added track ava"
+
+
+def test_the_whole_log_is_read_past_what_the_picture_fills_it_with() -> None:
+    said = "import sys; sys.stderr.write('[h264 @ 0x1] noise\\n' * 500 + 'last')"
+    log = runtime._run_cancellable([sys.executable, "-c", said], lambda: False)
+    assert log.endswith(b"last")
+
+
+def test_a_length_that_the_file_is_not_sure_of_is_left_out(
+    ws: ProjectWorkspace, tmp_path: Path
+) -> None:
+    # In pieces of two seconds, of which the last is not whole: the file knows only its pieces.
+    pieces = ("-movflags", "empty_moov", "-frag_duration", "2000000")
+    whole = video_with(tmp_path / "whole.mp4", beep(4.0), codec="pcm_s16le", extra=pieces)
+    data = whole.read_bytes()
+    cut = tmp_path / "Ava.mp4"
+    cut.write_bytes(data[: data.rindex(b"mdat") + 1000])
+    said = EpisodeService(ws).add_track("ava", str(cut))
+    assert "The sound of Ava.mp4 stops at 0:02. The file may be cut off" in said
+
+
+def test_a_file_that_ffprobe_has_no_time_for_is_not_called_damaged(
+    ws: ProjectWorkspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    video = video_with(tmp_path / "Ava.mkv", beep(2.0), codec="flac", extra=("-live", "1"))
+
+    def slow(*_args: Any, **_given: Any) -> None:
+        raise _AudioExtentTimedOut
+
+    monkeypatch.setattr("podcast_mcp.engines.ffmpeg.probe._read_audio_extent", slow)
+    with pytest.raises(CodedValueError, match=r"^Ava\.mkv couldn't be checked\. Try again\.$"):
+        EpisodeService(ws).add_track("ava", str(video))
+
+
 def test_a_file_that_is_no_video_is_refused_in_plain_words(
     ws: ProjectWorkspace, tmp_path: Path
 ) -> None:
@@ -333,10 +413,10 @@ def test_an_import_that_stops_leaves_nothing(
             raise subprocess.CalledProcessError(1, cmd, stderr=said)
 
         monkeypatch.setattr(runtime, "_run_cancellable", fails)
-        raised = OSError
+        raised = ProjectWriteFailedError
     elif why == "no room":
         monkeypatch.setattr(video_sound_file, "free_bytes", lambda _folder: 1000)
-        raised = DiskSpaceShortError
+        raised = ProjectWriteFailedError
     elif why == "damaged":
         monkeypatch.setattr(VideoSound, "wav_args", lambda *_a: ["ffmpeg", "-i", "/nowhere"])
         raised = CodedValueError
@@ -346,7 +426,12 @@ def test_an_import_that_stops_leaves_nothing(
     ):
         EpisodeService(ws).add_track("ava", str(video))
     if why == "disk full":
-        assert isinstance(caught.value, OSError) and caught.value.errno == errno.ENOSPC
+        assert str(caught.value) == (
+            "The disk is full, so the sound of Ava.mp4 can't be taken out. Free some space, then "
+            "try again."
+        )
+    if why == "no room":
+        assert str(caught.value).startswith("There isn't enough disk space for the sound.")
     if why == "damaged":
         assert str(caught.value) == "The sound of Ava.mp4 can't be read. The file may be damaged."
     assert list((ws.path.parent / "raw").rglob("*")) == []

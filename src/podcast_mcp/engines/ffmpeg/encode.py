@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import tempfile
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -128,6 +128,35 @@ class EncodeMixin:
             bitrate_kbps=bitrate_kbps,
             metadata=metadata,
         )
+
+    def sound_args(
+        self: FFmpegSelf, src: Path, dest: Path, index: int, filters: str, out: Sequence[str]
+    ) -> list[str]:
+        """The run that writes the sound track *index* of *src* through *filters* as a WAV."""
+        return [
+            self.ffmpeg,
+            "-nostdin",
+            "-hide_banner",
+            "-v",
+            "error",
+            "-y",
+            "-protocol_whitelist",
+            runtime._UNTRUSTED_PROTOCOLS,
+            "-i",
+            str(src),
+            "-map",
+            f"0:a:{index}",
+            "-map_metadata",
+            "-1",
+            "-af",
+            filters,
+            *out,
+            "-f",
+            "wav",
+            "-rf64",
+            "auto",
+            str(dest),
+        ]
 
     def extract_segment(
         self: FFmpegSelf,

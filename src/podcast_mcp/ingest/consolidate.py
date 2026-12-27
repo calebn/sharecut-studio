@@ -1,14 +1,19 @@
 from __future__ import annotations
 
+import math
 import re
 import uuid
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections import Counter
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
+from itertools import count
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Literal
 
 from podcast_mcp.engines.align import (
+    CROSS_SPEAKER_EXTRA_WINDOWS,
+    CROSS_SPEAKER_MAX_LAG_SEC,
     AlignmentResult,
     cross_speaker_confirmed,
     cross_speaker_offsets,
@@ -81,28 +86,28 @@ class ConsolidateResult:
     session_trimmed: bool = False
 
 
-def _slug(name: str) -> str:
+def speaker_slug(name: str) -> str:
+    """The track id for *name*, which others can share: a name without Latin letters has none."""
     s = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
     return s or "speaker"
 
 
 def speaker_ids(names: Iterable[str]) -> dict[str, str]:
-    """A track id for each speaker, numbered where two names leave the same letters."""
-    names = list(names)
-    slugs = {_slug(name) for name in names}
+    """The track id of each speaker of one ingest, with a number where an earlier one has it."""
+    slugs = {name: speaker_slug(name) for name in names}
+    own = set(slugs.values())
     ids: dict[str, str] = {}
-    for name in names:
-        track_id, number = _slug(name), 1
-        while track_id in ids.values() or (number > 1 and track_id in slugs):
-            number += 1
-            track_id = f"{_slug(name)}_{number}"
-        ids.setdefault(name, track_id)
+    for name, slug in slugs.items():
+        if slug in ids.values():
+            taken = own.union(ids.values())
+            slug = next(one for n in count(2) if (one := f"{slug}_{n}") not in taken)
+        ids[name] = slug
     return ids
 
 
 def output_stem(speaker: str, index: int) -> str:
     """The file name, without number or suffix, of a speaker's ``index``-th extracted source."""
-    return _slug(speaker) + ("" if index == 0 else f"_src{index}")
+    return speaker_slug(speaker) + ("" if index == 0 else f"_src{index}")
 
 
 def _resolve_cross_speaker_offsets(
@@ -131,7 +136,7 @@ def _resolve_cross_speaker_offsets(
     use_transcript = align_mode in ("auto", "transcript") and transcript_path is not None
     if use_transcript and transcript_path is not None:
         words = load_transcripts(transcript_path)
-        ids = speaker_ids(name for name, _paths in groups)
+        ids = speaker_ids(name for name, paths in groups if paths)
         pairs = [(name, ids[name]) for name in names]
         anchor_rows = [a.model_dump() for a in manifest.align_anchors]
         transcript_results = cross_speaker_offsets_from_transcripts(
@@ -228,10 +233,27 @@ def _to_read(groups: Groups, videos: Mapping[Path, SoundWav]) -> Groups:
     ]
 
 
+def videos_cut(
+    groups: Groups, extract_start_sec: float | None, extract_duration_sec: float | None
+) -> Iterator[tuple[Path, float]]:
+    """The files of *groups* that a part is copied out of, with its longest length in seconds.
+
+    The WAV of a video that is taken whole can be moved into place, but only once.
+    """
+    seen: set[Path] = set()
+    for _name, paths in groups:
+        for i, path in enumerate(paths):
+            if i == 0 and extract_start_sec is not None:
+                yield path, extract_duration_sec if extract_duration_sec is not None else math.inf
+            elif path in seen:
+                yield path, math.inf
+            seen.add(path)
+
+
 def _extract_to_raw(
     eng: FFmpegEngine,
     part: tuple[Path, float, float],
-    codec: str,
+    codec: str | None,
     output_dir: Path,
     filename: str,
     reserved: Collection[str],
@@ -241,12 +263,13 @@ def _extract_to_raw(
 
     It takes a free name, or one it is regenerating. The names are relative to the folder above
     ``output_dir``. The file is written beside its name and moved there whole, so a failed run
-    leaves an earlier output as it was.
+    leaves an earlier output as it was. Without a ``codec`` the source itself is moved there.
     """
-    staged = output_dir / f".consolidate-{uuid.uuid4().hex[:8]}.wav"
+    source, start, end = part
+    staged = output_dir / f".consolidate-{uuid.uuid4().hex[:8]}.wav" if codec else source
     try:
-        source, start, end = part
-        eng.extract_segment(source, staged, start, end, codec=codec)
+        if codec:
+            eng.extract_segment(source, staged, start, end, codec=codec)
         out = claim_path(
             output_dir.parent,
             numbered_names(output_dir, filename),
@@ -308,6 +331,7 @@ def consolidate_speakers(
         for rel in files.regenerating
         if (output_dir.parent / rel).resolve() not in inputs
     }
+    uses = Counter(path for _name, paths in groups for path in paths)
     for name, paths in groups:
         if not paths:
             continue
@@ -319,21 +343,26 @@ def consolidate_speakers(
             for i, src_path in enumerate(paths):
                 wav = files.videos.get(src_path)
                 read = wav.path if wav else src_path
+                window_start = extract_start_sec if i == 0 else None
                 start, end = _extract_window(
                     name,
                     src_path,
                     eng.probe(read).require_duration_sec(),
-                    extract_start_sec if i == 0 else None,
+                    window_start,
                     extract_duration_sec,
                     session_starts.get(name, 0.0),
                     session_content_offset(
                         cross_offsets.get(name, 0.0), align_methods.get(name, "unknown")
                     ),
                 )
+                uses[src_path] -= 1
+                codec: str | None = wav.codec if wav else "pcm_s16le"
+                if wav and window_start is None and not uses[src_path]:
+                    codec = None  # nothing reads this WAV after that, so no copy is needed
                 out, new = _extract_to_raw(
                     eng,
                     (read, start, end),
-                    wav.codec if wav else "pcm_s16le",
+                    codec,
                     output_dir,
                     f"{output_stem(name, i)}.wav",
                     files.reserved,
@@ -391,6 +420,23 @@ def require_speaker_audio(groups: list[tuple[str, list[Path]]]) -> None:
             "Replace it with the full recording, or remove the speaker from the manifest.",
             code="ingest_source_has_no_audio",
         )
+
+
+def report_reach_sec(
+    manifest: IngestManifest,
+    *,
+    analysis_start_sec: float,
+    analysis_duration_sec: float,
+    transcript_path: Path | None,
+) -> float:
+    """How far into a file :func:`alignment_report` can listen, endless where words place it."""
+    if transcript_path is not None:
+        return math.inf
+    starts = [group.session_start_in_file_sec or 0.0 for group in manifest.speakers]
+    shifts = [abs(group.session_offset_sec or 0.0) for group in manifest.speakers]
+    windows = (1 + CROSS_SPEAKER_EXTRA_WINDOWS) * analysis_duration_sec
+    shift = max(CROSS_SPEAKER_MAX_LAG_SEC, *shifts)
+    return max(starts) + analysis_start_sec + windows + shift
 
 
 def alignment_report(

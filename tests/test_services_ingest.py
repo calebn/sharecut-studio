@@ -20,13 +20,12 @@ from podcast_mcp.services.media.ingest import (
     VerifyResult,
     _frange,
     _manual_session_start,
-    _track_id,
     _yaml_snippet_for_manifest,
     suggest_alignment_for_manifest,
     suggest_result_to_dict,
     verify_result_to_dict,
-    write_alignment_report,
 )
+from podcast_mcp.services.media.ingest_listen import write_alignment_report
 from podcast_mcp.util.binaries import FFmpegPair
 from podcast_mcp.util.coded_error import CodedValueError
 
@@ -87,7 +86,10 @@ def test_frange_and_track_id_helpers() -> None:
     assert _frange(0.0, 10.0, 5.0) == [0.0, 5.0, 10.0]
     with pytest.raises(ValueError, match="sweep step"):
         _frange(0.0, 1.0, 0.0)
-    assert _track_id("Host Name!") == "host_name"
+    assert speaker_ids(["Host Name!", "host-name"]) == {
+        "Host Name!": "host_name",
+        "host-name": "host_name_2",
+    }
 
 
 def test_manual_session_start_and_yaml_snippet(tmp_path: Path, sample_wav: Path) -> None:
