@@ -15,6 +15,7 @@ from podcast_mcp.models.actor import acting_as
 from podcast_mcp.models.history import MOVES_PARAM
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.document.boundary import TrimBoundaryTarget, boundary_context
+from podcast_mcp.services.document.timeline import TimelineService
 from test_held_times import _layout
 from test_late_recording import _cut
 
@@ -238,3 +239,42 @@ def test_a_cut_beside_a_copy_that_was_cut_before_goes_back(show) -> None:
     _forget_moves(show)
     assert _restore(show, _cuts(show)[1]) == []
     assert 20 in [at for at, _start, _end in _layout(show, "host")]
+
+
+@pytest.mark.parametrize("around", [(58, 67), (32, 37)], ids=["a whole line", "only silence"])
+def test_a_cut_with_silence_on_both_sides_goes_back(show, around) -> None:
+    before = _layout(show, "host")
+    show.cut(*around)
+    [cut] = _cuts(show)
+    show.send("InsertGap", {"at_time": 31, "duration_sec": 1})
+    assert _restore(show, cut) == []
+    show.cut(31, 32)
+    assert _layout(show, "host") == before
+
+
+def test_a_cut_with_silence_on_both_sides_needs_history(show) -> None:
+    show.cut(58, 67)
+    _forget_moves(show)
+    assert [found["code"] for found in _restore(show, _cuts(show)[0])] == ["seam_not_found"]
+
+
+def test_a_cut_with_silence_on_both_sides_is_not_put_into_later_audio(show) -> None:
+    show.cut(40, 45)
+    copied = TimelineService(show.sync.ws).copy_segment(0, 10, ["host"]).model_dump()
+    show.send("PasteSegment", {"insert_at": 35, "mode": "gap", **copied})
+    before = _layout(show, "host")
+    assert [found["code"] for found in _restore(show, _cuts(show)[0])] == ["seam_not_found"]
+    assert _layout(show, "host") == before
+
+
+def test_two_whole_lines_go_back_together(show) -> None:
+    _copy(show, 60, 65, 85)
+    before = _layout(show, "host")
+    show.cut(84, 92)
+    show.cut(58, 67)
+    for ids in (_cuts(show), _cuts(show)[::-1]):
+        planned = show.send("RestoreAppliedEdit", {"ids": ids, "dry_run": True})
+        assert not planned.get("restore_conflicts")
+    result = show.send("RestoreAppliedEdit", {"ids": _cuts(show)})
+    assert not result.get("restore_conflicts")
+    assert _layout(show, "host") == before
