@@ -5,7 +5,7 @@
   "type": "object",
   "required": ["version", "meta", "timeline", "editorial", "transcripts", "mix", "render"],
   "properties": {
-    "version": { "const": "2.36" },
+    "version": { "const": "2.37" },
     "meta": { "$ref": "#/$defs/ProjectMeta" },
     "sources": { "type": "array", "items": { "$ref": "#/$defs/SourceRecording" } },
     "timeline": { "$ref": "#/$defs/TimelineSection" },
@@ -1141,7 +1141,7 @@
       "type": "object",
       "required": ["kind", "index", "start"],
       "properties": {
-        "kind": { "enum": ["comment", "chapter", "session"] },
+        "kind": { "enum": ["comment", "chapter", "session", "social_clip"] },
         "id": { "type": ["string", "null"], "default": null },
         "index": { "type": "integer", "minimum": 0 },
         "start": { "type": "number" },
@@ -1154,6 +1154,10 @@
         },
         "chapter": {
           "oneOf": [{ "$ref": "#/$defs/ChapterMarker" }, { "type": "null" }],
+          "default": null
+        },
+        "social_clip": {
+          "oneOf": [{ "$ref": "#/$defs/SocialClipCandidate" }, { "type": "null" }],
           "default": null
         },
         "track_id": { "type": ["string", "null"], "default": null },

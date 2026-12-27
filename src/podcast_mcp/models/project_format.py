@@ -27,7 +27,7 @@ if TYPE_CHECKING:
     from podcast_mcp.models.timeline import TimelineSection, Track
     from podcast_mcp.models.transcript import TranscriptWord
 
-SUPPORTED_PROJECT_VERSION = "2.36"
+SUPPORTED_PROJECT_VERSION = "2.37"
 
 Step = Callable[[dict[str, Any]], None]
 
@@ -184,6 +184,7 @@ STEPS: dict[str, tuple[str, Step]] = {
     "2.33": ("2.34", _additive_only),
     "2.34": ("2.35", camera_crops_by_aspect),
     "2.35": ("2.36", _additive_only),
+    "2.36": ("2.37", _additive_only),
 }
 
 

@@ -20,6 +20,7 @@ from podcast_mcp.edits.comment_remap import chapter_fates_for_cut, shift_review_
 from podcast_mcp.edits.envelope_ripple import cut_levels, restore_levels
 from podcast_mcp.edits.interval_remap import remap_interval_for_cut, span_back_home
 from podcast_mcp.edits.ripple import ripple_insert_clips, ripple_track_ids
+from podcast_mcp.edits.seam_clips import captured_clips, clips_back_home, clips_left_at
 from podcast_mcp.edits.seam_lanes import SRC_EPS, SeamLanes, SourceSide, pad_shifts
 from podcast_mcp.edits.timeline_follow import follow_restore
 from podcast_mcp.edits.waiting_sessions import (
@@ -49,6 +50,7 @@ from podcast_mcp.models import (
     ReinsertClips,
     ReinsertPad,
     SessionSuggestion,
+    SocialClipCandidate,
     SourceEdge,
     TimelineComment,
     TrackSeam,
@@ -145,11 +147,17 @@ class AnchorsHeld(NamedTuple):
     comments: Sequence[TimelineComment]
     chapters: Sequence[ChapterMarker]
     sessions: Sequence[SessionSuggestion]
+    clips: Sequence[SocialClipCandidate]
 
     @classmethod
     def of(cls, project: EpisodeProject) -> AnchorsHeld:
         editorial = project.editorial
-        return cls(project.review.comments, editorial.chapters, editorial.session_suggestions)
+        return cls(
+            project.review.comments,
+            editorial.chapters,
+            editorial.session_suggestions,
+            project.social.clip_candidates,
+        )
 
 
 def capture_anchors(
@@ -161,8 +169,9 @@ def capture_anchors(
     collapse: bool = True,
 ) -> list[AnchorBefore]:
     """What touches ``[start, end]``: the cut dropped, clamped or left it at the seam."""
-    comments, chapters, sessions = held
+    comments, chapters, sessions, clips = held
     out = captured_sessions(project, sessions, start, end)
+    out += captured_clips(project, clips, start, end)
     for index, comment in enumerate(comments):
         s, e = comment.timeline_start, comment.timeline_end
         if (e if e is not None else s) < start - _ANCHOR_EPS or s > end + _ANCHOR_EPS:
@@ -432,8 +441,9 @@ def _restore_anchors(
     claimed: set[int] = set()
     comment_index = {c.id: i for i, c in enumerate(review.comments)}
     moved_sessions = sessions_left_at(project, inverse.anchors, at)
+    moved_clips = clips_left_at(project, inverse.anchors, at)
     for anchor in inverse.anchors:
-        if anchor.post_start is None or anchor.kind == "session":
+        if anchor.post_start is None or anchor.kind in ("session", "social_clip"):
             continue
         if anchor.kind == "comment":
             i = comment_index.get(anchor.id or "")
@@ -479,6 +489,7 @@ def _restore_anchors(
         project, at, inverse.duration_sec, sync=False, track_ids=track_ids
     )
     sessions_back_home(project, moved_sessions, at)
+    clips_back_home(project, moved_clips, at)
     homes = [(i, *span_back_home(at, anchor.start, anchor.end)) for anchor, i in cut_whole]
     comments_back_home(project, homes)
     for anchor, i, start_here, end_here in moved_comments:

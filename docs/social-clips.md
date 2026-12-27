@@ -23,7 +23,9 @@ Keyboard focus on either waveform trim slider outlines its visible grip. The ful
 slider remains available for mouse and touch input.
 
 A clip follows its audio through cuts, opened time and moves (see
-[Remap after ripple deletes](timeline-comments.md#remap-after-ripple-deletes)).
+[Remap after ripple deletes](timeline-comments.md#remap-after-ripple-deletes)). A cut that takes all of a clip takes
+the clip, and one that takes a part of it shortens it. Restoring that cut brings the clip back as it was, unless
+someone changed its start or end since. The cut's record in `editorial.edit_log` keeps it (`edits/seam_clips.py`).
 
 The exported-files listing marks saved clip audio current when a candidate's
 `exported_path` names that file using the workspace-relative path recorded by the
