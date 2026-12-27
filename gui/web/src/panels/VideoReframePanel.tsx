@@ -31,6 +31,7 @@ import {
 } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
 import { plural } from "../utils/format";
+import { isOff } from "../utils/isOff";
 import { formatSpanShort, spanLabels } from "../utils/time";
 import { cropPlace, toastCopy } from "../utils/toastCatalog";
 import { cameraName } from "../video/cameraNames";
@@ -139,7 +140,7 @@ function StepPair({
   useLayoutEffect(() => {
     const stepped = steppedRef.current;
     steppedRef.current = null;
-    if (!stepped?.disabled) return;
+    if (!stepped || !isOff(stepped)) return;
     const active = document.activeElement;
     if (active !== stepped && active !== document.body) return;
     (stepped === lessRef.current ? moreRef : lessRef).current?.focus();

@@ -14,8 +14,8 @@ import { initialPointerKind } from "../hooks/usePointerType";
 import { Button } from "../ui";
 import { Dialog } from "../ui/Dialog";
 import { BUSY_REASON } from "../ui/disabledReason";
-import { isOff } from "../ui/focusTarget";
 import { COMMENT_NAME_MAX } from "../utils/commentAuthor";
+import { isOff } from "../utils/isOff";
 import { HeadphonesControl } from "./HeadphonesControl";
 import {
   consentDetails,

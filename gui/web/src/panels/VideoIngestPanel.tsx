@@ -22,8 +22,8 @@ import {
   ToggleButton,
 } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
+import { isOff } from "../utils/isOff";
 import { cameraFileName, cameraName, fileOfCamera } from "../video/cameraNames";
-import { isOff } from "../ui/focusTarget";
 import { useRunningVideoJob } from "../video/useRunningVideoJob";
 import {
   extractDialogueTrackOptions,

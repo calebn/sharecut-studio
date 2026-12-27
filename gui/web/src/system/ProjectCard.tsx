@@ -8,7 +8,7 @@ import {
 } from "react";
 import { useLongPress } from "../hooks/useLongPress";
 import { Button, Menu, MenuItem } from "../ui";
-import { isOff } from "../ui/focusTarget";
+import { isOff } from "../utils/isOff";
 import { OverviewStrip } from "./OverviewStrip";
 import { StatusPill } from "./StatusPill";
 import { SystemIcon } from "./SystemIcon";

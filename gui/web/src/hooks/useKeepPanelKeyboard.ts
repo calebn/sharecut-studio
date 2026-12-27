@@ -1,4 +1,5 @@
 import { type RefObject, useEffect, useLayoutEffect, useRef } from "react";
+import { isOff } from "../utils/isOff";
 import { useRestoreButtonFocus } from "./useRestoreButtonFocus";
 
 const CONTROLS = "button, input, select, textarea";
@@ -11,12 +12,14 @@ type Place = {
 
 const enabled = (area: Element | null, selector: string) =>
   area?.isConnected
-    ? area.querySelector<HTMLElement>(`${selector}:enabled`)
+    ? area.querySelector<HTMLElement>(
+        `${selector}:enabled:not([aria-disabled='true'])`,
+      )
     : null;
 
 /** The control itself, or where it went what its row, then its card, has instead. */
 function nextTo({ control, row, card }: Place): HTMLElement | null {
-  if (control.isConnected && control.matches(":enabled")) {
+  if (control.isConnected && !isOff(control)) {
     return control as HTMLElement;
   }
   // The row went too, as with a removed file: the card has nothing that stands for it.
@@ -29,8 +32,8 @@ function nextTo({ control, row, card }: Place): HTMLElement | null {
 }
 
 /**
- * Keeps the keyboard in *panel* while its buttons are disabled for the time of an action:
- * the pressed one gets it back, or the one beside it where the action took that away. It
+ * Keeps the keyboard in *panel* through an action that turns its buttons off: the pressed
+ * one has it, or the one beside it where the action took that away. It
  * stays where it is for someone who went elsewhere meanwhile.
  */
 export function useKeepPanelKeyboard(

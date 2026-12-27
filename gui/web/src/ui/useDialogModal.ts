@@ -1,8 +1,9 @@
 import { type RefObject, useEffect, useRef } from "react";
 import { cancelInlineConfirm } from "../utils/inlineConfirmGate";
+import { isOff } from "../utils/isOff";
 import { useStableCallback } from "../utils/useStableCallback";
 import { focusHeld } from "./focusHold";
-import { firstOn, isOff, isValidFocusTarget } from "./focusTarget";
+import { firstOn, isValidFocusTarget } from "./focusTarget";
 import {
   claimEscape,
   closeOverlay,

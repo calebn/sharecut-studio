@@ -631,9 +631,11 @@ describe("VideoIngestPanel", () => {
     });
   }
 
-  /** Answers the request of the pressed button, after the browser took the focus off the disabled button. */
-  async function letFocusGo(answer: () => void) {
-    await waitFor(() => expect(document.body).toHaveFocus());
+  /** Answers the request of the pressed button, once the panel's buttons wait for it. */
+  async function answerWhileWaiting(answer: () => void) {
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Scan folder" })).toBeGated(),
+    );
     await act(async () => answer());
   }
 
@@ -711,7 +713,7 @@ describe("VideoIngestPanel", () => {
     try {
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
       await user.click(use);
-      expect(use).toBeDisabled();
+      expect(use).toBeGated();
       expect(screen.queryByText("Checking the camera file")).toBeNull();
       act(() => {
         vi.advanceTimersByTime(500);
@@ -774,7 +776,7 @@ describe("VideoIngestPanel", () => {
       await user.click(
         await screen.findByRole("button", { name: "Import 1 file" }),
       );
-      expect(screen.getByRole("button", { name: "Working…" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Working…" })).toBeGated();
       expect(screen.queryByText("Adding camera files")).toBeNull();
       act(() => {
         vi.advanceTimersByTime(500);
@@ -920,17 +922,18 @@ describe("VideoIngestPanel", () => {
     const find = screen.getByRole("button", { name: "Find ann.mov of Ann" });
     await user.click(find);
     const focus = vi.spyOn(HTMLElement.prototype, "focus");
-    await letFocusGo(() => relink.resolve(RELINKED));
+    await answerWhileWaiting(() => relink.resolve(RELINKED));
+    await waitFor(() => expect(find).toBeEnabled());
     expect(find).toHaveFocus();
     // Someone who scrolled on to read meanwhile stays there.
-    expect(focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
+    expect(focus).not.toHaveBeenCalled();
     focus.mockRestore();
 
     const reading = deferredPromise<VideoCamerasSnapshot>();
     vi.mocked(fetchVideoCameras).mockReturnValue(reading.promise);
     const refresh = screen.getByRole("button", { name: "Refresh cameras" });
     await user.click(refresh);
-    await letFocusGo(() => reading.reject(new Error("Host is gone")));
+    await answerWhileWaiting(() => reading.reject(new Error("Host is gone")));
     expect(refresh).toHaveFocus();
   });
 
@@ -947,7 +950,7 @@ describe("VideoIngestPanel", () => {
       }),
     );
     await user.click(document.body);
-    await letFocusGo(() => relink.resolve(RELINKED));
+    await answerWhileWaiting(() => relink.resolve(RELINKED));
     expect(document.body).toHaveFocus();
   });
 
@@ -982,10 +985,13 @@ describe("VideoIngestPanel", () => {
           })),
         })),
       });
-      await letFocusGo(() => relink.resolve(RELINKED));
+      const focus = vi.spyOn(HTMLElement.prototype, "focus");
+      await answerWhileWaiting(() => relink.resolve(RELINKED));
       await waitFor(() =>
         expect(screen.getByRole("button", { name: next })).toHaveFocus(),
       );
+      expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
+      focus.mockRestore();
     },
   );
 

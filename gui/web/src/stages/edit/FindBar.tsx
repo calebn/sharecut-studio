@@ -14,9 +14,9 @@ import {
   unavailableReason,
   useDisabledReasonNote,
 } from "../../ui/disabledReason";
-import { isOff } from "../../ui/focusTarget";
 import { InlineError } from "../../ui/InlineError";
 import { tip } from "../../ui/tip";
+import { isOff } from "../../utils/isOff";
 import { findCountText, replacementOk } from "./findMatches";
 
 /** Why Replace waits when the search has no hits. */
