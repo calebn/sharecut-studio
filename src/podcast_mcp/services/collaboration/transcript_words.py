@@ -83,6 +83,7 @@ class WordsOp(TypedDict):
     type: Literal["words"]
     section: Literal["words"]
     parent: None
+    detail: Literal["full", "reading"]
     runs: list[list[Run]]
     recordings: list[RecordingDelta]
 
@@ -384,8 +385,12 @@ def words_op(before: TranscriptWords | None, after: TranscriptWords) -> WordsOp:
     """The delta from *before* to *after*: every recording in order, facts as splices.
 
     ``runs`` and each ``clock`` go whole, so a reader cannot pair new words with old rows.
+    Facts of another ``detail`` have another shape, so they are never spliced.
     """
-    held = {(r["track_id"], r["source_id"]): r for r in (before["recordings"] if before else [])}
+    base_words = before if before and before["detail"] == after["detail"] else None
+    held = {
+        (r["track_id"], r["source_id"]): r for r in (base_words["recordings"] if base_words else [])
+    }
     recordings: list[RecordingDelta] = []
     for recording in after["recordings"]:
         delta: RecordingDelta = {
@@ -405,6 +410,7 @@ def words_op(before: TranscriptWords | None, after: TranscriptWords) -> WordsOp:
         "type": "words",
         "section": "words",
         "parent": None,
+        "detail": after["detail"],
         "runs": after["runs"],
         "recordings": recordings,
     }

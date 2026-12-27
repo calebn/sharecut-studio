@@ -200,7 +200,7 @@
           "speaker": "host",
           "start": 0.0,
           "end": 2.35,
-          "text": "w0 w1 w2 w3 changed \ud83e\udd8a w5 w6 w7 w8 w9 w10 w11",
+          "text": "w0 w1 w2 w3 changed 🦊 w5 w6 w7 w8 w9 w10 w11",
           "timeline_start": 0.0,
           "timeline_end": 2.35,
           "timeline_spans": [
@@ -302,7 +302,7 @@
                 0
               ],
               [
-                "changed \ud83e\udd8a",
+                "changed 🦊",
                 0.8,
                 0.9500000000000001,
                 1.0,
@@ -418,7 +418,7 @@
             "text": {
               "index": 12,
               "delete": 2,
-              "insert": "changed \ud83e\udd8a"
+              "insert": "changed 🦊"
             }
           }
         ],
@@ -428,6 +428,7 @@
         "type": "words",
         "section": "words",
         "parent": null,
+        "detail": "full",
         "runs": [
           [
             [
@@ -502,7 +503,7 @@
                 "delete": 1,
                 "insert": [
                   [
-                    "changed \ud83e\udd8a",
+                    "changed 🦊",
                     0.8,
                     0.9500000000000001,
                     1.0,

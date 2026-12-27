@@ -39,9 +39,9 @@ from podcast_mcp.engines.play_audit import (
 )
 from podcast_mcp.models import EpisodeProject, ReviewMixVersion
 from podcast_mcp.services.collaboration.timeline_format import (
-    TIMELINE_SNAPSHOT_FORMAT,
-    upgrade_timeline_snapshot,
+    TIMELINE_SNAPSHOT_FORMAT as TIMELINE_SNAPSHOT_FORMAT,
 )
+from podcast_mcp.services.collaboration.timeline_format import upgrade_timeline_snapshot
 from podcast_mcp.util.atomic_directory import rename_noreplace
 from podcast_mcp.util.atomic_file import publish_completed_file
 from podcast_mcp.util.coded_error import CodedFileNotFoundError, CodedKeyError, CodedValueError

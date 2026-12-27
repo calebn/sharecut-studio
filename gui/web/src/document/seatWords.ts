@@ -27,23 +27,26 @@ export type TranscriptWords = { runs: Run[][] } & (
   | { detail: "reading"; recordings: Recording<ReadingFact>[] }
 );
 export type WireRow = Omit<CombinedUtterance, "words">;
+type Fact = WordFact | ReadingFact;
 export type WordsSplice = {
   index: number;
   delete: number;
-  insert: (WordFact | null)[];
+  insert: (Fact | null)[];
 };
 export type WordsOp = {
   type: "words";
   section: "words";
   parent: null;
+  detail: "full" | "reading";
   runs: Run[][];
   recordings: (RecordingMeta &
     (
-      | { facts: (WordFact | null)[] }
+      | { facts: (Fact | null)[] }
       | { base_rev: string; splices: WordsSplice[] }
     ))[];
 };
-export type HeldFacts = ReadonlyMap<string, readonly (WordFact | null)[]>;
+/** By `rev`, which hashes the facts, so one rev never names both shapes. */
+export type HeldFacts = ReadonlyMap<string, readonly (Fact | null)[]>;
 
 const UNSURE = 1;
 const SUPPRESSED = 2;
@@ -181,11 +184,12 @@ export function parseTranscriptWords(transcript: unknown): TranscriptWords {
   };
 }
 
-function spliced(
-  base: readonly (WordFact | null)[],
+function spliced<F>(
+  base: readonly (F | null)[],
   splices: unknown,
-): (WordFact | null)[] {
-  const out: (WordFact | null)[] = [];
+  fact: (value: unknown) => F,
+): (F | null)[] {
+  const out: (F | null)[] = [];
   let cursor = 0;
   for (const item of list(splices)) {
     const edit = record(item);
@@ -193,25 +197,41 @@ function spliced(
     const end = index + count(edit.delete);
     if (index < cursor || end > base.length) fail("splice range");
     for (let i = cursor; i < index; i++) out.push(base[i] ?? null);
-    for (const fact of factList(edit.insert, wordFact)) out.push(fact);
+    for (const added of factList(edit.insert, fact)) out.push(added);
     cursor = end;
   }
   for (let i = cursor; i < base.length; i++) out.push(base[i] ?? null);
   return out;
 }
 
+function appliedRecordings<F extends Fact>(
+  held: HeldFacts,
+  value: unknown,
+  fact: (value: unknown) => F,
+): Recording<F>[] {
+  return list(value).map((item) => {
+    const raw = record(item);
+    if ("facts" in raw) return recording(raw, factList(raw.facts, fact));
+    const base = held.get(text(raw.base_rev)) ?? fail("unknown base_rev");
+    return recording(raw, spliced(base as (F | null)[], raw.splices, fact));
+  });
+}
+
 /** The words after `op`, from the facts held by `rev`. A malformed op throws. */
 export function applyWordsOp(held: HeldFacts, op: WordsOp): TranscriptWords {
   const wire = record(op);
+  const runs = runLists(wire.runs);
+  if (wire.detail === "full")
+    return {
+      detail: "full",
+      runs,
+      recordings: appliedRecordings(held, wire.recordings, wordFact),
+    };
+  if (wire.detail !== "reading") return fail("detail");
   return {
-    detail: "full",
-    runs: runLists(wire.runs),
-    recordings: list(wire.recordings).map((item) => {
-      const raw = record(item);
-      if ("facts" in raw) return recording(raw, factList(raw.facts, wordFact));
-      const base = held.get(text(raw.base_rev)) ?? fail("unknown base_rev");
-      return recording(raw, spliced(base, raw.splices));
-    }),
+    detail: "reading",
+    runs,
+    recordings: appliedRecordings(held, wire.recordings, readingFact),
   };
 }
 
@@ -298,13 +318,10 @@ function timer(
     wordTimes(played, start, end);
 }
 
-/** The facts of full words by `rev`, which the next words op splices. */
+/** The facts by `rev`, which the next words op splices. */
 export function factsByRev(words: TranscriptWords): HeldFacts {
-  return new Map(
-    words.detail === "full"
-      ? words.recordings.map((r) => [r.rev, r.facts])
-      : [],
-  );
+  const recordings: Recording<Fact>[] = words.recordings;
+  return new Map(recordings.map((r) => [r.rev, r.facts]));
 }
 
 /**

@@ -159,7 +159,10 @@ def upgrade_timeline_snapshot(raw: object) -> TimelineSnapshot | None:
     try:
         while type(snapshot.get("format")) is int and snapshot["format"] in STEPS:
             snapshot = STEPS[snapshot["format"]](snapshot)
-        if type(snapshot.get("format")) is not int or snapshot["format"] != TIMELINE_SNAPSHOT_FORMAT:
+        if (
+            type(snapshot.get("format")) is not int
+            or snapshot["format"] != TIMELINE_SNAPSHOT_FORMAT
+        ):
             return None
         _check_words(snapshot)
     except _Malformed:

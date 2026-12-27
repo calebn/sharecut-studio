@@ -40,6 +40,8 @@ from transcript_word_helpers import seated
 FIXTURES = Path(__file__).parent / "fixtures" / "transcript_words"
 CASES = FIXTURES / "cases.json"
 CAPTURED = sorted((FIXTURES / "captured").glob("*.timeline.json"))
+# Captured at format 2, which holds only the words a Viewer may hear.
+HEARD_ONLY = "c095a700"
 GRANTS = (GuestWords.READING, GuestWords.SELECTABLE)
 
 
@@ -319,9 +321,7 @@ def _variants(name: str, mapped: list[dict[str, Any]], words: tw.TranscriptWords
             for i, row in enumerate(mapped)
             if not row.get("suppressed_only") and (cut_words or not row.get("unheard"))
         ]
-        hidden = {
-            i: () if cut_words else mapped[i].get("unheard_word_indices", ()) for i in kept
-        }
+        hidden = {i: () if cut_words else mapped[i].get("unheard_word_indices", ()) for i in kept}
         for clock, source in (("", words), ("_fixed", tw.fixed_clock(words))):
             seen = guest_transcript(
                 {"utterances": mapped, "words": source}, words=grant, cut_words=cut_words
@@ -338,7 +338,9 @@ def _captured_rows(path: Path) -> list[dict[str, Any]]:
 
 
 def _upgraded(path: Path) -> dict[str, Any]:
-    snapshot = upgrade_timeline_snapshot(json.loads(path.read_text(encoding="utf-8")))
+    # Format 1 rows have format 2's shape, so the older captures still prove the conversion.
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    snapshot = upgrade_timeline_snapshot({**raw, "format": 2})
     assert snapshot is not None
     return snapshot["view"]["transcript"]
 
@@ -360,6 +362,15 @@ def _edited() -> dict[str, Any]:
     return {"before": before, "op": tw.words_op(before, after), "after": after}
 
 
+def _for_reading(edit: dict[str, Any]) -> dict[str, Any]:
+    before, after = (
+        tw.guest_words_view(edit[key], range(len(edit[key]["runs"])), GuestWords.READING, hidden={})
+        for key in ("before", "after")
+    )
+    assert before is not None and after is not None
+    return {"before": before, "op": tw.words_op(before, after), "after": after}
+
+
 def generated() -> dict[str, Any]:
     cases: dict[str, Any] = {}
     for name in BUILT:
@@ -375,7 +386,8 @@ def generated() -> dict[str, Any]:
             assert seen is not None and view is not None
             key = f"{name}/{grant.value}"
             cases[key] = _case(key, seen["utterances"], view)
-    return {"cases": cases, "op": _edited()}
+    edit = _edited()
+    return {"cases": cases, "op": edit, "reading_op": _for_reading(edit)}
 
 
 def _encoded(value: dict[str, Any]) -> str:
@@ -495,7 +507,9 @@ def test_words_op_rebuilds_any_successor_exactly():
     assert _applied(first, tw.words_op(None, first)) == [first["recordings"][0]["facts"]]
 
 
-@pytest.mark.parametrize("path", CAPTURED, ids=lambda p: p.name)
+@pytest.mark.parametrize(
+    "path", [p for p in CAPTURED if p.name.startswith(HEARD_ONLY)], ids=lambda p: p.name
+)
 def test_a_captured_copy_upgrades_without_being_rewritten(path):
     stored = path.read_bytes()
     raw = json.loads(stored)
@@ -511,9 +525,18 @@ def test_a_captured_copy_upgrades_without_being_rewritten(path):
     assert upgrade_timeline_snapshot(dict(snapshot)) == snapshot
 
 
+@pytest.mark.parametrize(
+    "path", [p for p in CAPTURED if not p.name.startswith(HEARD_ONLY)], ids=lambda p: p.name
+)
+def test_a_captured_copy_that_holds_cut_words_is_refused(path):
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    assert raw["format"] == 1
+    assert upgrade_timeline_snapshot(raw) is None
+
+
 def _stored(*words: dict[str, Any]) -> dict[str, Any]:
     rows = [{"track_id": "a", "words": [word]} for word in words]
-    return {"format": 1, "view": {"transcript": {"utterances": rows}}}
+    return {"format": 2, "view": {"transcript": {"utterances": rows}}}
 
 
 def _stored_word(**changed: Any) -> dict[str, Any]:
@@ -527,13 +550,6 @@ def _stored_word(**changed: Any) -> dict[str, Any]:
         "timing_target": {"track_id": "a", "source_id": None, "word_index": 0},
     }
     return {**word, **changed}
-
-
-def test_a_format_2_copy_upgrades_to_the_same_words():
-    old = _stored(_stored_word())
-    upgraded = upgrade_timeline_snapshot({**old, "format": 2})
-    assert upgraded == upgrade_timeline_snapshot(old)
-    assert upgraded is not None and upgraded["format"] == 3
 
 
 def test_one_index_with_two_values_opens_another_recording():
@@ -550,9 +566,10 @@ def test_one_index_with_two_values_opens_another_recording():
     [
         None,
         {"format": 4, "view": {}},
-        {"format": "1", "view": {}},
-        {"format": 1, "view": None},
-        {"format": 1, "view": {"transcript": {"utterances": "no"}}},
+        {"format": "2", "view": {}},
+        {**_stored(_stored_word()), "format": 1},
+        {"format": 2, "view": None},
+        {"format": 2, "view": {"transcript": {"utterances": "no"}}},
         _stored(_stored_word(text=1)),
         _stored(_stored_word(start="0")),
         _stored(_stored_word(start=10**400)),
