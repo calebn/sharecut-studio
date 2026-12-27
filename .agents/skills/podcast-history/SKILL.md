@@ -16,6 +16,8 @@ description: >-
 
 ## CLI
 
+The host's commands. By default an agent's undo, redo and restore are refused, here and through `history_undo` / `history_redo`.
+
 ```bash
 podcast history list --project episode.sharecut          # entry ids and saved snapshots
 podcast history restore --project episode.sharecut --step ENTRY_ID
@@ -36,6 +38,8 @@ Go back, undo and redo stale only the stems the move changed (content-addressed 
 For a failed mutation, raw history restoration alone does not certify editable and render recovery. A saved unchanged-project assurance requires the registered restore to finish. A failed restore reports an unknown outcome and preserves the original failure; reload the canonical saved project before continuing. Recovery, notification and logger interruptions cannot replace the original error or authorize deleting review media.
 
 Re-render if needed:
+
+The host's command; an agent uses `pipeline_run`.
 
 ```bash
 podcast pipeline run --project episode.sharecut --from assemble_timeline

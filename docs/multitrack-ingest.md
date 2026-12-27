@@ -524,7 +524,7 @@ podcast speaker split --project P --track room \
 podcast speaker split --project P --track room --speakers 2 --crosstalk lane --apply
 ```
 
-**Agents.** `speaker_split_tool`'s apply submits `SplitSpeakers`, which waits for the host by default (`pending_host_approval`) and applies at once at agent review `off`. The speakers are heard before the item is held; the approval splits with those turns and refuses a track whose recording changed. The dry run returns `plan_token` (null on a read-only project); passing it back splits with exactly the voices heard. The CLI and Studio split at once as the host.
+**Agents.** `speaker_split_tool`'s apply submits `SplitSpeakers`, which waits for the host by default (`pending_host_approval`) and applies at once at agent review `off`. The speakers are heard before the item is held; the approval splits with those turns and refuses a track whose recording changed. The dry run returns `plan_token` (null on a read-only project); passing it back splits with exactly the voices heard. The CLI and Studio split at once as the host; from a coding agent's terminal at agent review `required`, the CLI apply is refused.
 
 **Input.** The speaker count is required: from the call, or the one the user saved with
 `set-speaker-count`. It is never inferred from the track count. `--enroll NAME=START:END`

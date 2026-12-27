@@ -127,6 +127,8 @@ transcript preparation, and all temporary writes complete before publication, so
 failed preparation or encode, or cancellation before publication, keeps the earlier
 audio and transcripts. Final file replacements of the whole-episode export are not a crash-atomic transaction.
 
+The host's command; an agent uses `pipeline_run`.
+
 ```bash
 podcast pipeline run --project episode.sharecut --from master_loudness
 ```

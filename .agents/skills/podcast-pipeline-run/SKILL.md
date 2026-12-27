@@ -78,6 +78,8 @@ Rationale and details: [docs/pipeline.md § Long raw sessions](../../../docs/pip
 
 ## Commands
 
+The host's `run` commands; an agent uses `pipeline_run`. `pipeline list` runs for both.
+
 ```bash
 podcast pipeline list
 podcast pipeline list --json

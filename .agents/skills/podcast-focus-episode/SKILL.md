@@ -181,6 +181,8 @@ Enable first (GUI Pipeline tab / `pipeline_set_config_tool` / project pipeline
 params), or skip the step and build `focus_brief.md` from the combined transcript
 alone.
 
+The host's command; an agent uses `pipeline_run`.
+
 ```bash
 # After enabling focus.enabled:
 podcast pipeline run --project episode.sharecut --only analyze_focus_cuts
