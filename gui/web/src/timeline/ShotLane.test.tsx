@@ -141,7 +141,7 @@ describe("ShotLane", () => {
     ).toEqual([
       "Host, 0:00 to 0:10",
       "Guest, 0:10 to 0:20, pinned",
-      "Host and 1 more camera, 0:20 to 0:30",
+      "Host +1 more camera, 0:20 to 0:30",
     ]);
     await waitFor(() => expect(thumbs(container).length).toBeGreaterThan(0));
     expect(thumbs(container)[0]?.style.backgroundImage).toContain(
@@ -254,7 +254,7 @@ describe("ShotLane", () => {
     registerDawCommands();
     const { container } = show();
     fireEvent.click(shot(/^Guest/), { detail: 1 });
-    fireEvent.click(shot(/^Host and/), { detail: 2 });
+    fireEvent.click(shot(/^Host \+1 more camera,/), { detail: 2 });
     expect(selected()).toEqual({ kind: "shot", id: "s2" });
     expect(useDawStore.getState().inspectorKey).toBe("shot:s2");
 
