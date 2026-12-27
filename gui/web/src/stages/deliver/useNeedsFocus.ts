@@ -1,5 +1,5 @@
 import { type RefObject, useLayoutEffect, useRef } from "react";
-import { isOff } from "../../ui/focusTarget";
+import { isOff } from "../../utils/isOff";
 
 export function useNeedsFocus(
   root: RefObject<HTMLElement | null>,

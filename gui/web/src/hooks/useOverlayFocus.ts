@@ -1,4 +1,5 @@
 import { type RefObject, useLayoutEffect, useRef } from "react";
+import { isOff } from "../utils/isOff";
 import { usePressedButtonFocus } from "./usePressedButtonFocus";
 import type { VideoOverlaysModel } from "./useVideoOverlays";
 
@@ -10,10 +11,10 @@ type NextPlace = {
   readonly target: () => HTMLElement | null | undefined;
 };
 
-/** The page took the focus, or is about to: its button is gone or was just disabled. */
+/** The focused button is gone or can no longer act. */
 function focusIsLost(): boolean {
   const { activeElement: active } = document;
-  return !active || active === document.body || active.matches(":disabled");
+  return !active || active === document.body || isOff(active);
 }
 
 /**

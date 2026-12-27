@@ -480,13 +480,12 @@ describe("VideoOverlaysPanel", () => {
     await user.selectOptions(await screen.findByLabelText("Person"), "Host");
     const add = screen.getByRole("button", { name: "Add overlay" });
     await user.click(add);
-    await waitFor(() => expect(add).toBeDisabled());
-    // As a browser does with a button that gets disabled.
-    act(() => add.blur());
+    await waitFor(() => expect(add).toBeGated());
+    expect(add).toHaveFocus();
     serve([overlayEntry({ ref: "ada", start_sec: 0, end_sec: 4 })]);
     await act(async () => answer(overlayCommandReply()));
     await waitFor(() => expect(add).toHaveAccessibleDescription(/^Row 1 /));
-    expect(add).toBeDisabled();
+    expect(add).toBeGated();
     expect(screen.getByRole("heading", { name: "Add overlay" })).toHaveFocus();
   });
 
@@ -591,10 +590,10 @@ describe("VideoOverlaysPanel", () => {
         .map((option) => option.textContent),
     ).toEqual(["Choose a person", "Host", "Guest"]);
     const add = screen.getByRole("button", { name: "Add overlay" });
-    expect(add).toBeDisabled();
+    expect(add).toBeGated();
     expect(add).toHaveAccessibleDescription("Choose a person.");
     await user.selectOptions(person, "Guest");
-    expect(add).toBeDisabled();
+    expect(add).toBeGated();
     expect(add).toHaveAccessibleDescription(
       "Row 1 already has an overlay from 0:02 to 0:06. Choose another time or row.",
     );

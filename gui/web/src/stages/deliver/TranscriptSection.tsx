@@ -4,7 +4,7 @@ import { Skeleton } from "../../system/Skeleton";
 import { StatusRow } from "../../system/StatusRow";
 import { Button, InlineError, ToggleButton } from "../../ui";
 import { useDisabledReasonNote } from "../../ui/disabledReason";
-import { isOff } from "../../ui/focusTarget";
+import { isOff } from "../../utils/isOff";
 import { DeliverSection } from "./DeliverSection";
 import { type DeliverFiles, filesOfKinds } from "./deliverFiles";
 import { ExportedFiles } from "./ExportedFiles";

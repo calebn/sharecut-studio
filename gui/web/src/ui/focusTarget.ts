@@ -1,6 +1,4 @@
-/** Turned off, natively or as a gate. A gate takes focus but does nothing. */
-export const isOff = (el: Element) =>
-  el.matches(":disabled, [aria-disabled='true']");
+import { isOff } from "../utils/isOff";
 
 /** The first control that can act, else the first: where focus starts. */
 export const firstOn = <T extends Element>(controls: readonly T[]) =>

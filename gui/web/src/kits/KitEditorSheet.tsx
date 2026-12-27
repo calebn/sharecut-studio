@@ -18,7 +18,7 @@ import { useViewportClass } from "../hooks/useViewportClass";
 import { Sheet } from "../system/Sheet";
 import { Button, Field, InlineError } from "../ui";
 import { type DisabledReason, selfWait } from "../ui/disabledReason";
-import { isOff } from "../ui/focusTarget";
+import { isOff } from "../utils/isOff";
 import { KitEntryRow } from "./KitEntryRow";
 import { KitSegmentPicker } from "./KitSegmentPicker";
 import {

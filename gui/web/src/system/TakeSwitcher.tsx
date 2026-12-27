@@ -1,6 +1,6 @@
 import { type KeyboardEvent, useEffect, useId, useRef } from "react";
 import { Button } from "../ui";
-import { isOff } from "../ui/focusTarget";
+import { isOff } from "../utils/isOff";
 
 /** One take of a pickup. `refusal` is why Accept would not place it. */
 export type TakeOption = {

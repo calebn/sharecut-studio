@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
-import { isOff } from "../../ui/focusTarget";
+import { isOff } from "../../utils/isOff";
 
 type Lost = {
   el: Element;

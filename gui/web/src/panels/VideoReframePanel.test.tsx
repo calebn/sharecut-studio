@@ -239,7 +239,7 @@ describe("VideoReframePanel", () => {
     expect(markWord).toHaveAttribute("aria-pressed", "true");
     await user.click(within(capGroup).getByRole("button", { name: "VTT" }));
     expect(markWord).toHaveAttribute("aria-pressed", "false");
-    expect(markWord).toBeDisabled();
+    expect(markWord).toBeGated();
     expectTip(markWord, "SRT and VTT files can't mark a word. Choose ASS.");
     const makeFile = within(capGroup).getByRole("button", {
       name: "Make caption file",
@@ -987,8 +987,8 @@ describe("VideoReframePanel", () => {
       await openCrop();
       const auto = screen.getByRole("button", { name: "Auto-frame" });
       await user.click(auto);
-      expect(auto).toBeDisabled();
-      act(() => auto.blur());
+      expect(auto).toBeGated();
+      expect(auto).toHaveFocus();
       await act(async () => answer(autoReframeResult()));
       await waitFor(() => expect(auto).toHaveFocus());
 
@@ -997,7 +997,7 @@ describe("VideoReframePanel", () => {
       await user.click(more);
       expect(more).toHaveFocus();
       await user.click(more);
-      expect(more).toBeDisabled();
+      expect(more).toBeGated();
       expect(less).toHaveFocus();
     });
 

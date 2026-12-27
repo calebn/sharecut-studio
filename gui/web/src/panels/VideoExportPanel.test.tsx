@@ -98,11 +98,9 @@ describe("VideoExportPanel", () => {
       </ModelsContext.Provider>,
     );
     const episode = await screen.findByRole("button", { name: "Export video" });
-    expect(episode).toBeDisabled();
+    expect(episode).toBeGated();
     expectTip(episode, text);
-    expect(
-      screen.getByRole("button", { name: "Export clip" }),
-    ).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Export clip" })).toBeEnabled();
 
     act(() => showEpisode(PROJECT_PATH, captions(false)));
     await waitFor(() => expect(episode).toBeEnabled());
@@ -308,9 +306,8 @@ describe("VideoExportPanel", () => {
       name: "Export the edit",
     });
     await userEvent.click(button);
-    expect(button).toBeDisabled();
-    // As a browser does with a button that gets disabled.
-    act(() => button.blur());
+    expect(button).toBeGated();
+    expect(button).toHaveFocus();
     await act(async () => finish());
     expect(button).toHaveFocus();
   });
@@ -327,13 +324,13 @@ describe("VideoExportPanel", () => {
     expect(clip).toBeEnabled();
     await user.clear(screen.getByLabelText("End"));
     await user.type(screen.getByLabelText("End"), "3:00");
-    expect(clip).toBeDisabled();
+    expect(clip).toBeGated();
     expect(clip).toHaveAccessibleDescription("The episode is only 2:01 long.");
     expect(screen.getByText("The episode is only 2:01 long.")).toBeVisible();
 
     await user.type(screen.getByLabelText("File name"), "shows/12");
     const episode = screen.getByRole("button", { name: "Export video" });
-    expect(episode).toBeDisabled();
+    expect(episode).toBeGated();
     expect(episode).toHaveAccessibleDescription(
       "Use a file name without /, \\ or :.",
     );
@@ -424,7 +421,7 @@ describe("VideoExportPanel", () => {
     await expectNoA11yViolations(container);
 
     await user.click(retryBtn);
-    await waitFor(() => expect(retryBtn).toBeDisabled());
+    await waitFor(() => expect(retryBtn).toBeGated());
     expectTip(retryBtn, "Checking if the video can be exported.");
 
     resolveRetry(videoExportReadiness({ status: "ready" }));
@@ -734,7 +731,7 @@ describe("VideoExportPanel", () => {
 
     expect(await screen.findByText(/Rendering part 3 of 60/)).toBeVisible();
     const again = screen.getByRole("button", { name: "Export video" });
-    expect(again).toBeDisabled();
+    expect(again).toBeGated();
     const cancel = screen.getByRole("button", { name: "Cancel" });
     await userEvent.click(cancel);
     expect(cancelPipelineRun).toHaveBeenCalledWith("video-1");

@@ -20,7 +20,7 @@ import type { SystemIconName } from "../system/icons";
 import { SystemIcon } from "../system/SystemIcon";
 import { Button, Dialog, InlineError, tip } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
-import { isOff } from "../ui/focusTarget";
+import { isOff } from "../utils/isOff";
 
 export type { HelpStep };
 

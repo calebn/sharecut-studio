@@ -3,8 +3,8 @@ import { resolveParkedTarget } from "../../edit/pickupTarget";
 import type { HostRoom } from "../../record";
 import { useDawStore } from "../../state/dawStore";
 import type { ProjectView } from "../../types/project";
-import { isOff } from "../../ui/focusTarget";
 import { useOutsidePointerDown } from "../../ui/useOutsidePointerDown";
+import { isOff } from "../../utils/isOff";
 import { STAGE_BODY_ID } from "../frame/StageFrameView";
 import { startDisabledReason } from "./recordStageModel";
 

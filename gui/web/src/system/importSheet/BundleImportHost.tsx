@@ -16,7 +16,7 @@ import { SegmentImportPreview } from "../../segments/SegmentImportPreview";
 import { useSegmentImport } from "../../segments/useSegmentImport";
 import type { SegmentLibraryState } from "../../segments/useSegmentLibrary";
 import { useDawStore } from "../../state/dawStore";
-import { isOff } from "../../ui/focusTarget";
+import { isOff } from "../../utils/isOff";
 import {
   BundleImportContext,
   type BundleImportControls,

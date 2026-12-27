@@ -1,5 +1,5 @@
 import { type RefObject, useEffect } from "react";
-import { isOff } from "../ui/focusTarget";
+import { isOff } from "../utils/isOff";
 
 /**
  * A control that has focus and then turns disabled would leave the keyboard
