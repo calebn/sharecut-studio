@@ -17,12 +17,14 @@ type Layer = {
   readonly shortcuts: readonly string[];
   readonly takeEntryFocus: () => void;
   readonly stackRank: number;
+  readonly stackKey: string | undefined;
   readonly panel?: HTMLElement | null;
 };
 
 const layers: Layer[] = [];
 let openMenus = 0;
 const modalListeners = new Set<() => void>();
+/** Holds a sheet's place while it remounts, not after it closed (`closeOverlay`). */
 const rankByStackKey = new Map<string, number>();
 let nextRank = 1;
 
@@ -56,7 +58,14 @@ export function openOverlay(
   panel?: HTMLElement | null,
 ): Layer {
   const stackRank = stackRankFor(modal, stackKey);
-  const layer = { modal, shortcuts, takeEntryFocus, stackRank, panel };
+  const layer = {
+    modal,
+    shortcuts,
+    takeEntryFocus,
+    stackRank,
+    stackKey,
+    panel,
+  };
   if (modal) {
     layers.push(layer);
     notifyModalListeners();
@@ -71,6 +80,15 @@ export function closeOverlay(layer: Layer): void {
   const index = layers.lastIndexOf(layer);
   if (index >= 0) layers.splice(index, 1);
   if (layer.modal) notifyModalListeners();
+  const { stackKey } = layer;
+  if (layer.modal || !stackKey) return;
+  // A remount opens it again before this runs. A sheet that is really closed is
+  // drawn over the others when it opens again, so it has to get the keys too.
+  queueMicrotask(() => {
+    if (!layers.some((open) => open.stackKey === stackKey)) {
+      rankByStackKey.delete(stackKey);
+    }
+  });
 }
 
 /** Call as a menu opens (true) and closes (false). */
