@@ -1,4 +1,4 @@
-"""Moving, duplicating or pasting a part at times that are not in the show."""
+"""Moving, duplicating, pasting or cutting a part at times that are not in the show."""
 
 from __future__ import annotations
 
@@ -71,3 +71,15 @@ def test_a_paste_before_the_start_is_refused(show: Show, mode: str, at: float) -
     with pytest.raises(CodedError) as refused:
         show.send("PasteSegment", {**held, "insert_at": at, "mode": mode})
     assert refused.value.code == "out_of_range"
+
+
+@pytest.mark.parametrize("mode", ["ripple", "gap"])
+def test_a_cut_after_the_end_is_refused_and_leaves_no_step(show: Show, mode: str) -> None:
+    head = show.sync.ws.project.history.head_id()
+    cut = {"mode": mode, "track_ids": ["host"], "override_audio_checks": True}
+    with pytest.raises(CodedError, match="runs from 0 to 145 s") as refused:
+        show.send("CutRange", {"start": 150, "end": 155, **cut})
+    assert refused.value.code == "out_of_range"
+    assert show.sync.ws.project.history.head_id() == head
+    show.send("CutRange", {"start": 104, "end": 155, **cut})
+    assert _layout(show, "host")[-1] == (100, 100, 104)

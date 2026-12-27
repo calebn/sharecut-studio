@@ -33,6 +33,7 @@ from podcast_mcp.edits.decisions import (
 )
 from podcast_mcp.edits.envelopes import volume_envelope_baseline
 from podcast_mcp.edits.join_continuity import assess_existing_join
+from podcast_mcp.edits.part_times import check_starts_in_the_show
 from podcast_mcp.edits.pending_ops import is_pending_op
 from podcast_mcp.edits.project_copy import cut_copy
 from podcast_mcp.edits.range_edits import RangeAction, RangeEditResult
@@ -596,6 +597,7 @@ class EditService(StagedCutsServiceMixin, PendingOpsServiceMixin, CutMutatingSer
         track when none are named).
         """
         self._require_refine_clear()
+        check_starts_in_the_show(self.ws.project, start, end)
         tids = list(track_ids or [])
         if mode is EditMode.GAP:
             with self.ws.transaction() as project:

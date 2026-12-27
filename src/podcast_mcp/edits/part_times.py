@@ -10,6 +10,25 @@ from podcast_mcp.util.coded_error import CodedValueError
 _ROUNDING_SEC = 1e-3
 
 
+def check_starts_in_the_show(project: EpisodeProject, start: float, end: float) -> None:
+    """Refuse a part that begins where nothing plays any more."""
+    show_end = _show_end(project)
+    if start >= show_end - _ROUNDING_SEC:
+        raise _not_in_the_show(start, end, show_end)
+
+
+def _show_end(project: EpisodeProject) -> float:
+    return max((clip.timeline_end for clip in project.clips), default=0.0)
+
+
+def _not_in_the_show(start: float, end: float, show_end: float) -> CodedValueError:
+    return CodedValueError(
+        f"{_sec(start)} to {_sec(end)} s is not in the show, which runs from 0 to "
+        f"{_sec(show_end)} s. Pick a part inside it.",
+        code="out_of_range",
+    )
+
+
 def part_of_the_show(
     project: EpisodeProject, start: float, end: float, insert_at: float
 ) -> tuple[float, float, float]:
@@ -17,7 +36,7 @@ def part_of_the_show(
 
     Outside the show there is nothing to take, and a part put there would leave silence before it.
     """
-    show_end = max((clip.timeline_end for clip in project.clips), default=0.0)
+    show_end = _show_end(project)
     if not (math.isfinite(start) and math.isfinite(end)):
         raise CodedValueError(
             "source_start and source_end must be numbers of seconds.", code="out_of_range"
@@ -27,12 +46,9 @@ def part_of_the_show(
             "source_end must be after source_start. Pick a source_end later than source_start.",
             code="range_end_before_start",
         )
-    if start < 0 or start >= show_end - _ROUNDING_SEC:
-        raise CodedValueError(
-            f"{_sec(start)} to {_sec(end)} s is not in the show, which runs from 0 to "
-            f"{_sec(show_end)} s. Pick a part inside it.",
-            code="out_of_range",
-        )
+    if start < 0:
+        raise _not_in_the_show(start, end, show_end)
+    check_starts_in_the_show(project, start, end)
     check_insert_time(insert_at)
     if insert_at > show_end + _ROUNDING_SEC:
         raise CodedValueError(
