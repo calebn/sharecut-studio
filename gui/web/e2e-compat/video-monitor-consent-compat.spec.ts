@@ -731,18 +731,49 @@ test.describe("video monitor, ingest & consent compat (Chromium & WebKit)", () =
         videoErrors: [],
       });
 
-    const summary = await page.evaluate(() => {
-      const w = window as unknown as { __trackedVideos?: HTMLVideoElement[] };
+    // The Edit stage picture stands aside while the studio is open and comes back now.
+    const picture = page.getByRole("region", { name: "Picture" });
+    await expect(picture.locator("video").first()).toBeVisible();
+    const returned = await page.evaluate(() => {
+      const w = window as unknown as {
+        __trackedVideos?: HTMLVideoElement[];
+        __trackVideo?: (el: HTMLVideoElement) => void;
+      };
+      const studioVideos = (w.__trackedVideos ?? []).length;
+      const all = Array.from(document.querySelectorAll("video"));
+      for (const el of all) w.__trackVideo?.(el);
       return {
-        trackedCount: (w.__trackedVideos ?? []).length,
-        // Edit shows its own picture again once the studio is closed.
-        liveVideos: Array.from(document.querySelectorAll("video")).filter(
-          (el) => !el.closest('section[aria-label="Picture"]'),
+        studioVideos,
+        outsidePicture: all.filter(
+          (el) => !el.closest('[aria-label="Picture"]'),
         ).length,
       };
     });
-    expect(summary.trackedCount).toBeGreaterThan(0);
-    expect(summary.liveVideos).toBe(0);
+    expect(returned.studioVideos).toBeGreaterThan(0);
+    expect(returned.outsidePicture).toBe(0);
+
+    // Hiding it lets its file go too, so no player is left.
+    await picture.getByRole("button", { name: "Hide picture" }).click();
+    await expect(page.locator("video")).toHaveCount(0);
+    await expect
+      .poll(async () =>
+        page.evaluate(() => {
+          const w = window as unknown as {
+            __trackedVideos?: HTMLVideoElement[];
+            __videoErrors?: string[];
+          };
+          return {
+            unreleased: (w.__trackedVideos ?? []).filter(
+              (el) =>
+                el.getAttribute("src") !== null ||
+                el.readyState !== 0 ||
+                el.networkState !== 0,
+            ).length,
+            videoErrors: w.__videoErrors ?? [],
+          };
+        }),
+      )
+      .toEqual({ unreleased: 0, videoErrors: [] });
     expect(pageErrors).toEqual([]);
   });
 });
