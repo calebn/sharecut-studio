@@ -9,6 +9,7 @@
   background: var(--color-bg-surface);
   color: var(--color-text-primary);
   min-inline-size: 0;
+  max-inline-size: 100%;
 }
 
 .video-export-header {
@@ -17,6 +18,8 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
+  min-inline-size: 0;
+  max-inline-size: 100%;
 }
 
 .video-export-title {
@@ -24,6 +27,8 @@
   font-size: var(--font-size-small);
   font-weight: 600;
   color: var(--color-text-secondary);
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
 }
 
 .video-export-section {
@@ -34,6 +39,8 @@
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   background: var(--color-bg-elevated);
+  min-inline-size: 0;
+  max-inline-size: 100%;
 }
 
 .video-export-section-title {
@@ -41,6 +48,8 @@
   font-size: var(--font-size-small);
   font-weight: 600;
   color: var(--color-text-primary);
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
 }
 
 .video-export-row {
@@ -48,6 +57,8 @@
   flex-wrap: wrap;
   align-items: flex-end;
   gap: var(--space-3);
+  min-inline-size: 0;
+  max-inline-size: 100%;
 }
 
 .video-export-clips {
@@ -55,18 +66,74 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.video-export-panel .pill,
+.video-export-panel .ui-control {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.video-export-clips .ui-control {
+  flex-wrap: wrap;
+}
+
+.video-export-clips .ui-control > span {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+
+.video-export-panel .ui-segmented {
+  flex-wrap: wrap;
+  max-inline-size: 100%;
+  block-size: auto;
+  min-block-size: var(--control-height);
+}
+
+.video-export-panel .ui-segmented > .ui-control {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+@media (pointer: fine) {
+  .video-export-panel .ui-segmented > .ui-control {
+    min-block-size: var(--target-min);
+  }
+}
+
+html[data-shell="phone"] .video-export-panel .ui-control {
+  min-block-size: var(--touch-min);
+  min-inline-size: min(var(--touch-min), 100%);
+}
+
+html[data-shell="phone"] .video-export-panel .ui-segmented {
+  min-block-size: var(--touch-min);
 }
 
 .video-export-field {
   display: flex;
   flex-direction: column;
+  flex: 1 1 min(8.5rem, 100%);
   gap: var(--space-1);
   font-size: var(--font-size-small);
   color: var(--color-text-secondary);
-  min-inline-size: 9rem;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
 }
 
 .video-export-input {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-inline-size: 0;
+  max-inline-size: 100%;
   min-block-size: var(--control-height);
   padding: 0 var(--space-3);
   border: 1px solid var(--color-border);
@@ -75,6 +142,8 @@
   color: var(--color-text-primary);
   font: inherit;
   font-size: var(--font-size-field);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
 }
 
 .video-export-meta {
@@ -82,6 +151,8 @@
   font-family: var(--font-family-mono);
   font-size: var(--font-size-small);
   color: var(--color-text-secondary);
+  min-inline-size: 0;
+  max-inline-size: 100%;
   overflow-wrap: anywhere;
 }
 
@@ -93,4 +164,7 @@
   padding-inline-start: var(--space-4);
   font-size: var(--font-size-small);
   color: var(--color-text-secondary);
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
 }
