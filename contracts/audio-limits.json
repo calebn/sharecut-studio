@@ -1,0 +1,7 @@
+{
+  "$comment": "Track fader and clip gain dB range shared between podcast_mcp.models.timeline and gui/web/src/utils/audio.ts via limits.generated.ts.",
+  "constants": {
+    "fader_min_db": -60,
+    "fader_max_db": 12
+  }
+}

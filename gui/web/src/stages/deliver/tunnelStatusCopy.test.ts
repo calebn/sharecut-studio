@@ -19,6 +19,7 @@ function status(
   reasonCode?: TunnelReasonCode,
 ): TunnelStatus {
   return {
+    schema: 1,
     limit,
     ...(reasonCode ? { reason_code: reasonCode } : {}),
     state,
@@ -223,6 +224,21 @@ describe("tunnelStatusCopy", () => {
 
   it("says nothing to a local-only host", () => {
     expect(tunnelStatusCopy(status("not_set_up"))).toBeNull();
+  });
+
+  it("ignores unknown server limit and video_budget values safely", () => {
+    const copy = tunnelStatusCopy({
+      ...status("limited"),
+      limit: "future_limit",
+      video_budget: "future_budget",
+    });
+    expect(copy?.fix?.body).toContain("Only a few links can be open");
+    expect(
+      tunnelStatusCopy({
+        ...status("online"),
+        video_budget: "future_budget",
+      }),
+    ).toEqual({ tone: "ok", headline: "Guests can open your links" });
   });
 
   it("never shows mechanism words or commands", () => {

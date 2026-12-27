@@ -18,10 +18,15 @@ OUT = ROOT / "gui" / "web" / "src" / "types" / "limits.generated.ts"
 
 # (contract file, key under "constants", exported TS constant)
 EXPORTS: tuple[tuple[str, str, str], ...] = (
+    ("audio-limits.json", "fader_min_db", "FADER_MIN_DB"),
+    ("audio-limits.json", "fader_max_db", "FADER_MAX_DB"),
     ("trim-edge-limits.json", "min_clip_span_sec", "MIN_EDGE_SPAN_SEC"),
     ("trim-edge-limits.json", "time_eps_sec", "TIME_EPS_SEC"),
     ("join-length-limits.json", "join_gap_tolerance_sec", "JOIN_GAP_TOLERANCE_SEC"),
     ("join-length-limits.json", "split_micro_fade_ms", "SPLIT_MICRO_FADE_MS"),
+    ("join-length-limits.json", "join_fade_limit_max_ms", "JOIN_FADE_LIMIT_MAX_MS"),
+    ("keeper-limits.json", "max_keeper_takes", "MAX_KEEPER_TAKES"),
+    ("keeper-limits.json", "max_keeper_segments", "MAX_KEEPER_SEGMENTS"),
     ("ripple-scope.json", "edge_eps_sec", "RIPPLE_EDGE_EPS_SEC"),
     ("roll-join-limits.json", "min_step_gap_sec", "MIN_STEP_GAP_SEC"),
     ("video-plan.json", "plan_format", "PLAN_FORMAT"),

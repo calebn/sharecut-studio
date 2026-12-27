@@ -8,6 +8,7 @@ const online = (
   video_budget: TunnelStatus["video_budget"],
   state: TunnelStatus["state"] = "online",
 ): TunnelStatus => ({
+  schema: 1,
   state,
   video_budget,
   reason: null,

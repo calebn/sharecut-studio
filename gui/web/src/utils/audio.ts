@@ -1,3 +1,4 @@
+import { FADER_MAX_DB, FADER_MIN_DB } from "../types/limits.generated";
 import type { ClipRow, TrackView } from "../types/project";
 
 export function dbToLinear(db: number): number {
@@ -61,8 +62,7 @@ export function trackIsAudible(
 }
 
 /** Saved volume range (dB), matching the server's FADER_MIN_DB / FADER_MAX_DB. */
-export const FADER_MIN_DB = -60;
-export const FADER_MAX_DB = 12;
+export { FADER_MAX_DB, FADER_MIN_DB };
 export const FADER_STEP_DB = 0.5;
 
 export const CLIP_GAIN_MIN_DB = FADER_MIN_DB;

@@ -651,6 +651,7 @@ describe("EndedSessionCard", () => {
 
   describe("recovery statuses, links, and conflict review", () => {
     const tunnel = (state: TunnelStatus["state"]): TunnelStatus => ({
+      schema: 1,
       state,
       reason: null,
       reason_kind: null,

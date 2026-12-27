@@ -42,9 +42,11 @@ RUNTIME_DEFAULTS = ("pipeline.yaml", "transcript_glossary.yaml")
 # Contracts the runtime reads (util/contracts.py): ffmpeg_policy, asset_sources,
 # timeline_zoom and the edit geometry constants.
 RUNTIME_CONTRACTS = (
+    "audio-limits.json",
     "bootstrap-assets.json",
     "ffmpeg-build.json",
     "join-length-limits.json",
+    "keeper-limits.json",
     "ripple-scope.json",
     "timeline-zoom.json",
     "trim-edge-limits.json",

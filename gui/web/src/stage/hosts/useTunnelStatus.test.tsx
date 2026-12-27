@@ -8,6 +8,7 @@ function reply(state: TunnelState) {
   return {
     ok: true,
     json: async () => ({
+      schema: 1,
       state,
       reason: null,
       reason_kind: null,

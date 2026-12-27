@@ -21,12 +21,18 @@ from podcast_mcp.engines.clips_ops import (
     neighbour_clips,
     previous_clip,
 )
-from podcast_mcp.models import Clip, ClipJoinMode, EpisodeProject, TrackRole
+from podcast_mcp.models import (
+    JOIN_FADE_LIMIT_MAX_MS,
+    Clip,
+    ClipJoinMode,
+    EpisodeProject,
+    TrackRole,
+)
 from podcast_mcp.util.change_summary import change_summary
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.tracks import dialogue_track_ids, resolve_track
 
-JOIN_FADE_LIMIT_RANGE_MS = (0, 200)
+JOIN_FADE_LIMIT_RANGE_MS = (0, JOIN_FADE_LIMIT_MAX_MS)
 
 log = logging.getLogger(__name__)
 

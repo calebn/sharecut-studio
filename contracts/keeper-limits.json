@@ -1,0 +1,7 @@
+{
+  "$comment": "Browser OPFS keeper bounds shared between podcast_mcp.services.record.state (MAX_KEEPER_SEGMENTS) and gui/web/src/record/keeper/store.ts via limits.generated.ts.",
+  "constants": {
+    "max_keeper_takes": 1000,
+    "max_keeper_segments": 1000
+  }
+}

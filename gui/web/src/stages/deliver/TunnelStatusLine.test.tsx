@@ -12,6 +12,7 @@ function status(
   overrides: Partial<TunnelStatus> = {},
 ): TunnelStatus {
   return {
+    schema: 1,
     state,
     reason: null,
     reason_kind: null,

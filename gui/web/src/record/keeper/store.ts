@@ -1,3 +1,7 @@
+import {
+  MAX_KEEPER_SEGMENTS,
+  MAX_KEEPER_TAKES,
+} from "../../types/limits.generated";
 import { type KeeperClipRegion, parseClipRegions } from "./clipRegions";
 import { openGuardedKeeperStream } from "./deletionGuard";
 import {
@@ -28,8 +32,7 @@ export type FinalizedKeeperMeta = KeeperFields & { complete: true };
 export type KeeperMeta = PendingKeeperMeta | FinalizedKeeperMeta;
 
 /** Upper bounds for OPFS keeper enumeration; guards stray or hostile names. */
-export const MAX_KEEPER_TAKES = 1000;
-export const MAX_KEEPER_SEGMENTS = 1000;
+export { MAX_KEEPER_SEGMENTS, MAX_KEEPER_TAKES };
 /** Incomplete WAVs without metadata remain available for manual export. */
 export const ORPHAN_KEEPER_RETENTION_MS = 7 * 24 * 60 * 60_000;
 

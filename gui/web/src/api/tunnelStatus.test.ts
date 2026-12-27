@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadTunnelStatus, TUNNEL_STATUS_TIMEOUT_MS } from "./tunnelStatus";
 
 const STATUS = {
+  schema: 1,
   state: "online",
   reason: null,
   reason_kind: null,

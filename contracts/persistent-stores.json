@@ -1538,6 +1538,14 @@
       "reason": "FFmpeg render scratch passed to a subprocess, never kept"
     },
     {
+      "literal": "audio-limits.json",
+      "reason": "Shipped contract file read through load_contract, not a store"
+    },
+    {
+      "literal": "keeper-limits.json",
+      "reason": "Shipped contract file read through load_contract, not a store"
+    },
+    {
       "literal": "ripple-scope.json",
       "reason": "Shipped contract file read through load_contract, not a store"
     },

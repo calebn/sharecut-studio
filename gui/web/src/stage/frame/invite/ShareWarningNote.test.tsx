@@ -18,6 +18,7 @@ import { InviteBody } from "./InviteBody";
 import { ListenLinkRow } from "./ListenLinkRow";
 
 const tunnel = (state: TunnelStatus["state"]): TunnelStatus => ({
+  schema: 1,
   state,
   reason: state === "offline" ? "Relay is down" : null,
   reason_kind: state === "offline" ? "network" : null,
