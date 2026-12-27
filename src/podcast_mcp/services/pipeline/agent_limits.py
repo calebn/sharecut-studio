@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Mapping
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from podcast_mcp.edits.align_accept_status import ALIGN_GATE, align_accept_stands
 from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
@@ -13,15 +13,20 @@ from podcast_mcp.edits.transcript_reuse import (
 )
 from podcast_mcp.engines.asr_options import AsrOptions
 from podcast_mcp.models import EpisodeProject
+from podcast_mcp.models.actor import agent_is_held
 from podcast_mcp.pipeline.meta import set_by_path
 from podcast_mcp.pipeline.runner import STEP_NAMES, TRANSCRIBE_STEP, select_pipeline_steps
 from podcast_mcp.services.pipeline.config import (
     default_enabled_steps,
     merge_pipeline_config,
     reconcile_enabled_steps,
+    run_defaults_for,
 )
 from podcast_mcp.util.coded_error import CodedPermissionError
 from podcast_mcp.util.dicts import get_by_path
+
+if TYPE_CHECKING:
+    from podcast_mcp.services.app import ProjectWorkspace
 
 _GATE_MODE_PATHS = ("analysis.transcript_refine.mode", "align.accept.mode")
 _HOST_SETTING_PATHS = (
@@ -63,6 +68,15 @@ def refuse_held_agent_extra_args(config: Mapping[str, Any]) -> None:
             "extra_args in export formats is the host's to use: it can write any file. "
             "Export with formats that have no extra_args"
         )
+
+
+def refuse_held_agent_export_args(
+    ws: ProjectWorkspace, formats: list[dict[str, Any]] | None
+) -> None:
+    """Refuse a held agent an export whose formats, passed or staged, carry ``extra_args``."""
+    if agent_is_held(ws.project):
+        asked = {"export": {"formats": formats}}
+        refuse_held_agent_extra_args(run_defaults_for(ws.path) if formats is None else asked)
 
 
 def held_agent_config(

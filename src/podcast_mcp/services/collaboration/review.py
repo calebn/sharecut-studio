@@ -68,6 +68,12 @@ class ReviewService:
             },
         )
 
+    def publish_moves_links(self, *, set_active: bool) -> bool:
+        """Whether publishing a version now would change what a follow-latest link plays."""
+        project = self.ws.project
+        followed = effective_review_version_id(project, {"follow_latest": True})
+        return set_active or followed != (project.review.active_version_id or "")
+
     def publish(
         self,
         *,

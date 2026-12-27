@@ -14,7 +14,7 @@ from podcast_mcp.mcp.tools.review_approval import (
 )
 from podcast_mcp.models.actor import agent_is_held
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.collaboration import ReviewService, effective_review_version_id
+from podcast_mcp.services.collaboration import ReviewService
 
 
 def publish_review_version_tool(
@@ -34,16 +34,15 @@ def publish_review_version_tool(
     At agent review `required` (the default) an assistant is refused unless `set_active=false` and existing links would not play the new version.
     """
     ws = ProjectWorkspace.open(project_path)
-    if agent_is_held(ws.project):
-        followed = effective_review_version_id(ws.project, {"follow_latest": True})
-        if set_active or followed != (ws.project.review.active_version_id or ""):
-            refuse_host_agent(
-                "publish_review_version_tool when review links would play the new version",
-                "pass set_active=false (works while a version is active, or for the episode's "
-                "first version), then call "
-                "set_active_review_version_tool, which waits for the host in Studio's Review Queue",
-            )
-    return to_json(ReviewService(ws).publish(label=label, prefer=prefer, set_active=set_active))
+    service = ReviewService(ws)
+    if agent_is_held(ws.project) and service.publish_moves_links(set_active=set_active):
+        refuse_host_agent(
+            "publish_review_version_tool when review links would play the new version",
+            "pass set_active=false (works while a version is active, or for the episode's "
+            "first version), then call "
+            "set_active_review_version_tool, which waits for the host in Studio's Review Queue",
+        )
+    return to_json(service.publish(label=label, prefer=prefer, set_active=set_active))
 
 
 def list_review_versions_tool(project_path: str) -> str:
