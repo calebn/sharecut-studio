@@ -13,6 +13,7 @@ import { createPortal } from "react-dom";
 import { placeAnchored, tokenPx, visualViewportBox } from "./anchoredPlacement";
 import { unavailableReason } from "./disabledReason";
 import { MenuCloseContext } from "./menuClose";
+import { focusMenuItemOnMouseDown, pressedOnScrollbar } from "./menuPointer";
 import { type TipSpec, tip } from "./tip";
 import { popoverSupported, showInTopLayer } from "./topLayerFloor";
 import { focusFirstMenuItem, useMenuKeyboard } from "./useMenuKeyboard";
@@ -20,16 +21,6 @@ import { useOutsidePointerDown } from "./useOutsidePointerDown";
 
 const POINTER_CONTROL_SELECTOR =
   'button, input:not([type="hidden" i]), select, textarea, a[href], area[href], details > summary:first-of-type, iframe, object, embed, audio[controls], video[controls], [tabindex], [contenteditable=""], [contenteditable="true" i], [contenteditable="plaintext-only" i]';
-
-function pressedOnScrollbar(panel: HTMLElement, event: MouseEvent): boolean {
-  const box = panel.getBoundingClientRect();
-  const x = event.clientX - box.left - panel.clientLeft;
-  const y = event.clientY - box.top - panel.clientTop;
-  return (
-    (panel.clientWidth > 0 && x >= panel.clientWidth) ||
-    (panel.clientHeight > 0 && y >= panel.clientHeight)
-  );
-}
 
 /**
  * Where the panel is placed from: the trigger's box, or, when the trigger has
@@ -268,18 +259,7 @@ export function Menu({
           const view = panel.ownerDocument.defaultView;
           const target = event.target;
           if (!view || !(target instanceof view.Element)) return;
-          if (event.button === 0) {
-            const item =
-              target.closest<HTMLElement>('[role^="menuitem"]') ??
-              target
-                .closest("label")
-                ?.querySelector<HTMLElement>('[role^="menuitem"]');
-            if (item && panel.contains(item)) {
-              event.preventDefault();
-              item.focus({ preventScroll: true });
-              return;
-            }
-          }
+          if (focusMenuItemOnMouseDown(panel, event)) return;
           if (
             event.defaultPrevented ||
             (event.button !== 0 && event.button !== 2)

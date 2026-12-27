@@ -487,6 +487,86 @@ describe("CreateMenu keyboard and focus", () => {
     expect(screen.queryByRole("menu")).toBeNull();
     expect(opener).toHaveFocus();
   });
+
+  it("stays open on transient null-relatedTarget blur and non-menuitem clicks (title, separator, padding)", async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(
+      <CreateMenu
+        {...props({
+          onClose,
+          rows: createMenuRows({ ...LANE, clipboardHasAudio: true }),
+        })}
+      />,
+    );
+    const rows = screen.getAllByRole("menuitem");
+    await waitFor(() => expect(rows[0]).toHaveFocus());
+
+    fireEvent.blur(rows[0] as HTMLElement, { relatedTarget: null });
+    expect(onClose).not.toHaveBeenCalled();
+
+    const menu = screen.getByRole("menu");
+    const title = menu.querySelector(".edit-create-menu-title") as HTMLElement;
+    const separator = menu.querySelector(
+      ".edit-create-menu-separator",
+    ) as HTMLElement;
+    expect(title).not.toBeNull();
+    expect(separator).not.toBeNull();
+
+    for (const chrome of [title, separator, menu]) {
+      const down = fireEvent.mouseDown(chrome, { button: 0 });
+      expect(down).toBe(false);
+      await user.click(chrome);
+      expect(onClose).not.toHaveBeenCalled();
+      expect(rows[0]).toHaveFocus();
+    }
+  });
+
+  it("dismisses on outside click, Escape with focus restore, and Tab into the next control", async () => {
+    function Host() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            Opener
+          </button>
+          <div>Outside label</div>
+          {open ? (
+            <CreateMenu {...props({ onClose: () => setOpen(false) })} />
+          ) : null}
+          <button type="button">After</button>
+        </>
+      );
+    }
+    const user = userEvent.setup();
+    render(<Host />);
+    const opener = screen.getByRole("button", { name: "Opener" });
+
+    opener.focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(screen.getAllByRole("menuitem")[0]).toHaveFocus(),
+    );
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    expect(opener).toHaveFocus();
+
+    await user.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(screen.getAllByRole("menuitem")[0]).toHaveFocus(),
+    );
+    await user.click(screen.getByText("Outside label"));
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+
+    opener.focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(screen.getAllByRole("menuitem")[0]).toHaveFocus(),
+    );
+    await user.tab();
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    expect(screen.getByRole("button", { name: "After" })).toHaveFocus();
+  });
 });
 
 describe("CreateMenu phone form", () => {

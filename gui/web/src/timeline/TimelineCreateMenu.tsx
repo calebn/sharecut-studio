@@ -52,6 +52,7 @@ export function Scrim({
       data-phone={phone ? "" : undefined}
       onPointerDown={(e) => {
         e.preventDefault();
+        e.stopPropagation();
         router.close();
       }}
       // The compat mousedown of the lift that opened the menu lands here, and
