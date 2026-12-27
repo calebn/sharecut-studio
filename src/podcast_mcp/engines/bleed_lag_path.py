@@ -23,7 +23,7 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
-from podcast_mcp.engines.bleed_lag_levels import MAX_LINEAR_DRIFT_RATE
+from podcast_mcp.engines.bleed_lag_levels import MAX_LINEAR_DRIFT_RATE, _drift_levels
 from podcast_mcp.engines.bleed_lag_segments import (
     CONFIDENCE_NATS,
     EDGE_SEC,
@@ -31,7 +31,14 @@ from podcast_mcp.engines.bleed_lag_segments import (
     LagSegment,
     place_steps,
 )
-from podcast_mcp.engines.bleed_latency import DOMINANCE_DB, HOP_SEC, MAX_LAG_SEC, LatencySettings
+from podcast_mcp.engines.bleed_latency import (
+    DOMINANCE_DB,
+    HOP_SEC,
+    MAX_LAG_SEC,
+    MIN_LEVEL_WINDOWS,
+    WINDOW_SEC,
+    LatencySettings,
+)
 from podcast_mcp.engines.envelope_lag import LEVEL_FLOOR_DB, MIN_CORRELATION, PEER_OPEN_DB
 
 # Speech levels carry about one independent sample in this long: the Bartlett correlation time
@@ -354,27 +361,53 @@ def _null_gain(evidence: Evidence, blocks: Blocks, smallest: int) -> float:
     return -float(_forward(fit, none, blocks.holds, smallest, cost)[-1].min())
 
 
+def _cheapest(
+    fit: np.ndarray, slides: np.ndarray, holds: np.ndarray, smallest: int, step_cost: float
+) -> np.ndarray:
+    """Per rate, what :func:`_forward`'s cheapest path costs, holding one block at a time."""
+    cost = _slid(fit, slides, 0)
+    for b in range(1, fit.shape[0]):
+        came = np.minimum(cost, _best_before(cost, int(holds[b]), smallest) + step_cost)
+        cost = came + _slid(fit, slides, b)
+    return cost.min(axis=-1)
+
+
+def _level_rate(path: LagPath, blocks: Blocks, deadband_sec: float) -> float | None:
+    """The rate that puts a path's levels on the fewest parallel lines; None when they fit none.
+
+    Steps can follow a drift by themselves, so the audio alone hardly tells the two apart. A
+    buffer that comes back to a level it held before does: on a drifting clock it comes back
+    displaced by the drift (:mod:`~podcast_mcp.engines.bleed_lag_levels`).
+    """
+    windows = (blocks.middle * HOP_SEC // WINDOW_SEC).astype(int)
+    heaviest = np.lexsort((path.weight, windows))[np.flatnonzero(np.diff(windows, append=-1))]
+    heaviest = heaviest[path.weight[heaviest] > 0]
+    if heaviest.size < MIN_LEVEL_WINDOWS:
+        return None
+    lags = path.lag_hops(blocks.middle)[heaviest] * HOP_SEC
+    found = _drift_levels(blocks.middle[heaviest] * HOP_SEC, lags, deadband_sec)
+    return found[1] if found else None
+
+
 def solve_path(evidence: Evidence, blocks: Blocks, settings: LatencySettings) -> LagPath:
     """The cheapest rate and lag per block.
 
     Rates are tried on a grid that moves the ends of the recording by a deadband, then around
     the best one by a hop. A rate stands only when it moves the lag by more than the tolerance
-    across the recording and pays for itself; otherwise the steps alone follow the lane.
-
-    A step first costs its description: one of the silences, one of the lags. A lane that steps
-    at many of its silences then pays for the silence only what that share says, so its short
-    phrases can hold their own lag.
+    across the recording and pays for itself, or when the levels of the path line up on it
+    (:func:`_level_rate`) and the audio does not speak against it.
     """
     raw, holds = evidence.fit, blocks.holds
     span = float(blocks.bounds[-1]) * HOP_SEC
     origin = span / 2
-    smallest = _smallest(settings)
-    slack = smallest // 2
     step_cost = math.log(raw.shape[1]) + math.log(blocks.count)
 
     def totals(rates: np.ndarray) -> np.ndarray:
         slides = np.stack([_slide(blocks.middle, rate, origin) for rate in rates])
-        return _forward(raw, slides, holds, smallest, step_cost)[-1].min(axis=-1)
+        return _cheapest(raw, slides, holds, _smallest(settings), step_cost)
+
+    def drifts(rate: float) -> bool:
+        return settings.tolerance_sec / span < abs(rate) <= MAX_LINEAR_DRIFT_RATE
 
     coarse, fine = 2 * settings.deadband_sec / span, 2 * HOP_SEC / span
     reach = math.floor(MAX_LINEAR_DRIFT_RATE / coarse)
@@ -384,13 +417,32 @@ def solve_path(evidence: Evidence, blocks: Blocks, settings: LatencySettings) ->
     rates = np.append(centre + np.arange(-near, near + 1) * fine, 0.0)
     costs = totals(rates)
     best = int(np.argmin(costs))
-    rate = float(rates[best])
-    if (
-        abs(rate) * span <= settings.tolerance_sec
-        or abs(rate) > MAX_LINEAR_DRIFT_RATE
-        or costs[-1] - costs[best] < math.log(2 * reach * near + 1)
-    ):
-        rate = 0.0
+    if not drifts(rates[best]) or costs[-1] - costs[best] < math.log(2 * reach * near + 1):
+        best = -1
+    path = _path_at(float(rates[best]), evidence, blocks, settings)
+    if path.steps:
+        level = _level_rate(path, blocks, settings.deadband_sec)
+        if level is not None:
+            level = level if drifts(level) else 0.0
+            if totals(np.array([level]))[0] <= costs[best] + CONFIDENCE_NATS:
+                path = _path_at(level, evidence, blocks, settings)
+    return path
+
+
+def _path_at(
+    rate: float, evidence: Evidence, blocks: Blocks, settings: LatencySettings
+) -> LagPath:
+    """The cheapest lag per block on a clock that runs at ``rate``.
+
+    A step first costs its description: one of the silences, one of the lags. A lane that steps
+    at many of its silences then pays for the silence only what that share says, so its short
+    phrases can hold their own lag.
+    """
+    raw, holds = evidence.fit, blocks.holds
+    origin = float(blocks.bounds[-1]) * HOP_SEC / 2
+    smallest = _smallest(settings)
+    slack = smallest // 2
+    step_cost = math.log(raw.shape[1]) + math.log(blocks.count)
     slides = _slide(blocks.middle, rate, origin)
     level = np.stack([_slid(raw, slides[None], b)[0] for b in range(blocks.count)])
     fit = _tolerant(level, slack)
@@ -665,8 +717,8 @@ def solve_session(
 
     ``preferred`` lists the recordings, the usual reference first. A buffer that steps does so
     against every other recording while the others hold steady among themselves, so the usual
-    reference keeps the job unless another recording steps against fewer (always when
-    ``pinned``). A pair that cannot be heard counts for neither. ``full_band`` gives a stepping lane's silences
+    reference keeps the job unless it steps and another recording holds steady with more
+    (always when ``pinned``). ``full_band`` gives a stepping lane's silences
     with the sibilants a low decode rate hides, since its steps have to fall in them.
 
     Lanes join the clock outward from the reference. A lane that moves is then read against
@@ -685,7 +737,7 @@ def solve_session(
         return links[lane, key]
 
     steady = dict.fromkeys(preferred, 0)
-    steps = dict.fromkeys(preferred, 0)
+    steps: set[str] = set()
     moving: set[frozenset[str]] = set()
     for first, second in itertools.combinations(preferred, 2):
         # The other track's steps fall anywhere in this lane's speech, so none is ruled out.
@@ -697,17 +749,18 @@ def solve_session(
             links[second, first] = found
         else:
             moving.add(frozenset((first, second)))
-        count = steps if found.path.steps else steady
-        count[first] += 1
-        count[second] += 1
+        if found.path.steps:
+            steps |= {first, second}
+        else:
+            steady[first] += 1
+            steady[second] += 1
     if not moving:
         return None
-    reference = preferred[0]
-    heard = [track for track in preferred if steps[track] + steady[track]]
-    calmest = min(heard, key=lambda track: (steps[track], -steady[track]))
-    if not pinned and steps[calmest] < steps[reference]:
-        reference = calmest
-    stepping = steps[calmest] < steps[reference]
+    reference = calmest = preferred[0]
+    if reference in steps:
+        calmest = max(preferred, key=lambda track: steady[track])
+        reference = reference if pinned else calmest
+    stepping = steady[reference] < steady[calmest]
     clock = {reference: lanes[reference]}
     for track in preferred[1:] if reference == preferred[0] else preferred:
         pairs = [pair for pair in moving if track in pair]
