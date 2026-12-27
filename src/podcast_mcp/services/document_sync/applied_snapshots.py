@@ -120,7 +120,6 @@ def _delta_snapshot(
     audience: str = "host",
 ) -> DocumentDeltaSnapshot | DocumentResyncSnapshot:
     operations = diff_projection(dict(_projected_state(before)), dict(_projected_state(after)))
-    # One guest delta serves every grant, so words never ride on it.
     if audience == "guest" and any(op["type"] == "words" for op in operations):
         return {"server_seq": after["server_seq"], "resync": True}
     envelope: dict[str, Any] = {

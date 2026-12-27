@@ -69,7 +69,6 @@ describe("a replay of real commands", () => {
         reloaded.push(step.name);
         await recovery;
       }
-      // A shell leaves rows it cannot keep without words; detail fills them.
       if (!complete()) {
         hydrated++;
         applyDocumentSnapshot(structuredClone(step.detail), {
@@ -79,8 +78,6 @@ describe("a replay of real commands", () => {
       expect(documentAuthority.phase.kind, step.name).toBe("ready");
       expect(rows(), step.name).toEqual(fresh(step.full));
     }
-    // The only reloads: the words moved with no words op (a split, sent as a shell,
-    // and a changed unsure line), so the next op names facts the client never held.
     expect(reloaded).toEqual([
       "move lane span",
       "word edit after the unsure line moved",

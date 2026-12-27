@@ -96,7 +96,6 @@ def build_timeline_snapshot(dumped: Mapping[str, Any], project: EpisodeProject) 
         view.pop(key, None)
     transcript = view.get("transcript")
     if isinstance(transcript, dict) and "words" in transcript:
-        # A published copy keeps its times, whatever later code does with clips.
         view["transcript"] = {**transcript, "words": fixed_clock(transcript["words"])}
     rs = view.get("render_status")
     if isinstance(rs, dict) and isinstance(rs.get("premix"), dict):

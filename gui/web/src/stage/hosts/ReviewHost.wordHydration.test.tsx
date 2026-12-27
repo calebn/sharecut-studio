@@ -59,7 +59,6 @@ vi.mock("../../comments/useCommentActions", async (original) => ({
 }));
 vi.mock("../../api/project", async (original) => ({
   ...(await original<typeof import("../../api/project")>()),
-  // The server sends each word once; the mocks are written seated.
   loadDocumentState: (...args: unknown[]) =>
     Promise.resolve(wire.detail(...args)).then(wireSnapshot),
 }));

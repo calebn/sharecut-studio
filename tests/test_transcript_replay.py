@@ -227,7 +227,6 @@ def test_every_words_op_rebuilds_the_words_of_a_fresh_read(tmp_path):
                 if "facts" in recording:
                     facts = list(recording["facts"])
                 else:
-                    # An edit after a change that sent no op reloads instead.
                     if recording["base_rev"] not in held:
                         built = None
                         break

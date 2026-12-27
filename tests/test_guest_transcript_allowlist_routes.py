@@ -50,7 +50,6 @@ def _plant(transcript: dict[str, Any]) -> None:
     for recording in words["recordings"]:
         recording["extra"] = MARKER
         recording["clock"] = {**recording["clock"], "extra": MARKER}
-        # The first listed word, renamed and suppressed: no guest may read it.
         index = next(i for i, fact in enumerate(recording["facts"]) if fact is not None)
         _, start, end, confidence, flags = recording["facts"][index]
         recording["facts"][index] = [HIDDEN, start, end, confidence, flags | tw.SUPPRESSED]

@@ -478,7 +478,6 @@ def test_the_server_lists_unsorted_words_without_mapping_them(monkeypatch) -> No
         ["late"],
     ]
     assert [w["word_index"] for w in mapped["utterances"][0]["words"]] == [1, 2]
-    # The server sends the clips; the reader maps each word.
     assert calls == []
 
 

@@ -294,7 +294,6 @@ export function parseProjectionDelta(value: unknown): ProjectionDelta {
     base_token: baseToken,
     projection,
     audience,
-    // `applyWordsOp` checks what the op holds.
     ...(words ? { words: words as unknown as WordsOp } : {}),
     operations: rowOps.map((value) => {
       const op = object(value);
