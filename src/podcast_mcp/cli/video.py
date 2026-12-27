@@ -476,12 +476,15 @@ def video_captions_cmd(
             raise typer.BadParameter(
                 "--mark-word goes with --file ass: SRT and VTT can't mark a word"
             )
-        made = export_caption_file(
-            ProjectWorkspace.open(project, adopt=False),
-            fmt=cast("CaptionFormat", file),
-            aspect=cast("AspectRatio", aspect or "16:9"),
-            highlight_active_word=mark_word,
-        )
+        ws = ProjectWorkspace.open(project, adopt=False)
+        with new_files_only(ws.project, "video.captions") as replaceable:
+            made = export_caption_file(
+                ws,
+                fmt=cast("CaptionFormat", file),
+                aspect=cast("AspectRatio", aspect or "16:9"),
+                highlight_active_word=mark_word,
+                replaceable=replaceable,
+            )
         wrote = f"Wrote {made.output_relpath} ({count_noun(made.cue_count, 'caption')})"
         typer.echo(json.dumps(asdict(made), indent=2) if json_out else wrote)
         return

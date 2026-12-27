@@ -1505,3 +1505,13 @@ def test_an_agents_export_over_a_file_is_refused_without_reaching_studio(
         assert run.commands == []
     finally:
         stop()
+
+
+@pytest.mark.parametrize(
+    "args", [("ingest", "verify"), ("video", "captions", "--file", "srt")], ids=["verify", "file"]
+)
+def test_an_agents_command_that_names_a_file_never_reaches_studio(
+    studio: StudioRun, args: tuple[str, ...]
+) -> None:
+    podcast(*args, "--project", str(studio.project), env={"CLAUDECODE": "1"})
+    assert studio.commands == []

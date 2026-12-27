@@ -52,6 +52,7 @@ from podcast_mcp.models import (
     TrackRole,
     workspace_artifacts_dir,
 )
+from podcast_mcp.models.actor import HostAgent, peek_actor
 from podcast_mcp.models.storage_carry import with_remote_copy
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media.ingest_results import (
@@ -64,9 +65,10 @@ from podcast_mcp.services.media.ingest_results import (
 from podcast_mcp.services.media.ingest_sources import consolidated_sources, earlier_outputs
 from podcast_mcp.services.media.restore_on_demand import restore_freed
 from podcast_mcp.services.media.waveform import schedule_track_waveforms
+from podcast_mcp.util.atomic_file import name_taken
 from podcast_mcp.util.atomic_json import write_json_atomic, write_text_atomic
 from podcast_mcp.util.binaries import resolve_ffmpeg_pair
-from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
 from podcast_mcp.util.progress import ProgressTask, resolve_progress_task
 from podcast_mcp.util.workspace_paths import resolve_under_workspace, resolve_within
 
@@ -203,6 +205,12 @@ class IngestService:
     ) -> ImportFolderReport:
         """Scan a recorder export folder and write ``ingest.yaml`` (no audio copy)."""
         dest = (out_manifest or (audio_dir / "ingest.yaml")).expanduser()
+        if not dry_run and isinstance(peek_actor(), HostAgent) and name_taken(dest):
+            raise CodedPermissionError(
+                f"{dest} is already there, and an assistant does not replace a manifest. "
+                "Nothing was changed. Name a new one, or ask the host to import.",
+                code="actor_not_permitted",
+            )
         overrides = _normalize_speakers_override(speakers_override)
 
         with resolve_progress_task(
