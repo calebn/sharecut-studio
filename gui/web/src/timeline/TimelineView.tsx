@@ -14,6 +14,7 @@ import {
 } from "react";
 import { shallow } from "zustand/shallow";
 import { runPointerCommand } from "../commands/pointer";
+import { timesHead } from "../document/timesHead";
 import { clipBleedSession } from "../edit/clipBleedSession";
 import {
   allClipsFromTracks,
@@ -62,7 +63,6 @@ import {
 } from "../utils/timelineViewport";
 import { useStableCallback } from "../utils/useStableCallback";
 import { noteZoomPointerClientX } from "../utils/zoomPointer";
-import { timesHead } from "../video/timesHead";
 import {
   getRasterBackend,
   subscribeRasterBackend,

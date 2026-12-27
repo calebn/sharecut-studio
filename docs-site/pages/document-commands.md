@@ -33,13 +33,13 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 |------|------------------|------------------|
 | `AcceptSessionSuggestion` | `suggestion_id` (string) | `override_audio_checks` (boolean), `take_index` (integer \| null) |
 | `AddAction` | `comment_id` (string), `text` (string) | — |
-| `AddChapter` | `time` (number), `title` (string) | — |
+| `AddChapter` | `time` (number), `title` (string) | `times_head_id` (string \| null) |
 | `AddComment` | `author` (string), `body` (string), `timeline_start` (number) | `action_texts` (array \| null), `edit_decision_id` (string \| null), `timeline_end` (number \| null), `timeline_spans` (array \| null), `times_head_id` (string \| null), `track_ids` (array \| null) |
 | `AddEffect` | `track_id` (string) | `effect` (string \| null), `params` (object \| null), `preset` (string \| null) |
 | `AddGlossaryEntry` | `corrected` (string), `heard` (string) | — |
 | `AddOverlay` | `end` (number), `kind` (broll \| still \| lower_third), `ref` (string), `start` (number) | `align` (left \| center \| right \| null), `framing` (object \| null), `media_path` (string \| null), `name` (string \| null), `source_start` (number \| null), `subtitle` (string \| null), `times_head_id` (string \| null), `z` (integer) |
 | `AddReply` | `author` (string), `body` (string), `comment_id` (string) | — |
-| `AddSocialClip` | `end` (number), `start` (number), `track_id` (string) | `title` (string \| null) |
+| `AddSocialClip` | `end` (number), `start` (number), `track_id` (string) | `times_head_id` (string \| null), `title` (string \| null) |
 | `AddTrack` | — | `label` (string \| null), `role` (string \| null), `speaker` (string \| null), `track_id` (string \| null) |
 | `ApplyAutoEdits` | — | — |
 | `ApplyDucking` | — | `attack_sec` (number), `depth_db` (number \| null), `dialogue_track_ids` (array \| null), `dry_run` (boolean), `expected_plan_token` (string \| null), `hold_sec` (number), `include_points` (boolean), `min_gap_sec` (number), `min_speech_sec` (number), `release_sec` (number), `track_ids` (array \| null) |
@@ -61,12 +61,12 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `CrossfadeJoins` | — | `dry_run` (boolean \| null), `fade_ms` (integer \| null), `speaker` (string \| null), `track_id` (string \| null) |
 | `CutRange` | `end` (number), `mode` (ripple \| gap), `start` (number) | `override_audio_checks` (boolean), `track_ids` (array[string]), `use_inaudible_opt` (boolean \| null) |
 | `DebleedTracks` | — | `force` (boolean) |
-| `DeleteChapter` | `time` (number), `title` (string) | — |
+| `DeleteChapter` | `time` (number), `title` (string) | `times_head_id` (string \| null) |
 | `DeleteClip` | `mode` (ripple \| gap) | `clip_id` (string \| null), `clip_ids` (array \| null), `override_audio_checks` (boolean), `reason` (string \| null) |
 | `DeleteComment` | `comment_id` (string) | — |
 | `DeleteSnapshot` | `snapshot_id` (string) | — |
 | `DeleteSocialClip` | `id` (string) | — |
-| `DuplicateSegment` | `insert_at` (number), `source_end` (number), `source_start` (number) | — |
+| `DuplicateSegment` | `insert_at` (number), `source_end` (number), `source_start` (number) | `times_head_id` (string \| null) |
 | `EditSelectedRange` | `action` (cut \| mute), `targets` (array[object]) | `mode` (ripple \| gap), `override_audio_checks` (boolean) |
 | `ExportAudio` | `files` (array[string]), `settings` (object) | — |
 | `ExportPart` | `end_s` (number), `files` (array[string]), `name` (string), `settings` (object), `start_s` (number) | — |
@@ -75,7 +75,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `ExportVideo` | `burn_captions` (boolean), `clip_id` (string \| null), `end_s` (number \| null), `files` (array[string]), `mark_word` (boolean), `preset` (string), `range` (object \| null), `start_s` (number \| null) | — |
 | `ExtractRoomToneBed` | `track_id` (string) | — |
 | `FadeJoins` | — | `dry_run` (boolean \| null), `fade_ms` (integer \| null), `speaker` (string \| null), `track_id` (string \| null) |
-| `FillRoomTone` | — | `end_sec` (number \| null), `speaker` (string \| null), `start_sec` (number \| null), `track_id` (string \| null) |
+| `FillRoomTone` | — | `end_sec` (number \| null), `speaker` (string \| null), `start_sec` (number \| null), `times_head_id` (string \| null), `track_id` (string \| null) |
 | `ImportMediaBatch` | `batch_id` (string), `items` (array[object]) | — |
 | `InsertGap` | `at_time` (number) | `duration_sec` (number) |
 | `InsertSegment` | `at` (number \| start \| end), `segment_id` (string) | `expected_revision` (string \| null), `placement` (ripple \| own_lane), `version` (integer \| null) |
@@ -86,8 +86,8 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `MoveClips` | `clips` (array[object]) | `times_head_id` (string \| null) |
 | `MoveLaneSpan` | `from_lane` (string), `source_end` (number), `source_start` (number), `to_lane` (string) | — |
 | `MoveOverlay` | `overlay_id` (string), `start` (number) | `times_head_id` (string \| null), `z` (integer \| null) |
-| `MoveSegment` | `insert_at` (number), `source_end` (number), `source_start` (number) | — |
-| `PasteSegment` | `duration` (number), `insert_at` (number), `mode` (ripple \| gap) | `extracts` (array[object]), `levels` (object \| null) |
+| `MoveSegment` | `insert_at` (number), `source_end` (number), `source_start` (number) | `times_head_id` (string \| null) |
+| `PasteSegment` | `duration` (number), `insert_at` (number), `mode` (ripple \| gap) | `extracts` (array[object]), `levels` (object \| null), `times_head_id` (string \| null) |
 | `PinShot` | `cam` (string), `start` (number) | `also` (array[string]), `end` (number \| null), `times_head_id` (string \| null), `watched` (array[object]) |
 | `PrecorrectTranscript` | — | — |
 | `ProposeChapter` | `time` (number), `title` (string) | `end` (number \| null), `reason` (string), `review_required` (boolean), `url` (string \| null) |
@@ -134,7 +134,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `SetDeliverSkip` | `output` (chapters \| listen \| feed \| clips), `skip` (boolean) | — |
 | `SetDirectorParams` | — | `interjection_sec` (number \| null), `lead_in_sec` (number \| null), `max_shot_sec` (number \| null), `min_shot_sec` (number \| null), `recut_window_sec` (number \| null) |
 | `SetEffectBypass` | `bypass` (boolean), `effect_index` (integer), `track_id` (string) | — |
-| `SetEnvelope` | `expected_points` (array[object]), `track_id` (string) | `points` (array[object]) |
+| `SetEnvelope` | `expected_points` (array[object]), `track_id` (string) | `points` (array[object]), `times_head_id` (string \| null) |
 | `SetExpectedSpeakerCount` | `count` (integer) | — |
 | `SetFeedField` | `key` (string), `value` (string \| integer \| number \| boolean \| array) | `by` (person \| agent \| guest) |
 | `SetFeedShow` | `show_id` (string \| null) | — |
@@ -159,7 +159,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `SetVideoFont` | `font` (inter \| nunito \| source_serif \| bebas_neue) | — |
 | `ShortenWordGaps` | — | `max_gap_sec` (number), `override_audio_checks` (boolean), `use_inaudible_opt` (boolean \| null) |
 | `SkipSessionSuggestion` | `suggestion_id` (string) | — |
-| `SplitAtTime` | `at_time` (number) | `extra_at_times` (array \| null), `reason` (string \| null), `track_ids` (array \| null) |
+| `SplitAtTime` | `at_time` (number) | `extra_at_times` (array \| null), `reason` (string \| null), `times_head_id` (string \| null), `track_ids` (array \| null) |
 | `SplitSpeakers` | `counts` (object), `crosstalk_mode` (owner \| both \| lane), `names` (array[string]), `plan_digest` (string), `room_tone_fill` (boolean), `track_id` (string) | — |
 | `StageTextMatchCut` | `query` (string) | `match_all` (boolean), `review_required` (boolean), `speaker` (string \| null), `track_id` (string \| null), `use_inaudible_opt` (boolean \| null) |
 | `StageTimeRangeCut` | `end` (number), `start` (number), `track_id` (string) | `reason` (string \| null), `review_required` (boolean), `use_inaudible_opt` (boolean \| null) |
@@ -176,12 +176,12 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `UndeleteSnapshot` | `snapshot_id` (string) | — |
 | `UndoHistory` | `expected_head_id` (string) | `rerender` (boolean) |
 | `UnpinShots` | — | `end` (number \| null), `shot_ids` (array \| null), `start` (number \| null) |
-| `UpdateChapter` | `old_time` (number), `old_title` (string), `time` (number), `title` (string) | — |
+| `UpdateChapter` | `old_time` (number), `old_title` (string), `time` (number), `title` (string) | `times_head_id` (string \| null) |
 | `UpdateComment` | `comment_id` (string) | `body` (string \| null), `timeline_end` (number \| null), `timeline_start` (number \| null), `track_ids` (array \| null) |
 | `UpdateOverlay` | `overlay_id` (string) | `align` (left \| center \| right \| null), `end` (number \| null), `framing` (object \| null), `media_path` (string \| null), `name` (string \| null), `ref` (string \| null), `source_start` (number \| null), `start` (number \| null), `subtitle` (string \| null), `times_head_id` (string \| null), `z` (integer \| null) |
 | `UpdatePendingEdit` | `end` (number), `expected` (object), `id` (string), `start` (number) | `override_audio_checks` (boolean), `snap` (boolean), `track_ids` (array \| null) |
 | `UpdateSegment` | `clip_id` (string), `expected_revision` (string), `version` (integer) | — |
-| `UpdateSocialClip` | `end` (number), `id` (string), `start` (number) | — |
+| `UpdateSocialClip` | `end` (number), `id` (string), `start` (number) | `times_head_id` (string \| null) |
 | `UpdateSocialClipDetails` | `id` (string) | `approved` (boolean \| null), `title` (string \| null) |
 | `VerifyTranscript` | `corrections` (array[object]), `track_id` (string) | — |
 | `WriteFeed` | `show_id` (string), `show_title` (string) | — |

@@ -1,8 +1,10 @@
-"""The times of a held command, moved to where the show has them when it is approved.
+"""The times of a command that comes late, moved to where the show has them now.
 
-An assistant names seconds of the show as it was when it suggested a command. Edits made since,
-and the commands approved before it in the same click, move what plays there. A command goes to
-the audio that it was suggested for, or stays pending when that isn't there as it was.
+An assistant names seconds of the show as it was when it suggested a command, and a window that
+somebody else's edit hasn't reached yet names those that it still shows. Edits made since move
+what plays there, and so do the commands approved before it in the same click. A command goes to
+the audio that it was meant for. When that isn't there as it was, a held one stays pending and
+any other is refused.
 """
 
 from __future__ import annotations
@@ -12,13 +14,17 @@ from types import MappingProxyType
 from typing import Any
 
 from podcast_mcp.edits.comment_anchor_points import anchor_interval_to_sources, anchor_names
+from podcast_mcp.edits.envelope_moves import curve_after, without_restored
+from podcast_mcp.edits.envelopes import volume_envelope_baseline
 from podcast_mcp.edits.ripple import ripple_track_ids
 from podcast_mcp.edits.timeline_moves import TimelineMove, span_after, time_after
 from podcast_mcp.engines.main_play import is_room_tone
 from podcast_mcp.engines.session_timeline import SessionTimeline
+from podcast_mcp.engines.timeline_render import timeline_duration_sec
 from podcast_mcp.models import CommandProposal, EpisodeProject
 from podcast_mcp.project.history.episode_at import Past
 from podcast_mcp.project.history.held_words import (
+    HELD_CHANGED,
     PHRASES,
     WORD_KINDS,
     held_changed,
@@ -28,14 +34,19 @@ from podcast_mcp.project.history.held_words import (
     words_now,
 )
 from podcast_mcp.project.history.moves import moves_between
+from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.tracks import dialogue_track_ids
 
 Span = tuple[float, float]
+_Point = Mapping[str, Any]
 
 #: The fields that name a stretch of the show, by command type.
 _SPANS: Mapping[str, tuple[str, str]] = MappingProxyType(
     {
+        "AddSocialClip": ("start", "end"),
         "CutRange": ("start", "end"),
         "DuplicateSegment": ("source_start", "source_end"),
+        "ExportPart": ("start_s", "end_s"),
         "FillRoomTone": ("start_sec", "end_sec"),
         "MoveSegment": ("source_start", "source_end"),
         "UnpinShots": ("start", "end"),
@@ -54,11 +65,16 @@ _TIMES: Mapping[str, tuple[str, ...]] = MappingProxyType(
         "MoveSegment": ("insert_at",),
         "PasteSegment": ("insert_at",),
         "RippleDeleteText": ("at",),
+        "SplitAtTime": ("at_time",),
         "UpdateChapter": ("old_time", "time"),
     }
 )
+#: The step of History that a payload's times were read at, if it isn't the last one.
+_READ_AT = "times_head_id"
 #: These change no sound, so it doesn't matter what else plays in their stretch now.
-_KEEP_SOUND = frozenset({"UnpinShots", "UpdateSocialClip"})
+_KEEP_SOUND = frozenset({"AddSocialClip", "UnpinShots", "UpdateSocialClip"})
+#: Times this close are one moment.
+_SAME_MOMENT = 0.001
 #: Lining up a speaker again may bring this much of what is beside a stretch into it.
 _SLACK = 0.1
 
@@ -96,7 +112,9 @@ def _placed(
 ) -> dict[str, Any] | None:
     """*payload* after *moves*; None when its stretch was taken out or torn apart."""
     times = _named(payload, _TIMES.get(kind, ()))
-    placed = {name: round(time_after(at, moves), 6) for name, at in times.items()}
+    placed: dict[str, Any] = {name: round(time_after(at, moves), 6) for name, at in times.items()}
+    if more := payload.get("extra_at_times"):
+        placed["extra_at_times"] = [round(time_after(at, moves), 6) for at in more]
     if (stretch := _stretch(kind, payload)) is not None:
         if (span := span_after(*stretch, moves)) is None:
             return None
@@ -150,8 +168,12 @@ def shown_payload(project: EpisodeProject, held: CommandProposal) -> dict[str, A
     """The payload of *held* with its times where they went; None when nothing moved or it's gone."""
     if held.command_type not in _SPANS and held.command_type not in _TIMES:
         return None
-    moves = moves_between(project.history, held.base_head_id, project.history.head_id())
+    moves = moves_between(project.history, _read_at(held), project.history.head_id())
     return _placed(held.command_type, held.payload, moves) if moves else None
+
+
+def _read_at(held: CommandProposal) -> str:
+    return held.payload.get(_READ_AT) or held.base_head_id
 
 
 def _with_words_now(
@@ -184,7 +206,7 @@ def _with_words_now(
 
 def without_place(kind: str, payload: Mapping[str, Any]) -> dict[str, Any]:
     """*payload* without what tells where in the show or in a transcript it is."""
-    places = {*_SPANS.get(kind, ()), *_TIMES.get(kind, ())}
+    places = {*_SPANS.get(kind, ()), *_TIMES.get(kind, ()), "extra_at_times", _READ_AT}
     if kind in WORD_KINDS:
         return without_word_places(payload)
     return {name: value for name, value in payload.items() if name not in places}
@@ -192,21 +214,73 @@ def without_place(kind: str, payload: Mapping[str, Any]) -> dict[str, Any]:
 
 def with_times_now(past: Past, held: CommandProposal, payload: Mapping[str, Any]) -> dict[str, Any]:
     """*payload* of *held* with its times where the show has them now, for its approval."""
-    project, kind = past.project, held.command_type
+    kind = held.command_type
     if kind in PHRASES or kind in WORD_KINDS:
         return _with_words_now(past, held, payload)
-    stretch = _stretch(kind, payload)
+    if not follows_edits(kind):
+        return dict(payload)
+    return _times_now(past, kind, payload, _read_at(held))
+
+
+def follows_edits(kind: str) -> bool:
+    """Whether the times of a late command of this *kind* are moved here."""
+    return kind in _SPANS or kind in _TIMES or kind == "SetEnvelope"
+
+
+def with_read_times_now(past: Past, kind: str, payload: Mapping[str, Any]) -> dict[str, Any]:
+    """*payload* with the times it read at ``times_head_id`` where the show has them now.
+
+    The person sees what comes of it and can undo it, so what else plays there doesn't matter.
+    """
+    if payload.get(_READ_AT) is None or not follows_edits(kind):
+        return dict(payload)
+    try:
+        return _times_now(past, kind, payload, payload[_READ_AT], sent_late=True)
+    except CodedValueError as exc:
+        if exc.code != HELD_CHANGED:
+            raise
+        raise CodedValueError(
+            "That part of the show was cut or changed in the meantime. Pick it again.",
+            code="times_cut",
+        ) from None
+
+
+def _names_only_music(project: EpisodeProject, kind: str, payload: Mapping[str, Any]) -> bool:
+    """Whether *payload* changes music and effects alone, which stay put when the speech moves."""
+    if payload.get("mode") == "ripple" or kind in _KEEP_SOUND:
+        return False
+    one = payload.get("track_id")
+    rows = payload.get("extracts") or ()
+    named = payload.get("track_ids") or ([one] if one else [row["track_id"] for row in rows])
+    return bool(named) and not set(named) & set(dialogue_track_ids(project))
+
+
+def _times_now(
+    past: Past, kind: str, payload: Mapping[str, Any], read_at: str, *, sent_late: bool = False
+) -> dict[str, Any]:
+    project = past.project
+    payload = {name: None if name == _READ_AT else value for name, value in payload.items()}
+    levels = kind == "SetEnvelope"
+    stretch = _around(*_changed_points(payload)) if levels else _stretch(kind, payload)
     if stretch is None and not _named(payload, _TIMES.get(kind, ())):
-        return dict(payload)
-    then = past.episode(held.base_head_id)
-    if then is project:
-        return dict(payload)
-    moves = moves_between(project.history, held.base_head_id, project.history.head_id())
-    placed = None if moves is None else _placed(kind, payload, moves)
+        return payload
+    moves = moves_between(project.history, read_at, project.history.head_id())
+    then = past.episode(read_at)
+    if not moves and (then is project or (sent_late and moves is not None)):
+        return payload
+    if moves is None:
+        raise _unknown() if sent_late else held_changed()
+    if _names_only_music(project, kind, payload):
+        moves = ()
+    if levels:
+        moves = without_restored(moves, _point_times(payload))
+        if moves is None:
+            raise held_changed()
+    placed = _levels_now(project, payload, moves) if levels else _placed(kind, payload, moves)
     if placed is None:
         raise held_changed()
-    if stretch is not None and kind not in _KEEP_SOUND:
-        span = _stretch(kind, placed)
+    if stretch is not None and not sent_late and kind not in _KEEP_SOUND:
+        span = span_after(*stretch, moves) if levels else _stretch(kind, placed)
         tracks = _tracks(project, kind, payload)
         if (
             then is None
@@ -215,3 +289,62 @@ def with_times_now(past: Past, held: CommandProposal, payload: Mapping[str, Any]
         ):
             raise held_changed()
     return placed
+
+
+def _unknown() -> CodedValueError:
+    return CodedValueError(
+        "The show has changed too much since that time was picked. Pick it again.",
+        code="times_unknown",
+    )
+
+
+def _only_in(points: Sequence[_Point], others: Sequence[_Point]) -> list[_Point]:
+    have = {(p["time"], p["value"]) for p in others}
+    return [p for p in points if (p["time"], p["value"]) not in have]
+
+
+def _changed_points(payload: Mapping[str, Any]) -> list[float]:
+    """Where *payload* sets, moves or removes a volume point of its track."""
+    new, old = payload["points"], payload["expected_points"]
+    return [p["time"] for p in (*_only_in(new, old), *_only_in(old, new))]
+
+
+def _point_times(payload: Mapping[str, Any]) -> list[float]:
+    return [p["time"] for p in (*payload["expected_points"], *payload["points"])]
+
+
+def _around(*times: float) -> Span | None:
+    return (max(0.0, min(times) - _SAME_MOMENT), max(times) + _SAME_MOMENT) if times else None
+
+
+def _levels_now(
+    project: EpisodeProject, payload: Mapping[str, Any], moves: Sequence[TimelineMove]
+) -> dict[str, Any] | None:
+    """The curve of *payload* as it would be now, had it been saved before *moves*.
+
+    None when somebody changed the track's volume since, or when all that it changes was cut.
+    """
+    if all(
+        span_after(max(0.0, at - _SAME_MOMENT), at + _SAME_MOMENT, moves) is None
+        for at in _changed_points(payload)
+    ):
+        return None
+    track_id = payload["track_id"]
+    saved = volume_envelope_baseline(project, track_id)
+    was = curve_after(project, track_id, payload["expected_points"], moves)
+    if was is None or not _same_curve(was, saved):
+        return None
+    now = curve_after(project, track_id, payload["points"], moves)
+    if now is None:
+        return None
+    # Studio gives a first point one at the end of the show, and the music there may not move.
+    end, there = timeline_duration_sec(project), {p["time"] for p in saved}
+    points = [p if p["time"] in there else {**p, "time": min(p["time"], end)} for p in now]
+    return {**payload, "points": points, "expected_points": saved}
+
+
+def _same_curve(one: Sequence[_Point], other: Sequence[_Point]) -> bool:
+    return len(one) == len(other) and all(
+        abs(p["time"] - q["time"]) <= _SAME_MOMENT and abs(p["value"] - q["value"]) <= _SAME_MOMENT
+        for p, q in zip(one, other, strict=True)
+    )

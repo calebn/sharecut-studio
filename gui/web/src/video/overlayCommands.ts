@@ -1,4 +1,5 @@
 import type { OverlayEntryResponse } from "../api";
+import { atHead, type OverlayTimesBase } from "../document/timesHead";
 import {
   type AddOverlayPayload,
   DocumentCommand,
@@ -10,7 +11,6 @@ import {
 } from "../types/documentCommands.generated";
 import type { HistoryEntryId } from "../types/project";
 import { undoPendingRippleTimes } from "../utils/ripplePreview";
-import { atHead, type OverlayTimesBase } from "./timesHead";
 import { sendVideoEdit, type VideoEditReply } from "./videoEdits";
 import type { LowerThirdTextDraft } from "./videoOverlaysDraft";
 

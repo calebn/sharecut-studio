@@ -1,12 +1,12 @@
 import { useCallback, useRef, useState } from "react";
 import { createComment } from "../api";
+import { timesHead } from "../document/timesHead";
 import { isGuestSession } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
 import type { TimelineComment } from "../types/project";
 import { errorMessage } from "../utils/apiError";
 import { saveCommentAuthor } from "../utils/commentAuthor";
 import { isKept, newPostKey } from "../utils/keptPost";
-import { timesHead } from "../video/timesHead";
 import { resolveCommentAnchor } from "./commentAnchor";
 import { commentTimeLabel } from "./commentTimeLabel";
 

@@ -1,12 +1,12 @@
 import { useSyncExternalStore } from "react";
 import { executePointerCommand } from "../commands/pointer";
 import { editBasisKey } from "../document/editBasisKey";
+import { timesHead } from "../document/timesHead";
 import { canApplyPass12 } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
 import { selectedClipIdsOf } from "../state/selection";
 import type { DawState } from "../state/types";
 import type { HistoryEntryId } from "../types/project";
-import { timesHead } from "../video/timesHead";
 import {
   allClipsFromTracks,
   type ClipMoveItem,

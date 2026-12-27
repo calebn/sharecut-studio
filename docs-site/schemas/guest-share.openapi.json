@@ -354,6 +354,19 @@
             "title": "Time",
             "type": "number"
           },
+          "times_head_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The history head (history.head_id) of the show that the times were read from. Each edit made since moves them as it would move what is there: times_cut when all of that part was cut, times_unknown when History no longer knows that step. Without it the times are those of the show as it is now.",
+            "title": "Times Head Id"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -1323,6 +1336,19 @@
           "start": {
             "title": "Start",
             "type": "number"
+          },
+          "times_head_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The history head (history.head_id) of the show that the times were read from. Each edit made since moves them as it would move what is there: times_cut when all of that part was cut, times_unknown when History no longer knows that step. Without it the times are those of the show as it is now.",
+            "title": "Times Head Id"
           },
           "title": {
             "anyOf": [
@@ -5399,6 +5425,19 @@
             "title": "Time",
             "type": "number"
           },
+          "times_head_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The history head (history.head_id) of the show that the times were read from. Each edit made since moves them as it would move what is there: times_cut when all of that part was cut, times_unknown when History no longer knows that step. Without it the times are those of the show as it is now.",
+            "title": "Times Head Id"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -6242,6 +6281,19 @@
           "source_start": {
             "title": "Source Start",
             "type": "number"
+          },
+          "times_head_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The history head (history.head_id) of the show that the times were read from. Each edit made since moves them as it would move what is there: times_cut when all of that part was cut, times_unknown when History no longer knows that step. Without it the times are those of the show as it is now.",
+            "title": "Times Head Id"
           }
         },
         "required": [
@@ -8364,6 +8416,19 @@
               }
             ],
             "title": "Start Sec"
+          },
+          "times_head_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The history head (history.head_id) of the show that the times were read from. Each edit made since moves them as it would move what is there: times_cut when all of that part was cut, times_unknown when History no longer knows that step. Without it the times are those of the show as it is now.",
+            "title": "Times Head Id"
           },
           "track_id": {
             "anyOf": [
@@ -13436,6 +13501,19 @@
           "source_start": {
             "title": "Source Start",
             "type": "number"
+          },
+          "times_head_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The history head (history.head_id) of the show that the times were read from. Each edit made since moves them as it would move what is there: times_cut when all of that part was cut, times_unknown when History no longer knows that step. Without it the times are those of the show as it is now.",
+            "title": "Times Head Id"
           }
         },
         "required": [
@@ -13677,6 +13755,19 @@
           "mode": {
             "$ref": "#/components/schemas/EditMode",
             "description": "ripple: close or open the time on every dialogue track, so speakers stay in sync. gap: leave silence (or paste over) and move nothing else."
+          },
+          "times_head_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The history head (history.head_id) of the show that the times were read from. Each edit made since moves them as it would move what is there: times_cut when all of that part was cut, times_unknown when History no longer knows that step. Without it the times are those of the show as it is now.",
+            "title": "Times Head Id"
           }
         },
         "required": [
@@ -22574,6 +22665,19 @@
             "title": "Points",
             "type": "array"
           },
+          "times_head_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The history head (history.head_id) of the show that the times were read from. Each edit made since moves them as it would move what is there: times_cut when all of that part was cut, times_unknown when History no longer knows that step. Without it the times are those of the show as it is now.",
+            "title": "Times Head Id"
+          },
           "track_id": {
             "title": "Track Id",
             "type": "string"
@@ -26256,6 +26360,19 @@
             ],
             "title": "Reason"
           },
+          "times_head_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The history head (history.head_id) of the show that the times were read from. Each edit made since moves them as it would move what is there: times_cut when all of that part was cut, times_unknown when History no longer knows that step. Without it the times are those of the show as it is now.",
+            "title": "Times Head Id"
+          },
           "track_ids": {
             "anyOf": [
               {
@@ -29447,6 +29564,19 @@
             "title": "Time",
             "type": "number"
           },
+          "times_head_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The history head (history.head_id) of the show that the times were read from. Each edit made since moves them as it would move what is there: times_cut when all of that part was cut, times_unknown when History no longer knows that step. Without it the times are those of the show as it is now.",
+            "title": "Times Head Id"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -30422,6 +30552,19 @@
           "start": {
             "title": "Start",
             "type": "number"
+          },
+          "times_head_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The history head (history.head_id) of the show that the times were read from. Each edit made since moves them as it would move what is there: times_cut when all of that part was cut, times_unknown when History no longer knows that step. Without it the times are those of the show as it is now.",
+            "title": "Times Head Id"
           }
         },
         "required": [

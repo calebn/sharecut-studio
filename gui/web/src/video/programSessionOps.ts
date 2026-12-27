@@ -1,4 +1,5 @@
 import { hasPendingRipple } from "../document/pendingDrafts";
+import { overlayTimesBase, timesHead } from "../document/timesHead";
 import { useDawStore } from "../state/dawStore";
 import type { ToastKind } from "../state/types";
 import type { ProgramLivePin } from "../types/programSwitch";
@@ -14,7 +15,6 @@ import {
 } from "./programEpisodeState";
 import { livePinPayloadAt } from "./programPayloads";
 import type { ProgramSwitchKeyIntent } from "./programSwitchState";
-import { overlayTimesBase, timesHead } from "./timesHead";
 
 export type ProgramOpResult = {
   readonly path: string;

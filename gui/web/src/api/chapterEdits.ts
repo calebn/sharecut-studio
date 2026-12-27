@@ -1,3 +1,4 @@
+import { readNow } from "../document/timesHead";
 import { DocumentCommand } from "../types/documentCommands.generated";
 import type { HistoryEntryId } from "../types/project";
 import {
@@ -24,7 +25,7 @@ export async function addChapter(
     await submitDocumentCommand(
       projectPath,
       DocumentCommand.AddChapter,
-      { time, title },
+      { time, title, ...readNow() },
       ANSWERED_INLINE,
     ),
   );
@@ -40,7 +41,13 @@ export async function updateChapter(
   await submitDocumentCommand(
     projectPath,
     DocumentCommand.UpdateChapter,
-    { old_time: oldTime, old_title: oldTitle, time, title },
+    {
+      old_time: oldTime,
+      old_title: oldTitle,
+      time,
+      title,
+      ...readNow(),
+    },
     ANSWERED_INLINE,
   );
 }
@@ -53,5 +60,6 @@ export async function deleteChapter(
   await submitDocumentCommand(projectPath, DocumentCommand.DeleteChapter, {
     time,
     title,
+    ...readNow(),
   });
 }

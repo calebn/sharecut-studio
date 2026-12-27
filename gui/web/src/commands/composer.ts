@@ -1,10 +1,10 @@
+import { timesHead } from "../document/timesHead";
 import {
   type ComposerEvent,
   composerPatch,
   reduceComposer,
 } from "../state/composerSession";
 import { useDawStore } from "../state/dawStore";
-import { timesHead } from "../video/timesHead";
 import { runPointerCommand } from "./pointer";
 
 /** *event* with the step of History that a new draft's times were read at. */

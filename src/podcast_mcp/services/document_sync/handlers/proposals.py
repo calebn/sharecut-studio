@@ -6,7 +6,11 @@ from typing import Any
 from podcast_mcp.models import CommandProposal
 from podcast_mcp.models.actor import agent_slug_of
 from podcast_mcp.project.history.episode_at import Past
-from podcast_mcp.project.history.held_times import with_times_now, without_place
+from podcast_mcp.project.history.held_times import (
+    with_read_times_now,
+    with_times_now,
+    without_place,
+)
 from podcast_mcp.project.history.held_words import with_phrases_placed
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import EditService
@@ -35,15 +39,16 @@ def propose_command(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any
             "only the gate holds an agent command for the host", code="actor_not_permitted"
         )
     command_type = str(p["command_type"])
+    past = Past(ws.history(), ws.project)
     # A phrase can be said more than once: the host sees which one is meant.
     placed = with_phrases_placed(
-        ws.project, command_type, validate_payload(command_type, p.get("payload"))
+        ws.project,
+        command_type,
+        with_read_times_now(past, command_type, validate_payload(command_type, p.get("payload"))),
     )
     held = _with_saved_vocabulary(ws, command_type, placed)
     spec = COMMANDS[command_type]
     summary = spec.describe(held)
-
-    past = Past(ws.history(), ws.project)
 
     def asked(payload: Mapping[str, Any]) -> Mapping[str, Any]:
         return {k: v for k, v in payload.items() if k not in spec.card_only}

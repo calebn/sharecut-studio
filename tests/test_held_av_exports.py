@@ -24,6 +24,7 @@ from podcast_mcp.gui.assembler import projection_dependencies
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.models import (
     ChapterMarker,
+    Clip,
     MediaAsset,
     SocialClipCandidate,
     Track,
@@ -903,3 +904,33 @@ async def test_held_social_clip_job_fails_with_social_clip_not_found_if_clip_rem
     assert _pending(project) == []
     assert wav_path.read_bytes() == b"keep-existing"
     assert ClipService(ProjectWorkspace.open(project)).export(["a"]) == []
+
+
+@pytest.mark.parametrize(("edit", "exported"), [("InsertGap", [(1.4, 2.6)]), ("CutRange", [])])
+async def test_a_part_approved_after_an_edit_is_the_part_that_was_asked_for(
+    project, jobs, monkeypatch, edit, exported
+) -> None:
+    clip = Clip(id="c", track_id="host", source_start=0.0, source_end=2.0, timeline_start=0.0)
+    _edit(project, lambda p: p.timeline.clips.append(clip))
+    span = {"start_s": 0.4, "end_s": 1.6, "name": "intro", "overwrite": True}
+    for _ in range(2):  # the second one would replace the first one's file
+        await _ok(project, "export_audio_tool", **span)
+    (item,) = _pending(project)
+    payload = (
+        {"at_time": 0.0, "duration_sec": 1.0}
+        if edit == "InsertGap"
+        else {"start": 0.3, "end": 1.7, "mode": "ripple", "override_audio_checks": True}
+    )
+    host(DocumentSyncService.open(project), edit, **payload)
+    spans = []
+    export_part = pipeline_service.PipelineService.export_part
+
+    def noted(self, start, end, **kwargs):
+        spans.append((round(start, 3), round(end, 3)))
+        return export_part(self, start, end, **kwargs)
+
+    monkeypatch.setattr(pipeline_service.PipelineService, "export_part", noted)
+    job = _run(project, jobs, item.id)
+    assert spans == exported
+    assert (job.status == "ok") == bool(exported)
+    assert [e.id for e in _pending(project)] == ([] if exported else [item.id])

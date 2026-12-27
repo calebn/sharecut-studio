@@ -5,6 +5,7 @@ import { commentDraftFromRange } from "../comments/commentAnchor";
 import { pendingDocumentRecovery } from "../document/applyDocumentUpdate";
 import { documentAuthority, documentScope } from "../document/authorityState";
 import { snapshotFromResult } from "../document/projectPatch";
+import { readNow } from "../document/timesHead";
 import { setClipboard } from "../edit/clipboard";
 import { exportRequestNow } from "../edit/exportRange";
 import {
@@ -493,6 +494,7 @@ async function fillRoomToneInRange(
       g,
     ]),
   );
+  const readAt = readNow();
   let filled = 0;
   let head: ReturnType<typeof replyHistoryHead> = null;
   const skipped = new Set<string>();
@@ -505,7 +507,7 @@ async function fillRoomToneInRange(
       const result = await submitDocumentCommand(
         projectPath,
         DocumentCommand.FillRoomTone,
-        { track_id, start_sec: start, end_sec: end },
+        { track_id, start_sec: start, end_sec: end, ...readAt },
       );
       if (result.queued === true) {
         queued += 1;

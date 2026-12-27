@@ -6,6 +6,7 @@ import {
   activateDocumentScope,
   isCurrentDocumentScope,
 } from "../document/authorityState";
+import { readNow } from "../document/timesHead";
 import {
   type DocumentCommandOptions,
   submitLiveHistoryCommand,
@@ -683,6 +684,7 @@ export async function setEnvelope(
         points,
         // Echo the store's points verbatim: the host compares floats exactly.
         expected_points: expectedPoints,
+        ...readNow(),
       },
     );
   } catch (error) {
@@ -780,6 +782,7 @@ export async function addSocialClip(
     start,
     end,
     title: title ?? null,
+    ...readNow(),
   });
 }
 
@@ -793,6 +796,7 @@ export async function updateSocialClip(
     id,
     start,
     end,
+    ...readNow(),
   });
 }
 
@@ -847,6 +851,7 @@ export async function splitAtTime(
       track_ids: trackIds ?? null,
       reason: reason ?? null,
       ...(extraAtTimes?.length ? { extra_at_times: [...extraAtTimes] } : {}),
+      ...readNow(),
     },
   );
   return splitOutcome(reply, trackIds);
@@ -890,6 +895,7 @@ export async function duplicateSegment(
       source_start: sourceStart,
       source_end: sourceEnd,
       insert_at: insertAt,
+      ...readNow(),
     }),
   );
 }
@@ -904,6 +910,7 @@ export async function moveSegment(
     source_start: sourceStart,
     source_end: sourceEnd,
     insert_at: insertAt,
+    ...readNow(),
   });
 }
 
@@ -922,6 +929,7 @@ export async function pasteSegment(
       extracts,
       mode,
       ...(levels ? { levels } : {}),
+      ...readNow(),
     }),
   );
 }

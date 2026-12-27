@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import Ajv2020 from "ajv/dist/2020.js";
 import { describe, expect, it } from "vitest";
+import type { OverlayTimesBase } from "../document/timesHead";
 import {
   programCamera,
   programShot,
@@ -24,7 +25,6 @@ import {
   type ProgramSend,
   type ProgramSwitchState,
 } from "./programSwitchState";
-import type { OverlayTimesBase } from "./timesHead";
 import { PROGRAM_MODES } from "./videoProgramViewModel";
 
 const root = `${process.cwd()}/../..`;
