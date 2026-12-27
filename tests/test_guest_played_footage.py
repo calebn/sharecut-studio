@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
+import threading
+import time
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +23,9 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.review import ReviewService
 from podcast_mcp.services.collaboration.share import ShareService
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
-from podcast_mcp.services.media import VideoProxyService, video_proxies
+from podcast_mcp.services.media import VideoProxyService, played_asset, video_proxies
+from podcast_mcp.services.media.played_footage import played_spans
+from podcast_mcp.services.media.review_picture_plan import PicturePiece, PicturePlan, PlanFile
 from podcast_mcp.services.remote_mcp.limits import reset_host_limiters_for_tests
 from podcast_mcp.util import process
 
@@ -221,3 +227,250 @@ def test_the_host_keeps_every_preview_whole(
     for index in range(SECONDS // 10):
         _segment(client, tokens["viewer"], index)
     assert {p.name: p.read_bytes() for p in (entry / "proxies" / "360p").glob("*.mp4")} == original
+
+
+def _keep(project: Path, *ranges: tuple[int, int]) -> None:
+    proj = load_project(project)
+    clip = proj.timeline.clips[0]
+    start = clip.source_start
+    at = 0
+    clips = []
+    for number, (first, stop) in enumerate(ranges):
+        clips.append(
+            clip.model_copy(
+                update={
+                    "id": f"keep{number}",
+                    "source_start": start + first,
+                    "source_end": start + stop,
+                    "timeline_start": at,
+                }
+            )
+        )
+        at += stop - first
+    proj.timeline.clips = clips
+    save_project(proj, project)
+
+
+def _copies(entry: Path) -> Path:
+    folder = entry / "proxies" / "360p" / "played"
+    folder.mkdir(exist_ok=True)
+    return folder
+
+
+def _renders(monkeypatch: pytest.MonkeyPatch, runner: Any) -> list[Sequence[str]]:
+    seen: list[Sequence[str]] = []
+
+    def record(argv: Sequence[str]) -> None:
+        seen.append(argv)
+        runner(argv)
+
+    monkeypatch.setattr(video_proxies, "_default_runner", record)
+    return seen
+
+
+def _breaks(argv: Sequence[str]) -> None:
+    raise process.CalledProcessError(1, list(argv))
+
+
+Shared = tuple[ProjectWorkspace, Path, TestClient, dict[str, str]]
+
+
+def test_a_copy_another_request_holds_open_does_not_fail_the_guest(
+    shared: Shared, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws, entry, client, tokens = shared
+    _cut(ws.path)
+    held = [_copies(entry) / f"seg_00001-old{n}.mp4" for n in range(10)]
+    for path in held:
+        path.write_bytes(b"old")
+    unlink = Path.unlink
+
+    def refuse(path: Path, missing_ok: bool = False) -> None:
+        if path in held:
+            raise PermissionError(13, "in use", str(path))
+        unlink(path, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", refuse)
+    assert _segment(client, tokens["viewer"], 1).status_code == 200
+
+
+def test_a_copy_evicted_while_pruning_does_not_fail_the_guest(shared: Shared) -> None:
+    ws, entry, client, tokens = shared
+    _cut(ws.path)
+    (_copies(entry) / "seg_00001-gone.mp4").symlink_to(entry / "nowhere")
+    assert _segment(client, tokens["viewer"], 1).status_code == 200
+
+
+def test_a_new_copy_evicted_before_it_is_sent_is_not_found(
+    shared: Shared, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws, _entry, client, tokens = shared
+    _cut(ws.path)
+    publish = video_proxies.publish_completed_file
+
+    def evicted(temp: Path, dest: Path) -> Path:
+        publish(temp, dest)
+        dest.unlink()
+        return dest
+
+    monkeypatch.setattr(played_asset, "_run_and_publish", _publishing(evicted))
+    assert _segment(client, tokens["viewer"], 1).status_code == 404
+
+
+def _publishing(publish: Any) -> Any:
+    real = played_asset._run_and_publish
+
+    def run(runner: Any, argv: Any, temp: Path, dest: Path, cap: int | None) -> Any:
+        return real(runner, argv, temp, dest, cap, publish_fn=publish)
+
+    return run
+
+
+@pytest.mark.parametrize("broken", ["encoder_missing", "encode_fails", "probe_fails"])
+def test_footage_that_cannot_be_cut_is_never_sent_whole(
+    shared: Shared, monkeypatch: pytest.MonkeyPatch, broken: str
+) -> None:
+    ws, entry, client, tokens = shared
+    _cut(ws.path)
+    if broken == "encoder_missing":
+        none = VideoEncoderProbe("none", None, "missing", (), (), "b" * 64)
+        monkeypatch.setattr(VideoProxyService, "_probe", lambda self: none)
+    elif broken == "encode_fails":
+        monkeypatch.setattr(video_proxies, "_default_runner", _breaks)
+    else:
+        (entry / "proxies" / "360p" / "seg_00001.mp4").write_bytes(b"not a video")
+    res = _segment(client, tokens["viewer"], 1)
+    assert res.status_code == 404
+    assert res.content != (entry / "proxies" / "360p" / "seg_00001.mp4").read_bytes()
+
+
+def test_a_failed_cut_waits_before_it_is_tried_again(
+    shared: Shared, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws, _entry, client, tokens = shared
+    _cut(ws.path)
+    seen = _renders(monkeypatch, _breaks)
+    for _ in range(3):
+        assert _segment(client, tokens["viewer"], 1).status_code == 404
+    assert len(seen) == 1
+    later = time.monotonic() + 3600
+    monkeypatch.setattr(time, "monotonic", lambda: later)
+    assert _segment(client, tokens["viewer"], 1).status_code == 404
+    assert len(seen) == 2
+
+
+@pytest.mark.parametrize(("indexes", "renders"), [((1, 1, 1, 1), 1), ((0, 1, 2, 3), 4)])
+def test_cuts_render_once_each_and_only_a_few_at_a_time(
+    shared: Shared,
+    monkeypatch: pytest.MonkeyPatch,
+    indexes: tuple[int, ...],
+    renders: int,
+) -> None:
+    ws, _entry, client, tokens = shared
+    _keep(ws.path, (2, 8), (12, 18), (22, 28), (32, 38))
+    guard = threading.Lock()
+    running: list[int] = [0]
+    peak: list[int] = [0]
+
+    def slow(argv: Sequence[str]) -> None:
+        with guard:
+            running[0] += 1
+            peak[0] = max(peak[0], running[0])
+        try:
+            time.sleep(0.3)
+            _mpeg4_stands_in(argv)
+        finally:
+            with guard:
+                running[0] -= 1
+
+    seen = _renders(monkeypatch, slow)
+    with ThreadPoolExecutor(4) as pool:
+        found = list(pool.map(lambda i: _segment(client, tokens["viewer"], i), indexes))
+    assert [res.status_code for res in found] == [200] * 4
+    assert len(seen) == renders
+    assert peak[0] <= 2
+
+
+def test_what_a_killed_render_left_is_removed(shared: Shared) -> None:
+    ws, entry, client, tokens = shared
+    _cut(ws.path)
+    stale = _copies(entry) / "part-seg_00003-dead-1-1.mp4"
+    live = _copies(entry) / "part-seg_00003-live-2-2.mp4"
+    for path in (stale, live):
+        path.write_bytes(b"half")
+    old = time.time() - 2 * 60 * 60
+    os.utime(stale, (old, old))
+    assert _segment(client, tokens["viewer"], 1).status_code == 200
+    assert not stale.exists()
+    assert live.exists()
+
+
+def test_only_the_newest_cuts_of_a_segment_are_kept(shared: Shared) -> None:
+    ws, entry, client, tokens = shared
+    for kept in range(11, 20):
+        _keep(ws.path, (0, kept), (30, SECONDS))
+        assert _segment(client, tokens["viewer"], 1).status_code == 200
+    assert len(list(_copies(entry).glob("seg_00001-*.mp4"))) == 8
+
+
+def test_two_different_cuts_get_different_addresses_and_footage(
+    shared: Shared, tmp_path: Path
+) -> None:
+    ws, _entry, client, tokens = shared
+    found = []
+    for kept in (13, 16):
+        _keep(ws.path, (0, kept), (33, SECONDS))
+        uri = next(
+            e["uri"]
+            for e in _entries(client, tokens["viewer"])
+            if e["tier"] == "proxy_360p" and "_00001." in e["uri"]
+        )
+        found.append((uri, _seconds(client.get(uri).content, tmp_path)))
+    assert found[0][0] != found[1][0]
+    assert max(found[0][1]) == 12
+    assert max(found[1][1]) == 15
+
+
+def test_one_camera_file_does_not_show_what_another_plays() -> None:
+    plan = PicturePlan(
+        files={"a": PlanFile("fp_a", 40.0), "b": PlanFile("fp_b", 40.0)},
+        aspects={},
+        pieces=(
+            PicturePiece(0.0, 5.0, "cam", "a", 0.0, 1.0),
+            PicturePiece(5.0, 10.0, "cam", "b", 20.0, 1.0),
+        ),
+    )
+    assert played_spans(plan, "fp_a") == ((0.0, 5.0),)
+    assert played_spans(plan, "fp_b") == ((20.0, 25.0),)
+
+
+def test_a_still_on_a_cut_edge_follows_the_side_that_plays(shared: Shared) -> None:
+    ws, entry, client, tokens = shared
+    for second in (CUT_FROM, CUT_TO):
+        (entry / "stills" / f"still_{second * 1000:010d}.jpg").write_bytes(b"\xff\xd8x")
+    _cut(ws.path)
+    for second, status in ((CUT_FROM, 404), (CUT_TO, 200)):
+        url = f"/api/review/{tokens['viewer']}/picture/{FP_A}/stills/still_{second * 1000:010d}.jpg"
+        assert client.get(url).status_code == status, second
+
+
+@pytest.mark.parametrize("linked", ["folder", "copy"])
+def test_a_link_planted_among_the_copies_is_refused(
+    shared: Shared, tmp_path: Path, linked: str
+) -> None:
+    ws, entry, client, tokens = shared
+    _cut(ws.path)
+    whole = entry / "proxies" / "360p" / "seg_00001.mp4"
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    if linked == "folder":
+        (entry / "proxies" / "360p" / "played").symlink_to(outside)
+    else:
+        assert _segment(client, tokens["viewer"], 1).status_code == 200
+        copy = next(_copies(entry).glob("seg_00001-*.mp4"))
+        copy.unlink()
+        copy.symlink_to(whole)
+    res = _segment(client, tokens["viewer"], 1)
+    assert 400 <= res.status_code < 500
+    assert res.content != whole.read_bytes()
+    assert list(outside.iterdir()) == []
