@@ -1185,17 +1185,19 @@
       "id": "host-prefs",
       "scope": "host",
       "paths": [
-        "<cache>/prefs.yaml"
+        "<cache>/prefs.yaml",
+        "<cache>/prefs.yaml.lock"
       ],
-      "owner": "src/podcast_mcp/engines/models/whisper.py",
+      "owner": "src/podcast_mcp/util/host_prefs.py",
       "role": "authoritative",
       "deletable": true,
       "copied_on_duplicate": "n/a",
       "copied_on_move": "n/a",
       "literals": [
-        "prefs.yaml"
+        "prefs.yaml",
+        ".yaml.lock"
       ],
-      "note": "Machine Whisper model, video-used flag and OpenH264 opt-in state."
+      "note": "Machine Whisper model, video-used flag and OpenH264 opt-in state; serialized under prefs.yaml.lock via util/host_prefs.py (used by engines/models/whisper.py and services/media/openh264.py) and fail-closed on corrupt YAML."
     },
     {
       "id": "podcast-shows",
