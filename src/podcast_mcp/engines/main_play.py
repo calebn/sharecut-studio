@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from bisect import bisect_left, bisect_right
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from itertools import pairwise
 
@@ -13,12 +13,15 @@ from podcast_mcp.engines.session_timeline import (
     SessionTimeline,
     TimelineSourceSpan,
     map_timeline_spans_over_clips,
+    word_source_span,
 )
 from podcast_mcp.models import Clip, EpisodeProject
 from podcast_mcp.models.transcript import TranscriptWord
 
 # Clips cut at one point can overlap by a rounding error; more than this is a repeat.
 _REPLAY_SEC = 0.005
+# Clips cut at one point can also leave a hole this small.
+_HOLE_SEC = 0.0001
 # A wordless piece up to this long is a pad or the air of a cut. A longer one can be this
 # person listening while somebody else talks.
 _AIR_SEC = 1.0
@@ -31,12 +34,38 @@ class _Play:
     heard: float = 0.0
     # The pieces that moved the play on in the source, each further than the one before.
     steps: list[TimelineSourceSpan] = field(default_factory=list)
+    pieces: list[TimelineSourceSpan] = field(default_factory=list)
 
     def add(self, piece: TimelineSourceSpan) -> None:
+        self.pieces.append(piece)
         self.last = max(self.last, piece.timeline_end)
         self.heard += piece.source_end - piece.source_start
         if not self.steps or piece.source_end > self.steps[-1].source_end:
             self.steps.append(piece)
+
+    def word(self, start: float, end: float) -> tuple[float, float, float] | None:
+        """Where it plays a word: its start and end beside its middle, and its last end."""
+        middle = (start + end) / 2
+        holds = (
+            i
+            for i, piece in enumerate(self.pieces)
+            if piece.source_start - _HOLE_SEC <= middle < piece.source_end + _HOLE_SEC
+        )
+        if (at := next(holds, None)) is None:
+            return None
+        there = [_within(piece, start, end) for piece in self.pieces]
+        lo, hi = there[at] or (float(self.pieces[at].timeline_start),) * 2
+        return (
+            min([lo, *(span[0] for span in there[:at] if span)]),
+            hi,
+            max([hi, *(span[1] for span in there[at:] if span)]),
+        )
+
+
+def _within(piece: TimelineSourceSpan, start: float, end: float) -> tuple[float, float] | None:
+    """Where *piece* plays its part of a source span."""
+    lo, hi = max(start, piece.source_start), min(end, piece.source_end)
+    return (piece.timeline_at(lo), piece.timeline_at(hi)) if hi > lo else None
 
 
 def source_span_timeline_bounds(
@@ -61,11 +90,53 @@ def main_play(
     source_ids: Collection[str | None] | None = None,
     selected: bool = False,
 ) -> tuple[float, float] | None:
-    """The first to the last surviving second of a source span, in one place.
+    """The place that plays most of a source span, the first of equals."""
+    plays = _plays(timeline, track_id, start, end, source_ids=source_ids, selected=selected)
+    if not plays:
+        return None
+    best = max(plays, key=lambda play: round(play.heard, 6))
+    return float(best.first), float(best.last)
 
-    A copied or moved part makes a span play in several places. These are then the bounds of the
-    place that plays most of it, the first of equals, and never reach from one place to the next
-    over what plays between them. Room tone and other short pieces without a word never tell two
+
+def phrase_plays(
+    timeline: SessionTimeline,
+    track_id: str,
+    words: Sequence[TranscriptWord],
+    *,
+    source_ids: Collection[str | None] | None = None,
+    pause: float,
+) -> tuple[list[tuple[float, float]], bool]:
+    """Where all of *words* play one after another, in order, and whether each plays at all.
+
+    A word plays where its middle does. More than *pause* seconds between two of them, in the
+    show, makes them no phrase there.
+    """
+    spans = [word_source_span(word.start, word.end) for word in words]
+    first, last = min(lo for lo, _ in spans), max(hi for _, hi in spans)
+    heard: set[int] = set()
+    found: list[tuple[float, float]] = []
+    for play in _plays(timeline, track_id, first, last, source_ids=source_ids, selected=False):
+        there = [play.word(lo, hi) for lo, hi in spans]
+        whole = [word for word in there if word is not None]
+        heard.update(i for i, word in enumerate(there) if word is not None)
+        if len(whole) == len(spans) and all(b[0] - a[1] <= pause for a, b in pairwise(whole)):
+            found.append((whole[0][0], max(word[2] for word in whole)))
+    return found, len(heard) == len(spans)
+
+
+def _plays(
+    timeline: SessionTimeline,
+    track_id: str,
+    start: float,
+    end: float,
+    *,
+    source_ids: Collection[str | None] | None,
+    selected: bool,
+) -> list[_Play]:
+    """The first to the last surviving second of a source span, for each place that plays it.
+
+    A copied or moved part makes a span play in several places. The bounds of one never reach to
+    the next over what plays between them. Room tone and other short pieces without a word never tell two
     places apart: they belong to the sentence around them. So does a retake inside it, when
     ``source_ids`` name the recording.
     """
@@ -107,10 +178,7 @@ def main_play(
         if not plays or counts(plays[-1].last, piece.timeline_start) or goes_back(plays[-1], piece):
             plays.append(_Play(piece.timeline_start, piece.timeline_end))
         plays[-1].add(piece)
-    if not plays:
-        return None
-    best = max(plays, key=lambda play: round(play.heard, 6))
-    return float(best.first), float(best.last)
+    return plays
 
 
 def is_room_tone(project: EpisodeProject, clip: Clip) -> bool:

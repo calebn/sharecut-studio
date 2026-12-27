@@ -900,6 +900,10 @@ export interface MoveByTextPayload {
   source_query: string;
   destination_query: string;
   position?: string;
+  /** The second of the show where the phrase that is meant starts; the nearest place is taken. Left out, it is the first place where the phrase is said. */
+  source_at?: number | null;
+  /** The second of the show where the phrase that is meant starts; the nearest place is taken. Left out, it is the first place where the phrase is said. */
+  destination_at?: number | null;
 }
 
 export interface MoveClipsPayload {
@@ -1186,6 +1190,8 @@ export interface ReviewVersionRef {
 
 export interface RippleDeleteTextPayload {
   query: string;
+  /** The second of the show where the phrase that is meant starts; the nearest place is taken. Left out, it is the first place where the phrase is said. */
+  at?: number | null;
   use_inaudible_opt?: boolean | null;
   /** Apply even if the automatic audio-quality and cut-position checks would hold this edit (a mid-word or harsh cut the owner wants anyway). Allowed for any caller that may run the command; the history entry and applied edits record who overrode and through which surface. */
   override_audio_checks?: boolean;

@@ -18,6 +18,13 @@ from podcast_mcp.services.document_sync.commands import ClientRole
 from podcast_mcp.services.document_sync.expected_file import FileStampBody
 from podcast_mcp.util.coded_error import CodedValueError
 
+OVERRIDE_DESCRIPTION = (
+    "Apply even if the automatic audio-quality and cut-position checks would hold this "
+    "edit (a mid-word or harsh cut the owner wants anyway). Allowed for any caller that "
+    "may run the command; the history entry and applied edits record who overrode and "
+    "through which surface."
+)
+
 
 class ExpectedEnvelopePoint(EnvelopePoint):
     """A baseline point; unlike a new point, its identity is never implicit."""

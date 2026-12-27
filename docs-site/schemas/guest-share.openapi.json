@@ -12819,6 +12819,19 @@
       },
       "MoveByTextPayload": {
         "properties": {
+          "destination_at": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The second of the show where the phrase that is meant starts; the nearest place is taken. Left out, it is the first place where the phrase is said.",
+            "title": "Destination At"
+          },
           "destination_query": {
             "title": "Destination Query",
             "type": "string"
@@ -12827,6 +12840,19 @@
             "default": "after",
             "title": "Position",
             "type": "string"
+          },
+          "source_at": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The second of the show where the phrase that is meant starts; the nearest place is taken. Left out, it is the first place where the phrase is said.",
+            "title": "Source At"
           },
           "source_query": {
             "title": "Source Query",
@@ -19448,6 +19474,19 @@
       },
       "RippleDeleteTextPayload": {
         "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The second of the show where the phrase that is meant starts; the nearest place is taken. Left out, it is the first place where the phrase is said.",
+            "title": "At"
+          },
           "override_audio_checks": {
             "default": false,
             "description": "Apply even if the automatic audio-quality and cut-position checks would hold this edit (a mid-word or harsh cut the owner wants anyway). Allowed for any caller that may run the command; the history entry and applied edits record who overrode and through which surface.",

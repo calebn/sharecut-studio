@@ -182,7 +182,7 @@ def test_exhaustive_cut_undo_live_switch_combinations() -> None:
     from podcast_mcp.edits.timeline_moves import CutOut, Opened
     from podcast_mcp.models import HistoryEntry, ProjectHistory, Shot
     from podcast_mcp.project.history.moves import with_moves
-    from podcast_mcp.services.media._times_read_at import _watched_spans
+    from podcast_mcp.project.history.program_times import _watched_spans
 
     rng = random.Random(6873)
     base = talk_project(enabled=False)

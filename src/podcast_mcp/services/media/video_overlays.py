@@ -23,9 +23,9 @@ from podcast_mcp.engines.video_probe_parser import (
 from podcast_mcp.engines.video_reframe import AspectRatio, parse_aspect_ratio
 from podcast_mcp.models import EpisodeProject, SourceRecording, VideoStreamInfo
 from podcast_mcp.models.video import Aspect, Overlay, OverlayKind
+from podcast_mcp.project.history.program_times import overlay_times
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media._lower_third_name import lower_third_name
-from podcast_mcp.services.media._times_read_at import overlay_times
 from podcast_mcp.services.media.video_export import _resolve_contained_path
 from podcast_mcp.util.coded_error import CodedValueError
 

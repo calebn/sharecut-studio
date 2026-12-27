@@ -2,22 +2,30 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from dataclasses import dataclass
+import math
+from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import dataclass, replace
+from itertools import pairwise
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.engines import TranscriptionEngine
-from podcast_mcp.engines.main_play import main_play
+from podcast_mcp.engines.main_play import main_play, phrase_plays
 from podcast_mcp.engines.off_record import heard_transcripts
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.transcript_sync import merge_transcripts_via_engine
 from podcast_mcp.engines.utterance_runs import combined_transcript_rows, placement_ids
+from podcast_mcp.engines.video_caption_text import is_unspaced
 from podcast_mcp.models import (
     CombinedTranscript,
     EpisodeProject,
+    Transcript,
+    TranscriptKey,
     TranscriptWord,
 )
-from podcast_mcp.util.text import normalize_text
+from podcast_mcp.util.text import lexicon_form, normalize_text
+
+#: Words further apart than this were not said as one phrase.
+PHRASE_PAUSE_SEC = 2.0
 
 
 @dataclass
@@ -88,6 +96,194 @@ def derive_combined_transcript(
     if not project.transcripts and project.combined_transcript is not None:
         return project.combined_transcript
     return merge_transcripts_via_engine(project, defaults=defaults, engine_cls=TranscriptionEngine)
+
+
+def phrase_matches(
+    project: EpisodeProject,
+    query: str,
+    *,
+    track_id: str | None = None,
+    speaker: str | None = None,
+    copies: bool = False,
+) -> list[TranscriptMatch]:
+    """Every place where *query* is said, in the order that the show plays them.
+
+    An edit takes these words and nothing else, where :func:`search_transcript` also lists the
+    whole turns that they are said in. Case and the punctuation around a word don't count.
+    A pause in the middle ends it. When nobody says the phrase as whole words, its last word may
+    go on ("coffee" in "coffees"). Chinese and Japanese have no spaces to tell words by, so
+    there it is found inside a word too. What plays twice, as in a teaser, is one place, the
+    first, or each of them with *copies*. A project that has turns but no words gives the turns.
+    A place that no longer plays comes last, with no time on the timeline.
+    """
+    asked = lexicon_form(query).split()
+    if not asked:
+        return []
+
+    def wanted(on: str, said_by: str | None) -> bool:
+        if track_id and on != track_id:
+            return False
+        return not speaker or normalize_text(said_by or "") == normalize_text(speaker)
+
+    named = {t.id: t.speaker or t.id for t in project.tracks}
+    heard = [
+        (transcript, by)
+        for transcript in heard_transcripts(project)
+        if wanted(transcript.track_id, by := named.get(transcript.track_id, transcript.track_id))
+    ]
+    timeline = SessionTimeline(project, frozen=True)
+    said = _said_unspaced if is_unspaced(query) else _said
+    words = {t.key: t.words for t, _ in heard}
+    found = [m for t, by in heard for m in said(t, by, asked)]
+    if not found and said is _said:
+        found = [m for t, by in heard for m in _said(t, by, asked, goes_on=True)]
+    if not project.transcripts and project.combined_transcript is not None:
+        found = [
+            TranscriptMatch(
+                track_id=turn.track_id,
+                source_id=turn.source_id,
+                start=turn.start,
+                end=turn.end,
+                text=turn.text,
+                speaker=turn.speaker,
+                utterance_index=index,
+            )
+            for index, turn in enumerate(project.combined_transcript.utterances)
+            if wanted(turn.track_id, turn.speaker)
+            and f" {' '.join(asked)}" in f" {lexicon_form(turn.text)}"
+        ]
+    placed = sorted(
+        (play for match in found for play in _plays(timeline, _words_of(words, match), match)),
+        key=lambda m: math.inf if m.timeline_start is None else m.timeline_start,
+    )
+    places: list[TranscriptMatch] = []
+    seen: set[tuple[TranscriptKey, float]] = set()
+    before: dict[TranscriptKey, TranscriptMatch] = {}
+    for match in placed:
+        key = (match.track_id, match.source_id)
+        if key in before and _shares_a_word(before[key], match):
+            continue  # "no no" in "no no no" is said once
+        before[key] = match
+        if copies or (key, match.start) not in seen:
+            places.append(match)
+        seen.add((key, match.start))
+    return places
+
+
+def _shares_a_word(one: TranscriptMatch, after: TranscriptMatch) -> bool:
+    if one.word_end_index is None or after.word_start_index is None:
+        return False
+    if one.timeline_end is None or after.timeline_start is None:
+        return False
+    return after.timeline_start < one.timeline_end - 1e-6 and (
+        (one.word_start_index or 0) <= after.word_start_index <= one.word_end_index
+    )
+
+
+def _words_of(
+    words: Mapping[TranscriptKey, Sequence[TranscriptWord]], match: TranscriptMatch
+) -> list[TranscriptWord]:
+    if match.word_start_index is None or match.word_end_index is None:
+        return []
+    said = words[(match.track_id, match.source_id)]
+    run = said[match.word_start_index : match.word_end_index + 1]
+    return [word for word in run if not word.suppressed]
+
+
+def _match(transcript: Transcript, speaker: str, first: int, last: int) -> TranscriptMatch:
+    words = transcript.words[first : last + 1]
+    return TranscriptMatch(
+        track_id=transcript.track_id,
+        source_id=transcript.source_id,
+        start=words[0].start,
+        end=words[-1].end,
+        text=" ".join(w.text for w in words if not w.suppressed),
+        speaker=speaker,
+        word_start_index=first,
+        word_end_index=last,
+    )
+
+
+def _plays(
+    timeline: SessionTimeline, words: Sequence[TranscriptWord], match: TranscriptMatch
+) -> list[TranscriptMatch]:
+    """*match* at each place of the show that plays its *words* one after another.
+
+    When some of them don't play any more, it is the place that plays most of the rest. When all
+    of them do but never as one phrase, there is none.
+    """
+    if words:
+        plays, all_heard = phrase_plays(
+            timeline,
+            match.track_id,
+            words,
+            source_ids=placement_ids(timeline, match.track_id, match.source_id),
+            pause=PHRASE_PAUSE_SEC,
+        )
+        paused = any(b.start - a.end > PHRASE_PAUSE_SEC for a, b in pairwise(words))
+        if plays or all_heard or paused:
+            return [replace(match, timeline_start=at, timeline_end=to) for at, to in plays]
+    return [_with_timeline_spans(timeline, match)]
+
+
+def _said(
+    transcript: Transcript,
+    speaker: str,
+    asked: Sequence[str],
+    *,
+    goes_on: bool = False,
+) -> Iterator[TranscriptMatch]:
+    """The runs of words of *transcript* that say *asked*; its last word may *goes_on*."""
+    # One entry for each part of each word: "New York" can be one word of a transcript.
+    parts = [
+        (part, index, at == 0, at == len(forms) - 1)
+        for index, word in enumerate(transcript.words)
+        if not word.suppressed
+        for forms in [lexicon_form(word.text).split()]
+        for at, part in enumerate(forms)
+    ]
+    *before, last = asked
+    for n in range(len(parts) - len(asked) + 1):
+        taken = parts[n : n + len(asked)]
+        end = taken[-1][0]
+        if (
+            [part[0] for part in taken[:-1]] == before
+            and (end.startswith(last) if goes_on else end == last)
+            and taken[0][2]
+            and taken[-1][3]
+        ):
+            yield _match(transcript, speaker, taken[0][1], taken[-1][1])
+
+
+def _said_unspaced(
+    transcript: Transcript, speaker: str, asked: Sequence[str]
+) -> Iterator[TranscriptMatch]:
+    """The shortest runs of words of *transcript* that hold *asked*, wherever its words begin."""
+    letters = [
+        (letter, index)
+        for index, word in enumerate(transcript.words)
+        if not word.suppressed
+        for letter in "".join(lexicon_form(word.text).split())
+    ]
+    text, phrase = "".join(letter for letter, _ in letters), "".join(asked)
+    at = text.find(phrase)
+    while at >= 0:
+        yield _match(transcript, speaker, letters[at][1], letters[at + len(phrase) - 1][1])
+        at = text.find(phrase, at + 1)
+
+
+def phrase_place(
+    project: EpisodeProject, query: str, at: float | None = None
+) -> TranscriptMatch | None:
+    """The place where *query* is said that starts nearest to second *at* of the show.
+
+    With no *at* it is the first that the show plays, or one that doesn't play any more.
+    """
+    matches = phrase_matches(project, query, copies=at is not None)
+    if at is None:
+        return matches[0] if matches else None
+    playing = [(m.timeline_start, m) for m in matches if m.timeline_start is not None]
+    return min(playing, key=lambda row: abs(row[0] - at))[1] if playing else None
 
 
 def search_transcript(

@@ -54,8 +54,7 @@ from podcast_mcp.edits.session_air import GeometricPause, MeasuredPause
 from podcast_mcp.edits.split_restorer import build_rejoin_split, make_split_pair, split_piece
 from podcast_mcp.edits.transcript_search import (
     TranscriptMatch,
-    search_transcript,
-    timeline_span_for_source,
+    phrase_place,
 )
 from podcast_mcp.engines.clip_origin import origin_resolver
 from podcast_mcp.engines.clips_ops import (
@@ -126,7 +125,6 @@ from podcast_mcp.models import (
 from podcast_mcp.util.change_summary import change_summary
 from podcast_mcp.util.coded_error import CodedError, CodedKeyError, CodedValueError
 from podcast_mcp.util.media_identity import same_recording
-from podcast_mcp.util.text import normalize_text
 from podcast_mcp.util.tracks import dialogue_track_ids, recording_audio_path, unknown_track
 
 
@@ -381,23 +379,16 @@ def plan_ripple_delete_text(
     project: EpisodeProject,
     query: str,
     *,
+    at: float | None = None,
     use_inaudible_opt: bool | None = None,
     defaults: EffectiveConfig,
 ) -> RippleRemoval:
-    """The ripple removal for the first transcript match of ``query``, its speaker edited."""
-    matches = search_transcript(project, query, defaults=defaults)
-    if not matches:
-        raise CodedValueError(f"no transcript match for {query!r}", code="no_transcript_match")
-    m = matches[0]
-    if m.timeline_start is None or m.timeline_end is None:
-        raise CodedValueError(
-            f"transcript match for {query!r} falls in removed timeline material. Search for a phrase that is still on the timeline.",
-            code="transcript_match_removed",
-        )
+    """The ripple removal for one place where ``query`` is said, its speaker edited."""
+    m = phrase_on_timeline(project, query, label="transcript", at=at)
     return plan_ripple_delete(
         project,
-        m.timeline_start,
-        m.timeline_end,
+        cast(float, m.timeline_start),
+        cast(float, m.timeline_end),
         edited_track_ids=[m.track_id],
         use_inaudible_opt=use_inaudible_opt,
         defaults=defaults,
@@ -477,78 +468,19 @@ def move_segment(
     )
 
 
-def _tightest_timeline_match(
-    matches: list[TranscriptMatch], *, label: str, query: str
+def phrase_on_timeline(
+    project: EpisodeProject, query: str, *, label: str, at: float | None = None
 ) -> TranscriptMatch:
-    """Prefer the shortest mapped span (word-level over containing utterances)."""
-    candidates = [
-        (float(m.timeline_start), float(m.timeline_end), m)
-        for m in matches
-        if m.timeline_start is not None and m.timeline_end is not None
-    ]
-    if not candidates:
+    """Where the show first says *query*, or the place nearest to second *at*, with its times."""
+    match = phrase_place(project, query, at)
+    if match is None:
+        raise CodedValueError(f"no {label} match for {query!r}", code="no_transcript_match")
+    if match.timeline_start is None or match.timeline_end is None:
         raise CodedValueError(
             f"{label} match for {query!r} falls in removed timeline material. Search for a phrase that is still on the timeline.",
             code="transcript_match_removed",
         )
-    return min(candidates, key=lambda c: (c[1] - c[0], c[0]))[2]
-
-
-def _exact_phrase_match(project: EpisodeProject, query: str) -> TranscriptMatch | None:
-    """Contiguous word-sequence match (avoids substring hits inside longer lines)."""
-
-    q_words = normalize_text(query).split()
-    if not q_words:
-        return None
-    best: TranscriptMatch | None = None
-    best_len = float("inf")
-    timeline = SessionTimeline(project, frozen=True)
-    for transcript in project.transcripts:
-        words = [w for w in transcript.words if not w.suppressed]
-        if len(words) < len(q_words):
-            continue
-        norms = [normalize_text(w.text) for w in words]
-        tr = project.track_by_id(transcript.track_id)
-        sp = tr.speaker if tr else transcript.track_id
-        for i in range(len(norms) - len(q_words) + 1):
-            if norms[i : i + len(q_words)] != q_words:
-                continue
-            src_start = float(words[i].start)
-            src_end = float(words[i + len(q_words) - 1].end)
-            tl_start, tl_end = timeline_span_for_source(
-                timeline, transcript.track_id, transcript.source_id, src_start, src_end
-            )
-            if tl_start is None or tl_end is None:
-                continue
-            span = float(tl_end) - float(tl_start)
-            if span >= best_len - 1e-9:
-                continue
-            best_len = span
-            best = TranscriptMatch(
-                track_id=transcript.track_id,
-                source_id=transcript.source_id,
-                start=src_start,
-                end=src_end,
-                text=" ".join(w.text for w in words[i : i + len(q_words)]),
-                speaker=sp,
-                word_start_index=i,
-                word_end_index=i + len(q_words) - 1,
-                timeline_start=float(tl_start),
-                timeline_end=float(tl_end),
-            )
-    return best
-
-
-def _resolve_move_match(
-    project: EpisodeProject, query: str, *, label: str, defaults: EffectiveConfig
-) -> TranscriptMatch:
-    exact = _exact_phrase_match(project, query)
-    if exact is not None:
-        return exact
-    matches = search_transcript(project, query, defaults=defaults)
-    if not matches:
-        raise CodedValueError(f"no {label} match for {query!r}", code="no_transcript_match")
-    return _tightest_timeline_match(matches, label=label, query=query)
+    return match
 
 
 def move_by_text(
@@ -557,10 +489,11 @@ def move_by_text(
     destination_query: str,
     position: str = "after",
     *,
+    at: tuple[float | None, float | None] = (None, None),
     defaults: EffectiveConfig,
 ) -> dict[str, Any]:
-    src = _resolve_move_match(project, source_query, label="source", defaults=defaults)
-    dst = _resolve_move_match(project, destination_query, label="destination", defaults=defaults)
+    src = phrase_on_timeline(project, source_query, label="source", at=at[0])
+    dst = phrase_on_timeline(project, destination_query, label="destination", at=at[1])
     insert_at = cast(float, dst.timeline_end if position == "after" else dst.timeline_start)
     src_start = cast(float, src.timeline_start)
     src_end = cast(float, src.timeline_end)

@@ -13,12 +13,6 @@ ASR_GOLD_DIR = FIXTURES_DIR / "asr_gold"
 AMI_BLEED_PROJECT = FIXTURES_DIR / "ami_bleed_60s" / "episode.sharecut"
 BENCHMARK_THRESHOLDS = FIXTURES_DIR / "benchmark_regression_thresholds.json"
 
-KNOWN_PHRASES = [
-    "uncle",
-    "delighted",
-    "questioned",
-]
-
 
 def e2e_project_path() -> Path:
     override = settings.raw("PODCAST_E2E_PROJECT")

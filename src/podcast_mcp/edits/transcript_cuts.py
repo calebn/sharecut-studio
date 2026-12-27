@@ -32,7 +32,7 @@ from podcast_mcp.edits.session_air import SessionAir
 from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
 from podcast_mcp.edits.speech_energy_guard import PeerSpeechBlocked
 from podcast_mcp.edits.tighten_reasons import is_pause_reason
-from podcast_mcp.edits.transcript_search import derive_combined_transcript, search_transcript
+from podcast_mcp.edits.transcript_search import derive_combined_transcript, phrase_matches
 from podcast_mcp.engines.clip_origin import lane_player
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import (
@@ -668,11 +668,9 @@ def cut_text_match(
     use_inaudible_opt: bool | None = None,
     defaults: EffectiveConfig,
 ) -> list[EditDecision]:
-    matches = search_transcript(
-        project, query, track_id=track_id, speaker=speaker, defaults=defaults
-    )
-    if not matches:
-        return []
+    matches = phrase_matches(project, query, track_id=track_id, speaker=speaker)
+    # What no longer plays is cut already.
+    matches = [m for m in matches if m.timeline_start is not None] or matches[:1]
     return [
         _cut_transcript_source_range(
             project,
@@ -685,7 +683,7 @@ def cut_text_match(
             use_inaudible_opt=use_inaudible_opt,
             defaults=defaults,
         )
-        for m in (matches if match_all else [matches[0]])
+        for m in (matches if match_all else matches[:1])
     ]
 
 

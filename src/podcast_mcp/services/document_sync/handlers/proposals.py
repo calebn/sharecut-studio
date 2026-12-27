@@ -5,7 +5,9 @@ from typing import Any
 
 from podcast_mcp.models import CommandProposal
 from podcast_mcp.models.actor import agent_slug_of
-from podcast_mcp.project.history.held_times import with_times_now
+from podcast_mcp.project.history.episode_at import Past
+from podcast_mcp.project.history.held_times import with_times_now, without_place
+from podcast_mcp.project.history.held_words import with_phrases_placed
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import EditService
 from podcast_mcp.services.document_sync.payloads import validate_payload
@@ -21,17 +23,26 @@ def propose_command(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any
             "only the gate holds an agent command for the host", code="actor_not_permitted"
         )
     command_type = str(p["command_type"])
-    held = dict(validate_payload(command_type, p.get("payload")))
+    # A phrase can be said more than once: the host sees which one is meant.
+    held = with_phrases_placed(
+        ws.project, command_type, validate_payload(command_type, p.get("payload"))
+    )
     spec = COMMANDS[command_type]
     summary = spec.describe(held)
+
+    past = Past(ws.history(), ws.project)
 
     def asked(payload: Mapping[str, Any]) -> Mapping[str, Any]:
         return {k: v for k, v in payload.items() if k not in spec.card_only}
 
+    elsewhere = asked(without_place(command_type, held))
+
     def asks_the_same(proposal: CommandProposal) -> bool:
-        # The same seconds name another part of the show after an edit.
+        if asked(without_place(command_type, proposal.payload)) != elsewhere:
+            return False
+        # The same seconds name another part of the show after an edit, and so do word indexes.
         try:
-            now = with_times_now(ws.history(), ws.project, proposal, proposal.payload)
+            now = with_times_now(past, proposal, proposal.payload)
         except CodedValueError:
             return False
         return asked(now) == asked(held)

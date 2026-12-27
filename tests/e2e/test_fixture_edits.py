@@ -7,7 +7,7 @@ import pytest
 from typer.testing import CliRunner
 
 from actors import HOST_PERSON
-from e2e_fixture import DEFAULT_CANNED, KNOWN_PHRASES
+from e2e_fixture import DEFAULT_CANNED
 from podcast_mcp.cli.fixture import seed_canned_transcript
 from podcast_mcp.cli.main import app
 from podcast_mcp.models import load_project
@@ -28,7 +28,7 @@ runner = CliRunner()
 
 def test_nl_edit_and_preview_play(e2e_workspace) -> None:
     _seed(e2e_workspace)
-    query = KNOWN_PHRASES[0]
+    query = "hamlet"  # the guest starts to talk over it
     cut = runner.invoke(
         app,
         [

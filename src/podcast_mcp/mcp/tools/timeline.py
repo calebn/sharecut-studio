@@ -140,10 +140,10 @@ def ripple_delete_text_tool(
     use_inaudible_opt: bool | None = None,
     override_audio_checks: bool = False,
 ) -> str:
-    """Ripple-delete the first timeline span matching a transcript text query.
+    """Ripple-delete the words of a phrase, at the first place where the show says it.
 
-    The matched speaker's words are the cut; other tracks' speech in the span needs
-    confirmation.
+    Only those words of their speaker are the cut, not the rest of the turn; other tracks'
+    speech in the span needs confirmation.
     The automatic audio checks hold a harsh or other-speaker cut and name the finding;
     ``override_audio_checks=true`` applies it anyway and records the override.
     """

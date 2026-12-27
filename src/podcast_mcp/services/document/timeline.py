@@ -152,6 +152,7 @@ class TimelineService(CutMutatingService, _JoinAnalysis):
         source_query: str,
         destination_query: str,
         position: str = "after",
+        at: tuple[float | None, float | None] = (None, None),
     ) -> MoveSegmentResult:
         return self.ws.mutate(
             "before move by text",
@@ -163,6 +164,7 @@ class TimelineService(CutMutatingService, _JoinAnalysis):
                     destination_query,
                     position,
                     defaults=self.ws.effective_config(),
+                    at=at,
                 )
             ),
             operation="move_by_text",

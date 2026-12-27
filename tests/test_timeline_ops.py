@@ -584,29 +584,19 @@ def test_move_by_text_prefers_tightest_match() -> None:
     assert summary["source_end"] - summary["source_start"] == pytest.approx(1.0, abs=0.05)
 
 
-def test_move_resolve_falls_back_to_search_and_rejects_unmapped() -> None:
-    from podcast_mcp.edits.timeline_ops import (
-        _exact_phrase_match,
-        _resolve_move_match,
-        _tightest_timeline_match,
-    )
-    from podcast_mcp.edits.transcript_search import TranscriptMatch
+def test_a_phrase_is_found_on_the_timeline_or_refused() -> None:
+    from podcast_mcp.edits.timeline_ops import phrase_on_timeline
 
     p = _two_track_project()
-    assert _exact_phrase_match(p, "   ") is None
-    assert _exact_phrase_match(p, "hello there friend world extra") is None
-    # Combined-only fuzzy hit (no exact word phrase "hell")
-    p.combined_transcript.utterances[0].text = "hello there"
-    match = _resolve_move_match(p, "hello", label="source", defaults=load_defaults())
-    assert match.timeline_start is not None
-    with pytest.raises(ValueError, match="no source match"):
-        _resolve_move_match(p, "zzznomatchzzz", label="source", defaults=load_defaults())
+    match = phrase_on_timeline(p, "Hello,", label="source")
+    assert (match.timeline_start, match.timeline_end) == (0.0, 1.0)
+    for absent in ("   ", "hello there friend world extra", "ello", "hello world"):
+        with pytest.raises(ValueError, match="no source match"):
+            phrase_on_timeline(p, absent, label="source")
+    host = next(c for c in p.timeline.clips if c.track_id == "host")
+    host.source_end = 5.0
     with pytest.raises(ValueError, match="removed timeline"):
-        _tightest_timeline_match(
-            [TranscriptMatch(track_id="host", source_id=None, start=0.0, end=1.0, text="x")],
-            label="source",
-            query="x",
-        )
+        phrase_on_timeline(p, "world", label="source")
 
 
 def test_move_by_text() -> None:
