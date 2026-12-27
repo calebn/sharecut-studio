@@ -26,6 +26,9 @@ MOVED = [c for c in am.CASES + am.LONG if c.name not in DEVELOP and c.name not i
 LANDED = [c for c in MOVED if c.steps != "host" and c.tracks == 3]
 STEPPING_REFERENCE = [c for c in MOVED if c not in LANDED]
 
+# Each case runs whole aligns of calls up to 22 minutes, close to the default timeout under load.
+pytestmark = pytest.mark.timeout(180)
+
 
 @pytest.fixture(autouse=True)
 def _grant() -> Iterator[None]:
@@ -102,7 +105,6 @@ def test_a_long_call_whose_drift_is_under_the_tolerance_plans_as_the_merge_base_
     ] == DEVELOP[case.name]
 
 
-@pytest.mark.timeout(180)  # Two aligns of a 22 minute call.
 @pytest.mark.parametrize("case", LANDED, ids=lambda c: c.name)
 def test_a_stepping_lane_lands_with_its_true_rate_and_stays(case: am.Case, tmp_path: Path) -> None:
     ws = am.build(case, tmp_path)
