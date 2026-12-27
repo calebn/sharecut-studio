@@ -3131,7 +3131,10 @@ cannot. Every button runs the same `record.*` command as Commands and shortcuts.
   reopens it with the current names. The skip is asked again for every take. A
   guest who is not in the take reads "Not in this take yet" while it records or
   is paused, and a guest who left and never took part has no tile for anyone.
-- **Stop.** Holding the Record button while live stops the take; Enter or Space
+- **Stop.** Holding the Record button while live stops the take, and lifting
+  the finger or mouse button afterwards does not start another: a pointer click
+  starts or resumes a take only if its press began on that button while it
+  showed that face. Enter or Space
   asks first ("Stop this take? Recording ends for everyone in the room.", with
   **Keep recording** focused and **Stop take**). **More** has no Stop. A paused
   take shows its own **Stop take** button beside Resume; it asks the same
