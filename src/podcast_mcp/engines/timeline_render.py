@@ -453,17 +453,21 @@ def _require_segment_sources(project: EpisodeProject, track: Track, clips: list[
     if track.media:
         return
     for clip in clips:
-        if clip.segment_ref is None:
-            continue
         source = project.source_by_id(clip.source_id) if clip.source_id else None
+        if source is None and clip.segment_ref is None:
+            continue
         try:
-            present = source is not None and resolve_under_workspace(project, source.path).is_file()
+            path = resolve_under_workspace(project, source.path) if source is not None else None
+            present = path is not None and path.is_file()
         except (ValueError, OSError):
-            present = False
+            path, present = None, False
+        if path is not None:
+            raise_if_freed(project, path, f"track {track.id}")
         if not present:
+            again = "Re-insert the segment or restore" if clip.segment_ref else "Restore"
             raise CodedValueError(
                 f"segment lane {track.id!r}: the source for clip {clip.id!r} is missing. "
-                "Re-insert the segment or restore its audio file.",
+                f"{again} its audio file.",
                 code="segment_source_missing",
             )
 

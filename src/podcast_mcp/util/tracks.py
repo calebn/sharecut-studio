@@ -13,17 +13,21 @@ def unknown_track(track_id: str) -> CodedValueError:
 
 
 def tracks_with_audio(project: EpisodeProject) -> set[str]:
-    """Ids of the tracks that make sound: a recording, or a clip placed from a segment."""
+    """Ids of the tracks that make sound: a recording, or a clip with a file of its own.
+
+    A clip placed from a segment has one, and so has a copy of it, which has no ``segment_ref``.
+    """
     ids = {t.id for t in project.tracks if t.media is not None}
-    ids.update(c.track_id for c in project.clips if c.segment_ref is not None)
+    files = {source.id for source in project.sources}
+    ids.update(
+        c.track_id for c in project.clips if c.segment_ref is not None or c.source_id in files
+    )
     return ids
 
 
 def track_has_audio(project: EpisodeProject, track: Track) -> bool:
-    """Whether ``track`` makes sound: it has media or carries a segment clip."""
-    return track.media is not None or any(
-        c.segment_ref is not None and c.track_id == track.id for c in project.clips
-    )
+    """Whether ``track`` makes sound: it has media, or a clip with a file of its own."""
+    return track.media is not None or track.id in tracks_with_audio(project)
 
 
 def stem_path(project: EpisodeProject, track_id: str) -> Path:
