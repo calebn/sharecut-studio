@@ -60,6 +60,8 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1);
+  min-inline-size: 0;
+  max-inline-size: 100%;
 }
 
 .video-program-onboarding {
@@ -86,12 +88,18 @@
   font-size: var(--font-size-small);
   font-weight: 600;
   color: var(--color-text-primary);
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
 }
 
 .video-program-card-summary {
   margin: 0;
   font-size: var(--font-size-small);
   color: var(--color-text-secondary);
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
 }
 
 .video-program-onboarding-actions {
@@ -106,12 +114,25 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1);
+  min-inline-size: 0;
+  max-inline-size: 100%;
 }
 
 .video-program-tile-content {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: center;
   gap: var(--space-1);
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+
+.video-program-tile-content > span {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
 }
 
 .video-program-hotkey {
@@ -150,6 +171,8 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1);
+  min-inline-size: 0;
+  max-inline-size: 100%;
 }
 
 .video-program-inspector {
@@ -160,6 +183,8 @@
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   background: var(--color-bg-elevated);
+  min-inline-size: 0;
+  max-inline-size: 100%;
 }
 
 .video-program-inspector-header {
@@ -168,6 +193,8 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
+  min-inline-size: 0;
+  max-inline-size: 100%;
 }
 
 .video-program-inspector-titles {
@@ -175,6 +202,8 @@
   flex-wrap: wrap;
   align-items: baseline;
   gap: var(--space-3);
+  min-inline-size: 0;
+  max-inline-size: 100%;
 }
 
 .video-program-inspector-badges {
@@ -189,11 +218,17 @@
   font-size: var(--font-size-small);
   font-variant-numeric: tabular-nums;
   color: var(--color-text-secondary);
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
 }
 
 .video-program-why {
   font-size: var(--font-size-small);
   color: var(--color-text-primary);
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
 }
 
 .video-program-why-label {
@@ -208,6 +243,9 @@
 .video-program-detail {
   font-size: var(--font-size-small);
   color: var(--color-text-secondary);
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
 }
 
 .video-program-inspector-actions {
@@ -230,6 +268,9 @@
   margin: 0;
   font-size: var(--font-size-small);
   color: var(--color-text-secondary);
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
 }
 
 @container video-program (max-width: 28rem) {
@@ -269,10 +310,30 @@
 .shot-actions .ui-control,
 .video-program-panel .pill,
 .video-program-panel .ui-control {
+  min-inline-size: 0;
   max-inline-size: 100%;
   white-space: normal;
   overflow-wrap: anywhere;
   text-align: center;
+}
+
+.video-program-panel .ui-segmented {
+  flex-wrap: wrap;
+  max-inline-size: 100%;
+  block-size: auto;
+  min-block-size: var(--control-height);
+}
+
+.video-program-panel .ui-segmented > .ui-control {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+@media (pointer: fine) {
+  .video-program-panel .ui-segmented > .ui-control {
+    min-block-size: var(--target-min);
+  }
 }
 
 html[data-shell="phone"] .program-bar .ui-control,

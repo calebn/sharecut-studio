@@ -9,6 +9,7 @@
   background: var(--color-bg-surface);
   color: var(--color-text-primary);
   min-inline-size: 0;
+  max-inline-size: 100%;
 }
 
 .video-monitor-header {
@@ -49,6 +50,7 @@
 .video-monitor-toolbar .ui-control,
 .video-monitor-footer .ui-control,
 .video-monitor-actions .ui-control {
+  min-inline-size: 0;
   max-inline-size: 100%;
   white-space: normal;
   overflow-wrap: anywhere;
@@ -198,7 +200,8 @@ html[data-shell="phone"] .video-monitor-toolbar .ui-segmented {
   max-inline-size: 100%;
 }
 
-.video-monitor-slot-label {
+.video-monitor-slot-label,
+.video-monitor-slot-top > span:not(.pill) {
   flex: 1 1 4rem;
   min-inline-size: 0;
   max-inline-size: 100%;
@@ -208,11 +211,12 @@ html[data-shell="phone"] .video-monitor-toolbar .ui-segmented {
   text-align: start;
 }
 
-.video-monitor-cam-select {
+.video-monitor .video-monitor-cam-select {
   display: block;
   flex: 1 1 3.5rem;
   min-inline-size: 0;
   max-inline-size: 100%;
+  padding: var(--space-0) var(--space-1);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -226,6 +230,30 @@ html[data-shell="phone"] .video-monitor-toolbar .ui-segmented {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.video-monitor-stage:is(
+    [data-layout="pip"],
+    [data-layout^="grid"],
+    [data-aspect="9:16"],
+    [data-aspect="4:5"],
+    [data-aspect="1:1"]
+  )
+  .video-monitor-slot {
+  padding: var(--space-0) var(--space-1);
+}
+
+.video-monitor-stage:is(
+    [data-layout="pip"],
+    [data-layout^="grid"],
+    [data-aspect="9:16"],
+    [data-aspect="4:5"],
+    [data-aspect="1:1"]
+  )
+  .video-monitor-slot-top
+  > .pill {
+  padding-inline: var(--space-1);
+  font-size: var(--font-size-micro);
 }
 
 .video-monitor-footer {
@@ -249,9 +277,12 @@ html[data-shell="phone"] .video-monitor-toolbar .ui-segmented {
 
 .video-monitor-sync-check {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
   margin-block-start: var(--space-3);
+  min-inline-size: 0;
+  max-inline-size: 100%;
 }
 
 .video-monitor-sync-flash {
@@ -270,6 +301,15 @@ html[data-shell="phone"] .video-monitor-toolbar .ui-segmented {
 .video-monitor-sync-label {
   font-size: var(--font-size-small);
   color: var(--color-text-secondary);
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.video-monitor-meta {
+  margin: 0;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
 }
 
 .video-monitor-sync-readout {
