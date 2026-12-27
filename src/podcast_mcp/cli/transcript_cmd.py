@@ -9,13 +9,21 @@ import typer
 import yaml
 from pydantic import ValidationError
 
-from podcast_mcp.cli.agent_policy import new_files_only
+from podcast_mcp.cli.agent_policy import new_files_only, refuse_beyond_vocabulary
 from podcast_mcp.cli.context import get_progress
 from podcast_mcp.cli.cut_speech import cli_actor
 from podcast_mcp.export.transcript import CaptionLimits, format_clock, resolve_caption_limits
+from podcast_mcp.models.actor import agent_is_held, writer_label
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import TranscriptService
-from podcast_mcp.services.document_sync import DocumentConflictError, submit_host_command_result
+from podcast_mcp.services.document_sync import (
+    DocumentConflictError,
+    submit_gate_stamp,
+    submit_glossary_add,
+    submit_glossary_remove,
+    submit_host_command_result,
+    submit_vocabulary,
+)
 from podcast_mcp.services.media import (
     GlossaryLearnService,
     TranscriptContextBusyError,
@@ -472,10 +480,18 @@ def transcript_refine_done_cmd(
         help="Refuse if the transcript no longer matches this fingerprint from refine-status.",
     ),
 ) -> None:
-    ws = ProjectWorkspace.open(project)
-    result = TranscriptRefineService(ws).mark_done(
-        notes=notes, source="cli", expected_fingerprint=expected_fingerprint
-    )
+    gate = TranscriptRefineService(ProjectWorkspace.open(project))
+    if agent_is_held(gate.ws.project):
+        result = submit_gate_stamp(
+            gate,
+            "done",
+            notes,
+            expected_fingerprint=expected_fingerprint,
+        )
+    else:
+        result = gate.mark_done(
+            notes=notes, source=writer_label("cli"), expected_fingerprint=expected_fingerprint
+        )
     typer.echo(json.dumps(result, indent=2))
 
 
@@ -484,8 +500,11 @@ def transcript_refine_waive_cmd(
     project: Path = typer.Option(..., "--project"),
     reason: str = typer.Option(..., "--reason", help="Why, up to 2000 characters."),
 ) -> None:
-    ws = ProjectWorkspace.open(project)
-    result = TranscriptRefineService(ws).waive(reason=reason, source="cli")
+    gate = TranscriptRefineService(ProjectWorkspace.open(project))
+    if agent_is_held(gate.ws.project):
+        result = submit_gate_stamp(gate, "waived", reason)
+    else:
+        result = gate.waive(reason=reason, source=writer_label("cli"))
     typer.echo(json.dumps(result, indent=2))
 
 
@@ -524,19 +543,32 @@ def transcript_context_set_cmd(
                 raise ValueError("Context file must contain a YAML mapping")
         if show_title:
             data["show_title"] = show_title
-        path = svc.update_context(
-            values=data,
-            guest_names=guest_name,
-            terms=term,
-            remove_terms=remove_term,
-            remove_guest_names=remove_guest_name,
-        )
+        update: dict[str, Any] = {
+            "values": data,
+            "guest_names": guest_name,
+            "terms": term,
+            "remove_terms": remove_term,
+            "remove_guest_names": remove_guest_name,
+        }
+        held = svc.plan_vocabulary(**update) if agent_is_held(ws.project) else None
+        path = None if held else svc.update_context(**update)
     except ValueError as exc:
         raise typer.BadParameter(str(exc)) from exc
     except TranscriptContextBusyError as exc:
         typer.echo(f"Error: {TRANSCRIPT_CONTEXT_BUSY_MESSAGE}", err=True)
         raise typer.Exit(1) from exc
-    typer.echo(f"Wrote {path}")
+    if held is None:
+        typer.echo(f"Wrote {path}")
+        return
+    if held.beyond_vocabulary:
+        refuse_beyond_vocabulary(held.beyond_vocabulary)
+    saved = submit_vocabulary(
+        ws,
+        terms=held.terms,
+        guest_names=held.guest_names,
+        base_revision=held.base_revision,
+    )
+    typer.echo(json.dumps(saved, indent=2))
 
 
 def _echo_glossary(result: object) -> None:
@@ -560,7 +592,10 @@ def transcript_glossary_add_cmd(
     corrected: str = typer.Option(..., "--corrected", help="The text as fixed."),
 ) -> None:
     ws = ProjectWorkspace.open(project)
-    _echo_glossary(GlossaryLearnService(ws).add(heard, corrected))
+    if agent_is_held(ws.project):
+        _echo_glossary(submit_glossary_add(ws, heard, corrected))
+    else:
+        _echo_glossary(GlossaryLearnService(ws).add(heard, corrected))
 
 
 @glossary_app.command("apply")
@@ -585,7 +620,10 @@ def transcript_glossary_remove_cmd(
     entry_id: str = typer.Option(..., "--id", help="Entry id from suggest, add or list."),
 ) -> None:
     ws = ProjectWorkspace.open(project)
-    _echo_glossary(GlossaryLearnService(ws).remove(entry_id))
+    if agent_is_held(ws.project):
+        _echo_glossary(submit_glossary_remove(ws, entry_id))
+    else:
+        _echo_glossary(GlossaryLearnService(ws).remove(entry_id))
 
 
 @glossary_app.command("list")

@@ -8,14 +8,16 @@ from mcp.server import MCPServer
 from podcast_mcp.mcp.serialize import to_json
 from podcast_mcp.models import SpeakerSplitCrosstalk
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.document_sync import submit_host_command_result
+from podcast_mcp.services.document_sync import (
+    submit_host_command_result,
+    submit_lane_move,
+    submit_speaker_plan,
+    submit_speaker_split,
+)
 from podcast_mcp.services.media import (
-    PLAN_COMMAND,
-    SPLIT_COMMAND,
     PlanKind,
     SpeakerPlanService,
     SpeakerService,
-    applied_report,
     coerce_enrollment,
     preview_report,
 )
@@ -136,18 +138,11 @@ def _plan_tool(
         if plan_token
         else plans.plan(kind, track_id=track_id, progress=resolve_progress())
     )
-    if plan_token or (plan.changes and not dry_run):
-        plans.refuse_if_stale(plan)
     if dry_run:
+        if plan_token:
+            plans.refuse_if_stale(plan)
         return preview_report(plan, plans.preview_token(plan) if plan.changes else None)
-    if not plan.changes:
-        return applied_report(plan)
-    digest = plans.keep(plan)
-    return submit_host_command_result(
-        project_path,
-        PLAN_COMMAND,
-        {"kind": kind, "plan_digest": digest, "counts": plan.counts.model_dump()},
-    )
+    return submit_speaker_plan(plans, plan)
 
 
 def speaker_attribute_tool(
@@ -211,18 +206,8 @@ def speaker_move_lane_span_tool(
     `off`. The move is worked out again when the host approves.
     """
     ws = ProjectWorkspace.open(project_path)
-    SpeakerPlanService(ws).check_move(from_lane, to_lane, source_start, source_end)
     return to_json(
-        submit_host_command_result(
-            project_path,
-            "MoveLaneSpan",
-            {
-                "from_lane": from_lane,
-                "to_lane": to_lane,
-                "source_start": source_start,
-                "source_end": source_end,
-            },
-        )
+        submit_lane_move(ws, from_lane, to_lane, source_start=source_start, source_end=source_end)
     )
 
 
@@ -268,22 +253,13 @@ def speaker_split_tool(
             progress=resolve_progress(),
         )
     )
-    if plan_token or not dry_run:
-        plans.refuse_if_split_stale(plan)
     if dry_run:
+        if plan_token:
+            plans.refuse_if_split_stale(plan)
         return to_json(plans.preview_split(plan))
     return to_json(
-        submit_host_command_result(
-            project_path,
-            SPLIT_COMMAND,
-            {
-                "track_id": track_id,
-                "plan_digest": plans.keep(plan),
-                "counts": plan.counts().model_dump(),
-                "names": plan.names,
-                "crosstalk_mode": crosstalk_mode,
-                "room_tone_fill": room_tone_fill,
-            },
+        submit_speaker_split(
+            plans, plan, crosstalk_mode=crosstalk_mode, room_tone_fill=room_tone_fill
         )
     )
 

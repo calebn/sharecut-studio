@@ -9,8 +9,15 @@ import typer
 
 from podcast_mcp.cli.context import get_progress
 from podcast_mcp.edits.speaker_split import CROSSTALK_MODES
+from podcast_mcp.models.actor import agent_is_held
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.media import SpeakerService
+from podcast_mcp.services.document_sync import (
+    submit_host_command_result,
+    submit_lane_move,
+    submit_speaker_plan,
+    submit_speaker_split,
+)
+from podcast_mcp.services.media import SpeakerPlanService, SpeakerService
 
 speaker_app = typer.Typer(help="Speaker enrollment and attribution.")
 
@@ -123,7 +130,11 @@ def speaker_set_count_cmd(
     speakers: int = typer.Option(..., "--speakers"),
 ) -> None:
     ws = ProjectWorkspace.open(project)
-    result = SpeakerService(ws).set_expected_speaker_count(speakers)
+    result: Mapping[str, Any]
+    if agent_is_held(ws.project):
+        result = submit_host_command_result(project, "SetExpectedSpeakerCount", {"count": speakers})
+    else:
+        result = SpeakerService(ws).set_expected_speaker_count(speakers)
     typer.echo(json.dumps(result, indent=2))
 
 
@@ -133,7 +144,12 @@ def speaker_attribute_cmd(
     dry_run: bool = typer.Option(True, "--dry-run/--apply"),
 ) -> None:
     ws = ProjectWorkspace.open(project)
-    result = SpeakerService(ws).attribute(dry_run=dry_run, progress=get_progress())
+    if not dry_run and agent_is_held(ws.project):
+        plans = SpeakerPlanService(ws)
+        plan = plans.plan("attribute", progress=get_progress())
+        result = submit_speaker_plan(plans, plan)
+    else:
+        result = SpeakerService(ws).attribute(dry_run=dry_run, progress=get_progress())
     typer.echo(json.dumps(result, indent=2))
 
 
@@ -144,11 +160,16 @@ def speaker_gate_track_cmd(
     dry_run: bool = typer.Option(True, "--dry-run/--apply"),
 ) -> None:
     ws = ProjectWorkspace.open(project)
-    result = SpeakerService(ws).gate_track(
-        track_id=track,
-        dry_run=dry_run,
-        progress=get_progress(),
-    )
+    if not dry_run and agent_is_held(ws.project):
+        plans = SpeakerPlanService(ws)
+        plan = plans.plan("gate", track_id=track, progress=get_progress())
+        result = submit_speaker_plan(plans, plan)
+    else:
+        result = SpeakerService(ws).gate_track(
+            track_id=track,
+            dry_run=dry_run,
+            progress=get_progress(),
+        )
     typer.echo(json.dumps(result, indent=2))
 
 
@@ -175,12 +196,21 @@ def speaker_move_lane_span_cmd(
     end: float = typer.Option(..., "--end", help="Source end (seconds)"),
 ) -> None:
     ws = ProjectWorkspace.open(project)
-    result = SpeakerService(ws).move_lane_span(
-        from_lane,
-        to_lane,
-        source_start=start,
-        source_end=end,
-    )
+    if agent_is_held(ws.project):
+        result = submit_lane_move(
+            ws,
+            from_lane,
+            to_lane,
+            source_start=start,
+            source_end=end,
+        )
+    else:
+        result = SpeakerService(ws).move_lane_span(
+            from_lane,
+            to_lane,
+            source_start=start,
+            source_end=end,
+        )
     typer.echo(json.dumps(result, indent=2))
 
 
@@ -216,14 +246,31 @@ def speaker_split_cmd(
     if mode is None:
         raise typer.BadParameter("--crosstalk must be owner, both or lane")
     ws = ProjectWorkspace.open(project)
-    result = SpeakerService(ws).split_speakers(
-        track,
-        speaker_count=speakers,
-        names=name or None,
-        enrollment=_parse_enroll(enroll) if enroll else None,
-        crosstalk_mode=mode,
-        room_tone_fill=room_tone_fill,
-        dry_run=dry_run,
-        progress=get_progress(),
-    )
+    enrollment = _parse_enroll(enroll) if enroll else None
+    if not dry_run and agent_is_held(ws.project):
+        plans = SpeakerPlanService(ws)
+        plan = plans.split_plan(
+            track,
+            speaker_count=speakers,
+            names=name or None,
+            enrollment=enrollment,
+            progress=get_progress(),
+        )
+        result = submit_speaker_split(
+            plans,
+            plan,
+            crosstalk_mode=mode,
+            room_tone_fill=room_tone_fill,
+        )
+    else:
+        result = SpeakerService(ws).split_speakers(
+            track,
+            speaker_count=speakers,
+            names=name or None,
+            enrollment=enrollment,
+            crosstalk_mode=mode,
+            room_tone_fill=room_tone_fill,
+            dry_run=dry_run,
+            progress=get_progress(),
+        )
     typer.echo(json.dumps(result, indent=2))

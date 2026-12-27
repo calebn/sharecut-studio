@@ -7,8 +7,13 @@ from pathlib import Path
 
 import typer
 
+from podcast_mcp.cli.context import get_progress
+from podcast_mcp.models.actor import agent_is_held
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import BleedDiagnoseService, TrackTopologyService
+from podcast_mcp.services.document_sync import submit_debleed, submit_track_debleed
+from podcast_mcp.services.jobs import run_audio_edit
+from podcast_mcp.util.project_state import RENDER_LOCK_TIMEOUT_SEC
 
 bleed_app = typer.Typer(help="Acoustic bleed verification and diagnostics.")
 
@@ -121,4 +126,47 @@ def edit_set_clip_auto_reduction_cmd(
         },
         client_id="cli",
     )
+    typer.echo(json.dumps(result, indent=2))
+
+
+def edit_debleed_cmd(
+    project: Path = typer.Option(..., "--project"),
+    force: bool = typer.Option(
+        False, "--force", help="Recompute de-bleed WAVs even when inputs are unchanged"
+    ),
+) -> None:
+    """Run pre-compression multitrack acoustic de-bleed across dialogue tracks."""
+    ws = ProjectWorkspace.open(project)
+    if agent_is_held(ws.project):
+        result = submit_debleed(ws, force=force)
+    else:
+        result = run_audio_edit(
+            ws,
+            "debleed_tracks",
+            {"force": force},
+            lock_timeout=RENDER_LOCK_TIMEOUT_SEC,
+            progress=get_progress(),
+        )
+    typer.echo(json.dumps(result, indent=2))
+
+
+def edit_set_debleed_cmd(
+    project: Path = typer.Option(..., "--project"),
+    track: str | None = typer.Option(None, "--track"),
+    speaker: str | None = typer.Option(None, "--speaker"),
+    enabled: bool = typer.Option(
+        True, "--enabled/--disabled", help="Enable or bypass pre-compression de-bleed on this track"
+    ),
+) -> None:
+    """Enable or bypass pre-compression acoustic de-bleed on a dialogue track."""
+    ws = ProjectWorkspace.open(project)
+    if agent_is_held(ws.project):
+        result = submit_track_debleed(ws, track_id=track, speaker=speaker, enabled=enabled)
+    else:
+        result = run_audio_edit(
+            ws,
+            "set_track_debleed",
+            {"track_id": track, "speaker": speaker, "enabled": enabled},
+            lock_timeout=RENDER_LOCK_TIMEOUT_SEC,
+        )
     typer.echo(json.dumps(result, indent=2))

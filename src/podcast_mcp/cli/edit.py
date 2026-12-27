@@ -11,7 +11,11 @@ from typing import Any, Literal, cast
 import typer
 
 import podcast_mcp.services.document_sync as document_sync
-from podcast_mcp.cli.bleed import edit_set_clip_auto_reduction_cmd
+from podcast_mcp.cli.bleed import (
+    edit_debleed_cmd,
+    edit_set_clip_auto_reduction_cmd,
+    edit_set_debleed_cmd,
+)
 from podcast_mcp.cli.context import get_progress
 from podcast_mcp.cli.cut_speech import (
     cli_actor,
@@ -38,10 +42,8 @@ from podcast_mcp.services.document import (
     await_room_tone_pools,
     with_audio_check,
 )
-from podcast_mcp.services.jobs import run_audio_edit
 from podcast_mcp.util.chapter_title import dropped_chapters_sentence
 from podcast_mcp.util.coded_error import CodedValueError
-from podcast_mcp.util.project_state import RENDER_LOCK_TIMEOUT_SEC
 
 log = logging.getLogger(__name__)
 edit_app = typer.Typer(help="Transcript-driven cuts for natural language editing.")
@@ -1401,45 +1403,8 @@ def edit_suppress_bleed_cmd(
     typer.echo(json.dumps(result, indent=2))
 
 
-@edit_app.command("debleed")
-def edit_debleed_cmd(
-    project: Path = typer.Option(..., "--project"),
-    force: bool = typer.Option(
-        False, "--force", help="Recompute de-bleed WAVs even when inputs are unchanged"
-    ),
-) -> None:
-    """Run pre-compression multitrack acoustic de-bleed across dialogue tracks."""
-    ws = ProjectWorkspace.open(project)
-    result = run_audio_edit(
-        ws,
-        "debleed_tracks",
-        {"force": force},
-        lock_timeout=RENDER_LOCK_TIMEOUT_SEC,
-        progress=get_progress(),
-    )
-    typer.echo(json.dumps(result, indent=2))
-
-
-@edit_app.command("set-debleed")
-def edit_set_debleed_cmd(
-    project: Path = typer.Option(..., "--project"),
-    track: str | None = typer.Option(None, "--track"),
-    speaker: str | None = typer.Option(None, "--speaker"),
-    enabled: bool = typer.Option(
-        True, "--enabled/--disabled", help="Enable or bypass pre-compression de-bleed on this track"
-    ),
-) -> None:
-    """Enable or bypass pre-compression acoustic de-bleed on a dialogue track."""
-    ws = ProjectWorkspace.open(project)
-    result = run_audio_edit(
-        ws,
-        "set_track_debleed",
-        {"track_id": track, "speaker": speaker, "enabled": enabled},
-        lock_timeout=RENDER_LOCK_TIMEOUT_SEC,
-    )
-    typer.echo(json.dumps(result, indent=2))
-
-
+edit_app.command("debleed")(edit_debleed_cmd)
+edit_app.command("set-debleed")(edit_set_debleed_cmd)
 edit_app.command("set-clip-auto-reduction")(edit_set_clip_auto_reduction_cmd)
 
 

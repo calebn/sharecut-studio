@@ -119,7 +119,7 @@ async def test_approving_a_held_stamp_clears_the_gate_with_no_history_step(
     assert result["approved_ids"] == [item_id]
     data = _gate_data(svc, "refine")
     assert data is not None
-    assert (data["status"], data["source"], data["notes"]) == ("done", "mcp", "read it")
+    assert (data["status"], data["source"], data["notes"]) == ("done", "agent", "read it")
     assert data["transcript_fingerprint"] == fingerprint
     assert held_items(svc) == []
     assert any(item_id in r.decision_ids for r in svc.ws.project.editorial.edit_log)
@@ -288,7 +288,7 @@ async def test_approving_a_held_align_stamp_records_the_pinned_plan(
     assert result["approved_ids"] == [item_id]
     data = _gate_data(svc, "align")
     assert data is not None
-    assert (data["status"], data["source"]) == ("done", "mcp")
+    assert (data["status"], data["source"]) == ("done", "agent")
     assert data["accepted_plan_digest"] == digest
     assert ALIGN_GATE.is_clear(load_project(Path(svc.ws.path)))
 
@@ -325,9 +325,9 @@ async def test_each_gate_tool_applies_at_once_at_off(
     steps = len(load_project(Path(svc.ws.path)).history.entries)
     reply = await _agent(svc, tool, **args)
     assert reply["status"] in ("done", "waived")
-    assert reply["source"] == "mcp"
+    assert reply["source"] == "agent"
     data = _gate_data(svc, gate)
-    assert data is not None and data["source"] == "mcp"
+    assert data is not None and data["source"] == "agent"
     assert len(load_project(Path(svc.ws.path)).history.entries) == steps
     rows = [
         r for r in journal(DocumentSyncService.open(svc.ws.path)) if r["type"] == "StampReviewGate"

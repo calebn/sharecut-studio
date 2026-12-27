@@ -12,9 +12,12 @@ from podcast_mcp.services.document import (
     TrackTopologyService,
     to_mcp_audio_content,
 )
-from podcast_mcp.services.document_sync import prepare_unless_held, submit_host_command_result
+from podcast_mcp.services.document_sync import (
+    submit_debleed,
+    submit_host_command_result,
+    submit_track_debleed,
+)
 from podcast_mcp.util.coded_error import CodedValueError
-from podcast_mcp.util.tracks import resolve_track
 
 
 def diagnose_bleed_tool(
@@ -87,8 +90,7 @@ def debleed_tracks_tool(
     stays listed while the de-bleed runs); the counts come back
     only at agent review `off`, where the audio is prepared first and then applies at once.
     """
-    prepare_unless_held(project_path, "DebleedTracks", {"force": force})
-    return to_json(submit_host_command_result(project_path, "DebleedTracks", {"force": force}))
+    return to_json(submit_debleed(ProjectWorkspace.open(project_path), force=force))
 
 
 def set_track_debleed_tool(
@@ -105,10 +107,7 @@ def set_track_debleed_tool(
     the item stays listed while the job runs); at agent review `off` it applies at once.
     """
     ws = ProjectWorkspace.open(project_path)
-    resolved = resolve_track(ws.project, track_id=track_id, speaker=speaker)
-    payload = {"track_id": resolved, "enabled": enabled}
-    prepare_unless_held(project_path, "SetTrackDebleed", payload)
-    return to_json(submit_host_command_result(project_path, "SetTrackDebleed", payload))
+    return to_json(submit_track_debleed(ws, track_id=track_id, speaker=speaker, enabled=enabled))
 
 
 def set_clip_auto_reduction_tool(project_path: str, clip_id: str, auto_reduction: bool) -> str:

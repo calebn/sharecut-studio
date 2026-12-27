@@ -6,7 +6,9 @@ from collections.abc import Mapping
 from typing import Any
 
 from podcast_mcp.edits.align_accept_status import ALIGN_GATE, current_plan_digest
+from podcast_mcp.edits.review_gate import ReviewSource
 from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
+from podcast_mcp.models.actor import writer_label
 from podcast_mcp.project.history.session import run_pending_epilogue
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document_sync.errors import DocumentConflictError
@@ -31,6 +33,7 @@ def _changed(gate: str) -> DocumentConflictError:
 
 def stamp_review_gate(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     gate = GATES[p["gate"]]
+    source: ReviewSource = writer_label("mcp")
     with ws.transaction() as project:
         if gate.fingerprint(project) != p["expected_fingerprint"]:
             raise _changed(p["gate"])
@@ -42,9 +45,9 @@ def stamp_review_gate(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, A
         before = path.read_bytes() if path.exists() else None
         try:
             if p["status"] == "done":
-                record = gate.mark_done(project, source="mcp", notes=p.get("text"))
+                record = gate.mark_done(project, source=source, notes=p.get("text"))
             else:
-                record = gate.mark_waived(project, reason=p.get("text") or "", source="mcp")
+                record = gate.mark_waived(project, reason=p.get("text") or "", source=source)
             run_pending_epilogue(project)
             ws.save()
         except BaseException:

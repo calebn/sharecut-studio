@@ -9,7 +9,7 @@ from mcp.server import MCPServer
 from podcast_mcp.mcp.serialize import to_json
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import AlignAcceptService
-from podcast_mcp.services.document_sync import submit_host_command_result
+from podcast_mcp.services.document_sync import submit_gate_stamp
 
 
 def align_status_tool(project_path: str) -> str:
@@ -25,8 +25,8 @@ def align_brief_tool(project_path: str) -> str:
 
 
 def _stamp_align(project_path: str, status: Literal["done", "waived"], text: str | None) -> str:
-    payload = AlignAcceptService(ProjectWorkspace.open(project_path)).stamp_payload(status, text)
-    return to_json(submit_host_command_result(project_path, "StampReviewGate", payload))
+    gate = AlignAcceptService(ProjectWorkspace.open(project_path))
+    return to_json(submit_gate_stamp(gate, status, text))
 
 
 def align_done_tool(project_path: str, notes: str | None = None) -> str:
