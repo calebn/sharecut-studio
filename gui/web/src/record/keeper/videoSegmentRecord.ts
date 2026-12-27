@@ -188,6 +188,7 @@ export function createSegmentRecorder(
   const write = (record: VideoSegmentRecord): Promise<void> => {
     const next = (tails.get(record.segment) ?? Promise.resolve())
       .then(() => save(record))
+      .catch(() => save(record))
       .catch(() => undefined);
     tails.set(record.segment, next);
     return next;

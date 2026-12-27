@@ -182,6 +182,7 @@ describe("a guest's camera in a real page", () => {
     await waitFor(() =>
       expect(recordOf(fs, 0)).toMatchObject({ state: "sent" }),
     );
+    expect(fs.bytes(mp4(0))).toEqual(two);
 
     await start(hook);
     await cam.emit(first);
@@ -244,6 +245,45 @@ describe("a guest's camera in a real page", () => {
     expect(hook.result.current.status?.totalDurableBytes).toBe(
       2 * first.length,
     );
+  });
+
+  it("does not send a segment again after a Stop that comes when resume has sent it", async () => {
+    const fs = page({ writable: false });
+    const cam = camera();
+    const { hook, sent } = mount(cam.createMediaRecorder, {
+      digestSha256: vi
+        .fn(async () => bytesToHex(sha256(first)))
+        .mockRejectedValueOnce(new Error("no read")),
+    });
+    await start(hook);
+    await cam.emit(first);
+    for (let i = 0; i < 2; i += 1) {
+      fs.inject({
+        path: mp4(0),
+        op: "write",
+        run: () => {
+          throw new DOMException("full", "QuotaExceededError");
+        },
+      });
+    }
+    await cam.emit(fragment(1));
+    expect(hook.result.current.status?.videoStopped).toBe(true);
+    await waitFor(() =>
+      expect(recordOf(fs, 0)).toMatchObject({ state: "sent" }),
+    );
+
+    await stop(hook);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(recordOf(fs, 0)).toMatchObject({ state: "sent" });
+    hook.unmount();
+    const reloaded = mount(cam.createMediaRecorder);
+    await waitFor(() =>
+      expect(reloaded.hook.result.current.send?.entries).toMatchObject([
+        { state: "sent" },
+      ]),
+    );
+    expect(sent).toEqual([first]);
+    expect(reloaded.sent).toEqual([]);
   });
 
   // Last: a browser without sync access handles is remembered for the page.

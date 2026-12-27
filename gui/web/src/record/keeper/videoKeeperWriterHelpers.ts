@@ -27,6 +27,7 @@ import {
 } from "./videoSegmentReclaim";
 import {
   createSegmentRecorder,
+  readVideoSegmentRecord,
   type SegmentFacts,
   type SegmentIdentity,
 } from "./videoSegmentRecord";
@@ -404,6 +405,21 @@ export function createSegmentRecordKeeper(
       ? { granted: Promise.resolve(), release }
       : holdLock(store.lockName(segmentIndex));
   };
+  const isOpen = async (segmentIndex: number): Promise<boolean> => {
+    const dir = await store.openDir();
+    const stored = await readVideoSegmentRecord(dir, segmentIndex);
+    return stored.kind !== "record" || stored.record.state === "open";
+  };
+  /** While the segment's lock was free, resume may have sealed and even sent it. */
+  const sealUnlocked = async (
+    segmentIndex: number,
+    seal: () => Promise<void>,
+  ): Promise<void> => {
+    const { granted, release } = lockSegment(segmentIndex);
+    await granted;
+    if (await isOpen(segmentIndex).catch(() => true)) await seal();
+    release();
+  };
   return {
     opened: ({ segmentIndex, startSec, rung }: OpenedSegment): void => {
       const lock = lockSegment(segmentIndex);
@@ -419,13 +435,13 @@ export function createSegmentRecordKeeper(
       unsealed.set(segmentIndex, { written, release: lock.release });
     },
     sealed: (segment: SealedSegmentDescriptor): SegmentOutcomeRecord => {
-      const open = unsealed.get(segment.segmentIndex);
-      unsealed.delete(segment.segmentIndex);
-      const lock = open ? null : lockSegment(segment.segmentIndex);
+      const { segmentIndex } = segment;
+      const open = unsealed.get(segmentIndex);
+      unsealed.delete(segmentIndex);
       const identity = {
         v: 1,
         take: takeIndex,
-        segment: segment.segmentIndex,
+        segment: segmentIndex,
         rung: segment.rung,
         startSec: segment.segmentStartedSec,
       } as const;
@@ -434,16 +450,14 @@ export function createSegmentRecordKeeper(
         durationSec: segment.durationSec,
         sha256: segment.sha256,
       };
-      const written = (
-        open?.written ??
-        lock?.granted ??
-        Promise.resolve()
-      ).then(() => ensureRecorder().sealed(identity, facts));
-      void written.then(() => (open ?? lock)?.release());
+      const seal = () => ensureRecorder().sealed(identity, facts);
+      const written = open
+        ? open.written.then(seal).then(open.release)
+        : sealUnlocked(segmentIndex, seal);
       return createSegmentOutcomeRecord({
         recorder: ensureRecorder,
         openDir: store.openDir,
-        lockName: store.lockName(segment.segmentIndex),
+        lockName: store.lockName(segmentIndex),
         identity,
         facts,
         written,

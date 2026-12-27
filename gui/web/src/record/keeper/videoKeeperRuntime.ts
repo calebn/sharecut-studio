@@ -454,7 +454,13 @@ class VideoKeeperRuntimeImpl {
   private async digest(index: number, bytes: number): Promise<string | null> {
     if (bytes === 0) return null;
     if (this.deps.writer.finish) return "";
-    return parseDigest(await this.deps.digestSha256(index, bytes));
+    return parseDigest(
+      await saving(() => this.deps.digestSha256(index, bytes)),
+    );
+  }
+
+  private async closeFile(index: number): Promise<void> {
+    await saving(() => this.deps.writer.close?.(index));
   }
 
   /** Seals the open segment after its pending bytes are durable. */
@@ -473,7 +479,7 @@ class VideoKeeperRuntimeImpl {
     const rec = rotated.sealedSegments[rotated.sealedSegments.length - 1];
     if (!rec) return fail("rotation did not seal a segment");
     const { segmentIndex, durableLenBytes: size } = rec;
-    await this.deps.writer.close?.(segmentIndex);
+    await this.closeFile(segmentIndex);
     const sha256 = await this.digest(segmentIndex, size);
     this.deps.writer.finish?.(segmentIndex, size);
     this.journal = openNext ? await this.openSegment(rotated) : rotated;
@@ -534,7 +540,7 @@ class VideoKeeperRuntimeImpl {
     } finally {
       const left = this.journal;
       if (left && this.segmentOpen) {
-        await this.deps.writer.close?.(left.segmentIndex);
+        await this.closeFile(left.segmentIndex);
       }
       this.deps.onStopped?.(
         left !== null &&

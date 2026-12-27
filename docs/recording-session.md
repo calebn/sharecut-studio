@@ -1073,7 +1073,8 @@ and the bucket already holds most of the take if the device loses its copy.
   opened file. If that fails too, video stops, the panel no longer says
   "Capturing", the fragments already on disk are sealed and sent, and the guest
   reads "This device couldn't save your video. Your audio is recorded
-  separately. To try again, turn the camera off and on." A Stop always ends the
+  separately. To try again, turn the camera off and on." The same line says that
+  a segment couldn't be closed or hashed at Stop. A Stop always ends the
   capture, also when its segment cannot be sealed: resume picks that segment up,
   and the next Resume or camera start records a new one.
 - **Never overwritten.** Opening a segment takes the next index that is free. It
@@ -1081,8 +1082,11 @@ and the bucket already holds most of the take if the device loses its copy.
   take keeps the earlier files. A room with device storage also skips an index
   whose `video-{n}.json` says `sealed`, `sent` or `stopped`, or can't be read,
   even when its MP4 is gone, and an index whose segment lock or open file someone
-  else holds, so two tabs never write one file. An empty MP4 with no record, or an `open`
-  one, is used again. Without Web Locks the record is still read but tabs are not
+  else holds, so two tabs never write one file (a file held open answers
+  `NoModificationAllowedError`, in Safari `InvalidStateError`). When 512 numbers in
+  a row are taken, as many segments as the host takes from one person in a session,
+  it gives up and the guest reads that the video couldn't be saved. An empty MP4
+  with no record, or an `open` one, is used again. Without Web Locks the record is still read but tabs are not
   kept apart. Segment numbers can have gaps and are not always in time order. The
   segment's start time is what places it.
 - **K2 is off.** The WebCodecs tier stores raw encoder chunks until it has an
@@ -1107,9 +1111,11 @@ and the bucket already holds most of the take if the device loses its copy.
   stops without sealing that segment. When the panel unmounts mid-take, as on a
   removal, the fragments the recorder hands over while it stops are still
   written before the segment seals. A lock that no record takes over is held
-  until the writer closes. Writing a record runs beside capture, so a failed
-  write loses only the record. A guest room whose build cannot upload writes no
-  records but still takes the lock. A custom writer and the memory fallback do
+  until the writer closes. A Stop that seals a segment after its lock was let go
+  leaves a record that resume has moved past `open` as it is. Writing a record runs
+  beside capture. It has 15 s, a worker's start and a request, and is tried once
+  more, so a write that fails twice loses only the record. A guest room whose
+  build cannot upload writes no records but still takes the lock. A custom writer and the memory fallback do
   neither. Resume
   (`keeper/videoSegmentResume.ts`) reads the records only when an `uploader` is
   passed. A `sent` record whose MP4 is gone is listed as sent and landed, with no
@@ -1147,7 +1153,8 @@ segments from the records on device storage.
   has no id for the local person, the keeper keeps the last one it knew.
 - **Digest.** The segment SHA-256 is computed in 16 MiB reads in a worker, from
   the file on disk, when a segment closes, when resume cuts one to its whole
-  fragments and before a copy is freed. It does not need WebCrypto, and the page
+  fragments (in the file too, under the segment's lock, or the copy would never be
+  freed) and before a copy is freed. It does not need WebCrypto, and the page
   computes it itself only if the worker fails.
 - **Memory fallback.** Without device storage the segment exists only in the
   page. The panel then reads "not saved to device", and the relay notice asks the

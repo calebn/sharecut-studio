@@ -535,6 +535,37 @@ describe("a fragment that cannot be written", () => {
     expect(onStopped).toHaveBeenLastCalledWith(false);
   });
 
+  it("says so in the guest's words when Stop cannot let go of the file", async () => {
+    const h = createHarness();
+    Object.assign(h.fake.writer, {
+      close: async () => {
+        throw new DOMException("The object can not be found", "NotFoundError");
+      },
+    });
+    await h.runtime.start();
+    await h.push();
+    await expect(h.runtime.stop()).rejects.toThrow(NOT_SAVED);
+  });
+
+  it("says so when no number is free, after 512 tries", async () => {
+    const claims = {
+      claim: vi.fn(async () => {
+        if (claims.claim.mock.calls.length > 5_000) throw new Error("endless");
+        return false;
+      }),
+      release: () => undefined,
+      take: () => null,
+      releaseAll: () => undefined,
+    };
+    const h = createHarness({
+      overrides: {
+        writer: createVideoOpfsWriter(createCrashableVideoStorage(), claims),
+      },
+    });
+    await expect(h.runtime.start()).rejects.toThrow(NOT_SAVED);
+    expect(claims.claim).toHaveBeenCalledTimes(512);
+  });
+
   it("stops video when the next segment's file cannot be opened", async () => {
     const h = createHarness();
     await h.runtime.start();
@@ -675,7 +706,7 @@ describe("segment rotation and pressure ladder", () => {
     h.digest.mockRejectedValueOnce(new Error("digest failed"));
     await expect(
       h.runtime.reportSignals({ freeBytes: AUDIO_STORAGE_RESERVE_BYTES }),
-    ).rejects.toThrow("digest failed");
+    ).rejects.toThrow(NOT_SAVED);
     expect(h.runtime.status()).toMatchObject({
       videoStopped: true,
       rung: "audio-only",
@@ -702,7 +733,7 @@ describe("wake lock and storage persist", () => {
     await h.runtime.start();
     await pushMany(h, 2);
     h.digest.mockRejectedValueOnce(new Error("digest failed"));
-    await expect(h.runtime.stop()).rejects.toThrow("digest failed");
+    await expect(h.runtime.stop()).rejects.toThrow(NOT_SAVED);
     expect(h.wake.released).toBe(1);
     expect(h.runtime.status()).toMatchObject({
       phase: "stopped",

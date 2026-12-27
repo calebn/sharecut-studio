@@ -2,6 +2,7 @@ import { randomUuid } from "../../utils/randomUuid";
 import { openGuardedKeeperStream } from "./deletionGuard";
 import { decodeJournal, keeperDigest } from "./journal";
 import {
+  isFileLocked,
   isKeeperJournalName,
   KEEPER_JOURNAL_SUFFIX,
   KEEPER_OPFS_ROOT,
@@ -48,17 +49,9 @@ function isNotFound(error: unknown): boolean {
   return error instanceof DOMException && error.name === "NotFoundError";
 }
 
-function isLocked(error: unknown): boolean {
-  return (
-    error instanceof DOMException &&
-    (error.name === "NoModificationAllowedError" ||
-      error.name === "InvalidStateError")
-  );
-}
-
 function isUnreadable(error: unknown): boolean {
   return (
-    isLocked(error) ||
+    isFileLocked(error) ||
     (error instanceof DOMException && error.name === "NotReadableError")
   );
 }
@@ -136,7 +129,7 @@ export async function createOpfsSink(
       if (isNotFound(error)) {
         return { kind: "absent" };
       }
-      if (isLocked(error)) {
+      if (isFileLocked(error)) {
         return { kind: "busy", error };
       }
       throw error;

@@ -138,7 +138,9 @@ describe("reclaimVideoSegment", () => {
 
   it("keeps the file when a sealed record cannot be marked sent", async () => {
     const h = setup({ record: { ...identity, ...facts, state: "sealed" } });
-    h.fs.inject({ path: JSON_PATH, op: "writable.close", survive: true });
+    for (let i = 0; i < 2; i += 1) {
+      h.fs.inject({ path: JSON_PATH, op: "writable.close", survive: true });
+    }
     await keeps(h, "fixed");
   });
 
