@@ -1041,6 +1041,11 @@ get the message they would get without an edit. Without `times_head_id` the time
 those of the show as it is now; `submit_document_command_tool` and `podcast doc submit` can send it. An
 overlay or pin that an assistant proposed carries the step it was proposed at.
 
+`MoveClips` carries `times_head_id` too, for its clips' starts (`services/document/_moves_read_at.py`). It is
+never refused for it: a clip dropped where time was cut out goes to the cut, clips dropped there together
+keep their spacing, and with a step that History no longer knows the starts are taken as they are. Only
+clips that end up on a dialogue track are taken along: a cut of the speech leaves music and effects where they are.
+
 ## Local recording
 
 The upload of an open segment's durable bytes during a take is a decision in

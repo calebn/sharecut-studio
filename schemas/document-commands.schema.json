@@ -7952,6 +7952,18 @@
           "minItems": 1,
           "title": "Clips",
           "type": "array"
+        },
+        "times_head_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Times Head Id"
         }
       },
       "required": [

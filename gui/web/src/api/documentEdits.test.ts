@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { parseHistoryEntryId } from "../types/project";
 
 vi.mock("../services/commandQueue", () => ({
   submitQueuedDocumentCommand: vi.fn(async () => ({})),
@@ -614,11 +615,12 @@ describe("moveClips reply history", () => {
     ["empty", { history_head_id: "" }, null],
   ])("returns the eligible id for %s", async (_label, reply, expected) => {
     vi.mocked(submitQueuedDocumentCommand).mockResolvedValueOnce(reply);
-    expect(await moveClips("/tmp/ep", clips)).toBe(expected);
+    const head = parseHistoryEntryId("seen-head");
+    expect(await moveClips("/tmp/ep", clips, head)).toBe(expected);
     expect(submitQueuedDocumentCommand).toHaveBeenLastCalledWith(
       "/tmp/ep",
       "MoveClips",
-      { clips },
+      { clips, times_head_id: "seen-head" },
       undefined,
     );
   });
@@ -626,8 +628,8 @@ describe("moveClips reply history", () => {
     vi.mocked(submitQueuedDocumentCommand)
       .mockResolvedValueOnce({ history_head_id: "move-first" })
       .mockResolvedValueOnce({ command_id: "retry", idempotent: true });
-    expect(await moveClips("/tmp/ep", clips)).toBe("move-first");
-    expect(await moveClips("/tmp/ep", clips)).toBeNull();
+    expect(await moveClips("/tmp/ep", clips, null)).toBe("move-first");
+    expect(await moveClips("/tmp/ep", clips, null)).toBeNull();
   });
 });
 

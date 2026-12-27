@@ -66,6 +66,7 @@ import {
 import { seedPendingKeeper } from "../../test/keepers";
 import { localPanel, storagePanel } from "../../test/storageFixtures";
 import { stubViewportShell } from "../../test/viewportShell";
+import { HISTORY_ROOT_ID } from "../../types/project";
 import { BUSY_REASON } from "../../ui/disabledReason";
 import { takeAutoRoom, writeOpenIntent } from "../../utils/openIntent";
 import { toastCopy } from "../../utils/toastCatalog";
@@ -1622,6 +1623,7 @@ describe("Record stage", () => {
             { clip_id: "c1", timeline_start: 1.25, track_id: "t_host" },
             { clip_id: "c2", timeline_start: 30, track_id: "t_host" },
           ],
+          timesHeadId: HISTORY_ROOT_ID,
         },
         { skipWhen: true },
       );
@@ -1909,6 +1911,7 @@ describe("Record stage", () => {
               { clip_id: "c1", timeline_start: 42.5, track_id: "ava" },
               { clip_id: "c2", timeline_start: 12.25, track_id: "ava" },
             ],
+            timesHeadId: HISTORY_ROOT_ID,
           },
           { skipWhen: true },
         ),

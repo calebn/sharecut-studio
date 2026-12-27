@@ -467,10 +467,12 @@ export async function moveClips(
     timeline_start: number;
     track_id: string;
   }>,
+  timesHeadId: HistoryEntryId | null,
 ): Promise<HistoryEntryId | null> {
   return replyHistoryHead(
     await submitDocumentCommand(projectPath, DocumentCommand.MoveClips, {
       clips,
+      ...(timesHeadId === null ? {} : { times_head_id: timesHeadId }),
     }),
   );
 }

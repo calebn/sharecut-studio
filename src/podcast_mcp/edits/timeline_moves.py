@@ -7,6 +7,7 @@ only those of the copy that is adopted count.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -17,6 +18,7 @@ from podcast_mcp.models import EpisodeProject
 
 _Span = tuple[float, float]
 _Place = Callable[[float, float], _Span | None]
+_EPS = 1e-9
 
 
 @dataclass(frozen=True)
@@ -176,3 +178,40 @@ def edited_spans(moves: Sequence[TimelineMove]) -> list[_Span]:
         for place, own in steps:
             spans = [*(moved for a, b in spans if (moved := place(a, b)) is not None), own]
     return spans
+
+
+def _starts_past(starts: Sequence[float], start: float, end: float, length: float) -> list[float]:
+    """``starts`` after ``[start, end)`` became ``length`` long. Those inside it keep their spacing."""
+    shift = length - (end - start)
+    first = min((at for at in starts if start + _EPS < at < end - _EPS), default=start)
+    #: Those inside stay before the ones that were after them.
+    latest = min((at + shift for at in starts if at >= end - _EPS), default=math.inf)
+
+    def now(at: float) -> float:
+        if at <= start + _EPS:
+            return at
+        return at + shift if at >= end - _EPS else min(at + start - first, latest)
+
+    return [now(at) for at in starts]
+
+
+def starts_after(starts: Sequence[float], moves: Sequence[TimelineMove]) -> list[float]:
+    """Where clips that were put at ``starts`` before ``moves`` belong after them, as one group."""
+    now = list(starts)
+    for move in moves:
+        if isinstance(move, CutOut):
+            for start, end in sorted(move.spans, reverse=True):
+                now = _starts_past(now, start, end, 0.0)
+        elif isinstance(move, Swapped):
+            now = _starts_past(now, move.start, move.end, move.new_length)
+        elif isinstance(move, Moved):
+            now = [
+                interval_remap.moved_by_segment(at, move.start, move.end, move.insert_at)
+                for at in now
+            ]
+        elif move.duration < 0:
+            now = _starts_past(now, move.at + move.duration, move.at, 0.0)
+        else:
+            now = [interval_remap.start_after_insert(at, move.at, move.duration) for at in now]
+    # Rounding can put one a hair before 0, and such a start can't be saved.
+    return [max(0.0, at) for at in now]

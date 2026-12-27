@@ -39,6 +39,7 @@ import { FakeResizeObserver, stubResizeObserver } from "../test/resizeObserver";
 import { readyEntry } from "../test/waveform";
 import {
   type ClipRow,
+  HISTORY_ROOT_ID,
   type ProjectView,
   parseHistoryEntryId,
 } from "../types/project";
@@ -1673,7 +1674,10 @@ describe("TimelineView lane fit", () => {
       expect(execute).toHaveBeenCalledTimes(1);
       expect(execute).toHaveBeenCalledWith(
         "edit.moveClips",
-        { clips: [expect.objectContaining({ clip_id: "c2" })] },
+        {
+          clips: [expect.objectContaining({ clip_id: "c2" })],
+          timesHeadId: HISTORY_ROOT_ID,
+        },
         { skipWhen: true },
       );
     });
@@ -1715,6 +1719,10 @@ describe("TimelineView lane fit", () => {
             },
             chapters: [{ time: 1, title: "Intro" }],
             comments: [sampleComment()],
+            history: {
+              ...withClip.history,
+              head_id: parseHistoryEntryId("peer-head")!,
+            },
           },
         });
       });
@@ -1728,6 +1736,8 @@ describe("TimelineView lane fit", () => {
           clips: [
             expect.objectContaining({ clip_id: "c1", track_id: "guest" }),
           ],
+          // The step the drag began at: the server takes the drop past later edits.
+          timesHeadId: HISTORY_ROOT_ID,
         },
         { skipWhen: true },
       );
@@ -1786,6 +1796,7 @@ describe("TimelineView lane fit", () => {
                 timeline_start: 27,
               }),
             ],
+            timesHeadId: HISTORY_ROOT_ID,
           },
           { skipWhen: true },
         );

@@ -13,7 +13,7 @@ import { useDawStore } from "../state/dawStore";
 import { first } from "../test/at";
 import { minimalProject, sampleTrack } from "../test/fixtures";
 import { movingLikeTheQueue } from "../test/queueDraft";
-import type { ClipRow } from "../types/project";
+import { type ClipRow, HISTORY_ROOT_ID } from "../types/project";
 import {
   applyClipPlacement,
   beginClipPlacement,
@@ -128,10 +128,14 @@ describe("local clip placement owner", () => {
     });
     expect(useDawStore.getState().project).toBe(before);
     await Promise.all([applyClipPlacement(token), applyClipPlacement(token)]);
-    expect(moveClips).toHaveBeenCalledExactlyOnceWith("/tmp/placement", [
-      { clip_id: "a", timeline_start: 7, track_id: "guest" },
-      { clip_id: "b", timeline_start: 27, track_id: "third" },
-    ]);
+    expect(moveClips).toHaveBeenCalledExactlyOnceWith(
+      "/tmp/placement",
+      [
+        { clip_id: "a", timeline_start: 7, track_id: "guest" },
+        { clip_id: "b", timeline_start: 27, track_id: "third" },
+      ],
+      HISTORY_ROOT_ID,
+    );
     expect(
       trackClips("third").map((row) => [row.id, row.timeline_start]),
     ).toEqual([
@@ -154,6 +158,7 @@ describe("local clip placement owner", () => {
           { clip_id: "a", timeline_start: 7, track_id: "guest" },
           { clip_id: "b", timeline_start: 27, track_id: "third" },
         ],
+        times_head_id: HISTORY_ROOT_ID,
       },
       undefined,
     );

@@ -38,6 +38,7 @@ import {
   SOLO_OFF_ANNOUNCEMENT,
   SOLO_ON_ANNOUNCEMENT,
 } from "../tracks/trackMuteCopy";
+import { parseHistoryEntryId } from "../types/project";
 import { ApiError, errorMessage } from "../utils/apiError";
 import { anySolo } from "../utils/audio";
 import { bladeTrackIds, dialogueTrackIds } from "../utils/bladeTracks";
@@ -665,7 +666,11 @@ export function registerClipMoveCommands(): void {
       const seqAtStart = currentDocumentSeq();
       // The command begins its draft before it first awaits, so showing the
       // drafts now shows the move at once.
-      const sending = moveClips(s.projectPath, clips);
+      const sending = moveClips(
+        s.projectPath,
+        clips,
+        parseHistoryEntryId(args.timesHeadId),
+      );
       redisplayDrafts();
       const optimistic = useDawStore.getState().project;
       const sel = s.selection;

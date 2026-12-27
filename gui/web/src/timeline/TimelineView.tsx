@@ -17,6 +17,7 @@ import { runPointerCommand } from "../commands/pointer";
 import { clipBleedSession } from "../edit/clipBleedSession";
 import {
   allClipsFromTracks,
+  type ClipMoveGesture,
   type ClipMoveItem,
   type ClipMovePointerInfo,
   type ClipSelectMods,
@@ -41,7 +42,6 @@ import { timelineViewportRegistry } from "../state/timelineViewportRegistry";
 import type { DawState } from "../state/types";
 import { pickDaw, useDaw } from "../state/useDaw";
 import { useRem } from "../system/useRem";
-import type { ClipRow } from "../types/project";
 import type { ProsodyOverlayTrack } from "../types/prosody";
 import { useResizeObserver } from "../ui/useResizeObserver";
 import { bladeTrackIds, dialogueTrackIds } from "../utils/bladeTracks";
@@ -62,6 +62,7 @@ import {
 } from "../utils/timelineViewport";
 import { useStableCallback } from "../utils/useStableCallback";
 import { noteZoomPointerClientX } from "../utils/zoomPointer";
+import { timesHead } from "../video/timesHead";
 import {
   getRasterBackend,
   subscribeRasterBackend,
@@ -323,14 +324,7 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
   );
   const trackIds = project?.tracks.map((t) => t.id) ?? [];
   const bodyOwnerRef = useRef<string | null>(null);
-  const moveGestureRef = useRef<{
-    anchorId: string;
-    movingIds: string[];
-    clips: readonly ClipRow[];
-    trackIds: string[];
-    /** Lane the last preview showed; the drop commits there. */
-    destTrackId?: string;
-  } | null>(null);
+  const moveGestureRef = useRef<ClipMoveGesture | null>(null);
 
   const resolveMove = (
     anchorId: string,
@@ -346,6 +340,7 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
           : [anchorId],
         clips: allClips,
         trackIds,
+        headId: timesHead(),
       };
     }
     const snap = moveGestureRef.current;
@@ -776,11 +771,16 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
       if (moveGestureRef.current && moveGestureRef.current.anchorId !== clipId)
         return;
       const moves = resolveMove(clipId, info, "commit");
+      const seen = moveGestureRef.current;
       endMoveGesture();
-      if (!movesDifferFromClips(allClips, moves, zoomPxPerSec)) {
+      // Against the drag's own view: an edit that landed meanwhile is no drag.
+      if (!seen || !movesDifferFromClips(seen.clips, moves, zoomPxPerSec)) {
         return;
       }
-      runPointerCommand("edit.moveClips", { clips: moves });
+      runPointerCommand("edit.moveClips", {
+        clips: moves,
+        timesHeadId: seen.headId,
+      });
     },
   );
   const onClipMoveCancel = useStableCallback((clipId: string) => {

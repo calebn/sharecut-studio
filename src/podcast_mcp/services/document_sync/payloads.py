@@ -916,6 +916,8 @@ class ClipMoveItem(BaseModel):
 
 class MoveClipsPayload(BaseModel):
     clips: list[ClipMoveItem] = Field(min_length=1)
+    #: The history head the starts were read at. Edits made since take them along.
+    times_head_id: str | None = None
 
 
 class PasteSegmentPayload(BaseModel):

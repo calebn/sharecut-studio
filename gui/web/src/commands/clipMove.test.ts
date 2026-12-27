@@ -128,13 +128,16 @@ describe("edit.moveClips", () => {
       "edit.moveClips",
       {
         clips: [{ clip_id: "c1", timeline_start: 4, track_id: "guest" }],
+        timesHeadId: "seen-head",
       },
       { skipWhen: true },
     );
     expect(r.status).toBe("ok");
-    expect(api.moveClips).toHaveBeenCalledWith("/tmp/ep", [
-      { clip_id: "c1", timeline_start: 4, track_id: "guest" },
-    ]);
+    expect(api.moveClips).toHaveBeenCalledWith(
+      "/tmp/ep",
+      [{ clip_id: "c1", timeline_start: 4, track_id: "guest" }],
+      "seen-head",
+    );
     const moved = useDawStore
       .getState()
       .project?.clips.tracks.guest?.find((c) => c.id === "c1");

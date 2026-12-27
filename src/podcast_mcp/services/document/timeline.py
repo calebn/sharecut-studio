@@ -52,6 +52,7 @@ from podcast_mcp.edits.transcript_cuts import append_remove_decision, append_spl
 from podcast_mcp.engines.clips_ops import roll_step_stop
 from podcast_mcp.models import ChapterMarker, CutIntent, EditMode, EpisodeProject, FadeCurve
 from podcast_mcp.services.collaboration import get_share_registry
+from podcast_mcp.services.document._moves_read_at import moves_read_at
 from podcast_mcp.services.document.bleed_inspection import (
     BleedRestoreResult,
     ClipBleedInspection,
@@ -356,11 +357,13 @@ class TimelineService(CutMutatingService, _JoinAnalysis):
             params={"ms": ms},
         )
 
-    def move_clips(self, clips: list[dict[str, Any]]) -> MoveClipsResult:
+    def move_clips(self, clips: list[dict[str, Any]], head: str | None = None) -> MoveClipsResult:
         return self.ws.mutate(
             "before move clips",
             "after move clips",
-            lambda p: MoveClipsResult(**move_clips(p, clips, defaults=self.ws.effective_config())),
+            lambda p: MoveClipsResult(
+                **move_clips(p, moves_read_at(p, clips, head), defaults=self.ws.effective_config())
+            ),
             operation="move_clips",
             params={
                 "clip_ids": [
