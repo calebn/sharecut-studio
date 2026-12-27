@@ -68,6 +68,12 @@ def _temp_sibling_name(dest_name: str, token: str) -> str:
     return f".{prefix}{suffix}"
 
 
+def name_taken(path: Path) -> bool:
+    """Whether a write to ``path`` could replace something, ``path`` being a link or using ``..``."""
+    spellings = {os.fspath(path), os.path.expanduser(path)}
+    return any(os.path.lexists(p) or os.path.lexists(os.path.realpath(p)) for p in spellings)
+
+
 def atomic_write(
     dest: Path,
     write: Callable[[IO[bytes]], object],

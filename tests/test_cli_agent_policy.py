@@ -12,6 +12,7 @@ import pytest
 import typer
 from tests.test_video_export_entry_points import episode as episode
 from tests.test_video_export_entry_points import show as show
+from tests.test_video_picture_commands import _episode as captioned_episode
 from typer.testing import CliRunner
 
 from fixtures.command_samples import SAMPLES, build_fixture_project
@@ -22,11 +23,13 @@ from podcast_mcp.cli.handoff import takes_path
 from podcast_mcp.cli.main import app
 from podcast_mcp.feed.show_store import ShowStore, default_directory
 from podcast_mcp.mcp.server import mcp as mcp_server
+from podcast_mcp.mcp.tools import ingest as mcp_tools
 from podcast_mcp.models import load_project, save_project
-from podcast_mcp.models.actor import HostAgent, HostPerson
+from podcast_mcp.models.actor import HostAgent, HostPerson, acting_as
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document_sync import DocumentSyncService
+from podcast_mcp.util.coded_error import CodedPermissionError
 
 RUN = CliRunner()
 
@@ -446,4 +449,186 @@ def test_an_agent_publishes_no_version_a_link_would_play(
         save_project(loaded)
     before = _files(project.parent)
     _refused([*publish, "--label", "v2"])
+    assert _files(project.parent) == before
+
+
+def _path_params() -> set[tuple[str, str]]:
+    return {
+        (op, param.name)
+        for op, command in LEAVES.items()
+        if op in agent_policy.RUNS or op in agent_policy.EXPORTS
+        for param in command.params
+        if param.name != "project"
+        and (takes_path(param) or "pathlib.Path" in str(param.type_descriptor.annotation))
+    }
+
+
+def test_every_path_a_running_command_takes_is_classified() -> None:
+    listed = {(op, name) for op, uses in agent_policy.PATHS.items() for name in uses}
+    assert listed == _path_params()
+
+
+def test_a_parameter_named_for_an_output_is_a_classified_path() -> None:
+    named = {
+        (op, param.name)
+        for op, command in LEAVES.items()
+        if op in agent_policy.RUNS or op in agent_policy.EXPORTS
+        for param in command.params
+        if not getattr(param, "is_flag", False)
+        and (
+            param.name in {"out", "output", "dest", "dir", "file"}
+            or param.name.endswith(("_out", "_dir", "_file", "_path"))
+        )
+    }
+    # ``--file`` of video captions is a format; the name it writes is checked by the export.
+    assert named - {("video.captions", "file")} <= _path_params()
+
+
+@pytest.fixture
+def recordings(project: Path, tmp_path: Path) -> Path:
+    folder = shutil.copytree(project.parent / "raw", tmp_path / "drop")
+    manifest = "speakers:\n  - name: A\n    sources: [a.wav]\n  - name: B\n    sources: [b.wav]\n"
+    (tmp_path / "ingest.yaml").write_text(manifest, encoding="utf-8")
+    return folder
+
+
+def _saved_library(project: Path) -> dict[str, str]:
+    save = ["segment", "save", "--project", str(project), "--name", "seg", "--kind", "intro"]
+    saved = RUN.invoke(app, [*save, "--range", "0:00-0:02"])
+    assert saved.exit_code == 0, saved.output
+    segment = saved.output.split()[1]
+    kit = RUN.invoke(app, ["kit", "save", "k", "--segment", segment])
+    assert kit.exit_code == 0, kit.output
+    return {"segment": segment, "kit": kit.output.split()[2]}
+
+
+def _ingest(tmp_path: Path) -> str:
+    return f"--audio-dir {tmp_path / 'drop'} --manifest {tmp_path / 'ingest.yaml'}"
+
+
+# Every command that names a file it writes, with ``{out}`` where the name goes.
+OUTPUTS = {
+    "segment.export": "segment export {segment} --out {out}",
+    "kit.export": "kit export {kit} --out {out}",
+    "ingest.import": "ingest import {drop} --out {out}",
+    "ingest.report": "ingest report {ingest} --analysis-duration 2 --analysis-start 0 --out {out}",
+    "ingest.suggest": "ingest suggest {ingest} --analysis-duration 2 --sweep-max 0 "
+    "--no-waveforms --out {out}",
+    "ingest.verify": "ingest verify --project {project} --window 0:5 --no-waveforms --out {out}",
+}
+
+
+def _output_argv(op: str, project: Path, tmp_path: Path, out: Path | str) -> list[str]:
+    ids = _saved_library(project) if op in ("segment.export", "kit.export") else {}
+    text = OUTPUTS[op].format(
+        out=out, project=project, drop=tmp_path / "drop", ingest=_ingest(tmp_path), **ids
+    )
+    return text.split()
+
+
+@pytest.mark.parametrize("target", ["the project", "a link to it", "a path through no folder"])
+@pytest.mark.parametrize("op", sorted(OUTPUTS))
+def test_an_agent_replaces_no_file_with_an_output(
+    op: str,
+    target: str,
+    project: Path,
+    recordings: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    out = project
+    if target == "a link to it":
+        out = tmp_path / "link"
+        out.symlink_to(project)
+    elif target == "a path through no folder":
+        out = project.parent / "missing" / ".." / project.name
+    argv = _output_argv(op, project, tmp_path, out)
+    before = _files(project.parent)
+    monkeypatch.setenv("CLAUDECODE", "1")
+    _refused(argv)
+    assert _files(project.parent) == before
+
+
+@pytest.mark.parametrize("op", sorted(OUTPUTS))
+def test_an_agent_writes_a_new_output(
+    op: str, project: Path, recordings: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    out = tmp_path / "new-output"
+    argv = _output_argv(op, project, tmp_path, out)
+    monkeypatch.setenv("CLAUDECODE", "1")
+    result = RUN.invoke(app, argv)
+    assert result.exit_code == 0, result.output
+    assert out.is_file()
+
+
+@pytest.mark.usefixtures("agent")
+def test_an_agent_replaces_no_manifest_named_by_default(recordings: Path) -> None:
+    manifest = recordings / "ingest.yaml"
+    manifest.write_text("kept\n", encoding="utf-8")
+    _refused(["ingest", "import", str(recordings)])
+    assert manifest.read_text(encoding="utf-8") == "kept\n"
+    assert RUN.invoke(app, ["ingest", "import", str(recordings), "--dry-run"]).exit_code == 0
+
+
+def test_an_assistant_tool_replaces_no_manifest(recordings: Path, tmp_path: Path) -> None:
+    taken = tmp_path / "ingest.yaml"
+    before = taken.read_bytes()
+    with acting_as(HostAgent("claude-code", "mcp")), pytest.raises(CodedPermissionError):
+        mcp_tools.ingest_import_folder_tool(str(recordings), out_manifest=str(taken))
+    assert taken.read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        "ingest suggest {ingest} --analysis-duration 2 --sweep-max 0 --diag-dir {taken}",
+        "ingest verify --project {project} --window 0:5 --diag-dir {taken}",
+    ],
+)
+def test_an_agent_draws_waveforms_into_no_folder_with_files(
+    argv: str, project: Path, recordings: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    taken = tmp_path / "drawn"
+    taken.mkdir()
+    (taken / "A.png").write_bytes(b"kept")
+    monkeypatch.setenv("CLAUDECODE", "1")
+    _refused(argv.format(ingest=_ingest(tmp_path), project=project, taken=taken).split())
+    assert _files(taken) == {"A.png": hashlib.sha256(b"kept").hexdigest()}
+
+
+@pytest.mark.parametrize("left", ["history/index.json", "artifacts/session/document.db"])
+@pytest.mark.unscoped_ok
+@pytest.mark.usefixtures("agent")
+def test_an_agent_starts_no_episode_over_the_files_of_another(left: str, tmp_path: Path) -> None:
+    kept = tmp_path / "show" / left
+    kept.parent.mkdir(parents=True)
+    kept.write_bytes(b"kept")
+    _refused(["episode", "init", "--dir", str(tmp_path / "show")])
+    assert kept.read_bytes() == b"kept"
+    made = RUN.invoke(app, ["episode", "init", "--dir", str(tmp_path / "new")])
+    assert made.exit_code == 0, made.output
+
+
+def test_off_lets_an_agent_replace_an_output_of_that_episode(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    off = ["episode", "set-agent-review", "--project", str(project), "--mode", "off"]
+    assert RUN.invoke(app, off).exit_code == 0
+    out = project.parent / "report.json"
+    out.write_text("old", encoding="utf-8")
+    monkeypatch.setenv("CLAUDECODE", "1")
+    verify = ["ingest", "verify", "--project", str(project), "--window", "0:5"]
+    result = RUN.invoke(app, [*verify, "--no-waveforms", "--out", str(out)])
+    assert "actor_not_permitted" not in result.output, result.output
+    assert out.read_text(encoding="utf-8") != "old"
+
+
+@pytest.mark.usefixtures("agent")
+def test_an_agent_replaces_no_caption_file(tmp_path: Path) -> None:
+    project = captioned_episode(tmp_path)
+    captions = ["video", "captions", "--project", str(project), "--file", "srt"]
+    first = RUN.invoke(app, captions)
+    assert first.exit_code == 0, first.output
+    before = _files(project.parent)
+    _refused(captions)
     assert _files(project.parent) == before

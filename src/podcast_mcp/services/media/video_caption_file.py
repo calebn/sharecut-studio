@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
 
 from podcast_mcp.engines.video_captions import CaptionFormat
 from podcast_mcp.engines.video_reframe import AspectRatio
+from podcast_mcp.export.names import refuse_existing
 from podcast_mcp.export.part_record import caption_file_names
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media._video_export_paths import _resolve_contained_path
@@ -32,12 +34,14 @@ def export_caption_file(
     fmt: CaptionFormat = "srt",
     aspect: AspectRatio = "16:9",
     highlight_active_word: bool = False,
+    replaceable: Collection[str] | None = None,
 ) -> CaptionFileResult:
     """Write the captions as ``export/<Episode> captions.<fmt>``, over the one made before.
 
     A shape other than 16:9 is in the name (``<Episode> captions 9x16.<fmt>``). Like the
     episode's transcripts, the file is derived: it is replaced whole. Without words nothing is
     written, and an earlier file stays then and when the write fails.
+    ``replaceable`` names the files it may replace; ``None`` replaces any.
     """
     made = render_project_captions(
         ws, fmt=fmt, aspect=aspect, highlight_active_word=highlight_active_word
@@ -50,6 +54,8 @@ def export_caption_file(
     root = ws.path.parent
     name = caption_file_names(ws.project)[made.aspect, made.fmt]
     out = _resolve_contained_path(root, name, sub_rel=Path("export"), label="The caption file")
+    if replaceable is not None:
+        refuse_existing([out], replaceable)
     try:
         write_text_atomic(out, made.text)
     except OSError as exc:

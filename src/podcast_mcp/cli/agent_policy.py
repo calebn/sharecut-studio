@@ -4,18 +4,25 @@ Every leaf command is in exactly one table. ``RUNS`` commands run: they read, su
 command (whose own gate holds or refuses an agent), or are the assistant's to run. ``WAITS``
 commands write without that gate, so at agent review ``required`` an agent is refused.
 ``EXPORTS`` commands run but may not replace a file. A command in no table is refused too.
+
+``PATHS`` says what a running command does with each path it takes. At agent review ``required``
+an agent's command replaces nothing at a path it names.
 """
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable, Collection, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
+from enum import StrEnum
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from podcast_mcp.config.runtime import is_loopback_host
 from podcast_mcp.export.names import ExportFilesExistError
 from podcast_mcp.models.actor import HostAgent, agent_is_held, author_of, peek_actor
+from podcast_mcp.util.atomic_file import name_taken
 from podcast_mcp.util.coded_error import CodedPermissionError
 
 if TYPE_CHECKING:
@@ -136,6 +143,84 @@ EXPORTS: Mapping[str, str] = {
 }
 
 
+class PathUse(StrEnum):
+    READ = "read"
+    #: The command itself replaces nothing there for an agent.
+    KEPT = "kept"
+    NEW_FILE = "new_file"
+    #: Files are written inside under names of the command's choosing.
+    NEW_DIR = "new_dir"
+    NEW_EPISODE = "new_episode"
+
+    @property
+    def writes(self) -> bool:
+        return self.value.startswith("new_")
+
+
+_READ, _KEPT, _NEW_FILE = PathUse.READ, PathUse.KEPT, PathUse.NEW_FILE
+
+# Every path parameter of a command in ``RUNS`` or ``EXPORTS``, except ``project``, which names
+# the episode. One that is missing here counts as ``NEW_FILE``.
+PATHS: Mapping[str, Mapping[str, PathUse]] = {
+    "config.check": {"relay_config": _READ, "distribution_profile": _READ},
+    "doctor": {"out": _KEPT},
+    "edit.paste-segment": {"clipboard": _READ},
+    "edit.restore-clip-bleed": {"target": _READ},
+    "episode.export-aaf": {"output": _KEPT},
+    "episode.export-audition": {"output": _KEPT},
+    "episode.export-reaper": {"output": _KEPT},
+    "episode.init": {"dir": PathUse.NEW_EPISODE},
+    "episode.upgrade": {"output": _KEPT},
+    "feed.copy.propose": {"from_file": _READ},
+    "ingest.import": {"audio_dir": _READ, "out": _KEPT},
+    "ingest.report": {
+        "audio_dir": _READ,
+        "manifest": _READ,
+        "transcript": _READ,
+        "out": _NEW_FILE,
+    },
+    "ingest.suggest": {
+        "audio_dir": _READ,
+        "manifest": _READ,
+        "diag_dir": PathUse.NEW_DIR,
+        "out": _NEW_FILE,
+    },
+    "ingest.verify": {"diag_dir": PathUse.NEW_DIR, "out": _NEW_FILE},
+    "kit.export": {"out": _NEW_FILE},
+    "kit.import": {"file": _READ},
+    "relay.bucket-check": {"config": _READ, "admin_config": _READ},
+    "relay.report-lookup": {"store": _READ},
+    "review.backup-registry": {"dest": _KEPT},
+    "segment.export": {"out": _NEW_FILE},
+    "segment.import": {"file": _READ},
+    "tunnel": {"config": _READ},
+    "video.camera.check": {"paths": _READ},
+}
+
+
+def _replaces(use: PathUse, path: Path) -> bool:
+    if use is PathUse.NEW_FILE:
+        return name_taken(path)
+    if use is PathUse.NEW_DIR:
+        return name_taken(path) and not (path.is_dir() and not any(path.iterdir()))
+    if use is PathUse.NEW_EPISODE:
+        folder = Path(os.path.expanduser(path))
+        return any(name_taken(folder / left) for left in ("history", "artifacts/session"))
+    return False
+
+
+def _replaced_path(op: str, params: Params) -> Path | None:
+    """The first path ``op`` names at which it would replace something."""
+    uses = PATHS.get(op, {})
+    for name, value in params.items():
+        if name == "project":
+            continue
+        for path in value if isinstance(value, list | tuple) else (value,):
+            if isinstance(path, Path) and _replaces(uses.get(name, _NEW_FILE), path):
+                return path
+    return None
+
+
 def _never(_params: Params) -> bool:
     return False
 
@@ -239,6 +324,13 @@ def review_required(project: Any) -> bool:
     return ProjectWorkspace.open(project, adopt=False).project.meta.agent_review == "required"
 
 
+def runs_in_caller(op: str, argv: list[str]) -> bool:
+    """Whether an agent's held ``op`` may be refused, so an older Studio must not run it."""
+    if op not in RUNS or any(use.writes for use in PATHS.get(op, {}).values()):
+        return True
+    return op == "video.captions" and any(arg.partition("=")[0] == "--file" for arg in argv)
+
+
 def refused_for_agent(op: str, params: Params) -> bool:
     """Whether an agent's ``op`` with these arguments has to be refused at this project's setting."""
     if op in RUNS or op in EXPORTS:
@@ -266,9 +358,17 @@ def _refusal(op: str, actor: HostAgent, tool: str | None, why: str = "") -> Code
 
 def refuse_waiting_command(op: str, params: Params) -> None:
     actor = peek_actor()
-    if isinstance(actor, HostAgent) and refused_for_agent(op, params):
+    if not isinstance(actor, HostAgent):
+        return
+    if refused_for_agent(op, params):
         row = WAITS.get(op)
         raise _refusal(op, actor, None if row is None else row.tool)
+    if op not in RUNS and op not in EXPORTS:
+        return
+    taken = _replaced_path(op, params)
+    if taken is not None and review_required(params.get("project")):
+        why = f"{taken} is already there: name a new one. Replacing it with "
+        raise _refusal(op, actor, None, why)
 
 
 @contextmanager
@@ -281,4 +381,5 @@ def new_files_only(project: EpisodeProject, op: str) -> Iterator[Collection[str]
     try:
         yield ()
     except ExportFilesExistError as taken:
-        raise _refusal(op, actor, EXPORTS[op], f"{taken} Replacing files with ") from taken
+        why = f"{taken} Replacing files with "
+        raise _refusal(op, actor, EXPORTS.get(op), why) from taken

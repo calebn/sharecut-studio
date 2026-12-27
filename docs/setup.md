@@ -708,7 +708,13 @@ rules its MCP tools follow:
 - Commands that read run. So do making, pausing and ending links, running a recording session,
   and writes of derived files or of new files outside the saved episode.
 - An export writes new files. One that would replace a file is refused, and so are
-  `pipeline export-audio` formats that carry `extra_args`.
+  `pipeline export-audio` formats that carry `extra_args`. `video captions --file` counts as an
+  export.
+- A command that names a file or folder to write replaces nothing: `--out` of `segment export`,
+  `kit export`, `ingest report`, `suggest` and `verify`; a new or empty `--diag-dir`; and
+  `episode init` in a folder without another episode's `history/` or `artifacts/session/`.
+  A link counts as a file. `ingest import` and `ingest_import_folder_tool` also leave an existing
+  manifest, at either setting.
 - Other commands that change the project are refused (`actor_not_permitted`), for example
   `align done`, `transcribe`, `pipeline run`, `feed write`, `storage sync`, `episode add-track`
   and `video camera import`. The message names the MCP tool to use when there is one.
@@ -720,9 +726,15 @@ rules its MCP tools follow:
   loopback host.
 
 `storage byo add` and `byo remove`, `relay bucket-setup` (except `--dry-run`), `kit remove` and
-`segment remove` belong to no episode, so an assistant is always refused. `episode
-set-agent-review` is refused at either setting. With agent review `off`, the other refusals above
-do not apply.
+`segment remove` belong to no episode, so an assistant is always refused. So is replacing a file
+with a command that names no episode, such as `kit export`.
+
+With agent review `off`, only the wait for the host and the refusals in this section that protect
+it are gone. The command still runs as the assistant, not as the host, with the rules that
+assistant has over MCP. It cannot change `set-agent-review`, and it cannot do what only the host
+may do to another author's item, for example edit or delete the host's comment, rename or delete
+the host's snapshot, or approve an edit. `undo`, `redo` and `history restore` are refused to it
+too.
 
 If you type in a terminal that sets one of these variables, set `PODCAST_ACTOR=host`.
 
