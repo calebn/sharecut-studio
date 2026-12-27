@@ -189,19 +189,24 @@ def disputed(
         ):
             stepped.add(clip.track_id)
     lanes = {track: lane for track, lane in clock.lanes.items() if track in stepped}
-    return replace(clock, lanes=lanes) if lanes else None
+    return replace(clock, lanes=lanes, set_aside=None) if lanes else None
 
 
-def unconfirmed_steps_note(
+def unconfirmed_note(
     result: AlignResult, clock: bleed_lag_session.SessionClock | None
 ) -> str | None:
-    """Names the lanes stepped on levels alone, which the waveforms could not speak to."""
-    unread = sorted(result.lag_segments.keys() - (clock.lanes.keys() if clock else set()))
-    return (
-        f"{', '.join(unread)}: latency steps not confirmed by the waveforms (listen after pauses)"
-        if unread
-        else None
-    )
+    """Names the lanes stepped or re-timed on levels alone, which the waveforms could not check."""
+    read = clock.lanes.keys() if clock else set()
+    drifting = {p.track_id for p in result.plans if p.timing and p.timing.drift_ppm}
+    notes = [
+        f"{', '.join(lanes)}: {what} not confirmed by the waveforms (listen {when})"
+        for what, when, found in (
+            ("latency steps", "after pauses", result.lag_segments.keys()),
+            ("clock drift", "at the start, middle and end", drifting - result.lag_segments.keys()),
+        )
+        if (lanes := sorted(found - read))
+    ]
+    return "; ".join(notes) or None
 
 
 def _lane_plan(

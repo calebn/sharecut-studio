@@ -340,6 +340,29 @@ def _trace(cost: np.ndarray, holds: np.ndarray, smallest: int, step_cost: float)
     return path
 
 
+def _direct(fit: np.ndarray, levels: np.ndarray, smallest: int, step_cost: float) -> np.ndarray:
+    """``levels`` without detours: steps out and back that only serve to end up a little beside.
+
+    A talker who leans away moves the copy by a few hops for good. That is no step, and a path
+    may not take it as one, but it can go far off for one quiet block and come back beside where
+    it was. Such a run stays only when its own scores pay for both of its steps.
+    """
+    out = levels.copy()
+    while True:
+        changes = [0, *(np.flatnonzero(np.diff(out)) + 1).tolist(), out.size]
+        runs = list(itertools.pairwise(changes))
+        for (a, b), (_b, c), (_c, d) in zip(runs, runs[1:], runs[2:], strict=False):
+            if abs(int(out[c]) - int(out[a])) >= smallest:
+                continue
+            sides = [int(out[a]), int(out[c])]
+            own = fit[b:c].sum(axis=0)
+            if own[sides].min() - own[out[b]] < 2 * step_cost:
+                out[a:d] = min(sides, key=lambda lag: float(fit[a:d, lag].sum()))
+                break
+        else:
+            return out
+
+
 def _tolerant(fit: np.ndarray, slack: int) -> np.ndarray:
     """Each lag scored at the best lag within ``slack`` hops of it.
 
@@ -527,10 +550,11 @@ def _path_at(rate: float, evidence: Evidence, blocks: Blocks, settings: LatencyS
     fit = _tolerant(level, slack)
     for _ in range(2):
         cost = _forward(fit, holds, smallest, step_cost)
-        levels = _trace(cost, holds, smallest, step_cost)
+        levels = _direct(fit, _trace(cost, holds, smallest, step_cost), smallest, step_cost)
         chosen = step_cost
         steps = int(np.count_nonzero(np.diff(levels)))
         step_cost = math.log(raw.shape[1]) + math.log(blocks.count / (steps + 1))
+    held = levels.copy()
     far = round(settings.tolerance_sec / HOP_SEC)
     unsure = _unsure(fit, levels, holds, smallest, chosen, far)
     # A block that would pay for a step there and back has no silence to take them.
@@ -548,7 +572,7 @@ def _path_at(rate: float, evidence: Evidence, blocks: Blocks, settings: LatencyS
         levels=levels - evidence.reach + evidence.centre,
         rate=rate,
         origin_sec=origin,
-        gain=-float(cost[-1].min()),
+        gain=-float(fit[rows, held].sum()) - steps * chosen,
         correlation=math.sqrt(-math.expm1(2 * total / heard)) if heard else 0.0,
         step_cost=chosen,
         weight=weight,

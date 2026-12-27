@@ -326,16 +326,19 @@ def plan_with_steadier_reference(
     clock = align_lane_clock.session_clock(
         project, settings, result.latency, _cancel_check(defaults)
     )
-    placed = clock
-    if clock is not None and clock.steady:
-        placed = align_lane_clock.disputed(project, result, clock, settings)
-    if clock is not None and placed is not None:
-        moved = placed.lanes.keys() if not clock.steady else frozenset()
-        if not clock.steady or result.reference_track_id != clock.reference:
+    if clock is not None and not clock.steady:
+        result = plan_conversation_alignment(
+            project, defaults=defaults, reference_id=clock.reference, clocked=clock.lanes.keys()
+        )
+        align_lane_clock.place_on_clock(project, result, clock, settings)
+    elif clock is not None and align_lane_clock.disputed(project, result, clock, settings):
+        if result.reference_track_id != clock.reference:
             result = plan_conversation_alignment(
-                project, defaults=defaults, reference_id=clock.reference, clocked=moved
+                project, defaults=defaults, reference_id=clock.reference
             )
-        align_lane_clock.place_on_clock(project, result, placed, settings)
+        still = align_lane_clock.disputed(project, result, clock, settings)
+        if still:
+            align_lane_clock.place_on_clock(project, result, still, settings)
     result.lane_rates = {
         c.track_id: c.timing.drift_ppm for c in project.clips if c.timing and c.timing.drift_ppm
     }
@@ -358,7 +361,7 @@ def plan_with_steadier_reference(
         for plan in result.plans:
             if plan.method == BLEED_LAG_METHOD:
                 plan.detail = f"{plan.detail}; {note}"
-    unread = align_lane_clock.unconfirmed_steps_note(result, clock)
+    unread = align_lane_clock.unconfirmed_note(result, clock)
     result.steps_note = "; ".join(filter(None, (result.steps_note, unread))) or None
     return result
 
