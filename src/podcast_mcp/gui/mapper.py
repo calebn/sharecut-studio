@@ -164,11 +164,11 @@ def _attach_row_heard_text(
     recording: LaneRecording,
     heard: LaneRecordings,
 ) -> None:
+    source_start, source_end = row["start"], row["end"]
     if not words:
-        if not row["mappable"]:
+        if not row["mappable"] or not heard.hears(recording, source_start, source_end, whole=True):
             row["unheard"] = True
         return
-    source_start, source_end = row["start"], row["end"]
     text = str(row.get("text") or "")
     ordered = row_word_ordinals(
         words,

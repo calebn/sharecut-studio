@@ -185,7 +185,9 @@ class LaneRecordings:
         )
         return spans, HalfOpenIntervalIndex.build(spans)
 
-    def hears(self, recording: LaneRecording, start: float, end: float) -> bool:
+    def hears(
+        self, recording: LaneRecording, start: float, end: float, *, whole: bool = False
+    ) -> bool:
         key = recording.track_id, recording.placements
         if key not in self._heard:
             self._heard[key] = self._heard_spans(*key)
@@ -198,6 +200,8 @@ class LaneRecordings:
             min(high, spans[i][1]) - max(low, spans[i][0])
             for i in index.overlapping_ordinals(low, high)
         )
+        if whole:
+            return covered >= high - low - 1e-6
         return covered * 2 > high - low
 
     def heard_only(self) -> EpisodeProject:
