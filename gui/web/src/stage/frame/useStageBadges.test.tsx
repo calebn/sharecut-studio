@@ -286,6 +286,9 @@ describe("useRecordBadge mic", () => {
     useDawStore.setState({ stage: "edit" });
     const away = renderHook(() => useRecordBadge(), { wrapper: wrap(open) });
     expect(away.result.current).toEqual({ kind: "mic" });
+    act(() => useRecordHostStore.getState().setCameraOn(true));
+    expect(away.result.current).toEqual({ kind: "mic", camera: true });
+    act(() => useRecordHostStore.getState().setCameraOn(false));
     useDawStore.setState({ stage: "record" });
     const onRecord = renderHook(() => useRecordBadge(), {
       wrapper: wrap(open),

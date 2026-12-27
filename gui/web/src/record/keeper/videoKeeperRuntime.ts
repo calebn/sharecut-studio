@@ -20,6 +20,12 @@ const VIDEO_NOT_SAVED =
   "This device couldn't save your video. Your audio is recorded separately. To try again, turn the camera off and on.";
 const COMPUTE_LEVELS = ["nominal", "fair", "serious", "critical"];
 
+export type OpenedSegment = {
+  readonly segmentIndex: number;
+  readonly startSec: number;
+  readonly rung: Journal.ActiveVideoRungId;
+};
+
 export type VideoWriterSink = {
   readonly durable?: boolean;
   readonly open: (
@@ -44,6 +50,17 @@ export type VideoWriterSink = {
     segmentIndex: number,
     durableLenBytes: number,
   ) => Promise<string>;
+  /** Tells where on the take's clock the segment that `open` made starts. */
+  readonly opened?: (takeIndex: number, segment: OpenedSegment) => void;
+  /**
+   * Ends a segment, also an empty one. A writer that has this takes the video
+   * where it stays, so it isn't read back for a digest to upload it with.
+   */
+  readonly finish?: (
+    segmentIndex: number,
+    bytes: number,
+    durationSec: number,
+  ) => void;
 };
 
 export type WakeLockHandle = { readonly release: () => Promise<void> | void };
@@ -65,12 +82,6 @@ export type SealedSegmentDescriptor = Journal.SealedSegmentRecord & {
 export type KeeperNotice = {
   readonly code: string;
   readonly message: string;
-};
-
-export type OpenedSegment = {
-  readonly segmentIndex: number;
-  readonly startSec: number;
-  readonly rung: Journal.ActiveVideoRungId;
 };
 
 export type VideoKeeperRuntimeDeps = {
@@ -339,11 +350,13 @@ class VideoKeeperRuntimeImpl {
   private announceSegment(): void {
     const journal = this.journal;
     if (!journal) return;
-    this.deps.onSegmentOpened?.({
+    const segment = {
       segmentIndex: journal.segmentIndex,
       startSec: this.takeBaseSec + journal.segmentStartedSec,
       rung: journal.rung,
-    });
+    };
+    this.deps.writer.opened?.(this.deps.takeIndex, segment);
+    this.deps.onSegmentOpened?.(segment);
   }
 
   private async releaseWakeLock(): Promise<void> {
@@ -441,6 +454,13 @@ class VideoKeeperRuntimeImpl {
     this.lastLedgerPts = pts;
   }
 
+  /** The segment's sha256: null for an empty one, "" where nothing is uploaded. */
+  private async digest(index: number, bytes: number): Promise<string | null> {
+    if (bytes === 0) return null;
+    if (this.deps.writer.finish) return "";
+    return parseDigest(await this.deps.digestSha256(index, bytes));
+  }
+
   /** Seals the open segment after its pending bytes are durable. */
   private async seal(
     reason: Exclude<SegmentRotationReason, "crash_recovery">,
@@ -458,9 +478,8 @@ class VideoKeeperRuntimeImpl {
     if (!rec) return fail("rotation did not seal a segment");
     const { segmentIndex, durableLenBytes: size } = rec;
     await this.deps.writer.close?.(segmentIndex);
-    const digest =
-      size > 0 ? await this.deps.digestSha256(segmentIndex, size) : "";
-    const sha256 = size > 0 ? parseDigest(digest) : null;
+    const sha256 = await this.digest(segmentIndex, size);
+    this.deps.writer.finish?.(segmentIndex, size, rec.durableDurationSec);
     this.journal = openNext ? await this.openSegment(rotated) : rotated;
     this.segmentOpen = openNext;
     if (openNext) this.announceSegment();

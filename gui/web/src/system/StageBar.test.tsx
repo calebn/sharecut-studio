@@ -125,6 +125,12 @@ describe("the Record badge", () => {
       "Record Live, needs attention",
     ],
     [{ kind: "mic" } as const, "Record Mic on"],
+    [{ kind: "mic", camera: true } as const, "Record Mic and camera on"],
+    [{ kind: "idle", camera: true } as const, "Record Camera on"],
+    [
+      { kind: "live", clockMs: 0, receivedAtMs: null, camera: true } as const,
+      "Record Live, camera on",
+    ],
     [{ kind: "paused" } as const, "Record Paused"],
     [{ kind: "saving", progress: 0.5 } as const, "Record Saving"],
     [{ kind: "alert" } as const, "Record Needs attention"],
@@ -162,6 +168,11 @@ describe("the Record badge", () => {
       "stroke-dasharray",
       expect.stringMatching(/^0 /),
     );
+  });
+
+  it("draws a camera while the host's is on", () => {
+    record({ kind: "mic", camera: true });
+    expect(document.querySelectorAll(".sys-stage-badge svg")).toHaveLength(2);
   });
 
   it("shows Paused in words", () => {

@@ -29,7 +29,8 @@ export type IconName =
   | "warning"
   | "ripple"
   | "flatline"
-  | "bookmark";
+  | "bookmark"
+  | "camera";
 
 type Props = {
   name: IconName;
@@ -43,6 +44,12 @@ type Props = {
 const FILLED = { fill: "currentColor" } as const;
 
 const PATHS: Record<IconName, ReactElement> = {
+  camera: (
+    <>
+      <rect x="2.75" y="5.75" width="10" height="8.5" rx="1.5" />
+      <path d="m12.75 9 4.5-2.5v7l-4.5-2.5" />
+    </>
+  ),
   bookmark: <path d="M6 3.5h8v13l-4-3-4 3Z" />,
   search: (
     <>

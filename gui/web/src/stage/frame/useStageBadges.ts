@@ -174,7 +174,8 @@ export function useStageBadges(): Partial<Record<StageId, StageBadge>> {
 
 /**
  * The Record item's room badge: the take, saving, people waiting or an alert,
- * else "Mic on" while the host mic is live and the stage is elsewhere.
+ * else "Mic on" while the host mic is live and the stage is elsewhere. Away
+ * from Record it also says that the host's camera is on.
  */
 export function useRecordBadge(): RecordBadge {
   const away = useDawStore((s) => s.stage !== "record");
@@ -183,6 +184,7 @@ export function useRecordBadge(): RecordBadge {
   const dropped = useRecordHostStore((s) => s.dropped);
   const staleLinks = useRecordHostStore((s) => s.peerStaleLinks);
   const cantHear = useRecordHostStore((s) => s.peerCantHear);
+  const cameraOn = useRecordHostStore((s) => s.cameraOn);
   const mic = useHostRoomSelector(
     (room) => ({
       stream: room?.capture.stream ?? null,
@@ -204,6 +206,7 @@ export function useRecordBadge(): RecordBadge {
             captureHealth,
             receivedAtMs,
             dropped,
+            cameraOn,
             away,
             mutedSpeech,
             staleLinks,
