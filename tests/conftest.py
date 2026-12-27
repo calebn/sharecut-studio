@@ -25,11 +25,12 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from actors import HOST_PERSON
+from podcast_mcp.cli.actor_boundary import AGENT_MARKERS
 from podcast_mcp.config.defaults import repo_root
 from podcast_mcp.config.runtime import forget_non_enrolling_relays
 from podcast_mcp.engines import timeline_render
 from podcast_mcp.models import EpisodeProject, Track, load_project, save_project
-from podcast_mcp.models.actor import acting_as
+from podcast_mcp.models.actor import ACTOR_ENV_VAR, acting_as
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.review import ReviewService
@@ -406,6 +407,8 @@ def _enter_session_home() -> tuple[Path, pytest.MonkeyPatch]:
     state.mkdir()
     keep = passthrough_env(REAL_HOME, _ORIGINAL_ENV)
     patch_env = pytest.MonkeyPatch()
+    for marker in (*AGENT_MARKERS, ACTOR_ENV_VAR):
+        patch_env.delenv(marker, raising=False)
     if _ORIGINAL_ENV_KEY not in os.environ:
         original = {name: _ORIGINAL_ENV.get(name) for name in _MANAGED_ENV}
         patch_env.setenv(_ORIGINAL_ENV_KEY, json.dumps(original))

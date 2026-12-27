@@ -8,6 +8,7 @@ from typing import Any
 
 import typer
 
+from podcast_mcp.cli.agent_policy import new_files_only
 from podcast_mcp.cli.cancel import CANCELLED_EXIT_CODE, sigint_cancel
 from podcast_mcp.cli.context import get_progress
 from podcast_mcp.export.part import PartExport, check_part_target, parse_part_request
@@ -19,6 +20,7 @@ from podcast_mcp.services.pipeline import (
     VariantExportResult,
     format_step_lines,
     parse_export_target,
+    refuse_held_agent_export_args,
     stale_stream_notices,
 )
 from podcast_mcp.util.progress import CancelledProgress
@@ -293,7 +295,11 @@ def export_audio_cmd(
         if not isinstance(raw, list):
             raise typer.BadParameter("--formats must be a JSON array")
         parsed = raw
-    with sigint_cancel() as cancel_requested:
+    refuse_held_agent_export_args(ws, parsed)
+    with (
+        sigint_cancel() as cancel_requested,
+        new_files_only(ws.project, "pipeline.export-audio") as replaceable,
+    ):
         service = PipelineService(ws)
         result: AudioExportResult | PartExport | VariantExportResult
         try:
@@ -305,13 +311,16 @@ def export_audio_cmd(
                     name=part_request.name,
                     overwrite=part_request.overwrite,
                     cancel_check=cancel_requested,
+                    replaceable=replaceable,
                 )
             elif parsed_target is not None:
                 result = service.export_variant(
                     parsed_target, parsed, cancel_check=cancel_requested
                 )
             else:
-                result = service.export_audio(parsed, cancel_check=cancel_requested)
+                result = service.export_audio(
+                    parsed, cancel_check=cancel_requested, replaceable=replaceable
+                )
         except CancelledProgress:
             typer.echo("Export cancelled. Files from an earlier export are unchanged.", err=True)
             raise typer.Exit(CANCELLED_EXIT_CODE) from None

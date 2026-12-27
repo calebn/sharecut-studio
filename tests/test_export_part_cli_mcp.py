@@ -56,7 +56,7 @@ def test_cli_start_and_end_export_a_part_and_none_exports_the_episode(tmp_path, 
 
     assert part.exit_code == 0 and whole.exit_code == 0
     service.return_value.export_part.assert_called_once_with(
-        10.0, 70.0, None, name=None, overwrite=False, cancel_check=ANY
+        10.0, 70.0, None, name=None, overwrite=False, cancel_check=ANY, replaceable=None
     )
     service.return_value.export_audio.assert_called_once()
     assert json.loads(part.stdout)["part"]["number"] == 2
@@ -121,7 +121,7 @@ def test_cli_name_and_overwrite_reach_export_part(tmp_path, project) -> None:
 
     assert result.exit_code == 0
     service.return_value.export_part.assert_called_once_with(
-        10.0, 70.0, None, name="Interview", overwrite=True, cancel_check=ANY
+        10.0, 70.0, None, name="Interview", overwrite=True, cancel_check=ANY, replaceable=None
     )
 
 

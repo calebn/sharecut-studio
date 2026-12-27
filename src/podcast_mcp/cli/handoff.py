@@ -30,6 +30,7 @@ import typer
 
 from podcast_mcp import settings
 from podcast_mcp.cli.actor_boundary import resolve_cli_actor
+from podcast_mcp.cli.agent_policy import RUNS, review_required
 from podcast_mcp.cli.cancel import bind_handoff_cancel
 from podcast_mcp.models.actor import HostAgent, HostPerson, acting_as
 from podcast_mcp.services.app import (
@@ -75,6 +76,8 @@ class HandoffPlan:
 
     argv: list[str]
     project: Path
+    #: The command's dotted name in the agent policy table.
+    op: str
 
 
 # Typer vendors its own click, so the command objects here are duck-typed: a group has
@@ -237,7 +240,7 @@ def plan_handoff(root: Command, argv: list[str], cwd: Path) -> HandoffPlan | Non
     if absolutized is None or absolutized[1] is None:
         return None
     named = tokens[: len(tokens) - len(leaf_tokens)]
-    return HandoffPlan([*root_flags, *named, *absolutized[0]], absolutized[1])
+    return HandoffPlan([*root_flags, *named, *absolutized[0]], absolutized[1], ".".join(named))
 
 
 def _root_flags(ctx: Any) -> list[str]:
@@ -259,6 +262,9 @@ def try_hand_off(root: Command, ctx: Any) -> int | None:
     plan = plan_handoff(root, [*_root_flags(ctx), *sub_tokens], Path.cwd())
     if plan is None:
         return None
+    actor = resolve_cli_actor()
+    if isinstance(actor, HostAgent) and plan.op not in RUNS and review_required(plan.project):
+        return None
     try:
         host = locate_studio(plan.project)
     except StudioUnresponsive as silent:
@@ -272,7 +278,7 @@ def try_hand_off(root: Command, ctx: Any) -> int | None:
             argv=plan.argv,
             project=str(plan.project),
             cwd=str(Path.cwd()),
-            actor=resolve_cli_actor(),
+            actor=actor,
             out=sys.stdout,
             err=sys.stderr,
         )

@@ -680,6 +680,55 @@ Use `podcast transcript context show --project PATH` to read context. `context s
 same limits with revision-checked replacement writes; see
 [transcript-workflow.md](transcript-workflow.md).
 
+### Commands in a coding agent's terminal
+
+A `podcast` command runs as an assistant when `PODCAST_ACTOR` is `agent` or `agent:<name>`, or,
+with `PODCAST_ACTOR` unset, when one of these variables is set (blank, `0` and `false` do not
+count):
+
+| Variable | Assistant |
+|----------|-----------|
+| `CLAUDECODE` | `claude-code` |
+| `CODEX_THREAD_ID`, `CODEX_CI`, `CODEX_SANDBOX`, `CODEX_SANDBOX_NETWORK_DISABLED` | `codex` |
+| `CURSOR_AGENT` | `cursor` |
+| `GEMINI_CLI` | `gemini-cli` |
+| `COPILOT_CLI`, `COPILOT_AGENT`, `COPILOT_AGENT_SESSION_ID` | `copilot` |
+| `GOOSE_TERMINAL` | `goose` |
+| `CLINE_ACTIVE` | `cline` |
+| `OPENCODE` | `opencode` |
+| `AUGMENT_AGENT` | `augment` |
+| `ANTIGRAVITY_AGENT` | `antigravity` |
+| `AI_AGENT` | named by its value |
+
+While the episode's agent review is `required` (the default), an assistant's command follows the
+rules its MCP tools follow:
+
+- A document command is judged as its MCP tool is: it runs, waits for the host or is refused.
+  `Held for host review:` is a success (exit 0).
+- Commands that read run. So do making, pausing and ending links, running a recording session,
+  and writes of derived files or of new files outside the saved episode.
+- An export writes new files. One that would replace a file is refused, and so are
+  `pipeline export-audio` formats that carry `extra_args`.
+- Other commands that change the project are refused (`actor_not_permitted`), for example
+  `align done`, `transcribe`, `pipeline run`, `feed write`, `storage sync`, `episode add-track`
+  and `video camera import`. The message names the MCP tool to use when there is one.
+- A refused command still runs with arguments that write nothing that waits: a `--dry-run` of
+  `kit apply`; `speaker attribute`, `gate-track` or `split` and `storage collect`,
+  `release-local` or `set-mode` without `--apply`; `storage sync` or `restore-local` with
+  `--verify-only`; `record guests-see-notes --off`; `feed set` or `unset` of a key outside
+  `channel.`; `review publish-version --no-activate` when no link would move; and `gui` on a
+  loopback host.
+
+`storage byo add` and `byo remove`, `relay bucket-setup` (except `--dry-run`), `kit remove` and
+`segment remove` belong to no episode, so an assistant is always refused. `episode
+set-agent-review` is refused at either setting. With agent review `off`, the other refusals above
+do not apply.
+
+If you type in a terminal that sets one of these variables, set `PODCAST_ACTOR=host`.
+
+This is not a security boundary. An assistant can remove the variable, set `PODCAST_ACTOR=host`
+or write the project files itself.
+
 ## Global skills (optional)
 
 ```bash
@@ -873,7 +922,7 @@ read pipeline settings.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `PODCAST_ACTOR` |  | Who a CLI command runs as: host (default), agent or agent:<name>. |
+| `PODCAST_ACTOR` |  | Who a CLI command runs as: host, agent or agent:<name>. Unset: the coding agent whose terminal this is, else host. |
 | `PODCAST_BATCH` |  | Treat the run as unattended (1, true, yes). |
 | `PODCAST_DEBUG` |  | Show the original traceback for CLI errors (1, true, yes, on). |
 | `PODCAST_PROGRESS` | `1` | Progress output; 0, false or no turns it off. |
