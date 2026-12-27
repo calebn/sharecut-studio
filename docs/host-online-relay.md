@@ -543,12 +543,17 @@ so ShareCut can sign in on its own, then start online sharing again."
 
 ### Guest page headers
 
-Every response the relay proxies carries `X-Content-Type-Options: nosniff`. A proxied HTML
-response also carries, by default, `Content-Security-Policy-Report-Only` with `form-action 'none'`,
-`connect-src 'self'` plus the relay's own `wss://` origin, `object-src 'none'`, `base-uri 'self'`
-(share pages carry a same-origin `<base href>`, which `'none'` would block)
-and `frame-ancestors 'none'` (`podcast_relay/guest_headers.py`). A host cannot send its own: the
-relay passes only an allowlist of response headers. Report-Only enforces nothing; the guest app
+Every HTTP response the relay application sends carries `X-Content-Type-Options: nosniff`, the
+pages and errors it writes itself included (websocket handshakes are not covered). Every response it proxies from a host also carries, by
+default, `Content-Security-Policy-Report-Only` with `form-action 'none'`, `connect-src 'self'` plus
+the relay's own `wss://` origin, `object-src 'none'`, `base-uri 'self'` (share pages carry a
+same-origin `<base href>`, which `'none'` would block) and `frame-ancestors 'none'`
+(`podcast_relay/guest_headers.py`). The relay does not choose by media type: browsers run script
+in HTML, SVG and XML documents, and can read a `Content-Type` differently from the relay. The
+policy has no `script-src`, so it does not stop a document's script; it limits what the document
+can submit, connect to, embed and be framed by. A host cannot send its own: the relay passes only
+an allowlist of response headers, one value for each name (when a host spells a name twice, the
+first). Report-Only enforces nothing; the guest app
 has not been proven under enforcement. Instead the policy names `report-uri /api/relay/csp-report`
 and `report-to csp`, with a `Reporting-Endpoints` header that points `csp` at the same path on the
 relay's own origin, so the relay log shows what a guest's browser would have blocked
@@ -630,8 +635,7 @@ relay forwards the request and decides from the host's response head. The host t
 receives the `GET` before the notice replaces its answer, and the notice replaces any `text/html`
 response, a host's HTML error page included. Only `text/html` counts (matched without regard to
 case, parameters or the header key's case); `application/xhtml+xml` and `image/svg+xml` are not
-treated as pages, because the shared HTML check also decides the guest CSP and this slice leaves
-that alone. Any other media type (audio, a zip, JSON, a binary download) streams through
+treated as pages. Any other media type (audio, a zip, JSON, a binary download) streams through
 untouched, with no cookie needed. For these three prefixes the notice runs after the rate and
 concurrency checks, so a rate-limited cookieless guest sees the `429` first. Browsers that send
 `Sec-Fetch-*` headers are not shown the notice for the page's own `fetch`/XHR calls, iframes,
@@ -648,7 +652,8 @@ answer with another active type such as `application/xhtml+xml` or `image/svg+xm
 into one string, for example), and the guest then gets that response with no notice. A host can
 also answer a first-visit navigation on those prefixes with a `3xx` redirect whose response is not
 `text/html`: the relay forwards the status and its `Location` header as is, so the guest follows
-the redirect without seeing the notice. The guest CSP follows the same HTML check.
+the redirect without seeing the notice. The guest CSP does not depend on the media type
+([Guest page headers](#guest-page-headers)).
 
 ---
 

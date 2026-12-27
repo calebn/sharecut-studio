@@ -60,14 +60,10 @@ _OFFLINE_RECORD_HTML = offline_page(
 
 _OFFLINE_RECORD_HEADERS = {
     "Cache-Control": "no-store",
-    "X-Content-Type-Options": "nosniff",
     "X-Robots-Tag": "noindex",
 }
 
-_OFFLINE_SCRIPT_HEADERS = {
-    "Cache-Control": "no-cache",
-    "X-Content-Type-Options": "nosniff",
-}
+_OFFLINE_SCRIPT_HEADERS = {"Cache-Control": "no-cache"}
 
 _PAUSED_MESSAGE = (
     "Sharing for this link is paused for now because it has reached its limit. "
@@ -125,12 +121,14 @@ _ALLOWED_RESP_HEADERS = _PENDING_PREVIEW_RESP_HEADERS | frozenset(
 
 def _response_headers(headers: dict[str, str]) -> dict[str, str]:
     out: dict[str, str] = {}
+    seen: set[str] = set()
     for k, v in headers.items():
         lk = k.lower()
-        if lk in _HOP_BY_HOP_RESP:
+        if lk in _HOP_BY_HOP_RESP or lk in seen:
             continue
         if lk not in _ALLOWED_RESP_HEADERS:
             continue
+        seen.add(lk)
         out[k] = v
     return out
 
@@ -197,7 +195,7 @@ async def proxy_to_host(
             origin = f"{request.url.scheme}://{request.url.netloc}"
             headers = {
                 **_OFFLINE_RECORD_HEADERS,
-                **proxied_security_headers("text/html", origin),
+                **proxied_security_headers(origin),
             }
             return HTMLResponse(_OFFLINE_RECORD_HTML, status_code=503, headers=headers)
         return HTMLResponse(_OFFLINE_HTML, status_code=503)
@@ -315,7 +313,6 @@ async def proxy_to_host(
             out_headers = {k: v for k, v in out_headers.items() if k.lower() != "content-length"}
         out_headers.update(
             proxied_security_headers(
-                media,
                 f"{request.url.scheme}://{request.url.netloc}",
                 report_to=meter is not None,
             )
