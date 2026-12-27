@@ -13,7 +13,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any, Literal
 
-from podcast_mcp.edits.program_direct import redirect_after_media
+from podcast_mcp.edits.program_direct import camera_media_spans, redirect_after_media
 from podcast_mcp.engines import video_segment_landing as _eng
 from podcast_mcp.engines import video_sync as _sync_eng
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
@@ -23,9 +23,11 @@ from podcast_mcp.engines.video_probe_parser import (
     video_stream_info_from_probe,
 )
 from podcast_mcp.engines.video_segment_landing import SegmentLedgerAnchor as SegmentLedgerAnchor
+from podcast_mcp.engines.video_segment_sound import SegmentPart, is_near_clock, line_up
 from podcast_mcp.models import (
     Camera,
     CameraMedia,
+    CameraSync,
     EpisodeProject,
     MediaStorage,
     SourceRecording,
@@ -284,6 +286,36 @@ def _sync_steps_from_anchors(
     return tuple(steps)
 
 
+def _picture_sec(meta: _SegmentMeta, video: VideoStreamInfo) -> float:
+    """How long the picture is. The file's seconds also count the sync sound before it."""
+    first = min((anchor.media_pts_sec for anchor in meta.anchors), default=0.0)
+    return float(video.duration_sec) - max(0.0, first - video.start_pts_sec)
+
+
+def _landed_parts(project: EpisodeProject, cam: Camera, take_id: str) -> list[SegmentPart]:
+    """The take's segments that are on *cam*, by the clock and where they are now."""
+    parts: list[SegmentPart] = []
+    for media in cam.media:
+        if media.kind != "segment" or _segment_take_id(media.label) != take_id:
+            continue
+        meta = _decode_segment_meta(media.label, media.id)
+        src = project.source_by_id(media.source_id)
+        if src is None or src.video is None or not meta.anchors or not media.sync:
+            continue
+        parts.append(
+            SegmentPart(
+                media.id,
+                media.sync[0].lead_source_id,
+                meta.start_session_sec,
+                _picture_sec(meta, src.video),
+                meta.anchors[0].media_pts_sec,
+                meta.sync_offset_sec,
+                media.sync[0],
+            )
+        )
+    return parts
+
+
 def _plan_from_project_media(
     project: EpisodeProject, cam: Camera, media: CameraMedia
 ) -> _eng.SegmentLandingPlan:
@@ -298,8 +330,9 @@ def _plan_from_project_media(
         raise _err(f"Segment media {media.id!r} is missing a sync row.")
     head = (media.id, meta.take_id, meta.participant_id, cam.id, meta.segment_index, meta.rung_id)
     tail = (v.width, v.height, float(v.fps_num) / float(v.fps_den), meta.start_session_sec)
+    seconds = _picture_sec(meta, v)
     desc = _eng.CameraMediaDescriptor(
-        *head, *tail, float(v.duration_sec), int(st.size_bytes), st.sha256, st.quick_fp, False
+        *head, *tail, seconds, int(st.size_bytes), st.sha256, st.quick_fp, False
     )
     row = media.sync[0]
     stat: Literal["synced", "unsynced"] = "synced" if row.usable else "unsynced"
@@ -426,7 +459,11 @@ def _probe_segment_video_info(segment_file: Path, *, fallback: VideoStreamInfo) 
         if probed.frame_count is not None
         else _extract_probe_frame_count(payload, meta.video_stream_index)
     )
-    duration_sec = fallback.duration_sec if fallback.duration_sec > 0.0 else probed.duration_sec
+    duration_sec = probed.duration_sec
+    if fallback.duration_sec > 0.0:
+        # That is the picture's own length. The file's seconds also count the sound before it.
+        sound_before = (meta.start_time_sec or 0.0) - meta.container_start_sec
+        duration_sec = fallback.duration_sec + max(0.0, sound_before)
     return probed.model_copy(update={"duration_sec": duration_sec, "frame_count": frame_count})
 
 
@@ -439,7 +476,8 @@ def _persist_landed_segment(
     vinfo: VideoStreamInfo,
     new_camera: Camera | None,
     undo_group: Mapping[str, Any] | None,
-) -> None:
+    heard: _sync_eng.CameraSyncMeasurement | None,
+) -> CameraSync:
     m, sy = plan.media, plan.sync
     meta_str = _encode_segment_meta(plan)
     method: SyncMethod = "ledger" if sy.method == "ledger" else "timecode"
@@ -447,15 +485,28 @@ def _persist_landed_segment(
     meas = _sync_eng.CameraSyncMeasurement(
         m.media_id, sy.lead_source_id, sy.offset_sec, 0.0, steps, 0.0, method, sy.confidence, False
     )
-    row = sync_row(meas, f"sync_{m.media_id}")
+    first = sy.anchors[0].media_pts_sec
+    part = SegmentPart(
+        m.media_id, sy.lead_source_id, m.start_session_sec, m.duration_sec, first, sy.offset_sec
+    )
+    if heard is not None and (
+        heard.lead_source_id != sy.lead_source_id or not is_near_clock(part, heard)
+    ):
+        heard = None
 
-    def apply(project: EpisodeProject) -> None:
+    def apply(project: EpisodeProject) -> CameraSync:
         if new_camera is not None:
             taken = any(c.id == cam_id for c in project.timeline.cameras)
             if taken or project.track_by_id(new_camera.follows_track_id) is None:
                 raise SegmentCameraTakenError(cam_id)
             project.timeline.cameras.append(new_camera.model_copy(deep=True))
         cam = _require_camera(project, cam_id)
+        placed = line_up(part, heard, _landed_parts(project, cam, m.take_id))
+        row = sync_row(placed.pop(m.media_id, meas), f"sync_{m.media_id}")
+        before = camera_media_spans(project, set(placed)) if placed else []
+        for media in cam.media:
+            if media.id in placed:
+                media.sync[0] = sync_row(placed[media.id], media.sync[0].id)
         store = MediaStorage(
             mode="copy", quick_fp=m.quick_fp, sha256=m.sha256, size_bytes=m.durable_bytes
         )
@@ -472,9 +523,10 @@ def _persist_landed_segment(
             id=m.media_id, source_id=m.media_id, kind="segment", label=meta_str, sync=[row]
         )
         cam.media.append(cmedia)
-        redirect_after_media(project, {m.media_id})
+        redirect_after_media(project, {m.media_id, *placed}, before)
         if violations := project_invariant_violations(project):
             raise _err(f"Segment landing violated project invariants: {violations[0]}")
+        return row
 
     msg = f"land segment {m.take_id}#{m.segment_index} on {cam_id}"
     spec = SystemHistorySpec(
@@ -483,7 +535,7 @@ def _persist_landed_segment(
         operation="land_video_segment",
         params=dict(undo_group or {"take_id": m.take_id}),
     )
-    submit_system_mutation(
+    return submit_system_mutation(
         ws, msg, apply, mode="mutate", client_id=_CLIENT_ID, projection="full", history=spec
     )
 
@@ -497,6 +549,7 @@ def land_video_segment(
     new_camera: Camera | None = None,
     verified: FileStamp | None = None,
     undo_group: Mapping[str, Any] | None = None,
+    heard: _sync_eng.CameraSyncMeasurement | None = None,
 ) -> LandVideoSegmentResult:
     """Verify, continuity-check, and atomically record one landed recording segment.
 
@@ -504,6 +557,9 @@ def land_video_segment(
     file's stamp from before the caller hashed it to ``segment.sha256``: an unchanged stamp
     stands in for a second read of the whole file, which can take half a minute. Segments that
     land one after another with the same ``undo_group`` (by default their take) undo together.
+    ``heard`` is where the file's own sound puts it (``hear_segment``, which reads the files for
+    seconds, so before any lock). Without it the clock's place stays, unless the sound of another
+    segment of the same recorder was heard.
     """
     if not isinstance(segment, VideoSegmentSpec):
         raise _err("segment must be a VideoSegmentSpec.")
@@ -562,7 +618,7 @@ def land_video_segment(
                 width=vinfo.width,
                 height=vinfo.height,
                 fps=probed_fps,
-                duration_sec=vinfo.duration_sec,
+                duration_sec=m.duration_sec if m.duration_sec > 0.0 else vinfo.duration_sec,
             ),
         )
         lands = [
@@ -573,8 +629,9 @@ def land_video_segment(
     cont_plan = _eng.build_take_continuity_plan(
         lands, expected_segment_count=expected_segment_count
     )
+    confidence = plan.sync.confidence
     if vinfo_to_persist is not None:
-        _persist_landed_segment(
+        saved = _persist_landed_segment(
             ws,
             cam_id=cam.id,
             plan=plan,
@@ -582,9 +639,11 @@ def land_video_segment(
             vinfo=vinfo_to_persist,
             new_camera=new_camera,
             undo_group=undo_group,
+            heard=heard,
         )
+        method, confidence = saved.method, saved.confidence
     head = (m.media_id, out_src_id, cam.id, m.take_id, m.segment_index, m.rung_id, out_rel)
-    sync_out = (method, plan.sync.confidence, plan.sync.status == "synced")
+    sync_out = (method, confidence, plan.sync.status == "synced")
     missing, cont = reconciled.missing_segment_indices, _to_continuity_result(cont_plan)
     return LandVideoSegmentResult(
         *head, actual_sha, out_qfp, out_bytes, dedup, *sync_out, missing, cont

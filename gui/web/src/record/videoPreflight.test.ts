@@ -19,7 +19,7 @@ function makeAdapter(
     hasVideoEncoder: () => true,
     supportsWebCodecsH264: async () => true,
     isMediaRecorderTypeSupported: (mime) =>
-      mime === "video/mp4;codecs=avc1.640028,mp4a.40.2",
+      mime === "video/mp4;codecs=avc1.640028",
     probeOpfsWritable: async () => true,
     estimateStorage: async () => ({ quota: 25 * GIB, usage: GIB }),
     persistStorage: async () => true,

@@ -785,7 +785,7 @@ When the host configures an S3-compatible object store (`object_store:` in `rela
   - **Authority.** A row proceeds only when its take is stopped, not discarded, the person is a recorded role and had agreed to be recorded at some point in the take (a consent window). Video is kept like audio: a guest who declines mid-take, or whom the host removes mid-take, keeps the video from the spans they had agreed to (Caleb's call, #6521). The guest's keeper does not cut a segment when they leave, so what is kept ends at the last segment boundary before they left, up to one segment short of it. Any segment that overlaps time the guest had not consented to is refused (`consent_withdrawn`) and purged, on the take's recording clock: from the start of the take to their first Accept, from a Decline or a removal to the next Accept, or for good when none followed, even if they accepted again before Stop. A person with no consent window in the take is refused too. A segment that starts in such time is refused before it is downloaded; otherwise the end is the start plus the probed length (not the declared one), so it is refused once the file is staged. The whole segment is refused, nothing is cut, and only 1 ms of rounding is allowed at either edge. A take stored without consent windows has no such spans and goes by its roster at Stop instead. A snapshot that cannot be read, a missing take, a take with no stop time or a missing person only waits. A segment from a removed guest must also end at or before the take's limit ([Removed guests](#removed-guests-6521)), on the probed length, or it is `consent_withdrawn`, unless its upload was reserved before the removal: then only the consent windows apply. The ledger row names the file's SHA-256, so such a file was recorded before the removal. Both rules hold also after their send has closed. A removed guest's video whose parts are all stored still lands if it passes them. With parts missing the row waits until 24 hours after the removal, also once End room or a revoked link has ended their send, and is then refused (`person_removed`). It is refused at once when the take has no limit.
   - **Settle.** An `open` row whose parts are all stored (or whose upload is gone with a whole object) is completed, even if the guest left. Parts missing and older than 3 days expire the one row after a fresh check; a store that cannot be reached changes nothing. When the take cannot be read (a snapshot that is unreadable or lacks it), an `open` row idle for 3 days with parts missing also expires; one with all parts stored is kept. A completion that finds parts missing after the listing said they were stored reopens the row and backs off. A rejected object has its multipart upload aborted and is deleted.
   - **Stage and probe.** The object is downloaded to a fixed `.stage` name, installed under `media/video_segments/`, then probed before the ledger says `staged` and the object is deleted. The probe scans the packets of the first video stream, so the length and first time never come from a header (a fragmented file on a late clock reports a header duration that is its end time). Only positive evidence is `not_video` (text, truncated or headless files, no video stream, no packets, a size or frame rate the file does not have, a refused codec, or over 900.5 s), and then both copies are deleted and the row fails. A good file with an odd metadata field is `probe_unreadable`. A probe that cannot finish (timeout, killed, tool error) is `probe_unreadable`, and a missing tool is `probe_tool_missing`; both keep the host file and the object and retry with backoff, and the next pass needs no download. Such rows can wait for good and use disk; the session's card says so.
-  - **Land.** A segment that still waits for its audio is not hashed. The worker hashes the file before taking the room land lock (a second read is made before a mismatch is believed, and none when the segment is already in the project) and keeps the file's stat stamp from before that read, then holds `room_land_lock` for one segment only. The lead audio segment is the one whose span overlaps the video most (a tie goes to the later join; with no overlap the nearest, then the later join). It lands at once when a landed segment covers more than half of the video; otherwise it waits (`waiting_audio`) until every owed and acked segment of that person and take is landed, and it also waits while the chosen source has no clip. The track is the one holding most of that source's overlap. The camera is the first one already holding the take on that track, else `cam_rec_<track>`, `cam_rec_<track>_2` and so on, added in the same history step as its first segment; a camera that follows another track is never repointed, and no track or source is ever created. One sync anchor ties the first frame to the lead (`start - join` on the lead's clock), a first time below zero is moved into the anchor, and a measured length at most 0.5 s over the declared one uses the declared one. A segment that runs at most 0.25 s into the next one still lands, because browsers guess how long the last frame lasts; more than that is `segment_overlap`. Inside the lock the stamp stands in for a second whole-file read (about 29 s for 4 GiB at 150 MB/s, which audio landing and Discard would wait for); a file whose stamp moved waits as `project_busy` and is hashed again on the next pass. Each landed segment is its own history entry, but one Undo takes back all the video of a take that landed with no other edit in between, cameras included, and Redo brings it all back; a segment that lands after another edit undoes on its own. An undone landing is never landed again.
+  - **Land.** A segment that still waits for its audio is not hashed. The worker hashes the file before taking the room land lock (a second read is made before a mismatch is believed, and none when the segment is already in the project) and keeps the file's stat stamp from before that read, then holds `room_land_lock` for one segment only. The lead audio segment is the one whose span overlaps the video most (a tie goes to the later join; with no overlap the nearest, then the later join). It lands at once when a landed segment covers more than half of the video; otherwise it waits (`waiting_audio`) until every owed and acked segment of that person and take is landed, and it also waits while the chosen source has no clip. The track is the one holding most of that source's overlap. The camera is the first one already holding the take on that track, else `cam_rec_<track>`, `cam_rec_<track>_2` and so on, added in the same history step as its first segment; a camera that follows another track is never repointed, and no track or source is ever created. One sync anchor ties the first frame to the lead (`start - join` on the lead's clock), and the [sync sound](#the-sync-sound-in-a-cameras-file-6040), heard before the lock too, moves it from there; a first time below zero is moved into the anchor, and a measured length at most 0.5 s over the declared one uses the declared one. A segment that runs at most 0.25 s into the next one still lands, because browsers guess how long the last frame lasts; more than that is `segment_overlap`. Inside the lock the stamp stands in for a second whole-file read (about 29 s for 4 GiB at 150 MB/s, which audio landing and Discard would wait for); a file whose stamp moved waits as `project_busy` and is hashed again on the next pass. Each landed segment is its own history entry, but one Undo takes back all the video of a take that landed with no other edit in between, cameras included, and Redo brings it all back; a segment that lands after another edit undoes on its own. An undone landing is never landed again.
   - **Backoff.** A fault while landing (busy project, locked database, full disk) defers the row and never counts as a refusal; only a refused segment or a project invariant failure sets `land_failed`. `disk_full`, `probe_tool_missing`, `probe_unreadable` and `store_unreachable` back off from 15 s doubling to 30 min; `waiting_audio` and `project_busy` from 15 s to 2 min; `take_open` is checked every poll. A deadline is an absolute epoch time in nanoseconds; rows last updated before the worker started, and a deadline more than 30 min ahead, are due at once.
   - **Discard.** Discarding a take drops only that take's segment media and sources, removes sync rows that led from its audio on every other camera file (an imported file stays, unsynced), drops a `cam_rec_*` camera that no shot names when this discard emptied it, or when it is already empty and follows a track the discard dropped, and keeps a camera's followed track (marked `timeline_empty` when it has no clip). Staged rows whose segment is already in the project are marked landed first, so an undo cannot restore a camera whose file was purged. Video not yet landed is purged and an undo does not bring it back; landed files stay for undo.
   - **Not done yet.** Landing mid-take is not built. The host reads what became of a session's video under the room while it is open and on its card once it has ended (**Camera video** under [Post-session upload recovery](#post-session-upload-recovery)). The guest is told when the project holds everything they sent (see [Freeing the guest's video copy](#freeing-the-guests-video-copy)), and when [the host could not add a piece](#a-sent-piece-the-host-could-not-add), not why. The keeper should cut a segment when a guest leaves or is removed (#6521): the server dates a Decline when it arrives, so a cut made after the page hears of it still ends a little late, and that segment is refused.
@@ -842,7 +842,7 @@ The host's page and its server are on one computer, so the host's camera is writ
 - **Routes** (`gui/routes/record_host_video.py`, host gate, `Cache-Control: no-store`; no guest and nothing relayed reaches them), under `/api/record/sessions/{session_id}/host-video`:
   - `POST` opens a segment (`take_index`, `start_session_sec` on the take's clock, `rung_id`) and gives its number. It checks the session, a discarded take, the host's consent at that moment, the room for one more segment of 4 GiB in the 64 GiB a person has in a session, and the disk.
   - `PUT …/{take_index}/{segment_index}?offset=` appends the body and answers the file's `size`. Bytes that are there already may come again. An offset past the end is `video_gap`, whose message tells the size.
-  - `POST …/finish` (`byte_length`) closes the segment. The length must be the file's. Finishing twice changes nothing. How long it plays is read from the file.
+  - `POST …/finish` (`byte_length`) closes the segment at that length and cuts off what is there after it: the page takes back what it sent before it heard of a pause ("A pause heard late" under the video keeper). At 0 the segment is deleted. A file that is shorter is `video_gap`. Finishing twice changes nothing. How long it plays is read from the file.
   - `GET` counts the segments that are `waiting`, `on_timeline` and `failed`, names the `takes` that have some, and gives the project disk's `free_bytes` and the `reserve_bytes` that stay free.
   - Refusals: 403 `record_consent_required` and `video_disabled`, 404 `record_session_not_found`, 409 `take_discarded`, `video_gap` and `video_upload_gone` (no such open segment, or it is closed), 413 `video_segment_too_large`, 429 `video_quota_exceeded`, 503 `video_store_error`, 507 `disk_full`.
   - They take the session's id, not the open room, so the end of a take is still taken after End room.
@@ -852,7 +852,7 @@ The host's page and its server are on one computer, so the host's camera is writ
 - **A jump in the times** (`video_host_fragments.py`), as when the computer slept in a take: a segment in the ledger is at most 15 minutes from its first picture to its last. A shorter jump stays inside: the landed length counts it, the picture before it stands still for as long, and what follows keeps its place on the take's clock. Where a longer one would make the segment too long, the rest is cut off into a segment of its own that starts as much later, and both land. New segments are numbered in steps of 8, so the rest gets a number before the next segment's: landing takes them in order. A single fragment that holds such a jump can't be cut and is counted as failed.
 - **Free space.** The server opens and grows a segment only while 2 GiB stay free, and says `disk_full` otherwise. That is the only limit: the page has none of its own, and says before a take, from the server's numbers, that the camera won't be recorded, or that an hour (4.5 GB) and those 2 GiB don't fit.
 - **Discard.** The worker deletes the take's folder, also while the next take runs, and purges its ledger rows like a guest's.
-- **End room** gives the last fragment the same 5 s as the guests' ([Between the pages](#between-the-pages)) and asks nothing: the server finishes the rest by itself.
+- **End room** gives the last fragment the same 5 s as the guests' ([Between the pages](#between-the-pages)), from the moment the camera records, and asks nothing: the server finishes the rest by itself.
 - **Elsewhere.** The ledger counts it from when the worker has taken it up, after a take, so the ended session's card, `podcast record video` and `record_video_tool` don't count what still waits in `video_host/`. It is never `sending_sec` and never refused by presign.
 - **What the host reads** (`hostVideoCopy.ts`): before and during a take one line, "Your camera is recorded into the project in each take."; afterwards that it goes on the timeline next, and that it is there. Why the video stopped during a take is said in the Alert slot (`video-stopped`). From another stage the Record tab has the needs-attention dot, and a message says once "Your video isn't being recorded. Open Record to see why.", also for a camera that was unplugged. After the take the reason stands under the camera until some of a later segment is saved. When the end of a take can't be saved for several seconds, the panel says what to check, and goes on trying. After a reload in a take the camera is off, and the panel says that it isn't recorded any more until it is on again.
 - **Not recorded:** a host who declined their own recording, a camera that is off or in Audio only, and an app or browser without H.264 MP4 in `MediaRecorder`, such as Firefox. The live picture goes on, and the panel says so. Safari records MP4 with H.264 ([WebKit](https://webkit.org/blog/11353/mediarecorder-api/), which names iOS 14.3); Chromium has an MP4 container with H.264 in `MediaRecorder` ([Intent to ship](https://groups.google.com/a/chromium.org/g/blink-dev/c/p1OMVj1FrMI)), which Edge and WebView2 are built on. Neither page speaks of WKWebView or WebView2, so the app asks `MediaRecorder.isTypeSupported` and goes by the answer. A guest's page in the app's web view is unchanged.
@@ -1200,9 +1200,25 @@ segments from the records on device storage.
   session or participant, does.
 - **Clock.** A sealed segment's start and end are on the take recording clock
   (`recording_ms`, pauses excluded), read when capture starts, so a camera turned
-  on mid-take or resumed after a pause does not restart at zero. A segment never
+  on mid-take or resumed after a pause does not restart at zero. The recorder needs
+  a while for its first picture, so the first piece of video corrects the start, by
+  a second at most: it came that much later than its own length after the recorder was
+  started, and the record on the device is written again with it. That still
+  counts the time the encoder took, some hundredths of a second; the
+  [sync sound](#the-sync-sound-in-a-cameras-file-6040) is exact. A segment never
   starts before the previous one in the same take ended. While the room briefly
   has no id for the local person, the keeper keeps the last one it knew.
+- **A pause heard late.** A page that was offline goes on recording after a pause, Stop, a
+  Decline or a removal. Like the audio, its camera is cut back once it hears of that: the
+  open segment loses the fragments that began after it (`askedForMs` in `takeCoverage.ts`
+  goes by the take's own pauses, Stop and consent windows), so at most one fragment of 2 s
+  goes on past it, and the next recording starts at the true clock. The host's page tells
+  its server the shorter length. After a crash, resume cuts the file the same way if it
+  knows of the pause by then. What a longer time offline had already sealed (segments of
+  5 minutes) stays in the file. Landing shows none of it: it ends each segment at the
+  pause or Stop, by the rule for audio (`on_record_spans`), which also keeps the next
+  segment from overlapping it. A segment that recorded through a whole pause unheard keeps it, as
+  its audio does.
 - **Digest.** The segment SHA-256 is computed in 16 MiB reads in a worker, from
   the file on disk, when a segment closes, when resume cuts one to its whole
   fragments (in the file too, under the segment's lock, or the copy would never be
@@ -1297,9 +1313,9 @@ added to the project, can take each such piece off the browser as an MP4 (`panel
   still writing as "Finishing this part…" until its lock is free.
 - **What is read.** Saving a copy never writes or deletes a record or an MP4, and
   changes nothing about what is sent. The copy is the recorded length, or the
-  whole file when there is no usable record ("may end early"). It has no sound,
-  because the camera recording has none. The host imports it as a new video and
-  lines it up by eye. A piece or folder that cannot be read leaves the rest of
+  whole file when there is no usable record ("may end early"). Its sound is the
+  [sync sound](#the-sync-sound-in-a-cameras-file-6040), so the host imports it as a
+  new video and lines it up by its sound. A piece or folder that cannot be read leaves the rest of
   the list and shows that not everything was read, with **Check again**. So does
   storage the browser refuses while unsent or marked video is on the device; a cover also
   shows it when the send was never checked, and the recovery page and the "This
@@ -1406,6 +1422,55 @@ file. The `video-{n}.json` stays, so the number is not used again.
   length differs from what was sent.
 - **Two tabs as one guest.** One tab can free a file the other still lists as
   unsent. That tab says so until it is reloaded.
+
+### The sync sound in a camera's file (#6040)
+
+The take's clock says about when a camera started, not when its first picture was taken: camera and
+encoder need tens to hundreds of milliseconds, another time after each pause. Lips are visibly off
+from about 45 ms on. So each camera records the person's own sound beside its picture, and landing
+puts the picture where that sound is in their full-quality recording.
+
+- **Page (`keeper/syncSound.ts`).** The recorder gets one mono track from an audio context of its own,
+  for as long as it runs, because a recorder ends when its tracks change. The microphone stream that
+  the audio keeper records (no second `getUserMedia`) is connected to it only while the keeper takes it:
+  not while muted, paused, or not agreed to, and it is silent then. `useKeeperCapture.ts` disconnects it
+  in the render that brings a mute or a pause, before the keeper has taken that, and connects it only
+  after the keeper has taken the end of it. A few milliseconds from just before a mute, and what was
+  said until the page heard of a pause, can be in the camera's file and not in the recording. The
+  keeper's own graph has no added node, so nothing here can reach the audio recording.
+- **Without it.** Where the context doesn't run within a second, no sound codec works in MP4, or the
+  recorder fails before its first piece of video, the picture is recorded alone.
+- **When it stalls.** Chromium and WebKit hold the picture back or squeeze it when a recorder's sound
+  delivers nothing. While the browser holds the context up (a phone call, a lost output), the track is
+  disabled, which spares Chromium the wait for a moment, but isn't enough by itself. So when the context
+  is closed or hasn't run for 2 s, or no piece of video has come for three fragments (6 s), the page
+  starts a new recorder with the picture alone, in a new segment with its own place on the clock. What is
+  left of that recording, up to the next pause, has no sync sound.
+- **Codec.** Opus at 64 kbps (half a megabyte a minute), which every Chromium can encode, and AAC where a
+  browser has no Opus in MP4. A recorder without the track is asked for a type without a sound codec.
+- **Reading the files.** `keeper/fmp4.ts` and `video_host_fragments.py` take all times and lengths from the
+  picture's track. A fragment that holds only sound goes with the next one that has a picture.
+- **Landing (`services/media/video_segment_sound.py`).** The worker compares the file's sound with the
+  landed WAV before it takes the land lock, with the measurement that lines up imported cameras
+  (`engines/video_sound_sync.py`), up to 1.5 s around the clock's place. Both hear one microphone, so
+  stretches that are silent on both sides don't count against a match, as they do for an imported camera.
+  A match gives the sync row the method `audio`. Silence, another sound, a file without sound, a damaged
+  one and any error while listening keep the clock's place (`ledger`). A file is listened to once while
+  Studio runs, also when the project was busy after it.
+- **One recorder, one shift (`engines/video_segment_sound.py`).** Segments cut from one recorder follow
+  each other on the clock and are off by the same time. A segment that can't be heard takes the shift of
+  the last one before it that was, or else of the next, also when that one lands later. Two clocks drift, so each segment that was
+  heard has its own shift. Where that leaves a moment without a picture between two that follow the same
+  recording, and drift explains it (300 ppm of the longer one and a frame), the drift of the later row
+  closes it; otherwise each keeps its own place. What someone placed by hand stays. The order and overlap rules go by the
+  clock's times, as before.
+- **It is never heard.** It is treated as an imported camera's sound: mix, export, previews, review links,
+  clean-up and transcripts read tracks and their recordings, never a camera's file. The project doesn't
+  list the file as having sound, so a hand-off declares none.
+
+Chromium's MP4 starts both tracks at zero, though the first sound and the first picture can be up to a
+frame apart, so the picture can be off by about that. Not tried yet with a real camera, in WebKit or in the
+desktop apps. `e2e-video-upload/camera-sync.spec.ts` measures it with a page that flashes and beeps.
 
 ## Clock and landing on the timeline
 

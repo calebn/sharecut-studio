@@ -8,6 +8,7 @@ import {
 } from "react";
 import { useModels } from "../models";
 import {
+  askedForMs,
   type BrowserVideoCaptureFactories,
   type CameraPermissionsNavigator,
   cameraGrantFailed,
@@ -163,11 +164,23 @@ function RecordRoomLiveVideoActive({
     const { snapshot: latest, receivedAtMs } = clockRef.current;
     return recordingClockMs(latest, performance.now() - receivedAtMs) / 1000;
   }, []);
+  const participantId = normalizedLocalId ?? knownLocalId ?? "local";
+  const askedForSec = useCallback(
+    (takeIndex: number, startSec: number, lengthSec: number) => {
+      const { takes = [] } = clockRef.current.snapshot;
+      const take = takes.find((row) => row.take_index === takeIndex);
+      return take
+        ? askedForMs(take, participantId, startSec * 1000, lengthSec * 1000) /
+            1000
+        : lengthSec;
+    },
+    [participantId],
+  );
   const keeper = useVideoKeeperCapture({
     enabled: true,
     keepSegmentRecords,
     sessionId: snapshot.session_id,
-    participantId: normalizedLocalId ?? knownLocalId ?? "local",
+    participantId,
     cameraId: cameraSelectedDeviceId || "default-camera",
     takeIndex: snapshot.take_index,
     cameraGranted: preflightCameraGranted,
@@ -184,6 +197,7 @@ function RecordRoomLiveVideoActive({
     mediaStream: cameraStream,
     captureFactories,
     takeClockSec,
+    askedForSec,
   });
 
   useVideoReport(snapshot, normalizedLocalId, keeper.send, uploader);

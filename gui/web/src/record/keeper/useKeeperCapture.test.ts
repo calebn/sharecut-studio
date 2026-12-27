@@ -40,6 +40,9 @@ vi.mock("./graph", () => ({
   subscribeMicPcm: graphOpen,
 }));
 
+const recordedMic = vi.hoisted(() => vi.fn());
+vi.mock("./syncSound", () => ({ setRecordedMic: recordedMic }));
+
 vi.mock("./store", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./store")>();
   return {
@@ -99,6 +102,49 @@ describe("useKeeperCapture", () => {
     graphActivity();
     expect(onActivity).toHaveBeenCalledOnce();
   });
+  it("lets the camera's file hear the microphone only while the recording takes it", async () => {
+    const stream = { getTracks: () => [] } as unknown as MediaStream;
+    const { rerender, unmount } = renderHook(
+      (over: Partial<Parameters<typeof useKeeperCapture>[0]>) =>
+        useKeeperCapture({ ...args, enabled: true, stream, ...over }),
+      { initialProps: {} },
+    );
+    const open = () => expect(recordedMic).toHaveBeenLastCalledWith(stream);
+    const closed = () => expect(recordedMic).toHaveBeenLastCalledWith(null);
+    await waitFor(open);
+
+    for (const over of [
+      { muted: true },
+      { snapshot: { ...snap, state: "paused" as const } },
+      { consented: false },
+    ]) {
+      // Closed at once, not when the recording has taken it.
+      rerender(over);
+      closed();
+      let release = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const original = KeeperSession.prototype.apply;
+      const slow = vi
+        .spyOn(KeeperSession.prototype, "apply")
+        .mockImplementation(async function (this: KeeperSession, gate) {
+          await held;
+          return original.call(this, gate);
+        });
+      rerender({});
+      await act(async () => {
+        await Promise.resolve();
+      });
+      closed();
+      release();
+      await waitFor(open);
+      slow.mockRestore();
+    }
+    unmount();
+    closed();
+  });
+
   it("reports clip regions from the encoder for the current take", async () => {
     const stream = { getTracks: () => [] } as unknown as MediaStream;
     const { result } = renderHook(() =>

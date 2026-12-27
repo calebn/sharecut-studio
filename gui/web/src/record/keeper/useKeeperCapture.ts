@@ -18,6 +18,7 @@ import { type KeeperTap, subscribeMicPcm } from "./graph";
 import { type KeeperClipEvent, KeeperSession } from "./session";
 import { SILENT_PCM_TICK_MS, SilentPcmWatchdog } from "./silenceWatchdog";
 import { type ByteSink, createOpfsSink } from "./store";
+import { setRecordedMic } from "./syncSound";
 
 type Args = {
   enabled: boolean;
@@ -117,7 +118,12 @@ export function useKeeperCapture({
   const tapRef = useRef<KeeperTap | null>(null);
   // State twin of tapRef: the watchdog arms only once a tap is attached and
   // re-arms whenever a new tap replaces it.
-  const [openTap, setOpenTap] = useState<KeeperTap | null>(null);
+  const [openTap, setOpenTap] = useState<{
+    readonly tap: KeeperTap;
+    readonly stream: MediaStream;
+  } | null>(null);
+  /** The recording took the last change of its gate, and is not muted. */
+  const [audible, setAudible] = useState(false);
   const [noAudio, setNoAudio] = useState(false);
   const [micCheckFailed, setMicCheckFailed] = useState(false);
   const watchdogRef = useRef(new SilentPcmWatchdog());
@@ -268,6 +274,7 @@ export function useKeeperCapture({
       // The previous writable remains at risk until apply() has settled.
       markUnfinalizedCapture(session.isWriting);
       setWriting(session.isWriting && !tapFailedRef.current);
+      setAudible(session.isWriting && !gate.muted);
       reportStopped(session, gate);
     },
     [markUnfinalizedCapture, reportStopped],
@@ -455,7 +462,7 @@ export function useKeeperCapture({
           return;
         }
         tapRef.current = tap;
-        setOpenTap(tap);
+        setOpenTap({ tap, stream });
         tapFailedRef.current = false;
         if (sessionRef.current === session && session.error === null) {
           setError(null);
@@ -486,6 +493,7 @@ export function useKeeperCapture({
     // A lost stream must close its segment even if a later render reconnects
     // before this queued OPFS operation can run.
     const gate = captureGate();
+    setAudible(false);
     applyChain.current = applyChain.current
       .then(() => {
         if (sessionRef.current !== session) {
@@ -610,6 +618,17 @@ export function useKeeperCapture({
       watchdog.disarm();
     };
   }, [watchdogActive, stream, openTap]);
+  // A camera's file may hold only what this recording holds, so it hears nothing from
+  // before a mute or pause is taken here until the end of it is.
+  const recordedMic =
+    watchdogActive &&
+    audible &&
+    consented === true &&
+    openTap?.stream === stream
+      ? stream
+      : null;
+  useLayoutEffect(() => setRecordedMic(recordedMic), [recordedMic]);
+  useLayoutEffect(() => () => setRecordedMic(null), []);
   const checkMic = useCallback(() => {
     const tap = tapRef.current;
     if (!tap) {

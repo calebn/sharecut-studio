@@ -98,6 +98,7 @@ export function useVideoKeeperCapture(
     digestSha256,
     audioClockSec,
     takeClockSec,
+    askedForSec,
     pacerOptions,
     mediaStream = null,
     captureFactories,
@@ -257,6 +258,7 @@ export function useVideoKeeperCapture(
       writer === undefined &&
       storageBackend === undefined,
     roomStopped,
+    askedForSec,
   });
 
   const writerKeyRef = useRef(writerKey);
@@ -458,98 +460,6 @@ export function useVideoKeeperCapture(
       }
     }, [enabled, preflightParams]);
 
-  const startRecording = useCallback(
-    async (
-      stillWanted: () => boolean = () => true,
-    ): Promise<VideoKeeperStatus | null> => {
-      if (!enabled || !mountedRef.current) return null;
-      if (runtimeRef.current) {
-        const currentStatus = runtimeRef.current.status();
-        // Out of room is for good in a take: audio may need what is freed.
-        const over =
-          runtimeRef.current.stoppedForRoom() &&
-          runtimeTakeKeyRef.current === takeKey;
-        if (currentStatus.phase === "recording" || over) {
-          setStatus(currentStatus);
-          return currentStatus;
-        }
-      }
-
-      const epoch = epochRef.current;
-      const startEpoch = recordingEpochRef.current + 1;
-      recordingEpochRef.current = startEpoch;
-      setError(null);
-      setPreflightError(null);
-
-      const pacer = ensurePacer();
-      if (!pacer) return null;
-
-      return executeHookStartRecording({
-        keepSegmentRecords,
-        takeIndex,
-        takeKey,
-        cameraId: normalizedCameraId,
-        preflightParams,
-        activeAdapter: adapter,
-        writer,
-        pacer,
-        nowMs,
-        audioClockSec,
-        takeClockSec,
-        digestSha256,
-        mediaStream,
-        captureFactories,
-        uploadSignal: uploadSignal(),
-        trackSegments,
-        isCurrentStart: () =>
-          stillWanted() &&
-          mountedRef.current &&
-          epochRef.current === epoch &&
-          recordingEpochRef.current === startEpoch,
-        ensureOwnedOpfsWriter,
-        getOrCreateFallbackWriter: () =>
-          (fallbackWriterRef.current ??= createMemoryWriterSink()),
-        takeProgressRef,
-        runtimeRef,
-        runtimeTakeKeyRef,
-        runtimeOwnedWriterRef,
-        ownedOpfsWriterRef,
-        captureRef,
-        isMounted: () => mountedRef.current,
-        onSegmentSealed,
-        enqueueSealedSegment,
-        onNotice,
-        setPreflight,
-        setStatus,
-        setPacerSnapshot,
-        setError,
-      });
-    },
-    [
-      enabled,
-      keepSegmentRecords,
-      adapter,
-      ensurePacer,
-      ensureOwnedOpfsWriter,
-      enqueueSealedSegment,
-      uploadSignal,
-      trackSegments,
-      writer,
-      preflightParams,
-      normalizedCameraId,
-      takeIndex,
-      takeKey,
-      nowMs,
-      audioClockSec,
-      takeClockSec,
-      digestSha256,
-      mediaStream,
-      captureFactories,
-      onSegmentSealed,
-      onNotice,
-    ],
-  );
-
   const stopRecording =
     useCallback(async (): Promise<VideoKeeperStatus | null> => {
       recordingEpochRef.current += 1;
@@ -597,12 +507,122 @@ export function useVideoKeeperCapture(
       }
     }, []);
 
+  const record = useCallback(
+    async function record(
+      stillWanted: () => boolean,
+      withSound: boolean,
+    ): Promise<VideoKeeperStatus | null> {
+      if (!enabled || !mountedRef.current) return null;
+      if (runtimeRef.current) {
+        const currentStatus = runtimeRef.current.status();
+        // Out of room is for good in a take: audio may need what is freed.
+        const over =
+          runtimeRef.current.stoppedForRoom() &&
+          runtimeTakeKeyRef.current === takeKey;
+        if (currentStatus.phase === "recording" || over) {
+          setStatus(currentStatus);
+          return currentStatus;
+        }
+      }
+
+      const epoch = epochRef.current;
+      const startEpoch = recordingEpochRef.current + 1;
+      recordingEpochRef.current = startEpoch;
+      setError(null);
+      setPreflightError(null);
+
+      const pacer = ensurePacer();
+      if (!pacer) return null;
+
+      return executeHookStartRecording({
+        keepSegmentRecords,
+        takeIndex,
+        takeKey,
+        cameraId: normalizedCameraId,
+        preflightParams,
+        activeAdapter: adapter,
+        writer,
+        pacer,
+        nowMs,
+        audioClockSec,
+        takeClockSec,
+        askedForSec,
+        digestSha256,
+        withSound,
+        onSoundStalled: () => {
+          // A new segment at its own place on the clock, with the picture alone.
+          void stopRecording().then(() => {
+            const nobodyElse = recordingEpochRef.current === startEpoch + 1;
+            return nobodyElse ? record(stillWanted, false) : null;
+          });
+        },
+        mediaStream,
+        captureFactories,
+        uploadSignal: uploadSignal(),
+        trackSegments,
+        isCurrentStart: () =>
+          stillWanted() &&
+          mountedRef.current &&
+          epochRef.current === epoch &&
+          recordingEpochRef.current === startEpoch,
+        ensureOwnedOpfsWriter,
+        getOrCreateFallbackWriter: () =>
+          (fallbackWriterRef.current ??= createMemoryWriterSink()),
+        takeProgressRef,
+        runtimeRef,
+        runtimeTakeKeyRef,
+        runtimeOwnedWriterRef,
+        ownedOpfsWriterRef,
+        captureRef,
+        isMounted: () => mountedRef.current,
+        onSegmentSealed,
+        enqueueSealedSegment,
+        onNotice,
+        setPreflight,
+        setStatus,
+        setPacerSnapshot,
+        setError,
+      });
+    },
+    [
+      enabled,
+      keepSegmentRecords,
+      adapter,
+      ensurePacer,
+      ensureOwnedOpfsWriter,
+      enqueueSealedSegment,
+      uploadSignal,
+      trackSegments,
+      writer,
+      preflightParams,
+      normalizedCameraId,
+      takeIndex,
+      takeKey,
+      nowMs,
+      audioClockSec,
+      takeClockSec,
+      askedForSec,
+      digestSha256,
+      stopRecording,
+      mediaStream,
+      captureFactories,
+      onSegmentSealed,
+      onNotice,
+    ],
+  );
+
+  const startRecording = useCallback(
+    (stillWanted: () => boolean = () => true) => record(stillWanted, true),
+    [record],
+  );
+
   const pushFragment = useCallback(
     async (fragment: {
       readonly data: Uint8Array;
       readonly durationSec: number;
       readonly ptsSec: number;
       readonly hasKeyframe?: boolean;
+      readonly startDelaySec?: number;
     }): Promise<void> => {
       if (!enabled || !runtimeRef.current) return;
       try {

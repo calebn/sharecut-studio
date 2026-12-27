@@ -18,6 +18,7 @@ import {
   getLocalLiveVideo,
   resetLiveVideoBridge,
 } from "../record/monitor/liveVideoBridge";
+import type { TakeState } from "../record/types";
 import {
   type UploadSource,
   VideoUploadFaultError,
@@ -1066,6 +1067,111 @@ describe("RecordRoomLiveVideo", () => {
 
     await waitFor(() => expect(startsSec).toHaveLength(1));
     expect(startsSec[0]).toBeGreaterThanOrEqual(90);
+    unmount();
+  });
+
+  it("sends nothing that the camera recorded after a pause that the page heard of late", async () => {
+    const user = userEvent.setup();
+    const { stream } = makeFakeStream();
+    const recorders: unknown[] = [];
+    const sentSec: number[] = [];
+    const cameraNavigator = {
+      permissions: {
+        query: vi.fn(async () => ({
+          state: "prompt" as PermissionState,
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+        })),
+      },
+      mediaDevices: {
+        getUserMedia: vi.fn(async () => stream),
+        enumerateDevices: vi.fn(async () => []),
+      },
+    } as unknown as CameraPermissionsNavigator;
+    const captureFactories: BrowserVideoCaptureFactories = {
+      createMediaRecorder: () => {
+        const rec = {
+          state: "inactive",
+          ondataavailable: null as
+            | ((ev: MediaRecorderEventLike) => void)
+            | null,
+          onerror: null,
+          onstop: null as (() => void) | null,
+          start() {
+            rec.state = "recording";
+            recordsFromMs = performance.now();
+          },
+          stop() {
+            rec.state = "inactive";
+            rec.ondataavailable?.({
+              data: blobOf(sixSeconds),
+            });
+            rec.onstop?.();
+          },
+        };
+        recorders.push(rec);
+        return rec;
+      },
+      isMediaRecorderTypeSupported: (mime) => mime === "video/mp4",
+    };
+    const sixSeconds = concatBytes(
+      fmp4Init(),
+      ...[0, 2, 4].map((startSec) =>
+        fmp4Fragment({ startSec, durationSec: 2 }),
+      ),
+    );
+    const receivedAtMs = performance.now();
+    let recordsFromMs = 0;
+    const takes = (): TakeState[] => [
+      {
+        take_index: 0,
+        session_start_wall_ms: 0,
+        session_start_iso: "",
+        pauses: [
+          {
+            seq: 0,
+            // Three seconds after the camera began to record.
+            pause_wall_ms: 33_000 + recordsFromMs - receivedAtMs,
+            resume_wall_ms: null,
+          },
+        ],
+        consented_participant_ids: ["p_g1"],
+      },
+    ];
+    const view = (state: RecordSnapshot["state"]) => (
+      <RecordRoomLiveVideo
+        snapshot={makeSnapshot({
+          state,
+          recording_ms: 30_000,
+          takes: state === "paused" ? takes() : [],
+        })}
+        snapshotReceivedAtMs={receivedAtMs}
+        localParticipantId="p_g1"
+        videoEnabled={true}
+        cameraNavigator={cameraNavigator}
+        preflightAdapter={makePreflightAdapter({
+          probeWorkerMediaStreamTrackProcessor: async () => false,
+        })}
+        captureFactories={captureFactories}
+        storageBackend={createCrashableVideoStorage()}
+        uploader={testUploader(({ segment }) => ({
+          storedBytes: () => 0,
+          step: async () => {
+            sentSec.push(segment.durationSec);
+            return "done";
+          },
+        }))}
+      />
+    );
+    const { rerender, unmount } = render(view("recording"));
+
+    await user.click(
+      await screen.findByRole("button", { name: "Enable camera" }),
+    );
+    await waitFor(() => expect(recorders).toHaveLength(1));
+    rerender(view("paused"));
+
+    await waitFor(() => expect(sentSec).toEqual([4]));
     unmount();
   });
 

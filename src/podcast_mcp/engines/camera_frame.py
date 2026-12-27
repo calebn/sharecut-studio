@@ -416,6 +416,15 @@ def _row_pts(row: CameraSync, lead_t: float, steps: float) -> float:
     return (lead_t + steps) * (1.0 + row.drift_ppm / 1e6) + row.offset_sec + row.lip_offset_ms / 1e3
 
 
+def row_lead_sec(row: CameraSync, pts_sec: float) -> float:
+    """When the lead heard what the file shows at *pts_sec*."""
+    lead = (pts_sec - _row_pts(row, 0.0, 0.0)) / (1.0 + row.drift_ppm / 1e6)
+    for step in row.steps:
+        if lead - step.delta_sec >= step.at_sec:
+            lead -= step.delta_sec
+    return lead
+
+
 def on_moved_clock(row: CameraSync, moved_sec: float) -> CameraSync:
     """*row* for the same recording whose file counts from *moved_sec* later than it did.
 

@@ -4,6 +4,7 @@ import { validateSyncLedger } from "./videoKeeperJournal";
 import {
   createVideoKeeperRuntime,
   type KeeperNotice,
+  type OpenedSegment,
   type SealedSegmentDescriptor,
   type VideoKeeperProbe,
   type VideoKeeperRuntimeDeps,
@@ -1053,11 +1054,13 @@ describe("RangeError guards", () => {
 describe("onSegmentOpened", () => {
   const harness = (
     takeClockSec = 50,
-    more: Pick<VideoWriterSink, "opened" | "finish"> = {},
+    more: Pick<VideoWriterSink, "opened" | "finish" | "truncate"> = {},
+    askedForSec?: VideoKeeperRuntimeDeps["askedForSec"],
   ) => {
     const { writer, state } = createFakeWriter();
     const digestSha256 = vi.fn(async () => "a".repeat(64));
     const opened: unknown[] = [];
+    const sealed: SealedSegmentDescriptor[] = [];
     const clock = createFakeClock();
     const runtime = createVideoKeeperRuntime({
       cameraId: "cam",
@@ -1066,6 +1069,7 @@ describe("onSegmentOpened", () => {
       probeCapabilities: async () => K3_PROBE,
       nowMs: clock.nowMs,
       takeClockSec: () => takeClockSec,
+      askedForSec,
       writer: { ...writer, ...more },
       digestSha256,
       requestWakeLock: async () => ({ release: () => undefined }),
@@ -1073,8 +1077,9 @@ describe("onSegmentOpened", () => {
       pacer: createVideoUploadPacer({ clock: clock.clock }),
       onSegmentOpened: (segment) =>
         opened.push({ ...segment, opens: state.opens.length }),
+      onSegmentSealed: (segment) => sealed.push(segment),
     });
-    return { runtime, opened, state, digestSha256 };
+    return { runtime, opened, sealed, state, digestSha256 };
   };
 
   it("reports each segment after its file opens, with its start on the take clock", async () => {
@@ -1107,11 +1112,79 @@ describe("onSegmentOpened", () => {
     expect(calls).toEqual([
       [0, { segmentIndex: 0, startSec: 50, rung: "1080p30" }],
       [0, 4],
-      [0, { segmentIndex: 1, startSec: 350, rung: "1080p30" }],
+      // The next one, which was still empty.
       [1, 0],
     ]);
     expect(digestSha256).not.toHaveBeenCalled();
   });
+
+  it("starts the video where its first picture came, not where the recorder was asked to start", async () => {
+    const told: OpenedSegment[] = [];
+    const { runtime, opened, sealed } = harness(50, {
+      opened: (_take, segment) => told.push(segment),
+    });
+    await runtime.start();
+    expect(told).toEqual([]);
+    for (const ptsSec of [150, 300, 450]) {
+      await runtime.pushFragment({
+        data: new Uint8Array(4),
+        durationSec: 150,
+        ptsSec,
+        ...(ptsSec === 150 ? { startDelaySec: 0.18 } : {}),
+      });
+    }
+    await runtime.stop();
+    expect(told.map(({ startSec }) => startSec)).toEqual([50.18, 350.18]);
+    // Its record on the device is written again, for a page that crashes.
+    expect(opened).toMatchObject([
+      { segmentIndex: 0, startSec: 50 },
+      { segmentIndex: 0, startSec: 50.18 },
+      { segmentIndex: 1, startSec: 350.18 },
+    ]);
+    expect(sealed.map((s) => s.segmentStartedSec)).toEqual([50.18, 350.18]);
+  });
+
+  it.each([
+    ["in a fragment", 3, 2, 53],
+    ["between two", 4, 2, 54],
+    ["before the first", 0, 0, null],
+    ["after the last", 9, 4, 58],
+  ])(
+    "drops at Stop the fragments that began after a pause %s",
+    async (_, askedSec, fragments, endSec) => {
+      const cuts: unknown[] = [];
+      const asked: unknown[] = [];
+      const { runtime, sealed } = harness(
+        50,
+        { truncate: async (...cut) => void cuts.push(cut) },
+        (...recording) => {
+          asked.push(recording);
+          return Math.min(askedSec, recording[1]);
+        },
+      );
+      await runtime.start();
+      for (const ptsSec of [2, 4, 6, 8]) {
+        await runtime.pushFragment({
+          data: new Uint8Array(10),
+          durationSec: 2,
+          ptsSec,
+        });
+      }
+      await runtime.stop();
+      expect(asked).toEqual([[50, 8]]);
+      expect(cuts).toEqual(fragments === 4 ? [] : [[0, fragments * 10]]);
+      expect(
+        sealed.map((s) => [
+          s.durableLenBytes,
+          s.durationSec,
+          s.segmentEndedSec,
+        ]),
+      ).toEqual(
+        endSec === null ? [] : [[fragments * 10, fragments * 2, endSec]],
+      );
+      expect(runtime.status().totalDurableBytes).toBe(fragments * 10);
+    },
+  );
 
   it("reports nothing when the first file fails to open", async () => {
     const { runtime, opened, state } = harness();

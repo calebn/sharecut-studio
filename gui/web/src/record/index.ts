@@ -244,6 +244,7 @@ export {
   uncoveredPendingIds,
 } from "./startPrompt";
 export { clippingFromRows, peerClipCounts } from "./takeClippingRows";
+export { askedForMs } from "./takeCoverage";
 export { type TakeInput, takeInputs } from "./takeInputs";
 export {
   type CaptureHealth,

@@ -422,7 +422,10 @@ export function createSegmentRecordKeeper(
   };
   return {
     opened: ({ segmentIndex, startSec, rung }: OpenedSegment): void => {
-      const lock = lockSegment(segmentIndex);
+      const before = unsealed.get(segmentIndex);
+      const lock = before
+        ? { granted: before.written, release: before.release }
+        : lockSegment(segmentIndex);
       const written = lock.granted.then(() =>
         ensureRecorder().opened({
           v: 1,

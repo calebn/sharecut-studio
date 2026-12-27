@@ -16,6 +16,7 @@ import {
   startBrowserVideoCapture,
 } from "./browserVideoCapture";
 import type { PressureTelemetry } from "./pressureLadder";
+import { openSyncSound, type SyncSound } from "./syncSound";
 import type {
   Measured4kProbe,
   VideoKeeperCapabilityReport,
@@ -46,6 +47,7 @@ import type {
   VideoSegmentRecoveryReport,
   VideoSegmentStorageBackend,
 } from "./videoOpfsWriter";
+import type { AskedForSec } from "./videoSegmentResume";
 import type {
   UploadPacerSnapshot,
   VideoUploadPacer,
@@ -82,6 +84,7 @@ export type UseVideoKeeperCaptureOptions = {
   readonly digestSha256?: VideoKeeperRuntimeDeps["digestSha256"];
   readonly audioClockSec?: () => number;
   readonly takeClockSec?: () => number;
+  readonly askedForSec?: AskedForSec;
   readonly pacerOptions?: VideoUploadPacerOptions;
   readonly mediaStream?: MediaStreamLike | null;
   readonly captureFactories?: BrowserVideoCaptureFactories;
@@ -114,6 +117,7 @@ export type UseVideoKeeperCaptureResult = {
     readonly durationSec: number;
     readonly ptsSec: number;
     readonly hasKeyframe?: boolean;
+    readonly startDelaySec?: number;
   }) => Promise<void>;
   readonly setAudioUploadActive: (active: boolean) => void;
   readonly reportPressure: (signals: PressureTelemetry) => Promise<void>;
@@ -183,6 +187,7 @@ export function createConfiguredKeeperRuntime(params: {
   readonly nowMs: () => number;
   readonly audioClockSec?: () => number;
   readonly takeClockSec?: () => number;
+  readonly askedForSec?: AskedForSec;
   readonly digestSha256?: VideoKeeperRuntimeDeps["digestSha256"];
   readonly pacer: VideoUploadPacer;
   readonly onSegmentOpened?: VideoKeeperRuntimeDeps["onSegmentOpened"];
@@ -196,6 +201,7 @@ export function createConfiguredKeeperRuntime(params: {
     resolvedWriter,
     digestSha256,
     onSegmentSealed,
+    askedForSec,
   } = params;
   const activeAdapter = params.activeAdapter ?? defaultBrowserVideoAdapter();
   const wakeLockAdapter = params.activeAdapter
@@ -234,6 +240,10 @@ export function createConfiguredKeeperRuntime(params: {
     nowMs: params.nowMs,
     audioClockSec: params.audioClockSec,
     takeClockSec: params.takeClockSec,
+    askedForSec:
+      askedForSec &&
+      ((startSec, lengthSec) =>
+        askedForSec(params.takeIndex, startSec, lengthSec)),
     writer: resolvedWriter,
     digestSha256:
       digestSha256 ??
@@ -263,6 +273,8 @@ export function createConfiguredKeeperRuntime(params: {
 export function startHookCaptureSession(params: {
   readonly tier: "K2" | "K3";
   readonly stream: MediaStreamLike;
+  readonly sound: SyncSound | null;
+  readonly onSoundStalled: () => void;
   readonly initialRung: ActiveVideoRungId;
   readonly mimeType: string | null;
   readonly factories?: BrowserVideoCaptureFactories;
@@ -276,6 +288,8 @@ export function startHookCaptureSession(params: {
   const session = startBrowserVideoCapture({
     tier: params.tier,
     stream: params.stream,
+    sound: params.sound,
+    onSoundStalled: params.onSoundStalled,
     initialRung: params.initialRung,
     mimeType: params.mimeType,
     factories: params.factories,
@@ -486,7 +500,10 @@ export async function executeHookStartRecording(params: {
   readonly nowMs: () => number;
   readonly audioClockSec?: () => number;
   readonly takeClockSec?: () => number;
+  readonly askedForSec?: AskedForSec;
   readonly digestSha256?: VideoKeeperRuntimeDeps["digestSha256"];
+  readonly withSound: boolean;
+  readonly onSoundStalled: () => void;
   readonly mediaStream: MediaStreamLike | null;
   readonly captureFactories?: BrowserVideoCaptureFactories;
   readonly uploadSignal: AbortSignal;
@@ -537,6 +554,7 @@ export async function executeHookStartRecording(params: {
   const startProgress = takeProgressRef.current;
   let runtime: VideoKeeperRuntime | null = null;
   let ownedEntry: OwnedOpfsWriter | null = null;
+  let sound: SyncSound | null = null;
 
   try {
     ownedEntry =
@@ -552,6 +570,14 @@ export async function executeHookStartRecording(params: {
       return null;
     }
     params.setPreflight(preflightReport);
+    if (
+      params.withSound &&
+      params.mediaStream &&
+      preflightReport.capabilities.tier === "K3"
+    ) {
+      sound = await openSyncSound();
+      if (!isCurrentStart()) return null;
+    }
 
     const records =
       params.keepSegmentRecords && ownedEntry?.records
@@ -575,6 +601,7 @@ export async function executeHookStartRecording(params: {
       audioClockSec: params.audioClockSec,
       takeClockSec: () =>
         Math.max(params.takeClockSec?.() ?? 0, takeProgressRef.current.endSec),
+      askedForSec: params.askedForSec,
       digestSha256: params.digestSha256,
       pacer: params.pacer,
       onSegmentOpened: (segment) => {
@@ -630,6 +657,8 @@ export async function executeHookStartRecording(params: {
         params.captureRef.current = startHookCaptureSession({
           tier: nextStatus.tier,
           stream: params.mediaStream,
+          sound,
+          onSoundStalled: params.onSoundStalled,
           initialRung: nextStatus.rung as ActiveVideoRungId,
           mimeType: preflightReport.mediaRecorderMp4MimeType,
           factories: params.captureFactories,
@@ -639,6 +668,8 @@ export async function executeHookStartRecording(params: {
           onStatusUpdate: params.setStatus,
           onErrorMessage: params.setError,
         });
+        // The capture closes it when it stops.
+        sound = null;
       } catch (err) {
         params.runtimeRef.current = null;
         throw err;
@@ -665,5 +696,7 @@ export async function executeHookStartRecording(params: {
       }
     }
     return null;
+  } finally {
+    sound?.close();
   }
 }

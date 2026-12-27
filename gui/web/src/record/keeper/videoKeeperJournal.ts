@@ -280,6 +280,35 @@ export function commitFlush(
   };
 }
 
+/** Takes back what the open segment holds of the fragments that begin at *endSec* or later. */
+export function dropFragmentsFrom(
+  j: KeeperJournalState,
+  endSec: number,
+): KeeperJournalState {
+  const kept = j.committedFragments.filter(
+    (f) => roundSec(f.ptsEndSec - f.durationSec) < endSec,
+  );
+  if (kept.length === j.committedFragments.length) return j;
+  const last = kept.at(-1);
+  const durableLenBytes = last?.byteEnd ?? 0;
+  const durableDurationSec = roundSec(
+    kept.reduce((sum, f) => sum + f.durationSec, 0),
+  );
+  return {
+    ...j,
+    durableLenBytes,
+    durableDurationSec,
+    totalDurableBytes:
+      j.totalDurableBytes - j.durableLenBytes + durableLenBytes,
+    totalDurableDurationSec: roundSec(
+      j.totalDurableDurationSec - j.durableDurationSec + durableDurationSec,
+    ),
+    committedFragments: kept,
+    lastCommittedSeq: last?.fragmentSeq ?? null,
+    lastCommittedPtsSec: last?.ptsEndSec ?? j.segmentStartedSec,
+  };
+}
+
 export function rotateSegment(
   j: KeeperJournalState,
   input: {

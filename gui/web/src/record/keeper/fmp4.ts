@@ -96,10 +96,17 @@ function trunTicks(bytes: Uint8Array, trun: Box, fallback: number): number {
   return ticks;
 }
 
-function readTiming(bytes: Uint8Array, moof: Box, track: Track) {
+/** When the picture in a fragment plays; null for a fragment that holds only sound. */
+function readTiming(
+  bytes: Uint8Array,
+  moof: Box,
+  track: Track,
+): { startSec: number; durationSec: number } | null {
   for (const traf of children(bytes, moof, "traf")) {
     const tfhd = child(bytes, traf, "tfhd");
     if (u32(bytes, tfhd.body + 4) !== track.id) continue;
+    const truns = children(bytes, traf, "trun");
+    if (truns.every((trun) => u32(bytes, trun.body + 4) === 0)) return null;
     const flags = u32(bytes, tfhd.body) & 0xffffff;
     const at = tfhd.body + 8 + (flags & 0x1 ? 8 : 0) + (flags & 0x2 ? 4 : 0);
     const duration = flags & 0x8 ? u32(bytes, at) : track.defaultDuration;
@@ -108,7 +115,7 @@ function readTiming(bytes: Uint8Array, moof: Box, track: Track) {
       bytes[tfdt.body] === 1
         ? u64(bytes, tfdt.body + 4)
         : u32(bytes, tfdt.body + 4);
-    const ticks = children(bytes, traf, "trun").reduce(
+    const ticks = truns.reduce(
       (sum, trun) => sum + trunTicks(bytes, trun, duration),
       0,
     );
@@ -118,7 +125,7 @@ function readTiming(bytes: Uint8Array, moof: Box, track: Track) {
       durationSec: ticks / track.timescale,
     };
   }
-  return fail("fragment without the video track");
+  return null;
 }
 
 export function concatBytes(...parts: readonly Uint8Array[]): Uint8Array {
@@ -140,7 +147,7 @@ export function createFmp4Splitter() {
     pending = concatBytes(pending, chunk);
     const fragments: Fmp4Fragment[] = [];
     let taken = 0;
-    let timing: { startSec: number; durationSec: number } | null = null;
+    let timing: ReturnType<typeof readTiming> | undefined;
     for (let at = 0; ; ) {
       const box = readBox(pending, at);
       if (!box) break;
@@ -152,10 +159,13 @@ export function createFmp4Splitter() {
       } else if (box.type === "moof") {
         timing = readTiming(pending, box, track ?? fail("no header"));
       } else if (box.type === "mdat") {
-        if (!timing) return fail("media outside a fragment");
+        if (timing === undefined) return fail("media outside a fragment");
+        const picture = timing;
+        timing = undefined;
+        // Sound alone goes with the next picture, so that a file can end after any fragment.
+        if (!picture) continue;
         const data = pending.slice(taken, at);
-        fragments.push({ data, init, ...timing });
-        timing = null;
+        fragments.push({ data, init, ...picture });
         taken = at;
       }
     }

@@ -437,6 +437,21 @@ def test_a_fragment_may_come_twice_but_never_leaves_a_gap(room: VideoRoom) -> No
     assert_code(grow(room, b"g", segment=5), 409, "video_upload_gone")
 
 
+def test_the_page_takes_back_what_it_sent_before_it_heard_of_a_pause(
+    room: VideoRoom, clip: bytes, tmp_path: Path
+) -> None:
+    path = tmp_path / "clip.mp4"
+    path.write_bytes(clip)
+    kept = whole_fragments(path)[0].end
+    assert kept < len(clip)
+    for size in (kept, 0):
+        segment = start(room).json()["segment_index"]
+        assert grow(room, clip, segment=segment).status_code == 200
+        assert finish(room, size, segment=segment).json() == {"size": size}
+        root = record_artifacts_dir(room.ws.project.workspace_path()) / "video_host"
+        assert [path.read_bytes() for path in root.rglob("*.mp4")] == [clip[:kept]]
+
+
 def test_a_segment_number_is_never_given_twice(room: VideoRoom, clip: bytes) -> None:
     record(room, clip)
     assert start(room, at=5).json() == {"segment_index": 8}

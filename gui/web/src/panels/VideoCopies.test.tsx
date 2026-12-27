@@ -11,7 +11,7 @@ vi.mock("../utils/shareOrSave", () => ({ shareOrSave: vi.fn() }));
 const MIB = 1_048_576;
 const blob = new Blob(["mp4"], { type: "video/mp4" });
 
-const INTRO = "Save a copy in case the host needs it. The copy has no sound.";
+const INTRO = "Save a copy in case the host needs it.";
 const SPACE = "Each copy needs its own free space on this device.";
 const LIST_FAILED = "We couldn't read all the video on this device.";
 

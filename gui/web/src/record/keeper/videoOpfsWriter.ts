@@ -344,6 +344,39 @@ export function createVideoOpfsWriter(
     return true;
   };
 
+  const recoverDurableSegment: VideoOpfsWriter["recoverDurableSegment"] =
+    async (segmentIndex, durableLenBytes) => {
+      const idx = assertSegmentIndex(segmentIndex);
+      if (!Number.isSafeInteger(durableLenBytes) || durableLenBytes < 0) {
+        throw new RangeError(
+          `durableLenBytes must be non-negative (got ${String(durableLenBytes)})`,
+        );
+      }
+      const state = segments.get(idx) ?? newState(idx, null);
+      return serialize(state, async () => {
+        try {
+          const handle = await fileOf(state);
+          const observedBytes = await handle.size();
+          const truncatedToBytes = Math.min(observedBytes, durableLenBytes);
+          if (observedBytes > durableLenBytes) {
+            await handle.truncate(durableLenBytes);
+            await handle.flush();
+          }
+          state.writtenBytes = truncatedToBytes;
+          state.durableBytes = truncatedToBytes;
+          segments.set(idx, state);
+          return {
+            segmentIndex: idx,
+            observedBytes,
+            truncatedToBytes,
+            discardedTrailingBytes: observedBytes - truncatedToBytes,
+          };
+        } finally {
+          await letGo(state);
+        }
+      });
+    };
+
   return {
     open: async (segmentIndex) => {
       const first = assertSegmentIndex(segmentIndex);
@@ -433,36 +466,9 @@ export function createVideoOpfsWriter(
           : (await backend.segmentFile(idx)).size,
       );
     },
-    recoverDurableSegment: async (segmentIndex, durableLenBytes) => {
-      const idx = assertSegmentIndex(segmentIndex);
-      if (!Number.isSafeInteger(durableLenBytes) || durableLenBytes < 0) {
-        throw new RangeError(
-          `durableLenBytes must be non-negative (got ${String(durableLenBytes)})`,
-        );
-      }
-      const state = segments.get(idx) ?? newState(idx, null);
-      return serialize(state, async () => {
-        try {
-          const handle = await fileOf(state);
-          const observedBytes = await handle.size();
-          const truncatedToBytes = Math.min(observedBytes, durableLenBytes);
-          if (observedBytes > durableLenBytes) {
-            await handle.truncate(durableLenBytes);
-            await handle.flush();
-          }
-          state.writtenBytes = truncatedToBytes;
-          state.durableBytes = truncatedToBytes;
-          segments.set(idx, state);
-          return {
-            segmentIndex: idx,
-            observedBytes,
-            truncatedToBytes,
-            discardedTrailingBytes: observedBytes - truncatedToBytes,
-          };
-        } finally {
-          await letGo(state);
-        }
-      });
+    recoverDurableSegment,
+    truncate: async (segmentIndex, bytes) => {
+      await recoverDurableSegment(segmentIndex, bytes);
     },
     closeAll: async () => {
       for (const state of segments.values()) {
