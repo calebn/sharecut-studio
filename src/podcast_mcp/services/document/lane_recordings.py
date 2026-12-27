@@ -75,7 +75,8 @@ class LaneRecording:
         self, timeline: SessionTimeline
     ) -> tuple[list[tuple[float, float, float, float]] | None, ...]:
         """``(played, main)``: the numbers :meth:`map_words` maps through. ``main`` is None
-        where no separate main line exists."""
+        where no separate main line exists, and when the main line is the identity both are
+        None."""
         played = timeline.clock_spans(self.track_id, self.placements)
         line = self._main_line(timeline)
         if line is None:
