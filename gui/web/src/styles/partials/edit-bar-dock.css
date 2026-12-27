@@ -47,6 +47,15 @@
   block-size: 100%;
 }
 
+.sys-actions--dock:not(.sys-actions--dock-wrap) .ui-segmented {
+  flex-wrap: nowrap;
+}
+
+.sys-actions--dock:not(.sys-actions--dock-wrap) .ui-segmented > .ui-control {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
 .edit-workspace[data-bar-form="dock"] .sys-actions-dock-label {
   position: absolute;
   inline-size: 1px;
@@ -149,5 +158,10 @@
 
 .tools-sheet .sys-actions--dock-wrap .sys-actions-dock-btn,
 .tools-sheet .sys-actions--dock-wrap .sys-actions-primary--dock {
+  min-block-size: var(--target-dock-button);
+}
+
+.tools-sheet .sys-actions--dock-wrap .ui-segmented {
+  block-size: auto;
   min-block-size: var(--target-dock-button);
 }

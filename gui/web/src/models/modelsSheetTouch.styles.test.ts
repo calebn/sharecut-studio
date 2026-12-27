@@ -8,7 +8,6 @@ const partials = join(
   "../styles/partials",
 );
 const models = readFileSync(join(partials, "models.css"), "utf8");
-const ui = readFileSync(join(partials, "ui.css"), "utf8");
 
 function blockAt(css: string, open: number): string {
   let depth = 0;
@@ -69,7 +68,9 @@ describe("Models sheet Whisper size picker at touch widths (#4025)", () => {
     );
   });
 
-  it("leaves the shared segmented control to its other users", () => {
-    expect(ui).not.toMatch(/\.ui-segmented[^{}]*\{[^}]*flex-wrap/);
+  it("keeps Fast, Balanced and Best on one row above the narrow container threshold", () => {
+    expect(models).toMatch(
+      /\.sys-need-extra \.ui-segmented\s*\{[^}]*flex-wrap:\s*nowrap/,
+    );
   });
 });

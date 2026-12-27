@@ -191,12 +191,29 @@
   .sys-ab
     .ui-segmented
     > .ui-control--quiet[aria-pressed="true"]:hover:not(
-      :disabled,
-      [aria-disabled="true"]
+      :where(:disabled, [aria-disabled="true"])
     ) {
     background: var(--color-accent-subtle);
     border-color: var(--color-accent);
     color: var(--color-accent-fg);
+  }
+}
+
+@media (forced-colors: active) {
+  .sys-ab .ui-segmented > .ui-control[aria-pressed="true"],
+  .sys-ab .ui-segmented > .ui-control--quiet[aria-pressed="true"]:hover {
+    --sys-review-fc-on: Highlight;
+    --sys-review-fc-ink: HighlightText;
+    --sys-review-fc-edge: ButtonText;
+
+    forced-color-adjust: none;
+    border-color: var(--sys-review-fc-edge);
+    background: var(--sys-review-fc-on);
+    color: var(--sys-review-fc-ink);
+  }
+
+  .sys-ab .ui-segmented > .ui-control[aria-pressed="true"] .sys-ab-glyph {
+    border-color: var(--sys-review-fc-ink);
   }
 }
 
@@ -360,7 +377,8 @@ button.sys-queue-row--decided {
   }
 
   .sys-ab .ui-segmented {
-    block-size: var(--touch-min);
+    block-size: auto;
+    min-block-size: var(--touch-min);
   }
 }
 

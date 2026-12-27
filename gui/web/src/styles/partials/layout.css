@@ -270,8 +270,7 @@ html[data-shell] body {
 
 .ui-control.track-headers-snap[aria-pressed="true"],
 .ui-control.track-headers-snap[aria-pressed="true"]:hover:not(
-  :disabled,
-  [aria-disabled="true"]
+  :where(:disabled, [aria-disabled="true"])
 ) {
   background: var(--color-chip-selected);
   border-color: var(--color-text-secondary);

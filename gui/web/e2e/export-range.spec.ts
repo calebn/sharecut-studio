@@ -128,7 +128,9 @@ test("phone 200% text can select M4A in Edit Export options", async ({
   await withShareableProject(async (projectPath) => {
     await openProject(page, projectPath);
     await setRootFontSize(page, 32);
-    await openToolsIfFolded(page);
+    await expect(async () => {
+      expect(await openToolsIfFolded(page)).toBe(true);
+    }).toPass();
     const dock = page
       .getByRole("dialog", { name: "Tools" })
       .locator(".sys-actions--dock");

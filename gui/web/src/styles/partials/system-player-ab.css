@@ -49,3 +49,29 @@ html[data-frame-short] .sys-player-host > .sys-player .sys-player-sync {
     white-space: nowrap;
   }
 }
+
+/* Unexpanded player keeps A/B on one line so useBarFit measures real overlap. */
+.sys-player:not(.sys-player--expanded) .sys-player-ab.ui-segmented {
+  flex-wrap: nowrap;
+}
+
+.sys-player:not(.sys-player--expanded)
+  .sys-player-ab.ui-segmented
+  > .ui-control {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+@media (forced-colors: active) {
+  .sys-player-ab.ui-segmented > .ui-control[aria-pressed="true"],
+  .sys-player-ab.ui-segmented > .ui-control--quiet[aria-pressed="true"]:hover {
+    --sys-ab-fc-on: Highlight;
+    --sys-ab-fc-ink: HighlightText;
+    --sys-ab-fc-edge: ButtonText;
+
+    forced-color-adjust: none;
+    border-color: var(--sys-ab-fc-edge);
+    background: var(--sys-ab-fc-on);
+    color: var(--sys-ab-fc-ink);
+  }
+}

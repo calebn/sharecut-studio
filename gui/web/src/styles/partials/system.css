@@ -2249,8 +2249,7 @@ html[data-frame-short] .sys-header-project .sys-header-title {
 @media (hover: hover) and (pointer: fine) {
   .sys-player-ab.ui-segmented
     > .ui-control--quiet[aria-pressed="true"]:hover:not(
-      :disabled,
-      [aria-disabled="true"]
+      :where(:disabled, [aria-disabled="true"])
     ) {
     background: var(--color-accent-subtle);
     border-color: var(--color-accent);
