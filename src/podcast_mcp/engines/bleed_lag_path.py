@@ -174,6 +174,31 @@ def window_of(values: np.ndarray, first: int, end: int, fill: float) -> np.ndarr
     return out
 
 
+def talker_frames(
+    lane: np.ndarray,
+    other: np.ndarray,
+    *,
+    lane_talks: bool,
+    other_over_lane_db: float,
+    crowd: np.ndarray,
+    centre: int,
+    reach: int,
+) -> np.ndarray:
+    """The ``other`` frames where the talker is open and out-levels the copy at every searched lag.
+
+    ``crowd[f]`` is the loudest a third talker is around the other recording's frame ``f``. Where
+    it beats the talker by ``DOMINANCE_DB`` both mics carry copies of that third voice, and the
+    lag between two copies says nothing about either recording's latency.
+    """
+    near = running_max(
+        window_of(lane, centre - reach, centre + other.size + reach, LEVEL_FLOOR_DB), 2 * reach + 1
+    )
+    talker, copy = (near, other) if lane_talks else (other, near)
+    copy_over_talker = other_over_lane_db if lane_talks else -other_over_lane_db
+    use = (talker > PEER_OPEN_DB) & (talker - copy >= DOMINANCE_DB + copy_over_talker)
+    return use & (crowd - talker < DOMINANCE_DB)
+
+
 def block_fits(
     lane: np.ndarray,
     other: np.ndarray,
@@ -187,22 +212,20 @@ def block_fits(
 ) -> Evidence:
     """Each block's correlation cost at every lag, over frames where the talker out-levels the copy.
 
-    ``crowd[f]`` is the loudest a third talker is around the other recording's frame ``f``. Where
-    it beats the talker by ``DOMINANCE_DB`` both mics carry copies of that third voice, and the
-    lag between two copies says nothing about either recording's latency.
-
     The cost is ``w / 2 * log(1 - r^2)`` with ``r`` the block's own level correlation and ``w``
     its independent samples less the three a correlation spends, as in
     :mod:`~podcast_mcp.engines.bleed_lag_segments`. The six running sums per lag are masked
     cross-correlations, so a wide reach costs little more than a narrow one.
     """
-    near = running_max(
-        window_of(lane, centre - reach, centre + other.size + reach, LEVEL_FLOOR_DB), 2 * reach + 1
+    use = talker_frames(
+        lane,
+        other,
+        lane_talks=lane_talks,
+        other_over_lane_db=other_over_lane_db,
+        crowd=crowd,
+        centre=centre,
+        reach=reach,
     )
-    talker, copy = (near, other) if lane_talks else (other, near)
-    copy_over_talker = other_over_lane_db if lane_talks else -other_over_lane_db
-    use = (talker > PEER_OPEN_DB) & (talker - copy >= DOMINANCE_DB + copy_over_talker)
-    use &= crowd - talker < DOMINANCE_DB
     width = 2 * reach + 1
     fit, weight = np.zeros((blocks.count, width)), np.zeros((blocks.count, width))
     for b, (a, e) in enumerate(zip(blocks.bounds, blocks.bounds[1:], strict=False)):
@@ -374,6 +397,16 @@ def _cheapest(
     return cost.min(axis=-1)
 
 
+def path_gain(
+    evidence: Evidence, path: LagPath, blocks: Blocks, settings: LatencySettings
+) -> float:
+    """What the best path on ``path``'s clock gains on ``evidence``."""
+    slides = _slide(blocks.middle, path.rate, path.origin_sec)[None]
+    smallest = smallest_step(settings)
+    costs = _cheapest(evidence.fit, slides, blocks.holds, smallest, path.step_cost)
+    return -float(costs[0])
+
+
 def _level_rate(path: LagPath, blocks: Blocks, deadband_sec: float) -> float | None:
     """The rate that puts a path's levels on parallel lines; None when no rate stands out.
 
@@ -438,9 +471,18 @@ def solve_path(evidence: Evidence, blocks: Blocks, settings: LatencySettings) ->
     rates = np.append(centre + np.arange(-near, near + 1) * fine, 0.0)
     costs = totals(rates)
     best = int(np.argmin(costs))
-    if not drifts(rates[best]) or costs[-1] - costs[best] < math.log(2 * reach * near + 1):
-        best = -1
-    path = _path_at(float(rates[best]), evidence, blocks, settings)
+    path = None
+    if costs[-1] - costs[best] >= math.log(2 * reach * near + 1):
+        path = _path_at(float(rates[best]), evidence, blocks, settings)
+        if not path.steps:
+            path = _path_at(_leaning(path, evidence, blocks, settings), evidence, blocks, settings)
+    if path is None or not drifts(path.rate):
+        path = _path_at(0.0, evidence, blocks, settings)
+    if path.steps:
+        # Two or three small steps shadow a slow drift to within their slack.
+        rate = _leaning(path, evidence, blocks, settings)
+        line = _path_at(rate, evidence, blocks, settings) if drifts(rate) else path
+        path = line if line.steps < path.steps and line.gain >= path.gain else path
     if not path.steps:
         return path
     level = _level_rate(path, blocks, settings.deadband_sec)
@@ -449,6 +491,23 @@ def solve_path(evidence: Evidence, blocks: Blocks, settings: LatencySettings) ->
         return _path_at(0.0, evidence, blocks, settings) if fast else path
     trial = _path_at(level if drifts(level) else 0.0, evidence, blocks, settings)
     return trial if trial.gain + trial.step_cost >= path.gain else path
+
+
+def _leaning(path: LagPath, evidence: Evidence, blocks: Blocks, settings: LatencySettings) -> float:
+    """The rate of one line through the best lag of each block beside ``path``.
+
+    Scores sit on whole hops, so near the true rate the grid's totals rise and fall with how each
+    line rounds; the slope of the best lags is good to a few ppm.
+    """
+    slack = smallest_step(settings) // 2
+    own = np.arange(-slack, slack + 1)
+    columns = path.lag_hops(blocks.middle)[:, None] + own - evidence.centre + evidence.reach
+    fit = np.take_along_axis(evidence.fit, np.clip(columns, 0, evidence.fit.shape[1] - 1), axis=1)
+    weight = -fit.min(axis=1)
+    if np.count_nonzero(weight > 0) < MIN_LEVEL_WINDOWS:
+        return path.rate
+    best = columns[np.arange(fit.shape[0]), fit.argmin(axis=1)]
+    return float(np.polyfit(blocks.middle, best, 1, w=np.sqrt(np.maximum(weight, 0.0)))[0])
 
 
 def _path_at(rate: float, evidence: Evidence, blocks: Blocks, settings: LatencySettings) -> LagPath:

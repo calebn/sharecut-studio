@@ -310,9 +310,11 @@ def plan_with_steadier_reference(
 ) -> AlignResult:
     """One latency per lane, or a clock per lane, then say what drift and steps were left.
 
-    When a lane's latency steps or drifts and :mod:`edits.align_lane_clock` can read it, the
-    reference and every lane it reached come from there. Otherwise, or where it cannot prove
-    that the first solve's flags are wrong, :func:`_plan_with_steadier_reference` stands.
+    :mod:`edits.align_lane_clock` has the last word on steps. When it reads a lane that steps or
+    drifts, the reference and every lane it reached come from there. When it reads them all
+    steady, steps the first solve gave them are dropped, and so is a move of a lane in place. Otherwise, or where it cannot prove
+    that the first solve's flags are wrong, :func:`_plan_with_steadier_reference` stands, and
+    any steps in it are marked as not confirmed.
 
     An accepted take gets no plan: it stays where the person put it.
     """
@@ -324,11 +326,16 @@ def plan_with_steadier_reference(
     clock = align_lane_clock.session_clock(
         project, settings, result.latency, _cancel_check(defaults)
     )
-    if clock is not None:
-        result = plan_conversation_alignment(
-            project, defaults=defaults, reference_id=clock.reference, clocked=clock.lanes.keys()
-        )
-        align_lane_clock.place_on_clock(project, result, clock, settings)
+    placed = clock
+    if clock is not None and clock.steady:
+        placed = align_lane_clock.disputed(project, result, clock, settings)
+    if clock is not None and placed is not None:
+        moved = placed.lanes.keys() if not clock.steady else frozenset()
+        if not clock.steady or result.reference_track_id != clock.reference:
+            result = plan_conversation_alignment(
+                project, defaults=defaults, reference_id=clock.reference, clocked=moved
+            )
+        align_lane_clock.place_on_clock(project, result, placed, settings)
     result.lane_rates = {
         c.track_id: c.timing.drift_ppm for c in project.clips if c.timing and c.timing.drift_ppm
     }
@@ -351,6 +358,8 @@ def plan_with_steadier_reference(
         for plan in result.plans:
             if plan.method == BLEED_LAG_METHOD:
                 plan.detail = f"{plan.detail}; {note}"
+    unread = align_lane_clock.unconfirmed_steps_note(result, clock)
+    result.steps_note = "; ".join(filter(None, (result.steps_note, unread))) or None
     return result
 
 

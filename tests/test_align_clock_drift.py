@@ -17,7 +17,7 @@ import pytest
 import align_matrix as am
 import bleed_helpers as bh
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.edits import conversation_align
+from podcast_mcp.edits import align_lane_clock, conversation_align
 from podcast_mcp.edits.align_notes import STEPS_NOT_CORRECTED, uncorrected_steps_note
 from podcast_mcp.edits.align_plan import AlignResult
 from podcast_mcp.edits.conversation_align import run_conversation_align
@@ -416,11 +416,21 @@ def test_a_reference_with_steps_and_no_real_trend_moves_nothing_on_rerun(tmp_pat
     assert moved == pytest.approx([moved[0]] * 3, abs=1e-6)
 
 
-@pytest.mark.parametrize(("seed", "tail_sec"), [(21, 0.0), (7, 1.0)])
+@pytest.mark.parametrize(
+    ("seed", "tail_sec", "gated"), [(21, 0.0, ("audra",)), (7, 1.0, ("audra",)), (3, 1.0, ())]
+)
 def test_a_longest_file_that_drifts_with_small_steps_is_corrected(
-    tmp_path: Path, seed: int, tail_sec: float
+    tmp_path: Path, seed: int, tail_sec: float, gated: tuple[str, ...]
 ) -> None:
-    ws = _call(tmp_path, ppm=80.0, steps=0.06, lana_tail_sec=tail_sec, tail_on="audra", seed=seed)
+    ws = _call(
+        tmp_path,
+        ppm=80.0,
+        steps=0.06,
+        lana_tail_sec=tail_sec,
+        tail_on="audra",
+        seed=seed,
+        gated=gated,
+    )
 
     for result in _again(ws, runs=2):
         assert result.reference_track_id == "lana"
@@ -430,9 +440,10 @@ def test_a_longest_file_that_drifts_with_small_steps_is_corrected(
 
 
 def test_a_longest_file_that_drifts_with_small_steps_is_named_when_only_proposals_are_left(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """With every mic open and the other lanes only proposed, no clock rate gets written."""
+    """With every mic open, lanes only proposed and no lane clocks, no clock rate gets written."""
+    monkeypatch.setattr(align_lane_clock, "session_clock", lambda *_args: None)
     ws = _call(
         tmp_path,
         ppm=80.0,

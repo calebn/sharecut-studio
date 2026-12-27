@@ -24,15 +24,18 @@ from podcast_mcp.engines.bleed_lag_path import (
     LagPath,
     block_fits,
     null_gain,
+    path_gain,
     running_max,
     smallest_step,
     solve_path,
+    talker_frames,
     window_of,
 )
 from podcast_mcp.engines.bleed_lag_segments import (
     SEARCH_SEC,
     LagSegment,
 )
+from podcast_mcp.engines.bleed_lag_wave import wave_fits
 from podcast_mcp.engines.bleed_latency import (
     HOP_SEC,
     MAX_LAG_SEC,
@@ -46,11 +49,16 @@ TRAILING_SHARE = 0.1
 
 @dataclass(frozen=True)
 class Recording:
-    """One track's file: its level envelope at its own voice level, cut at its silences."""
+    """One track's file: its level envelope at its own voice level, cut at its silences.
+
+    ``wave`` is its whitened waveform (:func:`~podcast_mcp.engines.bleed_lag_wave.whitened`),
+    a whole number of samples per envelope frame.
+    """
 
     level: np.ndarray
     blocks: Blocks
     reference_db: float
+    wave: np.ndarray
 
 
 @dataclass(frozen=True)
@@ -73,6 +81,43 @@ def _middle(values: np.ndarray, weight: np.ndarray, share: float = 0.5) -> float
     order = np.argsort(values, kind="stable")
     total = np.cumsum(weight[order])
     return float(values[order][np.searchsorted(total, total[-1] * share)]) if total[-1] else 0.0
+
+
+def _at(evidence: Evidence, lags: np.ndarray) -> np.ndarray:
+    """``evidence``'s score of each block at its lags (one row per block)."""
+    columns = lags - evidence.centre + evidence.reach
+    inside = (columns >= 0) & (columns < evidence.fit.shape[1])
+    columns = np.clip(columns, 0, evidence.fit.shape[1] - 1)
+    return np.take_along_axis(evidence.fit, columns, axis=1) * inside
+
+
+def _apart(
+    evidence: Evidence, path: LagPath, other: Evidence, blocks: Blocks, settings: LatencySettings
+) -> int:
+    """How many hops later than ``evidence``, whose path is ``path``, ``other`` reads the lane.
+
+    The shift under which one path explains both best. Two voices seldom share a block, and where
+    ``evidence`` says nothing its path is a guess, so scoring ``other`` along it can settle on the
+    path's own mistakes. It only nominates: the best shift, the best over the blocks both have
+    something to say about, and the best within the deadband, where a room puts it.
+    """
+    lags = path.lag_hops(blocks.middle)[:, None]
+    first = other.centre - other.reach
+    shifts = np.arange(first - int(lags.max()), first + other.fit.shape[1] - int(lags.min()))
+    scores = _at(other, lags + shifts)
+    dead = np.abs(shifts) <= settings.deadband_sec / HOP_SEC
+    nominated = {
+        int(shifts[np.argmin(total)])
+        for total in (
+            scores.sum(axis=0),
+            np.maximum(scores, _at(evidence, lags)).sum(axis=0),
+            np.where(dead, scores.sum(axis=0), np.inf),
+        )
+    }
+    return max(
+        sorted(nominated, key=abs),
+        key=lambda apart: path_gain(evidence.plus(other, apart), path, blocks, settings),
+    )
 
 
 def _crowd(size: int, thirds: Iterable[Recording], reach: int) -> np.ndarray:
@@ -125,21 +170,46 @@ def link(
             reach=reach,
         )
 
+    def waves(talks: bool, levels: Evidence) -> Evidence:
+        check()
+        use = talker_frames(
+            lane.level,
+            other.level,
+            lane_talks=talks,
+            other_over_lane_db=other.reference_db - lane.reference_db,
+            crowd=crowd[talks],
+            centre=levels.centre,
+            reach=levels.reach,
+        )
+        lane_open = (lane.level > PEER_OPEN_DB) | (not talks)
+        return wave_fits(lane.wave, other.wave, blocks, levels, lane_open=lane_open, use=use)
+
     heard: dict[bool, tuple[Evidence, LagPath]] = {}
     for talks in (True, False):
         whole = fits(talks, 0, wide)
         found = solve_path(whole, blocks, settings)
         if found.correlation < MIN_CORRELATION or found.gain <= 0:
             continue
-        nulls = (null_gain(fits(talks, n * wide, wide), blocks, smallest) for n in NULL_SHIFTS)
-        if found.gain <= NULL_MARGIN * max(nulls):
+        noise = (null_gain(fits(talks, n * wide, wide), blocks, smallest) for n in NULL_SHIFTS)
+        if found.gain <= NULL_MARGIN * max(noise):
             continue
         free = solve_path(whole, blocks.anywhere(), settings)
         lags = np.append(found.lag_hops(blocks.middle), free.lag_hops(blocks.middle))
-        low, high = int(lags.min()), int(lags.max())
-        margin = round(SEARCH_SEC / HOP_SEC)
-        near = fits(talks, (low + high) // 2, (high - low + 1) // 2 + margin)
-        heard[talks] = near, solve_path(near, blocks, settings)
+        near = fits(talks, *_around(lags))
+        heard[talks] = max(
+            ((found, solve_path(found, blocks, settings)) for found in (near, waves(talks, near))),
+            key=lambda read: read[1].gain,
+        )
+    if len(heard) == 1:
+        # A few phrases are too little for levels to show a copy in; their waveforms may.
+        talks = not next(iter(heard))
+        centre, reach = _around(heard[not talks][1].lag_hops(blocks.middle))
+        copy = waves(talks, fits(talks, centre, reach))
+        path = solve_path(copy, blocks, settings)
+        shifts = (centre + n * wide for n in NULL_SHIFTS)
+        nulls = [null_gain(waves(talks, fits(talks, at, reach)), blocks, smallest) for at in shifts]
+        if path.gain > max(2 * path.step_cost, NULL_MARGIN * max(nulls)):
+            heard[talks] = copy, path
     if not heard:
         return None
     talks = max(heard, key=lambda t: heard[t][1].gain)
@@ -159,8 +229,8 @@ def link(
     latency = 0 if trails(sign * lags) else None
     if (not talks) not in heard:
         return Link(evidence, path, latency)
-    second, reverse = heard[not talks]
-    apart = round(_middle(reverse.lag_hops(blocks.middle) - lags, reverse.weight))
+    second, _path = heard[not talks]
+    apart = _apart(evidence, path, second, blocks, settings)
     mutual = abs(apart) <= dead
     if mutual:
         latency = round(apart / 2)
@@ -168,6 +238,12 @@ def link(
         latency = apart
     pooled = evidence.plus(second, apart)
     return Link(pooled, solve_path(pooled, blocks, settings), latency, mutual)
+
+
+def _around(lags: np.ndarray) -> tuple[int, int]:
+    """The centre and reach (hops) of a search over ``lags`` with ``SEARCH_SEC`` to spare."""
+    low, high = int(lags.min()), int(lags.max())
+    return (low + high) // 2, (high - low + 1) // 2 + round(SEARCH_SEC / HOP_SEC)
 
 
 def _wide_reach(size: int) -> int:
@@ -239,7 +315,10 @@ def _on_clock(lane: Recording, path: LagPath) -> Recording:
     at = np.arange(lane.level.size) - lags
     level = np.full(max(int(at.max()) + 1, 1), LEVEL_FLOOR_DB)
     level[at[at >= 0]] = lane.level[at >= 0]
-    return replace(lane, level=level)
+    hop = lane.wave.size // lane.level.size
+    wave = np.zeros((level.size, hop), dtype=lane.wave.dtype)
+    wave[at[at >= 0]] = lane.wave.reshape(-1, hop)[at >= 0]
+    return replace(lane, level=level, wave=wave.ravel())
 
 
 def _pooled(
@@ -250,12 +329,11 @@ def _pooled(
     A link that sits elsewhere than the anchor by more than the tolerance, both telling the
     latency, contradicts it and is left out.
     """
-    lags = anchor.path.lag_hops(blocks.middle)
     evidence, path = anchor.evidence, anchor.path
     for found in links:
         if found is anchor:
             continue
-        apart = round(_middle(found.path.lag_hops(blocks.middle) - lags, found.path.weight))
+        apart = _apart(anchor.evidence, anchor.path, found.evidence, blocks, settings)
         if found.latency_hops is not None:
             off = apart + found.latency_hops - (anchor.latency_hops or 0)
             if abs(off) * HOP_SEC > settings.tolerance_sec:
@@ -284,6 +362,11 @@ class SessionClock:
     stepping: bool
     set_aside: str | None
 
+    @property
+    def steady(self) -> bool:
+        """Whether no lane steps or drifts."""
+        return all(lane.path.steady for lane in self.lanes.values())
+
 
 def solve_session(
     recordings: Mapping[str, Recording],
@@ -293,8 +376,8 @@ def solve_session(
     pinned: bool,
     full_band: Callable[[str], Blocks],
     check: Callable[[], None] = lambda: None,
-) -> SessionClock | None:
-    """Every lane's latency when any lane steps or drifts, else None.
+) -> SessionClock:
+    """Every lane's latency behind one reference; a lane no copy reaches is left out.
 
     ``preferred`` lists the recordings, the usual reference first. A buffer that steps does so
     against every other recording while the others hold steady among themselves, so the usual
@@ -336,8 +419,6 @@ def solve_session(
         else:
             steady[first] += 1
             steady[second] += 1
-    if not moving:
-        return None
     reference = calmest = preferred[0]
     if reference in steps:
         calmest = max(preferred, key=lambda track: steady[track])
