@@ -429,6 +429,9 @@ def drop_absolute_path_strings(obj: Any) -> Any:
         return out
     if isinstance(obj, list):
         return [drop_absolute_path_strings(x) for x in obj]
+    # A word's text travels in a list, not under a key.
+    if isinstance(obj, str) and _looks_like_abs_fs_path(obj):
+        return None
     return obj
 
 

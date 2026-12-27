@@ -119,8 +119,6 @@ if TYPE_CHECKING:
         ListenUpdateOutcome,
         create_listen_link,
         get_or_publish_listen_version,
-        listen_link_is_older,
-        tracked_listen_tokens,
         undo_listen_link_update,
         update_listen_link,
         validate_listen_create_options,
@@ -294,6 +292,7 @@ if TYPE_CHECKING:
         share_daw_project_view,
         share_project_view,
     )
+    from podcast_mcp.services.collaboration.transcript_words import word_recordings, words_op
     from podcast_mcp.services.collaboration.tunnel import run_tunnel_sync
     from podcast_mcp.services.collaboration.tunnel_failure import FailureKind, TunnelError
     from podcast_mcp.services.collaboration.tunnel_status import (
@@ -481,7 +480,6 @@ __all__ = [
     "is_recovery_record_role",
     "list_shares",
     "list_usable_shares",
-    "listen_link_is_older",
     "lookup_guest_job",
     "lookup_share",
     "open_resolved_share_workspace",
@@ -544,7 +542,6 @@ __all__ = [
     "share_upload_media",
     "snapshot_for_share",
     "sweep_all_pending",
-    "tracked_listen_tokens",
     "undo_listen_link_update",
     "unlink_edits",
     "update_listen_link",
@@ -552,6 +549,8 @@ __all__ = [
     "validate_listen_create_options",
     "version_audio_path",
     "version_mp3_path",
+    "word_recordings",
+    "words_op",
 ]
 
 _MODULE_BY_NAME = {
@@ -636,8 +635,6 @@ _MODULE_BY_NAME = {
     "lookup_guest_job": "guest_project_ops",
     "create_listen_link": "listen_link",
     "get_or_publish_listen_version": "listen_link",
-    "listen_link_is_older": "listen_link",
-    "tracked_listen_tokens": "listen_link",
     "undo_listen_link_update": "listen_link",
     "update_listen_link": "listen_link",
     "validate_listen_create_options": "listen_link",
@@ -682,6 +679,8 @@ _MODULE_BY_NAME = {
     "read_tunnel_status": "tunnel_status",
     "reset_guest_progress_hub": "guest_progress",
     "run_tunnel_sync": "tunnel",
+    "word_recordings": "transcript_words",
+    "words_op": "transcript_words",
     "scrub_guest_progress_text": "guest_progress",
     "episode_peaks": "review_peaks",
     "review_peaks_target": "review_peaks",

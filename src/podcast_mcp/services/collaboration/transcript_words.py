@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from collections.abc import Callable, Collection, Mapping, Sequence
-from typing import Any, Literal, NotRequired
+from typing import Any, Literal, NotRequired, cast
 
 from typing_extensions import TypedDict
 
@@ -180,6 +181,88 @@ def word_recordings(
     return {"detail": "full", "recordings": recordings, "runs": runs}
 
 
+class _Invalid(Exception):
+    pass
+
+
+def _expect(ok: bool) -> None:
+    if not ok:
+        raise _Invalid
+
+
+def _is_number(value: object) -> bool:
+    return type(value) in (int, float) and math.isfinite(cast(float, value))
+
+
+def _is_index(value: object) -> bool:
+    return type(value) is int and value >= 0
+
+
+def _check_tuples(value: object, size: int) -> None:
+    _expect(isinstance(value, list | tuple))
+    for item in cast(Sequence[Any], value):
+        _expect(isinstance(item, list | tuple) and len(item) == size)
+        _expect(all(map(_is_number, item)))
+
+
+def _check_recording(recording: object, full: bool) -> None:
+    _expect(isinstance(recording, Mapping))
+    held = cast(Mapping[str, Any], recording)
+    _expect(isinstance(held.get("track_id"), str))
+    _expect(isinstance(held.get("source_id"), str | None))
+    _expect(isinstance(held.get("rev"), str))
+    facts = held.get("facts")
+    _expect(isinstance(facts, list))
+    for fact in cast(list[Any], facts):
+        if fact is None:
+            continue
+        _expect(isinstance(fact, list) and len(fact) == (5 if full else 3))
+        # The guest sanitizer nulls a word that is a host path.
+        _expect(isinstance(fact[0], str | None))
+        _expect(_is_number(fact[1]) and _is_number(fact[2]))
+        if full:
+            _expect((fact[3] is None or _is_number(fact[3])) and _is_index(fact[4]))
+    clock = held.get("clock")
+    _expect(isinstance(clock, Mapping))
+    clock = cast(Mapping[str, Any], clock)
+    if clock.get("kind") == "clips":
+        for key in ("played", "main"):
+            if clock.get(key) is not None:
+                _check_tuples(clock[key], 4)
+        return
+    _expect(clock.get("kind") == "fixed")
+    times = clock.get("times")
+    _expect(isinstance(times, list) and len(times) == len(cast(list[Any], facts)))
+    _check_tuples([t for t in cast(list[Any], times) if t is not None], 2)
+
+
+def parse_transcript_words(value: object, rows: int) -> TranscriptWords | None:
+    """*value* as the words of a transcript with *rows* rows, or None where it is not."""
+    try:
+        _expect(isinstance(value, Mapping))
+        words = cast(Mapping[str, Any], value)
+        detail = words.get("detail")
+        _expect(detail in ("full", "reading"))
+        recordings, runs = words.get("recordings"), words.get("runs")
+        _expect(isinstance(recordings, list) and isinstance(runs, list))
+        recordings, runs = cast(list[Any], recordings), cast(list[Any], runs)
+        for recording in recordings:
+            _check_recording(recording, detail == "full")
+        _expect(len(runs) == rows)
+        for row in runs:
+            _expect(isinstance(row, list))
+            for run in row:
+                _expect(isinstance(run, list) and len(run) == 3 and all(map(_is_index, run)))
+                source, first, count = run
+                _expect(source < len(recordings))
+                facts = recordings[source]["facts"]
+                _expect(first + count <= len(facts))
+                _expect(all(facts[i] is not None for i in range(first, first + count)))
+    except (_Invalid, OverflowError):
+        return None
+    return cast(TranscriptWords, words)
+
+
 def guest_words_view(
     words: TranscriptWords,
     kept_rows: Sequence[int],
@@ -190,14 +273,15 @@ def guest_words_view(
     """*words* cut to the rows a guest keeps and to what their link may read.
 
     ``hidden[i]`` names the word indices of row ``i`` that the link may not hear (the mapper's
-    ``unheard``; empty for a link that reads cut words). They, suppressed words and struck
-    words become holes and ``rev`` is recomputed, since the host's hash would confirm hidden
-    words. ``NONE`` gives no words.
+    ``unheard_word_indices``; empty for a link that reads cut words). They, suppressed words
+    and struck words become holes and ``rev`` is recomputed, since the host's hash would
+    confirm hidden words. Recordings and clocks are rebuilt key by key, so no other key
+    crosses. ``NONE`` gives no words. Words already cut for reading stay that way.
     """
     grant = GuestWords.of(grant)
     if grant is GuestWords.NONE:
         return None
-    reading = grant is GuestWords.READING
+    reading = grant is GuestWords.READING or words["detail"] == "reading"
     slots: dict[int, int] = {}
     facts: list[dict[int, Fact]] = []
     runs: list[list[Run]] = []
@@ -207,13 +291,17 @@ def guest_words_view(
         for source, first, count in words["runs"][position]:
             for index in range(first, first + count):
                 fact = words["recordings"][source]["facts"][index]
-                if fact is None or fact[4] & (SUPPRESSED | IGNORED) or index in unheard:
+                if (
+                    fact is None
+                    or index in unheard
+                    or (len(fact) > 3 and fact[4] & (SUPPRESSED | IGNORED))
+                ):
                     continue
                 slot = slots.get(source)
                 if slot is None:
                     slot = slots[source] = len(facts)
                     facts.append({})
-                facts[slot][index] = fact[:3] if reading else fact
+                facts[slot][index] = fact[: 3 if reading else 5]
                 refs.append((slot, index))
         runs.append(word_runs(refs))
     recordings: list[Recording] = []
@@ -221,8 +309,13 @@ def guest_words_view(
         held = words["recordings"][source]
         clock = held["clock"]
         times = {i: clock["times"][i] for i in facts[slot]} if clock["kind"] == "fixed" else None
+        sent: Clock = (
+            {"kind": "fixed"}
+            if times is not None
+            else {"kind": "clips", "played": clock.get("played"), "main": clock.get("main")}
+        )
         recordings.append(
-            sent_recording(held["track_id"], held["source_id"], facts[slot], clock, times)
+            sent_recording(held["track_id"], held["source_id"], facts[slot], sent, times)
         )
     return {
         "detail": "reading" if reading else "full",

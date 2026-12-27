@@ -193,7 +193,6 @@ class UtteranceTextSpan(TypedDict):
 class InsertedUtterance(TypedDict):
     header: dict[str, Any]
     text: UtteranceTextLiteral | UtteranceTextSpan
-    words: NotRequired[list[dict[str, Any]]]
 
 
 class ListDelta(TypedDict):

@@ -18,7 +18,7 @@ from collections.abc import Callable, Mapping
 from contextlib import suppress
 from pathlib import Path
 from threading import Lock
-from typing import Any, NotRequired, cast
+from typing import Any, NotRequired
 
 from typing_extensions import TypedDict
 
@@ -38,6 +38,10 @@ from podcast_mcp.engines.play_audit import (
     read_mastered_hash,
 )
 from podcast_mcp.models import EpisodeProject, ReviewMixVersion
+from podcast_mcp.services.collaboration.timeline_format import (
+    TIMELINE_SNAPSHOT_FORMAT,
+    upgrade_timeline_snapshot,
+)
 from podcast_mcp.util.atomic_directory import rename_noreplace
 from podcast_mcp.util.atomic_file import publish_completed_file
 from podcast_mcp.util.coded_error import CodedFileNotFoundError, CodedKeyError, CodedValueError
@@ -320,7 +324,6 @@ class TimelineSnapshot(TypedDict):
 
 
 TIMELINE_SNAPSHOT_NAME = "timeline.json"
-TIMELINE_SNAPSHOT_FORMAT = 2
 _TIMELINE_SNAPSHOT_MAX_BYTES = 64 * 1024 * 1024
 
 _MISSING_ERRNOS = frozenset({errno.ENOENT, errno.ENOTDIR, errno.ELOOP, errno.ENAMETOOLONG})
@@ -917,7 +920,7 @@ def version_timeline_snapshot(project: EpisodeProject, version_id: str) -> Timel
 
 
 def read_review_timeline_snapshot(directory: Path) -> TimelineSnapshot | None:
-    """Read a validated snapshot from the directory of an already resolved version."""
+    """Read a validated snapshot of a resolved version, upgrading an older format in memory."""
     version_id = directory.name
     try:
         data = _read_pinned_timeline(directory)
@@ -926,22 +929,21 @@ def read_review_timeline_snapshot(directory: Path) -> TimelineSnapshot | None:
             log.warning("Cannot read review timeline of version %s: %s", version_id, exc)
         return None
     try:
-        snapshot = json.loads(data)
+        snapshot = upgrade_timeline_snapshot(json.loads(data))
     except ValueError:
         log.warning("Review timeline snapshot of version %s is not valid JSON", version_id)
         return None
-    view = snapshot.get("view") if isinstance(snapshot, dict) else None
+    view = snapshot.get("view") if snapshot is not None else None
     duration = view.get("timeline_duration_sec") if isinstance(view, dict) else None
     if (
-        not isinstance(snapshot, dict)
-        or snapshot.get("format") != TIMELINE_SNAPSHOT_FORMAT
+        snapshot is None
         or not isinstance(view, dict)
         or isinstance(duration, bool)
         or not isinstance(duration, int | float)
     ):
         log.warning("Review timeline snapshot of version %s has an unknown shape", version_id)
         return None
-    return cast(TimelineSnapshot, snapshot)
+    return snapshot
 
 
 def attach_version(

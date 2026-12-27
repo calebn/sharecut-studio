@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
 from typing import Any
 
 from podcast_mcp.edits.timeline_span import (
@@ -34,12 +33,12 @@ from podcast_mcp.models import (
     EpisodeProject,
     Transcript,
 )
+from podcast_mcp.services.collaboration import word_recordings
 from podcast_mcp.services.document import (
     LaneRecording,
     LaneRecordings,
     boundary_word_index,
     heard_project,
-    is_off_record,
 )
 from podcast_mcp.services.document import (
     map_pending_edits_to_timeline as map_pending_edits_to_timeline,
@@ -48,76 +47,6 @@ from podcast_mcp.util.intervals import HalfOpenIntervalIndex
 from podcast_mcp.util.timebase import TimelineSec
 
 
-@dataclass(frozen=True)
-class _MappedWordIndex:
-    intervals: HalfOpenIntervalIndex
-    words: list[Any]
-    views: list[dict[str, Any]]
-
-
-def _raw_word_intervals(words: Sequence[Any]) -> HalfOpenIntervalIndex:
-    """Source-clock overlap index over a track's raw words (zero-length words padded).
-
-    Pure: never maps words onto the timeline (``SessionTimeline.map_word_spans``).
-    """
-    return HalfOpenIntervalIndex.build(word_source_span(w.start, w.end) for w in words)
-
-
-def _mapped_word_index(
-    project: EpisodeProject,
-    timeline: SessionTimeline,
-    track_id: str,
-    recording: LaneRecording | None = None,
-    is_unsure: Callable[[Any], bool] | None = None,
-    *,
-    intervals: HalfOpenIntervalIndex | None = None,
-    heard: LaneRecordings | None = None,
-) -> _MappedWordIndex:
-    recording = recording or LaneRecording(track_id, project.transcript_for_track(track_id))
-    tr = recording.transcript
-    words = tr.words if tr is not None else []
-    mapped = recording.map_words(timeline, [(w.start, w.end) for w in words])
-    views = [
-        _word_view(
-            timeline,
-            track_id,
-            i,
-            w,
-            spans,
-            source_id=tr.source_id if tr else None,
-            unsure=bool(is_unsure and is_unsure(w)),
-        )
-        for i, (w, spans) in enumerate(zip(words, mapped, strict=True))
-    ]
-    if heard is not None:
-        for word, view in zip(words, views, strict=True):
-            if not heard.hears(recording, word.start, word.end):
-                view["unheard"] = True
-    return _MappedWordIndex(
-        intervals if intervals is not None else _raw_word_intervals(words), words, views
-    )
-
-
-def _words_for_utterance(
-    project: EpisodeProject,
-    timeline: SessionTimeline,
-    track_id: str,
-    source_start: float,
-    source_end: float,
-    index: _MappedWordIndex | None = None,
-    *,
-    extra_indices: Sequence[int] = (),
-) -> list[dict[str, Any]]:
-    """Per-track words overlapping the utterance, including suppressed chips.
-
-    ``extra_indices`` adds edge-suppressed words this utterance owns per
-    ``_edge_suppressed_word_indices`` — words outside this utterance's own
-    ``[source_start, source_end)`` window on this track (#752).
-    """
-    index = index if index is not None else _mapped_word_index(project, timeline, track_id)
-    selected = covered_word_ordinals(index.words, index.intervals, source_start, source_end)
-    selected.update(extra_indices)
-    return [index.views[i] for i in sorted(selected) if not is_off_record(index.words[i])]
 
 
 def _flagged_word_indices_for_utterance(
@@ -249,11 +178,8 @@ def _suppressed_only_rows(
     project: EpisodeProject,
     timeline: SessionTimeline,
     sources_with_rows: set[tuple[str, str | None]],
-    word_indexes: dict[tuple[str, str | None, bool], _MappedWordIndex],
     recordings: LaneRecordings,
-    *,
-    include_words: bool,
-    is_unsure: Callable[[Any], bool] | None = None,
+    listed: dict[int, tuple[LaneRecording, list[int]]],
 ) -> list[dict[str, Any]]:
     """View-only rows for a track whose words are all suppressed (#758).
 
@@ -300,13 +226,7 @@ def _suppressed_only_rows(
                 },
             )
             row["suppressed_only"] = True
-            if include_words:
-                if recording.key not in word_indexes:
-                    word_indexes[recording.key] = _mapped_word_index(
-                        project, timeline, track_id, recording, is_unsure
-                    )
-                views = word_indexes[recording.key].views
-                row["words"] = [views[i] for i in shown]
+            listed[id(row)] = (recording, list(shown))
             ignored = [i for i in shown if bool(getattr(words[i], "ignored", False))]
             if ignored:
                 row["ignored_word_indices"] = ignored
@@ -315,44 +235,6 @@ def _suppressed_only_rows(
                 row["locked_word_indices"] = locked
             rows.append(row)
     return rows
-
-
-def _word_view(
-    timeline: SessionTimeline,
-    track_id: str,
-    word_index: int,
-    word: Any,
-    spans: list[tuple[Any, Any]] | None = None,
-    *,
-    source_id: str | None,
-    unsure: bool = False,
-) -> dict[str, Any]:
-    src_end = float(word_source_span(word.start, word.end)[1])
-    if spans is None:
-        mappable, _spans, tl_start, tl_end = map_source_span_fields(
-            timeline, track_id, float(word.start), src_end
-        )
-    else:
-        mappable = bool(spans)
-        tl_start = float(spans[0][0]) if spans else None
-        tl_end = float(spans[-1][1]) if spans else None
-    view: dict[str, Any] = {
-        "text": word.text,
-        "start": float(word.start),
-        "end": float(word.end),
-        "timeline_start": tl_start,
-        "timeline_end": tl_end,
-        "mappable": mappable,
-        "word_index": word_index,
-        "timing_target": {"track_id": track_id, "source_id": source_id, "word_index": word_index},
-        "confidence": word.confidence,
-        "unsure": unsure,
-        "suppressed": bool(word.suppressed),
-        "ignored": bool(word.ignored),
-        "suspect_hallucination": bool(word.suspect_hallucination),
-        "audibility_locked": bool(word.audibility_locked),
-    }
-    return view
 
 
 def _mapped_row(
@@ -443,7 +325,11 @@ def map_transcript_utterances_to_timeline(
     include_words: bool = True,
     is_unsure: Callable[[Any], bool] | None = None,
 ) -> dict[str, Any] | None:
-    """Attach timeline clocks (+ optional word timings) to combined transcript utterances.
+    """Attach timeline clocks (+ optional words) to combined transcript utterances.
+
+    With ``include_words`` the transcript gains ``words``: each word once per recording, with
+    the runs each row lists (``services/collaboration/transcript_words.py``). Rows never hold
+    words; the reader seats them.
 
     ``is_unsure`` decides each word's ``unsure`` flag (the document layer's one rule,
     ``TranscriptService.unsure_predicate``); without it every word reads ``unsure: false``.
@@ -485,10 +371,9 @@ def map_transcript_utterances_to_timeline(
     )
 
     mapped: list[dict[str, Any]] = []
-    word_indexes: dict[tuple[str, str | None, bool], _MappedWordIndex] = {}
+    listed: dict[int, tuple[LaneRecording, list[int]]] = {}
     struck_texts: dict[tuple[str, str | None], dict[RowTextKey, str]] = {}
     for position, (row, recording) in enumerate(zip(rows, row_recordings, strict=True)):
-        track_id = row["track_id"]
         words_key = recording.words_key
         words = raw_words[words_key]
         summary = summaries[words_key]
@@ -498,26 +383,15 @@ def map_transcript_utterances_to_timeline(
         if extra_indices:
             row["edge_suppressed_word_indices"] = sorted(extra_indices)
         if include_words:
-            key = recording.key
-            if key not in word_indexes:
-                word_indexes[key] = _mapped_word_index(
-                    project,
-                    timeline,
-                    track_id,
-                    recording,
-                    is_unsure,
-                    intervals=summary.raw_intervals,
-                    heard=recordings,
-                )
-            row["words"] = _words_for_utterance(
-                project,
-                timeline,
-                track_id,
-                source_start,
-                source_end,
-                word_indexes[key],
-                extra_indices=extra_indices,
-            )
+            covered = covered_word_ordinals(words, summary.raw_intervals, source_start, source_end)
+            ordinals = sorted(covered.union(extra_indices))
+            listed[id(row)] = (recording, ordinals)
+            unheard = [
+                i for i in ordinals if not recordings.hears(recording, words[i].start, words[i].end)
+            ]
+            if unheard:
+                # Host only: the guest filter reads it and no guest row carries it.
+                row["unheard_word_indices"] = unheard
         _attach_row_word_flags(row, words, summary, extra_indices, struck_texts, words_key)
         _attach_row_heard_text(row, words, summary.raw_intervals, recording, recordings)
         mapped.append(row)
@@ -526,17 +400,26 @@ def map_transcript_utterances_to_timeline(
         project,
         timeline,
         {(row["track_id"], row.get("source_id")) for row in rows},
-        word_indexes,
         recordings,
-        include_words=include_words,
-        is_unsure=is_unsure,
+        listed,
     )
     if synthetic:
         # Stable sort by source start: synthetic rows are ordered only within each
         # track, so a merge would not do. Input rows come first, so they win ties.
         mapped = sorted([*mapped, *synthetic], key=lambda row: row["start"])
     by_timeline = any(rec.placements for rec in row_recordings)
-    return {**transcript, "utterances": _in_playback_order(mapped) if by_timeline else mapped}
+    ordered = _in_playback_order(mapped) if by_timeline else mapped
+    out = {key: value for key, value in transcript.items() if key != "words"}
+    out["utterances"] = ordered
+    if include_words:
+        out["words"] = word_recordings(
+            ordered,
+            [listed[id(row)][0] for row in ordered],
+            [listed[id(row)][1] for row in ordered],
+            timeline,
+            is_unsure,
+        )
+    return out
 
 
 def _in_playback_order(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:

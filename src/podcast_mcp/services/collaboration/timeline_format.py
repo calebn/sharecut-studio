@@ -1,8 +1,7 @@
 """Upgrade a stored ``timeline.json`` in memory. The file itself is never rewritten.
 
-Formats 1 and 2 stored seated words on each transcript row (2 holds only what a Viewer may
-hear). Format 3 stores them once per recording with a ``fixed`` clock: the stored times,
-copied.
+Format 2 stored seated words on each transcript row, only those a Viewer may hear. Format 3
+stores them once per recording with a ``fixed`` clock: the stored times, copied.
 """
 
 from __future__ import annotations
@@ -16,7 +15,7 @@ from podcast_mcp.services.collaboration import transcript_words as tw
 if TYPE_CHECKING:
     from podcast_mcp.services.collaboration.review_versions import TimelineSnapshot
 
-UPGRADED_TIMELINE_FORMAT = 3
+TIMELINE_SNAPSHOT_FORMAT = 3
 _MAX_WORD_INDEX = 2_000_000
 
 
@@ -55,7 +54,7 @@ def _stored_word(word: object) -> tuple[tuple[str, str | None], int, list[Any], 
     _expect(index < _MAX_WORD_INDEX)
     _expect(_index(target.get("word_index")) == index)
     text = view.get("text")
-    _expect(isinstance(text, str))
+    _expect(isinstance(text, str | None))
     confidence = view.get("confidence")
     if confidence is not None:
         _number(confidence)
@@ -128,29 +127,43 @@ def _seated_words_to_recordings(raw: Mapping[str, Any]) -> Mapping[str, Any]:
             "utterances": rows,
             "words": words,
         }
-    return {**raw, "format": UPGRADED_TIMELINE_FORMAT, "view": view}
+    return {**raw, "format": TIMELINE_SNAPSHOT_FORMAT, "view": view}
 
 
 # Each step takes a snapshot of its key's format to a later one.
+# Format 1 has no step: it holds words its timeline does not play, so no link may read it (#6868).
 STEPS: Mapping[int, Callable[[Mapping[str, Any]], Mapping[str, Any]]] = {
-    1: _seated_words_to_recordings,
     2: _seated_words_to_recordings,
 }
 
 
-def upgrade_timeline_snapshot(raw: object) -> TimelineSnapshot | None:
-    """*raw* at the current format, or None for an unknown format or a malformed stored word.
+def _check_words(snapshot: Mapping[str, Any]) -> None:
+    """Refuse a current snapshot whose transcript words do not fit its rows."""
+    view = snapshot.get("view")
+    transcript = view.get("transcript") if isinstance(view, Mapping) else None
+    if transcript is None:
+        return
+    _expect(isinstance(transcript, Mapping))
+    rows = transcript.get("utterances")
+    _expect(isinstance(rows, list))
+    _expect(all(isinstance(row, Mapping) and "words" not in row for row in rows))
+    if "words" not in transcript:
+        return
+    words = tw.parse_transcript_words(transcript["words"], len(rows))
+    _expect(words is not None and all(r["clock"]["kind"] == "fixed" for r in words["recordings"]))
 
-    A snapshot already at the current format comes back unchecked.
-    """
+
+def upgrade_timeline_snapshot(raw: object) -> TimelineSnapshot | None:
+    """*raw* at the current format, or None for an unknown format or malformed words."""
     if not isinstance(raw, Mapping):
         return None
     snapshot: Mapping[str, Any] = dict(raw)
     try:
         while type(snapshot.get("format")) is int and snapshot["format"] in STEPS:
             snapshot = STEPS[snapshot["format"]](snapshot)
+        if type(snapshot.get("format")) is not int or snapshot["format"] != TIMELINE_SNAPSHOT_FORMAT:
+            return None
+        _check_words(snapshot)
     except _Malformed:
-        return None
-    if snapshot.get("format") != UPGRADED_TIMELINE_FORMAT:
         return None
     return cast("TimelineSnapshot", snapshot)
