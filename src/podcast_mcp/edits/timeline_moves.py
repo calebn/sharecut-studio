@@ -215,3 +215,57 @@ def starts_after(starts: Sequence[float], moves: Sequence[TimelineMove]) -> list
             now = [interval_remap.start_after_insert(at, move.at, move.duration) for at in now]
     # Rounding can put one a hair before 0, and such a start can't be saved.
     return [max(0.0, at) for at in now]
+
+
+def time_after(at: float, moves: Sequence[TimelineMove]) -> float:
+    """Where a time went with ``moves``, as a chapter does. One that was cut is at the cut."""
+    for move in moves:
+        if isinstance(move, CutOut):
+            for start, end in sorted(move.spans, reverse=True):
+                moved = interval_remap.remap_interval_for_cut(at, None, start, end)
+                at = start if moved is None else moved.start
+        elif isinstance(move, Swapped):
+            at = interval_remap.remap_interval_for_replace(
+                at, None, move.start, move.end, move.new_length
+            ).start
+        elif isinstance(move, Moved):
+            at = interval_remap.moved_by_segment(at, move.start, move.end, move.insert_at)
+        else:
+            at = interval_remap.start_after_insert(at, move.at, move.duration)
+    return at
+
+
+def span_after(start: float, end: float, moves: Sequence[TimelineMove]) -> _Span | None:
+    """Where ``[start, end)`` went with ``moves``; None when it was taken out or torn apart."""
+    for move in moves:
+        if isinstance(move, CutOut):
+            for cut_start, cut_end in sorted(move.spans, reverse=True):
+                left = interval_remap.remap_interval_for_cut(start, end, cut_start, cut_end)
+                if left is None or left.end is None:
+                    return None
+                start, end = left.start, left.end
+        elif isinstance(move, Swapped):
+            swapped = interval_remap.remap_interval_for_replace(
+                start, end, move.start, move.end, move.new_length
+            )
+            if swapped.end is None:
+                return None
+            start, end = swapped.start, swapped.end
+        elif isinstance(move, Moved):
+            inside = move.start - _EPS <= start and end <= move.end + _EPS
+            if not inside and start < move.end - _EPS and move.start + _EPS < end:
+                return None
+            # An end is the last moment before it, not what comes after it.
+            start, last = (
+                interval_remap.moved_by_segment(at, move.start, move.end, move.insert_at)
+                for at in (start, max(start, end - 3 * _EPS))
+            )
+            end = last + 3 * _EPS
+        else:
+            start, end = (
+                interval_remap.start_after_insert(start, move.at, move.duration),
+                interval_remap.end_after_insert(start, end, move.at, move.duration),
+            )
+            if end <= start + _EPS:
+                return None
+    return start, end

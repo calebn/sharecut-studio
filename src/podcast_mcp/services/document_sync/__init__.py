@@ -58,6 +58,7 @@ if TYPE_CHECKING:
         owning,
         prepare_unless_held,
     )
+    from podcast_mcp.services.document_sync.held_shown import held_as_shown, with_held_shown
     from podcast_mcp.services.document_sync.host_submit import (
         host_command_result,
         submit_guest_comment_command,
@@ -265,6 +266,7 @@ __all__ = [
     "file_certificate",
     "guest_actor",
     "gui_named_types",
+    "held_as_shown",
     "held_cause",
     "host_actor_for_role",
     "host_command_result",
@@ -290,9 +292,12 @@ __all__ = [
     "submit_system_mutation",
     "validate_ducking_timing",
     "validate_payload",
+    "with_held_shown",
 ]
 
 _MODULE_BY_NAME = {
+    "held_as_shown": "held_shown",
+    "with_held_shown": "held_shown",
     "CLIENT_OUTDATED_CODE": "expected_file",
     "COMMANDS": "registry",
     "COMMENT_BODY_MAX": "payloads",

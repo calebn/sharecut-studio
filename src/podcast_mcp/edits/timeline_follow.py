@@ -2,8 +2,8 @@
 
 A suggested chapter, split, range or cut of one take holds a time on the episode's clock, and
 so do a recorded pickup that waits for Accept and a social clip. An edit that ripples moves the audio under it, so it moves too. A
-volume change moves with its curve (:mod:`envelope_ripple`), and a held command runs with the
-times it was sent with.
+volume change moves with its curve (:mod:`envelope_ripple`), and a held command is taken along when
+it is shown and approved (``project/history/held_times.py``).
 """
 
 from __future__ import annotations

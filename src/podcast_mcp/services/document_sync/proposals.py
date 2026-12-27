@@ -22,7 +22,9 @@ from podcast_mcp.models.actor import (
     agent_slug_of,
 )
 from podcast_mcp.models.agent_policy import Verdict
+from podcast_mcp.project.history.held_times import with_times_now
 from podcast_mcp.project.history.session import mutation_epilogue
+from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document_sync.actor_policy import verdict
 from podcast_mcp.services.document_sync.agent_forms import stamp_agent_credit
 from podcast_mcp.services.document_sync.commands import (
@@ -41,6 +43,7 @@ from podcast_mcp.services.document_sync.held_runs import (
     runs_in_background,
     start_held_run,
 )
+from podcast_mcp.services.document_sync.held_shown import held_as_shown
 from podcast_mcp.services.document_sync.payloads import validate_payload
 from podcast_mcp.services.document_sync.policy import Gate
 from podcast_mcp.services.document_sync.render_locks import held_render_lock, restore_originals_for
@@ -322,7 +325,7 @@ def _approve_each(
         elif runs_in_background(run[0]):
             report.held.append(start_held_run(svc, run[0], command, actor))
         else:
-            _replay_held(run[0], command, submit, report)
+            _replay_held(svc.ws, run[0], command, submit, report)
     after = {e.id for e in svc.ws.project.edit_decisions}
     stayed = {h["id"] for h in report.held} | set(report.asked.get("confirm_ids") or [])
     report.approved |= {e.id for e in todo} - after - stayed - gone
@@ -375,6 +378,7 @@ def _approval_result(command: DocumentCommand, report: _Report) -> Mapping[str, 
 
 
 def _replay_held(
+    ws: ProjectWorkspace,
     item: EditDecision,
     command: DocumentCommand,
     submit: Callable[..., Mapping[str, Any]],
@@ -384,9 +388,8 @@ def _replay_held(
     assert proposal is not None
 
     def stays(reason: str, code: str) -> None:
-        report.held.append(
-            {"id": item.id, "label": proposal.summary, "reason": reason, "code": code}
-        )
+        label = held_as_shown(ws.project, item).reason or proposal.summary
+        report.held.append({"id": item.id, "label": label, "reason": reason, "code": code})
 
     try:
         if verdict("host_agent", proposal.command_type) is not Verdict.HOLD:
@@ -417,6 +420,7 @@ def _replay_held(
     )
     settled: list[bool] = []
     try:
+        inner.payload = with_times_now(ws.history(), ws.project, proposal, payload)
         with (
             acting_as(proposer),
             mutation_epilogue(lambda p: settled.append(settle_command(p, item.id))),

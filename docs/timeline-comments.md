@@ -46,10 +46,10 @@ person typed, or before the comment arrived, the comment is anchored to the audi
 named in the show of that step, as a guest's comment on a published version is
 (`anchor_to_heard` in `edits/comment_versions.py`), and so are the times typed in it. So it ends up
 where one that was there all along would be, and is marked `audio_removed` when all that it names
-was cut. When one of the voices heard there was moved by itself, it stays with the voices that
-moved as the show around it did. One on words that a re-recorded line has replaced since was written about the old
-recording, so it is marked `audio_removed` instead of going to the new line. With a step that
-History no longer holds, the times are those of the show as it is now.
+was cut. When one of the voices heard there was moved by itself, it normally stays with the
+voices that moved as the show around it did. One on words that a re-recorded line has replaced
+since was written about the old recording, so it is marked `audio_removed` instead of going to the
+new line. With a step that History no longer holds, the times are those of the show as it is now.
 A guest who hears a published version has the times of that version, whatever the step.
 
 See [episode-format-v2.md](episode-format-v2.md) § Review comments.

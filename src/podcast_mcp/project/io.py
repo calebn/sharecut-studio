@@ -5,6 +5,7 @@ import logging
 import os
 import shutil
 from pathlib import Path
+from typing import Any
 
 from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME, EpisodeProject, project_not_found
 from podcast_mcp.models.history import ProjectHistory
@@ -143,12 +144,19 @@ def read_transcript_vocabulary_state(path: Path | str) -> TranscriptVocabularySt
 
 
 def rewrite_workspace_dir(
-    project_file: Path, *, name: str | None = None, reset_excluded_history: bool = False
+    project_file: Path,
+    *,
+    name: str | None = None,
+    reset_excluded_history: bool = False,
+    source: Path | None = None,
 ) -> Path:
     """Repoint the entry path; optionally reset a scratch copy whose history was excluded.
 
     Reset only the copied project's embedded cursor when the history directory
     is absent. Never discard snapshots from a source or reused workspace.
+
+    *source* is the project that was copied. Commands that wait for approval name a step of its
+    History, so they are taken over as suggested now.
     """
     path = Path(project_file)
     with operation(path.parent):
@@ -161,10 +169,24 @@ def rewrite_workspace_dir(
             meta["name"] = name
         if reset_excluded_history and not (path.parent / "history").exists():
             history = ProjectHistory.model_validate(data.get("history") or {})
+            if source is not None:
+                _take_held_over(data, source)
             if not history.is_empty() or history.snapshots:
                 data["history"] = ProjectHistory().model_dump(mode="json")
         write_json_atomic(path, data, compact=True, ensure_ascii=False)
         return path
+
+
+def _take_held_over(data: dict[str, Any], source: Path) -> None:
+    items = (data.get("editorial") or {}).get("edit_decisions") or []
+    waiting = [item for item in items if item.get("command_proposal")]
+    if not waiting:
+        return
+    from podcast_mcp.project.history.held_copy import held_for_copy
+
+    placed = held_for_copy(ProjectStore(source))
+    for item in waiting:
+        item["command_proposal"].update(placed.get(item["id"], {}))
 
 
 def _copy_plain_file(src_ws: Path, dest_ws: Path, relative: str) -> None:
@@ -214,5 +236,8 @@ def copy_relocated_workspace(
         # A copy without history/ starts with an empty history, as the index would
         # point at snapshot files that were not copied (#6580).
         return rewrite_workspace_dir(
-            dest_file, name=name, reset_excluded_history="history" in ignore
+            dest_file,
+            name=name,
+            reset_excluded_history="history" in ignore,
+            source=src_ws / EPISODE_PROJECT_FILENAME,
         )
