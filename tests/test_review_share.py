@@ -496,7 +496,6 @@ def test_guest_transcript_fails_closed_on_a_non_enum_words_value(bad):
 
 
 def _transcript_on_every_sanitizer(transcript, mode):
-    """The guest's transcript from the three sanitizers that take one."""
     from podcast_mcp.services.collaboration.frozen_view import frozen_projection
     from podcast_mcp.services.collaboration.share import (
         guest_words,

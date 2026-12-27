@@ -244,7 +244,6 @@ def fixed_clock(words: TranscriptWords) -> TranscriptWords:
 
 
 def _splices(before: Sequence[Fact | None], after: Sequence[Fact | None]) -> list[Splice]:
-    """Edits turning *before* into *after*. Alignment by source start only affects size."""
     out: list[Splice] = []
     i = j = 0
 

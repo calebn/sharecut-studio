@@ -116,8 +116,8 @@ def _zero_length_at_clip_end():
         _word("gone", 2.5, 2.5),
         _word("start", 3.0, 3.0),
         _word("late", 4.9995, 4.9995),
-        _word("head", 2.9, 3.1),  # starts inside the cut
-        _word("past", 2.0005, 2.0005),  # half a millisecond past what was kept
+        _word("head", 2.9, 3.1),
+        _word("past", 2.0005, 2.0005),
     ]
     clips = [_clip("x", "a", 0.0, 2.0, 0.0), _clip("y", "a", 3.0, 5.0, 2.0)]
     return _one_lane(clips, words), [_row("a", 0.0, 6.0)]
@@ -151,10 +151,10 @@ def _overlapping_and_repeated():
 def _repeated_off_the_main_line():
     words = [_word("body", 0.5, 0.9), _word("only", 3.5, 3.9), _word("twice", 5.6, 5.9)]
     clips = [
-        _clip("late", "a", 3.0, 5.0, 6.0),  # listed first, plays second
+        _clip("late", "a", 3.0, 5.0, 6.0),
         _clip("early", "a", 3.0, 5.0, 0.0),
         _clip("sliver", "a", 3.1, 3.2, 3.0),
-        _clip("first", "a", 5.5, 6.0, 2.0),  # listed first, plays first
+        _clip("first", "a", 5.5, 6.0, 2.0),
         _clip("second", "a", 5.5, 6.0, 8.0),
         _clip("body", "a", 0.0, 2.9, 10.0),
     ]
@@ -298,13 +298,11 @@ def _sent(project: EpisodeProject, mapped: list[dict[str, Any]]) -> tw.Transcrip
 
 
 def _case(rows: list[dict[str, Any]], words: tw.TranscriptWords) -> dict[str, Any]:
-    """*rows* with their old ``words``, split into the wire transcript and the expected words."""
     wire = [{k: v for k, v in row.items() if k != "words"} for row in rows]
     return {"utterances": wire, "words": words, "expected": [row["words"] for row in rows]}
 
 
 def _variants(mapped: list[dict[str, Any]], words: tw.TranscriptWords) -> dict[str, Any]:
-    """The host's case and one per guest grant, each on a live and a stored clock."""
     out = {"host": _case(mapped, words), "host_fixed": _case(mapped, tw.fixed_clock(words))}
     kept = [i for i, row in enumerate(mapped) if not row.get("suppressed_only")]
     for grant in GRANTS:
@@ -328,7 +326,6 @@ def _upgraded(path: Path) -> dict[str, Any]:
 
 
 def _edited() -> dict[str, Any]:
-    """A words op over real edits: a cut, a corrected word, a new word and a removed one."""
     project, mapped = _old_view("multi_take")
     before = _sent(project, mapped)
     words = [w.model_copy() for w in SPOKEN if w.text != "three"]
@@ -378,7 +375,7 @@ def test_the_cases_reach_what_they_are_named_for():
     def words(name: str) -> list[dict[str, Any]]:
         return [w for row in cases[f"{name}/host"]["expected"] for w in row]
 
-    assert words("teaser")[1]["timeline_start"] == 2.0  # the body, not the teaser at 0
+    assert words("teaser")[1]["timeline_start"] == 2.0
     assert cases["teaser/host"]["words"]["recordings"][0]["clock"]["main"]
     assert [w["mappable"] for w in words("zero_length_at_clip_end")] == [
         True,
@@ -420,8 +417,8 @@ def test_a_guest_holds_nothing_about_a_hidden_word(grant):
     host = _sent(project, mapped)
     view = tw.guest_words_view(host, [0], grant)
     assert view is not None
-    [recording] = view["recordings"]  # the all-suppressed lane sends nothing
-    assert recording["facts"][2] is None  # the struck word
+    [recording] = view["recordings"]
+    assert recording["facts"][2] is None
     assert recording["rev"] == tw.facts_rev(recording["facts"])
     assert recording["rev"] != host["recordings"][0]["rev"]
     assert "bleed" not in json.dumps(view) and "two" not in json.dumps(view)
@@ -478,7 +475,7 @@ def test_a_captured_copy_upgrades_without_being_rewritten(path):
     raw = json.loads(stored)
     snapshot = upgrade_timeline_snapshot(raw)
     assert snapshot is not None
-    assert raw == json.loads(stored)  # the input is not edited in place
+    assert raw == json.loads(stored)
     assert snapshot["format"] == 2
     transcript = snapshot["view"]["transcript"]
     assert all("words" not in row for row in transcript["utterances"])

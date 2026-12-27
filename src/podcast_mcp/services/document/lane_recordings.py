@@ -81,8 +81,8 @@ class LaneRecording:
         if line is None:
             return played, None
         main = line.clock_spans(self.track_id, self.placements)
-        # A main line with no index maps every word as it stands, so it wins outright.
-        return (None, None) if main is None else (played, main)
+        identity_main_wins = main is None
+        return (None, None) if identity_main_wins else (played, main)
 
     def _main_line(self, timeline: SessionTimeline) -> SessionTimeline | None:
         return main_line(timeline, self.track_id, source_ids=self.clip_sources)
