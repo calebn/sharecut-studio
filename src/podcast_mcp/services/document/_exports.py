@@ -1,5 +1,3 @@
-"""Lazy export table for :mod:`podcast_mcp.services.document`."""
-
 from __future__ import annotations
 
 MODULE_BY_NAME = {
