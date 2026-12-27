@@ -71,6 +71,19 @@ class LaneRecording:
         line = self._main_line(timeline)
         return self._span_mapper(timeline), self._span_mapper(line) if line else None
 
+    def clock_spans(
+        self, timeline: SessionTimeline
+    ) -> tuple[list[tuple[float, float, float, float]] | None, ...]:
+        """``(played, main)``: the numbers :meth:`map_words` maps through. ``main`` is None
+        where no separate main line exists."""
+        played = timeline.clock_spans(self.track_id, self.placements)
+        line = self._main_line(timeline)
+        if line is None:
+            return played, None
+        main = line.clock_spans(self.track_id, self.placements)
+        # A main line with no index maps every word as it stands, so it wins outright.
+        return (None, None) if main is None else (played, main)
+
     def _main_line(self, timeline: SessionTimeline) -> SessionTimeline | None:
         return main_line(timeline, self.track_id, source_ids=self.clip_sources)
 
