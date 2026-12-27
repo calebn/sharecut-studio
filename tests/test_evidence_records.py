@@ -693,7 +693,9 @@ def test_a_record_that_is_read_is_the_newest_and_outlives_an_unread_one(
 # keys are unchanged.
 # #1449: audio_start_sec names a missing file in its error, where it said it couldn't probe it. Both
 # stop the evaluation, so recorded samples and keys are unchanged.
-EVIDENCE_CODE_PIN = "40026bd0de0a6927"
+# #6033: ffmpeg/probe tells a packet scan that ran out of time from a file that can't be read; the
+# length it gives is the same, so recorded samples and keys are unchanged.
+EVIDENCE_CODE_PIN = "72d2494dffa59cf6"
 EVIDENCE_RECORD_REV_PIN = 4
 
 
