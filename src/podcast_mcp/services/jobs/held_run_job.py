@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 from filelock import Timeout
 
 from podcast_mcp.models.actor import HostPerson
+from podcast_mcp.project.history.episode_at import Past
+from podcast_mcp.project.history.held_times import with_times_now
 from podcast_mcp.services.document import (
     DebleedCommand,
     authored_inputs,
@@ -83,8 +85,11 @@ def live_held_run(manager: JobManager, project_path: Path, item_id: str) -> Job 
 
 def settle_approval(
     job: Job, admit: Callable[[EpisodeProject, Mapping[str, Any]], None] | None = None
-) -> None:
-    """Approve the job's held item before its work; ``admit`` raises to leave it pending."""
+) -> Mapping[str, Any]:
+    """Approve the job's held item before its work; ``admit`` raises to leave it pending.
+
+    The answer is its payload, with its times where the show has them now.
+    """
     from podcast_mcp.services.document_sync import (
         DocumentSyncService,
         host_command_result,
@@ -101,7 +106,11 @@ def settle_approval(
             if item is None or item.command_proposal is None:
                 raise CancelledProgress(_REJECTED)
             proposal = item.command_proposal
-            payload = validate_payload(proposal.command_type, proposal.payload)
+            payload = with_times_now(
+                Past(svc.ws.history(), locked),
+                proposal,
+                validate_payload(proposal.command_type, proposal.payload),
+            )
             if admit is not None:
                 admit(locked, payload)
             reply = host_command_result(submit_approval(svc, held, "run"))
@@ -113,6 +122,7 @@ def settle_approval(
             stayed.get("reason") or "The approval did not go through",
             code=stayed.get("code") or "replay_not_applied",
         )
+    return payload
 
 
 def run_held_job(job: Job, reporter: JobProgressReporter) -> tuple[str, dict[str, Any] | None]:

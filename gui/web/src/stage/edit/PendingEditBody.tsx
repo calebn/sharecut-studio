@@ -29,6 +29,7 @@ import {
 import { seekTransport } from "../../commands/seek";
 import { useCommentActions } from "../../comments";
 import { keptLine } from "../../comments/keptLine";
+import { timesHead } from "../../document/timesHead";
 import { useProjectMutation } from "../../hooks/useProjectMutation";
 import { TrackToggleRow } from "../../inspector/TrackToggleRow";
 import {
@@ -82,7 +83,6 @@ import {
 } from "../../utils/pendingReviewPass";
 import type { PreviewMode } from "../../utils/playRange";
 import { formatTimeMs } from "../../utils/time";
-import { timesHead } from "../../video/timesHead";
 import { commentCardOf } from "../hosts/commentCardData";
 import { PendingPreview } from "./PendingPreview";
 import { PendingProposalSummary } from "./pendingProposalSummary";

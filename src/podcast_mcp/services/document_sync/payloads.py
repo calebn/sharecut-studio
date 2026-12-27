@@ -192,6 +192,7 @@ from podcast_mcp.services.document_sync.payloads_text import (
 from podcast_mcp.services.document_sync.payloads_text import (
     RippleDeleteTextPayload as RippleDeleteTextPayload,
 )
+from podcast_mcp.services.document_sync.payloads_times import TimesReadAt
 from podcast_mcp.services.document_sync.payloads_video import VideoCommand
 from podcast_mcp.services.document_sync.payloads_word_list import ApplyWordListCommand
 from podcast_mcp.services.document_sync.proposal_payloads import (
@@ -779,7 +780,7 @@ class SetTranscriptWordsIgnoredPayload(BaseModel):
     )
 
 
-class SetEnvelopePayload(BaseModel):
+class SetEnvelopePayload(TimesReadAt):
     track_id: str
     points: list[EnvelopePoint] = Field(default_factory=list, max_length=ENVELOPE_POINTS_MAX)
     expected_points: list[ExpectedEnvelopePoint] = Field(
@@ -871,7 +872,7 @@ class StageWordsCutPayload(BaseModel):
     use_inaudible_opt: bool | None = None
 
 
-class SplitAtTimePayload(BaseModel):
+class SplitAtTimePayload(TimesReadAt):
     at_time: float = Field(ge=0, allow_inf_nan=False)
     track_ids: list[str] | None = None
     reason: str | None = None
@@ -897,13 +898,13 @@ class DeleteClipPayload(BaseModel):
     )
 
 
-class DuplicateSegmentPayload(BaseModel):
+class DuplicateSegmentPayload(TimesReadAt):
     source_start: float
     source_end: float
     insert_at: float
 
 
-class MoveSegmentPayload(BaseModel):
+class MoveSegmentPayload(TimesReadAt):
     source_start: float
     source_end: float
     insert_at: float
@@ -921,7 +922,7 @@ class MoveClipsPayload(BaseModel):
     times_head_id: str | None = None
 
 
-class PasteSegmentPayload(BaseModel):
+class PasteSegmentPayload(TimesReadAt):
     insert_at: float
     duration: float
     extracts: list[PasteExtract | dict[str, Any]] = Field(default_factory=list)
@@ -981,7 +982,7 @@ class UpdateSegmentPayload(BaseModel):
     expected_revision: str = Field(min_length=1, max_length=128)
 
 
-class FillRoomTonePayload(BaseModel):
+class FillRoomTonePayload(TimesReadAt):
     track_id: str | None = None
     speaker: str | None = None
     start_sec: float | None = Field(default=None, ge=0, allow_inf_nan=False)

@@ -1,4 +1,5 @@
 import { submitDocumentCommand } from "../api";
+import { atHead, timesHead } from "../document/timesHead";
 import {
   DocumentCommand,
   type DocumentCommandType,
@@ -11,7 +12,6 @@ import type {
   SetShotAnglePayload,
   UnpinShots,
 } from "./programPayloads";
-import { atHead, timesHead } from "./timesHead";
 import { resultOf } from "./videoEdits";
 
 export type ProgramCommand =

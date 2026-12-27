@@ -4,27 +4,28 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
+from podcast_mcp.services.document_sync.payloads_times import TimesReadAt
 from podcast_mcp.services.document_sync.proposal_payloads import DocumentCommandEnvelope
 
 
-class AddChapterPayload(BaseModel):
+class AddChapterPayload(TimesReadAt):
     time: float
     title: str
 
 
-class UpdateChapterPayload(BaseModel):
+class UpdateChapterPayload(TimesReadAt):
     old_time: float
     old_title: str
     time: float
     title: str
 
 
-class DeleteChapterPayload(BaseModel):
+class DeleteChapterPayload(TimesReadAt):
     time: float
     title: str
 
 
-class AddSocialClipPayload(BaseModel):
+class AddSocialClipPayload(TimesReadAt):
     track_id: str
     start: float
     end: float
@@ -50,7 +51,7 @@ class RejectSocialClipsPayload(BaseModel):
     ids: list[str]
 
 
-class UpdateSocialClipPayload(BaseModel):
+class UpdateSocialClipPayload(TimesReadAt):
     id: str
     start: float
     end: float

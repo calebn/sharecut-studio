@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { submitDocumentCommand } from "../api";
+import type { OverlayTimesBase } from "../document/timesHead";
 import {
   overlayCommandReply,
   overlayEntry,
@@ -11,7 +12,6 @@ import {
   overlayEditCommand,
   sendOverlayCommand,
 } from "./overlayCommands";
-import type { OverlayTimesBase } from "./timesHead";
 import type { LowerThirdTextDraft } from "./videoOverlaysDraft";
 
 vi.mock("../api", async (importOriginal) => ({

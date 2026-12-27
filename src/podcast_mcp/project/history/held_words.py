@@ -59,10 +59,13 @@ _RETIMED = 0.1
 _NEAR = 0.3
 
 
+HELD_CHANGED = "held_times_changed"
+
+
 def held_changed() -> CodedValueError:
     return CodedValueError(
         "That part of the show has changed since this was suggested. Reject it and ask again.",
-        code="held_times_changed",
+        code=HELD_CHANGED,
     )
 
 

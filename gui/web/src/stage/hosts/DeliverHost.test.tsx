@@ -219,8 +219,12 @@ function answer(body: {
   };
 }
 
+/** What was sent, without the History step of its times (api/timedCommands.test.ts). */
 const sent = () =>
-  wire.post.mock.calls.map(([, body]) => [body.type, body.payload]);
+  wire.post.mock.calls.map(([, body]) => {
+    const { times_head_id: _readAt, ...payload } = body.payload;
+    return [body.type, payload];
+  });
 const setProject = (project: ReturnType<typeof projectAt>) =>
   act(() => useDawStore.getState().setProject(project));
 const removeMiddle = () =>

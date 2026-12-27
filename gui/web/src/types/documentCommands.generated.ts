@@ -326,6 +326,8 @@ export interface AddActionPayload {
 }
 
 export interface AddChapterPayload {
+  /** The history head (history.head_id) of the show that the times were read from. Each edit made since moves them as it would move what is there: times_cut when all of that part was cut, times_unknown when History no longer knows that step. Without it the times are those of the show as it is now. */
+  times_head_id?: string | null;
   time: number;
   title: string;
 }
@@ -388,6 +390,8 @@ export interface AddReplyPayload {
 }
 
 export interface AddSocialClipPayload {
+  /** The history head (history.head_id) of the show that the times were read from. Each edit made since moves them as it would move what is there: times_cut when all of that part was cut, times_unknown when History no longer knows that step. Without it the times are those of the show as it is now. */
+  times_head_id?: string | null;
   track_id: string;
   start: number;
   end: number;
@@ -683,6 +687,8 @@ export interface DebleedTracksPayload {
 }
 
 export interface DeleteChapterPayload {
+  /** The history head (history.head_id) of the show that the times were read from. Each edit made since moves them as it would move what is there: times_cut when all of that part was cut, times_unknown when History no longer knows that step. Without it the times are those of the show as it is now. */
+  times_head_id?: string | null;
   time: number;
   title: string;
 }
@@ -710,6 +716,8 @@ export interface DeleteSocialClipPayload {
 }
 
 export interface DuplicateSegmentPayload {
+  /** The history head (history.head_id) of the show that the times were read from. Each edit made since moves them as it would move what is there: times_cut when all of that part was cut, times_unknown when History no longer knows that step. Without it the times are those of the show as it is now. */
+  times_head_id?: string | null;
   source_start: number;
   source_end: number;
   insert_at: number;
@@ -838,6 +846,8 @@ export interface FileStampBody {
 }
 
 export interface FillRoomTonePayload {
+  /** The history head (history.head_id) of the show that the times were read from. Each edit made since moves them as it would move what is there: times_cut when all of that part was cut, times_unknown when History no longer knows that step. Without it the times are those of the show as it is now. */
+  times_head_id?: string | null;
   track_id?: string | null;
   speaker?: string | null;
   start_sec?: number | null;
@@ -943,6 +953,8 @@ export interface MoveOverlayPayload {
 }
 
 export interface MoveSegmentPayload {
+  /** The history head (history.head_id) of the show that the times were read from. Each edit made since moves them as it would move what is there: times_cut when all of that part was cut, times_unknown when History no longer knows that step. Without it the times are those of the show as it is now. */
+  times_head_id?: string | null;
   source_start: number;
   source_end: number;
   insert_at: number;
@@ -962,6 +974,8 @@ export interface PasteExtract {
 }
 
 export interface PasteSegmentPayload {
+  /** The history head (history.head_id) of the show that the times were read from. Each edit made since moves them as it would move what is there: times_cut when all of that part was cut, times_unknown when History no longer knows that step. Without it the times are those of the show as it is now. */
+  times_head_id?: string | null;
   insert_at: number;
   duration: number;
   extracts?: Array<PasteExtract | Record<string, unknown>>;
@@ -1384,6 +1398,8 @@ export interface SetEffectBypassPayload {
 }
 
 export interface SetEnvelopePayload {
+  /** The history head (history.head_id) of the show that the times were read from. Each edit made since moves them as it would move what is there: times_cut when all of that part was cut, times_unknown when History no longer knows that step. Without it the times are those of the show as it is now. */
+  times_head_id?: string | null;
   track_id: string;
   points?: Array<EnvelopePoint>;
   /** The track's current volume points as [{id, time, value}], echoed verbatim (floats compare exactly); a changed envelope is a conflict. Read them with podcast edit list-envelope --project P --track T (the set_envelope tool reads them for you), or send [] for a track with no envelope. */
@@ -1567,6 +1583,8 @@ export interface SourceSpan {
 }
 
 export interface SplitAtTimePayload {
+  /** The history head (history.head_id) of the show that the times were read from. Each edit made since moves them as it would move what is there: times_cut when all of that part was cut, times_unknown when History no longer knows that step. Without it the times are those of the show as it is now. */
+  times_head_id?: string | null;
   at_time: number;
   track_ids?: Array<string> | null;
   reason?: string | null;
@@ -1734,6 +1752,8 @@ export interface UnpinShotsPayload {
 }
 
 export interface UpdateChapterPayload {
+  /** The history head (history.head_id) of the show that the times were read from. Each edit made since moves them as it would move what is there: times_cut when all of that part was cut, times_unknown when History no longer knows that step. Without it the times are those of the show as it is now. */
+  times_head_id?: string | null;
   old_time: number;
   old_title: string;
   time: number;
@@ -1797,6 +1817,8 @@ export interface UpdateSocialClipDetailsPayload {
 }
 
 export interface UpdateSocialClipPayload {
+  /** The history head (history.head_id) of the show that the times were read from. Each edit made since moves them as it would move what is there: times_cut when all of that part was cut, times_unknown when History no longer knows that step. Without it the times are those of the show as it is now. */
+  times_head_id?: string | null;
   id: string;
   start: number;
   end: number;

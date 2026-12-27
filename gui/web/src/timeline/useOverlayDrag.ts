@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { currentDocumentSeq } from "../document/cursor";
+import { type OverlayTimesBase, overlayTimesBase } from "../document/timesHead";
 import { useDawStore } from "../state/dawStore";
 import type { ClipDrag, ClipGrip, ClipHandle } from "../system/Clip";
 import { TIME_EPS_SEC } from "../types/limits.generated";
@@ -10,7 +11,6 @@ import type {
 import { useStableCallback } from "../utils/useStableCallback";
 import { overlayCommandAt } from "../video/overlayCommands";
 import { editOverlay } from "../video/overlayEdits";
-import { type OverlayTimesBase, overlayTimesBase } from "../video/timesHead";
 import type { VideoEditReply } from "../video/videoEdits";
 import {
   draggedOverlay,

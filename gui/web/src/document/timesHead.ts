@@ -1,11 +1,8 @@
-import { documentAuthority } from "../document/authorityState";
-import {
-  hasPendingRipple,
-  pendingRippleSteps,
-} from "../document/pendingDrafts";
 import { useDawStore } from "../state/dawStore";
 import type { HistoryEntryId } from "../types/project";
 import type { PendingRippleStep } from "../utils/ripplePreview";
+import { documentAuthority } from "./authorityState";
+import { hasPendingRipple, pendingRippleSteps } from "./pendingDrafts";
 
 type Timed = {
   readonly start?: number | null;
@@ -36,6 +33,12 @@ export const savedHead = (): HistoryEntryId | null =>
  */
 export const timesHead = (): HistoryEntryId | null =>
   hasPendingRipple() ? null : savedHead();
+
+/** For a command whose times are those on screen now. */
+export function readNow(): { times_head_id?: HistoryEntryId } {
+  const headId = timesHead();
+  return headId === null ? {} : { times_head_id: headId };
+}
 
 /**
  * The saved History step plus any pending own ripple trim steps overlaid on

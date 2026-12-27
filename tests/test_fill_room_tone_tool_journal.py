@@ -35,7 +35,7 @@ def test_whole_track_fill_journals_one_fill_room_tone_command_with_unset_keys_nu
     rows = _rows(minimal_project)
     assert [row["type"] for row in rows] == ["FillRoomTone"]
     stored = {key: value for key, value in rows[0]["payload"].items() if key != "result"}
-    assert stored == {**payload, "start_sec": None, "end_sec": None}
+    assert stored == {**payload, "start_sec": None, "end_sec": None, "times_head_id": None}
 
 
 def test_range_fill_journals_one_fill_room_tone_command_with_its_range(
@@ -149,7 +149,7 @@ def test_a_hand_built_command_journals_the_same_row_shape_as_the_tool(minimal_pr
     )
     mcp_timeline.fill_with_room_tone_tool(path, track_id="host", start_sec=1.5, end_sec=2.0)
     built, tool = (set(row["payload"]) - {"result"} for row in _rows(path))
-    assert built == tool == {"track_id", "speaker", "start_sec", "end_sec"}
+    assert built == tool == {"track_id", "speaker", "start_sec", "end_sec", "times_head_id"}
 
 
 def test_a_guest_editor_fill_journals_the_same_row_shape_as_a_host_fill(

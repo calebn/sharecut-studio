@@ -69,7 +69,7 @@ def run_held_export(job: Job) -> tuple[str, dict[str, Any]]:
     else:
         restore_freed(ws, cancel_check=cancel_check)
     _wait_for_reconcile(job)
-    settle_approval(job, partial(admit_export, command_type=command_type))
+    payload = settle_approval(job, partial(admit_export, command_type=command_type))
 
     ws = ProjectWorkspace.open(path)
     files = payload["files"]

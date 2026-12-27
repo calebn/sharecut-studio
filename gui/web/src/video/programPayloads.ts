@@ -1,3 +1,4 @@
+import type { OverlayTimesBase } from "../document/timesHead";
 import type {
   MarkShotsReviewedPayload,
   PinShotPayload,
@@ -20,7 +21,6 @@ import {
   redoPendingRippleSpan,
   undoPendingRippleTimes,
 } from "../utils/ripplePreview";
-import type { OverlayTimesBase } from "./timesHead";
 
 export type {
   MarkShotsReviewedPayload,

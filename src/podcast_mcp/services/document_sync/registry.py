@@ -25,6 +25,8 @@ from types import MappingProxyType
 from typing import Any, get_args
 
 from podcast_mcp.models.agent_policy import HoldIf, Propose
+from podcast_mcp.project.history.episode_at import Past
+from podcast_mcp.project.history.held_times import with_read_times_now
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import ReviewRole
 from podcast_mcp.services.document_sync import payloads as p
@@ -950,6 +952,8 @@ def apply_command(
         raise CodedValueError(
             f"unknown document command: {command_type}", code="document_command_unknown"
         )
+    if payload.get("times_head_id") is not None:
+        payload = with_read_times_now(Past(ws.history(), ws.project), command_type, payload)
     return spec.handler(ws, payload)
 
 

@@ -10,6 +10,7 @@ import {
   runPointerCommand,
 } from "../../commands/pointer";
 import { refreshDocumentProject } from "../../document/applyDocumentUpdate";
+import { timesHead } from "../../document/timesHead";
 import { useHasFeature } from "../../extensions/FeaturesContext";
 import { FEATURE_TUNNEL_STATUS } from "../../extensions/features";
 import { useElapsedSince } from "../../hooks/useElapsedSince";
@@ -81,7 +82,6 @@ import { TakesTray } from "../../system/TakesTray";
 import { dbToFraction } from "../../ui/metering";
 import { takeAutoRoom } from "../../utils/openIntent";
 import { toastCopy } from "../../utils/toastCatalog";
-import { timesHead } from "../../video/timesHead";
 import { copyWhenReady } from "./copyWhenReady";
 import { HostVideoSlot } from "./HostVideoSlot";
 import { selectHandoffClips } from "./handoffSelection";

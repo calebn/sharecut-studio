@@ -16,6 +16,7 @@ from podcast_mcp.models.video import (
     OverlayKind,
     VideoFont,
 )
+from podcast_mcp.services.document_sync.payloads_times import TimesHead
 from podcast_mcp.services.document_sync.proposal_payloads import DocumentCommandEnvelope
 
 _Name = Annotated[str, Field(min_length=1)]
@@ -83,17 +84,6 @@ class SetDirectorParamsPayload(BaseModel):
     )
 
 
-_TimesHead = Annotated[
-    _Name | None,
-    Field(
-        description="The history head (history.head_id) of the show that the times were read from. "
-        "Each edit made since moves them as it would move what is there: times_cut when all of "
-        "that part was cut, times_unknown when History no longer knows that step. Without it the "
-        "times are those of the show as it is now."
-    ),
-]
-
-
 class WatchedStretch(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -126,7 +116,7 @@ class PinShotPayload(BaseModel):
         default_factory=list,
         description="Cameras shown beside cam, for a split or a grid of up to 9 cameras.",
     )
-    times_head_id: _TimesHead = None
+    times_head_id: TimesHead = None
     watched: list[WatchedStretch] = Field(
         default_factory=list,
         max_length=1000,
@@ -254,7 +244,7 @@ class AddOverlayPayload(BaseModel):
     align: LowerThirdAlign | None = Field(
         default=None, description="Lower third only: the side it stands on. Left if omitted."
     )
-    times_head_id: _TimesHead = None
+    times_head_id: TimesHead = None
 
     @model_validator(mode="after")
     def _ordered(self) -> AddOverlayPayload:
@@ -271,7 +261,7 @@ class MoveOverlayPayload(BaseModel):
     overlay_id: _OverlayId
     start: _Sec = Field(description="Timeline second it starts now. It keeps its length.")
     z: _Row | None = Field(default=None, description="The row to move it to.")
-    times_head_id: _TimesHead = None
+    times_head_id: TimesHead = None
 
 
 class TrimOverlayPayload(BaseModel):
@@ -280,7 +270,7 @@ class TrimOverlayPayload(BaseModel):
     overlay_id: _OverlayId
     start: _Sec | None = Field(default=None, description="New start. Omit it to keep the start.")
     end: _Sec | None = Field(default=None, description="New end. Omit it to keep the end.")
-    times_head_id: _TimesHead = None
+    times_head_id: TimesHead = None
 
     @model_validator(mode="after")
     def _names_an_edge(self) -> TrimOverlayPayload:
@@ -313,7 +303,7 @@ class UpdateOverlayPayload(BaseModel):
     name: _Line | None = Field(default=None, description='"" shows the speaker\'s own name again.')
     subtitle: _Line | None = Field(default=None, description='"" takes the line away.')
     align: LowerThirdAlign | None = None
-    times_head_id: _TimesHead = None
+    times_head_id: TimesHead = None
 
     @model_validator(mode="after")
     def _names_a_change(self) -> UpdateOverlayPayload:

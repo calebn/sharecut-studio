@@ -8,7 +8,7 @@ from typing import Any
 from podcast_mcp.models import CommandProposal, EpisodeProject
 from podcast_mcp.models.history import HISTORY_ROOT_ID
 from podcast_mcp.project.history.episode_at import Past
-from podcast_mcp.project.history.held_times import with_times_now
+from podcast_mcp.project.history.held_times import follows_edits, with_times_now
 from podcast_mcp.project.history.held_words import held_changed
 from podcast_mcp.project.history.manager import HistoryManager
 from podcast_mcp.project.history.moves import moves_between
@@ -57,6 +57,7 @@ def _payload_now(past: Past, held: CommandProposal) -> dict[str, Any]:
         payload = _pin_now(project, {**payload, "times_head_id": read_at})
     elif (
         "times_head_id" in payload
+        and not follows_edits(kind)
         and moves_between(project.history, read_at, project.history.head_id()) != ()
     ):
         raise held_changed()

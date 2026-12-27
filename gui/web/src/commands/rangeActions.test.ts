@@ -570,7 +570,7 @@ describe("fill range with room tone", () => {
     expect(submitDocumentCommand).toHaveBeenCalledWith(
       "/tmp/ep",
       "FillRoomTone",
-      { track_id: "a", start_sec: 4, end_sec: 9 },
+      { track_id: "a", start_sec: 4, end_sec: 9, times_head_id: "root" },
     );
     expect(useDawStore.getState().statusAnnouncement).toContain(
       "Filled room tone in 1 place",

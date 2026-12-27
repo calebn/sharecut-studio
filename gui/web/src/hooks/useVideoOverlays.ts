@@ -5,6 +5,7 @@ import {
   type OverlayFileChoice,
   type OverlayKindWire,
 } from "../api";
+import { overlayTimesBase, savedHead } from "../document/timesHead";
 import { useDawStore } from "../state/dawStore";
 import { errorMessage, isAbortError } from "../utils/apiError";
 import { toastCopy } from "../utils/toastCatalog";
@@ -18,7 +19,6 @@ import {
   copyOverlayFile,
   useOverlayFileCopyId,
 } from "../video/overlayFileCopy";
-import { overlayTimesBase, savedHead } from "../video/timesHead";
 import {
   CLIP_BEGINNING,
   chosenEndText,
