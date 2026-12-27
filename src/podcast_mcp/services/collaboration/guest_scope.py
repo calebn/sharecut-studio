@@ -30,6 +30,8 @@ HOST_ONLY_COMMANDS = frozenset(
 """Held commands whose summary names reviewers or host choices no share link reads."""
 _MASKED_EVENT_TYPES = frozenset({"ProposeCommand", "SetAgentReview"}) | HOST_ONLY_COMMANDS
 
+_GUEST_CUTAWAY_WORD_FIELDS = ("track_id", "source_id", "word_index", "text", "start", "end")
+
 
 def guest_applied_row(row: Mapping[str, Any]) -> Mapping[str, Any]:
     params = row.get("params")
@@ -178,3 +180,30 @@ def refuse_unseen_edit(project: EpisodeProject, edit_id: str) -> None:
     edit = next((e for e in project.edit_decisions if e.id == edit_id), None)
     if edit is not None and hidden_from_guests(edit.model_dump(mode="json")):
         raise CodedKeyError(f"pending edit not found: {edit_id}", code="edit_not_found")
+
+
+def guest_edit_boundaries(boundaries: Any, *, cut_words: bool = False) -> list[dict[str, Any]]:
+    if not isinstance(boundaries, list):
+        return []
+    out: list[dict[str, Any]] = []
+    for boundary in boundaries:
+        if not isinstance(boundary, dict):
+            continue
+        words = boundary.get("cutaway_word_ids")
+        visible = [
+            {key: word[key] for key in _GUEST_CUTAWAY_WORD_FIELDS}
+            for word in (words if cut_words and isinstance(words, list) else [])
+            if isinstance(word, dict)
+            and word.get("suppressed", False) is False
+            and all(key in word for key in _GUEST_CUTAWAY_WORD_FIELDS)
+        ]
+        out.append({**boundary, "cutaway_word_ids": visible})
+    return out
+
+
+def guest_unsure_words(entries: Any, *, cut_words: bool) -> list[Any]:
+    return [
+        {k: v for k, v in entry.items() if k != "unheard"} if isinstance(entry, dict) else entry
+        for entry in entries
+        if cut_words or not (isinstance(entry, dict) and entry.get("unheard"))
+    ]

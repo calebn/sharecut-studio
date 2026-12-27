@@ -1565,36 +1565,6 @@ def guest_words(caps: Sequence[str] | None) -> GuestWords:
     return GuestWords.NONE
 
 
-_GUEST_CUTAWAY_WORD_FIELDS = ("track_id", "source_id", "word_index", "text", "start", "end")
-
-
-def _guest_edit_boundaries(boundaries: Any, *, cut_words: bool = False) -> list[dict[str, Any]]:
-    if not isinstance(boundaries, list):
-        return []
-    out: list[dict[str, Any]] = []
-    for boundary in boundaries:
-        if not isinstance(boundary, dict):
-            continue
-        words = boundary.get("cutaway_word_ids")
-        visible = [
-            {key: word[key] for key in _GUEST_CUTAWAY_WORD_FIELDS}
-            for word in (words if cut_words and isinstance(words, list) else [])
-            if isinstance(word, dict)
-            and word.get("suppressed", False) is False
-            and all(key in word for key in _GUEST_CUTAWAY_WORD_FIELDS)
-        ]
-        out.append({**boundary, "cutaway_word_ids": visible})
-    return out
-
-
-def _guest_unsure_words(entries: Any, *, cut_words: bool) -> list[Any]:
-    return [
-        {k: v for k, v in entry.items() if k != "unheard"} if isinstance(entry, dict) else entry
-        for entry in entries
-        if cut_words or not (isinstance(entry, dict) and entry.get("unheard"))
-    ]
-
-
 def sanitize_guest_project_view(
     view: Mapping[str, Any], *, words: GuestWords = GuestWords.NONE, cut_words: bool = False
 ) -> Mapping[str, Any]:
@@ -1650,7 +1620,9 @@ def sanitize_guest_project_view(
     if full or "social_clips" in out:
         out["social_clips"] = []
     if "edit_boundaries" in out:
-        out["edit_boundaries"] = _guest_edit_boundaries(out["edit_boundaries"], cut_words=cut_words)
+        out["edit_boundaries"] = guest_scope.guest_edit_boundaries(
+            out["edit_boundaries"], cut_words=cut_words
+        )
     if isinstance(out.get("transcript"), dict):
         out["transcript"] = guest_transcript(out["transcript"], words=words, cut_words=cut_words)
         if words is GuestWords.NONE:
@@ -1667,7 +1639,7 @@ def sanitize_guest_project_view(
                 k: (
                     guest_edit_reason(v)
                     if k == "reason"
-                    else _guest_unsure_words(v, cut_words=cut_words)
+                    else guest_scope.guest_unsure_words(v, cut_words=cut_words)
                     if k == "unsure_words"
                     else v
                 )
