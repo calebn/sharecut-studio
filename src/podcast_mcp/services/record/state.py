@@ -12,6 +12,7 @@ from typing_extensions import TypedDict
 from podcast_mcp.config.runtime import RuntimeConfigError, live_media_settings
 from podcast_mcp.services.record.names import display_labels
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.contracts import contract_constant
 
 RecordState = Literal["lobby", "recording", "paused", "stopped"]
 RecordRole = Literal["host", "guest", "producer"]
@@ -26,7 +27,7 @@ HOST_PARTICIPANT_ID = "p_host"
 MAX_REPORTED_SEGMENTS = 5000
 #: 1 PiB: far past any recording, and exact as a number in the browser.
 MAX_REPORTED_VIDEO_BYTES = 2**50
-MAX_KEEPER_SEGMENTS = 1000
+MAX_KEEPER_SEGMENTS = int(contract_constant("keeper-limits.json", "max_keeper_segments"))
 """Segments one participant can have in one take: indices 0 to 999.
 
 The browser keeper's own bound (``keeper/store.ts``): its scan, recovery and reclaim read no

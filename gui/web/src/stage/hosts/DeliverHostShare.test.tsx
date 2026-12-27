@@ -1118,6 +1118,7 @@ describe("the Invite sheet over any stage", () => {
 
 describe("online sharing", () => {
   const status = (state: string) => ({
+    schema: 1,
     state,
     reason: null,
     reason_kind: null,

@@ -5,6 +5,7 @@ import type { TunnelStatus } from "../../../types/tunnel";
 import { localOnlyNoteOf, roomIsLocalOnly } from "./inviteLogic";
 
 const tunnel = (state: TunnelStatus["state"]): TunnelStatus => ({
+  schema: 1,
   state,
   reason: null,
   reason_kind: null,

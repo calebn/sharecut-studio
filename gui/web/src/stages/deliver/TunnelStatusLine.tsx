@@ -40,7 +40,7 @@ function useRetryText(retryAt: number | null): string | null {
 export function TunnelStatusLine({ status }: { status: TunnelStatus }) {
   const copy = tunnelStatusCopy(status);
   const retry = useRetryText(
-    status.state === "reconnecting" ? status.retry_at : null,
+    status.state === "reconnecting" ? (status.retry_at ?? null) : null,
   );
   const [fixOpen, setFixOpen] = useState(false);
   const fixId = useId();

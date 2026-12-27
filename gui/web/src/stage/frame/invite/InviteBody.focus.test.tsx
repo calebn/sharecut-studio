@@ -317,6 +317,7 @@ describe("Invite online-sharing line when the status cannot be read", () => {
       <InviteBody
         options={shareOptionsFixture({
           tunnel: {
+            schema: 1,
             state: "online",
             reason: null,
             reason_kind: null,

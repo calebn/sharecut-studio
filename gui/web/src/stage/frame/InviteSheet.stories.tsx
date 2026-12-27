@@ -99,6 +99,7 @@ function stageRoom(fields: Parameters<typeof recordSnapshot>[0]) {
 const IDLE_ROOM = stageRoom({ state: "lobby", take_index: -1 });
 
 const tunnel = (state: TunnelStatus["state"]): TunnelStatus => ({
+  schema: 1,
   state,
   reason: null,
   reason_kind: null,

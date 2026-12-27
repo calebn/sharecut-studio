@@ -286,6 +286,7 @@ def test_contract_inventory_is_explicit_and_unknown_additions_run_full() -> None
     assert present <= set(native.NATIVE_CONTRACTS)
     assert {name for name, consumers in native.NATIVE_CONTRACTS.items() if consumers} == {
         "actor-policy.json",
+        "audio-limits.json",
         "bootstrap-assets.json",
         "edit-surface.json",
         "ffmpeg-artifacts.json",
@@ -293,6 +294,7 @@ def test_contract_inventory_is_explicit_and_unknown_additions_run_full() -> None
         "ios-privacy.json",
         "ios-runtime.json",
         "join-length-limits.json",
+        "keeper-limits.json",
         "persistent-stores.json",
         "project-writers.json",
         "ripple-scope.json",
@@ -376,9 +378,11 @@ def test_native_contract_readers_and_dynamic_manifest_are_classified() -> None:
                 assert node.value.removeprefix("contracts/") in native.NATIVE_CONTRACTS
                 assert native.NATIVE_CONTRACTS[node.value.removeprefix("contracts/")], path
     assert found == {
+        "audio-limits.json",
         "bootstrap-assets.json",
         "ffmpeg-build.json",
         "join-length-limits.json",
+        "keeper-limits.json",
         "ripple-scope.json",
         "timeline-zoom.json",
         "trim-edge-limits.json",
@@ -389,8 +393,10 @@ def test_native_contract_readers_and_dynamic_manifest_are_classified() -> None:
     assert native.NATIVE_CONTRACTS[payload.CATALOG.name] >= native.PAYLOAD_NATIVE
     exporter = load_script("export_limit_contracts")
     assert {row[0] for row in exporter.EXPORTS} == {
+        "audio-limits.json",
         "trim-edge-limits.json",
         "join-length-limits.json",
+        "keeper-limits.json",
         "ripple-scope.json",
         "roll-join-limits.json",
         "video-plan.json",

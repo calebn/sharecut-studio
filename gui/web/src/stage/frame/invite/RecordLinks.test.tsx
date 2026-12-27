@@ -26,6 +26,7 @@ import type { TunnelStatus } from "../../../types/tunnel";
 import { InviteBody } from "./InviteBody";
 
 const tunnel = (state: TunnelStatus["state"]): TunnelStatus => ({
+  schema: 1,
   state,
   reason: null,
   reason_kind: null,

@@ -40,6 +40,7 @@ from podcast_mcp.models.timeline import (
     CLIP_GAIN_MIN_DB,
     FADER_MAX_DB,
     FADER_MIN_DB,
+    JOIN_FADE_LIMIT_MAX_MS,
     ClipJoinMode,
     FadeCurve,
 )
@@ -426,12 +427,12 @@ class SetClipsGainPayload(BaseModel):
 class SetJoinFadeLimitPayload(BaseModel):
     ms: StrictInt | None = Field(
         ge=0,
-        le=200,
-        description="Longest automatic join fade in ms (default 40, 0 to 200): a limit, not an "
-        "applied length. ShareCut picks each join's fade (Fade joins, Smooth all joins, "
-        "approve-time fades) up to this length, so joins can come out shorter. Null returns to "
-        "the app default (render.join_fade_max_ms, 40). Fades you set yourself can be longer and "
-        "no existing fade changes.",
+        le=JOIN_FADE_LIMIT_MAX_MS,
+        description=f"Longest automatic join fade in ms (default 40, 0 to {JOIN_FADE_LIMIT_MAX_MS}): "
+        "a limit, not an applied length. ShareCut picks each join's fade (Fade joins, Smooth all "
+        "joins, approve-time fades) up to this length, so joins can come out shorter. Null returns "
+        "to the app default (render.join_fade_max_ms, 40). Fades you set yourself can be longer "
+        "and no existing fade changes.",
     )
 
 

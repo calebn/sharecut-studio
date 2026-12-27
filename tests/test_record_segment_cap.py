@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 
 import pytest
@@ -29,13 +28,6 @@ HUGE = 4_000_000
 @pytest.fixture
 def rig(minimal_project: Path, sample_wav: Path, monkeypatch: pytest.MonkeyPatch) -> Rig:
     return make_rig(minimal_project, sample_wav, monkeypatch)
-
-
-def test_the_cap_is_the_keepers_own() -> None:
-    store = Path(__file__).parents[1] / "gui/web/src/record/keeper/store.ts"
-    (found,) = re.findall(r"MAX_KEEPER_SEGMENTS = (\d+);", store.read_text())
-
-    assert int(found) == MAX_KEEPER_SEGMENTS
 
 
 def parts_route(rig: Rig, segment: int) -> None:

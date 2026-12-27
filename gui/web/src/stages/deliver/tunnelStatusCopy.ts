@@ -69,12 +69,20 @@ export const VIDEO_BUDGET_NOTICE: Record<VideoBudget, string> = {
   spent: "Video is paused for guests until next month. Sound still plays",
 };
 
+function asTunnelLimit(limit: string | null | undefined): TunnelLimit {
+  return limit === "bandwidth" ? "bandwidth" : "shares";
+}
+
+function asVideoBudget(budget: string | null | undefined): VideoBudget | null {
+  return budget === "low" || budget === "spent" ? budget : null;
+}
+
 /** The month's video, when it is news to the host: links that do not open at all come first. */
 export function videoBudgetOf(status: TunnelStatus | null): VideoBudget | null {
   const opens =
     status?.state === "online" ||
     (status?.state === "limited" && status.limit === "shares");
-  return opens ? (status.video_budget ?? null) : null;
+  return opens ? asVideoBudget(status.video_budget) : null;
 }
 
 /** Host-facing words for online sharing: what guests experience, with the fix tucked away. */
@@ -95,7 +103,7 @@ export function tunnelStatusCopy(
         fix: {
           summary: "How to fix",
           body: [
-            LIMITED_FIX[status.limit ?? "shares"],
+            LIMITED_FIX[asTunnelLimit(status.limit)],
             ...(video ? [VIDEO_BUDGET_BODY[video]] : []),
           ].join(" "),
         },

@@ -12,7 +12,6 @@ import io
 import json
 import logging
 import os
-import re
 import shutil
 import subprocess
 import threading
@@ -400,12 +399,7 @@ def test_output_gain_adds_the_fader_to_the_staging_gain() -> None:
         Track(id="a", label="A", fader_db=-61)
 
 
-def test_the_volume_range_matches_the_gui_and_the_schema() -> None:
-    audio_ts = (ROOT / "gui/web/src/utils/audio.ts").read_text(encoding="utf-8")
-    for name, value in (("FADER_MIN_DB", FADER_MIN_DB), ("FADER_MAX_DB", FADER_MAX_DB)):
-        match = re.search(rf"export const {name} = (-?[\d.]+);", audio_ts)
-        assert match, name
-        assert float(match.group(1)) == value, name
+def test_the_volume_range_matches_the_schema() -> None:
     schema = json.loads((ROOT / "schemas/episode.project.schema.json").read_text(encoding="utf-8"))
     fader = schema["$defs"]["Track"]["properties"]["fader_db"]
     assert (fader["minimum"], fader["maximum"]) == (FADER_MIN_DB, FADER_MAX_DB)

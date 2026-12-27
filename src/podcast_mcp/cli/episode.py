@@ -6,6 +6,7 @@ from pathlib import Path
 import typer
 
 from podcast_mcp.cli.cut_speech import cli_actor
+from podcast_mcp.models import JOIN_FADE_LIMIT_MAX_MS
 from podcast_mcp.models.agent_policy import AgentReview
 from podcast_mcp.project.upgrade import upgrade_workspace
 from podcast_mcp.services.app import ProjectWorkspace, resolve_workspace_dir
@@ -155,8 +156,11 @@ def set_join_fade_limit(
         None,
         "--ms",
         min=0,
-        max=200,
-        help="Longest automatic join fade in ms (default 40, 0 to 200): ShareCut picks each join's fade up to this length; fades you set yourself can be longer",
+        max=JOIN_FADE_LIMIT_MAX_MS,
+        help=(
+            f"Longest automatic join fade in ms (default 40, 0 to {JOIN_FADE_LIMIT_MAX_MS}): "
+            "ShareCut picks each join's fade up to this length; fades you set yourself can be longer"
+        ),
     ),
     reset: bool = typer.Option(False, "--reset", help="Return to the app default (40 ms)"),
 ) -> None:

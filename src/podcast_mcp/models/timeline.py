@@ -20,19 +20,23 @@ from podcast_mcp.models.video import (
     VideoStreamInfo,
     omit_default,
 )
+from podcast_mcp.util.contracts import contract_constant
 from podcast_mcp.util.intervals import merge_intervals
 
 # Track volume fader range (dB), on top of the pipeline's staging gain_db.
-FADER_MIN_DB = -60.0
+FADER_MIN_DB = float(contract_constant("audio-limits.json", "fader_min_db"))
 
 
-FADER_MAX_DB = 12.0
+FADER_MAX_DB = float(contract_constant("audio-limits.json", "fader_max_db"))
 
 
 CLIP_GAIN_MIN_DB = FADER_MIN_DB
 
 
 CLIP_GAIN_MAX_DB = FADER_MAX_DB
+
+
+JOIN_FADE_LIMIT_MAX_MS = int(contract_constant("join-length-limits.json", "join_fade_limit_max_ms"))
 
 
 class TrackRole(StrEnum):
@@ -402,7 +406,7 @@ class TimelineSection(BaseModel):
     duration_sec: float | None = None
     tracks: list[Track] = Field(default_factory=list)
     clips: list[Clip] = Field(default_factory=list)
-    join_fade_max_ms: int | None = Field(default=None, ge=0, le=200)
+    join_fade_max_ms: int | None = Field(default=None, ge=0, le=JOIN_FADE_LIMIT_MAX_MS)
     cameras: list[Camera] = Field(default_factory=list, exclude_if=omit_default)
     program: Program = Field(default_factory=Program, exclude_if=omit_default)
 

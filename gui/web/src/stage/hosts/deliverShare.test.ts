@@ -89,6 +89,7 @@ describe("shareOptionsOf", () => {
 
   it("adds what only the host knows: why sharing is blocked and the Record stage", () => {
     const tunnel: TunnelStatus = {
+      schema: 1,
       state: "online",
       reason: null,
       reason_kind: null,

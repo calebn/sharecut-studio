@@ -3,7 +3,12 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { SRC_ROOT } from "../test/sourceFiles";
 import {
+  FADER_MAX_DB,
+  FADER_MIN_DB,
+  JOIN_FADE_LIMIT_MAX_MS,
   JOIN_GAP_TOLERANCE_SEC,
+  MAX_KEEPER_SEGMENTS,
+  MAX_KEEPER_TAKES,
   MIN_EDGE_SPAN_SEC,
   PLAN_FORMAT,
   PLAN_SEMANTICS_REV,
@@ -51,5 +56,23 @@ describe("geometry constants match contracts/*.json", () => {
     ).constants;
     expect(PLAN_FORMAT).toBe(plan.plan_format);
     expect(PLAN_SEMANTICS_REV).toBe(plan.plan_semantics_rev);
+  });
+
+  it("audio fader bounds", () => {
+    const audio = constants("audio-limits.json");
+    expect(FADER_MIN_DB).toBe(audio.fader_min_db);
+    expect(FADER_MAX_DB).toBe(audio.fader_max_db);
+  });
+
+  it("join fade limit max ms", () => {
+    expect(JOIN_FADE_LIMIT_MAX_MS).toBe(
+      constants("join-length-limits.json").join_fade_limit_max_ms,
+    );
+  });
+
+  it("keeper take and segment caps", () => {
+    const keeper = constants("keeper-limits.json");
+    expect(MAX_KEEPER_TAKES).toBe(keeper.max_keeper_takes);
+    expect(MAX_KEEPER_SEGMENTS).toBe(keeper.max_keeper_segments);
   });
 });

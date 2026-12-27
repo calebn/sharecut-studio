@@ -13,6 +13,7 @@ import type { SystemIconName } from "../system/icons";
 import { ScrubField } from "../system/ScrubField";
 import { Sheet } from "../system/Sheet";
 import { SystemIcon } from "../system/SystemIcon";
+import { JOIN_FADE_LIMIT_MAX_MS } from "../types/limits.generated";
 import { Button, InlineError } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
 import { tipUnless } from "../ui/tip";
@@ -36,7 +37,6 @@ export type SettingsSavedIn = {
   error: string | null;
 };
 
-const JOIN_FADE_LIMIT_MAX_MS = 200;
 const JOIN_FADE_LIMIT_STEP_MS = 5;
 const JOIN_FADE_LIMIT_LABEL = "Longest automatic join fade";
 const JOIN_FADE_LIMIT_HELP =

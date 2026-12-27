@@ -19,6 +19,7 @@ export type ListenFixture = {
 const TOKEN = "ls-1";
 
 const tunnel = (state: TunnelStatus["state"]): TunnelStatus => ({
+  schema: 1,
   state,
   reason: null,
   reason_kind: null,
