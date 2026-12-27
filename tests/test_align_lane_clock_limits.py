@@ -56,6 +56,51 @@ def test_two_hours_of_one_lane_solve_in_budget() -> None:
     assert report["growth_mib"] < 256, report
 
 
+READER = dedent(
+    """
+    import json
+    import resource
+    import sys
+    import wave
+    from pathlib import Path
+
+    import numpy as np
+
+    from podcast_mcp.edits.align_lane_clock import _recording
+
+    def peak_mib():
+        unit = 2**20 if sys.platform == "darwin" else 2**10
+        return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / unit
+
+    # An hour: 3 s of noise every 4 s, read once to warm up on its first minute.
+    rate = 8000
+    phrase = np.random.default_rng(1).normal(0, 3000, 4 * rate).astype("<i2")
+    phrase[3 * rate :] = 0
+    paths = []
+    for name, minutes in (("minute", 1), ("hour", 60)):
+        paths.append(Path(sys.argv[1]) / f"{name}.wav")
+        with wave.open(str(paths[-1]), "wb") as out:
+            out.setparams((1, 2, rate, 0, "NONE", ""))
+            for _ in range(minutes * 15):
+                out.writeframes(phrase.tobytes())
+    _recording(paths[0])
+    before = peak_mib()
+    recording, _gain = _recording(paths[1])
+    print(json.dumps({"blocks": recording.blocks.count, "growth_mib": peak_mib() - before}))
+    """
+)
+
+
+def test_an_hour_of_one_lane_is_read_in_budget(tmp_path: Path) -> None:
+    done = subprocess.run(
+        [sys.executable, "-c", READER, str(tmp_path)], check=True, capture_output=True, text=True
+    )
+    report = json.loads(done.stdout)
+    assert report["blocks"] >= 900
+    # The samples are 110 MiB. Levelling the hour as one chunk took GiBs.
+    assert report["growth_mib"] < 768, report
+
+
 def test_reading_the_clocks_stops_when_the_run_is_cancelled(tmp_path: Path) -> None:
     calls = 0
 

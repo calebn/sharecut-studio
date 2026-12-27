@@ -47,6 +47,8 @@ log = logging.getLogger(__name__)
 UNSURE_NOTE_SEC = 1.0
 # Under a minute of comparable talk, a step can pass between two phrases unseen.
 SPARSE_SEC = 60.0
+# Samples levelled at a time (a minute): each one's frames overlap six deep in float64.
+LEVEL_CHUNK = 60 * LATENCY_RATE
 _DOUBTS: tuple[bleed_latency.TrackReason, ...] = ("conflict", "copy_later")
 _GRID = {"frame_sec": bleed_latency.FRAME_SEC, "hop_sec": bleed_latency.HOP_SEC}
 
@@ -62,7 +64,7 @@ def _recording(path: Path) -> tuple[bleed_lag_session.Recording, np.float32]:
     profile = track_profile(samples, LATENCY_RATE)
     gain = np.float32(profile.voice_gain)
     level, peak = stream_level_and_peak_db(
-        [samples * gain],
+        (samples[at : at + LEVEL_CHUNK] * gain for at in range(0, samples.size, LEVEL_CHUNK)),
         sample_rate=LATENCY_RATE,
         **_GRID,
     )
