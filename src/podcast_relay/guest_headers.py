@@ -1,10 +1,7 @@
 """Security headers the relay puts on the responses it sends.
 
-A host chooses the body and type of a proxied response, so the relay is the only party that can
-bound what a shared page may do. Every proxied response gets the policy: browsers run script in
-HTML, SVG and XML documents and read ``Content-Type`` in their own way, so the relay does not
-guess which responses are pages. Report-Only is the default because the guest app has not been
-proven under enforcement; ``PODCAST_RELAY_CSP_ENFORCE`` flips the same policy to enforced.
+Every proxied response gets the policy, whatever its type: browsers run script in HTML, SVG and
+XML documents and read ``Content-Type`` in their own way.
 """
 
 from __future__ import annotations

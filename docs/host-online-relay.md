@@ -544,9 +544,10 @@ so ShareCut can sign in on its own, then start online sharing again."
 ### Guest page headers
 
 Every HTTP response the relay application sends carries `X-Content-Type-Options: nosniff`, the
-pages and errors it writes itself included (websocket handshakes are not covered). Every response it proxies from a host also carries, by
-default, `Content-Security-Policy-Report-Only` with `form-action 'none'`, `connect-src 'self'` plus
-the relay's own `wss://` origin, `object-src 'none'`, `base-uri 'self'` (share pages carry a
+pages and errors it writes itself included (websocket handshakes are not covered). Every response
+it proxies from a host also carries, by default, `Content-Security-Policy-Report-Only` with
+`form-action 'none'`, `connect-src 'self'` plus the relay's own `wss://` origin,
+`object-src 'none'`, `base-uri 'self'` (share pages carry a
 same-origin `<base href>`, which `'none'` would block) and `frame-ancestors 'none'`
 (`podcast_relay/guest_headers.py`). The relay does not choose by media type: browsers run script
 in HTML, SVG and XML documents, and can read a `Content-Type` differently from the relay. The
