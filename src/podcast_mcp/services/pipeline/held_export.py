@@ -13,7 +13,9 @@ from podcast_mcp.engines.timeline_render import timeline_duration_sec
 from podcast_mcp.export.episode import episode_destinations
 from podcast_mcp.export.held_exports import NAMES_CHANGED, USES_NOW, names_line
 from podcast_mcp.export.names import (
+    MAX_FILENAME_COMPONENT_BYTES,
     classify_part_name,
+    is_plain_file_name,
     name_key,
     on_disk,
     transcript_files,
@@ -45,13 +47,25 @@ def held_run_defaults(payload: Mapping[str, Any]) -> EffectiveConfig:
     return dict(merge_pipeline_config(payload["settings"]))
 
 
+def _nameable(written: list[Path], removed: list[Path]) -> tuple[list[Path], list[Path]]:
+    """Refuse a file name the disk cannot take: the card and snapshot key stat every name."""
+    for name in (path.name for path in (*written, *removed)):
+        if not is_plain_file_name(name) or len(os.fsencode(name)) > MAX_FILENAME_COMPONENT_BYTES:
+            raise CodedValueError(
+                "This export cannot be held: a file name it writes is too long"
+                " or has a control character.",
+                code="export_file_name_invalid",
+            )
+    return written, removed
+
+
 def held_audio_request(
     project: EpisodeProject, defaults: EffectiveConfig, formats: list[dict[str, Any]] | None
 ) -> Mapping[str, Any]:
     """The ``ExportAudio`` payload: the settings and the file names the export has now."""
     settings = _settings(defaults, formats)
     export_cfg = merge_pipeline_config(settings).get("export", {})
-    written, removed = episode_destinations(project, export_cfg)
+    written, removed = _nameable(*episode_destinations(project, export_cfg))
     return {"settings": settings, "files": [p.name for p in (*written, *removed)]}
 
 
@@ -69,7 +83,8 @@ def held_part_request(
     existing = classify_part_name(project.export_dir(), project.name, stem)
     settings = _settings(defaults, formats)
     # A request that could never run is refused here, not held.
-    part_files(project, merge_pipeline_config(settings).get("export", {}), stem, start_s, end_s)
+    export_cfg = merge_pipeline_config(settings).get("export", {})
+    _nameable(part_files(project, export_cfg, stem, start_s, end_s).paths, [])
     return {
         "start_s": start_s,
         "end_s": end_s,
@@ -98,14 +113,14 @@ def _outputs(
     A Part overwrite removes every earlier file of its name that it does not write again.
     """
     if command_type == "ExportVideo":
-        return [video_export_file(project, payload["preset"], payload["clip_id"])], []
+        return _nameable([video_export_file(project, payload["preset"], payload["clip_id"])], [])
     if command_type == "ExportPart":
         name = payload["name"]
         export_cfg = held_run_defaults(payload).get("export", {})
         written = part_files(project, export_cfg, name, payload["start_s"], payload["end_s"]).paths
         earlier = classify_part_name(project.export_dir(), project.name, name)
-        return written, [path for path in earlier if path not in written]
-    return episode_destinations(project, held_run_defaults(payload).get("export", {}))
+        return _nameable(written, [path for path in earlier if path not in written])
+    return _nameable(*episode_destinations(project, held_run_defaults(payload).get("export", {})))
 
 
 def _taken(written: list[Path], removed: list[Path]) -> list[Path]:
