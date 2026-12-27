@@ -24,7 +24,7 @@ from podcast_mcp.services.collaboration.review import ReviewService
 from podcast_mcp.services.collaboration.share import ShareService
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
 from podcast_mcp.services.media import VideoProxyService, played_asset, video_proxies
-from podcast_mcp.services.media.played_footage import played_spans
+from podcast_mcp.services.media.played_footage import played_spans, segment_spans, still_played
 from podcast_mcp.services.media.review_picture_plan import PicturePiece, PicturePlan, PlanFile
 from podcast_mcp.services.remote_mcp.limits import reset_host_limiters_for_tests
 from podcast_mcp.util import process
@@ -443,6 +443,18 @@ def test_one_camera_file_does_not_show_what_another_plays() -> None:
     )
     assert played_spans(plan, "fp_a") == ((0.0, 5.0),)
     assert played_spans(plan, "fp_b") == ((20.0, 25.0),)
+
+
+def test_a_frame_held_on_a_segment_boundary_is_served() -> None:
+    plan = PicturePlan(
+        files={"a": PlanFile("fp_a", 40.0)},
+        aspects={},
+        pieces=(PicturePiece(0.0, 5.0, "cam", "a", 8.0, 0.0),),
+    )
+    spans = played_spans(plan, "fp_a")
+    assert still_played(spans, 8.0)
+    assert segment_spans(spans, 8.0, 12.0)
+    assert not segment_spans(spans, 4.0, 8.0)
 
 
 def test_a_still_on_a_cut_edge_follows_the_side_that_plays(shared: Shared) -> None:

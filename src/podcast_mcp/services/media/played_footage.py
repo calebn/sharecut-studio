@@ -10,7 +10,7 @@ from podcast_mcp.util.hashing import short_digest
 if TYPE_CHECKING:
     from podcast_mcp.services.media.review_picture_plan import PicturePlan
 
-_HELD_SEC = 0.001
+_HELD_SEC = 0.002
 _EDGE_SEC = 0.001
 _WHOLE_SEC = 0.02
 
