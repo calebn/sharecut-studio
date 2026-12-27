@@ -13,12 +13,12 @@ import numpy as np
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.engines import debleed_pipeline, debleed_samples
+from podcast_mcp.engines import debleed_disk, debleed_pipeline, debleed_samples
 from podcast_mcp.engines.align import load_mono_window
 from podcast_mcp.engines.debleed_envelope import downsample_for_coupling
 from podcast_mcp.engines.debleed_hybrid import apply_hybrid_debleed
 from podcast_mcp.engines.debleed_pipeline import debleed_config_from_defaults, run_project_debleed
-from podcast_mcp.engines.debleed_samples import SampleScratch, copy_float32
+from podcast_mcp.engines.debleed_samples import SampleScratch, SampleView, copy_float32
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.ungated_audio import load_mono_full
 from podcast_mcp.models import (
@@ -202,7 +202,7 @@ def _free_disk(monkeypatch: pytest.MonkeyPatch, free: int) -> None:
         total, _used, _ = real(path)
         return shutil._ntuple_diskusage(total, total - free, free)
 
-    monkeypatch.setattr(debleed_pipeline.shutil, "disk_usage", usage)
+    monkeypatch.setattr(debleed_disk.shutil, "disk_usage", usage)
 
 
 def test_short_disk_raises_enospc_before_any_decode(
@@ -229,24 +229,24 @@ def test_enough_disk_and_unknown_durations_pass_the_check(
     _free_disk(monkeypatch, 3 * gb)
     # 3 h x 4 tracks at 48 kHz is 22.1 GB, 1.8 GB per track hour.
     with pytest.raises(OSError, match=r"about 22\.2 GB .* 3\.0 GB is free"):
-        debleed_pipeline._require_scratch_space(tmp_path, [3 * 3600.0] * 4, [0.0] * 4, 48000)
+        debleed_disk.require_scratch_space(tmp_path, [3 * 3600.0] * 4, [0.0] * 4, 48000)
     _free_disk(monkeypatch, 23 * gb)
-    debleed_pipeline._require_scratch_space(tmp_path, [3 * 3600.0] * 4, [0.0] * 4, 48000)
+    debleed_disk.require_scratch_space(tmp_path, [3 * 3600.0] * 4, [0.0] * 4, 48000)
     _free_disk(monkeypatch, 0)
-    debleed_pipeline._require_scratch_space(tmp_path, [None, 3600.0], [0.0, 0.0], 48000)
-    debleed_pipeline._require_scratch_space(tmp_path, [], [], 48000)
+    debleed_disk.require_scratch_space(tmp_path, [None, 3600.0], [0.0, 0.0], 48000)
+    debleed_disk.require_scratch_space(tmp_path, [], [], 48000)
 
 
 def test_offsets_extend_the_estimate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _free_disk(monkeypatch, 5 * 10**8)
-    debleed_pipeline._require_scratch_space(tmp_path, [10.0, 10.0], [0.0, 0.0], 8000)
+    debleed_disk.require_scratch_space(tmp_path, [10.0, 10.0], [0.0, 0.0], 8000)
     with pytest.raises(OSError, match="De-bleed needs"):
-        debleed_pipeline._require_scratch_space(tmp_path, [10.0, 10.0], [0.0, 5000.0], 8000)
+        debleed_disk.require_scratch_space(tmp_path, [10.0, 10.0], [0.0, 5000.0], 8000)
 
 
 def _refusal(tmp_path: Path, durations: list[float], rate: int) -> OSError:
     with pytest.raises(OSError) as err:
-        debleed_pipeline._require_scratch_space(tmp_path, durations, [0.0] * len(durations), rate)
+        debleed_disk.require_scratch_space(tmp_path, durations, [0.0] * len(durations), rate)
     return err.value
 
 
@@ -268,7 +268,7 @@ def test_estimate_covers_the_files_a_run_writes_and_no_more(
     _free_disk(monkeypatch, written)
     _refusal(tmp_path, durations, rate)
     _free_disk(monkeypatch, written + slack)
-    debleed_pipeline._require_scratch_space(tmp_path, durations, [0.0] * len(durations), rate)
+    debleed_disk.require_scratch_space(tmp_path, durations, [0.0] * len(durations), rate)
 
 
 def test_refusal_figures_differ_when_need_and_free_round_alike(
@@ -361,3 +361,11 @@ def test_empty_audio_still_raises_from_the_pipeline(tmp_path: Path, tracked_file
     with pytest.raises(NoAudioDecodedError):
         run_project_debleed(project, load_defaults(), force=True)
     assert all(f.closed for f in tracked_files)
+
+
+def test_keeping_a_view_keeps_the_owned_array_it_reads(tmp_path: Path) -> None:
+    with SampleScratch(tmp_path) as scratch:
+        whole = scratch.allocate(8, np.float32)
+        whole[0:8] = np.arange(8, dtype=np.float32)
+        scratch.keep_only([SampleView(SampleView(whole, 2, 4), 1, 2)])
+        assert whole[3:5].tolist() == [3.0, 4.0]

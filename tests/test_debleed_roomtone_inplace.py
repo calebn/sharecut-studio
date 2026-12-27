@@ -1,4 +1,4 @@
-"""Room tone patches spans in place, windowed, and chunked frame curves are chunk-invariant (#6501)."""
+"""Room tone reads spans patched, windowed, and chunked frame curves are chunk-invariant (#6501)."""
 
 from __future__ import annotations
 
@@ -11,11 +11,12 @@ from tests.test_debleed_refinements import SR, _load_speech_pair
 
 from podcast_mcp.engines.debleed_roomtone import (
     OffSpeakerRoomToneConfig,
+    RoomToneTrack,
     WordTiming,
     _bed_window,
-    _crossfade_replace,
     apply_off_speaker_room_tone_replacement,
 )
+from podcast_mcp.engines.debleed_samples import SampleView
 from podcast_mcp.engines.debleed_similarity import (
     _agc_uncorrelated_ratio,
     _fit_band_sums,
@@ -111,25 +112,47 @@ def test_bed_window_never_writes_to_its_bed() -> None:
     assert np.array_equal(bed, before)
 
 
-@pytest.mark.parametrize("chunk", [1, 7, 100, 1_000_003])
-@pytest.mark.parametrize("silent", [False, True])
-def test_crossfade_replace_equals_the_old_whole_span_fill(chunk: int, silent: bool) -> None:
-    rng = np.random.default_rng(chunk + silent)
-    for _ in range(25):
-        n = int(rng.integers(40, 1500))
+@pytest.mark.parametrize("fill_from", ["bed", "silence", "self"])
+def test_room_tone_track_equals_the_old_in_place_fill_under_any_slicing(fill_from: str) -> None:
+    rng = np.random.default_rng(len(fill_from))
+    for _ in range(150):
+        n = int(rng.integers(200, 1500))
         audio = rng.standard_normal(n).astype(np.float32)
-        start = int(rng.integers(0, n // 2))
-        end = int(rng.integers(start + 1, n + 1))
+        before = audio.copy()
         fade = int(rng.choice([1, 8, 40]))
-        bed = None if silent else rng.standard_normal(int(rng.integers(1, 200))).astype(np.float32)
-        expected = audio.astype(np.float64)
-        fill = (
-            np.zeros(end - start) if bed is None else _old_tile_bed_segment(bed, end - start, fade)
-        )
-        _old_crossfade_replace(expected, fill, start, end, fade)
-        got = audio.copy()
-        _crossfade_replace(got, bed, start, end, fade, chunk=chunk)
-        assert np.array_equal(got, expected.astype(np.float32))
+        cuts = sorted(int(x) for x in rng.integers(0, n, size=3))
+        short = min(n, cuts[2] + int(rng.integers(1, 3 * fade + 1)))
+        ranges = [(cuts[0], cuts[1]), (cuts[1], cuts[2]), (cuts[2], short)]
+        ranges = tuple((lo, hi) for lo, hi in ranges if hi > lo)
+        if fill_from == "silence":
+            bed = None
+        elif fill_from == "self":
+            start = int(rng.integers(0, n - 50))
+            bed = SampleView(audio, start, int(rng.integers(1, 50)))
+        else:
+            bed = rng.standard_normal(int(rng.integers(1, 200))).astype(np.float32)
+        expected = before.copy()
+        for lo, hi in ranges:
+            fill = (
+                np.zeros(hi - lo)
+                if bed is None
+                else _old_tile_bed_segment(bed[0 : bed.size], hi - lo, fade)
+            )
+            _old_crossfade_replace(expected, fill, lo, hi, fade)
+
+        track = RoomToneTrack(audio, ranges, bed, fade)
+        assert track.size == n
+        assert np.array_equal(track[0:n], expected)
+        for _ in range(8):
+            lo, hi = sorted(int(x) for x in rng.integers(0, n + 1, size=2))
+            assert np.array_equal(track[lo:hi], expected[lo:hi])
+        step = int(rng.integers(1, 97))
+        pieces = [track[i : i + step] for i in range(0, n, step)]
+        assert np.array_equal(np.concatenate(pieces), expected)
+        assert track[0:n].dtype == np.float32
+        assert np.array_equal(audio, before)
+    with pytest.raises(TypeError, match="read by slice"):
+        np.asarray(track)
 
 
 def _own_bands(n: int, seed: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
@@ -216,31 +239,37 @@ def _bleed_scene() -> tuple[dict[str, np.ndarray], dict[str, list[WordTiming]], 
     return tracks, words, _room_noise(round(1.0 * SR), rms=0.0018, seed=304)
 
 
-def test_replacement_edits_in_place_and_plans_before_writing() -> None:
-    tracks, words, bed = _bleed_scene()
-    cfg = OffSpeakerRoomToneConfig(min_span_sec=1.5)
-    separate = {tid: arr.copy() for tid, arr in tracks.items()}
-    spans = apply_off_speaker_room_tone_replacement(
-        separate, words, SR, raw_tracks=tracks, room_tone_beds={"victim": bed}, config=cfg
-    )
-    assert spans
-    assert not np.array_equal(separate["victim"], tracks["victim"])
-    assert np.array_equal(separate["peer"], tracks["peer"])
+def _read(tracks: dict) -> dict[str, np.ndarray]:
+    return {tid: t[0 : t.size] for tid, t in tracks.items()}
 
-    aliased = {tid: arr.copy() for tid, arr in tracks.items()}
-    aliased_spans = apply_off_speaker_room_tone_replacement(
-        aliased, words, SR, room_tone_beds={"victim": bed}, config=cfg
+
+def test_replacement_leaves_its_input_and_plans_from_the_unedited_audio() -> None:
+    tracks, words, bed = _bleed_scene()
+    before = {tid: arr.copy() for tid, arr in tracks.items()}
+    cfg = OffSpeakerRoomToneConfig(min_span_sec=1.5)
+    replaced, spans = apply_off_speaker_room_tone_replacement(
+        tracks, words, SR, raw_tracks=before, room_tone_beds={"victim": bed}, config=cfg
+    )
+    out = _read(replaced)
+    assert spans
+    assert not np.array_equal(out["victim"], before["victim"])
+    assert np.array_equal(out["peer"], before["peer"])
+    for tid in tracks:
+        assert np.array_equal(tracks[tid], before[tid])
+
+    aliased, aliased_spans = apply_off_speaker_room_tone_replacement(
+        tracks, words, SR, room_tone_beds={"victim": bed}, config=cfg
     )
     assert aliased_spans == spans
-    assert np.array_equal(aliased["victim"], separate["victim"])
-    assert np.array_equal(aliased["peer"], separate["peer"])
+    for tid in tracks:
+        assert np.array_equal(_read(aliased)[tid], out[tid])
 
 
 def test_replacement_reads_its_own_bed_from_the_track_without_corrupting_it() -> None:
     tracks, words, _ = _bleed_scene()
     cfg = OffSpeakerRoomToneConfig(min_span_sec=1.5)
-    out = {tid: arr.copy() for tid, arr in tracks.items()}
-    spans = apply_off_speaker_room_tone_replacement(out, words, SR, raw_tracks=tracks, config=cfg)
+    replaced, spans = apply_off_speaker_room_tone_replacement(tracks, words, SR, config=cfg)
+    out = _read(replaced)
     assert spans
     assert {s.mode for s in spans} == {"room_tone"}
     for s in spans:

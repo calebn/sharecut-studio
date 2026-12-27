@@ -74,9 +74,10 @@ def _couplings() -> dict[tuple[str, str], PairBleedCoupling]:
 
 
 def _replace(tracks, words):
-    edited = {tid: arr.copy() for tid, arr in tracks.items()}
-    spans = apply_off_speaker_room_tone_replacement(edited, words, SR, couplings=_couplings())
-    return edited, spans
+    replaced, spans = apply_off_speaker_room_tone_replacement(
+        tracks, words, SR, couplings=_couplings()
+    )
+    return {tid: t[0 : t.size] for tid, t in replaced.items()}, spans
 
 
 def test_room_tone_on_four_threads_equals_one(monkeypatch: pytest.MonkeyPatch) -> None:

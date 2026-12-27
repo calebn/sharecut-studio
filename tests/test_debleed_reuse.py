@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import math
 import os
 import shutil
 import time
+import wave
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -14,9 +16,17 @@ import pytest
 
 from e2e_fixture import AMI_BLEED_PROJECT
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.engines import debleed_pipeline, debleed_plan, debleed_stage
+from podcast_mcp.engines import (
+    debleed_disk,
+    debleed_hybrid,
+    debleed_pipeline,
+    debleed_plan,
+    debleed_stage,
+)
+from podcast_mcp.engines.debleed_envelope import coupling_factor
+from podcast_mcp.engines.debleed_hybrid import HybridDebleedResult
 from podcast_mcp.engines.debleed_plan import apply_prepared_debleed, prepare_project_debleed
-from podcast_mcp.engines.debleed_samples import SampleScratch
+from podcast_mcp.engines.debleed_samples import SampleScratch, SampleView
 from podcast_mcp.engines.debleed_stage import STAGE_NAME
 from podcast_mcp.models import Clip, MediaAsset, Track, TrackRole, Transcript, TranscriptWord
 from podcast_mcp.project.store import WriteGrantKind, write_grant
@@ -25,6 +35,7 @@ from podcast_mcp.services.document import AnalysisService
 from podcast_mcp.util.atomic_file import _temp_sibling_name
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.progress import CancelledProgress
+from podcast_mcp.util.write_failure import DiskSpaceShortError
 from test_debleed_pipeline import (
     _build_v2_pipeline_project,
     _make_lab_bleed_workspace,
@@ -236,76 +247,77 @@ def test_new_settings_or_force_run_in_full(
     assert _leftovers(ws) == []
 
 
-def test_too_little_space_to_keep_the_stage_costs_only_a_full_run(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    ws = _v2(tmp_path)
-    calls = _count_stages(monkeypatch)
-    monkeypatch.setattr(debleed_stage, "SPILL_HEADROOM_BYTES", 1 << 62)
-    _run(ws)
-    assert _leftovers(ws) == []
-    _reconcile(ws)
-    _run(ws)
-    assert len(calls) == 2
-
-
-def test_a_stage_that_causes_the_shortage_is_dropped(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    ws = _v2(tmp_path)
-    calls = _count_stages(monkeypatch)
-    _run(ws)
-    _reconcile(ws)
+def _free_is(monkeypatch: pytest.MonkeyPatch, free: Callable[[], int | None]) -> None:
     real = shutil.disk_usage
-    monkeypatch.setattr(
-        shutil,
-        "disk_usage",
-        lambda path: real(path)._replace(free=1) if _stage(ws).exists() else real(path),
-    )
+
+    def usage(path: Any) -> Any:
+        value = free()
+        return real(path) if value is None else real(path)._replace(free=value)
+
+    monkeypatch.setattr(shutil, "disk_usage", usage)
+
+
+@pytest.mark.parametrize(("short_by", "stages"), [(1, 2), (0, 1)])
+def test_too_little_space_to_keep_the_stage_costs_only_a_full_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, short_by: int, stages: int
+) -> None:
+    ws = _v2(tmp_path)
+    calls = _count_stages(monkeypatch)
+    at_save: list[int] = []
+    real = debleed_pipeline.save_stage
+
+    def save(*args: Any) -> None:
+        held = sum(4 * t.size for t in args[2].tracks.values())  # one block, so all in RAM
+        at_save.append(args[4] + held + debleed_disk.FILE_ROUNDING_BYTES - short_by)
+        real(*args)
+        at_save.clear()
+
+    monkeypatch.setattr(debleed_pipeline, "save_stage", save)
+    _free_is(monkeypatch, lambda: at_save[0] if at_save else None)
     _run(ws)
-    assert len(calls) == 2
-    assert _leftovers(ws) == []
+    assert bool(_leftovers(ws)) is (short_by == 0)
+    _reconcile(ws)
+    _run(ws)
+    assert len(calls) == stages
 
 
-def test_incremental_scratch_release_keeps_stage_when_free_disk_only_covers_one_track(
+def test_too_little_space_to_reuse_keeps_the_stage_for_the_retry(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     ws = _v2(tmp_path)
-    # Inspect track sample size cleanly by running a reference scratch pass first.
-    shutil.copytree(ws.project.workspace_path(), tmp_path / "control")
-    control = ProjectWorkspace.open(tmp_path / "control" / ws.path.name)
-    _run(control)
-    per_track = _stage(control).stat().st_size // 2
-    _reconcile(control)
-    _run(control)
-
     calls = _count_stages(monkeypatch)
-    # Set simulated free space ample for Pass 1 scratch (~10 MB), with SPILL_HEADROOM_BYTES
-    # leaving room for one track's stage buffer (per_track) but NOT the full 2-track stage.
-    fake_free = 10_000_000
-    monkeypatch.setattr(debleed_stage, "SPILL_HEADROOM_BYTES", fake_free - per_track)
-    real_usage = shutil.disk_usage
-    released_calls: list[int] = []
-    orig_release = SampleScratch.release
-
-    def spy_release(self: SampleScratch, samples: object) -> None:
-        released_calls.append(1)
-        orig_release(self, samples)
-
-    monkeypatch.setattr(SampleScratch, "release", spy_release)
-    monkeypatch.setattr(
-        shutil,
-        "disk_usage",
-        lambda path: real_usage(path)._replace(free=fake_free),
-    )
     _run(ws)
-    assert _stage(ws).is_file()
-    # Both raw tracks and both stage tracks are released early during Pass 1.
-    assert len(released_calls) >= 4
     _reconcile(ws)
+    stored = _stage(ws).read_bytes()
+    monkeypatch.setattr(debleed_disk, "_GB", 1e5)
+    need = debleed_disk.scratch_need([16 * 16000] * 2, [0.0, 0.0], 16000, reuse=True)
+    with monkeypatch.context() as full:
+        _free_is(full, lambda: 1)
+        with pytest.raises(DiskSpaceShortError, match=f"about {math.ceil(need / 1e4) / 10:.1f} GB"):
+            _run(ws)
+    assert _stage(ws).read_bytes() == stored
     _run(ws)
     assert len(calls) == 1
-    assert _outputs(ws) == _outputs(control)
+
+
+def test_each_tracks_scratch_is_freed_once_its_output_is_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = _v2(tmp_path)
+    released: list[object] = []
+    real = SampleScratch.release
+
+    def release(self: SampleScratch, samples: object) -> None:
+        released.append(samples)
+        real(self, samples)
+
+    monkeypatch.setattr(SampleScratch, "release", release)
+    _run(ws)
+    assert len(released) == 2  # the raw decodes; the stage still needs the processed tracks
+    released.clear()
+    _reconcile(ws)
+    _run(ws)
+    assert len(released) == 4  # no stage to keep, so the processed tracks go too
 
 
 def test_reusing_stage_scratch_check_accepts_tighter_pass2_budget(
@@ -317,7 +329,7 @@ def test_reusing_stage_scratch_check_accepts_tighter_pass2_budget(
     rate = 48000
     timeline = 600 * rate
     tight_pass2_free = (
-        sum(4 * timeline + 4 * timeline + debleed_pipeline._FILE_ROUNDING_BYTES for _ in durations)
+        sum(4 * timeline + 4 * timeline + debleed_disk.FILE_ROUNDING_BYTES for _ in durations)
         + 2 * timeline
     )
     with monkeypatch.context() as m:
@@ -326,11 +338,9 @@ def test_reusing_stage_scratch_check_accepts_tighter_pass2_budget(
             "disk_usage",
             lambda path: real_usage(path)._replace(free=tight_pass2_free),
         )
-        with pytest.raises(debleed_pipeline.DiskSpaceShortError):
-            debleed_pipeline._require_scratch_space(tmp_path, durations, offsets, rate)
-        debleed_pipeline._require_scratch_space(
-            tmp_path, durations, offsets, rate, reusing_stage=True
-        )
+        with pytest.raises(DiskSpaceShortError):
+            debleed_disk.require_scratch_space(tmp_path, durations, offsets, rate)
+        debleed_disk.require_scratch_space(tmp_path, durations, offsets, rate, reuse=True)
 
     # End-to-end Pass 2 succeeds under a tight Pass 2 budget that fails a full Pass 1 check.
     ws = _v2(tmp_path / "ws")
@@ -339,7 +349,7 @@ def test_reusing_stage_scratch_check_accepts_tighter_pass2_budget(
     _reconcile(ws)
     n_samples = (_stage(ws).stat().st_size // 2) // 4
     e2e_pass2_free = (
-        2 * (4 * n_samples + 4 * n_samples + debleed_pipeline._FILE_ROUNDING_BYTES) + 2 * n_samples
+        2 * (4 * n_samples + 4 * n_samples + debleed_disk.FILE_ROUNDING_BYTES) + 2 * n_samples
     )
     monkeypatch.setattr(
         shutil,
@@ -351,7 +361,7 @@ def test_reusing_stage_scratch_check_accepts_tighter_pass2_budget(
 
 
 @pytest.mark.parametrize("reason", ["damaged", "missing_key"])
-def test_fallback_after_stale_or_unkeyed_stage_credits_decoded_raw_scratch(
+def test_fallback_after_a_damaged_or_unkeyed_stage_runs_in_full(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reason: str
 ) -> None:
     ws = _v2(tmp_path)
@@ -365,7 +375,7 @@ def test_fallback_after_stale_or_unkeyed_stage_credits_decoded_raw_scratch(
     stage_bytes = _stage(ws).stat().st_size
     n_samples = (stage_bytes // 2) // 4
     reusing_min = (
-        2 * (4 * n_samples + 4 * n_samples + debleed_pipeline._FILE_ROUNDING_BYTES) + 2 * n_samples
+        2 * (4 * n_samples + 4 * n_samples + debleed_disk.FILE_ROUNDING_BYTES) + 2 * n_samples
     )
     real_usage = shutil.disk_usage
     decoded = [0]
@@ -427,23 +437,268 @@ def test_a_damaged_stage_is_gone_before_the_full_run_and_takes_no_scratch(
     assert _outputs(ws) == _outputs(control)
 
 
-def test_a_stale_temporary_file_that_causes_the_shortage_is_removed(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    ws = _v2(tmp_path)
+def _stale_temp(ws: ProjectWorkspace) -> Path:
     temp = _stage(ws).with_name(_temp_sibling_name(STAGE_NAME, "0" * 16))
     temp.parent.mkdir(parents=True, exist_ok=True)
     temp.write_bytes(b"left by a killed save")
     then = time.time() - 3600
     os.utime(temp, (then, then))
-    real = shutil.disk_usage
-    monkeypatch.setattr(
-        shutil,
-        "disk_usage",
-        lambda path: real(path)._replace(free=1) if temp.exists() else real(path),
-    )
+    return temp
+
+
+@pytest.mark.parametrize("stored", [False, True])
+def test_a_stale_temporary_file_that_causes_the_shortage_is_removed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stored: bool
+) -> None:
+    ws = _v2(tmp_path)
+    calls = _count_stages(monkeypatch)
+    if stored:
+        _run(ws)
+        _reconcile(ws)
+    temp = _stale_temp(ws)
+    _free_is(monkeypatch, lambda: 1 if temp.exists() else None)
     _run(ws)
     assert not temp.exists()
+    assert len(calls) == 1
+
+
+def test_a_damaged_stage_that_causes_the_shortage_runs_in_full(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = _v2(tmp_path)
+    calls = _count_stages(monkeypatch)
+    _run(ws)
+    _reconcile(ws)
+    shutil.copytree(ws.project.workspace_path(), tmp_path / "control")
+    control = ProjectWorkspace.open(tmp_path / "control" / ws.path.name)
+    _stage(control).unlink()
+    _run(control)
+    _damaged(ws, monkeypatch)
+    _free_is(monkeypatch, lambda: 1 if _stage(ws).exists() else None)
+    _run(ws)
+    assert len(calls) == 3
+    assert _leftovers(ws) == []
+    assert _outputs(ws) == _outputs(control)
+
+
+def test_stored_tracks_of_another_length_run_in_full(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = _v2(tmp_path)
+    calls = _count_stages(monkeypatch)
+    _run(ws)
+    _reconcile(ws)
+    real = debleed_pipeline.open_stage
+
+    def shorter(*args: Any) -> Any:
+        stage = real(*args)
+        assert stage is not None
+        cut = {tid: SampleView(t, 0, t.size - 1) for tid, t in stage.tracks.items()}
+        return debleed_stage.HybridStage(cut, stage.couplings, stage.stage2_regime)
+
+    monkeypatch.setattr(debleed_pipeline, "open_stage", shorter)
+    _run(ws)
+    assert len(calls) == 2
+    assert _leftovers(ws) == []
+
+
+@pytest.mark.parametrize("when", ["digest", "room_tone", "writing"])
+def test_a_cancelled_second_run_leaves_the_stage_for_the_retry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, when: str
+) -> None:
+    ws = _v2(tmp_path)
+    calls = _count_stages(monkeypatch)
+    _run(ws)
+    _reconcile(ws)
+    stored = _stage(ws).read_bytes()
+    cancelled: list[int] = []
+
+    with monkeypatch.context() as patch:
+        module, name = {
+            "digest": (debleed_stage, "_intact"),
+            "room_tone": (debleed_pipeline, "_load_track_room_tone_beds"),
+            "writing": (debleed_pipeline, "write_pcm16_mono_wav"),
+        }[when]
+        real = getattr(module, name)
+
+        def cancel(*args: Any) -> Any:
+            cancelled.append(1)
+            if when == "writing":
+                raise CancelledProgress("cancelled")
+            return real(*args)
+
+        patch.setattr(module, name, cancel)
+        with pytest.raises(CancelledProgress):
+            prepare_project_debleed(
+                ws.project, load_defaults(), cancel_check=lambda: bool(cancelled)
+            )
+    assert cancelled
+    assert _stage(ws).read_bytes() == stored
+    _run(ws)
+    assert len(calls) == 1
+
+
+def test_a_read_error_after_the_digest_ends_the_run_and_the_next_one_succeeds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = _v2(tmp_path)
+    calls = _count_stages(monkeypatch)
+    _run(ws)
+    _reconcile(ws)
+    stored = _stage(ws).read_bytes()
+    before = _outputs(ws)
+
+    class Unreadable(SampleView):
+        def __getitem__(self, key: slice) -> np.ndarray:
+            raise OSError(5, "Input/output error")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(debleed_stage, "SampleView", Unreadable)
+        with pytest.raises(OSError, match="Input/output"):
+            prepare_project_debleed(ws.project, load_defaults())
+    assert _outputs(ws) == before
+    assert _stage(ws).read_bytes() == stored
+    _run(ws)
+    assert len(calls) == 1
+
+
+class _Disk:
+    """A volume of ``capacity`` bytes holding one de-bleed folder and its unnamed scratch.
+
+    ``shutil.disk_usage`` reports what is left, and storing the stage fails once nothing is.
+    """
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, folder: Path, capacity: int) -> None:
+        self.folder, self.capacity = folder, capacity
+        self.scratch: list[Any] = []
+        opened = SampleScratch._open
+        write = debleed_stage.atomic_write
+
+        def open_scratch(scratch: SampleScratch) -> Any:
+            self.scratch.append(opened(scratch))
+            return self.scratch[-1]
+
+        def bounded(dest: Path, produce: Any) -> Any:
+            def limited(handle: Any) -> None:
+                class Limited:
+                    def write(_, data: Any) -> None:
+                        handle.write(data)
+                        handle.flush()
+                        if self.free() < 0:
+                            raise OSError(28, "No space left on device")
+
+                    def flush(_) -> None:
+                        handle.flush()
+
+                produce(Limited())
+
+            return write(dest, limited)
+
+        monkeypatch.setattr(SampleScratch, "_open", open_scratch)
+        monkeypatch.setattr(debleed_stage, "atomic_write", bounded)
+        _free_is(monkeypatch, lambda: max(0, self.free()))
+
+    def free(self) -> int:
+        held = sum(os.fstat(f.fileno()).st_size for f in self.scratch if not f.closed)
+        # Windows names its scratch files ``tmp*``; they are counted through their handles.
+        named = sum(
+            p.stat().st_size
+            for p in self.folder.iterdir()
+            if p.is_file() and not p.name.startswith("tmp")
+        )
+        return self.capacity - held - named
+
+
+def _repeat(ws: ProjectWorkspace, track_id: str, times: int) -> None:
+    track = ws.project.track_by_id(track_id)
+    assert track is not None and track.media is not None
+    path = ws.project.workspace_path() / track.media.path
+    with wave.open(str(path)) as source:
+        params, frames = source.getparams(), source.readframes(source.getnframes())
+    with wave.open(str(path), "wb") as out:
+        out.setparams(params)
+        out.writeframes(frames * times)
+    track.media.duration_sec = 16.0 * times
+    for clip in ws.project.clips:
+        if clip.track_id == track_id:
+            clip.source_end = 16.0 * times
+
+
+def _long_tracks(folder: Path) -> ProjectWorkspace:
+    ws = _three_tracks(folder)
+    for track_id in ("host", "guest", "third"):
+        _repeat(ws, track_id, 4)
+    _save(ws)
+    return ws
+
+
+def _short_guests(folder: Path) -> ProjectWorkspace:
+    ws = _three_tracks(folder)
+    _repeat(ws, "host", 4)
+    third = next(c for c in ws.project.clips if c.track_id == "third")
+    third.timeline_start = 40.0
+    _save(ws)
+    return ws
+
+
+@pytest.mark.timeout(900)
+@pytest.mark.parametrize(
+    ("build", "between"),
+    [(_long_tracks, 0), (_short_guests, 0), (_long_tracks, 10_000_000)],
+    ids=["long-tracks", "short-guests", "written-between"],
+)
+def test_a_disk_that_could_redo_the_second_run_reuses_the_stage(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    build: Callable[[Path], ProjectWorkspace],
+    between: int,
+) -> None:
+    def halve(_ctx: Any, tracks: Any) -> HybridDebleedResult:
+        halved = {tid: np.asarray(a, dtype=np.float32) * 0.5 for tid, a in tracks.items()}
+        return HybridDebleedResult(halved, "spectral_only", {}, ())
+
+    monkeypatch.setattr(debleed_hybrid, "run_hybrid_block", halve)
+    monkeypatch.setattr(debleed_pipeline, "debleed_worker_count", lambda *_: 1)
+    calls = _count_stages(monkeypatch)
+    template = build(tmp_path / "template")
+    lengths = [round((t.media.duration_sec or 0) * 48000) for t in template.project.tracks]
+    starts = [40 * 48000 if build is _short_guests and i == 2 else 0 for i in range(3)]
+    timeline = max(s + n for s, n in zip(starts, lengths, strict=True))
+    worked = 4 * (timeline + timeline // coupling_factor(48000))
+    full_need = sum(6 * n + worked + (1 << 18) for n in lengths)
+    wavs = 2 * sum(lengths)
+
+    controls: list[bool] = []
+    for extra in (0, wavs * 3 // 4, wavs + 1_000_000, wavs + 8_000_000, wavs + 30_000_000):
+        folder = tmp_path / str(extra)
+        shutil.copytree(template.project.workspace_path(), folder / "real")
+        ws = ProjectWorkspace.open(folder / "real" / template.path.name)
+        calls.clear()
+        with monkeypatch.context() as patch:
+            disk = _Disk(patch, _stage(ws).parent, full_need + extra + between)
+            disk.folder.mkdir(parents=True, exist_ok=True)
+            disk.capacity -= between
+            _run(ws)
+            _reconcile(ws)
+            (disk.folder / "written_between.bin").write_bytes(b"\1" * between)
+            disk.capacity += between
+            shutil.copytree(ws.project.workspace_path(), folder / "control")
+            control = ProjectWorkspace.open(folder / "control" / ws.path.name)
+            _stage(control).unlink(missing_ok=True)
+            disk.folder = _stage(control).parent
+            try:
+                _run(control)
+            except DiskSpaceShortError:
+                controls.append(False)
+                continue
+            controls.append(True)
+            disk.folder = _stage(ws).parent
+            calls.clear()
+            _run(ws)
+            assert calls == [], extra
+            assert _outputs(ws) == _outputs(control)
+        shutil.rmtree(folder)
+    assert True in controls and False in controls, controls
 
 
 def test_undo_returns_the_first_runs_audio(tmp_path: Path) -> None:
@@ -525,3 +780,79 @@ def test_a_cancel_while_storing_leaves_no_file_and_the_next_run_is_full(
     assert _leftovers(ws) == []
     _run(ws)
     assert len(calls) == 2
+
+
+def _halve_blocks(monkeypatch: pytest.MonkeyPatch) -> None:
+    def halve(_ctx: Any, tracks: Any) -> HybridDebleedResult:
+        halved = {tid: np.asarray(a, dtype=np.float32) * 0.5 for tid, a in tracks.items()}
+        return HybridDebleedResult(halved, "spectral_only", {}, ())
+
+    monkeypatch.setattr(debleed_hybrid, "run_hybrid_block", halve)
+    monkeypatch.setattr(debleed_pipeline, "debleed_worker_count", lambda *_: 1)
+
+
+@pytest.mark.timeout(900)
+@pytest.mark.parametrize(
+    ("build", "block_sec"),
+    [(_v2, 24.0), (_long_tracks, 0.0), (_long_tracks, 24.0)],
+    ids=["short-timeline", "no-blocks", "blocks"],
+)
+def test_a_kept_stage_never_leaves_the_second_run_short(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    build: Callable[[Path], ProjectWorkspace],
+    block_sec: float,
+) -> None:
+    _halve_blocks(monkeypatch)
+    calls = _count_stages(monkeypatch)
+    template = build(tmp_path / "template")
+    defaults = load_defaults()
+    defaults["debleed"] = {**defaults.get("debleed", {}), "block_sec": block_sec}
+    real = debleed_pipeline.save_stage
+
+    kept: list[bool] = []
+    for spare in (0, 1_000_000, 64_000_000):
+        folder = tmp_path / str(spare)
+        shutil.copytree(template.project.workspace_path(), folder)
+        ws = ProjectWorkspace.open(folder / template.path.name)
+        calls.clear()
+        with monkeypatch.context() as patch:
+            disk = _Disk(patch, _stage(ws).parent, 1 << 40)
+
+            def save(*args: Any, disk: _Disk = disk, spare: int = spare) -> None:
+                disk.capacity += args[4] + spare - disk.free()
+                real(*args)
+
+            patch.setattr(debleed_pipeline, "save_stage", save)
+            _run(ws, defaults)
+            kept.append(_stage(ws).is_file())
+            if kept[-1]:
+                _reconcile(ws)
+                _run(ws, defaults)
+                assert len(calls) == 1, spare
+        shutil.rmtree(folder)
+    assert kept[-1], kept
+
+
+def test_stored_tracks_of_another_length_need_the_disk_for_a_full_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = _v2(tmp_path)
+    calls = _count_stages(monkeypatch)
+    _run(ws)
+    _reconcile(ws)
+    real = debleed_pipeline.open_stage
+
+    def shorter(*args: Any) -> Any:
+        stage = real(*args)
+        assert stage is not None
+        cut = {tid: SampleView(t, 0, t.size - 1) for tid, t in stage.tracks.items()}
+        return debleed_stage.HybridStage(cut, stage.couplings, stage.stage2_regime)
+
+    monkeypatch.setattr(debleed_pipeline, "open_stage", shorter)
+    reuse_need = debleed_disk.scratch_need([16 * 16000] * 2, [0.0, 0.0], 16000, reuse=True)
+    _free_is(monkeypatch, lambda: reuse_need)
+    with pytest.raises(DiskSpaceShortError):
+        _run(ws)
+    assert len(calls) == 1
+    assert _leftovers(ws) == []

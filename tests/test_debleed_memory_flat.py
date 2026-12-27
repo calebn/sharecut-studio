@@ -17,8 +17,9 @@ from podcast_mcp.engines import (
 )
 from podcast_mcp.engines.debleed_hybrid import HybridDebleedResult, apply_hybrid_debleed
 from podcast_mcp.engines.debleed_pipeline import debleed_config_from_defaults
+from podcast_mcp.engines.debleed_roomtone import RoomToneTrack
 from podcast_mcp.engines.debleed_samples import MutableSamples, SampleScratch, iter_spans
-from podcast_mcp.engines.debleed_stage import HybridStage, load_stage, save_stage
+from podcast_mcp.engines.debleed_stage import HybridStage, open_stage, save_stage
 
 RATE = 48000
 TRACKS = 2
@@ -122,17 +123,19 @@ def _stage_peak_bytes(tmp_path: Path, seconds: int) -> int:
         stage = HybridStage(_fill(scratch, seconds, seed=1), {}, "spectral_only")
         tracemalloc.start()
         try:
-            save_stage(tmp_path, "k", stage, lambda: None)
-            loaded = load_stage(
-                tmp_path, "k", list(stage.tracks), seconds * RATE, scratch.allocate, lambda: None
-            )
+            save_stage(tmp_path, "k", stage, lambda: None, 0, lambda _arrays: None)
+            loaded = open_stage(tmp_path, "k", list(stage.tracks), scratch, lambda: None)
             assert loaded is not None
+            for track in loaded.tracks.values():
+                toned = RoomToneTrack(track, ((0, track.size),), None, RATE // 25)
+                for lo, hi in iter_spans(toned.size, RATE):
+                    toned[lo:hi]
             return tracemalloc.get_traced_memory()[1]
         finally:
             tracemalloc.stop()
 
 
-def test_storing_and_loading_the_stage_is_flat_in_episode_length(tmp_path: Path) -> None:
+def test_storing_opening_and_reading_the_stage_is_flat_in_episode_length(tmp_path: Path) -> None:
     short_sec, long_sec = 60, 240
     short = _stage_peak_bytes(tmp_path, short_sec)
     long = _stage_peak_bytes(tmp_path, long_sec)
