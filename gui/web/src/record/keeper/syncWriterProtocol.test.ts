@@ -14,6 +14,7 @@ import {
   type SyncAccessHandleLike,
   type SyncWriterEngine,
   type SyncWriterInMsg,
+  type SyncWriterOutMsg,
 } from "./syncWriterProtocol";
 
 function setup() {
@@ -326,16 +327,77 @@ describe("a full disk", () => {
     },
   );
 
-  it("waits for the page that is still writing the reserve", async () => {
+  const fill = (fs: FakeSyncOpfs, offset: number, byteLength: number) =>
+    createSyncWriterHandler(fs.engine())({
+      type: "fill",
+      id: 1,
+      path: RESERVE,
+      block: new Uint8Array(10).fill(4),
+      offset,
+      byteLength,
+    });
+
+  it("lets go of a reserve that finds the disk full while audio waits for room", async () => {
     const { fs, audio } = disk();
-    fs.seed(VIDEO, patternBytes(90, 1));
     await audio.open();
-    const done = fs.hold(RESERVE);
-    fs.inject({ path: RESERVE, op: "removeEntry", nth: 2, run: done });
-    expect((await audio.write(0, 40)).type).toBe("result");
-    expect(fs.exists(RESERVE)).toBe(false);
-    expect(fs.sleeps).toEqual([25]);
+    let sound: Promise<SyncWriterOutMsg> | undefined;
+    fs.inject({
+      path: RESERVE,
+      op: "write",
+      nth: 8,
+      run: () => {
+        sound = audio.write(0, 140);
+      },
+    });
+    expect(await fill(fs, 100, 150)).toMatchObject({
+      name: "QuotaExceededError",
+    });
+    expect((await sound)?.type).toBe("result");
+    expect(fs.bytes(AUDIO)).toEqual(all.slice(0, 140));
+    expect(fs.bytes(RESERVE) ?? []).toHaveLength(0);
   });
+
+  it.each(["NoModificationAllowedError", "InvalidStateError"] as const)(
+    "keeps the reserve when an audio file is only open elsewhere (%s)",
+    async (lockedError) => {
+      const fs = createFakeSyncOpfs({ lockedError });
+      fs.seed(RESERVE, patternBytes(100, 9));
+      fs.seed(AUDIO, patternBytes(10, 1));
+      fs.hold(AUDIO);
+      const run = createSyncWriterHandler(fs.engine());
+      const at = { id: 1, path: AUDIO, reserve: RESERVE };
+      const write = { type: "writeFile", bytes: bytes(4), ...at } as const;
+      for (const msg of [{ type: "open", ...at } as const, write]) {
+        expect(await run(msg)).toMatchObject({ name: lockedError });
+      }
+      expect(fs.exists(RESERVE)).toBe(true);
+    },
+  );
+
+  it.each(["write", "flush"])(
+    "knows a full disk by the error WebKit gives for a %s",
+    async (op) => {
+      const { fs, audio } = disk();
+      const failed = () => {
+        throw new DOMException("Failed to write to file", "InvalidStateError");
+      };
+      const run = createSyncWriterHandler({
+        ...fs.engine(),
+        now: () => Date.now() + 10_000 * fs.log.length,
+      });
+      await run({ type: "open", id: 1, path: VIDEO });
+      fs.inject({ path: VIDEO, op, run: failed });
+      const bytes = all.slice(0, 10).buffer;
+      expect(
+        await run({ type: "write", id: 2, bytes, offset: 0, needs: RESERVE }),
+      ).toMatchObject({ name: "QuotaExceededError" });
+
+      await audio.open();
+      fs.inject({ path: AUDIO, op: "write", run: failed });
+      expect((await audio.write(0, 10)).type).toBe("result");
+      expect(fs.exists(RESERVE)).toBe(false);
+    },
+  );
 
   it("opens an audio file with the reserve's room", async () => {
     const { fs, audio } = disk();

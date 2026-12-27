@@ -284,13 +284,15 @@ function RecordRoomLiveVideoActive({
     localVideoConsented &&
     effectiveVideoMode === "camera_on" &&
     cameraStream !== null;
-  useAudioReserve(reservesAudio);
+  const takeOpen = liveTakeOpen(snapshot.state);
+  useAudioReserve(reservesAudio, takeOpen);
 
   useEffect(() => {
     void keeperActionsRef.current.runPreflight();
   }, [
     preflightCameraGranted,
     reservesAudio,
+    takeOpen,
     snapshot.session_id,
     snapshot.take_index,
   ]);
@@ -363,7 +365,9 @@ function RecordRoomLiveVideoActive({
             return;
           }
           setLifecycleError(null);
-          const started = await keeperActionsRef.current.startRecording();
+          const started = await keeperActionsRef.current.startRecording(
+            () => desiredTakeRef.current === nextTarget,
+          );
           if (started !== null) {
             activeTakeRef.current = nextTarget;
           }
@@ -488,7 +492,7 @@ function RecordRoomLiveVideoActive({
         onRetryUploads: keeper.retryFailedUploads,
         persisting,
         videoCopies:
-          offered && !liveTakeOpen(snapshot.state) ? (
+          offered && !takeOpen ? (
             <VideoCopies
               key={snapshot.session_id}
               place="room"

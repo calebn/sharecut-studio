@@ -104,7 +104,10 @@ export type UseVideoKeeperCaptureResult = {
   readonly audioUploadActive: boolean;
   readonly error: string | null;
   readonly runPreflight: () => Promise<VideoPreflightReport | null>;
-  readonly startRecording: () => Promise<VideoKeeperStatus | null>;
+  /** Nothing is recorded once `stillWanted` says no: getting ready can take a while. */
+  readonly startRecording: (
+    stillWanted?: () => boolean,
+  ) => Promise<VideoKeeperStatus | null>;
   readonly stopRecording: () => Promise<VideoKeeperStatus | null>;
   readonly pushFragment: (fragment: {
     readonly data: Uint8Array;
@@ -474,7 +477,7 @@ export async function stopHookCaptureAndRuntime(params: {
 export async function executeHookStartRecording(params: {
   readonly keepSegmentRecords: boolean;
   readonly takeIndex: number;
-  readonly uploadScopeKey: string;
+  readonly takeKey: string;
   readonly cameraId: string;
   readonly preflightParams: PreflightProbeParams;
   readonly activeAdapter?: VideoPreflightBrowserAdapter;
@@ -517,12 +520,12 @@ export async function executeHookStartRecording(params: {
 }): Promise<VideoKeeperStatus | null> {
   const {
     takeIndex,
+    takeKey,
     isCurrentStart,
     takeProgressRef,
     runtimeOwnedWriterRef,
     ownedOpfsWriterRef,
   } = params;
-  const takeKey = `${params.uploadScopeKey}|${String(takeIndex)}`;
   if (takeProgressRef.current.takeKey !== takeKey) {
     takeProgressRef.current = {
       takeKey,
@@ -656,6 +659,10 @@ export async function executeHookStartRecording(params: {
     }
     if (isCurrentStart()) {
       params.setError(errorMessage(err));
+      if (runtime?.stoppedForRoom()) {
+        params.runtimeRef.current = runtime;
+        params.runtimeTakeKeyRef.current = takeKey;
+      }
     }
     return null;
   }

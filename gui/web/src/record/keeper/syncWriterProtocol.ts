@@ -14,6 +14,8 @@ export { KEEPER_JOURNAL_HEADER_BYTES } from "./journal";
 export { KEEPER_JOURNAL_SUFFIX } from "./opfsPath";
 
 const SYNC_WRITER_CONTENTION_BACKOFF_MS = [25, 100, 250] as const;
+/** Longer, as audio is lost without that room and a slow disk may be syncing it. */
+const RESERVE_RELEASE_WAITS_MS = [25, 100, 250, 1_000] as const;
 
 const KEEPER_REWRITE_CHANGED_MESSAGE =
   "The finalized full-quality recording changed before its details were saved.";
@@ -39,6 +41,16 @@ export type SyncWriterInMsg =
   /** One file's parts in order; the last one is answered with the SHA-256. */
   | { type: "hash"; id: number; part: Blob; last: boolean }
   | { type: "probe"; id: number; path: string }
+  /** The next bytes of a file that only holds room; answers how long it took, in ms. */
+  | {
+      type: "fill";
+      id: number;
+      path: string;
+      /** Written again and again. */
+      block: Uint8Array<ArrayBuffer>;
+      offset: number;
+      byteLength: number;
+    }
   | ({
       type: "writeFile";
       id: number;
@@ -107,7 +119,7 @@ export function createSyncWriterHandler(
     return handle;
   };
   const flush = async () => {
-    await opened().flush();
+    await sync(opened());
     flushedAt = engine.now();
   };
   return async (msg) => {
@@ -170,7 +182,7 @@ export function createSyncWriterHandler(
             const open = handle;
             handle = null;
             try {
-              await open.flush();
+              await sync(open);
             } finally {
               await open.close();
             }
@@ -178,6 +190,7 @@ export function createSyncWriterHandler(
           break;
         }
         case "probe":
+        case "fill":
         case "writeFile":
         case "rewriteHeader": {
           if (handle) {
@@ -186,8 +199,7 @@ export function createSyncWriterHandler(
               "InvalidStateError",
             );
           }
-          await fileOps(msg);
-          break;
+          return { type: "result", id: msg.id, value: await fileOps(msg) };
         }
         default: {
           const unknown: { type?: unknown } = msg;
@@ -204,15 +216,16 @@ export function createSyncWriterHandler(
 }
 
 /** Waits out a lock that another handle on the file is about to let go. */
-async function contended<T>(
-  engine: SyncWriterEngine,
+export async function contended<T>(
+  engine: Pick<SyncWriterEngine, "sleep">,
   op: () => Promise<T>,
+  waits: readonly number[] = SYNC_WRITER_CONTENTION_BACKOFF_MS,
 ): Promise<T> {
   for (let attempt = 0; ; attempt += 1) {
     try {
       return await op();
     } catch (error) {
-      const wait = SYNC_WRITER_CONTENTION_BACKOFF_MS[attempt];
+      const wait = waits[attempt];
       if (wait === undefined || !isFileLocked(error)) {
         throw error;
       }
@@ -232,7 +245,8 @@ function noRoom(message: string): DOMException {
 
 /**
  * A step for audio that fails gets the reserve's room and is done once more.
- * Any failure counts: browsers don't agree on what a full disk is called.
+ * Any failure counts, because browsers don't agree on what a full disk is
+ * called, but not a file that something else has open.
  */
 async function takingReserve<T>(
   engine: SyncWriterEngine,
@@ -242,22 +256,24 @@ async function takingReserve<T>(
   try {
     return await step();
   } catch (error) {
-    if (!reserve) throw error;
-    await contended(engine, () => engine.removeEntry(reserve)).catch(
-      () => undefined,
-    );
+    if (!reserve || isFileLocked(error)) throw error;
+    await contended(
+      engine,
+      () => engine.removeEntry(reserve),
+      RESERVE_RELEASE_WAITS_MS,
+    ).catch(() => undefined);
     return step();
   }
 }
 
 type FileOpMsg = Extract<
   SyncWriterInMsg,
-  { type: "probe" | "writeFile" | "rewriteHeader" }
+  { type: "probe" | "fill" | "writeFile" | "rewriteHeader" }
 >;
 
 function createFileOpsHandler(
   engine: SyncWriterEngine,
-): (msg: FileOpMsg) => Promise<void> {
+): (msg: FileOpMsg) => Promise<number | undefined> {
   const open = (path: string, create: boolean): Promise<SyncAccessHandleLike> =>
     contended(engine, () => engine.openHandle(path, { create }));
 
@@ -266,7 +282,7 @@ function createFileOpsHandler(
     try {
       await writeExactly(handle, bytes, 0);
       await handle.truncate(bytes.byteLength);
-      await handle.flush();
+      await sync(handle);
     } finally {
       await handle.close();
     }
@@ -292,7 +308,7 @@ function createFileOpsHandler(
       await handle.truncate(0);
       await writeExactly(handle, record, 0);
       await handle.truncate(record.byteLength);
-      await handle.flush();
+      await sync(handle);
     } finally {
       await handle.close();
     }
@@ -313,10 +329,10 @@ function createFileOpsHandler(
         throw new Error(KEEPER_REWRITE_CHANGED_MESSAGE);
       }
       await handle.truncate(byteLength);
-      await handle.flush();
+      await sync(handle);
       await takingReserve(engine, reserve, async () => {
         await writeExactly(handle, header, 0);
-        await handle.flush();
+        await sync(handle);
       });
     } finally {
       await handle.close();
@@ -329,7 +345,7 @@ function createFileOpsHandler(
       try {
         await writeExactly(handle, new Uint8Array([0, 1]), 0);
         await handle.truncate(1);
-        await handle.flush();
+        await sync(handle);
         const size = await handle.getSize();
         if (size !== 1) {
           throw new Error(
@@ -349,11 +365,38 @@ function createFileOpsHandler(
     }
   };
 
+  /**
+   * The file is open only while it is written, so audio can remove it between
+   * two steps; the next step then fails, as it makes no new file.
+   */
+  const fill = async (
+    msg: Extract<FileOpMsg, { type: "fill" }>,
+  ): Promise<number> => {
+    const { path, block, offset, byteLength } = msg;
+    const startedAt = engine.now();
+    const handle = await open(path, offset === 0);
+    try {
+      for (let at = 0; at < byteLength; at += block.byteLength) {
+        const part = block.subarray(0, byteLength - at);
+        await writeExactly(handle, part, offset + at);
+      }
+      await sync(handle);
+    } catch (error) {
+      // At once, and here: audio may be waiting for this room.
+      await handle.truncate(0);
+      throw error;
+    } finally {
+      await handle.close();
+    }
+    return engine.now() - startedAt;
+  };
+
   return async (msg) => {
     if (msg.type === "probe") {
       await probe(msg.path);
       return;
     }
+    if (msg.type === "fill") return fill(msg);
     if (msg.type === "writeFile") {
       await takingReserve(engine, msg.reserve, () =>
         writeFile(msg.path, new Uint8Array(msg.bytes)),
@@ -369,12 +412,26 @@ function createFileOpsHandler(
   };
 }
 
+/** WebKit says InvalidStateError when the disk doesn't take what was written. */
+async function storing<T>(step: () => T | Promise<T>): Promise<T> {
+  try {
+    return await step();
+  } catch (error) {
+    if (errorField(error, "name") !== "InvalidStateError") throw error;
+    throw noRoom(errorField(error, "message") ?? "");
+  }
+}
+
+function sync(handle: SyncAccessHandleLike): Promise<void> {
+  return storing(() => handle.flush());
+}
+
 async function writeExactly(
   handle: SyncAccessHandleLike,
   bytes: Uint8Array,
   at: number,
 ): Promise<void> {
-  const written = await handle.write(bytes, { at });
+  const written = await storing(() => handle.write(bytes, { at }));
   if (written !== bytes.byteLength) {
     throw noRoom(
       `The full-quality recording writer wrote ${written} of ${bytes.byteLength} bytes`,

@@ -31,7 +31,7 @@ const ROTATE_SEC = 6;
 /** Room for a few more seconds of video once the quota is cut. */
 const ROOM_LEFT_BYTES = 1024 * 1024;
 const VIDEO_STOPPED =
-  /^Stopped video to protect your audio recording, because this device is almost out of space\./;
+  /^Stopped video to protect your audio recording, because this device is almost out of space\. Free some space before the next take to record video again\.$/;
 
 /** Sizes of the files that hold room for audio. */
 async function reserveSizes(guest: Page): Promise<number[]> {

@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { commandLocks } from "../../test/commandLocks";
 import {
   createFakeSyncOpfs,
@@ -13,6 +13,8 @@ import { lastUnsentVideoTake, listOriginVideo } from "./videoCopies";
 
 const DIR = "Sharecut Recordings";
 const BYTES = 1_500_000;
+/** What the page writes at a time. */
+const STEP = 8 * 1024 * 1024;
 
 function device(options: FakeSyncOpfsOptions = {}) {
   const fs = createFakeSyncOpfs({ workerOnly: true, ...options });
@@ -32,7 +34,10 @@ async function openPage() {
 const reserves = (fs: ReturnType<typeof device>["fs"]) =>
   fs.names(DIR).filter((name) => name.startsWith(".audio-reserve-"));
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 it("holds real bytes while the camera is on, and lets them go after", async () => {
   const { fs, workers } = device();
@@ -56,15 +61,118 @@ it("holds real bytes while the camera is on, and lets them go after", async () =
   expect(reserves(fs)).toEqual([]);
 });
 
-it("is made anew after audio took it", async () => {
-  const { fs } = device();
+it("is made anew after the take in which audio took it", async () => {
+  const { fs, workers } = device();
   const page = await openPage();
   page.wantAudioReserve(BYTES);
   await page.audioReserveReady();
+  page.setAudioReserveTake(true);
+  await expect(page.audioReserveReady()).resolves.toBe(true);
   const path = page.audioReservePath() ?? "";
   await fs.engine().removeEntry(path);
+  await expect(page.audioReserveReady()).resolves.toBe(false);
+  expect(workers).toHaveLength(1);
+  page.setAudioReserveTake(false);
   await expect(page.audioReserveReady()).resolves.toBe(true);
   expect(fs.bytes(path)).toHaveLength(BYTES);
+});
+
+describe("written in a take", () => {
+  /** Each step seems to take `stepMs`. */
+  async function inTake(stepMs: number) {
+    const { fs } = device();
+    let clock = 0;
+    stubSyncWorkers(fs, { engine: { now: () => (clock += stepMs) } });
+    const page = await openPage();
+    page.setAudioReserveTake(true);
+    page.wantAudioReserve(2 * STEP + 1);
+    return { fs, page };
+  }
+  const pauses = (timers: { mock: { calls: unknown[][] } }, ms: number) =>
+    timers.mock.calls.filter(([, wait]) => wait === ms).length;
+
+  it("leaves the disk time for audio between its steps", async () => {
+    const { fs, page } = await inTake(50);
+    const timers = vi.spyOn(globalThis, "setTimeout");
+    await expect(page.audioReserveReady()).resolves.toBe(true);
+    expect(pauses(timers, 200)).toBe(3);
+    expect(fs.countOf(`flush ${page.audioReservePath() ?? ""}`)).toBe(3);
+  });
+
+  it("goes on so when the take starts in the middle", async () => {
+    const { fs, page } = await inTake(50);
+    page.setAudioReserveTake(false);
+    const run = () => page.setAudioReserveTake(true);
+    fs.inject({ path: "", op: "flush", nth: 2, run });
+    const timers = vi.spyOn(globalThis, "setTimeout");
+    await expect(page.audioReserveReady()).resolves.toBe(true);
+    expect(pauses(timers, 200)).toBe(2);
+  });
+
+  it("ends for this take at the first slow step", async () => {
+    const { fs, page } = await inTake(1_001);
+    await expect(page.audioReserveReady()).resolves.toBe(false);
+    expect(fs.diskBytes()).toBe(STEP);
+    expect(reserves(fs)).toEqual([]);
+    await expect(page.audioReserveReady()).resolves.toBe(false);
+    expect(fs.diskBytes()).toBe(STEP);
+    page.setAudioReserveTake(false);
+    await expect(page.audioReserveReady()).resolves.toBe(true);
+  });
+
+  it("ends when audio takes it half written", async () => {
+    const { fs, page } = await inTake(300);
+    const run = () => {
+      void fs.engine().removeEntry(page.audioReservePath() ?? "");
+    };
+    fs.inject({ path: "", op: "open", nth: 2, run });
+    await expect(page.audioReserveReady()).resolves.toBe(false);
+    expect(fs.diskBytes()).toBe(STEP);
+    expect(reserves(fs)).toEqual([]);
+  });
+});
+
+it("removes what a worker that broke down has written, once it lets go", async () => {
+  const { fs, workers } = device();
+  const page = await openPage();
+  page.wantAudioReserve(BYTES);
+  fs.inject({
+    path: "",
+    op: "flush",
+    run: () => workers[0]?.worker.crash(),
+  });
+  fs.inject({
+    path: "",
+    op: "removeEntry",
+    run: () => {
+      throw new DOMException("held", "NoModificationAllowedError");
+    },
+  });
+  await expect(page.audioReserveReady()).resolves.toBe(false);
+  expect(reserves(fs)).toEqual([]);
+});
+
+it("goes for good before audio is written without a worker", async () => {
+  const { fs } = device({ writable: true });
+  const page = await openPage();
+  const { createOpfsSink: openSink } = await import("./opfsSink");
+  page.wantAudioReserve(BYTES);
+  await page.audioReserveReady();
+  const sink = await openSink({ syncWriter: null, verifyWritable: false });
+  fs.log.length = 0;
+  await sink.write(`${DIR}/s1/0/p1/0.json`, patternBytes(5, 1));
+  expect(
+    fs.log.filter((op) => /^(removeEntry .*reserve|writable)/.test(op)),
+  ).toEqual([
+    expect.stringMatching(/^removeEntry .*audio-reserve/),
+    expect.stringMatching(/^writable.write/),
+    expect.stringMatching(/^writable.close/),
+  ]);
+  expect(page.audioReservePath()).toBeUndefined();
+  page.setAudioReserveTake(true);
+  page.setAudioReserveTake(false);
+  await expect(page.audioReserveReady()).resolves.toBe(true);
+  expect(reserves(fs)).toEqual([]);
 });
 
 it.each(["throws", "short"] as const)(
@@ -74,27 +182,31 @@ it.each(["throws", "short"] as const)(
     const page = await openPage();
     page.wantAudioReserve(BYTES);
     await expect(page.audioReserveReady()).resolves.toBe(false);
-    expect(page.audioReservePath()).toBeUndefined();
     expect(reserves(fs)).toEqual([]);
     // The room is free again before the file is synced and closed.
     const steps = fs.log.filter((op) => /^(truncate|flush|close) /.test(op));
     expect(steps[0]).toMatch(/^truncate /);
+    // The next preflight doesn't try again, the camera does.
+    fs.setCapacity(2 * BYTES);
+    await expect(page.audioReserveReady()).resolves.toBe(false);
+    page.wantAudioReserve(BYTES);
+    await expect(page.audioReserveReady()).resolves.toBe(true);
   },
 );
 
 it("stops writing when the camera goes off", async () => {
   const { fs } = device();
   const page = await openPage();
-  const end = page.wantAudioReserve(50 * BYTES);
+  const end = page.wantAudioReserve(50 * STEP);
   let ended: Promise<void> | undefined;
   const run = () => {
     ended = end();
   };
-  fs.inject({ path: "", op: "write", nth: 2, run });
+  fs.inject({ path: "", op: "flush", nth: 2, run });
   await page.audioReserveReady();
   await ended;
   expect(reserves(fs)).toEqual([]);
-  expect(fs.diskBytes()).toBeLessThan(3 * BYTES);
+  expect(fs.diskBytes()).toBe(2 * STEP);
 });
 
 it("removes what a crashed page left, not a live page's", async () => {

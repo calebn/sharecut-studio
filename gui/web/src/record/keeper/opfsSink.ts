@@ -1,4 +1,5 @@
 import { randomUuid } from "../../utils/randomUuid";
+import { giveUpAudioReserve } from "./audioReserve";
 import { openGuardedKeeperStream } from "./deletionGuard";
 import { decodeJournal, keeperDigest } from "./journal";
 import {
@@ -43,6 +44,15 @@ function hasWritable(file: FileSystemFileHandle): boolean {
   return (
     typeof (file as { createWritable?: unknown }).createWritable === "function"
   );
+}
+
+/** For writes that can't take the audio's reserve when they fail. */
+async function openWritable(
+  file: FileSystemFileHandle,
+  ...options: FileSystemCreateWritableOptions[]
+): Promise<FileSystemWritableFileStream> {
+  await giveUpAudioReserve();
+  return file.createWritable(...options);
 }
 
 function isNotFound(error: unknown): boolean {
@@ -262,7 +272,7 @@ export async function createOpfsSink(
         async (noFallback) => {
           const file = await writableFallbackHandle(path, noFallback);
           const { dirParts, fileName } = splitOpfsPath(path);
-          const writable = await file.createWritable();
+          const writable = await openWritable(file);
           try {
             await writable.write(copyBuffer(bytes));
           } catch (error) {
@@ -285,7 +295,7 @@ export async function createOpfsSink(
           if (!hasWritable(file)) {
             throw noFallback();
           }
-          const writable = await file.createWritable({
+          const writable = await openWritable(file, {
             keepExistingData: true,
           });
           try {
@@ -329,7 +339,7 @@ export async function createOpfsSink(
             // Fallback: createWritable() stages writes in a swap file committed only
             // on close, so a hard kill loses the open segment (#242).
             const file = await writableFallbackHandle(path, noFallback);
-            const writable = await file.createWritable();
+            const writable = await openWritable(file);
             return {
               async write(bytes: Uint8Array, offset?: number) {
                 if (offset !== undefined) {

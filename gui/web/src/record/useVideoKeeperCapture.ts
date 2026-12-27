@@ -137,7 +137,11 @@ export function useVideoKeeperCapture(
   const [audioUploadOverride, setAudioUploadOverride] = useState<
     boolean | null
   >(null);
+  /** Why video doesn't record in this take. A preflight doesn't clear it. */
   const [error, setError] = useState<string | null>(null);
+  const [preflightError, setPreflightError] = useState<string | null>(null);
+  const takeKey = `${uploadScopeKey}|${String(takeIndex)}`;
+  const [prevTakeKey, setPrevTakeKey] = useState(takeKey);
 
   if (prevEnabled !== enabled) {
     setPrevEnabled(enabled);
@@ -147,6 +151,11 @@ export function useVideoKeeperCapture(
     setPacerSnapshot(null);
     setOpfsDeniedKey(null);
     setAudioUploadOverride(null);
+    setError(null);
+    setPreflightError(null);
+  }
+  if (prevTakeKey !== takeKey) {
+    setPrevTakeKey(takeKey);
     setError(null);
   }
   if (prevAudioUploadProp !== audioUploadActiveProp) {
@@ -429,7 +438,7 @@ export function useVideoKeeperCapture(
       if (!enabled || !mountedRef.current) return null;
       const epoch = epochRef.current;
       setPreflighting(true);
-      setError(null);
+      setPreflightError(null);
       try {
         const report = await probeVideoPreflight(preflightParams);
         if (!mountedRef.current || epochRef.current !== epoch) {
@@ -439,7 +448,7 @@ export function useVideoKeeperCapture(
         return report;
       } catch (err) {
         if (mountedRef.current && epochRef.current === epoch) {
-          setError(errorMessage(err));
+          setPreflightError(errorMessage(err));
         }
         return null;
       } finally {
@@ -449,12 +458,18 @@ export function useVideoKeeperCapture(
       }
     }, [enabled, preflightParams]);
 
-  const startRecording =
-    useCallback(async (): Promise<VideoKeeperStatus | null> => {
+  const startRecording = useCallback(
+    async (
+      stillWanted: () => boolean = () => true,
+    ): Promise<VideoKeeperStatus | null> => {
       if (!enabled || !mountedRef.current) return null;
       if (runtimeRef.current) {
         const currentStatus = runtimeRef.current.status();
-        if (currentStatus.phase === "recording") {
+        // Out of room is for good in a take: audio may need what is freed.
+        const over =
+          runtimeRef.current.stoppedForRoom() &&
+          runtimeTakeKeyRef.current === takeKey;
+        if (currentStatus.phase === "recording" || over) {
           setStatus(currentStatus);
           return currentStatus;
         }
@@ -464,6 +479,7 @@ export function useVideoKeeperCapture(
       const startEpoch = recordingEpochRef.current + 1;
       recordingEpochRef.current = startEpoch;
       setError(null);
+      setPreflightError(null);
 
       const pacer = ensurePacer();
       if (!pacer) return null;
@@ -471,7 +487,7 @@ export function useVideoKeeperCapture(
       return executeHookStartRecording({
         keepSegmentRecords,
         takeIndex,
-        uploadScopeKey,
+        takeKey,
         cameraId: normalizedCameraId,
         preflightParams,
         activeAdapter: adapter,
@@ -486,6 +502,7 @@ export function useVideoKeeperCapture(
         uploadSignal: uploadSignal(),
         trackSegments,
         isCurrentStart: () =>
+          stillWanted() &&
           mountedRef.current &&
           epochRef.current === epoch &&
           recordingEpochRef.current === startEpoch,
@@ -507,7 +524,8 @@ export function useVideoKeeperCapture(
         setPacerSnapshot,
         setError,
       });
-    }, [
+    },
+    [
       enabled,
       keepSegmentRecords,
       adapter,
@@ -520,7 +538,7 @@ export function useVideoKeeperCapture(
       preflightParams,
       normalizedCameraId,
       takeIndex,
-      uploadScopeKey,
+      takeKey,
       nowMs,
       audioClockSec,
       takeClockSec,
@@ -529,7 +547,8 @@ export function useVideoKeeperCapture(
       captureFactories,
       onSegmentSealed,
       onNotice,
-    ]);
+    ],
+  );
 
   const stopRecording =
     useCallback(async (): Promise<VideoKeeperStatus | null> => {
@@ -688,7 +707,7 @@ export function useVideoKeeperCapture(
     send,
     copies,
     audioUploadActive: enabled ? audioUploadActive : false,
-    error: enabled ? error : null,
+    error: enabled ? (error ?? preflightError) : null,
     runPreflight,
     startRecording,
     stopRecording,

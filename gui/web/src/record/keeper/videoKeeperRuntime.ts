@@ -20,7 +20,7 @@ const MAX_INT = Number.MAX_SAFE_INTEGER;
 const VIDEO_NOT_SAVED =
   "This device couldn't save your video. Your audio is recorded separately. To try again, turn the camera off and on.";
 const VIDEO_NO_ROOM =
-  "Stopped video to protect your audio recording, because this device is almost out of space. To record video again, free some space, then turn the camera off and on.";
+  "Stopped video to protect your audio recording, because this device is almost out of space. Free some space before the next take to record video again.";
 const COMPUTE_LEVELS = ["nominal", "fair", "serious", "critical"];
 
 export type OpenedSegment = {
@@ -112,17 +112,6 @@ function fail(message: string): never {
   throw new RangeError(message);
 }
 
-/** Says a failed file step in the guest's words, with the reason as its cause. */
-async function saving<T>(step: () => Promise<T> | T): Promise<T> {
-  try {
-    return await step();
-  } catch (cause) {
-    throw new Error(isOutOfRoom(cause) ? VIDEO_NO_ROOM : VIDEO_NOT_SAVED, {
-      cause,
-    });
-  }
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -207,6 +196,8 @@ class VideoKeeperRuntimeImpl {
   private takeBaseSec = 0;
   private ladder: Ladder.PressureLadderState | null = null;
   private videoStopped = false;
+  /** No video of this take is written from then on. */
+  private outOfRoom = false;
   /** The journal's segment has a file that is not sealed yet. */
   private segmentOpen = false;
   private wake: WakeLockHandle | null = null;
@@ -228,6 +219,18 @@ class VideoKeeperRuntimeImpl {
     const run = this.tail.then(fn);
     this.tail = run.then(noop, noop);
     return run;
+  }
+
+  /** Says a failed file step in the guest's words, with the reason as its cause. */
+  private async saving<T>(step: () => Promise<T> | T): Promise<T> {
+    try {
+      return await step();
+    } catch (cause) {
+      this.outOfRoom ||= isOutOfRoom(cause);
+      throw new Error(this.outOfRoom ? VIDEO_NO_ROOM : VIDEO_NOT_SAVED, {
+        cause,
+      });
+    }
   }
 
   private notify(code: string, message: string): void {
@@ -259,6 +262,11 @@ class VideoKeeperRuntimeImpl {
           ? this.notices.filter((n) => n.code !== "wake_lock_unavailable")
           : this.notices,
     };
+  }
+
+  /** Whether the device had no room for this take's video. */
+  stoppedForRoom(): boolean {
+    return this.outOfRoom;
   }
 
   start() {
@@ -340,7 +348,7 @@ class VideoKeeperRuntimeImpl {
     journal: Journal.KeeperJournalState,
   ): Promise<Journal.KeeperJournalState> {
     const { writer } = this.deps;
-    const opened = await saving(() =>
+    const opened = await this.saving(() =>
       writer.open(journal.segmentIndex, journal.codec),
     );
     this.segmentOpen = true;
@@ -395,7 +403,7 @@ class VideoKeeperRuntimeImpl {
         durationSec: f.durationSec as number | undefined,
       });
       try {
-        await saving(() =>
+        await this.saving(() =>
           this.deps.writer.append(journal.segmentIndex, stored),
         );
         this.journal = next;
@@ -422,7 +430,7 @@ class VideoKeeperRuntimeImpl {
   private async commitPending(): Promise<void> {
     const journal = this.journal;
     if (!journal || journal.pendingFragments.length === 0) return;
-    await saving(() => this.deps.writer.flush(journal.segmentIndex));
+    await this.saving(() => this.deps.writer.flush(journal.segmentIndex));
     this.journal = Journal.commitFlush(journal, {
       fragmentCount: journal.pendingFragments.length,
     });
@@ -459,12 +467,12 @@ class VideoKeeperRuntimeImpl {
     if (bytes === 0) return null;
     if (this.deps.writer.finish) return "";
     return parseDigest(
-      await saving(() => this.deps.digestSha256(index, bytes)),
+      await this.saving(() => this.deps.digestSha256(index, bytes)),
     );
   }
 
   private async closeFile(index: number): Promise<void> {
-    await saving(() => this.deps.writer.close?.(index));
+    await this.saving(() => this.deps.writer.close?.(index));
   }
 
   /** Seals the open segment after its pending bytes are durable. */

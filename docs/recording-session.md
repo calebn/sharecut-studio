@@ -1085,30 +1085,43 @@ and the bucket already holds most of the take if the device loses its copy.
   Safari and Firefox a share of the whole disk. It is only an upper bound, so a
   low number refuses or steps down video and any other number promises nothing.
   So the page holds the room itself. While a guest's camera is on and would be
-  recorded, also in the lobby and between takes, it keeps
-  `Sharecut Recordings/.audio-reserve-{page}`, 700 MB of random bytes, and no
-  video starts before the file is whole. Where it doesn't fit, what was written
-  is removed and only audio is recorded (`storage_below_reserve`). Audio waits
-  for none of this.
+  recorded, it keeps `Sharecut Recordings/.audio-reserve-{page}`, 700 MB of
+  random bytes, and no video starts before the file is whole. Where it doesn't
+  fit, what was written is removed and only audio is recorded
+  (`storage_below_reserve`). Audio waits for none of this.
+  - *Written before a take.* Writing the file competes with audio for the disk,
+    so it is done in the lobby and after Stop, once each time the camera comes on
+    and once after each take. A try that failed is not repeated by a pause or
+    **Keep storage**. The exception is a camera that first comes on in a running
+    take, or a take that starts before the file is whole: then it is written at
+    32 MiB/s at most, and given up for this take when 8 MiB take longer than 1 s.
+    Video starts once it is whole. It is synced every 8 MiB and open only while it
+    is written, so audio can take it half written too.
   - *Audio takes it.* An audio write that fails or comes back short makes the
     writer worker remove the file and do the same write, at the same offset, once
-    more. The same goes for opening an audio file, its header and its metadata.
+    more. The same goes for opening an audio file, its header and its metadata,
+    but not for a file that is only open elsewhere. Where audio goes through
+    `createWritable()` instead, the page removes the file first and does without
+    from then on.
   - *Video never does.* The worker writes a guest's video only while the file is
     there. After that, or when a video write itself finds no room
-    (`QuotaExceededError`), video stops, what is on disk is sealed and sent, and
-    the guest reads "Stopped video to protect your audio recording, because this
-    device is almost out of space. To record video again, free some space, then
-    turn the camera off and on." The next start of video, as after a pause or in
-    the next take, makes a new file first.
-  - *It goes* when the camera is turned off, in Audio only, when the guest takes
-    back their consent, leaves or the room ends, and, as far as the browser lets
-    it, when the page closes. The page holds a Web Lock named after the file, so
+    (`QuotaExceededError`, a short write, or WebKit's `InvalidStateError` for a
+    write that failed), video stops, what is on disk is sealed and sent, and the
+    guest reads "Stopped video to protect your audio recording, because this
+    device is almost out of space. Free some space before the next take to record
+    video again." It doesn't start again in this take, also not after a pause or
+    with the camera off and on, and the line stays until the next take.
+  - *It goes* when the camera is turned off, in Audio only and when the guest
+    takes back their consent, in a take only after its Stop, so that the camera
+    can come back on. It goes at once when they leave or the room ends, and, as
+    far as the browser lets it, when the page closes. The page holds a Web Lock named after the file, so
     the next guest or recovery page can remove what a crash left without touching
     another tab's.
   - *There is none* where no worker can write in place or the browser has no Web
     Locks, and for the host's own camera, whose server
-    [keeps 2 GiB free](#the-hosts-own-camera-6042). A private window may keep
-    these files, the reserve too, in memory.
+    [keeps 2 GiB free](#the-hosts-own-camera-6042).
+  - *Private windows* keep these files in memory, with a small limit. The file
+    usually doesn't fit there, so video is usually off.
 - **Never overwritten.** Opening a segment takes the next index that is free. It
   skips one that already holds bytes, so a reload or a camera restart during a
   take keeps the earlier files. A room with device storage also skips an index
