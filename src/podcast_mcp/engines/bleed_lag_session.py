@@ -98,8 +98,9 @@ def _apart(
 
     The shift under which one path explains both best. Two voices seldom share a block, and where
     ``evidence`` says nothing its path is a guess, so scoring ``other`` along it can settle on the
-    path's own mistakes. It only nominates: the best shift, the best over the blocks both have
-    something to say about, and the best within the deadband, where a room puts it.
+    path's own mistakes. That scoring only nominates three shifts: the best over all blocks, the
+    best over the blocks both have something to say about, and the best within the deadband, where
+    a room puts it.
     """
     lags = path.lag_hops(blocks.middle)[:, None]
     first = other.centre - other.reach
