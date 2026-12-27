@@ -51,7 +51,7 @@ from podcast_mcp.edits.align_speech import (
 )
 from podcast_mcp.edits.conversation_align import plan_conversation_alignment, run_conversation_align
 from podcast_mcp.engines.alignment_key import ingest_alignment_key
-from podcast_mcp.engines.session_timeline import same_source_timeline_overlaps
+from podcast_mcp.engines.source_overlaps import same_source_timeline_overlaps
 from podcast_mcp.engines.transcript_align import WordToken
 from podcast_mcp.models import (
     Clip,

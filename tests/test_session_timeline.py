@@ -11,10 +11,10 @@ from podcast_mcp.engines.session_timeline import (
     clip_timeline_overlap_to_source,
     clip_timeline_point_to_source,
     map_timeline_spans_over_clips,
-    same_source_timeline_overlaps,
     slip_clip_to_shift,
     word_source_span,
 )
+from podcast_mcp.engines.source_overlaps import same_source_timeline_overlaps
 from podcast_mcp.engines.timebase_qc import timebase_qc_report
 from podcast_mcp.models import (
     Clip,

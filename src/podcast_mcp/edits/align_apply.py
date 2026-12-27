@@ -29,7 +29,8 @@ from podcast_mcp.edits.align_plan import (
 )
 from podcast_mcp.edits.align_settle import cut_lanes
 from podcast_mcp.edits.align_speech import _weighted_median
-from podcast_mcp.engines.session_timeline import clip_media_key, same_source_timeline_overlaps
+from podcast_mcp.engines.session_timeline import clip_media_key
+from podcast_mcp.engines.source_overlaps import same_source_timeline_overlaps
 from podcast_mcp.engines.track_media import clip_media_duration, refresh_timeline_duration
 from podcast_mcp.models import Clip, EpisodeProject, SpeakerIngestAlignment, Track, TrackRole
 from podcast_mcp.models.clip_timing import ClipTiming
