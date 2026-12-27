@@ -4,6 +4,7 @@ import { videoFolderDiscoveryResult } from "../test/videoIngestFixtures";
 import { videoCamera, videoCameraMedia } from "../test/videoMonitorFixtures";
 import {
   buildCandidateGroups,
+  everyoneLine,
   filesInShow,
   folderCameras,
   mediaSummary,
@@ -125,5 +126,23 @@ describe("a scanned folder", () => {
     expect(names([annTwice, host, bob])).toEqual(["Bob"]);
     // A person with sound alone takes no track away.
     expect(names([ann, person("Ann audio", "t1", [])])).toEqual(["Ann"]);
+  });
+
+  it("makes new people of those without a track, unless the folder has audio", () => {
+    const ann = person("Ann", "t1", [["a.mp4"]]);
+    const cy = person("Cy", null, [["c.mp4"]]);
+    // Bob is in the show under that name, so this is not somebody new.
+    const bob = person("bob", null, [["b.mp4"]]);
+    const found = folderCameras([ann, cy, bob], [], tracks);
+    expect(found.map((row) => [row.label, row.followsTrackId])).toEqual([
+      ["Ann", "t1"],
+      ["Cy", null],
+    ]);
+    expect(everyoneLine(found)).toBe(
+      "Ann: one camera each, following their own track. New in the show, with the sound of their files: Cy.",
+    );
+    const mic = { ...person("Dee", null, []), audio_paths: ["dee.wav"] };
+    const withAudio = folderCameras([ann, cy, mic], [], tracks);
+    expect(withAudio.map((row) => row.label)).toEqual(["Ann"]);
   });
 });

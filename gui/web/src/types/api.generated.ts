@@ -4503,6 +4503,8 @@ export interface VideoCameraPreflightResponse {
   free_bytes?: number | null;
   enough_space?: boolean | null;
   same_time?: boolean;
+  sound_bytes?: number;
+  people?: Array<VideoPlannedPersonResponse>;
 }
 
 export interface VideoCameraPrepareResponse {
@@ -4716,6 +4718,11 @@ export interface VideoPickSelectedResponse {
   paths: Array<string>;
 }
 
+export interface VideoPlannedPersonResponse {
+  label: string;
+  files: Array<number>;
+}
+
 export interface VideoPreflightFileResponse {
   path: string;
   size_bytes: number;
@@ -4727,6 +4734,7 @@ export interface VideoPreflightFileResponse {
   copy_bytes: number;
   preview_bytes: number;
   refusal?: string | null;
+  sound_note?: string | null;
 }
 
 export interface VideoPrepareResponse {

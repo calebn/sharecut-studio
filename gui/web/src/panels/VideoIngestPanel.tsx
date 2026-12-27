@@ -33,6 +33,7 @@ import {
 import { savedCameraCrops } from "../video/videoReframeMath";
 import { CameraFollowsField } from "./CameraFollowsField";
 import { CameraWideToggle } from "./CameraWideToggle";
+import { ImportFollowsRow } from "./ImportFollowsRow";
 import { PickPathsButton } from "./PickPathsButton";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 import { VideoCollectMedia } from "./VideoCollectMedia";
@@ -40,6 +41,8 @@ import { VideoImportPlan } from "./VideoImportPlan";
 import {
   addPaths,
   buildCandidateGroups,
+  canBeNewPerson,
+  everyoneLine,
   filesInShow,
   folderCameras,
   framingBadgeLabel,
@@ -118,21 +121,18 @@ function VideoIngestPanelView({
   const program = useDaw((s) => s.project?.video);
 
   const hasCameras = model.cameras.length > 0;
-  const hasVideoCandidates =
-    model.folderDiscovery?.people.some(
-      (person) => person.chapter_groups.length > 0,
-    ) ?? false;
-  const everyone = folderCameras(
-    model.folderDiscovery?.people ?? [],
-    model.cameras,
-    trackOptions,
+  const people = model.folderDiscovery?.people ?? [];
+  const hasVideoCandidates = people.some(
+    (person) => person.chapter_groups.length > 0,
   );
+  const everyone = folderCameras(people, model.cameras, trackOptions);
   const vendor =
     model.folderDiscovery && vendorBadgeLabel(model.folderDiscovery.vendor);
   const inShow = filesInShow(model.cameras);
   const addTo = model.cameras.find(
     (camera) => camera.camera_id === model.importDraft.cameraId,
   );
+  const newPerson = !addTo && model.importDraft.newPerson;
   const hasSearchRoots = model.searchRootsText.trim().length > 0;
   const scanDisabledReason = model.busy
     ? BUSY_REASON
@@ -143,9 +143,7 @@ function VideoIngestPanelView({
     ? BUSY_REASON
     : !model.importDraft.sourcePathsText.trim()
       ? "Choose at least one camera file."
-      : !model.importDraft.cameraId && !model.importDraft.followsTrackId.trim()
-        ? "Add the show's sound first. A camera follows one person's track."
-        : undefined;
+      : undefined;
 
   const panel = useRef<HTMLElement>(null);
   // The import card closed with the keyboard on it: hand it back to the form.
@@ -490,22 +488,24 @@ function VideoIngestPanelView({
               </p>
             ) : (
               <>
-                {everyone.length > 1 && model.importPlanPeople === 0 ? (
+                {everyone.length > 1 && model.importPlanPeople.length === 0 ? (
                   <div className="video-ingest-row">
                     <span className="video-ingest-meta">
-                      {`${everyone.map((person) => person.label).join(", ")}: one camera each, following their own track.`}
+                      {everyoneLine(everyone)}
                     </span>
                     <Button
                       variant="primary"
                       disabledReason={model.busy ? BUSY_REASON : undefined}
                       onClick={() => void model.checkImport(everyone)}
                     >
-                      {`Import ${everyone.length} cameras`}
+                      {everyone.every((person) => !person.followsTrackId)
+                        ? `Add ${everyone.length} people`
+                        : `Import ${everyone.length} cameras`}
                     </Button>
                   </div>
                 ) : null}
                 <ul className="video-ingest-list">
-                  {model.folderDiscovery.people.map((person, personIdx) => {
+                  {people.map((person, personIdx) => {
                     const candidateGroups = buildCandidateGroups(
                       person,
                       inShow,
@@ -544,6 +544,7 @@ function VideoIngestPanelView({
                                       label: person.speaker_label,
                                       suggestedTrackId:
                                         person.suggested_track_id ?? null,
+                                      newPerson: canBeNewPerson(person, people),
                                     })
                                   }
                                 >
@@ -593,11 +594,14 @@ function VideoIngestPanelView({
           />
           {addTo ? null : (
             <label className="video-ingest-field" htmlFor={labelInputId}>
-              <span>Camera label (optional)</span>
+              <span>
+                {newPerson ? "Their name" : "Camera label"} (optional)
+              </span>
               <input
                 id={labelInputId}
                 className="video-ingest-input"
                 type="text"
+                placeholder={newPerson ? "From the file name" : undefined}
                 value={model.importDraft.label}
                 onChange={(event) => model.setCameraLabel(event.target.value)}
               />
@@ -631,21 +635,14 @@ function VideoIngestPanelView({
           </div>
         ) : null}
 
-        {!addTo && trackOptions.length > 0 ? (
-          <div className="video-ingest-row" role="group" aria-label="Follows">
-            <span className="video-ingest-meta">Follows</span>
-            {trackOptions.map((opt) => (
-              <ToggleButton
-                key={opt.id}
-                quiet
-                pressed={model.importDraft.followsTrackId === opt.id}
-                onClick={() => model.setFollowsTrackId(opt.id)}
-              >
-                {opt.label}
-              </ToggleButton>
-            ))}
-          </div>
-        ) : null}
+        {addTo ? null : (
+          <ImportFollowsRow
+            draft={model.importDraft}
+            trackOptions={trackOptions}
+            onFollow={model.setFollowsTrackId}
+            onNewPerson={model.setNewPerson}
+          />
+        )}
 
         <div className="video-ingest-row">
           <SegmentedControl label="Keep files">
@@ -660,19 +657,21 @@ function VideoIngestPanelView({
               </ToggleButton>
             ))}
           </SegmentedControl>
-          <label className="video-ingest-field" htmlFor={offsetInputId}>
-            <span>Manual offset (sec)</span>
-            <input
-              id={offsetInputId}
-              className="video-ingest-input"
-              type="text"
-              placeholder="Found by sound"
-              value={model.importDraft.manualOffsetText}
-              onChange={(event) =>
-                model.setManualOffsetText(event.target.value)
-              }
-            />
-          </label>
+          {newPerson ? null : (
+            <label className="video-ingest-field" htmlFor={offsetInputId}>
+              <span>Manual offset (sec)</span>
+              <input
+                id={offsetInputId}
+                className="video-ingest-input"
+                type="text"
+                placeholder="Found by sound"
+                value={model.importDraft.manualOffsetText}
+                onChange={(event) =>
+                  model.setManualOffsetText(event.target.value)
+                }
+              />
+            </label>
+          )}
           <label className="video-ingest-field" htmlFor={lipInputId}>
             <span>Lip-sync offset (ms)</span>
             <input
@@ -701,7 +700,9 @@ function VideoIngestPanelView({
             camera={addTo && cameraName(addTo, model.cameras)}
             busy={model.busy}
             blocked={
-              model.importPlanPeople > 0 ? undefined : importDisabledReason
+              model.importPlanPeople.length > 0
+                ? undefined
+                : importDisabledReason
             }
             onImport={() => void model.importCamera()}
             onCancel={model.dropImportPlan}

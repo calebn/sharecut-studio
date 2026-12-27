@@ -62,9 +62,12 @@ export function cameraImportLines(result: CameraImportResult): string[] {
 
 /** What came of the cameras of a folder. */
 export function camerasImportLine(result: CamerasImportResult): string {
-  const { imported, present, refused } = result;
+  const { imported, new_people: added, present, refused } = result;
+  const followers = imported.filter((name) => !added.includes(name));
   return [
-    imported.length > 0 && `Imported ${names.format(imported)}.`,
+    added.length > 0 &&
+      `Added ${names.format(added)}${added.length === 1 ? "" : ", each"} with their sound and camera.`,
+    followers.length > 0 && `Imported ${names.format(followers)}.`,
     present.length > 0 &&
       `${names.format(present)} ${present.length === 1 ? "was" : "were"} in the show already.`,
     ...refused.map(

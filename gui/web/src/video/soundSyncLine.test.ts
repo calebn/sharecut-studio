@@ -5,6 +5,7 @@ import { cameraImportLines, camerasImportLine } from "./soundSyncLine";
 
 const nothing: CamerasImportResult = {
   imported: [],
+  new_people: [],
   present: [],
   refused: [],
   synced: [],
@@ -51,6 +52,19 @@ describe("cameraImportLines", () => {
 });
 
 describe("camerasImportLine", () => {
+  it("tells new people from cameras of people who were in the show", () => {
+    expect(
+      camerasImportLine({
+        ...nothing,
+        imported: ["Ann", "Bob"],
+        new_people: ["Bob"],
+        synced: ["Ann"],
+      }),
+    ).toBe(
+      "Added Bob with their sound and camera. Imported Ann. Ann is in sync.",
+    );
+  });
+
   it("says what came of everyone", () => {
     expect(
       camerasImportLine({

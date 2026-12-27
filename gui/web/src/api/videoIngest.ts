@@ -48,7 +48,13 @@ export type StartCameraImportOptions = {
 export type PlanVideoImportOptions = Pick<
   StartCameraImportOptions,
   "projectPath" | "sourcePaths" | "cameraId" | "signal"
-> & { readonly storageMode?: VideoStorageMode };
+> & {
+  readonly storageMode?: VideoStorageMode;
+  /** Those of the files whose sound is to make new people. */
+  readonly newPeoplePaths?: readonly string[];
+  /** Makes them all one person of this name; without it their files name them. */
+  readonly newPersonLabel?: string;
+};
 
 export type RemoveVideoCameraOptions = {
   readonly projectPath: string;
@@ -177,7 +183,17 @@ function isValidPreflightFile(item: unknown): boolean {
     isNumOrMissing(item.display_height) &&
     isTextOrMissing(item.codec) &&
     isTextOrMissing(item.storage_mode) &&
-    isTextOrMissing(item.refusal)
+    isTextOrMissing(item.refusal) &&
+    isTextOrMissing(item.sound_note)
+  );
+}
+
+function isValidPlannedPerson(item: unknown): boolean {
+  return (
+    isRecord(item) &&
+    typeof item.label === "string" &&
+    Array.isArray(item.files) &&
+    item.files.every(isFiniteNum)
   );
 }
 
@@ -193,7 +209,10 @@ function isValidPreflightResponse(
     isFiniteNum(body.copy_bytes) &&
     isFiniteNum(body.preview_bytes) &&
     isNumOrMissing(body.free_bytes) &&
-    typeof body.same_time === "boolean"
+    typeof body.same_time === "boolean" &&
+    isNumOrMissing(body.sound_bytes) &&
+    (body.people === undefined ||
+      (Array.isArray(body.people) && body.people.every(isValidPlannedPerson)))
   );
 }
 
@@ -321,6 +340,8 @@ export async function planVideoImport(
         source_paths: requirePathList(options.sourcePaths, "camera source"),
         camera_id: options.cameraId || null,
         storage_mode: options.storageMode ?? "auto",
+        new_people_paths: options.newPeoplePaths ?? [],
+        new_person_label: options.newPersonLabel?.trim() || null,
       }),
       signal: options.signal,
     },
@@ -473,6 +494,8 @@ export async function startVideoSync(
 /** What came of the cameras of several people, and of lining them up. */
 export type CamerasImportResult = CameraSoundSyncResult & {
   readonly imported: readonly string[];
+  /** Those of them who came with a track, made from the sound of their files. */
+  readonly new_people: readonly string[];
   /** Were in the show already. */
   readonly present: readonly string[];
   readonly refused: readonly {
@@ -487,6 +510,7 @@ export function parseCamerasImport(body: unknown): CamerasImportResult {
   if (
     !isRecord(body) ||
     !isStringArray(body.imported) ||
+    !isStringArray(body.new_people) ||
     !isStringArray(body.present) ||
     !Array.isArray(body.refused) ||
     typeof body.sync_failed !== "boolean"
@@ -506,6 +530,7 @@ export function parseCamerasImport(body: unknown): CamerasImportResult {
   return {
     ...parseCameraSoundSync(body),
     imported: body.imported,
+    new_people: body.new_people,
     present: body.present,
     refused,
     sync_failed: body.sync_failed,
@@ -548,7 +573,8 @@ export type StartVideoImportOptions = {
   readonly cameras: readonly {
     readonly sourcePaths: readonly string[];
     readonly label: string;
-    readonly followsTrackId: string;
+    /** Null makes a new person, with a track from the sound of the files. */
+    readonly followsTrackId: string | null;
   }[];
   readonly storageMode: VideoStorageMode;
   readonly lipOffsetMs: number;

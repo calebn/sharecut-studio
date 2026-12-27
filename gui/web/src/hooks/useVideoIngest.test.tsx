@@ -58,6 +58,8 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+const TRACKS = ["t-ann", "t-bob"];
+
 describe("useVideoIngest", () => {
   it("issues zero requests when disabled or projectPath is empty", () => {
     const { result } = renderHook(() =>
@@ -161,7 +163,8 @@ describe("useVideoIngest", () => {
     });
     vi.mocked(planVideoImport).mockResolvedValue(videoImportPlan());
     const { result, rerender } = renderHook(
-      ({ projectPath }) => useVideoIngest({ enabled: true, projectPath }),
+      ({ projectPath }) =>
+        useVideoIngest({ enabled: true, projectPath, trackIds: TRACKS }),
       { initialProps: { projectPath: "/episodes/ep.sharecut" } },
     );
     await waitFor(() => expect(result.current.loading).toBe(false));
@@ -178,7 +181,18 @@ describe("useVideoIngest", () => {
     expect(result.current.importPlan?.ready).toBe(true);
     // The track and the label don't change what is copied where.
     act(() => result.current.setCameraLabel("Wide"));
+    act(() => result.current.setFollowsTrackId("t-bob"));
     expect(result.current.importPlan).not.toBeNull();
+    // A new person does, and the name says who that is.
+    act(() => result.current.setNewPerson());
+    expect(result.current.importPlan).toBeNull();
+    await check();
+    act(() => result.current.setCameraLabel("Ava"));
+    expect(result.current.importPlan).toBeNull();
+    await check();
+    act(() => result.current.setFollowsTrackId("t-ann"));
+    expect(result.current.importPlan).toBeNull();
+    await check();
     act(() => result.current.setStorageMode("copy"));
     expect(result.current.importPlan).toBeNull();
     // An old check never comes back by itself.

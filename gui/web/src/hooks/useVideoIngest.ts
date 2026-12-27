@@ -51,13 +51,17 @@ type IngestSnapshot = {
 type ImportPlan = {
   readonly projectPath: string;
   readonly cameraId: string;
-  /** Set for the cameras of several people, each imported as its own. */
-  readonly people?: readonly FolderCamera[];
+  readonly newPerson: boolean;
+  /** Whose cameras these are, each imported as its own; empty for the one of the form. */
+  readonly people: readonly FolderCamera[];
+  /** The files are those of the form. */
+  readonly ofForm: boolean;
   readonly response: VideoCameraPreflightResponse;
 };
 
 const NO_TRACKS: readonly string[] = [];
 const NO_RESULT: readonly string[] = [];
+const NO_PEOPLE: readonly FolderCamera[] = [];
 const EMPTY_CAMERAS: readonly VideoCameraResponse[] = [];
 const EMPTY_SNAPSHOT: Omit<IngestSnapshot, "projectPath"> = {
   visible: false,
@@ -83,6 +87,29 @@ function listed(
     visible: answer.visible && answer.cameras.length > 0,
     cameras: answer.visible ? answer.cameras : EMPTY_CAMERAS,
   };
+}
+
+/**
+ * Whose cameras an import makes, once *asked* was checked: those of a scanned folder, or the
+ * new people of the form's files. A new person needs every file to be good.
+ */
+function peopleToImport(
+  { people: found = [] }: VideoCameraPreflightResponse,
+  asked: readonly string[],
+  scanned?: readonly FolderCamera[],
+): readonly FolderCamera[] {
+  const people = found.map(({ label, files }) => ({
+    label,
+    sourcePaths: files.flatMap((at) => asked[at] ?? []),
+    followsTrackId: null,
+  }));
+  const good = new Set(people.flatMap((person) => person.sourcePaths));
+  return (
+    scanned?.filter(
+      ({ followsTrackId, sourcePaths }) =>
+        followsTrackId !== null || sourcePaths.every((path) => good.has(path)),
+    ) ?? people
+  );
 }
 
 /** The line for a job that was cancelled before it changed anything. Throws what else it failed with. */
@@ -444,15 +471,24 @@ export function useVideoIngest(
   const checkImport = useCallback(
     async (people?: readonly FolderCamera[]) => {
       const check = checkRef.current;
+      const { cameraId, newPerson } = importDraft;
+      const sourcePaths =
+        people?.flatMap((person) => person.sourcePaths) ??
+        splitLines(importDraft.sourcePathsText);
+      const newPeople = people
+        ? people.filter((person) => person.followsTrackId === null)
+        : newPerson && !cameraId
+          ? [{ sourcePaths }]
+          : [];
       await runAction(
         (targetPath, signal) =>
           planVideoImport({
             projectPath: targetPath,
-            sourcePaths:
-              people?.flatMap((person) => person.sourcePaths) ??
-              splitLines(importDraft.sourcePathsText),
-            cameraId: people ? "" : importDraft.cameraId,
+            sourcePaths,
+            cameraId: people ? "" : cameraId,
             storageMode: importDraft.storageMode,
+            newPeoplePaths: newPeople.flatMap((person) => person.sourcePaths),
+            newPersonLabel: people ? "" : importDraft.label,
             signal,
           }),
         (targetPath, response) => {
@@ -460,8 +496,10 @@ export function useVideoIngest(
           if (check !== checkRef.current) return;
           setImportPlan({
             projectPath: targetPath,
-            cameraId: importDraft.cameraId,
-            people,
+            cameraId,
+            newPerson,
+            people: peopleToImport(response, sourcePaths, people),
+            ofForm: people === undefined,
             response,
           });
         },
@@ -497,23 +535,30 @@ export function useVideoIngest(
   );
 
   const importPeople = useCallback(
-    (cameras: readonly FolderCamera[]) =>
+    ({ people: cameras, ofForm }: ImportPlan) =>
       runAction(
         async (targetPath) => {
           let line =
             "Cancelled. The cameras that were imported stay in the show.";
           try {
-            line = camerasImportLine(
-              await runVideoImport(
-                {
-                  projectPath: targetPath,
-                  cameras,
-                  storageMode: importDraft.storageMode,
-                  lipOffsetMs: parseLipOffset(importDraft.lipOffsetText),
-                },
-                camerasImportLine,
-              ),
+            const done = await runVideoImport(
+              {
+                projectPath: targetPath,
+                cameras,
+                storageMode: importDraft.storageMode,
+                lipOffsetMs: parseLipOffset(importDraft.lipOffsetText),
+              },
+              camerasImportLine,
             );
+            line = camerasImportLine(done);
+            if (ofForm) {
+              const left = new Set(done.refused.map(({ label }) => label));
+              const sourcePathsText = cameras
+                .filter(({ label }) => !left.has(label))
+                .flatMap((person) => person.sourcePaths)
+                .join("\n");
+              clearImported(targetPath, { ...importDraft, sourcePathsText });
+            }
           } catch (failure) {
             if (!(failure instanceof JobCancelledError)) throw failure;
           }
@@ -525,17 +570,13 @@ export function useVideoIngest(
           patchSnapshot(targetPath, { ...listed(refreshed), result: [line] });
         },
       ),
-    [
-      dropImportPlan,
-      importDraft.lipOffsetText,
-      importDraft.storageMode,
-      patchSnapshot,
-      runAction,
-    ],
+    [clearImported, dropImportPlan, importDraft, patchSnapshot, runAction],
   );
 
   const importCamera = useCallback(async () => {
-    if (importPlan?.people) return importPeople(importPlan.people);
+    if (importPlan && importPlan.people.length > 0) {
+      return importPeople(importPlan);
+    }
     await runAction(
       async (targetPath) => {
         const lines = await runCameraImport(
@@ -687,7 +728,8 @@ export function useVideoIngest(
   const shownPlan =
     importPlan?.projectPath === projectPath &&
     // The camera it was for can be gone.
-    importPlan.cameraId === importDraft.cameraId
+    importPlan.cameraId === importDraft.cameraId &&
+    importPlan.newPerson === importDraft.newPerson
       ? importPlan
       : null;
 
@@ -710,7 +752,7 @@ export function useVideoIngest(
     discoverFolder,
     applyDiscoveredCandidate,
     importPlan: shownPlan?.response ?? null,
-    importPlanPeople: shownPlan?.people?.length ?? 0,
+    importPlanPeople: shownPlan?.people ?? NO_PEOPLE,
     checkImport,
     dropImportPlan,
     importCamera,
