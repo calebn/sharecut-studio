@@ -76,8 +76,8 @@ class VocabularyPlan:
     beyond_vocabulary: tuple[str, ...]
 
 
-# A save keeps the stored learned rules and sets the revision itself, whatever the update says.
-_VOCABULARY_FIELDS = {"terms", "guest_names", "vocabulary_revision", "learned_replacements"}
+_VOCABULARY_FIELDS = {"terms", "guest_names"}
+_SET_BY_SAVE = {"vocabulary_revision", "learned_replacements"}
 
 
 class TranscriptPrecorrectService:
@@ -166,7 +166,7 @@ class TranscriptPrecorrectService:
             beyond_vocabulary=tuple(
                 f.name
                 for f in fields(TranscriptContext)
-                if f.name not in _VOCABULARY_FIELDS
+                if f.name not in _VOCABULARY_FIELDS | _SET_BY_SAVE
                 and getattr(merged, f.name) != getattr(current, f.name)
             ),
         )
