@@ -1,4 +1,5 @@
 import type { HistoryEntryId, ProjectView } from "../types/project";
+import type { HeldFacts } from "./seatWords";
 import type { SettledTranscript } from "./shownTranscript";
 import { resetTranscriptStall } from "./transcriptStall";
 
@@ -27,6 +28,8 @@ export const documentAuthority = {
   file: null as DocumentFileSignature | null,
   nonCacheFile: null as DocumentFileSignature | null,
   project: null as ProjectView | null,
+  /** The host's word facts by `rev`, the base of the next words op. */
+  wordFacts: new Map() as HeldFacts,
   /** The rows of the last share commit that had every word; word-free commits leave it. */
   settled: null as SettledTranscript | null,
   transcriptStallRevision: 0,
@@ -59,6 +62,7 @@ export function resetDocumentAuthority(path = ""): DocumentScope {
     file: null,
     nonCacheFile: null,
     project: null,
+    wordFacts: new Map(),
     settled: null,
     transcriptStallRevision: 0,
     phase: { kind: "starting" },

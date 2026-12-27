@@ -5,9 +5,9 @@
  */
 import type { CombinedUtterance, TranscriptWordView } from "../types/project";
 
-/** Full fact: text, start, end, confidence, flag bits. */
-export type WordFact = [string, number, number, number | null, number];
-export type ReadingFact = [string, number, number];
+/** Full fact: text, start, end, confidence, flag bits. A guest reads null for a host path. */
+export type WordFact = [string | null, number, number, number | null, number];
+export type ReadingFact = [string | null, number, number];
 /** timelineStart, sourceStart, sourceEnd, scale. Sorted by sourceStart. */
 export type Span = [number, number, number, number];
 export type Clock =
@@ -86,6 +86,10 @@ function text(value: unknown): string {
   return value;
 }
 
+function wordText(value: unknown): string | null {
+  return value === null ? null : text(value);
+}
+
 function spans(value: unknown): Span[] | null {
   if (value === null) return null;
   return list(value).map((item) => list(item, 4).map(num) as Span);
@@ -107,7 +111,7 @@ function clock(value: unknown, length: number): Clock {
 function wordFact(value: unknown): WordFact {
   const [word, start, end, confidence, flags] = list(value, 5);
   return [
-    text(word),
+    wordText(word),
     num(start),
     num(end),
     confidence === null ? null : num(confidence),
@@ -117,7 +121,7 @@ function wordFact(value: unknown): WordFact {
 
 function readingFact(value: unknown): ReadingFact {
   const [word, start, end] = list(value, 3);
-  return [text(word), num(start), num(end)];
+  return [wordText(word), num(start), num(end)];
 }
 
 function factList<F>(
@@ -294,6 +298,42 @@ function timer(
     wordTimes(played, start, end);
 }
 
+/** The facts of full words by `rev`, which the next words op splices. */
+export function factsByRev(words: TranscriptWords): HeldFacts {
+  return new Map(
+    words.detail === "full"
+      ? words.recordings.map((r) => [r.rev, r.facts])
+      : [],
+  );
+}
+
+/**
+ * A wire transcript as the store holds it: rows with their words and no `words`
+ * key. Without one (a shell, or a link that reads no words) the rows stay as sent.
+ */
+export function seatTranscript(transcript: unknown): {
+  transcript: unknown;
+  facts: HeldFacts | null;
+} {
+  if (!transcript || typeof transcript !== "object")
+    return { transcript, facts: null };
+  const { words: sent, ...rest } = transcript as Record<string, unknown>;
+  if (sent === undefined) {
+    if (Array.isArray(rest.utterances))
+      for (const row of rest.utterances)
+        if ("words" in record(row)) fail("a wire row holds words");
+    return { transcript, facts: null };
+  }
+  const words = parseTranscriptWords(transcript);
+  return {
+    transcript: {
+      ...rest,
+      utterances: seatWords(rest.utterances as WireRow[], words),
+    },
+    facts: factsByRev(words),
+  };
+}
+
 /** Rows with their `words`, as the host's own view lists them. */
 export function seatWords(
   rows: WireRow[],
@@ -313,7 +353,7 @@ export function seatWords(
         const [word, start, end] = fact;
         const at = time(index, start, end);
         const shown = {
-          text: word,
+          text: word as string,
           start,
           end,
           timeline_start: at ? at[0] : null,

@@ -1,4 +1,5 @@
 import { type DocumentScope, documentScope } from "../document/authorityState";
+import { seatTranscript } from "../document/seatWords";
 import { isShareProjectKey } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
 import type { HistoryPreviewViewResponse } from "../types/api.generated";
@@ -49,7 +50,12 @@ export async function loadHistoryPreview(
     { host: `/api/history/preview?${query.toString()}` },
     signal ? { signal } : undefined,
   );
-  return res.json() as Promise<HistoryPreview>;
+  const preview = (await res.json()) as HistoryPreview;
+  const view = preview.view as { transcript?: unknown } | undefined;
+  if (!view?.transcript) return preview;
+  // Seated once here; a preview never becomes the base of a words op.
+  const { transcript } = seatTranscript(view.transcript);
+  return { ...preview, view: { ...view, transcript } } as HistoryPreview;
 }
 
 export type HistoryMoveOptions = {
