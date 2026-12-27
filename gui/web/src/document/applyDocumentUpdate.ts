@@ -39,6 +39,13 @@ import {
   snapshotFromResult,
 } from "./projectPatch";
 import { sameItems } from "./reuseUnchanged";
+import {
+  applyWordsOp,
+  factsByRev,
+  type HeldFacts,
+  seatTranscript,
+  seatWords,
+} from "./seatWords";
 import { settledTranscriptOf, transcriptGrantOf } from "./shownTranscript";
 import { sameRowHeader, transcriptRowHeader } from "./transcriptRowHeader";
 
@@ -192,7 +199,8 @@ function incompleteTranscriptHeadersChanged(
   );
 }
 
-function shellBasis(project: ProjectView): ProjectView {
+/** The project with the words taken off its rows, as the wire holds them. */
+function rowHeaders(project: ProjectView): ProjectView {
   if (!project.transcript) return project;
   return {
     ...project,
@@ -200,12 +208,43 @@ function shellBasis(project: ProjectView): ProjectView {
       ...project.transcript,
       utterances: project.transcript.utterances.map(transcriptRowHeader),
     },
+  };
+}
+
+function shellBasis(project: ProjectView): ProjectView {
+  if (!project.transcript) return project;
+  return {
+    ...rowHeaders(project),
     meta: {
       ...project.meta,
       hydration: { ...project.meta.hydration, transcript_words: false },
     },
   };
 }
+/** Words arrive once per recording; this puts them on a snapshot's rows. */
+function seatSnapshot(snap: DocumentSnapshot): {
+  snap: DocumentSnapshot;
+  facts: HeldFacts | null;
+} {
+  let facts: HeldFacts | null = null;
+  const seat = <T extends Partial<ProjectView>>(view: T | undefined) => {
+    if (!view?.transcript) return view;
+    const seated = seatTranscript(view.transcript);
+    facts = seated.facts ?? facts;
+    return { ...view, transcript: seated.transcript } as T;
+  };
+  const project = seat(snap.project);
+  const patch = seat(snap.patch);
+  return {
+    snap: {
+      ...snap,
+      ...(project ? { project } : {}),
+      ...(patch ? { patch } : {}),
+    },
+    facts,
+  };
+}
+
 export function applyDocumentSnapshot(
   snap: DocumentSnapshot,
   opts?: {
@@ -248,6 +287,7 @@ export function applyDocumentSnapshot(
     return invalidate(seq, scope);
   const previous = documentAuthority.project;
   let next: ProjectView | null;
+  let facts: HeldFacts | null = null;
   if (snap.delta !== undefined) {
     if (
       seq <= currentDocumentSeq() &&
@@ -272,12 +312,36 @@ export function applyDocumentSnapshot(
       )
         return invalidate(seq, scope);
       // Guest deltas diff word-free views, so they apply to a word-free basis.
-      const basis =
-        delta.projection === "shell" || isGuestAudience(delta.audience)
-          ? shellBasis(previous)
+      const wordFree =
+        delta.projection === "shell" || isGuestAudience(delta.audience);
+      // Without a words op, rows may change only where their words are dropped.
+      if (
+        delta.words
+          ? wordFree
+          : !wordFree &&
+            delta.operations.some((op) => op.section === "utterances")
+      )
+        return invalidate(seq, scope);
+      const basis = wordFree
+        ? shellBasis(previous)
+        : delta.words
+          ? rowHeaders(previous)
           : previous;
+      let project = applyProjectionDelta(basis, delta);
+      if (delta.words) {
+        const words = applyWordsOp(documentAuthority.wordFacts, delta.words);
+        if (!project.transcript) return invalidate(seq, scope);
+        project = {
+          ...project,
+          transcript: {
+            ...project.transcript,
+            utterances: seatWords(project.transcript.utterances, words),
+          },
+        };
+        facts = factsByRev(words);
+      }
       next = projectFromDocumentSnapshot(previous, {
-        project: applyProjectionDelta(basis, delta),
+        project,
         history: snap.history,
       });
     } catch {
@@ -303,7 +367,17 @@ export function applyDocumentSnapshot(
         (seq !== currentDocumentSeq() && !chainedComments))
     )
       return invalidate(seq, scope);
-    next = projectFromDocumentSnapshot(previous, snap);
+    let seated: ReturnType<typeof seatSnapshot>;
+    try {
+      seated = seatSnapshot(snap);
+    } catch (error) {
+      // A load shows its error and stops; a pushed snapshot reloads once.
+      if (phase.kind !== "ready" || opts?.hydrationSeq !== undefined)
+        throw error;
+      return invalidate(seq, scope);
+    }
+    facts = seated.facts;
+    next = projectFromDocumentSnapshot(previous, seated.snap);
   }
   if (!next) return invalidate(seq, scope);
   const token = snap.state_token ?? null;
@@ -335,6 +409,9 @@ export function applyDocumentSnapshot(
   if (passiveCacheMetadata) documentAuthority.cacheMetadataSaves += 1;
   documentAuthority.token = token;
   documentAuthority.project = next;
+  // A guest gets no words op, so it holds no facts.
+  if (facts && !isShareProjectKey(scope.path))
+    documentAuthority.wordFacts = facts;
   documentAuthority.phase = { kind: "ready" };
   noteDocumentSeq(seq);
   releaseHeldDrafts(seq);

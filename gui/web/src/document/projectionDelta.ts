@@ -1,5 +1,6 @@
 import type { ProjectView } from "../types/project";
 import { type Audience, isAudience } from "../utils/can";
+import type { WordsOp } from "./seatWords";
 
 const roots = [
   "project_path",
@@ -51,11 +52,9 @@ type ObjectValue = Record<string, unknown>;
 type Splice<T> = { index: number; delete: number; insert: T };
 type Span = { row: number; index: number; count: number };
 type TextPart = { literal: string } | Span;
-type WordsPart = { literal: ObjectValue[] } | Span;
 type InsertedUtterance = {
   header: ObjectValue;
   text: TextPart;
-  words?: WordsPart[];
 };
 type RowUpdate =
   | { index: number; value: ObjectValue }
@@ -64,9 +63,6 @@ type RowUpdate =
       set: ObjectValue;
       unset: string[];
       text?: Splice<string>;
-      words?: Splice<ObjectValue[]>;
-      requires_words?: boolean;
-      word_count?: number;
       point_edits?: Rows;
     };
 type Rows = {
@@ -85,6 +81,8 @@ export type ProjectionDelta = {
   projection: string;
   audience: Audience;
   operations: Operation[];
+  /** Applied after the row ops, to rows that hold no words. */
+  words?: WordsOp;
 };
 
 const groups: Partial<Record<Root, readonly string[]>> = {
@@ -183,7 +181,7 @@ function span(value: ObjectValue): Span {
 }
 function inserted(value: unknown): InsertedUtterance {
   const row = object(value);
-  fields(row, ["header", "text", "words"]);
+  fields(row, ["header", "text"]);
   const header = object(row.header);
   if ("words" in header || "text" in header) fail();
   const text = object(row.text);
@@ -192,15 +190,7 @@ function inserted(value: unknown): InsertedUtterance {
     fields(text, ["literal"]);
     part = { literal: string(text.literal) };
   } else part = span(text);
-  const result: InsertedUtterance = { header, text: part };
-  if ("words" in row)
-    result.words = array(row.words).map((value) => {
-      const words = object(value);
-      if (!("literal" in words)) return span(words);
-      fields(words, ["literal"]);
-      return { literal: array(words.literal).map(object) };
-    });
-  return result;
+  return { header, text: part };
 }
 function splice<T>(value: unknown, parse: (value: unknown) => T): Splice<T> {
   const edit = object(value);
@@ -231,25 +221,12 @@ function rows(value: ObjectValue, section: Collection | "points"): Rows {
       return { index, value: object(update.value) };
     }
     if (!encoded && section !== "envelopes") fail();
-    fields(update, [
-      "index",
-      "set",
-      "unset",
-      ...(encoded
-        ? ["text", "words", "requires_words", "word_count"]
-        : ["point_edits"]),
-    ]);
+    fields(update, ["index", "set", "unset", encoded ? "text" : "point_edits"]);
     const set = object(update.set);
     const unset = array(update.unset).map((key) => string(key, 128));
     if ("words" in set || "text" in set || "points" in set) fail();
     const result: RowUpdate = { index, set, unset };
     if ("text" in update) result.text = splice(update.text, string);
-    if ("words" in update) {
-      if (typeof update.requires_words !== "boolean") fail();
-      result.words = splice(update.words, (value) => array(value).map(object));
-      result.requires_words = update.requires_words;
-      result.word_count = integer(update.word_count);
-    }
     if ("point_edits" in update) {
       const points = object(update.point_edits);
       fields(points, ["before_count", "splices", "updates"]);
@@ -304,12 +281,22 @@ export function parseProjectionDelta(value: unknown): ProjectionDelta {
   )
     fail();
   const targets = new Set<string>();
+  const sent = operations.filter((value) => object(value).type === "words");
+  if (sent.length > 1) fail();
+  const words = sent[0] === undefined ? undefined : object(sent[0]);
+  if (words) {
+    fields(words, ["type", "section", "parent", "runs", "recordings"]);
+    if (words.section !== "words" || words.parent !== null) fail();
+  }
+  const rowOps = operations.filter((value) => value !== sent[0]);
   return {
     base_seq: integer(delta.base_seq, Number.MAX_SAFE_INTEGER),
     base_token: baseToken,
     projection,
     audience,
-    operations: operations.map((value) => {
+    // `applyWordsOp` checks what the op holds.
+    ...(words ? { words: words as unknown as WordsOp } : {}),
+    operations: rowOps.map((value) => {
       const op = object(value);
       const section = string(op.section, 64);
       if (!isRoot(section) && !isCollection(section)) return fail();
@@ -324,8 +311,11 @@ export function parseProjectionDelta(value: unknown): ProjectionDelta {
       targets.add(target);
       if (op.type === "replace") {
         fields(op, ["type", "section", "parent", "value"]);
-        if (isCollection(section)) array(op.value).forEach(object);
-        else if (section === "project_path") string(op.value);
+        if (isCollection(section)) {
+          const values = array(op.value).map(object);
+          if (section === "utterances" && values.some((row) => "words" in row))
+            fail();
+        } else if (section === "project_path") string(op.value);
         else if (section === "timeline_duration_sec") {
           if (typeof op.value !== "number") fail();
         } else if (
@@ -434,27 +424,7 @@ function restore(
   previous: ObjectValue[],
   budget: ApplyBudget,
 ): ObjectValue {
-  const result: ObjectValue = {
-    ...row.header,
-    text: textSpan(row.text, previous, budget),
-  };
-  if (row.words) {
-    const words: ObjectValue[] = [];
-    for (const part of row.words) {
-      const values =
-        "literal" in part
-          ? part.literal
-          : array(object(previous[part.row]).words);
-      const index = "literal" in part ? 0 : part.index;
-      const count = "literal" in part ? values.length : part.count;
-      range(index, count, values.length);
-      spend(budget, "items", count);
-      if (words.length + count > MAX_ITEMS) fail();
-      for (let i = index; i < index + count; i++) words.push(object(values[i]));
-    }
-    result.words = words;
-  }
-  return result;
+  return { ...row.header, text: textSpan(row.text, previous, budget) };
 }
 function applyRows(
   input: unknown,
@@ -518,23 +488,6 @@ function applyRows(
         edit.insert +
         value.slice(edit.index + edit.delete).join("");
       string(row.text);
-    }
-    if (update.words) {
-      if (
-        update.requires_words &&
-        (!Array.isArray(row.words) || row.words.length !== update.word_count)
-      )
-        fail();
-      const value = row.words === undefined ? [] : array(row.words);
-      spend(budget, "items", value.length + update.words.insert.length);
-      const edit = update.words;
-      range(edit.index, edit.delete, value.length);
-      row.words = [
-        ...value.slice(0, edit.index),
-        ...edit.insert,
-        ...value.slice(edit.index + edit.delete),
-      ];
-      array(row.words);
     }
   }
   return output;
