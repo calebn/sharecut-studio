@@ -16,7 +16,7 @@ description: >-
 
 ## CLI
 
-The host's commands. By default an agent's undo, redo and restore are refused, here and through `history_undo` / `history_redo`.
+You may run `history list` and `history snapshot save`. At agent review `required` (the default) `snapshot rename` and `delete` are held for the host, and `undo`, `redo` and `restore` are refused, as `history_undo` / `history_redo` are. At `off` `restore` is still refused, `undo` / `redo` move only your own step, and `snapshot rename` / `delete` change only your own snapshots. Never set `PODCAST_ACTOR=host` or unset your agent's variables to get past a refusal.
 
 ```bash
 podcast history list --project episode.sharecut          # entry ids and saved snapshots

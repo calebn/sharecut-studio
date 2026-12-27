@@ -745,7 +745,8 @@ setting. The command still runs as the assistant, not as the host:
 A command an extension adds is not in these lists and runs at either setting. The extension answers
 for what it writes, as it does for its MCP tools.
 
-If you type in a terminal that sets one of these variables, set `PODCAST_ACTOR=host`.
+If you type in a terminal that sets one of these variables, set `PODCAST_ACTOR=host`. An assistant
+must not set it, or unset those variables, to get past a refusal.
 
 This is not a security boundary. An assistant can remove the variable, set `PODCAST_ACTOR=host`
 or write the project files itself.

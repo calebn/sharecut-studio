@@ -12,6 +12,8 @@ There is one speaker model: the ECAPA ONNX export (`podcast bootstrap --componen
 
 ## Standalone CLI
 
+From a coding agent's terminal some of these commands are refused: [setup.md § Commands in a coding agent's terminal](setup.md#commands-in-a-coding-agents-terminal).
+
 ```bash
 podcast speaker doctor
 podcast speaker enroll --project episode.sharecut
@@ -48,7 +50,7 @@ Prefer segment enroll from clean owner-only spans when auto-enroll would bake bl
 
 ## Known speaker count
 
-Store `analysis.speaker_id.expected_speaker_count` in `transcript_context.yaml` (or `podcast speaker set-speaker-count`). Agents should ask the user when reachable; batch pipeline infers from dialogue track count when unset. Home-gate warns when distinct winning identities exceed the expected count.
+Store `analysis.speaker_id.expected_speaker_count` in `transcript_context.yaml` (or the host's `podcast speaker set-speaker-count`). Agents should ask the user when reachable; batch pipeline infers from dialogue track count when unset. Home-gate warns when distinct winning identities exceed the expected count.
 
 ## Multi-speaker on one track
 

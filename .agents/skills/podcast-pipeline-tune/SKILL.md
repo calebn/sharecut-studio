@@ -36,7 +36,7 @@ description: >-
 | Mode | `unattended` | Behavior |
 |------|--------------|----------|
 | Batch | `true` | Waive `require_align_accept` (small moves only: it stops on a move, held candidate or unlocked drift above `align.large_move_sec`) and refine gates when mode is `waive_unattended` (scorer still ran) |
-| Leave gates | `false` | Gates can block; agent/human clears align (`podcast align done`) / refine, then resume |
+| Leave gates | `false` | Gates can block; clear align and refine (`align_done_tool` / `transcript_refine_done_tool`, held for the host by default; the host's CLI is `podcast align done`), then resume |
 
 Align params live under `align.*` (accept mode, max offset, bleed/gap knobs). Uncheck
 **Align tracks** when clips are not one conversation — the accept gate follows via `depends_on`. While the host reviews agent edits only the host can uncheck it.

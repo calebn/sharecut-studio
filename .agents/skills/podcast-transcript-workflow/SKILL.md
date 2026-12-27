@@ -68,7 +68,7 @@ ASR prompts and leave existing words unchanged.
 
 ## Workspace setup
 
-Host CLI (an agent uses `set_transcript_vocabulary_tool` and `add_glossary_entry_tool`; the CLI command takes no hold and is refused from your terminal by default):
+Host CLI (an agent uses `set_transcript_vocabulary_tool` and `add_glossary_entry_tool`; the CLI command takes no hold and is refused from your terminal by default. Never set `PODCAST_ACTOR=host` or unset your agent's variables to get past a refusal):
 
 ```bash
 podcast transcript context set --project PATH --show-title "..." --guest-name "..." --term "..."
@@ -83,7 +83,7 @@ Add `{workspace}/show_glossary.yaml` for show-specific replacements (see doc exa
 | Bleed / wrong track audible | reconcile → audition if ambiguous |
 | Cross-track word mismatch | precorrect report → refine |
 | Stretched ASR token / missing words in a long span | `transcribe_tracks` trims a word over its class cap (fillers/backchannels/discourse 1.0 s, other words 2.0 s) whose span is mostly silence onto its own voiced audio, up to 0.3 s past its end, and keeps the old span in `trimmed_from`. A word over its cap that holds more voice than the cap keeps its times as `overlong`: words are missing there. `overlong` words and words still over 2.0 s (undecodable recording) → `transcript_timing.json` + deferred `anomalous_word_duration` → refine / audition (do **not** clamp times by hand) |
-| Word times are Whisper-only (`transcripts[].word_aligner: null`; `audition_context_tool` `limits` has `whisper_word_times`; summary says "forced alignment unavailable") | `podcast bootstrap --component word-aligner`, then Studio **Re-time words** / `pipeline run --retime-words`; until then treat word edges as approximate (measured 120 ms early at a lab cut, #775) and audition cut points (#780) |
+| Word times are Whisper-only (`transcripts[].word_aligner: null`; `audition_context_tool` `limits` has `whisper_word_times`; summary says "forced alignment unavailable") | `podcast bootstrap --component word-aligner`, then Studio **Re-time words** / `pipeline_run(retime_words=true)` (the host's CLI: `pipeline run --retime-words`); until then treat word edges as approximate (measured 120 ms early at a lab cut, #775) and audition cut points (#780) |
 | Episode name / Spanish garble | show_glossary → precorrect → refine |
 | Low-confidence / grammar | refine → audition |
 | One unclear span | audition only |
