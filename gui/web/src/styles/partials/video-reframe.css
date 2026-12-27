@@ -10,6 +10,7 @@
   background: var(--color-bg-surface);
   color: var(--color-text-primary);
   min-inline-size: 0;
+  max-inline-size: 100%;
 }
 
 .video-reframe-header {
@@ -18,6 +19,8 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
+  min-inline-size: 0;
+  max-inline-size: 100%;
 }
 
 .video-reframe-title {
@@ -25,6 +28,8 @@
   font-size: var(--font-size-small);
   font-weight: 600;
   color: var(--color-text-secondary);
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
 }
 
 .video-reframe-toolbar {
@@ -32,6 +37,45 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.video-reframe-panel .pill,
+.video-reframe-panel .ui-control {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.video-reframe-panel .ui-segmented {
+  flex-wrap: wrap;
+  max-inline-size: 100%;
+  block-size: auto;
+  min-block-size: var(--control-height);
+}
+
+.video-reframe-panel .ui-segmented > .ui-control {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+@media (pointer: fine) {
+  .video-reframe-panel .ui-segmented > .ui-control {
+    min-block-size: var(--target-min);
+  }
+}
+
+html[data-shell="phone"] .video-reframe-panel .ui-control {
+  min-block-size: var(--touch-min);
+  min-inline-size: min(var(--touch-min), 100%);
+}
+
+html[data-shell="phone"] .video-reframe-panel .ui-segmented {
+  min-block-size: var(--touch-min);
 }
 
 .video-reframe-preview {
@@ -89,6 +133,9 @@
   margin: 0;
   font-size: var(--font-size-small);
   color: var(--color-text-secondary);
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
 }
 
 .video-reframe-caption-picture {
@@ -110,6 +157,8 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
+  min-inline-size: 0;
+  max-inline-size: 100%;
 }
 
 .video-reframe-readout {
@@ -117,16 +166,25 @@
   font-size: var(--font-size-small);
   font-variant-numeric: tabular-nums;
   color: var(--color-text-secondary);
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
 }
 
 .video-reframe-field {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1);
   font-size: var(--font-size-small);
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
 }
 
 .video-reframe-input {
+  box-sizing: border-box;
+  flex: 1 1 auto;
   min-inline-size: 0;
   max-inline-size: 100%;
   min-block-size: var(--control-height);
@@ -137,6 +195,7 @@
   color: var(--color-text-primary);
   font: inherit;
   font-size: var(--font-size-field);
+  text-overflow: ellipsis;
 }
 
 .video-reframe-subpanel {
@@ -145,4 +204,15 @@
   gap: var(--space-3);
   padding-block-start: var(--space-3);
   border-block-start: 1px solid var(--color-border);
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.video-reframe-panel .video-colors,
+.video-reframe-panel .video-colors-field,
+.video-reframe-panel .video-colors-sample,
+.video-reframe-panel .video-colors-note {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
 }

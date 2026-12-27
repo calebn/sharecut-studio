@@ -631,6 +631,9 @@ with axe before the collected results are asserted.
 | wraps 6-up and 9-up grids and toolbar controls cleanly on a 390x844 phone viewport with zero overflow and axe clean on Chromium and WebKit | `gui/web/e2e-compat/video-grid-9up-compat.spec.ts` | CSS / layout | Pass | Pass | Not run |
 | desktop Video studio holds 200% text and very long camera names cleanly at 1280x800 | `gui/web/e2e-compat/video-desktop-200pct-compat.spec.ts` | CSS / layout | Pass | Pass | Not run |
 | desktop Video studio holds 200% text and very long camera names cleanly at narrow 1024x768 | `gui/web/e2e-compat/video-desktop-200pct-compat.spec.ts` | CSS / layout | Pass | Pass | Not run |
+| Reframe, Captions, and Export hold 200% text and very long camera names at 1280x800 | `gui/web/e2e-compat/video-reframe-export-200pct-compat.spec.ts` | CSS / layout | Pass | Pass | Not run |
+| Reframe, Captions, and Export hold 200% text and very long camera names at narrow 1024x768 | `gui/web/e2e-compat/video-reframe-export-200pct-compat.spec.ts` | CSS / layout | Pass | Pass | Not run |
+| Reframe, Captions, and Export hold 200% text and very long camera names at 390x844 phone | `gui/web/e2e-compat/video-reframe-export-200pct-compat.spec.ts` | CSS / layout | Pass | Pass | Not run |
 
 Two compat Chromium specs have exact main Chromium owners:
 
