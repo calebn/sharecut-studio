@@ -7,6 +7,7 @@ import { hostOfflineQueueCount } from "./offlineQueue";
 import { PLAYBACK_ADVANCE_SEC, playButton } from "./playback";
 import { interceptCommentCommands, postHostComment } from "./queuedComment";
 import { createScriptRecordingIdentityProject } from "./scriptRecordingIdentityProject";
+import { seatedRows } from "./seatedRows";
 import { withShareableProject } from "./shareableProject";
 import { goToStage, openPanel, openProject, setAudition } from "./stageNav";
 import { parseTimecodeSec } from "./timecode";
@@ -207,7 +208,7 @@ test("Script keeps a partially cut word once and leaves its seam editable", asyn
           end: 1.5,
         },
       ]);
-      const kept = project.transcript?.utterances
+      const kept = seatedRows(project.transcript)
         .filter((utterance) => !utterance.source_id)
         .flatMap((utterance) => utterance.words ?? [])
         .find((word) => word.word_index === 1 && word.mappable);

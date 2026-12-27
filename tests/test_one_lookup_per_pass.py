@@ -22,10 +22,10 @@ from podcast_mcp.export.transcript import (
     timeline_utterances,
     utterances_to_srt,
 )
-from podcast_mcp.gui.mapper import map_transcript_utterances_to_timeline
 from podcast_mcp.models import Clip, EpisodeProject
 from podcast_mcp.services.media._video_export_pieces import CaptionWords
 from podcast_mcp.services.media.video_reframe import _timeline_caption_words
+from transcript_word_helpers import map_seated as map_transcript_utterances_to_timeline
 from word_show_fixtures import random_word_show
 
 Pass = Callable[[EpisodeProject], object]

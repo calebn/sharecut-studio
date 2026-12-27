@@ -1,13 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { loadDocumentState } from "../api/project";
 import { useDawStore } from "../state/dawStore";
+import { applyServerSnapshot } from "../test/applyServerSnapshot";
 import { first } from "../test/at";
 import { minimalProject, sampleTrack } from "../test/fixtures";
-import {
-  applyDocumentResult,
-  applyDocumentSnapshot,
-  recoverDocument,
-} from "./applyDocumentUpdate";
+import { applyDocumentResult, recoverDocument } from "./applyDocumentUpdate";
 import {
   activateDocumentScope,
   documentAuthority,
@@ -67,7 +64,7 @@ beforeEach(() => {
   resetDocumentAuthority();
   useDawStore.getState().hydrate(path, initial());
   activateDocumentScope(path);
-  applyDocumentSnapshot({
+  applyServerSnapshot({
     server_seq: 0,
     state_token: token,
     project: initial(),
@@ -82,7 +79,7 @@ describe("one document authority", () => {
       snapshot: snap,
     });
     const saved = documentAuthority.project;
-    applyDocumentSnapshot(snap);
+    applyServerSnapshot(snap);
     expect(documentAuthority.project).toBe(saved);
     expect(currentDocumentSeq()).toBe(1);
     expect(
@@ -96,7 +93,7 @@ describe("one document authority", () => {
       command: { command_id: "mine", server_seq: 2 },
       snapshot: labelDelta(1, "Mine"),
     });
-    applyDocumentSnapshot(labelDelta(2, "Peer"));
+    applyServerSnapshot(labelDelta(2, "Peer"));
     expect(loadDocumentState).toHaveBeenCalledTimes(1);
     expect(currentDocumentSeq()).toBe(0);
     request.resolve({ server_seq: 3, project: initial() });
@@ -116,7 +113,7 @@ describe("one document authority", () => {
   it("never applies positional updates to the optimistic reordered display", () => {
     beginDocumentDraft("reorder", "ReorderTrack", { track_id: "b", index: 0 });
     useDawStore.getState().setProject(initial());
-    applyDocumentSnapshot(labelDelta(0, "Peer A"));
+    applyServerSnapshot(labelDelta(0, "Peer A"));
     expect(documentAuthority.project?.tracks.map((track) => track.id)).toEqual([
       "a",
       "b",
@@ -147,7 +144,7 @@ describe("one document authority", () => {
     const pending = recoverDocument(2, oldScope);
     resetDocumentAuthority("/tmp/other.json");
     resetDocumentAuthority(path);
-    applyDocumentSnapshot({ server_seq: 0, project: initial() });
+    applyServerSnapshot({ server_seq: 0, project: initial() });
     request.resolve({
       server_seq: 2,
       project: minimalProject({ project_path: path, tracks: [] }),
@@ -157,7 +154,7 @@ describe("one document authority", () => {
       { snapshot: { server_seq: 3, project: minimalProject({ tracks: [] }) } },
       oldScope,
     );
-    applyDocumentSnapshot(
+    applyServerSnapshot(
       { server_seq: 0, patch: { tracks: [] } },
       { scope: oldScope, hydrationSeq: 0 },
     );
@@ -171,7 +168,7 @@ describe("one document authority", () => {
         fader_db: -i / 100,
       });
     finishDocumentDraft("fader0");
-    applyDocumentSnapshot(labelDelta(0, "Peer"));
+    applyServerSnapshot(labelDelta(0, "Peer"));
     const authTracks = documentAuthority.project?.tracks;
     const storeTracks = useDawStore.getState().project?.tracks;
     if (!authTracks || !storeTracks) throw new Error("Missing tracks");
@@ -215,7 +212,7 @@ describe("one document authority", () => {
       timeline_end: 3,
       word_index: 0,
     };
-    applyDocumentSnapshot({
+    applyServerSnapshot({
       server_seq: 1,
       state_token: token,
       file: { mtime_ns: 2, size: 1 },
@@ -228,7 +225,7 @@ describe("one document authority", () => {
         transcript: { utterances: [{ ...row, words: [word] }] },
       },
     });
-    applyDocumentSnapshot({
+    applyServerSnapshot({
       server_seq: 2,
       state_token: token,
       file_before: { mtime_ns: 2, size: 1 },
@@ -262,7 +259,7 @@ describe("one document authority", () => {
       },
     });
     const [moved] = documentAuthority.project?.transcript?.utterances ?? [];
-    expect(moved?.words).toEqual([
+    expect(moved?.words).toMatchObject([
       { ...word, timeline_start: 0, timeline_end: 1, mappable: true },
     ]);
   });
@@ -301,9 +298,7 @@ describe("a guest delta that replaces history", () => {
   });
 
   it("keeps the viewer's flags that ride beside it", () => {
-    applyDocumentSnapshot(
-      guestHistoryDelta({ can_undo: true, can_redo: false }),
-    );
+    applyServerSnapshot(guestHistoryDelta({ can_undo: true, can_redo: false }));
     expect(documentAuthority.project?.history).toMatchObject({
       head_id: "after-edit",
       can_undo: true,
@@ -313,7 +308,7 @@ describe("a guest delta that replaces history", () => {
   });
 
   it("reads the delta's own flags when none ride beside it", () => {
-    applyDocumentSnapshot(guestHistoryDelta(undefined));
+    applyServerSnapshot(guestHistoryDelta(undefined));
     expect(documentAuthority.project?.history).toMatchObject({
       head_id: "after-edit",
       can_undo: false,
@@ -382,7 +377,7 @@ describe("the settled transcript", () => {
       .getState()
       .hydrate(shareKey, initial(), "view", ["play", "view"], null, true);
     resetDocumentAuthority(shareKey);
-    applyDocumentSnapshot({
+    applyServerSnapshot({
       server_seq: 0,
       state_token: token,
       project: withWords(true),
@@ -403,8 +398,8 @@ describe("the settled transcript", () => {
   it("is kept across word-free commits while the project loses its words", () => {
     openShare();
     const settled = documentAuthority.settled;
-    applyDocumentSnapshot(textDelta(0));
-    applyDocumentSnapshot(textDelta(1));
+    applyServerSnapshot(textDelta(0));
+    applyServerSnapshot(textDelta(1));
     expect(
       documentAuthority.project?.transcript?.utterances[0]?.words,
     ).toBeUndefined();
@@ -414,19 +409,21 @@ describe("the settled transcript", () => {
   it("is replaced by the detail that follows", () => {
     openShare();
     const before = documentAuthority.settled;
-    applyDocumentSnapshot(textDelta(0));
-    applyDocumentSnapshot({
+    applyServerSnapshot(textDelta(0));
+    applyServerSnapshot({
       server_seq: 1,
       state_token: token,
       project: withWords(true),
       file: { mtime_ns: 3, size: 1 },
     });
     expect(documentAuthority.settled).not.toBe(before);
-    expect(documentAuthority.settled?.utterances[0]?.words).toEqual([word]);
+    expect(documentAuthority.settled?.utterances[0]?.words).toMatchObject([
+      word,
+    ]);
   });
 
   it("is never written for a host session", () => {
-    applyDocumentSnapshot({
+    applyServerSnapshot({
       server_seq: 1,
       state_token: token,
       project: withWords(true),

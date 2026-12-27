@@ -14,6 +14,7 @@ from podcast_mcp.models import load_project
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import lookup_share
+from podcast_mcp.services.collaboration import transcript_words as tw
 from podcast_mcp.services.collaboration.review_versions import review_artifacts_dir
 from podcast_mcp.services.collaboration.share_capabilities import (
     GuestWords,
@@ -25,6 +26,7 @@ from podcast_mcp.services.remote_mcp.protocol import handle_mcp_jsonrpc
 from test_share_frozen_timeline import _api, _frames_until, _is_document
 
 MARKER = "planted-marker-6503"
+HIDDEN = "planted-hidden-word-6503"
 
 _CAPS = {
     "viewer": capabilities_for_role("viewer", with_mcp=True),
@@ -41,6 +43,17 @@ def _plant(transcript: dict[str, Any]) -> None:
     transcript["extra"] = MARKER
     for row in transcript["utterances"]:
         row["extra"] = MARKER
+    words = transcript.get("words")
+    if words is None:
+        return
+    words["extra"] = MARKER
+    for recording in words["recordings"]:
+        recording["extra"] = MARKER
+        recording["clock"] = {**recording["clock"], "extra": MARKER}
+        # The first listed word, renamed and suppressed: no guest may read it.
+        index = next(i for i, fact in enumerate(recording["facts"]) if fact is not None)
+        _, start, end, confidence, flags = recording["facts"][index]
+        recording["facts"][index] = [HIDDEN, start, end, confidence, flags | tw.SUPPRESSED]
 
 
 def _plant_file(path: Path) -> None:
@@ -143,7 +156,9 @@ def test_planted_keys_reach_no_guest_read(world, link):
     assert "uncle" in json.dumps(project).lower()
     assert "uncle" in json.dumps(hits).lower()
     bodies.extend([project, hits])
-    assert MARKER not in json.dumps(bodies)
+    served = json.dumps(bodies)
+    assert MARKER not in served and HIDDEN not in served
+    assert '"words": {"detail"' in served
 
 
 @pytest.mark.parametrize(
@@ -166,7 +181,8 @@ def test_planted_keys_reach_no_retried_command_reply(world, link, transport):
         _frames_until(socket, lambda f: _is_document(f) and "snapshot" in f)
         first, retried = submit(), submit()
     assert _rows(retried["snapshot"]["project"])
-    assert MARKER not in json.dumps([first, retried])
+    served = json.dumps([first, retried])
+    assert MARKER not in served and HIDDEN not in served
 
 
 @pytest.mark.parametrize("link", LIVE)
@@ -182,4 +198,6 @@ def test_planted_keys_reach_no_event_that_carries_a_transcript(world, link):
             socket, lambda f: _is_document(f) and "project" in (f.get("snapshot") or {})
         )
     assert _rows(frames[-1]["snapshot"]["project"])
-    assert MARKER not in json.dumps(frames)
+    served = json.dumps(frames)
+    assert MARKER not in served and HIDDEN not in served
+    assert '"type": "words"' not in served

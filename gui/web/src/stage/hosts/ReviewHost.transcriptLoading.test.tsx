@@ -1,7 +1,6 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { applyDocumentSnapshot } from "../../document/applyDocumentUpdate";
 import {
   documentAuthority,
   documentScope,
@@ -15,6 +14,7 @@ import {
 } from "../../document/hydrateTranscriptDetail";
 import type { DocumentSnapshot } from "../../document/projectPatch";
 import { useDawStore } from "../../state/dawStore";
+import { applyServerSnapshot } from "../../test/applyServerSnapshot";
 import {
   clipRow,
   minimalProject,
@@ -22,12 +22,15 @@ import {
   sampleTrack,
 } from "../../test/fixtures";
 import { stubViewportShell } from "../../test/viewportShell";
+import { wireSnapshot } from "../../test/wireWords";
 import { ReviewHost } from "./ReviewHost";
 
 const { loadDetail } = vi.hoisted(() => ({ loadDetail: vi.fn() }));
 vi.mock("../../api/project", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../api/project")>()),
-  loadDocumentState: loadDetail,
+  // The server sends each word once; the mocks are written seated.
+  loadDocumentState: (...args: unknown[]) =>
+    Promise.resolve(loadDetail(...args)).then(wireSnapshot),
 }));
 
 const TOKEN = "a".repeat(64);
@@ -387,7 +390,7 @@ describe("guest transcript detail loading in Review", () => {
     act(() => {
       const project = useDawStore.getState().project;
       if (!project) throw new Error("The guest project should be hydrated");
-      applyDocumentSnapshot(
+      applyServerSnapshot(
         { server_seq: 0, state_token: TOKEN, project },
         { scope: documentScope() },
       );
@@ -521,7 +524,7 @@ describe("guest transcript detail loading in Review", () => {
     if (!incomplete) throw new Error("The guest project should be hydrated");
 
     act(() => {
-      applyDocumentSnapshot(
+      applyServerSnapshot(
         { server_seq: 1, state_token: "c".repeat(64), project: incomplete },
         { scope: documentScope() },
       );
@@ -545,7 +548,7 @@ describe("guest transcript detail loading in Review", () => {
     });
 
     act(() => {
-      applyDocumentSnapshot(
+      applyServerSnapshot(
         { server_seq: 1, state_token: TOKEN, project: complete },
         { scope: documentScope() },
       );
@@ -721,7 +724,7 @@ describe.each(["desktop", "phone"] as const)(
         .hydrate("share:tok", complete, "view", ["view", "play"], null, true);
       useDawStore.setState({ stage: "review" });
       resetDocumentAuthority("share:tok");
-      applyDocumentSnapshot({
+      applyServerSnapshot({
         server_seq: 0,
         state_token: TOKEN,
         project: complete,
@@ -736,7 +739,7 @@ describe.each(["desktop", "phone"] as const)(
 
       const edited = spoken(10, ["three"], 2);
       act(() => {
-        applyDocumentSnapshot({
+        applyServerSnapshot({
           server_seq: 1,
           state_token: TOKEN,
           project: guestProject([first, edited], false),
@@ -792,7 +795,7 @@ describe("a Commenter's selection while its words are refreshing", () => {
             clipRow({
               id: "c",
               track_id: "t1",
-              source_id: null,
+              source_id: "s1",
               source_start: 0,
               source_end: 100,
               timeline_start: 0,
@@ -816,7 +819,7 @@ describe("a Commenter's selection while its words are refreshing", () => {
       );
     useDawStore.setState({ stage: "review", playheadSec: 60 });
     resetDocumentAuthority("share:tok");
-    applyDocumentSnapshot({
+    applyServerSnapshot({
       server_seq: 0,
       state_token: TOKEN,
       project: complete,
@@ -841,7 +844,7 @@ describe("a Commenter's selection while its words are refreshing", () => {
     expect(screen.getByText("Pinned")).toBeInTheDocument();
     const edited = spoken(10, ["three", "four", "five"], 2);
     act(() => {
-      applyDocumentSnapshot({
+      applyServerSnapshot({
         server_seq: 1,
         state_token: TOKEN,
         project: withClips(guestProject([first, edited], false)),

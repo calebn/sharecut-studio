@@ -1,14 +1,12 @@
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  applyDocumentSnapshot,
-  refreshDocumentDisplay,
-} from "../../../document/applyDocumentUpdate";
+import { refreshDocumentDisplay } from "../../../document/applyDocumentUpdate";
 import {
   beginDocumentDraft,
   finishDocumentDraft,
 } from "../../../document/pendingDrafts";
 import { useDawStore } from "../../../state/dawStore";
+import { applyServerSnapshot } from "../../../test/applyServerSnapshot";
 import {
   scriptUtterance,
   scriptWord,
@@ -84,7 +82,7 @@ describe("useScriptModel track mute", () => {
 
   it("marks a track while its mute is a pending draft and drops it when the draft ends", () => {
     const project = useDawStore.getState().project;
-    if (project) applyDocumentSnapshot({ server_seq: 1, project });
+    if (project) applyServerSnapshot({ server_seq: 1, project });
     const { result } = mounted();
     beginDocumentDraft("m1", "SetTrackMute", { track_id: "host", muted: true });
     act(() => refreshDocumentDisplay());

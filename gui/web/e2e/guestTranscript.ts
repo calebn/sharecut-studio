@@ -6,6 +6,7 @@ import {
   type Page,
 } from "@playwright/test";
 import { postDocumentCommand } from "./documentCommand";
+import { seatedRows } from "./seatedRows";
 import { withShareableProject } from "./shareableProject";
 import { createReviewShare, openGuestShare } from "./shareNavigation";
 
@@ -182,16 +183,8 @@ export async function hostEdit(
     `/api/project?path=${encodeURIComponent(projectPath)}&phase=full`,
   );
   expect(response.ok()).toBe(true);
-  const body = (await response.json()) as {
-    transcript: {
-      utterances: {
-        track_id: string;
-        source_id?: string | null;
-        words?: { text: string; word_index: number }[];
-      }[];
-    };
-  };
-  const rows = body.transcript.utterances;
+  const body = (await response.json()) as { transcript: unknown };
+  const rows = seatedRows(body.transcript);
   const hasWords = (row: (typeof rows)[number]) => (row.words?.length ?? 0) > 3;
   const row =
     edit === "correct-last" ? rows.findLast(hasWords) : rows.find(hasWords);

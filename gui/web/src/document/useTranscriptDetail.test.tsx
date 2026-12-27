@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useDawStore } from "../state/dawStore";
 import { deferred } from "../test/deferred";
 import { minimalProject } from "../test/fixtures";
+import { wireSnapshot } from "../test/wireWords";
 import { applyDocumentSnapshot } from "./applyDocumentUpdate";
 import { documentAuthority, resetDocumentAuthority } from "./authorityState";
 import { scheduleTranscriptDetailHydrate } from "./hydrateTranscriptDetail";
@@ -14,7 +15,9 @@ import { useTranscriptDetail } from "./useTranscriptDetail";
 const { loadDetail } = vi.hoisted(() => ({ loadDetail: vi.fn() }));
 vi.mock("../api/project", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api/project")>()),
-  loadDocumentState: loadDetail,
+  // The server sends each word once; the mocks are written seated.
+  loadDocumentState: (...args: unknown[]) =>
+    Promise.resolve(loadDetail(...args)).then(wireSnapshot),
 }));
 
 afterEach(() => {

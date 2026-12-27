@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../api";
-import { applyDocumentSnapshot } from "../document/applyDocumentUpdate";
 import { resetDocumentSeqForTests } from "../document/cursor";
 import { GUEST_HISTORY_ONLY, seamById } from "../edit/seam";
 import { shareProjectKey } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
 import { trackEditSave } from "../state/documentSendOrder";
 import { inspectKeyOf } from "../state/selection";
+import { applyServerSnapshot } from "../test/applyServerSnapshot";
 import {
   appliedEditRecord,
   clipRow,
@@ -576,7 +576,7 @@ describe("restoreCutWords", () => {
         meta: { ...current.meta, hydration: { transcript_words: true } },
       };
       resetDocumentSeqForTests();
-      applyDocumentSnapshot({ server_seq: 1, project: full });
+      applyServerSnapshot({ server_seq: 1, project: full });
       useDawStore.setState({ selection });
       const rows = useDawStore.getState().project?.transcript?.utterances;
       await restoreCutWords(selection);
@@ -586,7 +586,7 @@ describe("restoreCutWords", () => {
       shell.meta.hydration = { transcript_words: false };
       for (const boundary of shell.edit_boundaries ?? [])
         boundary.cutaway_word_ids = [];
-      applyDocumentSnapshot({ server_seq: 2, project: shell });
+      applyServerSnapshot({ server_seq: 2, project: shell });
       expect(useDawStore.getState().project?.transcript?.utterances).toBe(rows);
       expect(useDawStore.getState().selection).toEqual(selection);
     });

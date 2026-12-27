@@ -35,6 +35,7 @@ from podcast_mcp.services.document import HistoryService
 from podcast_mcp.services.session_sync.access import GuestSeat
 from podcast_mcp.util.coded_error import GENERIC_GUEST_MESSAGE
 from share_patches import patch_share
+from transcript_word_helpers import seated, wired
 
 
 def _seed_premix(minimal_project, sample_wav):
@@ -352,7 +353,7 @@ def test_sanitize_guest_forces_transcript_words_false_when_words_omitted():
         }
     )
     assert out["meta"]["hydration"]["transcript_words"] is False
-    assert "words" not in out["transcript"]["utterances"][0]
+    assert "words" not in seated(out["transcript"])["utterances"][0]
 
     patch = sanitize_guest_project_view(
         {
@@ -361,7 +362,7 @@ def test_sanitize_guest_forces_transcript_words_false_when_words_omitted():
         }
     )
     assert patch["meta"]["hydration"]["transcript_words"] is False
-    assert "words" not in patch["transcript"]["utterances"][0]
+    assert "words" not in seated(patch["transcript"])["utterances"][0]
 
 
 def test_sanitize_guest_keeps_integer_word_index_lists_on_utterances():
@@ -383,7 +384,7 @@ def test_sanitize_guest_keeps_integer_word_index_lists_on_utterances():
             },
         }
     )
-    row = out["transcript"]["utterances"][0]
+    row = seated(out["transcript"])["utterances"][0]
     assert "words" not in row
     assert row["ignored_word_indices"] == [0]
     assert row["edge_suppressed_word_indices"] == [0]
@@ -415,7 +416,7 @@ def test_sanitize_guest_view_drops_suppressed_only_rows():
             },
         }
     )
-    rows = out["transcript"]["utterances"]
+    rows = seated(out["transcript"])["utterances"]
     assert len(rows) == 1
     assert rows[0]["track_id"] == "host"
     assert "words" not in rows[0]
@@ -436,10 +437,16 @@ def _words_view(*, patch: bool) -> dict:
         "unsure": True,
         "timing_target": {"track_id": "host", "source_id": None, "word_index": 0},
     }
-    bleed = {**word, "text": "bleed", "word_index": 1, "suppressed": True}
+    bleed = {
+        **word,
+        "text": "bleed",
+        "word_index": 1,
+        "suppressed": True,
+        "timing_target": {**word["timing_target"], "word_index": 1},
+    }
     view: dict = {
         "meta": {"name": "ep", "hydration": {"transcript_words": True}},
-        "transcript": {"utterances": [{"text": "hello", "words": [word, bleed]}]},
+        "transcript": wired({"utterances": [{"text": "hello", "words": [word, bleed]}]}),
         "pending_edits": [
             {"id": "e1", "unsure_count": 1, "unsure_words": [{"text": "hello", "word_index": 0}]}
         ],
@@ -455,12 +462,12 @@ def test_sanitize_guest_words_modes(patch):
     from podcast_mcp.services.collaboration.share_sanitize import sanitize_guest_project_view
 
     none = sanitize_guest_project_view(_words_view(patch=patch), words=GuestWords.NONE)
-    assert "words" not in none["transcript"]["utterances"][0]
+    assert "words" not in seated(none["transcript"])["utterances"][0]
     assert none["meta"]["hydration"]["transcript_words"] is False
     assert "unsure_words" not in none["pending_edits"][0]
 
     reading = sanitize_guest_project_view(_words_view(patch=patch), words=GuestWords.READING)
-    [word] = reading["transcript"]["utterances"][0]["words"]
+    [word] = seated(reading["transcript"])["utterances"][0]["words"]
     assert word == {
         "text": "hello",
         "start": 0.0,
@@ -476,7 +483,7 @@ def test_sanitize_guest_words_modes(patch):
     assert reading["pending_edits"][0]["unsure_count"] == 1
 
     selectable = sanitize_guest_project_view(_words_view(patch=patch), words=GuestWords.SELECTABLE)
-    [full_word] = selectable["transcript"]["utterances"][0]["words"]
+    [full_word] = seated(selectable["transcript"])["utterances"][0]["words"]
     assert full_word["confidence"] == 0.4
     assert full_word["timing_target"]["track_id"] == "host"
     assert selectable["meta"]["hydration"]["transcript_words"] is True
@@ -491,7 +498,7 @@ def test_guest_transcript_fails_closed_on_a_non_enum_words_value(bad):
     shown = guest_transcript(_words_view(patch=True)["transcript"], words=bad)
     assert "words" not in shown["utterances"][0]
     out = sanitize_guest_project_view(_words_view(patch=False), words=bad)
-    assert "words" not in out["transcript"]["utterances"][0]
+    assert "words" not in seated(out["transcript"])["utterances"][0]
     assert out["meta"]["hydration"]["transcript_words"] is False
     assert "unsure_words" not in out["pending_edits"][0]
 
@@ -557,19 +564,13 @@ def test_guest_utterance_rows_carry_only_allowlisted_keys(mode):
         "ignored_word_indices": [4],
         "locked_word_indices": [5],
     }
-    transcript = {
-        "utterances": [
-            {
-                **shared_fields,
-                "words": _words_view(patch=True)["transcript"]["utterances"][0]["words"],
-                "future_row_metadata": {"unrelated_host_detail": "fixture marker"},
-            }
-        ]
-    }
-    [row] = guest_transcript(transcript, words=GuestWords[mode])["utterances"]
+    words = _words_view(patch=True)["transcript"]["words"]
+    row = {**shared_fields, "future_row_metadata": {"unrelated_host_detail": "fixture marker"}}
+    transcript = {"utterances": [row], "words": words}
+    shown = guest_transcript(transcript, words=GuestWords[mode])
 
-    assert {key: value for key, value in row.items() if key != "words"} == shared_fields
-    assert ("words" in row) == (mode != "NONE")
+    assert shown["utterances"] == [shared_fields]
+    assert ("words" in shown) == (mode != "NONE")
     assert "future_row_metadata" in transcript["utterances"][0]
 
 
@@ -604,9 +605,8 @@ def test_guest_timed_words_keep_indices_when_hidden_words_are_omitted(mode):
         {"text": "suppressed", "word_index": 2, "suppressed": True},
         {"text": "rest", "word_index": 3},
     ]
-    transcript = {"utterances": [{"text": "the rest", "words": timed}]}
-    [row] = guest_transcript(transcript, words=GuestWords[mode])["utterances"]
-
+    transcript = wired({"utterances": [{"text": "the rest", "words": timed}]})
+    [row] = seated(guest_transcript(transcript, words=GuestWords[mode]))["utterances"]
     assert [(word["text"], word["word_index"]) for word in row["words"]] == [
         ("the", 0),
         ("rest", 3),
@@ -621,15 +621,17 @@ def test_guest_spoken_text_keeps_a_path_said_inside_it(mode):
 
     spoken = "The sample is named /synthetic/example.wav in this recording."
     view = {
-        "transcript": {
-            "utterances": [
-                {"text": spoken, "words": [{"text": "/synthetic/example.wav"}]},
-                {"text": "/synthetic/example.wav"},
-            ]
-        }
+        "transcript": wired(
+            {
+                "utterances": [
+                    {"text": spoken, "words": [{"text": "/synthetic/example.wav"}]},
+                    {"text": "/synthetic/example.wav", "words": []},
+                ]
+            }
+        )
     }
     out = sanitize_guest_project_view(view, words=GuestWords[mode])
-    episode_row, path_row = out["transcript"]["utterances"]
+    episode_row, path_row = seated(out["transcript"])["utterances"]
     assert episode_row["text"] == spoken
     assert path_row["text"] is None
     if mode == "NONE":
@@ -644,12 +646,12 @@ def test_sanitize_guest_reading_words_still_null_an_absolute_path_text():
 
     view = {
         "meta": {"name": "ep", "hydration": {"transcript_words": True}},
-        "transcript": {
-            "utterances": [{"text": "x", "words": [{"text": "/Users/host/a.wav", "start": 0.0}]}]
-        },
+        "transcript": wired(
+            {"utterances": [{"text": "x", "words": [{"text": "/Users/host/a.wav", "start": 0.0}]}]}
+        ),
     }
     out = sanitize_guest_project_view(view, words=GuestWords.READING)
-    assert out["transcript"]["utterances"][0]["words"][0]["text"] is None
+    assert seated(out["transcript"])["utterances"][0]["words"][0]["text"] is None
 
 
 def test_sanitize_guest_tracks_patch_does_not_inject_keys():

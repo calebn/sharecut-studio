@@ -1,0 +1,1997 @@
+{
+  "format": 2,
+  "view": {
+    "project_path": "",
+    "meta": {
+      "name": "captured",
+      "hydration": {
+        "transcript_words": true,
+        "history_groups": true
+      }
+    },
+    "timeline_duration_sec": 62.7,
+    "clips": {
+      "tracks": {
+        "guest": [
+          {
+            "id": "guest_a",
+            "track_id": "guest",
+            "source_start": 0.0,
+            "source_end": 11.0,
+            "timeline_start": 3.0,
+            "timeline_end": 14.0,
+            "fade_in_ms": 0,
+            "fade_out_ms": 0,
+            "join_in_mode": "fade",
+            "join_left_clip_id": null,
+            "join_render_mode": null,
+            "join_crossfade_ms": 0,
+            "join_crossfade_blocked": null,
+            "source_id": null,
+            "source_duration_sec": 60.0,
+            "recording_key": "rec_fx_003",
+            "origin_track_id": "guest",
+            "mute_regions": [],
+            "clipping_regions": [],
+            "clipping_truncated": false
+          },
+          {
+            "id": "guest_b",
+            "track_id": "guest",
+            "source_start": 11.3,
+            "source_end": 60.0,
+            "timeline_start": 14.0,
+            "timeline_end": 62.7,
+            "fade_in_ms": 0,
+            "fade_out_ms": 0,
+            "join_in_mode": "fade",
+            "join_left_clip_id": "guest_a",
+            "join_render_mode": "fade",
+            "join_crossfade_ms": 0,
+            "join_crossfade_blocked": null,
+            "source_id": null,
+            "source_duration_sec": 60.0,
+            "recording_key": "rec_fx_003",
+            "origin_track_id": "guest",
+            "mute_regions": [],
+            "clipping_regions": [],
+            "clipping_truncated": false
+          }
+        ],
+        "reference": [
+          {
+            "id": "teaser",
+            "track_id": "reference",
+            "source_start": 4.0,
+            "source_end": 7.0,
+            "timeline_start": 0.0,
+            "timeline_end": 3.0,
+            "fade_in_ms": 0,
+            "fade_out_ms": 0,
+            "join_in_mode": "fade",
+            "join_left_clip_id": null,
+            "join_render_mode": null,
+            "join_crossfade_ms": 0,
+            "join_crossfade_blocked": null,
+            "source_id": null,
+            "source_duration_sec": 60.0,
+            "recording_key": "rec_fx_004",
+            "origin_track_id": "reference",
+            "mute_regions": [],
+            "ignored_word_regions": [
+              {
+                "start_s": 4.04,
+                "end_s": 4.65,
+                "fade_out_ms": 5,
+                "fade_in_ms": 5
+              }
+            ],
+            "clipping_regions": [],
+            "clipping_truncated": false
+          },
+          {
+            "id": "body_a",
+            "track_id": "reference",
+            "source_start": 0.0,
+            "source_end": 7.4,
+            "timeline_start": 3.0,
+            "timeline_end": 10.4,
+            "fade_in_ms": 0,
+            "fade_out_ms": 0,
+            "join_in_mode": "fade",
+            "join_left_clip_id": "teaser",
+            "join_render_mode": "fade",
+            "join_crossfade_ms": 0,
+            "join_crossfade_blocked": null,
+            "source_id": null,
+            "source_duration_sec": 60.0,
+            "recording_key": "rec_fx_004",
+            "origin_track_id": "reference",
+            "mute_regions": [],
+            "ignored_word_regions": [
+              {
+                "start_s": 4.04,
+                "end_s": 4.65,
+                "fade_out_ms": 5,
+                "fade_in_ms": 5
+              }
+            ],
+            "clipping_regions": [],
+            "clipping_truncated": false
+          },
+          {
+            "id": "body_b",
+            "track_id": "reference",
+            "source_start": 8.3,
+            "source_end": 45.0,
+            "timeline_start": 10.4,
+            "timeline_end": 47.1,
+            "fade_in_ms": 0,
+            "fade_out_ms": 0,
+            "join_in_mode": "fade",
+            "join_left_clip_id": "body_a",
+            "join_render_mode": "fade",
+            "join_crossfade_ms": 0,
+            "join_crossfade_blocked": null,
+            "source_id": null,
+            "source_duration_sec": 60.0,
+            "recording_key": "rec_fx_004",
+            "origin_track_id": "reference",
+            "mute_regions": [],
+            "clipping_regions": [],
+            "clipping_truncated": false
+          },
+          {
+            "id": "take2",
+            "track_id": "reference",
+            "source_start": 0.0,
+            "source_end": 12.0,
+            "timeline_start": 47.1,
+            "timeline_end": 59.1,
+            "fade_in_ms": 0,
+            "fade_out_ms": 0,
+            "join_in_mode": "fade",
+            "join_left_clip_id": "body_b",
+            "join_render_mode": "fade",
+            "join_crossfade_ms": 0,
+            "join_crossfade_blocked": null,
+            "source_id": "reference_take2",
+            "source_duration_sec": null,
+            "recording_key": "rec_fx_005",
+            "origin_track_id": "reference",
+            "mute_regions": [],
+            "clipping_regions": [],
+            "clipping_truncated": false
+          }
+        ]
+      },
+      "clip_count": 6,
+      "join_fade_limit_ms": 40,
+      "join_fade_limit_default_ms": 40
+    },
+    "chapters": [],
+    "pending_edits": [],
+    "edit_boundaries": [
+      {
+        "id": "eb:guest_a:guest_b",
+        "track_id": "guest",
+        "left_clip_id": "guest_a",
+        "right_clip_id": "guest_b",
+        "timeline_join_sec": 14.0,
+        "cutaway_source_start": 11.0,
+        "cutaway_source_end": 11.3,
+        "has_cutaway": true,
+        "cutaway_word_ids": []
+      },
+      {
+        "id": "eb:teaser:body_a",
+        "track_id": "reference",
+        "left_clip_id": "teaser",
+        "right_clip_id": "body_a",
+        "timeline_join_sec": 3.0,
+        "cutaway_source_start": 7.0,
+        "cutaway_source_end": 7.0,
+        "has_cutaway": false,
+        "cutaway_word_ids": []
+      },
+      {
+        "id": "eb:body_a:body_b",
+        "track_id": "reference",
+        "left_clip_id": "body_a",
+        "right_clip_id": "body_b",
+        "timeline_join_sec": 10.4,
+        "cutaway_source_start": 7.4,
+        "cutaway_source_end": 8.3,
+        "has_cutaway": true,
+        "cutaway_word_ids": []
+      },
+      {
+        "id": "eb:body_b:take2",
+        "track_id": "reference",
+        "left_clip_id": "body_b",
+        "right_clip_id": "take2",
+        "timeline_join_sec": 47.1,
+        "cutaway_source_start": 45.0,
+        "cutaway_source_end": 45.0,
+        "has_cutaway": false,
+        "cutaway_word_ids": []
+      }
+    ],
+    "applied_edits": {
+      "count": 0,
+      "records": []
+    },
+    "effects_by_track": {
+      "reference": [],
+      "guest": []
+    },
+    "envelopes": [],
+    "social_clips": [],
+    "render_status": {
+      "tracks": {
+        "reference": {
+          "stem_exists": false,
+          "stem_is_fresh": false,
+          "render_hash": "4f85743607ba55e6",
+          "stored_hash": null,
+          "expected_duration_sec": null,
+          "stem_duration_sec": null,
+          "duration_mismatch": false,
+          "balance_stale": null,
+          "balance_ungated": null,
+          "balance_measured_lufs": null
+        },
+        "guest": {
+          "stem_exists": false,
+          "stem_is_fresh": false,
+          "render_hash": "d83c4df960c56066",
+          "stored_hash": null,
+          "expected_duration_sec": null,
+          "stem_duration_sec": null,
+          "duration_mismatch": false,
+          "balance_stale": null,
+          "balance_ungated": null,
+          "balance_measured_lufs": null
+        }
+      },
+      "premix": {
+        "exists": true,
+        "stale_vs_stems": false,
+        "stale_vs_mix": false,
+        "is_stale": false,
+        "rebuilding": false,
+        "mtime_sec": 1798389136.7627869,
+        "size_bytes": 5760044
+      },
+      "reconciliation": {
+        "stale": true,
+        "fingerprint": "01e0649b19a00dba",
+        "last_reconciliation_hash": null,
+        "reconciliation_stale_flag": false,
+        "auto": true,
+        "pending": false
+      },
+      "invalidations": [],
+      "needs_rerender": false,
+      "proxy_hashes": {
+        "reference": "926ebe5c5860b734",
+        "guest": "3822109b69a3c7d1"
+      }
+    },
+    "edit_impact": {
+      "pending_review_count": 0,
+      "total_removed_sec": 0.0,
+      "by_track_sec": {}
+    },
+    "transcript": {
+      "utterances": [
+        {
+          "track_id": "reference",
+          "source_id": null,
+          "speaker": "reference",
+          "start": 2.38,
+          "end": 9.44,
+          "text": "my uncle was delighted for moody dissatisfied i appeared almost of the ghost of hamlet",
+          "timeline_start": 5.38,
+          "timeline_end": 11.54,
+          "timeline_spans": [
+            {
+              "start": 0.0,
+              "end": 3.0
+            },
+            {
+              "start": 5.38,
+              "end": 11.54
+            }
+          ],
+          "mappable": true,
+          "ignored_word_indices": [
+            5
+          ],
+          "locked_word_indices": [
+            9
+          ],
+          "words": [
+            {
+              "text": "my",
+              "start": 2.38,
+              "end": 2.53,
+              "timeline_start": 5.38,
+              "timeline_end": 5.529999999999999,
+              "mappable": true,
+              "word_index": 0,
+              "timing_target": {
+                "track_id": "reference",
+                "source_id": null,
+                "word_index": 0
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "uncle",
+              "start": 2.53,
+              "end": 2.79,
+              "timeline_start": 5.529999999999999,
+              "timeline_end": 5.789999999999999,
+              "mappable": true,
+              "word_index": 1,
+              "timing_target": {
+                "track_id": "reference",
+                "source_id": null,
+                "word_index": 1
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "was",
+              "start": 2.79,
+              "end": 2.97,
+              "timeline_start": 5.79,
+              "timeline_end": 5.970000000000001,
+              "mappable": true,
+              "word_index": 2,
+              "timing_target": {
+                "track_id": "reference",
+                "source_id": null,
+                "word_index": 2
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "delighted",
+              "start": 2.97,
+              "end": 3.56,
+              "timeline_start": 5.970000000000001,
+              "timeline_end": 6.5600000000000005,
+              "mappable": true,
+              "word_index": 3,
+              "timing_target": {
+                "track_id": "reference",
+                "source_id": null,
+                "word_index": 3
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "for",
+              "start": 3.89,
+              "end": 4.04,
+              "timeline_start": 6.890000000000001,
+              "timeline_end": 7.040000000000001,
+              "mappable": true,
+              "word_index": 4,
+              "timing_target": {
+                "track_id": "reference",
+                "source_id": null,
+                "word_index": 4
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "moody",
+              "start": 4.9,
+              "end": 5.27,
+              "timeline_start": 7.9,
+              "timeline_end": 8.27,
+              "mappable": true,
+              "word_index": 6,
+              "timing_target": {
+                "track_id": "reference",
+                "source_id": null,
+                "word_index": 6
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "dissatisfied",
+              "start": 5.37,
+              "end": 6.23,
+              "timeline_start": 8.370000000000001,
+              "timeline_end": 9.23,
+              "mappable": true,
+              "word_index": 8,
+              "timing_target": {
+                "track_id": "reference",
+                "source_id": null,
+                "word_index": 8
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "i",
+              "start": 6.48,
+              "end": 6.71,
+              "timeline_start": 9.48,
+              "timeline_end": 9.71,
+              "mappable": true,
+              "word_index": 9,
+              "timing_target": {
+                "track_id": "reference",
+                "source_id": null,
+                "word_index": 9
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": true
+            },
+            {
+              "text": "appeared",
+              "start": 6.71,
+              "end": 7.07,
+              "timeline_start": 9.71,
+              "timeline_end": 10.07,
+              "mappable": true,
+              "word_index": 10,
+              "timing_target": {
+                "track_id": "reference",
+                "source_id": null,
+                "word_index": 10
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "almost",
+              "start": 7.07,
+              "end": 7.39,
+              "timeline_start": 10.07,
+              "timeline_end": 10.39,
+              "mappable": true,
+              "word_index": 11,
+              "timing_target": {
+                "track_id": "reference",
+                "source_id": null,
+                "word_index": 11
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": true,
+              "audibility_locked": false
+            },
+            {
+              "text": "of",
+              "start": 8.31,
+              "end": 8.39,
+              "timeline_start": 10.41,
+              "timeline_end": 10.49,
+              "mappable": true,
+              "word_index": 16,
+              "timing_target": {
+                "track_id": "reference",
+                "source_id": null,
+                "word_index": 16
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "the",
+              "start": 8.39,
+              "end": 8.49,
+              "timeline_start": 10.49,
+              "timeline_end": 10.59,
+              "mappable": true,
+              "word_index": 17,
+              "timing_target": {
+                "track_id": "reference",
+                "source_id": null,
+                "word_index": 17
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "ghost",
+              "start": 8.49,
+              "end": 8.79,
+              "timeline_start": 10.59,
+              "timeline_end": 10.889999999999999,
+              "mappable": true,
+              "word_index": 18,
+              "timing_target": {
+                "track_id": "reference",
+                "source_id": null,
+                "word_index": 18
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "of",
+              "start": 8.79,
+              "end": 8.89,
+              "timeline_start": 10.889999999999999,
+              "timeline_end": 10.99,
+              "mappable": true,
+              "word_index": 19,
+              "timing_target": {
+                "track_id": "reference",
+                "source_id": null,
+                "word_index": 19
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "hamlet",
+              "start": 8.89,
+              "end": 9.44,
+              "timeline_start": 10.99,
+              "timeline_end": 11.54,
+              "mappable": true,
+              "word_index": 20,
+              "timing_target": {
+                "track_id": "reference",
+                "source_id": null,
+                "word_index": 20
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            }
+          ]
+        },
+        {
+          "track_id": "guest",
+          "source_id": null,
+          "speaker": "guest",
+          "start": 8.49,
+          "end": 11.9,
+          "text": "antonia pointed up to the sky and questioned her glance",
+          "timeline_start": 11.49,
+          "timeline_end": 14.6,
+          "timeline_spans": [
+            {
+              "start": 11.49,
+              "end": 14.6
+            }
+          ],
+          "mappable": true,
+          "words": [
+            {
+              "text": "antonia",
+              "start": 8.49,
+              "end": 9.04,
+              "timeline_start": 11.49,
+              "timeline_end": 12.04,
+              "mappable": true,
+              "word_index": 0,
+              "timing_target": {
+                "track_id": "guest",
+                "source_id": null,
+                "word_index": 0
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "pointed",
+              "start": 9.04,
+              "end": 9.42,
+              "timeline_start": 12.04,
+              "timeline_end": 12.42,
+              "mappable": true,
+              "word_index": 1,
+              "timing_target": {
+                "track_id": "guest",
+                "source_id": null,
+                "word_index": 1
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "up",
+              "start": 9.42,
+              "end": 9.59,
+              "timeline_start": 12.42,
+              "timeline_end": 12.59,
+              "mappable": true,
+              "word_index": 2,
+              "timing_target": {
+                "track_id": "guest",
+                "source_id": null,
+                "word_index": 2
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "to",
+              "start": 9.59,
+              "end": 9.69,
+              "timeline_start": 12.59,
+              "timeline_end": 12.69,
+              "mappable": true,
+              "word_index": 3,
+              "timing_target": {
+                "track_id": "guest",
+                "source_id": null,
+                "word_index": 3
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "the",
+              "start": 9.69,
+              "end": 9.81,
+              "timeline_start": 12.69,
+              "timeline_end": 12.81,
+              "mappable": true,
+              "word_index": 4,
+              "timing_target": {
+                "track_id": "guest",
+                "source_id": null,
+                "word_index": 4
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "sky",
+              "start": 9.81,
+              "end": 10.27,
+              "timeline_start": 12.81,
+              "timeline_end": 13.27,
+              "mappable": true,
+              "word_index": 5,
+              "timing_target": {
+                "track_id": "guest",
+                "source_id": null,
+                "word_index": 5
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "and",
+              "start": 10.36,
+              "end": 10.53,
+              "timeline_start": 13.36,
+              "timeline_end": 13.53,
+              "mappable": true,
+              "word_index": 6,
+              "timing_target": {
+                "track_id": "guest",
+                "source_id": null,
+                "word_index": 6
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "questioned",
+              "start": 10.53,
+              "end": 11.0,
+              "timeline_start": 13.53,
+              "timeline_end": 14.0,
+              "mappable": true,
+              "word_index": 7,
+              "timing_target": {
+                "track_id": "guest",
+                "source_id": null,
+                "word_index": 7
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "her",
+              "start": 11.27,
+              "end": 11.36,
+              "timeline_start": 14.0,
+              "timeline_end": 14.059999999999999,
+              "mappable": true,
+              "word_index": 10,
+              "timing_target": {
+                "track_id": "guest",
+                "source_id": null,
+                "word_index": 10
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "glance",
+              "start": 11.36,
+              "end": 11.9,
+              "timeline_start": 14.059999999999999,
+              "timeline_end": 14.6,
+              "mappable": true,
+              "word_index": 11,
+              "timing_target": {
+                "track_id": "guest",
+                "source_id": null,
+                "word_index": 11
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            }
+          ]
+        },
+        {
+          "track_id": "reference",
+          "source_id": null,
+          "speaker": "reference",
+          "start": 35.38,
+          "end": 42.44,
+          "text": "my uncle was delighted for myself moody and dissatisfied i appeared almost to expect a glimpse of the ghost of hamlet",
+          "timeline_start": 37.480000000000004,
+          "timeline_end": 44.54,
+          "timeline_spans": [
+            {
+              "start": 37.480000000000004,
+              "end": 44.54
+            }
+          ],
+          "mappable": true,
+          "words": [
+            {
+              "text": "my",
+              "start": 35.38,
+              "end": 35.53,
+              "timeline_start": 37.480000000000004,
+              "timeline_end": 37.63,
+              "mappable": true,
+              "word_index": 21,
+              "timing_target": {
+                "track_id": "reference",
+                "source_id": null,
+                "word_index": 21
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "uncle",
+              "start": 35.53,
+              "end": 35.79,
+              "timeline_start": 37.63,
+              "timeline_end": 37.89,
+              "mappable": true,
+              "word_index": 22,
+              "timing_target": {
+                "track_id": "reference",
+                "source_id": null,
+                "word_index": 22
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "was",
+              "start": 35.79,
+              "end": 35.97,
+              "timeline_start": 37.89,
+              "timeline_end": 38.07,
+              "mappable": true,
+              "word_index": 23,
+              "timing_target": {
+                "track_id": "reference",
+                "source_id": null,
+                "word_index": 23
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "delighted",
+              "start": 35.97,
+              "end": 36.56,
+              "timeline_start": 38.07,
+              "timeline_end": 38.660000000000004,
+              "mappable": true,
+              "word_index": 24,
+              "timing_target": {
+                "track_id": "reference",
+                "source_id": null,
+                "word_index": 24
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "for",
+              "start": 36.89,
+              "end": 37.04,
+              "timeline_start": 38.99,
+              "timeline_end": 39.14,
+              "mappable": true,
+              "word_index": 25,
+              "timing_target": {
+                "track_id": "reference",
+                "source_id": null,
+                "word_index": 25
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "myself",
+              "start": 37.04,
+              "end": 37.65,
+              "timeline_start": 39.14,
+              "timeline_end": 39.75,
+              "mappable": true,
+              "word_index": 26,
+              "timing_target": {
+                "track_id": "reference",
+                "source_id": null,
+                "word_index": 26
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "moody",
+              "start": 37.9,
+              "end": 38.27,
+              "timeline_start": 40.0,
+              "timeline_end": 40.370000000000005,
+              "mappable": true,
+              "word_index": 27,
+              "timing_target": {
+                "track_id": "reference",
+                "source_id": null,
+                "word_index": 27
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "and",
+              "start": 38.27,
+              "end": 38.37,
+              "timeline_start": 40.370000000000005,
+              "timeline_end": 40.47,
+              "mappable": true,
+              "word_index": 28,
+              "timing_target": {
+                "track_id": "reference",
+                "source_id": null,
+                "word_index": 28
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "dissatisfied",
+              "start": 38.37,
+              "end": 39.23,
+              "timeline_start": 40.47,
+              "timeline_end": 41.33,
+              "mappable": true,
+              "word_index": 29,
+              "timing_target": {
+                "track_id": "reference",
+                "source_id": null,
+                "word_index": 29
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "i",
+              "start": 39.48,
+              "end": 39.71,
+              "timeline_start": 41.58,
+              "timeline_end": 41.81,
+              "mappable": true,
+              "word_index": 30,
+              "timing_target": {
+                "track_id": "reference",
+                "source_id": null,
+                "word_index": 30
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "appeared",
+              "start": 39.71,
+              "end": 40.07,
+              "timeline_start": 41.81,
+              "timeline_end": 42.17,
+              "mappable": true,
+              "word_index": 31,
+              "timing_target": {
+                "track_id": "reference",
+                "source_id": null,
+                "word_index": 31
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "almost",
+              "start": 40.07,
+              "end": 40.39,
+              "timeline_start": 42.17,
+              "timeline_end": 42.49,
+              "mappable": true,
+              "word_index": 32,
+              "timing_target": {
+                "track_id": "reference",
+                "source_id": null,
+                "word_index": 32
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "to",
+              "start": 40.39,
+              "end": 40.5,
+              "timeline_start": 42.49,
+              "timeline_end": 42.6,
+              "mappable": true,
+              "word_index": 33,
+              "timing_target": {
+                "track_id": "reference",
+                "source_id": null,
+                "word_index": 33
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "expect",
+              "start": 40.5,
+              "end": 40.9,
+              "timeline_start": 42.6,
+              "timeline_end": 43.0,
+              "mappable": true,
+              "word_index": 34,
+              "timing_target": {
+                "track_id": "reference",
+                "source_id": null,
+                "word_index": 34
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "a",
+              "start": 40.9,
+              "end": 40.99,
+              "timeline_start": 42.99999999999999,
+              "timeline_end": 43.089999999999996,
+              "mappable": true,
+              "word_index": 35,
+              "timing_target": {
+                "track_id": "reference",
+                "source_id": null,
+                "word_index": 35
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "glimpse",
+              "start": 40.99,
+              "end": 41.31,
+              "timeline_start": 43.089999999999996,
+              "timeline_end": 43.41,
+              "mappable": true,
+              "word_index": 36,
+              "timing_target": {
+                "track_id": "reference",
+                "source_id": null,
+                "word_index": 36
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "of",
+              "start": 41.31,
+              "end": 41.39,
+              "timeline_start": 43.410000000000004,
+              "timeline_end": 43.49,
+              "mappable": true,
+              "word_index": 37,
+              "timing_target": {
+                "track_id": "reference",
+                "source_id": null,
+                "word_index": 37
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "the",
+              "start": 41.39,
+              "end": 41.49,
+              "timeline_start": 43.49,
+              "timeline_end": 43.59,
+              "mappable": true,
+              "word_index": 38,
+              "timing_target": {
+                "track_id": "reference",
+                "source_id": null,
+                "word_index": 38
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "ghost",
+              "start": 41.49,
+              "end": 41.79,
+              "timeline_start": 43.589999999999996,
+              "timeline_end": 43.88999999999999,
+              "mappable": true,
+              "word_index": 39,
+              "timing_target": {
+                "track_id": "reference",
+                "source_id": null,
+                "word_index": 39
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "of",
+              "start": 41.79,
+              "end": 41.89,
+              "timeline_start": 43.88999999999999,
+              "timeline_end": 43.989999999999995,
+              "mappable": true,
+              "word_index": 40,
+              "timing_target": {
+                "track_id": "reference",
+                "source_id": null,
+                "word_index": 40
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "hamlet",
+              "start": 41.89,
+              "end": 42.44,
+              "timeline_start": 43.99,
+              "timeline_end": 44.54,
+              "mappable": true,
+              "word_index": 41,
+              "timing_target": {
+                "track_id": "reference",
+                "source_id": null,
+                "word_index": 41
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            }
+          ]
+        },
+        {
+          "track_id": "guest",
+          "source_id": null,
+          "speaker": "guest",
+          "start": 43.49,
+          "end": 46.9,
+          "text": "antonia pointed up to the sky and questioned me with her glance",
+          "timeline_start": 46.19,
+          "timeline_end": 49.599999999999994,
+          "timeline_spans": [
+            {
+              "start": 46.19,
+              "end": 49.599999999999994
+            }
+          ],
+          "mappable": true,
+          "words": [
+            {
+              "text": "antonia",
+              "start": 43.49,
+              "end": 44.04,
+              "timeline_start": 46.19,
+              "timeline_end": 46.739999999999995,
+              "mappable": true,
+              "word_index": 12,
+              "timing_target": {
+                "track_id": "guest",
+                "source_id": null,
+                "word_index": 12
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "pointed",
+              "start": 44.04,
+              "end": 44.42,
+              "timeline_start": 46.739999999999995,
+              "timeline_end": 47.12,
+              "mappable": true,
+              "word_index": 13,
+              "timing_target": {
+                "track_id": "guest",
+                "source_id": null,
+                "word_index": 13
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "up",
+              "start": 44.42,
+              "end": 44.59,
+              "timeline_start": 47.120000000000005,
+              "timeline_end": 47.290000000000006,
+              "mappable": true,
+              "word_index": 14,
+              "timing_target": {
+                "track_id": "guest",
+                "source_id": null,
+                "word_index": 14
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "to",
+              "start": 44.59,
+              "end": 44.69,
+              "timeline_start": 47.290000000000006,
+              "timeline_end": 47.39,
+              "mappable": true,
+              "word_index": 15,
+              "timing_target": {
+                "track_id": "guest",
+                "source_id": null,
+                "word_index": 15
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "the",
+              "start": 44.69,
+              "end": 44.81,
+              "timeline_start": 47.39,
+              "timeline_end": 47.510000000000005,
+              "mappable": true,
+              "word_index": 16,
+              "timing_target": {
+                "track_id": "guest",
+                "source_id": null,
+                "word_index": 16
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "sky",
+              "start": 44.81,
+              "end": 45.27,
+              "timeline_start": 47.510000000000005,
+              "timeline_end": 47.970000000000006,
+              "mappable": true,
+              "word_index": 17,
+              "timing_target": {
+                "track_id": "guest",
+                "source_id": null,
+                "word_index": 17
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "and",
+              "start": 45.36,
+              "end": 45.53,
+              "timeline_start": 48.06,
+              "timeline_end": 48.230000000000004,
+              "mappable": true,
+              "word_index": 18,
+              "timing_target": {
+                "track_id": "guest",
+                "source_id": null,
+                "word_index": 18
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "questioned",
+              "start": 45.53,
+              "end": 46.0,
+              "timeline_start": 48.230000000000004,
+              "timeline_end": 48.7,
+              "mappable": true,
+              "word_index": 19,
+              "timing_target": {
+                "track_id": "guest",
+                "source_id": null,
+                "word_index": 19
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "me",
+              "start": 46.0,
+              "end": 46.11,
+              "timeline_start": 48.7,
+              "timeline_end": 48.81,
+              "mappable": true,
+              "word_index": 20,
+              "timing_target": {
+                "track_id": "guest",
+                "source_id": null,
+                "word_index": 20
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "with",
+              "start": 46.11,
+              "end": 46.27,
+              "timeline_start": 48.81,
+              "timeline_end": 48.970000000000006,
+              "mappable": true,
+              "word_index": 21,
+              "timing_target": {
+                "track_id": "guest",
+                "source_id": null,
+                "word_index": 21
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "her",
+              "start": 46.27,
+              "end": 46.36,
+              "timeline_start": 48.97,
+              "timeline_end": 49.059999999999995,
+              "mappable": true,
+              "word_index": 22,
+              "timing_target": {
+                "track_id": "guest",
+                "source_id": null,
+                "word_index": 22
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "glance",
+              "start": 46.36,
+              "end": 46.9,
+              "timeline_start": 49.06,
+              "timeline_end": 49.6,
+              "mappable": true,
+              "word_index": 23,
+              "timing_target": {
+                "track_id": "guest",
+                "source_id": null,
+                "word_index": 23
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            }
+          ]
+        },
+        {
+          "track_id": "reference",
+          "source_id": "reference_take2",
+          "speaker": "reference",
+          "start": 2.38,
+          "end": 2.97,
+          "text": "again-my again-uncle again-was again-delighted",
+          "timeline_start": 49.480000000000004,
+          "timeline_end": 50.07000000000001,
+          "timeline_spans": [
+            {
+              "start": 49.480000000000004,
+              "end": 50.07000000000001
+            }
+          ],
+          "mappable": true,
+          "words": [
+            {
+              "text": "again-my",
+              "start": 2.38,
+              "end": 2.53,
+              "timeline_start": 49.480000000000004,
+              "timeline_end": 49.63,
+              "mappable": true,
+              "word_index": 0,
+              "timing_target": {
+                "track_id": "reference",
+                "source_id": "reference_take2",
+                "word_index": 0
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "again-uncle",
+              "start": 2.53,
+              "end": 2.79,
+              "timeline_start": 49.63,
+              "timeline_end": 49.89,
+              "mappable": true,
+              "word_index": 1,
+              "timing_target": {
+                "track_id": "reference",
+                "source_id": "reference_take2",
+                "word_index": 1
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "again-was",
+              "start": 2.79,
+              "end": 2.97,
+              "timeline_start": 49.89,
+              "timeline_end": 50.07,
+              "mappable": true,
+              "word_index": 2,
+              "timing_target": {
+                "track_id": "reference",
+                "source_id": "reference_take2",
+                "word_index": 2
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            }
+          ]
+        },
+        {
+          "track_id": "reference",
+          "source_id": "reference_take2",
+          "speaker": "reference",
+          "start": 3.89,
+          "end": 8.31,
+          "text": "again-for again-myself again-moody again-and again-dissatisfied again-i again-appeared again-almost again-to again-expect again-a again-glimpse",
+          "timeline_start": 50.99,
+          "timeline_end": 55.410000000000004,
+          "timeline_spans": [
+            {
+              "start": 50.99,
+              "end": 55.410000000000004
+            }
+          ],
+          "mappable": true,
+          "words": [
+            {
+              "text": "again-for",
+              "start": 3.89,
+              "end": 4.04,
+              "timeline_start": 50.99,
+              "timeline_end": 51.14,
+              "mappable": true,
+              "word_index": 4,
+              "timing_target": {
+                "track_id": "reference",
+                "source_id": "reference_take2",
+                "word_index": 4
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "again-myself",
+              "start": 4.04,
+              "end": 4.65,
+              "timeline_start": 51.14,
+              "timeline_end": 51.75,
+              "mappable": true,
+              "word_index": 5,
+              "timing_target": {
+                "track_id": "reference",
+                "source_id": "reference_take2",
+                "word_index": 5
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "again-moody",
+              "start": 4.9,
+              "end": 5.27,
+              "timeline_start": 52.0,
+              "timeline_end": 52.37,
+              "mappable": true,
+              "word_index": 6,
+              "timing_target": {
+                "track_id": "reference",
+                "source_id": "reference_take2",
+                "word_index": 6
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "again-and",
+              "start": 5.27,
+              "end": 5.37,
+              "timeline_start": 52.370000000000005,
+              "timeline_end": 52.470000000000006,
+              "mappable": true,
+              "word_index": 7,
+              "timing_target": {
+                "track_id": "reference",
+                "source_id": "reference_take2",
+                "word_index": 7
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "again-dissatisfied",
+              "start": 5.37,
+              "end": 6.23,
+              "timeline_start": 52.47,
+              "timeline_end": 53.33,
+              "mappable": true,
+              "word_index": 8,
+              "timing_target": {
+                "track_id": "reference",
+                "source_id": "reference_take2",
+                "word_index": 8
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "again-i",
+              "start": 6.48,
+              "end": 6.71,
+              "timeline_start": 53.58,
+              "timeline_end": 53.809999999999995,
+              "mappable": true,
+              "word_index": 9,
+              "timing_target": {
+                "track_id": "reference",
+                "source_id": "reference_take2",
+                "word_index": 9
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "again-appeared",
+              "start": 6.71,
+              "end": 7.07,
+              "timeline_start": 53.81,
+              "timeline_end": 54.17,
+              "mappable": true,
+              "word_index": 10,
+              "timing_target": {
+                "track_id": "reference",
+                "source_id": "reference_take2",
+                "word_index": 10
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "again-almost",
+              "start": 7.07,
+              "end": 7.39,
+              "timeline_start": 54.17,
+              "timeline_end": 54.49,
+              "mappable": true,
+              "word_index": 11,
+              "timing_target": {
+                "track_id": "reference",
+                "source_id": "reference_take2",
+                "word_index": 11
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "again-to",
+              "start": 7.39,
+              "end": 7.5,
+              "timeline_start": 54.49,
+              "timeline_end": 54.6,
+              "mappable": true,
+              "word_index": 12,
+              "timing_target": {
+                "track_id": "reference",
+                "source_id": "reference_take2",
+                "word_index": 12
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "again-expect",
+              "start": 7.5,
+              "end": 7.9,
+              "timeline_start": 54.6,
+              "timeline_end": 55.0,
+              "mappable": true,
+              "word_index": 13,
+              "timing_target": {
+                "track_id": "reference",
+                "source_id": "reference_take2",
+                "word_index": 13
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "again-a",
+              "start": 7.9,
+              "end": 7.99,
+              "timeline_start": 55.0,
+              "timeline_end": 55.09,
+              "mappable": true,
+              "word_index": 14,
+              "timing_target": {
+                "track_id": "reference",
+                "source_id": "reference_take2",
+                "word_index": 14
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            },
+            {
+              "text": "again-glimpse",
+              "start": 7.99,
+              "end": 8.31,
+              "timeline_start": 55.09,
+              "timeline_end": 55.410000000000004,
+              "mappable": true,
+              "word_index": 15,
+              "timing_target": {
+                "track_id": "reference",
+                "source_id": "reference_take2",
+                "word_index": 15
+              },
+              "confidence": 0.95,
+              "unsure": false,
+              "suppressed": false,
+              "ignored": false,
+              "suspect_hallucination": false,
+              "audibility_locked": false
+            }
+          ]
+        }
+      ]
+    },
+    "deliver_skip": [],
+    "deliver_empty": {
+      "chapters": true,
+      "feed": true
+    },
+    "tracks": [
+      {
+        "range_media_seal": "47b79c4610cf1f2e3550434d24a448387b51f9d46a2ecda18de1a6ae173f2a73",
+        "timeline_empty": false,
+        "id": "reference",
+        "label": "reference",
+        "role": "dialogue",
+        "speaker": "reference",
+        "gain_db": 0.0,
+        "balance_stale": null,
+        "balance_ungated": null,
+        "balance_measured_lufs": null,
+        "fader_db": 0.0,
+        "muted": false,
+        "duration_sec": 60.0,
+        "fx_count": 0,
+        "stem_is_fresh": false,
+        "has_source_audio": true,
+        "transcribed": true,
+        "media_path": null,
+        "speaker_split_id": null,
+        "speaker_audio_sec": null,
+        "room_tone_kind": "none"
+      },
+      {
+        "range_media_seal": "726acc999c6aa20cc79099bfb8404fc4069063452af9683eec0c2b55c85f075d",
+        "timeline_empty": false,
+        "id": "guest",
+        "label": "guest",
+        "role": "dialogue",
+        "speaker": "guest",
+        "gain_db": 0.0,
+        "balance_stale": null,
+        "balance_ungated": null,
+        "balance_measured_lufs": null,
+        "fader_db": 0.0,
+        "muted": false,
+        "duration_sec": 60.0,
+        "fx_count": 0,
+        "stem_is_fresh": false,
+        "has_source_audio": true,
+        "transcribed": true,
+        "media_path": null,
+        "speaker_split_id": null,
+        "speaker_audio_sec": null,
+        "room_tone_kind": "none"
+      }
+    ]
+  },
+  "picture": {
+    "files": {},
+    "aspects": {},
+    "pieces": []
+  },
+  "heard": {
+    "2e840b7658aa5eb38e90a2624f315b2f431845ba6cd7403b20007b1fb8d8441a": [
+      [
+        0.0,
+        4.045
+      ],
+      [
+        4.6450000000000005,
+        7.4
+      ],
+      [
+        8.3,
+        45.0
+      ]
+    ],
+    "e5f3494198282de86ddc9ef3c77fd3e8c1f71ee79b14a65bff938928eeda8634": [
+      [
+        0.0,
+        12.0
+      ]
+    ],
+    "fe290c30fe05dfe597fa192a8244ff3f6bae838bba7b8f705d7f19c34c4de02e": [
+      [
+        0.0,
+        11.0
+      ],
+      [
+        11.3,
+        60.0
+      ]
+    ]
+  },
+  "drawn": {
+    "2e840b7658aa5eb38e90a2624f315b2f431845ba6cd7403b20007b1fb8d8441a": [
+      [
+        0.0,
+        4.045
+      ],
+      [
+        4.6450000000000005,
+        7.4
+      ],
+      [
+        8.3,
+        45.0
+      ]
+    ],
+    "e5f3494198282de86ddc9ef3c77fd3e8c1f71ee79b14a65bff938928eeda8634": [
+      [
+        0.0,
+        12.0
+      ]
+    ],
+    "fe290c30fe05dfe597fa192a8244ff3f6bae838bba7b8f705d7f19c34c4de02e": [
+      [
+        0.0,
+        11.0
+      ],
+      [
+        11.3,
+        60.0
+      ]
+    ]
+  }
+}

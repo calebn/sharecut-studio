@@ -4,11 +4,11 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { suggestGlossaryEntry } from "../../api";
 import { clearRegisteredCommands } from "../../commands/execute";
 import { registerDawCommands } from "../../commands/register";
-import { applyDocumentSnapshot } from "../../document/applyDocumentUpdate";
 import { resetDocumentAuthority } from "../../document/authorityState";
 import { ReviewStage } from "../../review/ReviewStage";
 import { useDawStore } from "../../state/dawStore";
 import { resetFeedbackRepeatForTests } from "../../state/uiSlice";
+import { applyServerSnapshot } from "../../test/applyServerSnapshot";
 import {
   minimalProject,
   pendingEditView,
@@ -156,7 +156,7 @@ beforeEach(() => {
   });
   resetDocumentAuthority(path);
   void act(() =>
-    applyDocumentSnapshot({
+    applyServerSnapshot({
       server_seq: 1,
       state_token: "test",
       project: project(),

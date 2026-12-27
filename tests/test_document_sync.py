@@ -54,6 +54,7 @@ from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.project_state import RenderBusyError
 from sqlite_helpers import FailingConnection
 from sync_helpers import _foreign_document_write, _hub_delivery_fence
+from transcript_word_helpers import seated
 
 
 def _current_projection(svc, reply):
@@ -1327,7 +1328,7 @@ def test_document_suppress_edge_word_stays_in_detail_patch_and_unsuppresses(mini
     )
     assert suppressed["ok"]
     patch = _current_projection(svc, suppressed)["patch"]
-    utterance = patch["transcript"]["utterances"][0]
+    utterance = seated(patch["transcript"])["utterances"][0]
     assert utterance["text"] == "to the show"
     words = utterance["words"]
     assert words[0]["text"] == "welcome"
@@ -1352,7 +1353,7 @@ def test_document_suppress_edge_word_stays_in_detail_patch_and_unsuppresses(mini
     )
     assert unsuppressed["ok"]
     patch2 = _current_projection(svc, unsuppressed)["patch"]
-    utterance2 = patch2["transcript"]["utterances"][0]
+    utterance2 = seated(patch2["transcript"])["utterances"][0]
     assert utterance2["text"] == "welcome to the show"
     assert utterance2["words"][0]["suppressed"] is False
     assert "edge_suppressed_word_indices" not in utterance2
@@ -1396,7 +1397,7 @@ def test_document_suppress_every_word_keeps_suppressed_only_row_and_unsuppresses
     )
     assert suppressed["ok"]
     patch = _current_projection(svc, suppressed)["patch"]
-    utterances = patch["transcript"]["utterances"]
+    utterances = seated(patch["transcript"])["utterances"]
     assert len(utterances) == 1
     utterance = utterances[0]
     assert utterance["suppressed_only"] is True
@@ -1421,7 +1422,7 @@ def test_document_suppress_every_word_keeps_suppressed_only_row_and_unsuppresses
     )
     assert unsuppressed["ok"]
     patch2 = _current_projection(svc, unsuppressed)["patch"]
-    utterance2 = patch2["transcript"]["utterances"][0]
+    utterance2 = seated(patch2["transcript"])["utterances"][0]
     assert utterance2["text"] == "um"
     assert "suppressed_only" not in utterance2
     assert utterance2["edge_suppressed_word_indices"] == [1]
@@ -1469,7 +1470,7 @@ def test_document_set_transcript_words_ignored(minimal_project):
     )
     assert ignored["ok"]
     patch = _current_projection(svc, ignored)["patch"]
-    words = patch["transcript"]["utterances"][0]["words"]
+    words = seated(patch["transcript"])["utterances"][0]["words"]
     assert all(w["ignored"] is True for w in words)
     assert "tracks" in patch
     assert "render_status" in patch

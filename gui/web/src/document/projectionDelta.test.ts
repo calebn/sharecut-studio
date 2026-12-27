@@ -6,9 +6,17 @@ import { programShot, programView } from "../test/programFixtures";
 import type { ProjectView } from "../types/project";
 import {
   applyProjectionDelta,
+  type ProjectionDelta,
   parseProjectionDelta,
   type Root,
 } from "./projectionDelta";
+import {
+  applyWordsOp,
+  type HeldFacts,
+  seatTranscript,
+  seatWords,
+} from "./seatWords";
+import { transcriptRowHeader } from "./transcriptRowHeader";
 
 type Equal<A, B> =
   (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
@@ -23,6 +31,7 @@ function vector(name: string): {
   before: ProjectView;
   after: ProjectView;
   delta: unknown;
+  facts: HeldFacts;
 } {
   const value = JSON.parse(
     readFileSync(
@@ -30,19 +39,57 @@ function vector(name: string): {
       "utf8",
     ),
   );
+  const before = seatTranscript(value.before.transcript);
+  const seated = (view: ProjectView, transcript: unknown) =>
+    minimalProject({
+      ...view,
+      ...(transcript
+        ? { transcript: transcript as ProjectView["transcript"] }
+        : {}),
+    });
   return {
-    before: minimalProject(value.before),
-    after: minimalProject(value.after),
+    before: seated(value.before, before.transcript),
+    after: seated(
+      value.after,
+      seatTranscript(value.after.transcript).transcript,
+    ),
     delta: value.delta,
+    facts: before.facts ?? new Map(),
+  };
+}
+
+/** The delta as the client applies it: rows without words, then the words op. */
+function applyDelta(
+  before: ProjectView,
+  delta: ProjectionDelta,
+  facts: HeldFacts,
+): ProjectView {
+  if (!delta.words || !before.transcript)
+    return applyProjectionDelta(before, delta);
+  const bare = {
+    ...before,
+    transcript: {
+      ...before.transcript,
+      utterances: before.transcript.utterances.map(transcriptRowHeader),
+    },
+  } as ProjectView;
+  const next = applyProjectionDelta(bare, delta);
+  const words = applyWordsOp(facts, delta.words);
+  return {
+    ...next,
+    transcript: {
+      ...next.transcript!,
+      utterances: seatWords(next.transcript!.utterances, words),
+    },
   };
 }
 describe("closed projection deltas", () => {
   for (const name of ["small-move", "small-word", "small-regroup", "small-pin"])
     it(`reconstructs the real ${name} projection without mutating its predecessor`, () => {
-      const { before, after, delta } = vector(name);
+      const { before, after, delta, facts } = vector(name);
       const saved = structuredClone(before);
       const parsed = parseProjectionDelta(delta);
-      const result = applyProjectionDelta(before, parsed);
+      const result = applyDelta(before, parsed, facts);
       expect(result).toEqual(after);
       expect(before).toEqual(saved);
       if (name === "small-move") {
@@ -97,12 +144,43 @@ describe("closed projection deltas", () => {
     expect(() => applyProjectionDelta(before, parsed)).toThrow();
     expect(before).toEqual(saved);
   });
-  it("requires the hydrated word predecessor", () => {
+  it("requires the word facts its words op splices", () => {
     const { before, delta } = vector("small-word");
-    for (const row of before.transcript?.utterances ?? []) delete row.words;
+    const saved = structuredClone(before);
     expect(() =>
-      applyProjectionDelta(before, parseProjectionDelta(delta)),
+      applyDelta(before, parseProjectionDelta(delta), new Map()),
+    ).toThrow(/unknown base_rev/);
+    expect(before).toEqual(saved);
+  });
+  it("refuses words on a wire row and two words ops", () => {
+    const header = {
+      base_seq: 0,
+      base_token: "a".repeat(64),
+      projection: "detail",
+      audience: "host",
+    };
+    const op = {
+      type: "words",
+      section: "words",
+      parent: null,
+      runs: [],
+      recordings: [],
+    };
+    const replaced = {
+      type: "replace",
+      section: "utterances",
+      parent: null,
+      value: [{ track_id: "host", words: [] }],
+    };
+    expect(() =>
+      parseProjectionDelta({ ...header, operations: [replaced] }),
     ).toThrow();
+    expect(() =>
+      parseProjectionDelta({ ...header, operations: [op, op] }),
+    ).toThrow();
+    expect(parseProjectionDelta({ ...header, operations: [op] }).words).toEqual(
+      op,
+    );
   });
   it("rejects duplicate section edits and bounded predecessor expansion atomically", () => {
     const header = {

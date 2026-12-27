@@ -36,7 +36,6 @@ from podcast_mcp.engines.utterance_runs import combined_transcript_rows, merge_p
 from podcast_mcp.export.transcript import render_transcript_formats
 from podcast_mcp.gui.mapper import (
     map_edit_boundaries,
-    map_transcript_utterances_to_timeline,
 )
 from podcast_mcp.models import (
     Clip,
@@ -58,6 +57,7 @@ from podcast_mcp.services.collaboration.guest_transcript_rows import guest_trans
 from podcast_mcp.services.document.transcript import TranscriptService
 from podcast_mcp.services.media._video_export_pieces import CaptionWords
 from podcast_mcp.services.media.bounce import BounceRequest, BounceService
+from transcript_word_helpers import map_seated as map_transcript_utterances_to_timeline
 
 SECRET = "zebrasecret"
 SOURCE = "rec-0123456789ab-0-guest-0"

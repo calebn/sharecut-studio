@@ -20,6 +20,7 @@ import { deferred } from "../../test/deferred";
 import { fakeExportServer } from "../../test/fakeExportServer";
 import { minimalProject, sampleTrack } from "../../test/fixtures";
 import { stubViewportShell } from "../../test/viewportShell";
+import { wireSnapshot } from "../../test/wireWords";
 import { DeliverStage } from "./DeliverStage";
 import { ExportFlowProvider } from "./exportFlow";
 import { ReviewHost } from "./ReviewHost";
@@ -28,7 +29,9 @@ import { ShareFlowProvider } from "./shareFlow";
 const wire = vi.hoisted(() => ({ detail: vi.fn() }));
 vi.mock("../../api/project", async (original) => ({
   ...(await original<typeof import("../../api/project")>()),
-  loadDocumentState: wire.detail,
+  // The server sends each word once; the mocks are written seated.
+  loadDocumentState: (...args: unknown[]) =>
+    Promise.resolve(wire.detail(...args)).then(wireSnapshot),
 }));
 let runs = 0;
 function project(ready: boolean, count = 1) {

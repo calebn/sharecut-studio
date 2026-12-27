@@ -14,7 +14,6 @@ from fastapi.testclient import TestClient
 from podcast_mcp.edits.range_target import range_geometry, range_media_seal
 from podcast_mcp.engines.transcript_sync import rebuild_combined
 from podcast_mcp.gui.assembler import build_project_view
-from podcast_mcp.gui.mapper import map_transcript_utterances_to_timeline
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import (
     Clip,
@@ -43,6 +42,8 @@ from podcast_mcp.services.collaboration.share_sanitize import (
 )
 from podcast_mcp.services.collaboration.share_views import share_project_view
 from podcast_mcp.services.document_sync import DocumentSyncService
+from transcript_word_helpers import map_seated as map_transcript_utterances_to_timeline
+from transcript_word_helpers import seated
 
 VIEW = capabilities_for_role("viewer")
 SUGGEST = capabilities_for_role("commenter")
@@ -137,7 +138,7 @@ def _detail(client: TestClient, token: str) -> dict:
 def test_detail_words_follow_capabilities_and_never_include_suppressed(guest, capabilities):
     client, open_share, _path = guest
     patch = _detail(client, open_share(capabilities))
-    [row] = patch["transcript"]["utterances"]
+    [row] = seated(patch["transcript"])["utterances"]
     assert [w["text"] for w in row["words"]] == ["Um.", "welcome"]
     assert "bleed" not in row["text"]
     assert patch["meta"] == {"hydration": {"transcript_words": True, "history_groups": True}}
@@ -145,10 +146,10 @@ def test_detail_words_follow_capabilities_and_never_include_suppressed(guest, ca
 
 def test_viewer_words_carry_text_and_timing_only(guest):
     client, open_share, _path = guest
-    [viewer_row] = _detail(client, open_share(VIEW))["transcript"]["utterances"]
+    [viewer_row] = seated(_detail(client, open_share(VIEW))["transcript"])["utterances"]
     for word in viewer_row["words"]:
         assert set(word) == READING_KEYS
-    [commenter_row] = _detail(client, open_share(SUGGEST))["transcript"]["utterances"]
+    [commenter_row] = seated(_detail(client, open_share(SUGGEST))["transcript"])["utterances"]
     um = commenter_row["words"][0]
     assert um["confidence"] == 0.9
     assert um["unsure"] is False
@@ -169,7 +170,7 @@ def test_a_share_with_no_role_reads_no_words(guest, caps):
         "transcript": {"utterances": [{"text": "hi", "words": [{"text": "hi", "start": 0}]}]},
     }
     out = sanitize_guest_project_view(full, words=guest_words(caps))
-    assert "words" not in out["transcript"]["utterances"][0]
+    assert "words" not in seated(out["transcript"])["utterances"][0]
     assert out["meta"]["hydration"]["transcript_words"] is False
     token = open_share(caps)
     for route in ("daw/document/state", "daw/project"):
@@ -199,7 +200,7 @@ def test_bootstrap_words_flag_matches_the_document_state_route(guest, capabiliti
     client, open_share, _path = guest
     token = open_share(capabilities)
     assert share_project_view(token)["reads_transcript_words"] is True
-    [row] = _detail(client, token)["transcript"]["utterances"]
+    [row] = seated(_detail(client, token)["transcript"])["utterances"]
     assert "words" in row
 
 
@@ -480,7 +481,7 @@ def test_row_fields_the_client_overlay_compares_agree_on_every_route(guest, role
         assert body.status_code == 200
         payload = body.json()
         view = payload["patch"] if "patch" in payload else payload["project"]
-        return view["transcript"]["utterances"]
+        return seated(view["transcript"])["utterances"]
 
     reference = _overlay_rows(state("detail"))
     assert reference[0]["locked_word_indices"] == [1]
@@ -491,12 +492,12 @@ def test_row_fields_the_client_overlay_compares_agree_on_every_route(guest, role
     for name, params in (("project", {}), ("project-shell", {"phase": "shell"})):
         body = client.get(f"{base}/project", params=params)
         assert body.status_code == 200
-        routes[name] = body.json()["transcript"]["utterances"]
+        routes[name] = seated(body.json()["transcript"])["utterances"]
     with client.websocket_connect(f"{base}/ws") as guest_ws:
         hello = [guest_ws.receive_json(), guest_ws.receive_json()]
     [document] = [m for m in hello if m["plane"] == "document"]
-    routes["ws-hello"] = document["snapshot"]["project"]["transcript"]["utterances"]
-    routes["remote-mcp"] = _mcp_project(token)["transcript"]["utterances"]
+    routes["ws-hello"] = seated(document["snapshot"]["project"]["transcript"])["utterances"]
+    routes["remote-mcp"] = seated(_mcp_project(token)["transcript"])["utterances"]
 
     for name, utterances in routes.items():
         assert _overlay_rows(utterances) == reference, name
@@ -513,7 +514,7 @@ def test_a_guest_row_text_leaves_out_the_words_the_host_struck(guest, role):
     ws.project.transcripts[0].words[1].ignored = True
     rebuild_combined(ws.project, defaults=ws.effective_config())
     ws.save()
-    host_rows = client.get("/api/project", params={"path": str(path)}).json()["transcript"][
+    host_rows = seated(client.get("/api/project", params={"path": str(path)}).json()["transcript"])[
         "utterances"
     ]
     assert "welcome" in host_rows[0]["text"]
@@ -524,16 +525,16 @@ def test_a_guest_row_text_leaves_out_the_words_the_host_struck(guest, role):
     for phase in ("shell", "detail", "full"):
         body = client.get(f"{base}/document/state", params={"phase": phase}).json()
         view = body["patch"] if "patch" in body else body["project"]
-        routes[f"state-{phase}"] = view["transcript"]["utterances"]
+        routes[f"state-{phase}"] = seated(view["transcript"])["utterances"]
     for name, params in (("project", {}), ("project-shell", {"phase": "shell"})):
-        routes[name] = client.get(f"{base}/project", params=params).json()["transcript"][
+        routes[name] = seated(client.get(f"{base}/project", params=params).json()["transcript"])[
             "utterances"
         ]
     with client.websocket_connect(f"{base}/ws") as guest_ws:
         hello = [guest_ws.receive_json(), guest_ws.receive_json()]
     [document] = [m for m in hello if m["plane"] == "document"]
-    routes["ws-hello"] = document["snapshot"]["project"]["transcript"]["utterances"]
-    routes["remote-mcp"] = _mcp_project(token)["transcript"]["utterances"]
+    routes["ws-hello"] = seated(document["snapshot"]["project"]["transcript"])["utterances"]
+    routes["remote-mcp"] = seated(_mcp_project(token)["transcript"])["utterances"]
 
     for name, utterances in routes.items():
         row = utterances[0]

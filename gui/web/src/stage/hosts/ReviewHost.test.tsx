@@ -8,7 +8,9 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { applyServerSnapshot } from "../../test/applyServerSnapshot";
 import { at, first } from "../../test/at";
+import { wireSnapshot } from "../../test/wireWords";
 
 type Held = { id: string; label: string; reason: string };
 
@@ -60,7 +62,6 @@ vi.mock("../edit/EditWorkspace", () => ({
 
 import { clearRegisteredCommands } from "../../commands/execute";
 import { registerDawCommands } from "../../commands/register";
-import { applyDocumentSnapshot } from "../../document/applyDocumentUpdate";
 import { FeedbackToast } from "../../feedback/FeedbackToast";
 import { REFINE_GATE_GUI_MESSAGE } from "../../inspector/TranscriptRefineRecovery";
 import { useDawKeymapListener } from "../../keymap/listener";
@@ -246,7 +247,7 @@ function serverUndo() {
 
 const snapshot = (seq = ++server.seq) =>
   act(() => {
-    applyDocumentSnapshot({ server_seq: seq, project: projectOf() });
+    applyServerSnapshot({ server_seq: seq, project: projectOf() });
   });
 
 function reply(
@@ -264,7 +265,12 @@ function reply(
       command: { payload: { result: extra } },
       ...(server.omitSnapshot
         ? {}
-        : { snapshot: { server_seq: server.seq, project: projectOf(all) } }),
+        : {
+            snapshot: wireSnapshot({
+              server_seq: server.seq,
+              project: projectOf(all),
+            }),
+          }),
     },
   };
 }
@@ -463,7 +469,7 @@ beforeEach(() => {
   wire.refresh.mockImplementation(async (_path: string, phase?: string) => {
     if (server.reloadFails && phase === "full") throw new Error("down");
     const project = projectOf();
-    applyDocumentSnapshot({ server_seq: ++server.seq, project });
+    applyServerSnapshot({ server_seq: ++server.seq, project });
     return project;
   });
   vi.stubGlobal("fetch", fetchStub);

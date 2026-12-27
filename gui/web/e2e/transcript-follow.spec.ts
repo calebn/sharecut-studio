@@ -1,5 +1,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { USER_SCROLL_INTENT_MS } from "../src/hooks/useUserScrollIntent";
+import { wireTranscript } from "../src/test/wireWords";
+import type { CombinedUtterance } from "../src/types/project";
 import { e2eProjectPath } from "./env";
 import { seekTo } from "./playback";
 import { openPanel, openProject, stageTab } from "./stageNav";
@@ -64,7 +66,9 @@ function twoLaneTranscript() {
 
 async function openFollowedTranscript(page: Page): Promise<Locator> {
   await servePendingEditsCleared(page, (project) => {
-    project.transcript = { utterances: twoLaneTranscript() };
+    project.transcript = wireTranscript({
+      utterances: twoLaneTranscript() as unknown as CombinedUtterance[],
+    });
   });
   await openProject(page, e2eProjectPath);
 

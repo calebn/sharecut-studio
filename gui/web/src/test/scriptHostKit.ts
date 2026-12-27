@@ -1,4 +1,3 @@
-import { applyDocumentSnapshot } from "../document/applyDocumentUpdate";
 import { resetDocumentSeqForTests } from "../document/cursor";
 import { forgetHeldFixText } from "../stage/edit/script/useScriptFixText";
 import { useDawStore } from "../state/dawStore";
@@ -8,6 +7,7 @@ import type {
   ProjectView,
   TranscriptWordView,
 } from "../types/project";
+import { applyServerSnapshot } from "./applyServerSnapshot";
 import { clipRow, minimalProject, sampleTrack } from "./fixtures";
 
 /** A timed word on the timeline (source and timeline times agree). */
@@ -161,7 +161,7 @@ export function serveScript() {
   const doc = structuredClone(seeded);
   let seq = 0;
   const apply = (project: ProjectView) =>
-    applyDocumentSnapshot({ server_seq: ++seq, project });
+    applyServerSnapshot({ server_seq: ++seq, project });
   const meta = (words: boolean) => ({
     ...doc.meta,
     hydration: { transcript_words: words },

@@ -20,7 +20,6 @@ from podcast_mcp.edits.transcript_search import combined_transcript_dict, search
 from podcast_mcp.engines.lane_words import lane_transcripts, word_timeline_window
 from podcast_mcp.engines.main_play import main_line, main_play, source_span_timeline_bounds
 from podcast_mcp.engines.session_timeline import SessionTimeline
-from podcast_mcp.gui.mapper import map_transcript_utterances_to_timeline
 from podcast_mcp.models import (
     Clip,
     EpisodeProject,
@@ -32,6 +31,7 @@ from podcast_mcp.models import (
     TranscriptWord,
 )
 from podcast_mcp.models.editorial import AppliedEditRecord
+from transcript_word_helpers import map_seated as map_transcript_utterances_to_timeline
 
 TEASER = "never tell the bank about it"
 

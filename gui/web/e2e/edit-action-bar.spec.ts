@@ -28,6 +28,7 @@ import {
   settledProbe,
   wordKeyOnLine,
 } from "./scriptBarFlow";
+import { seatedRows } from "./seatedRows";
 import { switchE2eProject } from "./shareableProject";
 import {
   goToStage,
@@ -1148,22 +1149,8 @@ async function savedWord(page: Page) {
     `/api/project?path=${encodeURIComponent(projectPath)}&phase=full`,
   );
   expect(response.ok()).toBe(true);
-  const snapshot = (await response.json()) as {
-    transcript: {
-      utterances: {
-        track_id: string;
-        words?: {
-          word_index: number;
-          text: string;
-          start: number;
-          end: number;
-          suppressed?: boolean;
-          ignored?: boolean;
-        }[];
-      }[];
-    };
-  };
-  const word = snapshot.transcript.utterances
+  const snapshot = (await response.json()) as { transcript: unknown };
+  const word = seatedRows(snapshot.transcript)
     .filter((utterance) => utterance.track_id === "reference")
     .flatMap((utterance) => utterance.words ?? [])
     .find((item) => item.word_index === 3);

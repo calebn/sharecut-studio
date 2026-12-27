@@ -29,6 +29,7 @@ from podcast_mcp.services.document_sync.handlers import edits as handlers
 from podcast_mcp.services.document_sync.host_submit import host_command_result
 from podcast_mcp.services.document_sync.payloads import ApproveEditsPayload
 from source_review_helpers import _cut, _project
+from transcript_word_helpers import seated
 
 pytestmark = pytest.mark.refine_gate
 
@@ -107,7 +108,10 @@ def test_list_brief_flag_and_edit_list_all_follow_the_config_key(tmp_path, monke
     assert [w["word_index"] for w in TranscriptService(ws).low_confidence_words()] == [1]
     view = build_project_view(ws)
     flagged = [
-        w["word_index"] for u in view.transcript["utterances"] for w in u["words"] if w["unsure"]
+        w["word_index"]
+        for u in seated(view.transcript)["utterances"]
+        for w in u["words"]
+        if w["unsure"]
     ]
     assert flagged == [1]
     by_id = {e["id"]: e for e in view.pending_edits}
@@ -132,7 +136,7 @@ def test_the_cli_and_tool_default_to_the_config_line(tmp_path):
 def test_mapped_words_carry_the_unsure_flag_and_guests_keep_it(tmp_path):
     ws = _open(tmp_path)
     view = build_project_view(ws)
-    words = {w["word_index"]: w for u in view.transcript["utterances"] for w in u["words"]}
+    words = {w["word_index"]: w for u in seated(view.transcript)["utterances"] for w in u["words"]}
     assert {i: w["unsure"] for i, w in words.items()} == {
         0: False,
         1: True,
@@ -142,11 +146,11 @@ def test_mapped_words_carry_the_unsure_flag_and_guests_keep_it(tmp_path):
         5: False,
     }
     detail = dump_project_projection(ws, projection=ViewProjection.DETAIL)
-    assert any(w["unsure"] for u in detail["transcript"]["utterances"] for w in u["words"])
+    assert any(w["unsure"] for u in seated(detail["transcript"])["utterances"] for w in u["words"])
     from podcast_mcp.services.collaboration.guest_transcript_rows import guest_transcript
 
     shown = guest_transcript(detail["transcript"], words=GuestWords.SELECTABLE)
-    assert any(w["unsure"] for u in shown["utterances"] for w in u["words"])
+    assert any(w["unsure"] for u in seated(shown)["utterances"] for w in u["words"])
 
 
 def test_a_suppressed_word_is_not_unsure_in_the_view(tmp_path):
@@ -154,7 +158,7 @@ def test_a_suppressed_word_is_not_unsure_in_the_view(tmp_path):
     view = build_project_view(ws)
     assert not any(
         w["unsure"]
-        for u in view.transcript["utterances"]
+        for u in seated(view.transcript)["utterances"]
         for w in u.get("words", [])
         if w["word_index"] == 1
     )
