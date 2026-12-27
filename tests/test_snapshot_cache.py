@@ -147,19 +147,20 @@ def test_full_eviction_never_evicts_same_path_shell_under_slot_or_byte_pressure(
         assert slot_cache.put(key, {"k": key.projection})
     assert slot_cache.put(full_a, {"k": "full"})
     assert slot_cache.get(shell_a) is not None
-    assert slot_cache.get(comments_a) is not None
     assert slot_cache.get(detail_a) is not None
+    assert slot_cache.get(shell_b) is not None
     assert slot_cache.get(full_a) is not None
-    assert slot_cache.get(shell_b) is None
+    assert slot_cache.get(comments_a) is None
 
-    # 2. If all 4 slots belong to same-path smaller slices, FULL refuses rather than evict shell.
+    # 2. If 4 same-path smaller slices exist, FULL evicts an unprotected slice rather than shell.
     summary_a = SnapshotKey("ep_a", rev, 0, "summary", ())
     all_a_cache = SnapshotCache(entries=4, bytes_limit=4096, full_entries=1)
     for key in (shell_a, comments_a, detail_a, summary_a):
         assert all_a_cache.put(key, {"k": key.projection})
-    assert not all_a_cache.put(full_a, {"k": "full"})
+    assert all_a_cache.put(full_a, {"k": "full"})
     assert all_a_cache.get(shell_a) is not None
-    assert all_a_cache.get(full_a) is None
+    assert all_a_cache.get(full_a) is not None
+    assert all_a_cache.get(comments_a) is None
 
     # 3. Under tight byte budget across ep_a + ep_b, FULL evicts ep_b and keeps ep_a's shell.
     payload_small = {"v": "x" * 20}
@@ -464,6 +465,31 @@ def test_two_hour_four_track_warm_state_latency_and_zero_word_validation(
         assert speedup >= 10.0, (
             f"{phase}: cold={cold_elapsed:.4f}s warm_p50={warm_p50:.4f}s (speedup={speedup:.1f}x)"
         )
+
+    # Confirm shell -> detail -> full on the 2h 32k-word episode keeps BOTH shell and full cached.
+    svc_2h = DocumentSyncService.open(project_path)
+    assert (
+        client.get(
+            "/api/document/state", params={"path": str(project_path), "phase": "shell"}
+        ).status_code
+        == 200
+    )
+    assert (
+        client.get(
+            "/api/document/state", params={"path": str(project_path), "phase": "detail"}
+        ).status_code
+        == 200
+    )
+    assert (
+        client.get(
+            "/api/document/state",
+            params={"path": str(project_path), "phase": "full"},
+            headers=identity,
+        ).status_code
+        == 200
+    )
+    assert snapshot_cache.get(svc_2h._snapshot_key("shell")) is not None
+    assert snapshot_cache.get(svc_2h._snapshot_key("full")) is not None
 
     # Confirm an edit invalidates the warm 32,000-word cache immediately.
     DocumentSyncService.open(project_path).submit(

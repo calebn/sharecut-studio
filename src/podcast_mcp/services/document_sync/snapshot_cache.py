@@ -146,22 +146,19 @@ class SnapshotCache:
             del self._by_target[(key.path, key.projection)]
         return entry
 
-    def _same_path_non_full_bytes(self, path: str) -> int:
-        return sum(
-            entry.byte_size
-            for existing, entry in self._data.items()
-            if existing.path == path and existing.projection != ViewProjection.FULL
-        )
-
-    def _same_path_non_full_count(self, path: str) -> int:
-        return sum(
-            1
-            for existing in self._data
-            if existing.path == path and existing.projection != ViewProjection.FULL
-        )
+    def _same_path_shell_bytes(self, path: str) -> int:
+        shell_key = self._by_target.get((path, ViewProjection.SHELL))
+        if shell_key is None:
+            return 0
+        entry = self._data.get(shell_key)
+        return 0 if entry is None else entry.byte_size
 
     def _evict_one(self, *, keep: SnapshotKey | None = None) -> bool:
-        protect_same_path = keep is not None and keep.projection == ViewProjection.FULL
+        protected_shell = (
+            self._by_target.get((keep.path, ViewProjection.SHELL))
+            if keep is not None and keep.projection == ViewProjection.FULL
+            else None
+        )
         full_victim = next(
             (k for k in self._data if k != keep and k.projection == ViewProjection.FULL),
             None,
@@ -170,12 +167,7 @@ class SnapshotCache:
             self._pop_key(full_victim)
             return True
         victim = next(
-            (
-                k
-                for k in self._data
-                if k != keep
-                and not (protect_same_path and keep is not None and k.path == keep.path)
-            ),
+            (k for k in self._data if k != keep and k != protected_shell),
             None,
         )
         if victim is None:
@@ -207,8 +199,11 @@ class SnapshotCache:
             is_full = key.projection == ViewProjection.FULL
             if is_full and (
                 self._full_entries <= 0
-                or self._same_path_non_full_count(key.path) >= self._entries
-                or len(encoded) + self._same_path_non_full_bytes(key.path) > self._bytes_limit
+                or (
+                    self._entries <= 1
+                    and self._by_target.get((key.path, ViewProjection.SHELL)) is not None
+                )
+                or len(encoded) + self._same_path_shell_bytes(key.path) > self._bytes_limit
             ):
                 return False
             existing = self._by_target.get((key.path, key.projection))
@@ -247,23 +242,27 @@ class SnapshotCache:
             return False
         encoded = entry.encoded
         compressed = entry.encoded_compressed
-        non_full_bytes = (
-            self._same_path_non_full_bytes(key.path) if key.projection == ViewProjection.FULL else 0
+        shell_bytes = (
+            self._same_path_shell_bytes(key.path) if key.projection == ViewProjection.FULL else 0
         )
-        if not compressed and len(encoded) + len(wire) + non_full_bytes > self._bytes_limit:
+        if not compressed and len(encoded) + len(wire) + shell_bytes > self._bytes_limit:
             candidate = zlib.compress(encoded, 1)
             if len(candidate) < len(encoded):
                 encoded = candidate
                 compressed = True
         new_size = len(encoded) + len(wire)
-        if new_size + non_full_bytes > self._bytes_limit:
+        if new_size + shell_bytes > self._bytes_limit:
             return False
         old_size = entry.byte_size
+        protected_shell = (
+            self._by_target.get((key.path, ViewProjection.SHELL))
+            if key.projection == ViewProjection.FULL
+            else None
+        )
         unprotected_bytes = sum(
             other.byte_size
             for existing, other in self._data.items()
-            if existing != key
-            and not (key.projection == ViewProjection.FULL and existing.path == key.path)
+            if existing != key and existing != protected_shell
         )
         if self._bytes + (new_size - old_size) - unprotected_bytes > self._bytes_limit:
             return False
