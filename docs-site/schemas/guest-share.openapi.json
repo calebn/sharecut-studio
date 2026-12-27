@@ -4478,6 +4478,51 @@
         "title": "CommentTimeMention",
         "type": "object"
       },
+      "CopiedCurve": {
+        "properties": {
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/EnvelopePoint"
+            },
+            "maxItems": 10000,
+            "title": "Points",
+            "type": "array"
+          },
+          "track_id": {
+            "title": "Track Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "track_id",
+          "points"
+        ],
+        "title": "CopiedCurve",
+        "type": "object"
+      },
+      "CopiedLevels": {
+        "description": "Whole curves as they were at the copy, and the second where the copied part began.",
+        "properties": {
+          "curves": {
+            "items": {
+              "$ref": "#/components/schemas/CopiedCurve"
+            },
+            "title": "Curves",
+            "type": "array"
+          },
+          "start": {
+            "minimum": 0.0,
+            "title": "Start",
+            "type": "number"
+          }
+        },
+        "required": [
+          "start",
+          "curves"
+        ],
+        "title": "CopiedLevels",
+        "type": "object"
+      },
       "CorrectTranscriptPhraseCommand": {
         "properties": {
           "causation_id": {
@@ -13618,6 +13663,16 @@
           "insert_at": {
             "title": "Insert At",
             "type": "number"
+          },
+          "levels": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CopiedLevels"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "mode": {
             "$ref": "#/components/schemas/EditMode",

@@ -1,3 +1,4 @@
+import type { CopiedLevels } from "../types/documentCommands.generated";
 import { SPLIT_MICRO_FADE_MS } from "../types/limits.generated";
 import type { ClipRow, ProjectView, Selection } from "../types/project";
 import { dialogueTrackIds } from "../utils/bladeTracks";
@@ -168,6 +169,28 @@ export function extractClipsInRange(
   return out;
 }
 
+/**
+ * The volume curve of each track in `extracts`, copied from `start`, with no points where it has
+ * none, so a curve drawn before the paste stays off the copy. Mirrors `copy_segment`.
+ */
+export function levelsOf(
+  project: ProjectView,
+  extracts: readonly ClipboardExtract[],
+  start: number,
+): CopiedLevels {
+  const curves = [...new Set(extracts.map((e) => e.track_id))].map(
+    (track_id) => ({
+      track_id,
+      points: (
+        project.envelopes.find(
+          (env) => env.track_id === track_id && env.parameter === "volume",
+        )?.points ?? []
+      ).map(({ id, time, value }) => ({ id, time, value })),
+    }),
+  );
+  return { start, curves };
+}
+
 export function rangeTimelineSpan(
   project: ProjectView,
   trackId: string,
@@ -212,6 +235,7 @@ function finishPayload(
     trackIds: opts.trackIds,
     plainText: opts.plainText,
     extracts,
+    levels: levelsOf(project, extracts, timelineStart),
   };
 }
 

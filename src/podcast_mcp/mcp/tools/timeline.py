@@ -701,8 +701,8 @@ def copy_segment_tool(
     """Copy ``[start, end)`` timeline seconds the way Studio Copy / Cut fill the clipboard.
 
     Read-only. Returns ``{duration, extracts}``: the clips of every track in range, or
-    only ``track_ids``. Pass it to ``paste_segment_tool``, which takes
-    the edit mode. To cut and paste, copy first, then cut (``propose_range_cut_tool``, or
+    only ``track_ids``, with ``levels`` where those tracks have volume curves. Pass it whole
+    to ``paste_segment_tool``, which takes the edit mode. To cut and paste, copy first, then cut (``propose_range_cut_tool``, or
     ``delete_clips_tool`` with its ``mode``).
     """
     ws = ProjectWorkspace.open(project_path)

@@ -3,6 +3,7 @@
  * Not the OS clipboard — Correct-mode text fields keep native copy/paste.
  */
 
+import type { CopiedLevels } from "../types/documentCommands.generated";
 import type { ClipMuteRegion, ClipRow, FadeCurve } from "../types/project";
 
 /** Relative clip extract captured at copy/cut time (survives ripple-delete). */
@@ -35,6 +36,8 @@ export type ClipboardPayload = {
   plainText?: string;
   /** Clip extracts for paste after cut (and robust copy paste). */
   extracts: ClipboardExtract[];
+  /** The volume curves of the copied tracks, for the paste to lay down with the clips. */
+  levels?: CopiedLevels;
 };
 
 let payload: ClipboardPayload | null = null;

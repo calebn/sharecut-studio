@@ -51,6 +51,7 @@ from podcast_mcp.edits.timeline_ops import (
 from podcast_mcp.edits.transcript_cuts import append_remove_decision, append_split_decision
 from podcast_mcp.engines.clips_ops import roll_step_stop
 from podcast_mcp.models import ChapterMarker, CutIntent, EditMode, EpisodeProject, FadeCurve
+from podcast_mcp.models.clipboard import CopiedLevels
 from podcast_mcp.project.history.moves_read_at import moves_read_at
 from podcast_mcp.services.collaboration import get_share_registry
 from podcast_mcp.services.document.bleed_inspection import (
@@ -176,17 +177,12 @@ class TimelineService(CutMutatingService, _JoinAnalysis):
         )
 
     def insert_gap(self, at_time: float, duration_sec: float = 1.0) -> InsertGapResult:
+        config = self.ws.effective_config
         return self.ws.mutate(
             "before insert gap",
             "after insert gap",
             lambda p: InsertGapResult(
-                **insert_gap(
-                    p,
-                    at_time,
-                    duration_sec,
-                    defaults=self.ws.effective_config(),
-                    shift_anchors=True,
-                )
+                **insert_gap(p, at_time, duration_sec, defaults=config(), shift_anchors=True)
             ),
             operation="insert_gap",
             params={"at_time": at_time, "duration_sec": duration_sec},
@@ -741,6 +737,7 @@ class TimelineService(CutMutatingService, _JoinAnalysis):
         extracts: list[dict[str, Any]],
         *,
         mode: EditMode,
+        levels: CopiedLevels | None = None,
     ) -> PasteSegmentResult:
         """Paste clips: ripple opens time on every track; gap pastes over in place."""
         config = self.ws.effective_config
@@ -748,7 +745,9 @@ class TimelineService(CutMutatingService, _JoinAnalysis):
             "before paste segment",
             "after paste segment",
             lambda p: PasteSegmentResult(
-                **paste_segment(p, insert_at, duration, extracts, mode=mode, defaults=config())
+                **paste_segment(
+                    p, insert_at, duration, extracts, mode=mode, levels=levels, defaults=config()
+                )
             ),
             operation="paste_segment",
             params={"insert_at": insert_at, "duration": duration, "mode": mode.value},

@@ -520,6 +520,7 @@ export function registerClipboardCommands(): void {
               duration,
               clip.extracts as unknown as Array<Record<string, unknown>>,
               over ? "gap" : "ripple",
+              clip.levels,
             )
           : await duplicateSegment(
               s.projectPath,

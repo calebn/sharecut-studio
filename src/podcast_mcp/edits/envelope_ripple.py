@@ -22,6 +22,7 @@ from podcast_mcp.engines.ducking import EnvPoint
 from podcast_mcp.engines.envelope_owner import (
     LOOSE_DIP_SEAM,
     LOOSE_FADE_SEAM,
+    as_drawn,
     base_points,
     edge_of_ramp,
     fade_slot,
@@ -43,6 +44,7 @@ from podcast_mcp.models import (
     EnvelopePoint,
     EpisodeProject,
 )
+from podcast_mcp.models.clipboard import CopiedLevels
 from podcast_mcp.models.editorial import SeamLevels
 from podcast_mcp.models.pending_ops import ENVELOPE_POINTS_MAX
 
@@ -359,11 +361,14 @@ def fill_points(
     duration: float,
     piece: CurveSlice,
     outside: tuple[float, float] | None = None,
+    *,
+    copied: bool = False,
 ) -> list[EnvPoint]:
     """The curve with ``piece`` in the ``duration`` that was opened at ``at``.
 
     ``outside`` holds the levels without dips that the curve had around ``piece``. They count
-    where a mix changed the ones around the opening.
+    where a mix changed the ones around the opening. Where ``piece`` is ``copied``, the user's
+    line is held next to it, also on a mix's fade: the next mix puts that somewhere else.
     """
     if not points and not piece.points and _same_level(piece.first, 1.0):
         return list(points)
@@ -384,6 +389,23 @@ def fill_points(
     before, after = _join(pts, at, at, at, at), _join(pts, end, end, end, end)
     (level_out, _), (_, level_in) = before.levels, after.levels
     base_out, base_in = before.base[0], after.base[1]
+    if copied:
+        # The user's line goes on next to a copy, also where a mix's fade was on its way: the next
+        # mix puts that at the end of the track again.
+        line = line_points(pts)
+        line_out, line_in = level_before(line, at), level_after(line, end)
+        if _on_the_way(base_out, level_out, line_out):
+            level_out = line_out
+        if _on_the_way(base_in, level_in, line_in):
+            level_in = line_in
+        edges = (level_out, piece.first, piece.last, level_in)
+        if {p.value for p in (*line, *base)} <= {1.0} and all(_at(level, 1.0) for level in edges):
+            opens = closes = base_out = base_in = EnvPoint(LOOSE_FADE_SEAM, at, 1.0)
+        else:
+            if base_out is None or is_fade(base_out):
+                base_out = EnvPoint(SEAM_PREFIX, at, line_out)
+            if base_in is None or is_fade(base_in):
+                base_in = EnvPoint(SEAM_PREFIX, end, line_in)
     if outside is not None and opens and closes and any(map(is_fade, around)):
         level_out, base_out = _as_before(level_out, base_out, outside[0], opens)
         level_in, base_in = _as_before(level_in, base_in, outside[1], closes)
@@ -392,6 +414,11 @@ def fill_points(
         _Join(end, end, (piece.last, level_in), (closes, base_in)),
     ]
     return _joined([left, inner, right], joins)
+
+
+def _on_the_way(seam: EnvPoint | None, level: float, line: float) -> bool:
+    """Whether a mix's fade, and no dip, takes ``level`` away from the user's line."""
+    return seam is not None and is_fade(seam) and _at(level, seam.value) and not _at(level, line)
 
 
 def _as_before(
@@ -558,6 +585,70 @@ def move_levels(
         return fill_points(opened, to, end - start, piece)
 
     _change_curves(project, track_ids, change, lambda value: value)
+
+
+def _copied(points: Sequence[EnvPoint], start: float, end: float) -> CurveSlice:
+    """What a copy of ``[start, end)`` takes along, with seam points of the user's at both ends.
+
+    Those hold the level there where the next mix would change it.
+    """
+    drawn = as_drawn(points, SEAM_PREFIX)
+    piece = slice_points(drawn, start, end)
+    base = base_points(drawn)
+    if piece.points and _at(piece.points[0].time, 0.0):
+        return piece
+    opens = EnvPoint(SEAM_PREFIX, 0.0, level_after(base, start))
+    closes = EnvPoint(SEAM_PREFIX, end - start, level_before(base, end))
+    return CurveSlice((opens, *piece.points, closes), piece.first, piece.last)
+
+
+def copy_levels(
+    project: EpisodeProject, start: float, end: float, to: float, track_ids: Collection[str]
+) -> None:
+    """Open the volume curves at ``to`` for a copy of what they hold over ``[start, end)``."""
+    duration = end - start
+
+    def change(_key: CurveKey, points: list[EnvPoint]) -> list[EnvPoint]:
+        opened = open_points(points, to, duration)
+        return _filled(opened, to, duration, _copied(points, start, end))
+
+    _change_curves(
+        project, track_ids, change, lambda value: start_after_insert(value, to, duration)
+    )
+
+
+def paste_levels(
+    project: EpisodeProject,
+    levels: CopiedLevels,
+    at: float,
+    duration: float,
+    track_ids: Collection[str],
+) -> None:
+    """Lay what the copied curves held over the span pasted at ``at``, on the curves there now."""
+    pieces = {
+        curve.track_id: _copied(
+            loosened(_points(curve.points)), levels.start, levels.start + duration
+        )
+        for curve in levels.curves
+        if curve.track_id in track_ids
+    }
+    _change_curves(
+        project,
+        pieces,
+        lambda key, points: (
+            _filled(points, at, duration, pieces[key.track_id])
+            if key.parameter == "volume"
+            else points
+        ),
+        lambda value: value,
+    )
+
+
+def _filled(
+    points: list[EnvPoint], at: float, duration: float, piece: CurveSlice
+) -> list[EnvPoint]:
+    filled = fill_points(points, at, duration, piece, copied=True)
+    return filled if sum(not _is_seam(p) for p in filled) <= ENVELOPE_POINTS_MAX else points
 
 
 def capture_levels(
