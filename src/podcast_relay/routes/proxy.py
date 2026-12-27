@@ -313,10 +313,13 @@ async def proxy_to_host(
             or (_header(pending.headers, "content-encoding") or "").lower() not in ("", "identity")
         ):
             out_headers = {k: v for k, v in out_headers.items() if k.lower() != "content-length"}
-        if meter is not None:
-            out_headers.update(
-                proxied_security_headers(media, f"{request.url.scheme}://{request.url.netloc}")
+        out_headers.update(
+            proxied_security_headers(
+                media,
+                f"{request.url.scheme}://{request.url.netloc}",
+                report_to=meter is not None,
             )
+        )
         idle = meter.idle_sec if meter is not None and meter.idle_sec > 0 else None
 
         async def _stream() -> AsyncIterator[bytes]:
