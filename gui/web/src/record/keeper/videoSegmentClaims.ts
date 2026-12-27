@@ -1,3 +1,4 @@
+import { lockIfFree } from "./lockIfFree";
 import { readVideoSegmentRecord } from "./videoSegmentRecord";
 
 export type SegmentClaims = {
@@ -6,22 +7,6 @@ export type SegmentClaims = {
   take(index: number): (() => void) | null;
   releaseAll(): void;
 };
-
-function lockIfFree(name: string): Promise<(() => void) | "busy" | null> {
-  const locks = typeof navigator === "undefined" ? null : navigator.locks;
-  if (!locks) return Promise.resolve(null);
-  return new Promise((resolve) => {
-    void locks
-      .request(name, { ifAvailable: true }, (lock) => {
-        if (!lock) {
-          resolve("busy");
-          return;
-        }
-        return new Promise<void>((release) => resolve(() => release()));
-      })
-      .catch(() => resolve(null));
-  });
-}
 
 export function createSegmentClaims(store: {
   readonly openDir: () => Promise<FileSystemDirectoryHandle>;

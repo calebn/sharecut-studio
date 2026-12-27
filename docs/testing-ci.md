@@ -200,6 +200,11 @@ It records the host's camera, opens Edit during the take, reloads, answers
 `disk_full` in the middle, and checks that the video lands and that the browser
 holds none of it.
 
+`gui/web/e2e-video-upload/full-disk.spec.ts` cuts the guest's storage quota in a
+take, and checks that their video stops with a reason while their audio goes on,
+arrives and lands. Pages opened with `markSharecutE2e` keep 8 MiB free for audio
+in place of 700 MB (`__SHARECUT_E2E_AUDIO_RESERVE_BYTES`).
+
 `gui/web/e2e-video-upload/guest-video-upload.spec.ts` runs under
 `playwright.video-upload.config.ts`, which starts Studio with `PODCAST_VIDEO` on
 against the fake bucket in `tests/fake_s3_runner.py`. It needs an H.264 MP4

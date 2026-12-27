@@ -44,19 +44,26 @@ export function e2eRoomTonePcm(
   ).fill(0.001);
 }
 
-export function e2eVideoRotateSec(
+function e2eNumber(
+  flag: string,
   search: string = window.location.search,
 ): number | undefined {
-  if (!RECORD_E2E_BUILD || !recordE2eEnabled(search)) {
-    return undefined;
-  }
-  const value = (
-    window as unknown as { __SHARECUT_E2E_VIDEO_ROTATE_SEC?: unknown }
-  ).__SHARECUT_E2E_VIDEO_ROTATE_SEC;
+  if (!recordE2eEnabled(search)) return undefined;
+  const value = (window as unknown as Record<string, unknown>)[flag];
   return typeof value === "number" && Number.isFinite(value) && value > 0
     ? value
     : undefined;
 }
+
+export const e2eVideoRotateSec = (search?: string): number | undefined =>
+  RECORD_E2E_BUILD
+    ? e2eNumber("__SHARECUT_E2E_VIDEO_ROTATE_SEC", search)
+    : undefined;
+
+export const e2eAudioReserveBytes = (search?: string): number | undefined =>
+  RECORD_E2E_BUILD
+    ? e2eNumber("__SHARECUT_E2E_AUDIO_RESERVE_BYTES", search)
+    : undefined;
 
 export function injectE2eRemote(
   ctx: AudioContext,

@@ -153,6 +153,8 @@ export type KeeperEnvironmentInput = {
   /** True only when OPFS directory + SyncAccessHandle actually succeed (Spike S5 WebKit private mode). */
   readonly opfsWritable: boolean;
   readonly storageEstimate: StorageEstimateSnapshot | null;
+  /** False when the device had no room for the audio's reserve. */
+  readonly audioReserveFits?: boolean;
   readonly signals?: Partial<KeeperPlatformSignals>;
 };
 
@@ -166,15 +168,20 @@ export type VideoKeeperCapabilityReport = {
   readonly k4Message: string | null;
   readonly mediaRecorderMimeType: string | null;
   readonly audioReserveBytes: number;
-  readonly availableVideoBytes: number | null;
+  readonly maxVideoBytes: number | null;
   readonly signals: KeeperPlatformSignals;
 };
 
-export function computeFreeAndVideoBytes(
-  estimate: StorageEstimateSnapshot | null,
-): { freeBytes: number | null; availableVideoBytes: number | null } {
+/**
+ * The most that can be free, by the browser's estimate. The device may have far
+ * less: only a low number says something (#6894).
+ */
+export function storageUpperBounds(estimate: StorageEstimateSnapshot | null): {
+  maxFreeBytes: number | null;
+  maxVideoBytes: number | null;
+} {
   if (!estimate) {
-    return { freeBytes: null, availableVideoBytes: null };
+    return { maxFreeBytes: null, maxVideoBytes: null };
   }
   const quota = Number.isFinite(estimate.quotaBytes)
     ? Math.max(0, estimate.quotaBytes)
@@ -182,16 +189,16 @@ export function computeFreeAndVideoBytes(
   const usage = Number.isFinite(estimate.usageBytes)
     ? Math.max(0, estimate.usageBytes)
     : 0;
-  const freeBytes = Math.max(0, quota - usage);
+  const maxFreeBytes = Math.max(0, quota - usage);
   return {
-    freeBytes,
-    availableVideoBytes: Math.max(0, freeBytes - AUDIO_STORAGE_RESERVE_BYTES),
+    maxFreeBytes,
+    maxVideoBytes: Math.max(0, maxFreeBytes - AUDIO_STORAGE_RESERVE_BYTES),
   };
 }
 
 function buildK4Report(
   reason: K4ReasonCode,
-  availableVideoBytes: number | null,
+  maxVideoBytes: number | null,
   signals: KeeperPlatformSignals,
 ): VideoKeeperCapabilityReport {
   return {
@@ -204,7 +211,7 @@ function buildK4Report(
     k4Message: K4_REASON_MESSAGES[reason],
     mediaRecorderMimeType: null,
     audioReserveBytes: AUDIO_STORAGE_RESERVE_BYTES,
-    availableVideoBytes,
+    maxVideoBytes,
     signals,
   };
 }
@@ -220,15 +227,18 @@ export function detectVideoKeeperCapabilities(
     pressureObserver: Boolean(input.signals?.pressureObserver),
     backgroundFetch: Boolean(input.signals?.backgroundFetch),
   };
-  const { freeBytes, availableVideoBytes } = computeFreeAndVideoBytes(
+  const { maxFreeBytes, maxVideoBytes } = storageUpperBounds(
     input.storageEstimate,
   );
 
   if (!input.cameraGranted) {
-    return buildK4Report("camera_denied", availableVideoBytes, signals);
+    return buildK4Report("camera_denied", maxVideoBytes, signals);
   }
-  if (freeBytes !== null && freeBytes <= AUDIO_STORAGE_RESERVE_BYTES) {
-    return buildK4Report("storage_below_reserve", availableVideoBytes, signals);
+  if (
+    input.audioReserveFits === false ||
+    (maxFreeBytes !== null && maxFreeBytes <= AUDIO_STORAGE_RESERVE_BYTES)
+  ) {
+    return buildK4Report("storage_below_reserve", maxVideoBytes, signals);
   }
 
   if (input.isNativeApp) {
@@ -242,13 +252,13 @@ export function detectVideoKeeperCapabilities(
       k4Message: null,
       mediaRecorderMimeType: null,
       audioReserveBytes: AUDIO_STORAGE_RESERVE_BYTES,
-      availableVideoBytes,
+      maxVideoBytes,
       signals,
     };
   }
 
   if (!input.opfsWritable) {
-    return buildK4Report("opfs_unavailable", availableVideoBytes, signals);
+    return buildK4Report("opfs_unavailable", maxVideoBytes, signals);
   }
 
   const webCodecsReady =
@@ -268,7 +278,7 @@ export function detectVideoKeeperCapabilities(
       k4Message: null,
       mediaRecorderMimeType: null,
       audioReserveBytes: AUDIO_STORAGE_RESERVE_BYTES,
-      availableVideoBytes,
+      maxVideoBytes,
       signals,
     };
   }
@@ -285,12 +295,12 @@ export function detectVideoKeeperCapabilities(
       k4Message: null,
       mediaRecorderMimeType: mime,
       audioReserveBytes: AUDIO_STORAGE_RESERVE_BYTES,
-      availableVideoBytes,
+      maxVideoBytes,
       signals,
     };
   }
 
-  return buildK4Report("unsupported_browser", availableVideoBytes, signals);
+  return buildK4Report("unsupported_browser", maxVideoBytes, signals);
 }
 
 export type Measured4kProbe = {
@@ -415,8 +425,8 @@ export function selectInitialVideoRung(
     const storageBytesNeeded =
       (candidate.targetBitrateBps / 8) * VIDEO_CAPTURE_FRAGMENT_SEC * 5;
     const storageOk =
-      capabilities.availableVideoBytes === null ||
-      capabilities.availableVideoBytes >= storageBytesNeeded;
+      capabilities.maxVideoBytes === null ||
+      capabilities.maxVideoBytes >= storageBytesNeeded;
 
     if (encodeOk && storageOk && backlogSec <= MAX_PROJECTED_BACKLOG_SEC) {
       return {

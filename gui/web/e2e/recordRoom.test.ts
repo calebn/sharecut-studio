@@ -7,6 +7,7 @@ import {
   clickHostTransport,
   createRecordRoom,
   currentTake,
+  E2E_AUDIO_RESERVE_BYTES,
   ensureHostRecordCommand,
   expectRemintRefused,
   type HostRecordSnapshot,
@@ -379,12 +380,18 @@ describe("clickHostTransport", () => {
 
 describe("markSharecutE2e", () => {
   it("sets the E2E window flag before page scripts run", async () => {
-    const addInitScript = vi.fn(async (script: () => void) => script());
-    const target = window as unknown as { __SHARECUT_E2E?: boolean };
+    const addInitScript = vi.fn(
+      async (script: (arg: number) => void, arg: number) => script(arg),
+    );
+    const target = window as unknown as Record<string, unknown>;
     delete target.__SHARECUT_E2E;
     await markSharecutE2e({ addInitScript } as never);
     expect(target.__SHARECUT_E2E).toBe(true);
+    expect(target.__SHARECUT_E2E_AUDIO_RESERVE_BYTES).toBe(
+      E2E_AUDIO_RESERVE_BYTES,
+    );
     delete target.__SHARECUT_E2E;
+    delete target.__SHARECUT_E2E_AUDIO_RESERVE_BYTES;
   });
 });
 

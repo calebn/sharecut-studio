@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { useMountedRef } from "../hooks/useMountedRef";
 import { useStableCallback } from "../utils/useStableCallback";
+import { storageUpperBound } from "./keeper/audioReserve";
 import { KEEPER_BYTES_PER_SECOND } from "./keeper/pcm";
 import { STORAGE_UNKNOWN_COPY, storageLowCopy } from "./types";
 
 export const STORAGE_HEADROOM_SECONDS = 60 * 60;
 
-export type StorageHeadroomStatus =
-  "checking" | "sufficient" | "low" | "unknown";
+/** `not_low` promises nothing: the estimate is an upper bound (`audioReserve.ts`). */
+export type StorageHeadroomStatus = "checking" | "not_low" | "low" | "unknown";
 
 export type StorageHeadroom = {
   status: StorageHeadroomStatus;
@@ -67,7 +68,7 @@ export function assessStorageHeadroom(
     };
   }
   return {
-    status: "sufficient",
+    status: "not_low",
     availableBytes,
     requiredBytes,
     message: "",
@@ -90,16 +91,7 @@ export function useStorageHeadroom(): StorageHeadroomCheck {
         setHeadroom(next);
       }
     };
-    const storage = globalThis.navigator?.storage;
-    if (typeof storage?.estimate !== "function") {
-      commit(assessStorageHeadroom());
-      return;
-    }
-    try {
-      commit(assessStorageHeadroom(await storage.estimate()));
-    } catch {
-      commit(assessStorageHeadroom());
-    }
+    commit(assessStorageHeadroom(await storageUpperBound().catch(() => null)));
   });
   useEffect(() => void refresh(), [refresh]);
   return { ...headroom, refresh };

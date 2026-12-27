@@ -44,6 +44,7 @@ import { coversLocalTakes, deviceWork } from "./guestTakeOutcome";
 import { tookPart } from "./guestTakeRoster";
 import { headphonesRule, readHeadphonesEnv } from "./headphonesRule";
 import { joinSheetRoom } from "./joinRoom";
+import { clearLeftAudioReserves } from "./keeper/audioReserve";
 import { LeaveUnsentDialog } from "./LeaveUnsentDialog";
 import {
   COMMENTS_CLOSED_REASON,
@@ -118,6 +119,7 @@ export function GuestRoomApp({
 }) {
   const [attempt, setAttempt] = useState(0);
   const cameOnline = useRef(false);
+  useEffect(() => void clearLeftAudioReserves(), []);
   useEffect(() => {
     const mark = () => {
       cameOnline.current = true;

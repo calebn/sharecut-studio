@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { formatBytes } from "../models";
 import {
   type CameraDeviceOption,
   type CameraPermissionStatus,
@@ -456,19 +457,18 @@ export function RecordLiveVideoBody({
           ) : null}
 
           {browserKeeper.preflight ? (
-            <p className="record-live-video-meta">
-              {browserKeeper.preflight.storage.freeBytes === null
-                ? "Storage estimate unavailable · audio reserve protected"
-                : `${formatByteCount(browserKeeper.preflight.storage.estimatedBytesNeeded)} estimated · ${formatByteCount(browserKeeper.preflight.storage.availableVideoBytes)} video headroom`}
-            </p>
+            browserKeeper.preflight.storage.estimatedBytesNeeded > 0 ? (
+              <p className="record-live-video-meta">
+                {`An hour of video needs about ${formatBytes(browserKeeper.preflight.storage.estimatedBytesNeeded)} on this device.`}
+              </p>
+            ) : null
           ) : browserKeeper.preflighting ? (
             <p className="record-live-video-meta" role="status">
               Checking device video capacity…
             </p>
           ) : null}
 
-          {browserKeeper.preflight &&
-          !browserKeeper.preflight.storage.sufficientForExpectedTake &&
+          {browserKeeper.preflight?.storage.lowForExpectedTake &&
           browserKeeper.tier !== "K4" ? (
             <p className="record-live-video-meta" role="status">
               Device storage is tight for a full-length video take; audio

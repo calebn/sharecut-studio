@@ -26,13 +26,13 @@ describe("assessStorageHeadroom", () => {
     expect(assessStorageHeadroom({ quota: 10, usage: 20 }).status).toBe("low");
   });
 
-  it("accepts enough headroom", () => {
+  it("is silent when the estimate is not low", () => {
     expect(
       assessStorageHeadroom({
         usage: 1,
         quota: KEEPER_BYTES_PER_SECOND * STORAGE_HEADROOM_SECONDS + 1,
       }).status,
-    ).toBe("sufficient");
+    ).toBe("not_low");
   });
 });
 
@@ -64,18 +64,17 @@ describe("useStorageHeadroom", () => {
       });
       await finishing;
     });
-    expect(result.current.status).toBe("sufficient");
+    expect(result.current.status).toBe("not_low");
     await act(async () => {
       initial.resolve({ usage: 0, quota: 1 });
     });
-    expect(result.current.status).toBe("sufficient");
+    expect(result.current.status).toBe("not_low");
     expect(estimate).toHaveBeenCalledTimes(2);
   });
 
   it("reports unavailable storage without claiming headroom", async () => {
     vi.stubGlobal("navigator", {});
     const { result } = renderHook(() => useStorageHeadroom());
-    expect(result.current.status).toBe("unknown");
     await act(async () => {
       await result.current.refresh();
     });

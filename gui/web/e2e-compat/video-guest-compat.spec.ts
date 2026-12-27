@@ -522,7 +522,9 @@ test.describe("video guest compat (Chromium & WebKit)", () => {
             liveVideoPanel.getByText(/192 kbps audio reserved/i),
           ).toBeVisible();
           await expect(
-            liveVideoPanel.getByText(/video headroom|audio reserve protected/i),
+            liveVideoPanel.getByText(
+              /An hour of video needs about|only audio is recording|video is off to protect/,
+            ),
           ).toBeVisible({ timeout: 15_000 });
 
           // Deny-by-default: opening and joining the room must never request camera access automatically.

@@ -225,6 +225,7 @@ export function createConfiguredKeeperRuntime(params: {
       mediaRecorderMp4MimeType: preflightReport.mediaRecorderMp4MimeType,
       opfsWritable: preflightReport.opfsWritable,
       storageEstimate: preflightReport.storage.estimate,
+      audioReserveFits: preflightReport.storage.audioReserveFits,
       signals: preflightReport.signals,
     }),
     nowMs: params.nowMs,

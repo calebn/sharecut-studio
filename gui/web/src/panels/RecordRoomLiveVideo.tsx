@@ -25,6 +25,7 @@ import {
   recordingClockMs,
   resolveLiveVideoRoomGate,
   setLocalLiveVideo,
+  useAudioReserve,
   useCameraPermission,
   useVideoKeeperCapture,
   useVideoReport,
@@ -273,14 +274,27 @@ function RecordRoomLiveVideoActive({
     keeper.stopRecording,
   ]);
 
-  useEffect(() => {
-    void keeperActionsRef.current.runPreflight();
-  }, [preflightCameraGranted, snapshot.session_id, snapshot.take_index]);
-
   const localVideoConsented = canRecordLocalRoomVideo(
     snapshot,
     normalizedLocalId,
   );
+  // The host's video goes to the server, which keeps room on the disk itself.
+  const reservesAudio =
+    videoWriter === undefined &&
+    localVideoConsented &&
+    effectiveVideoMode === "camera_on" &&
+    cameraStream !== null;
+  useAudioReserve(reservesAudio);
+
+  useEffect(() => {
+    void keeperActionsRef.current.runPreflight();
+  }, [
+    preflightCameraGranted,
+    reservesAudio,
+    snapshot.session_id,
+    snapshot.take_index,
+  ]);
+
   const cameraActiveInRoom =
     cameraGranted && effectiveVideoMode === "camera_on";
   const recordingActive =

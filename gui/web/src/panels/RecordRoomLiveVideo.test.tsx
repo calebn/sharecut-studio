@@ -219,7 +219,7 @@ describe("RecordRoomLiveVideo", () => {
     expect(getUserMedia).not.toHaveBeenCalled();
     expect(screen.queryByLabelText("Local camera preview")).toBeNull();
     expect(await screen.findByText("Reduced recovery")).toBeTruthy();
-    expect(screen.queryByText(/0 B estimated/)).toBeNull();
+    expect(screen.getByText(/An hour of video needs about/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Keep storage" })).toBeTruthy();
 
     await user.click(enableBtn);

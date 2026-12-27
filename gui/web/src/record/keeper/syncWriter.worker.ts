@@ -49,6 +49,18 @@ export function createOpfsSyncEngine(): SyncWriterEngine {
         throw error;
       }
     },
+    async exists(path: string) {
+      try {
+        const root = await navigator.storage.getDirectory();
+        await opfsFileHandle(root, path, false);
+        return true;
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "NotFoundError") {
+          return false;
+        }
+        throw error;
+      }
+    },
     async readFile(path: string) {
       try {
         const root = await navigator.storage.getDirectory();

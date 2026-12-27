@@ -833,7 +833,7 @@ When presign answers `mode: "peer"`, the guest's page hands each part to the hos
 The host's page and its server are on one computer, so the host's camera is written into the project as it is recorded. Nothing of it is kept in the browser: the packaged app has a new origin at every launch, and a page in WebKit before 26 can't write its own storage. It lands as a camera on the host's own track ("Host camera" on the track "Host"), lined up with their sound and cut to by the director like every other.
 
 - **Page.** The keeper is the guest's: `MediaRecorder` MP4 in fragments of 2 s and segments of 5 minutes, at 1080p30. In place of the OPFS writer it has `record/hostVideoWriter.ts`, which sends each fragment as it comes, one request of at most 4 MiB at a time. There is no upload queue, no pacer, no digest and no read back. A server that is away or busy is asked again after 0.5 s, then at longer intervals up to 5 s, and what is recorded meanwhile waits in memory, at most 64 MiB (about 50 s). When that is full, or the server refuses, the video stops with an alert that says why, and the audio and the live picture go on. A pause or the end of the take lets it try again, also when the refusal comes only after that. A segment that the server has closed meanwhile (below) loses only its own end, and the host reads that. What waits in memory outlives the room: the page asks before it closes, and so does the desktop app, until all of it is written, also after Stop and after End room (`useHostCloseGuard.ts`).
-- **Load.** The live picture and the recording are two encoders. The keeper's pressure ladder is there, but no page feeds it any signals yet, for a guest or for the host, so nothing lowers the picture by itself.
+- **Load.** The live picture and the recording are two encoders. The keeper's pressure ladder (encoder, dropped frames, processor, battery) is there, but no page feeds it any signals yet, for a guest or for the host, so nothing lowers the picture by itself.
 - **Routes** (`gui/routes/record_host_video.py`, host gate, `Cache-Control: no-store`; no guest and nothing relayed reaches them), under `/api/record/sessions/{session_id}/host-video`:
   - `POST` opens a segment (`take_index`, `start_session_sec` on the take's clock, `rung_id`) and gives its number. It checks the session, a discarded take, the host's consent at that moment, the room for one more segment of 4 GiB in the 64 GiB a person has in a session, and the disk.
   - `PUT …/{take_index}/{segment_index}?offset=` appends the body and answers the file's `size`. Bytes that are there already may come again. An offset past the end is `video_gap`, whose message tells the size.
@@ -993,7 +993,9 @@ host sees Retry on the take row.
 
 The recording UI also performs an advisory one-hour mono 48 kHz PCM headroom
 check where `navigator.storage.estimate()` is available
-(`StorageHeadroomWarning`). Nothing renders while the estimate is pending; a
+(`StorageHeadroomWarning`). The estimate is an
+[upper bound](#guest-video-files-room-for-audio), so silence doesn't mean that
+there is room. Nothing renders while the estimate is pending; a
 low estimate, a rejected estimate, or a missing API warns the operator in a
 persistent `role="status"` region but never blocks recording by itself. The
 host Record stage re-checks after a take stops.
@@ -1077,6 +1079,36 @@ and the bucket already holds most of the take if the device loses its copy.
   a segment couldn't be closed or hashed at Stop. A Stop always ends the
   capture, also when its segment cannot be sealed: resume picks that segment up,
   and the next Resume or camera start records a new one.
+- <a id="guest-video-files-room-for-audio"></a>**Room for audio
+  (`keeper/audioReserve.ts`, #6894).** `navigator.storage.estimate()` does not
+  tell what is free: Chrome reports what the site uses plus at most 10 GiB,
+  Safari and Firefox a share of the whole disk. It is only an upper bound, so a
+  low number refuses or steps down video and any other number promises nothing.
+  So the page holds the room itself. While a guest's camera is on and would be
+  recorded, also in the lobby and between takes, it keeps
+  `Sharecut Recordings/.audio-reserve-{page}`, 700 MB of random bytes, and no
+  video starts before the file is whole. Where it doesn't fit, what was written
+  is removed and only audio is recorded (`storage_below_reserve`). Audio waits
+  for none of this.
+  - *Audio takes it.* An audio write that fails or comes back short makes the
+    writer worker remove the file and do the same write, at the same offset, once
+    more. The same goes for opening an audio file, its header and its metadata.
+  - *Video never does.* The worker writes a guest's video only while the file is
+    there. After that, or when a video write itself finds no room
+    (`QuotaExceededError`), video stops, what is on disk is sealed and sent, and
+    the guest reads "Stopped video to protect your audio recording, because this
+    device is almost out of space. To record video again, free some space, then
+    turn the camera off and on." The next start of video, as after a pause or in
+    the next take, makes a new file first.
+  - *It goes* when the camera is turned off, in Audio only, when the guest takes
+    back their consent, leaves or the room ends, and, as far as the browser lets
+    it, when the page closes. The page holds a Web Lock named after the file, so
+    the next guest or recovery page can remove what a crash left without touching
+    another tab's.
+  - *There is none* where no worker can write in place or the browser has no Web
+    Locks, and for the host's own camera, whose server
+    [keeps 2 GiB free](#the-hosts-own-camera-6042). A private window may keep
+    these files, the reserve too, in memory.
 - **Never overwritten.** Opening a segment takes the next index that is free. It
   skips one that already holds bytes, so a reload or a camera restart during a
   take keeps the earlier files. A room with device storage also skips an index
@@ -3882,7 +3914,7 @@ physical-device or relay listening proof.
 | Late-join pad | Joiner at T+10 s → clip at `join_offset_ms` = 10 s ± 1 frame (default, no in-file pad). Optional origin encoding of **segment 0 only**: leading zeros 10 s ± 1 frame at 48 kHz. Later segments never padded in-file. |
 | Progressive upload | Fake transport + HTTP resume; keys `(session_id, take, participant, segment, part_seq)`; chunk hashes; current clients declare `expected_parts` and older open tabs infer it at finalization; kill mid-session; resume on same token completes; incomplete/stalled and zero-sample keepers expose a ZIP of retained local segments and upload retry; host GET lists all participants and segments, and the host list reads "Saving to project… N of M chunks" while saving and "Saved to project" after the file ACK; only explicit `complete: true` segments upload, pending WAVs are never read during REC, Leave is held while Stop finalizes a lone segment, and **Recover partial take** (host + guest) patches the header once, re-polls upload, and reports failures outside the storage error channel. `useRecordUpload` publishes each segment as saving when its upload starts and again per chunk, not once per pass (gated-transport test); the live region announces starts and finishes only, and no chunk count sits inside any live region (`expectOutsideLiveRegions` in `GuestRoomApp.room.test.tsx`, `RecordStage.test.tsx`, `UploadStatus.test.tsx`). |
 | Host offline | Monitor tracks end; if the segment is still open, local WAV length **keeps growing**; copy string asserted. Intentional leave / lost mic finalizes the segment; browser end-to-end in the Playwright US-2 scenario (`e2e/record-host-reconnect.spec.ts`). |
-| Guest video files | `keeper/videoFiles.test.ts` and `useVideoKeeperCapture.worker.test.tsx` run the real worker code behind a page without sync access handles, with and without `createWritable`: write, read, hash, bytes written to disk, a failed write, a worker that breaks down or hangs, a kill, and files an older page left. `e2e-video-upload/guest-video-upload.spec.ts` deletes `createWritable` in the guest's page. Apple Safari is not automated. |
+| Guest video files | `keeper/videoFiles.test.ts` and `useVideoKeeperCapture.worker.test.tsx` run the real worker code behind a page without sync access handles, with and without `createWritable`: write, read, hash, bytes written to disk, a failed write, a worker that breaks down or hangs, a kill, files an older page left, and a disk that fills up. The room kept for audio: `keeper/audioReserve.test.ts`, `useAudioReserve.test.tsx`, "a full disk" in `keeper/syncWriterProtocol.test.ts` and, in Chromium with its quota cut in a take, `e2e-video-upload/full-disk.spec.ts`. `e2e-video-upload/guest-video-upload.spec.ts` deletes `createWritable` in the guest's page. Apple Safari is not automated. |
 | Hard tab kill | `keeper/syncWriterProtocol.test.ts`, `syncWriterClient.test.ts`, `syncWriter.worker.test.ts`, `opfsPath.test.ts` (in-place write, 2 s flush, fallback); `keeper/session.test.ts` recoverable-after-kill case; Playwright closed-tab test in `e2e/record-lobby.spec.ts` offers **Finish saving**. |
 | Silent PCM | `keeper/silenceWatchdog.test.ts`, `keeper/useKeeperCapture.test.ts`: ~5 s of zero or missing PCM while recording locally raises the no-audio alert (host and guest); quiet input, pause, and mute do not; real PCM or a successful Check mic clears it, a failed check does not; arms only once the tap is attached and re-arms when the tap reopens; a late tick restarts the window; a re-alarm after a healthy check keeps the Still no audio guidance; a suspended tap context is reported, not thrown (`keeper/graph.test.ts`). |
 | Microphone loss | Test-only ended track reference: stale ended events are ignored, listeners are cleaned up, devicechange refreshes devices without declaring loss by itself, retry reacquires explicitly; the open keeper segment finalizes and the next segment resumes at the current recording-clock offset. A browser test ends the guest track before joining, shows the sheet's microphone row with **Retry microphone**, and verifies retry; no warning appears after an intentional stop. |

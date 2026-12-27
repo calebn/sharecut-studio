@@ -289,7 +289,6 @@ describe("useVideoKeeperCapture", () => {
 
     await act(async () => {
       await result.current.reportPressure({
-        freeBytes: 10 * GIB,
         computePressure: "critical",
       });
     });
@@ -298,7 +297,6 @@ describe("useVideoKeeperCapture", () => {
 
     await act(async () => {
       await result.current.reportPressure({
-        freeBytes: 10 * GIB,
         computePressure: "critical",
       });
     });
