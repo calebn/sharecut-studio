@@ -114,7 +114,10 @@ class TranscriptRefineService(ReviewGateService):
             status = stored.get("status", "pending")
             if status == "pending":
                 return False
-            if (status, stored.get("updated_at")) != (expected_status, expected_updated_at):
+            if stored.get("source") != "user" or (status, stored.get("updated_at")) != (
+                expected_status,
+                expected_updated_at,
+            ):
                 raise TranscriptGateMovedError(
                     "The transcript check was changed since. Nothing was undone."
                 )
