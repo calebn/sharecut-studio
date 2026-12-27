@@ -85,18 +85,23 @@ def _framing_meta(box: FrameBox | None) -> Mapping[str, Any] | None:
 def _clamp_source_start(
     raw_src_s: float, asset: _vh.HandoffMediaAsset, tl_dur_f: int, tl_rate: Fraction
 ) -> tuple[float, int]:
+    """Where a clip begins in its file, and how many frames of the timeline it lasts.
+
+    Past the end of the file there is no picture, so the clip ends with it. The export holds the
+    last frame there, but not every editor reads a freeze frame from these files, and one that
+    doesn't would play something else.
+    """
     a_rate = asset.frame_rate
+    step = a_rate / tl_rate
     avail_f = _to_frames(asset.duration_sec, a_rate)
-    eff_dur_f = min(tl_dur_f, math.floor(Fraction(avail_f, 1) * tl_rate / a_rate))
-    if eff_dur_f <= 0:
-        return 0.0, 0
-    needed_a = Fraction(eff_dur_f, 1) * a_rate / tl_rate
-    max_src_f = max(0, avail_f - math.ceil(needed_a))
-    max_src_s = _frames_to_sec(max_src_f, a_rate)
-    raw_clamped = max(0.0, min(raw_src_s, max_src_s))
-    if Fraction(_to_frames(raw_clamped, a_rate), 1) + needed_a > Fraction(avail_f, 1):
-        raw_clamped = max_src_s
-    return raw_clamped, eff_dur_f
+    over = _to_frames(raw_src_s, a_rate) + tl_dur_f * step - avail_f
+    if over <= 0:
+        return raw_src_s, tl_dur_f
+    if over > step + 1:
+        return raw_src_s, max(0, tl_dur_f - math.ceil(over / step))
+    # Only the rounding to frames took it past the end.
+    eff_dur_f = min(tl_dur_f, math.floor(avail_f / step))
+    return _frames_to_sec(math.floor(avail_f - eff_dur_f * step), a_rate), eff_dur_f
 
 
 def _media_asset(
@@ -263,12 +268,13 @@ def _handoff_video_parts(
         base_id = shot.id if shot and own and shot.id not in used_ids else f"angle_{n}"
         used_ids.add(base_id)
         # No picture says when an unsynced camera of a grid was away, so the editor gets it whole.
-        to_line_up = [cam_id for cam_id in (shot.also if shot else ()) if cam_id in unsynced]
+        grid = (shot.cam, *shot.also) if shot and shot.also else ()
+        to_line_up = [cam_id for cam_id in grid if cam_id in unsynced]
         on_screen = normalize_shot_cameras(shown[0], (*shown[1:], *to_line_up))
         for lane, cam_id in enumerate(on_screen):
             cam = cams[cam_id]
             track = project.track_by_id(cam.follows_track_id)
-            framing = shot_framing(project, cam_id, start, end)
+            framing = shot_framing(shot, cam_id)
             lanes.setdefault(lane, []).extend(
                 _build_camera_shot_clips(
                     base_clip_id=base_id if lane == 0 else f"{base_id}__also_{cam_id}",

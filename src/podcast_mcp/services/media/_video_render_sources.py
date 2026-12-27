@@ -29,6 +29,7 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media._video_shown_camera import (
     WINDOW_EPS,
     Window,
+    active_shot,
     fill_shot_gaps,
     find_camera_files,
     picture_windows,
@@ -305,7 +306,7 @@ def _single_slice_crop(
     project: EpisodeProject,
     cam_id: str,
     source_id: str,
-    window: tuple[float, float],
+    framing: Mapping[Aspect, FrameBox] | None,
     target: tuple[int, int, str],
 ) -> PixelCrop | None:
     dims = _camera_source_dims(project, source_id)
@@ -313,7 +314,6 @@ def _single_slice_crop(
         return None
     cw, ch, aspect = target
     rect = CompositeTileRect(0, 0, cw, ch)
-    framing = shot_framing(project, cam_id, *window)
     box = resolve_frame_box(framing, aspect, _camera(project, cam_id))
     return _cover_crop(project, source_id, dims, rect, box)
 
@@ -382,8 +382,9 @@ def _build_resolved_slices(
             path, sid = _fallback_camera_source(project, sources, cam_id, fallback)
             slices.append(ResolvedSlice(chunk, path, sid, None, "slate"))
             continue
-        lead = spans[0].camera_id
+        shot = active_shot(project, sub_s0, s1)
         if len(spans) == 1:
+            lead = spans[0].camera_id
             path, sid, pts, mode = _frame_in_file(project, sources, spans[0], q_s0)
             slices.append(
                 ResolvedSlice(
@@ -392,7 +393,9 @@ def _build_resolved_slices(
                     source_id=sid,
                     source_start_sec=pts,
                     source_mode=mode,
-                    crop=_single_slice_crop(project, lead, sid, (sub_s0, s1), (cw, ch, aspect)),
+                    crop=_single_slice_crop(
+                        project, lead, sid, shot_framing(shot, lead), (cw, ch, aspect)
+                    ),
                     colors=_colors(project, sid),
                 )
             )
@@ -405,7 +408,7 @@ def _build_resolved_slices(
                 span,
                 q_s0,
                 rect=rect,
-                framing=shot_framing(project, span.camera_id, sub_s0, s1),
+                framing=shot_framing(shot, span.camera_id),
                 aspect=aspect,
             )
             for span, rect in zip(spans, rects, strict=True)

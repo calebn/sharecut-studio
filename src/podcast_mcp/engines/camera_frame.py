@@ -606,18 +606,21 @@ def _held(lane: _Lane, t: float) -> CameraSpan | None:
     """The last picture before the hole at *t*, if the hole is short enough to hold it."""
     reach = HOLD_LAST_FRAME_MAX_SEC + _WIDER_SEC
     before: CameraSpan | None = None
+    #: Where the last picture ended that wasn't held itself, as over a short hole in the sound.
+    since = t - reach
     for span in _lane_spans(lane, t - reach, t + reach):
-        if isinstance(span, HoleSpan):
+        # Where a file ends right at a cut, rounding can leave a picture of no length.
+        if isinstance(span, HoleSpan) or span.timeline_end - span.timeline_start <= _EDGE:
             continue
         if span.timeline_end <= t + _EDGE:
             before = span
+            if span.how != "hold":
+                since = span.timeline_end
             continue
-        if before is None:
+        if before is None or span.timeline_start - since > HOLD_LAST_FRAME_MAX_SEC + _EDGE:
             return None
         start, end = before.timeline_end, span.timeline_start
-        if end - start > HOLD_LAST_FRAME_MAX_SEC + _EDGE:
-            return None
-        last = before.pts_at(start) - _EDGE
+        last = before.pts_start if before.how == "hold" else before.pts_at(start) - _EDGE
         return replace(
             before,
             timeline_start=start,

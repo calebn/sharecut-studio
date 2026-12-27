@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import itertools
+import random
 from bisect import bisect_right
 from fractions import Fraction
 
@@ -724,6 +725,73 @@ def test_one_camera_alone_also_holds_its_last_frame_between_two_files() -> None:
         (20.0, 20.4, "a"),
         (20.4, 60.0, "a"),
     ]
+
+
+@pytest.mark.parametrize(
+    ("gap", "late", "held"), [(0.2, 0.3, 0.5), (0.3, 0.3, 0.3), (0.5, 0.5, 0.5)]
+)
+def test_a_hole_in_the_sound_and_one_between_two_files_hold_no_longer_than_one(
+    gap: float, late: float, held: float
+) -> None:
+    """The sound has a hole of *gap*, and after it the camera's next file begins *late*."""
+    back = 10.0 + gap
+    project = lane_project(
+        [lane_clip("c1", 0.0, 0.0, 10.0), lane_clip("c2", back, 20.0, 30.0)],
+        cameras=[
+            make_camera(
+                "a",
+                [
+                    media_file("m0", sync_to("m0", offset_sec=0.0), start_pts=0.0, duration=12.0),
+                    media_file(
+                        "m1", sync_to("m1", offset_sec=-20.0 - late), start_pts=0.0, duration=9.0
+                    ),
+                ],
+            )
+        ],
+    )
+    timeline = SessionTimeline(project, frozen=True)
+    holds = [
+        span
+        for span in timeline.camera_spans("a", 9.0, 12.0)
+        if isinstance(span, CameraSpan) and span.how == "hold"
+    ]
+    assert [(hold.timeline_start, hold.timeline_end) for hold in holds] == [
+        (10.0, pytest.approx(10.0 + held))
+    ]
+    for at in (10.0 + held - 0.01, 10.0 + held + 0.01):
+        frame = timeline.camera_frame_at("a", at)
+        still = isinstance(frame, CameraFrame) and frame.how == "hold"
+        assert still == (at < 10.0 + held)
+
+
+def test_no_mix_of_cuts_and_files_holds_a_frame_past_half_a_second() -> None:
+    rng = random.Random(1)
+    for _ in range(300):
+        clips, files, at, heard = [], [], 0.0, 0.0
+        for n in range(6):
+            length = rng.choice([0.1, 0.3, 1.0, 2.0])
+            clips.append(lane_clip(f"c{n}", at, heard, heard + length))
+            at += length + rng.choice([0.0, 0.2, 0.3, 0.5, 0.6])
+            heard += length + rng.choice([0.0, 0.2, 0.4, 3.0])
+        begins = 0.0
+        while begins < heard:
+            length, name = rng.choice([0.2, 0.4, 1.0, 3.0]), f"m{len(files)}"
+            row = sync_to(name, offset_sec=-begins)
+            files.append(media_file(name, row, start_pts=0.0, duration=length))
+            begins += length + rng.choice([0.0, 0.1, 0.3, 0.5, 0.7])
+        project = lane_project(clips, cameras=[make_camera("a", files)])
+        timeline = SessionTimeline(project, frozen=True)
+        still = 0.0
+        for span in timeline.camera_spans("a", 0.0, at):
+            length = span.timeline_end - span.timeline_start
+            if length <= 1e-9:
+                continue
+            held = isinstance(span, CameraSpan) and span.how == "hold"
+            still = still + length if held else 0.0
+            assert still <= 0.5 + 1e-6
+            frame = timeline.camera_frame_at("a", span.timeline_start + length / 2)
+            assert isinstance(frame, CameraFrame) == isinstance(span, CameraSpan)
+            assert (isinstance(frame, CameraFrame) and frame.how == "hold") == held
 
 
 def test_nothing_is_held_before_the_first_picture_or_after_the_last() -> None:

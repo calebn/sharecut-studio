@@ -241,7 +241,8 @@ or put in between them; such a join is no seam (#6041). The pad itself never map
 A pad cut from the lane's own quiet audio is an ordinary clip, so it reads as a
 seam (rule 2). In rule 3 the held frame is the last mapped instant before the
 hole, and the 0.5 s limit is inclusive. It holds for any hole between two pictures of a
-camera, so also where one of its files ends a moment before the next one begins (#6038). A seam switches the picture on the first
+camera, so also where one of its files ends a moment before the next one begins (#6038). The 0.5 s count
+from the last real picture, also where a hole in the sound and one between two files meet. A seam switches the picture on the first
 output frame whose middle is at or after it (D-video-piece-sampling). A muted
 track, mute region or `mute` edit changes no time, so the Program and the
 picture stay as they were.
@@ -252,7 +253,9 @@ longer, the grid closes up to the others: 3-up becomes 2-up, 2-up becomes one fu
 that camera's own crop, and it opens again when the picture is back. It makes no difference which
 camera is away, the first one included. A guest who drops out for some seconds is normal in a
 remote recording, and an empty tile would look like a mistake in the show. When none of them has a
-picture, the grid shows another angle as a single camera does. The saved shot stays a grid.
+picture, the grid shows another angle as a single camera does. The saved shot stays a grid. So
+a grid can be pinned over a stretch where one of its cameras is away for a while: each camera needs
+a picture somewhere in it, and one of them at every moment, as a single camera does.
 `SessionTimeline.picture_spans` decides it, and the monitor, the phone, the thumbnails of the shots, a review link (which shows the
 first camera of a grid), exports, clips, hand-off files and the render plan all read it from there.
 
@@ -975,7 +978,8 @@ the GUI has schema-true payload types for its commands, and the Video studio Pro
 (`program_view` in `services/document/video_probe.py`), with `cameras[].synced`
 in place of the old `unsynced_camera_ids`. `synced` means the camera has a usable
 sync row for the track it follows, the same test `PinShot` and the director apply; the server refuses a pin
-over a range without media separately, as `camera_has_no_media_here`. It rides in SHELL and FULL for the host,
+over a range without media separately, as `camera_has_no_media_here` (of a grid: when one of its
+cameras has none anywhere in the range, or all of them are away for a part of it). It rides in SHELL and FULL for the host,
 in a `PROGRAM` patch for every video command, and in the `comments`
 snapshot so an open comment's lock arrives with it; a share guest never receives it.
 The pure switch and view-model modules read the generated server types, and the
@@ -1563,7 +1567,10 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   still in it is refused. The OTIO and FCPXML
   hand-off lists the same cameras: as a grid closes up, the others move to the lower tracks, and
   the layout name of their clips changes. There a stretch no camera recorded is a gap, and a
-  camera without any sync sits at its own time for the editor to line up, also one of a grid.
+  camera without any sync sits at its own time for the editor to line up, also one of a grid, its
+  first included. Where the export holds the last frame of a file, the hand-off has a gap of up to
+  0.5 s: Premiere lists only constant speeds for OTIO, and an editor that skips a freeze frame would
+  play other footage there. A held frame inside a file plays on.
 - **Hand-off files (#6038):** the timeline runs at the cameras' usual frame rate
   (`camera_frame_rate`), and a file counts from the timecode its camera wrote. Overlay
   tracks follow the overlay rows, lowest first. Beside the mix, FCPXML takes only the

@@ -4,12 +4,23 @@ from pathlib import Path
 from typing import get_args
 
 import pytest
-from tests.video_fixtures import TALK_SEC, alike, cut_shots, talk_project
+from tests.video_fixtures import (
+    TALK_SEC,
+    alike,
+    cut_shots,
+    lane_clip,
+    lane_project,
+    make_camera,
+    media_file,
+    sync_to,
+    talk_project,
+)
 
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.program_direct import (
     ENGINE_REASON,
     ShotReason,
+    _seams,
     direct_full,
     director_config,
     redirect_after_edit,
@@ -17,6 +28,7 @@ from podcast_mcp.edits.program_direct import (
 )
 from podcast_mcp.edits.program_remap import remap_program_for_cut
 from podcast_mcp.edits.timeline_ops import move_segment
+from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.utterance_runs import utterance_runs
 from podcast_mcp.engines.video_director import direct_episode
 from podcast_mcp.engines.video_director_types import AudioSeam, CameraAngle, SpeechTurn, TimeSpan
@@ -393,3 +405,25 @@ def test_switching_a_framed_program_to_auto_gives_every_auto_shot_a_reason() -> 
     auto = [s for s in project.timeline.program.shots if s.source == "auto"]
     assert auto
     assert all(s.reason in get_args(ShotReason) for s in auto)
+
+
+@pytest.mark.parametrize("late", [0.0, 0.3])
+def test_a_cut_that_a_camera_holds_its_last_frame_over_is_still_a_cut(late: float) -> None:
+    """10 s were cut out, and the camera's next file begins *late* after that."""
+    project = lane_project(
+        [lane_clip("c1", 0.0, 0.0, 10.0), lane_clip("c2", 10.0, 20.0, 30.0)],
+        cameras=[
+            make_camera(
+                "a",
+                [
+                    media_file("m0", sync_to("m0", offset_sec=0.0), start_pts=0.0, duration=12.0),
+                    media_file(
+                        "m1", sync_to("m1", offset_sec=-20.0 - late), start_pts=0.0, duration=9.0
+                    ),
+                ],
+            )
+        ],
+    )
+    assert _seams(SessionTimeline(project, frozen=True), project, [], 20.0) == [
+        AudioSeam(10.0, kind="cut")
+    ]
