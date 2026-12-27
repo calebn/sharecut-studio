@@ -13,14 +13,15 @@ import pytest
 
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.engines import debleed_stage
+from podcast_mcp.engines.debleed_disk import FILE_ROUNDING_BYTES
 from podcast_mcp.engines.debleed_envelope import PairBleedCoupling
 from podcast_mcp.engines.debleed_pipeline import debleed_config_from_defaults
-from podcast_mcp.engines.debleed_samples import in_memory
+from podcast_mcp.engines.debleed_samples import SampleScratch, copy_float32
 from podcast_mcp.engines.debleed_stage import (
     STAGE_NAME,
     HybridStage,
     drop_stage,
-    load_stage,
+    open_stage,
     save_stage,
     stage_key,
 )
@@ -51,13 +52,28 @@ def _stage() -> HybridStage:
     return HybridStage(tracks, couplings, "remote_lag_expander")
 
 
-def _load(folder: Path, key: str = "k", ids: list[str] = IDS, total: int = TOTAL) -> Any:
-    return load_stage(folder, key, ids, total, in_memory, lambda: None)
+def _save(
+    folder: Path,
+    key: str,
+    stage: HybridStage,
+    poll: Any = lambda: None,
+    next_run_bytes: int = 0,
+) -> None:
+    save_stage(folder, key, stage, poll, next_run_bytes, lambda _arrays: None)
+
+
+def _load(folder: Path, key: str = "k", ids: list[str] = IDS) -> HybridStage | None:
+    with SampleScratch(folder) as scratch:
+        stage = open_stage(folder, key, ids, scratch, lambda: None)
+        if stage is None:
+            return None
+        tracks = {tid: t[0 : t.size] for tid, t in stage.tracks.items()}
+        return HybridStage(tracks, stage.couplings, stage.stage2_regime)
 
 
 def test_every_sample_bit_and_coupling_field_comes_back(tmp_path: Path) -> None:
     stage = _stage()
-    save_stage(tmp_path, "k", stage, lambda: None)
+    _save(tmp_path, "k", stage)
     loaded = _load(tmp_path)
     assert loaded is not None
     for tid in IDS:
@@ -88,7 +104,7 @@ def _garbage(path: Path) -> None:
 
 @pytest.mark.parametrize("damage", [_truncate, _cut_samples, _flip, _garbage, Path.unlink])
 def test_a_damaged_file_is_not_a_stage(tmp_path: Path, damage: Any) -> None:
-    save_stage(tmp_path, "k", _stage(), lambda: None)
+    _save(tmp_path, "k", _stage())
     damage(tmp_path / STAGE_NAME)
     assert _load(tmp_path) is None
 
@@ -112,24 +128,19 @@ def _edit(old: bytes, new: bytes) -> Any:
     ],
     ids=["sample", "regime", "coupling-number", "coupling-flag"],
 )
-def test_damage_anywhere_is_found_before_any_scratch_is_taken(tmp_path: Path, damage: Any) -> None:
-    save_stage(tmp_path, "k", _stage(), lambda: None)
+def test_damage_anywhere_is_found_before_the_file_is_used(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, damage: Any
+) -> None:
+    _save(tmp_path, "k", _stage())
     damage(tmp_path / STAGE_NAME)
-    taken: list[int] = []
-
-    def allocate(size: int, dtype: Any) -> Any:
-        taken.append(size)
-        return in_memory(size, dtype)
-
-    assert load_stage(tmp_path, "k", IDS, TOTAL, allocate, lambda: None) is None
-    assert taken == []
+    with SampleScratch(tmp_path) as scratch:
+        monkeypatch.setattr(scratch, "adopt", lambda *_: pytest.fail("the file was adopted"))
+        assert open_stage(tmp_path, "k", IDS, scratch, lambda: None) is None
 
 
-@pytest.mark.parametrize(
-    "other", [{"key": "j"}, {"ids": ["b", "a"]}, {"ids": ["a"]}, {"total": TOTAL - 1}]
-)
+@pytest.mark.parametrize("other", [{"key": "j"}, {"ids": ["b", "a"]}, {"ids": ["a"]}])
 def test_a_stage_for_other_inputs_is_not_loaded(tmp_path: Path, other: dict[str, Any]) -> None:
-    save_stage(tmp_path, "k", _stage(), lambda: None)
+    _save(tmp_path, "k", _stage())
     assert _load(tmp_path, **other) is None
 
 
@@ -138,53 +149,33 @@ def test_a_cancelled_save_leaves_no_file(tmp_path: Path) -> None:
         raise CancelledProgress("cancelled")
 
     with pytest.raises(CancelledProgress):
-        save_stage(tmp_path, "k", _stage(), cancel)
+        _save(tmp_path, "k", _stage(), cancel)
     assert list(tmp_path.iterdir()) == []
 
 
 def test_a_full_disk_keeps_nothing_and_does_not_fail(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    save_stage(tmp_path, "old", _stage(), lambda: None)
+    _save(tmp_path, "old", _stage())
     usage = shutil.disk_usage(tmp_path)
     monkeypatch.setattr(shutil, "disk_usage", lambda _path: usage._replace(free=1))
-    save_stage(tmp_path, "k", _stage(), lambda: None)
+    _save(tmp_path, "k", _stage())
     assert list(tmp_path.iterdir()) == []
 
 
-def test_release_stage_tracks_lowers_free_space_threshold_and_releases_in_order(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_saving_frees_each_track_once_it_is_written(tmp_path: Path) -> None:
     stage = _stage()
-    per_track_bytes = TOTAL * np.dtype(np.float32).itemsize
-    total_bytes = per_track_bytes * len(IDS)
-    headroom = 1024
-    monkeypatch.setattr(debleed_stage, "SPILL_HEADROOM_BYTES", headroom)
-    usage = shutil.disk_usage(tmp_path)
-    # Between one-track+headroom and full-stage+headroom: legacy save skips, incremental keeps.
-    monkeypatch.setattr(
-        shutil, "disk_usage", lambda _path: usage._replace(free=per_track_bytes + headroom)
+    still_needed: list[list[int]] = []
+    save_stage(
+        tmp_path,
+        "k",
+        stage,
+        lambda: None,
+        0,
+        lambda arrays: still_needed.append([id(a) for a in arrays]),
     )
-    save_stage(tmp_path, "k", stage, lambda: None)
-    assert not (tmp_path / STAGE_NAME).exists()
-
-    released: list[int] = []
-    with debleed_stage.release_stage_tracks(lambda samples: released.append(len(samples))):
-        save_stage(tmp_path, "k", stage, lambda: None)
-    assert (tmp_path / STAGE_NAME).exists()
-    assert len(released) == len(IDS)
-    assert sum(released) * np.dtype(np.float32).itemsize == total_bytes
+    assert still_needed == [[id(stage.tracks["b"])], []]
     assert _load(tmp_path) is not None
-
-    released.clear()
-    (tmp_path / STAGE_NAME).unlink()
-    monkeypatch.setattr(
-        shutil, "disk_usage", lambda _path: usage._replace(free=per_track_bytes + headroom - 1)
-    )
-    with debleed_stage.release_stage_tracks(lambda samples: released.append(len(samples))):
-        save_stage(tmp_path, "k", stage, lambda: None)
-    assert not (tmp_path / STAGE_NAME).exists()
-    assert released == []
 
 
 def test_a_write_error_keeps_nothing_and_does_not_fail(
@@ -194,7 +185,7 @@ def test_a_write_error_keeps_nothing_and_does_not_fail(
         raise OSError(28, "No space left on device")
 
     monkeypatch.setattr(os, "fsync", full)
-    save_stage(tmp_path, "k", _stage(), lambda: None)
+    _save(tmp_path, "k", _stage())
     assert list(tmp_path.iterdir()) == []
 
 
@@ -203,8 +194,77 @@ def test_samples_that_are_not_float32_are_not_stored(tmp_path: Path) -> None:
     wide = HybridStage(
         {t: np.zeros(TOTAL, np.float64) for t in IDS}, stage.couplings, stage.stage2_regime
     )
-    save_stage(tmp_path, "k", wide, lambda: None)
+    _save(tmp_path, "k", wide)
     assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("case", ["next run", "one track", "held in RAM"])
+@pytest.mark.parametrize("short_by", [0, 1])
+def test_the_stage_is_kept_only_with_the_reserve_free(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str, short_by: int
+) -> None:
+    one_track = TOTAL * 4 + FILE_ROUNDING_BYTES
+    next_run = 0 if case == "one track" else 3 * one_track
+    stage = _stage()
+    with SampleScratch(tmp_path) as scratch:
+        if case != "held in RAM":
+            tracks = {t: copy_float32(a, scratch.allocate) for t, a in stage.tracks.items()}
+            stage = HybridStage(tracks, stage.couplings, stage.stage2_regime)
+        held = len(IDS) * TOTAL * 4 if case == "held in RAM" else 0
+        reserve = max(next_run + held + FILE_ROUNDING_BYTES, one_track)
+        usage = shutil.disk_usage(tmp_path)
+        monkeypatch.setattr(
+            shutil, "disk_usage", lambda _path: usage._replace(free=reserve - short_by)
+        )
+        _save(tmp_path, "k", stage, next_run_bytes=next_run)
+    assert (tmp_path / STAGE_NAME).exists() is (short_by == 0)
+
+
+@pytest.mark.parametrize("case", ["stage", "key", "ids", "damaged", "garbage", "cancel"])
+def test_open_closes_the_file_it_does_not_hand_to_the_scratch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    _save(tmp_path, "k", _stage())
+    if case == "damaged":
+        _flip(tmp_path / STAGE_NAME)
+    if case == "garbage":
+        _garbage(tmp_path / STAGE_NAME)
+    handles: list[Any] = []
+
+    def spy(*args: Any, **kwargs: Any) -> Any:
+        handles.append(open(*args, **kwargs))  # noqa: SIM115
+        return handles[-1]
+
+    def poll() -> None:
+        if case == "cancel":
+            raise CancelledProgress("cancelled")
+
+    monkeypatch.setattr(debleed_stage, "open", spy, raising=False)
+    with SampleScratch(tmp_path) as scratch:
+        key = "j" if case == "key" else "k"
+        ids = ["a"] if case == "ids" else IDS
+        if case == "cancel":
+            with pytest.raises(CancelledProgress):
+                open_stage(tmp_path, key, ids, scratch, poll)
+        else:
+            assert (open_stage(tmp_path, key, ids, scratch, poll) is None) is (case != "stage")
+        assert [h.closed for h in handles] == [case != "stage"]
+    assert handles[0].closed
+
+
+def test_an_open_stage_keeps_its_samples_when_the_file_is_dropped(tmp_path: Path) -> None:
+    stage = _stage()
+    _save(tmp_path, "k", stage)
+    with SampleScratch(tmp_path) as scratch:
+        opened = open_stage(tmp_path, "k", IDS, scratch, lambda: None)
+        assert opened is not None
+        drop_stage(tmp_path)  # Windows refuses the unlink while the file is open
+        if os.name != "nt":
+            _save(tmp_path, "new", HybridStage({"a": stage.tracks["b"]}, {}, "spectral_only"))
+        for tid in IDS:
+            assert opened.tracks[tid][0:TOTAL].tobytes() == stage.tracks[tid][0:TOTAL].tobytes()
+    drop_stage(tmp_path)
+    assert not (tmp_path / STAGE_NAME).exists()
 
 
 def test_drop_sweeps_old_temporary_files_and_keeps_fresh_ones(tmp_path: Path) -> None:
@@ -216,7 +276,7 @@ def test_drop_sweeps_old_temporary_files_and_keeps_fresh_ones(tmp_path: Path) ->
     os.utime(old, (then, then))
     drop_stage(tmp_path)
     assert [p.name for p in tmp_path.iterdir()] == [fresh.name]
-    save_stage(tmp_path, "k", _stage(), lambda: None)
+    _save(tmp_path, "k", _stage())
     drop_stage(tmp_path)
     assert not (tmp_path / STAGE_NAME).exists()
 

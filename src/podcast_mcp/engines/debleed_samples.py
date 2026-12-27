@@ -12,7 +12,7 @@ import errno
 import io
 import tempfile
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from itertools import pairwise
 from pathlib import Path
@@ -196,10 +196,23 @@ class SampleScratch:
     def _open(self) -> io.RawIOBase:
         return cast(io.RawIOBase, tempfile.TemporaryFile(dir=self._directory, buffering=0))
 
-    def _adopt(self, file: io.RawIOBase, size: int, dtype: np.dtype[Any] | type) -> _ScratchArray:
+    def adopt(self, file: io.RawIOBase, size: int, dtype: np.dtype[Any] | type) -> _ScratchArray:
+        """Read ``size`` samples from the start of ``file``; the scratch closes it on exit."""
         array = _ScratchArray(file, size, dtype)
         self._arrays.append(array)
         return array
+
+    def keep_only(self, arrays: Iterable[Samples]) -> None:
+        """Close, and so free, every owned array that none of ``arrays`` is or views."""
+        ids = set()
+        for kept in arrays:
+            while isinstance(kept, SampleView):
+                kept = kept.base
+            ids.add(id(kept))
+        for array in self._arrays:
+            if id(array) not in ids:
+                array.close()
+        self._arrays = [a for a in self._arrays if id(a) in ids]
 
     def allocate(self, size: int, dtype: np.dtype[Any] | type) -> MutableSamples:
         """Zeroed samples on disk: the file is sparse until written."""
@@ -209,7 +222,7 @@ class SampleScratch:
         except BaseException:
             file.close()
             raise
-        return self._adopt(file, size, dtype)
+        return self.adopt(file, size, dtype)
 
     def decode(self, path: Path, sample_rate: int) -> MutableSamples:
         """:func:`mono_chunks` of ``path``, written straight into scratch as float32."""
@@ -226,7 +239,7 @@ class SampleScratch:
         except BaseException:
             file.close()
             raise
-        return self._adopt(file, total, np.float32)
+        return self.adopt(file, total, np.float32)
 
 
 def read_edge_padded(samples: Samples, lo: int, hi: int) -> np.ndarray:

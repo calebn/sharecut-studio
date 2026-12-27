@@ -36,10 +36,11 @@ class _Replaced:
 
 
 def _replace_room_tone(tracks: dict[str, np.ndarray], words: dict, **kwargs) -> _Replaced:
-    """Run the in-place replacement on copies, detecting on the untouched ``tracks``."""
-    out = {tid: arr.copy() for tid, arr in tracks.items()}
-    spans = apply_off_speaker_room_tone_replacement(out, words, SR, raw_tracks=tracks, **kwargs)
-    return _Replaced(out, spans)
+    """Run the replacement and read every replaced track whole."""
+    replaced, spans = apply_off_speaker_room_tone_replacement(
+        tracks, words, SR, raw_tracks=tracks, **kwargs
+    )
+    return _Replaced({tid: t[0 : t.size] for tid, t in replaced.items()}, spans)
 
 
 def _rms(a: np.ndarray) -> float:
