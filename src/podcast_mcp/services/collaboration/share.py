@@ -107,6 +107,7 @@ from podcast_mcp.services.collaboration.share_registry import (
     share_is_usable,
     utc_now,
 )
+from podcast_mcp.services.collaboration.share_rows import ShareSidecarCorruptError
 from podcast_mcp.services.document import GuestPost, ListedFiles, WaveformSnapWindow
 from podcast_mcp.services.document_sync import (
     TrustedCommandContext,
@@ -1323,18 +1324,27 @@ def lookup_share(token: str, *, kind: str | None = None) -> Mapping[str, Any]:
     row = dict(_active_share_registry_row(token, kind))
     candidate = _share_entry_file(row)
     if candidate.is_file():
+        resolved_workspace = candidate.resolve().parent
         try:
-            resolved_workspace = candidate.resolve().parent
             side = sidecar_share(resolved_workspace, str(row.get("id") or ""))
-            if side is not None and share_holds_media(side):
-                # Sidecar: access, sign-in and pending revoke policy. Registry: token and pause.
-                side = {k: v for k, v in side.items() if k not in ("paused", "paused_at")}
-                row = {**side, **row, "token": token, "revoked": False}
-            # Last: a list that cannot be saved must not lose who may open the link.
+        except Exception:
+            if _row_kind(row) != SHARE_KIND_RECORD:
+                raise  # Who may open a review link is in the sidecar; fail closed.
+            log.debug("share sidecar read failed for %s", share_log_id(row), exc_info=True)
+            side = None
+        if side is not None and share_holds_media(side):
+            # Sidecar: access, sign-in and pending revoke policy. Registry: token and pause.
+            side = {k: v for k, v in side.items() if k not in ("paused", "paused_at")}
+            row = {**side, **row, "token": token, "revoked": False}
+        # Last: a list that cannot be saved must not lose who may open the link.
+        try:
             touch_share_last_used_for_workspace(resolved_workspace, token)
         except Exception as exc:
-            if isinstance(exc, Timeout) and _row_kind(row) != SHARE_KIND_RECORD:
-                raise  # Who may open a review link is in the list that is busy.
+            if (
+                isinstance(exc, (Timeout, ShareSidecarCorruptError))
+                and _row_kind(row) != SHARE_KIND_RECORD
+            ):
+                raise  # Who may open a review link is in the sidecar, which is busy or corrupt.
             log.debug("share last_used touch failed for %s", share_log_id(row), exc_info=True)
             reg.touch_last_used(token)
     else:

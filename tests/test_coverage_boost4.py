@@ -24,6 +24,7 @@ from podcast_mcp.services.collaboration.review_versions import (
     list_versions,
     set_active_version,
 )
+from podcast_mcp.services.collaboration.share_rows import ShareSidecarCorruptError
 from podcast_mcp.services.media.transcript_precorrect import TranscriptPrecorrectService
 
 runner = CliRunner()
@@ -109,9 +110,15 @@ def test_review_shares_corrupt_and_search(minimal_project, sample_wav):
     assert resolve_share(row["token"]) is not None
     shares_file = Path(ws.project.workspace_dir) / "artifacts" / "review" / "shares.json"
     shares_file.write_text("{bad", encoding="utf-8")
-    assert list_shares(ws.project) == []
+    with pytest.raises(ShareSidecarCorruptError):
+        list_shares(ws.project)
     shares_file.write_text("{}", encoding="utf-8")
-    assert list_shares(ws.project) == []
+    with pytest.raises(ShareSidecarCorruptError):
+        list_shares(ws.project)
+    with pytest.raises(ShareSidecarCorruptError):
+        revoke_share(ws.project, row["token"])
+    assert shares_file.read_text(encoding="utf-8") == "{}"
+    shares_file.unlink()
     assert revoke_share(ws.project, "missing") is False
 
 

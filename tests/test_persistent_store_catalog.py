@@ -284,7 +284,10 @@ def _plant(workspace: Path, rows: list[Row]) -> dict[str, list[str]]:
             if target.exists():
                 continue
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text("" if target.suffix == ".db" else "{}", encoding="utf-8")
+            placeholder = (
+                "[]" if row["id"] == "shares-json" else "" if target.suffix == ".db" else "{}"
+            )
+            target.write_text(placeholder, encoding="utf-8")
         planted[row["id"]] = [_concrete(path) for path in row["paths"]]
     return planted
 
