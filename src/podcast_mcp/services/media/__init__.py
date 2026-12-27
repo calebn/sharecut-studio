@@ -154,6 +154,7 @@ if TYPE_CHECKING:
         OpenH264Transport,
         detect_openh264_platform,
     )
+    from podcast_mcp.services.media.played_asset import played_picture_asset
     from podcast_mcp.services.media.proxy_media import (
         delete_all_proxies_if_unused,
         ensure_and_upload_all_proxies,
@@ -693,6 +694,7 @@ __all__ = [
     "plan_review_picture",
     "plan_storage",
     "plan_vendor_video_folder",
+    "played_picture_asset",
     "presigned_proxy_urls",
     "presigned_review_audio_url",
     "preview_places",

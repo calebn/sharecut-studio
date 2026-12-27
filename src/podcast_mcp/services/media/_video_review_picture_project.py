@@ -11,10 +11,18 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import quote
 
+from podcast_mcp.engines.heard_audio import Span
 from podcast_mcp.engines.video_cache import CacheBucket, VideoCacheLocation
 from podcast_mcp.engines.video_cache_project import link_location
 from podcast_mcp.engines.video_proxy_plan import PROXY_TIER_SPECS, ProxyTier
 from podcast_mcp.models.episode import EpisodeProject
+from podcast_mcp.services.media.played_footage import (
+    is_whole,
+    played_digest,
+    played_spans,
+    segment_spans,
+    still_played,
+)
 from podcast_mcp.services.media.review_picture_plan import (
     PicturePiece,
     PicturePlan,
@@ -119,6 +127,7 @@ class _PictureScan:
     """Lays the cached previews of the shown camera files along the timeline of a picture plan."""
 
     def __init__(self, plan: PicturePlan, cache_loc: VideoCacheLocation, token: str) -> None:
+        self._plan = plan
         self._files = plan.files
         self._pieces = plan.pieces
         self._cache_loc = cache_loc
@@ -138,12 +147,14 @@ class _PictureScan:
             "stills" if tier == "full_res_still" else PROXY_TIER_SPECS[tier].cache_bucket
         )
         ranges: dict[str, list[_FileRange]] = {}
+        played: dict[str, tuple[Span, ...]] = {}
         out: list[ReviewPictureManifestEntry] = []
         index, last_end = 0, 0.0
         for piece in self._pieces:
             fp = self._files[piece.media_id].fp
             if fp not in ranges:
-                ranges[fp] = self._ranges(self._files[piece.media_id], tier)
+                played[fp] = played_spans(self._plan, fp)
+                ranges[fp] = self._ranges(self._files[piece.media_id], tier, played[fp])
             for start, end, part in _on_timeline(piece, ranges[fp]):
                 if 0.0 < start - last_end < _MIN_SHOWN_SEC:
                     start = last_end
@@ -151,12 +162,20 @@ class _PictureScan:
                 if item is None:
                     continue
                 moving = tier != "full_res_still"
+                uri = _picture_uri(self._token, fp, _asset_key(bucket, item.name))
+                revision = item.revision
+                if moving:
+                    length = min(part.hi, self._files[piece.media_id].duration_sec) - part.lo
+                    local = segment_spans(played[fp], part.lo, part.lo + length)
+                    if not is_whole(local, length):
+                        revision = played_digest(revision, local)
+                        uri = f"{uri}?played={revision}"
                 out.append(
                     ReviewPictureManifestEntry(
                         tier=tier,
-                        uri=_picture_uri(self._token, fp, _asset_key(bucket, item.name)),
+                        uri=uri,
                         segment_index=index - 1,
-                        segment_hash=item.revision,
+                        segment_hash=revision,
                         bytes=item.size,
                         start_sec=round(start, 6),
                         end_sec=round(end, 6),
@@ -170,7 +189,10 @@ class _PictureScan:
         return out
 
     def _ranges(
-        self, file: PlanFile, tier: ProxyTier | Literal["full_res_still"]
+        self,
+        file: PlanFile,
+        tier: ProxyTier | Literal["full_res_still"],
+        played: Sequence[Span],
     ) -> list[_FileRange]:
         from podcast_mcp.services.media.video_proxies import (
             _STILL_RE,
@@ -182,7 +204,8 @@ class _PictureScan:
         location = link_location(self._cache_loc, file.fp)
         if tier == "full_res_still":
             directory = _bucket_dir(location, file.fp, "stills")
-            return _still_ranges(file, _scan_bucket(directory, _STILL_RE))
+            found = _scan_bucket(directory, _STILL_RE)
+            return _still_ranges(file, [f for f in found if still_played(played, f.index / 1000)])
         spec = PROXY_TIER_SPECS[tier]
         found = _tier_published(location, file.fp, spec)
         return _segment_ranges(file, spec.segment_duration_sec, found)

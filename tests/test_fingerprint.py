@@ -71,6 +71,7 @@ STAMPED = {
     "podcast_mcp/services/media/_video_file_check.py",
     "podcast_mcp/services/media/_video_proxies_build.py",
     "podcast_mcp/services/media/camera_use_changed.py",
+    "podcast_mcp/services/media/played_asset.py",
     "podcast_mcp/services/media/proxy_original.py",
     "podcast_mcp/services/media/storage_collect.py",
     "podcast_mcp/services/media/storage_release.py",

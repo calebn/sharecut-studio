@@ -168,10 +168,10 @@ def test_a_link_receives_only_the_footage_that_plays(
     late = _seconds(_segment(client, token, 3).content, tmp_path)
     assert late == [33] * (4 * FPS) + [s for s in range(34, 40) for _ in range(FPS)]
 
-    for entry_ in _entries(client, token):
-        res = client.get(entry_["uri"])
-        assert res.status_code == 200, entry_
-        if entry_["tier"] == "full_res_still":
+    for listed in _entries(client, token):
+        res = client.get(listed["uri"])
+        assert res.status_code == 200, listed
+        if listed["tier"] == "full_res_still":
             assert res.content[2:] in (b"5", b"35")
     for second, status in ((5, 200), (15, 404), (35, 200)):
         url = f"/api/review/{token}/picture/{FP_A}/stills/still_{second * 1000:010d}.jpg"
@@ -216,8 +216,8 @@ def test_the_host_keeps_every_preview_whole(
     shared: tuple[ProjectWorkspace, Path, TestClient, dict[str, str]],
 ) -> None:
     ws, entry, client, tokens = shared
-    original = {p.name: p.read_bytes() for p in (entry / "proxies" / "360p").iterdir()}
+    original = {p.name: p.read_bytes() for p in (entry / "proxies" / "360p").glob("*.mp4")}
     _cut(ws.path)
     for index in range(SECONDS // 10):
         _segment(client, tokens["viewer"], index)
-    assert {p.name: p.read_bytes() for p in (entry / "proxies" / "360p").iterdir()} == original
+    assert {p.name: p.read_bytes() for p in (entry / "proxies" / "360p").glob("*.mp4")} == original

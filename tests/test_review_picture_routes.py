@@ -218,9 +218,7 @@ def test_review_picture_gate_auth_range_head_and_bucket_allowlist(
     assert res_jpg.content == b"\xff\xd8still-jpg"
 
     res_png = client.get(f"/api/review/{token}/picture/{FP_A}/stills/frame.png")
-    assert res_png.status_code == 200
-    assert res_png.headers["content-type"] == "image/png"
-    assert res_png.content == b"\x89PNG\r\n\x1a\nframe"
+    assert res_png.status_code == 403
 
 
 def test_review_picture_requires_view_cap_and_cameras(

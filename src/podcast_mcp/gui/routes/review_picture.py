@@ -27,6 +27,8 @@ from podcast_mcp.services.media import (
     PicturePlan,
     VideoProxyService,
     draw_shown_frame,
+    plan_review_picture,
+    played_picture_asset,
     project_has_cameras,
     resolve_project_camera_source,
 )
@@ -93,12 +95,13 @@ def resolve_review_picture_target(
     ws, plan = _guest_picture(row)
     if plan is None:
         fp = _live_quick_fp(ws, quick_fp)
+        plan = plan_review_picture(ws.project)
     elif quick_fp in plan.quick_fps():
         fp = quick_fp
     else:
         raise CodedFileNotFoundError("Camera media unavailable.", code="camera_media_missing")
     try:
-        asset = VideoProxyService(ws.path.parent).resolve_guest_review_picture_asset(fp, asset_path)
+        asset = played_picture_asset(VideoProxyService(ws.path.parent), plan, fp, asset_path)
     except CodedValueError as exc:
         if exc.code == "not_found":
             raise CodedFileNotFoundError("Picture asset not found.", code="not_found") from exc
@@ -157,8 +160,15 @@ def get_review_frame(token: str, at_sec: float = Query(ge=0.0, allow_inf_nan=Fal
         admitted_share_workspace(token),
     ):
         ws, plan = _guest_picture(row)
+        shown = plan or plan_review_picture(ws.project)
+        previews = VideoProxyService(ws.path.parent)
         try:
-            jpeg = draw_shown_frame(plan or ws.project, ws.path.parent, at_sec)
+            jpeg = draw_shown_frame(
+                shown,
+                ws.path.parent,
+                at_sec,
+                preview=lambda fp, key: played_picture_asset(previews, shown, fp, key).path,
+            )
         except CodedValueError as exc:
             if exc.code == "not_found":
                 raise CodedFileNotFoundError("There is no picture here.", code=exc.code) from exc
