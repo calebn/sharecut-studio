@@ -8,6 +8,7 @@ import { deferred } from "../test/deferred";
 import {
   createFakeSyncOpfs,
   type FakeSyncOpfs,
+  JOURNAL_SUFFIX,
   unreadableTake,
 } from "../test/fakeSyncOpfs";
 import { recordSnapshot } from "../test/fixtures";
@@ -730,7 +731,9 @@ describe("guest video reclaim", () => {
     kept,
   });
   const removals = (fs: FakeSyncOpfs) =>
-    fs.log.filter((op) => op.startsWith("removeEntry "));
+    fs.log.filter(
+      (op) => op.startsWith("removeEntry ") && !op.endsWith(JOURNAL_SUFFIX),
+    );
   const entries = (hook: Hook) => hook.result.current.send?.entries ?? [];
   const ticks = (ms: number) =>
     act(async () => {

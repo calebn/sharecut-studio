@@ -37,6 +37,8 @@ type FileRec = {
 export type FakeSyncOpfsOptions = {
   promises?: boolean;
   writable?: boolean;
+  /** As in browsers: a page's file handle has no `createSyncAccessHandle`. */
+  workerOnly?: boolean;
   lockedRead?: "ok" | "throws";
   staleRead?: "ok" | "throws";
 };
@@ -117,6 +119,7 @@ export function createFakeSyncOpfs(options: FakeSyncOpfsOptions = {}) {
   const sleeps: number[] = [];
   let dead = false;
   let clock = 1_000;
+  let diskBytes = 0;
 
   const ret = <T>(value: T): T | Promise<T> =>
     options.promises ? Promise.resolve(value) : value;
@@ -264,6 +267,7 @@ export function createFakeSyncOpfs(options: FakeSyncOpfsOptions = {}) {
           fire(fault, "write", path);
         }
         putVolatile(rec, buffer, opts.at);
+        diskBytes += buffer.byteLength;
         return ret(buffer.byteLength) as number;
       },
       truncate(size: number) {
@@ -355,12 +359,16 @@ export function createFakeSyncOpfs(options: FakeSyncOpfsOptions = {}) {
         return openSah(path, { create: false });
       },
     } as unknown as Record<string, unknown>;
+    if (options.workerOnly) {
+      delete handle.createSyncAccessHandle;
+    }
     if (options.writable) {
       handle.createWritable = async (opts?: { keepExistingData?: boolean }) => {
         const rec = fileRec(path, false);
         let staged = opts?.keepExistingData
           ? copy(rec.volatile)
           : new Uint8Array();
+        diskBytes += staged.byteLength;
         let cursor = 0;
         const stage = (bytes: Uint8Array, at: number) => {
           if (at + bytes.byteLength > staged.byteLength) {
@@ -380,6 +388,7 @@ export function createFakeSyncOpfs(options: FakeSyncOpfsOptions = {}) {
               ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
               : new Uint8Array(data);
             stage(bytes, cursor);
+            diskBytes += bytes.byteLength;
             cursor += bytes.byteLength;
           },
           async seek(offset: number) {
@@ -538,6 +547,8 @@ export function createFakeSyncOpfs(options: FakeSyncOpfsOptions = {}) {
     bytes,
     files,
     countOf,
+    /** Written so far, counting the copy a `createWritable` starts with. */
+    diskBytes: () => diskBytes,
     exists: (path: string) => bytes(path) !== null,
     inject(fault: FakeFault): ActiveFault {
       const active = { ...fault, seen: 0, fired: false };
@@ -563,6 +574,12 @@ export function createFakeSyncOpfs(options: FakeSyncOpfsOptions = {}) {
         }
       };
       sweep(top);
+    },
+    /** What ending a worker does to a handle it still held. */
+    unlock(path: string): void {
+      const { parts, name } = split(path);
+      const rec = walk(parts, false).files.get(name);
+      if (rec) rec.locked = false;
     },
     releaseAll() {
       const sweep = (dir: FakeDirRec) => {

@@ -1,13 +1,11 @@
-import { sha256 } from "@noble/hashes/sha2.js";
-import { bytesToHex } from "@noble/hashes/utils.js";
 import type { VideoSegmentStatus } from "../../types/api.generated";
+import { sharedVideoFiles } from "./videoFiles";
 import {
   type createSegmentRecorder,
   readVideoSegmentRecord,
   type SegmentFacts,
   type SegmentIdentity,
 } from "./videoSegmentRecord";
-import { VIDEO_UPLOAD_PART_BYTES } from "./videoUploadPacer";
 
 export type ReclaimOutcome = "removed" | "gone" | "fixed" | "later";
 
@@ -37,16 +35,6 @@ type ReclaimDeps = {
 
 const isMissing = (error: unknown): boolean =>
   error instanceof DOMException && error.name === "NotFoundError";
-
-async function digestOf(file: File, go: () => boolean): Promise<string | null> {
-  const hash = sha256.create();
-  for (let at = 0; at < file.size; at += VIDEO_UPLOAD_PART_BYTES) {
-    if (!go()) return null;
-    const slice = file.slice(at, at + VIDEO_UPLOAD_PART_BYTES);
-    hash.update(new Uint8Array(await slice.arrayBuffer()));
-  }
-  return go() ? bytesToHex(hash.digest()) : null;
-}
 
 async function reclaimLocked(deps: ReclaimDeps): Promise<ReclaimOutcome> {
   const { identity, facts, signal, confirm, mayRun } = deps;
@@ -80,8 +68,9 @@ async function reclaimLocked(deps: ReclaimDeps): Promise<ReclaimOutcome> {
     throw error;
   }
   if (file.size !== facts.bytes) return "fixed";
-  const digest = await digestOf(file, go);
-  if (digest === null) return "later";
+  const digest = await sharedVideoFiles().digest(file, () => {
+    if (!go()) throw new Error("The room is live again");
+  });
   if (digest !== facts.sha256) return "fixed";
   if (!(await confirm())) return "later";
   const still = await fileNow();

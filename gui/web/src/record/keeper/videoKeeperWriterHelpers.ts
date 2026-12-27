@@ -7,7 +7,8 @@ import {
   type VideoSegmentUploadHandler,
   VideoUploadFaultError,
 } from "../upload/videoSegmentUpload";
-import { KEEPER_OPFS_ROOT, opfsDirHandle } from "./opfsPath";
+import { opfsDirHandle } from "./opfsPath";
+import { keeperDirPrefix } from "./store";
 import type {
   OpenedSegment,
   SealedSegmentDescriptor,
@@ -46,6 +47,7 @@ export type VideoRecoveryDescriptor = {
 };
 
 export type SegmentRecordStore = {
+  readonly path: string;
   readonly openDir: () => Promise<FileSystemDirectoryHandle>;
   readonly lockName: (segmentIndex: number) => string;
   readonly claims?: Pick<SegmentClaims, "take">;
@@ -253,18 +255,10 @@ export async function openOwnedOpfsWriterEntry(params: {
       root: resolvedRoot,
     });
     const root = resolvedRoot;
+    const path = keeperDirPrefix(validSessionId, takeIndex, validParticipantId);
     const store = {
-      openDir: () =>
-        opfsDirHandle(
-          root,
-          [
-            KEEPER_OPFS_ROOT,
-            validSessionId,
-            String(takeIndex),
-            validParticipantId,
-          ],
-          true,
-        ),
+      path,
+      openDir: () => opfsDirHandle(root, path.split("/"), true),
       lockName: (segmentIndex: number) =>
         videoSegmentLockName(
           validSessionId,
@@ -398,7 +392,10 @@ export function createSegmentRecordKeeper(
     { readonly written: Promise<void>; readonly release: () => void }
   >();
   const ensureRecorder = () => {
-    recorder ??= createSegmentRecorder(store.openDir());
+    recorder ??= createSegmentRecorder({
+      path: store.path,
+      dir: store.openDir(),
+    });
     return recorder;
   };
   const lockSegment = (segmentIndex: number) => {

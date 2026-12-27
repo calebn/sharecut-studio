@@ -8,30 +8,29 @@
  * - `flush()` syncs the underlying handle and commits `durableBytes`.
  * - `read()` serves strictly `[0, durableBytes)`, keeping uncommitted tail bytes
  *   invisible to upload readers.
+ * - `close()` lets go of the file, so it can be read, hashed and removed; the
+ *   next `append()` opens it again.
  * - `recoverDurableSegment()` truncates any unflushed trailing bytes past
  *   `durableLenBytes` so recovered segments have zero corrupt trailing bytes.
  */
 
-import { assertSafePart, KEEPER_OPFS_ROOT, opfsFileHandle } from "./opfsPath";
+import { opfsFileHandle } from "./opfsPath";
+import { keeperDirPrefix } from "./store";
+import { SyncWriterUnavailableError } from "./syncWriterProtocol";
+import {
+  sharedVideoFiles,
+  type VideoFiles,
+  type VideoSegmentFileHandle,
+} from "./videoFiles";
 import type { VideoWriterSink } from "./videoKeeperRuntime";
 import type { SegmentClaims } from "./videoSegmentClaims";
-
-export type VideoSegmentFileHandle = {
-  readonly writeAt: (offsetBytes: number, bytes: Uint8Array) => Promise<void>;
-  readonly flush: () => Promise<void>;
-  readonly truncate: (byteLength: number) => Promise<void>;
-  readonly readRange: (
-    startBytes: number,
-    endBytes: number,
-  ) => Promise<Uint8Array>;
-  readonly size: () => Promise<number>;
-  readonly close: () => Promise<void>;
-};
 
 export type VideoSegmentStorageBackend = {
   readonly openSegmentFile: (
     segmentIndex: number,
   ) => Promise<VideoSegmentFileHandle>;
+  /** The file as it is on disk, for a segment that nothing has open. */
+  readonly segmentFile: (segmentIndex: number) => Promise<Blob>;
 };
 
 export type VideoSegmentRecoveryReport = {
@@ -59,23 +58,11 @@ export type OpfsVideoStorageOptions = {
 };
 
 type SegmentState = {
-  handle: VideoSegmentFileHandle;
+  readonly index: number;
+  handle: VideoSegmentFileHandle | null;
   writtenBytes: number;
   durableBytes: number;
   queue: Promise<void>;
-};
-
-type SyncAccessHandleLike = {
-  getSize(): number;
-  write(buffer: BufferSource, options?: { at?: number }): number;
-  flush(): void;
-  truncate(newSize: number): void;
-  read(buffer: BufferSource, options?: { at?: number }): number;
-  close(): void;
-};
-
-type WritableFileHandleLike = FileSystemFileHandle & {
-  createSyncAccessHandle?: () => Promise<SyncAccessHandleLike>;
 };
 
 function assertSegmentIndex(segmentIndex: number): number {
@@ -91,71 +78,6 @@ function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   const copy = new ArrayBuffer(bytes.byteLength);
   new Uint8Array(copy).set(bytes);
   return copy;
-}
-
-function buildVideoSegmentPath(
-  opts: Pick<
-    OpfsVideoStorageOptions,
-    "sessionId" | "takeIndex" | "participantId"
-  >,
-  segmentIndex: number,
-): string {
-  const takePart = assertSafePart(String(assertSegmentIndex(opts.takeIndex)));
-  const segPart = assertSafePart(
-    `video-${String(assertSegmentIndex(segmentIndex))}.mp4`,
-  );
-  return [
-    KEEPER_OPFS_ROOT,
-    assertSafePart(opts.sessionId),
-    takePart,
-    assertSafePart(opts.participantId),
-    segPart,
-  ].join("/");
-}
-
-function createSyncAccessFileHandle(
-  syncHandle: SyncAccessHandleLike,
-): VideoSegmentFileHandle {
-  let closed = false;
-  return {
-    writeAt: async (offsetBytes, bytes) => {
-      if (closed) throw new Error("SyncAccessHandle is closed");
-      let written = 0;
-      while (written < bytes.byteLength) {
-        const chunk = new Uint8Array(toArrayBuffer(bytes.subarray(written)));
-        const count = syncHandle.write(chunk, { at: offsetBytes + written });
-        if (count <= 0) {
-          throw new Error("Short write on OPFS SyncAccessHandle");
-        }
-        written += count;
-      }
-    },
-    flush: async () => {
-      if (closed) throw new Error("SyncAccessHandle is closed");
-      syncHandle.flush();
-    },
-    truncate: async (byteLength) => {
-      if (closed) throw new Error("SyncAccessHandle is closed");
-      syncHandle.truncate(byteLength);
-    },
-    readRange: async (startBytes, endBytes) => {
-      if (closed) throw new Error("SyncAccessHandle is closed");
-      const length = Math.max(0, endBytes - startBytes);
-      if (length === 0) return new Uint8Array(0);
-      const out = new Uint8Array(length);
-      const readBytes = syncHandle.read(out, { at: startBytes });
-      return readBytes === length ? out : out.subarray(0, readBytes);
-    },
-    size: async () => {
-      if (closed) throw new Error("SyncAccessHandle is closed");
-      return syncHandle.getSize();
-    },
-    close: async () => {
-      if (closed) return;
-      closed = true;
-      syncHandle.close();
-    },
-  };
 }
 
 function createWritableFallbackFileHandle(
@@ -200,30 +122,35 @@ function createWritableFallbackFileHandle(
 
 export function createOpfsVideoStorageBackend(
   options: OpfsVideoStorageOptions,
+  files: VideoFiles = sharedVideoFiles(),
 ): VideoSegmentStorageBackend {
-  assertSafePart(options.sessionId);
-  assertSegmentIndex(options.takeIndex);
-  assertSafePart(options.participantId);
+  const dir = keeperDirPrefix(
+    options.sessionId,
+    options.takeIndex,
+    options.participantId,
+  );
+  const pathOf = (segmentIndex: number) =>
+    `${dir}/video-${String(assertSegmentIndex(segmentIndex))}.mp4`;
+  const onPage = async (segmentIndex: number, create: boolean) =>
+    opfsFileHandle(
+      options.root ?? (await navigator.storage.getDirectory()),
+      pathOf(segmentIndex),
+      create,
+    );
 
   return {
     openSegmentFile: async (segmentIndex) => {
-      const root = options.root ?? (await navigator.storage.getDirectory());
-      const path = buildVideoSegmentPath(options, segmentIndex);
-      const handle = (await opfsFileHandle(
-        root,
-        path,
-        true,
-      )) as WritableFileHandleLike;
-      if (typeof handle.createSyncAccessHandle === "function") {
-        try {
-          const sync = await handle.createSyncAccessHandle();
-          return createSyncAccessFileHandle(sync);
-        } catch {
-          // Fall back to createWritable() if sync handle is unavailable here.
-        }
+      try {
+        return await files.open(pathOf(segmentIndex));
+      } catch (error) {
+        if (!(error instanceof SyncWriterUnavailableError)) throw error;
+        const file = await onPage(segmentIndex, true);
+        if (typeof file.createWritable !== "function") throw error;
+        return createWritableFallbackFileHandle(file);
       }
-      return createWritableFallbackFileHandle(handle);
     },
+    segmentFile: async (segmentIndex) =>
+      (await onPage(segmentIndex, false)).getFile(),
   };
 }
 
@@ -301,6 +228,8 @@ export function createCrashableVideoStorage(): CrashableVideoStorage {
         },
       };
     },
+    segmentFile: async (segmentIndex) =>
+      new Blob([toArrayBuffer(ensureFile(segmentIndex))]),
     simulateCrashWrite: (segmentIndex, trailingBytes) => {
       const idx = assertSegmentIndex(segmentIndex);
       const current = ensureFile(idx);
@@ -317,18 +246,21 @@ export function createCrashableVideoStorage(): CrashableVideoStorage {
   };
 }
 
+const ignore = () => undefined;
+
+const isLocked = (error: unknown): boolean =>
+  error instanceof Error && error.name === "NoModificationAllowedError";
+
 export function createVideoOpfsWriter(
   backend: VideoSegmentStorageBackend,
   claims?: SegmentClaims,
+  digest: VideoFiles["digest"] = sharedVideoFiles().digest,
 ): VideoOpfsWriter {
   const segments = new Map<number, SegmentState>();
 
   function serialize<T>(state: SegmentState, fn: () => Promise<T>): Promise<T> {
     const run = state.queue.then(fn);
-    state.queue = run.then(
-      () => undefined,
-      () => undefined,
-    );
+    state.queue = run.then(ignore, ignore);
     return run;
   }
 
@@ -340,25 +272,69 @@ export function createVideoOpfsWriter(
     return state;
   };
 
+  const newState = (
+    index: number,
+    handle: VideoSegmentFileHandle | null,
+  ): SegmentState => ({
+    index,
+    handle,
+    writtenBytes: 0,
+    durableBytes: 0,
+    queue: Promise.resolve(),
+  });
+
+  const letGo = async (state: SegmentState): Promise<void> => {
+    const { handle } = state;
+    state.handle = null;
+    await handle?.close().catch(ignore);
+  };
+
+  const fileOf = async (
+    state: SegmentState,
+  ): Promise<VideoSegmentFileHandle> => {
+    if (state.handle) return state.handle;
+    const handle = await backend.openSegmentFile(state.index);
+    state.handle = handle;
+    if ((await handle.size()) < state.writtenBytes) {
+      await letGo(state);
+      throw new Error("The video file is shorter than what was written to it");
+    }
+    return handle;
+  };
+
+  /** A step that fails is done once more on the file opened anew. */
+  const onFile = async (
+    state: SegmentState,
+    step: (handle: VideoSegmentFileHandle) => Promise<void>,
+  ): Promise<void> => {
+    try {
+      await step(await fileOf(state));
+    } catch {
+      await letGo(state);
+      await step(await fileOf(state));
+    }
+  };
+
   const openEmpty = async (idx: number): Promise<boolean> => {
     const prev = segments.get(idx);
     if (prev) {
       await prev.queue;
-      if ((await prev.handle.size()) > 0) return false;
-      await prev.handle.close();
+      if (prev.writtenBytes > 0) return false;
+      await letGo(prev);
       segments.delete(idx);
     }
-    const handle = await backend.openSegmentFile(idx);
+    let handle: VideoSegmentFileHandle;
+    try {
+      handle = await backend.openSegmentFile(idx);
+    } catch (error) {
+      if (isLocked(error)) return false;
+      throw error;
+    }
     if ((await handle.size()) > 0) {
       await handle.close();
       return false;
     }
-    segments.set(idx, {
-      handle,
-      writtenBytes: 0,
-      durableBytes: 0,
-      queue: Promise.resolve(),
-    });
+    segments.set(idx, newState(idx, handle));
     return true;
   };
 
@@ -383,14 +359,16 @@ export function createVideoOpfsWriter(
       const copy = data.slice();
       await serialize(state, async () => {
         if (copy.byteLength === 0) return;
-        await state.handle.writeAt(state.writtenBytes, copy);
+        await onFile(state, (handle) =>
+          handle.writeAt(state.writtenBytes, copy),
+        );
         state.writtenBytes += copy.byteLength;
       });
     },
     flush: async (segmentIndex) => {
       const state = requireSegment(segmentIndex);
       await serialize(state, async () => {
-        await state.handle.flush();
+        await onFile(state, (handle) => handle.flush());
         state.durableBytes = state.writtenBytes;
       });
     },
@@ -400,7 +378,34 @@ export function createVideoOpfsWriter(
         const start = Math.max(0, Math.min(startBytes, state.durableBytes));
         const end = Math.max(start, Math.min(endBytes, state.durableBytes));
         if (end <= start) return new Uint8Array(0);
-        return state.handle.readRange(start, end);
+        if (state.handle) return state.handle.readRange(start, end);
+        const file = await backend.segmentFile(state.index);
+        return new Uint8Array(await file.slice(start, end).arrayBuffer());
+      });
+    },
+    close: async (segmentIndex) => {
+      const state = requireSegment(segmentIndex);
+      await serialize(state, async () => {
+        const { handle } = state;
+        if (handle && (await handle.size()) > state.writtenBytes) {
+          // What a failed write left behind.
+          await handle.truncate(state.writtenBytes);
+        }
+      }).catch(ignore);
+      await serialize(state, () => letGo(state));
+    },
+    digest: async (segmentIndex, durableLenBytes) => {
+      const state = requireSegment(segmentIndex);
+      return serialize(state, async () => {
+        await letGo(state);
+        const file = await backend.segmentFile(state.index);
+        if (
+          durableLenBytes > state.durableBytes ||
+          file.size < durableLenBytes
+        ) {
+          throw new Error("The video file is shorter than its segment");
+        }
+        return digest(file.slice(0, durableLenBytes));
       });
     },
     durableSizeBytes: (segmentIndex) => {
@@ -408,16 +413,12 @@ export function createVideoOpfsWriter(
     },
     observedSizeBytes: async (segmentIndex) => {
       const idx = assertSegmentIndex(segmentIndex);
-      const openState = segments.get(idx);
-      if (openState) {
-        return serialize(openState, () => openState.handle.size());
-      }
-      const handle = await backend.openSegmentFile(idx);
-      try {
-        return await handle.size();
-      } finally {
-        await handle.close();
-      }
+      const state = segments.get(idx) ?? newState(idx, null);
+      return serialize(state, async () =>
+        state.handle
+          ? state.handle.size()
+          : (await backend.segmentFile(idx)).size,
+      );
     },
     recoverDurableSegment: async (segmentIndex, durableLenBytes) => {
       const idx = assertSegmentIndex(segmentIndex);
@@ -426,47 +427,33 @@ export function createVideoOpfsWriter(
           `durableLenBytes must be non-negative (got ${String(durableLenBytes)})`,
         );
       }
-      const existing = segments.get(idx);
-      const handle = existing?.handle ?? (await backend.openSegmentFile(idx));
-      const runRecovery = async (): Promise<VideoSegmentRecoveryReport> => {
-        const observedBytes = await handle.size();
-        const truncatedToBytes = Math.min(observedBytes, durableLenBytes);
-        if (observedBytes > durableLenBytes) {
-          await handle.truncate(durableLenBytes);
-          await handle.flush();
+      const state = segments.get(idx) ?? newState(idx, null);
+      return serialize(state, async () => {
+        try {
+          const handle = await fileOf(state);
+          const observedBytes = await handle.size();
+          const truncatedToBytes = Math.min(observedBytes, durableLenBytes);
+          if (observedBytes > durableLenBytes) {
+            await handle.truncate(durableLenBytes);
+            await handle.flush();
+          }
+          state.writtenBytes = truncatedToBytes;
+          state.durableBytes = truncatedToBytes;
+          segments.set(idx, state);
+          return {
+            segmentIndex: idx,
+            observedBytes,
+            truncatedToBytes,
+            discardedTrailingBytes: observedBytes - truncatedToBytes,
+          };
+        } finally {
+          await letGo(state);
         }
-        if (existing) {
-          existing.writtenBytes = truncatedToBytes;
-          existing.durableBytes = truncatedToBytes;
-        }
-        return {
-          segmentIndex: idx,
-          observedBytes,
-          truncatedToBytes,
-          discardedTrailingBytes: observedBytes - truncatedToBytes,
-        };
-      };
-      if (existing) {
-        return serialize(existing, runRecovery);
-      }
-      try {
-        const report = await runRecovery();
-        segments.set(idx, {
-          handle,
-          writtenBytes: report.truncatedToBytes,
-          durableBytes: report.truncatedToBytes,
-          queue: Promise.resolve(),
-        });
-        return report;
-      } catch (err) {
-        await handle.close().catch(() => undefined);
-        throw err;
-      }
+      });
     },
     closeAll: async () => {
       for (const state of segments.values()) {
-        await state.queue;
-        await state.handle.close();
+        await serialize(state, () => letGo(state));
       }
       segments.clear();
       claims?.releaseAll();

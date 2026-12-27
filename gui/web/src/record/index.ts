@@ -114,6 +114,7 @@ export {
   type VideoCopyList,
   videoCopyName,
 } from "./keeper/videoCopies";
+export type { VideoSegmentFileHandle } from "./keeper/videoFiles";
 export {
   type SealedSegmentDescriptor,
   type VideoWriterSink,
@@ -125,7 +126,6 @@ export {
   createVideoOpfsWriter,
   type OpfsVideoStorageOptions,
   type VideoOpfsWriter,
-  type VideoSegmentFileHandle,
   type VideoSegmentRecoveryReport,
   type VideoSegmentStorageBackend,
 } from "./keeper/videoOpfsWriter";

@@ -1,7 +1,7 @@
-import { sha256 } from "@noble/hashes/sha2.js";
-import { bytesToHex } from "@noble/hashes/utils.js";
 import { createFmp4Splitter } from "./fmp4";
 import { KEEPER_OPFS_ROOT, opfsDirHandle } from "./opfsPath";
+import { keeperDirPrefix } from "./store";
+import { sharedVideoFiles } from "./videoFiles";
 import {
   createSegmentOutcomeRecord,
   openSegmentFileSource,
@@ -79,7 +79,6 @@ export async function wholeFragments(
   maxSec = Number.POSITIVE_INFINITY,
 ): Promise<SegmentFacts | null> {
   const split = createFmp4Splitter();
-  const hash = sha256.create();
   let bytes = 0;
   let durationSec = 0;
   let firstStartSec: number | null = null;
@@ -93,18 +92,16 @@ export async function wholeFragments(
       const endSec = fragment.startSec - firstStartSec + fragment.durationSec;
       past = endSec > maxSec;
       if (past) break;
-      if (bytes === 0) {
-        hash.update(fragment.init);
-        bytes = fragment.init.byteLength;
-      }
-      hash.update(fragment.data);
+      if (bytes === 0) bytes = fragment.init.byteLength;
       bytes += fragment.data.byteLength;
       durationSec = endSec;
     }
   }
-  return durationSec > 0
-    ? { bytes, durationSec, sha256: bytesToHex(hash.digest()) }
-    : null;
+  if (durationSec <= 0) return null;
+  const digest = await sharedVideoFiles().digest(file.slice(0, bytes), () =>
+    signal.throwIfAborted(),
+  );
+  return { bytes, durationSec, sha256: digest };
 }
 
 export async function resumeVideoSegments(
@@ -244,7 +241,10 @@ export async function resumeVideoSegments(
       opfsDirHandle(session, [String(take), participantId], false),
     );
     if (!dir) return;
-    const recorder = createSegmentRecorder(dir);
+    const recorder = createSegmentRecorder({
+      path: keeperDirPrefix(sessionId, take, participantId),
+      dir,
+    });
     for (const segment of await names(dir, SEGMENT_FILE)) {
       if (signal.aborted) return;
       if (queue.has(videoSendKey(take, segment))) continue;

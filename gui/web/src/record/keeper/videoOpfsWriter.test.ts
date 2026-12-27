@@ -1,5 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
-import { KEEPER_OPFS_ROOT } from "./opfsPath";
+import { describe, expect, it } from "vitest";
 import {
   createCrashableVideoStorage,
   createOpfsVideoStorageBackend,
@@ -85,93 +84,14 @@ describe("createVideoOpfsWriter", () => {
     await writer2.closeAll();
   });
 
-  it("supports OPFS SyncAccessHandle path and validates path segments", async () => {
-    const backing = new Map<string, Uint8Array>();
-    const syncFlush = vi.fn();
-    const syncTruncate = vi.fn((n: number) => {
-      const cur = backing.get("video-0.mp4") ?? new Uint8Array(0);
-      backing.set("video-0.mp4", cur.slice(0, n));
-    });
-    const syncWrite = vi.fn(
-      (buf: BufferSource, opts?: { at?: number }): number => {
-        const bytes =
-          buf instanceof Uint8Array
-            ? buf
-            : new Uint8Array(
-                buf instanceof ArrayBuffer ? buf : buf.buffer,
-                buf instanceof ArrayBuffer ? 0 : buf.byteOffset,
-                buf.byteLength,
-              );
-        const at = opts?.at ?? 0;
-        const cur = backing.get("video-0.mp4") ?? new Uint8Array(0);
-        const next = new Uint8Array(
-          Math.max(cur.byteLength, at + bytes.length),
-        );
-        next.set(cur, 0);
-        next.set(bytes, at);
-        backing.set("video-0.mp4", next);
-        return bytes.byteLength;
-      },
-    );
-    const syncRead = vi.fn(
-      (buf: BufferSource, opts?: { at?: number }): number => {
-        const out = buf as Uint8Array;
-        const at = opts?.at ?? 0;
-        const cur = backing.get("video-0.mp4") ?? new Uint8Array(0);
-        const slice = cur.subarray(at, at + out.byteLength);
-        out.set(slice, 0);
-        return slice.byteLength;
-      },
-    );
-
-    const visitedDirs: string[] = [];
-    const makeDir = (): FileSystemDirectoryHandle =>
-      ({
-        getDirectoryHandle: async (name: string) => {
-          visitedDirs.push(name);
-          return makeDir();
-        },
-        getFileHandle: async () =>
-          ({
-            createSyncAccessHandle: async () => ({
-              getSize: () =>
-                (backing.get("video-0.mp4") ?? new Uint8Array(0)).byteLength,
-              write: syncWrite,
-              flush: syncFlush,
-              truncate: syncTruncate,
-              read: syncRead,
-              close: () => undefined,
-            }),
-          }) as unknown as FileSystemFileHandle,
-      }) as unknown as FileSystemDirectoryHandle;
-
+  it("refuses a folder name that leaves the recording", () => {
     expect(() =>
       createOpfsVideoStorageBackend({
         sessionId: "../bad",
         takeIndex: 0,
         participantId: "p1",
-        root: makeDir(),
       }),
     ).toThrow(/invalid keeper path part/);
-
-    const backend = createOpfsVideoStorageBackend({
-      sessionId: "sess-1",
-      takeIndex: 3,
-      participantId: "part-a",
-      root: makeDir(),
-    });
-    const writer = createVideoOpfsWriter(backend);
-    await writer.open(0, "avc1.640028");
-    await writer.append(0, new Uint8Array([7, 8, 9]));
-    await writer.flush(0);
-    await expect(writer.read(0, 0, 3)).resolves.toEqual(
-      new Uint8Array([7, 8, 9]),
-    );
-    await writer.closeAll();
-
-    expect(visitedDirs).toEqual([KEEPER_OPFS_ROOT, "sess-1", "3", "part-a"]);
-    expect(syncFlush).toHaveBeenCalledTimes(1);
-    expect(syncTruncate).not.toHaveBeenCalled();
   });
 
   it("falls back cleanly to createWritable when SyncAccessHandle is unavailable", async () => {

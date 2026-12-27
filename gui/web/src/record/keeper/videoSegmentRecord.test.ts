@@ -1,8 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { createFakeSyncOpfs } from "../../test/fakeSyncOpfs";
+import {
+  createFakeSyncOpfs,
+  type FakeSyncOpfs,
+  loopbackSyncWriter,
+  testJournal,
+} from "../../test/fakeSyncOpfs";
 import {
   createSegmentRecorder,
   parseVideoSegmentRecord,
+  readVideoSegmentRecord,
   type SegmentFacts,
   type SegmentIdentity,
 } from "./videoSegmentRecord";
@@ -28,7 +34,7 @@ const read = (fs: ReturnType<typeof createFakeSyncOpfs>) =>
 describe("createSegmentRecorder", () => {
   it("writes each state of a segment in the order asked, with only the record fields", async () => {
     const fs = createFakeSyncOpfs({ writable: true });
-    const recorder = createSegmentRecorder(fs.root);
+    const recorder = createSegmentRecorder({ path: "", dir: fs.root });
     const extra = { ...identity, token: "secret" } as SegmentIdentity;
 
     void recorder.opened(extra);
@@ -57,16 +63,75 @@ describe("createSegmentRecorder", () => {
   it("never rejects when a write or the directory fails, and keeps writing afterwards", async () => {
     const fs = createFakeSyncOpfs({ writable: true });
     fs.inject({ path: "video-3.json", op: "writable.close", survive: true });
-    const recorder = createSegmentRecorder(fs.root);
+    const recorder = createSegmentRecorder({ path: "", dir: fs.root });
     void recorder.opened(identity);
     await recorder.sealed(identity, facts);
     expect(read(fs)).toEqual(sealed);
 
-    const noDir = createSegmentRecorder(
-      Promise.reject(new Error("no directory")),
-    );
+    const noDir = createSegmentRecorder({
+      path: "",
+      dir: Promise.reject(new Error("no directory")),
+    });
     void noDir.opened(identity);
     await expect(noDir.sealed(identity, facts)).resolves.toBeUndefined();
+  });
+});
+
+describe("a record a worker writes", () => {
+  const worker = (fs: FakeSyncOpfs) =>
+    createSegmentRecorder({ path: "", dir: fs.root }, loopbackSyncWriter(fs));
+  const stored = (state: unknown) =>
+    new TextEncoder().encode(JSON.stringify(state));
+
+  it("needs no createWritable, and replaces one the page wrote", async () => {
+    const fs = createFakeSyncOpfs({ workerOnly: true });
+    fs.seed("video-3.json", stored({ ...sealed, startSec: 12.500000001 }));
+    await worker(fs).opened(identity);
+    expect(read(fs)).toEqual(open);
+    expect(fs.names("")).toEqual(["video-3.json"]);
+  });
+
+  it.each([
+    ["the new record is torn", "write", "video-3.json", sealed],
+    ["its journal is torn", "write", "video-3.json.sharecut-next", open],
+  ])("is whole after a crash while %s", async (_name, op, path, expected) => {
+    const fs = createFakeSyncOpfs({ workerOnly: true });
+    fs.seed("video-3.json", stored(open));
+    fs.inject({ op, path, tear: true });
+    await worker(fs).sealed(identity, facts);
+    fs.restart();
+    await expect(readVideoSegmentRecord(fs.root, 3)).resolves.toEqual({
+      kind: "record",
+      record: expected,
+    });
+  });
+
+  it("is read again when the read fell in the middle of the write", async () => {
+    const fs = createFakeSyncOpfs({ workerOnly: true });
+    fs.seed("video-3.json", stored(open).subarray(0, 20));
+    fs.inject({
+      op: "getFile",
+      path: "video-3.json",
+      nth: 2,
+      run: () => fs.seed("video-3.json", stored(sealed)),
+    });
+    await expect(readVideoSegmentRecord(fs.root, 3)).resolves.toEqual({
+      kind: "record",
+      record: sealed,
+    });
+  });
+
+  it("leaves no journal that outlives a later write from the page", async () => {
+    const fs = createFakeSyncOpfs({ writable: true });
+    fs.seed("video-3.json.sharecut-next", testJournal(stored(open)));
+    await createSegmentRecorder({ path: "", dir: fs.root }).sealed(
+      identity,
+      facts,
+    );
+    await expect(readVideoSegmentRecord(fs.root, 3)).resolves.toEqual({
+      kind: "record",
+      record: sealed,
+    });
   });
 });
 

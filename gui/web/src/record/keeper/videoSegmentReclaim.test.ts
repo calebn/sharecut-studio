@@ -72,7 +72,7 @@ function setup(options: { data?: Uint8Array; record?: unknown } = {}) {
       locks,
       identity,
       facts: factsOf(data),
-      recorder: createSegmentRecorder(openDir()),
+      recorder: createSegmentRecorder({ path: DIR, dir: openDir() }),
       confirm,
       mayRun: () => state.mayRun,
       signal: controller.signal,

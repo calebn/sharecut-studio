@@ -1073,8 +1073,8 @@ it supports:
 | --- | --- | --- | --- | --- |
 | K1 native | The ShareCut iOS app, or the desktop app's own camera | Native writer, CMAF fMP4 in 2 s fragments, straight to disk | 4K60 | 2 s or less |
 | K2 WebCodecs | `MediaStreamTrackProcessor` in a dedicated worker, and `VideoEncoder` | The worker encodes H.264 (2 s closed GOP, no B-frames), muxes fMP4, and writes to OPFS through `gui/web/src/record/keeper/syncWriter.worker.ts` | 4K30, 4K60 as a desktop opt-in | 2 s plus a queue of 0.5 s or less |
-| K3 MediaRecorder | MediaRecorder with an MP4 and H.264 type, and no K2 | Browser fragments through the same writer, with the badge "Reduced recovery" | 1080p | About two fragments (up to about 4 s in Chrome, which is asked for a keyframe every 2 s) |
-| K4 none | None of the above, or the camera is denied | Audio only, with a reason | none | none |
+| K3 MediaRecorder | MediaRecorder with an MP4 and H.264 type, and no K2 | Browser fragments through the same writer, in workers of video's own, with the badge "Reduced recovery" | 1080p | About two fragments (up to about 4 s in Chrome, which is asked for a keyframe every 2 s) |
+| K4 none | None of the above, no way to write a video file on the device, or the camera is denied | Audio only, with a reason | none | none |
 
 K2 needs both `MediaStreamTrackProcessor` in a dedicated worker and
 `VideoEncoder`. A device with only one of them uses K3 or K4. iOS 17 Safari has
