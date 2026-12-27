@@ -7,10 +7,12 @@ import {
   flashesIn,
   flashLagsMs,
   inShow,
+  lengthAndSound,
   ownBeepsIn,
   shareWithin,
   stubFlashAndBeep,
 } from "../e2e/flashAndBeep";
+import { logRecorders, recorderStoryOf } from "../e2e/recorderLog";
 import { LAPTOP } from "../e2e/recordLiveTake";
 import {
   createRecordRoom,
@@ -75,7 +77,12 @@ type Project = {
       id: string;
       label: string;
       follows_track_id: string;
-      media?: { sync?: { method: string; drift_ppm?: number }[] }[];
+      media?: {
+        source_id: string;
+        /** What landing wrote down, as JSON. */
+        label?: string | null;
+        sync?: { method: string; drift_ppm?: number }[];
+      }[];
     }[];
   };
 };
@@ -106,6 +113,36 @@ async function recordStretch(pages: readonly Page[]) {
   }
 }
 
+const fileOf = (
+  projectPath: string,
+  source: Project["sources"][number] | undefined,
+) => {
+  if (!source) throw new Error("a landed source is not in the project");
+  return path.resolve(path.dirname(projectPath), source.path);
+};
+
+/** What the files of each camera are, and what each page did to make them. */
+async function howFilesCame(projectPath: string, pages: readonly Page[]) {
+  const { sources, timeline } = await readProject(projectPath);
+  const cameras = [];
+  for (const { label, media = [] } of timeline.cameras ?? []) {
+    const files = [];
+    for (const row of media) {
+      const source = sources.find((s) => s.id === row.source_id);
+      const landed = JSON.parse(row.label ?? "{}") as {
+        start_session_sec?: number;
+      };
+      files.push({
+        startSec: landed.start_session_sec,
+        ...(await lengthAndSound(fileOf(projectPath, source))),
+      });
+    }
+    cameras.push({ camera: label, files });
+  }
+  const recorders = await Promise.all(pages.map(recorderStoryOf));
+  return JSON.stringify({ cameras, recorders }, null, 2);
+}
+
 /** By how much each flash and beep of each camera file misses its beep on the timeline. */
 async function measured(host: Page, projectPath: string) {
   const project = await readProject(projectPath);
@@ -114,11 +151,6 @@ async function measured(host: Page, projectPath: string) {
   });
   expect(res.ok()).toBe(true);
   const { cameras } = (await res.json()) as { cameras: CameraTimeline[] };
-  const fileOf = (source: Project["sources"][number] | undefined) => {
-    if (!source) throw new Error("a landed source is not in the project");
-    return path.resolve(path.dirname(projectPath), source.path);
-  };
-
   const found = [];
   for (const camera of project.timeline.cameras ?? []) {
     const beeps: number[] = [];
@@ -127,13 +159,14 @@ async function measured(host: Page, projectPath: string) {
       const source = project.sources.find((s) => s.id === clip.source_id);
       const { timeline_start: start, source_start: fileSec } = clip;
       const end = start + clip.source_end - fileSec;
-      const heard = await beepsIn(fileOf(source));
+      const heard = await beepsIn(fileOf(projectPath, source));
       beeps.push(...inShow(heard, { start, end, fileSec, rate: 1 }));
     }
     const shown = cameras.find((row) => row.camera_id === camera.id);
     const files = await Promise.all(
       (shown?.files ?? []).map(async (quickFp) => {
         const file = fileOf(
+          projectPath,
           project.sources.find((s) => s.storage?.quick_fp === quickFp),
         );
         return { flashes: await flashesIn(file), ...(await ownBeepsIn(file)) };
@@ -173,6 +206,7 @@ test("every flash of a recorded camera is at its beep on the timeline", async ({
       for (const page of [host, guest]) {
         await markSharecutE2e(page);
         await stubFlashAndBeep(page);
+        await logRecorders(page);
       }
       await openProject(host, projectPath, { query: "&e2e=1" });
       await expect(host.getByRole("heading", { level: 1 })).toBeVisible();
@@ -198,11 +232,19 @@ test("every flash of a recorded camera is at its beep on the timeline", async ({
         const { timeline } = await readProject(projectPath);
         return (timeline.cameras ?? []).map((c) => c.media?.length ?? 0);
       };
-      await expect.poll(pieces, { timeout: 180_000 }).toEqual([2, 2]);
+      try {
+        await expect.poll(pieces, { timeout: 180_000 }).toEqual([2, 2]);
+      } catch (cause) {
+        const how = await howFilesCame(projectPath, [host, guest]);
+        throw new Error(`each camera should have two files:\n${how}`, {
+          cause,
+        });
+      }
 
       const found = await measured(host, projectPath);
       const numbers = `flashes and own sound after the beeps, in ms: ${JSON.stringify(found)}`;
-      process.stdout.write(`${numbers}\n`);
+      const how = await howFilesCame(projectPath, [host, guest]);
+      process.stdout.write(`${numbers}\n${how}\n`);
       for (const { stretches } of found) {
         // The first file goes on for a moment after the pause, and lost sound cuts a file into
         // several stretches, so each file is judged as a whole.

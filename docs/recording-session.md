@@ -1441,9 +1441,16 @@ puts the picture where that sound is in their full-quality recording.
 - **When it stalls.** Chromium and WebKit hold the picture back or squeeze it when a recorder's sound
   delivers nothing. While the browser holds the context up (a phone call, a lost output), the track is
   disabled, which spares Chromium the wait for a moment, but isn't enough by itself. So when the context
-  is closed or hasn't run for 2 s, or no piece of video has come for three fragments (6 s), the page
+  is closed or hasn't run for 4 s, or the recorder has sent nothing for eight fragments (16 s), the page
   starts a new recorder with the picture alone, in a new segment with its own place on the clock. What is
   left of that recording, up to the next pause, has no sync sound.
+- **A busy computer isn't a stall.** Chromium writes a fragment only when the next keyframe comes, hands it
+  over only when its 2 s slice is over by then, and sends the file's header alone first. So the first picture
+  reaches the page after 4 to 6 s and later ones 2 to 6 s apart with nothing wrong, and later on a computer
+  that can't keep up. A false alarm costs the sound that lines the picture up and cuts the file in two. A
+  late one costs little: Chromium keeps the pictures of a sound that stopped and writes them when the recorder
+  stops. Only while no sound has come at all are they lost. What came is counted as it comes, not once it is
+  saved, so a slow disk doesn't count.
 - **Codec.** Opus at 64 kbps (half a megabyte a minute), which every Chromium can encode, and AAC where a
   browser has no Opus in MP4. A recorder without the track is asked for a type without a sound codec.
 - **Reading the files.** `keeper/fmp4.ts` and `video_host_fragments.py` take all times and lengths from the

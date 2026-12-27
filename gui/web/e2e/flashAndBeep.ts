@@ -197,7 +197,7 @@ export function playedAt(
 }
 
 type ProbedSound = {
-  format: { start_time?: string };
+  format: { start_time?: string; duration?: string };
   streams: {
     codec_type?: string;
     sample_rate?: string;
@@ -206,6 +206,23 @@ type ProbedSound = {
   }[];
   frames?: { pts_time?: string; nb_samples?: number }[];
 };
+
+/** How long a file is, and whether it has sound. */
+export async function lengthAndSound(
+  file: string,
+): Promise<{ seconds: number; sound: boolean }> {
+  const probed = await output(process.env.PODCAST_MCP_FFPROBE ?? "ffprobe", [
+    ..."-v error -show_format -show_streams -of json".split(" "),
+    file,
+  ]);
+  const { format, streams } = JSON.parse(
+    probed.toString("utf8"),
+  ) as ProbedSound;
+  return {
+    seconds: Number(format.duration),
+    sound: streams.some((row) => row.codec_type === "audio"),
+  };
+}
 
 /** The beeps in a camera file's own sound, by the file's times, and what its header says. */
 export async function ownBeepsIn(file: string) {

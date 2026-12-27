@@ -306,6 +306,7 @@ describe("startBrowserVideoCapture with the sync sound (K3)", () => {
     readonly isRunning?: () => boolean;
     readonly neverStops?: boolean;
     readonly camera?: MediaStreamTrackLike;
+    readonly saved?: Promise<void>;
   }) {
     const { camera: track } = options;
     const made: FakeRecorder[] = [];
@@ -322,6 +323,7 @@ describe("startBrowserVideoCapture with the sync sound (K3)", () => {
       mimeType: options.mimeType ?? "video/mp4;codecs=avc1.640028",
       onFragment: (fragment) => {
         fragments.push(fragment);
+        return options.saved;
       },
       onError,
       factories: {
@@ -425,7 +427,7 @@ describe("startBrowserVideoCapture with the sync sound (K3)", () => {
     const fragment = (startSec: number) =>
       fmp4Fragment({ startSec, durationSec: 2 });
 
-    it("tells once when its context doesn't run for two seconds", async () => {
+    it("tells once when its context doesn't run for four seconds", async () => {
       let running = true;
       const { send, onSoundStalled } = start({
         supports: () => true,
@@ -433,26 +435,68 @@ describe("startBrowserVideoCapture with the sync sound (K3)", () => {
       });
       send(concatBytes(fmp4Init({ sound: true }), fragment(0)));
       running = false;
-      await vi.advanceTimersByTimeAsync(1500);
+      await vi.advanceTimersByTimeAsync(3500);
       running = true;
       await vi.advanceTimersByTimeAsync(1000);
       running = false;
-      await vi.advanceTimersByTimeAsync(1900);
+      await vi.advanceTimersByTimeAsync(3900);
       expect(onSoundStalled).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(5000);
       expect(onSoundStalled).toHaveBeenCalledTimes(1);
     });
 
-    it("tells when no video comes for three fragments, and not while it does", async () => {
+    it.each([
+      ["is slow to start", [5000, 14_000, 18_000]],
+      ["has its first picture two fragments after the header", [2100, 8200]],
+      ["holds one fragment back", [2100, 4200, 16_000, 18_100]],
+    ])("waits for a recorder that %s", async (_, sendAtMs) => {
       const { send, onSoundStalled } = start({ supports: () => true });
+      let nowMs = 0;
+      for (const [n, atMs] of sendAtMs.entries()) {
+        await vi.advanceTimersByTimeAsync(atMs - nowMs);
+        nowMs = atMs;
+        send(n ? fragment(2 * n - 2) : fmp4Init({ sound: true }));
+      }
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(onSoundStalled).not.toHaveBeenCalled();
+    });
+
+    it("isn't misled by a disk that is slower than the recorder", async () => {
+      let isSaved = () => undefined as void;
+      const { send, onSoundStalled, fragments, session } = start({
+        supports: () => true,
+        saved: new Promise((resolve) => {
+          isSaved = resolve;
+        }),
+      });
       send(fmp4Init({ sound: true }));
-      for (const at of [0, 2, 4, 6]) {
-        await vi.advanceTimersByTimeAsync(5000);
+      for (const at of [0, 2, 4, 6, 8, 10, 12, 14, 16, 18]) {
+        await vi.advanceTimersByTimeAsync(2000);
         send(fragment(at));
       }
-      await vi.advanceTimersByTimeAsync(5500);
+      expect(fragments).toHaveLength(1);
       expect(onSoundStalled).not.toHaveBeenCalled();
-      await vi.advanceTimersByTimeAsync(1000);
+      isSaved();
+      await session.stop();
+      expect(fragments).toHaveLength(10);
+    });
+
+    it.each([
+      ["nothing comes", []],
+      ["only the header comes", [fmp4Init({ sound: true })]],
+      [
+        "nothing more comes",
+        [concatBytes(fmp4Init({ sound: true }), fragment(0))],
+      ],
+    ])("tells once when %s for eight fragments", async (_, sent) => {
+      const { send, onSoundStalled } = start({ supports: () => true });
+      for (const bytes of sent) send(bytes);
+      // A recorder with nothing to give can send blobs without a byte.
+      const empty = setInterval(() => send(new Uint8Array(0)), 2000);
+      await vi.advanceTimersByTimeAsync(15_900);
+      expect(onSoundStalled).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(20_000);
+      clearInterval(empty);
       expect(onSoundStalled).toHaveBeenCalledTimes(1);
     });
 
@@ -465,14 +509,14 @@ describe("startBrowserVideoCapture with the sync sound (K3)", () => {
         camera: paused,
       });
       send(concatBytes(fmp4Init({ sound: true }), fragment(0)));
-      await vi.advanceTimersByTimeAsync(4000);
+      await vi.advanceTimersByTimeAsync(14_000);
       paused.muted = true;
       running = false;
       await vi.advanceTimersByTimeAsync(30_000);
       expect(onSoundStalled).not.toHaveBeenCalled();
       // The phone call is over: the camera is back, and its sound is not.
       paused.muted = false;
-      await vi.advanceTimersByTimeAsync(1500);
+      await vi.advanceTimersByTimeAsync(3500);
       expect(onSoundStalled).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(500);
       expect(onSoundStalled).toHaveBeenCalledTimes(1);
@@ -489,19 +533,24 @@ describe("startBrowserVideoCapture with the sync sound (K3)", () => {
       (ended.made[0] as { state: string }).state = "inactive";
       const failed = start({ supports: () => true, isRunning: () => false });
       failed.made[0]?.onerror?.(new Error("EncodingError"));
-      await vi.advanceTimersByTimeAsync(20_000);
+      await vi.advanceTimersByTimeAsync(40_000);
       for (const { onSoundStalled } of [alone, stopped, ended, failed]) {
         expect(onSoundStalled).not.toHaveBeenCalled();
       }
     });
 
     it.each([
-      ["whose sound stopped", 2000, {}],
+      ["whose sound stopped", 4000, {}],
+      [
+        "that sent nothing for three fragments",
+        6000,
+        { isRunning: (): boolean => true },
+      ],
       ["whose sound just stopped", 0, {}],
       [
         "whose camera is in a phone call",
         0,
-        { isRunning: () => true, camera: { muted: true } },
+        { isRunning: (): boolean => true, camera: { muted: true } },
       ],
     ])("doesn't wait for long for a recorder %s", async (_, afterMs, more) => {
       const { session, close } = start({
