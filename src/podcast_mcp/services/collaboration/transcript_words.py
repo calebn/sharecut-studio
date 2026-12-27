@@ -10,7 +10,9 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Callable, Sequence
-from typing import Any, Literal, NotRequired, TypedDict
+from typing import Any, Literal, NotRequired
+
+from typing_extensions import TypedDict
 
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.services.collaboration.share_capabilities import GuestWords
