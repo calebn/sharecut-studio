@@ -7,12 +7,13 @@ hundreds of cuts against thousands of clips (#6503), so the lanes are indexed on
 from __future__ import annotations
 
 from bisect import bisect_left, bisect_right
-from collections import defaultdict
-from collections.abc import Collection, Sequence
+from collections import Counter, defaultdict
+from collections.abc import Collection, Iterator, Sequence
 from functools import cached_property
-from typing import Literal
+from typing import Literal, NamedTuple
 
 from podcast_mcp.edits.cut_clock import in_order
+from podcast_mcp.edits.seam_history import SeamHistory
 from podcast_mcp.engines.clips_ops import clips_for_track
 from podcast_mcp.models import (
     AppliedEditRecord,
@@ -31,7 +32,23 @@ SRC_EPS = 1e-6
 SourceSide = Literal["source_start", "source_end"]
 _MEET_EPS = 1e-4
 _SourceKey = tuple[str, str | None]
+_Edges = tuple[tuple[object, ...], ...]
 _Piece = tuple[float, float, int]  # source start and end, place in the edit log
+
+
+def _edges(inverse: ReinsertClips) -> _Edges:
+    """What tells a cut from others: a copy of a part has the same edges."""
+    return tuple(
+        (seam.track_id, *((e.source_id, e.sec) if e else None for e in (seam.pre, seam.post)))
+        for seam in inverse.tracks
+    )
+
+
+class SeamPlace(NamedTuple):
+    """A time where the two sides of a cut meet, and whether the recording plays on there."""
+
+    time: float
+    original: bool
 
 
 def pad_shifts(pad: ReinsertPad | None) -> tuple[float, float]:
@@ -101,69 +118,122 @@ class SeamLanes:
         places = sorted(i for sec, i in near[low:high] if abs(sec - edge.sec) <= SRC_EPS)
         return [clips[i] for i in places if clips[i].id not in skip]
 
-    def meeting_place(
-        self, seam: TrackSeam, pad: ReinsertPad | None, *, skip: Collection[str]
-    ) -> float | None:
-        """Where the two sides of the cut meet when one of them plays twice, before the cut's pad.
+    def plays_twice(self, inverse: ReinsertClips, *, skip: Collection[str]) -> bool:
+        """Whether a side of the cut's seam is in more than one place, as when it was copied."""
+        return any(len(found) > 1 for _, found in self._sides(inverse, skip))
 
-        Not in a copy, like a teaser: something can have been put in at the original since.
-        """
-        if seam.pre is None or seam.post is None:
-            return None
-        if self._lost(seam.track_id, seam.pre, before=True):
-            return None
-        if self._lost(seam.track_id, seam.post, before=False):
-            return None
-        left_shift, right_shift = pad_shifts(pad if seam.track_id in self.dialogue else None)
-        lefts = self._originals(seam.track_id, seam.pre, "source_end", skip)
-        rights = self._originals(seam.track_id, seam.post, "source_start", skip)
-        ends = [clip.timeline_end - left_shift for clip in lefts]
-        return next(iter(_in_both(ends, [c.timeline_start - right_shift for c in rights])), None)
+    def places(self, inverse: ReinsertClips, *, skip: Collection[str]) -> list[SeamPlace]:
+        """Every time where all tracks of the cut have its seam, before the cut's pad."""
+        shared: list[float] | None = None
+        for seam, sides in self._by_track(inverse, skip):
+            here = [
+                [self._time(clip, side, seam, inverse.pad) for clip in found]
+                for side, found in sides
+            ]
+            if not here:
+                continue
+            meets = _in_both(here[0], here[-1])
+            shared = meets if shared is None else _in_both(shared, meets)
+        return [SeamPlace(t, self.original_at(inverse, t, skip)) for t in shared or ()]
 
-    def _lost(self, track_id: str, edge: SourceEdge, *, before: bool) -> bool:
-        """Whether a cut took what plays right *before* the edge, or after: a copy may be left."""
-        _spans, pieces = self._removed.get((track_id, edge.source_id), (None, []))
+    def still_plays(self, inverse: ReinsertClips) -> bool:
+        """Whether the track plays the cut's audio where it was recorded: a copy of it was cut."""
         return any(
-            start - SRC_EPS <= edge.sec <= end + SRC_EPS
-            and (start < edge.sec - SRC_EPS if before else end > edge.sec + SRC_EPS)
-            for start, end, _place in pieces
+            clip.source_id == piece.source_id
+            and clip.id in self._kept_in_order(seam.track_id, piece.source_id)
+            and min(clip.source_end, piece.source_end) - max(clip.source_start, piece.source_start)
+            > _MEET_EPS
+            for seam in inverse.tracks
+            for piece in seam.removed
+            for clip in self.clips(seam.track_id)
         )
 
-    def _originals(
-        self, track_id: str, edge: SourceEdge, side: SourceSide, skip: Collection[str]
-    ) -> list[Clip]:
-        """The clips with that edge that the track still plays in recorded order."""
-        key = (track_id, edge.source_id)
+    def side_cut(self, record_id: str, inverse: ReinsertClips) -> bool:
+        """Whether a later cut took what plays right before the seam, or after.
+
+        A copy may be left.
+        """
+        return any(
+            edge is not None and self._took(record_id, seam.track_id, edge, before=before)
+            for seam in inverse.tracks
+            for edge, before in ((seam.pre, True), (seam.post, False))
+        )
+
+    def _took(self, record_id: str, track_id: str, edge: SourceEdge, *, before: bool) -> bool:
+        spans, pieces = self._removed.get((track_id, edge.source_id), (None, []))
+        if spans is None:
+            return False
+        near = (pieces[i] for i in spans.overlapping_ordinals(edge.sec, edge.sec + SRC_EPS))
+        own = self._place.get(record_id, -1)
+        return any(
+            place > own
+            and start - SRC_EPS <= edge.sec <= end + SRC_EPS
+            and (start < edge.sec - SRC_EPS if before else end > edge.sec + SRC_EPS)
+            for start, end, place in near
+        )
+
+    @cached_property
+    def history(self) -> SeamHistory:
+        return SeamHistory(self._project)
+
+    def cut_elsewhere(self, inverse: ReinsertClips) -> bool:
+        """Whether the same cut was made at another place too, in a copy of this one."""
+        return self._cuts[_edges(inverse)] > 1
+
+    @cached_property
+    def _cuts(self) -> Counter[_Edges]:
+        return Counter(
+            _edges(record.inverse)
+            for record in self._log
+            if isinstance(record.inverse, ReinsertClips)
+        )
+
+    def _by_track(
+        self, inverse: ReinsertClips, skip: Collection[str]
+    ) -> Iterator[tuple[TrackSeam, list[tuple[SourceSide, list[Clip]]]]]:
+        for seam in inverse.tracks:
+            edges: tuple[tuple[SourceEdge | None, SourceSide], ...] = (
+                (seam.pre, "source_end"),
+                (seam.post, "source_start"),
+            )
+            yield (
+                seam,
+                [
+                    (side, self._found(seam.track_id, edge, side, skip))
+                    for edge, side in edges
+                    if edge is not None
+                ],
+            )
+
+    def _sides(
+        self, inverse: ReinsertClips, skip: Collection[str]
+    ) -> Iterator[tuple[SourceSide, list[Clip]]]:
+        return (side for _, sides in self._by_track(inverse, skip) for side in sides)
+
+    def _time(
+        self, clip: Clip, side: SourceSide, seam: TrackSeam, pad: ReinsertPad | None
+    ) -> float:
+        left, right = pad_shifts(pad if seam.track_id in self.dialogue else None)
+        return clip.timeline_end - left if side == "source_end" else clip.timeline_start - right
+
+    def original_at(self, inverse: ReinsertClips, time: float, skip: Collection[str]) -> bool:
+        """Whether what meets at ``time`` plays in the order it was recorded."""
+        return all(
+            clip.id in self._kept_in_order(seam.track_id, clip.source_id)
+            for seam, sides in self._by_track(inverse, skip)
+            for side, found in sides
+            for clip in found
+            if abs(self._time(clip, side, seam, inverse.pad) - time) <= _MEET_EPS
+        )
+
+    def _kept_in_order(self, track_id: str, source_id: str | None) -> set[str]:
+        """The clips of a recording that the track still plays in recorded order."""
+        key = (track_id, source_id)
         if (there := self._in_order.get(key)) is None:
-            clips = [clip for clip in self.clips(track_id) if clip.source_id == edge.source_id]
+            clips = [clip for clip in self.clips(track_id) if clip.source_id == source_id]
             kept = in_order([(clip.source_start, clip.source_end) for clip in clips])
             there = self._in_order[key] = {clips[i].id for i in kept}
-        return [clip for clip in self._found(track_id, edge, side, skip) if clip.id in there]
-
-    def shared_seam(self, inverse: ReinsertClips, *, skip: Collection[str]) -> float | None:
-        """The first time where every track of the cut has its seam, before the cut's pad.
-
-        A passage that was copied has the seam twice, and somebody may not play in the copy.
-        They tell which one is meant, so None when everybody has it twice.
-        """
-        shared: list[float] | None = None
-        told = False
-        for seam in inverse.tracks:
-            padded = seam.track_id in self.dialogue
-            left_shift, right_shift = pad_shifts(inverse.pad if padded else None)
-            sides: list[list[float]] = []
-            if seam.pre is not None:
-                left = self._found(seam.track_id, seam.pre, "source_end", skip)
-                sides.append([clip.timeline_end - left_shift for clip in left])
-            if seam.post is not None:
-                right = self._found(seam.track_id, seam.post, "source_start", skip)
-                sides.append([clip.timeline_start - right_shift for clip in right])
-            if not sides:
-                continue
-            here = _in_both(sides[0], sides[-1])
-            told = told or len(here) == 1
-            shared = here if shared is None else _in_both(shared, here)
-        return min(shared, default=None) if shared and told else None
+        return there
 
     def _edge_index(
         self, track_id: str, side: SourceSide
@@ -179,13 +249,22 @@ class SeamLanes:
         return self._edges[key]
 
     def blockers(self, record_id: str, track_id: str, edge: SourceEdge) -> tuple[str, ...]:
-        """Applied edits whose removed material holds ``edge``: restoring them brings the edge back."""
+        """The edits after the record whose removed material holds ``edge``.
+
+        Restoring them brings the edge back. One before it can't have taken what the record's
+        cut found beside it.
+        """
         spans, pieces = self._removed.get((track_id, edge.source_id), (None, []))
         if spans is None:
             return ()
         near = (pieces[i] for i in spans.overlapping_ordinals(edge.sec, edge.sec + SRC_EPS))
         held = {place for start, end, place in near if start - SRC_EPS <= edge.sec <= end + SRC_EPS}
-        return tuple(self._log[i].id for i in sorted(held) if self._log[i].id != record_id)
+        own = self._place.get(record_id, -1)
+        return tuple(self._log[i].id for i in sorted(held) if i > own)
+
+    @cached_property
+    def _place(self) -> dict[str, int]:
+        return {record.id: place for place, record in enumerate(self._log)}
 
     @cached_property
     def _removed(self) -> dict[_SourceKey, tuple[HalfOpenIntervalIndex, list[_Piece]]]:

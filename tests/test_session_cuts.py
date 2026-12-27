@@ -535,7 +535,7 @@ def test_restore_doesn_t_choose_between_two_copies(tmp_path):
             clip.timeline_start += 0.3
     [record] = project.editorial.edit_log
     _plans, conflicts = plan_restores(project, [record.id], defaults=DEFAULTS)
-    assert [conflict.code for conflict in conflicts] == ["seam_misaligned"]
+    assert [conflict.code for conflict in conflicts] == ["seam_copied"]
 
 
 def test_a_cut_across_a_trim(tmp_path):
@@ -740,9 +740,11 @@ def test_restore_the_same_words_cut_in_a_teaser_and_its_passage(tmp_path, first)
 
 
 @pytest.mark.parametrize(
-    "then", [("silence", 20.0, 25.0), ("cut", 19.0, 20.0)], ids=["an ad", "the words before it"]
+    ("then", "code"),
+    [(("silence", 20.0, 25.0), "seam_copied"), (("cut", 19.0, 20.0), "seam_gone")],
+    ids=["an ad", "the words before it"],
 )
-def test_restore_doesn_t_go_into_a_copy_at_the_end(tmp_path, then):
+def test_restore_doesn_t_go_into_a_copy_at_the_end(tmp_path, then, code):
     project = EpisodeProject.create("recap", str(tmp_path))
     _land(project, "host", "h0", [ClipSpan(0, 60, 0.0)])
     _range_cut(project, "first", 20.0, 22.0)
@@ -751,7 +753,7 @@ def test_restore_doesn_t_go_into_a_copy_at_the_end(tmp_path, then):
     record = project.editorial.edit_log[0]
     plans, conflicts = plan_restores(project, [record.id], defaults=DEFAULTS)
     assert not plans
-    assert [conflict.code for conflict in conflicts] == ["seam_not_adjacent"]
+    assert [conflict.code for conflict in conflicts] == [code]
 
 
 def test_restore_doesn_t_go_into_a_copy_of_the_ending(tmp_path):
