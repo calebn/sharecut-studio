@@ -49,6 +49,7 @@ GUI_PATTERNS = [
     "tests/fixtures/render_clock/**",
     "tests/fixtures/proxy_basis/**",
     "tests/fixtures/timing_map/**",
+    "tests/fixtures/transcript_words/**",
     "tests/fixtures/video_plan/**",
     "tests/fixtures/video_program_payloads.json",
     "tests/fixtures/camera_crops.json",
