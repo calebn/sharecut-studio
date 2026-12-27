@@ -35,7 +35,8 @@ SHARED_FIELDS: dict[str, str] = {
         "triage_rationale triage_source"
     ),
     "AnchorBefore": (
-        "chapter comment end id index kind post_end post_start social_clip source start track_id"
+        "chapter comment end id index kind overlay post_end post_start shot social_clip source start "
+        "track_id"
     ),
     "BalanceBasis": ("digest measured_lufs speech_gated"),
     "ClearExtractedBed": ("kind tracks"),

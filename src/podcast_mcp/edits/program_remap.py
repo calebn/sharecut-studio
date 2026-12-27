@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import itertools
 import uuid
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterator, Sequence
 from dataclasses import dataclass
 from typing import TypeVar
 
@@ -139,27 +139,48 @@ def _overlays_within(program: Program, start: float, end: float) -> tuple[Progra
     ]
 
 
-def _with_overlays(program: Program, taken: list[Overlay], offset: float) -> Program:
-    """*program* with what :func:`_overlays_within` took, ``offset`` later."""
-    if not taken:
+def with_new_overlays(program: Program, new: Sequence[Overlay]) -> Program:
+    """*program* with the overlays *new* too, in rows of their own where theirs are taken."""
+    if not new:
         return program
     there = program.overlays
-    moved = [
-        o.model_copy(update={"start": max(0.0, o.start + offset), "end": o.end + offset})
-        for o in taken
-    ]
     # An overlay across the place they land on can have a row of theirs, and a row holds one at
     # a time. They go up together, so that what covers what stays.
     up = 0
     while any(
         o.z == m.z + up and o.start < m.end - _EPS and m.start < o.end - _EPS
-        for m in moved
+        for m in new
         for o in there
     ):
         up += 1
-    overlays = [*there, *(m.model_copy(update={"z": m.z + up}) for m in moved)]
+    overlays = list(there)
+    for overlay in new:
+        # Its id says when it began, so one that was added since can have it.
+        ids = {o.id for o in overlays}
+        names = (overlay.id if n == 1 else f"{overlay.id}-{n}" for n in itertools.count(1))
+        name = next(name for name in names if name not in ids)
+        overlays.append(overlay.model_copy(update={"id": name, "z": overlay.z + up}))
     overlays.sort(key=lambda o: (o.z, o.start, o.end, o.id))
     return program.model_copy(update={"overlays": overlays})
+
+
+def _later(overlay: Overlay, offset: float) -> Overlay:
+    start = max(0.0, overlay.start + offset)
+    return overlay.model_copy(update={"start": start, "end": overlay.end + offset})
+
+
+def shot_on(shot: Shot, cameras: Collection[str], stand_in: str) -> Shot:
+    """*shot* with only *cameras*: the ones beside those that went, else *stand_in*."""
+    also = [cam for cam in shot.also if cam in cameras]
+    changes: dict[str, object] = {}
+    if shot.cam not in cameras:
+        cam, *also = also or [stand_in]
+        # Its framing, pin and check were for the picture that went.
+        changes = {"cam": cam, "framing": None, "source": "auto", "reviewed": False}
+        changes["reason"] = None
+    elif also != shot.also and shot.reason == "layout_override" and not also:
+        changes["reason"] = "manual_pin"
+    return shot.model_copy(update={**changes, "also": also})
 
 
 def new_shot_ids(shots: Sequence[Shot]) -> Iterator[str]:
@@ -275,4 +296,5 @@ def _with_part_moved(program: Program, move: Moved) -> Program:
     shots = _shots_within(program, move.start, move.end)
     program = remap_program_for_cut(program, move.start, move.end).program
     program = shift_program_for_insert(program, move.insert_at, move.end - move.start).program
-    return _with_shots(_with_overlays(program, overlays, offset), shots, offset)
+    program = with_new_overlays(program, [_later(o, offset) for o in overlays])
+    return _with_shots(program, shots, offset)

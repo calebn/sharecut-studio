@@ -45,6 +45,7 @@ from podcast_mcp.models.timeline import (
     ClipJoinMode,
     ProcessingChain,
 )
+from podcast_mcp.models.video import Overlay, Shot
 
 
 class EditDecisionType(StrEnum):
@@ -295,16 +296,17 @@ class ReinsertPad(BaseModel):
 
 
 class AnchorBefore(BaseModel):
-    """A comment, chapter or waiting session the cut dropped or moved, by seam-relative times.
+    """What the cut dropped or moved besides audio, by seam-relative times.
 
     ``start``/``end`` are the pre-cut times relative to the cut start. ``post_start`` and
     ``post_end`` are where the cut left it, None for ``post_start`` when it was dropped.
-    ``comment``, ``chapter`` or ``social_clip`` holds the pre-cut object (times relative to the cut) so a
-    dropped anchor can return. A chapter the collapse dropped outside the cut also keeps
-    ``track_id`` and ``source``, the dialogue audio it sat on, so it returns with that audio.
+    The field named like its ``kind``, which a ``session`` has none of, holds the pre-cut object
+    (times relative to the cut) so a dropped anchor can return. A chapter the collapse dropped
+    outside the cut also keeps ``track_id`` and ``source``, the dialogue audio it sat on, so it
+    returns with that audio.
     """
 
-    kind: Literal["comment", "chapter", "session", "social_clip"]
+    kind: Literal["comment", "chapter", "session", "social_clip", "shot", "overlay"]
     id: str | None = None
     index: int = Field(ge=0)
     start: float = Field(allow_inf_nan=False)
@@ -314,6 +316,8 @@ class AnchorBefore(BaseModel):
     comment: TimelineComment | None = None
     chapter: ChapterMarker | None = None
     social_clip: SocialClipCandidate | None = None
+    shot: Shot | None = None
+    overlay: Overlay | None = None
     track_id: str | None = None
     source: SourceEdge | None = None
 

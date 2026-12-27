@@ -58,9 +58,22 @@
                 "comment",
                 "chapter",
                 "session",
-                "social_clip"
+                "social_clip",
+                "shot",
+                "overlay"
               ],
               "type": "string"
+            },
+            "overlay": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Overlay"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
             },
             "post_end": {
               "anyOf": [
@@ -77,6 +90,17 @@
               "anyOf": [
                 {
                   "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "shot": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Shot"
                 },
                 {
                   "type": "null"
@@ -6477,9 +6501,22 @@
                 "comment",
                 "chapter",
                 "session",
-                "social_clip"
+                "social_clip",
+                "shot",
+                "overlay"
               ],
               "type": "string"
+            },
+            "overlay": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Overlay"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
             },
             "post_end": {
               "anyOf": [
@@ -6496,6 +6533,17 @@
               "anyOf": [
                 {
                   "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "shot": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Shot"
                 },
                 {
                   "type": "null"

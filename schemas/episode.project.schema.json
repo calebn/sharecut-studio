@@ -248,6 +248,26 @@
         }
       }
     },
+    "HeldShot": {
+      "type": "object",
+      "required": ["id", "start", "end", "cam"],
+      "description": "A shot in a cut's record, written out in full, in seconds after the start of the cut (format 2.37).",
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "start": { "type": "number", "minimum": 0 },
+        "end": { "type": "number", "minimum": 0 },
+        "cam": { "type": "string", "minLength": 1 },
+        "also": { "type": "array", "items": { "type": "string" } },
+        "source": { "enum": ["auto", "pinned"] },
+        "reviewed": { "type": "boolean" },
+        "reason": { "type": ["string", "null"] },
+        "framing": {
+          "type": ["object", "null"],
+          "propertyNames": { "enum": ["16:9", "9:16", "1:1"] },
+          "additionalProperties": { "$ref": "#/$defs/FrameBox" }
+        }
+      }
+    },
     "Overlay": {
       "type": "object",
       "required": ["id", "kind", "start", "end", "ref"],
@@ -1141,7 +1161,7 @@
       "type": "object",
       "required": ["kind", "index", "start"],
       "properties": {
-        "kind": { "enum": ["comment", "chapter", "session", "social_clip"] },
+        "kind": { "enum": ["comment", "chapter", "session", "social_clip", "shot", "overlay"] },
         "id": { "type": ["string", "null"], "default": null },
         "index": { "type": "integer", "minimum": 0 },
         "start": { "type": "number" },
@@ -1158,6 +1178,14 @@
         },
         "social_clip": {
           "oneOf": [{ "$ref": "#/$defs/SocialClipCandidate" }, { "type": "null" }],
+          "default": null
+        },
+        "shot": {
+          "oneOf": [{ "$ref": "#/$defs/HeldShot" }, { "type": "null" }],
+          "default": null
+        },
+        "overlay": {
+          "oneOf": [{ "$ref": "#/$defs/Overlay" }, { "type": "null" }],
           "default": null
         },
         "track_id": { "type": ["string", "null"], "default": null },
