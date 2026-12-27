@@ -28,7 +28,23 @@ const SYNC_SOUND_BPS = 64_000;
  * computer that slept isn't taken for a sound that stalled.
  */
 const SOUND_LOOK_MS = 500;
-const SOUND_GONE_LOOKS = 2000 / SOUND_LOOK_MS;
+/**
+ * A browser says that its audio stopped because of a call or another output, not because the
+ * computer is busy. Most of these are over within a second or two.
+ */
+const SOUND_GONE_LOOKS = 4000 / SOUND_LOOK_MS;
+/**
+ * How many fragments a recorder may owe. Chromium writes at a keyframe only, holds what it wrote
+ * until its slice is over, and sends the header alone first: with nothing wrong, it is quiet for up
+ * to three. A stall sends nothing at all.
+ */
+const USUAL_FRAGMENTS_LATE = 3;
+/**
+ * Far more than that, for a computer that is too busy: without the sound the picture can't be lined
+ * up from there on, and its file is cut in two. Waiting costs little, as Chromium keeps the pictures
+ * of a sound that stopped and writes them at the end. Only of one that never came they are lost.
+ */
+const STALLED_FRAGMENTS_LATE = 8;
 /** What a recorder may take to stop once its sound or its camera stalled. */
 const STALLED_STOP_MS = 3000;
 /** No camera that runs needs longer for its first picture; more is a wrong reading. */
@@ -350,7 +366,7 @@ function startK3Capture(
   const startedMs = performance.now();
   let firstStartSec: number | null = null;
   let soundWatch: ReturnType<typeof setInterval> | undefined;
-  let looksSinceFragment = 0;
+  let quietLooks = 0;
   const camera = resolvePrimaryVideoTrack(options.stream);
   let waitedSec = 0;
   if (camera.muted) {
@@ -372,12 +388,13 @@ function startK3Capture(
     const madeMs = event.timeStamp ?? nowMs;
     const arrivedMs = madeMs > startedMs && madeMs < nowMs ? madeMs : nowMs;
     recording = true;
+    // Counted here, not once it is on a disk that may be slow.
+    quietLooks = 0;
     const bufferPromise = blob.arrayBuffer();
     fifo = fifo.then(async () => {
       const buf = await bufferPromise;
       const fragments = split(new Uint8Array(buf));
       const last = fragments.at(-1);
-      if (last) looksSinceFragment = 0;
       let startDelaySec: number | undefined;
       if (firstStartSec === null && last) {
         firstStartSec = fragments[0]?.startSec ?? 0;
@@ -439,20 +456,26 @@ function startK3Capture(
     made.start(fragmentMs);
   };
 
+  const owesFragments = (count: number): boolean =>
+    quietLooks * SOUND_LOOK_MS >= count * fragmentMs;
+
   const watchSound = (sound: SyncSound): void => {
-    const patience = (3 * fragmentMs) / SOUND_LOOK_MS;
     let looksGone = 0;
     soundWatch = setInterval(() => {
       if (recorder?.state !== "recording") return;
       // No fragment comes without a picture, and one alone would have none either.
       if (camera.muted) {
         looksGone = 0;
-        looksSinceFragment = 0;
+        quietLooks = 0;
         return;
       }
       looksGone = sound.isRunning() ? 0 : looksGone + 1;
-      looksSinceFragment += 1;
-      if (looksGone < SOUND_GONE_LOOKS && looksSinceFragment < patience) return;
+      quietLooks += 1;
+      if (
+        looksGone < SOUND_GONE_LOOKS &&
+        !owesFragments(STALLED_FRAGMENTS_LATE)
+      )
+        return;
       clearInterval(soundWatch);
       stalled = true;
       options.onSoundStalled?.();
@@ -507,7 +530,10 @@ function startK3Capture(
               rejectRecorderStop = null;
             });
             const mayHang =
-              stalled || camera.muted || options.sound?.isRunning() === false;
+              stalled ||
+              camera.muted ||
+              options.sound?.isRunning() === false ||
+              owesFragments(USUAL_FRAGMENTS_LATE);
             await (mayHang
               ? raceTimeout(stopped, STALLED_STOP_MS, () => undefined)
               : stopped);
