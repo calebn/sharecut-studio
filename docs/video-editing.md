@@ -512,7 +512,7 @@ The sound is written as a WAV in `raw/` like any imported audio, by `add_video_s
 
 Nothing new is stored in the project: a track and a camera, as if both had been imported. So an older
 app opens it, and removing the camera leaves the track. The CLI has it as `podcast video camera import
-FILES --new-person`.
+FILES --new-person`, with `--label Ava` to make them all one person.
 
 ### Checking an import
 

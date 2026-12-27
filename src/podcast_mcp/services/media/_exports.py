@@ -3,35 +3,25 @@
 from __future__ import annotations
 
 MODULE_BY_NAME: dict[str, str] = {
-    "StorageModeError": "storage_modes",
-    "StorageReport": "storage_summary",
     "StorageFiles": "storage_summary",
-    "StorageStatus": "storage_modes",
-    "active_features": "storage_modes",
-    "ceiling_for": "storage_modes",
     "check_profile": "storage_modes",
     "list_profiles": "storage_modes",
     "parse_mode": "storage_modes",
     "parse_target": "storage_modes",
-    "plan_storage": "storage_modes",
     "read_status": "storage_summary",
     "cloud_only_paths": "storage_summary",
     "missing_recordings": "storage_summary",
     "HeldTransfer": "held_transfer",
     "read_panel": "storage_summary",
-    "StoragePanel": "storage_summary",
     "StorageReportWire": "storage_summary",
     "FileProblem": "storage_summary",
     "connect_profile": "storage_connect",
     "remove_profile": "storage_modes",
     "add_profile": "storage_relocate",
     "set_mode": "storage_modes",
-    "status_of": "storage_modes",
     "ByoCredentials": "storage_profiles",
     "ByoProfile": "storage_profiles",
-    "ByoProfileError": "storage_profiles",
     "ByoProfileStore": "storage_profiles",
-    "CollectResult": "storage_collect",
     "collect_media": "storage_collect",
     "ReleaseResult": "storage_release",
     "ReleaseStep": "storage_release",
@@ -39,7 +29,6 @@ MODULE_BY_NAME: dict[str, str] = {
     "freeable_paths": "storage_summary",
     "originals_to_copy": "storage_summary",
     "release_local": "storage_release",
-    "RestoreResult": "storage_restore",
     "restore_local": "storage_restore",
     "RestoreUnderLockError": "restore_on_demand",
     "restore_freed": "restore_on_demand",
@@ -50,7 +39,6 @@ MODULE_BY_NAME: dict[str, str] = {
     "freed_sound_paths": "storage_record",
     "hold_freed_originals": "storage_record",
     "SourceRestoringError": "restore_on_demand",
-    "StorageSyncError": "storage_sync",
     "SyncResult": "storage_sync",
     "SyncStep": "storage_sync",
     "sole_sync": "storage_sync",
@@ -62,7 +50,6 @@ MODULE_BY_NAME: dict[str, str] = {
     "export_audition_session": "daw_session",
     "WaveformStatusResult": "results",
     "WaveformLevel": "results",
-    "WaveformEntry": "results",
     "UnavailableWaveformEntry": "results",
     "ReadyWaveformEntry": "results",
     "GeneratingWaveformEntry": "results",
@@ -78,7 +65,6 @@ MODULE_BY_NAME: dict[str, str] = {
     "BounceRequest": "bounce",
     "BounceService": "bounce",
     "ABORT_MPU_DAYS": "bucket_setup",
-    "ADMIN_FILENAME": "bucket_setup",
     "EXPIRE_REC_UPLOADS_RULE_ID": "bucket_setup",
     "REC_UPLOADS_EXPIRE_DAYS": "bucket_setup",
     "REC_UPLOADS_PREFIX": "bucket_setup",
@@ -111,8 +97,6 @@ MODULE_BY_NAME: dict[str, str] = {
     "UploadChunkDone": "media_store_results",
     "UploadChunkPending": "media_store_results",
     "UploadChunkStaged": "media_store_results",
-    "UploadedFile": "media_store_results",
-    "PublishedStagedMedia": "import_staging",
     "StagedMediaItem": "import_staging",
     "cancel_staged_batch": "import_staging",
     "cleanup_staged_batch_best_effort": "import_staging",
@@ -128,31 +112,23 @@ MODULE_BY_NAME: dict[str, str] = {
     "CorsStatus": "object_store_cors",
     "cors_blocked_message": "object_store_cors",
     "cors_rule": "object_store_cors",
-    "probe_guest_put_cors": "object_store_cors",
     "ensure_and_upload_all_proxies": "proxy_media",
     "delete_all_proxies_if_unused": "proxy_media",
     "ensure_track_proxy": "proxy_media",
     "presigned_proxy_urls": "proxy_media",
     "guest_bucket_urls": "proxy_media",
-    "local_proxy_chunk_path": "proxy_media",
     "media_type_for_path": "review_media",
     "delete_object_store_object_if_unused": "review_media",
     "review_guest_audio_path": "review_media",
     "render_range_audio": "range_audio",
     "upload_review_version_to_object_store": "review_media",
     "presigned_review_audio_url": "review_media",
-    "GlossaryAddResult": "glossary_learn_results",
     "GlossaryApplyResult": "glossary_learn_results",
-    "GlossaryApplyTranscript": "glossary_learn_results",
     "GlossaryConflictError": "glossary_learn",
-    "GlossaryEntryView": "glossary_learn_results",
     "GlossaryFullError": "glossary_learn",
     "GlossaryLearnService": "glossary_learn",
-    "GlossaryListView": "glossary_learn_results",
     "GlossaryNotLearnableError": "glossary_learn",
     "WordListPlanStaleError": "glossary_learn",
-    "GlossaryRemoveResult": "glossary_learn_results",
-    "GlossarySuggestion": "glossary_learn_results",
     "SpeakerService": "speaker",
     "coerce_enrollment": "speaker",
     "PLAN_COMMAND": "speaker_plans",
@@ -195,7 +171,6 @@ MODULE_BY_NAME: dict[str, str] = {
     "OpenH264Service": "openh264",
     "OpenH264ServiceMutation": "openh264",
     "OpenH264ServiceStatus": "openh264",
-    "OpenH264Transport": "openh264",
     "detect_openh264_platform": "openh264",
 }
 
@@ -212,20 +187,17 @@ for _mod, _syms in (
     ),
     (
         "video_export",
-        "VideoExportReadinessResult VideoHandoffExportResult ProjectChunkExportPlanResult "
-        "SocialVideoClipPlanResult check_video_export_readiness export_video_handoff "
-        "plan_project_video_export plan_project_social_clip",
+        "check_video_export_readiness export_video_handoff ",
     ),
     (
         "video_ingest",
-        "CAMERA_FILE_TYPES ImportVideoCameraResult "
-        "VideoImportOptions check_camera_import import_video_camera",
+        "CAMERA_FILE_TYPES VideoImportOptions check_camera_import import_video_camera",
     ),
     ("camera_relink", "check_relink relink_camera_media"),
     (
         "camera_batch_import",
-        "CamerasImportResult CameraToImport cameras_in_folder "
-        "check_camera_paths import_camera import_cameras",
+        "CamerasImportResult CameraToImport RefusedCamera cameras_in_folder "
+        "check_camera_paths import_camera import_cameras new_people_of",
     ),
     (
         "camera_overview",
@@ -234,8 +206,7 @@ for _mod, _syms in (
     ),
     (
         "camera_sync",
-        "SyncCameraResult SyncEvidence camera_file_name camera_syncs place_camera "
-        "sync_camera_to_track",
+        "SyncCameraResult SyncEvidence camera_file_name camera_syncs place_camera ",
     ),
     ("camera_remove", "remove_camera"),
     ("video_sound_file", "add_video_sound prepare_new_track"),
@@ -253,7 +224,7 @@ for _mod, _syms in (
     ),
     (
         "video_overlays",
-        "OverlayEditOutcome OverlayEntryView OverlayListResult apply_add_overlay "
+        "OverlayEditOutcome apply_add_overlay "
         "apply_move_overlay apply_remove_overlay apply_update_overlay list_project_overlays "
         "overlay_label",
     ),
@@ -269,15 +240,13 @@ for _mod, _syms in (
     ),
     (
         "video_proxies",
-        "CacheEvictionResult CameraVideoSource ProxyBuildResult ProxyJobOutcome "
-        "StillExtractResult VideoProxyService VideoProxyStorageStatus project_camera_quick_fps "
-        "project_camera_sources project_has_cameras resolve_project_camera_source",
+        "CameraVideoSource VideoProxyService project_has_cameras resolve_project_camera_source",
     ),
     ("played_asset", "played_picture_asset"),
     ("review_picture_plan", "PicturePlan plan_review_picture"),
     ("shown_frame", "draw_shown_frame"),
-    ("video_caption_file", "CaptionFileResult export_caption_file"),
-    ("video_caption_pictures", "ProgramCaptionCue draw_caption_picture program_caption_timing"),
+    ("video_caption_file", "export_caption_file"),
+    ("video_caption_pictures", "draw_caption_picture program_caption_timing"),
     ("video_overlay_pictures", "draw_overlay_picture"),
     (
         "video_program",
@@ -286,7 +255,7 @@ for _mod, _syms in (
     ),
     (
         "video_reframe",
-        "AutoFraming AutoReframeResult FaceDetection FaceLandmarks Point2D ReframeConfig "
+        "FaceDetection FaceLandmarks Point2D ReframeConfig "
         "SampledFrameDetections apply_camera_framing apply_captions "
         "apply_colors apply_font apply_outputs auto_reframe_camera camera_of_shot "
         "find_auto_framing",
@@ -294,7 +263,7 @@ for _mod, _syms in (
     (
         "video_render",
         "SocialClipRenderOptions SocialClipRenderResult VideoRenderOptions "
-        "VideoRenderResult render_project_social_clip render_project_video",
+        "VideoRenderResult render_project_social_clip ",
     ),
     (
         "video_export_job",
@@ -305,7 +274,7 @@ for _mod, _syms in (
     ("video_segment_files", "landed_segment_paths"),
     (
         "video_segment_landing",
-        "CameraContinuityAuditResult LandVideoSegmentResult SegmentContinuitySpanResult "
+        "LandVideoSegmentResult "
         "SegmentLedgerAnchor VideoSegmentSpec audit_camera_segment_continuity "
         "find_landed_segment follow_leads land_video_segment segment_media_take_id",
     ),

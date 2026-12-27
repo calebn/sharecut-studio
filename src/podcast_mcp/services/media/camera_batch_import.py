@@ -255,6 +255,20 @@ def check_camera_paths(
     }
 
 
+def new_people_of(
+    ws: ProjectWorkspace, paths: Sequence[Path], *, label: str | None = None
+) -> tuple[tuple[CameraToImport, ...], tuple[RefusedCamera, ...]]:
+    """Whom camera files make, one person for each name or all the one called *label*."""
+    plan = plan_camera_import(ws, source_paths=paths, people_from=paths, label=label)
+    people = tuple(
+        CameraToImport(tuple(paths[at] for at in person.files), person.label, None)
+        for person in plan.people
+    )
+    return people, tuple(
+        RefusedCamera(Path(row.path).name, row.refusal) for row in plan.files if row.refusal
+    )
+
+
 def import_camera(
     project_path: Path | str,
     *,
@@ -265,14 +279,12 @@ def import_camera(
     storage_mode: str = "auto",
     offset_sec: float | None = None,
     lip_offset_ms: float = 0.0,
-    new_person: bool = False,
     options: VideoImportOptions | None = None,
     cancel_check: Callable[[], bool] | None = None,
 ) -> CameraImportResult:
     """``import_video_camera`` with a progress bar and a Cancel, then line it up by its sound.
 
-    With *offset_sec* the file goes there instead, and a *new_person* is in step already. A cancel
-    before the camera is in changes nothing. Lining it up can fail or be cancelled after that: the
+    With *offset_sec* the file goes there instead. A cancel before the camera is in changes nothing. Lining it up can fail or be cancelled after that: the
     result says so.
     """
     opts = options if options is not None else VideoImportOptions()
@@ -287,13 +299,12 @@ def import_camera(
             camera_id=camera_id,
             label=label,
             storage_mode=storage_mode,
-            new_person=new_person,
             options=replace(
                 opts, sync_evidence=evidence, on_progress=_on_progress(task, cancel_check)
             ),
         )
         task.advance_to(100)
-    if offset_sec is not None or new_person:
+    if offset_sec is not None:
         return CameraImportResult(camera, None)
     try:
         heard = sync_cameras_from_sound(
