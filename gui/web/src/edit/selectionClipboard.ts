@@ -9,7 +9,10 @@ import {
   type VirtualPiece,
 } from "../utils/clipTiming";
 import { clipFadeCurves } from "../utils/fadeCurves";
-import { transcriptWordRange } from "../utils/transcript";
+import {
+  transcriptWordRange,
+  transcriptWordStretches,
+} from "../utils/transcript";
 import type { ClipboardExtract, ClipboardPayload } from "./clipboard";
 import { muteRegionsOverlapping } from "./muteRegions";
 
@@ -208,6 +211,25 @@ export function rangeTimelineSpan(
   return span && span.end > span.start ? span : null;
 }
 
+/** Why an action on one stretch of time can't take the selected words, or null. */
+export function wordsApart(
+  project: ProjectView,
+  selection: Selection,
+): string | null {
+  if (selection?.kind !== "transcriptRange") return null;
+  const { trackId, startWordIndex, endWordIndex, sourceId } = selection;
+  const stretches = transcriptWordStretches(
+    project,
+    trackId,
+    startWordIndex,
+    endWordIndex,
+    sourceId,
+  );
+  return stretches.length > 1
+    ? "These words play in different places. Select the words of one place"
+    : null;
+}
+
 function finishPayload(
   project: ProjectView,
   timelineStart: number,
@@ -262,6 +284,7 @@ export function payloadFromSelection(
     });
   }
   if (selection.kind === "transcriptRange") {
+    if (wordsApart(project, selection)) return null;
     const span = rangeTimelineSpan(
       project,
       selection.trackId,

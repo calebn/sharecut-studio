@@ -20,7 +20,7 @@ import { currentDocumentSeq } from "../document/cursor";
 import { revertOptimisticIfUnchanged } from "../document/optimisticRevert";
 import { getClipboard, setClipboard } from "../edit/clipboard";
 import { clipPlacementIsCurrent } from "../edit/clipPlacement";
-import { payloadFromSelection } from "../edit/selectionClipboard";
+import { payloadFromSelection, wordsApart } from "../edit/selectionClipboard";
 import {
   canApplyPass12,
   canSuggestStructuralOnProject,
@@ -407,6 +407,12 @@ export function registerClipboardCommands(): void {
       return { status: "disabled", reason: "No project" };
     }
     const project = s.projectEditBasis();
+    const apart = project && wordsApart(project, s.selection);
+    if (apart) {
+      // Said aloud, because the clipboard still holds what was copied before.
+      s.announceStatus(apart, { tone: "error" });
+      return { status: "disabled", reason: apart, told: true };
+    }
     const payload = project
       ? payloadFromSelection(project, s.selection, "copy")
       : null;

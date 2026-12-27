@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { EditFacts } from "../edit/editSelection";
 import { shareProjectKey } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
-import { clipRow, minimalProject } from "../test/fixtures";
+import { clipRow, minimalProject, wordsPlayingAt } from "../test/fixtures";
 import { executePointerCommand } from "./pointer";
 import { recordBarItem, recordOver } from "./recordVerbs";
 
@@ -81,6 +81,26 @@ describe("recordOver", () => {
     });
     expect(executePointerCommand).not.toHaveBeenCalled();
     expect(useDawStore.getState().pendingRecordTarget).toBeNull();
+  });
+
+  it("does not record over the time between words that were moved apart", async () => {
+    useDawStore.setState((state) => ({
+      project: {
+        ...state.project!,
+        transcript: wordsPlayingAt([5, 0, 2], "t1"),
+      },
+      selection: {
+        kind: "transcriptRange",
+        trackId: "t1",
+        startWordIndex: 0,
+        endWordIndex: 1,
+      },
+    }));
+    expect(await recordOver(facts({ kind: "words" }))).toMatchObject({
+      status: "disabled",
+      reason: expect.stringContaining("play in different places"),
+    });
+    expect(executePointerCommand).not.toHaveBeenCalled();
   });
 
   it("parks nothing when Record does not open", async () => {

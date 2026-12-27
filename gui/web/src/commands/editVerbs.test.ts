@@ -956,9 +956,17 @@ describe("Keep", () => {
       const project = editFixtureProject();
       const [turn] = project.transcript?.utterances ?? [];
       if (still) {
-        turn?.words?.push({ ...nicked, word_index: 5, timeline_start: 3.4 });
+        const next = turn?.words?.pop();
+        turn?.words?.push(
+          { ...nicked, word_index: 2, timeline_start: 3.4 },
+          { ...next!, word_index: 3 },
+        );
       }
-      host(EDIT_SELECTIONS.cutWords, {
+      const selected = {
+        ...EDIT_SELECTIONS.cutWords,
+        endWordIndex: still ? 3 : 2,
+      };
+      host(selected, {
         project: {
           ...project,
           edit_boundaries: project.edit_boundaries?.map((row) =>
@@ -970,7 +978,7 @@ describe("Keep", () => {
                       ...nicked,
                       track_id: MIRA,
                       source_id: null,
-                      word_index: -6,
+                      word_index: -3,
                     },
                     ...(um ? row.cutaway_word_ids : []),
                   ],

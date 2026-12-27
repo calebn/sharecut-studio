@@ -7,6 +7,7 @@ import type {
 } from "../types/project";
 import { isRemovalRecord } from "../utils/appliedRecords";
 import { pendingCutsAudio, pendingOffersCut } from "../utils/pendingOffersCut";
+import { transcriptWordStretches } from "../utils/transcript";
 import { appliedMuteTimelineSpan } from "./appliedMute";
 import { roomToneGaps } from "./roomToneGaps";
 import {
@@ -292,18 +293,21 @@ export function cutSeamsInWords(
   selection: Extract<Selection, { kind: "transcriptRange" }>,
   project: ProjectView,
 ): CutSeam[] {
-  const span = selectionSpan(selection, project);
-  if (!span) return [];
   const sourceId = selection.sourceId ?? null;
+  const stretches = transcriptWordStretches(
+    project,
+    selection.trackId,
+    selection.startWordIndex,
+    selection.endWordIndex,
+    sourceId,
+  );
   const rows = new Map(
     (project.edit_boundaries ?? []).map((row) => [row.id, row]),
   );
-  return cutSeamsWithin(
-    project,
-    selection.trackId,
-    span.start,
-    span.end,
-  ).filter(
+  const seams = stretches.flatMap(({ start, end }) =>
+    cutSeamsWithin(project, selection.trackId, start, end),
+  );
+  return seams.filter(
     (seam) =>
       rows
         .get(seam.id)

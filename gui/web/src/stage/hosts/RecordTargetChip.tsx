@@ -1,5 +1,7 @@
+import { useMemo } from "react";
 import { selectionSpan } from "../../edit/editSelection";
 import { replaceableSpan } from "../../edit/pickupTarget";
+import { wordsApart } from "../../edit/selectionClipboard";
 import type { RecordSnapshot, SessionTarget } from "../../record";
 import { useDawStore } from "../../state/dawStore";
 import { SessionTargetChip } from "../../system/SessionTargetChip";
@@ -38,8 +40,13 @@ export function RecordTargetChip({
   const editSelection = useDawStore((s) => s.selection);
   const recordScript = useDawStore((s) => s.recordScript);
   const endSec = lastClipEndSec(project);
-  const selected =
-    project && editSelection ? selectionSpan(editSelection, project) : null;
+  const selected = useMemo(
+    () =>
+      project && editSelection && !wordsApart(project, editSelection)
+        ? selectionSpan(editSelection, project)
+        : null,
+    [project, editSelection],
+  );
   const replaceable = replaceableSpan(selected, project);
   const target = snapshot.target;
   const locked = targetLocked(snapshot);

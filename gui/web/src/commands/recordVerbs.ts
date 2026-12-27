@@ -4,6 +4,7 @@ import {
   replaceTargetOf,
   scriptOf,
 } from "../edit/pickupTarget";
+import { wordsApart } from "../edit/selectionClipboard";
 import { canManageProjects } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
 import type { PendingRecordTarget } from "../state/stageSlice";
@@ -43,6 +44,8 @@ export async function recordOver(facts: EditFacts): Promise<ExecuteResult> {
   const s = useDawStore.getState();
   if (!canManageProjects(s.projectPath))
     return disabled("Only the host can record");
+  const apart = s.project && wordsApart(s.project, s.selection);
+  if (apart) return disabled(apart);
   const span = replaceableSpan(facts.span, s.project);
   if (!span) return disabled("Select words or a range on the timeline first");
   return openRecordWith(

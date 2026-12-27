@@ -6,7 +6,7 @@ import {
   setClipboard,
 } from "../edit/clipboard";
 import { useDawStore } from "../state/dawStore";
-import { minimalProject } from "../test/fixtures";
+import { minimalProject, wordsPlayingAt } from "../test/fixtures";
 import { parseHistoryEntryId } from "../types/project";
 import { clearRegisteredCommands, execute } from "./execute";
 import { registerDawCommands } from "./register";
@@ -89,6 +89,33 @@ describe("edit.copy/cut/paste", () => {
     expect(r.status).toBe("ok");
     expect(getClipboard()?.mode).toBe("copy");
     expect(getClipboard()?.extracts.length).toBe(1);
+  });
+
+  it("does not copy the minute between words that were moved apart", async () => {
+    const selection = {
+      kind: "transcriptRange",
+      trackId: "host",
+      startWordIndex: 0,
+      endWordIndex: 1,
+    } as const;
+    const show = (at: number[]) =>
+      useDawStore.setState({
+        project: { ...sampleProject(), transcript: wordsPlayingAt(at) },
+        selection,
+      });
+    show([5, 7, 0]);
+    expect((await execute("edit.copy")).status).toBe("ok");
+    _resetClipboardForTests();
+    show([5, 0, 2]);
+    const reason =
+      "These words play in different places. Select the words of one place";
+    expect(await execute("edit.copy")).toMatchObject({
+      status: "disabled",
+      reason,
+      told: true,
+    });
+    expect(useDawStore.getState().statusAnnouncement).toBe(reason);
+    expect(getClipboard()).toBeNull();
   });
 
   it.each(["edit.cut", "edit.rippleDelete"])(

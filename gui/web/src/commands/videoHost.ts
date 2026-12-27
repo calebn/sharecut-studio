@@ -1,4 +1,5 @@
 import { selectionSpan } from "../edit/editSelection";
+import { wordsApart } from "../edit/selectionClipboard";
 import { useDawStore } from "../state/dawStore";
 import { scriptColumnShown } from "../utils/editArrangement";
 import { toastCopy } from "../utils/toastCatalog";
@@ -69,6 +70,8 @@ async function switchTo(
     }
   }
   if (selection?.kind === "range" || selection?.kind === "transcriptRange") {
+    const apart = wordsApart(project, selection);
+    if (apart) return { status: "disabled", reason: apart };
     const span = selectionSpan(selection, project);
     if (span) {
       const step = reduceRangePin(
