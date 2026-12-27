@@ -280,7 +280,6 @@
   border-block-end: 0;
 }
 
-/* A landscape phone keeps the storage line and gives the rest of the strip to the room's tiles. */
 .stage-host-record-notices:not(:empty):has(
   + .sys-room-view[data-width="phone-landscape"]
 ) {

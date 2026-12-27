@@ -33,7 +33,6 @@ async function savedOccurrences(page: Page, token: string) {
   return Object.values(saved?.manifest?.occurrences ?? {});
 }
 
-/** The chunk id a guest's URL carries for an artifact's first chunk. */
 async function savedFirstChunk(page: Page, token: string, artifactId: string) {
   const saved = (await guestSavedCopy(page, token)) as {
     manifest: { artifacts: Artifacts };
