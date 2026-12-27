@@ -598,31 +598,24 @@ def test_bootstrap_result_not_ok(monkeypatch) -> None:
 def test_pipeline_runner_selection_errors(minimal_project) -> None:
     from podcast_mcp.models import load_project
     from podcast_mcp.pipeline.runner import PipelineRunner, select_pipeline_steps
+    from podcast_mcp.util.coded_error import CodedValueError
 
     assert select_pipeline_steps(None, "clean_audio", {"clean_audio"}) == []
-    try:
+    with pytest.raises(CodedValueError) as bad_only:
         select_pipeline_steps(None, "nope", set())
-        raise AssertionError("expected")
-    except ValueError:
-        pass
-    try:
+    assert bad_only.value.code == "pipeline_only_step_unknown"
+    with pytest.raises(CodedValueError) as bad_from:
         select_pipeline_steps("nope", None, set())
-        raise AssertionError("expected")
-    except ValueError:
-        pass
+    assert bad_from.value.code == "pipeline_from_step_unknown"
 
     proj = load_project(minimal_project)
     runner = PipelineRunner(defaults={})
-    try:
+    with pytest.raises(CodedValueError, match="unknown skip_steps") as bad_skip:
         runner.run(proj, skip_steps=["not_a_step"], unattended=True)
-        raise AssertionError("expected")
-    except ValueError as exc:
-        assert "unknown skip_steps" in str(exc)
-    try:
+    assert bad_skip.value.code == "pipeline_skip_steps_unknown"
+    with pytest.raises(CodedValueError, match="no pipeline steps") as empty_run:
         runner.run(proj, only_step="clean_audio", skip_steps=["clean_audio"], unattended=True)
-        raise AssertionError("expected")
-    except ValueError as exc:
-        assert "no pipeline steps" in str(exc)
+    assert empty_run.value.code == "pipeline_no_steps"
 
 
 def test_last_progress_at_ignores_snapshot_keepalive(monkeypatch) -> None:

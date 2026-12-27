@@ -1059,8 +1059,11 @@ def mix_with_music(project: EpisodeProject, defaults: dict[str, Any]) -> StepSum
         mixed = {tid: gain for tid, gain in mix_gains(project).items() if tid in rendered}
         if not mixed:
             if any(track.id in rendered for track in project.tracks):
-                raise ValueError("every track is muted in the mix; unmute one to mix")
-            raise ValueError("no tracks to mix")
+                raise CodedValueError(
+                    "every track is muted in the mix; unmute one to mix",
+                    code="pipeline_all_tracks_muted",
+                )
+            raise CodedValueError("no tracks to mix", code="pipeline_no_tracks_to_mix")
 
         prog.set_phase("mix", f"Mixing {len(mixed)} tracks…")
         inputs = [(Path(rendered[tid]), gain) for tid, gain in mixed.items()]

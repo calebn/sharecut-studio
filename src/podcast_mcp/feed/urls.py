@@ -7,6 +7,8 @@ import uuid
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote, urlsplit
 
+from podcast_mcp.util.coded_error import CodedValueError
+
 AUDIO_MIME = {".mp3": "audio/mpeg", ".m4a": "audio/x-m4a"}
 CHAPTERS_MIME = "application/json+chapters"
 # The Podcast Index namespace id every podcast:guid is a UUIDv5 under.
@@ -24,25 +26,30 @@ URL_CREDENTIALS_RULE = "must be an address without credentials"
 ART_RULE = "must be an https address or an existing .jpg or .png file"
 
 
+def invalid_feed_value(message: str) -> CodedValueError:
+    """Return a coded validation refusal for a podcast feed field or URL."""
+    return CodedValueError(message, code="feed_value_invalid")
+
+
 def refuse_authority_credentials(value: str) -> None:
     """Check the URL authority even when another part of the address is invalid."""
     if _AUTHORITY_USERINFO.match(value.translate(_URL_PARSER_WHITESPACE)):
-        raise ValueError(URL_CREDENTIALS_RULE)
+        raise invalid_feed_value(URL_CREDENTIALS_RULE)
 
 
 def check_https_url(value: str) -> str:
     refuse_authority_credentials(value)
     if len(value) > MAX_URL_LENGTH:
-        raise ValueError(f"must be at most {MAX_URL_LENGTH} characters")
+        raise invalid_feed_value(f"must be at most {MAX_URL_LENGTH} characters")
     try:
         parts = urlsplit(value)
     except ValueError:
         # Avoid the parser's diagnostic because it can quote the address.
-        raise ValueError(HTTPS_RULE) from None
+        raise invalid_feed_value(HTTPS_RULE) from None
     if parts.username is not None:
-        raise ValueError(URL_CREDENTIALS_RULE)
+        raise invalid_feed_value(URL_CREDENTIALS_RULE)
     if parts.scheme != "https" or not parts.netloc or not _ASCII.fullmatch(value):
-        raise ValueError(HTTPS_RULE)
+        raise invalid_feed_value(HTTPS_RULE)
     return value
 
 
@@ -62,9 +69,9 @@ def check_art_ref(value: str) -> str:
         found = path.suffix.lower() in ART_EXTENSIONS and path.is_file()
     except (RuntimeError, OSError):
         # Their text names the local path or the home lookup; say the rule instead.
-        raise ValueError(ART_RULE) from None
+        raise invalid_feed_value(ART_RULE) from None
     if not found:
-        raise ValueError(ART_RULE)
+        raise invalid_feed_value(ART_RULE)
     return str(path)
 
 
@@ -77,7 +84,7 @@ def art_extension(value: str) -> str:
 def check_media_template(value: str) -> str:
     refuse_authority_credentials(value)
     if value.count(_SLOT) != 1:
-        raise ValueError("must have exactly one place for the file name")
+        raise invalid_feed_value("must have exactly one place for the file name")
     check_https_url(value.replace(_SLOT, "file"))
     return value
 

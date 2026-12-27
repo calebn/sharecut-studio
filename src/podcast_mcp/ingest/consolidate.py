@@ -178,9 +178,10 @@ def _extract_window(
         return 0.0, duration
     start = file_time_for_session(file_session_start, extract_start_sec, content_offset)
     if start >= duration:
-        raise ValueError(
+        raise CodedValueError(
             f"--extract-start {extract_start_sec}s maps to {start:.2f}s "
-            f"in {name}'s {src_path.name}, past its end ({duration:.2f}s)"
+            f"in {name}'s {src_path.name}, past its end ({duration:.2f}s)",
+            code="ingest_extract_start_past_end",
         )
     end = start + extract_duration_sec if extract_duration_sec is not None else duration
     return start, end

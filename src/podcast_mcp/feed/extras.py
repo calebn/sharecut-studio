@@ -21,8 +21,10 @@ from podcast_mcp.feed.urls import (
     AUDIO_MIME,
     URL_CREDENTIALS_RULE,
     check_https_url,
+    invalid_feed_value,
     refuse_authority_credentials,
 )
+from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.text import is_utf8
 
 _MEDIA_TYPES = {
@@ -58,18 +60,25 @@ class Element:
 Shape = Callable[[Any], Element]
 
 
+def err(message: str) -> CodedValueError:
+    """Return a coded validation refusal for feed field values."""
+    return invalid_feed_value(message)
+
+
 def _words(
     value: Any, *, low: int, high: int | None = None, address_at: int | None = None
 ) -> list[str]:
     """The words of ``value``; the last allowed word keeps the rest of the line."""
     if not isinstance(value, str):
-        raise ValueError("must be text")
+        raise invalid_feed_value("must be text")
     parts = value.split(None, (high - 1) if high else -1)
     if address_at is not None and address_at < len(parts):
         refuse_authority_credentials(parts[address_at])
     if len(parts) < low or (high is not None and len(parts) > high):
         count = f"{low}" if high == low else f"{low} to {high}" if high else f"at least {low}"
-        raise ValueError(f"needs {count} parts separated by spaces; see the example for this field")
+        raise invalid_feed_value(
+            f"needs {count} parts separated by spaces; see the example for this field"
+        )
     return parts
 
 
@@ -79,7 +88,7 @@ def _https(address: str) -> str:
     except ValueError as exc:
         if str(exc) == URL_CREDENTIALS_RULE:
             raise
-        raise ValueError("must be an https address with ASCII characters only") from exc
+        raise invalid_feed_value("must be an https address with ASCII characters only") from exc
 
 
 _UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
@@ -88,20 +97,24 @@ _NODE_ADDRESS = re.compile(r"[0-9a-fA-F]{8,128}")
 
 def _guid(word: str) -> str:
     if not _UUID.fullmatch(word):
-        raise ValueError("must start with a feed guid, such as the guid in the other show's feed")
+        raise invalid_feed_value(
+            "must start with a feed guid, such as the guid in the other show's feed"
+        )
     return word
 
 
 def _item_guid(word: str) -> str:
     """The remote item's own guid: any text, as an episode's guid is."""
     if len(word) >= TEXT_LIMIT or any(ord(ch) < 32 or ord(ch) == 127 for ch in word):
-        raise ValueError("needs the remote episode's guid as plain text with no control characters")
+        raise invalid_feed_value(
+            "needs the remote episode's guid as plain text with no control characters"
+        )
     return word
 
 
 def _short(text: str, what: str) -> str:
     if len(text) >= TEXT_LIMIT:
-        raise ValueError(f"{what} must be under {TEXT_LIMIT} characters")
+        raise invalid_feed_value(f"{what} must be under {TEXT_LIMIT} characters")
     return text
 
 
@@ -109,7 +122,7 @@ def yes_only(value: Any) -> bool:
     """Apple and Podcasting 2.0 flags exist only as "yes"; taking one away is an unset."""
     if value is True or (isinstance(value, str) and value.strip().lower() in {"yes", "true"}):
         return True
-    raise ValueError("can only be yes; use unset to remove it")
+    raise invalid_feed_value("can only be yes; use unset to remove it")
 
 
 def locked(value: Any) -> Element:
@@ -124,7 +137,7 @@ def _bool(value: Any) -> bool:
         return True
     if text in {"no", "false"}:
         return False
-    raise ValueError("must be yes or no")
+    raise invalid_feed_value("must be yes or no")
 
 
 def flag(value: Any) -> Element:
@@ -162,7 +175,7 @@ def chat(value: Any) -> Element:
 def value_node(value: Any) -> Element:
     address, *rest = _words(value, low=1, high=2)
     if not _NODE_ADDRESS.fullmatch(address):
-        raise ValueError("must start with a node public key in hexadecimal")
+        raise invalid_feed_value("must start with a node public key in hexadecimal")
     recipient = {"type": "node", "address": address, "split": "100"}
     if rest:
         recipient["name"] = rest[0]
@@ -196,7 +209,7 @@ def podroll(value: Any) -> Element:
         if line.strip()
     ]
     if not entries:
-        raise ValueError("must list one feed per line")
+        raise invalid_feed_value("must list one feed per line")
     return Element(
         children=tuple(
             Child(
@@ -213,9 +226,9 @@ def trailer(value: Any) -> Element:
     try:
         moment = datetime.fromisoformat(when.replace("Z", "+00:00"))
     except ValueError as exc:
-        raise ValueError("needs an ISO 8601 date and time as its second part") from exc
+        raise invalid_feed_value("needs an ISO 8601 date and time as its second part") from exc
     if moment.tzinfo is None:
-        raise ValueError("needs a time zone on its date and time")
+        raise invalid_feed_value("needs a time zone on its date and time")
     attrs = {"pubdate": format_datetime(moment, usegmt=True), "url": _https(url)}
     if kind := _MEDIA_TYPES.get(PurePosixPath(url).suffix.lower()):
         attrs["type"] = kind
@@ -226,14 +239,16 @@ def alternate_enclosure(value: Any) -> Element:
     url, *rest = _words(value, low=1, high=2, address_at=0)
     kind = rest[0] if rest else _MEDIA_TYPES.get(PurePosixPath(url).suffix.lower())
     if kind is None:
-        raise ValueError("needs a media type when the address does not end in a known extension")
+        raise invalid_feed_value(
+            "needs a media type when the address does not end in a known extension"
+        )
     return Element(attrs={"type": kind}, children=(Child("podcast:source", {"uri": _https(url)}),))
 
 
 def plain(value: Any) -> Element:
     text = str(value).strip()
     if not text:
-        raise ValueError("must not be empty")
+        raise invalid_feed_value("must not be empty")
     return Element(text=text)
 
 
@@ -245,7 +260,7 @@ def short(value: Any) -> Element:
 
 def utf8_text(value: str) -> str:
     if not is_utf8(value):
-        raise ValueError("must be text UTF-8 can store, with no lone surrogate")
+        raise invalid_feed_value("must be text UTF-8 can store, with no lone surrogate")
     return value
 
 

@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Literal
 
 from podcast_mcp.engines.ffmpeg import AudioProbe, FFmpegEngine
+from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.workspace_paths import resolve_within
 
 AUDIO_EXTENSIONS = frozenset({".wav", ".aif", ".aiff", ".flac", ".m4a", ".mp3", ".aac", ".ogg"})
@@ -119,9 +120,12 @@ def scan_recorder_folder(
     candidates = _list_audio_candidates(audio_dir, root)
     kept, skipped = _partition_mix_files(candidates)
     if len(kept) > max_files:
-        raise ValueError(f"recorder folder has {len(kept)} audio files; bound is {max_files}")
+        raise CodedValueError(
+            f"recorder folder has {len(kept)} audio files; bound is {max_files}",
+            code="ingest_too_many_files",
+        )
     if not kept:
-        raise ValueError(f"no audio files found in {audio_dir}")
+        raise CodedValueError(f"no audio files found in {audio_dir}", code="ingest_no_audio_files")
 
     probe_engine = engine or FFmpegEngine()
     files: list[ScannedFile] = []
@@ -131,8 +135,9 @@ def scan_recorder_folder(
         duration = probe.require_duration_sec()
         total_duration += duration
         if total_duration > max_total_duration_sec:
-            raise ValueError(
-                f"probed duration {total_duration:.1f}s exceeds bound {max_total_duration_sec:.1f}s"
+            raise CodedValueError(
+                f"probed duration {total_duration:.1f}s exceeds bound {max_total_duration_sec:.1f}s",
+                code="ingest_duration_limit_exceeded",
             )
         files.append(
             ScannedFile(
@@ -175,12 +180,16 @@ def scan_recorder_folder(
 
 def _require_readable_dir(audio_dir: Path) -> Path:
     if not audio_dir.is_dir():
-        raise ValueError(f"not a readable directory: {audio_dir}")
+        raise CodedValueError(
+            f"not a readable directory: {audio_dir}", code="ingest_dir_unreadable"
+        )
     try:
         root = audio_dir.resolve()
         next(audio_dir.iterdir(), None)
     except OSError as exc:
-        raise ValueError(f"not a readable directory: {audio_dir}") from exc
+        raise CodedValueError(
+            f"not a readable directory: {audio_dir}", code="ingest_dir_unreadable"
+        ) from exc
     return root
 
 
@@ -188,7 +197,9 @@ def _list_audio_candidates(audio_dir: Path, root: Path) -> list[Path]:
     try:
         entries = list(audio_dir.iterdir())
     except OSError as exc:
-        raise ValueError(f"cannot read directory: {audio_dir}") from exc
+        raise CodedValueError(
+            f"cannot read directory: {audio_dir}", code="ingest_dir_unreadable"
+        ) from exc
     out: list[Path] = []
     for entry in sorted(entries, key=lambda p: p.name.lower()):
         if entry.name.startswith("."):
@@ -206,9 +217,13 @@ def _refuse_symlink_escape(entry: Path, root: Path) -> None:
     try:
         resolve_within(root, str(entry.absolute()))
     except OSError as exc:
-        raise ValueError(f"cannot resolve path: {entry.name}") from exc
+        raise CodedValueError(
+            f"cannot resolve path: {entry.name}", code="ingest_symlink_escape"
+        ) from exc
     except ValueError:
-        raise ValueError(f"symlink escapes recorder folder: {entry.name}") from None
+        raise CodedValueError(
+            f"symlink escapes recorder folder: {entry.name}", code="ingest_symlink_escape"
+        ) from None
 
 
 def _is_mix_name(name: str) -> bool:

@@ -29,6 +29,7 @@ from podcast_mcp.util.atomic_json import write_text_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.export_marker import with_export_marker
 from podcast_mcp.util.review import approve_by_id, reject_by_id
+from podcast_mcp.util.tracks import unknown_track
 
 _MANUAL_CLIP_PREFIX = "manual_"
 
@@ -339,9 +340,9 @@ def add_manual_social_clip(
 ) -> SocialClipCandidate:
     """Append a manually created social-clip candidate (timeline clocks)."""
     if end <= start:
-        raise ValueError("end must be greater than start")
+        raise CodedValueError("end must be greater than start", code="range_end_before_start")
     if project.track_by_id(track_id) is None:
-        raise ValueError(f"unknown track_id: {track_id!r}")
+        raise unknown_track(track_id)
     clip = SocialClipCandidate(
         id=f"{_MANUAL_CLIP_PREFIX}{uuid.uuid4().hex[:10]}",
         track_id=track_id,
@@ -371,7 +372,7 @@ def update_social_clip_times(
     out of date until the clip is exported again; unchanged times keep it.
     """
     if end <= start:
-        raise ValueError("end must be greater than start")
+        raise CodedValueError("end must be greater than start", code="range_end_before_start")
     for i, clip in enumerate(project.social_clip_candidates):
         if clip.id != clip_id:
             continue
@@ -496,7 +497,10 @@ def clip_outputs(project: EpisodeProject, ids: Collection[str] | None) -> list[C
         slug = re.sub(r"[^a-z0-9]+", "-", (clip.title_suggestion or clip.id).lower())[:40]
         stem = f"{slug}_{re.sub(r'[^A-Za-z0-9_-]+', '-', clip.id)}"
         if stem in stems:
-            raise ValueError(f"two social clips share the file name {stem!r}")
+            raise CodedValueError(
+                f"two social clips share the file name {stem!r}",
+                code="social_clip_filename_conflict",
+            )
         stems.add(stem)
         outputs.append(ClipOutput(clip, out_dir / f"{stem}.wav", out_dir / f"{stem}.json"))
     return outputs

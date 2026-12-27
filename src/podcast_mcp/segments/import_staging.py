@@ -150,7 +150,7 @@ class ImportStaging:
         """
         cap = self.kind.max_bytes if max_bytes is None else max_bytes
         if cap <= 0:
-            raise ValueError("max_bytes must be positive")
+            raise CodedValueError("max_bytes must be positive", code="out_of_range")
         if declared_bytes is not None and declared_bytes > cap:
             raise bundle_too_large(self.kind, cap)
         self._ensure()
