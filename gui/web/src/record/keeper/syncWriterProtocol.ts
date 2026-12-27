@@ -37,7 +37,7 @@ export type SyncWriterInMsg =
   | { type: "truncate"; id: number; byteLength: number }
   | { type: "size"; id: number }
   | { type: "read"; id: number; start: number; end: number }
-  | { type: "close"; id: number }
+  | ({ type: "close"; id: number } & MayTake)
   /** One file's parts in order; the last one is answered with the SHA-256. */
   | { type: "hash"; id: number; part: Blob; last: boolean }
   | { type: "probe"; id: number; path: string }
@@ -182,7 +182,7 @@ export function createSyncWriterHandler(
             const open = handle;
             handle = null;
             try {
-              await sync(open);
+              await takingReserve(engine, msg.reserve, () => sync(open));
             } finally {
               await open.close();
             }
@@ -328,9 +328,9 @@ function createFileOpsHandler(
       if (size < byteLength || header.byteLength > byteLength) {
         throw new Error(KEEPER_REWRITE_CHANGED_MESSAGE);
       }
-      await handle.truncate(byteLength);
-      await sync(handle);
       await takingReserve(engine, reserve, async () => {
+        await handle.truncate(byteLength);
+        await sync(handle);
         await writeExactly(handle, header, 0);
         await sync(handle);
       });

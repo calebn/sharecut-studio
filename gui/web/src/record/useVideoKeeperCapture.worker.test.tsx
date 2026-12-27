@@ -304,7 +304,7 @@ describe("a guest's camera in a real page", () => {
         .filter((name) => name.startsWith(".audio-reserve-"));
 
     afterEach(async () => {
-      setAudioReserveTake(false);
+      setAudioReserveTake(null);
       await end?.();
       end = undefined;
     });
@@ -319,7 +319,7 @@ describe("a guest's camera in a real page", () => {
         heldAtStart.push(reserves(fs));
         return cam.createMediaRecorder();
       }, take);
-      setAudioReserveTake(true);
+      setAudioReserveTake(0);
       await start(hook);
       expect(heldAtStart).toEqual([[expect.any(String)]]);
       expect(fs.bytes(audioReservePath() ?? "")).toHaveLength(RESERVE_BYTES);
@@ -354,7 +354,7 @@ describe("a guest's camera in a real page", () => {
       expect(cam.recorders).toHaveLength(1);
       expect(reserves(fs)).toEqual([]);
 
-      setAudioReserveTake(false);
+      setAudioReserveTake(null);
       take.takeIndex = 1;
       hook.rerender();
       await start(hook);

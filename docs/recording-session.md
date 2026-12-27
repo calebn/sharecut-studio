@@ -1094,12 +1094,13 @@ and the bucket already holds most of the take if the device loses its copy.
     and once after each take. A try that failed is not repeated by a pause or
     **Keep storage**. The exception is a camera that first comes on in a running
     take, or a take that starts before the file is whole: then it is written at
-    32 MiB/s at most, and given up for this take when 8 MiB take longer than 1 s.
+    32 MiB/s at most, and given up when 8 MiB take longer than 1 s. The same
+    care is taken after Stop, while audio is still being saved.
     Video starts once it is whole. It is synced every 8 MiB and open only while it
     is written, so audio can take it half written too.
   - *Audio takes it.* An audio write that fails or comes back short makes the
     writer worker remove the file and do the same write, at the same offset, once
-    more. The same goes for opening an audio file, its header and its metadata,
+    more. The same goes for opening and closing an audio file, its header and its metadata,
     but not for a file that is only open elsewhere. Where audio goes through
     `createWritable()` instead, the page removes the file first and does without
     from then on.

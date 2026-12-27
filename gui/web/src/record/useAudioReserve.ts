@@ -14,13 +14,14 @@ import { e2eAudioReserveBytes } from "./monitor/e2eHook";
  */
 export function useAudioReserve(
   recordsCamera: boolean,
-  takeOpen: boolean,
+  /** The take that is recorded or paused. */
+  take: number | null,
 ): void {
   const [wanted, setWanted] = useState(recordsCamera);
-  const next = recordsCamera || (wanted && takeOpen);
+  const next = recordsCamera || (wanted && take !== null);
   if (next !== wanted) setWanted(next);
 
-  useEffect(() => setAudioReserveTake(takeOpen), [takeOpen]);
+  useEffect(() => setAudioReserveTake(take), [take]);
   useEffect(() => {
     if (!wanted) return;
     const want = () =>

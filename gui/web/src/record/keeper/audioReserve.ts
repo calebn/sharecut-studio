@@ -4,8 +4,9 @@
  * file of its own. Audio that finds the disk full takes the file's room, and
  * from then on no video is written (`syncWriterProtocol.ts`).
  *
- * Writing the file competes with audio, so it is done before a take. In a take
- * it is only written, or finished, when the camera first comes on there.
+ * Writing the file competes with audio, so it is done before a take, and after
+ * one with care, because audio is still being saved then. In a take it is only
+ * written, or finished, when the camera first comes on there.
  */
 import { randomUuid } from "../../utils/randomUuid";
 import { lockIfFree } from "./lockIfFree";
@@ -23,10 +24,10 @@ const RANDOM_MAX_BYTES = 65_536;
 const WORKER_START_MS = 5_000;
 /** Written and synced at a time. */
 const STEP_BYTES = 8 * BLOCK_BYTES;
-/** In a take a step takes at least this long (32 MiB/s), */
-const TAKE_STEP_MS = 250;
+/** From the first take on a step takes at least this long (32 MiB/s), */
+const CAREFUL_STEP_MS = 250;
 /** and one that takes longer than this ends the fill. */
-const TAKE_STEP_MAX_MS = 1_000;
+const CAREFUL_STEP_MAX_MS = 1_000;
 /** A worker that was ended in the middle of a write lets go of the file late. */
 const REMOVE_WAITS_MS = [25, 100, 250, 1_000, 4_000];
 
@@ -38,7 +39,9 @@ const lockName = (name: string) => `sharecut${name}`;
 let wantedBytes = 0;
 /** One try each time the camera comes on and after each take. */
 let mayFill = false;
-let takeOpen = false;
+/** The take that is open. */
+let take: number | null = null;
+let careful = false;
 /** False where audio can't take the room or no page can tell whose file it is. */
 let possible = true;
 /** This page holds its lock, and does so until it closes. */
@@ -130,9 +133,9 @@ async function fill(): Promise<boolean> {
           byteLength,
         })),
       );
-      if (!takeOpen) continue;
-      if (took > TAKE_STEP_MAX_MS) return false;
-      await sleep(TAKE_STEP_MS - took);
+      if (!careful || offset + byteLength === bytes) continue;
+      if (took > CAREFUL_STEP_MAX_MS) return false;
+      await sleep(CAREFUL_STEP_MS - took);
     }
     return true;
   } catch {
@@ -142,10 +145,11 @@ async function fill(): Promise<boolean> {
   }
 }
 
-/** Tells whether a take is recorded or paused now. */
-export function setAudioReserveTake(open: boolean): void {
-  if (takeOpen && !open) mayFill = true;
-  takeOpen = open;
+/** Tells which take is recorded or paused now. */
+export function setAudioReserveTake(open: number | null): void {
+  if (take !== null && open !== take) mayFill = true;
+  take = open;
+  careful ||= open !== null;
 }
 
 /** The camera is on and would be recorded. Returns what ends that. */
@@ -189,6 +193,11 @@ export function audioReserveReady(): Promise<boolean> {
 /** The file, whole or not, while this page may have one. */
 export function audioReservePath(): string | undefined {
   return wantedBytes > 0 && possible && locked ? ownPath : undefined;
+}
+
+/** Whether video may be written, for where the worker can't look itself. */
+export async function audioReserveHeld(): Promise<boolean> {
+  return audioReservePath() === undefined || (await sizeNow()) > 0;
 }
 
 /**

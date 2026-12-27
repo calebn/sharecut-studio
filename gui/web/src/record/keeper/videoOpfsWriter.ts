@@ -14,6 +14,7 @@
  *   `durableLenBytes` so recovered segments have zero corrupt trailing bytes.
  */
 
+import { audioReserveHeld } from "./audioReserve";
 import { isFileLocked, opfsFileHandle } from "./opfsPath";
 import { keeperDirPrefix } from "./store";
 import { SyncWriterUnavailableError } from "./syncWriterProtocol";
@@ -85,6 +86,9 @@ function createWritableFallbackFileHandle(
 ): VideoSegmentFileHandle {
   return {
     writeAt: async (offsetBytes, bytes) => {
+      if (!(await audioReserveHeld())) {
+        throw new DOMException("Audio has the room now", "QuotaExceededError");
+      }
       const writable = await fileHandle.createWritable({
         keepExistingData: true,
       });
