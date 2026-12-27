@@ -628,7 +628,16 @@ def test_the_whisper_licence_notice_keeps_the_conservative_full_native_run() -> 
     assert cp.scope_of("LICENSES/WHISPER-SOURCE.txt") is cp.Scope.OTHER
 
 
-def test_export_api_types_selects_only_web_native_family() -> None:
-    assert native.select_native(["scripts/export_api_types.py"]).required == frozenset(
-        (native.NativeFamily.WEB,)
-    )
+@pytest.mark.parametrize(
+    "script",
+    [
+        "scripts/export_api_types.py",
+        "scripts/export_project_types.py",
+        "scripts/export_capabilities_copy.py",
+        "scripts/export_timeline_zoom.py",
+        "scripts/export_limit_contracts.py",
+        "scripts/export_roles.py",
+    ],
+)
+def test_gui_ts_exporters_select_only_web_native_family(script: str) -> None:
+    assert native.select_native([script]).required == frozenset((native.NativeFamily.WEB,))
