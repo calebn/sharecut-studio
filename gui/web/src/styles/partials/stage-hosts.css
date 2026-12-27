@@ -280,14 +280,16 @@
   border-block-end: 0;
 }
 
-/* A status line with nothing to say stays for screen readers but takes no room. */
-.stage-host-record-notices > p:empty {
-  margin: 0;
-}
-
-/* A short screen keeps the storage line and gives its height to the room's tiles. */
-html[data-frame-short] .stage-host-record-notices:not(:empty) {
+/* A landscape phone keeps the storage line and gives the rest of the strip to the room's tiles. */
+.stage-host-record-notices:not(:empty):has(
+  + .sys-room-view[data-width="phone-landscape"]
+) {
   padding-block: var(--space-1);
+
+  /* An empty status line stays for screen readers but takes no room. */
+  > p:empty {
+    margin: 0;
+  }
 }
 
 .stage-host-record-notices > .stage-host-note {
