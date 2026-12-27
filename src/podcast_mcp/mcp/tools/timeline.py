@@ -885,14 +885,16 @@ def set_effect_bypass_tool(
 ) -> str:
     """Toggle bypass on one chain effect by index (TOOL_TIMEBASE: na)."""
     ws = ProjectWorkspace.open(project_path)
+    lane = resolve_track(ws.project, track_id=track_id, speaker=speaker)
     return to_json(
         submit_host_command_result(
             project_path,
             "SetEffectBypass",
             {
-                "track_id": resolve_track(ws.project, track_id=track_id, speaker=speaker),
+                "track_id": lane,
                 "effect_index": effect_index,
                 "bypass": bypass,
+                "effect": AnalysisService(ws).effect_name(lane, effect_index),
             },
         )
     )

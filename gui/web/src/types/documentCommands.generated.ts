@@ -1395,6 +1395,8 @@ export interface SetEffectBypassPayload {
   track_id: string;
   effect_index: number;
   bypass: boolean;
+  /** Name of the effect at effect_index when it was picked. If another one is there now, the only one with this name is switched, else effect_changed. */
+  effect?: string | null;
 }
 
 export interface SetEnvelopePayload {

@@ -16,6 +16,7 @@ _READ_ONLY = frozenset(
         "check_loudness",
         "check_proposed",
         "copy_segment",
+        "effect_name",
         "flagged_words",
         "gate_overreach",
         "impact_report",
