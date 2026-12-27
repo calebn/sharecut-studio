@@ -5,6 +5,7 @@ from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
+from unicodedata import normalize
 
 from podcast_mcp.engines.ffmpeg import AudioProbe, FFmpegEngine
 from podcast_mcp.engines.ffmpeg.probe import ProbeIncomplete
@@ -13,6 +14,7 @@ from podcast_mcp.engines.video_ingest_plan import short_name, video_person
 from podcast_mcp.engines.video_sound import sound_of_file
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.process import CalledProcessError
+from podcast_mcp.util.text import name_key
 from podcast_mcp.util.workspace_paths import resolve_within
 
 AUDIO_EXTENSIONS = frozenset({".wav", ".aif", ".aiff", ".flac", ".m4a", ".mp3", ".aac", ".ogg"})
@@ -72,7 +74,7 @@ class FolderScan:
 
 def filename_stem_parts(filename: str) -> list[str]:
     """Tokenize a recorder filename the same way ``derive_speaker_label`` does."""
-    stem = Path(filename).stem
+    stem = normalize("NFC", Path(filename).stem)
     stem = _GUID_RE.sub(" ", stem)
     stem = _DATE_RE.sub(" ", stem)
     stem = _LONG_DIGITS_RE.sub(" ", stem)
@@ -134,7 +136,7 @@ def scan_recorder_folder(
     cameras: list[Path] = []
     if audio:
         wanted = _named_videos(videos, audio, named)
-        kept = sorted([*kept, *wanted], key=lambda path: path.name.lower())
+        kept = sorted([*kept, *wanted], key=_by_name)
         cameras = [path for path in videos if path not in wanted]
     for path in kept:
         _refuse_symlink_escape(path, root)
@@ -157,19 +159,10 @@ def scan_recorder_folder(
     total_duration = 0.0
     for index, path in enumerate(kept, start=1):
         try:
-            if is_video_media_path(path):
-                found = sound_of_file(path)
-                sound, duration = found.sound, found.duration_sec
-                if sound is None:
-                    silent.append(path)
-                    continue
-                if which := sound.which(path.name):
-                    several.append(which)
-                rate, channels = sound.sample_rate, sound.source_channels
-            else:
-                probe = _probe_audio(probe_engine, path)
-                duration = probe.require_duration_sec()
-                rate, channels = probe.sample_rate, probe.channels
+            heard = _sound_in(path, probe_engine)
+            if heard is None:
+                silent.append(path)
+                continue
         except ProbeIncomplete:
             unchecked.append(path)
             continue
@@ -179,7 +172,8 @@ def scan_recorder_folder(
         finally:
             if on_probe is not None:
                 on_probe(index, len(kept), path.name)
-        total_duration += duration
+        several += [heard.note] if heard.note else []
+        total_duration += heard.duration_sec
         if total_duration > max_total_duration_sec:
             raise CodedValueError(
                 f"probed duration {total_duration:.1f}s exceeds bound {max_total_duration_sec:.1f}s",
@@ -190,9 +184,9 @@ def scan_recorder_folder(
                 path=path,
                 filename=path.name,
                 speaker_label=_speaker_label(path, index),
-                duration_sec=duration,
-                sample_rate=rate,
-                channels=channels,
+                duration_sec=heard.duration_sec,
+                sample_rate=heard.sample_rate,
+                channels=heard.channels,
             )
         )
 
@@ -228,6 +222,10 @@ def scan_recorder_folder(
         vendor_hint=vendor_hint,
         warnings=warnings,
     )
+
+
+def _by_name(path: Path) -> tuple[str, str]:
+    return path.name.lower(), path.name
 
 
 def _names(paths: Sequence[Path]) -> str:
@@ -304,7 +302,7 @@ def _list_candidates(audio_dir: Path, root: Path) -> list[Path]:
             f"cannot read directory: {audio_dir}", code="ingest_dir_unreadable"
         ) from exc
     out: list[Path] = []
-    for entry in sorted(entries, key=lambda p: p.name.lower()):
+    for entry in sorted(entries, key=_by_name):
         if entry.name.startswith("."):
             continue
         if entry.suffix.lower() not in AUDIO_EXTENSIONS and not is_video_media_path(entry):
@@ -350,6 +348,28 @@ def _partition_mix_files(candidates: list[Path]) -> tuple[list[Path], list[Path]
     return candidates, []
 
 
+@dataclass(frozen=True)
+class _Heard:
+    duration_sec: float
+    sample_rate: int
+    channels: int
+    note: str | None = None
+
+
+def _sound_in(path: Path, engine: FFmpegEngine) -> _Heard | None:
+    """The sound of a recording, or None for a video without sound."""
+    if not is_video_media_path(path):
+        probe = _probe_audio(engine, path)
+        return _Heard(probe.require_duration_sec(), probe.sample_rate, probe.channels)
+    found = sound_of_file(path)
+    sound = found.sound
+    if sound is None:
+        return None
+    return _Heard(
+        found.duration_sec, sound.sample_rate, sound.source_channels, sound.which(path.name)
+    )
+
+
 def _probe_audio(engine: FFmpegEngine, path: Path) -> AudioProbe:
     return engine.probe(path, untrusted=True)
 
@@ -366,9 +386,9 @@ def _scan_warnings(files: list[ScannedFile]) -> list[str]:
     seen: set[str] = set()
     dupes: list[str] = []
     for label in labels:
-        if label in seen and label not in dupes:
+        if name_key(label) in seen and label not in dupes:
             dupes.append(label)
-        seen.add(label)
+        seen.add(name_key(label))
     if dupes:
         warnings.append("duplicate speaker labels: " + ", ".join(dupes))
     if len(files) > MANY_FILES_WARN:

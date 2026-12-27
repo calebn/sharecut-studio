@@ -17,7 +17,6 @@ from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.video_identity import compute_quick_fp, stream_sha256
 from podcast_mcp.engines.video_probe_parser import (
     AudioStreamInfo,
-    parse_video_probe_payload,
     video_stream_info_from_probe,
 )
 from podcast_mcp.models import EpisodeProject, MediaStorage, SourceRecording
@@ -34,6 +33,7 @@ from podcast_mcp.services.media.camera_sync import (
 from podcast_mcp.services.media.video_ingest import (
     VideoProbeFn,
     checked_source_path,
+    looked_at,
 )
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.fingerprint import FileStamp, file_stamp
@@ -108,11 +108,9 @@ def check_changed_file(
     if (print_.digest, print_.size_bytes) == (stored.quick_fp, stored.size_bytes):
         raise _refuse(f"{path.name} is the imported file. There is nothing to change.")
     _refuse_held(ws.project, print_.digest, source.path)
-    meta = parse_video_probe_payload((probe or FFmpegEngine().probe_video_json)(path))
+    meta = looked_at(path, probe or FFmpegEngine().probe_video_json)
     room = media.kind == "segment"
-    if meta.duration_sec is None or _other_recording(
-        was, now := video_stream_info_from_probe(meta), room=room
-    ):
+    if _other_recording(was, now := video_stream_info_from_probe(meta), room=room):
         raise _refuse(
             f"{path.name} is another recording than the imported one, so its cuts and sync "
             "would be wrong. Import it as a new file."

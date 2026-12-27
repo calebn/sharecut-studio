@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
@@ -16,6 +17,7 @@ from tests.test_video_sound import beep, beep_at, cut_in_half, samples, video_wi
 
 from podcast_mcp.cli.cancel import CANCELLED_EXIT_CODE
 from podcast_mcp.engines.camera_frame import CameraFrame
+from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.project.invariants import project_invariant_violations
@@ -36,6 +38,7 @@ from podcast_mcp.services.media import (
     remove_camera,
     video_ingest,
 )
+from podcast_mcp.services.media.camera_use_changed import check_changed_file
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.progress import CancelledProgress
 
@@ -261,6 +264,57 @@ def test_who_the_files_make(
     assert _planned(ws, parts, monkeypatch) == {"Dee": ["Dee_part1.mp4", "Dee_part2.mp4"]}
     zoom = tmp_path / "2026-12-27 Tea" / "GMT20261227-100000_Recording_1920x1080.mp4"
     assert list(_planned(ws, [zoom], monkeypatch)) == ["Tea"]
+
+
+def test_one_name_written_in_two_ways_is_one_person_everywhere(
+    ws: ProjectWorkspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = tmp_path / "rec"
+    # On a Mac the accent of a file name can be a sign of its own.
+    ways = {
+        "AVA": ["AVA.mp4", "Ava_audio.mp4"],
+        "Jos\u00e9": ["Jose\u0301.mp4", "Jos\u00e9_audio.mp4"],
+    }
+    files = [folder / name for names in ways.values() for name in names]
+    assert _planned(ws, files, monkeypatch) == ways
+    found = plan_vendor_video_folder(ws, folder, anywhere=True)
+    assert [(p.speaker_label, len(p.video_paths)) for p in found.people] == [
+        ("AVA", 2),
+        ("Jos\u00e9", 2),
+    ]
+
+
+@pytest.mark.parametrize("name", ["Ava.webm", "Ava.mkv"])
+def test_a_file_whose_header_has_no_length_is_measured(
+    ws: ProjectWorkspace, tmp_path: Path, name: str
+) -> None:
+    # As a browser writes one, or a recorder that crashed. The picture is there for 4 seconds.
+    whole = video_with(tmp_path / "whole.mkv", beep(3.0), codec="flac")
+    codecs = ["-c:v", "libvpx", "-c:a", "libopus"] if name.endswith("webm") else ["-c", "copy"]
+    video = tmp_path / name
+    argv = ["ffmpeg", "-v", "error", "-i", str(whole), *codecs, "-live", "1", str(video)]
+    subprocess.run(argv, check=True)
+    assert "duration" not in FFmpegEngine().probe_video_json(video)["format"]
+    plan = plan_camera_import(ws, source_paths=[video], people_from=[video])
+    assert [(row.duration_sec, row.refusal) for row in plan.files] == [
+        (pytest.approx(4.0, abs=0.01), None)
+    ]
+    _add(ws, video)
+    project = _now(ws)
+    camera_file = project.source_by_id(project.timeline.cameras[0].media[0].source_id)
+    assert camera_file is not None and camera_file.video is not None
+    assert camera_file.video.duration_sec == pytest.approx(4.0, abs=0.01)
+    assert project.tracks[0].media is not None
+    assert project.tracks[0].media.duration_sec == pytest.approx(3.0, abs=0.03)
+
+    # The same recording written again, as after a change of its title.
+    held = ws.path.parent / camera_file.path
+    subprocess.run([*argv[:-1], "-metadata", "title=Tea", "-y", str(held)], check=True)
+    camera = project.timeline.cameras[0]
+    changed = check_changed_file(
+        ProjectWorkspace.open(ws.path), camera_id=camera.id, media_id=camera.media[0].id
+    )
+    assert changed.video.duration_sec == pytest.approx(4.0, abs=0.01)
 
 
 def test_a_name_that_the_show_has_gets_a_number(

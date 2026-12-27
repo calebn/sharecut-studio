@@ -279,7 +279,12 @@ def _extract_to_raw(
         rel = folded_path(out.relative_to(output_dir.parent).as_posix())
         new = rel not in regenerating
         regenerating.discard(rel)
-        publish_completed_file(staged, out)
+        try:
+            publish_completed_file(staged, out)
+        except BaseException:
+            if new:
+                out.unlink(missing_ok=True)
+            raise
         return out, new
     finally:
         staged.unlink(missing_ok=True)
@@ -332,12 +337,12 @@ def consolidate_speakers(
         if (output_dir.parent / rel).resolve() not in inputs
     }
     uses = Counter(path for _name, paths in groups for path in paths)
+    made: list[Path] = []
     for name, paths in groups:
         if not paths:
             continue
         primary = paths[0]
         outs: list[Path] = []
-        made: list[Path] = []
         source_alignments: list[AlignmentResult] = []
         try:
             for i, src_path in enumerate(paths):
@@ -379,7 +384,7 @@ def consolidate_speakers(
                         correlation_peak=1.0,
                     )
                 )
-        except Exception:
+        except BaseException:  # Ctrl-C too
             for written in made:
                 written.unlink(missing_ok=True)
             raise

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from itertools import count
 
 
 def is_utf8(text: str) -> bool:
@@ -52,6 +53,20 @@ def _strip_edge_punctuation(token: str) -> str:
     while end > start and unicodedata.category(token[end - 1]).startswith("P"):
         end -= 1
     return token[start:end]
+
+
+def name_key(name: str) -> str:
+    """What is equal for two spellings of one person's name: ``AVA`` and ``ava``, and an accent
+    that is a letter's own or a sign after it, as in the file names of a Mac."""
+    return unicodedata.normalize("NFC", name.strip().casefold())
+
+
+def free_name(name: str, taken: set[str]) -> str:
+    """*name*, with a number where *taken* has its :func:`name_key`. It is taken after that."""
+    numbers = (name if n == 1 else f"{name} {n}" for n in count(1))
+    free = next(one for one in numbers if name_key(one) not in taken)
+    taken.add(name_key(free))
+    return free
 
 
 def has_meaningful_text(text: str) -> bool:
