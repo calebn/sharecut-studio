@@ -133,6 +133,8 @@ class AudioStreamInfo:
     start_time_sec: float | None
     #: The file marks it as the one to play.
     is_default: bool = False
+    #: When it ends on the clock of the file, where the file says so.
+    end_sec: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -287,11 +289,11 @@ def _stream_or_format(stream: Mapping[str, Any], fmt: Mapping[str, Any] | None, 
     return val if val is not None or fmt is None else fmt.get(key)
 
 
-def _picture_end_sec(
+def _tagged_end_sec(
     stream: Mapping[str, Any], fmt: Mapping[str, Any] | None, start_sec: float
 ) -> float | None:
-    """When the picture of a Matroska file ends, which FFprobe gives as a tag and no length."""
-    tags = _normalize_tags_map(stream, "video_stream")
+    """When a track of a Matroska file ends, which FFprobe gives as a tag and no length."""
+    tags = _normalize_tags_map(stream, "stream")
     raw = tags.get("duration")
     match = _CLOCK_TAG_RE.fullmatch(raw.strip()) if isinstance(raw, str) else None
     if match is None:
@@ -578,8 +580,20 @@ def _is_marked(stream: Mapping[str, Any], mark: str) -> bool:
     )
 
 
-def _parse_audio_stream(stream: Mapping[str, Any], fallback_index: int) -> AudioStreamInfo:
+def _parse_audio_stream(
+    stream: Mapping[str, Any], fmt: Mapping[str, Any] | None, fallback_index: int
+) -> AudioStreamInfo:
     codec_name = _clean_optional_str(stream.get("codec_name"), "audio codec_name", lowercase=True)
+    length = _parse_optional_finite_float(
+        stream.get("duration"), "audio duration", require_positive=True
+    )
+    start = _parse_optional_finite_float(
+        stream.get("start_time"), "audio start_time", require_positive=False
+    )
+    if length is not None:
+        end: float | None = (start or 0.0) + length
+    else:
+        end = _tagged_end_sec(stream, fmt, start or 0.0)
     return AudioStreamInfo(
         stream_index=_parse_stream_index(stream, fallback_index),
         # FFprobe names no codec that FFmpeg can't read, as the spatial sound of an iPhone.
@@ -593,21 +607,20 @@ def _parse_audio_stream(stream: Mapping[str, Any], fallback_index: int) -> Audio
         channel_layout=_clean_optional_str(
             stream.get("channel_layout"), "channel_layout", lowercase=True
         ),
-        duration_sec=_parse_optional_finite_float(
-            stream.get("duration"), "audio duration", require_positive=True
-        ),
-        start_time_sec=_parse_optional_finite_float(
-            stream.get("start_time"), "audio start_time", require_positive=False
-        ),
+        duration_sec=length,
+        start_time_sec=start,
         is_default=_is_marked(stream, "default"),
+        end_sec=end,
     )
 
 
 def parse_audio_streams(payload: Mapping[str, Any]) -> tuple[AudioStreamInfo, ...]:
     """The sound tracks in an FFprobe JSON payload, also of a file without a picture."""
     streams = _require_sequence(payload.get("streams"), "streams")
+    raw_fmt = payload.get("format")
+    fmt = _require_mapping(raw_fmt, "format") if raw_fmt is not None else None
     return tuple(
-        _parse_audio_stream(_require_mapping(stream, "streams entry"), pos)
+        _parse_audio_stream(_require_mapping(stream, "streams entry"), fmt, pos)
         for pos, stream in enumerate(streams)
         if _clean_optional_str(stream.get("codec_type"), "codec_type", lowercase=True) == "audio"
     )
@@ -669,7 +682,7 @@ def parse_video_probe_payload(payload: Mapping[str, Any]) -> VideoProbeMetadata:
         file_sec += max(0.0, (start_time_sec or 0.0) - (container_start_sec or 0.0))
     elif file_sec is not None:
         # The sound can go on after the picture, and the file's length counts both.
-        end = _picture_end_sec(video_stream, fmt, start_time_sec or 0.0)
+        end = _tagged_end_sec(video_stream, fmt, start_time_sec or 0.0)
         if end is not None and end > (container_start_sec or 0.0):
             duration_sec = file_sec = min(file_sec, end - (container_start_sec or 0.0))
     has_sync_audio = any(

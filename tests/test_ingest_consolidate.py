@@ -468,7 +468,7 @@ def test_consolidate_deletes_partial_outs_on_failure(
     out_dir = tmp_path / "raw"
     n = {"c": 0}
 
-    def boom(_self, _src, dest, _start, _end):
+    def boom(_self, _src, dest, _start, _end, **_given):
         n["c"] += 1
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(b"partial")

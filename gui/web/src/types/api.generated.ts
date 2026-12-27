@@ -4639,6 +4639,7 @@ export interface VideoFolderPersonResponse {
   video_paths: Array<string>;
   chapter_groups: Array<VideoChapterGroupResponse>;
   suggested_track_id?: string | null;
+  new_person_refusal?: string | null;
 }
 
 export interface VideoHandoffExportResponse {

@@ -14,6 +14,7 @@ import { refreshDocumentProject } from "../document/applyDocumentUpdate";
 import { useDawStore } from "../state/dawStore";
 import type { HistoryEntryId } from "../types/project";
 import { newCommandId } from "../utils/documentClient";
+import type { LeftOutVideos } from "../utils/openIntent";
 import { formatIngestDuration } from "../utils/time";
 import { toastCopy } from "../utils/toastCatalog";
 import { openStudioFor } from "../video/programShotActions";
@@ -223,6 +224,16 @@ function refusalLine(
 
 const openCameras = () =>
   openStudioFor({ tab: "cameras", shotId: null, cameraId: null });
+
+/** Home imported the audio of a drop. Says where its videos go, now that the show is open. */
+export function sayVideosLeftOut({ names, cameras }: LeftOutVideos): void {
+  const key = cameras ? "ingest.isVideo" : "ingest.notAudio";
+  useDawStore
+    .getState()
+    .announceStatus(toastCopy(key, names.length, names[0]), {
+      action: cameras ? { label: "Open Cameras", run: openCameras } : undefined,
+    });
+}
 
 export async function ingestFiles(
   files: File[],

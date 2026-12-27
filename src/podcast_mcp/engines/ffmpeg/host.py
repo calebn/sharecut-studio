@@ -129,6 +129,7 @@ class FFmpegSelf(Protocol):
         *,
         mute_spans: tuple[MuteEnvelope, ...] = (),
         gain_db: float = 0.0,
+        codec: str = ...,
     ) -> Path: ...
 
     def _listed_names(self, flag: str) -> set[str] | None: ...

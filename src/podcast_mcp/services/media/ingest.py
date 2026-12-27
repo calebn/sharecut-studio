@@ -20,7 +20,7 @@ from podcast_mcp.engines.alignment_audit import (
     vad_speech_intervals,
 )
 from podcast_mcp.engines.clips_ops import clips_for_track
-from podcast_mcp.engines.media_names import NameClaims, reserved_raw_paths
+from podcast_mcp.engines.media_names import reserved_raw_paths
 from podcast_mcp.engines.session_timeline import (
     clip_source_to_timeline_shift,
     clip_timeline_overlap_to_source,
@@ -29,6 +29,7 @@ from podcast_mcp.engines.session_timeline import (
 from podcast_mcp.ingest.consolidate import (
     AlignMode,
     ConsolidateResult,
+    IngestFiles,
     consolidate_speakers,
     require_speaker_audio,
     session_content_offset,
@@ -65,6 +66,7 @@ from podcast_mcp.services.media.ingest_results import (
 )
 from podcast_mcp.services.media.ingest_sources import consolidated_sources, earlier_outputs
 from podcast_mcp.services.media.restore_on_demand import restore_freed
+from podcast_mcp.services.media.video_sound_file import video_wavs
 from podcast_mcp.services.media.waveform import schedule_track_waveforms
 from podcast_mcp.util.atomic_file import name_taken
 from podcast_mcp.util.atomic_json import write_json_atomic, write_text_atomic
@@ -275,21 +277,26 @@ class IngestService:
             )
         restore_freed(self.ws)
         raw_dir = Path(self.ws.project.workspace_dir) / "raw"
-        return consolidate_speakers(
-            manifest,
-            audio_dir,
-            raw_dir,
-            names=NameClaims(
-                reserved_raw_paths(self.ws.project),
-                earlier_outputs(self.ws.project.sources, _track_id),
-            ),
-            analysis_start_sec=analysis_start_sec,
-            analysis_duration_sec=analysis_duration_sec,
-            extract_start_sec=extract_start_sec,
-            extract_duration_sec=extract_duration_sec,
-            align_mode=parsed_align_mode,
-            transcript_path=transcript_path,
-        )
+        named = (path for _name, paths in manifest.resolve_sources(audio_dir) for path in paths)
+        with video_wavs(named, raw_dir) as videos:
+            result = consolidate_speakers(
+                manifest,
+                audio_dir,
+                raw_dir,
+                files=IngestFiles(
+                    reserved_raw_paths(self.ws.project),
+                    earlier_outputs(self.ws.project.sources, _track_id),
+                    videos.wavs,
+                ),
+                analysis_start_sec=analysis_start_sec,
+                analysis_duration_sec=analysis_duration_sec,
+                extract_start_sec=extract_start_sec,
+                extract_duration_sec=extract_duration_sec,
+                align_mode=parsed_align_mode,
+                transcript_path=transcript_path,
+            )
+            result.sound_notes = videos.notes
+        return result
 
     def verify_alignment(
         self,
@@ -417,7 +424,7 @@ class IngestService:
             media_by_speaker[name] = media_asset_from_path(resolved, store_path=rel)
 
         def mutate(p: EpisodeProject) -> None:
-            warnings.clear()
+            warnings[:] = result.sound_notes
             from podcast_mcp.edits.ingest_placement import place_ingest_sources
             from podcast_mcp.engines.clips_ops import new_clip_id, set_track_clips
             from podcast_mcp.engines.track_media import full_span_clip, refresh_timeline_duration
@@ -510,26 +517,28 @@ def suggest_alignment_for_manifest(
 ) -> SuggestResult:
     groups = manifest.resolve_sources(audio_dir)
     ref_name = manifest.reference_speaker_name()
-    ref_path = next(paths[0] for name, paths in groups if name == ref_name)
-    guests = [(name, paths[0]) for name, paths in groups if name != ref_name]
-    if not guests:
+    if all(name == ref_name for name, _paths in groups):
         raise CodedValueError(
             "ingest suggest requires at least one non-reference speaker",
             code="ingest_suggest_needs_speaker",
         )
     require_speaker_audio(groups)
     candidates_raw = _frange(sweep_start_min, sweep_start_max, sweep_step)
-    with resolve_progress_task(
-        "ingest.suggest",
-        "Suggesting ingest alignment",
-        prefer_parent=True,
-    ) as progress:
+    with (
+        video_wavs(paths[0] for _name, paths in groups) as videos,
+        resolve_progress_task(
+            "ingest.suggest",
+            "Suggesting ingest alignment",
+            prefer_parent=True,
+        ) as progress,
+    ):
+        to_read = [(name, videos.to_read(paths[0])) for name, paths in groups]
         return _suggest_alignment_for_manifest(
             manifest,
             audio_dir,
             ref_name=ref_name,
-            ref_path=ref_path,
-            guests=guests,
+            ref_path=next(path for name, path in to_read if name == ref_name),
+            guests=[(name, path) for name, path in to_read if name != ref_name],
             candidates_raw=candidates_raw,
             analysis_start_sec=analysis_start_sec,
             analysis_duration_sec=analysis_duration_sec,

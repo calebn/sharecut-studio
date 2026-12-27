@@ -17,7 +17,6 @@ import { FeedbackToast } from "../../feedback/FeedbackToast";
 import { HelpHost } from "../../home/HelpHost";
 import { usePointerType } from "../../hooks/usePointerType";
 import { useWindowFileDrop } from "../../hooks/useWindowFileDrop";
-import { isAudioIngestFile } from "../../ingest/dropLabels";
 import { pickAudioFiles } from "../../ingest/ingestFiles";
 import { KitLibrary, useKitLibrary } from "../../kits";
 import { ModelsSheet, useModels, versionProblemSentence } from "../../models";
@@ -57,7 +56,7 @@ import { carryStagePrefs, removeStagePrefs } from "../../utils/stagePref";
 import { getTab, removeTab, setTab } from "../../utils/tabStorage";
 import { applySoundScanStart } from "../prepare/applySoundScanStart";
 import { HomeView } from "./HomeView";
-import { runHomeFileImport } from "./homeImport";
+import { homeFiles, runHomeFileImport } from "./homeImport";
 import {
   bundleToGet,
   cardsOf,
@@ -454,7 +453,7 @@ export function HomeScreen() {
         setNotice(noToolsNotice);
         return Promise.resolve();
       }
-      const audio = files.filter(isAudioIngestFile);
+      const { audio, leftOut } = homeFiles(files, models.video);
       if (audio.length === 0) {
         setNotice(notAudioLine(files, models.video));
         return Promise.resolve();
@@ -462,13 +461,18 @@ export function HomeScreen() {
       const name = episodeNameFromFiles(audio, new Date());
       return guarded(
         () =>
-          runHomeFileImport(audio, name, {
-            setWorking,
-            setCancelWorking,
-            setNotice,
-            reloadRecents: () => setReload((n) => n + 1),
-            navigate: navigateToProject,
-          }),
+          runHomeFileImport(
+            audio,
+            name,
+            {
+              setWorking,
+              setCancelWorking,
+              setNotice,
+              reloadRecents: () => setReload((n) => n + 1),
+              navigate: navigateToProject,
+            },
+            leftOut,
+          ),
         (error) => setNotice(startFailure(error, name)),
         importingLine(audio.length),
       );

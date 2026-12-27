@@ -6,6 +6,7 @@ import { cameraImportLines, camerasImportLine } from "./soundSyncLine";
 const nothing: CamerasImportResult = {
   imported: [],
   new_people: [],
+  sound_notes: [],
   present: [],
   refused: [],
   synced: [],
@@ -58,10 +59,11 @@ describe("camerasImportLine", () => {
         ...nothing,
         imported: ["Ann", "Bob"],
         new_people: ["Bob"],
+        sound_notes: ["The sound of bob.mkv stops at 0:30 instead of 1:00."],
         synced: ["Ann"],
       }),
     ).toBe(
-      "Added Bob with their sound and camera. Imported Ann. Ann is in sync.",
+      "Added Bob with their sound and camera. The sound of bob.mkv stops at 0:30 instead of 1:00. Imported Ann. Ann is in sync.",
     );
   });
 

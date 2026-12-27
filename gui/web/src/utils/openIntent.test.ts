@@ -3,6 +3,7 @@ import {
   requestAutoRun,
   takeAutoRoom,
   takeAutoRun,
+  takeLeftOutVideos,
   takeOpenStage,
   writeOpenIntent,
 } from "./openIntent";
@@ -31,6 +32,15 @@ describe("open intent", () => {
     expect(takeOpenStage(PATH)).toBe("record");
     expect(takeAutoRoom(PATH)).toBe(true);
     expect(takeAutoRoom(PATH)).toBe(false);
+  });
+
+  it("hands over once what Home left out, beside the rest", () => {
+    const leftOut = { names: ["Ava.mp4"], cameras: true };
+    writeOpenIntent(PATH, { stage: "prepare", autoRun: true, leftOut });
+    expect(takeOpenStage(PATH)).toBe("prepare");
+    expect(takeLeftOutVideos(PATH)).toEqual(leftOut);
+    expect(takeLeftOutVideos(PATH)).toBeNull();
+    expect(takeAutoRun(PATH)).toBe(true);
   });
 
   it("is keyed by project", () => {

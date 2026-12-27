@@ -137,6 +137,8 @@ _FOLDER_NOISE_TOKENS = frozenset(
     {"card", "sd", "day", "footage", "clips", "clip", "proxy", "videos"}
 )
 _NO_NAME = "Camera"
+#: A file name can be a whole sentence, and tracks and files are named after the person.
+_NAME_MAX_CHARS = 80
 _VENDOR_NOISE_TOKENS: frozenset[str] = frozenset(
     {
         "audio",
@@ -682,7 +684,7 @@ def _normalize_speaker_label(stem: str, noise: frozenset[str] = _VENDOR_NOISE_TO
     words = [p for p in raw_parts if p.lower() not in noise and not p.isdigit()]
     if not words:
         return None
-    return " ".join(_title_word(w) for w in words)
+    return " ".join(_title_word(w) for w in words)[:_NAME_MAX_CHARS].rstrip()
 
 
 def is_card_folder(name: str) -> bool:

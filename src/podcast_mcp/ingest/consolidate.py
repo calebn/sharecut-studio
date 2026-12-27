@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import re
 import uuid
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, Literal
 
 from podcast_mcp.engines.align import (
@@ -26,13 +27,25 @@ from podcast_mcp.engines.transcript_align import (
     cross_speaker_offsets_from_transcripts,
     load_transcripts,
 )
+from podcast_mcp.engines.video_sound import SoundWav
 from podcast_mcp.ingest.manifest import IngestManifest
 from podcast_mcp.util.atomic_file import publish_completed_file
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.wav import cut_off_audio
 
 AlignMode = Literal["auto", "audio", "transcript"]
-_NO_CLAIMS = NameClaims()
+_NO_VIDEOS: Mapping[Path, SoundWav] = MappingProxyType({})
+
+
+@dataclass(frozen=True)
+class IngestFiles(NameClaims):
+    """The names an ingest may not take, or may rewrite, and what it reads for a video."""
+
+    #: The WAV to read in the place of each video (``video_wavs``).
+    videos: Mapping[Path, SoundWav] = _NO_VIDEOS
+
+
+_NO_FILES = IngestFiles()
 
 
 def session_content_offset(offset_sec: float, align_method: str) -> float:
@@ -63,6 +76,8 @@ class ConsolidateResult:
     cross_speaker_align_method: dict[str, str] = field(default_factory=dict)
     transcript_overlap_sec: dict[str, float] = field(default_factory=dict)
     ignored_sources: list[str] = field(default_factory=list)
+    #: What to tell of the sound of videos: which sound track it is, what is missing.
+    sound_notes: Sequence[str] = ()
     session_trimmed: bool = False
 
 
@@ -202,9 +217,21 @@ def _extract_window(
     return start, end
 
 
+Groups = list[tuple[str, list[Path]]]
+
+
+def _to_read(groups: Groups, videos: Mapping[Path, SoundWav]) -> Groups:
+    """*groups* with the WAV of each video in its place."""
+    return [
+        (name, [videos[path].path if path in videos else path for path in paths])
+        for name, paths in groups
+    ]
+
+
 def _extract_to_raw(
     eng: FFmpegEngine,
     part: tuple[Path, float, float],
+    codec: str,
     output_dir: Path,
     filename: str,
     reserved: Collection[str],
@@ -219,7 +246,7 @@ def _extract_to_raw(
     staged = output_dir / f".consolidate-{uuid.uuid4().hex[:8]}.wav"
     try:
         source, start, end = part
-        eng.extract_segment(source, staged, start, end)
+        eng.extract_segment(source, staged, start, end, codec=codec)
         out = claim_path(
             output_dir.parent,
             numbered_names(output_dir, filename),
@@ -240,7 +267,7 @@ def consolidate_speakers(
     audio_dir: Path,
     output_dir: Path,
     *,
-    names: NameClaims = _NO_CLAIMS,
+    files: IngestFiles = _NO_FILES,
     analysis_start_sec: float = 60.0,
     analysis_duration_sec: float = 90.0,
     extract_start_sec: float | None = None,
@@ -250,11 +277,12 @@ def consolidate_speakers(
 ) -> ConsolidateResult:
     """Extract one WAV per speaker from the first listed source file.
 
-    No output takes the name of a file on disk or of a reserved path, unless ``names`` says an
+    No output takes the name of a file on disk or of a reserved path, unless ``files`` says an
     earlier run made it (see ``engines/media_names``).
     """
     output_dir.mkdir(parents=True, exist_ok=True)
     groups = list(manifest.resolve_sources(audio_dir))
+    to_read = _to_read(groups, files.videos)
     speaker_tracks: dict[str, Path] = {}
     alignments: list[SpeakerAlignment] = []
     ignored: list[str] = []
@@ -264,7 +292,7 @@ def consolidate_speakers(
     )
     session_starts = _resolve_session_starts(groups, manifest)
     cross_offsets, align_methods, overlap_sec, _audio_scores = _resolve_cross_speaker_offsets(
-        groups,
+        to_read,
         manifest,
         session_starts=session_starts,
         session_analysis_start=session_analysis_start,
@@ -277,7 +305,7 @@ def consolidate_speakers(
     inputs = {path.resolve() for _name, paths in groups for path in paths}
     rewritable = {
         folded_path(rel)
-        for rel in names.regenerating
+        for rel in files.regenerating
         if (output_dir.parent / rel).resolve() not in inputs
     }
     for name, paths in groups:
@@ -289,10 +317,12 @@ def consolidate_speakers(
         source_alignments: list[AlignmentResult] = []
         try:
             for i, src_path in enumerate(paths):
+                wav = files.videos.get(src_path)
+                read = wav.path if wav else src_path
                 start, end = _extract_window(
                     name,
                     src_path,
-                    eng.probe(src_path).require_duration_sec(),
+                    eng.probe(read).require_duration_sec(),
                     extract_start_sec if i == 0 else None,
                     extract_duration_sec,
                     session_starts.get(name, 0.0),
@@ -302,10 +332,11 @@ def consolidate_speakers(
                 )
                 out, new = _extract_to_raw(
                     eng,
-                    (src_path, start, end),
+                    (read, start, end),
+                    wav.codec if wav else "pcm_s16le",
                     output_dir,
                     f"{output_stem(name, i)}.wav",
-                    names.reserved,
+                    files.reserved,
                     rewritable,
                 )
                 outs.append(out)
@@ -370,11 +401,13 @@ def alignment_report(
     analysis_duration_sec: float = 90.0,
     align_mode: AlignMode = "auto",
     transcript_path: Path | None = None,
+    videos: Mapping[Path, SoundWav] = _NO_VIDEOS,
 ) -> list[dict[str, Any]]:
     groups = list(manifest.resolve_sources(audio_dir))
+    to_read = _to_read(groups, videos)
     session_starts = _resolve_session_starts(groups, manifest)
     offsets, methods, overlaps, audio_scores = _resolve_cross_speaker_offsets(
-        groups,
+        to_read,
         manifest,
         session_starts=session_starts,
         session_analysis_start=analysis_start_sec,
@@ -387,8 +420,8 @@ def alignment_report(
         for name, offset in offsets.items()
     }
     ref_name = manifest.reference_speaker_name()
-    ref_path = next((paths[0] for name, paths in groups if name == ref_name and paths), None)
-    no_audio = set(speakers_without_audio(groups))
+    ref_path = next((paths[0] for name, paths in to_read if name == ref_name and paths), None)
+    no_audio = set(speakers_without_audio(to_read))
     rows: list[dict[str, Any]] = []
     for name, paths in groups:
         if not paths:
@@ -430,7 +463,7 @@ def alignment_report(
         ref_iv = vad_speech_intervals(
             ref_path, start_sec=ref_trim, duration_sec=analysis_duration_sec
         )
-        for name, paths in groups:
+        for name, paths in to_read:
             if name == ref_name or not paths:
                 continue
             score = audio_scores.get(name)

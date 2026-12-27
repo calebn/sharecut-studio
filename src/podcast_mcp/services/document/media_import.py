@@ -70,7 +70,7 @@ class StagedAudio(NamedTuple):
     media: MediaAsset
     #: The import made the file, so it goes again when the commit doesn't land.
     is_new: bool
-    #: Which sound track of a video file it is, where the file has several.
+    #: What to tell of the sound of a video file: which sound track it is, what is missing.
     note: str | None = None
 
 
@@ -78,10 +78,13 @@ def stage_external_audio_for_commit(
     workspace_dir: Path,
     file_path: str,
     reserved: Collection[str],
+    *,
+    locked: bool = False,
 ) -> StagedAudio:
     """Validate and probe *file_path* BEFORE copying into ``raw/`` or taking the commit lock.
 
-    Of a video file it takes the sound.
+    Of a video file it takes the sound. That can take minutes, so with the project *locked*
+    already a video of the project folder is the track's audio as it is.
     """
     audio_in = Path(file_path).expanduser().resolve()
     if not audio_in.is_file():
@@ -89,7 +92,7 @@ def stage_external_audio_for_commit(
             f"audio file not found: {audio_in.name}", code="file_not_found"
         )
     ws_dir = workspace_dir.expanduser().resolve()
-    if is_video_media_path(audio_in):
+    if is_video_media_path(audio_in) and not locked:
         made = add_video_sound(ws_dir, audio_in, reserved)
         return StagedAudio(made.path, made.media.path, made.media, True, made.note)
     probed = media_asset_from_path(audio_in, store_path="")

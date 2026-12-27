@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
@@ -9,6 +9,8 @@ from typing import Literal
 from podcast_mcp.engines.ffmpeg import AudioProbe, FFmpegEngine
 from podcast_mcp.engines.video_identity import is_video_media_path
 from podcast_mcp.engines.video_ingest_plan import video_person
+from podcast_mcp.engines.video_probe_parser import parse_audio_streams
+from podcast_mcp.engines.video_sound import VideoSound, video_sound
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.process import CalledProcessError
 from podcast_mcp.util.workspace_paths import resolve_within
@@ -117,9 +119,10 @@ def scan_recorder_folder(
     """List audio in *audio_dir*, probe via FFmpeg, and derive speaker labels.
 
     A folder with only videos has their sound. Beside audio files a video is somebody's camera,
-    so it is left out unless *named* has its file name or stem: whoever is in it has a file.
+    so it is left out unless *named* has its file name, or its stem where no audio file has that:
+    whoever is in it has a file.
 
-    Does not copy files or write a manifest. Refuses child symlinks that resolve
+    Does not copy files or write a manifest. Refuses to use child symlinks that resolve
     outside *audio_dir*. Mix-named files (``*mix*``, ``*combined*``, ``*stereo*``)
     are skipped unless they are the only audio files.
     """
@@ -130,9 +133,11 @@ def scan_recorder_folder(
     kept, skipped = _partition_mix_files(audio or videos)
     cameras: list[Path] = []
     if audio:
-        wanted = [path for path in videos if path.name in named or path.stem in named]
+        wanted = _named_videos(videos, audio, named)
         kept = sorted([*kept, *wanted], key=lambda path: path.name.lower())
         cameras = [path for path in videos if path not in wanted]
+    for path in kept:
+        _refuse_symlink_escape(path, root)
     if len(kept) > max_files:
         raise CodedValueError(
             f"recorder folder has {len(kept)} files; bound is {max_files}",
@@ -145,27 +150,30 @@ def scan_recorder_folder(
 
     probe_engine = engine or FFmpegEngine()
     files: list[ScannedFile] = []
-    unreadable: list[Path] = []
     silent: list[Path] = []
+    unreadable: list[Path] = []
     several: list[str] = []
     total_duration = 0.0
     for index, path in enumerate(kept, start=1):
         try:
-            probe = _probe_audio(probe_engine, path)
-            if is_video_media_path(path) and probe.audio_stream_count < 1:
-                silent.append(path)
-                continue
-            duration = probe.require_duration_sec()
+            if is_video_media_path(path):
+                sound, duration = _video_sound(probe_engine, path)
+                if sound is None:
+                    silent.append(path)
+                    continue
+                if which := sound.which(path.name):
+                    several.append(which)
+                rate, channels = sound.sample_rate, sound.source_channels
+            else:
+                probe = _probe_audio(probe_engine, path)
+                duration = probe.require_duration_sec()
+                rate, channels = probe.sample_rate, probe.channels
         except (CalledProcessError, CodedValueError):
             unreadable.append(path)
             continue
         finally:
             if on_probe is not None:
                 on_probe(index, len(kept), path.name)
-        if is_video_media_path(path) and probe.audio_stream_count > 1:
-            several.append(
-                f"{path.name} has {probe.audio_stream_count} sound tracks. The first is used."
-            )
         total_duration += duration
         if total_duration > max_total_duration_sec:
             raise CodedValueError(
@@ -178,18 +186,17 @@ def scan_recorder_folder(
                 filename=path.name,
                 speaker_label=_speaker_label(path, index),
                 duration_sec=duration,
-                sample_rate=probe.sample_rate,
-                channels=probe.channels,
+                sample_rate=rate,
+                channels=channels,
             )
         )
 
     if not files:
-        if silent and not unreadable:
-            raise CodedValueError(
-                f"no file with sound found in {audio_dir}", code="ingest_no_audio_files"
-            )
         raise CodedValueError(
-            f"no file in {audio_dir} could be read as audio", code="ingest_no_audio_files"
+            f"no file in {audio_dir} could be read as audio: {_names(unreadable)}"
+            if unreadable
+            else f"no file with sound found in {audio_dir}",
+            code="ingest_no_audio_files",
         )
     skipped_rows = [
         ScannedFile(
@@ -203,24 +210,11 @@ def scan_recorder_folder(
         for i, path in enumerate([*skipped, *cameras, *silent, *unreadable], start=1)
     ]
     vendor_hint = detect_vendor_hint(root.name, *(p.name for p in kept), *(p.name for p in skipped))
-    warnings = _scan_warnings(files)
-    if skipped:
-        warnings.append(
-            "skipped mix/combined/stereo filename(s): " + ", ".join(p.name for p in skipped)
-        )
-    if unreadable:
-        warnings.append(
-            "could not be opened or read as audio: " + ", ".join(p.name for p in unreadable)
-        )
-    if cameras:
-        warnings.append(
-            f"left out as cameras, because the folder has audio files: "
-            f"{', '.join(p.name for p in cameras)}. For someone who has no audio file here, name "
-            f'the person of the video: --speaker "{cameras[0].name}=Name"'
-        )
-    if silent:
-        warnings.append("no sound in: " + ", ".join(p.name for p in silent))
-    warnings += several
+    warnings = [
+        *_scan_warnings(files),
+        *_left_out_warnings(skipped, cameras, silent, unreadable),
+        *several,
+    ]
     return FolderScan(
         audio_dir=root,
         files=files,
@@ -228,6 +222,44 @@ def scan_recorder_folder(
         vendor_hint=vendor_hint,
         warnings=warnings,
     )
+
+
+def _names(paths: Sequence[Path]) -> str:
+    return ", ".join(path.name for path in paths)
+
+
+def _named_videos(
+    videos: Sequence[Path], audio: Sequence[Path], named: Collection[str]
+) -> list[Path]:
+    """The videos that *named* means. A stem means the audio file, where one has it."""
+    stems = {path.stem for path in audio}
+    return [
+        path
+        for path in videos
+        if path.name in named or (path.stem in named and path.stem not in stems)
+    ]
+
+
+def _left_out_warnings(
+    skipped: Sequence[Path],
+    cameras: Sequence[Path],
+    silent: Sequence[Path],
+    unreadable: Sequence[Path],
+) -> list[str]:
+    warnings: list[str] = []
+    if skipped:
+        warnings.append("skipped mix/combined/stereo filename(s): " + _names(skipped))
+    if cameras:
+        warnings.append(
+            f"left out as cameras, because the folder has audio files: {_names(cameras)}. For "
+            "someone who has no audio file here, name the person of the video: "
+            f'--speaker "{cameras[0].name}=Name"'
+        )
+    if silent:
+        warnings.append("no sound in: " + _names(silent))
+    if unreadable:
+        warnings.append("could not be opened or read as audio: " + _names(unreadable))
+    return warnings
 
 
 def _require_readable_dir(audio_dir: Path) -> Path:
@@ -264,11 +296,18 @@ def _list_candidates(audio_dir: Path, root: Path) -> list[Path]:
             continue
         if entry.suffix.lower() not in AUDIO_EXTENSIONS and not is_video_media_path(entry):
             continue
-        _refuse_symlink_escape(entry, root)
-        if not entry.is_file():
-            continue
-        out.append(entry)
+        if entry.is_file() or _escapes(entry, root):
+            out.append(entry)
     return out
+
+
+def _escapes(entry: Path, root: Path) -> bool:
+    """Whether *entry* leads out of the folder. It counts as a file, so that using it is refused."""
+    try:
+        _refuse_symlink_escape(entry, root)
+    except CodedValueError:
+        return True
+    return False
 
 
 def _refuse_symlink_escape(entry: Path, root: Path) -> None:
@@ -296,6 +335,16 @@ def _partition_mix_files(candidates: list[Path]) -> tuple[list[Path], list[Path]
     if keep:
         return keep, mix
     return candidates, []
+
+
+def _video_sound(engine: FFmpegEngine, path: Path) -> tuple[VideoSound | None, float]:
+    """The sound that a video gives, as its import takes it, and how long the file is."""
+    payload = engine.probe_video_json(path)
+    try:
+        duration = float(payload.get("format", {}).get("duration"))
+    except (TypeError, ValueError):
+        raise CodedValueError(f"{path.name} has no length", code="probe_failed") from None
+    return video_sound(parse_audio_streams(payload)), duration
 
 
 def _probe_audio(engine: FFmpegEngine, path: Path) -> AudioProbe:

@@ -16,7 +16,6 @@ from typing import Any
 from filelock import Timeout
 
 from podcast_mcp.engines.video_identity import compute_quick_fp
-from podcast_mcp.engines.video_ingest_plan import AUDIO_MEDIA_EXTENSIONS
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media._video_import_plan import plan_camera_import
@@ -47,9 +46,6 @@ _CANCELLED = "Camera import cancelled"
 #: What one person's camera can fail with, which is no reason to leave the others out.
 _CAN_FAIL = (CodedError, RuntimeError, ValueError, OSError, process.SubprocessError)
 _NO_TRACK = "No track of the show has this name."
-_MAYBE_SOMEONE_HERE = (
-    "It may film someone who has an audio file here. To add a new person, import this file alone."
-)
 #: By code, for errors whose own words are for whoever wrote the request.
 _WORDS = {
     "probe_failed": "Its file can't be read as video. It may be damaged or still copying.",
@@ -89,6 +85,8 @@ class CamerasImportResult:
     sync_failed: bool = False
     #: Those of ``imported`` who came with a track of their own, made from the files' sound.
     new_people: tuple[str, ...] = ()
+    #: What to tell of the sound that new people came with, a sentence or two each.
+    sound_notes: tuple[str, ...] = ()
 
     def to_dict(self) -> Mapping[str, Any]:
         return {
@@ -168,9 +166,7 @@ def cameras_in_folder(
 ) -> tuple[tuple[CameraToImport, ...], tuple[RefusedCamera, ...]]:
     """A camera for each person of a scanned folder, and those whose track is not clear.
 
-    With *new_people* someone without a track becomes a new person. In a folder with audio files
-    nobody does: a video there is a second camera of someone more often than not, and a track of
-    it would have everyone twice.
+    With *new_people* someone without a track becomes a new person, unless the scan says why not.
     """
     if found.truncated:  # half of someone's recording may be past the last file read
         raise CodedValueError(
@@ -182,19 +178,11 @@ def cameras_in_folder(
     left: list[RefusedCamera] = []
     people = [person for person in found.people if person.video_paths]
     tracks = Counter(person.suggested_track_id for person in people)
-    names = {(name or "").casefold() for t in ws.project.tracks for name in (t.label, t.speaker)}
-    has_audio = any(person.audio_paths for person in found.people) or any(
-        Path(path).suffix.lower() in AUDIO_MEDIA_EXTENSIONS for path in found.unmatched_paths
-    )
     for person in people:
         track, label = person.suggested_track_id, person.speaker_label
-        if track is None and person.audio_paths:
-            why = f"Add {Path(person.audio_paths[0]).name} to the show first. It has their sound."
+        why = person.new_person_refusal if new_people or person.audio_paths else _NO_TRACK
+        if track is None and why is not None:
             left.append(RefusedCamera(label, why))
-        elif track is None and (not new_people or label.casefold() in names):
-            left.append(RefusedCamera(label, _NO_TRACK))
-        elif track is None and has_audio:
-            left.append(RefusedCamera(label, _MAYBE_SOMEONE_HERE))
         elif track is not None and tracks[track] > 1:
             left.append(RefusedCamera(label, "Its track fits someone else's files too."))
         elif len(person.chapter_groups) > 1:
@@ -257,16 +245,20 @@ def check_camera_paths(
 
 def new_people_of(
     ws: ProjectWorkspace, paths: Sequence[Path], *, label: str | None = None
-) -> tuple[tuple[CameraToImport, ...], tuple[RefusedCamera, ...]]:
-    """Whom camera files make, one person for each name or all the one called *label*."""
+) -> tuple[tuple[CameraToImport, ...], tuple[RefusedCamera, ...], bool]:
+    """Whom camera files make, one person for each name or all the one called *label*.
+
+    The last says that some of the files of that one ran at the same time.
+    """
     plan = plan_camera_import(ws, source_paths=paths, people_from=paths, label=label)
     people = tuple(
         CameraToImport(tuple(paths[at] for at in person.files), person.label, None)
         for person in plan.people
     )
-    return people, tuple(
+    left = tuple(
         RefusedCamera(Path(row.path).name, row.refusal) for row in plan.files if row.refusal
     )
+    return people, left, plan.same_time and len(people) == 1
 
 
 def import_camera(
@@ -335,6 +327,7 @@ def import_cameras(
     new_people: list[str] = []
     present: list[str] = []
     refused: list[RefusedCamera] = []
+    sound_notes: list[str] = []
     path = Path(project_path)
     ProjectWorkspace.open(path)  # a project that is gone fails the job, not each camera
     opts = options if options is not None else VideoImportOptions()
@@ -355,7 +348,7 @@ def import_cameras(
                 elif _in_show(ws.project, camera.source_paths):
                     present.append(camera.label)
                 else:
-                    import_video_camera(
+                    done = import_video_camera(
                         ws,
                         source_paths=camera.source_paths,
                         follows_track_id=follows,
@@ -364,6 +357,7 @@ def import_cameras(
                         new_person=follows is None,
                         options=replace(opts, sync_evidence=evidence, on_progress=on_progress),
                     )
+                    sound_notes.extend(done.sound_notes)
                     imported.append(camera.label)
                     if follows is None:
                         new_people.append(camera.label)
@@ -372,7 +366,11 @@ def import_cameras(
                 refused.append(RefusedCamera(camera.label, _reason(exc)))
         task.advance_to(100 * len(cameras))
     result = CamerasImportResult(
-        tuple(imported), tuple(present), tuple(refused), new_people=tuple(new_people)
+        tuple(imported),
+        tuple(present),
+        tuple(refused),
+        new_people=tuple(new_people),
+        sound_notes=tuple(sound_notes),
     )
     if imported == new_people and not present:  # nobody's camera has to be lined up
         return result

@@ -43,6 +43,9 @@ _STORAGE = typer.Option("auto", "--storage", help="auto, reference (keep in plac
 _SAME_TIME = (
     "Some were recorded at the same time. If they are two cameras, import one camera at a time."
 )
+_SAME_TIME_PEOPLE = (
+    "Some were recorded at the same time. If they are two people, import one person at a time."
+)
 _NEW = typer.Option(
     False,
     "--new-person",
@@ -159,7 +162,7 @@ def _plan_lines(plan: Mapping[str, Any]) -> list[str]:
             lines.append(row["sound_note"])
     for person in plan["people"]:
         lines.append(f"{person['label']}: {len(person['files'])} file(s), a new person")
-    if plan["same_time"]:
+    if plan["same_time"] and not plan["people"]:  # two people are told apart by it
         lines.append(_SAME_TIME)
     return [*lines, _room_line(plan)]
 
@@ -206,8 +209,10 @@ def camera_import_cmd(
     if new_person and offset is not None:
         raise typer.BadParameter("a new person's camera is in step already, so leave out --offset")
     if new_person:
-        everyone = new_people_of(ProjectWorkspace.open(project), files, label=label)
-        _import_everyone(project, everyone, storage, lip_offset, json_out)
+        cameras, left, same_time = new_people_of(ProjectWorkspace.open(project), files, label=label)
+        if same_time:
+            typer.echo(f"Warning: {_SAME_TIME_PEOPLE}", err=True)
+        _import_everyone(project, (cameras, left), storage, lip_offset, json_out)
         return
     if len(files) > 1:
         ws = ProjectWorkspace.open(project, adopt=False)
@@ -244,7 +249,9 @@ def _import_everyone(
     json_out: bool,
 ) -> None:
     cameras, left = everyone
-    with _cancellable("The cameras before it stay in the show.") as cancel_requested:
+    alone = len(cameras) == 1 and cameras[0].follows_track_id is None
+    kept = "The cameras stay as they were." if alone else "The cameras before it stay in the show."
+    with _cancellable(kept) as cancel_requested:
         done = import_cameras(
             project,
             cameras=cameras,
@@ -256,6 +263,7 @@ def _import_everyone(
     result = done.to_dict()
     lines = [f"Imported: {', '.join(done.imported)}"] if done.imported else []
     lines += [f"New in the show: {', '.join(done.new_people)}"] if done.new_people else []
+    lines += done.sound_notes
     lines += [f"Already in the show: {', '.join(done.present)}"] if done.present else []
     lines += [f"{row.label}: not taken. {row.reason}" for row in refused]
     lines += _heard_lines(result)

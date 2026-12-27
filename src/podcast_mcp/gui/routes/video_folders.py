@@ -86,6 +86,8 @@ class VideoFolderPersonResponse(_FromAttr):
     video_paths: list[str]
     chapter_groups: list[VideoChapterGroupResponse]
     suggested_track_id: str | None = None
+    #: Why someone without a track can't become a new person with this folder, if they can't.
+    new_person_refusal: str | None = None
 
 
 class VideoFolderDiscoveryResponse(_FromAttr):

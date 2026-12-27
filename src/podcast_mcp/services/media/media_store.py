@@ -79,15 +79,16 @@ def max_upload_chunks() -> int:
 
 def safe_audio_filename(name: str) -> str:
     base = Path(name).name
-    cleaned = _SAFE_NAME.sub("_", base).strip("._") or "audio"
-    suffix = Path(cleaned).suffix.lower()
+    # A name in another script has nothing but its suffix left.
+    cleaned = Path(_SAFE_NAME.sub("_", base).rstrip("._"))
+    suffix = cleaned.suffix.lower()
     if suffix not in ALLOWED_AUDIO_EXTENSIONS:
         raise CodedValueError(
             f"unsupported audio type {suffix!r}; "
             f"allowed: {', '.join(sorted(ALLOWED_AUDIO_EXTENSIONS))}",
             code="unsupported_audio_type",
         )
-    stem = Path(cleaned).stem[:80] or "audio"
+    stem = cleaned.stem.lstrip("._")[:80] or "audio"
     return f"{stem}{suffix}"
 
 

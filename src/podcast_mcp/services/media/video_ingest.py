@@ -59,12 +59,18 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.models.video import MediaKind, camera_name
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.media._camera_files import FileToRead, HowFar, ReadyFile, ready_files
+from podcast_mcp.services.media._camera_files import (
+    FileToRead,
+    HowFar,
+    ReadyFile,
+    ready_files,
+    refuse_changed,
+)
 from podcast_mcp.services.media._video_new_person import (
     add_person,
     known_start,
-    picture_end_sec,
-    sound_to_make,
+    refuse_long_name,
+    sound_of_person,
 )
 from podcast_mcp.services.media.camera_sync import (
     SyncEvidence,
@@ -84,7 +90,7 @@ from podcast_mcp.services.media.video_sound_file import (
 )
 from podcast_mcp.util.atomic_file import publish_completed_file, retry_windows_sharing
 from podcast_mcp.util.coded_error import CodedValueError
-from podcast_mcp.util.project_state import project_commit_lock
+from podcast_mcp.util.project_state import FileRevision, file_revision, project_commit_lock
 from podcast_mcp.util.text import size_of_text, sizes_apart
 from podcast_mcp.util.workspace_admission import operation, project_ref
 from podcast_mcp.util.workspace_paths import workspace_relpath
@@ -142,6 +148,8 @@ class ImportVideoCameraResult:
     follows_track_id: str
     lead_source_id: str
     media: tuple[ImportedCameraMediaResult, ...]
+    #: For a new person: which sound track of several was used, and what is missing of the sound.
+    sound_notes: tuple[str, ...] = ()
 
     def to_dict(self) -> Mapping[str, Any]:
         return {**asdict(self), "media": [m.to_dict() for m in self.media]}
@@ -150,6 +158,8 @@ class ImportVideoCameraResult:
 @dataclass(frozen=True)
 class _Inspected:
     path: Path
+    #: Of the file when it was looked at, so that another one in its place is noticed.
+    revision: FileRevision
     size_bytes: int
     meta: VideoProbeMetadata
     kind: MediaKind
@@ -226,12 +236,14 @@ def _inspect(
     kind: MediaKind,
     fingerprint: QuickFingerprint,
     probe: VideoProbeFn,
+    revision: FileRevision,
 ) -> _Inspected:
     meta = parse_video_probe_payload(probe(path))
     if meta.duration_sec is None:
         raise _refuse(f"{path.name} reports no duration; re-export it and import again.")
     return _Inspected(
         path=path,
+        revision=revision,
         size_bytes=fingerprint.size_bytes,
         meta=meta,
         kind=kind,
@@ -461,7 +473,9 @@ def _whom_it_films(
 ) -> tuple[Track, Sequence[SourceRecording]]:
     """The track that the camera follows, and the recording of it that each file goes with."""
     if plan.sounds:
-        ends = [picture_end_sec(item.meta) for item in plan.inspected]
+        # Another import can have brought the files in while these were read.
+        _refuse_twice(files_in_cameras(project), ((i.path, i.quick_fp) for i in plan.inspected))
+        ends = [item.meta.duration_sec or 0.0 for item in plan.inspected]
         person = add_person(project, plan.label, plan.sounds, ends, created)
         return person.track, person.leads
     try:
@@ -503,7 +517,13 @@ def _apply_import(
     redirect_after_media(project, {row.media_id for row in rows})
     name = camera_name(camera, project.timeline.cameras)
     return ImportVideoCameraResult(
-        camera.id, camera.label, name, track.id, leads[0].id, tuple(rows)
+        camera.id,
+        camera.label,
+        name,
+        track.id,
+        leads[0].id,
+        tuple(rows),
+        tuple(note for sound in plan.sounds for note in sound.notes),
     )
 
 
@@ -570,20 +590,28 @@ def check_camera_import(
             "A chapter between these files is missing, so an offset can't place the later ones. "
             "Leave it empty to find each file by its sound."
         )
-    prints = {path: compute_quick_fp(path) for group in groups for path in group.files}
+    seen = {path: file_revision(path) for group in groups for path in group.files}
+    prints = {path: compute_quick_fp(path) for path in seen}
     held = files_in_cameras(ws.project) if new_person else files_of(ws.project, known)
     _refuse_twice(held, ((p, row.digest) for p, row in prints.items()))
     probe_fn = opts.probe if opts.probe is not None else FFmpegEngine().probe_video_json
     inspected = tuple(
         _inspect(
-            ws.project, path, "chapter" if len(group.files) > 1 else "file", prints[path], probe_fn
+            ws.project,
+            path,
+            "chapter" if len(group.files) > 1 else "file",
+            prints[path],
+            probe_fn,
+            seen[path],
         )
         for group in groups
         for path in group.files
     )
     default = person_of(groups[0]) if new_person else inspected[0].path.stem
+    if new_person:
+        refuse_long_name((label or default).strip())
     dest_dir = ws.project.raw_dir() / VIDEO_DIR
-    sounds = tuple(sound_to_make(i.path, i.meta) for i in inspected) if new_person else ()
+    sounds = tuple(sound_of_person(i.path, i.meta) for i in inspected) if new_person else ()
     preflight = _preflight(inspected, dest_dir, opts.volume_probe, requested, sounds)
     modes = [_chosen_mode(requested, row) for row in preflight.items]
     return _Checked(
@@ -685,6 +713,9 @@ def import_video_camera(
                 on_sound,
             ) as sounds,
         ):
+            for item, one, held in zip(inspected, ready, checked.held, strict=True):
+                if one.staged is None and held is None:
+                    refuse_changed(item.path, item.revision)
             plan = _Plan(
                 inspected=inspected,
                 ready=ready,

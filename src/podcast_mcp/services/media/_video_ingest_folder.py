@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -13,6 +13,7 @@ from podcast_mcp.engines.video_ingest_plan import (
     AUDIO_MEDIA_EXTENSIONS,
     CameraFamily,
     VendorKind,
+    VendorPersonMedia,
     group_camera_chapters,
     is_card_folder,
     pair_vendor_folder_media,
@@ -26,6 +27,11 @@ _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
 _MAX_SCAN_DEPTH = 2
 #: Audio and video files.
 _MAX_SCANNED_FILES = 500
+
+_SHOW_HAS_NAME = "The show has this name already. Pick whose camera it is."
+_MAYBE_SOMEONE_HERE = (
+    "It may film someone who has an audio file here. To add a new person, import this file alone."
+)
 
 __all__ = [
     "VendorChapterGroupView",
@@ -62,6 +68,8 @@ class VendorPersonCandidate:
     video_paths: tuple[str, ...]
     chapter_groups: tuple[VendorChapterGroupView, ...]
     suggested_track_id: str | None = None
+    #: Why someone without a track can't become a new person with this folder, if they can't.
+    new_person_refusal: str | None = None
 
     def to_dict(self) -> Mapping[str, Any]:
         return {
@@ -246,6 +254,21 @@ def _match_dialogue_track(tracks: list[Track], speaker_label: str) -> str | None
     return None
 
 
+def _new_person_refusal(
+    person: VendorPersonMedia, names: Collection[str], *, has_audio: bool
+) -> str | None:
+    """Why *person*, who has no track, is not to get one from the sound of their video.
+
+    In a folder with audio files nobody does: a video there is a second camera of someone more
+    often than not, and a track of it would have everyone twice.
+    """
+    if person.audio_paths:
+        return f"Add {person.audio_paths[0].name} to the show first. It has their sound."
+    if person.speaker_label.casefold() in names:
+        return _SHOW_HAS_NAME
+    return _MAYBE_SOMEONE_HERE if has_audio else None
+
+
 def plan_vendor_video_folder(
     ws: ProjectWorkspace,
     folder_path: Path | str,
@@ -264,6 +287,10 @@ def plan_vendor_video_folder(
     scanned_paths, truncated = _scan_regular_files(resolved_dir)
 
     plan = pair_vendor_folder_media(scanned_paths, folder_name=resolved_dir.name, root=resolved_dir)
+    tracks = ws.project.tracks
+    names = {(name or "").casefold() for t in tracks for name in (t.label, t.speaker)}
+    has_audio = any(path.suffix.lower() in AUDIO_MEDIA_EXTENSIONS for path in scanned_paths)
+    on_track = [_match_dialogue_track(tracks, person.speaker_label) for person in plan.people]
     people = tuple(
         VendorPersonCandidate(
             speaker_label=person.speaker_label,
@@ -278,9 +305,12 @@ def plan_vendor_video_folder(
                 )
                 for group in group_camera_chapters(person.video_paths)
             ),
-            suggested_track_id=_match_dialogue_track(ws.project.tracks, person.speaker_label),
+            suggested_track_id=track,
+            new_person_refusal=(
+                _new_person_refusal(person, names, has_audio=has_audio) if track is None else None
+            ),
         )
-        for person in plan.people
+        for person, track in zip(plan.people, on_track, strict=True)
     )
     unmatched = tuple(_import_path(p, ws_root) for p in plan.unmatched_paths)
     return VendorFolderDiscoveryResult(

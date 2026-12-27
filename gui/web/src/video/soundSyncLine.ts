@@ -67,6 +67,7 @@ export function camerasImportLine(result: CamerasImportResult): string {
   return [
     added.length > 0 &&
       `Added ${names.format(added)}${added.length === 1 ? "" : ", each"} with their sound and camera.`,
+    ...result.sound_notes,
     followers.length > 0 && `Imported ${names.format(followers)}.`,
     present.length > 0 &&
       `${names.format(present)} ${present.length === 1 ? "was" : "were"} in the show already.`,

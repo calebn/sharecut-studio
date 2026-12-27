@@ -690,6 +690,7 @@ class TestParseVideoProbePayload:
             channel_layout="stereo",
             duration_sec=120.0,
             start_time_sec=-0.02322,
+            end_sec=pytest.approx(119.97678),
         )
         assert meta.has_sync_audio is True
 

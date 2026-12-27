@@ -59,6 +59,7 @@ type ImportPlan = {
   readonly response: VideoCameraPreflightResponse;
 };
 
+const CANCELLED_UNCHANGED = "Cancelled. The cameras stay as they were.";
 const NO_TRACKS: readonly string[] = [];
 const NO_RESULT: readonly string[] = [];
 const NO_PEOPLE: readonly FolderCamera[] = [];
@@ -115,7 +116,7 @@ function peopleToImport(
 /** The line for a job that was cancelled before it changed anything. Throws what else it failed with. */
 function sayCancelled(failure: unknown): string {
   if (failure instanceof JobCancelledError) {
-    return "Cancelled. The cameras stay as they were.";
+    return CANCELLED_UNCHANGED;
   }
   throw failure;
 }
@@ -538,8 +539,12 @@ export function useVideoIngest(
     ({ people: cameras, ofForm }: ImportPlan) =>
       runAction(
         async (targetPath) => {
+          const [first, ...more] = cameras;
+          // One new person comes in whole or not at all.
           let line =
-            "Cancelled. The cameras that were imported stay in the show.";
+            more.length === 0 && first?.followsTrackId === null
+              ? CANCELLED_UNCHANGED
+              : "Cancelled. The cameras that were imported stay in the show.";
           try {
             const done = await runVideoImport(
               {
