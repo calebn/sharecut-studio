@@ -37,7 +37,8 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.models.editorial import RangeInterval
 from podcast_mcp.services.app.workspace import ProjectWorkspace
-from podcast_mcp.services.document import TranscriptService
+from podcast_mcp.services.collaboration import sanitize_guest_document_event
+from podcast_mcp.services.document import HistoryService, TranscriptService
 from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.services.document_sync.commands import DocumentCommand
 from podcast_mcp.services.media.speaker_plans import SpeakerPlanService
@@ -121,14 +122,24 @@ class _Run:
             for phase in ("full", "detail", "shell")
         }
 
-    def step(self, name: str, kind: str, payload: dict[str, Any]) -> None:
+    def step(
+        self, name: str, kind: str, payload: dict[str, Any], *, sends: str = "delta"
+    ) -> dict[str, Any]:
         self.seq += 1
         command = DocumentCommand(
             type=kind, payload=payload, client_id="replay", role="host", client_seq=self.seq
         )
         reply = self.service.submit(command, audience="host", actor=HOST_PERSON)
-        assert "delta" in reply["snapshot"], (name, reply["snapshot"].keys())
+        assert sends in reply["snapshot"], (name, reply["snapshot"].keys())
         self.steps.append({"name": name, "reply": reply["snapshot"], **self.reads()})
+        return reply["snapshot"]
+
+    def head(self) -> str:
+        return HistoryService(ProjectWorkspace.open(self.path)).status().head_id or "root"
+
+    def move(self, name: str, kind: str) -> dict[str, Any]:
+        """Undo or redo, which replies with a replacement."""
+        return self.step(name, kind, {"expected_head_id": self.head()}, sends="project")
 
     def cut(self, name: str, start: float, end: float) -> None:
         target = build_range_target(
@@ -188,6 +199,24 @@ def capture(workspace: Path) -> dict[str, Any]:
             run.cut(f"random {number}: cut", end - 0.3, end)
         else:
             run.correct(f"random {number}: word edit", track, index, f"w{number}")
+    unsure = next(i for i, w in enumerate(_words(path, "guest")) if w.confidence == 0.4)
+    run.correct("looks right", "guest", unsure, _words(path, "guest")[unsure].text)
+    run.move("undo looks right", "UndoHistory")
+    last = len(_words(path, "guest")) - 1
+    run.step(
+        "suppress the edge word",
+        "SetTranscriptWordSuppressed",
+        {"track_id": "guest", "word_index": last, "suppressed": True},
+    )
+    before = run.head()
+    run.correct("edit the hidden edge word", "guest", last, "hidden")
+    run.step(
+        "go back to before the hidden edit",
+        "RestoreHistory",
+        {"target": {"entry_id": before}, "expected_head_id": run.head()},
+        sends="project",
+    )
+    run.correct("word edit after going back", "guest", 0, "last")
     return {"start": start, "steps": run.steps}
 
 
@@ -218,7 +247,7 @@ def test_every_words_op_rebuilds_the_words_of_a_fresh_read(tmp_path):
     ops = 0
     for step in result["steps"]:
         fresh = step["full"]["project"]["transcript"]["words"]
-        for op in step["reply"]["delta"]["operations"]:
+        for op in step["reply"].get("delta", {"operations": []})["operations"]:
             if op["type"] != "words":
                 continue
             ops += 1
@@ -239,6 +268,21 @@ def test_every_words_op_rebuilds_the_words_of_a_fresh_read(tmp_path):
                 assert op["runs"] == fresh["runs"], step["name"]
         keep(fresh)
     assert ops >= 8
+
+
+def test_an_undo_sends_the_words_only_when_a_word_changed(tmp_path):
+    run = _Run(_project(tmp_path / "ws"))
+    run.correct("looks right", "host", 1, "two")
+    run.step("chapter", "AddChapter", {"time": 0.0, "title": "Start"})
+
+    chapter = run.move("undo chapter", "UndoHistory")["project"]["transcript"]
+    word = run.move("undo looks right", "UndoHistory")["project"]["transcript"]
+
+    assert "words" not in chapter
+    assert word["words"]["recordings"][0]["facts"][1][3] == 0.4
+    guest = sanitize_guest_document_event({"snapshot": run.steps[-1]["reply"]})["snapshot"]
+    assert "words" not in guest["project"]["transcript"]
+    assert guest["project"]["meta"]["hydration"]["transcript_words"] is False
 
 
 @pytest.mark.parametrize("phase", ["full", "detail"])

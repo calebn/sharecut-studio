@@ -95,13 +95,34 @@ def test_a_new_copy_holds_final_times(world, link):
             clock={"kind": "clips", "played": None, "main": None}
         ),
         lambda words: words["recordings"][0]["facts"].__setitem__(0, ["x"]),
+        lambda words: words["recordings"][0].pop("source_id"),
+        lambda words: words["recordings"][0]["facts"].__setitem__(0, ["x", 0, 1, None, 1 << 60]),
     ],
-    ids=["runs-length", "unknown-recording", "times-length", "clips-clock", "short-fact"],
+    ids=[
+        "runs-length",
+        "unknown-recording",
+        "times-length",
+        "clips-clock",
+        "short-fact",
+        "no-source-id",
+        "unknown-flags",
+    ],
 )
 def test_a_format_2_copy_with_malformed_words_is_refused(world, damage):
     path = _snapshot_path(world, "pinned")
     body = json.loads(path.read_text(encoding="utf-8"))
     damage(body["view"]["transcript"]["words"])
+    path.write_text(json.dumps(body), encoding="utf-8")
+
+    res = world.client.get(_api(world, "pinned", "daw/document/state?phase=full"))
+
+    assert res.status_code == 409, res.text
+
+
+def test_a_format_2_copy_whose_transcript_has_no_words_is_refused(world):
+    path = _snapshot_path(world, "pinned")
+    body = json.loads(path.read_text(encoding="utf-8"))
+    del body["view"]["transcript"]["words"]
     path.write_text(json.dumps(body), encoding="utf-8")
 
     res = world.client.get(_api(world, "pinned", "daw/document/state?phase=full"))

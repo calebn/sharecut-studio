@@ -415,3 +415,19 @@ def mentions_host_path(text: str) -> bool:
         folded = normalize("NFKC", unquoted)
         forms.append(folded)
     return any(_HOST_PATH.search(f) is not None or _drive_relative_file(f) for f in forms)
+
+
+def looks_like_abs_fs_path(value: str) -> bool:
+    """Whether *value* reads as an absolute filesystem path, not a share-relative URL."""
+    s = value.strip()
+    if not s:
+        return False
+    if s.startswith("/") and not s.startswith("//"):
+        # Share-relative URLs like /api/review/... are OK.
+        return not (
+            s.startswith("/api/")
+            or s.startswith("/r/")
+            or s.startswith("/rec/")
+            or s.startswith("/assets/")
+        )
+    return len(s) >= 3 and s[1] == ":" and s[2] in ("\\", "/")

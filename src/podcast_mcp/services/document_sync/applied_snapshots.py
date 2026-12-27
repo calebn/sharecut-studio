@@ -10,6 +10,7 @@ from typing import Any, cast
 
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.actor import Guest, SubmitActor
+from podcast_mcp.models.stored_transcripts import ObjectRef, pack_transcript
 from podcast_mcp.services.document_sync.capabilities import edit_commands_allowed
 from podcast_mcp.services.document_sync.projection_delta import diff_projection
 from podcast_mcp.services.document_sync.projection_types import ViewProjection
@@ -18,9 +19,12 @@ from podcast_mcp.services.document_sync.service_results import (
     DocumentDeltaPayload,
     DocumentDeltaSnapshot,
     DocumentResyncSnapshot,
+    DocumentSnapshot,
 )
 
 log = logging.getLogger(__name__)
+
+_HISTORY_MOVES = frozenset({"UndoHistory", "RedoHistory", "RestoreHistory"})
 
 
 @dataclass(frozen=True)
@@ -38,6 +42,53 @@ class AppliedSnapshots:
         if isinstance(actor, Guest) and edit_commands_allowed(sorted(actor.capabilities)):
             return self.editor_snapshot
         return self.guest_snapshot
+
+
+WordVersions = list[tuple[str, str | None, ObjectRef]]
+
+
+def _word_versions(project: EpisodeProject) -> WordVersions:
+    """Each transcript's words by content. A cut leaves them equal; an edit to a word does not."""
+    return [(t.track_id, t.source_id, pack_transcript(t).ref) for t in project.transcripts]
+
+
+@dataclass(frozen=True)
+class Predecessor:
+    """What readers held before a command: the view to diff, and the words a history move left."""
+
+    view: DocumentSnapshot | None = None
+    words: WordVersions | None = None
+
+    def to_diff(self, project: EpisodeProject) -> tuple[DocumentSnapshot | None, str]:
+        """The view to diff against, and the projection that replaces it when there is none.
+
+        A history move that changed a word sends ``full``. Shell rows do not show every word
+        change (confidence, a hidden word's text, times inside a row), so a reader would keep
+        its old words.
+        """
+        if self.words is not None and self.words != _word_versions(project):
+            return None, ViewProjection.FULL.value
+        return self.view, ViewProjection.SHELL.value
+
+
+def hold_predecessor(
+    command_type: str,
+    project: EpisodeProject,
+    need_snapshot: bool,
+    read_view: Callable[[str], DocumentSnapshot],
+    projection: str,
+) -> Predecessor:
+    """Read before *command_type* applies. Undo and redo always send a replacement."""
+    if not need_snapshot:
+        return Predecessor()
+    words = _word_versions(project) if command_type in _HISTORY_MOVES else None
+    if command_type in _HISTORY_MOVES - {"RestoreHistory"}:
+        return Predecessor(words=words)
+    try:
+        return Predecessor(read_view(projection), words)
+    except Exception:
+        log.warning("Document predecessor projection failed; falling back to shell", exc_info=True)
+        return Predecessor(words=words)
 
 
 def has_guest_listeners(hub: Any, key: str) -> bool:

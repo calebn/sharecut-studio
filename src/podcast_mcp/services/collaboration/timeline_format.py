@@ -147,9 +147,7 @@ def _check_words(snapshot: Mapping[str, Any]) -> None:
     rows = transcript.get("utterances")
     _expect(isinstance(rows, list))
     _expect(all(isinstance(row, Mapping) and "words" not in row for row in rows))
-    if "words" not in transcript:
-        return
-    words = tw.parse_transcript_words(transcript["words"], len(rows))
+    words = tw.parse_transcript_words(transcript.get("words"), len(rows))
     _expect(words is not None and all(r["clock"]["kind"] == "fixed" for r in words["recordings"]))
 
 
