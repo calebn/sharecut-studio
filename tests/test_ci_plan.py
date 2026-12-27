@@ -845,6 +845,43 @@ def test_biome_format_and_checkable_exporters_reach_their_tests() -> None:
         assert "tests/test_generated_artifacts.py" in reached, exporter
 
 
+@pytest.mark.parametrize(
+    ("script", "reached_through_importers"),
+    [
+        ("mcp_tool_discovery", {"test_generated_artifacts"}),
+        ("check_route_inventory", {"test_generated_artifacts"}),
+        ("biome_format", {"test_generated_artifacts"}),
+        ("build_sidecar", {"test_build_sidecar", "test_ios_payload", "test_ios_release"}),
+        ("ios/framework_plists", {"test_ios_bundle_checks", "test_ios_release"}),
+        ("branches", {"test_docs_sync", "test_promote", "test_close_issues_on_develop"}),
+    ],
+)
+def test_a_shared_script_reaches_the_tests_of_the_scripts_that_import_it(
+    script: str, reached_through_importers: set[str]
+) -> None:
+    reached = cp.changed_tests([f"scripts/{script}.py"]) or []
+    assert reached_through_importers <= {Path(path).stem for path in reached}
+
+
+def test_a_script_that_only_lists_a_path_is_no_importer(tmp_path: Path) -> None:
+    root = _tests_tree(tmp_path)
+    for name, source in {
+        "scripts/my_tool.py": "X = 1\n",
+        "scripts/middle.py": "from scripts import my_tool\n",
+        "scripts/ios/nested.py": "from scripts import (\n    middle,\n)\n",
+        "scripts/wrapper.py": "from scripts.ios.nested import run\n",
+        "scripts/table.py": 'PATHS = ("scripts/my_tool.py",)\n',
+        "tests/test_table.py": 'load_script("table")\n',
+        "tests/test_wrapper.py": 'load_script("wrapper")\n',
+    }.items():
+        (root / name).parent.mkdir(exist_ok=True)
+        (root / name).write_text(source, encoding="utf-8")
+    assert cp.changed_tests(["scripts/my_tool.py"], root) == [
+        "tests/test_tool.py",
+        "tests/test_wrapper.py",
+    ]
+
+
 _EXPORTER_OUTPUT_ATTRS: dict[str, tuple[str, ...]] = {
     "export_actor_policy": ("OUT",),
     "export_api_types": ("OUT",),
