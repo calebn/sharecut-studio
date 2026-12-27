@@ -6,6 +6,7 @@ import type { TimelineComment } from "../types/project";
 import { errorMessage } from "../utils/apiError";
 import { saveCommentAuthor } from "../utils/commentAuthor";
 import { isKept, newPostKey } from "../utils/keptPost";
+import { timesHead } from "../video/timesHead";
 import { resolveCommentAnchor } from "./commentAnchor";
 import { commentTimeLabel } from "./commentTimeLabel";
 
@@ -82,6 +83,8 @@ export function usePostComment(): {
         timelineEnd: draft.endSec,
         trackIds,
         timelineSpans: draft.intervals,
+        // A draft pinned earlier has its own step; the rest is read now.
+        timesHeadId: draft.headId === undefined ? timesHead() : draft.headId,
         actionTexts: input.actionTexts ?? [],
         postKey: attempt.current.key,
       });

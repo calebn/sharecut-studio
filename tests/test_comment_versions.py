@@ -11,7 +11,7 @@ from podcast_mcp.edits.comment_anchors import (
 )
 from podcast_mcp.edits.comment_versions import (
     CommentMap,
-    anchor_to_version,
+    anchor_to_heard,
     comments_in_version,
     heard_episode,
 )
@@ -312,6 +312,32 @@ def test_a_passage_that_plays_twice_keeps_the_play_it_was_on(project) -> None:
     assert places.second(55.0) == pytest.approx(155.0)
 
 
+def _two_voices(moved: str = "", by: float = 0.0) -> list[Clip]:
+    """The host talks all the time, the guest three of every four seconds. *moved* went *by*."""
+    return [
+        Clip(
+            id=f"{voice}{n}",
+            track_id=voice,
+            source_start=n * every,
+            source_end=n * every + long,
+            timeline_start=n * every + (by if voice == moved else 0.0),
+        )
+        for voice, every, long in (("host", 7.0, 7.0), ("guest", 4.0, 3.0))
+        for n in range(int(210 / every))
+    ]
+
+
+@pytest.mark.parametrize("moved", ["host", "guest"])
+@pytest.mark.parametrize("by", [-3.0, 0.4, 3.0])
+def test_comments_stay_with_the_voice_that_was_not_moved(project, moved, by) -> None:
+    project.tracks = [
+        Track(id=voice, label=voice, role=TrackRole.DIALOGUE) for voice in ("host", "guest")
+    ]
+    places = _map(project, _two_voices(), _two_voices(moved, by))
+    both_talk = [4.0 * n + 1.3 for n in range(2, 50)]
+    assert [places.second(at) for at in both_talk] == pytest.approx(both_talk, abs=2e-3)
+
+
 def test_a_pause_keeps_its_distance_to_the_audio_beside_it(project) -> None:
     here = [_clip("a", 0.0, 10.0, 0.0), _clip("b", 10.0, 20.0, 15.0)]
     there = [_clip("a", 0.0, 10.0, 5.0), _clip("b", 10.0, 20.0, 20.0)]
@@ -396,9 +422,8 @@ def _comment(start: float, *anchors: CommentSourceAnchor) -> TimelineComment:
 
 def _post_on(live: EpisodeProject, view: dict, start: float) -> TimelineComment:
     live.review = live.review.model_copy(update={"comments": []})
-    return anchor_to_version(
-        live, add_comment(live, body="b", author="a", timeline_start=start), view
-    )
+    comment = add_comment(live, body="b", author="a", timeline_start=start)
+    return anchor_to_heard(live, comment, heard_episode(live, view))
 
 
 @pytest.mark.parametrize("copied", [True, False])
@@ -468,7 +493,7 @@ def test_a_long_range_on_a_tightened_version_can_be_saved(project, live_clips) -
     comment = add_comment(
         live, body="all of this", author="Ana", timeline_start=0.0, timeline_end=600.0
     )
-    placed = anchor_to_version(live, comment, _view(*_tightened(600)))
+    placed = anchor_to_heard(live, comment, heard_episode(live, _view(*_tightened(600))))
 
     assert len(placed.source_anchors) <= 256
     assert TimelineComment.model_validate(placed.model_dump()) == placed

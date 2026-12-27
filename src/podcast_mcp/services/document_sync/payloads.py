@@ -184,6 +184,7 @@ class PasteExtract(BaseModel):
 
 
 class AddCommentPayload(BaseModel):
+    times_head_id: str | None = None  # as in MoveClips
     timeline_spans: list[RangeInterval] | None = Field(default=None, max_length=1000)
     body: PlainText = Field(max_length=COMMENT_BODY_MAX)
     author: str

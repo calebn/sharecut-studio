@@ -1,5 +1,6 @@
 /** Rows live under `outbox:<token>`; each `id` is the server's repeat key, so resending a send that landed is harmless. */
 
+import { type HistoryEntryId, parseHistoryEntryId } from "../types/project";
 import { isLinkEnded } from "../utils/linkEnded";
 import { idbDelete, idbGet, updateStoredList } from "./idbKv";
 
@@ -9,6 +10,8 @@ export type OutboxAnchor = {
   timeline_spans: { start: number; end: number }[] | null;
   track_ids: string[];
   edit_decision_id: string | null;
+  /** The step of History that the times were read at; rows kept by an older version have none. */
+  times_head_id?: HistoryEntryId;
 };
 
 export type OutboxRow = {
@@ -104,12 +107,14 @@ function parseAnchor(value: unknown): OutboxAnchor {
       return { start: span.start, end: span.end };
     });
   }
+  const headId = parseHistoryEntryId(value.times_head_id);
   return {
     timeline_start: value.timeline_start,
     timeline_end: value.timeline_end as number | null,
     timeline_spans: spans,
     track_ids: [...(value.track_ids as string[])],
     edit_decision_id: value.edit_decision_id as string | null,
+    ...(headId === null ? {} : { times_head_id: headId }),
   };
 }
 

@@ -532,6 +532,17 @@
             "title": "Timeline Start",
             "type": "number"
           },
+          "times_head_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Times Head Id"
+          },
           "track_ids": {
             "anyOf": [
               {
@@ -25484,6 +25495,19 @@
           "timeline_start": {
             "title": "Timeline Start",
             "type": "number"
+          },
+          "times_head_id": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The History head that the times were read at. Edits made since take them along.",
+            "title": "Times Head Id"
           },
           "track_ids": {
             "anyOf": [

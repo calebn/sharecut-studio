@@ -136,7 +136,7 @@ describe("ReviewHost default picture-frame attachment", () => {
 
     const textarea = screen.getByRole("textbox", { name: "Comment" });
     expect(textarea).toHaveFocus();
-    expect(useDawStore.getState().commentDraft).toEqual({
+    expect(useDawStore.getState().commentDraft).toMatchObject({
       startSec: 24.35,
       endSec: null,
     });

@@ -4,14 +4,25 @@ import {
   reduceComposer,
 } from "../state/composerSession";
 import { useDawStore } from "../state/dawStore";
+import { timesHead } from "../video/timesHead";
 import { runPointerCommand } from "./pointer";
+
+/** *event* with the step of History that a new draft's times were read at. */
+function atHead(event: ComposerEvent): ComposerEvent {
+  if (event.type === "open")
+    return { ...event, anchor: { headId: timesHead(), ...event.anchor } };
+  if (event.type === "type" && event.fresh)
+    return { ...event, fresh: { headId: timesHead(), ...event.fresh } };
+  return event;
+}
 
 /**
  * The one way to change the composer session: reduces the event against the
  * live transport, stores the result, then does what the reducer asked of the
  * transport (pause for the comment, play on after it).
  */
-export function dispatchComposer(event: ComposerEvent): void {
+export function dispatchComposer(sent: ComposerEvent): void {
+  const event = atHead(sent);
   const { composer, isPlaying, sourcePreview, releaseSourcePreview } =
     useDawStore.getState();
   const { state, effects } = reduceComposer(composer, event, {

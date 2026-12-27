@@ -71,6 +71,7 @@ export function useGuestPostsAttention(
                 ...(anchor.timeline_spans
                   ? { intervals: anchor.timeline_spans }
                   : {}),
+                headId: anchor.times_head_id ?? null,
               },
             });
             void removeReturned(token, id);

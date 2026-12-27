@@ -331,6 +331,7 @@ export interface AddChapterPayload {
 }
 
 export interface AddCommentPayload {
+  times_head_id?: string | null;
   timeline_spans?: Array<RangeInterval> | null;
   body: string;
   author: string;

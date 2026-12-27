@@ -8,6 +8,7 @@ import { noComposer } from "../test/composerStore";
 import { deferred } from "../test/deferred";
 import { clipRow, minimalProject, sampleTrack } from "../test/fixtures";
 import { SPLIT_MICRO_FADE_MS } from "../types/limits.generated";
+import { HISTORY_ROOT_ID } from "../types/project";
 import { ApiError } from "../utils/apiError";
 import { startBounce } from "./bounceRunnerHandle";
 import { registerEditComposer } from "./editComposerMount";
@@ -339,6 +340,7 @@ describe("shared range action policy and commands", () => {
       endSec: 12,
       trackIds: ["a"],
       intervals: [{ start: 11, end: 12 }],
+      headId: HISTORY_ROOT_ID,
     });
     expect(useDawStore.getState().stage).toBe("edit");
     expect(useDawStore.getState().composer.surface).toBe("composer");

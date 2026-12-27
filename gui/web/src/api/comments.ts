@@ -86,6 +86,7 @@ function commentBody(row: OutboxRow): string {
     edit_decision_id: anchor.edit_decision_id,
     track_ids: anchor.track_ids,
     timeline_spans: anchor.timeline_spans,
+    ...(anchor.times_head_id ? { times_head_id: anchor.times_head_id } : {}),
   });
 }
 
@@ -222,6 +223,7 @@ export async function createComment(
     actionTexts?: string[];
     editDecisionId?: string | null;
     postKey?: string;
+    timesHeadId?: HistoryEntryId | null;
   },
 ): Promise<TimelineComment | KeptPost | null> {
   const token = shareTokenFromKey(projectPath);
@@ -238,6 +240,7 @@ export async function createComment(
         timeline_spans: opts.timelineSpans ?? null,
         track_ids: opts.trackIds ?? [],
         edit_decision_id: opts.editDecisionId ?? null,
+        ...(opts.timesHeadId ? { times_head_id: opts.timesHeadId } : {}),
       },
     });
   }
@@ -253,6 +256,7 @@ export async function createComment(
       timeline_spans: opts.timelineSpans ?? null,
       action_texts: opts.actionTexts ?? [],
       edit_decision_id: opts.editDecisionId ?? null,
+      ...(opts.timesHeadId ? { times_head_id: opts.timesHeadId } : {}),
     },
   );
   if (data.queued === true) {

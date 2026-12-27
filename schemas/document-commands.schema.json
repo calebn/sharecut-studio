@@ -560,6 +560,18 @@
           "title": "Timeline Start",
           "type": "number"
         },
+        "times_head_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Times Head Id"
+        },
         "track_ids": {
           "anyOf": [
             {

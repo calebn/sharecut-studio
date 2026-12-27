@@ -109,9 +109,9 @@ from podcast_mcp.services.collaboration.share_registry import (
 )
 from podcast_mcp.services.collaboration.share_rows import ShareSidecarCorruptError
 from podcast_mcp.services.document import (
-    GuestPost,
     LaneRecordings,
     ListedFiles,
+    PostOrigin,
     WaveformSnapWindow,
     heard_project,
 )
@@ -2662,6 +2662,7 @@ def share_add_comment(
     edit_decision_id: str | None = None,
     track_ids: list[str] | None = None,
     comment_id: str | None = None,
+    times_head_id: str | None = None,
 ) -> Mapping[str, Any]:
     row, ws = open_share_workspace(token)
     authorize_document_command(row.get("capabilities") or [], "AddComment")
@@ -2685,11 +2686,12 @@ def share_add_comment(
             "timeline_spans": timeline_spans,
             "edit_decision_id": edit_decision_id,
             "track_ids": track_ids,
+            "times_head_id": times_head_id,
         },
         trusted_context=TrustedCommandContext(
             comment_id=stored_id,
             review_version_id=row["review_version_id"],
-            guest_post=GuestPost(receipt=stored_id is not None, heard=heard),
+            origin=PostOrigin(receipt=stored_id is not None, heard=heard),
         ),
         author=who,
     )
@@ -2725,7 +2727,7 @@ def share_add_reply(
         },
         trusted_context=TrustedCommandContext(
             reply_id=stored_id,
-            guest_post=GuestPost(receipt=stored_id is not None, heard=heard),
+            origin=PostOrigin(receipt=stored_id is not None, heard=heard),
         ),
         author=who,
     )

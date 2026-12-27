@@ -59,7 +59,7 @@ if TYPE_CHECKING:
         ClipboardExtract,
         ClipboardResult,
     )
-    from podcast_mcp.services.document.comment import CommentService, GuestPost
+    from podcast_mcp.services.document.comment import CommentService, PostOrigin
     from podcast_mcp.services.document.comment_results import (
         CommentActionItemResult,
         CommentDeletedResult,
@@ -407,7 +407,6 @@ __all__ = [
     "FillRoomToneUnchanged",
     "GateOverreach",
     "GroundedCopyService",
-    "GuestPost",
     "HistoryDiffResult",
     "HistoryListResult",
     "HistoryMoveRerenderedResult",
@@ -436,6 +435,7 @@ __all__ = [
     "PlayRequest",
     "PlayService",
     "PopulatedHistoryDiffResult",
+    "PostOrigin",
     "ProfileRate",
     "ProfileWarmCancelResult",
     "ProfileWarmResult",
@@ -617,7 +617,7 @@ _MODULE_BY_NAME = {
     "ClipBleedInspection": "bleed_inspection",
     "ClipService": "clip",
     "CommentService": "comment",
-    "GuestPost": "comment",
+    "PostOrigin": "comment",
     "CommentActionItemResult": "comment_results",
     "CommentDeletedResult": "comment_results",
     "CommentReplyResult": "comment_results",

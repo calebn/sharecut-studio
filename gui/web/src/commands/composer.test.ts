@@ -162,7 +162,7 @@ describe("dispatchComposer against the real transport", () => {
       listen: false,
     });
     expect(playing()).toBe(false);
-    expect(useDawStore.getState().commentDraft).toEqual(at(40));
+    expect(useDawStore.getState().commentDraft).toMatchObject(at(40));
     dispatchComposer({ type: "postStart", id: 1 });
     dispatchComposer({ type: "postDone", id: 1 });
     expect(playing()).toBe(true);
