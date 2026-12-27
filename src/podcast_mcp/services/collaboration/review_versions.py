@@ -38,10 +38,7 @@ from podcast_mcp.engines.play_audit import (
     read_mastered_hash,
 )
 from podcast_mcp.models import EpisodeProject, ReviewMixVersion
-from podcast_mcp.services.collaboration.timeline_format import (
-    TIMELINE_SNAPSHOT_FORMAT as TIMELINE_SNAPSHOT_FORMAT,
-)
-from podcast_mcp.services.collaboration.timeline_format import upgrade_timeline_snapshot
+from podcast_mcp.services.collaboration import timeline_format
 from podcast_mcp.util.atomic_directory import rename_noreplace
 from podcast_mcp.util.atomic_file import publish_completed_file
 from podcast_mcp.util.coded_error import CodedFileNotFoundError, CodedKeyError, CodedValueError
@@ -324,6 +321,7 @@ class TimelineSnapshot(TypedDict):
 
 
 TIMELINE_SNAPSHOT_NAME = "timeline.json"
+TIMELINE_SNAPSHOT_FORMAT = timeline_format.TIMELINE_SNAPSHOT_FORMAT
 _TIMELINE_SNAPSHOT_MAX_BYTES = 64 * 1024 * 1024
 
 _MISSING_ERRNOS = frozenset({errno.ENOENT, errno.ENOTDIR, errno.ELOOP, errno.ENAMETOOLONG})
@@ -929,7 +927,7 @@ def read_review_timeline_snapshot(directory: Path) -> TimelineSnapshot | None:
             log.warning("Cannot read review timeline of version %s: %s", version_id, exc)
         return None
     try:
-        snapshot = upgrade_timeline_snapshot(json.loads(data))
+        snapshot = timeline_format.upgrade_timeline_snapshot(json.loads(data))
     except ValueError:
         log.warning("Review timeline snapshot of version %s is not valid JSON", version_id)
         return None
