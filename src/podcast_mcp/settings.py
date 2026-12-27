@@ -287,7 +287,7 @@ VARIABLES: tuple[Variable, ...] = (
             "0",
         ),
         ("PODCAST_WEBAUTHN_RP_ID", "Passkey relying-party id.", "localhost"),
-        ("PODCAST_WEBAUTHN_TEST_MODE", "Skip WebAuthn signature checks; 1 skips them.", "1"),
+        ("PODCAST_WEBAUTHN_TEST_MODE", "Skip WebAuthn signature checks; 1 skips them.", "0"),
         ("PODCAST_GOOGLE_OAUTH_CLIENT_ID", "Google OAuth client id."),
         ("PODCAST_GOOGLE_OAUTH_CLIENT_SECRET", "Google OAuth client secret."),
         ("PODCAST_GOOGLE_OAUTH_CLIENT_FILE", "Google OAuth client JSON file."),

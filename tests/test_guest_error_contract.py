@@ -82,6 +82,8 @@ def test_guest_message_table_entries_are_safe_actionable_and_path_free() -> None
         "sign_in_required",
         "passkey_registration_challenge_invalid",
         "passkey_authentication_challenge_invalid",
+        "passkey_signature_required",
+        "passkey_verification_unavailable",
         "chapter_title_required",
         "chapter_time_taken",
     ):

@@ -12,6 +12,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from fastapi.testclient import TestClient
 
+from podcast_mcp.gui.routes.deps import ERROR_CODE_HEADER
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import load_project, save_project
 from podcast_mcp.services.app import ProjectWorkspace
@@ -35,6 +36,7 @@ from podcast_mcp.services.share_auth.store import (
     ShareIdentityStore,
     reset_identity_store_for_tests,
 )
+from podcast_mcp.util.coded_error import CodedValueError
 
 
 def _verified_user(store: ShareIdentityStore, email: str) -> dict:
@@ -450,8 +452,25 @@ def test_body_share_token_auth_faults_use_the_generic_guest_error(
     assert secret not in agent_mint.text and "private-share-token" not in agent_mint.text
 
 
-def test_passkey_register_and_login(identity_store: ShareIdentityStore) -> None:
+def test_passkey_register_and_login(
+    identity_store: ShareIdentityStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("PODCAST_WEBAUTHN_TEST_MODE", raising=False)
     user = _verified_user(identity_store, "pk@example.com")
+    begin = begin_registration(identity_store, user)
+    challenge = begin["publicKey"]["challenge"]
+    with pytest.raises(CodedValueError) as exc_info:
+        finish_registration(
+            identity_store,
+            user,
+            credential_id="cred-1",
+            public_key_b64="pubkey",
+            challenge=challenge,
+        )
+    assert exc_info.value.code == "passkey_signature_required"
+    assert identity_store.list_passkeys(user["id"]) == []
+
+    monkeypatch.setenv("PODCAST_WEBAUTHN_TEST_MODE", "1")
     begin = begin_registration(identity_store, user)
     challenge = begin["publicKey"]["challenge"]
     finish_registration(
@@ -619,15 +638,31 @@ def test_store_acl_sessions_revoke(identity_store: ShareIdentityStore) -> None:
         identity_store.revoke_acl("tok-1")
 
 
-def test_passkey_hmac_mode_and_http_routes(identity_store, monkeypatch) -> None:
+def test_passkey_fails_closed_by_default_and_rejects_hmac_proof(
+    identity_store, monkeypatch
+) -> None:
     import hashlib
     import hmac
 
-    monkeypatch.setenv("PODCAST_WEBAUTHN_TEST_MODE", "0")
+    monkeypatch.delenv("PODCAST_WEBAUTHN_TEST_MODE", raising=False)
     user = _verified_user(identity_store, "pk2@ex.com")
+
+    # Registration without attestation fields fails closed under default settings.
     begin = begin_registration(identity_store, user)
-    # registration still works in test when attestation omitted (falls through)
+    with pytest.raises(CodedValueError) as reg_exc:
+        finish_registration(
+            identity_store,
+            user,
+            credential_id="cred-hmac",
+            public_key_b64="pk-secret",
+            challenge=begin["publicKey"]["challenge"],
+        )
+    assert reg_exc.value.code == "passkey_signature_required"
+    assert identity_store.list_passkeys(user["id"]) == []
+
+    # Opt in to test mode to seed a passkey record for authentication checks.
     monkeypatch.setenv("PODCAST_WEBAUTHN_TEST_MODE", "1")
+    begin = begin_registration(identity_store, user)
     finish_registration(
         identity_store,
         user,
@@ -635,25 +670,94 @@ def test_passkey_hmac_mode_and_http_routes(identity_store, monkeypatch) -> None:
         public_key_b64="pk-secret",
         challenge=begin["publicKey"]["challenge"],
     )
-    monkeypatch.setenv("PODCAST_WEBAUTHN_TEST_MODE", "0")
-    auth = begin_authentication(identity_store, email="pk2@ex.com")
-    ch = auth["publicKey"]["challenge"]
-    sig = hmac.new(b"pk-secret", ch.encode("utf-8"), hashlib.sha256).hexdigest()
-    logged = finish_authentication(
-        identity_store,
-        credential_id="cred-hmac",
-        challenge=ch,
-        signature=sig,
-        sign_count=2,
-    )
-    assert logged["email"] == "pk2@ex.com"
-    with pytest.raises(ValueError, match="signature"):
+
+    # Under both unset default and explicit "0", unsigned login and HMAC proof are rejected.
+    for env_val in (None, "0", "true"):
+        if env_val is None:
+            monkeypatch.delenv("PODCAST_WEBAUTHN_TEST_MODE", raising=False)
+        else:
+            monkeypatch.setenv("PODCAST_WEBAUTHN_TEST_MODE", env_val)
+
+        auth = begin_authentication(identity_store, email="pk2@ex.com")
+        ch = auth["publicKey"]["challenge"]
+        with pytest.raises(CodedValueError) as unsigned_exc:
+            finish_authentication(
+                identity_store,
+                credential_id="cred-hmac",
+                challenge=ch,
+            )
+        assert unsigned_exc.value.code == "passkey_signature_required"
+
         auth2 = begin_authentication(identity_store, email="pk2@ex.com")
-        finish_authentication(
-            identity_store,
-            credential_id="cred-hmac",
-            challenge=auth2["publicKey"]["challenge"],
-        )
+        ch2 = auth2["publicKey"]["challenge"]
+        hmac_proof = hmac.new(b"pk-secret", ch2.encode("utf-8"), hashlib.sha256).hexdigest()
+        with pytest.raises(CodedValueError) as hmac_exc:
+            finish_authentication(
+                identity_store,
+                credential_id="cred-hmac",
+                challenge=ch2,
+                signature=hmac_proof,
+            )
+        assert hmac_exc.value.code == "passkey_signature_required"
+
+    # HTTP routes reject unsigned / HMAC logins and fail closed with 503 when WebAuthn verifier is absent.
+    monkeypatch.delenv("PODCAST_WEBAUTHN_TEST_MODE", raising=False)
+    client = TestClient(create_app())
+    client.post("/auth/password/login", json={"email": "pk2@ex.com", "password": "password1"})
+    reg_begin = client.post("/auth/passkey/register/begin").json()
+    reg_missing = client.post(
+        "/auth/passkey/register/finish",
+        json={
+            "credential_id": "cred-http-unverified",
+            "public_key_b64": "pk-secret",
+            "challenge": reg_begin["publicKey"]["challenge"],
+        },
+    )
+    assert reg_missing.status_code == 400
+    assert reg_missing.headers[ERROR_CODE_HEADER] == "passkey_signature_required"
+
+    reg_begin2 = client.post("/auth/passkey/register/begin").json()
+    reg_unavail = client.post(
+        "/auth/passkey/register/finish",
+        json={
+            "credential_id": "cred-http-unverified",
+            "public_key_b64": "pk-secret",
+            "challenge": reg_begin2["publicKey"]["challenge"],
+            "attestation_object": "att",
+            "client_data_json": "cd",
+        },
+    )
+    assert reg_unavail.status_code == 503
+    assert reg_unavail.headers[ERROR_CODE_HEADER] == "passkey_verification_unavailable"
+
+    client.post("/auth/logout")
+    assert client.get("/auth/me").status_code == 401
+
+    login_begin = client.post("/auth/passkey/login/begin", json={"email": "pk2@ex.com"}).json()
+    login_ch = login_begin["publicKey"]["challenge"]
+    hmac_sig = hmac.new(b"pk-secret", login_ch.encode("utf-8"), hashlib.sha256).hexdigest()
+    login_hmac = client.post(
+        "/auth/passkey/login/finish",
+        json={"credential_id": "cred-hmac", "challenge": login_ch, "signature": hmac_sig},
+    )
+    assert login_hmac.status_code == 400
+    assert login_hmac.headers[ERROR_CODE_HEADER] == "passkey_signature_required"
+    assert client.get("/auth/me").status_code == 401
+
+    login_begin2 = client.post("/auth/passkey/login/begin", json={"email": "pk2@ex.com"}).json()
+    login_unavail = client.post(
+        "/auth/passkey/login/finish",
+        json={
+            "credential_id": "cred-hmac",
+            "challenge": login_begin2["publicKey"]["challenge"],
+            "authenticator_data": "ad",
+            "client_data_json": "cd",
+            "signature": "sig",
+        },
+    )
+    assert login_unavail.status_code == 503
+    assert login_unavail.headers[ERROR_CODE_HEADER] == "passkey_verification_unavailable"
+    assert client.get("/auth/me").status_code == 401
 
 
 def test_secure_cookie_flag(monkeypatch) -> None:
@@ -667,6 +771,7 @@ def test_secure_cookie_flag(monkeypatch) -> None:
 
 def test_auth_http_password_logout_me_passkeys(identity_store, monkeypatch) -> None:
     monkeypatch.delenv("PODCAST_AUTH_COOKIE_SECURE", raising=False)
+    monkeypatch.setenv("PODCAST_WEBAUTHN_TEST_MODE", "1")
     client = TestClient(create_app())
     assert client.get("/auth/login").status_code == 200
     assert client.get("/auth/me").status_code == 401
@@ -904,7 +1009,7 @@ def test_oauth_flow_unconfigured_and_token_failures(monkeypatch) -> None:
 
 
 def test_passkey_error_paths(identity_store: ShareIdentityStore, monkeypatch) -> None:
-
+    monkeypatch.setenv("PODCAST_WEBAUTHN_TEST_MODE", "1")
     user = identity_store.register_email_password("err@ex.com", "password1")[0]
     with pytest.raises(ValueError, match="registration challenge"):
         finish_registration(
@@ -950,13 +1055,25 @@ def test_passkey_error_paths(identity_store: ShareIdentityStore, monkeypatch) ->
     monkeypatch.setenv("PODCAST_WEBAUTHN_TEST_MODE", "0")
     auth = begin_authentication(identity_store, email="err@ex.com")
     ch = auth["publicKey"]["challenge"]
-    with pytest.raises(ValueError, match="invalid passkey signature"):
+    with pytest.raises(CodedValueError) as exc_info:
         finish_authentication(
             identity_store,
             credential_id="c1",
             challenge=ch,
             signature="deadbeef",
         )
+    assert exc_info.value.code == "passkey_signature_required"
+    auth_blank = begin_authentication(identity_store, email="err@ex.com")
+    with pytest.raises(CodedValueError) as blank_exc:
+        finish_authentication(
+            identity_store,
+            credential_id="c1",
+            challenge=auth_blank["publicKey"]["challenge"],
+            authenticator_data="   ",
+            client_data_json="cd",
+            signature="sig",
+        )
+    assert blank_exc.value.code == "passkey_signature_required"
     begin_authentication(identity_store)  # no email
     monkeypatch.setenv("PODCAST_WEBAUTHN_RP_ID", "  ")
     begin_registration(identity_store, user)
@@ -1061,10 +1178,12 @@ def test_magic_link_redirects_to_share(identity_store, monkeypatch) -> None:
 
 
 def test_passkey_webauthn_stub_paths(identity_store, monkeypatch) -> None:
+    import importlib.util
+
     monkeypatch.setenv("PODCAST_WEBAUTHN_TEST_MODE", "0")
     user = identity_store.register_email_password("wa@ex.com", "password1")[0]
     begin = begin_registration(identity_store, user)
-    with pytest.raises(RuntimeError, match=r"webauthn|configure"):
+    with pytest.raises(CodedValueError, match=r"webauthn|configure") as reg_stub_exc:
         finish_registration(
             identity_store,
             user,
@@ -1074,6 +1193,7 @@ def test_passkey_webauthn_stub_paths(identity_store, monkeypatch) -> None:
             attestation_object="att",
             client_data_json="cd",
         )
+    assert reg_stub_exc.value.code == "passkey_verification_unavailable"
     # Re-register in test mode then hit auth webauthn stub
     monkeypatch.setenv("PODCAST_WEBAUTHN_TEST_MODE", "1")
     begin = begin_registration(identity_store, user)
@@ -1086,7 +1206,7 @@ def test_passkey_webauthn_stub_paths(identity_store, monkeypatch) -> None:
     )
     monkeypatch.setenv("PODCAST_WEBAUTHN_TEST_MODE", "0")
     auth = begin_authentication(identity_store, email="wa@ex.com")
-    with pytest.raises(RuntimeError, match=r"webauthn|configure"):
+    with pytest.raises(CodedValueError, match=r"webauthn|configure") as auth_stub_exc:
         finish_authentication(
             identity_store,
             credential_id="wa1",
@@ -1095,6 +1215,35 @@ def test_passkey_webauthn_stub_paths(identity_store, monkeypatch) -> None:
             client_data_json="cd",
             signature="sig",
         )
+    assert auth_stub_exc.value.code == "passkey_verification_unavailable"
+
+    # Also verify fail-closed path when find_spec("webauthn") is non-None.
+    monkeypatch.setattr(
+        importlib.util, "find_spec", lambda name: object() if name == "webauthn" else None
+    )
+    begin2 = begin_registration(identity_store, user)
+    with pytest.raises(CodedValueError, match="configure") as reg_cfg_exc:
+        finish_registration(
+            identity_store,
+            user,
+            credential_id="wa2",
+            public_key_b64="k",
+            challenge=begin2["publicKey"]["challenge"],
+            attestation_object="att",
+            client_data_json="cd",
+        )
+    assert reg_cfg_exc.value.code == "passkey_verification_unavailable"
+    auth2 = begin_authentication(identity_store, email="wa@ex.com")
+    with pytest.raises(CodedValueError, match="configure") as auth_cfg_exc:
+        finish_authentication(
+            identity_store,
+            credential_id="wa1",
+            challenge=auth2["publicKey"]["challenge"],
+            authenticator_data="ad",
+            client_data_json="cd",
+            signature="sig",
+        )
+    assert auth_cfg_exc.value.code == "passkey_verification_unavailable"
 
 
 def test_expired_session_and_policy_bearer(identity_store: ShareIdentityStore) -> None:
