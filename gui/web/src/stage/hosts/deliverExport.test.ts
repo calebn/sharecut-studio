@@ -129,7 +129,7 @@ describe("exportOptionsOf", () => {
       loading: false,
       settingsError: undefined,
       loudnessNote:
-        "Project target preview is −16.0 LUFS, peaks under −1.5 dBTP.",
+        "Project target preview is −16.0 LUFS, peaks under −1.5 dB.",
       loudness: {
         choice: null,
         defaultLufs: -16,
@@ -266,7 +266,7 @@ describe("exportStateOf", () => {
       when: expect.stringMatching(/^at \d{1,2}:\d{2}[\s\u202f](AM|PM)$/),
       exported: REQUEST,
       summary: "Exported 2 files to export/",
-      measured: "Measured −16.1 LUFS, true peak −1.6 dBTP.",
+      measured: "Measured −16.1 LUFS, true peak −1.6 dB.",
     });
   });
 

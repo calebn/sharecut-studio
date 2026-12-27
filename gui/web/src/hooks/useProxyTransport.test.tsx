@@ -45,6 +45,8 @@ import {
   AUDIO_ENGINE_LOAD_FAILED,
   AUDIO_ENGINE_STOPPED,
   AUDIO_ENGINE_UNSUPPORTED,
+  PLAYBACK_AUDIO_UNAVAILABLE,
+  PLAYBACK_TRACK_MISMATCH,
   RECONNECT_FOR_SAVED_AUDIO,
 } from "../utils/audioErrorLabel";
 import { useAudioTransport } from "./useAudioTransport";
@@ -801,7 +803,7 @@ describe("useProxyTransport", () => {
     },
     {
       code: "proxy_inputs_changed",
-      expected: "Audio proxy is unavailable.",
+      expected: PLAYBACK_AUDIO_UNAVAILABLE,
     },
   ])(
     "reports $code when there is no saved audio",
@@ -898,6 +900,31 @@ describe("useProxyTransport", () => {
       expect(useDawStore.getState().audioError).toBe("offline"),
     );
     expect(engine.setSnapshot).not.toHaveBeenCalled();
+  });
+
+  it("reports a plain mismatch error when a manifest occurrence targets a missing track", async () => {
+    const fixture = moveFixture();
+    useDawStore.getState().setProject(fixture.base);
+    const id = "b".repeat(64);
+    vi.mocked(loadProxyManifest).mockResolvedValueOnce({
+      ...fixture.manifest,
+      artifacts: {
+        [id]: {
+          ...recordAt(fixture.manifest.tracks, "host"),
+          hash: id,
+        },
+      },
+      occurrences: {
+        c: { artifactId: id, outputTrackId: "missing-track", bakesMutes: true },
+      },
+    });
+    renderHook(() => useProxyTransport());
+    await vi.waitFor(() =>
+      expect(useDawStore.getState().audioError).toBe(PLAYBACK_TRACK_MISMATCH),
+    );
+    expect(useDawStore.getState().audioError?.toLowerCase()).not.toContain(
+      "proxy",
+    );
   });
 
   it.each([

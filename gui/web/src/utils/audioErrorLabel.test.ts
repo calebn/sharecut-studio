@@ -4,8 +4,11 @@ import {
   AUDIO_ENGINE_STOPPED,
   AUDIO_ENGINE_UNSUPPORTED,
   audioErrorLabel,
+  audioErrorSentence,
   NO_PREVIEW_ERROR,
   noPreviewReason,
+  PLAYBACK_AUDIO_UNAVAILABLE,
+  PLAYBACK_TRACK_MISMATCH,
   RELEASED_AUDIO_ASK_HOST,
   RELEASED_AUDIO_PRESS_PLAY,
   transportUnavailableMessage,
@@ -30,6 +33,18 @@ describe("audioErrorLabel", () => {
       "Audio didn't start",
     );
     expect(audioErrorLabel(AUDIO_ENGINE_STOPPED)).toBe("Audio stopped");
+    expect(audioErrorLabel(PLAYBACK_AUDIO_UNAVAILABLE)).toBe(
+      "Audio isn't ready",
+    );
+    expect(audioErrorSentence(PLAYBACK_AUDIO_UNAVAILABLE)).toBe(
+      PLAYBACK_AUDIO_UNAVAILABLE,
+    );
+    expect(audioErrorLabel(PLAYBACK_TRACK_MISMATCH)).toBe(
+      "Reload to refresh audio",
+    );
+    expect(audioErrorSentence(PLAYBACK_TRACK_MISMATCH)).toBe(
+      PLAYBACK_TRACK_MISMATCH,
+    );
   });
 
   it("maps every transport unavailable reason to its copy", () => {

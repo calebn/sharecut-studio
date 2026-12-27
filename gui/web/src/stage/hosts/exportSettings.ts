@@ -267,7 +267,7 @@ export function loudnessTargetCopy({
   truePeakDb,
 }: Partial<MasterAudioSettings>): string | null {
   if (lufs === undefined || truePeakDb === undefined) return null;
-  return `Project target preview is ${db(lufs)} LUFS, peaks under ${db(truePeakDb)} dBTP.`;
+  return `Project target preview is ${db(lufs)} LUFS, peaks under ${db(truePeakDb)} dB.`;
 }
 
 export function masterMeasured(
@@ -288,6 +288,6 @@ export function masterMeasuredCopy(master: unknown): string | null {
     return null;
   }
   return measured.truePeak !== undefined
-    ? `Measured ${db(measured.lufs)} LUFS, true peak ${db(measured.truePeak)} dBTP.`
+    ? `Measured ${db(measured.lufs)} LUFS, true peak ${db(measured.truePeak)} dB.`
     : `Measured ${db(measured.lufs)} LUFS.`;
 }

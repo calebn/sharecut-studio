@@ -327,4 +327,15 @@ describe("track playback peak meter", () => {
     expect(requestAnimationFrame).not.toHaveBeenCalled();
     expect(read).not.toHaveBeenCalled();
   });
+
+  it("uses plain-language tooltip copy without premix or master jargon", () => {
+    const { container } = render(
+      <TrackPlaybackMeter trackId="host" label="Mira" />,
+    );
+    const meterRoot = container.querySelector(".track-playback-meter");
+    const tipText = meterRoot?.getAttribute("data-tip") ?? "";
+    expect(tipText).toBe("Peak track level before mixing");
+    expect(tipText.toLowerCase()).not.toContain("premix");
+    expect(tipText.toLowerCase()).not.toContain("master");
+  });
 });

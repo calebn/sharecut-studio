@@ -10,6 +10,7 @@ import {
   clipsOf,
   clipWordsOf,
   deliverFacts,
+  deliverPeakFacts,
   editHeadOf,
   fixRoute,
   sameClips,
@@ -322,6 +323,24 @@ describe("deliverFacts transcript state", () => {
     ).toBe(true);
     expect(deliverFacts(base)).not.toHaveProperty("transcriptOutOfDate");
   });
+
+  it("carries true peak measurements and limits only when defined", () => {
+    expect(deliverFacts(base)).not.toHaveProperty("truePeak");
+    expect(deliverFacts(base)).not.toHaveProperty("truePeakLimit");
+    expect(deliverFacts(base)).not.toHaveProperty("truePeakTooLoud");
+    expect(
+      deliverFacts({
+        ...base,
+        truePeak: 0,
+        truePeakLimit: -2,
+        truePeakTooLoud: false,
+      }),
+    ).toMatchObject({
+      truePeak: 0,
+      truePeakLimit: -2,
+      truePeakTooLoud: false,
+    });
+  });
 });
 
 describe("fixRoute", () => {
@@ -543,5 +562,51 @@ describe("editHeadOf", () => {
         ],
       }),
     ).toBe("e1");
+  });
+});
+
+describe("deliverPeakFacts", () => {
+  it("re-evaluates too_loud against changed configured master.true_peak_db", () => {
+    // Relaxing limit from -2.0 to -1.0 after a -1.5 export clears too_loud.
+    expect(
+      deliverPeakFacts(-1.0, {
+        target_true_peak_db: -2.0,
+        qc_true_peak_tolerance_db: 0.1,
+        measured_true_peak_db: -1.5,
+        too_loud: true,
+      }),
+    ).toEqual({
+      truePeak: -1.5,
+      truePeakLimit: -1.0,
+      truePeakTooLoud: false,
+    });
+
+    // Tightening limit from -1.0 to -2.0 after a -1.2 export flags too_loud.
+    expect(
+      deliverPeakFacts(-2.0, {
+        target_true_peak_db: -1.0,
+        qc_true_peak_tolerance_db: 0.1,
+        measured_true_peak_db: -1.2,
+        too_loud: false,
+      }),
+    ).toEqual({
+      truePeak: -1.2,
+      truePeakLimit: -2.0,
+      truePeakTooLoud: true,
+    });
+
+    // Matching limit preserves server QC tolerance decision.
+    expect(
+      deliverPeakFacts(-1.5, {
+        target_true_peak_db: -1.5,
+        qc_true_peak_tolerance_db: 0.1,
+        measured_true_peak_db: -1.45,
+        too_loud: false,
+      }),
+    ).toEqual({
+      truePeak: -1.45,
+      truePeakLimit: -1.5,
+      truePeakTooLoud: false,
+    });
   });
 });

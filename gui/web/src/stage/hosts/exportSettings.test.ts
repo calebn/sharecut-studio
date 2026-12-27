@@ -148,7 +148,7 @@ describe("exportSettingsFromConfig", () => {
       master: { integrated_lufs: -16, true_peak_db: 0, lra: 11 },
     });
     expect(loudnessTargetCopy(full.master)).toBe(
-      "Project target preview is −16.0 LUFS, peaks under 0.0 dBTP.",
+      "Project target preview is −16.0 LUFS, peaks under 0.0 dB.",
     );
   });
 
@@ -269,7 +269,7 @@ describe("export outcome copy", () => {
       masterMeasuredCopy({
         measured: { integrated_lufs: -16.04, true_peak_db: -1.52 },
       }),
-    ).toBe("Measured −16.0 LUFS, true peak −1.5 dBTP.");
+    ).toBe("Measured −16.0 LUFS, true peak −1.5 dB.");
     expect(masterMeasuredCopy({ measured: {} })).toBeNull();
     expect(masterMeasuredCopy(null)).toBeNull();
   });

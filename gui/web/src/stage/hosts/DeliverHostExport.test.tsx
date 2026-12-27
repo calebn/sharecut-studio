@@ -179,7 +179,7 @@ describe("Export on the Deliver stage", () => {
     expect(screen.queryByText(/Saves to/)).toBeNull();
     expect(
       screen.getByText(
-        /Project target preview is −16\.0 LUFS, peaks under −1\.5 dBTP/,
+        /Project target preview is −16\.0 LUFS, peaks under −1\.5 dB/,
       ),
     ).toBeInTheDocument();
   });
@@ -584,7 +584,7 @@ describe("Export on the Deliver stage", () => {
     expect(await screen.findByText("Exported")).toBeInTheDocument();
     expect(screen.getByText("Exported 2 files to export/")).toBeInTheDocument();
     expect(
-      screen.getByText("Measured −16.1 LUFS, true peak −1.6 dBTP."),
+      screen.getByText("Measured −16.1 LUFS, true peak −1.6 dB."),
     ).toBeInTheDocument();
     const wav = await screen.findByRole("link", { name: /^Download ep\.wav/ });
     expect(wav.getAttribute("href")).toContain("/api/export/files/ep.wav");
@@ -792,7 +792,7 @@ describe("Export on the Deliver stage", () => {
         )
         .toBeVisible();
       expect
-        .soft(screen.queryByText("Measured −16.1 LUFS, true peak −1.6 dBTP."))
+        .soft(screen.queryByText("Measured −16.1 LUFS, true peak −1.6 dB."))
         .toBeVisible();
       expect(
         await screen.findByRole("link", { name: "Download ep.wav, 128 B" }),

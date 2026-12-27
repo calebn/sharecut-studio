@@ -586,7 +586,7 @@ describe("host export loudness", () => {
         .soft(screen.getByText("Exported 2 files to export/"))
         .toBeVisible();
       expect(
-        screen.getByText("Measured −16.1 LUFS, true peak −1.6 dBTP."),
+        screen.getByText("Measured −16.1 LUFS, true peak −1.6 dB."),
       ).toBeVisible();
       expect(
         episode().queryByText("Export is out of date"),
@@ -942,7 +942,7 @@ describe("host export loudness", () => {
       expect(useDawStore.getState().project?.history.head_id).toBe("root");
       expect(
         screen.getByText(
-          /Project target preview is −16\.0 LUFS, peaks under −1\.5 dBTP/,
+          /Project target preview is −16\.0 LUFS, peaks under −1\.5 dB/,
         ),
       ).toBeVisible();
     };
@@ -1176,7 +1176,7 @@ describe("host export loudness", () => {
     expect(await episode().findByText("Export is out of date")).toBeVisible();
     expect(screen.queryByText("Export failed")).not.toBeInTheDocument();
     expect(
-      screen.getByText("Measured −23.1 LUFS, true peak −1.6 dBTP."),
+      screen.getByText("Measured −23.1 LUFS, true peak −1.6 dB."),
     ).toBeVisible();
     const result = within(
       screen.getByRole("group", { name: "Broadcast files" }),
@@ -1201,7 +1201,7 @@ describe("host export loudness", () => {
       ]),
     );
     expect(
-      screen.getByText("Measured −23.1 LUFS, true peak −1.6 dBTP."),
+      screen.getByText("Measured −23.1 LUFS, true peak −1.6 dB."),
     ).toBeVisible();
     expect(useDawStore.getState().jobFeedback).toEqual(
       new Map([

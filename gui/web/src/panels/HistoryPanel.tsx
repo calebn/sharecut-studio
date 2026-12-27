@@ -532,7 +532,7 @@ export function HistoryPanel() {
                   }))
                 }
               >
-                {showRaw ? "Summary" : "Raw JSON"}
+                {showRaw ? "Summary" : "Details"}
               </Button>
             )}
           </div>

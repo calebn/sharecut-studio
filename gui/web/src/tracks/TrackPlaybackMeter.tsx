@@ -123,7 +123,7 @@ export function TrackPlaybackMeter({
     <div
       className={`track-playback-meter${inspector ? " track-playback-meter--inspector" : ""}`}
       data-available={available}
-      {...tip("Sample peak at track output, before premix and master")}
+      {...tip("Peak track level before mixing")}
     >
       <LevelMeter
         {...levels}

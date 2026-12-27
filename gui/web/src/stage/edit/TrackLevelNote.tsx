@@ -47,7 +47,7 @@ export function TrackLevelNote({
               : "current"}
           {balance.balance_measured_lufs == null
             ? ""
-            : ` · ${balance.balance_measured_lufs.toFixed(1)} LUFS${balance.balance_ungated ? " · ungated" : ""}`}
+            : ` · ${balance.balance_measured_lufs.toFixed(1)} LUFS${balance.balance_ungated ? " · includes pauses" : ""}`}
         </p>
       ) : null}
     </>

@@ -172,7 +172,7 @@ export function useAudioTransport(enabled = true): void {
           );
         } else {
           if (source) return;
-          setAudioError("Failed to load audio (premix)");
+          setAudioError("Failed to load audio");
           setIsPlaying(false);
         }
       },

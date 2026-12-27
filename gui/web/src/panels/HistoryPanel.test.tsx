@@ -282,13 +282,13 @@ describe("HistoryPanel list", () => {
     expect(screen.queryByText("Loading…")).toBeNull();
   });
 
-  it("switches between Raw JSON and Summary for the same diff", async () => {
+  it("switches between Details and Summary for the same diff", async () => {
     vi.mocked(loadHistoryDiff).mockResolvedValueOnce(diffOf("fade changed"));
     const { container } = renderList();
     fireEvent.click(rowAt(container, 0)!);
     expect(await screen.findByText("fade changed")).toBeVisible();
 
-    fireEvent.click(screen.getByRole("button", { name: "Raw JSON" }));
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
     expect(container.querySelector("pre.history-raw")).toHaveTextContent("{}");
     expect(screen.queryByText("fade changed")).toBeNull();
 
@@ -297,20 +297,20 @@ describe("HistoryPanel list", () => {
     expect(container.querySelector("pre.history-raw")).toBeNull();
   });
 
-  it("starts a different resolved diff in Summary after viewing Raw JSON", async () => {
+  it("starts a different resolved diff in Summary after viewing Details", async () => {
     vi.mocked(loadHistoryDiff)
       .mockResolvedValueOnce(diffOf("first change"))
       .mockResolvedValueOnce(diffOf("second change"));
     const { container } = renderList();
     fireEvent.click(rowAt(container, 0)!);
     expect(await screen.findByText("first change")).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Raw JSON" }));
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
     expect(screen.getByRole("button", { name: "Summary" })).toBeVisible();
 
     fireEvent.click(rowAt(container, 1)!);
     expect(await screen.findByText("second change")).toBeVisible();
     expect(screen.queryByText("first change")).toBeNull();
-    expect(screen.getByRole("button", { name: "Raw JSON" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Details" })).toBeVisible();
     expect(container.querySelector("pre.history-raw")).toBeNull();
   });
 
