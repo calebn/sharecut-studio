@@ -20,7 +20,11 @@ from podcast_mcp.services.document.audio_clip import (
 )
 from podcast_mcp.services.document.edit import EditService
 from podcast_mcp.services.document.timeline import TimelineService
-from podcast_mcp.services.document_sync import SystemHistorySpec, submit_system_mutation
+from podcast_mcp.services.document_sync import (
+    SystemHistorySpec,
+    submit_system_mutation,
+    with_held_shown,
+)
 from podcast_mcp.util.batch_scope import batch_scope
 from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
 from podcast_mcp.util.text import collapse_whitespace
@@ -265,7 +269,7 @@ class ReviewTriageService:
             held_reasons = self._advisory_held_reasons()
             join_qa = self._advisory_join_qa()
             bundle = build_review_triage_bundle(
-                self.ws.project,
+                with_held_shown(self.ws.project),
                 defaults=self.ws.effective_config(),
                 limit=limit,
                 buckets=buckets,

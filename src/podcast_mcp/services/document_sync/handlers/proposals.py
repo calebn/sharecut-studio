@@ -3,11 +3,13 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from podcast_mcp.models import CommandProposal
 from podcast_mcp.models.actor import agent_slug_of
+from podcast_mcp.project.history.held_times import with_times_now
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import EditService
 from podcast_mcp.services.document_sync.payloads import validate_payload
-from podcast_mcp.util.coded_error import CodedPermissionError
+from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
 
 
 def propose_command(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
@@ -26,6 +28,14 @@ def propose_command(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any
     def asked(payload: Mapping[str, Any]) -> Mapping[str, Any]:
         return {k: v for k, v in payload.items() if k not in spec.card_only}
 
+    def asks_the_same(proposal: CommandProposal) -> bool:
+        # The same seconds name another part of the show after an edit.
+        try:
+            now = with_times_now(ws.history(), ws.project, proposal, proposal.payload)
+        except CodedValueError:
+            return False
+        return asked(now) == asked(held)
+
     twin = next(
         (
             e
@@ -33,7 +43,7 @@ def propose_command(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any
             if e.command_proposal is not None
             and e.author == author
             and e.command_proposal.command_type == command_type
-            and asked(e.command_proposal.payload) == asked(held)
+            and asks_the_same(e.command_proposal)
         ),
         None,
     )

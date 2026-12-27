@@ -352,6 +352,9 @@ def _map_one_decision(
     decision: EditDecision,
     unsure_words: Mapping[str, Sequence[Mapping[str, Any]]] | None,
 ) -> PendingEditTimelineRow:
+    from podcast_mcp.services.document_sync import held_as_shown
+
+    decision = held_as_shown(project, decision)
     type_val = decision.type.value if hasattr(decision.type, "value") else str(decision.type)
     span = _map_decision_spans(project, timeline, decision, type_val)
     track_id, track_ids = _resolve_track_ids(decision, span.exact_range_track_ids)

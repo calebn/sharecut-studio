@@ -147,10 +147,10 @@ class EditService(StagedCutsServiceMixin, PendingOpsServiceMixin, CutMutatingSer
         )
 
     def list_decision_rows(self, **filters: Any) -> list[dict[str, Any]]:
-        return [
-            e.model_dump(exclude={"bound_pad"}) | review_fields(e.reason)
-            for e in self.list_decisions(**filters)
-        ]
+        from podcast_mcp.services.document_sync import held_as_shown
+
+        shown = [held_as_shown(self.ws.project, e) for e in self.list_decisions(**filters)]
+        return [e.model_dump(exclude={"bound_pad"}) | review_fields(e.reason) for e in shown]
 
     def envelope_points(self, track_id: str) -> list[dict[str, Any]]:
         return volume_envelope_baseline(self.ws.project, track_id)

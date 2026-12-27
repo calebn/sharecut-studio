@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import builtins
-import logging
 from collections.abc import Mapping
 from typing import Any, NamedTuple
 
@@ -12,7 +11,6 @@ from podcast_mcp.edits.comment_versions import (
     anchor_reply_to_version,
     anchor_to_heard,
     heard_episode,
-    seen_episode,
 )
 from podcast_mcp.edits.comments import (
     add_action_item,
@@ -27,7 +25,7 @@ from podcast_mcp.edits.comments import (
 )
 from podcast_mcp.models.editorial import RangeInterval, TimelineComment
 from podcast_mcp.models.episode import EpisodeProject
-from podcast_mcp.models.timeline import TimelineSection
+from podcast_mcp.project.history.episode_at import episode_at
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document.comment_results import (
     CommentActionItemResult,
@@ -35,8 +33,6 @@ from podcast_mcp.services.document.comment_results import (
     CommentReplyResult,
 )
 from podcast_mcp.util.coded_error import CodedKeyError
-
-log = logging.getLogger(__name__)
 
 
 class PostOrigin(NamedTuple):
@@ -104,26 +100,18 @@ class CommentService:
                 comment_id=comment_id,
                 review_version_id=review_version_id,
             )
-            seen = self._seen(p, times_head_id) if heard is None else heard_episode(p, heard)
-            if seen is not None:
+            seen: EpisodeProject | None = None
+            if heard is not None:
+                seen = heard_episode(p, heard)
+            elif times_head_id is not None:
+                seen = episode_at(self.ws.history(), p, times_head_id)
+            if seen is not None and seen is not p:
                 comment = anchor_to_heard(p, comment, seen)
             if receipt:
                 p.document_sync.guest_post_receipts[f"comment:{comment.id}"] = True
             return comment
 
         return self.ws.mutate("before add comment", "after add comment", mutate)
-
-    def _seen(self, project: EpisodeProject, head_id: str | None) -> EpisodeProject | None:
-        """The episode at *head_id*; None when nothing changed since or that step is gone."""
-        if head_id is None or head_id == project.history.head_id():
-            return None
-        try:
-            step = self.ws.history().target(project, entry_id=head_id, snapshot_id=None)
-            timeline = TimelineSection.model_validate(step.snapshot.timeline)
-        except ValueError:  # gone from History, or its file can't be read
-            log.info("a comment is placed as given: its step can't be read", exc_info=True)
-            return None
-        return None if timeline.clips == project.clips else seen_episode(project, timeline)
 
     def update(
         self,
