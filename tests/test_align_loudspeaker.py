@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 import bleed_helpers as bh
@@ -19,12 +20,95 @@ OPEN_MICS = {
 }
 
 
-@pytest.mark.parametrize("seed", [7, 8, 9, 10])
-def test_three_open_mics_on_loudspeakers_stay_where_they_are(tmp_path: Path, seed: int) -> None:
+
+
+def _unmoved(tmp_path: Path, audio: dict[str, np.ndarray]) -> str:
+    """The summary of an align run that has to leave every clip where it was."""
+    lengths = {track: samples.size / bh.RATE for track, samples in audio.items()}
     with write_grant(WriteGrantKind.DISPATCHER):
-        ws = bh.workspace(tmp_path, bh.tracks(bleed=OPEN_MICS, seed=seed))
+        ws = bh.workspace(tmp_path, audio, duration_sec=lengths)
         placed = {track: bh.geometry(ws, track) for track in bh.SPEAKERS}
         summary = run_conversation_align(ws.project, defaults=load_defaults()).summary()
     assert {track: bh.geometry(ws, track) for track in bh.SPEAKERS} == placed
     assert not any(clip.timing for clip in ws.project.clips)
-    assert "left in place" in summary
+    return summary
+
+
+@pytest.mark.parametrize("seed", [7, 8, 9, 10])
+def test_three_open_mics_on_loudspeakers_stay_where_they_are(tmp_path: Path, seed: int) -> None:
+    assert "left in place" in _unmoved(tmp_path, bh.tracks(bleed=OPEN_MICS, seed=seed))
+
+
+def _loudspeaker_call(
+    seed: int, *, jitter: bool = False, gated: str | None = None, ppm: float = 80.0
+) -> dict[str, np.ndarray]:
+    """Every voice reaches the other mics 0.12-0.37 s late, and ``audra``'s clock runs slow.
+
+    With ``jitter`` the network behind each loudspeaker toggles between two delays.
+    """
+    dry = {name: np.concatenate([voice] * 3) for name, voice in bh.voices(seed).items()}
+    rng = np.random.default_rng(seed)
+    out = {}
+    for mic in bh.SPEAKERS:
+        heard = dry[mic].copy()
+        for voice in bh.SPEAKERS:
+            if voice != mic:
+                late, more, phase = rng.uniform((0.12, 0.05, 0.0), (0.25, 0.12, 60.0))
+                gain = 10 ** (rng.uniform(-22, -14) / 20)
+                heard += gain * bh.relatency(
+                    dry[voice],
+                    lambda sec, late=late, more=more * jitter, phase=phase: (
+                        late + more * (int((sec + phase) // 40) % 2)
+                    ),
+                )
+        if mic == gated:
+            heard[dry[mic] == 0] = 0.0
+        else:
+            heard += 1e-4 * rng.standard_normal(heard.size)
+        out[mic] = heard
+    size = out["audra"].size
+    slowed = np.arange(round(size * (1 + ppm * 1e-6))) * (1 - ppm * 1e-6)
+    out["audra"] = np.interp(slowed, np.arange(size), out["audra"])
+    return out
+
+
+@pytest.mark.parametrize(
+    ("seed", "jitter", "gated"),
+    [(8, False, "audra"), (11, True, None), (11, True, "lana")],
+)
+def test_loudspeakers_behind_a_drifting_mic_do_not_move_the_others(
+    tmp_path: Path, seed: int, jitter: bool, gated: str | None
+) -> None:
+    summary = _unmoved(tmp_path, _loudspeaker_call(seed, jitter=jitter, gated=gated))
+    assert "clock drift not corrected" in summary
+
+
+def _conflicting_steps(gated: tuple[str, ...]) -> dict[str, np.ndarray]:
+    """A stepping lane whose pairs conflict when each lane gets one latency."""
+    return bh.call(
+        latency={"audra": 0.1, "lana": 0.145},
+        ppm={"audra": 25.0},
+        steps={"audra": 0.2},
+        gated=gated,
+        tail_sec={"lana": 0.25},
+        repeats=5,
+    )
+
+
+def test_conflict_flag_stands_when_a_lane_is_heard_one_way(tmp_path: Path) -> None:
+    summary = _unmoved(tmp_path, _conflicting_steps(gated=("audra",)))
+    assert "bleed lag pairs conflict: caleb, audra (left in place)" in summary
+
+
+def test_conflict_flag_gives_way_when_every_lane_is_heard_both_ways(tmp_path: Path) -> None:
+    audio = _conflicting_steps(gated=())
+    lengths = {track: samples.size / bh.RATE for track, samples in audio.items()}
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws = bh.workspace(tmp_path, audio, duration_sec=lengths)
+        summary = run_conversation_align(ws.project, defaults=load_defaults()).summary()
+    caleb, lana = (next(c for c in ws.project.clips if c.track_id == t) for t in ("caleb", "lana"))
+    # caleb's voice at file second 60 is lana's at 60.145.
+    assert caleb.source_to_timeline(60.0) == pytest.approx(
+        lana.source_to_timeline(60.145), abs=bh.HOP_SEC
+    )
+    assert "conflict" not in summary

@@ -42,6 +42,7 @@ log = logging.getLogger(__name__)
 
 # Under a second of doubtful speech is a word or two: not worth sending the host to listen.
 UNSURE_NOTE_SEC = 1.0
+_DOUBTS: tuple[bleed_latency.TrackReason, ...] = ("conflict", "copy_later")
 _GRID = {"frame_sec": bleed_latency.FRAME_SEC, "hop_sec": bleed_latency.HOP_SEC}
 
 
@@ -66,12 +67,18 @@ def _recording(path: Path) -> tuple[bleed_lag_path.Recording, np.float32]:
 
 
 def session_clock(
-    project: EpisodeProject, settings: bleed_latency.LatencySettings
+    project: EpisodeProject,
+    settings: bleed_latency.LatencySettings,
+    solved: bleed_latency.LatencySolution | None,
 ) -> bleed_lag_path.SessionClock | None:
     """Each lane's latency behind the best reference, when a lane steps or drifts.
 
     Measured from whole files, so it needs lanes that read one file each. A track labelled Host
     stays the reference even when it is the one that steps.
+
+    ``solved`` is what one latency per lane made of the same bleed. Where that found pairs in
+    conflict or copies a loudspeaker explains (``_DOUBTS``), its flags stand unless every lane
+    here is heard both ways: one direction cannot tell a late lane from a late copy.
     """
     tracks = list({t.id: t for t, _c, _tok, _d in dialogue_align_units(project)}.values())
     files: dict[str, tuple[Path, np.float32]] = {}
@@ -110,6 +117,9 @@ def session_clock(
         return None
     if found is None or any(c.timing for c in clips_for_track(project, found.reference)):
         return None
+    if solved and any(track.reason in _DOUBTS for track in solved.tracks):
+        if not all(lane.mutual for lane in found.lanes.values()):
+            return None
     return found if any(not lane.path.steady for lane in found.lanes.values()) else None
 
 

@@ -440,12 +440,14 @@ class _Link:
     """What one other recording says about a lane: pooled scores and the path they give.
 
     ``latency_hops`` turns the path's lag into the lane's latency; None when a loudspeaker path
-    explains the lag as well as latency does.
+    explains the lag as well as latency does. ``mutual`` is set when each voice is heard on the
+    other's mic and both copies tell the same lag, which leaves no room for a loudspeaker.
     """
 
     evidence: Evidence
     path: LagPath
     latency_hops: int | None
+    mutual: bool = False
 
 
 def _smallest(settings: LatencySettings) -> int:
@@ -483,7 +485,13 @@ def link(
     """
     blocks, smallest = lane.blocks, _smallest(settings)
     wide = _wide_reach(max(lane.level.size, other.level.size))
-    crowd = _crowd(other.level.size, thirds, wide)
+    thirds = list(thirds)
+    # A loudspeaker's echo rings on after its talker pauses. The lane is only heard talking where
+    # the other recording's own talker is not louder close by.
+    crowd = {
+        talks: _crowd(other.level.size, [*thirds, other] if talks else thirds, wide)
+        for talks in (True, False)
+    }
 
     def fits(talks: bool, centre: int, reach: int) -> Evidence:
         return block_fits(
@@ -492,7 +500,7 @@ def link(
             blocks,
             lane_talks=talks,
             other_over_lane_db=other.reference_db - lane.reference_db,
-            crowd=crowd,
+            crowd=crowd[talks],
             centre=centre,
             reach=reach,
         )
@@ -520,21 +528,24 @@ def link(
     dead = settings.deadband_sec / HOP_SEC
     # Latency reads from the lane's own voice when it trails, from the other's when it leads.
     sign = 1 if talks else -1
-    trailing = _middle(sign * lags, path.weight, 1 - TRAILING_SHARE)
-    latency = 0 if trailing >= -dead else None
+
+    def trails(behind: np.ndarray) -> bool:
+        """Later than its copy at times, or never ahead of it: a path delay does neither."""
+        most, least = (_middle(behind, path.weight, q) for q in (1 - TRAILING_SHARE, TRAILING_SHARE))
+        return most > dead or least >= -dead
+
+    latency = 0 if trails(sign * lags) else None
     if (not talks) not in heard:
         return _Link(evidence, path, latency)
     second, reverse = heard[not talks]
     apart = round(_middle(reverse.lag_hops(blocks.middle) - lags, reverse.weight))
-    if abs(apart) <= dead:
+    mutual = abs(apart) <= dead
+    if mutual:
         latency = round(apart / 2)
-    elif (
-        latency is None
-        and _middle(-sign * (lags + apart), path.weight, 1 - TRAILING_SHARE) >= -dead
-    ):
+    elif latency is None and trails(-sign * (lags + apart)):
         latency = apart
     pooled = evidence.plus(second, apart)
-    return _Link(pooled, solve_path(pooled, blocks, settings), latency)
+    return _Link(pooled, solve_path(pooled, blocks, settings), latency, mutual)
 
 
 def _wide_reach(size: int) -> int:
@@ -544,11 +555,15 @@ def _wide_reach(size: int) -> int:
 
 @dataclass(frozen=True)
 class LaneClock:
-    """A lane's latency behind the reference recording over its whole file."""
+    """A lane's latency behind the reference recording over its whole file.
+
+    ``mutual`` is set when the lane and a recording on the clock hear each other and agree.
+    """
 
     path: LagPath
     blocks: Blocks
     unsure_sec: float
+    mutual: bool
 
     def latency_sec(self, source_sec: float) -> float:
         """The latency at a file second."""
@@ -703,7 +718,9 @@ def solve_session(
         path = _pooled(anchor, found, lanes[track].blocks, settings)
         talk = np.add.reduceat(lanes[track].level > PEER_OPEN_DB, lanes[track].blocks.bounds[:-1])
         unsure = float(talk[path.unsure].sum()) * HOP_SEC
-        solved[track] = LaneClock(path, lanes[track].blocks, unsure)
+        solved[track] = LaneClock(
+            path, lanes[track].blocks, unsure, any(one.mutual for one in found)
+        )
         used[track] = set(others)
         return True
 
