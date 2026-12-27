@@ -1203,7 +1203,9 @@ segments from the records on device storage.
   on mid-take or resumed after a pause does not restart at zero. The recorder needs
   a while for its first picture, so the first piece of video corrects the start, by
   a second at most: it came that much later than its own length after the recorder was
-  started, and the record on the device is written again with it. That still
+  started, and the record on the device is written again with it. Chromium keeps the
+  fragment it is writing until the next keyframe, so where more than a second is missing,
+  one fragment is taken off, and what is still over a second is no reading. That still
   counts the time the encoder took, some hundredths of a second; the
   [sync sound](#the-sync-sound-in-a-cameras-file-6040) is exact. While the room briefly
   has no id for the local person, the keeper keeps the last one it knew.
@@ -1457,7 +1459,8 @@ puts the picture where that sound is in their full-quality recording.
   picture's track. A fragment that holds only sound goes with the next one that has a picture.
 - **Landing (`services/media/video_segment_sound.py`).** The worker compares the file's sound with the
   landed WAV before it takes the land lock, with the measurement that lines up imported cameras
-  (`engines/video_sound_sync.py`), up to 1.5 s around the clock's place. Both hear one microphone, so
+  (`engines/video_sound_sync.py`), up to 1.5 s around the clock's place: a ring tone or a hum comes back,
+  and further away it would be found at another place. Both hear one microphone, so
   stretches that are silent on both sides don't count against a match, as they do for an imported camera.
   A match gives the sync row the method `audio`. Silence, another sound, a file without sound, a damaged
   one and any error while listening keep the clock's place (`ledger`). A file is listened to once while

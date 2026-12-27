@@ -49,6 +49,16 @@ const STOP_MS = 10_000;
 /** No camera that runs needs longer for its first picture; more is a wrong reading. */
 export const MAX_START_DELAY_SEC = 1;
 
+/**
+ * How long the camera took for its first picture, when a recorder gave its first fragments
+ * *lateSec* after what is in them was recorded. Chromium keeps a fragment of *heldSec* until its
+ * next keyframe, so what it gives is late by about that much more.
+ */
+function firstPictureSec(lateSec: number, heldSec: number): number {
+  const sec = lateSec > MAX_START_DELAY_SEC ? lateSec - heldSec : lateSec;
+  return sec > MAX_START_DELAY_SEC ? 0 : Math.max(0, sec);
+}
+
 export type BrowserVideoFragment = {
   readonly data: Uint8Array;
   readonly initData?: Uint8Array;
@@ -399,12 +409,12 @@ function startK3Capture(
       if (firstStartSec === null && last) {
         firstStartSec = fragments[0]?.startSec ?? 0;
         const recordedSec = last.startSec + last.durationSec - firstStartSec;
-        const delaySec = (arrivedMs - startedMs) / 1000 - recordedSec;
         startDelaySec = roundSec(
-          Math.min(
-            Math.max(waitedSec, delaySec),
-            waitedSec + MAX_START_DELAY_SEC,
-          ),
+          waitedSec +
+            firstPictureSec(
+              (arrivedMs - startedMs) / 1000 - recordedSec - waitedSec,
+              last.durationSec,
+            ),
         );
       }
       for (const fragment of fragments) {

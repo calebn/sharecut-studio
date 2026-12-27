@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import itertools
 from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 import pytest
@@ -59,7 +61,7 @@ def heard(pcm: FloatArray, seed: int = 5) -> FloatArray:
     return 0.1 * echo + rng.standard_normal(pcm.size) * 0.03 * float(np.std(echo))
 
 
-def sync(lead: FloatArray, camera: FloatArray, **kw: float) -> CameraSyncMeasurement:
+def sync(lead: FloatArray, camera: FloatArray, **kw: Any) -> CameraSyncMeasurement:
     return sync_from_sound(
         ArraySound(lead), ArraySound(camera), media_id="cam", lead_source_id="lead", **kw
     )
@@ -359,3 +361,40 @@ def test_a_short_camera_is_not_put_at_an_echo_that_is_louder_than_the_voice(
     camera[count:] += 1.1 * voice[:-count]
     camera += np.random.default_rng(3).standard_normal(voice.size) * 0.02
     assert sync(LEAD, camera).status == "unsynced"
+
+
+def room_with_beeps(seconds: float, seed: int) -> FloatArray:
+    """A hum that comes back every 11 seconds, and seven beeps over and over."""
+    hum = (np.random.default_rng(seed).random(11 * RATE) - 0.5) * 0.004
+    pcm = np.resize(hum, round(seconds * RATE))
+    at_sec, t = 1.0, np.arange(round(0.12 * RATE)) / RATE
+    for k in itertools.count():
+        first = round(at_sec * RATE)
+        if first + t.size > pcm.size:
+            return pcm
+        low = 500 + 150 * (k % 7)
+        pcm[first : first + t.size] += 0.5 * np.sin(
+            2 * np.pi * (low * t + (3000 - low) / 0.24 * t**2)
+        )
+        at_sec += (1.0, 1.31, 0.87, 1.53, 1.17, 0.79)[k % 6]
+
+
+@pytest.mark.parametrize("clock_off_sec", [-1.1, 0.0, 1.1])
+def test_a_sound_that_comes_back_is_found_near_where_the_clock_has_it(
+    clock_off_sec: float,
+) -> None:
+    room, clock_sec = room_with_beeps(40.0, 7), 0.2 + clock_off_sec
+    rng = np.random.default_rng(4)
+    for start in range(4, 16, 2):
+        lead = room[start * RATE : (start + 14) * RATE]
+        camera = room[round((start + 0.2) * RATE) : round((start + 13.5) * RATE)]
+        # A busy computer loses a little here and there, and stamps the rest late.
+        lost = [(at, float(rng.choice([10, 20, -5, -10]))) for at in np.arange(1.0, 12.5, 0.8)]
+        found = sync(
+            lead,
+            with_holes(camera, lost),
+            same_microphone=True,
+            offsets=(clock_sec - 1.5, clock_sec + 1.5),
+        )
+        assert found.director_eligible
+        assert found.offset_sec == pytest.approx(0.2, abs=0.04)

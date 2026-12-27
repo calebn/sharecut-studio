@@ -73,6 +73,7 @@ def hear_segment(
         end = min(lead_seconds, clock + offset_sec + seconds + SOUND_SHIFT_MAX_SEC)
         if end <= begin:
             return None
+        place = clock + offset_sec - begin
         lead, camera = FileSound(lead_path, lead_seconds), FileSound(path, seconds)
         times = sync_sound_times(path, clock)
         found = sync_from_sound(
@@ -84,6 +85,7 @@ def hear_segment(
             media_id=path.stem,
             lead_source_id=lead_source_id,
             same_microphone=True,
+            offsets=(place - SOUND_SHIFT_MAX_SEC, place + SOUND_SHIFT_MAX_SEC),
             on_progress=on_progress,
         )
     except UNREADABLE_SOUND:
