@@ -530,6 +530,7 @@ describe("useVideoKeeperCapture", () => {
     const closeCounts: number[] = [];
     const baseStorage = createCrashableVideoStorage();
     const trackedBackend: VideoSegmentStorageBackend = {
+      ...baseStorage,
       openSegmentFile: async (segmentIndex) => {
         const idx = closeCounts.length;
         closeCounts.push(0);
@@ -851,6 +852,7 @@ describe("useVideoKeeperCapture", () => {
       releaseGetDir = resolve;
     });
     const delayedBackend: VideoSegmentStorageBackend = {
+      ...base,
       openSegmentFile: async (idx) => {
         await gate;
         const handle = await base.openSegmentFile(idx);
@@ -1219,10 +1221,11 @@ describe("useVideoKeeperCapture upload pipe defects", () => {
     }
   });
 
-  it("closes a finished take's OPFS writer only after its uploads are done", async () => {
+  it("frees a sealed segment's file and still sends it after the take changes", async () => {
     const base = createCrashableVideoStorage();
     let closed = 0;
     const storage: VideoSegmentStorageBackend = {
+      ...base,
       openSegmentFile: async (idx) => {
         const handle = await base.openSegmentFile(idx);
         return {
@@ -1263,14 +1266,15 @@ describe("useVideoKeeperCapture upload pipe defects", () => {
     await act(async () => {
       await Promise.resolve();
     });
-    expect(closed).toBe(0);
+    expect(closed).toBe(1);
 
     fail = false;
     await act(async () => {
       result.current.retryFailedUploads();
     });
-    await waitFor(() => expect(closed).toBe(1));
-    expect(sendCounts(result.current.send).uploaded).toBe(1);
+    await waitFor(() =>
+      expect(sendCounts(result.current.send).uploaded).toBe(1),
+    );
     unmount();
   });
 

@@ -1032,12 +1032,30 @@ and the bucket already holds most of the take if the device loses its copy.
   camera: 5 s and 10 s). A browser that ignores the option keeps its own
   interval. A recording that is not fragmented MP4 reports an error instead of
   saving unplayable bytes.
+- **Written in a worker.** Like audio, a segment is written in place through a
+  sync access handle in a dedicated worker (`keeper/videoFiles.ts`, the script
+  audio uses, in workers of its own, so a slow video write never delays audio).
+  Each fragment is written and flushed once, so a 5 minute segment of 375 MB
+  costs the disk about 375 MB; a `createWritable()` for each 2 s fragment copies
+  the file every time and costs about 28 GB, so it is used only where the worker
+  is unavailable and the browser has it. Safari before 26 has none, and a page
+  there has no sync access handle either. Without both, the preflight picks
+  audio only (K4) and says so. The file is let go when its segment closes: the
+  page then reads it for upload, and can remove it.
+- **A file that cannot be written.** A worker has 10 s plus 1 ms per 5 KB for
+  each request. A fragment or flush that fails is tried once more on a newly
+  opened file. If that fails too, video stops, the panel no longer says
+  "Capturing", the fragments already on disk are sealed and sent, and the guest
+  reads "This device couldn't save your video. Your audio is recorded
+  separately. To try again, turn the camera off and on." A Stop always ends the
+  capture, also when its segment cannot be sealed: resume picks that segment up,
+  and the next Resume or camera start records a new one.
 - **Never overwritten.** Opening a segment takes the next index that is free. It
   skips one that already holds bytes, so a reload or a camera restart during a
   take keeps the earlier files. A room with device storage also skips an index
   whose `video-{n}.json` says `sealed`, `sent` or `stopped`, or can't be read,
-  even when its MP4 is gone, and an index whose segment lock someone else holds,
-  so two tabs never write one file. An empty MP4 with no record, or an `open`
+  even when its MP4 is gone, and an index whose segment lock or open file someone
+  else holds, so two tabs never write one file. An empty MP4 with no record, or an `open`
   one, is used again. Without Web Locks the record is still read but tabs are not
   kept apart. Segment numbers can have gaps and are not always in time order. The
   segment's start time is what places it.
@@ -1053,7 +1071,10 @@ and the bucket already holds most of the take if the device loses its copy.
   `sent` when the host has accepted the upload, or `stopped` when it refuses the
   segment for good. The status check writes `stopped` for a refused or discarded
   segment and `sealed` again before a resend, and resume writes `sealed` for a
-  segment left `open`. A record holds no URL, key, lease or token. The writer
+  segment left `open`. A record holds no URL, key, lease or token. It is written
+  by a video worker with the journal of a
+  [whole-file write](#host-offline-and-disconnect), and a reader takes a whole journal
+  over the file beside it, so a crash leaves the old or the new record. The writer
   takes the Web Lock `sharecut-video:{session}:{take}:{participant}:{n}` before
   it opens the file (`keeper/videoSegmentClaims.ts`), without waiting. The keeper
   holds it until `sealed` is written, also after the panel unmounts, or until it
@@ -1097,8 +1118,10 @@ segments from the records on device storage.
   on mid-take or resumed after a pause does not restart at zero. A segment never
   starts before the previous one in the same take ended. While the room briefly
   has no id for the local person, the keeper keeps the last one it knew.
-- **Digest.** The segment SHA-256 is computed in 16 MiB reads and does not need
-  WebCrypto.
+- **Digest.** The segment SHA-256 is computed in 16 MiB reads in a worker, from
+  the file on disk, when a segment closes, when resume cuts one to its whole
+  fragments and before a copy is freed. It does not need WebCrypto, and the page
+  computes it itself only if the worker fails.
 - **Memory fallback.** Without device storage the segment exists only in the
   page. The panel then reads "not saved to device", and the relay notice asks the
   person to keep the page open instead of saying the video is safe.
@@ -3825,6 +3848,7 @@ physical-device or relay listening proof.
 | Late-join pad | Joiner at T+10 s → clip at `join_offset_ms` = 10 s ± 1 frame (default, no in-file pad). Optional origin encoding of **segment 0 only**: leading zeros 10 s ± 1 frame at 48 kHz. Later segments never padded in-file. |
 | Progressive upload | Fake transport + HTTP resume; keys `(session_id, take, participant, segment, part_seq)`; chunk hashes; current clients declare `expected_parts` and older open tabs infer it at finalization; kill mid-session; resume on same token completes; incomplete/stalled and zero-sample keepers expose a ZIP of retained local segments and upload retry; host GET lists all participants and segments, and the host list reads "Saving to project… N of M chunks" while saving and "Saved to project" after the file ACK; only explicit `complete: true` segments upload, pending WAVs are never read during REC, Leave is held while Stop finalizes a lone segment, and **Recover partial take** (host + guest) patches the header once, re-polls upload, and reports failures outside the storage error channel. `useRecordUpload` publishes each segment as saving when its upload starts and again per chunk, not once per pass (gated-transport test); the live region announces starts and finishes only, and no chunk count sits inside any live region (`expectOutsideLiveRegions` in `GuestRoomApp.room.test.tsx`, `RecordStage.test.tsx`, `UploadStatus.test.tsx`). |
 | Host offline | Monitor tracks end; if the segment is still open, local WAV length **keeps growing**; copy string asserted. Intentional leave / lost mic finalizes the segment; browser end-to-end in the Playwright US-2 scenario (`e2e/record-host-reconnect.spec.ts`). |
+| Guest video files | `keeper/videoFiles.test.ts` and `useVideoKeeperCapture.worker.test.tsx` run the real worker code behind a page without sync access handles, with and without `createWritable`: write, read, hash, bytes written to disk, a failed write, a worker that breaks down or hangs, a kill, and files an older page left. `e2e-video-upload/guest-video-upload.spec.ts` deletes `createWritable` in the guest's page. Apple Safari is not automated. |
 | Hard tab kill | `keeper/syncWriterProtocol.test.ts`, `syncWriterClient.test.ts`, `syncWriter.worker.test.ts`, `opfsPath.test.ts` (in-place write, 2 s flush, fallback); `keeper/session.test.ts` recoverable-after-kill case; Playwright closed-tab test in `e2e/record-lobby.spec.ts` offers **Finish saving**. |
 | Silent PCM | `keeper/silenceWatchdog.test.ts`, `keeper/useKeeperCapture.test.ts`: ~5 s of zero or missing PCM while recording locally raises the no-audio alert (host and guest); quiet input, pause, and mute do not; real PCM or a successful Check mic clears it, a failed check does not; arms only once the tap is attached and re-arms when the tap reopens; a late tick restarts the window; a re-alarm after a healthy check keeps the Still no audio guidance; a suspended tap context is reported, not thrown (`keeper/graph.test.ts`). |
 | Microphone loss | Test-only ended track reference: stale ended events are ignored, listeners are cleaned up, devicechange refreshes devices without declaring loss by itself, retry reacquires explicitly; the open keeper segment finalizes and the next segment resumes at the current recording-clock offset. A browser test ends the guest track before joining, shows the sheet's microphone row with **Retry microphone**, and verifies retry; no warning appears after an intentional stop. |

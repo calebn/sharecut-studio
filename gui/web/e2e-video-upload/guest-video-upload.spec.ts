@@ -57,6 +57,8 @@ async function installGuestProbe(guest: Page, hold: "puts" | "status") {
       if (sessionStorage.getItem(`e2e-hold-${hold}`) === null) {
         sessionStorage.setItem(`e2e-hold-${hold}`, "1");
       }
+      // As in Safari before 26: only a worker can write files.
+      Reflect.deleteProperty(FileSystemFileHandle.prototype, "createWritable");
       const remove = FileSystemDirectoryHandle.prototype.removeEntry;
       FileSystemDirectoryHandle.prototype.removeEntry = function (
         name,

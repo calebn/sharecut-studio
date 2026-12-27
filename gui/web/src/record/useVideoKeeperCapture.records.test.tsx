@@ -97,6 +97,7 @@ describe("createSegmentRecordKeeper", () => {
     const fs = createFakeSyncOpfs({ writable: true });
     const keeper = createSegmentRecordKeeper(
       {
+        path: "",
         openDir: () =>
           new Promise((resolve) => setTimeout(() => resolve(fs.root), 20)),
         lockName: (segment) => `seg:${String(segment)}`,

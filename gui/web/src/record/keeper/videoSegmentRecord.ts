@@ -1,4 +1,7 @@
+import { decodeJournal, journalPath, keeperDigest } from "./journal";
+import { SyncWriterUnavailableError } from "./syncWriterProtocol";
 import { VIDEO_RUNG_SPECS } from "./videoCapabilities";
+import { sharedVideoFiles, type VideoFiles } from "./videoFiles";
 import type { ActiveVideoRungId } from "./videoKeeperJournal";
 
 export type SegmentIdentity = {
@@ -95,48 +98,90 @@ export type StoredRecord =
   | { readonly kind: "unreadable" }
   | { readonly kind: "record"; readonly record: VideoSegmentRecord };
 
+const TORN_READ_WAITS_MS = [20, 60];
+
+async function bytesOf(
+  dir: FileSystemDirectoryHandle,
+  name: string,
+): Promise<Uint8Array | "missing" | "unreadable"> {
+  let handle: FileSystemFileHandle;
+  try {
+    handle = await dir.getFileHandle(name);
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "NotFoundError") {
+      return "missing";
+    }
+    throw error;
+  }
+  try {
+    return new Uint8Array(await (await handle.getFile()).arrayBuffer());
+  } catch {
+    return "unreadable";
+  }
+}
+
+/**
+ * A worker writes a record in place, with its journal beside it until the write
+ * is whole, so a read that meets a torn record looks again.
+ */
 export async function readVideoSegmentRecord(
   dir: FileSystemDirectoryHandle,
   segment: number,
 ): Promise<StoredRecord> {
-  let handle: FileSystemFileHandle;
-  try {
-    handle = await dir.getFileHandle(videoSegmentRecordName(segment));
-  } catch (error) {
-    if (error instanceof DOMException && error.name === "NotFoundError") {
-      return { kind: "missing" };
-    }
-    throw error;
+  const name = videoSegmentRecordName(segment);
+  for (let attempt = 0; ; attempt += 1) {
+    const journal = await bytesOf(dir, journalPath(name));
+    const newest =
+      journal instanceof Uint8Array
+        ? await decodeJournal(journal, keeperDigest)
+        : null;
+    const bytes = newest ?? (await bytesOf(dir, name));
+    if (bytes === "missing") return { kind: "missing" };
+    const record =
+      bytes instanceof Uint8Array
+        ? parseVideoSegmentRecord(new TextDecoder().decode(bytes), segment)
+        : null;
+    if (record) return { kind: "record", record };
+    const wait = TORN_READ_WAITS_MS[attempt];
+    if (wait === undefined) return { kind: "unreadable" };
+    await new Promise((resolve) => setTimeout(resolve, wait));
   }
-  let text: string;
-  try {
-    const file = await handle.getFile();
-    text = new TextDecoder().decode(await file.arrayBuffer());
-  } catch {
-    return { kind: "unreadable" };
-  }
-  const record = parseVideoSegmentRecord(text, segment);
-  return record ? { kind: "record", record } : { kind: "unreadable" };
 }
 
+/** Writes the records of the segments in one participant's take folder. */
 export function createSegmentRecorder(
-  dir: FileSystemDirectoryHandle | PromiseLike<FileSystemDirectoryHandle>,
+  folder: {
+    readonly path: string;
+    readonly dir:
+      | FileSystemDirectoryHandle
+      | PromiseLike<FileSystemDirectoryHandle>;
+  },
+  files: Pick<VideoFiles, "writeFile"> = sharedVideoFiles(),
 ) {
   const tails = new Map<number, Promise<void>>();
 
-  const save = async (record: VideoSegmentRecord): Promise<void> => {
-    const folder = await dir;
-    const file = await folder.getFileHandle(
-      videoSegmentRecordName(record.segment),
-      { create: true },
-    );
+  const saveOnPage = async (name: string, bytes: Uint8Array): Promise<void> => {
+    const dir = await folder.dir;
+    const file = await dir.getFileHandle(name, { create: true });
     const writable = await file.createWritable();
     try {
-      await writable.write(new TextEncoder().encode(JSON.stringify(record)));
+      await writable.write(new Uint8Array(bytes));
       await writable.close();
     } catch (error) {
       await writable.abort().catch(() => undefined);
       throw error;
+    }
+    await dir.removeEntry(journalPath(name)).catch(() => undefined);
+  };
+
+  const save = async (record: VideoSegmentRecord): Promise<void> => {
+    const name = videoSegmentRecordName(record.segment);
+    const bytes = new TextEncoder().encode(JSON.stringify(record));
+    try {
+      await files.writeFile(`${folder.path}/${name}`, bytes);
+    } catch (error) {
+      if (!(error instanceof SyncWriterUnavailableError)) throw error;
+      await saveOnPage(name, bytes);
     }
   };
 

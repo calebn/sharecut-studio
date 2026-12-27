@@ -351,7 +351,7 @@ describe("the hold and reclaim", () => {
           startSec: 300,
         },
         facts: { bytes: data.length, durationSec: 2, sha256: digest },
-        recorder: createSegmentRecorder(openDir()),
+        recorder: createSegmentRecorder({ path: dirOf(0), dir: openDir() }),
         confirm: async () => true,
         mayRun: () => true,
         signal: new AbortController().signal,

@@ -35,6 +35,13 @@ export type VideoWriterSink = {
     startBytes: number,
     endBytes: number,
   ) => Promise<Uint8Array>;
+  /** Lets go of the segment's file until the next append. */
+  readonly close?: (segmentIndex: number) => Promise<void>;
+  /** The SHA-256 of the segment's first durable bytes. */
+  readonly digest?: (
+    segmentIndex: number,
+    durableLenBytes: number,
+  ) => Promise<string>;
 };
 
 export type WakeLockHandle = { readonly release: () => Promise<void> | void };
