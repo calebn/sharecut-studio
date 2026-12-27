@@ -8,11 +8,26 @@ import pytest
 
 from aligned_share_world import UNCLE, AlignedShareWorld, build_aligned_share_world
 from podcast_mcp.engines.transcript_sync import rebuild_combined
-from podcast_mcp.models import load_project
+from podcast_mcp.gui.mapper import guest_transcript, map_transcript_utterances_to_timeline
+from podcast_mcp.models import (
+    Clip,
+    EpisodeProject,
+    MediaAsset,
+    ProjectMeta,
+    SourceRecording,
+    TimelineSection,
+    Track,
+    Transcript,
+    TranscriptsSection,
+    TranscriptWord,
+    load_project,
+)
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.collaboration.frozen_view import frozen_guest_event
 from podcast_mcp.services.collaboration.share import ShareService
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
+from podcast_mcp.services.document import LaneRecordings
 from podcast_mcp.services.remote_mcp.protocol import handle_mcp_jsonrpc
 from test_guest_mix_current import _get, _pause, _publish, _undo
 from test_share_frozen_timeline import _cut
@@ -200,3 +215,143 @@ def _surfaces_of_frozen(world: AlignedShareWorld, link: str) -> dict[str, str]:
         out[route] = res.text
     out["mcp-search"] = _mcp(world, link, "guest_search_transcript", {"query": "delighted"})
     return out
+
+
+def _applied_frame(world: AlignedShareWorld, link: str) -> dict[str, Any]:
+    with world.client.websocket_connect(f"/api/review/{world.tokens[link]}/daw/ws") as socket:
+        socket.receive_json()
+        socket.receive_json()
+        _cut(world)
+        for _ in range(20):
+            frame = socket.receive_json()
+            if frame["plane"] == "document" and frame["type"] == "Applied":
+                return frame
+    pytest.fail("no document update")
+
+
+@pytest.mark.parametrize("link", ["viewer", "commenter", "editor", "pinned"])
+def test_a_frozen_link_receives_no_timeline_delta(world: AlignedShareWorld, link: str) -> None:
+    if link == "pinned":
+        version = load_project(world.path).review.versions[0].id
+        with write_grant(WriteGrantKind.DISPATCHER):
+            world.tokens[link] = ShareService(ProjectWorkspace.open(world.path)).create(
+                review_version_id=version,
+                capabilities=capabilities_for_role("viewer", with_mcp=True),
+            )["token"]
+    else:
+        _pause(world, link)
+
+    frame = _applied_frame(world, link)
+
+    assert not {"delta", "patch", "project"} & set(frame["snapshot"])
+    assert CUT_WORD not in json.dumps(frame)
+
+
+def test_a_frozen_event_drops_every_private_key_it_does_not_name() -> None:
+    owners, hidden = object(), frozenset({"e1"})
+    out = frozen_guest_event(
+        {
+            "type": "Applied",
+            "_history_owners": owners,
+            "_hidden_edit_ids": hidden,
+            "_guest_snapshot": {},
+            "_editor_snapshot": {},
+            "_frozen_snapshot": {},
+            "_another_audience_snapshot": {},
+        }
+    )
+
+    assert {k for k in out if k.startswith("_")} == {"_history_owners", "_hidden_edit_ids"}
+
+
+def test_unsure_detail_of_a_muted_word_reaches_only_an_editor(world: AlignedShareWorld) -> None:
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws = ProjectWorkspace.open(world.path)
+        ws.project.transcripts[0].words[MUTED].confidence = 0.01
+        ws.save()
+    word = load_project(world.path).transcripts[0].words[MUTED]
+    proposed = world.guest(
+        "commenter",
+        "SuggestPendingEdit",
+        {"track_id": "reference", "start": word.start, "end": word.end},
+    )
+    assert proposed.status_code == 200, proposed.text
+    assert MUTED_WORD in json.dumps(_pending(world, "commenter"))
+
+    res = world.host("EditSelectedRange", {"action": "mute", "targets": [world.target(MUTED)]})
+    assert res.status_code == 200, res.text
+
+    [row] = _pending(world, "commenter")
+    assert row["unsure_words"] == []
+    assert row["unsure_count"] == 1
+    [row] = _pending(world, "editor")
+    assert [w["text"] for w in row["unsure_words"]] == [MUTED_WORD]
+    assert "unheard" not in row["unsure_words"][0]
+
+
+def _pending(world: AlignedShareWorld, link: str) -> list[dict[str, Any]]:
+    res = _get(world, link, "daw/document/state?phase=full")
+    assert res.status_code == 200, res.text
+    return res.json()["project"]["pending_edits"]
+
+
+def _lane_project(
+    *, clips: list[Clip], muted: bool = False, emptied: bool = False
+) -> EpisodeProject:
+    return EpisodeProject(
+        meta=ProjectMeta(name="lane", workspace_dir="/nowhere"),
+        sources=[SourceRecording(id="spare", path="raw/spare.wav")],
+        timeline=TimelineSection(
+            tracks=[
+                Track(
+                    id="host",
+                    label="Host",
+                    media=MediaAsset(path="raw/host.wav"),
+                    muted=muted,
+                    timeline_empty=emptied,
+                )
+            ],
+            clips=clips,
+        ),
+        transcripts=TranscriptsSection(
+            per_track=[
+                Transcript(track_id="host", words=[TranscriptWord(text="used", start=1, end=2)]),
+                Transcript(
+                    track_id="host",
+                    source_id="spare",
+                    words=[TranscriptWord(text="spare", start=1, end=2)],
+                ),
+            ]
+        ),
+    )
+
+
+def _heard_texts(project: EpisodeProject) -> list[str]:
+    return [w.text for t in LaneRecordings(project).heard_only().transcripts for w in t.words]
+
+
+def test_a_take_no_clip_plays_has_no_heard_words() -> None:
+    clip = Clip(id="c1", track_id="host", source_start=0, source_end=5, timeline_start=0)
+
+    assert _heard_texts(_lane_project(clips=[clip])) == ["used"]
+
+
+@pytest.mark.parametrize(("muted", "emptied"), [(True, False), (False, True)])
+def test_a_muted_or_emptied_lane_without_clips_has_no_heard_words(
+    muted: bool, emptied: bool
+) -> None:
+    assert _heard_texts(_lane_project(clips=[], muted=muted, emptied=emptied)) == []
+
+
+@pytest.mark.parametrize(("source_end", "heard"), [(5, True), (1.8, False), (0.5, False)])
+def test_a_row_without_timed_words_needs_its_whole_span_played(
+    source_end: float, heard: bool
+) -> None:
+    clip = Clip(id="c1", track_id="host", source_start=0, source_end=source_end, timeline_start=0)
+    project = _lane_project(clips=[clip])
+    project.transcript_data = TranscriptsSection()
+    rows = {"utterances": [{"track_id": "host", "start": 1.0, "end": 2.0, "text": "legacy"}]}
+
+    shown = guest_transcript(map_transcript_utterances_to_timeline(project, rows))
+
+    assert [row["text"] for row in shown["utterances"]] == (["legacy"] if heard else [])
