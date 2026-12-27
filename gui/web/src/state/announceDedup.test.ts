@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { minimalProject } from "../test/fixtures";
 import { useDawStore } from "./dawStore";
 import { justAnnounced } from "./uiSlice";
 
@@ -103,5 +104,31 @@ describe("announceStatus repeats", () => {
       message: "Nothing selected",
       tone: "error",
     });
+  });
+
+  it("uses guest-safe error advice and dedups repeats in a guest session", () => {
+    useDawStore.getState().hydrate("share:tok", minimalProject(), "comment");
+    useDawStore.setState({ feedbackToast: null });
+    try {
+      say("Reorder failed: set PODCAST_MCP_FFMPEG.", { tone: "error" });
+      expect(useDawStore.getState().statusAnnouncement).toBe(
+        "Reorder failed. Try again in a moment.",
+      );
+      expect(useDawStore.getState().statusAnnouncement).not.toContain(
+        "Commands and shortcuts",
+      );
+      expect(
+        justAnnounced("Reorder failed: set PODCAST_MCP_FFMPEG.", true),
+      ).toBe(true);
+      const first = toast();
+      const seq = useDawStore.getState().statusAnnouncementSeq;
+      say("Reorder failed. Try again in a moment.", { tone: "error" });
+      expect(toast()).toBe(first);
+      expect(useDawStore.getState().statusAnnouncementSeq).toBe(seq);
+    } finally {
+      useDawStore
+        .getState()
+        .hydrate("/tmp/host.sharecut", minimalProject(), null);
+    }
   });
 });

@@ -39,6 +39,7 @@ type PermissionStatusHandle = {
 export function useMicPermission(
   enabled: boolean,
   deviceId: string,
+  guest = false,
 ): MicPermissionState {
   const [wantStream, setWantStream] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -50,7 +51,7 @@ export function useMicPermission(
   const settledRef = useRef(0);
   const promptSlowRef = useRef(false);
   const streamOn = enabled && wantStream && !queryDenied;
-  const mic = useMicStream(streamOn, deviceId, attempt);
+  const mic = useMicStream(streamOn, deviceId, attempt, guest);
   const micLost = mic.lost;
   const retryMic = mic.retry;
   const restartMic = mic.restart;

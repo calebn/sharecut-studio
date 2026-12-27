@@ -682,6 +682,37 @@ it("stages a sanitized receipt failure and rethrows the original decoder error",
   expect(useDawStore.getState().feedbackToast).toBeNull();
 });
 
+it("uses guest-safe advice for a failed job receipt in a guest session", async () => {
+  useDawStore.getState().hydrate("share:tok", minimalProject(), "edit");
+  useDawStore.setState({ ...uiProjectInitial(), statusAnnouncement: "" });
+  seedMock.mockReset();
+  followMock.mockReset().mockResolvedValue(okJob);
+  const error = new Error("Set PRIVATE_TOOL_PATH to its executable.");
+  try {
+    await expect(
+      runAnnouncedJob(async () => snap, {
+        kind: "export",
+        failLabel: "Export failed",
+        summarizeResult: () => {
+          throw error;
+        },
+      }),
+    ).rejects.toBe(error);
+    const s = useDawStore.getState();
+    s.reconcileJobAnnouncements(null, "j1", false);
+    expect(useDawStore.getState().statusAnnouncement).toBe(
+      "Export failed. Try again in a moment.",
+    );
+    expect(useDawStore.getState().statusAnnouncement).not.toContain(
+      "Commands and shortcuts",
+    );
+  } finally {
+    useDawStore
+      .getState()
+      .hydrate("/tmp/host.sharecut", minimalProject(), null);
+  }
+});
+
 it("preserves captured cancellation through a reset without decoding or reviving it", async () => {
   useDawStore.setState({ ...uiProjectInitial(), statusAnnouncement: "" });
   seedMock.mockReset();

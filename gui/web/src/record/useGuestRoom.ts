@@ -266,7 +266,7 @@ export function useGuestRoom(
     error !== "room_full" &&
     !left &&
     (consented !== false || rejoining);
-  const mic = useMicPermission(micEnabled, deviceId);
+  const mic = useMicPermission(micEnabled, deviceId, true);
   const staleMic = mic.staleDeviceId !== null;
   useEffect(() => {
     // One owner for the saved mic: a dead id is forgotten in storage without

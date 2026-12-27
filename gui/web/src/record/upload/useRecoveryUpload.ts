@@ -245,7 +245,7 @@ export function useRecoveryUpload(
         ...prev,
         phase: "error",
         etaSeconds: null,
-        errorDetail: errorMessage(err),
+        errorDetail: errorMessage(err, undefined, { guest: true }),
       }));
     };
 
@@ -330,7 +330,7 @@ export function useRecoveryUpload(
             recoveredAny = true;
           } catch (err) {
             if (cancelled || isAbortError(err)) return;
-            recoveryWriteError = errorMessage(err);
+            recoveryWriteError = errorMessage(err, undefined, { guest: true });
           }
         }
         if (cancelled) return;
@@ -407,7 +407,7 @@ export function useRecoveryUpload(
           localSegmentCount: local.localSegmentCount,
           localSegments: local.localSegments,
           etaSeconds: null,
-          errorDetail: errorMessage(err),
+          errorDetail: errorMessage(err, undefined, { guest: true }),
         }));
         return;
       }
@@ -790,7 +790,7 @@ export function useRecoveryUpload(
       } catch (err) {
         if (mountedRef.current) {
           setDownloadFeedback({
-            error: errorMessage(err),
+            error: errorMessage(err, undefined, { guest: true }),
             notice: null,
           });
         }

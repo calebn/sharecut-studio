@@ -1462,4 +1462,21 @@ describe("bounded re-acquire after the track ends", () => {
     expect(gum).toHaveBeenCalledTimes(4);
     expect(result.current.stream).toBe(fourth.stream);
   });
+
+  it("projects guest-safe error advice when guest is true", async () => {
+    const gum = vi
+      .fn()
+      .mockRejectedValue(new Error("Mic failed: internal error"));
+    vi.stubGlobal("navigator", {
+      mediaDevices: {
+        getUserMedia: gum,
+        enumerateDevices: vi.fn(async () => []),
+      },
+    });
+    const { result } = renderHook(() => useMicStream(true, "", 0, true));
+    await waitFor(() => {
+      expect(result.current.error).toBe("Mic failed. Try again in a moment.");
+    });
+    expect(result.current.error).not.toContain("Commands and shortcuts");
+  });
 });

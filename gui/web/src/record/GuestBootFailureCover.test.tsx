@@ -1,4 +1,5 @@
 import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadRecordParticipant } from "../services/offlineQueue/offlineStore";
 import { expectNoA11yViolations } from "../test/a11y";
@@ -148,4 +149,29 @@ describe("GuestBootFailureCover for a removed guest", () => {
       await expectNoA11yViolations(document.body);
     },
   );
+
+  it("projects local copy save failures with guest-safe advice", async () => {
+    vi.mocked(loadRecordParticipant).mockResolvedValueOnce(undefined);
+    const fs = createFakeSyncOpfs();
+    fs.seed(`${ROOT}/s1/0/p1/0.wav`, new Uint8Array(96));
+    open(fs.storage);
+
+    const saveButton = await screen.findByRole("button", {
+      name: "Save a local copy",
+    });
+    const spy = vi.spyOn(URL, "createObjectURL").mockImplementationOnce(() => {
+      throw new Error("Save failed: internal error");
+    });
+    try {
+      await userEvent.click(saveButton);
+      expect(
+        await screen.findByText("Save failed. Try again in a moment."),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByText(/Commands and shortcuts/),
+      ).not.toBeInTheDocument();
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });

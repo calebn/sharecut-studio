@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { errorMessage } from "../utils/apiError";
 import {
   KEEPER_SETTINGS_WARNING,
@@ -97,7 +103,12 @@ export function useMicStream(
   enabled: boolean,
   deviceId: string,
   resetKey = 0,
+  guest = false,
 ): MicStreamState {
+  const guestRef = useRef(guest);
+  useLayoutEffect(() => {
+    guestRef.current = guest;
+  }, [guest]);
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -333,7 +344,7 @@ export function useMicStream(
           setStream(null);
           setSettingsWarning(null);
           setErrorName(err instanceof Error ? err.name : null);
-          setError(errorMessage(err));
+          setError(errorMessage(err, undefined, { guest: guestRef.current }));
           setPending(false);
           setSettledAttempt(resetKey);
         }

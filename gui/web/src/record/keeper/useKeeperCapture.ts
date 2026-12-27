@@ -67,6 +67,11 @@ export function useKeeperCapture({
   /** Live clip regions of the current take, from the encoder. */
   clipping: TakeClipping | null;
 } {
+  const guest = role !== "host";
+  const guestRef = useRef(guest);
+  useLayoutEffect(() => {
+    guestRef.current = guest;
+  }, [guest]);
   const [error, setError] = useState<string | null>(null);
   const [clipping, setClipping] = useState<TakeClipping | null>(null);
   const clipSegments = useRef<{
@@ -291,7 +296,7 @@ export function useKeeperCapture({
           disposalFailed.current = true;
           finalizationFailed.current = true;
           if (mountedRef.current) {
-            setError(errorMessage(err));
+            setError(errorMessage(err, undefined, { guest: guestRef.current }));
             setFinalizing(true);
           }
         })
@@ -369,7 +374,7 @@ export function useKeeperCapture({
       } catch (err) {
         if (!cancelled) {
           setWriting(false);
-          setError(errorMessage(err));
+          setError(errorMessage(err, undefined, { guest: guestRef.current }));
         }
       }
     };
@@ -435,7 +440,7 @@ export function useKeeperCapture({
         if (!cancelled) {
           tapFailedRef.current = true;
           setWriting(false);
-          setError(errorMessage(err));
+          setError(errorMessage(err, undefined, { guest: guestRef.current }));
         }
       }
     };
@@ -471,7 +476,7 @@ export function useKeeperCapture({
         // Keep native close protection armed even after writing turns false.
         finalizationFailed.current = true;
         setFinalizing(true);
-        setError(errorMessage(err));
+        setError(errorMessage(err, undefined, { guest: guestRef.current }));
         setWriting(false);
       });
   }, [
@@ -548,7 +553,7 @@ export function useKeeperCapture({
           return;
         }
         setWriting(false);
-        setError(errorMessage(err));
+        setError(errorMessage(err, undefined, { guest: guestRef.current }));
       });
   };
 

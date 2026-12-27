@@ -1,4 +1,5 @@
 import { followJobToOk, JobCancelledError, JobFailedError } from "../api";
+import { isGuestSession } from "../shareMode";
 import type { PipelineJobSnapshot } from "../types/pipeline";
 import { errorMessage } from "../utils/apiError";
 import { joinSentences } from "../utils/format";
@@ -90,10 +91,12 @@ export async function runAnnouncedJob(
       if (!summary && !cancellation) throw new Error(opts.failLabel);
     } catch (error) {
       assertCurrent();
-      const detail = errorMessage(error);
+      const current = useDawStore.getState();
+      const guest = isGuestSession(current.projectPath, current.guestMode);
+      const detail = errorMessage(error, undefined, { guest });
       const copy = detail.startsWith("That didn't go through.")
         ? `${opts.failLabel.replace(/\.$/, "")}${detail.slice("That didn't go through".length)}`
-        : plainError(joinSentences([opts.failLabel, detail]));
+        : plainError(joinSentences([opts.failLabel, detail]), { guest });
       s.finishJobResult(owner, {
         kind: "failure",
         copy,

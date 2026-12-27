@@ -1,3 +1,4 @@
+import { isGuestSession } from "../shareMode";
 import type { HistoryEntryId } from "../types/project";
 import { plainError } from "../utils/plainError";
 import { toastCopy } from "../utils/toastCatalog";
@@ -26,12 +27,12 @@ let lastSpoken: {
 } | null = null;
 
 /** True when `message` (as shown, after the error filter) was announced within the repeat window. */
-export function justAnnounced(message: string): boolean {
+export function justAnnounced(message: string, guest = false): boolean {
   return (
     lastSpoken != null &&
     Date.now() - lastSpoken.at < REPEAT_WINDOW_MS &&
     (lastSpoken.message === message ||
-      lastSpoken.message === plainError(message))
+      lastSpoken.message === plainError(message, { guest }))
   );
 }
 
@@ -44,8 +45,9 @@ function repeatsStanding(
   message: string,
   tone: ToastTone,
   standing: FeedbackToast | null,
+  guest = false,
 ): boolean {
-  if (!lastSpoken || !justAnnounced(message)) return false;
+  if (!lastSpoken || !justAnnounced(message, guest)) return false;
   if (tone === "error" && lastSpoken.tone !== "error") return false;
   return lastSpoken.toastId != null
     ? standing?.id === lastSpoken.toastId
@@ -162,11 +164,12 @@ export function feedbackPatch(
         : { toast: false, tone: input.failure ? "error" : "status" };
   const id = s.statusAnnouncementSeq + 1;
   const tone = options.tone ?? "status";
+  const guest = isGuestSession(s.projectPath, s.guestMode);
   const message =
     input.kind === "jobs"
       ? input.message
       : tone === "error"
-        ? plainError(input.rawMessage)
+        ? plainError(input.rawMessage, { guest })
         : withDroppedChapters(
             input.rawMessage,
             options.undo ? options.droppedChapterTitles : undefined,
@@ -180,7 +183,7 @@ export function feedbackPatch(
     !options.reopen &&
     !options.gesture &&
     !options.action &&
-    repeatsStanding(message, tone, s.feedbackToast)
+    repeatsStanding(message, tone, s.feedbackToast, guest)
   )
     return {};
   if (message !== "")

@@ -1015,4 +1015,20 @@ describe("Player card for a guest", () => {
     ].join(" ");
     expect(said).not.toContain(GUESTS_HEAR_FULL_MIX);
   });
+
+  it("projects guest-safe advice when an editor guest decision fails with internals", async () => {
+    const user = userEvent.setup();
+    postGuest.mockRejectedValueOnce(new Error("Save failed: internal error"));
+    join("edit", []);
+    render(<ReviewHost guestShare />);
+    await user.click(first(screen.getAllByRole("button", { name: /^Cut/ })));
+    await waitFor(() => {
+      expect(useDawStore.getState().statusAnnouncement).toBe(
+        "Save failed. Try again in a moment.",
+      );
+    });
+    expect(useDawStore.getState().statusAnnouncement).not.toContain(
+      "Commands and shortcuts",
+    );
+  });
 });
