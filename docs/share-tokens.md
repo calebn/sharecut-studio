@@ -1284,7 +1284,7 @@ evidence:
 - #3125 part 9b: refusing an assistant guest comments on and export cancel is a default, not an owner ruling; the owner can still override it
 - #3125 part 9c: refusing take discard, the Listen link update and a publish that review links would play is a default, not an owner ruling; the owner can still override it
 enforced-by:
-- tests/test_cli_held_twins.py::test_an_agents_command_queues_the_item_its_tool_would
+- tests/test_cli_held_twins.py::test_a_cli_command_waits_as_its_mcp_twin_does
 - tests/test_actor_policy_matrix.py::test_the_agent_column_drives_real_submits
 - tests/test_agent_review_policy.py::test_a_setting_that_flips_twice_is_a_retryable_conflict
 - tests/test_agent_review_policy.py::test_the_override_flag_is_refused_from_an_agent_outside_a_hold

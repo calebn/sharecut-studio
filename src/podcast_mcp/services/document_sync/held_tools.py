@@ -1,7 +1,6 @@
-"""The one way the MCP tools and the CLI submit a command an agent's call is held on.
+"""Submits shared by MCP tools and their CLI commands.
 
-Each function checks first, so a call that cannot run or would change nothing never waits. It
-returns the reply, or raises ``HeldForHost`` once the item waits.
+Each returns the reply, or raises ``HeldForHost`` once the item waits for the host.
 """
 
 from __future__ import annotations
@@ -147,7 +146,6 @@ def submit_track_debleed(
     speaker: str | None,
     enabled: bool,
 ) -> Mapping[str, Any]:
-    """Pin the track id now, so a later rename cannot change what the host approves."""
     resolved = resolve_track(ws.project, track_id=track_id, speaker=speaker)
     payload = {"track_id": resolved, "enabled": enabled}
     prepare_unless_held(ws.path, "SetTrackDebleed", payload)

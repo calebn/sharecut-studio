@@ -762,8 +762,8 @@ rules its MCP tools follow:
 - These commands wait for the host, as their MCP tools do: `align done` and `waive`;
   `transcript refine-done`, `refine-waive`, `context set`, `glossary add` and `remove`;
   `speaker set-speaker-count` and `move-lane-span`; `speaker attribute`, `gate-track` and `split`
-  with `--apply`; and `edit debleed` and `set-debleed`. A call that would change nothing is
-  answered at once. `context set` waits only for terms and guest names: one that would also change
+  with `--apply`; and `edit debleed` and `set-debleed`. A vocabulary or glossary call, or
+  `gate-track` or `attribute --apply`, that would change nothing is answered at once. `context set` waits only for terms and guest names: one that would also change
   another setting is refused whole. Put all the terms in one `context set`, because approving one
   waiting update makes another read from the same vocabulary refuse as changed.
 - Other commands that change the project are refused (`actor_not_permitted`), for example
