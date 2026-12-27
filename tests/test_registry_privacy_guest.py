@@ -237,7 +237,9 @@ def test_share_lookup_crash_is_a_fixed_json_500(
     monkeypatch.setattr("podcast_mcp.gui.middleware_share_identity.lookup_share", crash)
     client = TestClient(create_app(), raise_server_exceptions=False)
 
+    from podcast_mcp.gui.routes.guest_errors import GUEST_INTERNAL_ERROR
+
     response = client.get("/api/review/some-token/project")
 
     assert response.status_code == 500
-    assert response.json() == {"detail": "internal error"}
+    assert response.json() == {"detail": GUEST_INTERNAL_ERROR}

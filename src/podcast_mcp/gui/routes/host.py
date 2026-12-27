@@ -252,9 +252,14 @@ class _HostSocket:
                 seq=self.seq,
             )
         except (KeyError, TypeError, ValueError) as exc:
+            log.warning("host ws session message rejected", exc_info=exc)
             await _send_event(
                 self.guard,
-                {"type": "Error", "code": "invalid_message", "detail": str(exc)[:500]},
+                {
+                    "type": "Error",
+                    "code": "invalid_message",
+                    "detail": "Session update wasn't recognized. Refresh and try again.",
+                },
                 "session",
             )
             return

@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from podcast_mcp.gui.routes import review_share
+from podcast_mcp.gui.routes.guest_errors import GUEST_INTERNAL_ERROR
 from podcast_mcp.util.coded_error import GENERIC_GUEST_MESSAGE, guest_message_for_code
 
 
@@ -109,7 +110,7 @@ def test_guest_refusal_contract(guest_client, monkeypatch, caplog, wrapped, kind
             sqlite3.OperationalError("private secret phrase /private/host/project.json"),
             500,
             "internal_error",
-            "internal error",
+            GUEST_INTERNAL_ERROR,
         ),
     }
     error, status, code, detail = cases[kind]
@@ -224,7 +225,9 @@ def test_remote_mcp_preflight_never_discloses_exception(monkeypatch, caplog, kin
     )
     assert response.status_code == (404 if kind == "key" else 500)
     assert response.json() == {
-        "detail": (guest_message_for_code("share_not_found") if kind == "key" else "internal error")
+        "detail": (
+            guest_message_for_code("share_not_found") if kind == "key" else GUEST_INTERNAL_ERROR
+        )
     }
     assert diagnostic not in response.text
     assert bool([r for r in caplog.records if r.exc_info]) == (kind == "crash")
@@ -368,7 +371,8 @@ def test_guest_audio_pin_crash_is_private(guest_client, monkeypatch, caplog):
     monkeypatch.setattr(review_share, "pinned_audio_response", fail)
     response = guest_client.get("/api/review/token/daw/audio")
     assert response.status_code == 500
-    assert response.json() == {"detail": "internal error"}
+    assert response.json() == {"detail": GUEST_INTERNAL_ERROR}
+    assert "internal error" not in response.text
     assert diagnostic in str([r.exc_info[1] for r in caplog.records if r.exc_info])
 
 
@@ -400,7 +404,7 @@ def test_http_token_lookup_uses_guest_boundary(monkeypatch, caplog, route, kind)
     expected = {
         "sqlite": "This project is busy; try again.",
         "timeout": "This project is busy; try again.",
-        "crash": "internal error",
+        "crash": GUEST_INTERNAL_ERROR,
     }[kind]
     assert response.json() == {"detail": expected}
     assert response.headers.get("x-sharecut-error-code") == (

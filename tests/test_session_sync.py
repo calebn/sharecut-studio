@@ -1095,7 +1095,9 @@ def test_apply_ws_viewer_state_service_errors_answer_error_frames(
     out = apply_ws_viewer_state(
         svc, {"selection": None}, client_id="ws-vs", role="viewer", label="Host"
     )
-    assert out == {"type": "Error", "code": "invalid_viewer_state", "detail": "boom"}
+    assert out["type"] == "Error"
+    assert out["code"] == "invalid_viewer_state"
+    assert "boom" not in out["detail"]
 
     def db_error(project, snapshot, *, heartbeat=True):
         raise sqlite3.OperationalError("database is locked")
@@ -1103,6 +1105,7 @@ def test_apply_ws_viewer_state_service_errors_answer_error_frames(
     monkeypatch.setattr("podcast_mcp.gui.routes.session.publish_viewer_snapshot", db_error)
     out = apply_ws_viewer_state(svc, {}, client_id="ws-vs", role="viewer", label="Host")
     assert out["code"] == "viewer_state_failed"
+    assert "database is locked" not in out["detail"]
 
 
 def test_apply_ws_client_message_ignores_viewer_state(minimal_project) -> None:

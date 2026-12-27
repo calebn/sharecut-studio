@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import sqlite3
 from collections.abc import Mapping
 from typing import Any, cast
@@ -38,6 +39,12 @@ from podcast_mcp.services.session_sync import (
 )
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
+
+_VIEWER_STATE_ERROR_MESSAGES = {
+    "invalid_viewer_state": "View state could not be updated. Refresh and try again.",
+    "viewer_state_failed": "View state could not be saved just now. Try again in a moment.",
+}
 
 
 def _publish_viewer_blob(
@@ -48,7 +55,11 @@ def _publish_viewer_blob(
 
 
 def _viewer_state_error(code: str, exc: Exception) -> dict[str, Any]:
-    return {"type": "Error", "code": code, "detail": str(exc)[:500]}
+    logger.warning("ws viewer state error (%s): %s", code, exc)
+    detail = _VIEWER_STATE_ERROR_MESSAGES.get(
+        code, "View state could not be updated. Refresh and try again."
+    )
+    return {"type": "Error", "code": code, "detail": detail}
 
 
 def apply_ws_viewer_state(

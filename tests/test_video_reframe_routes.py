@@ -394,9 +394,12 @@ def test_error_mapping_and_host_path_scrubbing(
             CodedValueError(f"failed at {proj_path}", code="invalid_arguments")
         ),
     )
+    from podcast_mcp.gui.routes.deps import SCRUBBED_PATH_DETAIL
+
     leaked = client.post("/api/video/cameras/cam1/auto-reframe", json={})
     assert leaked.status_code == 400
-    assert leaked.json()["detail"] == "Request failed"
+    assert leaked.json()["detail"] == SCRUBBED_PATH_DETAIL
+    assert "Request failed" not in leaked.text
     assert str(tmp_path) not in leaked.text
 
 

@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from podcast_mcp.gui.routes import guest_ws_common, record_share
+from podcast_mcp.gui.routes.guest_errors import GUEST_INTERNAL_ERROR
 from podcast_mcp.gui.routes.ws_quiescence import WsQuiesceParticipant
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import EpisodeProject, save_project
@@ -207,7 +208,7 @@ def test_join_refusals_keep_the_socket_open(room, monkeypatch, cleanup_calls, er
     ("error", "frames", "close"),
     [
         (RecordAuthzError("invite_closed"), [INVITE_CLOSED], (4403, "invite closed")),
-        (RuntimeError("boom"), [], (1011, "internal error")),
+        (RuntimeError("boom"), [], (1011, GUEST_INTERNAL_ERROR)),
         (WorkspaceQuiescingError("busy"), [], (1000, "")),
     ],
 )
@@ -241,7 +242,7 @@ def test_command_crash_closes_1011_and_disconnects(room, monkeypatch, cleanup_ca
         _until(socket, lambda f: f.get("type") == "Applied")
         _break_heartbeat(monkeypatch, RuntimeError("boom"))
         socket.send_json(_record("Heartbeat"))
-        assert _closed(socket) == (1011, "internal error")
+        assert _closed(socket) == (1011, GUEST_INTERNAL_ERROR)
     assert cleanup_calls == [("disconnect", echo["participant_id"], True)]
 
 
@@ -416,7 +417,7 @@ def test_admission_refusals(room, one_slot, monkeypatch, override, reason):
 @pytest.mark.parametrize(
     ("error", "close"),
     [
-        (RuntimeError("boom"), (1011, "internal error")),
+        (RuntimeError("boom"), (1011, GUEST_INTERNAL_ERROR)),
         (RecordStateError("private reason"), (4403, GENERIC_GUEST_MESSAGE)),
     ],
 )
@@ -459,7 +460,7 @@ def test_setup_crash_after_accept_closes_1011_and_releases(room, one_slot, monke
 
     monkeypatch.setattr(type(get_hub()), "subscribe", fail)
     with _connect(room) as socket:
-        assert _closed(socket) == (1011, "internal error")
+        assert _closed(socket) == (1011, GUEST_INTERNAL_ERROR)
     assert _released(room)
 
 

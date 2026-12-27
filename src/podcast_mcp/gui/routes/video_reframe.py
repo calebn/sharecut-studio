@@ -16,7 +16,11 @@ from fastapi import APIRouter, HTTPException, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr
 
-from podcast_mcp.gui.routes.deps import coded_http_error, resolve_project
+from podcast_mcp.gui.routes.deps import (
+    coded_http_error,
+    resolve_project,
+    safe_coded_detail,
+)
 from podcast_mcp.models import EpisodeProject, load_project
 from podcast_mcp.models.video import CaptionLook, CaptionSettings
 from podcast_mcp.services.app import ProjectWorkspace
@@ -35,7 +39,6 @@ from podcast_mcp.services.pipeline import OnnxOverrideUnsupportedError
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.newest_read import NewestRead
 from podcast_mcp.util.project_state import file_revision
-from podcast_mcp.util.redact import mentions_host_path
 from podcast_mcp.util.video_gate import video_enabled
 
 router = APIRouter()
@@ -178,8 +181,7 @@ class CaptionFileResponse(_FromAttr):
 
 
 def _coded_error(exc: CodedValueError) -> HTTPException:
-    raw = str(exc)
-    detail = "Request failed" if mentions_host_path(raw) else raw
+    detail = safe_coded_detail(exc)
     status = 409 if exc.code in _CONFLICT_CODES else _WRITE_FAILED.get(exc.code, 400)
     return coded_http_error(status, detail, code=exc.code)
 

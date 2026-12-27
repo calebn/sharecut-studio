@@ -1,5 +1,6 @@
 import type { PipelineJobSnapshot } from "../types/pipeline";
 import { SHARED_AUDIO_UNAVAILABLE } from "./audioErrorLabel";
+import { plainError } from "./plainError";
 import { EPISODE_PROJECT_FILENAME } from "./projectFile";
 
 export const PROJECT_WRITE_FAILED_CODE = "project_write_failed";
@@ -118,10 +119,23 @@ export function isModelNeeded(
   );
 }
 
-/** User-facing message for any thrown value, with an optional non-Error fallback. */
-export function errorMessage(error: unknown, fallback?: string): string {
-  if (error instanceof ApiError) return refusalReason(error);
-  return error instanceof Error ? error.message : (fallback ?? String(error));
+export type ErrorMessageOptions = {
+  guest?: boolean;
+};
+
+/** User-facing message for any thrown value, scrubbed through `plainError`. */
+export function errorMessage(
+  error: unknown,
+  fallback?: string,
+  options: ErrorMessageOptions = {},
+): string {
+  const raw =
+    error instanceof ApiError
+      ? refusalReason(error)
+      : error instanceof Error
+        ? error.message
+        : (fallback ?? String(error));
+  return plainError(raw, { guest: options.guest });
 }
 
 /**
@@ -256,7 +270,32 @@ export function isPermanentRejection(error: unknown): boolean {
 }
 
 const HOST_OFFLINE_MESSAGE =
-  "Host offline. Ask them to run podcast tunnel and try again.";
+  "This link isn't reachable right now. Ask the host to open ShareCut and try again.";
+
+export function statusFallbackMessage(status: number): string {
+  if (status === 401 || status === 403) {
+    return "Sign in or check your access, then try again.";
+  }
+  if (status === 404) {
+    return "That item isn't available right now. Refresh and try again.";
+  }
+  if (status === 408 || status === 504) {
+    return "That took too long to answer. Try again in a moment.";
+  }
+  if (status === 409) {
+    return "This changed while you were working. Refresh and try again.";
+  }
+  if (status === 413) {
+    return "That upload is too large to send. Choose a smaller file and try again.";
+  }
+  if (status === 429) {
+    return "Too many requests just now. Wait a moment and try again.";
+  }
+  if (status >= 500) {
+    return "ShareCut couldn't complete that right now. Try again in a moment.";
+  }
+  return "That request couldn't be completed. Check what you entered and try again.";
+}
 
 // FastAPI nests ``{detail: {detail: msg}}``; deeper shapes are not ours.
 const MAX_MESSAGE_DEPTH = 3;
@@ -287,7 +326,7 @@ function parseFailureText(
   if (/host offline/i.test(display)) {
     return { message: HOST_OFFLINE_MESSAGE, body };
   }
-  return { message: display || `Request failed (${status})`, body };
+  return { message: display || statusFallbackMessage(status), body };
 }
 
 function nestedApiMessage(value: unknown, depth: number): string | null {

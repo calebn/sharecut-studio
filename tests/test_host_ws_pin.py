@@ -74,7 +74,8 @@ def test_bad_command_answers_invalid_message_and_socket_stays_open(tmp_workspace
         socket.send_json({"plane": "session", "type": "Command", "payload": {}})
         error = _until(socket, lambda f: f.get("type") == "Error")
         assert (error["plane"], error["code"]) == ("session", "invalid_message")
-        assert "client_seq" in error["detail"]
+        assert "client_seq" not in error["detail"]
+        assert error["detail"] == "Session update wasn't recognized. Refresh and try again."
         socket.send_json({"type": "RosterRequest"})
         roster = _until(socket, lambda f: f.get("plane") == "session" and f.get("type") != "Error")
         assert roster["plane"] == "session"

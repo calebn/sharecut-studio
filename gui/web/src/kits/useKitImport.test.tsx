@@ -41,15 +41,21 @@ function partial(
   const ids = Array.isArray(added)
     ? added
     : Array.from({ length: added as number }, (_, i) => `seg-${i}`);
-  return new ApiError(`Detail for ${code}.`, code, status, null, {
-    detail: `Detail for ${code}.`,
-    segments_added: ids.map((id) => ({
-      status: "added",
-      id,
-      version: 1,
-    })),
-    segments_total: total,
-  });
+  return new ApiError(
+    `Detail for ${code.replaceAll("_", " ")}.`,
+    code,
+    status,
+    null,
+    {
+      detail: `Detail for ${code.replaceAll("_", " ")}.`,
+      segments_added: ids.map((id) => ({
+        status: "added",
+        id,
+        version: 1,
+      })),
+      segments_total: total,
+    },
+  );
 }
 
 beforeEach(() => {
@@ -200,7 +206,7 @@ describe("useKitImport", () => {
     async (code) => {
       commit.mockRejectedValueOnce(
         new ApiError(
-          `Detail for ${code}.`,
+          `Detail for ${code.replaceAll("_", " ")}.`,
           code,
           code === "kit_busy" ? 409 : 500,
         ),
@@ -209,7 +215,7 @@ describe("useKitImport", () => {
       act(() => hook.current.add());
       await waitFor(() => expect(hook.current.state.phase).toBe("preview"));
       expect(hook.current.state).toMatchObject({
-        notice: `Detail for ${code}.`,
+        notice: `Detail for ${code.replaceAll("_", " ")}.`,
       });
       expect(cancel).not.toHaveBeenCalled();
       expect(onChanged).not.toHaveBeenCalled();
@@ -235,7 +241,7 @@ describe("useKitImport", () => {
     await waitFor(() => expect(hook.current.state.phase).toBe("preview"));
     expect(hook.current.state).toMatchObject({
       notice:
-        "Detail for kit_busy. Added 1 of 3 segments. Choose Add to library to finish.",
+        "Detail for kit busy. Added 1 of 3 segments. Choose Add to library to finish.",
     });
     expect(onChanged).toHaveBeenCalledTimes(1);
 
@@ -243,7 +249,7 @@ describe("useKitImport", () => {
     await waitFor(() =>
       expect(hook.current.state).toMatchObject({
         notice:
-          "Detail for kit_write_failed. Added 2 of 3 segments. Choose Add to library to finish.",
+          "Detail for kit write failed. Added 2 of 3 segments. Choose Add to library to finish.",
       }),
     );
     expect(onChanged).toHaveBeenCalledTimes(2);
@@ -256,7 +262,7 @@ describe("useKitImport", () => {
     act(() => hook.current.add());
     await waitFor(() => expect(hook.current.state.phase).toBe("preview"));
     expect(hook.current.state).toMatchObject({
-      notice: "Detail for kit_busy.",
+      notice: "Detail for kit busy.",
     });
     expect(onChanged).not.toHaveBeenCalled();
   });
@@ -268,7 +274,7 @@ describe("useKitImport", () => {
     await waitFor(() => expect(hook.current.state.phase).toBe("error"));
     expect(hook.current.state).toMatchObject({
       message:
-        "Detail for kit_invalid. 2 segments were added to your library first.",
+        "Detail for kit invalid. 2 segments were added to your library first.",
     });
     expect(onChanged).toHaveBeenCalledTimes(1);
   });
@@ -281,14 +287,14 @@ describe("useKitImport", () => {
     act(() => hook.current.cancel());
 
     commit.mockRejectedValueOnce(
-      new ApiError("Detail for kit_busy.", "kit_busy", 409),
+      new ApiError("Detail for kit busy.", "kit_busy", 409),
     );
     act(() => hook.current.choose(KIT_FILE()));
     await waitFor(() => expect(hook.current.state.phase).toBe("preview"));
     act(() => hook.current.add());
     await waitFor(() =>
       expect(hook.current.state).toMatchObject({
-        notice: "Detail for kit_busy.",
+        notice: "Detail for kit busy.",
       }),
     );
   });
@@ -652,7 +658,7 @@ describe("useKitImport commit failure wording", () => {
     await waitFor(() => expect(hook.current.state.phase).toBe("error"));
     expect(hook.current.state).toMatchObject({
       message:
-        "Detail for kit_invalid. 1 segment was added to your library first.",
+        "Detail for kit invalid. 1 segment was added to your library first.",
     });
   });
 });

@@ -497,9 +497,12 @@ def test_camera_missing_bad_metadata_still_failure_and_path_scrubbing(
     monkeypatch.setattr(
         app.state.video_proxy_service, "inspect_video_cache_storage", _leaking_inspect
     )
+    from podcast_mcp.gui.routes.deps import SCRUBBED_PATH_DETAIL
+
     scrubbed = client.get("/api/video/storage")
     assert scrubbed.status_code == 400
-    assert scrubbed.json()["detail"] == "Request failed"
+    assert scrubbed.json()["detail"] == SCRUBBED_PATH_DETAIL
+    assert "Request failed" not in scrubbed.text
     assert str(tmp_path) not in scrubbed.text
 
 
