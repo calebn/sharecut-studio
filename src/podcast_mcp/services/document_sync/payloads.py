@@ -99,6 +99,66 @@ from podcast_mcp.services.document_sync.payloads_held_tools import HeldToolComma
 from podcast_mcp.services.document_sync.payloads_history import (
     HistoryCommandBody as HistoryCommandBody,
 )
+from podcast_mcp.services.document_sync.payloads_markers import (
+    AddChapterCommand as AddChapterCommand,
+)
+from podcast_mcp.services.document_sync.payloads_markers import (
+    AddChapterPayload as AddChapterPayload,
+)
+from podcast_mcp.services.document_sync.payloads_markers import (
+    AddSocialClipCommand as AddSocialClipCommand,
+)
+from podcast_mcp.services.document_sync.payloads_markers import (
+    AddSocialClipPayload as AddSocialClipPayload,
+)
+from podcast_mcp.services.document_sync.payloads_markers import (
+    ApproveSocialClipsCommand as ApproveSocialClipsCommand,
+)
+from podcast_mcp.services.document_sync.payloads_markers import (
+    ApproveSocialClipsPayload as ApproveSocialClipsPayload,
+)
+from podcast_mcp.services.document_sync.payloads_markers import (
+    DeleteChapterCommand as DeleteChapterCommand,
+)
+from podcast_mcp.services.document_sync.payloads_markers import (
+    DeleteChapterPayload as DeleteChapterPayload,
+)
+from podcast_mcp.services.document_sync.payloads_markers import (
+    DeleteSocialClipCommand as DeleteSocialClipCommand,
+)
+from podcast_mcp.services.document_sync.payloads_markers import (
+    DeleteSocialClipPayload as DeleteSocialClipPayload,
+)
+from podcast_mcp.services.document_sync.payloads_markers import (
+    ProposeSocialClipsCommand as ProposeSocialClipsCommand,
+)
+from podcast_mcp.services.document_sync.payloads_markers import (
+    ProposeSocialClipsPayload as ProposeSocialClipsPayload,
+)
+from podcast_mcp.services.document_sync.payloads_markers import (
+    RejectSocialClipsCommand as RejectSocialClipsCommand,
+)
+from podcast_mcp.services.document_sync.payloads_markers import (
+    RejectSocialClipsPayload as RejectSocialClipsPayload,
+)
+from podcast_mcp.services.document_sync.payloads_markers import (
+    UpdateChapterCommand as UpdateChapterCommand,
+)
+from podcast_mcp.services.document_sync.payloads_markers import (
+    UpdateChapterPayload as UpdateChapterPayload,
+)
+from podcast_mcp.services.document_sync.payloads_markers import (
+    UpdateSocialClipCommand as UpdateSocialClipCommand,
+)
+from podcast_mcp.services.document_sync.payloads_markers import (
+    UpdateSocialClipDetailsCommand as UpdateSocialClipDetailsCommand,
+)
+from podcast_mcp.services.document_sync.payloads_markers import (
+    UpdateSocialClipDetailsPayload as UpdateSocialClipDetailsPayload,
+)
+from podcast_mcp.services.document_sync.payloads_markers import (
+    UpdateSocialClipPayload as UpdateSocialClipPayload,
+)
 from podcast_mcp.services.document_sync.payloads_media import (
     ImportMediaBatchCommand as ImportMediaBatchCommand,
 )
@@ -713,73 +773,6 @@ class SetTranscriptWordsIgnoredPayload(BaseModel):
     )
 
 
-class AddChapterPayload(BaseModel):
-    time: float
-    title: str
-
-
-class UpdateChapterPayload(BaseModel):
-    old_time: float
-    old_title: str
-    time: float
-    title: str
-
-
-class DeleteChapterPayload(BaseModel):
-    time: float
-    title: str
-
-
-class AddSocialClipPayload(BaseModel):
-    track_id: str
-    start: float
-    end: float
-    title: str | None = None
-
-
-class ProposeSocialClipsPayload(BaseModel):
-    """Rerun clip proposals; approved and manual clips stay, the rest are replaced."""
-
-    platform: str | None = None
-    max_clips: int | None = Field(default=None, gt=0)
-
-
-class ApproveSocialClipsPayload(BaseModel):
-    """Approve social clip candidates by id in one undo step."""
-
-    ids: list[str]
-
-
-class RejectSocialClipsPayload(BaseModel):
-    """Reject social clip candidates by id in one undo step."""
-
-    ids: list[str]
-
-
-class UpdateSocialClipPayload(BaseModel):
-    id: str
-    start: float
-    end: float
-
-
-class UpdateSocialClipDetailsPayload(BaseModel):
-    """Retitle and/or approve one clip; an omitted field stays as it is, an empty title clears it."""
-
-    id: str
-    title: str | None = None
-    approved: bool | None = None
-
-    @model_validator(mode="after")
-    def _something_to_change(self) -> UpdateSocialClipDetailsPayload:
-        if self.title is None and self.approved is None:
-            raise ValueError("set a title or an approval")
-        return self
-
-
-class DeleteSocialClipPayload(BaseModel):
-    id: str
-
-
 class SetEnvelopePayload(BaseModel):
     track_id: str
     points: list[EnvelopePoint] = Field(default_factory=list, max_length=ENVELOPE_POINTS_MAX)
@@ -1387,56 +1380,6 @@ class SetTranscriptWordAutomaticCommand(DocumentCommandEnvelope):
 class SetTranscriptWordsIgnoredCommand(DocumentCommandEnvelope):
     type: Literal["SetTranscriptWordsIgnored"] = "SetTranscriptWordsIgnored"
     payload: SetTranscriptWordsIgnoredPayload
-
-
-class AddChapterCommand(DocumentCommandEnvelope):
-    type: Literal["AddChapter"] = "AddChapter"
-    payload: AddChapterPayload
-
-
-class UpdateChapterCommand(DocumentCommandEnvelope):
-    type: Literal["UpdateChapter"] = "UpdateChapter"
-    payload: UpdateChapterPayload
-
-
-class DeleteChapterCommand(DocumentCommandEnvelope):
-    type: Literal["DeleteChapter"] = "DeleteChapter"
-    payload: DeleteChapterPayload
-
-
-class AddSocialClipCommand(DocumentCommandEnvelope):
-    type: Literal["AddSocialClip"] = "AddSocialClip"
-    payload: AddSocialClipPayload
-
-
-class ProposeSocialClipsCommand(DocumentCommandEnvelope):
-    type: Literal["ProposeSocialClips"] = "ProposeSocialClips"
-    payload: ProposeSocialClipsPayload
-
-
-class ApproveSocialClipsCommand(DocumentCommandEnvelope):
-    type: Literal["ApproveSocialClips"] = "ApproveSocialClips"
-    payload: ApproveSocialClipsPayload
-
-
-class RejectSocialClipsCommand(DocumentCommandEnvelope):
-    type: Literal["RejectSocialClips"] = "RejectSocialClips"
-    payload: RejectSocialClipsPayload
-
-
-class UpdateSocialClipCommand(DocumentCommandEnvelope):
-    type: Literal["UpdateSocialClip"] = "UpdateSocialClip"
-    payload: UpdateSocialClipPayload
-
-
-class UpdateSocialClipDetailsCommand(DocumentCommandEnvelope):
-    type: Literal["UpdateSocialClipDetails"] = "UpdateSocialClipDetails"
-    payload: UpdateSocialClipDetailsPayload
-
-
-class DeleteSocialClipCommand(DocumentCommandEnvelope):
-    type: Literal["DeleteSocialClip"] = "DeleteSocialClip"
-    payload: DeleteSocialClipPayload
 
 
 class SetEnvelopeCommand(DocumentCommandEnvelope):
