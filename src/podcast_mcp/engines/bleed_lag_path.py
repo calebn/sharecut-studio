@@ -293,15 +293,13 @@ def _slid(fit: np.ndarray, slides: np.ndarray, block: int) -> np.ndarray:
     return fit[block][np.clip(at, 0, fit.shape[1] - 1)] * inside
 
 
-def _forward(
-    fit: np.ndarray, slides: np.ndarray, holds: np.ndarray, smallest: int, step_cost: float
-) -> np.ndarray:
-    """``cost[block, rate, lag]`` of the cheapest path that ends there."""
-    out = np.empty((fit.shape[0], slides.shape[0], fit.shape[1]))
-    out[0] = _slid(fit, slides, 0)
+def _forward(fit: np.ndarray, holds: np.ndarray, smallest: int, step_cost: float) -> np.ndarray:
+    """``cost[block, lag]`` of the cheapest path that ends there."""
+    out = np.empty(fit.shape)
+    out[0] = fit[0]
     for b in range(1, fit.shape[0]):
         came = np.minimum(out[b - 1], _best_before(out[b - 1], int(holds[b]), smallest) + step_cost)
-        out[b] = came + _slid(fit, slides, b)
+        out[b] = came + fit[b]
     return out
 
 
@@ -349,11 +347,10 @@ def _unsure(
     far: int,
 ) -> np.ndarray:
     """Blocks a path ``far`` hops or more from ``levels`` explains about as well (rates removed)."""
-    none = np.zeros((1, fit.shape[0]), dtype=int)
-    ahead = _forward(fit, none, holds, smallest, step_cost)[:, 0]
+    ahead = _forward(fit, holds, smallest, step_cost)
     # Backwards in time a longer lag becomes a shorter one, so the lag axis turns over too.
     turned = np.concatenate([[0], holds[:0:-1]])
-    behind = _forward(fit[::-1, ::-1], none, turned, smallest, step_cost)[::-1, 0, ::-1]
+    behind = _forward(fit[::-1, ::-1], turned, smallest, step_cost)[::-1, ::-1]
     through = ahead + behind - fit
     away = np.abs(np.arange(fit.shape[1]) - levels[:, None]) >= far
     return np.where(away, through, np.inf).min(axis=1) - ahead[-1].min() < CONFIDENCE_NATS
@@ -361,10 +358,9 @@ def _unsure(
 
 def null_gain(evidence: Evidence, blocks: Blocks, smallest: int) -> float:
     """What a steady clock's best path gains on ``evidence``."""
-    none = np.zeros((1, blocks.count), dtype=int)
     cost = math.log(evidence.fit.shape[1]) + math.log(blocks.count)
     fit = _tolerant(evidence.fit, smallest // 2)
-    return -float(_forward(fit, none, blocks.holds, smallest, cost)[-1].min())
+    return -float(_forward(fit, blocks.holds, smallest, cost)[-1].min())
 
 
 def _cheapest(
@@ -470,9 +466,8 @@ def _path_at(rate: float, evidence: Evidence, blocks: Blocks, settings: LatencyS
     slides = _slide(blocks.middle, rate, origin)
     level = np.stack([_slid(raw, slides[None], b)[0] for b in range(blocks.count)])
     fit = _tolerant(level, slack)
-    none = np.zeros((1, blocks.count), dtype=int)
     for _ in range(2):
-        cost = _forward(fit, none, holds, smallest, step_cost)[:, 0]
+        cost = _forward(fit, holds, smallest, step_cost)
         levels = _trace(cost, holds, smallest, step_cost)
         chosen = step_cost
         steps = int(np.count_nonzero(np.diff(levels)))

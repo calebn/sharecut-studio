@@ -34,6 +34,8 @@ from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 
 LONG_SEC = 600.0
+# Each case runs whole aligns of calls up to 26 minutes, close to the default timeout under load.
+pytestmark = pytest.mark.timeout(180)
 
 
 @pytest.fixture(autouse=True)
