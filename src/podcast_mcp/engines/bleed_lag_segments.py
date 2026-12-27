@@ -401,15 +401,15 @@ def _keep_steps(
         i, j = int(came[j, i]), i
 
 
-def _place_steps(runs: list[Run], evidence: _Evidence, largest: np.ndarray) -> list[Run]:
+def place_steps(runs: list[Run], fit: np.ndarray, largest: np.ndarray) -> list[Run]:
     """Each step moved into the widest silence its evidence cannot rule out.
 
     Moving a step across blocks plays them at the other side's lag. Where that changes
     their fit by less than ``CONFIDENCE_NATS``, together and one by one, the evidence cannot
     tell the positions apart, and the step goes in the widest of their silences that holds
-    it: a jitter buffer re-times a track when its talker resumes after a pause.
+    it: a jitter buffer re-times a track when its talker resumes after a pause. ``fit`` is each
+    block's own cost per offset.
     """
-    fit = np.diff(evidence.fit, axis=0)
     placed = list(runs)
     for n in range(1, len(placed)):
         (a, s, before), (_s, b, after) = placed[n - 1], placed[n]
@@ -443,7 +443,7 @@ def _segment(
     if runs is None:
         best, _valid = evidence.best(0, evidence.count, smallest)
         return [(0, evidence.count, int(best))]
-    return _place_steps(runs, evidence, largest)
+    return place_steps(runs, np.diff(evidence.fit, axis=0), largest)
 
 
 def _step_cost(folds: np.ndarray, largest: np.ndarray, smallest: int) -> float:
