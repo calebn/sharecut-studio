@@ -19,6 +19,7 @@ from typing import Any, Literal
 from urllib.parse import urlparse
 
 from podcast_mcp.util.bounded_cache import BoundedCache
+from podcast_mcp.util.object_store import MULTIPART_PROBE_PREFIX, resolve_object_store_client
 
 log = logging.getLogger(__name__)
 
@@ -43,6 +44,28 @@ class CorsProbe:
 
 
 Fetcher = Callable[[str, str], "Mapping[str, str] | None"]
+
+
+def guest_store_origins() -> list[str]:
+    """The origins of the URLs a guest's page gets for the configured store; empty without one.
+
+    Read off signed URLs, so a CDN endpoint and the store client's addressing are covered.
+    Signing sends nothing to the store.
+    """
+    try:
+        client = resolve_object_store_client(None)
+        if client is None:
+            return []
+        key = f"{MULTIPART_PROBE_PREFIX}origin"
+        urls = (
+            client.presigned_get_url(key, expires_in=60),
+            client.presigned_put_url(key, expires_in=60),
+        )
+    except Exception as exc:
+        log.warning("object-store origins not declared to the relay: %s", type(exc).__name__)
+        return []
+    signed = (urlparse(url) for url in urls)
+    return list(dict.fromkeys(f"{u.scheme}://{u.netloc}".lower() for u in signed))
 
 
 def cors_rule(origin: str) -> list[dict[str, Any]]:
@@ -236,6 +259,7 @@ __all__ = [
     "cached_guest_put_cors",
     "cors_blocked_message",
     "cors_rule",
+    "guest_store_origins",
     "probe_guest_cors",
     "probe_guest_put_cors",
 ]

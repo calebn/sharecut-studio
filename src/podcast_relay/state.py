@@ -89,6 +89,8 @@ class TunnelSession:
     refused_shares: int = 0
     limit_kind: str = ""
     video_budget: str = ""
+    # Where this host's guest pages may fetch besides the relay (``parse_store_origins``).
+    store_origins: tuple[str, ...] = ()
     share_tokens: set[str] = field(default_factory=set)
     capabilities: dict[str, list[str]] = field(default_factory=dict)
     pending: dict[str, PendingHttp] = field(default_factory=dict)

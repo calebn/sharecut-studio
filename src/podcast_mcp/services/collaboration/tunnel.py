@@ -44,6 +44,7 @@ from podcast_mcp.services.collaboration.tunnel_status import (
     heartbeat_loop,
     tunnel_status_path,
 )
+from podcast_mcp.services.media.object_store_cors import guest_store_origins
 from podcast_mcp.util.body_limits import relay_ws_max_size
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.proxy_paths import (
@@ -221,6 +222,11 @@ class TunnelClient:
             log.exception("Could not load shares from project")
             return []
 
+    async def _register_frame(self, shares: list[dict[str, Any]]) -> dict[str, Any]:
+        """A relay adds ``store_origins`` to the ``connect-src`` of this host's guest pages."""
+        store_origins = await asyncio.to_thread(guest_store_origins)
+        return msg("register", shares=shares, store_origins=store_origins)
+
     async def readvertise(self, project_path: Path) -> bool:
         """Send one ``register`` frame on the live session and return True.
 
@@ -237,9 +243,10 @@ class TunnelClient:
         except Exception:
             log.exception("Could not load shares from project")
             return False
+        frame = await self._register_frame(shares)
         if self._send is not send:
             return False
-        await send(msg("register", shares=shares))
+        await send(frame)
         return True
 
     async def _proxy_http(
@@ -606,7 +613,7 @@ class TunnelClient:
             if exc.failure.stale_lease and self._enrollment is not None:
                 self._enrollment.mark_stale()
             raise
-        await send(msg("register", shares=shares))
+        await send(await self._register_frame(shares))
         reg_ack = self._expect_ack(json.loads(await ws.recv()), "register")
         accepted = reg_ack.get("share_count")
         return (

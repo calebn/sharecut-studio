@@ -16,6 +16,7 @@ from podcast_mcp.util.relay_protocol.lease import (
 )
 from podcast_mcp.util.relay_protocol.protocol import msg, new_id
 from podcast_mcp.util.ws_delivery import ws_close_details
+from podcast_relay.guest_headers import parse_store_origins
 from podcast_relay.limits import check_register
 from podcast_relay.state import (
     PendingHttp,
@@ -173,6 +174,8 @@ def build_tunnel_router(state: RelayState) -> APIRouter:
                         shares = data.get("shares") or []
                         if not isinstance(shares, list):
                             shares = []
+                        # Before the shares are routed, so no guest request reads the old value.
+                        session.store_origins = parse_store_origins(data.get("store_origins"))
                         await state.update_shares(host_id, shares, expected_session=session)
                         session.limit_kind = state.limit_kind(session)
                         ack = msg("register", ok=True, share_count=len(session.share_tokens))

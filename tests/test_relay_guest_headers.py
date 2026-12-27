@@ -282,7 +282,9 @@ def _page_headers(base: str, tunnel: ClientConnection, token: str) -> httpx.Head
 
 
 def _connect_src(headers: httpx.Headers, base: str) -> list[str]:
-    policy = headers.get("content-security-policy") or headers["content-security-policy-report-only"]
+    policy = (
+        headers.get("content-security-policy") or headers["content-security-policy-report-only"]
+    )
     directives = dict(d.split(" ", 1) for d in policy.split("; "))
     own = ["'self'", base]
     sources = directives["connect-src"].split(" ")

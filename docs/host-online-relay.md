@@ -546,7 +546,8 @@ so ShareCut can sign in on its own, then start online sharing again."
 Every HTTP response the relay application sends carries `X-Content-Type-Options: nosniff`, the
 pages and errors it writes itself included (websocket handshakes are not covered). Every response
 it proxies from a host also carries, by default, `Content-Security-Policy-Report-Only` with
-`form-action 'none'`, `connect-src 'self'` plus the relay's own `wss://` origin,
+`form-action 'none'`, `connect-src 'self'` plus the relay's own `wss://` origin and the host's
+[object-store origins](#object-store-origins-in-connect-src),
 `object-src 'none'`, `base-uri 'self'` (share pages carry a
 same-origin `<base href>`, which `'none'` would block) and `frame-ancestors 'none'`
 (`podcast_relay/guest_headers.py`). The relay does not choose by media type: browsers run script
@@ -576,10 +577,42 @@ has no `report-to` and it sends no `Reporting-Endpoints` on them; browsers repor
 `report-uri`. The relay-generated offline `/rec/` page still sends `Reporting-Endpoints`, since it
 does not go through the meter.
 
-The enforced policy limits the page's fetches to the relay. With an
-[object store](#proxy-media-sharecut-studio-view) whose CORS rule admits guests, the proxy manifest
-hands the guest page URLs on the store's origin, which `connect-src` blocks under
-`PODCAST_RELAY_CSP_ENFORCE=1`, with or without a signing key.
+#### Object-store origins in `connect-src`
+
+A guest page fetches proxy chunks, and uploads recording parts, straight to the host's
+[object store](#proxy-media-sharecut-studio-view). Each `register` frame therefore carries
+`store_origins`. The host reads them off the URLs it signs for `endpoint_url` and, when set,
+`cdn_endpoint`. The relay appends them to `connect-src` on the responses it
+proxies from that host, in Report-Only and enforced mode. Other hosts' responses and the relay's
+own offline `/rec/` page do not get them. Each `register` replaces the list, and a frame without
+the field empties it.
+
+The relay does not put a host's string into the policy as sent. It keeps an entry only when all
+of these are true:
+
+- The entry is `https://name` or `https://name:port` and nothing more, in lowercase ASCII, at
+  most 261 characters, with a port from 1 to 65535.
+- The name is a DNS name of two or more labels, the last of which starts with a letter (an
+  internationalized name passes only in punycode), and it does not end in `.localhost` or `.local`.
+  An IPv4 address is kept instead when it is globally reachable and not multicast. IPv6
+  addresses are dropped.
+
+The relay keeps the first two distinct entries that pass. For a `register` that loses entries it
+logs `dropped N store origin(s) a host declared`, without the values. It ignores a
+`store_origins` that is not a list, and logs that as one dropped entry. It does not resolve
+names, so a name that resolves to a private address passes.
+
+If you operate an enforcing relay, a guest page can fetch from your relay and from up to two
+HTTPS origins that its host chose and that pass these rules.
+
+A store that you add or change while the tunnel runs reaches the relay with the next `register`
+(a reconnect, or a change of links or project), and a guest page applies it on reload.
+
+Under `PODCAST_RELAY_CSP_ENFORCE=1` the browser still blocks a store whose origin the relay
+drops, a store that redirects to a third origin, and every store when the host or the relay is
+too old to send or read the field. When the bucket's CORS rule admits guests, chunk playback
+then fails, audio parts go through the relay, and video parts stay on the guest's device while the
+page retries.
 
 ### First-visit notice
 
