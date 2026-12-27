@@ -82,8 +82,9 @@ def test_a_paste_plays_as_the_copied_part_did(
     if from_studio:
         board["extracts"] = [_extract(case)]
     defaults = load_defaults()
-    paste_segment(pasted, 40.0, board["duration"], board["extracts"], mode=mode, defaults=defaults)
-    duplicate_segment(moved, start, end, 40.0, defaults=defaults)
+    at = max(clip.timeline_end for clip in pasted.clips)
+    paste_segment(pasted, at, board["duration"], board["extracts"], mode=mode, defaults=defaults)
+    duplicate_segment(moved, start, end, at, defaults=defaults)
 
     def played(project: EpisodeProject) -> list[tuple[float, float, float]]:
         clip = max(project.clips, key=lambda c: c.timeline_start)

@@ -36,6 +36,7 @@ from podcast_mcp.edits.join_modes import (
     join_fade_max_ms,
 )
 from podcast_mcp.edits.pad_binding import PadSeam, reusable_selection
+from podcast_mcp.edits.part_times import check_insert_time, part_of_the_show
 from podcast_mcp.edits.paste_values import (
     PASTE_EDGE_TOLERANCE_SEC,
     PasteRejectedError,
@@ -447,11 +448,9 @@ def move_segment(
     *,
     defaults: EffectiveConfig,
 ) -> dict[str, Any]:
-    if source_end <= source_start:
-        raise CodedValueError(
-            "source_end must be after source_start. Pick a source_end later than source_start.",
-            code="range_end_before_start",
-        )
+    source_start, source_end, insert_at = part_of_the_show(
+        project, source_start, source_end, insert_at
+    )
     duration = source_end - source_start
     insert_point = insert_at - duration if insert_at > source_end else insert_at
     tracks = ripple_track_ids(project)
@@ -766,6 +765,9 @@ def duplicate_segment(
     *,
     defaults: EffectiveConfig,
 ) -> dict[str, Any]:
+    source_start, source_end, insert_at = part_of_the_show(
+        project, source_start, source_end, insert_at
+    )
     duration = source_end - source_start
     tracks = ripple_track_ids(project)
     extracted_by_track: dict[str, list[Clip]] = {}
@@ -963,6 +965,7 @@ def paste_segment(
         raise CodedValueError(
             "duration must be positive. Pass more than 0 seconds.", code="out_of_range"
         )
+    check_insert_time(insert_at)
     by_track = {
         tid: clips
         for tid, clips in _clips_from_paste(project, extracts, mode=mode, duration=duration).items()
