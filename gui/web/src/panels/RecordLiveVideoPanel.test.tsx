@@ -312,11 +312,10 @@ describe("RecordLiveVideoPanel", () => {
           quotaBytes: 25 * 1024 * 1024 * 1024,
           usageBytes: 1024 * 1024 * 1024,
         },
-        freeBytes: 24 * 1024 * 1024 * 1024,
-        availableVideoBytes:
-          24 * 1024 * 1024 * 1024 - AUDIO_STORAGE_RESERVE_BYTES,
-        estimatedBytesNeeded: 2 * 1024 * 1024 * 1024,
-        sufficientForExpectedTake: true,
+        maxVideoBytes: 24 * 1024 * 1024 * 1024 - AUDIO_STORAGE_RESERVE_BYTES,
+        estimatedBytesNeeded: 4_500_000_000,
+        lowForExpectedTake: false,
+        audioReserveFits: true,
         persisted: false,
       },
       battery: { supported: true, level: 0.8, charging: false },
@@ -392,6 +391,9 @@ describe("RecordLiveVideoPanel", () => {
     expect(screen.getByText("Reduced recovery")).toBeTruthy();
     expect(screen.getByText("Screen awake")).toBeTruthy();
     expect(screen.getByText("Audio upload priority")).toBeTruthy();
+    expect(
+      screen.getByText("An hour of video needs about 4.5 GB on this device."),
+    ).toBeTruthy();
     expect(
       screen.getByText("Capturing 1080p30 · 0 B on this device · 0 sealed"),
     ).toBeTruthy();

@@ -8,6 +8,7 @@
 
 import { concatBytes } from "./fmp4";
 import * as Ladder from "./pressureLadder";
+import { isOutOfRoom } from "./syncWriterProtocol";
 import * as Capabilities from "./videoCapabilities";
 import * as Journal from "./videoKeeperJournal";
 import type { SegmentRotationReason } from "./videoSegmentPolicy";
@@ -18,6 +19,8 @@ const noop = () => undefined;
 const MAX_INT = Number.MAX_SAFE_INTEGER;
 const VIDEO_NOT_SAVED =
   "This device couldn't save your video. Your audio is recorded separately. To try again, turn the camera off and on.";
+const VIDEO_NO_ROOM =
+  "Stopped video to protect your audio recording, because this device is almost out of space. To record video again, free some space, then turn the camera off and on.";
 const COMPUTE_LEVELS = ["nominal", "fair", "serious", "critical"];
 
 export type OpenedSegment = {
@@ -114,7 +117,9 @@ async function saving<T>(step: () => Promise<T> | T): Promise<T> {
   try {
     return await step();
   } catch (cause) {
-    throw new Error(VIDEO_NOT_SAVED, { cause });
+    throw new Error(isOutOfRoom(cause) ? VIDEO_NO_ROOM : VIDEO_NOT_SAVED, {
+      cause,
+    });
   }
 }
 
@@ -149,7 +154,6 @@ function parseSignals(raw: unknown): Ladder.PressureTelemetry {
     fail("batteryCharging must be boolean");
   }
   return {
-    freeBytes: num("freeBytes", MAX_INT, true) ?? null,
     encodeQueueDepth: num("encodeQueueDepth", MAX_INT, true),
     droppedFrameRatio: num("droppedFrameRatio", 1, false),
     computePressure: level as Ladder.ComputePressureLevel | null,

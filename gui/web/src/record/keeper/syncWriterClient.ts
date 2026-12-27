@@ -1,3 +1,4 @@
+import { audioReservePath } from "./audioReserve";
 import type { ByteStream } from "./store";
 import {
   connectSyncWriter,
@@ -27,6 +28,8 @@ export type SyncWriterClientOptions = {
   fileIdleMs?: number;
   canFallBack?: () => boolean;
   now?: () => number;
+  /** The file whose room these writes may take, if there is one now. */
+  reserve?: () => string | undefined;
 };
 
 export type SyncWriterClient = {
@@ -69,6 +72,7 @@ export function createSyncWriterClient(
     fileIdleMs = SYNC_WRITER_FILE_IDLE_MS,
     canFallBack = defaultCanFallBack,
     now = () => Date.now(),
+    reserve = () => undefined,
   }: SyncWriterClientOptions = {},
 ): SyncWriterClient & {
   /** A worker of its own that has the file at `path` open. */
@@ -320,7 +324,12 @@ export function createSyncWriterClient(
     );
     const openTimer = setTimeout(() => conn.fail(openTimeout), openTimeoutMs);
     try {
-      await conn.request((id) => ({ type: "open", id, path }));
+      await conn.request((id) => ({
+        type: "open",
+        id,
+        path,
+        reserve: reserve(),
+      }));
     } catch (error) {
       conn.worker.terminate();
       if (error === openTimeout) {
@@ -354,7 +363,13 @@ export function createSyncWriterClient(
           const at = offset ?? end;
           const buf = bytes.slice().buffer as ArrayBuffer;
           const done = conn.request(
-            (id) => ({ type: "write", id, bytes: buf, offset: at }),
+            (id) => ({
+              type: "write",
+              id,
+              bytes: buf,
+              offset: at,
+              reserve: reserve(),
+            }),
             [buf],
           );
           end = Math.max(end, at + bytes.byteLength);
@@ -391,7 +406,13 @@ export function createSyncWriterClient(
     writeFile(path: string, bytes: Uint8Array): Promise<void> {
       const buf = bytes.slice().buffer as ArrayBuffer;
       return fileOp(
-        (id) => ({ type: "writeFile", id, path, bytes: buf }),
+        (id) => ({
+          type: "writeFile",
+          id,
+          path,
+          bytes: buf,
+          reserve: reserve(),
+        }),
         [buf],
         bytes.byteLength,
       );
@@ -403,7 +424,14 @@ export function createSyncWriterClient(
     ): Promise<void> {
       const buf = header.slice().buffer as ArrayBuffer;
       return fileOp(
-        (id) => ({ type: "rewriteHeader", id, path, header: buf, byteLength }),
+        (id) => ({
+          type: "rewriteHeader",
+          id,
+          path,
+          header: buf,
+          byteLength,
+          reserve: reserve(),
+        }),
         [buf],
         header.byteLength,
       );
@@ -424,6 +452,8 @@ export function spawnKeeperSyncWorker(): SyncWriterWorker | null {
 let shared: SyncWriterClient | null = null;
 
 export function sharedKeeperSyncWriter(): SyncWriterClient {
-  shared ??= createSyncWriterClient(spawnKeeperSyncWorker);
+  shared ??= createSyncWriterClient(spawnKeeperSyncWorker, {
+    reserve: audioReservePath,
+  });
   return shared;
 }

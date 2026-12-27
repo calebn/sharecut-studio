@@ -18,14 +18,21 @@ export type RecordRoom = {
   producer: { token: string };
 };
 
+/** The room a guest's page keeps for audio in tests (`keeper/audioReserve.ts`). */
+export const E2E_AUDIO_RESERVE_BYTES = 8 * 1024 * 1024;
+
 /**
  * Opt a page into the in-app E2E hooks. They only activate when the page URL
- * also carries `?e2e=1` (see `src/record/monitor/e2eHook.ts`).
+ * also carries `?e2e=1` (see `src/record/monitor/e2eHook.ts`). The audio's
+ * reserve is small there: a test's browser may keep its files in memory.
  */
 export async function markSharecutE2e(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    (window as unknown as { __SHARECUT_E2E?: boolean }).__SHARECUT_E2E = true;
-  });
+  await page.addInitScript((reserveBytes) => {
+    Object.assign(window, {
+      __SHARECUT_E2E: true,
+      __SHARECUT_E2E_AUDIO_RESERVE_BYTES: reserveBytes,
+    });
+  }, E2E_AUDIO_RESERVE_BYTES);
 }
 
 /** Create a record room for `projectPath` through the host's API session. */

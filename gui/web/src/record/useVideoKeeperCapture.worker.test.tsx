@@ -7,6 +7,7 @@ import {
   createFakeSyncOpfs,
   type FakeSyncOpfs,
   type FakeSyncOpfsOptions,
+  patternBytes,
 } from "../test/fakeSyncOpfs";
 import { stubSyncWorkers } from "../test/fakeSyncWorker";
 import { fmp4Fragment, fmp4Init } from "../test/fmp4Boxes";
@@ -16,12 +17,17 @@ import {
   type UseVideoKeeperCaptureOptions,
   useVideoKeeperCapture,
 } from "./index";
+import { audioReservePath, wantAudioReserve } from "./keeper/audioReserve";
 import type { MediaRecorderLike } from "./keeper/browserVideoCapture";
 import { concatBytes } from "./keeper/fmp4";
+import { sharedKeeperSyncWriter } from "./keeper/syncWriterClient";
 
 const DIR = "Sharecut Recordings/s1/0/p1";
 const NOT_SAVED =
   "This device couldn't save your video. Your audio is recorded separately. To try again, turn the camera off and on.";
+const NO_ROOM =
+  "Stopped video to protect your audio recording, because this device is almost out of space. To record video again, free some space, then turn the camera off and on.";
+const RESERVE_BYTES = 40_000;
 const mp4 = (segment: number) => `${DIR}/video-${String(segment)}.mp4`;
 
 const fragment = (index: number) =>
@@ -198,7 +204,7 @@ describe("a guest's camera in a real page", () => {
         path: mp4(0),
         op: "write",
         run: () => {
-          throw new DOMException("full", "QuotaExceededError");
+          throw new DOMException("broken", "UnknownError");
         },
       });
     }
@@ -284,6 +290,111 @@ describe("a guest's camera in a real page", () => {
     );
     expect(sent).toEqual([first]);
     expect(reloaded.sent).toEqual([]);
+  });
+
+  describe("on a device that is almost full", () => {
+    let end: (() => Promise<void>) | undefined;
+    const reserves = (fs: FakeSyncOpfs) =>
+      fs
+        .names("Sharecut Recordings")
+        .filter((name) => name.startsWith(".audio-reserve-"));
+
+    afterEach(async () => {
+      await end?.();
+      end = undefined;
+    });
+
+    it("gives audio the room it kept, stops video, and sends what it has", async () => {
+      const fs = page({ writable: false });
+      end = wantAudioReserve(RESERVE_BYTES);
+      const cam = camera();
+      const heldAtStart: string[][] = [];
+      const { hook, sent } = mount(() => {
+        heldAtStart.push(reserves(fs));
+        return cam.createMediaRecorder();
+      });
+      await start(hook);
+      expect(heldAtStart).toEqual([[expect.any(String)]]);
+      expect(fs.bytes(audioReservePath() ?? "")).toHaveLength(RESERVE_BYTES);
+
+      const sound = patternBytes(30_000, 5);
+      const audio = await sharedKeeperSyncWriter().open(`${DIR}/0.wav`);
+      await audio.write(sound.slice(0, 1_000));
+      await cam.emit(first);
+      fs.setCapacity(fs.usedBytes() + 500);
+      await audio.write(sound.slice(1_000, 20_000));
+      expect(reserves(fs)).toEqual([]);
+
+      await cam.emit(fragment(1));
+      expect(hook.result.current.error).toBe(NO_ROOM);
+      expect(hook.result.current.status?.videoStopped).toBe(true);
+      expect(cam.recorders[0]?.state).toBe("inactive");
+      await waitFor(() => expect(sent).toEqual([first]));
+
+      await audio.write(sound.slice(20_000));
+      await audio.close();
+      expect(fs.bytes(`${DIR}/0.wav`)).toEqual(sound);
+
+      // The next take makes a new one first.
+      fs.setCapacity(1_000_000);
+      await stop(hook);
+      await start(hook);
+      expect(hook.result.current.error).toBeNull();
+      expect(reserves(fs)).toHaveLength(1);
+      await stop(hook);
+    });
+
+    it("says the same when video itself finds the disk full", async () => {
+      const fs = page({ writable: false });
+      end = wantAudioReserve(RESERVE_BYTES);
+      const cam = camera();
+      const { hook, sent } = mount(cam.createMediaRecorder);
+      await start(hook);
+      await cam.emit(first);
+      fs.setCapacity(fs.usedBytes() + 10);
+      await cam.emit(fragment(1));
+      expect(hook.result.current.error).toBe(NO_ROOM);
+      expect(reserves(fs)).toHaveLength(1);
+      fs.setCapacity(1_000_000);
+      await waitFor(() => expect(sent).toEqual([first]));
+      expect(fs.bytes(mp4(0))).toEqual(first);
+    });
+
+    it("records no video where the reserve does not fit, and says why", async () => {
+      const fs = page({ writable: false });
+      fs.setCapacity(RESERVE_BYTES - 1);
+      end = wantAudioReserve(RESERVE_BYTES);
+      const cam = camera();
+      const { hook } = mount(cam.createMediaRecorder);
+      await start(hook);
+      const { status, preflight, error } = hook.result.current;
+      expect(status).toMatchObject({ tier: "K4", videoStopped: true });
+      expect(status?.notices).toMatchObject([
+        {
+          message: expect.stringMatching(/video is off to protect your audio/),
+        },
+      ]);
+      expect(preflight?.capabilities.k4Reason).toBe("storage_below_reserve");
+      expect(error).toBeNull();
+      expect(cam.recorders).toEqual([]);
+      expect(reserves(fs)).toEqual([]);
+    });
+
+    it("keeps the last fragment that comes once the camera is off", async () => {
+      const fs = page({ writable: false });
+      end = wantAudioReserve(RESERVE_BYTES);
+      const cam = camera();
+      const { hook, sent } = mount(cam.createMediaRecorder);
+      await start(hook);
+      await cam.emit(first);
+      const ended = end();
+      await cam.emit(fragment(1));
+      await ended;
+      await stop(hook);
+      expect(hook.result.current.error).toBeNull();
+      await waitFor(() => expect(sent).toEqual([two]));
+      expect(reserves(fs)).toEqual([]);
+    });
   });
 
   // Last: a browser without sync access handles is remembered for the page.

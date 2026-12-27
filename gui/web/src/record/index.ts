@@ -264,6 +264,7 @@ export {
 export { UploadStatus } from "./UploadStatus";
 export { isAudioUploadPriorityActive } from "./upload/useRecordUpload";
 export type { GuestVideoUploader } from "./upload/videoSegmentUpload";
+export { useAudioReserve } from "./useAudioReserve";
 export {
   type UseCameraPermissionOptions,
   type UseCameraPermissionResult,

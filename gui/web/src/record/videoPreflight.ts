@@ -1,6 +1,6 @@
+import { audioReserveReady, storageUpperBound } from "./keeper/audioReserve";
 import { createOpfsSink } from "./keeper/opfsSink";
 import {
-  computeFreeAndVideoBytes,
   detectVideoKeeperCapabilities,
   type InitialRungSelection,
   type KeeperPlatformSignals,
@@ -9,6 +9,7 @@ import {
   pickSupportedMediaRecorderMp4Mime,
   type StorageEstimateSnapshot,
   selectInitialVideoRung,
+  storageUpperBounds,
   type VideoKeeperCapabilityReport,
   type VideoRungSpec,
 } from "./keeper/videoCapabilities";
@@ -71,10 +72,11 @@ export type VideoPreflightReport = {
   readonly rungSelection: InitialRungSelection;
   readonly storage: {
     readonly estimate: StorageEstimateSnapshot | null;
-    readonly freeBytes: number | null;
-    readonly availableVideoBytes: number;
+    readonly maxVideoBytes: number | null;
     readonly estimatedBytesNeeded: number;
-    readonly sufficientForExpectedTake: boolean;
+    /** Known to be too little. False says nothing about what is free. */
+    readonly lowForExpectedTake: boolean;
+    readonly audioReserveFits: boolean;
     readonly persisted: boolean | null;
   };
   readonly battery: {
@@ -184,7 +186,6 @@ export function defaultBrowserVideoAdapter(): VideoPreflightBrowserAdapter {
           wakeLock?: WakeLockAdapter;
           getBattery?: () => Promise<BatteryManagerLike>;
           storage?: StorageManager & {
-            estimate?: () => Promise<StorageEstimate>;
             persist?: () => Promise<boolean>;
           };
         })
@@ -211,16 +212,7 @@ export function defaultBrowserVideoAdapter(): VideoPreflightBrowserAdapter {
         : false;
     },
     probeOpfsWritable: probeOpfsWritableDefault,
-    estimateStorage: async () => {
-      if (!nav?.storage || typeof nav.storage.estimate !== "function") {
-        return null;
-      }
-      try {
-        return await nav.storage.estimate();
-      } catch {
-        return null;
-      }
-    },
+    estimateStorage: () => storageUpperBound().catch(() => null),
     persistStorage: async () => {
       if (!nav?.storage || typeof nav.storage.persist !== "function") {
         return false;
@@ -314,7 +306,7 @@ function readBatteryField(
 }
 
 /**
- * Probes browser video capture capabilities, storage reserve headroom,
+ * Probes browser video capture capabilities, the audio's reserve on the disk,
  * battery telemetry, and recommended initial rung using `videoCapabilities.ts`.
  */
 export async function probeVideoPreflight(
@@ -350,7 +342,7 @@ export async function probeVideoPreflight(
     backgroundFetch: adapter.hasBackgroundFetch?.() ?? false,
   };
 
-  const capabilities = detectVideoKeeperCapabilities({
+  const environment = {
     isNativeApp,
     cameraGranted: options.cameraGranted,
     workerHasMediaStreamTrackProcessor,
@@ -360,7 +352,16 @@ export async function probeVideoPreflight(
     opfsWritable,
     storageEstimate,
     signals,
-  });
+  };
+  let capabilities = detectVideoKeeperCapabilities(environment);
+  const audioReserveFits =
+    capabilities.tier === "K4" || (await audioReserveReady());
+  if (!audioReserveFits) {
+    capabilities = detectVideoKeeperCapabilities({
+      ...environment,
+      audioReserveFits,
+    });
+  }
 
   const expectedTakeMinutes = options.expectedTakeMinutes ?? 60;
   const rungSelection = selectInitialVideoRung({
@@ -376,9 +377,7 @@ export async function probeVideoPreflight(
     expectedTakeMinutes,
   });
 
-  const { freeBytes, availableVideoBytes } =
-    computeFreeAndVideoBytes(storageEstimate);
-  const safeAvailableVideoBytes = availableVideoBytes ?? 0;
+  const { maxVideoBytes } = storageUpperBounds(storageEstimate);
   const estimatedBytesNeeded = estimateVideoBytesForTake(
     rungSelection.rung,
     expectedTakeMinutes,
@@ -389,12 +388,12 @@ export async function probeVideoPreflight(
     rungSelection,
     storage: {
       estimate: storageEstimate,
-      freeBytes,
-      availableVideoBytes: safeAvailableVideoBytes,
+      maxVideoBytes,
       estimatedBytesNeeded,
-      sufficientForExpectedTake:
-        capabilities.k4Reason !== "storage_below_reserve" &&
-        safeAvailableVideoBytes >= estimatedBytesNeeded,
+      lowForExpectedTake:
+        capabilities.k4Reason === "storage_below_reserve" ||
+        (maxVideoBytes !== null && maxVideoBytes < estimatedBytesNeeded),
+      audioReserveFits,
       persisted,
     },
     battery: readBatteryField(batteryRaw),

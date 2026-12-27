@@ -2,15 +2,14 @@
  * Pure monotonic capture pressure ladder (`docs/video-editing.md` §6.1, Spikes S5/S8).
  *
  * Rules:
- * - Strict 700 MB audio storage reserve: if free space is at or below reserve,
- *   stop video immediately (`"audio-only"`) rather than risking audio capture.
+ * - Free space is no signal here: no browser tells it. `audioReserve.ts` keeps
+ *   room for audio.
  * - Step video quality down one rung at a time before stopping video.
  * - Never ping-pong upward mid-take; every step down forces a new playable
  *   segment boundary (`requiresNewSegment: true`) and carries a user-visible notice.
  */
 
 import {
-  AUDIO_STORAGE_RESERVE_BYTES,
   K2_RUNG_ORDER,
   K3_RUNG_ORDER,
   VIDEO_RUNG_SPECS,
@@ -19,16 +18,11 @@ import {
 } from "./videoCapabilities";
 
 export type PressureSignalKind =
-  | "storage_reserve"
-  | "encode_queue"
-  | "dropped_frames"
-  | "compute_pressure"
-  | "battery_low";
+  "encode_queue" | "dropped_frames" | "compute_pressure" | "battery_low";
 
 export type ComputePressureLevel = "nominal" | "fair" | "serious" | "critical";
 
 export type PressureTelemetry = {
-  readonly freeBytes: number | null;
   readonly encodeQueueDepth?: number;
   readonly droppedFrameRatio?: number;
   readonly computePressure?: ComputePressureLevel | null;
@@ -69,8 +63,6 @@ export const PRESSURE_THRESHOLDS = {
   droppedRatioCritical: 0.25,
   batteryLowRatio: 0.15,
   batteryCriticalRatio: 0.05,
-  /** Step down before hitting the 700 MB floor when < 5 min of video headroom remains. */
-  minVideoHeadroomSec: 5 * 60,
 } as const;
 
 export function rungOrderForTier(
@@ -118,8 +110,6 @@ function formatStepNotice(
   const toLabel = VIDEO_RUNG_SPECS[toRung].label;
   if (toRung === "audio-only") {
     switch (reason) {
-      case "storage_reserve":
-        return "Stopped video to protect your audio recording — less than 700 MB of storage left.";
       case "battery_low":
         return "Stopped video to save battery and keep your audio recording running.";
       case "encode_queue":
@@ -129,8 +119,6 @@ function formatStepNotice(
     }
   }
   switch (reason) {
-    case "storage_reserve":
-      return `Lowered video from ${fromLabel} to ${toLabel} to preserve audio storage space.`;
     case "battery_low":
       return `Lowered video from ${fromLabel} to ${toLabel} because battery is low.`;
     case "encode_queue":
@@ -143,18 +131,11 @@ function formatStepNotice(
 }
 
 type SignalAssessment = {
-  readonly severity: "none" | "moderate" | "critical" | "reserve_breach";
+  readonly severity: "none" | "moderate" | "critical";
   readonly reason: PressureSignalKind | null;
 };
 
-function assessPressureSignals(
-  currentRung: VideoRungId,
-  t: PressureTelemetry,
-): SignalAssessment {
-  if (t.freeBytes !== null && t.freeBytes <= AUDIO_STORAGE_RESERVE_BYTES) {
-    return { severity: "reserve_breach", reason: "storage_reserve" };
-  }
-
+function assessPressureSignals(t: PressureTelemetry): SignalAssessment {
   // Critical hardware/queue overload steps down without waiting on cooldown.
   if (t.computePressure === "critical") {
     return { severity: "critical", reason: "compute_pressure" };
@@ -175,19 +156,6 @@ function assessPressureSignals(
   }
 
   // Moderate signals (hysteresis-cooled to prevent thrashing).
-  if (t.freeBytes !== null) {
-    const headroomBytes = Math.max(
-      0,
-      t.freeBytes - AUDIO_STORAGE_RESERVE_BYTES,
-    );
-    const bytesPerSec = VIDEO_RUNG_SPECS[currentRung].targetBitrateBps / 8;
-    if (
-      bytesPerSec > 0 &&
-      headroomBytes < bytesPerSec * PRESSURE_THRESHOLDS.minVideoHeadroomSec
-    ) {
-      return { severity: "moderate", reason: "storage_reserve" };
-    }
-  }
   if (t.computePressure === "serious") {
     return { severity: "moderate", reason: "compute_pressure" };
   }
@@ -212,9 +180,8 @@ function assessPressureSignals(
 /**
  * Evaluate one pressure tick against `state`.
  *
- * Pure and monotonic: never increases quality mid-take, protects audio at the
- * 700 MB reserve unconditionally, and always returns a visible reason when a
- * step occurs.
+ * Pure and monotonic: never increases quality mid-take, and always returns a
+ * visible reason when a step occurs.
  */
 export function evaluatePressureStep(
   state: PressureLadderState,
@@ -235,7 +202,7 @@ export function evaluatePressureStep(
     };
   }
 
-  const assessment = assessPressureSignals(state.currentRung, telemetry);
+  const assessment = assessPressureSignals(telemetry);
   if (assessment.severity === "none" || assessment.reason === null) {
     return {
       state,
@@ -246,41 +213,6 @@ export function evaluatePressureStep(
       requiresNewSegment: false,
       reason: null,
       visibleNotice: null,
-      audioProtected: true,
-    };
-  }
-
-  // Reserve breach immediately stops video regardless of cooldown or intermediate rungs.
-  if (assessment.severity === "reserve_breach") {
-    const notice = formatStepNotice(
-      state.currentRung,
-      "audio-only",
-      "storage_reserve",
-    );
-    const nextState: PressureLadderState = {
-      ...state,
-      currentRung: "audio-only",
-      lastStepAtMs: nowMs,
-      stepHistory: [
-        ...state.stepHistory,
-        {
-          atMs: nowMs,
-          from: state.currentRung,
-          to: "audio-only",
-          reason: "storage_reserve",
-          notice,
-        },
-      ],
-    };
-    return {
-      state: nextState,
-      changed: true,
-      action: "stop_video",
-      previousRung: state.currentRung,
-      nextRung: "audio-only",
-      requiresNewSegment: true,
-      reason: "storage_reserve",
-      visibleNotice: notice,
       audioProtected: true,
     };
   }

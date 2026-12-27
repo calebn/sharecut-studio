@@ -18,9 +18,19 @@ const SYNC_WRITER_CONTENTION_BACKOFF_MS = [25, 100, 250] as const;
 const KEEPER_REWRITE_CHANGED_MESSAGE =
   "The finalized full-quality recording changed before its details were saved.";
 
+/** For audio: a file whose room a write takes when it has none (`audioReserve.ts`). */
+type MayTake = { reserve?: string };
+
 export type SyncWriterInMsg =
-  | { type: "open"; id: number; path: string }
-  | { type: "write"; id: number; bytes: ArrayBuffer; offset: number }
+  | ({ type: "open"; id: number; path: string } & MayTake)
+  | ({
+      type: "write";
+      id: number;
+      bytes: ArrayBuffer;
+      offset: number;
+      /** For video: the write is refused once this file is gone. */
+      needs?: string;
+    } & MayTake)
   | { type: "flush"; id: number }
   | { type: "truncate"; id: number; byteLength: number }
   | { type: "size"; id: number }
@@ -29,14 +39,19 @@ export type SyncWriterInMsg =
   /** One file's parts in order; the last one is answered with the SHA-256. */
   | { type: "hash"; id: number; part: Blob; last: boolean }
   | { type: "probe"; id: number; path: string }
-  | { type: "writeFile"; id: number; path: string; bytes: ArrayBuffer }
-  | {
+  | ({
+      type: "writeFile";
+      id: number;
+      path: string;
+      bytes: ArrayBuffer;
+    } & MayTake)
+  | ({
       type: "rewriteHeader";
       id: number;
       path: string;
       header: ArrayBuffer;
       byteLength: number;
-    };
+    } & MayTake);
 
 export type SyncWriterOutMsg =
   | { type: "ready"; supported: boolean }
@@ -60,6 +75,7 @@ export type SyncWriterEngine = {
     options?: { create: boolean },
   ): Promise<SyncAccessHandleLike>;
   removeEntry(path: string): Promise<void>;
+  exists(path: string): Promise<boolean>;
   readFile(path: string): Promise<Uint8Array | null>;
   digest: KeeperDigest;
   sleep(ms: number): Promise<void>;
@@ -103,15 +119,23 @@ export function createSyncWriterHandler(
               "The full-quality recording writer is already open",
             );
           }
-          handle = await contended(engine, () => engine.openHandle(msg.path));
+          handle = await takingReserve(engine, msg.reserve, () =>
+            contended(engine, () => engine.openHandle(msg.path)),
+          );
           flushedAt = engine.now();
           break;
         }
         case "write": {
-          await writeExactly(opened(), new Uint8Array(msg.bytes), msg.offset);
-          if (engine.now() - flushedAt >= KEEPER_FLUSH_INTERVAL_MS) {
-            await flush();
+          const file = opened();
+          if (msg.needs && !(await engine.exists(msg.needs))) {
+            throw noRoom("The audio recording took the room it had kept");
           }
+          await takingReserve(engine, msg.reserve, async () => {
+            await writeExactly(file, new Uint8Array(msg.bytes), msg.offset);
+            if (engine.now() - flushedAt >= KEEPER_FLUSH_INTERVAL_MS) {
+              await flush();
+            }
+          });
           break;
         }
         case "flush": {
@@ -197,6 +221,35 @@ async function contended<T>(
   }
 }
 
+/** Whether a write failed for want of room, also as a worker's answer. */
+export function isOutOfRoom(error: unknown): boolean {
+  return errorField(error, "name") === "QuotaExceededError";
+}
+
+function noRoom(message: string): DOMException {
+  return new DOMException(message, "QuotaExceededError");
+}
+
+/**
+ * A step for audio that fails gets the reserve's room and is done once more.
+ * Any failure counts: browsers don't agree on what a full disk is called.
+ */
+async function takingReserve<T>(
+  engine: SyncWriterEngine,
+  reserve: string | undefined,
+  step: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await step();
+  } catch (error) {
+    if (!reserve) throw error;
+    await contended(engine, () => engine.removeEntry(reserve)).catch(
+      () => undefined,
+    );
+    return step();
+  }
+}
+
 type FileOpMsg = Extract<
   SyncWriterInMsg,
   { type: "probe" | "writeFile" | "rewriteHeader" }
@@ -251,6 +304,7 @@ function createFileOpsHandler(
     path: string,
     header: Uint8Array,
     byteLength: number,
+    reserve: string | undefined,
   ): Promise<void> => {
     const handle = await open(path, false);
     try {
@@ -260,8 +314,10 @@ function createFileOpsHandler(
       }
       await handle.truncate(byteLength);
       await handle.flush();
-      await writeExactly(handle, header, 0);
-      await handle.flush();
+      await takingReserve(engine, reserve, async () => {
+        await writeExactly(handle, header, 0);
+        await handle.flush();
+      });
     } finally {
       await handle.close();
     }
@@ -299,10 +355,17 @@ function createFileOpsHandler(
       return;
     }
     if (msg.type === "writeFile") {
-      await writeFile(msg.path, new Uint8Array(msg.bytes));
+      await takingReserve(engine, msg.reserve, () =>
+        writeFile(msg.path, new Uint8Array(msg.bytes)),
+      );
       return;
     }
-    await rewriteHeader(msg.path, new Uint8Array(msg.header), msg.byteLength);
+    await rewriteHeader(
+      msg.path,
+      new Uint8Array(msg.header),
+      msg.byteLength,
+      msg.reserve,
+    );
   };
 }
 
@@ -313,7 +376,7 @@ async function writeExactly(
 ): Promise<void> {
   const written = await handle.write(bytes, { at });
   if (written !== bytes.byteLength) {
-    throw new Error(
+    throw noRoom(
       `The full-quality recording writer wrote ${written} of ${bytes.byteLength} bytes`,
     );
   }

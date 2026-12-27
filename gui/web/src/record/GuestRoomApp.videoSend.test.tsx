@@ -46,6 +46,12 @@ vi.mock("../panels/RecordRoomLiveVideo", () => ({
   },
 }));
 
+// These count what the covers read of the device's storage.
+vi.mock("./keeper/audioReserve", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./keeper/audioReserve")>()),
+  clearLeftAudioReserves: async () => undefined,
+}));
+
 vi.mock("./videoSendStatus", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./videoSendStatus")>();
   return { ...actual, videoCover: vi.fn(actual.videoCover) };

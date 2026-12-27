@@ -130,7 +130,7 @@ describe("detectVideoKeeperCapabilities", () => {
     );
     expect(atReserve.tier).toBe("K4");
     expect(atReserve.k4Reason).toBe("storage_below_reserve");
-    expect(atReserve.availableVideoBytes).toBe(0);
+    expect(atReserve.maxVideoBytes).toBe(0);
 
     // Spike S5 finding: WebKit private/ephemeral windows fail OPFS SyncAccessHandle -> K4.
     const opfsBlocked = detectVideoKeeperCapabilities(

@@ -31,6 +31,7 @@ function setup() {
     supported: true,
     openHandle,
     removeEntry: vi.fn(async () => undefined),
+    exists: async () => true,
     readFile: vi.fn(async () => null),
     digest: vi.fn(async () => new Uint8Array(32)),
     sleep: vi.fn(async () => undefined),
@@ -264,6 +265,142 @@ const JOURNAL = `${TARGET}.sharecut-next`;
 
 const loose = (msg: Record<string, unknown>) =>
   msg as unknown as SyncWriterInMsg;
+
+describe("a full disk", () => {
+  const RESERVE = "r/.audio-reserve-1";
+  const AUDIO = "r/a.wav";
+  const VIDEO = "r/video-0.mp4";
+  const all = patternBytes(160, 3);
+
+  function disk(fullDisk: "throws" | "short" = "throws") {
+    const fs = createFakeSyncOpfs({ capacity: 200, fullDisk });
+    fs.seed(RESERVE, patternBytes(100, 9));
+    const writer = (path: string, rule: "reserve" | "needs") => {
+      const handler = createSyncWriterHandler(fs.engine());
+      return {
+        open: () =>
+          handler({
+            type: "open",
+            id: 1,
+            path,
+            ...(rule === "reserve" && { reserve: RESERVE }),
+          }),
+        write: (from: number, to: number) =>
+          handler({
+            type: "write",
+            id: 2,
+            bytes: all.slice(from, to).buffer,
+            offset: from,
+            [rule]: RESERVE,
+          }),
+      };
+    };
+    return {
+      fs,
+      audio: writer(AUDIO, "reserve"),
+      video: writer(VIDEO, "needs"),
+    };
+  }
+
+  it.each(["throws", "short"] as const)(
+    "gives audio the reserve and stops video when a write %s",
+    async (fullDisk) => {
+      const { fs, audio, video } = disk(fullDisk);
+      await audio.open();
+      await video.open();
+      expect((await audio.write(0, 40)).type).toBe("result");
+      expect((await video.write(0, 50)).type).toBe("result");
+      const full = await video.write(50, 100);
+      expect(full).toMatchObject({ name: "QuotaExceededError" });
+      expect(fs.exists(RESERVE)).toBe(true);
+
+      expect((await audio.write(40, 100)).type).toBe("result");
+      expect(fs.exists(RESERVE)).toBe(false);
+      expect((await audio.write(100, 110)).type).toBe("result");
+      expect(fs.bytes(AUDIO)).toEqual(all.slice(0, 110));
+
+      const before = fs.bytes(VIDEO);
+      const refused = await video.write(50, 51);
+      expect(refused).toMatchObject({ name: "QuotaExceededError" });
+      expect(fs.bytes(VIDEO)).toEqual(before);
+    },
+  );
+
+  it("waits for the page that is still writing the reserve", async () => {
+    const { fs, audio } = disk();
+    fs.seed(VIDEO, patternBytes(90, 1));
+    await audio.open();
+    const done = fs.hold(RESERVE);
+    fs.inject({ path: RESERVE, op: "removeEntry", nth: 2, run: done });
+    expect((await audio.write(0, 40)).type).toBe("result");
+    expect(fs.exists(RESERVE)).toBe(false);
+    expect(fs.sleeps).toEqual([25]);
+  });
+
+  it("opens an audio file with the reserve's room", async () => {
+    const { fs, audio } = disk();
+    fs.inject({
+      path: AUDIO,
+      op: "open",
+      run: () => {
+        throw new DOMException("full", "QuotaExceededError");
+      },
+    });
+    expect((await audio.open()).type).toBe("result");
+    expect(fs.exists(RESERVE)).toBe(false);
+  });
+
+  it("fails as before without a reserve, or when its room is not enough", async () => {
+    const { fs, audio } = disk();
+    fs.setCapacity(130);
+    await audio.open();
+    expect(await audio.write(0, 140)).toMatchObject({
+      name: "QuotaExceededError",
+    });
+    expect(fs.exists(RESERVE)).toBe(false);
+    expect(await audio.write(0, 140)).toMatchObject({
+      name: "QuotaExceededError",
+    });
+  });
+
+  it("writes whole files and headers with the reserve's room", async () => {
+    const { fs } = disk();
+    fs.seed(VIDEO, patternBytes(95, 1));
+    const file = all.slice(0, 20);
+    const wrote = await createSyncWriterHandler(fs.engine())({
+      type: "writeFile",
+      id: 1,
+      path: "r/0.json",
+      bytes: file.slice().buffer,
+      reserve: RESERVE,
+    });
+    expect(wrote.type).toBe("result");
+    expect(fs.bytes("r/0.json")).toEqual(file);
+    expect(fs.names("r")).toEqual(["0.json", "video-0.mp4"]);
+
+    fs.seed(RESERVE, patternBytes(10, 9));
+    fs.seed(AUDIO, patternBytes(60, 2));
+    fs.inject({
+      path: AUDIO,
+      op: "write",
+      run: () => {
+        throw new DOMException("full", "QuotaExceededError");
+      },
+    });
+    const header = all.slice(0, 8);
+    const patched = await createSyncWriterHandler(fs.engine())({
+      type: "rewriteHeader",
+      id: 1,
+      path: AUDIO,
+      header: header.slice().buffer,
+      byteLength: 50,
+      reserve: RESERVE,
+    });
+    expect(patched.type).toBe("result");
+    expect(fs.exists(RESERVE)).toBe(false);
+    expect(fs.bytes(AUDIO)?.slice(0, 8)).toEqual(header);
+  });
+});
 
 function fileOps(fs: FakeSyncOpfs, engine: SyncWriterEngine = fs.engine()) {
   const handler = createSyncWriterHandler(engine);

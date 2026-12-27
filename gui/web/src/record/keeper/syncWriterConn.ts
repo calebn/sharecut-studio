@@ -1,6 +1,9 @@
 /** One writer worker as its page sees it: ready, requests, and its end. */
 import type { SyncWriterInMsg, SyncWriterOutMsg } from "./syncWriterProtocol";
 
+/** What one request may take, besides the time for its bytes. */
+export const WRITER_REQUEST_BASE_MS = 10_000;
+const SLOWEST_BYTES_PER_MS = 5_000;
 const KEEPER_STORAGE_TIMEOUT_NAME = "KeeperStorageTimeoutError";
 
 export type ReadyState = "supported" | "unsupported" | "failed";
@@ -126,4 +129,19 @@ export function connectSyncWriter(
     fail,
     dead: () => failure !== null,
   };
+}
+
+/** Ends a worker that does not answer in time, which also frees its file. */
+export async function inTime<T>(
+  conn: SyncWriterConn,
+  bytes: number,
+  request: Promise<T>,
+): Promise<T> {
+  const limit = WRITER_REQUEST_BASE_MS + bytes / SLOWEST_BYTES_PER_MS;
+  const timer = setTimeout(() => conn.fail(timedOut()), limit);
+  try {
+    return await request;
+  } finally {
+    clearTimeout(timer);
+  }
 }

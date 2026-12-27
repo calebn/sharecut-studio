@@ -43,6 +43,10 @@ export type FakeSyncOpfsOptions = {
   staleRead?: "ok" | "throws";
   /** What a held file answers: Safari says InvalidStateError. */
   lockedError?: "NoModificationAllowedError" | "InvalidStateError";
+  /** Bytes that all files together have room for; `setCapacity` changes it. */
+  capacity?: number;
+  /** What a write without room does: throw, or write what fits. */
+  fullDisk?: "throws" | "short";
 };
 
 const SCJRNL_MAGIC = "SCJRNL01";
@@ -121,6 +125,7 @@ export function createFakeSyncOpfs(options: FakeSyncOpfsOptions = {}) {
   let dead = false;
   let clock = 1_000;
   let diskBytes = 0;
+  let capacity = options.capacity ?? Number.POSITIVE_INFINITY;
 
   const ret = <T>(value: T): T | Promise<T> =>
     options.promises ? Promise.resolve(value) : value;
@@ -236,6 +241,19 @@ export function createFakeSyncOpfs(options: FakeSyncOpfsOptions = {}) {
     rec.modified = clock++;
   };
 
+  const usedBytes = (dir: FakeDirRec = top): number =>
+    [...dir.files.values()].reduce((n, rec) => n + rec.volatile.length, 0) +
+    [...dir.dirs.values()].reduce((n, child) => n + usedBytes(child), 0);
+
+  /** How much of a write that ends at `end` has room. */
+  const fitting = (rec: FileRec, end: number, count: number): number => {
+    if (!Number.isFinite(capacity)) return count;
+    const over = end - rec.volatile.length - (capacity - usedBytes());
+    if (over <= 0 || end <= rec.volatile.length) return count;
+    if (options.fullDisk === "short") return Math.max(0, count - over);
+    throw new DOMException("The disk is full", "QuotaExceededError");
+  };
+
   const sah = (path: string, rec: FileRec) => {
     let closed = false;
     const guard = (op: string) => {
@@ -267,9 +285,14 @@ export function createFakeSyncOpfs(options: FakeSyncOpfsOptions = {}) {
           }
           fire(fault, "write", path);
         }
-        putVolatile(rec, buffer, opts.at);
-        diskBytes += buffer.byteLength;
-        return ret(buffer.byteLength) as number;
+        const count = fitting(
+          rec,
+          opts.at + buffer.byteLength,
+          buffer.byteLength,
+        );
+        putVolatile(rec, buffer, opts.at, count);
+        diskBytes += count;
+        return ret(count) as number;
       },
       truncate(size: number) {
         const fault = guard("truncate");
@@ -479,6 +502,7 @@ export function createFakeSyncOpfs(options: FakeSyncOpfsOptions = {}) {
           throw error;
         }
       },
+      exists: async (path: string) => bytes(path) !== null,
       async readFile(path: string) {
         const fault = hit("readFile", path);
         if (fault) {
@@ -551,6 +575,10 @@ export function createFakeSyncOpfs(options: FakeSyncOpfsOptions = {}) {
     /** Written so far, counting the copy a `createWritable` starts with. */
     diskBytes: () => diskBytes,
     exists: (path: string) => bytes(path) !== null,
+    usedBytes: () => usedBytes(),
+    setCapacity(next: number) {
+      capacity = next;
+    },
     inject(fault: FakeFault): ActiveFault {
       const active = { ...fault, seen: 0, fired: false };
       faults.push(active);

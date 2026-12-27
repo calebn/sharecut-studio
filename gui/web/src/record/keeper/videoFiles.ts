@@ -4,6 +4,7 @@
  */
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
+import { audioReservePath } from "./audioReserve";
 import {
   createSyncWriterClient,
   type SyncWriterClient,
@@ -11,16 +12,15 @@ import {
 } from "./syncWriterClient";
 import {
   connectSyncWriter,
+  inTime,
   type SyncWriterConn,
   type SyncWriterWorker,
-  timedOut,
+  WRITER_REQUEST_BASE_MS,
 } from "./syncWriterConn";
 import { VIDEO_UPLOAD_PART_BYTES } from "./videoUploadPacer";
 
 /** Longer than audio's: nothing is lost while a segment waits to open. */
 const VIDEO_WORKER_START_MS = 5_000;
-const VIDEO_REQUEST_BASE_MS = 10_000;
-const SLOWEST_BYTES_PER_MS = 5_000;
 
 export type VideoSegmentFileHandle = {
   readonly writeAt: (offsetBytes: number, bytes: Uint8Array) => Promise<void>;
@@ -67,29 +67,20 @@ function hashOnPage(): HashPart {
   };
 }
 
-/** Ends a worker that does not answer in time, which also frees its file. */
-async function inTime<T>(
+function fileHandle(
   conn: SyncWriterConn,
-  bytes: number,
-  request: Promise<T>,
-): Promise<T> {
-  const limit = VIDEO_REQUEST_BASE_MS + bytes / SLOWEST_BYTES_PER_MS;
-  const timer = setTimeout(() => conn.fail(timedOut()), limit);
-  try {
-    return await request;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-function fileHandle(conn: SyncWriterConn): VideoSegmentFileHandle {
+  needs: () => string | undefined,
+): VideoSegmentFileHandle {
   return {
     writeAt: (offset, data) => {
       const bytes = data.slice().buffer as ArrayBuffer;
       return inTime(
         conn,
         bytes.byteLength,
-        conn.request((id) => ({ type: "write", id, bytes, offset }), [bytes]),
+        conn.request(
+          (id) => ({ type: "write", id, bytes, offset, needs: needs() }),
+          [bytes],
+        ),
       );
     },
     flush: () =>
@@ -135,11 +126,13 @@ function fileHandle(conn: SyncWriterConn): VideoSegmentFileHandle {
 export function createVideoFiles(
   spawn: () => SyncWriterWorker | null,
   options: SyncWriterClientOptions = {},
+  /** A file without which no video is written: the audio's reserve. */
+  needs: () => string | undefined = () => undefined,
 ): VideoFiles {
   const client = createSyncWriterClient(spawn, {
     readyTimeoutMs: VIDEO_WORKER_START_MS,
     openTimeoutMs: VIDEO_WORKER_START_MS,
-    fileOpBaseMs: VIDEO_WORKER_START_MS + VIDEO_REQUEST_BASE_MS,
+    fileOpBaseMs: VIDEO_WORKER_START_MS + WRITER_REQUEST_BASE_MS,
     ...options,
   });
 
@@ -172,7 +165,7 @@ export function createVideoFiles(
 
   return {
     writeFile: client.writeFile,
-    open: async (path) => fileHandle(await client.openConn(path)),
+    open: async (path) => fileHandle(await client.openConn(path), needs),
     digest: async (file, check = () => undefined) =>
       (await digestInWorker(file, check)) ??
       hashParts(file, check, hashOnPage()),
@@ -192,6 +185,6 @@ function spawnVideoSyncWorker(): SyncWriterWorker | null {
 let shared: VideoFiles | null = null;
 
 export function sharedVideoFiles(): VideoFiles {
-  shared ??= createVideoFiles(spawnVideoSyncWorker);
+  shared ??= createVideoFiles(spawnVideoSyncWorker, {}, audioReservePath);
   return shared;
 }

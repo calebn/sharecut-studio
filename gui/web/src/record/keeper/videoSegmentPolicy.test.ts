@@ -3,7 +3,6 @@ import {
   createPressureLadderState,
   evaluatePressureStep,
 } from "./pressureLadder";
-import { AUDIO_STORAGE_RESERVE_BYTES } from "./videoCapabilities";
 import {
   applyPressureToSegments,
   computeVideoSessionQuotaBytes,
@@ -20,7 +19,6 @@ import {
   VIDEO_SESSION_QUOTA_MULTIPLIER,
 } from "./videoSegmentPolicy";
 
-const COMFORTABLE_FREE_BYTES = 20 * 1024 * 1024 * 1024;
 const ONE_GIB = 1024 * 1024 * 1024;
 
 describe("videoSegmentPolicy", () => {
@@ -102,7 +100,7 @@ describe("videoSegmentPolicy", () => {
     // Moderate queue pressure steps 4k30 -> 1080p60 with requiresNewSegment=true.
     const decision1 = evaluatePressureStep(
       ladder,
-      { freeBytes: COMFORTABLE_FREE_BYTES, encodeQueueDepth: 8 },
+      { encodeQueueDepth: 8 },
       10_000,
     );
     expect(decision1.requiresNewSegment).toBe(true);
@@ -131,10 +129,10 @@ describe("videoSegmentPolicy", () => {
     expect(fragNext.openedSegmentIndex).toBe(1);
     segState = fragNext.state;
 
-    // Crossing the 700 MB reserve stops video immediately -> seals segment 1 cleanly.
+    // Below the lowest rung video stops -> seals segment 1 cleanly.
     const decisionStop = evaluatePressureStep(
-      ladder,
-      { freeBytes: AUDIO_STORAGE_RESERVE_BYTES },
+      { ...ladder, currentRung: "360p30" },
+      { encodeQueueDepth: 20 },
       14_000,
     );
     expect(decisionStop.action).toBe("stop_video");

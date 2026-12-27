@@ -50,13 +50,13 @@ describe("videoPreflight", () => {
     expect(report.rungSelection.rung.id).toBe("1080p30");
     expect(report.storage.persisted).toBeNull();
     expect(persistStorage).not.toHaveBeenCalled();
-    expect(report.storage.availableVideoBytes).toBe(
+    expect(report.storage.maxVideoBytes).toBe(
       24 * GIB - AUDIO_STORAGE_RESERVE_BYTES,
     );
     expect(report.storage.estimatedBytesNeeded).toBe(
       estimateVideoBytesForTake(report.rungSelection.rung, 60),
     );
-    expect(report.storage.sufficientForExpectedTake).toBe(true);
+    expect(report.storage.lowForExpectedTake).toBe(false);
     expect(report.battery).toEqual({
       supported: true,
       level: 0.85,
@@ -104,8 +104,8 @@ describe("videoPreflight", () => {
     });
     expect(tightReserve.capabilities.tier).toBe("K4");
     expect(tightReserve.capabilities.k4Reason).toBe("storage_below_reserve");
-    expect(tightReserve.storage.availableVideoBytes).toBe(0);
-    expect(tightReserve.storage.sufficientForExpectedTake).toBe(false);
+    expect(tightReserve.storage.maxVideoBytes).toBe(0);
+    expect(tightReserve.storage.lowForExpectedTake).toBe(true);
 
     const noBattery = await probeVideoPreflight({
       cameraGranted: false,

@@ -498,7 +498,7 @@ function pickPreflightRung(
       k4Message: null,
       mediaRecorderMimeType: tier === "K3" ? "video/mp4" : null,
       audioReserveBytes: reserve,
-      availableVideoBytes: availVideo,
+      maxVideoBytes: availVideo,
       signals: {
         wakeLock: false,
         pressureObserver: false,

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { AUDIO_STORAGE_RESERVE_BYTES } from "./videoCapabilities";
+import type { VideoRungId } from "./videoCapabilities";
 import { validateSyncLedger } from "./videoKeeperJournal";
 import {
   createVideoKeeperRuntime,
@@ -233,7 +233,6 @@ describe("segment header", () => {
     await push(150);
     await push(2);
     await h.runtime.reportSignals({
-      freeBytes: null,
       computePressure: "critical",
     });
     await push(2);
@@ -375,7 +374,6 @@ describe("K3 lifecycle", () => {
     await h.runtime.start();
     await pushMany(h, 1);
     const status = await h.runtime.reportSignals({
-      freeBytes: 50 * GIB,
       computePressure: "critical",
     });
     expect(status).toMatchObject({
@@ -647,7 +645,6 @@ describe("segment rotation and pressure ladder", () => {
     expect(h.runtime.status().pendingBytes).toBe(100);
 
     const first = await h.runtime.reportSignals({
-      freeBytes: 50 * GIB,
       computePressure: "critical",
     });
     expect(first.rung).toBe("1080p60");
@@ -660,7 +657,6 @@ describe("segment rotation and pressure ladder", () => {
 
     await h.push();
     const second = await h.runtime.reportSignals({
-      freeBytes: 50 * GIB,
       computePressure: "critical",
     });
     expect(second.rung).toBe("1080p30");
@@ -672,7 +668,6 @@ describe("segment rotation and pressure ladder", () => {
     ]);
 
     const calm = await h.runtime.reportSignals({
-      freeBytes: 50 * GIB,
       computePressure: "nominal",
       encodeQueueDepth: 0,
       droppedFrameRatio: 0,
@@ -684,26 +679,32 @@ describe("segment rotation and pressure ladder", () => {
     expect(first.notices.some((n) => n.code === "rung_step_down")).toBe(true);
   });
 
-  it("stops video at the audio reserve while audio keeps running", async () => {
+  const stepDownTo = async (h: Harness, rung: VideoRungId) => {
+    while (h.runtime.status().rung !== rung) {
+      await h.runtime.reportSignals({ computePressure: "critical" });
+    }
+    return h.runtime.status();
+  };
+
+  it("stops video below the lowest rung while audio keeps running", async () => {
     const h = createHarness();
     await h.runtime.start();
     await h.push();
     await h.runtime.reportSignals({
-      freeBytes: 50 * GIB,
       computePressure: "critical",
     });
     await h.push();
 
-    const stopped = await h.runtime.reportSignals({
-      freeBytes: AUDIO_STORAGE_RESERVE_BYTES,
-    });
+    const stopped = await stepDownTo(h, "audio-only");
     expect(stopped).toMatchObject({
       rung: "audio-only",
       videoStopped: true,
       phase: "recording",
     });
     expect(stopped.notices.at(-1)?.code).toBe("video_stopped");
-    expect(stopped.notices.at(-1)?.message).toContain("700 MB");
+    expect(stopped.notices.at(-1)?.message).toBe(
+      "Stopped video to keep your audio recording steady under heavy device load.",
+    );
     expect(h.sealed.map((s) => s.rotationReason)).toEqual([
       "rung_change",
       "rung_change",
@@ -711,7 +712,7 @@ describe("segment rotation and pressure ladder", () => {
 
     const opensBefore = h.fake.state.opens.length;
     await expect(h.push()).resolves.toEqual({ accepted: false });
-    const later = await h.runtime.reportSignals({ freeBytes: 50 * GIB });
+    const later = await h.runtime.reportSignals({});
     expect(later.rung).toBe("audio-only");
     expect(h.fake.state.opens).toHaveLength(opensBefore);
 
@@ -723,11 +724,10 @@ describe("segment rotation and pressure ladder", () => {
   it("stops video even when sealing the last segment fails", async () => {
     const h = createHarness();
     await h.runtime.start();
+    await stepDownTo(h, "360p30");
     await h.push();
     h.digest.mockRejectedValueOnce(new Error("digest failed"));
-    await expect(
-      h.runtime.reportSignals({ freeBytes: AUDIO_STORAGE_RESERVE_BYTES }),
-    ).rejects.toThrow(NOT_SAVED);
+    await expect(stepDownTo(h, "audio-only")).rejects.toThrow(NOT_SAVED);
     expect(h.runtime.status()).toMatchObject({
       videoStopped: true,
       rung: "audio-only",
@@ -986,24 +986,18 @@ describe("RangeError guards", () => {
       null,
       "critical",
       [],
-      { freeBytes: Number.NaN },
-      { freeBytes: -1 },
-      { freeBytes: 1.5 },
-      { freeBytes: Number.POSITIVE_INFINITY },
-      { freeBytes: Number.MAX_SAFE_INTEGER + 2 },
-      { freeBytes: "5" },
-      { freeBytes: null, encodeQueueDepth: -1 },
-      { freeBytes: null, encodeQueueDepth: 1.5 },
-      { freeBytes: null, droppedFrameRatio: 2 },
-      { freeBytes: null, droppedFrameRatio: Number.NaN },
-      { freeBytes: null, batteryLevel: -0.1 },
-      { freeBytes: null, batteryLevel: 1.1 },
-      { freeBytes: null, batteryCharging: "yes" },
-      { freeBytes: null, computePressure: "extreme" },
-      { freeBytes: null, computePressure: "constructor" },
-      { freeBytes: null, computePressure: "toString" },
-      { freeBytes: null, computePressure: "__proto__" },
-      { freeBytes: null, computePressure: 3 },
+      { encodeQueueDepth: -1 },
+      { encodeQueueDepth: 1.5 },
+      { droppedFrameRatio: 2 },
+      { droppedFrameRatio: Number.NaN },
+      { batteryLevel: -0.1 },
+      { batteryLevel: 1.1 },
+      { batteryCharging: "yes" },
+      { computePressure: "extreme" },
+      { computePressure: "constructor" },
+      { computePressure: "toString" },
+      { computePressure: "__proto__" },
+      { computePressure: 3 },
     ];
     for (const signals of bad) {
       await expect(
@@ -1051,9 +1045,7 @@ describe("RangeError guards", () => {
   it("uses plain errors for calls made in the wrong state and RangeError for a missing journal", async () => {
     const h = createHarness();
     await expect(h.push()).rejects.toThrow("Not recording");
-    await expect(h.runtime.reportSignals({ freeBytes: null })).rejects.toThrow(
-      "Not recording",
-    );
+    await expect(h.runtime.reportSignals({})).rejects.toThrow("Not recording");
     expect(() => h.runtime.snapshot()).toThrow(RangeError);
   });
 });
