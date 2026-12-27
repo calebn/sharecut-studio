@@ -21,8 +21,26 @@ export function isAudioIngestFile(file: {
   return AUDIO_INGEST_EXTENSIONS.some((ext) => lower.endsWith(ext));
 }
 
+const VIDEO_EXTENSIONS = [".mp4", ".mov", ".mkv", ".webm", ".m4v"] as const;
+
+export function isVideoFile(file: { name: string; type: string }): boolean {
+  if (isAudioIngestFile(file)) return false;
+  const lower = file.name.toLowerCase();
+  return (
+    file.type.startsWith("video/") ||
+    VIDEO_EXTENSIONS.some((ext) => lower.endsWith(ext))
+  );
+}
+
 export function audioFilesFromDrop(list: FileList | File[]): File[] {
   return Array.from(list).filter(isAudioIngestFile);
+}
+
+/** The same with the videos, for a target that says where a video goes instead. */
+export function mediaFilesFromDrop(list: FileList | File[]): File[] {
+  return Array.from(list).filter(
+    (file) => isAudioIngestFile(file) || isVideoFile(file),
+  );
 }
 
 /** Count file items on a drag (files.length is often 0 during dragover). */

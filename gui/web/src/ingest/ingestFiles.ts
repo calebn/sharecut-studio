@@ -16,7 +16,8 @@ import type { HistoryEntryId } from "../types/project";
 import { newCommandId } from "../utils/documentClient";
 import { formatIngestDuration } from "../utils/time";
 import { toastCopy } from "../utils/toastCatalog";
-import { isAudioIngestFile, trackHasMedia } from "./dropLabels";
+import { openStudioFor } from "../video/programShotActions";
+import { isAudioIngestFile, isVideoFile, trackHasMedia } from "./dropLabels";
 import {
   isAbortError,
   type MediaBatchProgress,
@@ -204,9 +205,24 @@ function announceImportResult(
   );
 }
 
-function refusalLine(refused: readonly File[]): string {
-  return toastCopy("ingest.notAudio", refused.length, refused[0]?.name);
+/** Why *refused* files stay out. A camera file has a place of its own where the host does video. */
+function refusalLine(
+  refused: readonly File[],
+  videos: readonly File[],
+): string {
+  const others = refused.filter((file) => !videos.includes(file));
+  return [
+    videos.length > 0 &&
+      toastCopy("ingest.isVideo", videos.length, videos[0]?.name),
+    others.length > 0 &&
+      toastCopy("ingest.notAudio", others.length, others[0]?.name),
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
+
+const openCameras = () =>
+  openStudioFor({ tab: "cameras", shotId: null, cameraId: null });
 
 export async function ingestFiles(
   files: File[],
@@ -220,9 +236,18 @@ export async function ingestFiles(
 
   const refused = files.filter((file) => !isAudioIngestFile(file));
   const list = files.filter(isAudioIngestFile);
-  const skipped = refused.length > 0 ? ` — ${refusalLine(refused)}` : "";
+  // Only an open show whose host does video has a program session.
+  const videos = s.programSession ? refused.filter(isVideoFile) : [];
+  const refusal = refusalLine(refused, videos);
+  const skipped = refused.length > 0 ? ` — ${refusal}` : "";
   if (list.length === 0) {
-    s.announceStatus(refusalLine(refused), { tone: "error" });
+    s.announceStatus(refusal, {
+      tone: "error",
+      action:
+        videos.length > 0
+          ? { label: "Open Cameras", run: openCameras }
+          : undefined,
+    });
     return;
   }
   const ingestTarget: IngestTarget =

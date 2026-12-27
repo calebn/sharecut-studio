@@ -47,6 +47,13 @@ describe("usePrepareDrop", () => {
     expect(result.current.active).toBe(false);
   });
 
+  it("hands over a video too, to say where it goes", () => {
+    renderHook(() => usePrepareDrop(true));
+    const mp4 = new File(["x"], "Ava.MP4", { type: "" });
+    act(() => void window.dispatchEvent(drag("drop", [mp4, txt])));
+    expect(ingestFiles).toHaveBeenCalledWith([mp4], { kind: "new" });
+  });
+
   it("adds the dropped audio as new tracks and skips other files", () => {
     renderHook(() => usePrepareDrop(true));
     const dropped = drag("drop", [wav, txt]);

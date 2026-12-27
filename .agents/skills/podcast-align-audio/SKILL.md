@@ -70,7 +70,7 @@ A rerun whose inputs are unchanged since a run that moved nothing reuses that ru
 
 Still useful before a project exists, or for VAD-only packs:
 
-1. **`podcast ingest import DIR`** (or `ingest_import_folder_tool`) drafts `ingest.yaml` from a recorder export folder (audio-only; vendor hint is informational). An agent runs `--dry-run` first, reviews the labels, and passes `--speaker file=Name` overrides on the call that writes: it cannot replace a manifest, so a later change needs a new `--out` or the host. Does not copy audio or mint record URLs.
+1. **`podcast ingest import DIR`** (or `ingest_import_folder_tool`) drafts `ingest.yaml` from a recorder export folder (videos count for their sound when it has no audio files; vendor hint is informational). An agent runs `--dry-run` first, reviews the labels, and passes `--speaker file=Name` overrides on the call that writes: it cannot replace a manifest, so a later change needs a new `--out` or the host. Does not copy audio or mint record URLs.
 2. Or author `ingest.yaml` by hand with `session.reference_speaker` (several whole files per speaker OK — each stays one unsplit clip).
 3. `podcast ingest suggest` → merge offsets → `ingest consolidate` (the host's: ask them to run it) → `ingest verify` → `play --compare`. Consolidate places each untrimmed clip on the session clock (guest `source_start` = lead-in, `timeline_start` 0); the reference speaker is `session.reference_speaker`. Pipeline `align_tracks` keeps that placement (guest offsets are rebased onto the reference clip).
 

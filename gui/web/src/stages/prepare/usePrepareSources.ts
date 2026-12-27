@@ -11,7 +11,7 @@ import {
   runPointerCommand,
 } from "../../commands/pointer";
 import { refreshDocumentProject } from "../../document/applyDocumentUpdate";
-import { audioFilesFromDrop } from "../../ingest/dropLabels";
+import { mediaFilesFromDrop } from "../../ingest/dropLabels";
 import { ingestFiles } from "../../ingest/ingestFiles";
 import { useModelResume } from "../../models";
 import { useDawStore } from "../../state/dawStore";
@@ -669,7 +669,7 @@ export function usePrepareSources(input: {
             announceStatus(toastCopy("prepare.dropMultipleOnCard"));
             return;
           }
-          const files = audioFilesFromDrop(dropped);
+          const files = mediaFilesFromDrop(dropped);
           if (files.length === 0) {
             announceStatus(toastCopy("prepare.dropNonAudioOnCard"));
           } else {

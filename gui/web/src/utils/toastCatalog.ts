@@ -255,6 +255,10 @@ export const TOAST_COPY = {
     percent: number,
     skipped: string = "",
   ) => `Importing ${count} ${plural(count, "file")} · ${percent}%${skipped}`,
+  "ingest.isVideo": (count: number, firstName?: string) =>
+    count === 1
+      ? `${firstName ?? ""} is a video. Add it in Video, Cameras, and its sound comes with it.`
+      : `${count} of those files are videos. Add them in Video, Cameras, and their sound comes with them.`,
   "ingest.notAudio": (count: number, firstName?: string) =>
     `${
       count === 1

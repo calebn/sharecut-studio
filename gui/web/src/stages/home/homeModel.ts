@@ -1,4 +1,5 @@
 import type { RecentProject } from "../../api";
+import { isVideoFile } from "../../ingest/dropLabels";
 import {
   formatBytes,
   inSheetOrder,
@@ -10,6 +11,7 @@ import type { ProjectCardData } from "../../system/ProjectCard";
 import { STATUS_TEXT } from "../../system/statusText";
 import { plural } from "../../utils/format";
 import { dayMonth, relativeTime } from "../../utils/relativeTime";
+import { toastCopy } from "../../utils/toastCatalog";
 import type { SetupData } from "./HomeView";
 
 export function formatDuration(seconds: number): string {
@@ -106,6 +108,14 @@ export type ImportStop = {
   name: string;
   projectPath: string;
 };
+
+/** Why none of *files* can start an episode. *video* is whether this computer takes cameras. */
+export function notAudioLine(files: readonly File[], video: boolean): string {
+  const [first] = files.filter(isVideoFile);
+  return video && first
+    ? `${first.name} is a video. To start a show from it, press Record for a new episode, then add it in Video, Cameras.`
+    : toastCopy("ingest.notAudio", files.length, files[0]?.name);
+}
 
 /** What a stopped Import left on disk: the episode stays listed, so say what is in it and where. */
 export function importStoppedLine(stop: ImportStop): string {

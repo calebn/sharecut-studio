@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../api";
 import { refreshDocumentProject } from "../document/applyDocumentUpdate";
 import { useDawStore } from "../state/dawStore";
+import { emptyProgramSession } from "../state/programSessionSlice";
 import { answerQuestions } from "../test/ask";
 import { minimalProject, sampleTrack } from "../test/fixtures";
 import { ingestFiles, ingestIntoNewProject } from "./ingestFiles";
@@ -141,6 +142,39 @@ describe("ingestFiles", () => {
     expect(useDawStore.getState().statusAnnouncement).toBe(
       "Import failed: unsupported audio format — notes.txt is not an audio file. WAV, MP3, M4A, FLAC, AIFF and OGG work.",
     );
+  });
+
+  it("sends a video to Cameras, where its sound comes in with it", async () => {
+    const store = useDawStore.getState();
+    store.setProgramSession(emptyProgramSession("/tmp/test/episode.sharecut"));
+    const ava = new File(["a"], "Ava.mp4", { type: "video/mp4" });
+    const ben = new File(["b"], "Ben.MOV", { type: "" });
+    await ingestFiles([ava], { kind: "new" });
+    expect(batchCommitMock).not.toHaveBeenCalled();
+    const toast = useDawStore.getState().feedbackToast;
+    expect(toast?.message).toBe(
+      "Ava.mp4 is a video. Add it in Video, Cameras, and its sound comes with it.",
+    );
+    expect(toast?.action?.label).toBe("Open Cameras");
+    void toast?.action?.run();
+    expect(useDawStore.getState().programSession).toMatchObject({
+      studioOpen: true,
+      studioIntent: { tab: "cameras" },
+    });
+
+    const notes = new File(["c"], "notes.txt", { type: "text/plain" });
+    await ingestFiles([ava, ben, notes], { kind: "new" });
+    expect(useDawStore.getState().statusAnnouncement).toBe(
+      "2 of those files are videos. Add them in Video, Cameras, and their sound comes with them. notes.txt is not an audio file. WAV, MP3, M4A, FLAC, AIFF and OGG work.",
+    );
+
+    // Without cameras on this computer a video is a file like any other.
+    store.setProgramSession(null);
+    await ingestFiles([ava], { kind: "new" });
+    expect(useDawStore.getState().statusAnnouncement).toBe(
+      "Ava.mp4 is not an audio file. WAV, MP3, M4A, FLAC, AIFF and OGG work.",
+    );
+    expect(useDawStore.getState().feedbackToast?.action).toBeNull();
   });
 
   it("says how many of several non-audio files were refused", async () => {

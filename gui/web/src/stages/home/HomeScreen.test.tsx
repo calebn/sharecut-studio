@@ -55,6 +55,7 @@ import {
 } from "../../utils/stagePref";
 import { writeSoundScanStart } from "../prepare/soundScan";
 import { HomeScreen, SETUP_DISMISSED_KEY } from "./HomeScreen";
+import { notAudioLine } from "./homeModel";
 
 const tauri = vi.hoisted(() => ({ on: false }));
 vi.mock("@tauri-apps/api/core", () => ({ isTauri: () => tauri.on }));
@@ -3100,6 +3101,32 @@ describe("HomeScreen", () => {
       });
       await screen.findByRole("dialog", { name: "Import a kit" });
       expect(drop.defaultPrevented).toBe(true);
+    });
+
+    it("says how to start a show from a video that was dropped", async () => {
+      list.mockResolvedValue([]);
+      const models = modelsApi({ status: modelStatus(registryRows()) });
+      render(
+        <ModelsContext.Provider value={{ ...models, video: true }}>
+          <HomeScreen />
+        </ModelsContext.Provider>,
+      );
+      await screen.findByText("Your episodes will appear here.");
+      const drop = new Event("drop", { bubbles: true, cancelable: true });
+      const files = [new File(["x"], "Ava.mp4", { type: "video/mp4" })];
+      Object.assign(drop, { dataTransfer: { files, types: ["Files"] } });
+      act(() => {
+        document.body.dispatchEvent(drop);
+      });
+      expect(
+        await screen.findByText(
+          "Ava.mp4 is a video. To start a show from it, press Record for a new episode, then add it in Video, Cameras.",
+        ),
+      ).toBeVisible();
+      expect(create).not.toHaveBeenCalled();
+      expect(notAudioLine(files, false)).toBe(
+        "Ava.mp4 is not an audio file. WAV, MP3, M4A, FLAC, AIFF and OGG work.",
+      );
     });
 
     it("still starts an episode from an audio-only drop, and leaves a bundle drop to the kit import", async () => {

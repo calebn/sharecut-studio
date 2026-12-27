@@ -7,9 +7,9 @@ import type {
   MoveGhost,
 } from "../edit/clipMove";
 import {
-  audioFilesFromDrop,
   fileCountFromDataTransfer,
   laneDropLabel,
+  mediaFilesFromDrop,
   trackHasMedia,
 } from "../ingest/dropLabels";
 import { ingestFiles } from "../ingest/ingestFiles";
@@ -411,7 +411,7 @@ export function TrackLaneView({
           ? (e) => {
               e.preventDefault();
               clearDrop();
-              const files = audioFilesFromDrop(e.dataTransfer.files);
+              const files = mediaFilesFromDrop(e.dataTransfer.files);
               if (files.length) {
                 void ingestFiles(files, { kind: "track", id: track.id });
               }
