@@ -10,7 +10,7 @@ import {
 } from "./syncWriterProtocol";
 
 export type SyncWriterScope = {
-  postMessage(msg: SyncWriterOutMsg): void;
+  postMessage(msg: SyncWriterOutMsg, transfer: Transferable[]): void;
   onmessage: ((ev: MessageEvent<SyncWriterInMsg>) => void) | null;
 };
 
@@ -75,17 +75,21 @@ export function startSyncWriterWorker(
   engine: SyncWriterEngine = createOpfsSyncEngine(),
 ): void {
   const handle = createSyncWriterHandler(engine);
-  scope.postMessage({ type: "ready", supported: engine.supported });
+  scope.postMessage({ type: "ready", supported: engine.supported }, []);
   let chain: Promise<void> = Promise.resolve();
   scope.onmessage = (ev) => {
     const { id } = ev.data;
     // A reply that cannot be posted (e.g. DataCloneError) must not wedge later
     // requests; answer this one with an error so the client need not time out.
     chain = chain
-      .then(async () => scope.postMessage(await handle(ev.data)))
+      .then(async () => {
+        const reply = await handle(ev.data);
+        const bytes = reply.type === "result" ? reply.value : null;
+        scope.postMessage(reply, bytes instanceof ArrayBuffer ? [bytes] : []);
+      })
       .catch((error: unknown) => {
         try {
-          scope.postMessage(errorReply(id, error));
+          scope.postMessage(errorReply(id, error), []);
         } catch {
           // Worker is tearing down; the client's deadline covers this request.
         }
