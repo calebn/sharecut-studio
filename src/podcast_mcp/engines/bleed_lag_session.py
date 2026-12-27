@@ -210,7 +210,7 @@ def link(
         path = solve_path(copy, blocks, settings)
         shifts = (centre + n * wide for n in NULL_SHIFTS)
         nulls = [null_gain(waves(talks, fits(talks, at, reach)), blocks, smallest) for at in shifts]
-        if _tells(path) and path.gain > NULL_MARGIN * max(nulls):
+        if path.gain > max(2 * path.step_cost, NULL_MARGIN * max(nulls)):
             heard[talks] = copy, path
     if not heard:
         return None
