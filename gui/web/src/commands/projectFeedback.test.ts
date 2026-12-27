@@ -153,6 +153,7 @@ const operationRows: Operation[] = [
           relative_timeline_start: 0,
         },
       ],
+      "ripple",
     ],
   },
   {

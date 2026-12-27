@@ -63,7 +63,10 @@ preview/save regression.
 After undo, check `render_status_tool` — `needs_rerender` when stems or premix are stale; only stems whose track the undo changed go stale, a mix-only undo stales just the premix.
 
 The `PasteSegment` command creates one Undo step per paste. Its gap mode accepts
-dialogue, music and sound-effect clips and overwrites time on the named tracks.
+dialogue, music and sound-effect clips and overwrites time on the named tracks. Its ripple mode
+makes room for speakers, and for the music and effects pasted with them. Studio copies selected
+words with the speakers' clips only, as Duplicate does, takes the tracks in scope when a range is
+cut, and pastes a music or effect clip on its own over the playhead (gap).
 
 ## Applied-edit provenance
 

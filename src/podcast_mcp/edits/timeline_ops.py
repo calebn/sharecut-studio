@@ -841,14 +841,18 @@ def _paste_source_limit(
 def _clips_from_paste(
     project: EpisodeProject, extracts: list[dict[str, Any]], *, mode: EditMode, duration: float
 ) -> dict[str, list[Clip]]:
-    roles = (
-        (TrackRole.DIALOGUE, TrackRole.MUSIC, TrackRole.SFX)
-        if mode is EditMode.GAP
-        else (TrackRole.DIALOGUE,)
-    )
     by_track: dict[str, list[Clip]] = {
-        track.id: [] for track in project.tracks if track.role in roles
+        track.id: []
+        for track in project.tracks
+        if track.role in (TrackRole.DIALOGUE, TrackRole.MUSIC, TrackRole.SFX)
     }
+    named = {str(raw.get("track_id")) for raw in extracts} & by_track.keys()
+    if mode is EditMode.RIPPLE and named and named.isdisjoint(dialogue_track_ids(project)):
+        raise PasteRejectedError(
+            "paste_unknown_track",
+            f"the clipboard holds only {sorted(named)}, and no speaker to make room for; "
+            "paste it over with mode gap",
+        )
     for index, raw in enumerate(extracts):
         tid = str(raw.get("track_id"))
         if tid not in by_track:
@@ -928,7 +932,8 @@ def paste_segment(
 ) -> dict[str, Any]:
     """Paste pre-extracted clips at ``insert_at`` on their own tracks.
 
-    Ripple opens ``duration`` of time on every :func:`ripple_track_ids` track first.
+    Ripple opens ``duration`` of time on every :func:`ripple_track_ids` track first, and on the
+    music and effect tracks of a passage that brings them; it needs a speaker's clip.
     Gap pastes over: it replaces ``[insert_at, insert_at + duration)`` on the named
     dialogue, music or sound-effect tracks. A clipboard naming an ineligible track,
     unknown source or impossible range raises ``PasteRejectedError`` before anything changes.
