@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
 from filelock import Timeout
+from starlette.concurrency import run_in_threadpool
 
 from podcast_mcp.gui.response_schemas_host import (
     MediaUploadCancelResponse,
@@ -51,27 +52,29 @@ async def upload_media(
     except BodyTooLarge as exc:
         return payload_too_large_response(exc.limit)
 
-    ws = ProjectWorkspace.open(project_path)
-    with operation(project_ref(ws.project)):
-        try:
-            result = write_upload_chunk(
-                ws.project.workspace_path(),
-                filename=filename,
-                data=data,
-                upload_id=upload_id,
-                chunk_index=chunk_index,
-                total_chunks=total_chunks,
-                reserved=reserved_raw_paths(ws.project),
-                stage_only=stage_only,
-                batch_id=batch_id,
-            )
-        except ValueError as exc:
-            raise coded_exception_error(400, exc, code="media_upload_invalid") from exc
-        except (Timeout, GuardRefusal):
-            raise
-        except Exception as exc:
-            raise coded_http_error(400, f"invalid audio: {exc}", code="invalid_audio") from exc
-        return result
+    def _write_upload() -> UploadChunkDone | UploadChunkStaged | UploadChunkPending:
+        ws = ProjectWorkspace.open(project_path)
+        with operation(project_ref(ws.project)):
+            try:
+                return write_upload_chunk(
+                    ws.project.workspace_path(),
+                    filename=filename,
+                    data=data,
+                    upload_id=upload_id,
+                    chunk_index=chunk_index,
+                    total_chunks=total_chunks,
+                    reserved=reserved_raw_paths(ws.project),
+                    stage_only=stage_only,
+                    batch_id=batch_id,
+                )
+            except ValueError as exc:
+                raise coded_exception_error(400, exc, code="media_upload_invalid") from exc
+            except (Timeout, GuardRefusal):
+                raise
+            except Exception as exc:
+                raise coded_http_error(400, f"invalid audio: {exc}", code="invalid_audio") from exc
+
+    return await run_in_threadpool(_write_upload)
 
 
 @router.delete("/api/media/upload/{batch_id}", response_model=MediaUploadCancelResponse)
