@@ -86,6 +86,7 @@ export function RecordButton({
   const hint = usePressHint();
   const [confirming, setConfirming] = useState(false);
   const timer = useRef<number | undefined>(undefined);
+  const pressedFace = useRef<RecordFace | null>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef(false);
   const [seenFace, setSeenFace] = useState(face);
@@ -205,6 +206,7 @@ export function RecordButton({
   }
 
   function press(event: PointerEvent<HTMLButtonElement>) {
+    pressedFace.current = face;
     if (
       face !== "live" ||
       reason !== undefined ||
@@ -222,6 +224,12 @@ export function RecordButton({
         onStop();
       }
     }, HOLD_TO_STOP_MS);
+  }
+
+  function click(event: MouseEvent<HTMLButtonElement>) {
+    if (event.detail === 0 || pressedFace.current === face) {
+      onStart();
+    }
   }
 
   function release() {
@@ -271,7 +279,7 @@ export function RecordButton({
         data-numeral={countdown ? (numeral ?? "hold") : undefined}
         {...gateProps(reason, {
           "aria-describedby": described,
-          onClick: face === "live" ? undefined : onStart,
+          onClick: face === "live" ? undefined : click,
           onPointerDown: press,
           onPointerUp: release,
           onPointerCancel: release,
