@@ -301,7 +301,7 @@ relay accepts both:
 
 The three enrollment paths, `/api/relay/enroll`, `/api/relay/enroll/renew` and
 `/api/relay/notice/continue`, now live under `/api/relay/`. With no `PODCAST_RELAY_SIGNING_KEY` the
-relay answers 404 on all three and behaves exactly as it did before: host tokens only. A relay
+relay answers 404 on all three and takes host tokens only. A relay
 built before this move also answers 404 there, because it serves them at `/enroll`,
 `/enroll/renew` and `/notice/continue`, which a current relay no longer serves. Upgrade the relay
 and its hosts together, relay first. A host with an
@@ -543,7 +543,7 @@ so ShareCut can sign in on its own, then start online sharing again."
 
 ### Guest page headers
 
-On a relay with a signing key, every response the relay proxies carries `X-Content-Type-Options: nosniff`. A proxied HTML
+Every response the relay proxies carries `X-Content-Type-Options: nosniff`. A proxied HTML
 response also carries, by default, `Content-Security-Policy-Report-Only` with `form-action 'none'`,
 `connect-src 'self'` plus the relay's own `wss://` origin, `object-src 'none'`, `base-uri 'self'`
 (share pages carry a same-origin `<base href>`, which `'none'` would block)
@@ -563,8 +563,15 @@ checks, so a page that makes its visitors post junk there cannot use up their al
 Chromium only sends to an `https` endpoint (it then skips `report-uri`), so behind a proxy the
 proxy must be in `PODCAST_RELAY_FORWARDED_ALLOW_IPS` and keep the public Host. The relay logs these
 lines and the guest websocket close lines at INFO on stderr, beside uvicorn's own. `PODCAST_RELAY_CSP_ENFORCE=1` sends the same policy as
-`Content-Security-Policy`. A relay with no signing key adds none of these headers and proxies responses as it
-always has.
+`Content-Security-Policy`.
+
+A relay with no signing key sends the same headers on proxied responses, except that its policy
+has no `report-to` and it sends no `Reporting-Endpoints`; browsers report through `report-uri`.
+
+The enforced policy limits the page's fetches to the relay. With an
+[object store](#proxy-media-sharecut-studio-view) whose CORS rule admits guests, the proxy manifest
+hands the guest page URLs on the store's origin, which `connect-src` blocks under
+`PODCAST_RELAY_CSP_ENFORCE=1`, with or without a signing key.
 
 ### First-visit notice
 

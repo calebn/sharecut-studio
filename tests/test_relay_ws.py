@@ -429,6 +429,7 @@ async def test_proxy_stream_keeps_first_headers_and_all_chunks(monkeypatch):
     assert dict(response.headers) == {
         "content-type": "audio/wav",
         "content-range": "bytes 0-5/6",
+        "x-content-type-options": "nosniff",
     }
     assert session.pending == {}
 

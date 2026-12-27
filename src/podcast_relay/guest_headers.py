@@ -21,9 +21,10 @@ def csp_enforced() -> bool:
     return settings.flag("PODCAST_RELAY_CSP_ENFORCE")
 
 
-def guest_csp(origin: str) -> str:
+def guest_csp(origin: str, *, report_to: bool = True) -> str:
     """The policy for a page served from *origin* (``scheme://host``); sockets use its ws twin."""
     socket_origin = origin.replace("https://", "wss://", 1).replace("http://", "ws://", 1)
+    group = (f"report-to {CSP_REPORT_GROUP}",) if report_to else ()
     return "; ".join(
         (
             "form-action 'none'",
@@ -34,7 +35,7 @@ def guest_csp(origin: str) -> str:
             "base-uri 'self'",
             "frame-ancestors 'none'",
             f"report-uri {CSP_REPORT_PATH}",
-            f"report-to {CSP_REPORT_GROUP}",
+            *group,
         )
     )
 
@@ -43,9 +44,13 @@ def is_html(content_type: str | None) -> bool:
     return (content_type or "").split(";", 1)[0].strip().lower() == "text/html"
 
 
-def proxied_security_headers(content_type: str | None, origin: str) -> dict[str, str]:
+def proxied_security_headers(
+    content_type: str | None, origin: str, *, report_to: bool = True
+) -> dict[str, str]:
     headers = {"X-Content-Type-Options": "nosniff"}
     if is_html(content_type):
-        headers[ENFORCED if csp_enforced() else REPORT_ONLY] = guest_csp(origin)
-        headers["Reporting-Endpoints"] = f'{CSP_REPORT_GROUP}="{origin}{CSP_REPORT_PATH}"'
+        policy = guest_csp(origin, report_to=report_to)
+        headers[ENFORCED if csp_enforced() else REPORT_ONLY] = policy
+        if report_to:
+            headers["Reporting-Endpoints"] = f'{CSP_REPORT_GROUP}="{origin}{CSP_REPORT_PATH}"'
     return headers
