@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
     [
         (["docs/testing.md"], set(), True),
         (["gui/web/src/App.tsx"], {"web"}, True),
+        (["scripts/biome_format.py"], {"web"}, True),
         (["gui/desktop/src-tauri/src/main.rs"], {"cargo"}, True),
         (
             ["src/podcast_mcp/edits/tighten/propose.py"],

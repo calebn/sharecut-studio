@@ -213,6 +213,7 @@ NATIVE_RULES = tuple(
                 "scripts/export_timeline_zoom.py",
                 "scripts/export_limit_contracts.py",
                 "scripts/export_roles.py",
+                "scripts/biome_format.py",
             ),
             frozenset((NativeFamily.WEB,)),
         ),
