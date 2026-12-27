@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
 
@@ -36,13 +37,18 @@ def draw_shown_frame(
     at_sec: float,
     *,
     ffmpeg_bin: str | None = None,
+    preview: Callable[[str, str], Path] | None = None,
 ) -> bytes:
     """A JPEG of the camera on screen at *at_sec*, read from its cached preview.
 
     Only previews are read. A camera without one has no picture yet, since decoding its original
     for every comment would hold up the computer that is also playing the show.
     """
-    frame = _preview_frame(VideoProxyService(ws_root), *frame_shown_at(shown, at_sec))
+    previews = VideoProxyService(ws_root)
+    frame = _preview_frame(
+        preview or (lambda fp, key: previews.resolve_guest_review_picture_asset(fp, key).path),
+        *frame_shown_at(shown, at_sec),
+    )
     return draw_picture(
         lambda ffmpeg, picture: build_thumbnail_args(
             frame.segment,
@@ -56,7 +62,9 @@ def draw_shown_frame(
     )
 
 
-def _preview_frame(previews: VideoProxyService, file: PlanFile, file_sec: float) -> _PreviewFrame:
+def _preview_frame(
+    preview: Callable[[str, str], Path], file: PlanFile, file_sec: float
+) -> _PreviewFrame:
     # A frame held past the file's end is its last one.
     in_file = min(file_sec, max(0.0, file.duration_sec - _LAST_FRAME_SEC))
     for tier in _TIERS:
@@ -65,7 +73,7 @@ def _preview_frame(previews: VideoProxyService, file: PlanFile, file_sec: float)
         index = int((in_file + _ROUNDING_SEC) // step)
         key = "/".join((*CACHE_BUCKET_RELPATHS[spec.cache_bucket], f"seg_{index:05d}.mp4"))
         try:
-            segment = previews.resolve_guest_review_picture_asset(file.fp, key).path
+            segment = preview(file.fp, key)
         except CodedValueError:
             continue
         start = index * step

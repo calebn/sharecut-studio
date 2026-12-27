@@ -746,6 +746,9 @@ class VideoProxyService:
             raise _invalid(f"cached video asset is not a regular file: {key}")
         return CachedVideoAsset(asset_path, media_type, key, info.st_size)
 
+    def encoding_tools(self) -> tuple[FFmpegEngine, VideoEncoderProbe, Runner]:
+        return self._resolve_engine(), self._probe(), self._runner
+
     def resolve_guest_review_picture_asset(self, quick_fp: str, asset_key: str) -> CachedVideoAsset:
         """Resolve a guest-safe (360p/540p proxy or still) asset inside ``{quick_fp}`` cache."""
         fp = validate_quick_fp(quick_fp)

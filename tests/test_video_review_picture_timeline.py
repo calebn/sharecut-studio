@@ -68,7 +68,7 @@ def _shown(picture: Mapping[str, Any] | None, tier: str = "proxy_540p") -> list[
         (
             pytest.approx(entry["startSec"]),
             pytest.approx(entry["endSec"]),
-            entry["uri"].rsplit("/", 1)[-1],
+            entry["uri"].split("?")[0].rsplit("/", 1)[-1],
             pytest.approx(entry.get("mediaStartSec", 0.0)),
         )
         for entry in picture["manifest"]["entries"]
@@ -206,16 +206,17 @@ def test_a_short_gap_holds_the_last_frame(service: VideoProxyService) -> None:
     assert [e.get("mediaRate", 1.0) for e in picture["manifest"]["entries"]] == [1.0, 0.0, 1.0]
 
 
-def test_each_still_covers_the_frames_nearest_after_it(service: VideoProxyService) -> None:
+def test_each_played_still_covers_its_stretch_of_the_file(service: VideoProxyService) -> None:
     media = media_file("m0", sync_to("m0", offset_sec=0.0), duration=40.0)
     project = _keyed(
         lane_project([lane_clip("a", 0.0, 3.0, 12.0)], cameras=[make_camera(CAMERA_ID, [media])])
     )
-    _cache(service, "m0", ["stills/still_0000001000.jpg", "stills/still_0000006000.jpg"])
+    names = [f"stills/still_{ms:010d}.jpg" for ms in (1000, 4000, 8000)]
+    _cache(service, "m0", names)
 
     assert _shown(_picture(service, project), "full_res_still") == [
-        (0.0, 3.0, "still_0000001000.jpg", 0.0),
-        (3.0, 7.0, "still_0000006000.jpg", 0.0),
+        (0.0, 5.0, "still_0000004000.jpg", 0.0),
+        (5.0, 7.0, "still_0000008000.jpg", 0.0),
     ]
 
 
