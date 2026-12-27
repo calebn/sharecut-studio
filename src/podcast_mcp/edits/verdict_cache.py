@@ -196,7 +196,7 @@ def _held_pause_span(
     """The span a held pause is observed over; ``None`` for any other edit or a rejected pause."""
     if not _is_pause(edit) or edit.track_id is None:
         return None
-    words = pause_words(project, edit.track_id, edit.start, edit.end)
+    words = pause_words(project, edit.track_id, edit.start, edit.end, span=span)
     if isinstance(words, CutRejected):
         return None
     return held_pause_observation_span(project, edit, span, words, defaults)
@@ -515,7 +515,7 @@ def _payload(
         ],
         "media": media,
         "words": words,
-        "pause": _pause_words_seen(project, edit, near),
+        "pause": _pause_words_seen(project, edit, span, near),
         # A held pause records its observation span (``peer_observation_span``), which fade_reach_sec
         # widens: by the cut crossfade, the pad fade config and the longest fade of a clip on the
         # track whose edge touches the cut, also one ending before the window that nothing else
@@ -538,7 +538,10 @@ def _payload(
 
 
 def _pause_words_seen(
-    project: EpisodeProject, edit: EditDecision, near: Callable[..., Any]
+    project: EpisodeProject,
+    edit: EditDecision,
+    span: tuple[float, float],
+    near: Callable[..., Any],
 ) -> list[Any] | None:
     """What a pause reads from the transcript with no source id, which ``words`` may not hold.
 
@@ -548,7 +551,7 @@ def _pause_words_seen(
     """
     if not _is_pause(edit) or edit.track_id is None:
         return None
-    before, after = pause_neighbours(project, edit.track_id, edit.start, edit.end)
+    before, after = pause_neighbours(project, edit.track_id, edit.start, edit.end, span=span)
     lo = before.start if before is not None else -math.inf
     hi = after.end if after is not None else math.inf
     return [

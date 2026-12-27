@@ -21,6 +21,7 @@ from podcast_mcp.edits.cut_effects import (
     complete_effect_receipts,
     unremoved_source_holds,
 )
+from podcast_mcp.edits.receipt_index import find_unremoved_sources
 from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
 from podcast_mcp.edits.timeline_ops import RoomTonePad
 from podcast_mcp.engines.clip_origin import lane_player
@@ -299,10 +300,8 @@ def test_indexed_source_absence_matches_naive_scan_across_moved_takes_pads_and_t
             expected = _naive_removed_source_still_present(
                 before, candidate, edit, written_by_edit[edit.id], origins, written_by_edit
             )
-            actual = cut_effects._removed_source_still_present(
-                before, candidate, edit, written_by_edit[edit.id], origins, written_by_edit
-            )
-            assert actual is expected, f"mismatch for {edit.id}"
+            actual = find_unremoved_sources(before, candidate, [edit], written_by_edit, origins)
+            assert actual == ({edit.id} if expected else set()), f"mismatch for {edit.id}"
 
         holds = complete_effect_receipts(before, candidate, edits)
         assert [h.edit_id for h in holds] == ["e-moved", "e-pad-bad", "e-take2", "e-tol-bad"]

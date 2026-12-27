@@ -1005,32 +1005,46 @@ def test_every_live_track_gets_its_own_room_tone_in_the_pad(tmp_path: Path) -> N
     assert {s["track_id"] for s in record.params["pad_samples"]} == {"host", "guest"}
 
 
-def test_a_pause_trim_over_source_a_pad_replays_is_held_not_a_hull(tmp_path: Path) -> None:
+def test_a_pause_trim_over_source_a_pad_replays_takes_the_pause_not_the_pad(
+    tmp_path: Path,
+) -> None:
     project = _project(tmp_path, host=_host_audio())
+    project.transcripts[0].words.append(TranscriptWord(text="go", start=7.0, end=7.4))
     project.edit_decisions = [_padded_filler()]
     assert approve_edits(project, ["um"], defaults=load_defaults()) == 1
     sample = project.editorial.edit_log[-1].params["pad_samples"][0]
     replayed = (sample["source_start"], sample["source_end"])
     assert replayed == (pytest.approx(5.15), pytest.approx(5.45))
-    project.edit_decisions = [
+    too_much, pause = (
         EditDecision(
-            id="pause",
+            id=name,
             track_id="host",
             type=EditDecisionType.REMOVE,
-            start=5.05,
-            end=6.5,
+            start=start,
+            end=end,
             boundary_mode="exact",
             review_required=False,
-            reason="pause:1.45s:solo",
+            reason=f"pause:{end - start:.2f}s:solo",
         )
-    ]
-    before = project.model_dump()
-
+        for name, start, end in (("too-much", 5.05, 6.5), ("pause", 5.3, 6.3))
+    )
+    project.edit_decisions = [too_much]
     with pytest.raises(ScopeChangedAtApproval) as held:
-        approve_edits(project, ["pause"], defaults=load_defaults())
+        approve_edits(project, ["too-much"], defaults=load_defaults())
+    assert held.value.held[0].reason == "pause_air"
+    project.edit_decisions = [pause]
 
-    assert held.value.held[0].reason == "source_geometry"
-    assert project.model_dump() == before
+    assert approve_edits(project, ["pause"], defaults=load_defaults()) == 1
+
+    assert [
+        (c.source_start, c.source_end, c.timeline_start)
+        for c in sorted(project.clips, key=lambda c: c.timeline_start)
+    ] == [
+        pytest.approx((0.0, 4.0, 0.0)),
+        pytest.approx((*replayed, 4.0)),
+        pytest.approx((4.5, 5.3, 4.3)),
+        pytest.approx((6.3, 10.0, 5.1)),
+    ]
 
 
 def test_room_tone_is_picked_once_and_recorded_with_the_project(

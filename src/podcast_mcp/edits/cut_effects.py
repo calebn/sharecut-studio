@@ -15,20 +15,16 @@ from podcast_mcp.edits.cut_policy import (
     CutJoin,
 )
 from podcast_mcp.edits.cut_quality import LONG_FADE_SEC
+from podcast_mcp.edits.receipt_index import TailReceiptState as TailReceiptState
 from podcast_mcp.edits.receipt_index import (
-    SourceIntervalIndex,
-    build_clip_source_index,
     find_unremoved_sources,
     first_written_by_edit,
     index_rows_by_decision,
-    should_check_source_absent,
     trim_receipt_ok,
 )
-from podcast_mcp.edits.receipt_index import TailReceiptState as TailReceiptState
 from podcast_mcp.edits.ripple import RippleRemoval, TrimPlan, ripple_track_ids
 from podcast_mcp.engines.audio import Audio, GainRamp, MuteSampleEnvelope, PlacedSource, SourceAudio
 from podcast_mcp.models import (
-    AppliedEditRecord,
     Clip,
     EditDecision,
     EditDecisionType,
@@ -520,39 +516,6 @@ def pause_edge_clips(project: EpisodeProject, edge: PauseEdgeFade) -> list[Clip]
         ):
             matched.append(clip)
     return matched
-
-
-def _removed_source_still_present(
-    before: EpisodeProject,
-    candidate: EpisodeProject,
-    edit: EditDecision,
-    row: AppliedEditRecord,
-    pad_origins: dict[str, PadEffect],
-    written_by_edit: dict[str, AppliedEditRecord],
-    *,
-    clip_index: dict[tuple[str, str | None], SourceIntervalIndex] | None = None,
-    equiv_cache: dict[tuple[str, str | None], frozenset[str | None]] | None = None,
-    pad_origin_keys: set[str | None] | None = None,
-) -> bool:
-    if not should_check_source_absent(edit, row):
-        return False
-    assert edit.track_id is not None
-    key = (edit.track_id, edit.source_id)
-    if equiv_cache is None:
-        source_ids = before.equivalent_source_ids(*key)
-    else:
-        if key not in equiv_cache:
-            equiv_cache[key] = before.equivalent_source_ids(*key)
-        source_ids = equiv_cache[key]
-    index = build_clip_source_index(candidate) if clip_index is None else clip_index
-    keys: set[str | None] | None = pad_origin_keys
-    if keys is None and pad_origins:
-        keys = set(pad_origins)
-    return any(
-        bucket.has_overlapping(edit.start, edit.end, pad_origins, keys, written_by_edit)
-        for sid in source_ids
-        if (bucket := index.get((edit.track_id, sid))) is not None
-    )
 
 
 def unremoved_source_holds(

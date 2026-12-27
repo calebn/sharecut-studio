@@ -232,7 +232,9 @@ def test_pending_cut_edges_keep_exact_intervals_and_reject_stale_selection(
     assert edit["cut_edges"] == {"status": "unavailable", "reason": "stale_range"}
 
 
-def test_pending_cut_edges_refuse_repeated_source_span(minimal_project, sample_wav, tmp_workspace):
+def test_pending_cut_edges_of_repeated_words_are_those_in_the_episode(
+    minimal_project, sample_wav, tmp_workspace
+):
     from podcast_mcp.models import EditDecision
 
     project = _two_track_project(minimal_project, sample_wav, tmp_workspace)
@@ -246,8 +248,9 @@ def test_pending_cut_edges_refuse_repeated_source_span(minimal_project, sample_w
         project, 2, 7, detail="full", include_dsp=False, defaults=load_defaults()
     )
     [pending] = report["edits"]["pending"]
-    assert pending["cut_edges"] == {"status": "unavailable", "reason": "unresolved_placement"}
-    assert (pending["timeline_start"], pending["timeline_end"]) == pytest.approx((2.2, 6.4))
+    [cut] = pending["cut_edges"]["ranges"]
+    assert (cut["start"]["time"], cut["end"]["time"]) == pytest.approx((2.2, 2.4))
+    assert (pending["timeline_start"], pending["timeline_end"]) == pytest.approx((2.2, 2.4))
 
 
 def test_audition_context_captions_and_skew(minimal_project, sample_wav, tmp_workspace):

@@ -91,7 +91,7 @@ def _workspace(tmp_path: Path) -> ProjectWorkspace:
     return ProjectWorkspace.open(path)
 
 
-def _replay_source(project: EpisodeProject, *, at: float = 9.0) -> None:
+def _replay_source(project: EpisodeProject, *, at: float) -> None:
     project.clips.append(
         Clip(
             id="host-pad",
@@ -101,8 +101,15 @@ def _replay_source(project: EpisodeProject, *, at: float = 9.0) -> None:
             timeline_start=at,
         )
     )
-    if at == 9.0:
-        project.timeline.duration_sec = 9.3
+    project.timeline.duration_sec = max(project.timeline.duration_sec, at + 0.3)
+
+
+def _open_inside_the_pause(project: EpisodeProject) -> None:
+    for clip in list(project.clips):
+        after = {"id": f"{clip.id}-after", "source_start": 1.1, "timeline_start": 1.2}
+        project.clips.append(clip.model_copy(update=after))
+        clip.source_end = 1.1
+    project.timeline.duration_sec = 9.1
 
 
 def _assert_held(ws: ProjectWorkspace, ids: list[str]) -> None:
@@ -127,14 +134,28 @@ def _assert_held(ws: ProjectWorkspace, ids: list[str]) -> None:
     ]
 
 
-@pytest.mark.parametrize("at", [9.0, 1.0])
-def test_a_pause_with_repeated_source_is_held_before_any_project_change(
-    tmp_path: Path, at: float
+def test_a_pause_under_a_second_copy_of_itself_is_held_before_any_project_change(
+    tmp_path: Path,
 ) -> None:
     ws = _workspace(tmp_path)
-    ws.mutate("before source replay", "after source replay", lambda p: _replay_source(p, at=at))
+    ws.mutate("before replay", "after replay", lambda p: _replay_source(p, at=1.0))
 
     _assert_held(ws, ["pause"])
+
+
+def test_a_pause_that_plays_again_later_is_trimmed_where_its_words_are(tmp_path: Path) -> None:
+    ws = _workspace(tmp_path)
+    ws.mutate("before replay", "after replay", lambda p: _replay_source(p, at=9.0))
+    pause = ws.project.edit_decisions[0]
+
+    assert EditService(ws).approve(["pause"]) == 1
+
+    host = [c for c in load_project(ws.path).clips if c.track_id == "host"]
+    assert [(c.source_start, c.source_end) for c in host] == [
+        (0.0, pause.start),
+        (pause.end, 9.0),
+        (1.0, 1.3),
+    ]
 
 
 def test_a_pause_crossing_a_previous_cut_is_held_even_when_timeline_pieces_abut(
@@ -160,8 +181,8 @@ def test_a_pause_crossing_a_previous_cut_is_held_even_when_timeline_pieces_abut(
 def test_a_held_pause_rolls_back_other_cuts_in_the_same_approval(tmp_path: Path) -> None:
     ws = _workspace(tmp_path)
 
-    def add_replay_and_cut(project: EpisodeProject) -> None:
-        _replay_source(project)
+    def add_gap_and_cut(project: EpisodeProject) -> None:
+        _open_inside_the_pause(project)
         project.edit_decisions.append(
             EditDecision(
                 id="valid",
@@ -175,7 +196,7 @@ def test_a_held_pause_rolls_back_other_cuts_in_the_same_approval(tmp_path: Path)
             )
         )
 
-    ws.mutate("before pending cuts", "after pending cuts", add_replay_and_cut)
+    ws.mutate("before pending cuts", "after pending cuts", add_gap_and_cut)
 
     _assert_held(ws, ["valid", "pause"])
 
@@ -183,15 +204,15 @@ def test_a_held_pause_rolls_back_other_cuts_in_the_same_approval(tmp_path: Path)
 def test_a_pause_checks_current_geometry_after_it_was_proposed(tmp_path: Path) -> None:
     ws = _workspace(tmp_path)
     proposed = ws.project.edit_decisions[0].model_dump(mode="json")
-    ws.mutate("before new pad", "after new pad", _replay_source)
+    ws.mutate("before gap", "after gap", _open_inside_the_pause)
     assert ws.project.edit_decisions[0].model_dump(mode="json") == proposed
 
     _assert_held(ws, ["pause"])
 
 
-def test_suggested_preview_refuses_a_pause_with_repeated_source(tmp_path: Path) -> None:
+def test_suggested_preview_refuses_a_pause_that_was_pulled_apart(tmp_path: Path) -> None:
     ws = _workspace(tmp_path)
-    ws.mutate("before source replay", "after source replay", _replay_source)
+    ws.mutate("before gap", "after gap", _open_inside_the_pause)
     snapshot = ws.project.model_copy(deep=True)
     before = snapshot.model_dump(mode="json")
     window = resolve_pending_preview(snapshot, "pause")
@@ -322,7 +343,7 @@ def test_a_unique_pause_placement_on_another_lane_still_applies(tmp_path: Path) 
 @pytest.mark.parametrize("suggested", [False, True])
 def test_http_geometry_hold_retains_code_and_saved_project(tmp_path: Path, suggested: bool) -> None:
     ws = _workspace(tmp_path)
-    ws.mutate("before source replay", "after source replay", _replay_source)
+    ws.mutate("before gap", "after gap", _open_inside_the_pause)
     before = ws.path.read_bytes()
     with TestClient(create_app()) as client:
         if suggested:

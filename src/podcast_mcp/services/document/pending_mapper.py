@@ -20,6 +20,7 @@ from podcast_mcp.edits.tighten_hits import (
 )
 from podcast_mcp.edits.timeline_span import (
     map_source_span_fields,
+    shown_where_approval_cuts,
     source_remove_timeline_spans,
 )
 from podcast_mcp.engines.session_timeline import SessionTimeline
@@ -258,11 +259,7 @@ def _map_source_track_spans(
     type_val: str,
 ) -> _MappedSpan:
     assert decision.track_id is not None
-    source_scoped = (
-        type_val == EditDecisionType.REMOVE.value
-        and decision.timebase == "source"
-        and (decision.source_id is not None or decision.source_timeline_span is not None)
-    )
+    source_scoped = shown_where_approval_cuts(timeline, decision)
     tl_start: float | None
     tl_end: float | None
     if source_scoped:

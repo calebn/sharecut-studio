@@ -11,6 +11,7 @@ from pause_policy_public_helpers import (
     pause,
     primary_spans,
     project,
+    replay_on_music,
     room,
     voice,
     workspace,
@@ -25,7 +26,7 @@ from podcast_mcp.edits.timeline_ops import LaneSample, LaneUnavailable, room_ton
 from podcast_mcp.engines.clips_ops import split_clip_at
 from podcast_mcp.engines.room_tone import RecordedBedSample, SampleAbsent
 from podcast_mcp.engines.session_timeline import SessionTimeline
-from podcast_mcp.models import Clip, CutIntent, EditDecisionType, Transcript, load_project
+from podcast_mcp.models import CutIntent, EditDecisionType, Transcript, load_project
 from podcast_mcp.services.document import EditService
 from podcast_mcp.util.coded_error import CodedError
 from podcast_mcp.util.timebase import SourceSec
@@ -439,14 +440,10 @@ def test_geometry_held_twin_cannot_suppress_the_real_clean_proposal(tmp_path, mo
             words=[word.model_copy(deep=True) for word in result.transcripts[0].words],
         )
     )
-    result.clips.append(
-        Clip(
-            id="replayed-host", track_id="host", source_start=0.2, source_end=4.45, timeline_start=9
-        )
-    )
     result.timeline.duration_sec = 13.25
     tracks = {track.id: track for track in result.tracks}
     result.tracks = [tracks[tid] for tid in order]
+    replay_on_music(result, 0.2, 4.45)
 
     held = inspect_source_remove(result, pause("replayed-host", end=4.45, gap=None))
     assert isinstance(held, CutScopeHold)

@@ -277,7 +277,6 @@ def test_map_pending_cut_endpoint_uses_session_earliest_repeated_placement() -> 
     )[0]
     assert row["timeline_spans"] == [
         {"start": pytest.approx(3.0), "end": pytest.approx(6.0)},
-        {"start": pytest.approx(9.0), "end": pytest.approx(12.0)},
     ]
     assert row["source_start_timeline"] == pytest.approx(3.0)
     assert row["source_end_timeline"] == pytest.approx(6.0)

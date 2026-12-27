@@ -1004,7 +1004,7 @@ def assess_held_pause(
     manual: bool,
 ) -> HeldPause | CutRejected:
     tid = pending_ops.require_track_id(edit)
-    words = pause_words(project, tid, edit.start, edit.end)
+    words = pause_words(project, tid, edit.start, edit.end, span=span)
     if isinstance(words, CutRejected):
         return words
     before, after = words
@@ -1021,7 +1021,7 @@ def assess_held_pause(
     )
     if isinstance(observation, PauseAirSkip):
         return CutRejected(observation.value)
-    original = original_pause_support(project, tid, words, observation)
+    original = original_pause_support(project, tid, words, observation, span=span)
     if isinstance(original, CutRejected):
         return original
     if not manual:

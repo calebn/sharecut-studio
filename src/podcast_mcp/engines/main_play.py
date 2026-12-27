@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from bisect import bisect_left, bisect_right
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass, field
-from itertools import pairwise
+from itertools import accumulate, pairwise
 
 from podcast_mcp.engines.camera_frame import PAD_SOURCE_PREFIXES
 from podcast_mcp.engines.room_tone_pads import logged_pad_spans, plays_logged_pad
@@ -15,13 +15,16 @@ from podcast_mcp.engines.session_timeline import (
     map_timeline_spans_over_clips,
     word_source_span,
 )
-from podcast_mcp.models import Clip, EpisodeProject
+from podcast_mcp.models import Clip, EpisodeProject, ReinsertClips
 from podcast_mcp.models.transcript import TranscriptWord
+from podcast_mcp.util.intervals import merge_intervals
 
 # Clips cut at one point can overlap by a rounding error; more than this is a repeat.
 _REPLAY_SEC = 0.005
 # Clips cut at one point can also leave a hole this small.
 _HOLE_SEC = 0.0001
+# A clip that plays less than this besides what was cut is all cut.
+_LEFT_SEC = 0.0005
 # A wordless piece up to this long is a pad or the air of a cut. A longer one can be this
 # person listening while somebody else talks.
 _AIR_SEC = 1.0
@@ -207,13 +210,32 @@ def plays_word(project: EpisodeProject, track_id: str, clip: Clip, lo: float, hi
     return False
 
 
+def _cut_before(removed: Iterable[Clip]) -> Callable[[float], float]:
+    """How many of the source seconds in ``removed`` lie before a source second."""
+    spans = merge_intervals((clip.source_start, clip.source_end) for clip in removed)
+    ends = [end for _, end in spans]
+    totals = [0.0, *accumulate(end - start for start, end in spans)]
+
+    def before(second: float) -> float:
+        at = bisect_right(ends, second)
+        return totals[at] + (max(second - spans[at][0], 0.0) if at < len(spans) else 0.0)
+
+    return before
+
+
+def _tied(seconds: float) -> float:
+    """Whole milliseconds, with a sum's float error off first: it could tip half of one."""
+    return round(round(seconds, 9), 3)
+
+
 def main_line(
     timeline: SessionTimeline, track_id: str, *, source_ids: Collection[str | None]
 ) -> SessionTimeline | None:
-    """The episode with only the clips that play a recording forwards, or ``None`` if all do.
+    """The episode without the clips that repeat or reorder a recording, ``None`` if none do.
 
     Of a track that repeats a part or plays it out of order, this is the chain of clips that
     never goes back in the recording and plays the most of it: the episode without its teaser.
+    A copy that still plays what a cut took out counts no more than the part that was cut.
     ``source_ids`` name one recording, since another one counts its own seconds.
     """
     project = timeline.project
@@ -224,14 +246,28 @@ def main_line(
     )
     if all(b.source_start >= a.source_end - _REPLAY_SEC for a, b in pairwise(lane)):
         return None
+    cut_before = _cut_before(
+        clip
+        for record in project.editorial.edit_log
+        if isinstance(record.inverse, ReinsertClips)
+        for seam in record.inverse.tracks
+        for clip in seam.removed
+        if clip.source_id in source_ids and plays(clip, track_id)
+    )
     # The best chain up to each source second: `ends` rise, and so do the seconds they play.
+    # All of a passage can count as cut, once a copy of it was. Such clips only decide a tie.
     ends: list[float] = []
-    chains: list[tuple[float, int]] = []
+    chains: list[tuple[tuple[float, float], int]] = []
     before: list[int] = []
+    sums: list[tuple[float, float]] = []
     for index, clip in enumerate(lane):
         at = bisect_right(ends, clip.source_start + _REPLAY_SEC)
-        heard, previous = chains[at - 1] if at else (0.0, -1)
-        heard += clip.source_end - clip.source_start
+        previous = chains[at - 1][1] if at else -1
+        played, cut = sums[previous] if at else (0.0, 0.0)
+        whole = clip.source_end - clip.source_start
+        left = whole - (cut_before(clip.source_end) - cut_before(clip.source_start))
+        sums.append((played + left, cut) if left >= _LEFT_SEC else (played, cut + whole))
+        heard = (_tied(sums[-1][0]), _tied(sums[-1][1]))
         before.append(previous)
         at = bisect_left(ends, clip.source_end)
         if at < len(ends) and ends[at] == clip.source_end and chains[at][0] >= heard:
@@ -251,7 +287,13 @@ def main_line(
         project.model_copy(
             update={
                 "timeline": project.timeline.model_copy(
-                    update={"clips": [clip for clip in lane if id(clip) in kept]}
+                    update={
+                        "clips": [
+                            clip
+                            for clip in project.clips
+                            if id(clip) in kept or not plays(clip, track_id)
+                        ]
+                    }
                 )
             }
         )

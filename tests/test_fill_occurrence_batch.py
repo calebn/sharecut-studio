@@ -17,7 +17,6 @@ import pytest
 from pause_policy_public_helpers import configure, defaults, room, voice, write_wav
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.cut_application import approve_edits
-from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
 from podcast_mcp.edits.tighten import propose_tighten_edits
 from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
 from podcast_mcp.models import (
@@ -131,20 +130,25 @@ def test_a_batch_applies_the_fills_one_at_a_time_applies(fillers) -> None:
 
 
 @pytest.mark.parametrize("intent", [CutIntent.PROGRAMMATIC, CutIntent.HUMAN_BOUNDARIES])
-def test_a_source_the_timeline_plays_twice_is_still_refused(fillers, intent: CutIntent) -> None:
+def test_fillers_that_a_copy_plays_too_are_cut_in_the_episode(fillers, intent: CutIntent) -> None:
     project, ids = fillers
-    replayed = project.model_copy(deep=True)
-    replayed.clips.append(
-        replayed.clips[0].model_copy(update={"id": "replay", "timeline_start": 20})
-    )
     for selected in (ids[:1], ids):
-        with pytest.raises(ScopeChangedAtApproval):
-            approve_edits(
-                replayed.model_copy(deep=True),
-                selected,
-                application_intent=intent,
-                defaults=load_defaults(),
+        lanes = []
+        for copied in (False, True):
+            show = project.model_copy(deep=True)
+            whole = show.clips[0]
+            if copied:
+                show.clips.append(whole.model_copy(update={"id": "replay", "timeline_start": 20}))
+            approve_edits(show, selected, application_intent=intent, defaults=load_defaults())
+            lanes.append(
+                {
+                    (round(c.source_start, 3), round(c.source_end, 3), round(c.timeline_start, 3))
+                    for c in show.clips
+                }
             )
+        [copy] = lanes[1] - lanes[0]
+        assert lanes[0] < lanes[1]
+        assert copy[:2] == (whole.source_start, whole.source_end)
 
 
 @pytest.fixture

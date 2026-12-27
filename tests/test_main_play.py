@@ -30,7 +30,7 @@ from podcast_mcp.models import (
     Transcript,
     TranscriptWord,
 )
-from podcast_mcp.models.editorial import AppliedEditRecord
+from podcast_mcp.models.editorial import AppliedEditRecord, ReinsertClips, TrackSeam
 from transcript_word_helpers import map_seated as map_transcript_utterances_to_timeline
 
 TEASER = "never tell the bank about it"
@@ -323,3 +323,44 @@ def test_the_main_line_is_the_longest_part_that_plays_forwards(project, pieces, 
     line = main_line(SessionTimeline(project), "host", source_ids={None})
     found = line and [(clip.source_start, clip.source_end) for clip in line.project.clips]
     assert found == kept
+
+
+def test_a_passage_put_back_after_a_cut_stays_whole_beside_a_short_repeat(project):
+    _pieces(project, (0.0, 3.0), (3.0, 5.0), (3.5, 4.5), (5.0, 9.0))
+    _log_cut(project, 3.0, 5.0)
+    line = main_line(SessionTimeline(project), "host", source_ids={None})
+    assert [(clip.source_start, clip.source_end) for clip in line.project.clips] == [
+        (0.0, 3.0),
+        (3.0, 5.0),
+        (5.0, 9.0),
+    ]
+
+
+def _log_cut(project, start: float, end: float) -> None:
+    gone = Clip(id="x", track_id="host", source_start=start, source_end=end, timeline_start=0.0)
+    seam = TrackSeam(track_id="host", removed=[gone])
+    project.editorial.edit_log.append(
+        AppliedEditRecord(
+            id="cut",
+            applied_at="2026-01-01T00:00:00Z",
+            operation="ripple_delete",
+            inverse=ReinsertClips(duration_sec=end - start, tracks=[seam]),
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    ("start", "cut_from", "cut_to", "end"),
+    [
+        (3.0, 3.5, 4.5, 5.0),
+        (2.5145, 3.7179375, 4.745625, 5.2328125),
+        (164.202, 427.0667, 1940.9693, 2023.9551),
+    ],
+)
+def test_a_cut_does_not_make_a_copy_the_main_line(project, start, cut_from, cut_to, end):
+    """The passage loses a second and its copy keeps it: the passage is still the episode's."""
+    kept = [(0.0, start), (start, cut_from), (cut_to, end), (end, end + 500.0)]
+    _pieces(project, *kept[:3], (start, end), kept[3])
+    _log_cut(project, cut_from, cut_to)
+    line = main_line(SessionTimeline(project), "host", source_ids={None})
+    assert [(clip.source_start, clip.source_end) for clip in line.project.clips] == kept

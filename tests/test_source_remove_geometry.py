@@ -50,6 +50,7 @@ from podcast_mcp.models.editorial import RangeInterval
 from podcast_mcp.models.timeline import ClipMuteRegion, SourceRecording
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import EditService, TimelineService
+from podcast_mcp.services.document.pending_mapper import map_pending_edits_to_timeline
 from podcast_mcp.util.coded_error import CodedValueError
 
 
@@ -1299,9 +1300,22 @@ def _replay(project: EpisodeProject) -> None:
     project.timeline.duration_sec = 7
 
 
+def _pull_apart(project: EpisodeProject) -> None:
+    """A second opened inside the words of the cut."""
+    for clip in list(project.clips):
+        rest = clip.model_copy(
+            update={"id": f"{clip.id}-rest", "source_start": 1.5, "timeline_start": 2.5}
+        )
+        clip.source_end = 1.5
+        project.clips.append(rest)
+    project.timeline.duration_sec = 7
+
+
 @pytest.mark.parametrize("reason", ["filler:um", "nl:range", "focus", "repeat:test"])
 @pytest.mark.parametrize("scope", ["session", "track"])
-def test_saved_ordinary_remove_refuses_replayed_source(tmp_path: Path, reason: str, scope: str):
+def test_saved_ordinary_remove_leaves_a_replay_of_its_words(
+    tmp_path: Path, reason: str, scope: str
+):
     ws = _workspace(tmp_path)
 
     def setup(project: EpisodeProject):
@@ -1309,24 +1323,11 @@ def test_saved_ordinary_remove_refuses_replayed_source(tmp_path: Path, reason: s
         project.edit_decisions = [_cut(reason=reason, scope=scope)]
 
     ws.mutate("before replay", "after replay", setup)
-    assert isinstance(
-        cut_placement.inspect_source_remove_placement(ws.project, ws.project.edit_decisions[0]),
-        CutScopeHold,
-    )
-    before = ws.path.read_bytes()
-    with pytest.raises(ScopeChangedAtApproval) as held:
-        EditService(ws).approve(["cut"])
-    assert held.value.ids == ("cut",)
-    assert ws.path.read_bytes() == before
-    saved = load_project(ws.path)
-    assert saved.timeline.duration_sec == 7
-    assert [(c.source_start, c.source_end, c.timeline_start) for c in saved.clips] == [
-        (0, 6, 0),
-        (0, 6, 0),
-        (1, 2, 6),
-        (5, 6, 6),
-    ]
-    assert [e.id for e in saved.edit_decisions] == ["cut"]
+    [shown] = map_pending_edits_to_timeline(ws.project, ws.project.edit_decisions)
+    assert shown["timeline_spans"] == [{"start": 1.0, "end": 2.0}]
+    EditService(ws).approve(["cut"])
+    host = [c for c in load_project(ws.path).clips if c.track_id == "host"]
+    assert [(c.source_start, c.source_end) for c in host] == [(0, 1), (2, 6), (1, 2)]
 
 
 def test_saved_track_pause_cannot_punch(tmp_path: Path):
@@ -1351,7 +1352,7 @@ def test_saved_batch_rolls_back_valid_remove_when_later_geometry_holds(tmp_path:
     ws = _workspace(tmp_path)
 
     def setup(project: EpisodeProject):
-        _replay(project)
+        _pull_apart(project)
         valid = _cut("valid")
         valid.start, valid.end = 3, 4
         project.edit_decisions = [_cut(), valid]
@@ -1390,7 +1391,6 @@ def test_pause_proposal_after_hole_drops_crossing_span_and_keeps_safe_control(tm
     assert proposal.decisions == []
     assert proposal.skip_counts.get("no_air") == 1
     from podcast_mcp.edits.cut_inspect import inspect_source_remove
-    from podcast_mcp.edits.cut_placement import CutScopeHold
 
     crossing = _cut("crossing", reason="pause:4.80s")
     crossing.start, crossing.end = 0.2, 4.7
@@ -1514,7 +1514,7 @@ def test_saved_final_bounds_are_not_reoptimized_into_neighboring_media(
         ("held_edge", "acoustic_edge", True),
         ("peer", "peer_speech", True),
         ("placement", "source_geometry", False),
-        ("replay", "source_geometry", False),
+        ("gap", "source_geometry", False),
     ],
 )
 def test_apply_reassesses_real_sabotage_after_offer(
@@ -1568,7 +1568,7 @@ def test_apply_reassesses_real_sabotage_after_offer(
 
         ws.mutate("before placement", "after placement", separate_source)
     else:
-        ws.mutate("before replay", "after replay", _replay)
+        ws.mutate("before gap", "after gap", _pull_apart)
     before = ws.path.read_bytes()
     before_model = ws.project.model_dump(mode="json")
     before_files = {
@@ -1716,11 +1716,11 @@ def test_saved_padded_filler_impact_total_is_timeline_shortening(tmp_path: Path,
     assert report["by_track_sec"]["host"] == pytest.approx(shortened)
 
 
-def test_saved_auto_holds_replay_and_applies_unique_survivor_once(tmp_path: Path):
+def test_saved_auto_holds_words_pulled_apart_and_applies_unique_survivor_once(tmp_path: Path):
     ws = _workspace(tmp_path)
 
     def setup(project: EpisodeProject):
-        _replay(project)
+        _pull_apart(project)
         valid = _cut("valid")
         valid.start, valid.end = 3, 4
         project.edit_decisions = [_cut(), valid]
@@ -1896,7 +1896,7 @@ def test_saved_hold_does_not_promise_batch_restore_when_rollback_is_unknown(
 
     ws = _workspace(tmp_path)
     ws.mutate(
-        "before replay", "after replay", lambda p: (_replay(p), p.edit_decisions.append(_cut()))
+        "before gap", "after gap", lambda p: (_pull_apart(p), p.edit_decisions.append(_cut()))
     )
     monkeypatch.setattr(
         "podcast_mcp.project.history.rollback.roll_back_history",
@@ -1947,8 +1947,9 @@ def test_saved_track_seed_cannot_shrink_away_an_origin_placement_on_another_lane
     ]
 
 
-def test_a_witnessed_cut_of_a_source_played_twice_is_refused_and_applies_nothing(
-    tmp_path, monkeypatch
+@pytest.mark.parametrize("intent", CutIntent)
+def test_a_witnessed_cut_of_a_source_played_twice_takes_the_place_it_names(
+    tmp_path, monkeypatch, intent
 ):
     from podcast_mcp.edits import cut_application
 
@@ -1962,14 +1963,13 @@ def test_a_witnessed_cut_of_a_source_played_twice_is_refused_and_applies_nothing
     edit = _cut()
     edit.source_timeline_span = RangeInterval(start=1, end=2)
     project.edit_decisions = [edit]
-    before = project.model_dump(mode="json")
-    for intent in (CutIntent.PROGRAMMATIC, CutIntent.HUMAN_BOUNDARIES):
-        with pytest.raises(ScopeChangedAtApproval) as held:
-            cut_application.approve_edits(
-                project, [edit.id], application_intent=intent, defaults=load_defaults()
-            )
-        assert held.value.held[0].reason == "source_geometry"
-        assert project.model_dump(mode="json") == before
+    cut_application.approve_edits(
+        project, [edit.id], application_intent=intent, defaults=load_defaults()
+    )
+    host = sorted(
+        (c for c in project.clips if c.track_id == "host"), key=lambda c: c.timeline_start
+    )
+    assert [(c.source_start, c.source_end) for c in host] == [(0, 1), (2, 6), (0, 6)]
 
 
 def _split_with_crossfade(tmp_path, *, gap=0.0, fade_ms=20, second_end=5.0):

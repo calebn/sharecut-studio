@@ -199,6 +199,31 @@ def primary_spans(result: EpisodeProject, tid="host"):
     )
 
 
+def replay_on_music(result: EpisodeProject, start: float, end: float) -> None:
+    """The host's recording once more, on a music track after the show."""
+    path = result.track_by_id("host").media.path
+    result.sources.append(SourceRecording(id="host-again", path=path, duration_sec=6))
+    result.tracks.append(
+        Track(
+            id="music",
+            label="Music",
+            role=TrackRole.MUSIC,
+            timeline_empty=True,
+            media=MediaAsset(path="raw/music.wav", duration_sec=7),
+        )
+    )
+    result.clips.append(
+        Clip(
+            id="replay",
+            track_id="music",
+            source_id="host-again",
+            source_start=start,
+            source_end=end,
+            timeline_start=9,
+        )
+    )
+
+
 def prepare_pause(result, request, cfg, *, next_word=5):
     from podcast_mcp.edits.cut_placement import CutRejected
     from podcast_mcp.edits.cut_proof import shared_source_audio_caches
