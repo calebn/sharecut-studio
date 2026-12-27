@@ -231,7 +231,13 @@ def test_history_moves_keep_content_addressed_stem_hashes(minimal_project, sampl
 
 def test_history_service_mutation_groups_and_rerender(minimal_project):
     ws = ProjectWorkspace.open(minimal_project)
-    EditService(ws).cut_range(0.0, 0.1, mode=EditMode.RIPPLE)
+    media = MediaAsset(path="raw/host.wav", duration_sec=5)
+    ws.project.tracks.append(Track(id="host", label="Host", media=media))
+    ws.project.clips.append(
+        Clip(id="c", track_id="host", source_start=0, source_end=5, timeline_start=0)
+    )
+    ws.save()
+    EditService(ws).cut_range(0.0, 0.1, mode=EditMode.RIPPLE, track_ids=["host"])
     groups = HistoryService(ws).list_entries().groups
     mut = next(g for g in groups if g.kind == "mutation")
     assert mut.title
