@@ -195,7 +195,6 @@ export function applyWordsOp(held: HeldFacts, op: WordsOp): TranscriptWords {
   };
 }
 
-/** Spans by source start with the running maximum of their ends, so overlaps are safe. */
 type SpanIndex = { spans: Span[]; reach: number[] } | null;
 
 function indexed(found: Span[] | null): SpanIndex {
@@ -207,8 +206,7 @@ function indexed(found: Span[] | null): SpanIndex {
   };
 }
 
-/** How many leading items are at or below `limit`, for a rising list. */
-function upTo(
+function countAtOrBelow(
   length: number,
   at: (i: number) => number,
   limit: number,
@@ -230,14 +228,13 @@ function candidates(
 ): Span[] {
   const { spans: all, reach } = index;
   return all.slice(
-    upTo(all.length, (i) => reach[i] as number, low - EPS),
-    upTo(all.length, (i) => (all[i] as Span)[1], high + EPS),
+    countAtOrBelow(all.length, (i) => reach[i] as number, low - EPS),
+    countAtOrBelow(all.length, (i) => (all[i] as Span)[1], high + EPS),
   );
 }
 
 type Times = [number, number] | null;
 
-/** First start and last end of the timeline pieces that play `[start, end)`. */
 function spanTimes(index: SpanIndex, start: number, end: number): Times {
   if (end <= start) return null;
   if (!index) return [start, end];
@@ -262,7 +259,6 @@ function plays(index: SpanIndex, second: number): boolean {
   );
 }
 
-/** Port of `SessionTimeline._map_word_spans`. */
 function wordTimes(index: SpanIndex, start: number, end: number): Times {
   const to = end > start ? end : start + ZERO_LENGTH_PAD;
   const times = spanTimes(index, start, to);
@@ -277,7 +273,6 @@ function timer(
   if (held.kind === "fixed") return (index) => held.times[index] ?? null;
   const played = indexed(held.played);
   const main = held.main ? indexed(held.main) : undefined;
-  // The main line first (`LaneRecording.map_words`), else every place that plays.
   return (_, start, end) =>
     (main === undefined ? null : wordTimes(main, start, end)) ??
     wordTimes(played, start, end);

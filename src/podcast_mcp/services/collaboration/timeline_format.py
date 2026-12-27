@@ -14,7 +14,6 @@ if TYPE_CHECKING:
     from podcast_mcp.services.collaboration.review_versions import TimelineSnapshot
 
 UPGRADED_TIMELINE_FORMAT = 2
-# No episode has this many words; a bigger index would size a list from a damaged file.
 _MAX_WORD_INDEX = 2_000_000
 
 
@@ -38,7 +37,6 @@ def _index(value: object) -> int:
 
 
 def _stored_word(word: object) -> tuple[tuple[str, str | None], int, list[Any], list[float] | None]:
-    """``(recording, word_index, fact, times)`` of one format 1 word view."""
     from podcast_mcp.gui import transcript_words as tw
 
     _expect(isinstance(word, Mapping))
@@ -88,7 +86,6 @@ def _words_from_rows(utterances: list[Any]) -> tuple[list[dict[str, Any]], Mappi
         for word in words:
             key, index, fact, times = _stored_word(word)
             value = (fact, times)
-            # One index with two different values opens another recording of the same key.
             slot = next(
                 (i for i, k in enumerate(keys) if k == key and held[i].get(index, value) == value),
                 len(keys),

@@ -31,7 +31,6 @@ _CAPS = {
     "commenter": capabilities_for_role("commenter", with_mcp=True),
     "editor": capabilities_for_role("editor", with_mcp=True),
 }
-# Every link that can view reads words, so a link with no word grant cannot view.
 _NO_WORDS = ["play", "mcp"]
 LIVE = tuple(f"live_{name}" for name in _CAPS)
 PINNED = tuple(f"pinned_{name}" for name in _CAPS)
