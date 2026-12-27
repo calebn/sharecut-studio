@@ -13,11 +13,11 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { SessionTakes } from "../../api";
 import { clearRegisteredCommands } from "../../commands/execute";
 import { registerDawCommands } from "../../commands/register";
-import { applyDocumentSnapshot } from "../../document/applyDocumentUpdate";
 import { resetDocumentAuthority } from "../../document/authorityState";
 import type { DocumentSnapshot } from "../../document/projectPatch";
 import { ReviewStage } from "../../review/ReviewStage";
 import { useDawStore } from "../../state/dawStore";
+import { applyServerSnapshot } from "../../test/applyServerSnapshot";
 import { at, first, recordAt } from "../../test/at";
 import { deferred } from "../../test/deferred";
 import {
@@ -28,6 +28,7 @@ import {
   sessionSuggestionView,
 } from "../../test/fixtures";
 import { stubViewportShell } from "../../test/viewportShell";
+import { wireSnapshot } from "../../test/wireWords";
 import type { CombinedUtterance } from "../../types/project";
 import { ReviewHost } from "./ReviewHost";
 import { useReviewQueue } from "./useReviewQueue";
@@ -58,7 +59,9 @@ vi.mock("../../comments/useCommentActions", async (original) => ({
 }));
 vi.mock("../../api/project", async (original) => ({
   ...(await original<typeof import("../../api/project")>()),
-  loadDocumentState: wire.detail,
+  // The server sends each word once; the mocks are written seated.
+  loadDocumentState: (...args: unknown[]) =>
+    Promise.resolve(wire.detail(...args)).then(wireSnapshot),
 }));
 vi.mock("../../api", async (original) => ({
   ...(await original<typeof import("../../api")>()),
@@ -286,7 +289,7 @@ function HostApp() {
 }
 function publish(next: ReturnType<typeof project>, seq: number) {
   void act(() =>
-    applyDocumentSnapshot({
+    applyServerSnapshot({
       server_seq: seq,
       state_token: "test",
       project: next,
@@ -605,7 +608,7 @@ it("does not publish the projection from an abandoned render", async () => {
         <App suspend />
       </Suspense>,
     );
-    applyDocumentSnapshot({
+    applyServerSnapshot({
       server_seq: 2,
       state_token: "test",
       project: project(true, true),
@@ -613,7 +616,7 @@ it("does not publish the projection from an abandoned render", async () => {
   });
   expect(screen.getByText("Interrupted")).toBeInTheDocument();
   act(() => {
-    applyDocumentSnapshot({
+    applyServerSnapshot({
       server_seq: 3,
       state_token: "test",
       project: project(false),
@@ -662,7 +665,7 @@ it("rejects a stale word callback before the pending render commits", async () =
   const view = renderHook(() => useReviewQueue());
   const decide = view.result.current.stageProps.onDecide;
   await act(async () => {
-    applyDocumentSnapshot({
+    applyServerSnapshot({
       server_seq: 2,
       state_token: "test",
       project: project(false),

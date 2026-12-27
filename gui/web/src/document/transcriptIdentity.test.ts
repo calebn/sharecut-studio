@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { useDawStore } from "../state/dawStore";
+import { applyServerSnapshot } from "../test/applyServerSnapshot";
 import { minimalProject, pendingEditView } from "../test/fixtures";
 import type {
   CombinedUtterance,
   EditBoundaryView,
   ProjectView,
 } from "../types/project";
-import { applyDocumentSnapshot } from "./applyDocumentUpdate";
 import { documentAuthority } from "./authorityState";
 import { resetDocumentSeqForTests } from "./cursor";
 import { projectFromDocumentSnapshot } from "./projectPatch";
@@ -188,13 +188,13 @@ describe("the same seq applied twice", () => {
   const start = (project: ProjectView) => {
     resetDocumentSeqForTests();
     useDawStore.getState().hydrate("/tmp/identity.json", minimalProject());
-    applyDocumentSnapshot({ server_seq: 1, state_token: token, project });
+    applyServerSnapshot({ server_seq: 1, state_token: token, project });
     return useDawStore.getState().project;
   };
 
   it("keeps every input of the Script model and the badge", () => {
     const first = start(full());
-    applyDocumentSnapshot({
+    applyServerSnapshot({
       server_seq: 1,
       state_token: token,
       project: shellOf(full()),
@@ -210,7 +210,7 @@ describe("the same seq applied twice", () => {
   it("still takes the words a full state brings at the shell's seq and token", () => {
     const shell = start(shellOf(full()));
     expect(rowsOf(shell)?.[0]?.words).toBeUndefined();
-    applyDocumentSnapshot({
+    applyServerSnapshot({
       server_seq: 1,
       state_token: token,
       project: full(),

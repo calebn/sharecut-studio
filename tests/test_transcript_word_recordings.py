@@ -1,7 +1,7 @@
 """Words sent once and seated in the client equal the word view they replace (#6503).
 
-The expected words come from the current builder (``map_transcript_utterances_to_timeline``),
-and for stored copies from files that v0.1.6 and af23c309 wrote. ``seatWords.test.ts`` seats
+The expected words are frozen: they are what the removed per-word view listed, and for stored
+copies what v0.1.6 and af23c309 wrote. ``seatWords.test.ts`` seats
 every case in ``fixtures/transcript_words/cases.json``; this file keeps that file true.
 Rewrite it with ``python tests/test_transcript_word_recordings.py --write``.
 """
@@ -35,6 +35,7 @@ from podcast_mcp.services.collaboration import transcript_words as tw
 from podcast_mcp.services.collaboration.guest_transcript_rows import guest_transcript
 from podcast_mcp.services.collaboration.timeline_format import upgrade_timeline_snapshot
 from podcast_mcp.services.document import LaneRecordings, heard_project
+from transcript_word_helpers import seated
 
 FIXTURES = Path(__file__).parent / "fixtures" / "transcript_words"
 CASES = FIXTURES / "cases.json"
@@ -279,58 +280,57 @@ BUILT = {
 }
 
 
-def _old_view(name: str) -> tuple[EpisodeProject, list[dict[str, Any]]]:
+def _mapped(name: str) -> tuple[EpisodeProject, list[dict[str, Any]]]:
     project, rows = BUILT[name]()
     mapped = map_transcript_utterances_to_timeline(project, {"utterances": rows}, is_unsure=_unsure)
     assert mapped is not None
     return project, mapped["utterances"]
 
 
-def _sent(project: EpisodeProject, mapped: list[dict[str, Any]]) -> tw.TranscriptWords:
-    heard = heard_project(project)
-    recordings = LaneRecordings(heard)
-    return tw.word_recordings(
-        mapped,
-        [recordings.for_row(row) for row in mapped],
-        [[w["word_index"] for w in row["words"]] for row in mapped],
-        SessionTimeline(heard),
-        _unsure,
-    )
+def _frozen() -> dict[str, Any]:
+    return json.loads(CASES.read_text(encoding="utf-8"))["cases"]
 
 
-def _case(rows: list[dict[str, Any]], words: tw.TranscriptWords) -> dict[str, Any]:
+def _sent(name: str) -> tuple[EpisodeProject, list[dict[str, Any]], tw.TranscriptWords]:
+    """The mapped project, its rows and the words sent for them."""
+    project, rows = BUILT[name]()
+    mapped = map_transcript_utterances_to_timeline(project, {"utterances": rows}, is_unsure=_unsure)
+    assert mapped is not None
+    return project, mapped["utterances"], mapped["words"]
+
+
+def _case(name: str, rows: list[dict[str, Any]], words: tw.TranscriptWords) -> dict[str, Any]:
+    """Rows and words as sent, with the frozen words they have to seat to."""
     wire = [{k: v for k, v in row.items() if k != "words"} for row in rows]
-    expected = [
-        [{k: v for k, v in w.items() if k != "unheard"} for w in row["words"]] for row in rows
-    ]
-    return {"utterances": wire, "words": words, "expected": expected}
+    return {"utterances": wire, "words": words, "expected": _frozen()[name]["expected"]}
 
 
-def _variants(mapped: list[dict[str, Any]], words: tw.TranscriptWords) -> dict[str, Any]:
-    out = {"host": _case(mapped, words), "host_fixed": _case(mapped, tw.fixed_clock(words))}
+def _variants(name: str, mapped: list[dict[str, Any]], words: tw.TranscriptWords) -> dict[str, Any]:
+    out = {"host": words, "host_fixed": tw.fixed_clock(words)}
+    cases = {
+        f"{name}/{variant}": _case(f"{name}/{variant}", mapped, sent)
+        for variant, sent in out.items()
+    }
     links = [(grant.value, grant, False) for grant in GRANTS]
     links.append(("editor", GuestWords.SELECTABLE, True))
     for link, grant, cut_words in links:
-        seen = guest_transcript({"utterances": mapped}, words=grant, cut_words=cut_words)
-        assert seen is not None
         kept = [
             i
             for i, row in enumerate(mapped)
             if not row.get("suppressed_only") and (cut_words or not row.get("unheard"))
         ]
-        hidden = (
-            {}
-            if cut_words
-            else {
-                i: {w["word_index"] for w in row["words"] if w.get("unheard")}
-                for i, row in enumerate(mapped)
-            }
-        )
+        hidden = {
+            i: () if cut_words else mapped[i].get("unheard_word_indices", ()) for i in kept
+        }
         for clock, source in (("", words), ("_fixed", tw.fixed_clock(words))):
+            seen = guest_transcript(
+                {"utterances": mapped, "words": source}, words=grant, cut_words=cut_words
+            )
             view = tw.guest_words_view(source, kept, grant, hidden=hidden)
-            assert view is not None
-            out[f"{link}{clock}"] = _case(seen["utterances"], view)
-    return out
+            assert seen is not None and view is not None and seen["words"] == view
+            key = f"{name}/{link}{clock}"
+            cases[key] = _case(key, seen["utterances"], view)
+    return cases
 
 
 def _captured_rows(path: Path) -> list[dict[str, Any]]:
@@ -344,8 +344,7 @@ def _upgraded(path: Path) -> dict[str, Any]:
 
 
 def _edited() -> dict[str, Any]:
-    project, mapped = _old_view("multi_take")
-    before = _sent(project, mapped)
+    project, _, before = _sent("multi_take")
     words = [w.model_copy() for w in SPOKEN if w.text != "three"]
     words[0].text = "Zero"
     words.insert(2, _word("new", 1.45, 1.55))
@@ -357,25 +356,25 @@ def _edited() -> dict[str, Any]:
         is_unsure=_unsure,
     )
     assert after_view is not None
-    after = _sent(project, after_view["utterances"])
+    after = after_view["words"]
     return {"before": before, "op": tw.words_op(before, after), "after": after}
 
 
 def generated() -> dict[str, Any]:
     cases: dict[str, Any] = {}
     for name in BUILT:
-        project, mapped = _old_view(name)
-        for variant, case in _variants(mapped, _sent(project, mapped)).items():
-            cases[f"{name}/{variant}"] = case
+        _, mapped, words = _sent(name)
+        cases.update(_variants(name, mapped, words))
     for path in CAPTURED:
         name = path.name.removesuffix(".timeline.json")
         rows, transcript = _captured_rows(path), _upgraded(path)
-        cases[f"{name}/stored"] = _case(rows, transcript["words"])
+        cases[f"{name}/stored"] = _case(f"{name}/stored", rows, transcript["words"])
         for grant in GRANTS:
-            seen = guest_transcript({"utterances": rows}, words=grant)
+            seen = guest_transcript(transcript, words=grant)
             view = tw.guest_words_view(transcript["words"], range(len(rows)), grant, hidden={})
             assert seen is not None and view is not None
-            cases[f"{name}/{grant.value}"] = _case(seen["utterances"], view)
+            key = f"{name}/{grant.value}"
+            cases[key] = _case(key, seen["utterances"], view)
     return {"cases": cases, "op": _edited()}
 
 
@@ -384,7 +383,15 @@ def _encoded(value: dict[str, Any]) -> str:
 
 
 def test_the_fixture_matches_the_builders():
+    """``expected`` is frozen: it is what the removed per-word view listed."""
     assert json.loads(CASES.read_text(encoding="utf-8")) == json.loads(_encoded(generated()))
+
+
+@pytest.mark.parametrize("name", BUILT)
+def test_a_stored_clock_holds_the_times_the_word_view_listed(name):
+    _, mapped, words = _sent(name)
+    rows = seated({"utterances": [{}] * len(mapped), "words": words})["utterances"]
+    assert [row["words"] for row in rows] == _frozen()[f"{name}/host"]["expected"]
 
 
 def test_the_cases_reach_what_they_are_named_for():
@@ -420,7 +427,7 @@ def test_the_cases_reach_what_they_are_named_for():
 
 
 def test_word_recordings_leaves_an_off_record_word_out():
-    project, mapped = _old_view("off_record")
+    project, mapped, _ = _sent("off_record")
     heard = heard_project(project)
     sent = tw.word_recordings(
         mapped,
@@ -434,8 +441,7 @@ def test_word_recordings_leaves_an_off_record_word_out():
 
 @pytest.mark.parametrize("grant", GRANTS)
 def test_a_guest_holds_nothing_about_a_hidden_word(grant):
-    project, mapped = _old_view("suppressed_only")
-    host = _sent(project, mapped)
+    _, _, host = _sent("suppressed_only")
     view = tw.guest_words_view(host, [0], grant, hidden={})
     assert view is not None
     [recording] = view["recordings"]
@@ -446,8 +452,7 @@ def test_a_guest_holds_nothing_about_a_hidden_word(grant):
 
 
 def test_a_guest_with_no_grant_gets_no_words():
-    project, mapped = _old_view("teaser")
-    assert tw.guest_words_view(_sent(project, mapped), [0], GuestWords.NONE, hidden={}) is None
+    assert tw.guest_words_view(_sent("teaser")[2], [0], GuestWords.NONE, hidden={}) is None
 
 
 def _applied(before: tw.TranscriptWords, op: tw.WordsOp) -> list[list[Any]]:
@@ -548,7 +553,7 @@ def test_one_index_with_two_values_opens_another_recording():
         {"format": "1", "view": {}},
         {"format": 1, "view": None},
         {"format": 1, "view": {"transcript": {"utterances": "no"}}},
-        _stored(_stored_word(text=None)),
+        _stored(_stored_word(text=1)),
         _stored(_stored_word(start="0")),
         _stored(_stored_word(start=10**400)),
         _stored(_stored_word(timeline_end=None)),

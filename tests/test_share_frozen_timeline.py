@@ -47,6 +47,7 @@ from podcast_mcp.services.collaboration.share_views import share_project_view
 from podcast_mcp.util.coded_error import CodedValueError, guest_message_for_code
 from podcast_mcp.util.workspace_admission import StaleWorkspaceError, exclusive_relocation
 from share_patches import patch_share
+from transcript_word_helpers import seated
 
 FROZEN = "frozen_review_view"
 
@@ -330,7 +331,7 @@ def test_words_follow_the_role_not_the_snapshot(world):
     viewer = _project(world, "viewer", "full")["transcript"]["utterances"]
     assert viewer and all("words" not in u for u in viewer)
     state = world.client.get(_api(world, "commenter", "daw/document/state?phase=full")).json()
-    commenter = state["project"]["transcript"]["utterances"]
+    commenter = seated(state["project"]["transcript"])["utterances"]
     assert any(u.get("words") for u in commenter)
 
 

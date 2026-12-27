@@ -5,6 +5,7 @@ import {
   postHistoryMove,
   waiveRefineGate,
 } from "./documentCommand";
+import { seatedRows } from "./seatedRows";
 import { withShareableProject } from "./shareableProject";
 import { openPanel, openProject } from "./stageNav";
 
@@ -109,7 +110,7 @@ test("rolling a cut seam from its pill restores an archived transcript word thro
     );
     expect(rolledResponse.ok()).toBe(true);
     const rolled = (await rolledResponse.json()) as ProjectView;
-    const activeWord = rolled.transcript?.utterances
+    const activeWord = seatedRows(rolled.transcript)
       .flatMap((utterance) => utterance.words ?? [])
       .find(
         (word) =>
@@ -136,7 +137,7 @@ test("rolling a cut seam from its pill restores an archived transcript word thro
     );
     expect(undoneResponse.ok()).toBe(true);
     const undone = (await undoneResponse.json()) as ProjectView;
-    const undoneWord = undone.transcript?.utterances
+    const undoneWord = seatedRows(undone.transcript)
       .flatMap((utterance) => utterance.words ?? [])
       .find(
         (word) =>
@@ -164,7 +165,7 @@ test("rolling a cut seam from its pill restores an archived transcript word thro
     );
     expect(redoneResponse.ok()).toBe(true);
     const redone = (await redoneResponse.json()) as ProjectView;
-    const redoneWord = redone.transcript?.utterances
+    const redoneWord = seatedRows(redone.transcript)
       .flatMap((utterance) => utterance.words ?? [])
       .find(
         (word) =>

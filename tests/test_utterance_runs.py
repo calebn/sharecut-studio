@@ -196,7 +196,7 @@ def test_combined_transcript_and_gui_mapping_skip_word_aligner_probe(tmp_path, m
         derive_combined_transcript,
     )
     from podcast_mcp.engines import asr_options
-    from podcast_mcp.gui.mapper import map_transcript_utterances_to_timeline
+    from transcript_word_helpers import map_seated as map_transcript_utterances_to_timeline
 
     def no_probe(*_args, **_kwargs):
         raise AssertionError("read-only transcript merge/mapping must not probe word aligner")
@@ -236,9 +236,9 @@ def test_combined_transcript_and_gui_mapping_skip_word_aligner_probe(tmp_path, m
 
 def test_map_transcript_utterances_parity_multi_source_timing_flags_and_cuts(tmp_path):
     from podcast_mcp.edits.transcript_search import combined_transcript_dict
-    from podcast_mcp.gui.mapper import map_transcript_utterances_to_timeline
     from podcast_mcp.models import SourceRecording
     from podcast_mcp.models.clip_timing import ClipTiming, QuietSpan, TimingStep
+    from transcript_word_helpers import map_seated as map_transcript_utterances_to_timeline
 
     p = EpisodeProject.create("parity", str(tmp_path))
     raw_dir = tmp_path / "raw"

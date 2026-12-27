@@ -4,12 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { submitDocumentCommand } from "../../../api/documentEdits";
 import { clearRegisteredCommands } from "../../../commands/execute";
 import { registerDawCommands } from "../../../commands/register";
-import { applyDocumentSnapshot } from "../../../document/applyDocumentUpdate";
 import { resetDocumentSeqForTests } from "../../../document/cursor";
 import { FeedbackToast } from "../../../feedback/FeedbackToast";
 import { useDawKeymapListener } from "../../../keymap/listener";
 import { useDawStore } from "../../../state/dawStore";
 import { resetFeedbackRepeatForTests } from "../../../state/uiSlice";
+import { applyServerSnapshot } from "../../../test/applyServerSnapshot";
 import { first } from "../../../test/at";
 import { clipRow } from "../../../test/fixtures";
 import {
@@ -145,7 +145,7 @@ let seq = 0;
 
 function publish(history: { head: string; canRedo?: boolean }) {
   const { project } = useDawStore.getState();
-  applyDocumentSnapshot({
+  applyServerSnapshot({
     server_seq: ++seq,
     project: structuredClone({
       ...project!,
@@ -190,7 +190,7 @@ async function mount(of: Turn[]) {
   turns = of;
   seedScript({ project: serverView(turns, []) });
   resetDocumentSeqForTests();
-  applyDocumentSnapshot({
+  applyServerSnapshot({
     server_seq: ++seq,
     project: structuredClone(state().project!),
   });

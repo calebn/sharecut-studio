@@ -16,239 +16,167 @@
               "end": 3.05
             }
           ],
-          "mappable": true,
-          "words": [
-            {
-              "text": "w0",
-              "start": 0.0,
-              "end": 0.15,
-              "timeline_start": 0.0,
-              "timeline_end": 0.15,
-              "mappable": true,
-              "word_index": 0,
-              "timing_target": {
-                "track_id": "host",
-                "source_id": null,
-                "word_index": 0
-              },
-              "confidence": 0.9,
-              "suppressed": false,
-              "ignored": false,
-              "suspect_hallucination": false,
-              "audibility_locked": false
-            },
-            {
-              "text": "w1",
-              "start": 0.8999999999999999,
-              "end": 1.0499999999999998,
-              "timeline_start": 0.8999999999999999,
-              "timeline_end": 1.0499999999999998,
-              "mappable": true,
-              "word_index": 1,
-              "timing_target": {
-                "track_id": "host",
-                "source_id": null,
-                "word_index": 1
-              },
-              "confidence": 0.9,
-              "suppressed": false,
-              "ignored": false,
-              "suspect_hallucination": false,
-              "audibility_locked": false
-            },
-            {
-              "text": "w2",
-              "start": 1.1,
-              "end": 1.25,
-              "timeline_start": 1.1,
-              "timeline_end": 1.25,
-              "mappable": true,
-              "word_index": 2,
-              "timing_target": {
-                "track_id": "host",
-                "source_id": null,
-                "word_index": 2
-              },
-              "confidence": 0.9,
-              "suppressed": false,
-              "ignored": false,
-              "suspect_hallucination": false,
-              "audibility_locked": false
-            },
-            {
-              "text": "w3",
-              "start": 1.3,
-              "end": 1.4500000000000002,
-              "timeline_start": 1.3,
-              "timeline_end": 1.4500000000000002,
-              "mappable": true,
-              "word_index": 3,
-              "timing_target": {
-                "track_id": "host",
-                "source_id": null,
-                "word_index": 3
-              },
-              "confidence": 0.9,
-              "suppressed": false,
-              "ignored": false,
-              "suspect_hallucination": false,
-              "audibility_locked": false
-            },
-            {
-              "text": "w4",
-              "start": 1.5,
-              "end": 1.65,
-              "timeline_start": 1.5,
-              "timeline_end": 1.65,
-              "mappable": true,
-              "word_index": 4,
-              "timing_target": {
-                "track_id": "host",
-                "source_id": null,
-                "word_index": 4
-              },
-              "confidence": 0.9,
-              "suppressed": false,
-              "ignored": false,
-              "suspect_hallucination": false,
-              "audibility_locked": false
-            },
-            {
-              "text": "w5",
-              "start": 1.7,
-              "end": 1.8499999999999999,
-              "timeline_start": 1.7,
-              "timeline_end": 1.8499999999999999,
-              "mappable": true,
-              "word_index": 5,
-              "timing_target": {
-                "track_id": "host",
-                "source_id": null,
-                "word_index": 5
-              },
-              "confidence": 0.9,
-              "suppressed": false,
-              "ignored": false,
-              "suspect_hallucination": false,
-              "audibility_locked": false
-            },
-            {
-              "text": "w6",
-              "start": 1.9000000000000001,
-              "end": 2.05,
-              "timeline_start": 1.9000000000000001,
-              "timeline_end": 2.05,
-              "mappable": true,
-              "word_index": 6,
-              "timing_target": {
-                "track_id": "host",
-                "source_id": null,
-                "word_index": 6
-              },
-              "confidence": 0.9,
-              "suppressed": false,
-              "ignored": false,
-              "suspect_hallucination": false,
-              "audibility_locked": false
-            },
-            {
-              "text": "w7",
-              "start": 2.1,
-              "end": 2.25,
-              "timeline_start": 2.1,
-              "timeline_end": 2.25,
-              "mappable": true,
-              "word_index": 7,
-              "timing_target": {
-                "track_id": "host",
-                "source_id": null,
-                "word_index": 7
-              },
-              "confidence": 0.9,
-              "suppressed": false,
-              "ignored": false,
-              "suspect_hallucination": false,
-              "audibility_locked": false
-            },
-            {
-              "text": "w8",
-              "start": 2.3,
-              "end": 2.45,
-              "timeline_start": 2.3,
-              "timeline_end": 2.45,
-              "mappable": true,
-              "word_index": 8,
-              "timing_target": {
-                "track_id": "host",
-                "source_id": null,
-                "word_index": 8
-              },
-              "confidence": 0.9,
-              "suppressed": false,
-              "ignored": false,
-              "suspect_hallucination": false,
-              "audibility_locked": false
-            },
-            {
-              "text": "w9",
-              "start": 2.5,
-              "end": 2.65,
-              "timeline_start": 2.5,
-              "timeline_end": 2.65,
-              "mappable": true,
-              "word_index": 9,
-              "timing_target": {
-                "track_id": "host",
-                "source_id": null,
-                "word_index": 9
-              },
-              "confidence": 0.9,
-              "suppressed": false,
-              "ignored": false,
-              "suspect_hallucination": false,
-              "audibility_locked": false
-            },
-            {
-              "text": "w10",
-              "start": 2.7,
-              "end": 2.8499999999999996,
-              "timeline_start": 2.7,
-              "timeline_end": 2.8499999999999996,
-              "mappable": true,
-              "word_index": 10,
-              "timing_target": {
-                "track_id": "host",
-                "source_id": null,
-                "word_index": 10
-              },
-              "confidence": 0.9,
-              "suppressed": false,
-              "ignored": false,
-              "suspect_hallucination": false,
-              "audibility_locked": false
-            },
-            {
-              "text": "w11",
-              "start": 2.9000000000000004,
-              "end": 3.05,
-              "timeline_start": 2.9000000000000004,
-              "timeline_end": 3.05,
-              "mappable": true,
-              "word_index": 11,
-              "timing_target": {
-                "track_id": "host",
-                "source_id": null,
-                "word_index": 11
-              },
-              "confidence": 0.9,
-              "suppressed": false,
-              "ignored": false,
-              "suspect_hallucination": false,
-              "audibility_locked": false
-            }
-          ]
+          "mappable": true
         }
-      ]
+      ],
+      "words": {
+        "detail": "full",
+        "recordings": [
+          {
+            "track_id": "host",
+            "source_id": null,
+            "rev": "220affd3a7af8154bd7d0ea2278587eccc33326a6cc6585512bd114752ef229e",
+            "clock": {
+              "kind": "fixed",
+              "times": [
+                [
+                  0.0,
+                  0.15
+                ],
+                [
+                  0.8999999999999999,
+                  1.0499999999999998
+                ],
+                [
+                  1.1,
+                  1.25
+                ],
+                [
+                  1.3,
+                  1.4500000000000002
+                ],
+                [
+                  1.5,
+                  1.65
+                ],
+                [
+                  1.7,
+                  1.8499999999999999
+                ],
+                [
+                  1.9000000000000001,
+                  2.05
+                ],
+                [
+                  2.1,
+                  2.25
+                ],
+                [
+                  2.3,
+                  2.45
+                ],
+                [
+                  2.5,
+                  2.65
+                ],
+                [
+                  2.7,
+                  2.8499999999999996
+                ],
+                [
+                  2.9000000000000004,
+                  3.05
+                ]
+              ]
+            },
+            "facts": [
+              [
+                "w0",
+                0.0,
+                0.15,
+                0.9,
+                0
+              ],
+              [
+                "w1",
+                0.8999999999999999,
+                1.0499999999999998,
+                0.9,
+                0
+              ],
+              [
+                "w2",
+                1.1,
+                1.25,
+                0.9,
+                0
+              ],
+              [
+                "w3",
+                1.3,
+                1.4500000000000002,
+                0.9,
+                0
+              ],
+              [
+                "w4",
+                1.5,
+                1.65,
+                0.9,
+                0
+              ],
+              [
+                "w5",
+                1.7,
+                1.8499999999999999,
+                0.9,
+                0
+              ],
+              [
+                "w6",
+                1.9000000000000001,
+                2.05,
+                0.9,
+                0
+              ],
+              [
+                "w7",
+                2.1,
+                2.25,
+                0.9,
+                0
+              ],
+              [
+                "w8",
+                2.3,
+                2.45,
+                0.9,
+                0
+              ],
+              [
+                "w9",
+                2.5,
+                2.65,
+                0.9,
+                0
+              ],
+              [
+                "w10",
+                2.7,
+                2.8499999999999996,
+                0.9,
+                0
+              ],
+              [
+                "w11",
+                2.9000000000000004,
+                3.05,
+                0.9,
+                0
+              ]
+            ]
+          }
+        ],
+        "runs": [
+          [
+            [
+              0,
+              0,
+              12
+            ]
+          ]
+        ]
+      }
     },
     "history": {
       "cursor": -1,
@@ -325,28 +253,7 @@
               "end": 0.05
             }
           ],
-          "mappable": true,
-          "words": [
-            {
-              "text": "w0",
-              "start": 0.0,
-              "end": 0.05,
-              "timeline_start": 0.0,
-              "timeline_end": 0.05,
-              "mappable": true,
-              "word_index": 0,
-              "timing_target": {
-                "track_id": "host",
-                "source_id": null,
-                "word_index": 0
-              },
-              "confidence": 0.9,
-              "suppressed": false,
-              "ignored": false,
-              "suspect_hallucination": false,
-              "audibility_locked": false
-            }
-          ]
+          "mappable": true
         },
         {
           "track_id": "host",
@@ -362,220 +269,174 @@
               "end": 3.05
             }
           ],
-          "mappable": true,
-          "words": [
-            {
-              "text": "w1",
-              "start": 0.8999999999999999,
-              "end": 1.0499999999999998,
-              "timeline_start": 0.8999999999999999,
-              "timeline_end": 1.0499999999999998,
-              "mappable": true,
-              "word_index": 1,
-              "timing_target": {
-                "track_id": "host",
-                "source_id": null,
-                "word_index": 1
-              },
-              "confidence": 0.9,
-              "suppressed": false,
-              "ignored": false,
-              "suspect_hallucination": false,
-              "audibility_locked": false
-            },
-            {
-              "text": "w2",
-              "start": 1.1,
-              "end": 1.25,
-              "timeline_start": 1.1,
-              "timeline_end": 1.25,
-              "mappable": true,
-              "word_index": 2,
-              "timing_target": {
-                "track_id": "host",
-                "source_id": null,
-                "word_index": 2
-              },
-              "confidence": 0.9,
-              "suppressed": false,
-              "ignored": false,
-              "suspect_hallucination": false,
-              "audibility_locked": false
-            },
-            {
-              "text": "w3",
-              "start": 1.3,
-              "end": 1.4500000000000002,
-              "timeline_start": 1.3,
-              "timeline_end": 1.4500000000000002,
-              "mappable": true,
-              "word_index": 3,
-              "timing_target": {
-                "track_id": "host",
-                "source_id": null,
-                "word_index": 3
-              },
-              "confidence": 0.9,
-              "suppressed": false,
-              "ignored": false,
-              "suspect_hallucination": false,
-              "audibility_locked": false
-            },
-            {
-              "text": "w4",
-              "start": 1.5,
-              "end": 1.65,
-              "timeline_start": 1.5,
-              "timeline_end": 1.65,
-              "mappable": true,
-              "word_index": 4,
-              "timing_target": {
-                "track_id": "host",
-                "source_id": null,
-                "word_index": 4
-              },
-              "confidence": 0.9,
-              "suppressed": false,
-              "ignored": false,
-              "suspect_hallucination": false,
-              "audibility_locked": false
-            },
-            {
-              "text": "w5",
-              "start": 1.7,
-              "end": 1.8499999999999999,
-              "timeline_start": 1.7,
-              "timeline_end": 1.8499999999999999,
-              "mappable": true,
-              "word_index": 5,
-              "timing_target": {
-                "track_id": "host",
-                "source_id": null,
-                "word_index": 5
-              },
-              "confidence": 0.9,
-              "suppressed": false,
-              "ignored": false,
-              "suspect_hallucination": false,
-              "audibility_locked": false
-            },
-            {
-              "text": "w6",
-              "start": 1.9000000000000001,
-              "end": 2.05,
-              "timeline_start": 1.9000000000000001,
-              "timeline_end": 2.05,
-              "mappable": true,
-              "word_index": 6,
-              "timing_target": {
-                "track_id": "host",
-                "source_id": null,
-                "word_index": 6
-              },
-              "confidence": 0.9,
-              "suppressed": false,
-              "ignored": false,
-              "suspect_hallucination": false,
-              "audibility_locked": false
-            },
-            {
-              "text": "w7",
-              "start": 2.1,
-              "end": 2.25,
-              "timeline_start": 2.1,
-              "timeline_end": 2.25,
-              "mappable": true,
-              "word_index": 7,
-              "timing_target": {
-                "track_id": "host",
-                "source_id": null,
-                "word_index": 7
-              },
-              "confidence": 0.9,
-              "suppressed": false,
-              "ignored": false,
-              "suspect_hallucination": false,
-              "audibility_locked": false
-            },
-            {
-              "text": "w8",
-              "start": 2.3,
-              "end": 2.45,
-              "timeline_start": 2.3,
-              "timeline_end": 2.45,
-              "mappable": true,
-              "word_index": 8,
-              "timing_target": {
-                "track_id": "host",
-                "source_id": null,
-                "word_index": 8
-              },
-              "confidence": 0.9,
-              "suppressed": false,
-              "ignored": false,
-              "suspect_hallucination": false,
-              "audibility_locked": false
-            },
-            {
-              "text": "w9",
-              "start": 2.5,
-              "end": 2.65,
-              "timeline_start": 2.5,
-              "timeline_end": 2.65,
-              "mappable": true,
-              "word_index": 9,
-              "timing_target": {
-                "track_id": "host",
-                "source_id": null,
-                "word_index": 9
-              },
-              "confidence": 0.9,
-              "suppressed": false,
-              "ignored": false,
-              "suspect_hallucination": false,
-              "audibility_locked": false
-            },
-            {
-              "text": "w10",
-              "start": 2.7,
-              "end": 2.8499999999999996,
-              "timeline_start": 2.7,
-              "timeline_end": 2.8499999999999996,
-              "mappable": true,
-              "word_index": 10,
-              "timing_target": {
-                "track_id": "host",
-                "source_id": null,
-                "word_index": 10
-              },
-              "confidence": 0.9,
-              "suppressed": false,
-              "ignored": false,
-              "suspect_hallucination": false,
-              "audibility_locked": false
-            },
-            {
-              "text": "w11",
-              "start": 2.9000000000000004,
-              "end": 3.05,
-              "timeline_start": 2.9000000000000004,
-              "timeline_end": 3.05,
-              "mappable": true,
-              "word_index": 11,
-              "timing_target": {
-                "track_id": "host",
-                "source_id": null,
-                "word_index": 11
-              },
-              "confidence": 0.9,
-              "suppressed": false,
-              "ignored": false,
-              "suspect_hallucination": false,
-              "audibility_locked": false
-            }
-          ]
+          "mappable": true
         }
-      ]
+      ],
+      "words": {
+        "detail": "full",
+        "recordings": [
+          {
+            "track_id": "host",
+            "source_id": null,
+            "rev": "c25896c4b7f0b115485cae70b4459aebb4c03f4b2cf3510a9bbae9bba4e6db33",
+            "clock": {
+              "kind": "fixed",
+              "times": [
+                [
+                  0.0,
+                  0.05
+                ],
+                [
+                  0.8999999999999999,
+                  1.0499999999999998
+                ],
+                [
+                  1.1,
+                  1.25
+                ],
+                [
+                  1.3,
+                  1.4500000000000002
+                ],
+                [
+                  1.5,
+                  1.65
+                ],
+                [
+                  1.7,
+                  1.8499999999999999
+                ],
+                [
+                  1.9000000000000001,
+                  2.05
+                ],
+                [
+                  2.1,
+                  2.25
+                ],
+                [
+                  2.3,
+                  2.45
+                ],
+                [
+                  2.5,
+                  2.65
+                ],
+                [
+                  2.7,
+                  2.8499999999999996
+                ],
+                [
+                  2.9000000000000004,
+                  3.05
+                ]
+              ]
+            },
+            "facts": [
+              [
+                "w0",
+                0.0,
+                0.05,
+                0.9,
+                0
+              ],
+              [
+                "w1",
+                0.8999999999999999,
+                1.0499999999999998,
+                0.9,
+                0
+              ],
+              [
+                "w2",
+                1.1,
+                1.25,
+                0.9,
+                0
+              ],
+              [
+                "w3",
+                1.3,
+                1.4500000000000002,
+                0.9,
+                0
+              ],
+              [
+                "w4",
+                1.5,
+                1.65,
+                0.9,
+                0
+              ],
+              [
+                "w5",
+                1.7,
+                1.8499999999999999,
+                0.9,
+                0
+              ],
+              [
+                "w6",
+                1.9000000000000001,
+                2.05,
+                0.9,
+                0
+              ],
+              [
+                "w7",
+                2.1,
+                2.25,
+                0.9,
+                0
+              ],
+              [
+                "w8",
+                2.3,
+                2.45,
+                0.9,
+                0
+              ],
+              [
+                "w9",
+                2.5,
+                2.65,
+                0.9,
+                0
+              ],
+              [
+                "w10",
+                2.7,
+                2.8499999999999996,
+                0.9,
+                0
+              ],
+              [
+                "w11",
+                2.9000000000000004,
+                3.05,
+                0.9,
+                0
+              ]
+            ]
+          }
+        ],
+        "runs": [
+          [
+            [
+              0,
+              0,
+              1
+            ]
+          ],
+          [
+            [
+              0,
+              1,
+              11
+            ]
+          ]
+        ]
+      }
     },
     "history": {
       "cursor": 1,
@@ -684,32 +545,7 @@
                   "row": 0,
                   "index": 0,
                   "count": 2
-                },
-                "words": [
-                  {
-                    "literal": [
-                      {
-                        "text": "w0",
-                        "start": 0.0,
-                        "end": 0.05,
-                        "timeline_start": 0.0,
-                        "timeline_end": 0.05,
-                        "mappable": true,
-                        "word_index": 0,
-                        "timing_target": {
-                          "track_id": "host",
-                          "source_id": null,
-                          "word_index": 0
-                        },
-                        "confidence": 0.9,
-                        "suppressed": false,
-                        "ignored": false,
-                        "suspect_hallucination": false,
-                        "audibility_locked": false
-                      }
-                    ]
-                  }
-                ]
+                }
               },
               {
                 "header": {
@@ -731,20 +567,110 @@
                   "row": 0,
                   "index": 3,
                   "count": 34
-                },
-                "words": [
-                  {
-                    "row": 0,
-                    "index": 1,
-                    "count": 11
-                  }
-                ]
+                }
               }
             ]
           }
         ],
         "updates": [],
         "row_encoding": "predecessor-spans"
+      },
+      {
+        "type": "words",
+        "section": "words",
+        "parent": null,
+        "runs": [
+          [
+            [
+              0,
+              0,
+              1
+            ]
+          ],
+          [
+            [
+              0,
+              1,
+              11
+            ]
+          ]
+        ],
+        "recordings": [
+          {
+            "track_id": "host",
+            "source_id": null,
+            "rev": "c25896c4b7f0b115485cae70b4459aebb4c03f4b2cf3510a9bbae9bba4e6db33",
+            "clock": {
+              "kind": "fixed",
+              "times": [
+                [
+                  0.0,
+                  0.05
+                ],
+                [
+                  0.8999999999999999,
+                  1.0499999999999998
+                ],
+                [
+                  1.1,
+                  1.25
+                ],
+                [
+                  1.3,
+                  1.4500000000000002
+                ],
+                [
+                  1.5,
+                  1.65
+                ],
+                [
+                  1.7,
+                  1.8499999999999999
+                ],
+                [
+                  1.9000000000000001,
+                  2.05
+                ],
+                [
+                  2.1,
+                  2.25
+                ],
+                [
+                  2.3,
+                  2.45
+                ],
+                [
+                  2.5,
+                  2.65
+                ],
+                [
+                  2.7,
+                  2.8499999999999996
+                ],
+                [
+                  2.9000000000000004,
+                  3.05
+                ]
+              ]
+            },
+            "base_rev": "220affd3a7af8154bd7d0ea2278587eccc33326a6cc6585512bd114752ef229e",
+            "splices": [
+              {
+                "index": 0,
+                "delete": 1,
+                "insert": [
+                  [
+                    "w0",
+                    0.0,
+                    0.05,
+                    0.9,
+                    0
+                  ]
+                ]
+              }
+            ]
+          }
+        ]
       },
       {
         "type": "replace",

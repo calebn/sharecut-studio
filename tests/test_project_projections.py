@@ -30,6 +30,7 @@ from podcast_mcp.services.document_sync.projection_types import (
 from podcast_mcp.services.document_sync.projections import projection_for_command
 from podcast_mcp.services.document_sync.registry import commands_in_family
 from podcast_mcp.services.media.proxy_variants import project_basis
+from transcript_word_helpers import seated
 
 
 def _with_transcript(minimal_project):
@@ -81,7 +82,7 @@ def test_shell_omits_words_and_history_groups(minimal_project) -> None:
 def test_full_includes_words(minimal_project) -> None:
     ws = _with_transcript(minimal_project)
     full = build_project_view(ws, projection=ViewProjection.FULL)
-    words = (full.transcript or {})["utterances"][0]["words"]
+    words = seated(full.transcript or {})["utterances"][0]["words"]
     assert [w["text"] for w in words] == ["hello", "world"]
     assert full.meta["hydration"]["transcript_words"] is True
 
@@ -101,7 +102,7 @@ def test_shell_and_detail_carry_suppressed_only_rows(minimal_project) -> None:
     assert "words" not in shell_uts[0]
 
     detail = dump_project_projection(ws, projection=ViewProjection.DETAIL)
-    detail_uts = detail["transcript"]["utterances"]
+    detail_uts = seated(detail["transcript"])["utterances"]
     assert len(detail_uts) == 1
     assert detail_uts[0]["suppressed_only"] is True
     assert [w["word_index"] for w in detail_uts[0]["words"]] == [0, 1]
@@ -111,7 +112,7 @@ def test_detail_patch_is_words_and_history(minimal_project) -> None:
     ws = _with_transcript(minimal_project)
     detail = dump_project_projection(ws, projection=ViewProjection.DETAIL)
     assert "tracks" not in detail
-    assert detail["transcript"]["utterances"][0]["words"][0]["text"] == "hello"
+    assert seated(detail["transcript"])["utterances"][0]["words"][0]["text"] == "hello"
     assert "groups" in detail["history"]
     assert detail["meta"]["hydration"]["transcript_words"] is True
 
@@ -155,8 +156,8 @@ def test_transcript_audio_projection_is_detail_plus_freshness(minimal_project) -
     ]
     ws.save()
     ta = dump_project_projection(ws, projection=ViewProjection.TRANSCRIPT_AUDIO)
-    assert ta["transcript"]["utterances"][0]["words"][0]["ignored"] is True
-    assert ta["transcript"]["utterances"][0]["ignored_word_indices"] == [0]
+    assert seated(ta["transcript"])["utterances"][0]["words"][0]["ignored"] is True
+    assert seated(ta["transcript"])["utterances"][0]["ignored_word_indices"] == [0]
     assert "tracks" in ta
     assert "render_status" in ta
     assert "groups" in ta["history"]
@@ -378,7 +379,7 @@ def test_transcript_command_applied_uses_detail_delta(minimal_project) -> None:
     assert snap["delta"]["projection"] == "detail"
     fresh = svc.document_snapshot(projection="detail")
     assert fresh["state_token"] == snap["state_token"]
-    words = fresh["patch"]["transcript"]["utterances"][0]["words"]
+    words = seated(fresh["patch"]["transcript"])["utterances"][0]["words"]
     assert words[0]["text"] == "Hello"
     assert fresh["patch"]["meta"]["hydration"]["transcript_words"] is True
 
@@ -445,7 +446,7 @@ def test_http_project_default_is_shell(minimal_project) -> None:
     detail = client.get("/api/project", params={"path": path, "phase": "detail"})
     assert detail.status_code == 200
     assert "tracks" not in detail.json()
-    words = detail.json()["transcript"]["utterances"][0]["words"]
+    words = seated(detail.json()["transcript"])["utterances"][0]["words"]
     assert words[0]["text"] == "hello"
 
     full = client.get("/api/project", params={"path": path, "phase": "full"})
@@ -641,3 +642,17 @@ def test_http_project_route_preserves_exact_keys_for_every_projection(
     )
     assert res.status_code == 200, res.text
     assert set(res.json().keys()) == set(expected.keys())
+
+
+def test_every_detail_delta_carries_the_words_and_no_guest_delta_does(minimal_project) -> None:
+    from podcast_mcp.services.document_sync.applied_snapshots import _delta_snapshot
+
+    _with_transcript(minimal_project)
+    snap = DocumentSyncService.open(minimal_project).document_snapshot(projection="detail")
+
+    host = _delta_snapshot(snap, snap, "detail")
+    assert [op["type"] for op in host["delta"]["operations"]] == ["words"]
+    assert all("facts" not in r for r in host["delta"]["operations"][0]["recordings"])
+
+    guest = _delta_snapshot(snap, snap, "detail", audience="guest")
+    assert guest == {"server_seq": snap["server_seq"], "resync": True}

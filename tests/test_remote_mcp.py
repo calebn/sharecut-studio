@@ -35,6 +35,7 @@ from podcast_mcp.services.remote_mcp.allowlist import (
 )
 from podcast_mcp.services.remote_mcp.protocol import handle_mcp_jsonrpc
 from podcast_mcp.util.coded_error import GENERIC_GUEST_MESSAGE, guest_message_for_code
+from transcript_word_helpers import seated
 
 
 def _seed_premix(minimal_project, sample_wav):
@@ -366,7 +367,7 @@ def test_a_viewer_with_mcp_gets_no_words_from_the_project_but_timed_search_hits(
     )
     token = share["token"]
     project = json.loads(_call(token, "guest_get_project")["result"]["content"][0]["text"])
-    utterances = project["transcript"]["utterances"]
+    utterances = seated(project["transcript"])["utterances"]
     assert [u["text"] for u in utterances] == ["hello world"]
     assert all("words" not in u for u in utterances)
     found = _call(token, "guest_search_transcript", {"query": "hello", "limit": 3}, req_id=2)

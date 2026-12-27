@@ -4,7 +4,11 @@ import { useDawStore } from "../state/dawStore";
 import { enqueueInbound, pendingInboundCount } from "../sync/inboundQueue";
 import { minimalProject, sampleComment } from "../test/fixtures";
 import { DocumentCommand } from "../types/documentCommands.generated";
-import { HISTORY_ROOT_ID, parseHistoryEntryId } from "../types/project";
+import {
+  HISTORY_ROOT_ID,
+  type ProjectView,
+  parseHistoryEntryId,
+} from "../types/project";
 import { documentClientId } from "../utils/documentClient";
 import { MAX_CONTENT_PX } from "../utils/timelineZoom.generated";
 import {
@@ -395,4 +399,91 @@ it("merges returned reply time_mentions without duplicating existing ones", () =
   const updated = useDawStore.getState().project?.comments[0];
   expect(updated?.replies).toHaveLength(1);
   expect(updated?.time_mentions).toEqual([mention]);
+});
+
+describe("transcript words on the wire", () => {
+  const clock = { kind: "fixed", times: [[0, 1]] };
+  const transcript = (rev: string) => ({
+    utterances: [{ track_id: "host", start: 0, end: 1, text: "Um." }],
+    words: {
+      detail: "full",
+      runs: [[[0, 0, 1]]],
+      recordings: [
+        {
+          track_id: "host",
+          source_id: null,
+          rev,
+          clock,
+          facts: [["Um.", 0, 1, null, 0]],
+        },
+      ],
+    },
+  });
+  const wired = () =>
+    ({
+      ...minimalProject(),
+      transcript: transcript("r1"),
+    }) as unknown as ProjectView;
+
+  it("reloads when a words op names facts this client does not hold", async () => {
+    resetDocumentAuthority("/tmp/words.json");
+    useDawStore.getState().hydrate("/tmp/words.json", minimalProject());
+    applyDocumentSnapshot({
+      server_seq: 1,
+      state_token: "a".repeat(64),
+      project: wired(),
+    });
+    const load = vi.mocked(loadDocumentState);
+    load.mockResolvedValue({ server_seq: 2, project: wired() });
+
+    applyDocumentSnapshot({
+      server_seq: 2,
+      state_token: "b".repeat(64),
+      delta: {
+        audience: "host",
+        projection: "detail",
+        base_seq: 1,
+        base_token: "a".repeat(64),
+        operations: [
+          {
+            type: "words",
+            section: "words",
+            parent: null,
+            runs: [[[0, 0, 1]]],
+            recordings: [
+              {
+                track_id: "host",
+                source_id: null,
+                rev: "r3",
+                clock,
+                base_rev: "r2",
+                splices: [],
+              },
+            ],
+          },
+        ],
+      },
+    });
+    await pendingDocumentRecovery(documentScope());
+
+    expect(load).toHaveBeenCalled();
+    expect(
+      useDawStore.getState().project?.transcript?.utterances[0]?.words?.[0]
+        ?.text,
+    ).toBe("Um.");
+  });
+
+  it("throws for a first load it cannot seat instead of loading again", () => {
+    resetDocumentAuthority("/tmp/words.json");
+    useDawStore.getState().hydrate("/tmp/words.json", minimalProject());
+    const bad = wired();
+    (bad.transcript as unknown as { words: { runs: unknown[] } }).words.runs =
+      [];
+    vi.mocked(loadDocumentState).mockClear();
+
+    expect(() =>
+      applyDocumentSnapshot({ server_seq: 1, project: bad }),
+    ).toThrow(/Invalid transcript words/);
+    expect(loadDocumentState).not.toHaveBeenCalled();
+  });
 });

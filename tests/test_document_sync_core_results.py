@@ -143,7 +143,7 @@ def test_typeddict_required_and_optional_keys() -> None:
     assert UtteranceTextSpan.__optional_keys__ == frozenset()
 
     assert InsertedUtterance.__required_keys__ == frozenset({"header", "text"})
-    assert InsertedUtterance.__optional_keys__ == frozenset({"words"})
+    assert InsertedUtterance.__optional_keys__ == frozenset()
 
     assert ListDelta.__required_keys__ == frozenset({"before_count", "splices", "updates"})
     assert ListDelta.__optional_keys__ == frozenset({"row_encoding"})
@@ -312,29 +312,21 @@ def test_core_wire_parity_with_strict_type_adapters() -> None:
     list_splice = _strict_validate(SpliceOp, projection_delta_mod.splice([1, 2, 3], [1, 4, 3]))
     assert list_splice == {"index": 1, "delete": 1, "insert": [4]}
 
-    prior_utt = {
-        "track_id": "host",
-        "text": "hello world",
-        "words": [{"text": "hello"}, {"text": "world"}],
-    }
+    prior_utt = {"track_id": "host", "text": "hello world"}
     inserted_lit = _strict_validate(
         InsertedUtterance,
         projection_delta_mod.inserted_utterance(
-            {"track_id": "host", "text": "brand new"}, [prior_utt], {}, [100]
+            {"track_id": "host", "text": "brand new"}, [prior_utt], [100]
         ),
     )
     assert inserted_lit["text"] == {"literal": "brand new"}
     inserted_span = _strict_validate(
         InsertedUtterance,
         projection_delta_mod.inserted_utterance(
-            {"track_id": "host", "text": "world", "words": [{"text": "world"}]},
-            [prior_utt],
-            {projection_delta_mod.fingerprint({"text": "world"}): (0, 1)},
-            [100],
+            {"track_id": "host", "text": "world"}, [prior_utt], [100]
         ),
     )
     assert inserted_span["text"] == {"row": 0, "index": 6, "count": 5}
-    assert inserted_span["words"] == [{"row": 0, "index": 1, "count": 1}]
 
     chapter_delta = _strict_validate(
         ListDelta,

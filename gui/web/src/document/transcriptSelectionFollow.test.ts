@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { applyServerSnapshot } from "../test/applyServerSnapshot";
 import "../stage/edit/script/registerTranscriptSelectionFollower";
 import { useDawStore } from "../state/dawStore";
 import { named, PICK, snapshot } from "../test/transcriptSelectionFixtures";
 import type { ProjectView } from "../types/project";
-import { applyDocumentSnapshot } from "./applyDocumentUpdate";
 import { resetDocumentSeqForTests } from "./cursor";
 import { revertOptimisticIfUnchanged } from "./optimisticRevert";
 
@@ -14,7 +14,7 @@ const PATH = "/tmp/p.json";
 let seq = 0;
 function replaceWith(next: ProjectView) {
   seq += 1;
-  applyDocumentSnapshot({
+  applyServerSnapshot({
     server_seq: seq,
     state_token: `t${seq}`,
     project: next,
@@ -55,7 +55,7 @@ describe("a words selection across the real project entry points", () => {
 
   it("follows a projection patch", () => {
     open(project());
-    applyDocumentSnapshot({
+    applyServerSnapshot({
       patch: { transcript: project([1, 2]).transcript },
     });
     expect(names()).toEqual(["w6", "w7", "w8"]);
@@ -64,16 +64,16 @@ describe("a words selection across the real project entry points", () => {
   it("waits through a replacement that has no words and follows when they arrive", () => {
     open(project());
     const stored = useDawStore.getState().selection;
-    applyDocumentSnapshot({ project: project([1, 2], false) });
+    applyServerSnapshot({ project: project([1, 2], false) });
     expect(useDawStore.getState().selection).toBe(stored);
-    applyDocumentSnapshot({ project: project([1, 2]) });
+    applyServerSnapshot({ project: project([1, 2]) });
     expect(names()).toEqual(["w6", "w7", "w8"]);
   });
 
   it("clears when the words that arrive no longer hold the selected words", () => {
     open(project());
-    applyDocumentSnapshot({ project: project([7], false) });
-    applyDocumentSnapshot({ project: project([7]) });
+    applyServerSnapshot({ project: project([7], false) });
+    applyServerSnapshot({ project: project([7]) });
     expect(useDawStore.getState().selection).toBeNull();
   });
 

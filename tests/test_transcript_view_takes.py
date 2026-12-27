@@ -8,7 +8,6 @@ import pytest
 
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.engines.transcribe import TranscriptionEngine
-from podcast_mcp.gui.mapper import map_transcript_utterances_to_timeline
 from podcast_mcp.models import (
     Clip,
     EpisodeProject,
@@ -19,6 +18,8 @@ from podcast_mcp.models import (
     Transcript,
     TranscriptWord,
 )
+from transcript_word_helpers import map_seated as map_transcript_utterances_to_timeline
+from transcript_word_helpers import seated
 
 
 def _words(prefix: str, starts: list[float], **kw: object) -> list[TranscriptWord]:
@@ -415,7 +416,7 @@ def test_host_detail_rebuilds_take_rows_from_stale_combined_transcript(
         projection=ViewProjection.DETAIL,
         history=empty_history,
     )
-    rows = detail["transcript"]["utterances"]
+    rows = seated(detail["transcript"])["utterances"]
     expected = [
         ("okay0", "take2", [(1.0, 1.4)]),
         ("okay0", "take3", [(11.0, 11.4)]),
@@ -444,7 +445,7 @@ def test_host_detail_rebuilds_take_rows_from_stale_combined_transcript(
         projection=ViewProjection.DETAIL,
         history=empty_history,
     )
-    moved_rows = moved["transcript"]["utterances"]
+    moved_rows = seated(moved["transcript"])["utterances"]
     assert [(row["source_id"], row["timeline_spans"][0]["start"]) for row in moved_rows] == [
         ("take2", 1.0),
         ("take3", 21.0),

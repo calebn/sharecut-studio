@@ -12,7 +12,6 @@ from podcast_mcp.cli.main import app
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.transcript_timing import TranscriptTimingChangedError, WordTimingTarget
 from podcast_mcp.engines.waveform_media import collect_media_refs, track_media_refs
-from podcast_mcp.gui.mapper import map_transcript_utterances_to_timeline
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.mcp.tools.transcript import set_word_timing_tool
 from podcast_mcp.models import (
@@ -29,6 +28,7 @@ from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.services.document_sync.commands import DocumentCommand
 from podcast_mcp.services.document_sync.errors import DocumentConflictError
 from podcast_mcp.services.document_sync.payloads import validate_payload
+from transcript_word_helpers import map_seated as map_transcript_utterances_to_timeline
 
 
 @pytest.fixture

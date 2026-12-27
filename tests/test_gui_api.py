@@ -13,7 +13,6 @@ from podcast_mcp.engines.transcribe import TranscriptionEngine
 from podcast_mcp.gui.mapper import (
     map_applied_edits_to_timeline,
     map_pending_edits_to_timeline,
-    map_transcript_utterances_to_timeline,
     social_clips_for_view,
 )
 from podcast_mcp.models import (
@@ -31,6 +30,7 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.services.pipeline import AudioExportResult, PipelineRunResult
 from podcast_mcp.util.project_state import ProjectBusyError, RenderBusyError
+from transcript_word_helpers import map_seated as map_transcript_utterances_to_timeline
 
 
 @pytest.fixture(autouse=True)
@@ -444,7 +444,7 @@ def test_map_transcript_utterances_builds_origin_resolver_once(monkeypatch) -> N
     assert indexed_tracks == ["host"]
 
 
-def test_transcript_word_mapping_batches_unsorted_words_once_per_track(monkeypatch) -> None:
+def test_the_server_lists_unsorted_words_without_mapping_them(monkeypatch) -> None:
     from podcast_mcp.engines.session_timeline import SessionTimeline
 
     p = _minimal()
@@ -465,11 +465,10 @@ def test_transcript_word_mapping_batches_unsorted_words_once_per_track(monkeypat
         ]
     }
     calls: list[int] = []
-    original = SessionTimeline.map_word_spans
 
     def counted(self, track_id, words):
         calls.append(len(words))
-        return original(self, track_id, words)
+        return []
 
     monkeypatch.setattr(SessionTimeline, "map_word_spans", counted)
     mapped = map_transcript_utterances_to_timeline(p, combined)
@@ -479,15 +478,11 @@ def test_transcript_word_mapping_batches_unsorted_words_once_per_track(monkeypat
         ["late"],
     ]
     assert [w["word_index"] for w in mapped["utterances"][0]["words"]] == [1, 2]
-    assert calls == [3]
-    map_transcript_utterances_to_timeline(p, combined, include_words=False)
-    assert calls == [3]
+    # The server sends the clips; the reader maps each word.
+    assert calls == []
 
 
-def test_transcript_word_index_preserves_zero_width_boundary_rules() -> None:
-    from podcast_mcp.engines.session_timeline import SessionTimeline
-    from podcast_mcp.gui.mapper import _words_for_utterance
-
+def test_a_row_lists_words_by_the_zero_width_boundary_rules() -> None:
     project = _minimal()
     project.transcripts = [
         Transcript(
@@ -501,14 +496,14 @@ def test_transcript_word_index_preserves_zero_width_boundary_rules() -> None:
             ],
         )
     ]
-    rows = _words_for_utterance(project, SessionTimeline(project), "host", 1.1, 1.8)
-    assert [row["text"] for row in rows] == ["after", "at-start", "long"]
+    row = {"track_id": "host", "start": 1.1, "end": 1.8, "text": "row"}
+    mapped = map_transcript_utterances_to_timeline(project, {"utterances": [row]})
+    assert mapped is not None
+    words = mapped["utterances"][0]["words"]
+    assert [word["text"] for word in words] == ["after", "at-start", "long"]
 
 
-def test_word_view_maps_zero_length_word_at_clip_source_end() -> None:
-    from podcast_mcp.engines.session_timeline import SessionTimeline
-    from podcast_mcp.gui.mapper import _mapped_word_index
-
+def test_a_zero_length_word_at_a_clip_source_end_maps() -> None:
     project = _minimal()
     project.timeline.clips[1] = Clip(
         id="c2", track_id="host", source_start=7.0, source_end=10.0, timeline_start=5.0
@@ -522,10 +517,13 @@ def test_word_view_maps_zero_length_word_at_clip_source_end() -> None:
             ],
         )
     ]
-    views = _mapped_word_index(project, SessionTimeline(project), "host").views
-    assert views[0]["mappable"] is True
-    assert views[0]["timeline_end"] == pytest.approx(5.0)
-    assert views[1]["mappable"] is False
+    row = {"track_id": "host", "start": 4.0, "end": 8.0, "text": "row"}
+    mapped = map_transcript_utterances_to_timeline(project, {"utterances": [row]})
+    assert mapped is not None
+    words = mapped["utterances"][0]["words"]
+    assert words[0]["mappable"] is True
+    assert words[0]["timeline_end"] == pytest.approx(5.0)
+    assert words[1]["mappable"] is False
 
 
 def test_map_transcript_includes_suppressed_within_utterance() -> None:
@@ -748,10 +746,16 @@ def test_edge_suppressed_word_indices_zero_length_window_is_a_candidate() -> Non
     assert _edge_suppressed_word_indices(utterances, {"host": words}) == {0: [0]}
 
 
+def _intervals(words):
+    from podcast_mcp.engines.session_timeline import word_source_span
+    from podcast_mcp.util.intervals import HalfOpenIntervalIndex
+
+    return HalfOpenIntervalIndex.build(word_source_span(w.start, w.end) for w in words)
+
+
 def test_covered_word_ordinals_pads_a_zero_length_window() -> None:
     """A zero-length window covers its own word and a straddling word, not a word ending at it (#752)."""
     from podcast_mcp.engines.utterance_runs import covered_word_ordinals
-    from podcast_mcp.gui.mapper import _raw_word_intervals
 
     words = [
         TranscriptWord(text="ends-at", start=1.8, end=2.0),
@@ -759,7 +763,7 @@ def test_covered_word_ordinals_pads_a_zero_length_window() -> None:
         TranscriptWord(text="own", start=2.0, end=2.0),
         TranscriptWord(text="after", start=2.5, end=2.6),
     ]
-    assert covered_word_ordinals(words, _raw_word_intervals(words), 2.0, 2.0) == {1, 2}
+    assert covered_word_ordinals(words, _intervals(words), 2.0, 2.0) == {1, 2}
 
 
 def test_map_transcript_zero_length_utterance_lists_straddling_suppressed_word() -> None:
@@ -851,7 +855,6 @@ def test_indexed_word_paths_match_brute_force_on_random_layouts() -> None:
     from podcast_mcp.gui.mapper import (
         _edge_suppressed_word_indices,
         _ignored_word_indices_for_utterance,
-        _raw_word_intervals,
     )
 
     def brute_covered(words: list[TranscriptWord], start: float, end: float) -> set[int]:
@@ -868,7 +871,7 @@ def test_indexed_word_paths_match_brute_force_on_random_layouts() -> None:
             .merge_transcripts(project)
             .model_dump()["utterances"]
         )
-        intervals = _raw_word_intervals(words)
+        intervals = _intervals(words)
         covered: set[int] = set()
         for row in rows:
             expected = brute_covered(words, row["start"], row["end"])

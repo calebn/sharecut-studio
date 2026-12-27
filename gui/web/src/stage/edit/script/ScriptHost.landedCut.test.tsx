@@ -6,12 +6,12 @@ import { loadDocumentState } from "../../../api/project";
 import { clearRegisteredCommands, execute } from "../../../commands/execute";
 import { runRangeAction } from "../../../commands/rangeActions";
 import { registerDawCommands } from "../../../commands/register";
-import { applyDocumentSnapshot } from "../../../document/applyDocumentUpdate";
 import { resetDocumentAuthority } from "../../../document/authorityState";
 import type { DocumentSnapshot } from "../../../document/projectPatch";
 import { makeRangeTarget } from "../../../edit/rangeSelection";
 import { submitHistoryRestore } from "../../../services/historyRestore";
 import { useDawStore } from "../../../state/dawStore";
+import { applyServerSnapshot } from "../../../test/applyServerSnapshot";
 import { deferred } from "../../../test/deferred";
 import { COMMENTER_CAPABILITIES, clipRow } from "../../../test/fixtures";
 import {
@@ -57,7 +57,7 @@ let cuts = 0;
 function replyNeedsFetch() {
   vi.mocked(submitDocumentCommand).mockImplementation(async () => {
     const seq = 1 + ++cuts;
-    applyDocumentSnapshot({ server_seq: seq, resync: true });
+    applyServerSnapshot({ server_seq: seq, resync: true });
     return {
       type: "Applied",
       history_head_id: `h${cuts}` as HistoryEntryId,
@@ -202,7 +202,7 @@ describe("words cut before the new transcript lands", () => {
     ["not applied", async () => ({ type: "Rejected" })],
   ])("never strikes a cut that is %s", async (_how, reply) => {
     vi.mocked(submitDocumentCommand).mockImplementation(async () => {
-      applyDocumentSnapshot({ server_seq: 2, resync: true });
+      applyServerSnapshot({ server_seq: 2, resync: true });
       return (await reply()) as never;
     });
     render(<ScriptHost />);

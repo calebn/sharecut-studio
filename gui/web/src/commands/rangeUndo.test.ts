@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { undoHistory } from "../api";
 import { submitDocumentCommand } from "../api/documentEdits";
-import { applyDocumentSnapshot } from "../document/applyDocumentUpdate";
 import { activateDocumentScope } from "../document/authorityState";
 import { makeRangeTarget } from "../edit/rangeSelection";
 import { submitQueuedDocumentCommand } from "../services/commandQueue";
 import { useDawStore } from "../state/dawStore";
 import { clipsSelection, selectedClipIdsOf } from "../state/selection";
+import { applyServerSnapshot } from "../test/applyServerSnapshot";
 import { noComposer } from "../test/composerStore";
 import { clipRow, minimalProject, sampleTrack } from "../test/fixtures";
 import type { HistoryEntryId, Selection } from "../types/project";
@@ -71,8 +71,22 @@ function withWords(
           end: 14.9,
           text: "one two",
           words: [
-            { text: "one", start: 5.1, end: 6, word_index: 0 },
-            { text: "two", start: 14, end: 14.9, word_index: 1 },
+            {
+              text: "one",
+              start: 5.1,
+              end: 6,
+              timeline_start: 5.1,
+              timeline_end: 6,
+              word_index: 0,
+            },
+            {
+              text: "two",
+              start: 14,
+              end: 14.9,
+              timeline_start: 14,
+              timeline_end: 14.9,
+              word_index: 1,
+            },
           ],
         },
       ],
@@ -155,7 +169,7 @@ beforeEach(() => {
     sourcePreview: null,
     ...noComposer,
   });
-  applyDocumentSnapshot({ server_seq: 1, project: before });
+  applyServerSnapshot({ server_seq: 1, project: before });
 });
 
 describe("Undo brings back the range a Cut or Split consumed (#3505)", () => {
