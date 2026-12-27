@@ -220,6 +220,12 @@ async function expectLandscapeRoom(page: Page, phase: Phase) {
   await expectFourTiles(page, rail);
 }
 
+/** With nothing visible to say during a take, the notices strip takes no height. */
+async function expectNoNoticeStrip(page: Page) {
+  const strip = page.locator(".stage-host-record-notices");
+  await expect.poll(async () => (await strip.boundingBox())?.height).toBe(0);
+}
+
 async function expectNoSheetState(page: Page) {
   expect(
     await page.evaluate(() => {
@@ -309,9 +315,11 @@ for (const [width, height] of [
           await command("Start", "recording");
           await expect(roomPill(host)).toContainText("Take 1");
           await expectLandscapeRoom(host, "live");
+          await expectNoNoticeStrip(host);
           await command("Pause", "paused");
           await expect(roomPill(host)).toContainText("Paused");
           await expectLandscapeRoom(host, "paused");
+          await expectNoNoticeStrip(host);
           await command("Resume", "recording");
           await expectLandscapeRoom(host, "live");
           await command("Stop", "stopped");
