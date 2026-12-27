@@ -1,4 +1,5 @@
-import { expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { errorMessage } from "./apiError";
 import { plainError } from "./plainError";
 
 const NEXT = "Try again, or report a problem from Commands and shortcuts.";
@@ -102,4 +103,22 @@ it("omits host-only report-a-problem advice when guest is true", () => {
   expect(plainError("Request failed (503)", { guest: true })).toBe(
     `That didn't go through. ${GUEST_NEXT}`,
   );
+});
+
+describe("the next step, by who has the page open", () => {
+  afterEach(() => window.history.replaceState({}, "", "/"));
+
+  it.each([
+    ["/r/tok", GUEST_NEXT],
+    ["/?review=tok", GUEST_NEXT],
+    ["/rec/tok", GUEST_NEXT],
+    ["/?project=share%3Atok", GUEST_NEXT],
+    ["/?project=%2Fep1", NEXT],
+    ["/", NEXT],
+  ])("%s", (address, next) => {
+    window.history.replaceState({}, "", address);
+    expect(errorMessage(new Error("internal error"))).toBe(
+      `That didn't go through. ${next}`,
+    );
+  });
 });

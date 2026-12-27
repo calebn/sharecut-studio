@@ -1575,6 +1575,26 @@ describe("FeedbackToast", () => {
     });
   });
 
+  it("gives a guest whose Undo fails a step that a guest can take", async () => {
+    window.history.replaceState({}, "", "/r/tok");
+    try {
+      vi.mocked(undoHistory).mockRejectedValueOnce(new Error("internal error"));
+      const user = userEvent.setup();
+      render(<FeedbackToast />);
+      act(() => {
+        useDawStore
+          .getState()
+          .announceStatus("Cut 2", { undo: entry("host-reorder") });
+      });
+      await user.click(screen.getByRole("button", { name: "Undo" }));
+      const said = useDawStore.getState().statusAnnouncement;
+      expect(said).toMatch(/Try again in a moment\.$/);
+      expect(said).not.toMatch(/Commands and shortcuts/);
+    } finally {
+      window.history.replaceState({}, "", "/");
+    }
+  });
+
   it.each([
     [
       "endGestureFeedback",

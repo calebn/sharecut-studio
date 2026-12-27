@@ -114,6 +114,23 @@ describe("handleRasterMessage", () => {
     expect(out).toMatchObject({ type: "error", id: 5 });
   });
 
+  it("still answers in a worker, which has no page, when the reason is an internal one", () => {
+    vi.stubGlobal("window", undefined);
+    try {
+      const gl = mirrorGl();
+      gl.render.mockImplementation(() => {
+        throw new Error("GL internal error");
+      });
+      const out = handleRasterMessage(
+        { type: "render", id: 6, job: parityJob() },
+        engine(gl),
+      );
+      expect(out).toMatchObject({ type: "error", id: 6 });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("measures GL vs CPU parity, or null without GL", () => {
     expect(
       handleRasterMessage({ type: "parity", id: 1 }, engine(null)),
