@@ -2,15 +2,22 @@ import {
   type FocusEvent,
   Fragment,
   memo,
+  type MouseEvent as ReactMouseEvent,
   useCallback,
   useId,
+  useRef,
   useState,
 } from "react";
 import { Sheet } from "../../system/Sheet";
 import { SystemIcon } from "../../system/SystemIcon";
 import { MenuItem } from "../../ui";
+import {
+  focusMenuItemOnMouseDown,
+  pressedOnScrollbar,
+} from "../../ui/menuPointer";
 import { tip } from "../../ui/tip";
 import { useMenuKeyboard } from "../../ui/useMenuKeyboard";
+import { useOutsidePointerDown } from "../../ui/useOutsidePointerDown";
 import { useStableCallback } from "../../utils/useStableCallback";
 import {
   type Bounds,
@@ -88,16 +95,42 @@ function Popover({
 }: PopoverProps) {
   const [box, setBox] = useState<HTMLDivElement | null>(null);
   const [size, setSize] = useState<MenuSize | null>(null);
-  const close = useStableCallback(() => onClose());
-  useMenuKeyboard({ open: true, panel: box, close });
+  const closed = useRef(false);
+  const close = useStableCallback(() => {
+    if (closed.current) return;
+    closed.current = true;
+    onClose();
+  });
+  useMenuKeyboard({ open: true, panel: box, close, closeOnTab: true });
+  useOutsidePointerDown({ nodes: [box], onOutside: close, enabled: true });
   const attachBox = useCallback((node: HTMLDivElement | null) => {
     setBox(node);
     if (node) setSize(naturalSize(node));
   }, []);
 
+  const keepFocusInside = (event: ReactMouseEvent<HTMLDivElement>) => {
+    const panel = event.currentTarget;
+    if (focusMenuItemOnMouseDown(panel, event)) return;
+    if (event.defaultPrevented || (event.button !== 0 && event.button !== 2)) {
+      return;
+    }
+    const view = panel.ownerDocument.defaultView;
+    if (
+      view &&
+      event.target instanceof view.Element &&
+      event.target === panel &&
+      pressedOnScrollbar(panel, event.nativeEvent)
+    ) {
+      return;
+    }
+    event.preventDefault();
+  };
+
   const leave = (event: FocusEvent<HTMLDivElement>) => {
     const next = event.relatedTarget;
-    if (next instanceof Node && event.currentTarget.contains(next)) return;
+    // Keep open on transient null-relatedTarget blurs; Tab and outside clicks dismiss via keyboard/outside-press/focus-out.
+    if (!next || (next instanceof Node && event.currentTarget.contains(next)))
+      return;
     close();
   };
   const layout = size
@@ -134,6 +167,7 @@ function Popover({
           maxBlockSize: layout.maxHeight ?? undefined,
           visibility: size ? "visible" : "hidden",
         }}
+        onMouseDown={keepFocusInside}
         onBlur={leave}
       >
         <p className="edit-create-menu-title" aria-hidden="true">
