@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import math
 import subprocess
+import tempfile
 import wave
 from pathlib import Path
 from typing import Any
@@ -16,6 +17,7 @@ from podcast_mcp.cli.ingest import _parse_speaker_overrides
 from podcast_mcp.cli.main import app
 from podcast_mcp.engines.ffmpeg import AudioProbe, FFmpegEngine, runtime
 from podcast_mcp.engines.ffmpeg.probe import ProbeIncomplete
+from podcast_mcp.ingest import consolidate
 from podcast_mcp.ingest.consolidate import report_reach_sec
 from podcast_mcp.ingest.import_folder import derive_speaker_label, scan_recorder_folder
 from podcast_mcp.ingest.manifest import IngestManifest
@@ -25,7 +27,6 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import ingest, ingest_listen, video_sound_file
 from podcast_mcp.services.media.ingest import (
     IngestService,
-    _unique_speaker_name,
     suggest_alignment_for_manifest,
 )
 from podcast_mcp.util.coded_error import CodedValueError
@@ -470,11 +471,16 @@ def test_import_cli_human_vendor_and_skip(tmp_path: Path) -> None:
     assert (audio / "ingest.yaml").is_file()
 
 
-def test_unique_speaker_name_collisions() -> None:
-    used = {"Host", "Host 2"}
-    assert _unique_speaker_name("Host", used, fallback_index=1) == "Host 3"
-    used2 = {"speaker_1"}
-    assert _unique_speaker_name("  ", used2, fallback_index=1) == "speaker_1 2"
+def test_names_that_differ_only_in_how_they_are_written_get_numbers(tmp_path: Path) -> None:
+    folder = tmp_path / "rec"
+    # On a Mac the accent of a file name can be a sign of its own.
+    for name in ("AVA.wav", "Ava_audio.wav", "Jos\u00e9.wav", "Jose\u0301_audio.wav"):
+        _write_wav(folder / name)
+    report = IngestService.import_recorder_folder(folder, dry_run=True)
+    labels = [row["speaker_label"] for row in report.files]
+    assert labels[:2] == ["AVA", "Ava 2"]
+    assert sorted(labels[2:]) == ["Jos\u00e9", "Jos\u00e9 2"]
+    assert scan_recorder_folder(folder).warnings == ["duplicate speaker labels: Ava, Jos\u00e9"]
 
 
 def test_parse_speaker_overrides_rejects_empty_parts() -> None:
@@ -802,6 +808,58 @@ def test_whole_videos_need_their_sound_once_on_the_disk_and_a_part_of_it_twice(
     assert not list((tmp_path / "ep" / "raw").glob(".*"))
 
 
+@pytest.mark.parametrize("fails_in", ["probe", "publish"])
+def test_a_consolidate_that_fails_takes_back_every_file_that_it_made(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fails_in: str
+) -> None:
+    folder = tmp_path / "rec"
+    for name in ("Ava", "Ben", "Cleo"):
+        video_with(folder / f"{name}.mov", beep(1.0, at=0.5), codec="pcm_s16le")
+    service = _new_ingest(tmp_path)
+    raw = tmp_path / "ep" / "raw"
+    mine = _write_wav(raw / "ben.wav")
+    before = mine.read_bytes()
+    published: list[Path] = []
+    publish = consolidate.publish_completed_file
+
+    def publish_two(staged: Path, dest: Path) -> Path:
+        if fails_in == "publish" and len(published) == 2:
+            raise KeyboardInterrupt
+        published.append(publish(staged, dest))
+        return dest
+
+    def window(name: str, *_args: object) -> tuple[float, float]:
+        if fails_in == "probe" and name == "Cleo":
+            raise CodedValueError("past its end", code="ingest_extract_start_past_end")
+        return 0.0, 1.0
+
+    monkeypatch.setattr(consolidate, "publish_completed_file", publish_two)
+    monkeypatch.setattr(consolidate, "_extract_window", window)
+    manifest = _speakers(Ava="Ava.mov", Ben="Ben.mov", Cleo="Cleo.mov")
+    with pytest.raises((CodedValueError, KeyboardInterrupt)):
+        service.consolidate_to_dialogue_tracks(manifest, folder)
+    assert [path.name for path in published] == ["ava.wav", "ben_2.wav"]
+    assert list(raw.iterdir()) == [mine] and mine.read_bytes() == before
+
+
+def test_very_quiet_pauses_count_as_sound_in_a_report_as_they_do_in_the_tracks(
+    tmp_path: Path,
+) -> None:
+    folder, rate = tmp_path / "rec", 48_000
+    said = np.random.default_rng(1).normal(0.0, 0.05, (62 * rate, 1))
+    said[(np.arange(62 * rate) // rate) % 3 > 0] = 0.0  # one second of three
+    for seed, name in enumerate(("Ann", "Ben")):
+        # Noise suppression leaves about -90 dBFS.
+        noise = np.random.default_rng(seed + 2).normal(0.0, 10 ** (-90 / 20), said.shape)
+        video_with(folder / f"{name}.mov", said + noise, codec="pcm_s16le")
+    manifest = _speakers(Ann="Ann.mov", Ben="Ben.mov")
+    window = {"analysis_start_sec": 0.0, "analysis_duration_sec": 61.0}
+    rows = ingest_listen.alignment_report_for_manifest(manifest, folder, **window)
+    done = _new_ingest(tmp_path).consolidate_to_dialogue_tracks(manifest, folder, **window)
+    assert done.cross_speaker_align_method == {"Ann": "reference", "Ben": "audio"}
+    assert {row["speaker"]: row["align_method"] for row in rows} == done.cross_speaker_align_method
+
+
 def test_a_search_for_offsets_writes_only_what_it_listens_to(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -829,10 +887,18 @@ def test_a_search_for_offsets_writes_only_what_it_listens_to(
     assert suggest_alignment_for_manifest(manifest, folder, **windows) == "done"
     # The last start, two windows after each other, and a second more.
     assert seen == {
-        "Ann": (8000, 1, "s16", pytest.approx(3.0, abs=0.01), pytest.approx(1.0, abs=0.001)),
-        "Ben": (8000, 1, "s16", pytest.approx(3.0, abs=0.01), pytest.approx(2.0, abs=0.001)),
+        "Ann": (8000, 1, "s32", pytest.approx(3.0, abs=0.01), pytest.approx(1.0, abs=0.001)),
+        "Ben": (8000, 1, "s32", pytest.approx(3.0, abs=0.01), pytest.approx(2.0, abs=0.001)),
     }
     assert list(temp.iterdir()) == []
+
+    monkeypatch.setattr(video_sound_file, "free_bytes", lambda _folder: 100_000)
+    with pytest.raises(ProjectWriteFailedError) as caught:
+        suggest_alignment_for_manifest(manifest, folder, **windows)
+    assert str(caught.value) == (
+        "There isn't enough disk space for the sound. It needs 144 KB, and 100 KB is free in the "
+        f"folder for temporary files, {temp}."
+    )
 
 
 def test_how_far_a_report_can_listen() -> None:
@@ -868,6 +934,9 @@ def test_a_full_disk_is_one_plain_sentence_on_the_command_line(
         raise subprocess.CalledProcessError(1, ["ffmpeg"], stderr=b"No space left on device")
 
     said = "The disk is full, so the sound of Ann.mov can't be taken out. Free some space, then"
+    if command in ("suggest", "report"):  # people would look at the disk with their show
+        where = f"in the folder for temporary files, {tempfile.gettempdir()}"
+        said = said.replace("space,", f"space {where},")
     if command == "copy":
         argv += ["--extract-start", "0.5"]
         monkeypatch.setattr(FFmpegEngine, "extract_segment", full)

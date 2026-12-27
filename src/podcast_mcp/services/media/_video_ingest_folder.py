@@ -17,10 +17,12 @@ from podcast_mcp.engines.video_ingest_plan import (
     group_camera_chapters,
     is_card_folder,
     pair_vendor_folder_media,
+    shown_key,
 )
 from podcast_mcp.models.timeline import Track, TrackRole
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.text import name_key
 from podcast_mcp.util.workspace_paths import resolve_within
 
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
@@ -237,18 +239,16 @@ def _import_path(path: Path, ws_root: Path) -> str:
 
 
 def _match_dialogue_track(tracks: list[Track], speaker_label: str) -> str | None:
-    target = speaker_label.strip().casefold()
+    target = name_key(speaker_label)
     if not target:
         return None
     dialogue = [t for t in tracks if t.role == TrackRole.DIALOGUE]
-    speaker_hits = [
-        t for t in dialogue if isinstance(t.speaker, str) and t.speaker.strip().casefold() == target
-    ]
+    speaker_hits = [t for t in dialogue if t.speaker and shown_key(t.speaker) == target]
     if len(speaker_hits) == 1:
         return speaker_hits[0].id
     if len(speaker_hits) > 1:
         return None
-    label_hits = [t for t in dialogue if t.label.strip().casefold() == target]
+    label_hits = [t for t in dialogue if shown_key(t.label) == target]
     if len(label_hits) == 1:
         return label_hits[0].id
     return None
@@ -264,7 +264,7 @@ def _new_person_refusal(
     """
     if person.audio_paths:
         return f"Add {person.audio_paths[0].name} to the show first. It has their sound."
-    if person.speaker_label.casefold() in names:
+    if name_key(person.speaker_label) in names:
         return _SHOW_HAS_NAME
     return _MAYBE_SOMEONE_HERE if has_audio else None
 
@@ -288,7 +288,7 @@ def plan_vendor_video_folder(
 
     plan = pair_vendor_folder_media(scanned_paths, folder_name=resolved_dir.name, root=resolved_dir)
     tracks = ws.project.tracks
-    names = {(name or "").casefold() for t in tracks for name in (t.label, t.speaker)}
+    names = {shown_key(name or "") for t in tracks for name in (t.label, t.speaker)}
     has_audio = any(path.suffix.lower() in AUDIO_MEDIA_EXTENSIONS for path in scanned_paths)
     on_track = [_match_dialogue_track(tracks, person.speaker_label) for person in plan.people]
     people = tuple(

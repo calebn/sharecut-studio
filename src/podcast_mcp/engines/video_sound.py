@@ -30,7 +30,8 @@ _HOLE_SEC = 0.035
 #: Below a sample at any rate, so that the sound starts on its own sample.
 _SAME_SEC = 1e-6
 _FALLBACK_RATE = 48_000
-#: What the search for the offsets between recordings listens to: this rate, mono, 16 bit.
+#: What the search for the offsets between recordings listens to: this rate, mono, 24 bit. In 16 bit
+#: a very quiet pause would be zeros, which count as sound that was never recorded.
 _HEARD_RATE = 8_000
 #: Who writes a line of FFmpeg's log: ``[aac @ 0x55d0]``.
 _LOG_NAME_RE = re.compile(r"\[([^\]@]+?) @ [^\]]*\]")
@@ -83,7 +84,7 @@ class VideoSound:
 
     def heard_bytes(self, duration_sec: float) -> int:
         """What :meth:`heard_args` writes of that much sound."""
-        return round(duration_sec * _HEARD_RATE) * 2
+        return round(duration_sec * _HEARD_RATE) * 3
 
     def wav_args(self, engine: FFmpegEngine, source: Path, dest: Path) -> list[str]:
         """The FFmpeg run that writes the WAV. Its clock starts with the file's."""
@@ -94,7 +95,7 @@ class VideoSound:
         self, engine: FFmpegEngine, source: Path, dest: Path, up_to_sec: float
     ) -> list[str]:
         """The run that writes only what a search for offsets listens to, on the same clock."""
-        out = ["-ar", str(_HEARD_RATE), "-c:a", "pcm_s16le"]
+        out = ["-ar", str(_HEARD_RATE), "-c:a", "pcm_s24le"]
         if math.isfinite(up_to_sec):
             out += ["-t", f"{up_to_sec:.3f}"]
         mono = f"{self._in_step()},{channel_mean_pan_filter(self.channels)}"

@@ -848,7 +848,7 @@ def test_import_guards_refuse_with_coded_errors(tmp_path: Path) -> None:
         ("invalid_arguments", [good], {"camera_id": "cam9", "follows_track_id": None}),
         ("unsupported_codec", [good], {"probe": _fake_probe("prores_raw")}),
         ("unsupported_codec", [good], {"probe": _fake_probe("mpeg4")}),
-        ("invalid_arguments", [good], {"probe": _fake_probe(duration=None)}),
+        ("probe_failed", [good], {"probe": _fake_probe(duration=None)}),
         ("invalid_arguments", [good], {"probe": lambda _p: tiny_fps}),
     ]
     for code, paths, kwargs in cases:

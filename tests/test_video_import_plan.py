@@ -148,7 +148,8 @@ def test_a_file_that_cannot_be_imported_is_listed_with_its_reason(tmp_path: Path
     assert reasons["locked.mp4"] == "This computer can't open locked.mp4."
     assert reasons[too_long.name] is not None
     assert "cinepak" in (reasons["odd.mov"] or "")
-    assert "no duration" in (reasons["endless.mp4"] or "")
+    # Its header has no length, and no picture is in it to measure.
+    assert reasons["endless.mp4"] == "endless.mp4 couldn't be checked. Try again."
     assert "not a regular video file" in (reasons["gone.mp4"] or "")
     assert ("good.mp4", "good.mp4 is listed twice.") in refusals
     assert plan.source_bytes == 2 * MIB

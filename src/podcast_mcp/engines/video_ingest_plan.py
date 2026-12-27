@@ -8,13 +8,14 @@ import re
 import shutil
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
-from itertools import count
 from pathlib import Path
 from typing import Literal
+from unicodedata import normalize
 
 from podcast_mcp.engines.video_identity import is_video_media_path
 from podcast_mcp.util import host_platform
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.text import free_name, name_key
 
 StorageMode = Literal["clone", "reference", "copy"]
 CodecPolicyStatus = Literal["accepted", "refused"]
@@ -626,7 +627,7 @@ def group_camera_chapters(paths: Sequence[Path]) -> list[CameraChapterGroup]:
 
         suffix_hit = _CHAPTER_SUFFIX_RE.match(path.stem)
         if suffix_hit is not None:
-            stem_key = suffix_hit.group("stem").strip().lower()
+            stem_key = name_key(suffix_hit.group("stem"))
             suffix_id = (path.parent, stem_key, path.suffix.lower())
             buckets.setdefault(("chapter_suffix", suffix_id), []).append(
                 (int(suffix_hit.group("chap")), path)
@@ -675,7 +676,7 @@ def _title_word(word: str) -> str:
 
 
 def _normalize_speaker_label(stem: str, noise: frozenset[str] = _VENDOR_NOISE_TOKENS) -> str | None:
-    stem = _GUID_RE.sub(" ", stem)
+    stem = _GUID_RE.sub(" ", normalize("NFC", stem))
     stem = _DATE_RE.sub(" ", stem)
     stem = _LONG_DIGITS_RE.sub(" ", stem)
     stem = _PICTURE_SIZE_RE.sub(" ", stem)
@@ -695,13 +696,9 @@ def short_name(name: str) -> str:
     return f"{name[: half - 1].rstrip()}…{name[-half:].lstrip()}" if is_long else name
 
 
-def free_name(name: str, taken: set[str]) -> str:
-    """:func:`short_name` of *name*, with a number where *taken* has it. It is taken after that."""
-    shown = short_name(name)
-    numbers = (shown if n == 1 else f"{shown} {n}" for n in count(1))
-    free = next(one for one in numbers if one.casefold() not in taken)
-    taken.add(free.casefold())
-    return free
+def shown_key(name: str) -> str:
+    """The :func:`name_key` of a name of the show, which can be longer than a file's as shown."""
+    return name_key(short_name(name.strip()))
 
 
 def is_card_folder(name: str) -> bool:
@@ -783,14 +780,14 @@ def pair_vendor_folder_media(
         if label is None:
             unmatched.append(path)
             continue
-        key = label.lower()
+        key = name_key(label)
         labels_by_key.setdefault(key, label)
         (audio_by_speaker if is_audio else video_by_speaker).setdefault(key, []).append(path)
 
     taken: set[str] = set()
     people = tuple(
         VendorPersonMedia(
-            speaker_label=free_name(labels_by_key[key], taken),
+            speaker_label=free_name(short_name(labels_by_key[key]), taken),
             audio_paths=tuple(sorted(audio_by_speaker.get(key, ()), key=str)),
             video_paths=tuple(sorted(video_by_speaker.get(key, ()), key=str)),
         )

@@ -100,6 +100,27 @@ def test_discover_vendor_folder_pairs_chapters_tracks_and_vendors(tmp_path: Path
     assert str(ws_dir) not in repr(as_dict)
 
 
+def test_a_name_that_is_shortened_in_the_scan_finds_its_track(tmp_path: Path) -> None:
+    title = "The Weekly Show About Gardens And Other Quiet Things Episode One Hundred And Twenty By"
+    ws = _make_workspace(
+        tmp_path / "ep",
+        tracks=[
+            Track(id="ava", label="Host", role=TrackRole.DIALOGUE, speaker=f"{title} Ava"),
+            Track(id="ben", label=f" {title.upper()} BEN", role=TrackRole.DIALOGUE),
+            Track(id="jose", label="Jose\u0301", role=TrackRole.DIALOGUE),
+        ],
+    )
+    folder = tmp_path / "ep" / "clips"
+    folder.mkdir()
+    for name in (f"{title} Ava", f"{title} Ben", "Jos\u00e9"):
+        (folder / f"{name}.mp4").write_bytes(name.encode())
+    found = plan_vendor_video_folder(ws, "clips")
+    assert {person.suggested_track_id for person in found.people} == {"ava", "ben", "jose"}
+    ws.project.timeline.tracks[0].role = TrackRole.MUSIC  # nobody's, and it has the name
+    refused = {p.new_person_refusal for p in plan_vendor_video_folder(ws, "clips").people}
+    assert refused == {folder_svc._SHOW_HAS_NAME, None}
+
+
 def test_discover_folder_skips_ambiguous_and_non_dialogue_tracks(tmp_path: Path) -> None:
     ws_dir = tmp_path / "ep_ambig"
     ws = _make_workspace(

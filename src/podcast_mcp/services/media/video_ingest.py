@@ -22,6 +22,7 @@ from typing import Any, TypeVar
 
 from podcast_mcp.edits.program_direct import redirect_after_media
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
+from podcast_mcp.engines.ffmpeg.probe import ProbeInvalidData
 from podcast_mcp.engines.media_names import claim_path, reserved_raw_paths
 from podcast_mcp.engines.video_identity import (
     VIDEO_MEDIA_EXTENSIONS,
@@ -231,6 +232,20 @@ def checked_source_path(raw: Path) -> Path:
     return path.resolve()
 
 
+def looked_at(path: Path, probe: VideoProbeFn) -> VideoProbeMetadata:
+    """What the header of *path* says. Without a length in it, the picture is read to its end.
+
+    A browser leaves the length out, and so does a recorder that crashed.
+    """
+    meta = parse_video_probe_payload(probe(path))
+    if meta.duration_sec is not None:
+        return meta
+    _start, end = FFmpegEngine().video_packet_extent(path)
+    if end <= meta.container_start_sec:
+        raise ProbeInvalidData("the picture has no length")
+    return replace(meta, duration_sec=end - meta.container_start_sec)
+
+
 def _inspect(
     project: EpisodeProject,
     path: Path,
@@ -239,14 +254,11 @@ def _inspect(
     probe: VideoProbeFn,
     revision: FileRevision,
 ) -> _Inspected:
-    meta = parse_video_probe_payload(probe(path))
-    if meta.duration_sec is None:
-        raise _refuse(f"{path.name} reports no duration; re-export it and import again.")
     return _Inspected(
         path=path,
         revision=revision,
         size_bytes=fingerprint.size_bytes,
-        meta=meta,
+        meta=looked_at(path, probe),
         kind=kind,
         quick_fp=fingerprint.digest,
         in_project=file_in_project(project, path, fingerprint),

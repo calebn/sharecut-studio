@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import yaml
 
@@ -76,6 +77,7 @@ from podcast_mcp.util.atomic_json import write_text_atomic
 from podcast_mcp.util.binaries import resolve_ffmpeg_pair
 from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
 from podcast_mcp.util.progress import ProgressTask, resolve_progress_task
+from podcast_mcp.util.text import free_name, name_key
 from podcast_mcp.util.workspace_paths import resolve_under_workspace, resolve_within
 
 
@@ -799,16 +801,10 @@ def _apply_speaker_overrides(
     explicit = {
         row.filename: _override_label(row.filename, speakers_override) for row in scan.files
     }
-    used = {label for label in explicit.values() if label}
+    used = {name_key(label) for label in explicit.values() if label}
     labels: dict[str, str] = {}
-    for index, row in enumerate(scan.files, start=1):
-        override = explicit[row.filename]
-        if override:
-            labels[row.filename] = override
-        else:
-            labels[row.filename] = _unique_speaker_name(
-                row.speaker_label, used, fallback_index=index
-            )
+    for row in scan.files:
+        labels[row.filename] = explicit[row.filename] or free_name(row.speaker_label, used)
     return labels
 
 
@@ -818,19 +814,6 @@ def _override_label(filename: str, speakers_override: Mapping[str, str] | None) 
     if filename in speakers_override:
         return speakers_override[filename]
     return speakers_override.get(Path(filename).stem)
-
-
-def _unique_speaker_name(name: str, used: set[str], *, fallback_index: int) -> str:
-    label = name.strip() or f"speaker_{fallback_index}"
-    if label not in used:
-        used.add(label)
-        return label
-    suffix = 2
-    while f"{label} {suffix}" in used:
-        suffix += 1
-    unique = f"{label} {suffix}"
-    used.add(unique)
-    return unique
 
 
 def _manifest_from_scan(scan: FolderScan, labels: Mapping[str, str]) -> IngestManifest:

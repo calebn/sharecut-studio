@@ -44,7 +44,7 @@ def write_wav(path: Path, sound: np.ndarray, rate: int) -> Path:
         out.setnchannels(sound.shape[1])
         out.setsampwidth(2)
         out.setframerate(rate)
-        out.writeframes((sound * 32767).astype("<i2").tobytes())
+        out.writeframes(np.rint(sound * 32767).astype("<i2").tobytes())
     return path
 
 

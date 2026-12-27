@@ -490,7 +490,10 @@ Under **Follows**, **New person** makes the track from the sound of the camera f
 camera beside it (#6033). It is the choice in a show that has no people yet, so a show can start
 from video files alone. Several files make one person each, called after their files. Files of one
 name that ran one after the other are one person with one camera. A name of more than 80 characters
-is shown and stored by its start and its end, and people are told apart by all of it. A typed name
+is shown and stored by its start and its end, and people are told apart by all of it. Capitals make
+no difference (`AVA.mp4` and `ava.mov` are one name), here, in a scanned folder and in
+`ingest import`. A file whose header has no length, as a browser or a crashed recorder leaves
+it, is measured by its picture, which reads the file once more. A typed name
 makes all the files that person's. A file without sound can't be chosen for it and says why. The
 check says who comes in and counts the sound in the space needed. **Add Ava** or **Add 2 people**
 runs the import, and each person is one undo step with their track and camera together. In a scanned

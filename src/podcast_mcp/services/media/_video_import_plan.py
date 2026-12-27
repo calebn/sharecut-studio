@@ -16,12 +16,13 @@ from podcast_mcp.engines.video_ingest_plan import (
     CameraChapterGroup,
     StorageMode,
     VideoPreflightInput,
-    free_name,
     group_camera_chapters,
     person_of,
     plan_video_ingest_preflight,
+    short_name,
+    shown_key,
 )
-from podcast_mcp.engines.video_probe_parser import VideoProbeMetadata, parse_video_probe_payload
+from podcast_mcp.engines.video_probe_parser import VideoProbeMetadata
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media._video_new_person import refuse_long_name, sound_of_person
@@ -34,11 +35,13 @@ from podcast_mcp.services.media.video_ingest import (
     files_in_cameras,
     files_of,
     known_camera,
+    looked_at,
     preflight_input,
     requested_storage_mode,
 )
 from podcast_mcp.services.media.video_sound_file import SoundToMake
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.text import free_name, name_key
 
 __all__ = ["CameraImportPlan", "PlannedCameraFile", "PlannedPerson", "plan_camera_import"]
 
@@ -103,7 +106,7 @@ def _look(
     """What the planner and the check need to know about one file, and its quick fingerprint."""
     path = checked_source_path(raw)
     try:
-        meta = parse_video_probe_payload(probe(path))
+        meta = looked_at(path, probe)
     except CodedValueError as exc:
         if exc.code != "probe_failed":
             raise
@@ -113,11 +116,6 @@ def _look(
             else "couldn't be checked. Try again."
         )
         raise CodedValueError(f"{path.name} {reason}", code="probe_failed") from exc
-    if meta.duration_sec is None:
-        raise CodedValueError(
-            f"{path.name} reports no duration. Export it again and import that file.",
-            code="invalid_arguments",
-        )
     prints = compute_quick_fp(path)
     in_project = file_in_project(project, path, prints) is not None
     found = preflight_input(path, prints.size_bytes, meta, in_project=in_project)
@@ -174,14 +172,14 @@ def _new_people(
         name, meta = person_of(group), [metas[path] for path in group.files]
         for other, theirs in people:
             before = [metas[path] for one in theirs for path in one.files]
-            if other == name and not _recorded_together([before, meta]):
+            if name_key(other) == name_key(name) and not _recorded_together([before, meta]):
                 theirs.append(group)
                 break
         else:
             people.append((name, [group]))
-    taken = {(track.label or track.id).casefold() for track in project.tracks}
+    taken = {shown_key(track.label or track.id) for track in project.tracks}
     return [
-        (free_name(name, taken), [path for group in theirs for path in group.files])
+        (free_name(short_name(name), taken), [path for group in theirs for path in group.files])
         for name, theirs in people
     ]
 
@@ -207,7 +205,8 @@ def plan_camera_import(
 
     The files in *people_from* make new people with their sound, all of them the one called
     *label* if that is given. A file that can't be imported is listed with its reason instead of failing the plan.
-    Only headers are read, so a large file answers as fast as a small one.
+    Only headers are read, so a large file answers as fast as a small one. One without a length in
+    its header is read through.
     """
     requested = requested_storage_mode(storage_mode)
     if people_from and label is not None:

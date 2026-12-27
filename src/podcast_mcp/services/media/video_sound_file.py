@@ -115,6 +115,11 @@ def free_bytes(folder: Path) -> int:
     return shutil.disk_usage(folder).free
 
 
+def _where(item: SoundToMake, folder: Path) -> str:
+    """Which disk has no room, where it can be another than the one with the show."""
+    return "" if item.heard_sec is None else f" in the folder for temporary files, {folder}"
+
+
 def _write(item: SoundToMake, staged: Path, on_progress: Callable[[float, str], None]) -> MadeSound:
     whole = item.bytes or 1
     unreadable = CodedValueError(
@@ -134,7 +139,7 @@ def _write(item: SoundToMake, staged: Path, on_progress: Callable[[float, str], 
         if is_disk_full(exc):
             raise DiskSpaceShortError(
                 f"The disk is full, so the sound of {item.name} can't be taken out. Free some "
-                "space, then try again."
+                f"space{_where(item, staged.parent.parent)}, then try again."
             ) from exc
         raise unreadable from exc
     try:
@@ -187,7 +192,8 @@ def made_sounds(
     if need > (free := free_bytes(raw_dir)):
         more, less = sizes_apart(need, free)
         raise DiskSpaceShortError(
-            f"There isn't enough disk space for the sound. It needs {more}, and {less} is free."
+            f"There isn't enough disk space for the sound. It needs {more}, and {less} is free"
+            f"{_where(items[0], raw_dir)}."
         )
     made: list[MadeSound] = []
 
