@@ -291,9 +291,12 @@ is the fix, enforced in copy review.
   does not leave focus on a gate: pressing one leaves focus where it was, and
   a button that gates after a click lets focus go, so Space plays again. A
   menu row is the exception: it keeps focus, because the menu closes when
-  focus leaves it. A
+  focus leaves it. A button that says it is busy (`aria-busy`), such as a
+  cover's **Try now** while it tries, keeps focus too. A
   held Enter does not repeat a shared button's action. In forced colors a
-  gate takes the system's disabled color. The same rule covers hand-rolled
+  gate takes the system's disabled color. A gate that is also the pressed
+  choice (the only export format left) stands on the plain button face with an
+  underline, because that gray can't be read on the selection color. The same rule covers hand-rolled
   controls:
   transport Play, Land mid-take, Start with blockers, Leave while uploads pend,
   Find's Replace all ("No matches to replace. Change the search
@@ -1129,3 +1132,4 @@ shipped at the port; #1031 shipped it. The adjacent MCP note shipped in #1027.
 - 2026-12-27 A guest whose device fills up reads why their video stopped (#6894): "Stopped video to protect your audio recording, because this device is almost out of space. Free some space before the next take to record video again." in the camera panel, in place of "This device couldn't save your video.", which stays for other faults. Video doesn't come back in that take, so the line stays until the next one. The panel no longer says how much room is left for video, because no browser tells it; it says "An hour of video needs about 4.5 GB on this device." No new term.
 - 2026-12-26 A keyboard reaches a gated control and shows why (#6763). A `disabledReason` string on a shared button now renders `aria-disabled` in place of native `disabled`: Tab stops on it, its tooltip shows the reason, and pressing it does nothing. Native `disabled` stays for a short wait the control itself caused, marked `selfWait(...)`. No copy changed. No new term.
 - 2026-12-26 One press of a gated or self-gating button is one action (#6763). Holding Enter no longer repeats a shared button. A gate keeps keyboard focus, and pointer focus is released, so Space after a click plays. In forced colors a gate takes the system's disabled color. No copy changed. No new term.
+- 2026-12-27 In forced colors a pressed choice that is gated stays readable: the system's disabled color on the plain button face, underlined to mark the choice. A busy button keeps the focus a press gave it (#6942). No copy changed. No new term.

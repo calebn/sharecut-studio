@@ -126,6 +126,43 @@ async function buttonPalette(locator: Locator) {
   });
 }
 
+/** The only choice left: off, readable, and still marked as the choice. */
+async function expectForcedGatedChoice(
+  gated: Locator,
+  unchosen: Locator,
+): Promise<void> {
+  const look = (locator: Locator) =>
+    locator.evaluate((el) => {
+      const probe = el.ownerDocument.body.appendChild(
+        el.ownerDocument.createElement("div"),
+      );
+      probe.style.cssText =
+        "forced-color-adjust:none;color:GrayText;background:ButtonFace";
+      const system = getComputedStyle(probe);
+      const style = getComputedStyle(el);
+      const result = {
+        ink: [style.color, style.borderTopColor],
+        face: style.backgroundColor,
+        mark: style.textDecorationLine,
+        grayText: system.color,
+        buttonFace: system.backgroundColor,
+      };
+      probe.remove();
+      return result;
+    });
+  const expectLook = () =>
+    expect(async () => {
+      const chosen = await look(gated);
+      expect(chosen.ink).toEqual([chosen.grayText, chosen.grayText]);
+      expect(chosen.face).toBe(chosen.buttonFace);
+      expect(chosen.mark).toBe("underline");
+      expect((await look(unchosen)).mark).toBe("none");
+    }).toPass();
+  await expectLook();
+  await gated.hover();
+  await expectLook();
+}
+
 async function expectForcedActiveMatchesSystem(
   page: Page,
   active: Locator,
@@ -258,7 +295,14 @@ test.describe("segmented controls and forced-colors active state compat (Chromiu
         const mp3Btn = popover.getByRole("button", { name: /MP3/ });
         await expect(wavBtn).toHaveAttribute("aria-pressed", "true");
         await expect(mp3Btn).toHaveAttribute("aria-pressed", "false");
-        await expectForcedActiveMatchesSystem(page, wavBtn, mp3Btn);
+        await expect(wavBtn).toHaveAttribute("aria-disabled", "true");
+        await expectForcedGatedChoice(wavBtn, mp3Btn);
+        await mp3Btn.click();
+        await expect(mp3Btn).toHaveAttribute("aria-pressed", "true");
+        await expect(wavBtn).not.toHaveAttribute("aria-disabled", "true");
+        const m4aBtn = popover.getByRole("button", { name: /M4A/ });
+        await expect(m4aBtn).toHaveAttribute("aria-pressed", "false");
+        await expectForcedActiveMatchesSystem(page, wavBtn, m4aBtn);
 
         const abTrack = page.locator(".sys-player .sys-player-ab.ui-segmented");
         const abStyles = await abTrack.evaluate((el) => {

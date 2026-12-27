@@ -73,6 +73,25 @@
   }
 }
 
+/* GrayText can't be read on Highlight, so a gate that is also the pressed
+   choice keeps the plain face and an underline marks the choice. */
+@media (forced-colors: active) {
+  .ui-control.ui-control:not([data-ui-kind="tab"], .trk-btn):is(
+    [aria-pressed="true"],
+    [aria-checked="true"],
+    .active
+  )[aria-disabled="true"] {
+    --gate-ink: GrayText;
+    --gate-face: ButtonFace;
+
+    color: var(--gate-ink);
+    border-color: var(--gate-ink);
+    -webkit-text-fill-color: var(--gate-ink);
+    background: var(--gate-face);
+    text-decoration: underline 0.125rem;
+  }
+}
+
 /* A gated menu row and the reason under its label. */
 .ui-menu-panel button[role="menuitem"][aria-disabled="true"] {
   cursor: default;
