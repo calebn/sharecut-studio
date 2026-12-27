@@ -194,4 +194,48 @@ describe("AppliedEditOverlay", () => {
     expect(container.querySelector(".applied-edit-layer")).toBeNull();
     expect(container.querySelectorAll(".applied-tick")).toHaveLength(0);
   });
+
+  it("virtualizes ticks to the active viewWindow and renders null when all ticks are offscreen", () => {
+    const records = [
+      appliedEditRecord({
+        id: "left",
+        operation: "approve_edits",
+        source_start: 0.5,
+        source_end: 1,
+        params: { mute: true },
+      }),
+      appliedEditRecord({
+        id: "right",
+        operation: "approve_edits",
+        source_start: 3.5,
+        source_end: 4,
+        params: { mute: true },
+      }),
+    ];
+    // left -> timeline 0.5..1 (10px..20px), right -> timeline 2.5..3 (50px..60px)
+    const { container, rerender } = render(
+      <AppliedEditOverlay
+        records={records}
+        clips={clips}
+        trackId="mira-voice"
+        zoomPxPerSec={20}
+        viewWindow={{ leftPx: 45, rightPx: 70 }}
+      />,
+    );
+    const ticks = container.querySelectorAll<HTMLElement>(".applied-tick");
+    expect(ticks).toHaveLength(2);
+    expect([...ticks].map((el) => el.style.left)).toEqual(["50px", "60px"]);
+
+    rerender(
+      <AppliedEditOverlay
+        records={records}
+        clips={clips}
+        trackId="mira-voice"
+        zoomPxPerSec={20}
+        viewWindow={{ leftPx: 100, rightPx: 200 }}
+      />,
+    );
+    expect(container.querySelector(".applied-edit-layer")).toBeNull();
+    expect(container.querySelectorAll(".applied-tick")).toHaveLength(0);
+  });
 });

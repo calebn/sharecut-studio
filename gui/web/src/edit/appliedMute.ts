@@ -9,6 +9,7 @@ import {
   isRestorableMuteRecord,
   sourcePairFor,
 } from "../utils/appliedRecords";
+import { clipIndex } from "../utils/clipIndex";
 import { clipVirtualPieces, pieceTimelineEnd } from "../utils/clipTiming";
 import { formatRulerTime } from "../utils/time";
 import { sourceSecInClipToTimeline } from "../utils/timebase";
@@ -94,14 +95,25 @@ function projectSpanOntoClips(
   sourceStart: number;
   sourceEnd: number;
 } | null {
-  const candidates: Array<{
+  if (spans.length === 0 || clips.length === 0) return null;
+  const index = clipIndex(clips);
+  let best: {
     timelineStart: number;
     timelineEnd: number;
     sourceStart: number;
     sourceEnd: number;
-  }> = [];
-  for (const span of spans) {
-    for (const clip of clips) {
+  } | null = null;
+  let bestDist = Number.POSITIVE_INFINITY;
+  let bestSpanIdx = Number.POSITIVE_INFINITY;
+  let bestOrder = Number.POSITIVE_INFINITY;
+
+  for (let spanIdx = 0; spanIdx < spans.length; spanIdx += 1) {
+    const span = spans[spanIdx]!;
+    if (span.end - span.start <= MUTE_EDGE_EPS_SEC) {
+      continue;
+    }
+    const hits = index.overlappingSource(span.start, span.end);
+    for (const { clip, order } of hits) {
       if (
         span.sourceId != null &&
         clip.source_id != null &&
@@ -119,23 +131,24 @@ function projectSpanOntoClips(
       if (tlStart == null || tlEnd == null || tlEnd <= tlStart) {
         continue;
       }
-      candidates.push({
-        timelineStart: tlStart,
-        timelineEnd: tlEnd,
-        sourceStart: loSrc,
-        sourceEnd: hiSrc,
-      });
-    }
-  }
-  if (candidates.length === 0) return null;
-  if (nearSec == null) return candidates[0]!;
-  let best = candidates[0]!;
-  for (const item of candidates) {
-    if (
-      Math.abs(item.timelineStart - nearSec) <
-      Math.abs(best.timelineStart - nearSec)
-    ) {
-      best = item;
+      const dist = nearSec == null ? 0 : Math.abs(tlStart - nearSec);
+      if (
+        best === null ||
+        dist < bestDist ||
+        (dist === bestDist &&
+          (spanIdx < bestSpanIdx ||
+            (spanIdx === bestSpanIdx && order < bestOrder)))
+      ) {
+        bestDist = dist;
+        bestSpanIdx = spanIdx;
+        bestOrder = order;
+        best = {
+          timelineStart: tlStart,
+          timelineEnd: tlEnd,
+          sourceStart: loSrc,
+          sourceEnd: hiSrc,
+        };
+      }
     }
   }
   return best;

@@ -1,8 +1,25 @@
 import { describe, expect, it } from "vitest";
+import {
+  type AppliedMuteTarget,
+  appliedMutesOnTrack,
+} from "../edit/appliedMute";
 import { at, first } from "../test/at";
 import { appliedEditRecord, clipRow } from "../test/fixtures";
-import type { ExactRangeTarget } from "../types/project";
-import { appliedEditTicks, appliedEditTitle } from "./appliedEditTicks";
+import type {
+  AppliedEditRecord,
+  ClipRow,
+  ExactRangeTarget,
+} from "../types/project";
+import { isMuteRecord } from "../utils/appliedRecords";
+import { sourceSecInClipToTimeline } from "../utils/timebase";
+import {
+  APPLIED_EDGE_EPS_SEC,
+  type AppliedTick,
+  appliedEditTicks,
+  appliedEditTitle,
+  recordAnchors,
+  sourcePairFor,
+} from "./appliedEditTicks";
 
 const TRACK = "mira-voice";
 
@@ -420,6 +437,275 @@ describe("appliedEditTicks", () => {
     });
     const ticks = appliedEditTicks([trim], TRACK, clips);
     expect(ticks.map((t) => t.sec)).toEqual([26]);
+  });
+
+  it("matches naive linear-scan order when ties exist on shuffled clips", () => {
+    const clips: ClipRow[] = [
+      clipRow({
+        id: "second-in-src-but-first-in-lane",
+        source_start: 10,
+        source_end: 15,
+        timeline_start: 5,
+        timeline_end: 10,
+      }),
+      clipRow({
+        id: "dup-edge",
+        source_start: 10,
+        source_end: 15,
+        timeline_start: 5,
+        timeline_end: 10,
+      }),
+      clipRow({
+        id: "first-in-src-later-in-lane",
+        source_start: 0,
+        source_end: 5,
+        timeline_start: 20,
+        timeline_end: 25,
+      }),
+    ];
+    const records: AppliedEditRecord[] = [
+      appliedEditRecord({
+        id: "mute-tied",
+        operation: "approve_edits",
+        track_ids: [TRACK],
+        timeline_start: null,
+        timeline_end: null,
+        source_start: 12,
+        source_end: 13,
+        params: { mute: true },
+      }),
+      appliedEditRecord({
+        id: "trim-tied",
+        operation: "trim_clip_edge",
+        track_ids: [TRACK],
+        timeline_start: 5,
+        timeline_end: 10,
+        source_start: 10,
+        source_end: 15,
+        params: { edge: "in" },
+      }),
+      appliedEditRecord({
+        id: "move-by-id",
+        operation: "move_clips",
+        track_ids: [TRACK],
+        params: {
+          clips: [{ clip_id: "first-in-src-later-in-lane", track_id: TRACK }],
+        },
+      }),
+    ];
+    expect(appliedEditTicks(records, TRACK, clips)).toEqual([
+      { key: "mute-tied:0", recordId: "mute-tied", mute: true, sec: 7 },
+      { key: "mute-tied:1", recordId: "mute-tied", mute: true, sec: 8 },
+      { key: "trim-tied:0", recordId: "trim-tied", mute: false, sec: 5 },
+      { key: "move-by-id:0", recordId: "move-by-id", mute: false, sec: 20 },
+    ]);
+  });
+
+  it("matches naive results and speeds up appliedEditTicks + appliedMutesOnTrack >= 10x on 1,500 clips and 1,000 records", () => {
+    const clipCount = 1500;
+    const recordCount = 1000;
+    const clips: ClipRow[] = Array.from({ length: clipCount }, (_, i) =>
+      clipRow({
+        id: `c-${i}`,
+        track_id: TRACK,
+        source_id: "src-a",
+        source_start: i * 6,
+        source_end: i * 6 + 4.5,
+        timeline_start: i * 4.5,
+        timeline_end: (i + 1) * 4.5,
+      }),
+    );
+
+    const records: AppliedEditRecord[] = Array.from(
+      { length: recordCount },
+      (_, i) => {
+        const clipIdx = (i * 7) % clipCount;
+        const srcBase = clipIdx * 6;
+        const tlBase = clipIdx * 4.5;
+        if (i % 4 === 0) {
+          return appliedEditRecord({
+            id: `restorable-mute-${i}`,
+            operation: "approve_edits",
+            track_ids: [TRACK],
+            timeline_start: tlBase + 1,
+            timeline_end: tlBase + 2.2,
+            source_start: srcBase + 1,
+            source_end: srcBase + 2.2,
+            params: { mute: true },
+            restore: { state: "ready" },
+          });
+        }
+        if (i % 4 === 1) {
+          return appliedEditRecord({
+            id: `edge-mute-${i}`,
+            operation: "approve_edits",
+            track_ids: [TRACK],
+            timeline_start: tlBase + 0.5,
+            timeline_end: tlBase + 1.5,
+            source_start: srcBase + 0.5,
+            source_end: srcBase + 1.5,
+            params: { mute: true },
+          });
+        }
+        if (i % 4 === 2) {
+          return appliedEditRecord({
+            id: `trim-${i}`,
+            operation: "trim_clip_edge",
+            track_ids: [TRACK],
+            timeline_start: tlBase,
+            timeline_end: tlBase + 4.5,
+            source_start: srcBase,
+            source_end: srcBase + 4.5,
+            params: { edge: i % 8 === 2 ? "in" : "out" },
+          });
+        }
+        return appliedEditRecord({
+          id: `move-${i}`,
+          operation: "move_clips",
+          track_ids: [TRACK],
+          params: { clips: [{ clip_id: `c-${clipIdx}`, track_id: TRACK }] },
+        });
+      },
+    );
+
+    function naiveScan(
+      recs: readonly AppliedEditRecord[],
+      lane: readonly ClipRow[],
+    ) {
+      const tickRecords = recs.filter((r) => r.restore?.state !== "ready");
+      const ticksOut: AppliedTick[] = [];
+      for (const record of tickRecords) {
+        if (!record.track_ids.includes(TRACK)) continue;
+        const { kind, anchors, clipIds, timelineSecs } = recordAnchors(
+          record,
+          TRACK,
+        );
+        if (kind !== "edge") continue;
+        const secs: number[] = timelineSecs ? [...timelineSecs] : [];
+        if (!timelineSecs) {
+          for (const anchor of anchors) {
+            let best: number | null = null;
+            for (const c of lane) {
+              let cand: number | null = null;
+              if (
+                anchor.side === "end" &&
+                Math.abs(c.source_end - anchor.sourceSec) <=
+                  APPLIED_EDGE_EPS_SEC
+              ) {
+                cand = c.timeline_end;
+              } else if (
+                anchor.side === "start" &&
+                Math.abs(c.source_start - anchor.sourceSec) <=
+                  APPLIED_EDGE_EPS_SEC
+              ) {
+                cand = c.timeline_start;
+              } else if (anchor.side === "inside") {
+                cand = sourceSecInClipToTimeline(c, anchor.sourceSec);
+              }
+              if (cand == null) continue;
+              if (
+                best == null ||
+                (anchor.nearSec != null &&
+                  Math.abs(cand - anchor.nearSec) <
+                    Math.abs(best - anchor.nearSec))
+              ) {
+                best = cand;
+              }
+            }
+            if (best != null) secs.push(best);
+          }
+          for (const id of clipIds ?? []) {
+            const c = lane.find((row) => row.id === id);
+            if (c) secs.push(c.timeline_start);
+          }
+        }
+        const mute = isMuteRecord(record);
+        const deduped: number[] = [];
+        for (const sec of secs) {
+          if (!deduped.some((s) => Math.abs(s - sec) <= APPLIED_EDGE_EPS_SEC)) {
+            deduped.push(sec);
+          }
+        }
+        deduped.forEach((sec, idx) => {
+          ticksOut.push({
+            key: `${record.id}:${idx}`,
+            recordId: record.id,
+            mute,
+            sec,
+          });
+        });
+      }
+
+      const mutesOut: AppliedMuteTarget[] = [];
+      for (const record of recs) {
+        if (
+          !record.track_ids.includes(TRACK) ||
+          !isMuteRecord(record) ||
+          record.restore?.state !== "ready"
+        ) {
+          continue;
+        }
+        const pair = sourcePairFor(record, TRACK);
+        if (!pair || pair[1] <= pair[0]) continue;
+        let best: {
+          tlA: number;
+          tlB: number;
+          srcA: number;
+          srcB: number;
+        } | null = null;
+        for (const clip of lane) {
+          const loSrc = Math.max(clip.source_start, pair[0]);
+          const hiSrc = Math.min(clip.source_end, pair[1]);
+          if (hiSrc - loSrc <= APPLIED_EDGE_EPS_SEC) continue;
+          const tlA = sourceSecInClipToTimeline(clip, loSrc);
+          const tlB = sourceSecInClipToTimeline(clip, hiSrc);
+          if (tlA == null || tlB == null || tlB <= tlA) continue;
+          if (
+            best == null ||
+            (record.timeline_start != null &&
+              Math.abs(tlA - record.timeline_start) <
+                Math.abs(best.tlA - record.timeline_start))
+          ) {
+            best = { tlA, tlB, srcA: loSrc, srcB: hiSrc };
+          }
+        }
+        if (best) {
+          mutesOut.push({
+            record,
+            trackId: TRACK,
+            timelineStart: best.tlA,
+            timelineEnd: best.tlB,
+            sourceStart: best.srcA,
+            sourceEnd: best.srcB,
+          });
+        }
+      }
+      return { ticksOut, mutesOut };
+    }
+
+    const expected = naiveScan(records, clips);
+    const tickRecords = records.filter((r) => r.restore?.state !== "ready");
+    expect(appliedEditTicks(tickRecords, TRACK, clips)).toEqual(
+      expected.ticksOut,
+    );
+    expect(appliedMutesOnTrack(records, TRACK, clips)).toEqual(
+      expected.mutesOut,
+    );
+
+    const naiveStart = performance.now();
+    for (let run = 0; run < 3; run += 1) {
+      naiveScan(records, clips);
+    }
+    const naiveMs = performance.now() - naiveStart;
+
+    const indexedStart = performance.now();
+    for (let run = 0; run < 3; run += 1) {
+      appliedEditTicks(tickRecords, TRACK, clips);
+      appliedMutesOnTrack(records, TRACK, clips);
+    }
+    const indexedMs = Math.max(0.01, performance.now() - indexedStart);
+
+    expect(naiveMs / indexedMs).toBeGreaterThanOrEqual(10);
   });
 
   it("draws nothing for delete_clips, which records no source clocks", () => {

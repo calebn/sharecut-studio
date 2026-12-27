@@ -1,3 +1,4 @@
+import { TIME_EPS_SEC } from "../types/limits.generated";
 import type {
   AppliedEditRecord,
   ClipRow,
@@ -8,6 +9,7 @@ import {
   isMuteRecord,
   sourcePairFor,
 } from "../utils/appliedRecords";
+import { clipIndex, type IndexedClip } from "../utils/clipIndex";
 import { clipTimelineEnd } from "../utils/clipTiming";
 import { sourceSecInClipToTimeline } from "../utils/timebase";
 
@@ -15,6 +17,7 @@ export { appliedEditTitle, sourcePairFor };
 
 /** Source-clock slack when matching a record's edge to a clip edge. */
 export const APPLIED_EDGE_EPS_SEC = 1e-3;
+const SEARCH_ULP_PAD_SEC = 1e-9;
 
 type AppliedTickKind = "seam" | "edge";
 
@@ -213,22 +216,33 @@ export function recordAnchors(
   }
 }
 
-/** The item whose second is nearest `nearSec`; the first item when `nearSec` is null. */
-function nearest<T>(
-  items: readonly T[],
-  secOf: (item: T) => number,
+/** Timeline second an indexed hit list maps to nearest `nearSec` (ties broken by clip order). */
+function nearestIndexedSec(
+  hits: readonly IndexedClip[],
+  secOf: (clip: ClipRow) => number | null,
   nearSec: number | null,
-): T | null {
-  const first = items[0];
-  if (first === undefined) return null;
-  if (nearSec == null) return first;
-  let best: T = first;
-  for (const item of items) {
-    if (Math.abs(secOf(item) - nearSec) < Math.abs(secOf(best) - nearSec)) {
-      best = item;
+): number | null {
+  let bestSec: number | null = null;
+  let bestDist = Number.POSITIVE_INFINITY;
+  let bestOrder = Number.POSITIVE_INFINITY;
+  for (const { clip, order } of hits) {
+    const sec = secOf(clip);
+    if (sec == null) continue;
+    if (nearSec == null) {
+      if (order < bestOrder) {
+        bestOrder = order;
+        bestSec = sec;
+      }
+      continue;
+    }
+    const dist = Math.abs(sec - nearSec);
+    if (dist < bestDist || (dist === bestDist && order < bestOrder)) {
+      bestDist = dist;
+      bestOrder = order;
+      bestSec = sec;
     }
   }
-  return best;
+  return bestSec;
 }
 
 /** Timeline second an anchor maps to via `clips`, or null when it no longer matches any clip. */
@@ -236,32 +250,44 @@ export function anchorToTimeline(
   anchor: Anchor,
   clips: readonly ClipRow[],
 ): number | null {
+  const index = clipIndex(clips);
   if (anchor.side === "end") {
-    const hits = clips.filter(
-      (c) => Math.abs(c.source_end - anchor.sourceSec) <= APPLIED_EDGE_EPS_SEC,
+    const hits = index.sourceEndBetween(
+      anchor.sourceSec - APPLIED_EDGE_EPS_SEC - SEARCH_ULP_PAD_SEC,
+      anchor.sourceSec + APPLIED_EDGE_EPS_SEC + SEARCH_ULP_PAD_SEC,
     );
-    return (
-      nearest(hits, (c) => c.timeline_end, anchor.nearSec)?.timeline_end ?? null
+    return nearestIndexedSec(
+      hits,
+      (c) =>
+        Math.abs(c.source_end - anchor.sourceSec) <= APPLIED_EDGE_EPS_SEC
+          ? c.timeline_end
+          : null,
+      anchor.nearSec,
     );
   }
   if (anchor.side === "start") {
-    const hits = clips.filter(
+    const hits = index.sourceStartBetween(
+      anchor.sourceSec - APPLIED_EDGE_EPS_SEC - SEARCH_ULP_PAD_SEC,
+      anchor.sourceSec + APPLIED_EDGE_EPS_SEC + SEARCH_ULP_PAD_SEC,
+    );
+    return nearestIndexedSec(
+      hits,
       (c) =>
-        Math.abs(c.source_start - anchor.sourceSec) <= APPLIED_EDGE_EPS_SEC,
-    );
-    return (
-      nearest(hits, (c) => c.timeline_start, anchor.nearSec)?.timeline_start ??
-      null
+        Math.abs(c.source_start - anchor.sourceSec) <= APPLIED_EDGE_EPS_SEC
+          ? c.timeline_start
+          : null,
+      anchor.nearSec,
     );
   }
-  const secs: number[] = [];
-  for (const clip of clips) {
-    const t = sourceSecInClipToTimeline(clip, anchor.sourceSec);
-    if (t != null) {
-      secs.push(t);
-    }
-  }
-  return nearest(secs, (t) => t, anchor.nearSec);
+  const hits = index.overlappingSource(
+    anchor.sourceSec - TIME_EPS_SEC - SEARCH_ULP_PAD_SEC,
+    anchor.sourceSec + TIME_EPS_SEC + SEARCH_ULP_PAD_SEC,
+  );
+  return nearestIndexedSec(
+    hits,
+    (c) => sourceSecInClipToTimeline(c, anchor.sourceSec),
+    anchor.nearSec,
+  );
 }
 
 function edgeSecs(
@@ -282,10 +308,13 @@ function edgeSecs(
       secs.push(sec);
     }
   }
-  for (const clipId of clipIds ?? []) {
-    const clip = clips.find((c) => c.id === clipId);
-    if (clip) {
-      secs.push(clip.timeline_start);
+  if (clipIds && clipIds.length > 0) {
+    const { byId } = clipIndex(clips);
+    for (const clipId of clipIds) {
+      const clip = byId.get(clipId);
+      if (clip) {
+        secs.push(clip.timeline_start);
+      }
     }
   }
   return secs;

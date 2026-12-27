@@ -187,6 +187,12 @@ export function TrackLaneView({
     clips.length > VIRTUALIZE_MIN_CLIPS,
     width,
   );
+  const denseAppliedWindow = useLaneViewportWindow(
+    clips.length <= VIRTUALIZE_MIN_CLIPS &&
+      appliedRecords.length > VIRTUALIZE_MIN_CLIPS,
+    width,
+  );
+  const appliedWindow = viewWindow ?? denseAppliedWindow;
   const muteState = useTrackMuteState(track.id, track.muted);
   const [dropOver, setDropOver] = useState(false);
   const [dragFileCount, setDragFileCount] = useState(1);
@@ -683,6 +689,7 @@ export function TrackLaneView({
             clips={clips}
             trackId={track.id}
             zoomPxPerSec={zoomPxPerSec}
+            viewWindow={appliedWindow}
           />
           <AppliedMuteLayer
             records={appliedRecords}
