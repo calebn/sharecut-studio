@@ -757,8 +757,9 @@ const FRAGMENT_SEC = 2;
 const CLOCK_MARGIN_SEC = 0.5;
 const JITTER_SEC = 0.55;
 
-// Under the host's 500 ms slack after a Stop.
-const LATE_STOP_MS = 400;
+// The host allows a file to end 500 ms after a Stop. The page's reading of when its camera
+// started uses that up too: by up to 0.3 s on a busy CI machine (`startDelaySec`).
+const LATE_STOP_MS = 100;
 
 const CUT_LINE =
   "Saved to project, except the end of your video, which is still on this device. You can close this page.";
@@ -1002,9 +1003,10 @@ test("a guest removed after Stop sends every byte of their video", async ({
       ).toBeVisible({ timeout: 90_000 });
       await guest.evaluate(() => sessionStorage.setItem("e2e-hold-puts", "0"));
 
-      await expect(guest.getByText(SAVED_LINE)).toBeVisible({
-        timeout: 120_000,
-      });
+      // Finds the line about an end that stayed behind too, to fail at once with it.
+      const done = guest.getByText(/^Saved to project\b.*close this page\.$/);
+      await expect(done).toBeVisible({ timeout: 120_000 });
+      await expect(done).toHaveText(SAVED_LINE);
       const sent = await hostRows(host, guest, room.guest.token);
       expect(
         Object.fromEntries(
