@@ -74,6 +74,8 @@ _EVENT_SNAPSHOT_KEYS = (
     "resync",
 )
 
+_PRIVATE_EVENT_KEYS = frozenset({"_history_owners", "_hidden_edit_ids"})
+
 _CACHE_SIZE = 8
 _cache: OrderedDict[tuple[str, str], tuple[tuple[int, int, int, int], TimelineSnapshot]] = (
     OrderedDict()
@@ -453,11 +455,12 @@ def frozen_guest_event(
     """A live document event reduced for a frozen guest (WS pump).
 
     The live ``project``, ``patch`` and ``delta`` (and the guest delta beside them) are
-    dropped whole; sequence, comments and head bookkeeping stay. When a delta event
+    dropped whole, as is every private key outside ``_PRIVATE_EVENT_KEYS``; sequence,
+    comments and head bookkeeping stay. When a delta event
     carried live comment changes in ``_frozen_snapshot``, promote that comments view so
     pinned/frozen guests still receive live comments without any timeline delta.
     """
-    out = {k: v for k, v in event.items() if k not in ("_guest_snapshot", "_frozen_snapshot")}
+    out = {k: v for k, v in event.items() if not k.startswith("_") or k in _PRIVATE_EVENT_KEYS}
     snap = event.get("_frozen_snapshot")
     if not isinstance(snap, dict):
         snap = out.get("snapshot")
