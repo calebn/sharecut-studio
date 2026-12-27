@@ -227,7 +227,7 @@
           "src/podcast_mcp/services/media/media_store.py",
           "src/podcast_mcp/services/collaboration/share_registry.py",
           "src/podcast_mcp/segments/store.py",
-          "src/podcast_mcp/segments/kit.py",
+          "src/podcast_mcp/segments/kit*.py",
           "contracts/persistent-stores.json"
         ]
       }
@@ -769,7 +769,7 @@
       ],
       "advisory": {
         "include": [
-          "src/podcast_mcp/services/document_sync/registry.py"
+          "src/podcast_mcp/services/document_sync/registry*.py"
         ]
       }
     },
@@ -856,7 +856,7 @@
         "include": [
           "src/podcast_mcp/services/remote_mcp/",
           "src/podcast_mcp/services/share_auth/",
-          "src/podcast_mcp/services/collaboration/tunnel.py",
+          "src/podcast_mcp/services/collaboration/tunnel*.py",
           "src/podcast_mcp/services/session_sync/authz.py",
           "src/podcast_mcp/gui/routes/remote_mcp.py",
           "src/podcast_mcp/gui/routes/auth.py",
@@ -867,7 +867,7 @@
           "src/podcast_mcp/gui/routes/guest_ws_common.py",
           "src/podcast_mcp/gui/middleware_share_identity.py",
           "src/podcast_mcp/mcp/tools/guest/",
-          "src/podcast_mcp/util/rate_limit.py",
+          "src/podcast_mcp/util/rate_limit*.py",
           "src/podcast_mcp/util/proxy_paths.py",
           "src/podcast_mcp/util/body_limits.py",
           "src/podcast_mcp/util/ws_limits.py",
@@ -912,7 +912,7 @@
         ],
         "exclude": [
           "src/podcast_mcp/services/session_sync/authz.py",
-          "src/podcast_mcp/services/document_sync/payloads.py",
+          "src/podcast_mcp/services/document_sync/*payloads*.py",
           "src/podcast_mcp/services/document_sync/handlers/"
         ]
       }
@@ -927,7 +927,7 @@
       ],
       "advisory": {
         "include": [
-          "src/podcast_mcp/services/document_sync/payloads.py",
+          "src/podcast_mcp/services/document_sync/*payloads*.py",
           "src/podcast_mcp/services/remote_mcp/allowlist.py",
           "src/podcast_mcp/gui/routes/review_share.py",
           "scripts/export_document_command_schema.py",
@@ -951,7 +951,7 @@
         "include": [
           "src/podcast_mcp/pipeline/",
           "src/podcast_mcp/config/defaults.py",
-          "src/podcast_mcp/services/pipeline/config.py",
+          "src/podcast_mcp/services/pipeline/*config*.py",
           "src/podcast_mcp/export/names.py",
           "src/podcast_mcp/util/workspace_paths.py"
         ]
@@ -967,8 +967,8 @@
       ],
       "advisory": {
         "include": [
-          "src/podcast_mcp/gui/routes/pipeline.py",
-          "src/podcast_mcp/services/pipeline/config.py",
+          "src/podcast_mcp/gui/routes/pipeline*.py",
+          "src/podcast_mcp/services/pipeline/*config*.py",
           "gui/web/src/stages/prepare/usePrepareRun.ts",
           "gui/web/src/stages/prepare/advancedModel.ts",
           "gui/web/src/stage/hosts/useFindMore.ts",
