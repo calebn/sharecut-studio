@@ -7,7 +7,7 @@ import type { DawStore } from "./types";
 export const NO_SHOT_IN_FLIGHT = "none";
 
 export type StudioIntent = Readonly<{
-  tab: "reframe" | "overlays" | "program";
+  tab: "cameras" | "reframe" | "overlays" | "program";
   /** The shot to work on, or null to leave it as it was. */
   shotId: string | null;
   cameraId: string | null;

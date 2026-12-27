@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   fileCountFromDataTransfer,
   isAudioIngestFile,
+  isVideoFile,
   laneDropLabel,
   newTracksDropLabel,
   trackHasMedia,
@@ -57,6 +58,11 @@ describe("dropLabels", () => {
         type: "application/octet-stream",
       }),
     ).toBe(true);
+    expect(isVideoFile({ name: "Ava.MKV", type: "" })).toBe(true);
+    expect(isVideoFile({ name: "Ava", type: "video/quicktime" })).toBe(true);
+    // Some systems call an audio-only file a video.
+    expect(isVideoFile({ name: "take.m4a", type: "video/mp4" })).toBe(false);
+    expect(isVideoFile({ name: "notes.txt", type: "" })).toBe(false);
     expect(isAudioIngestFile({ name: "notes.txt", type: "" })).toBe(false);
   });
 });

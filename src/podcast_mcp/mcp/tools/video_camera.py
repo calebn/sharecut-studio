@@ -45,6 +45,7 @@ def register(mcp: MCPServer) -> None:
             "the reason. ready "
             "false means that nothing would come in. An agent does not import, line up, relink or "
             "remove cameras: the host does it in the Video studio or with podcast video camera "
-            "import, sync, relink and remove. Codes: invalid_arguments, project_not_found."
+            "import, sync, relink and remove. Someone without a track can come in with the sound of "
+            "their file (New person there, or import --new-person). Codes: invalid_arguments, project_not_found."
         )
     )(video_cameras_tool)

@@ -33,7 +33,7 @@ Do **not** use the same file timestamp on every recorder without `session_start_
 
 ## Workflow
 
-1. **One source file per speaker** in `ingest.yaml` — draft it with **`podcast ingest import DIR`** from a generic recorder export folder (audio-only; review labels) or author by hand.
+1. **One source file per speaker** in `ingest.yaml` — draft it with **`podcast ingest import DIR`** from a generic recorder export folder (videos count for their sound when it has no audio files; review labels) or author by hand.
 2. Run **`podcast ingest suggest`** on the opening (or your analysis window) — see `podcast-align-audio`. The MCP tool `ingest_suggest_alignment_tool` reads the same `ingest.yaml`.
 3. **Provisional extract + transcribe** each dialogue track when using anchors.
 4. Add **`align_anchors`** (host phrase → guest phrase after it).

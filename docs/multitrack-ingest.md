@@ -240,7 +240,9 @@ See [recording-session.md § Clock and landing](recording-session.md#clock-and-l
 
 ## Import a recorder export folder
 
-Generic **audio-only** importer for a folder of per-speaker files (Zoom / Riverside / Zencastr / SquadCast *exports you already have locally*). It writes `ingest.yaml` and does **not** copy audio, create tracks, or mint `record` URLs. Vendor-specific folder layouts and video stay v1.
+Generic importer for a folder of per-speaker files (Zoom / Riverside / Zencastr / SquadCast *exports you already have locally*). It writes `ingest.yaml` and does **not** copy audio, create tracks, or mint `record` URLs. Vendor-specific folder layouts stay v1.
+
+**Videos** (MP4, MOV, MKV, WebM, M4V) count for their sound in a folder without audio files: each becomes a speaker. Beside audio files a video is taken for somebody's camera and is left out with a warning, so nobody comes in twice. For someone who has no audio file there, name the person of the video: `--speaker "Ben.mp4=Ben"`. A video without sound is left out with a warning. Only the sound is used here. To bring the picture in too, add the files in Video, Cameras as a **New person** ([video editing](video-editing.md#a-new-person-from-a-camera-file)).
 
 ```bash
 podcast ingest import "/path/to/export" --out ingest.yaml
@@ -263,6 +265,8 @@ Examples: `audioJohnSmith11234567890.m4a` → `John Smith`; `Jane_Doe-track-2026
 Home → “Import recorder folder” GUI is a follow-up.
 
 Home's Import and drop (`ingestIntoNewProject` in `gui/web/src/ingest/ingestFiles.ts`) add each file as a track of a new episode, stop at the first failure, and report how many files were added.
+
+`podcast episode add-track --file Ava.mp4`, MCP `track_add` and the `SetTrackMedia` command take a video file for its sound (`services/media/video_sound_file.py`). The sound is written to `raw/` as a WAV that starts where the video starts, decoded once, at the file's own sample rate. The video itself is not copied. In the browser a dropped video is not uploaded: a message says to add it in Video, Cameras, with a button that opens it.
 
 The single-track import commands `podcast episode add-track` and MCP `track_add` accept Unicode track labels and speaker names. If a name contains a character the project cannot save as UTF-8, ShareCut asks for corrected text before copying audio into `raw/`. The project, existing media, and history stay as they were. Correct the field or omit it to use the track ID, then retry.
 
@@ -309,7 +313,7 @@ align_anchors:
 ## Commands
 
 ```bash
-# Draft ingest.yaml from a recorder export folder (audio-only)
+# Draft ingest.yaml from a recorder export folder
 podcast ingest import "/path/to/Audio Files" --out ingest.yaml
 
 # Pre-consolidate offset suggestion (VAD + optional waveforms)

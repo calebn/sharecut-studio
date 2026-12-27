@@ -476,12 +476,43 @@ copied before the project is held, so the show can be edited meanwhile
 (`services/media/_camera_files.py`); moving or duplicating it waits. A file that can't be read
 (`source_unreadable`) or is still being copied (`source_changed`) stays out. A file that a camera
 of the show already has is not imported again; the scan marks it **In the show**, by name and size.
-A person with several recordings, or without a track of that name, is placed with **Use for
-import**, since those can be one camera or two.
+A person with several recordings is placed with **Use for import**, since those can be one camera or
+two. So is a person without a track of that name, unless the folder has no audio files: then the
+video's sound makes the track (below).
 
 `podcast video camera` lists, checks, imports, lines up, relinks and removes cameras from the
 command line, by the same rules (`cli/video_camera.py`), and `video_cameras_tool` gives an assistant
 the list and the check. Adding, moving or removing media stays with the host.
+
+### A new person from a camera file
+
+Under **Follows**, **New person** makes the track from the sound of the camera file and puts the
+camera beside it (#6033). It is the choice in a show that has no people yet, so a show can start from
+video files alone. Several files make one person each, called after their files. Files of one name
+that ran one after the other are one person with one camera, and a typed name makes all the files that
+person's. A file without sound can't be chosen for it and says why. The check says who comes in and
+counts the sound in the space needed. **Add Ava** or **Add 2 people** runs the import, and each person
+is one undo step with their track and camera together. In a scanned folder without audio files the
+button takes everyone who has no track. In a folder with audio files nobody is made new, since a
+video there is more often a second camera of someone whose own recording lies beside it.
+
+The sound is written as a WAV in `raw/` like any imported audio, by `add_video_sound` in
+`services/media/video_sound_file.py`:
+
+- Its first sample is the first moment of the file on the file's own clock. Sound that starts later,
+  or stops for a while, gets silence there, so nothing slides against the picture. The start that AAC
+  adds is taken off by its decoder. The camera is synced to it as `ledger`, with no listening, and
+  reads **Synced from the recording**.
+- It is decoded once and not resampled. 16-bit sound stays 16-bit, float stays float, everything
+  else is written with 24 bits. More than two channels are mixed to stereo.
+- Of several sound tracks the one that the file marks as its main one is used, or the first, and the
+  check says which.
+- FFmpeg streams it to a staging folder under the project, and it moves into place with the save. A
+  Cancel or a full disk leaves nothing behind.
+
+Nothing new is stored in the project: a track and a camera, as if both had been imported. So an older
+app opens it, and removing the camera leaves the track. The CLI has it as `podcast video camera import
+FILES --new-person`.
 
 ### Checking an import
 
@@ -1182,7 +1213,7 @@ Video follows the `models/` → `engines/` → `services/` → adapters (`cli/`,
 | Models | `src/podcast_mcp/models/video.py` | `FrameBox`, `VideoStreamInfo`, `RemoteCopy`, `MediaStorage`, `SyncStep`, `CameraSync`, `CameraMedia`, `Camera`, `Shot`, `Overlay`, `Director`, `CaptionSettings`, `ProgramOutput`, `Program` |
 | Feature gate | `src/podcast_mcp/settings.py`, `src/podcast_mcp/util/video_gate.py` | `PODCAST_VIDEO` env flag via `video_enabled()` |
 | Engines | `src/podcast_mcp/engines/camera_frame.py`, `media_seek.py`, `video_*.py`, `engines/ffmpeg/video_args.py`, `video_composite_args.py`, `_video_args_common.py` | Frame geometry (`HoleSpan`), `MediaSeek`, proxy/sprite planning, Yunet face detection (`video_face_yunet`), director, captions, overlays, OpenH264 & encoder-tier probing, non-GPL FFmpeg args |
-| Services (media) | `src/podcast_mcp/services/media/video_render.py`, `_video_render_chunks.py`, `_video_render_fallback.py`, `_video_render_sources.py`, `_video_render_overlays.py`, `_video_render_captions.py`, `video_ingest.py`, `_whole_read.py`, `camera_sync.py`, `camera_sound_sync.py`, `video_proxies.py`, `video_prepare.py`, `video_program.py`, `video_reframe.py`, `_newer_crop.py`, `project/history/program_times.py`, `video_caption_file.py`, `video_overlays.py`, `video_export.py`, `video_segment_landing.py`, `video_review_picture.py`, `review_picture_plan.py` | Chunked render (`RenderTarget`), mid-export encoder tier fallback, proxy/still cache, background preview preparation, ingest/sync/relink, program/director, segment landing, export handoff/social-clip, review picture |
+| Services (media) | `src/podcast_mcp/services/media/video_render.py`, `_video_render_chunks.py`, `_video_render_fallback.py`, `_video_render_sources.py`, `_video_render_overlays.py`, `_video_render_captions.py`, `video_ingest.py`, `camera_relink.py`, `camera_batch_import.py`, `_video_new_person.py`, `video_sound_file.py`, `_whole_read.py`, `camera_sync.py`, `camera_sound_sync.py`, `video_proxies.py`, `video_prepare.py`, `video_program.py`, `video_reframe.py`, `_newer_crop.py`, `project/history/program_times.py`, `video_caption_file.py`, `video_overlays.py`, `video_export.py`, `video_segment_landing.py`, `video_review_picture.py`, `review_picture_plan.py` | Chunked render (`RenderTarget`), mid-export encoder tier fallback, proxy/still cache, background preview preparation, ingest/sync/relink, program/director, segment landing, export handoff/social-clip, review picture |
 | Services (sync / record) | `services/document/video_probe.py`, `services/document_sync/payloads_video.py`, `handlers/video.py`, `registry_video.py`, `services/record/video_upload_caps.py` | Typed `SetProgramMode` / `SetDirectorParams` / `PinShot` / `UnpinShots` / `SetShotAngle` / `MarkShotsReviewed`, `AddOverlay` / `MoveOverlay` / `TrimOverlay` / `UpdateOverlay` / `RemoveOverlay` and `SetShotFraming` / `SetCameraFraming` / `SetCaptions` / `SetOutputs` commands and record upload caps |
 | Adapters | `src/podcast_mcp/cli/video*.py`, `src/podcast_mcp/mcp/tools/video*.py`, `src/podcast_mcp/gui/routes/video_*.py` | `podcast video` CLI, `video_cameras_tool` / `camera_frame_tool` / `video_program_tool` / `video_overlay_tool` / `video_picture_tool` / `export_video_tool` MCP tools, `/api/video/*` FastAPI routers |
 | Web UI | `gui/web/src/panels/`, `gui/web/src/video/`, `gui/web/src/hooks/useVideoWorkspace.ts`, `gui/web/src/record/keeper/videoCapabilities.ts` | Studio workspace, audio-clock sync, Phone Edit controls, Record room live video, Guest Review with Picture |

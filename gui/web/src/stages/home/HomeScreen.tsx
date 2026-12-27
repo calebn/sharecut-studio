@@ -17,6 +17,7 @@ import { FeedbackToast } from "../../feedback/FeedbackToast";
 import { HelpHost } from "../../home/HelpHost";
 import { usePointerType } from "../../hooks/usePointerType";
 import { useWindowFileDrop } from "../../hooks/useWindowFileDrop";
+import { isAudioIngestFile } from "../../ingest/dropLabels";
 import { pickAudioFiles } from "../../ingest/ingestFiles";
 import { KitLibrary, useKitLibrary } from "../../kits";
 import { ModelsSheet, useModels, versionProblemSentence } from "../../models";
@@ -63,6 +64,7 @@ import {
   downloadTotals,
   episodeNameFromFiles,
   importingLine,
+  notAudioLine,
   setupOf,
   toolsMissing,
   toolsUnsupportedSentence,
@@ -452,10 +454,15 @@ export function HomeScreen() {
         setNotice(noToolsNotice);
         return Promise.resolve();
       }
-      const name = episodeNameFromFiles(files, new Date());
+      const audio = files.filter(isAudioIngestFile);
+      if (audio.length === 0) {
+        setNotice(notAudioLine(files, models.video));
+        return Promise.resolve();
+      }
+      const name = episodeNameFromFiles(audio, new Date());
       return guarded(
         () =>
-          runHomeFileImport(files, name, {
+          runHomeFileImport(audio, name, {
             setWorking,
             setCancelWorking,
             setNotice,
@@ -463,10 +470,10 @@ export function HomeScreen() {
             navigate: navigateToProject,
           }),
         (error) => setNotice(startFailure(error, name)),
-        importingLine(files.length),
+        importingLine(audio.length),
       );
     },
-    [guarded, noToolsNotice],
+    [guarded, models.video, noToolsNotice],
   );
 
   const onImport = useCallback(() => {

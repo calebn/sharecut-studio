@@ -1,7 +1,7 @@
 import { type DragEvent, useCallback, useMemo, useState } from "react";
 import {
-  audioFilesFromDrop,
   fileCountFromDataTransfer,
+  mediaFilesFromDrop,
 } from "../../ingest/dropLabels";
 import { ingestFiles } from "../../ingest/ingestFiles";
 
@@ -33,7 +33,7 @@ export function useAudioDrop(): AudioDrop {
   const onDrop = useCallback((e: DragEvent<HTMLElement>) => {
     e.preventDefault();
     setOver(false);
-    const files = audioFilesFromDrop(e.dataTransfer.files);
+    const files = mediaFilesFromDrop(e.dataTransfer.files);
     if (files.length) void ingestFiles(files, { kind: "new" });
   }, []);
   const handlers = useMemo(
