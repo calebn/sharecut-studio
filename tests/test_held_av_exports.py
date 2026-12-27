@@ -20,6 +20,7 @@ from hold_support import held_items, host, host_reply
 from podcast_mcp.export import episode as episode_export
 from podcast_mcp.export.held_exports import NAMES_CHANGED
 from podcast_mcp.export.names import sanitize_export_stem
+from podcast_mcp.gui.assembler import projection_dependencies
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.models import (
     ChapterMarker,
@@ -716,6 +717,20 @@ async def test_a_part_format_cannot_name_a_path(project: Path, extension: str) -
 
     assert reply.is_error and not _pending(project)
     assert outside_artifacts() - before == {mine}
+
+
+@pytest.mark.parametrize("extension", ["a" * 300, "z\x00a", "z\x1ba"])
+@pytest.mark.parametrize("span", [{}, {**_SPAN, "name": "intro", "overwrite": True}])
+async def test_a_file_name_the_disk_cannot_take_is_not_held(
+    project: Path, span: dict[str, Any], extension: str
+) -> None:
+    await _ok(project, "export_audio_tool", **span)
+
+    reply = await _call(project, "export_audio_tool", formats=[{"ext": extension}], **span)
+
+    assert reply.is_error and "cannot be held" in reply.content[0].text, reply.content
+    assert not _pending(project)
+    projection_dependencies(ProjectWorkspace.open(project))
 
 
 def _case_blind(paths: Any) -> list[Path]:
