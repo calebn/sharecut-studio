@@ -783,7 +783,8 @@
       "advisory": {
         "include": [
           "gui/web/src/keymap/",
-          "gui/web/src/commands/catalog.ts",
+          "gui/web/src/commands/catalog*.ts",
+          "gui/web/src/commands/*Catalog*.ts",
           "gui/web/src/commands/gestures.ts",
           "gui/web/scripts/generate-keymap-cheatsheet.ts"
         ]
@@ -1129,7 +1130,8 @@
           "gui/web/src/styles/partials/bottom-sheet.css",
           "gui/web/src/ui/BottomSheet*",
           "gui/web/src/keymap/",
-          "gui/web/src/commands/catalog.ts",
+          "gui/web/src/commands/catalog*.ts",
+          "gui/web/src/commands/*Catalog*.ts",
           "gui/web/src/stages/deliver/tunnelStatusCopy.ts",
           "gui/web/src/record/bootCopy.ts",
           "gui/web/src/record/micPermission.ts",
