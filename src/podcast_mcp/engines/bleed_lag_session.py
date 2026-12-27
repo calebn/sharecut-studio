@@ -196,10 +196,12 @@ def link(
         free = solve_path(whole, blocks.anywhere(), settings)
         lags = np.append(found.lag_hops(blocks.middle), free.lag_hops(blocks.middle))
         near = fits(talks, *_around(lags))
-        heard[talks] = max(
+        read = max(
             ((found, solve_path(found, blocks, settings)) for found in (near, waves(talks, near))),
             key=lambda read: read[1].gain,
         )
+        if _tells(read[1]):
+            heard[talks] = read
     if len(heard) == 1:
         # A few phrases are too little for levels to show a copy in; their waveforms may.
         talks = not next(iter(heard))
@@ -208,7 +210,7 @@ def link(
         path = solve_path(copy, blocks, settings)
         shifts = (centre + n * wide for n in NULL_SHIFTS)
         nulls = [null_gain(waves(talks, fits(talks, at, reach)), blocks, smallest) for at in shifts]
-        if path.gain > max(2 * path.step_cost, NULL_MARGIN * max(nulls)):
+        if _tells(path) and path.gain > NULL_MARGIN * max(nulls):
             heard[talks] = copy, path
     if not heard:
         return None
@@ -238,6 +240,11 @@ def link(
         latency = apart
     pooled = evidence.plus(second, apart)
     return Link(pooled, solve_path(pooled, blocks, settings), latency, mutual)
+
+
+def _tells(path: LagPath) -> bool:
+    """Whether a path explains enough of the talk, and more than two chance steps would."""
+    return path.correlation >= MIN_CORRELATION and path.gain > 2 * path.step_cost
 
 
 def _around(lags: np.ndarray) -> tuple[int, int]:
