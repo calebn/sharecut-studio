@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { passKeysFrom } from "../keymap/listener";
 import { LoadBoundary } from "../LoadBoundary";
 import { useDaw } from "../state/useDaw";
+import { pressOncePerHold } from "../ui/pressOnce";
 import { closePictureWindow, usePictureWindow } from "../video/pictureWindow";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 
@@ -28,6 +29,7 @@ export function PictureWindowHost() {
   }, [view, shows]);
   useEffect(() => closePictureWindow, []);
   useEffect(() => (view ? passKeysFrom(view) : undefined), [view]);
+  useEffect(() => (view ? pressOncePerHold(view.document) : undefined), [view]);
   useEffect(() => {
     if (view) view.document.title = name ? `Picture | ${name}` : "Picture";
   }, [view, name]);

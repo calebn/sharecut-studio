@@ -9,11 +9,13 @@ import { StudioDocsContainer } from "../src/storybook/StudioDocsContainer";
 import { StudioStoryTheme } from "../src/storybook/StudioStoryTheme";
 import { gateMatchers } from "../src/test/gateMatchers";
 import { releasePointerFocus } from "../src/ui/focusTarget";
+import { pressOncePerHold } from "../src/ui/pressOnce";
 import { installTooltips } from "../src/ui/tooltip";
 import { writeLocal } from "../src/utils/storage";
 
 installTooltips();
 releasePointerFocus();
+pressOncePerHold();
 expect.extend(gateMatchers);
 
 const preview: Preview = {
