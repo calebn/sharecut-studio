@@ -687,14 +687,19 @@ describe("waiting", () => {
     ann.close();
     bob.close();
     await Promise.all(cut);
+    // The two sends race, so either guest may be listed first.
+    const byGuest = () =>
+      [...room.arrivals()].sort((x, y) =>
+        x.participantId.localeCompare(y.participantId),
+      );
     room.host.nothingLeft(["g1", "g3"]);
     await vi.advanceTimersByTimeAsync(QUIET_MS);
-    expect(room.arrivals()).toMatchObject([
+    expect(byGuest()).toMatchObject([
       { participantId: "g1", state: "quiet" },
       { participantId: "g2", state: "stopped" },
     ]);
     room.host.nothingLeft(["g1", "g2"]);
-    expect(room.arrivals()).toMatchObject([
+    expect(byGuest()).toMatchObject([
       { participantId: "g1", state: "quiet" },
       { participantId: "g2", state: "quiet" },
     ]);
