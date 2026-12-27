@@ -308,12 +308,25 @@ def plan_with_steadier_reference(
     *,
     defaults: EffectiveConfig,
 ) -> AlignResult:
-    """:func:`_plan_with_steadier_reference`, then say what drift and latency steps were left.
+    """One latency per lane, or a clock per lane, then say what drift and steps were left.
+
+    When a lane's latency steps or drifts and :mod:`edits.align_lane_clock` can read it, the
+    reference and every lane it reached come from there. Otherwise, or where it cannot prove
+    that the first solve's flags are wrong, :func:`_plan_with_steadier_reference` stands.
 
     An accepted take gets no plan: it stays where the person put it.
     """
     project = without_accepted_takes(project)
     result = _plan_with_steadier_reference(project, defaults=defaults)
+    if result.skipped_reason:
+        return result
+    settings = _latency_settings(defaults)
+    clock = align_lane_clock.session_clock(project, settings, result.latency)
+    if clock is not None:
+        result = plan_conversation_alignment(
+            project, defaults=defaults, reference_id=clock.reference, clocked=clock.lanes.keys()
+        )
+        align_lane_clock.place_on_clock(project, result, clock, settings)
     result.lane_rates = {
         c.track_id: c.timing.drift_ppm for c in project.clips if c.timing and c.timing.drift_ppm
     }
@@ -346,9 +359,6 @@ def _plan_with_steadier_reference(
 ) -> AlignResult:
     """Plan every clip against the reference, again against a steadier one if it is the odd lane.
 
-    When a lane's latency steps or drifts and :mod:`edits.align_lane_clock` can read it, the
-    reference and every lane it reached come from there. What follows is for the rest.
-
     The longest file is the default reference, and a recorder whose clock runs slow or
     whose jitter buffer stalls records the longest file. Its drift and steps then run
     through every pair it is in: the other lanes are flagged for them, or placed on its
@@ -358,14 +368,6 @@ def _plan_with_steadier_reference(
     is tried only when the first plan flags a lane and the lane is in a stepped pair. A track
     labelled Host is never replaced.
     """
-    settings = _latency_settings(defaults)
-    clock = align_lane_clock.session_clock(project, settings)
-    if clock is not None:
-        result = plan_conversation_alignment(
-            project, defaults=defaults, reference_id=clock.reference, clocked=clock.lanes.keys()
-        )
-        align_lane_clock.place_on_clock(project, result, clock, settings)
-        return result
     result = plan_conversation_alignment(project, defaults=defaults)
     odd = _unsteady_lane(result.latency) if result.latency else None
     odd = odd or _rated_reference(project, result)
