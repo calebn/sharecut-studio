@@ -174,6 +174,7 @@ if TYPE_CHECKING:
         RestoreUnderLockError,
         SourceRestoringError,
         restore_freed,
+        restoring_for_guest,
         run_restore_job,
     )
     from podcast_mcp.services.media.results import (
@@ -720,6 +721,7 @@ __all__ = [
     "restore_freed",
     "restore_local",
     "restore_video_originals",
+    "restoring_for_guest",
     "review_guest_audio_path",
     "run_restore_job",
     "schedule_guest_object_prune",
