@@ -22,9 +22,10 @@ Lock sidecars (`*.lock`) coordinate processes and store nothing. `util/file_lock
 module that builds a `FileLock` or calls `fcntl.flock`, and `util/project_state.py` is the only
 place that names a project's lock files, one function per sidecar:
 `project_commit_lock_path`, `render_lock_path`, `transcript_context_lock_path`,
-`asr_cache_lock_path`, `prosody_lock_path`, `waveform_lock_path`, `play_cache_lock_path` and
-`record_land_lock_path`. `tests/test_lock_ownership.py` fails on a new `FileLock(` or `flock`
-call elsewhere, and `tests/test_lock_sidecar_paths.py` pins the file names.
+`asr_cache_lock_path`, `prosody_lock_path`, `waveform_lock_path`, `play_cache_lock_path`,
+`grounded_copy_lock_path`, `record_session_summaries_lock_path` and `record_land_lock_path`.
+`tests/test_lock_ownership.py` fails on a new `FileLock(` or `flock` call elsewhere, and
+`tests/test_lock_sidecar_paths.py` pins the file names.
 
 
 ### Workspace admission
@@ -379,7 +380,7 @@ registry backup's and the desktop app's own folders.
 | `word-objects` | project | `objects/*` | `project/object_store.py` | authoritative | no | yes | yes | Packed transcript words and combined transcript, named by sha256 and referenced by episode.sharecut and history; a project file without them does not open. |
 | `object-sweep-stamp` | project | `artifacts/objects.swept` | `project/object_sweep.py` | derived | yes | no | yes | Modified time of the last hourly sweep of unreferenced objects; holds no data. |
 | `project-history` | project | `history/**` | `project/history` | authoritative | no | no | yes | Undo and redo snapshots plus index.json; never copied by a duplicate, so a copy starts with no undo steps. |
-| `lock-sidecars` | project | `artifacts/episode.sharecut.lock`<br>`artifacts/render.lock`<br>`artifacts/transcript_context.yaml.lock`<br>`artifacts/transcript-cache-*.lock`<br>`artifacts/peaks/.waveform.lock`<br>`artifacts/play_cache/.cache.lock`<br>`artifacts/deliver/.grounded_copy.lock`<br>`artifacts/review/paused/swap.lock`<br>`artifacts/review/shares.json.lock`<br>`artifacts/record/ingest-*.lock`<br>`artifacts/record/land-*.lock`<br>`artifacts/record/room.lock`<br>`artifacts/record/video-landing.lock`<br>`artifacts/record/video-host.lock` | `util/project_state.py` | derived | yes | no | yes | Cross-process lock files that hold no data; they ride along on Move and are recreated on demand. |
+| `lock-sidecars` | project | `artifacts/episode.sharecut.lock`<br>`artifacts/render.lock`<br>`artifacts/transcript_context.yaml.lock`<br>`artifacts/transcript-cache-*.lock`<br>`artifacts/peaks/.waveform.lock`<br>`artifacts/play_cache/.cache.lock`<br>`artifacts/deliver/.grounded_copy.lock`<br>`artifacts/record_session_summaries.json.lock`<br>`artifacts/review/paused/swap.lock`<br>`artifacts/review/shares.json.lock`<br>`artifacts/record/ingest-*.lock`<br>`artifacts/record/land-*.lock`<br>`artifacts/record/room.lock`<br>`artifacts/record/video-landing.lock`<br>`artifacts/record/video-host.lock` | `util/project_state.py` | derived | yes | no | yes | Cross-process lock files that hold no data; they ride along on Move and are recreated on demand. |
 | `export-markers` | project | `artifacts/exporting/*.lock`<br>`artifacts/merging/*.lock`<br>`artifacts/rendering-video/*.lock` | `util/export_marker.py` | derived | yes | no | yes | One lock file per running export, merge or video render so a crash is distinguishable from a live run. |
 | `publish-journals` | project | `artifacts/tracks/.*.replace-published.json`<br>`artifacts/.*.replace-published.json` | `util/atomic_render.py` | derived | yes | no | yes | Journal of a multi-file render replacement in flight; removed once the set is published. |
 | `align-accept-gate` | project | `artifacts/align_accept_status.json` | `edits/align_accept_status.py` | authoritative | yes | no | yes | A person's done or waive on the align gate and per-clip accepted drift; deleting it resets the gate to pending. |
