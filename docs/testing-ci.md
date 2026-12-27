@@ -657,6 +657,7 @@ with axe before the collected results are asserted.
 | Reframe, Captions, and Export hold 200% text and very long camera names at 390x844 phone | `gui/web/e2e-compat/video-reframe-export-200pct-compat.spec.ts` | CSS / layout | Pass | Pass | Not run |
 | wraps ExportRangeOptions inside split popover at 1024x768 desktop without horizontal overflow on Chromium and WebKit | `gui/web/e2e-compat/ui-segmented-forced-colors-compat.spec.ts` | CSS / layout | Pass | Pass | Not run |
 | wraps Settings Appearance and grows Deliver Range segments cleanly at 200% text across 1024x768 and 320x568 on Chromium and WebKit | `gui/web/e2e-compat/ui-segmented-forced-colors-compat.spec.ts` | CSS / layout | Pass | Pass | Not run |
+| marks a gated, pressed icon-only choice while a save is held | `gui/web/e2e-compat/ui-segmented-forced-colors-compat.spec.ts` | CSS / layout | Pass | Pass | Not run |
 | distinguishes active segmented and standalone ToggleButton controls in forced-colors mode on Chromium and WebKit | `gui/web/e2e-compat/ui-segmented-forced-colors-compat.spec.ts` | CSS / layout | Pass | Pass | Not run |
 
 Two compat Chromium specs have exact main Chromium owners:
