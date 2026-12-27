@@ -362,11 +362,13 @@ def _amended(
 
 
 def _places(project: EpisodeProject) -> dict[tuple[str, str], int]:
-    """The place of each comment and waiting session among the others."""
+    """The place of each comment, waiting session and saved clip among the others."""
     comments, sessions = project.review.comments, project.editorial.session_suggestions
+    clips = project.social.clip_candidates
     return {
         **{("comment", row.id): index for index, row in enumerate(comments)},
         **{("session", row.id): index for index, row in enumerate(sessions)},
+        **{("social_clip", row.id): index for index, row in enumerate(clips)},
     }
 
 
@@ -382,14 +384,14 @@ def add_to_restore(
     ``project`` is their side before the cuts, which tells the place of what each cut took.
     """
     places = _places(project)
-    # The places of the comments that the cuts so far took away.
-    gone: list[int] = []
+    # The places of the comments and clips that the cuts so far took away.
+    gone: dict[str, list[int]] = {"comment": [], "session": [], "social_clip": []}
 
     def placed(anchor: AnchorBefore) -> AnchorBefore:
         place = places.get((anchor.kind, anchor.id or ""))
         if place is None:
             return anchor
-        before = sum(at < place for at in gone) if anchor.kind == "comment" else 0
+        before = sum(at < place for at in gone[anchor.kind])
         return anchor.model_copy(update={"index": place - before})
 
     left = 0
@@ -413,8 +415,11 @@ def add_to_restore(
             placed(anchor)
             for anchor in _amended(inverse.anchors, old.anchors, new.anchors, _anchor_key)
         ]
-        taken = [("comment", a.comment.id) for a in anchors if a.comment is not None]
-        gone += [places[key] for key in taken if key in places]
+        for anchor in anchors:
+            if anchor.comment is None and anchor.social_clip is None:
+                continue
+            if (place := places.get((anchor.kind, anchor.id or ""))) is not None:
+                gone[anchor.kind].append(place)
         records[found].inverse = inverse.model_copy(
             update={
                 "anchors": anchors,

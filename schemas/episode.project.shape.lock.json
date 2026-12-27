@@ -1,5 +1,5 @@
 {
-  "project_version": "2.36",
+  "project_version": "2.37",
   "schemas": {
     "serialization": {
       "$defs": {
@@ -57,7 +57,8 @@
               "enum": [
                 "comment",
                 "chapter",
-                "session"
+                "session",
+                "social_clip"
               ],
               "type": "string"
             },
@@ -76,6 +77,17 @@
               "anyOf": [
                 {
                   "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "social_clip": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SocialClipCandidate"
                 },
                 {
                   "type": "null"
@@ -1314,7 +1326,7 @@
               "$ref": "#/$defs/StoredTranscripts"
             },
             "version": {
-              "default": "2.36",
+              "default": "2.37",
               "type": "string"
             }
           },
@@ -2199,7 +2211,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.36",
+              "default": "2.37",
               "type": "string"
             }
           },
@@ -5116,7 +5128,7 @@
               "$ref": "#/$defs/StoredTranscripts"
             },
             "version": {
-              "default": "2.36",
+              "default": "2.37",
               "type": "string"
             }
           },
@@ -6464,7 +6476,8 @@
               "enum": [
                 "comment",
                 "chapter",
-                "session"
+                "session",
+                "social_clip"
               ],
               "type": "string"
             },
@@ -6483,6 +6496,17 @@
               "anyOf": [
                 {
                   "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "social_clip": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SocialClipCandidate"
                 },
                 {
                   "type": "null"
@@ -7721,7 +7745,7 @@
               "$ref": "#/$defs/StoredTranscripts"
             },
             "version": {
-              "default": "2.36",
+              "default": "2.37",
               "type": "string"
             }
           },
@@ -8606,7 +8630,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.36",
+              "default": "2.37",
               "type": "string"
             }
           },
@@ -11619,7 +11643,7 @@
               "$ref": "#/$defs/StoredTranscripts"
             },
             "version": {
-              "default": "2.36",
+              "default": "2.37",
               "type": "string"
             }
           },
