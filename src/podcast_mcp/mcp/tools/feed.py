@@ -7,12 +7,16 @@ from typing import Annotated, Any, Literal
 from mcp.server import MCPServer
 from pydantic import BeforeValidator
 
-from podcast_mcp.feed.grounded_copy import ProposalStatus
 from podcast_mcp.mcp.actor_boundary import refuse_host_agent
 from podcast_mcp.mcp.serialize import to_json
 from podcast_mcp.models.actor import agent_is_held
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.document import FeedService, FeedViewKind, GroundedCopyService
+from podcast_mcp.services.document import (
+    FeedService,
+    FeedViewKind,
+    GroundedCopyService,
+    ProposalStatus,
+)
 from podcast_mcp.services.document_sync import submit_host_command_result
 
 

@@ -11,8 +11,22 @@ from contextlib import contextmanager
 from dataclasses import replace
 from typing import Any, Literal
 
-from podcast_mcp.feed.fields import FIELDS, SHOW_PERSON_KEY, AtSource, FieldSpec, lookup
-from podcast_mcp.feed.inputs import export_files, gather_inputs, linked_show_id
+from podcast_mcp.feed.fields import (
+    FIELDS,
+    SHOW_PERSON_KEY,
+    AtSource,
+    FieldSpec,
+    guest_pinnable,
+    lookup,
+)
+from podcast_mcp.feed.grounded_copy import (
+    ClipCopyProposal,
+    LinkCalloutHit,
+    ProposalStatus,
+    ShowNoteBulletProposal,
+)
+from podcast_mcp.feed.grounded_copy_store import grounded_copy_path
+from podcast_mcp.feed.inputs import export_files, feed_path, gather_inputs, linked_show_id
 from podcast_mcp.feed.model import (
     FeedEdit,
     FeedInputs,
@@ -28,11 +42,19 @@ from podcast_mcp.feed.resolve import (
     cleared_pins,
     clears,
     edited_pins,
+    pin_row,
     refuse_lone_surrogate,
     resolve,
 )
 from podcast_mcp.feed.show_store import ShowFile, ShowStore, default_directory, show_id_for
-from podcast_mcp.feed.writer import FeedWrite, WritePlan, plan_write, write_feed
+from podcast_mcp.feed.urls import is_local_art
+from podcast_mcp.feed.writer import (
+    FEED_NOT_WRITTEN,
+    FeedWrite,
+    WritePlan,
+    plan_write,
+    write_feed,
+)
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.feed import FieldValue, Pin, PinAuthor
 from podcast_mcp.models.timeline import ChapterMarker
@@ -42,7 +64,26 @@ from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
 from podcast_mcp.util.progress import ProgressTask, resolve_progress_task
 from podcast_mcp.util.project_state import render_lock
 
-__all__ = ["FeedService", "FeedViewKind", "PublishedFeedService", "describe_fields", "export_files"]
+__all__ = [
+    "FEED_NOT_WRITTEN",
+    "ClipCopyProposal",
+    "FeedEdit",
+    "FeedService",
+    "FeedView",
+    "FeedViewKind",
+    "LinkCalloutHit",
+    "ProposalStatus",
+    "PublishedFeedService",
+    "SetEdit",
+    "ShowNoteBulletProposal",
+    "describe_fields",
+    "export_files",
+    "feed_path",
+    "grounded_copy_path",
+    "guest_pinnable",
+    "is_local_art",
+    "pin_row",
+]
 
 SHOW_KEY = "show"
 ROSTER_ATTRS = ("role", "group", "img", "href")

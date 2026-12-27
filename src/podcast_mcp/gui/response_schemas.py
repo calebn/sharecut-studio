@@ -6,12 +6,6 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from podcast_mcp.feed.grounded_copy import (
-    ClipCopyProposal,
-    LinkCalloutHit,
-    ShowNoteBulletProposal,
-)
-from podcast_mcp.feed.model import FeedView
 from podcast_mcp.models.editorial import TimelineComment
 from podcast_mcp.segments.kit import KitAddStatus, KitEntry
 from podcast_mcp.segments.store import AddStatus
@@ -19,9 +13,13 @@ from podcast_mcp.services.collaboration import FailureKind, TunnelPhase, TunnelS
 from podcast_mcp.services.document import (
     BoundaryAudition,
     BoundaryContext,
+    ClipCopyProposal,
     CommentActionItemResult,
     CommentDeletedResult,
     CommentReplyResult,
+    FeedView,
+    LinkCalloutHit,
+    ShowNoteBulletProposal,
 )
 from podcast_mcp.services.jobs import JobSnapshot
 from podcast_mcp.services.record import LandConflictEntry, RoomToneAsk

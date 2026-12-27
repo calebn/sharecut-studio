@@ -7,13 +7,13 @@ from mcp.server import MCPServer
 
 from podcast_mcp.export.names import ExportFilesExistError
 from podcast_mcp.export.part import PartRequest, check_part_target, parse_part_request
-from podcast_mcp.feed.writer import FEED_NOT_WRITTEN
 from podcast_mcp.mcp.actor_boundary import refuse_host_agent
 from podcast_mcp.mcp.args import JsonObject, JsonObjectList
 from podcast_mcp.mcp.serialize import to_json
 from podcast_mcp.models import PipelineStepLog
 from podcast_mcp.models.actor import HostAgent, agent_is_held, author_of, peek_actor
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.document import FEED_NOT_WRITTEN
 from podcast_mcp.services.jobs import JobOrigin, current_job_manager
 from podcast_mcp.services.pipeline import (
     OnnxOverrideUnsupportedError,
