@@ -321,7 +321,9 @@ def plan_with_steadier_reference(
     if result.skipped_reason:
         return result
     settings = _latency_settings(defaults)
-    clock = align_lane_clock.session_clock(project, settings, result.latency)
+    clock = align_lane_clock.session_clock(
+        project, settings, result.latency, _cancel_check(defaults)
+    )
     if clock is not None:
         result = plan_conversation_alignment(
             project, defaults=defaults, reference_id=clock.reference, clocked=clock.lanes.keys()
@@ -401,6 +403,11 @@ def _latency_settings(defaults: EffectiveConfig) -> bleed_latency.LatencySetting
     )
 
 
+def _cancel_check(defaults: EffectiveConfig) -> Callable[[], bool] | None:
+    check = defaults.get("_pipeline_cancel_check")
+    return check if callable(check) else None
+
+
 def plan_conversation_alignment(
     project: EpisodeProject,
     *,
@@ -431,9 +438,7 @@ def plan_conversation_alignment(
     )
     max_word_sec = float(cfg.get("max_word_audibility_sec", MAX_WORD_AUDIBILITY_SEC))
     latency_settings = _latency_settings(defaults)
-    cancel_check = defaults.get("_pipeline_cancel_check")
-    if cancel_check is not None and not callable(cancel_check):
-        cancel_check = None
+    cancel_check = _cancel_check(defaults)
 
     units = dialogue_align_units(project)
     if len(units) < 2:

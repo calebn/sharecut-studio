@@ -98,7 +98,7 @@ class LagSegment:
     gap_sec: tuple[float, float] | None = None
 
 
-def _talk_spurts(heard: np.ndarray, heard_peak: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+def talk_spurts(heard: np.ndarray, heard_peak: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """First and last open frame of each talk spurt (RMS or sample peak over its gate)."""
     open_frames = np.flatnonzero((heard > PEER_OPEN_DB) | (heard_peak[: heard.size] > SKIP_PEAK_DB))
     if open_frames.size == 0:
@@ -503,7 +503,7 @@ def lag_segments(
     all of them. The first pair anchors the lane on the reference clock, so callers put a
     pair with the reference first. None when no step stands.
     """
-    firsts, lasts = _talk_spurts(heard[: source.size], heard_peak)
+    firsts, lasts = talk_spurts(heard[: source.size], heard_peak)
     if firsts.size < 2 or not pairs:
         return None
     centres = [round(pair.lag_sec / HOP_SEC) for pair in pairs]

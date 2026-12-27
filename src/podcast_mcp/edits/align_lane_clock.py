@@ -8,6 +8,7 @@ files; this turns them into clip plans: one offset and one timing map per clip, 
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
@@ -33,15 +34,19 @@ from podcast_mcp.engines.envelope_lag import stream_level_and_peak_db
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.level_profile import track_profile
 from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
+from podcast_mcp.engines.transcript_align import raise_if_cancelled
 from podcast_mcp.engines.ungated_audio import load_mono_full
 from podcast_mcp.models import Clip, EpisodeProject, Track
 from podcast_mcp.models.clip_timing import ClipTiming
 from podcast_mcp.util.process import CalledProcessError
+from podcast_mcp.util.progress import resolve_progress_task
 
 log = logging.getLogger(__name__)
 
 # Under a second of doubtful speech is a word or two: not worth sending the host to listen.
 UNSURE_NOTE_SEC = 1.0
+# Under a minute of comparable talk, a step can pass between two phrases unseen.
+SPARSE_SEC = 60.0
 _DOUBTS: tuple[bleed_latency.TrackReason, ...] = ("conflict", "copy_later")
 _GRID = {"frame_sec": bleed_latency.FRAME_SEC, "hop_sec": bleed_latency.HOP_SEC}
 
@@ -61,7 +66,7 @@ def _recording(path: Path) -> tuple[bleed_lag_path.Recording, np.float32]:
         sample_rate=LATENCY_RATE,
         **_GRID,
     )
-    spurts = bleed_lag_segments._talk_spurts(level, peak)
+    spurts = bleed_lag_segments.talk_spurts(level, peak)
     blocks = bleed_lag_path.Blocks.of(*spurts, level.size)
     return bleed_lag_path.Recording(level, blocks, profile.path_reference_db), gain
 
@@ -70,6 +75,7 @@ def session_clock(
     project: EpisodeProject,
     settings: bleed_latency.LatencySettings,
     solved: bleed_latency.LatencySolution | None,
+    cancel_check: Callable[[], bool] | None = None,
 ) -> bleed_lag_path.SessionClock | None:
     """Each lane's latency behind the best reference, when a lane steps or drifts.
 
@@ -83,43 +89,49 @@ def session_clock(
     tracks = list({t.id: t for t, _c, _tok, _d in dialogue_align_units(project)}.values())
     files: dict[str, tuple[Path, np.float32]] = {}
     recordings: dict[str, bleed_lag_path.Recording] = {}
-    try:
-        for track in tracks:
-            path = _lane_file(project, track, clips_for_track(project, track.id))
-            if path is None:
-                return None
-            recording, gain = _recording(path)
-            if recording.blocks.count:
-                recordings[track.id], files[track.id] = recording, (path, gain)
 
-        def full_band(track_id: str) -> bleed_lag_path.Blocks:
-            path, gain = files[track_id]
-            stream = FFmpegEngine().stream_mono_f32(path, sample_rate=SILENCE_RATE)
-            heard, peak = stream_level_and_peak_db(
-                (chunk * gain for chunk in stream), sample_rate=SILENCE_RATE, **_GRID
-            )
-            size = recordings[track_id].level.size
-            spurts = bleed_lag_segments._talk_spurts(heard[:size], peak)
-            return bleed_lag_path.Blocks.of(*spurts, size)
+    def check() -> None:
+        raise_if_cancelled(cancel_check)
 
-        usual = pick_reference_track(tracks)
-        if usual.id not in recordings:
-            return None
-        found = bleed_lag_path.solve_session(
-            recordings,
-            sorted(recordings, key=lambda t: (t != usual.id, -recordings[t].level.size, t)),
-            settings,
-            pinned="host" in ((usual.label or "").lower(), (usual.speaker or "").lower()),
-            full_band=full_band,
+    def full_band(track_id: str) -> bleed_lag_path.Blocks:
+        path, gain = files[track_id]
+        stream = FFmpegEngine().stream_mono_f32(path, sample_rate=SILENCE_RATE)
+        heard, peak = stream_level_and_peak_db(
+            (chunk * gain for chunk in stream), sample_rate=SILENCE_RATE, **_GRID
         )
-    except (OSError, ValueError, RuntimeError, CalledProcessError) as exc:
-        log.debug("align_tracks: lane clocks skipped: %s", exc)
-        return None
+        size = recordings[track_id].level.size
+        return bleed_lag_path.Blocks.of(*bleed_lag_segments.talk_spurts(heard[:size], peak), size)
+
+    usual = pick_reference_track(tracks)
+    with resolve_progress_task("align_tracks", "Aligning conversation", prefer_parent=True) as prog:
+        prog.set_phase("lane_clocks", "Reading each lane's clock and latency steps…")
+        try:
+            for track in tracks:
+                check()
+                path = _lane_file(project, track, clips_for_track(project, track.id))
+                if path is None:
+                    return None
+                recording, gain = _recording(path)
+                if recording.blocks.count:
+                    recordings[track.id], files[track.id] = recording, (path, gain)
+            if usual.id not in recordings:
+                return None
+            found = bleed_lag_path.solve_session(
+                recordings,
+                sorted(recordings, key=lambda t: (t != usual.id, -recordings[t].level.size, t)),
+                settings,
+                pinned="host" in ((usual.label or "").lower(), (usual.speaker or "").lower()),
+                full_band=full_band,
+                check=check,
+            )
+        except (OSError, CalledProcessError) as exc:
+            log.warning("align_tracks: lane clocks skipped, a file could not be read: %s", exc)
+            return None
     if found is None or any(c.timing for c in clips_for_track(project, found.reference)):
         return None
-    if solved and any(track.reason in _DOUBTS for track in solved.tracks):
-        if not all(lane.mutual for lane in found.lanes.values()):
-            return None
+    doubted = solved is not None and any(track.reason in _DOUBTS for track in solved.tracks)
+    if doubted and not all(lane.mutual for lane in found.lanes.values()):
+        return None
     return found if any(not lane.path.steady for lane in found.lanes.values()) else None
 
 
@@ -199,18 +211,38 @@ def place_on_clock(
             ),
             levelled=(),
         )
-    notes = [
-        f"{track}: latency not confirmed for {lane.unsure_sec:.0f} s of its audio "
-        "(listen after pauses)"
-        for track, lane in clock.lanes.items()
-        if lane.unsure_sec >= UNSURE_NOTE_SEC
-    ]
+    notes = [note for track, lane in clock.lanes.items() for note in _doubts(track, lane)]
     if clock.stepping:
         notes.append(
             f"{clock.reference} is the reference and its latency steps are not corrected for "
             "the others (listen after pauses)"
         )
     result.steps_note = "; ".join(notes) or None
+    if clock.set_aside:
+        odd = clock.lanes.get(clock.set_aside)
+        how = "drifts" if odd and odd.path.rate else "steps"
+        result.reference_note = (
+            f"reference is {clock.reference}: {clock.set_aside} {how} against every other "
+            "track, so it was set aside as the reference"
+        )
+
+
+def _doubts(track: str, lane: bleed_lag_path.LaneClock) -> list[str]:
+    """Where the host has to listen, since the lane's clock may be off there."""
+    found = []
+    if lane.uncut_sec >= UNSURE_NOTE_SEC:
+        found.append(
+            f"latency steps are not corrected for {lane.uncut_sec:.0f} s of its audio, "
+            "where no silence holds them"
+        )
+    if lane.unsure_sec >= UNSURE_NOTE_SEC:
+        found.append(f"latency not confirmed for {lane.unsure_sec:.0f} s of its audio")
+    if not lane.path.steady and lane.heard_sec < SPARSE_SEC:
+        found.append(
+            f"latency not confirmed between phrases, only {lane.heard_sec:.0f} s of talk "
+            "could be compared"
+        )
+    return [f"{track}: {text} (listen after pauses)" for text in found]
 
 
 def _latency(

@@ -20,8 +20,6 @@ OPEN_MICS = {
 }
 
 
-
-
 def _unmoved(tmp_path: Path, audio: dict[str, np.ndarray]) -> str:
     """The summary of an align run that has to leave every clip where it was."""
     lengths = {track: samples.size / bh.RATE for track, samples in audio.items()}
