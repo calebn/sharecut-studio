@@ -28,7 +28,8 @@ runs:
             ;;
           *) echo "Unknown Python environment: $ENVIRONMENT" >&2; exit 1 ;;
         esac
-        python -m pip install --upgrade pip uv
+        python scripts/locked_requirements.py uv > "$RUNNER_TEMP/uv-requirements.txt"
+        python -m pip install --require-hashes --only-binary=:all: --no-deps -r "$RUNNER_TEMP/uv-requirements.txt"
         python - <<'PY' >> "$GITHUB_OUTPUT"
         import hashlib
         import os
@@ -69,5 +70,6 @@ runs:
         if [[ "$ENVIRONMENT" == frontend-exporters ]]; then
           uv pip check --python "$PYTHON_EXE"
         else
-          python -m pip install --no-deps -e .
+          uv export --locked --only-group build-backend --no-emit-project -o "$RUNNER_TEMP/build-constraints.txt"
+          uv pip install --python "$PYTHON_EXE" --no-deps --build-constraints "$RUNNER_TEMP/build-constraints.txt" -e .
         fi

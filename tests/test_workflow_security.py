@@ -176,3 +176,40 @@ def test_all_external_actions_are_pinned_to_consistent_40_hex_shas_with_version_
     assert shas_by_action, "Expected external pinned actions across .github/"
     drifted = {action: sorted(shas) for action, shas in shas_by_action.items() if len(shas) != 1}
     assert not drifted, f"Actions must use one consistent commit SHA across .github/: {drifted}"
+
+
+def _all_steps() -> list[tuple[str, str, dict]]:
+    steps = []
+    for path in _workflow_files():
+        for name, job in load_github_yaml(path).get("jobs", {}).items():
+            steps += [(path.name, name, step) for step in job.get("steps", [])]
+    for path in _action_files():
+        data = load_github_yaml(path)
+        steps += [(path.parent.name, "action", step) for step in data["runs"].get("steps", [])]
+    return steps
+
+
+def test_only_the_promotion_checkout_keeps_the_token_in_git_config() -> None:
+    keeps = [
+        (workflow, job)
+        for workflow, job, step in _all_steps()
+        if step.get("uses", "").startswith("actions/checkout@")
+        and step.get("with", {}).get("persist-credentials") is not False
+    ]
+    assert keeps == [("promote.yml", "promote")]
+
+
+def test_setup_uv_installs_the_locked_uv_with_a_checksum_the_pinned_action_carries() -> None:
+    steps = [step for *_, step in _all_steps() if "astral-sh/setup-uv@" in step.get("uses", "")]
+    assert steps
+    for step in steps:
+        assert step["with"]["version-file"] == "uv.lock"
+        assert step["with"]["require-checksums"] is True
+
+
+def test_every_ci_pip_install_is_hash_checked() -> None:
+    for workflow, job, step in _all_steps():
+        script = step.get("run", "").replace("\\\n", " ")
+        for line in script.splitlines():
+            if re.search(r"(?<!uv )\bpip3? install\b", line):
+                assert "--require-hashes" in line, f"{workflow}:{job}: {line.strip()}"

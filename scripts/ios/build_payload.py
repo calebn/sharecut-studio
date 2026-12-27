@@ -676,9 +676,19 @@ def build_engine_wheel(out_dir: Path) -> Path:
             if orphan.is_dir():
                 shutil.rmtree(orphan, ignore_errors=True)
         with tempfile.TemporaryDirectory(dir=out_dir, prefix=".engine-build-") as work:
+            constraints = build_sidecar.export_build_constraints("uv", Path(work))
             # The host's compiled kernels must never reach an iOS payload.
             run(
-                ["uv", "build", "--wheel", "--out-dir", work],
+                [
+                    "uv",
+                    "build",
+                    "--wheel",
+                    "--build-constraints",
+                    constraints,
+                    "--require-hashes",
+                    "--out-dir",
+                    work,
+                ],
                 cwd=ROOT,
                 env={**os.environ, "PODCAST_BUILD_KERNELS": "0"},
             )

@@ -284,7 +284,8 @@ def test_python_jobs_install_the_versions_uv_lock_pins() -> None:
     action = load_github_yaml(ROOT / ".github/actions/install-locked-python/action.yml")
     bootstrap, cache, install = action["runs"]["steps"]
     assert bootstrap["shell"] == install["shell"] == "bash"
-    assert "python -m pip install --upgrade pip uv" in bootstrap["run"]
+    assert "scripts/locked_requirements.py uv" in bootstrap["run"]
+    assert "--require-hashes" in bootstrap["run"]
     assert is_pinned_action(cache["uses"], "actions/cache")
     assert cache["with"] == {
         "path": "${{ steps.installer.outputs.cache-dir }}",
@@ -308,7 +309,7 @@ def test_python_jobs_install_the_versions_uv_lock_pins() -> None:
     }
     assert "uv export --locked --no-emit-project" in install["run"]
     assert 'uv pip install --python "$PYTHON_EXE" --compile-bytecode -r' in install["run"]
-    assert "python -m pip install --no-deps -e ." in install["run"]
+    assert '--build-constraints "$RUNNER_TEMP/build-constraints.txt" -e .' in install["run"]
 
 
 @pytest.fixture
@@ -327,7 +328,7 @@ def locked_recipe_environment(tmp_path: Path) -> tuple[dict[str, str], Path, Pat
         "with open(os.environ['RECIPE_LOG'], 'a') as log:\n"
         "    log.write(json.dumps({'tool': 'pip', 'args': sys.argv[1:], "
         "'python': sys.executable}) + '\\n')\n"
-        "if os.environ.get('FAIL_AT') == 'bootstrap' and '--upgrade' in sys.argv:\n"
+        "if os.environ.get('FAIL_AT') == 'bootstrap' and '--require-hashes' in sys.argv:\n"
         "    sys.exit(71)\n",
         encoding="utf-8",
     )
@@ -344,7 +345,7 @@ def locked_recipe_environment(tmp_path: Path) -> tuple[dict[str, str], Path, Pat
         "    if os.environ.get('FAIL_AT') in ('export', 'stale-lock'):\n"
         "        sys.exit(72)\n"
         "    Path(args[args.index('-o') + 1]).write_text('controlled==1.0\\n')\n"
-        "elif args[:2] == ['pip', 'install']:\n"
+        "elif args[:2] == ['pip', 'install'] and '-r' in args:\n"
         "    assert Path(args[args.index('-r') + 1]).read_text() == 'controlled==1.0\\n'\n"
         "    if os.environ.get('FAIL_AT') == 'install':\n"
         "        sys.exit(73)\n"
@@ -415,11 +416,19 @@ def test_locked_recipe_targets_the_caller_interpreter_and_every_extra(
     assert result.returncode == 0, result.stderr
     commands = [json.loads(line) for line in log.read_text().splitlines()]
     requirements = str(Path(env["RUNNER_TEMP"]) / "locked-requirements.txt")
+    constraints = str(Path(env["RUNNER_TEMP"]) / "build-constraints.txt")
     flags = [flag for extra in extras.split() for flag in ("--extra", extra)]
     assert commands == [
         {
             "tool": "pip",
-            "args": ["install", "--upgrade", "pip", "uv"],
+            "args": [
+                "install",
+                "--require-hashes",
+                "--only-binary=:all:",
+                "--no-deps",
+                "-r",
+                str(Path(env["RUNNER_TEMP"]) / "uv-requirements.txt"),
+            ],
             "python": env["CONTROL_PYTHON"],
         },
         {"tool": "uv", "args": ["cache", "dir"]},
@@ -448,9 +457,30 @@ def test_locked_recipe_targets_the_caller_interpreter_and_every_extra(
             ],
         },
         {
-            "tool": "pip",
-            "args": ["install", "--no-deps", "-e", "."],
-            "python": env["CONTROL_PYTHON"],
+            "tool": "uv",
+            "args": [
+                "export",
+                "--locked",
+                "--only-group",
+                "build-backend",
+                "--no-emit-project",
+                "-o",
+                constraints,
+            ],
+        },
+        {
+            "tool": "uv",
+            "args": [
+                "pip",
+                "install",
+                "--python",
+                env["CONTROL_PYTHON"],
+                "--no-deps",
+                "--build-constraints",
+                constraints,
+                "-e",
+                ".",
+            ],
         },
     ]
     values = dict(line.split("=", 1) for line in output.read_text().splitlines())

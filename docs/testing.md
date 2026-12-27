@@ -289,7 +289,7 @@ when the lock changes: through the weekly `uv` Dependabot group, or
 `pinned-media-windows` red on every PR (#1384). The `extras-import` workflow is the one
 deliberately unlocked job: it exists to catch that kind of release before users do
 (see [GitHub CI gate](#github-ci-gate)). `tests/test_ci_dependency_cache.py` fails
-if a workflow goes back to an unlocked `pip install -e`.
+if a workflow goes back to an unlocked `pip install -e` ([pinned build tools](testing-ci.md#pinned-build-tools)).
 
 ### GitHub CI gate
 
@@ -384,7 +384,7 @@ Python jobs retain pip download caches where configured. Every locked installer
 caller also caches uv package content by OS, architecture, Python minor, uv version, selection,
 `pyproject.toml`, and `uv.lock`. Default callers of `.github/actions/install-locked-python`
 export requested extras with `uv export --locked`, install those exact pins
-into the captured interpreter with bytecode compilation, then pip-install the editable project.
+into the captured interpreter with bytecode compilation, then install the editable project under the locked build constraints.
 Only `frontend-suite` selects the locked `frontend-exporters` group, checks its closure, and skips editable installation. Cache hits skip no checks.
 See [locked Python installation](testing-ci.md#locked-python-installation) and [private temporary storage](testing-ci.md#temporary-storage) for pytest, browser, and extras jobs.
 Virtual environments and installed Node packages are not cached. Browser jobs run in

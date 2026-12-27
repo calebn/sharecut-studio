@@ -335,11 +335,28 @@ artifact, browser dependency-install log, and extras probe log record `TMPDIR` a
 `df -hT /tmp "$TMPDIR"`. Fixture isolation, existing cleanup ownership, concurrency,
 and the 95% coverage gate remain unchanged.
 
+### Pinned build tools
+
+CI and build steps take the versions of these tools from `uv.lock`. `setup-uv` checks uv against
+a checksum bundled in the action. The other installs check the hashes in `uv.lock`.
+
+| Tool | Dependency group | How it installs |
+|------|------------------|-----------------|
+| uv, in the locked installer | `ci-uv` | `scripts/locked_requirements.py uv`, then `pip install --require-hashes` |
+| uv, in `setup-uv` steps | `ci-uv` | `version-file: uv.lock` with `require-checksums: true` |
+| coverage, in the `pytest` job | `dev` extra | `scripts/locked_requirements.py coverage` |
+| boto3, for the private wheel fetch | `ci-object-store` | `uv export`, then `pip install --require-hashes` |
+| hatchling, editables, setuptools | `build-backend` | `uv export`, then `--build-constraints` on `uv build` or `uv pip install` |
+
+`require-checksums` accepts only uv releases the pinned `setup-uv` action knows, so Dependabot
+opens uv as its own PR. If that PR fails at `setup-uv`, bump the action in the same PR.
+`[build-system] requires` stays unpinned for people who build the sdist themselves.
+
 ### Locked Python installation
 
 `.github/actions/install-locked-python` serves Linux and Windows callers with
-their existing extras. Its bootstrap still runs `python -m pip install --upgrade
-pip uv`. It records the active interpreter's absolute `sys.executable`, Python
+their existing extras. Its bootstrap installs the `uv` version `uv.lock` pins with
+`pip install --require-hashes` and leaves the runner's pip as it is. It records the active interpreter's absolute `sys.executable`, Python
 major and minor, installed uv version, and the native path from `uv cache dir`.
 `actions/cache@v6` stores only that package content directory. Its key includes
 runner OS and architecture, Python major and minor, uv version, and hashes of both
@@ -353,8 +370,9 @@ The default `environment: project` exports all requested extras with `uv export
 --locked --no-emit-project --no-hashes`. A stale lock fails before dependency installation.
 `uv pip install --python "$PYTHON_EXE" --compile-bytecode -r` consumes the exported
 requirements and targets the captured interpreter. Eager bytecode compilation
-preserves pip's existing installation behavior. The final step remains
-`python -m pip install --no-deps -e .`. Neither a cache hit nor a miss skips export,
+preserves pip's existing installation behavior. The final step is
+`uv pip install --no-deps -e .` with the `build-backend` group's hash-pinned
+build constraints ([pinned build tools](#pinned-build-tools)). Neither a cache hit nor a miss skips export,
 installation, caller checks, or the coverage gate. The weekly `extras-import`
 workflow keeps its deliberately unlocked environments to detect upstream changes.
 

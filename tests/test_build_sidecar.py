@@ -887,6 +887,7 @@ def test_freeze_python_installs_locked_requirements_before_project(
     assert "-r" in installs[0]
     assert "--no-deps" not in installs[0]
     assert installs[1][-2:] == ["--no-deps", str(mod.ROOT)]
+    assert "--build-constraints" in installs[1]
     export = next(c for c in calls if c[:2] == ["uv", "export"])
     assert "--locked" in export
     assert calls.index(export) < calls.index(installs[0]) < calls.index(installs[1])
@@ -1358,9 +1359,12 @@ def _project_install(
     mod, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> tuple[dict[str, str], str]:
     seen: list[tuple[dict[str, str], str]] = []
+    run = subprocess.check_call
 
     def check_call(cmd: list[str], **kwargs: object) -> None:
-        if cmd[-1] == str(mod.ROOT):
+        if "build-backend" in cmd:
+            run(cmd, **kwargs)  # the real export: it reads uv.lock and needs no network
+        elif cmd[-1] == str(mod.ROOT):
             constraints = Path(cmd[cmd.index("--build-constraints") + 1])
             seen.append((kwargs["env"], constraints.read_text(encoding="utf-8")))
 
@@ -1414,11 +1418,16 @@ def test_the_project_build_takes_only_locked_and_hashed_build_packages(
 
     _, constraints = _project_install(mod, monkeypatch, tmp_path)
 
-    pins = dict(line.split(" ", 1)[0].split("==") for line in constraints.splitlines())
+    requirements = [
+        line
+        for line in constraints.replace("\\\n", " ").splitlines()
+        if line and not line.lstrip().startswith("#")
+    ]
+    pins = dict(line.split()[0].split("==") for line in requirements)
     assert {"hatchling", "setuptools", "packaging", "pathspec", "pluggy"} <= pins.keys()
     locked = mod.locked_versions(mod.LOCK_FILE.read_text(encoding="utf-8"), tuple(pins))
     assert {name: {version} for name, version in pins.items()} == locked
-    assert all(" --hash=sha256:" in line for line in constraints.splitlines())
+    assert all(" --hash=sha256:" in line for line in requirements)
     # hatch_build.py pins its own setuptools; a lock bump must move both or the freeze fails.
     monkeypatch.setenv("PODCAST_BUILD_KERNELS", "1")
     hook = runpy.run_path(str(ROOT / "hatch_build.py"))["SharecutBuildHook"]
