@@ -109,7 +109,7 @@ test("the exact short large-text frame keeps direct Snap and Clear solo usable",
     expect(Math.round(rect!.width)).toBe(44);
     expect(Math.round(rect!.height)).toBe(44);
     const toast = page.locator(".ui-toast").filter({ hasText: "Solo on." });
-    await expect(toast).toBeHidden();
+    await expect(toast).toHaveCount(0);
     await expectCenterHit(snap);
     await page.screenshot({
       path: testInfo.outputPath("compact-direct-controls.png"),

@@ -2,7 +2,10 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { dispatchComposer } from "../../commands/composer";
 import { isSuggestionSelected } from "../../commands/context";
 import { skipListen } from "../../commands/listenSeek";
-import { runPointerCommand } from "../../commands/pointer";
+import {
+  executePointerCommand,
+  runPointerCommand,
+} from "../../commands/pointer";
 import { seekTransport } from "../../commands/seek";
 import { useTranscriptDetail } from "../../document/useTranscriptDetail";
 import { useAutoMixPaused } from "../../hooks/autoMixPref";
@@ -18,6 +21,7 @@ import {
   canComment,
   canRefreshMix,
   canReviewPendingEdit,
+  isGuestSession,
   isShareProjectKey,
   shareTokenFromKey,
 } from "../../shareMode";
@@ -39,6 +43,7 @@ import {
 import { useReadsSavedCopy } from "../../state/savedCopy";
 import { transportAvailability } from "../../state/transportAvailability";
 import { useDaw } from "../../state/useDaw";
+import { HEAR_MODES } from "../../system/hearModes";
 import type { PlayerProps } from "../../system/Player";
 import { soloPillCopy } from "../../tracks/trackMuteCopy";
 import type { AuditionMode } from "../../types/session";
@@ -160,8 +165,17 @@ export function usePlayerProps(
   );
   const reviewCanHear = useReviewCanHear();
   const playheadSec = useDawStore((s) => s.playheadSec);
-  const setAudition = useCallback((mode: AuditionMode) => {
-    runPointerCommand("transport.audition", { mode });
+  const pickHearMode = useCallback((mode: AuditionMode) => {
+    const changed = mode !== useDawStore.getState().auditionMode;
+    void executePointerCommand("transport.audition", { mode }).then(
+      ({ status }) => {
+        if (!changed || status !== "ok") return;
+        const { label } = HEAR_MODES.find((m) => m.id === hearModeOf(mode))!;
+        useDawStore
+          .getState()
+          .announceStatus(`Hearing: ${label}.`, { toast: false });
+      },
+    );
   }, []);
   const onHearOriginal = useCallback(
     (on: boolean) => chooseAuditionSide(on ? "A" : "B"),
@@ -204,7 +218,7 @@ export function usePlayerProps(
           total: formatTimeShort(duration),
         }
       : transportTimecode(playheadSec, duration);
-  const guest = isShareProjectKey(projectPath) || guestMode !== null;
+  const guest = isGuestSession(projectPath, guestMode);
   const shareToken =
     guest && !frozenReview ? shareTokenFromKey(projectPath) : null;
   const hostCause = useHostCause(shareToken);
@@ -432,7 +446,7 @@ export function usePlayerProps(
       : {
           mode: hearModeOf(auditionMode),
           editMode: hearModeOf(editedAudition),
-          onMode: (mode) => setAudition(auditionOf(mode)),
+          onMode: (mode) => pickHearMode(auditionOf(mode)),
         },
     onPlayPause: () => runPointerCommand("transport.togglePlay"),
     onSkip: (seconds) => skipListen(seconds, duration),

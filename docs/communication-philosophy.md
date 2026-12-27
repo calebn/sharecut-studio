@@ -481,7 +481,10 @@ the empty state, not a separate discovery task.
   repeats.
   Apart from the Invite status line below, only a status that a persistent control already shows (a job's
   Status row on Deliver, the presence avatars, the Needs attention summary, a job failure row, or the open touch target chooser, whose count its menu name carries and whose lift hint its caption shows) passes
-  `{ toast: false }`. A job with no persistent row toasts instead: Edit's
+  `{ toast: false }`. So do the host's solo on, off and Clear solo (a
+  share-link guest has no solo pill, so keeps the toast) and a Hear menu pick,
+  which is spoken for screen reader parity with the B button and menu that
+  show it. A job with no persistent row toasts instead: Edit's
   Export shows "Exporting 0:01–0:03 (full mix)…" with Cancel while it runs,
   a phase subtitle and elapsed time after two seconds, and a hairline for known
   progress. Only phase changes and quarter-progress milestones speak through

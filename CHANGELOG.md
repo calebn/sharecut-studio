@@ -25,6 +25,7 @@
 
 ### Fixes
 
+* Screen readers now hear which mode the Player's Hear menu picked, for example "Hearing: Original." (#3787). Turning solo on or off is still announced, and for the host no longer shows a toast, which covered a phone's Mix sheet. A share-link guest still gets the toast.
 * Keyboard focus now reaches a button that is unavailable and shows why (#6763). Tab stops on it, its tooltip gives the reason, and Enter, Space or a click do nothing. A button waiting on the request it sent itself still skips focus until the request ends. Holding Enter on a shared button, such as Undo in the History panel, now presses it once. After clicking a button that becomes unavailable, Space plays instead of pressing it again; a row in an open menu keeps focus, so the menu stays open.
 * The selected stage in the desktop header now looks as the Edit spec describes (#6507): it sits raised on its own surface with a 2 px accent underline, in place of the tinted box with a thin accent outline.
 * The selected stage tab shows in high-contrast mode (#6507). With Windows contrast themes or other forced colors, the current phone tab and the selected stage in the desktop bar get an underline; before, they looked like the others. The new-audio plan's Find suggestions row now reads "sound actions take about 20 s" instead of "sound actions about 20 s".

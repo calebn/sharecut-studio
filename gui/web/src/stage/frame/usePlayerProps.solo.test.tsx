@@ -140,7 +140,7 @@ describe("usePlayerProps solo", () => {
     props().onClearSolo?.();
     expect(s().soloTracks).toEqual({});
     expect(announce).toHaveBeenCalledTimes(1);
-    expect(announce).toHaveBeenCalledWith(OFF);
+    expect(announce).toHaveBeenCalledWith(OFF, { toast: false });
     expect(s().project?.history).toBe(history);
   });
 });
