@@ -664,9 +664,9 @@ def solve_session(
     """Every lane's latency when any lane steps or drifts, else None.
 
     ``preferred`` lists the recordings, the usual reference first. A buffer that steps does so
-    against every other recording while the others hold steady among themselves, so the one
-    with the most steady partners is the clock, and the usual reference keeps the job unless
-    another has more (always when ``pinned``). ``full_band`` gives a stepping lane's silences
+    against every other recording while the others hold steady among themselves, so the usual
+    reference keeps the job unless another recording steps against fewer (always when
+    ``pinned``). A pair that cannot be heard counts for neither. ``full_band`` gives a stepping lane's silences
     with the sibilants a low decode rate hides, since its steps have to fall in them.
 
     Lanes join the clock outward from the reference. A lane that moves is then read against
@@ -685,22 +685,29 @@ def solve_session(
         return links[lane, key]
 
     steady = dict.fromkeys(preferred, 0)
+    steps = dict.fromkeys(preferred, 0)
     moving: set[frozenset[str]] = set()
     for first, second in itertools.combinations(preferred, 2):
         # The other track's steps fall anywhere in this lane's speech, so none is ruled out.
         free = replace(lanes[second], blocks=lanes[second].blocks.anywhere())
         found = link(free, lanes[first], thirds(first, second), settings)
-        if found is None or not found.path.steady:
-            moving |= {frozenset((first, second))} if found else set()
-        else:
+        if found is None:
+            continue
+        if found.path.steady:
             links[second, first] = found
-        if found is not None and not found.path.steps:
-            steady[first] += 1
-            steady[second] += 1
+        else:
+            moving.add(frozenset((first, second)))
+        count = steps if found.path.steps else steady
+        count[first] += 1
+        count[second] += 1
     if not moving:
         return None
-    reference = preferred[0] if pinned else max(preferred, key=lambda track: steady[track])
-    stepping = steady[reference] < max(steady.values())
+    reference = preferred[0]
+    heard = [track for track in preferred if steps[track] + steady[track]]
+    calmest = min(heard, key=lambda track: (steps[track], -steady[track]))
+    if not pinned and steps[calmest] < steps[reference]:
+        reference = calmest
+    stepping = steps[calmest] < steps[reference]
     clock = {reference: lanes[reference]}
     for track in preferred[1:] if reference == preferred[0] else preferred:
         pairs = [pair for pair in moving if track in pair]
