@@ -13,7 +13,7 @@ from collections.abc import Callable, Sequence
 from typing import Any, Literal, NotRequired, TypedDict
 
 from podcast_mcp.engines.session_timeline import SessionTimeline
-from podcast_mcp.services.collaboration import GuestWords
+from podcast_mcp.services.collaboration.share_capabilities import GuestWords
 from podcast_mcp.services.document import LaneRecording, is_off_record
 
 # Bits of a full fact's ``flags``.

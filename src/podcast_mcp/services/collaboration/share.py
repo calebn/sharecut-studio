@@ -58,6 +58,7 @@ from podcast_mcp.services.collaboration.guest_images import (
     render_window_image,
     window_image_path,
 )
+from podcast_mcp.services.collaboration.guest_transcript_rows import guest_transcript
 from podcast_mcp.services.collaboration.review_shares import (
     create_review_share,
     create_share,
@@ -1575,8 +1576,6 @@ def sanitize_guest_project_view(
     inject full-view stubs. ``words`` says which unsuppressed timed words stay
     (see ``guest_words``); ``GuestWords.NONE`` drops them.
     """
-    from podcast_mcp.gui.mapper import guest_transcript
-
     words = GuestWords.of(words)
     out = {key: value for key, value in view.items() if key not in ("session_suggestions", "video")}
     if isinstance(out.get("editorial"), dict):

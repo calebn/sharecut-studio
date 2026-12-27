@@ -143,7 +143,7 @@ def test_mapped_words_carry_the_unsure_flag_and_guests_keep_it(tmp_path):
     }
     detail = dump_project_projection(ws, projection=ViewProjection.DETAIL)
     assert any(w["unsure"] for u in detail["transcript"]["utterances"] for w in u["words"])
-    from podcast_mcp.gui.mapper import guest_transcript
+    from podcast_mcp.services.collaboration.guest_transcript_rows import guest_transcript
 
     shown = guest_transcript(detail["transcript"], words=GuestWords.SELECTABLE)
     assert any(w["unsure"] for u in shown["utterances"] for w in u["words"])

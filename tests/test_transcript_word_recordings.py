@@ -17,8 +17,7 @@ from typing import Any
 import pytest
 
 from podcast_mcp.engines.session_timeline import SessionTimeline
-from podcast_mcp.gui import transcript_words as tw
-from podcast_mcp.gui.mapper import guest_transcript, map_transcript_utterances_to_timeline
+from podcast_mcp.gui.mapper import map_transcript_utterances_to_timeline
 from podcast_mcp.models import (
     Clip,
     EpisodeProject,
@@ -32,6 +31,8 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.models.clip_timing import ClipTiming, QuietSpan, TimingStep
 from podcast_mcp.services.collaboration import GuestWords
+from podcast_mcp.services.collaboration import transcript_words as tw
+from podcast_mcp.services.collaboration.guest_transcript_rows import guest_transcript
 from podcast_mcp.services.collaboration.timeline_format import upgrade_timeline_snapshot
 from podcast_mcp.services.document import LaneRecordings, heard_project
 

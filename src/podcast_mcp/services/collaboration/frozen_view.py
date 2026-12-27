@@ -21,6 +21,7 @@ from typing import Any
 from podcast_mcp.engines.heard_audio import heard_spans, premix_matches_timeline
 from podcast_mcp.engines.play_audit import premix_path
 from podcast_mcp.models import EpisodeProject
+from podcast_mcp.services.collaboration.guest_transcript_rows import guest_transcript
 from podcast_mcp.services.collaboration.review_versions import (
     REVIEW_ARTIFACTS_RELDIR,
     TIMELINE_SNAPSHOT_FORMAT,
@@ -333,8 +334,6 @@ def frozen_projection(snapshot: Mapping[str, Any], projection: ViewProjection) -
 
     Mirrors ``dump_project_projection`` for a guest: patches carry only their own keys.
     """
-    from podcast_mcp.gui.mapper import guest_transcript
-
     view: Mapping[str, Any] = snapshot["view"]
     if projection is ViewProjection.FULL:
         return dict(view)

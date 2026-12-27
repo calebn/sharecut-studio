@@ -35,8 +35,6 @@ from podcast_mcp.engines.transcript_sync import archive_unplayed_words
 from podcast_mcp.engines.utterance_runs import combined_transcript_rows, merge_project_transcripts
 from podcast_mcp.export.transcript import render_transcript_formats
 from podcast_mcp.gui.mapper import (
-    GuestWords,
-    guest_transcript,
     map_edit_boundaries,
     map_transcript_utterances_to_timeline,
 )
@@ -55,6 +53,8 @@ from podcast_mcp.models.words_revision import bump_words_revision
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.project.transcript_context import ReplacementRule, TranscriptContext
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.collaboration import GuestWords
+from podcast_mcp.services.collaboration.guest_transcript_rows import guest_transcript
 from podcast_mcp.services.document.transcript import TranscriptService
 from podcast_mcp.services.media._video_export_pieces import CaptionWords
 from podcast_mcp.services.media.bounce import BounceRequest, BounceService

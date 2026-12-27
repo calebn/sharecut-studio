@@ -1419,7 +1419,8 @@ def test_guest_search_never_finds_or_returns_a_struck_word(
 def test_search_guest_transcript_reads_only_the_guest_rows():
     """The search helper matches the guest row text, so a host's struck word (carried in
     ``text`` with ``text_without_ignored`` beside it) never matches or comes back (#3798)."""
-    from podcast_mcp.gui.mapper import GuestWords, guest_transcript
+    from podcast_mcp.services.collaboration import GuestWords
+    from podcast_mcp.services.collaboration.guest_transcript_rows import guest_transcript
     from podcast_mcp.services.remote_mcp.tools import search_guest_transcript
 
     host_rows = {
