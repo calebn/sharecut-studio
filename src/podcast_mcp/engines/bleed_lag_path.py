@@ -240,7 +240,8 @@ def block_fits(
 class LagPath:
     """``lag(file second s) = level + rate * (s - origin_sec)``, one level per block (hops).
 
-    ``unsure`` marks blocks where a lag more than the tolerance away fits about as well.
+    ``unsure`` marks blocks where a lag more than the tolerance away fits about as well,
+    ``uncut`` those that step away from the path where no silence holds the step.
     """
 
     levels: np.ndarray
@@ -251,6 +252,7 @@ class LagPath:
     step_cost: float
     weight: np.ndarray
     unsure: np.ndarray
+    uncut: np.ndarray
 
     @property
     def steps(self) -> int:
@@ -455,9 +457,7 @@ def solve_path(evidence: Evidence, blocks: Blocks, settings: LatencySettings) ->
     return trial if trial.gain + trial.step_cost >= path.gain else path
 
 
-def _path_at(
-    rate: float, evidence: Evidence, blocks: Blocks, settings: LatencySettings
-) -> LagPath:
+def _path_at(rate: float, evidence: Evidence, blocks: Blocks, settings: LatencySettings) -> LagPath:
     """The cheapest lag per block on a clock that runs at ``rate``.
 
     A step first costs its description: one of the silences, one of the lags. A lane that steps
@@ -482,7 +482,7 @@ def _path_at(
     far = round(settings.tolerance_sec / HOP_SEC)
     unsure = _unsure(fit, levels, holds, smallest, chosen, far)
     # A block that would pay for a step there and back has no silence to take them.
-    unsure |= fit[np.arange(blocks.count), levels] - fit.min(axis=1) > 2 * chosen
+    uncut = fit[np.arange(blocks.count), levels] - fit.min(axis=1) > 2 * chosen
     changes = [0, *(np.flatnonzero(np.diff(levels)) + 1).tolist(), blocks.count]
     runs = [(a, b, int(levels[a])) for a, b in itertools.pairwise(changes)]
     for a, b, lag in place_steps(runs, fit, holds):
@@ -501,6 +501,7 @@ def _path_at(
         step_cost=chosen,
         weight=weight,
         unsure=unsure,
+        uncut=uncut,
     )
 
 
@@ -548,7 +549,11 @@ def _crowd(size: int, thirds: Iterable[Recording], reach: int) -> np.ndarray:
 
 
 def link(
-    lane: Recording, other: Recording, thirds: Iterable[Recording], settings: LatencySettings
+    lane: Recording,
+    other: Recording,
+    thirds: Iterable[Recording],
+    settings: LatencySettings,
+    check: Callable[[], None] = lambda: None,
 ) -> _Link | None:
     """The lane's lag path behind ``other``, from the bleed in both directions; None without a copy.
 
@@ -559,7 +564,8 @@ def link(
     does not step, so trailing for ``TRAILING_SHARE`` of the talk proves it for all of it.
 
     The first search is wide; the second covers the lags the first one used, or would with steps
-    allowed anywhere, so fewer frames are lost to a talker who is merely near.
+    allowed anywhere, so fewer frames are lost to a talker who is merely near. ``check`` runs
+    before each solve and raises to stop.
     """
     blocks, smallest = lane.blocks, _smallest(settings)
     wide = _wide_reach(max(lane.level.size, other.level.size))
@@ -572,6 +578,7 @@ def link(
     }
 
     def fits(talks: bool, centre: int, reach: int) -> Evidence:
+        check()
         return block_fits(
             lane.level,
             other.level,
@@ -609,7 +616,9 @@ def link(
 
     def trails(behind: np.ndarray) -> bool:
         """Later than its copy at times, or never ahead of it: a path delay does neither."""
-        most, least = (_middle(behind, path.weight, q) for q in (1 - TRAILING_SHARE, TRAILING_SHARE))
+        most, least = (
+            _middle(behind, path.weight, q) for q in (1 - TRAILING_SHARE, TRAILING_SHARE)
+        )
         return most > dead or least >= -dead
 
     latency = 0 if trails(sign * lags) else None
@@ -635,13 +644,21 @@ def _wide_reach(size: int) -> int:
 class LaneClock:
     """A lane's latency behind the reference recording over its whole file.
 
-    ``mutual`` is set when the lane and a recording on the clock hear each other and agree.
+    ``unsure_sec`` is the talk whose lag another path tells about as well, ``uncut_sec`` the talk
+    that steps with no silence to cut in. ``mutual`` is set when the lane and a recording on
+    the clock hear each other and agree.
     """
 
     path: LagPath
     blocks: Blocks
     unsure_sec: float
+    uncut_sec: float
     mutual: bool
+
+    @property
+    def heard_sec(self) -> float:
+        """How much talk the path was measured on."""
+        return float(self.path.weight.sum()) * INDEPENDENT_SEC
 
     def latency_sec(self, source_sec: float) -> float:
         """The latency at a file second."""
@@ -650,10 +667,8 @@ class LaneClock:
         return float(level) * HOP_SEC + self.path.rate * (source_sec - self.path.origin_sec)
 
     def segments(self) -> tuple[LagSegment, ...]:
-        """The levels as pieces of the file, each step late in its silence.
+        """The levels as pieces of the file, each step mid-silence, clear of the voice either side.
 
-        A jitter buffer re-times a track when its talker resumes, so the step belongs near the
-        end of the silence, and what it skips or repeats is the silence just before the voice.
         The shift leaves the rate out (it is the timing map's ``drift_ppm``).
         """
         levels, weight = self.path.levels, self.path.weight
@@ -665,7 +680,7 @@ class LaneClock:
                 first, end = (self.blocks.quiet[a] * HOP_SEC).tolist()
                 later = float(levels[a] - levels[a - 1]) * HOP_SEC
                 skip = max(0.0, later)
-                at = end - skip - min(SEARCH_SEC, (end - first - skip) / 2)
+                at = (first + end - skip) / 2
                 quiet = first, end
                 # A timing step of ``-later`` starts at the segment's start less half of it.
                 start = at + later / 2
@@ -715,20 +730,22 @@ def _pooled(
     # search shows where that leaves the lane off.
     free = solve_path(evidence, blocks.anywhere(), settings)
     off = np.abs(free.lag_hops(blocks.middle) - path.lag_hops(blocks.middle))
-    unsure = path.unsure | (off * HOP_SEC > settings.tolerance_sec)
-    return replace(path, levels=path.levels + (anchor.latency_hops or 0), unsure=unsure)
+    uncut = path.uncut | (off * HOP_SEC > settings.tolerance_sec)
+    return replace(path, levels=path.levels + (anchor.latency_hops or 0), uncut=uncut)
 
 
 @dataclass(frozen=True)
 class SessionClock:
     """The recording the others are measured against and each lane's latency behind it.
 
-    ``stepping`` is set when the reference had to stay although its own latency steps.
+    ``stepping`` is set when the reference had to stay although its own latency steps,
+    ``set_aside`` names the usual reference when another recording took its place.
     """
 
     reference: str
     lanes: dict[str, LaneClock]
     stepping: bool
+    set_aside: str | None
 
 
 def solve_session(
@@ -738,6 +755,7 @@ def solve_session(
     *,
     pinned: bool,
     full_band: Callable[[str], Blocks],
+    check: Callable[[], None] = lambda: None,
 ) -> SessionClock | None:
     """Every lane's latency when any lane steps or drifts, else None.
 
@@ -745,7 +763,8 @@ def solve_session(
     against every other recording while the others hold steady among themselves, so the usual
     reference keeps the job unless it steps and another recording holds steady with more
     (always when ``pinned``). ``full_band`` gives a stepping lane's silences
-    with the sibilants a low decode rate hides, since its steps have to fall in them.
+    with the sibilants a low decode rate hides, since its steps have to fall in them. ``check``
+    runs between solves and raises to stop.
 
     Lanes join the clock outward from the reference. A lane that moves is then read against
     every other lane on the clock.
@@ -759,7 +778,7 @@ def solve_session(
     def between(lane: str, other: str) -> _Link | None:
         key = other if other == reference else f"{other} placed"
         if (lane, key) not in links:
-            links[lane, key] = link(lanes[lane], clock[other], thirds(lane, other), settings)
+            links[lane, key] = link(lanes[lane], clock[other], thirds(lane, other), settings, check)
         return links[lane, key]
 
     steady = dict.fromkeys(preferred, 0)
@@ -768,7 +787,7 @@ def solve_session(
     for first, second in itertools.combinations(preferred, 2):
         # The other track's steps fall anywhere in this lane's speech, so none is ruled out.
         free = replace(lanes[second], blocks=lanes[second].blocks.anywhere())
-        found = link(free, lanes[first], thirds(first, second), settings)
+        found = link(free, lanes[first], thirds(first, second), settings, check)
         if found is None:
             continue
         if found.path.steady:
@@ -801,11 +820,15 @@ def solve_session(
         anchor = next((one for one in found if one.latency_hops is not None), None)
         if anchor is None:
             return False
+        check()
         path = _pooled(anchor, found, lanes[track].blocks, settings)
         talk = np.add.reduceat(lanes[track].level > PEER_OPEN_DB, lanes[track].blocks.bounds[:-1])
-        unsure = float(talk[path.unsure].sum()) * HOP_SEC
         solved[track] = LaneClock(
-            path, lanes[track].blocks, unsure, any(one.mutual for one in found)
+            path,
+            lanes[track].blocks,
+            unsure_sec=float(talk[path.unsure & ~path.uncut].sum()) * HOP_SEC,
+            uncut_sec=float(talk[path.uncut].sum()) * HOP_SEC,
+            mutual=any(one.mutual for one in found),
         )
         used[track] = set(others)
         return True
@@ -817,4 +840,5 @@ def solve_session(
     for track, lane in list(solved.items()):
         if not lane.path.steady and used[track] < set(clock) - {track}:
             solve(track)
-    return SessionClock(reference, solved, stepping)
+    set_aside = preferred[0] if reference != preferred[0] else None
+    return SessionClock(reference, solved, stepping, set_aside)
