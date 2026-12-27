@@ -114,7 +114,7 @@ def _words_from_rows(utterances: list[Any]) -> tuple[list[dict[str, Any]], Mappi
     return rows, {"detail": "full", "recordings": recordings, "runs": runs}
 
 
-def _seated_words_to_recordings(raw: Mapping[str, Any]) -> dict[str, Any]:
+def _seated_words_to_recordings(raw: Mapping[str, Any]) -> Mapping[str, Any]:
     view = raw.get("view")
     _expect(isinstance(view, Mapping))
     view = dict(cast(Mapping[str, Any], view))
@@ -133,7 +133,7 @@ def _seated_words_to_recordings(raw: Mapping[str, Any]) -> dict[str, Any]:
 
 
 # Each step takes a snapshot of its key's format to the next one.
-STEPS: Mapping[int, Callable[[Mapping[str, Any]], dict[str, Any]]] = {
+STEPS: Mapping[int, Callable[[Mapping[str, Any]], Mapping[str, Any]]] = {
     1: _seated_words_to_recordings,
 }
 
@@ -145,7 +145,7 @@ def upgrade_timeline_snapshot(raw: object) -> TimelineSnapshot | None:
     """
     if not isinstance(raw, Mapping):
         return None
-    snapshot = dict(raw)
+    snapshot: Mapping[str, Any] = dict(raw)
     try:
         while type(snapshot.get("format")) is int and snapshot["format"] in STEPS:
             snapshot = STEPS[snapshot["format"]](snapshot)
