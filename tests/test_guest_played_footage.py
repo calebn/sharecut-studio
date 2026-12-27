@@ -368,7 +368,7 @@ def test_cuts_render_once_each_and_only_a_few_at_a_time(
 ) -> None:
     ws, _entry, client, tokens = shared
     _keep(ws.path, (2, 8), (12, 18), (22, 28), (32, 38))
-    guard = threading.Lock()
+    guard = threading.Condition()
     running: list[int] = [0]
     peak: list[int] = [0]
 
@@ -376,8 +376,9 @@ def test_cuts_render_once_each_and_only_a_few_at_a_time(
         with guard:
             running[0] += 1
             peak[0] = max(peak[0], running[0])
+            guard.notify_all()
+            guard.wait_for(lambda: running[0] > 2, timeout=1)
         try:
-            time.sleep(0.3)
             _mpeg4_stands_in(argv)
         finally:
             with guard:
@@ -388,7 +389,7 @@ def test_cuts_render_once_each_and_only_a_few_at_a_time(
         found = list(pool.map(lambda i: _segment(client, tokens["viewer"], i), indexes))
     assert [res.status_code for res in found] == [200] * 4
     assert len(seen) == renders
-    assert peak[0] <= 2
+    assert peak[0] == min(2, renders)
 
 
 def test_what_a_killed_render_left_is_removed(shared: Shared) -> None:
