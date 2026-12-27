@@ -497,10 +497,12 @@ def test_update_social_clip_times_keeps_the_export_reference_when_nothing_change
 
 def test_update_social_clip_times_refused_edits_keep_the_export_reference():
     proj, cid = _exported_clip()
-    with pytest.raises(ValueError, match="end must be greater"):
+    with pytest.raises(CodedValueError, match="end must be greater") as bad_range:
         update_social_clip_times(proj, cid, start=3.0, end=3.0)
-    with pytest.raises(CodedValueError):
+    assert bad_range.value.code == "range_end_before_start"
+    with pytest.raises(CodedValueError) as missing:
         update_social_clip_times(proj, "nope", start=2.0, end=3.0)
+    assert missing.value.code == "social_clip_not_found"
     assert proj.social_clip_candidates[0].exported_path == "export/clips/c1.wav"
 
 

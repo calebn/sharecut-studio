@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Ban uncoded refusals in services/, edits/, engines/ and util/registry*: raise a CodedError subclass instead.
+"""Ban uncoded refusals in core packages and util/registry*: raise a CodedError subclass instead.
 Also ban a bare ``HTTPException(...)`` in ``gui/``: build it with ``coded_http_error`` (#1855).
 
 A refusal that crosses a service boundary needs a code, a message written for the caller and a
@@ -41,9 +41,14 @@ HTTP_ALLOWED: frozenset[tuple[str, str]] = frozenset(
 def scoped_files() -> list[Path]:
     return sorted(
         [
-            *(PACKAGE / "services").rglob("*.py"),
+            *(PACKAGE / "clips").rglob("*.py"),
             *(PACKAGE / "edits").rglob("*.py"),
             *(PACKAGE / "engines").rglob("*.py"),
+            *(PACKAGE / "feed").rglob("*.py"),
+            *(PACKAGE / "ingest").rglob("*.py"),
+            *(PACKAGE / "pipeline").rglob("*.py"),
+            *(PACKAGE / "segments").rglob("*.py"),
+            *(PACKAGE / "services").rglob("*.py"),
             *(PACKAGE / "util").glob("registry*.py"),
         ]
     )

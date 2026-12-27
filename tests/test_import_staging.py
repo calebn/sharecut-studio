@@ -450,8 +450,9 @@ def test_begin_enforces_caller_supplied_max_bytes_cap(
 
     # Non-positive cap is a programmer error, never silently accepted.
     for bad_cap in (0, -1):
-        with pytest.raises(ValueError, match="max_bytes must be positive"):
+        with pytest.raises(CodedValueError, match="max_bytes must be positive") as bad_limit:
             staging.begin(None, max_bytes=bad_cap)
+        assert bad_limit.value.code == "out_of_range"
 
     # Smaller than kind.max_bytes: rejects declared_bytes > max_bytes with upload_too_large
     # and formats sub-MiB limits in bytes rather than "0 MiB".

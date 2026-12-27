@@ -172,13 +172,13 @@ _LANGUAGE_CODE = re.compile(r"[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*")
 
 def _check_email(value: str) -> str:
     if _EMAIL.fullmatch(value) is None:
-        raise ValueError("must be an email address with a name, an @ and a domain")
+        raise extras.err("must be an email address with a name, an @ and a domain")
     return value
 
 
 def _check_language(value: str) -> str:
     if _LANGUAGE_CODE.fullmatch(value) is None:
-        raise ValueError("must be a language code of two or three letters, with an optional region")
+        raise extras.err("must be a language code of two or three letters, with an optional region")
     return value
 
 
@@ -198,13 +198,13 @@ COUNT_RANGE_RULE = f"must be between 1 and {MAX_NUMBER}"
 
 def _count(value: int) -> int:
     if not 1 <= value <= MAX_NUMBER:
-        raise ValueError(COUNT_RANGE_RULE)
+        raise extras.err(COUNT_RANGE_RULE)
     return value
 
 
 def _not_bool(value: Any) -> Any:
     if isinstance(value, bool):
-        raise ValueError("must be a whole number")
+        raise extras.err("must be a whole number")
     return value
 
 
@@ -227,7 +227,7 @@ def _check_iso(value: str) -> str:
     try:
         return iso_z(parse_moment(value))
     except (ValueError, OverflowError):
-        raise ValueError("must be an ISO 8601 date or time") from None
+        raise extras.err("must be an ISO 8601 date or time") from None
 
 
 _MOMENT = TypeAdapter(Annotated[str, AfterValidator(_check_iso)])
@@ -1319,7 +1319,7 @@ TAXONOMY_ROLES = (
 def _taxonomy_role(value: str) -> str:
     role = _canonical_role(value)
     if role not in TAXONOMY_ROLES:
-        raise ValueError(f"must be a Podcast Taxonomy role: {', '.join(TAXONOMY_ROLES)}")
+        raise extras.err(f"must be a Podcast Taxonomy role: {', '.join(TAXONOMY_ROLES)}")
     return role
 
 

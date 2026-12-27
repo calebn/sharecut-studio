@@ -259,7 +259,7 @@ def select_pipeline_steps(
     skip = skip_steps or set()
     if only_step:
         if only_step not in _STEP_MAP:
-            raise ValueError(f"unknown step: {only_step}")
+            raise CodedValueError(f"unknown step: {only_step}", code="pipeline_only_step_unknown")
         if only_step in skip:
             return []
         return [(only_step, _STEP_MAP[only_step])]
@@ -267,7 +267,7 @@ def select_pipeline_steps(
     steps_list = list(PIPELINE_STEPS)
     if from_step:
         if from_step not in _STEP_MAP:
-            raise ValueError(f"unknown step: {from_step}")
+            raise CodedValueError(f"unknown step: {from_step}", code="pipeline_from_step_unknown")
         idx = STEP_NAMES.index(from_step)
         steps_list = steps_list[idx:]
     if skip:
@@ -426,7 +426,9 @@ class PipelineRunner:
         skip = set(skip_steps or [])
         unknown = skip - set(_STEP_MAP)
         if unknown:
-            raise ValueError(f"unknown skip_steps: {sorted(unknown)}")
+            raise CodedValueError(
+                f"unknown skip_steps: {sorted(unknown)}", code="pipeline_skip_steps_unknown"
+            )
         selected = self._select_steps(from_step, only_step, skip)
         if not selected:
             raise CodedValueError("no pipeline steps selected to run", code="pipeline_no_steps")
