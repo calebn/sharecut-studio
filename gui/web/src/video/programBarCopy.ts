@@ -44,7 +44,7 @@ export function shotName(
   const camera = cameraNameOf(video, shot.cam);
   return [
     others > 0
-      ? `${camera} and ${plural(others, "more camera", "more cameras")}`
+      ? `${camera} +${plural(others, "more camera", "more cameras")}`
       : camera,
     `${formatTimeShort(shot.start)} to ${formatTimeShort(shot.end)}`,
     ...(shot.locked_by ? [HELD[shot.locked_by]] : []),
