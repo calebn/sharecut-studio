@@ -233,7 +233,9 @@ agree.
 
 Built in VID-03. Rule 1 holds when the pieces on both sides of the hole come from
 one lead source and their offsets (timeline minus source time) differ by 1 µs or
-less. The pad itself never maps: a clip whose source is a room-tone bed is skipped.
+less. It also holds for two recordings that one camera file is in sync with, as
+where a person's microphone began a new file, when no more than 0.04 s was cut out
+or put in between them; such a join is no seam (#6041). The pad itself never maps: a clip whose source is a room-tone bed is skipped.
 A pad cut from the lane's own quiet audio is an ordinary clip, so it reads as a
 seam (rule 2). In rule 3 the held frame is the last mapped instant before the
 hole, and the 0.5 s limit is inclusive. A seam switches the picture on the first
@@ -376,8 +378,10 @@ the mapped PTS moves later by that amount.
 order: the capture clock ledger, the audio inside the video file, clap or flash
 detection, timecode, then a manual nudge. A step of more than 0.5 s back is a pause of the
 camera: it has no picture for that long before `at_sec`. A typed offset is
-the second of the recording at which the file starts, whatever the clock inside the file says. One within 1 s of the one
-found (`NUDGE_MAX_SEC`) keeps the drift and the pauses that were found.
+the second of the recording at which the file starts, whatever the clock inside the file says. It counts in the
+first recording on the track that the file is in sync with, or the track's first (`file_lead`), and that is also the
+one the sound is matched with and the lists give the start in: typing the number that is shown moves nothing. One
+within 1 s of the one found (`NUDGE_MAX_SEC`) keeps the drift and the pauses that were found.
 
 A camera media with confidence under 3 (peak ratio), or with no method that
 worked, is **Unsynced**. The monitor shows it with a "Check sync" chip. The
@@ -389,7 +393,8 @@ A row is for one recording (`lead_source_id`) and stays when the camera follows 
 `camera_syncs` in `engines/camera_frame.py` gives the rows that count now: those for a recording
 the followed track plays. A camera moved to a track with another recording is Unsynced until
 it is lined up again, and one moved between the lanes of a split microphone stays in sync.
-A recorded part whose take no lane plays keeps its sync until the camera is moved.
+A recorded part whose take no lane plays keeps its sync until the camera is moved. One clip of the
+take on another track is no such move while the followed track plays another audio file of it.
 
 A file's time runs from the start of the file, on the clock inside it
 (`VideoStreamInfo.start_pts_sec` is where that clock starts). A picture that starts

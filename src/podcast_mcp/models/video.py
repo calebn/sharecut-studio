@@ -244,6 +244,16 @@ class CameraMedia(SparseModel):
     label: str | None = None
     sync: list[CameraSync] = Field(default_factory=list)
 
+    @property
+    def landed_row_id(self) -> str:
+        """The row that landing measured. Those it made from that one add a number."""
+        return f"sync_{self.id}"
+
+    @property
+    def landed_sync(self) -> list[CameraSync]:
+        """The rows that landing made. They put the file at one place, by several recordings."""
+        return [row for row in self.sync if row.id.startswith(self.landed_row_id)]
+
     def sync_for(self, lead_source_id: str) -> CameraSync | None:
         return next((row for row in self.sync if row.lead_source_id == lead_source_id), None)
 

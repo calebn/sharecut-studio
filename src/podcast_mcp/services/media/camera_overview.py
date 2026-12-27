@@ -11,7 +11,7 @@ from typing import Any, Literal
 from podcast_mcp.engines.camera_frame import camera_syncs
 from podcast_mcp.models import Camera, CameraMedia, CameraSync, EpisodeProject, SourceRecording
 from podcast_mcp.services.media._video_file_check import looks_changed
-from podcast_mcp.services.media.camera_sync import camera_file_name
+from podcast_mcp.services.media.camera_sync import camera_file_name, followed_recording
 
 #: "changed" is another file in the place of the imported one.
 CameraFileState = Literal["present", "changed", "missing", "released"]
@@ -30,8 +30,9 @@ class CameraFileRow:
     duration_sec: float | None
     synced: bool
     sync_method: str | None
-    #: The second of the recording at which the file starts, as a typed offset.
+    #: The second at which the file starts in the recording *lead_source_id*, as a typed offset.
     starts_at_sec: float | None
+    lead_source_id: str | None
     confidence: float | None
 
 
@@ -110,7 +111,11 @@ def _file_row(
     usable: Sequence[CameraSync],
 ) -> CameraFileRow:
     source = project.source_by_id(media.source_id)
-    best = max(usable or media.sync, key=lambda row: row.confidence, default=None)
+    rows = usable or media.sync
+    lead = followed_recording(project, camera, media)
+    # The one that an offset is typed against, so the number shown can be typed as it is.
+    typed = next((row for row in rows if lead and row.lead_source_id == lead.id), None)
+    best = typed or max(rows, key=lambda row: row.confidence, default=None)
     video = source.video if source is not None else None
     clock = video.start_pts_sec if video is not None else 0.0
     return CameraFileRow(
@@ -121,6 +126,7 @@ def _file_row(
         duration_sec=video.duration_sec if video is not None else None,
         synced=bool(usable),
         sync_method=best.method if best is not None else None,
-        starts_at_sec=clock - best.offset_sec if best is not None else None,
+        starts_at_sec=clock - typed.offset_sec if typed is not None else None,
+        lead_source_id=typed.lead_source_id if typed is not None else None,
         confidence=best.confidence if best is not None else None,
     )

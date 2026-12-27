@@ -11,8 +11,9 @@ from dataclasses import asdict, dataclass, replace
 from typing import Any, Literal, TypeVar
 
 from podcast_mcp.edits.program_direct import camera_media_spans, redirect_after_media
-from podcast_mcp.engines.camera_frame import PAD_SOURCE_PREFIXES
+from podcast_mcp.engines.camera_frame import PAD_SOURCE_PREFIXES, steps_later
 from podcast_mcp.engines.camera_frame import camera_syncs as camera_syncs
+from podcast_mcp.engines.video_segment_leads import rows_moved
 from podcast_mcp.engines.video_sync import (
     CameraSyncMeasurement,
     ClapFlashEvidence,
@@ -130,6 +131,21 @@ def lead_source(project: EpisodeProject, track: Track, *, create: bool = False) 
             project.sources.append(source)
         return source
     raise _refuse(f"Track {track.id!r} has no audio recording to sync a camera against.")
+
+
+def file_lead(
+    project: EpisodeProject, camera: Camera, media: CameraMedia, *, create: bool = False
+) -> SourceRecording:
+    """The recording that an offset of *media* counts in, shown, typed or heard.
+
+    A long take has several, so it is the first on the track that the file is in sync with. For
+    a file without a sync it is the track's first.
+    """
+    track = dialogue_track(project, camera.follows_track_id)
+    synced = {row.lead_source_id for row in media.sync if row.usable}
+    own = (c.source_id for c in project.timeline.clips if c.track_id == track.id)
+    source = project.source_by_id(next((lead for lead in own if lead in synced), None) or "")
+    return source or lead_source(project, track, create=create)
 
 
 def by_file_clock(evidence: SyncEvidence | None, starts_at: float) -> SyncEvidence | None:
@@ -252,8 +268,9 @@ def _put_row(
     project: EpisodeProject, evidence: SyncEvidence | None, camera_id: str, media_id: str
 ) -> tuple[CameraSync, str]:
     camera, media, source = locate_camera_media(project, camera_id, media_id)
-    lead = lead_source(project, dialogue_track(project, camera.follows_track_id), create=True)
-    clock = source.video.start_pts_sec if source.video is not None else 0.0
+    lead = file_lead(project, camera, media, create=True)
+    video = source.video
+    clock = video.start_pts_sec if video is not None else 0.0
     measured = measure_sync(by_file_clock(evidence, clock), lead, media.id)
     row = sync_row(measured, f"{media.id}_sync")
     slot = next((i for i, r in enumerate(media.sync) if r.lead_source_id == lead.id), None)
@@ -265,7 +282,9 @@ def _put_row(
         found = media.sync[slot]
         if row.method == "manual" and found.usable:
             row = _nudged(found, row)
-        media.sync[slot] = row.model_copy(update={"id": found.id})
+        row = row.model_copy(update={"id": found.id})
+        end = clock + (video.duration_sec if video is not None else 0.0)
+        media.sync = rows_moved(media, row, end)
     return row, measured.detail
 
 
@@ -278,13 +297,8 @@ def _nudged(found: CameraSync, typed: CameraSync) -> CameraSync:
     later = typed.offset_sec - found.offset_sec
     if abs(later) > NUDGE_MAX_SEC:
         return typed
-    offset, steps = typed.offset_sec, []
-    for step in found.steps:
-        at = step.at_sec - later
-        if at > 0.0:
-            steps.append(step.model_copy(update={"at_sec": at}))
-        else:
-            offset += step.delta_sec * (1.0 + found.drift_ppm * 1e-6)
+    added, steps = steps_later(found, -later)
+    offset = typed.offset_sec + added
     return typed.model_copy(
         update={"offset_sec": offset, "drift_ppm": found.drift_ppm, "steps": steps}
     )
@@ -330,7 +344,8 @@ def place_camera(
     media_id: str | None = None,
     lip_offset_ms: float = 0.0,
 ) -> SyncCameraResult:
-    """Start one camera file *offset_sec* into its recording. *media_id* picks one of several."""
+    """Start one camera file *offset_sec* into its recording (``file_lead``), the one that
+    ``list_cameras`` tells its start in. *media_id* picks one of several."""
     camera = next((c for c in ws.project.timeline.cameras if c.id == camera_id), None)
     if camera is None:
         raise _refuse(f"Unknown camera {camera_id!r} in this project.")
@@ -352,10 +367,12 @@ def camera_file_name(camera: Camera, media: CameraMedia) -> str:
     return (media.label or "").strip() or media.id
 
 
-def followed_recording(project: EpisodeProject, camera: Camera) -> SourceRecording | None:
-    """The recording that *camera* follows, or None once its track has none to follow."""
+def followed_recording(
+    project: EpisodeProject, camera: Camera, media: CameraMedia
+) -> SourceRecording | None:
+    """The recording that *media* of *camera* follows, or None once its track has none."""
     try:
-        return lead_source(project, dialogue_track(project, camera.follows_track_id))
+        return file_lead(project, camera, media)
     except CodedValueError:
         return None
 
@@ -410,7 +427,7 @@ def state_since(project: EpisodeProject, file: ListenedFile) -> Literal["same", 
         return "gone"
     if not _same_file(project.source_by_id(media.source_id), file.source):
         return "gone"
-    lead = followed_recording(project, camera)
+    lead = followed_recording(project, camera, media)
     if lead is None or lead.id != file.lead_id:
         return "changed"
     row = media.sync_for(lead.id)

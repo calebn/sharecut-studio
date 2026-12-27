@@ -430,6 +430,7 @@ if TYPE_CHECKING:
         VideoSegmentSpec,
         audit_camera_segment_continuity,
         find_landed_segment,
+        follow_leads,
         land_video_segment,
         segment_media_take_id,
     )
@@ -666,6 +667,7 @@ __all__ = [
     "export_video_handoff",
     "find_auto_framing",
     "find_landed_segment",
+    "follow_leads",
     "free_disk_bytes",
     "freeable_paths",
     "freed_sound_paths",

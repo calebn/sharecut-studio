@@ -38,6 +38,7 @@ from podcast_mcp.services.record.mutation import submit_record_mutation
 from podcast_mcp.services.record.upload import (
     LandRollbackKey,
 )
+from podcast_mcp.services.record.video_audio_files import settle_cameras, shown_in_auto
 
 log = logging.getLogger("podcast_mcp.services.record.landing")
 
@@ -92,6 +93,7 @@ class LandingDeferred(LandingMarks, LandingStaging):
             touched: set[str] = set()
             emptied: set[str] = set()
             extent_before = own_extent_s(project.clips, self.session_id)
+            shown = shown_in_auto(project)
             for item in reversed(stale):
                 prior: PriorRegistration = item["prior"]
                 if (
@@ -129,6 +131,7 @@ class LandingDeferred(LandingMarks, LandingStaging):
                 if self._close_start_tail(project, extent_before):
                     touched = {track.id for track in project.tracks}
                 record_invalidation(project, track_ids=sorted(touched), reason="other")
+            settle_cameras(project, shown)
 
         submit_record_mutation(
             self.workspace,

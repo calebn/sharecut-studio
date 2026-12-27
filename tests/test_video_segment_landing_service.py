@@ -235,7 +235,9 @@ class TestLandingContinuityAndUndo:
         land_video_segment(ws, segment=spec("take_a", sha_a), segment_path="raw/segments/a0.mp4")
         cam = ws.project.timeline.cameras[0]
         bad = next(m for m in cam.media if m.kind == "segment")
-        bad.sync.clear()
+        bad_source = ws.project.source_by_id(bad.source_id)
+        assert bad_source is not None and bad_source.storage is not None
+        bad_source.storage.sha256 = None
 
         # Take B lands and audits although take A holds a broken segment.
         res_b = land_video_segment(
@@ -246,7 +248,7 @@ class TestLandingContinuityAndUndo:
         assert [s.media_id for s in audit_b.spans] == [res_b.media_id]
 
         # Take A still fails closed on its own broken segment.
-        with pytest.raises(CodedValueError, match="missing a sync row"):
+        with pytest.raises(CodedValueError, match="missing sha256"):
             audit_camera_segment_continuity(ws, camera_id="cam_host", take_id="take_a")
 
         # A segment whose take cannot be read is never silently left out:
@@ -908,9 +910,9 @@ class TestContinuityAudit:
         )
         cam = ws.project.timeline.cameras[0]
         media = cam.media[0]
+        # The recording it followed can be taken back, which is no damage.
         media.sync.clear()
-        with pytest.raises(CodedValueError, match="missing a sync row"):
-            audit_camera_segment_continuity(ws, camera_id="cam_host", take_id="t1")
+        assert audit_camera_segment_continuity(ws, camera_id="cam_host", take_id="t1").spans
 
         src = ws.project.source_by_id(media.source_id)
         assert src is not None and src.storage is not None
