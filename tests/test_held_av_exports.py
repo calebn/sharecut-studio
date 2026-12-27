@@ -40,7 +40,7 @@ from podcast_mcp.services.jobs import manager as jobs_manager
 from podcast_mcp.services.jobs import shared_job_manager
 from podcast_mcp.services.jobs.job import Job
 from podcast_mcp.services.media import video_render
-from podcast_mcp.services.pipeline import held_export_run_files
+from podcast_mcp.services.pipeline import held_export, held_export_run_files
 from podcast_mcp.services.pipeline import service as pipeline_service
 from polling import wait_for
 from ripple_helpers import ripple_cut
@@ -693,3 +693,51 @@ async def test_the_video_card_is_what_approval_does_to_the_folder(
     item, _ = await _held_clip(show, **clip)
     assert _card(show.path, item.id)["Replaces"]
     _assert_card_is_what_happens(show.path, jobs)
+
+
+@pytest.mark.parametrize(
+    "extension", ["x/../../outside/planted.wav", "/outside/planted.wav", "sub/planted.wav"]
+)
+async def test_a_part_format_cannot_name_a_path(project: Path, extension: str) -> None:
+    span = {**_SPAN, "formats": [{"ext": extension}]}
+
+    def outside_artifacts() -> set[Path]:
+        artifacts = load_project(project).artifacts_dir()
+        return {f for f in project.parent.rglob("*.wav") if not f.is_relative_to(artifacts)}
+
+    before = outside_artifacts()
+
+    assert (await _call(project, "export_audio_tool", name="intro", **span)).is_error
+
+    mine = _export_dir(project) / "intro.wav"
+    mine.parent.mkdir(parents=True, exist_ok=True)
+    mine.write_bytes(b"mine")
+    reply = await _call(project, "export_audio_tool", name="intro", overwrite=True, **span)
+
+    assert reply.is_error and not _pending(project)
+    assert outside_artifacts() - before == {mine}
+
+
+def _case_blind(paths: Any) -> list[Path]:
+    """``on_disk`` as a disk that ignores letter case answers it."""
+    return [
+        p
+        for p in paths
+        if p.parent.is_dir() and p.name.lower() in {f.name.lower() for f in p.parent.iterdir()}
+    ]
+
+
+async def test_a_part_overwrite_in_another_letter_case_can_be_approved(
+    project: Path, jobs: jobs_manager.JobManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _ok(project, "export_audio_tool", name="Intro", **_SPAN)
+    monkeypatch.setattr(held_export, "on_disk", _case_blind)
+    await _ok(project, "export_audio_tool", name="intro", overwrite=True, **_SPAN)
+
+    (item,) = _pending(project)
+    assert _card(project, item.id) == {
+        "Replaces": set(),
+        "Removes": {"Intro.wav", "Intro.mp3", "Intro.md", "Intro.srt"},
+        "New:": {"intro.wav", "intro.mp3", "intro.md", "intro.srt"},
+    }
+    _assert_card_is_what_happens(project, jobs)
