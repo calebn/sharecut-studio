@@ -84,7 +84,7 @@ sessions on its own; a refusal is `actor_not_permitted`):
 
 **CLI:**
 
-The CLI does not yet refuse an assistant `podcast record guests-see-notes --on` or `podcast record discard-take` or `podcast record refuse-removed-audio`, although the matching tools do. If a tool refused you, ask the host; do not run the command instead.
+From a coding agent's terminal at `required`, `podcast record guests-see-notes --on`, `podcast record discard-take` and `podcast record refuse-removed-audio` are refused, as the matching tools are. If a tool refused you, ask the host; do not run the command instead.
 
 ```bash
 podcast review share --kind record --project episode.sharecut   # optional: --target end, --land-first

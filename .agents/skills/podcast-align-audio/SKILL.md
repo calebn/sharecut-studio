@@ -34,6 +34,8 @@ Order: `transcribe_tracks` → **`align_tracks`** → **`require_align_accept`**
 
 ### Gate (interactive / MCP)
 
+The `done` and `waive` commands are the host's; an agent uses `align_done_tool` / `align_waive_tool`.
+
 | Command / tool | Purpose |
 |----------------|---------|
 | `podcast align status` / `align_status_tool` | pending / done / waived + fingerprint |
@@ -41,7 +43,7 @@ Order: `transcribe_tracks` → **`align_tracks`** → **`require_align_accept`**
 | `podcast align done` / `align_done_tool` | Clear gate after listen |
 | `podcast align waive --reason …` / `align_waive_tool` | Explicit skip; the reason may be up to 2000 characters |
 
-An agent's `align_done_tool` or `align_waive_tool` returns `pending_host_approval` by default. The gate stays closed and the pipeline gate keeps stopping until the host approves. Only these MCP tools are held. Never clear a gate another way. The CLI `refine-done`, `refine-waive`, `align done` and `align waive` still stamp at once; at `required`, `pipeline_run` and `pipeline_set_config_tool` refuse `unattended`. Stop, do not retry, and read `align_status_tool` after approval. A held cut approved before the stamp stays pending; the host re-approves it. At agent review `off` the stamp applies at once.
+An agent's `align_done_tool` or `align_waive_tool` returns `pending_host_approval` by default. The gate stays closed and the pipeline gate keeps stopping until the host approves. Only these MCP tools are held. Never clear a gate another way. The CLI `refine-done`, `refine-waive`, `align done` and `align waive` are the host's and are refused from your terminal at `required`; at `required`, `pipeline_run` and `pipeline_set_config_tool` refuse `unattended`. Stop, do not retry, and read `align_status_tool` after approval. A held cut approved before the stamp stays pending; the host re-approves it. At agent review `off` the stamp applies at once.
 
 1. If pipeline stopped on the gate, read **`align brief`**.
 2. **`play --compare --start 0 --end 90`** (and opening windows).
@@ -70,7 +72,7 @@ Still useful before a project exists, or for VAD-only packs:
 
 1. **`podcast ingest import DIR`** (or `ingest_import_folder_tool`) drafts `ingest.yaml` from a recorder export folder (audio-only; vendor hint is informational). Review labels; `--speaker file=Name` to override. Does not copy audio or mint record URLs.
 2. Or author `ingest.yaml` by hand with `session.reference_speaker` (several whole files per speaker OK — each stays one unsplit clip).
-3. `podcast ingest suggest` → merge offsets → `ingest consolidate` → `ingest verify` → `play --compare`. Consolidate places each untrimmed clip on the session clock (guest `source_start` = lead-in, `timeline_start` 0); the reference speaker is `session.reference_speaker`. Pipeline `align_tracks` keeps that placement (guest offsets are rebased onto the reference clip).
+3. `podcast ingest suggest` → merge offsets → `ingest consolidate` (the host's: ask them to run it) → `ingest verify` → `play --compare`. Consolidate places each untrimmed clip on the session clock (guest `source_start` = lead-in, `timeline_start` 0); the reference speaker is `session.reference_speaker`. Pipeline `align_tracks` keeps that placement (guest offsets are rebased onto the reference clip).
 
 Suggest is VAD-primary; pipeline align prefers **bleed phrases**, then **own-speech gaps**,
 then **late-join occupancy** (first real island into a host silence that fits it).

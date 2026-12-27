@@ -27,8 +27,10 @@ The premix is a unity sum (no 1/N) trimmed to `mix.premix_peak_ceiling_db` (true
 
 ## Workflow
 
+The host's commands; an agent uses `pipeline_run` and asks the host to add the track.
+
 ```bash
-podcast track add --project episode.sharecut --id bed --file music/bed.wav --role music
+podcast episode add-track --project episode.sharecut --id bed --file music/bed.wav --role music
 podcast pipeline run --project episode.sharecut --only mix_with_music
 ```
 

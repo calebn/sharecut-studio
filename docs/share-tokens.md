@@ -1316,6 +1316,10 @@ enforced-by:
 - tests/test_held_review_and_tracks.py::test_an_agent_call_waits_and_approval_applies_it_once_without_a_history_step
 - tests/test_held_review_and_tracks.py::test_another_reviewer_never_reads_whose_approval_was_cleared
 - tests/test_held_review_and_tracks.py::test_a_track_move_waits_and_steps_history_only_once_takes_are_staged
+- tests/test_cli_agent_policy.py::test_every_command_is_classified_once
+- tests/test_cli_agent_policy.py::test_a_waiting_command_is_refused_and_writes_nothing
+- tests/test_cli_agent_policy.py::test_a_gated_command_writes_only_by_submitting
+- tests/test_cli_studio_handoff.py::test_waiting_command_from_an_agent_never_reaches_an_older_studio
 -->
 
 By default (`agent_review` is `required`) a host MCP agent's document commands never change
@@ -1336,15 +1340,22 @@ own plain pending item or head step, and rename or delete only its own snapshots
 lock so a write by another process is never judged under a stale value. The command journal keeps the
 submitted payload as an audit record and never reads `by` or `author` from it as credit.
 
+A `podcast` command run from a coding agent's terminal is the same assistant
+([setup.md § Commands in a coding agent's terminal](setup.md#commands-in-a-coding-agents-terminal)).
+Its document commands meet the same gate. While `agent_review` is `required`, a command that
+writes without that gate is refused (`actor_not_permitted`), including where the MCP tool would
+hold it, and an export that would replace a file is refused. A new show is refused. At `off` none
+of these refusals apply, including for commands whose MCP tool is refused at both settings, such
+as `podcast storage set-mode --apply`.
+
 A command that writes only a sidecar file (a review gate stamp, the transcript vocabulary, the glossary, the speaker count and cleared approvals) takes no History step at either setting, and neither does choosing the active review version, which History does not restore. At `off` the command journal row credits the agent (`actor_author`). When the host approves a held one, the agent's credit is the hold row and the approval record in the edit log, and the stamp's journal row records the approving host. A review gate also records `source: mcp`. Undo does not reverse it, and there is no reopen for a stamp the host did not make. A recording track choice stored before the takes are staged is a sidecar write too, while moving staged takes is one History step. A gate goes stale, and closes again, only when what it reviewed changes (the transcript text for refine, the clips or the alignment plan for align; an agent's before-the-run align check below does not compare the clips). Its policy row says so (`applies at off; credited to the agent in the command journal; writes no History step, and Undo does not reverse it`).
 
 Some MCP tools write without a document command. `resolve_triage_item_tool`,
 `track_add`, `track_set_media_tool`, `decide_grounded_copy_tool`, `kit_apply_tool`,
 `join_label_tool`, `storage_set_mode_tool`, `storage_release_tool` and `storage_collect_tool` with `apply=true` (a dry run stays open) and the
 `channel.*` keys of `feed_set` and `feed_unset` are the host's to run, so an agent call is
-refused. That refused list (including show creation) covers MCP tools only until PR 10: the CLI
-writers that take `PODCAST_ACTOR=agent` (`podcast feed set show NewShow`,
-`podcast storage set-mode --apply`) still run until then. Some tools write only derived or ephemeral output that is not part of the saved
+refused. Their CLI twins, where they exist, are refused only while review is `required` (see the coding
+agent paragraph above). Some tools write only derived or ephemeral output that is not part of the saved
 episode, so they stay open to an agent: `pipeline_analyze_tool` with `apply=true` changes only
 the in-memory working set; `play_audio_tool`, `play_transcript_query_tool`,
 `play_compose_tool`, `play_ab_tool`, `play_pending_preview_tool`, `play_compare_tool` and
@@ -1386,8 +1397,8 @@ guest notes off. A marker's `body` is free text, and guests see an agent's own w
 **Guests see comments** is on. An episode's first version may be published with `set_active=false`; a
 link made later starts on it. The publish check runs before the mix is encoded, so if the host
 clears the active version during the encode, those links play the new version. These limits cover
-host MCP tools only: until PR 10 the CLI twins and Studio's HTTP share and record routes are not
-limited.
+host MCP tools and, from a coding agent's terminal, the CLI twins of these tools. Studio's HTTP
+share and record routes are not limited.
 
 `pipeline_run` submits `RunPipeline`, held for an agent by default. The held call runs nothing,
 downloads no freed original and leaves the working set as it was; the reply is
@@ -1502,7 +1513,8 @@ and landing:
 `kit_save_tool`, `segment_save_tool`,
 `record_target_tool` and `record_land_tool`. `record_target_tool` with `target="start"` makes
 the room's session, when it lands, move everything already in the episode later.
-The CLI acts as the host person unless `PODCAST_ACTOR` is set (PR 10). A named
+A CLI command runs as the host person unless `PODCAST_ACTOR` or a coding agent's terminal marker
+names an agent. A named
 agent slug is asserted by the client, so one agent can withdraw another
 agent's pending items and never a host's or a guest's; this is accepted.
 
@@ -1562,7 +1574,7 @@ host-retitled candidates). The gate checks the project condition again alongside
 under the project lock so an item added concurrently never gets silently dropped. At `off`,
 both apply unconditionally ([#6321](https://github.com/calebn/sharecut-studio/issues/6321)).
 
-Known limits, accepted: no MCP tool changes the value, but the CLI acts as the host person unless `PODCAST_ACTOR` names an agent, so an agent that shells out without that variable can run `podcast episode set-agent-review`; the skills tell agents never to run it. An HTTP client holding the owner credential is the host person unless it sends role `agent`, and the role defaults to `viewer` ([daw-editing.md](daw-editing.md), owner credential). Any process that can write the project file, an agent's shell or a script included, can change `meta.agent_review` directly; that change writes no journal row and no audit, and the gate adopts it. Detecting a coding agent's shell is PR 10. Studio's notice reads the host view's `agent_review_changed` (`{at, actor_kind, surface}`, host only). It reports the last `SetAgentReview` journal row while the current value is the value that row set, and `{at: null, actor_kind: unknown, surface: file}` for any other value (`surface: unknown` when the journal cannot be read, except at the default), so the Settings line says "Last changed outside ShareCut" and an open Studio shows a toast. The surface is the role the client sent: on a trusted loopback any local process can send `viewer` and read as Studio, or `cli` and read as the command line, so the line says where a change came from as the client reported it, not who made it. The notice compares only the current value with that row, so a file write that is reverted before the host looks (`off`, agent edits applied directly, then `required` again) leaves no notice, though the agent's edits stay in History under its credit; a file write that restores the row's value reads as that row. The journal in `document.db` is as writable as the project file. Recording the value each agent command was judged under is a #3125 follow-up.
+Known limits, accepted: no MCP tool changes the value, and a CLI command from a coding agent's terminal is refused it, but detection is cooperative: an agent that removes the marker (`env -u`), sets `PODCAST_ACTOR=host`, or runs where no marker is set is the host person and can run `podcast episode set-agent-review`; the skills tell agents never to run it. The CLI's refusals read the setting before the command runs, so a switch to `required` in that moment does not stop that command. An HTTP client holding the owner credential is the host person unless it sends role `agent`, and the role defaults to `viewer` ([daw-editing.md](daw-editing.md), owner credential). Any process that can write the project file, an agent's shell or a script included, can change `meta.agent_review` directly; that change writes no journal row and no audit, and the gate adopts it. Studio's notice reads the host view's `agent_review_changed` (`{at, actor_kind, surface}`, host only). It reports the last `SetAgentReview` journal row while the current value is the value that row set, and `{at: null, actor_kind: unknown, surface: file}` for any other value (`surface: unknown` when the journal cannot be read, except at the default), so the Settings line says "Last changed outside ShareCut" and an open Studio shows a toast. The surface is the role the client sent: on a trusted loopback any local process can send `viewer` and read as Studio, or `cli` and read as the command line, so the line says where a change came from as the client reported it, not who made it. The notice compares only the current value with that row, so a file write that is reverted before the host looks (`off`, agent edits applied directly, then `required` again) leaves no notice, though the agent's edits stay in History under its credit; a file write that restores the row's value reads as that row. The journal in `document.db` is as writable as the project file. Recording the value each agent command was judged under is a #3125 follow-up.
 
 ### Login policy
 

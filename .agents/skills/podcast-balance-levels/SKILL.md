@@ -26,6 +26,8 @@ and mix controls, transcript wording, timeline-only clip placement, and render s
 missing status means the track has not been measured. The report does not compare the
 requested LUFS target; per-run target overrides are not saved.
 
+The host's commands; an agent uses `pipeline_run`.
+
 ```bash
 podcast pipeline run --project episode.sharecut --only balance_tracks
 ```

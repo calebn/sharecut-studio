@@ -60,6 +60,8 @@ align_anchors:
     gap_sec: 1.0
 ```
 
+`ingest consolidate` is the host's command and has no MCP tool: ask the host to run it. `ingest report` only reads.
+
 ```bash
 podcast ingest report \
   --audio-dir "$PODCAST_AUDIO_DIR" \

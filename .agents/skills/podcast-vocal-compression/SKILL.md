@@ -21,11 +21,15 @@ From `.agents/defaults/pipeline.yaml`:
 
 ## Workflow
 
+The host's commands; an agent uses `pipeline_run`.
+
 ```bash
 podcast pipeline run --project episode.sharecut --only compress_tracks
 ```
 
 Then re-render:
+
+The host's commands; an agent uses `pipeline_run`.
 
 ```bash
 podcast pipeline run --project episode.sharecut --from assemble_timeline

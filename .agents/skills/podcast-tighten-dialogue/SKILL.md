@@ -102,7 +102,7 @@ Omit track and speaker for session handoffs; explicit selectors analyze one lane
 Default: **propose → review → approve**. Never bulk-apply on a production episode
 without the user signing off.
 
-1. Ensure per-track transcripts exist (`podcast transcribe --project ...`).
+1. Ensure per-track transcripts exist (the host's `podcast transcribe --project ...`; an agent uses `transcribe_track`).
 2. Clear the transcript refine gate (**podcast-transcript-refine** → `refine-done`) if status is pending.
    **Long raw session?** Do the content cut **first** (off-topic runs, meta talk, dead start) with **podcast-edit-natural-language**, from the end of the episode toward the start. Mid-episode runs (latest first) use `suggest_handoff_cut_tool`, then `ripple_delete_tool(use_inaudible_opt=false)`. `suggest_handoff_cut_tool`'s `retain_sec` / CLI `--retain-sec` defaults to `1.0` per side (~2s of air at the join); a tighter conversational handoff usually wants `0.3`–`0.6`. Cut the dead start last, because it shifts everything after it: `podcast edit ripple-delete --start 0 --end <first kept line − 0.5>` / `ripple_delete_tool`. The refine waive stays clear through the ripple. Proposals then fall only in the kept range; there is no range argument. Reject tighten hits proposed before the cut (`podcast edit reject --ids …`). Order: [docs/pipeline.md § Long raw sessions](../../../docs/pipeline.md#long-raw-sessions-content-cut-before-tighten).
 3. Propose (does not apply):
