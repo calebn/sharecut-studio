@@ -1,4 +1,10 @@
-import { devices, expect, type Page, test } from "@playwright/test";
+import {
+  devices,
+  expect,
+  type Locator,
+  type Page,
+  test,
+} from "@playwright/test";
 import { expectPageAxeClean } from "../e2e/axe";
 import {
   openDialogFromMenu,
@@ -18,8 +24,190 @@ import {
 const { defaultBrowserType: _phoneEngine, ...phone } = devices["iPhone 13"];
 
 const SUBPIXEL_TOLERANCE = 1;
-const GB = 1024 * 1024 * 1024;
-const MB = 1024 * 1024;
+const MIN_TOUCH_PX = 43.5;
+const MIN_DESKTOP_TIME_INPUT_PX = 200;
+const GB = 1024 ** 3;
+const MB = 1024 ** 2;
+const LONG_SPACED_LOWER_THIRD_NAME =
+  "Dr. Montgomery Abernathy-Fitzwilliam III (Senior Host Guest)";
+const LONG_UNBROKEN_BROLL_PATH =
+  "broll/StudioB_Roll_SonyFX30_4K_UnbrokenFilename_Take04_ColorGraded_Final.mp4";
+const LONG_UNBROKEN_STILL_PATH =
+  "stills/Architecture_Diagram_Overview_HighRes_2026_12_Final_v12_Annotated.png";
+const EDIT_LT_LABEL = `Edit lower third ${LONG_SPACED_LOWER_THIRD_NAME}, 12:35 to 13:46`;
+const EDIT_BROLL_LABEL = `Edit b-roll ${LONG_UNBROKEN_BROLL_PATH.split("/").at(-1)}, 2:05 to 3:25`;
+const LONG_NAME_OVERLAYS = [
+  {
+    id: "ov-lt-long",
+    kind: "lower_third" as const,
+    start_sec: 754.5,
+    end_sec: 825.8,
+    duration_sec: 71.3,
+    ref: "speaker-1",
+    z: 1,
+    fade_sec: 0.25,
+    name: LONG_SPACED_LOWER_THIRD_NAME,
+    subtitle: "Principal Distributed Systems Architect & Keynote Speaker",
+    align: "center" as const,
+  },
+  {
+    id: "ov-broll-long",
+    kind: "broll" as const,
+    start_sec: 125.4,
+    end_sec: 204.9,
+    duration_sec: 79.5,
+    source_start: 63.2,
+    ref: "broll-1",
+    media_path: LONG_UNBROKEN_BROLL_PATH,
+    z: 0,
+  },
+  {
+    id: "ov-still-long",
+    kind: "still" as const,
+    start_sec: 300.1,
+    end_sec: 312.7,
+    duration_sec: 12.6,
+    ref: "still-1",
+    media_path: LONG_UNBROKEN_STILL_PATH,
+    z: 2,
+  },
+];
+
+async function openOverlaysTabAt200Pct(
+  page: Page,
+  isPhone: boolean,
+): Promise<Locator> {
+  await openHostProject(page);
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = "200%";
+  });
+  await page.getByRole("button", { name: "Video", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Video studio" });
+  await expect(dialog).toBeVisible();
+  if (isPhone)
+    await dialog.getByRole("radio", { name: "Workspace", exact: true }).click();
+  await dialog.getByRole("tab", { name: "Overlays", exact: true }).click();
+  const region = dialog.getByRole("region", { name: "Video overlays" });
+  await expect(region).toBeVisible();
+  return region;
+}
+
+async function fillBrollInputs(
+  form: Locator,
+  mediaPath: string,
+): Promise<void> {
+  for (const [k, v] of [
+    ["File", mediaPath],
+    ["Start", "12:34.5"],
+    ["End", "13:45.8"],
+    ["Start in clip", "1:23.4"],
+  ] as const) {
+    await form.getByLabel(k, { exact: true }).fill(v);
+  }
+}
+
+async function expectOverlaysGeometryClean(
+  page: Page,
+  overlaysRegion: Locator,
+  options: {
+    readonly hasClipStart?: boolean;
+    readonly minTimeInputWidthPx?: number;
+    readonly minTouchPx?: number;
+  } = {},
+): Promise<void> {
+  await expectNoHorizontalOverflow(page);
+  const timeLabels = options.hasClipStart
+    ? ["Start", "End", "Start in clip"]
+    : ["Start", "End"];
+  const { minTimeInputWidthPx } = options;
+  const { problems, timeCount } = await overlaysRegion.evaluate(
+    (reg, cfg) => {
+      const rr = reg.getBoundingClientRect();
+      const errs: string[] = [];
+      const nodes = reg.querySelectorAll(
+        "section, form, div, ul, li, p, span, label, input, select, button, h3, h4",
+      );
+      for (const node of nodes) {
+        const el = node as HTMLElement;
+        const r = el.getBoundingClientRect();
+        if (r.width === 0 && r.height === 0) continue;
+        const cs = getComputedStyle(el);
+        if (
+          el.scrollWidth > el.clientWidth + 1 &&
+          el.tagName !== "INPUT" &&
+          cs.overflowX !== "auto" &&
+          cs.overflowX !== "scroll"
+        ) {
+          errs.push(`scrollX:${el.tagName}.${el.className}`);
+        }
+        if (
+          el.scrollHeight > el.clientHeight + 1 &&
+          cs.overflowY !== "auto" &&
+          cs.overflowY !== "scroll"
+        ) {
+          errs.push(`scrollY:${el.tagName}.${el.className}`);
+        }
+        if (r.right > rr.right + 1 || r.left < rr.left - 1) {
+          errs.push(`outsideRegion:${el.tagName}.${el.className}`);
+        }
+        if (el.parentElement) {
+          const pr = el.parentElement.getBoundingClientRect();
+          if (r.right > pr.right + 1 || r.left < pr.left - 1) {
+            errs.push(`outsideParent:${el.tagName}.${el.className}`);
+          }
+        }
+      }
+      const controls = [
+        ...reg.querySelectorAll("button, input, select"),
+      ].filter((n) => {
+        const r = n.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+      });
+      for (let i = 0; i < controls.length; i += 1) {
+        const a = controls[i]!.getBoundingClientRect();
+        for (let j = i + 1; j < controls.length; j += 1) {
+          const b = controls[j]!.getBoundingClientRect();
+          const ix = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+          const iy = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+          if (ix > 2 && iy > 2) {
+            errs.push(
+              `overlap:${controls[i]!.tagName}/${controls[j]!.tagName}`,
+            );
+          }
+        }
+      }
+      let checkedTimes = 0;
+      for (const lbl of reg.querySelectorAll("label.video-overlays-field")) {
+        const title = lbl.querySelector("span")?.textContent?.trim();
+        if (!title || !cfg.labels.includes(title)) continue;
+        const inp = lbl.querySelector("input");
+        if (!inp) continue;
+        checkedTimes += 1;
+        if (inp.scrollWidth > inp.clientWidth + 1) {
+          errs.push(`timeClip:${title}(${inp.scrollWidth}>${inp.clientWidth})`);
+        }
+        const w = inp.getBoundingClientRect().width;
+        if (cfg.minW !== null && w < cfg.minW) {
+          errs.push(`timeWidth:${title}(${Math.round(w)}<${cfg.minW})`);
+        }
+      }
+      return { problems: errs, timeCount: checkedTimes };
+    },
+    { labels: timeLabels, minW: minTimeInputWidthPx ?? null },
+  );
+  expect(problems, "200% Overlays DOM geometry violations").toEqual([]);
+  expect(timeCount).toBeGreaterThanOrEqual(timeLabels.length);
+
+  const kinds = overlaysRegion
+    .getByRole("radiogroup", { name: "Overlay kind" })
+    .getByRole("radio");
+  if (options.minTouchPx !== undefined) expect(await kinds.count()).toBe(3);
+  for (let i = 0; i < (options.minTouchPx !== undefined ? 3 : 0); i += 1) {
+    expect(
+      (await kinds.nth(i).boundingBox())?.height ?? 0,
+    ).toBeGreaterThanOrEqual(options.minTouchPx!);
+  }
+}
 
 async function expectNoHorizontalOverflow(page: Page): Promise<void> {
   const dims = await page.evaluate(() => ({
@@ -157,6 +345,156 @@ test.describe("video overlays, export, review picture & storage compat (Chromium
       await expectNoHorizontalOverflow(page);
       expect(pageErrors).toEqual([]);
     });
+
+    test("wraps Overlays segmented controls, font picker, and m:ss.s fields cleanly at 200% text on phone 390x844 on Chromium and WebKit", async ({
+      page,
+      browserName,
+    }) => {
+      const pageErrors: Error[] = [];
+      page.on("pageerror", (error) => pageErrors.push(error));
+
+      await enableVideoCapabilityAndStubApi(page, {
+        initialOverlays: LONG_NAME_OVERLAYS,
+      });
+
+      const overlaysRegion = await openOverlaysTabAt200Pct(page, true);
+
+      await overlaysRegion
+        .getByRole("button", { name: EDIT_BROLL_LABEL, exact: true })
+        .click();
+      await overlaysRegion
+        .getByRole("radio", { name: "B-Roll", exact: true })
+        .click();
+      await fillBrollInputs(
+        overlaysRegion.getByRole("form", { name: "Add video overlay" }),
+        LONG_UNBROKEN_BROLL_PATH,
+      );
+
+      await expectOverlaysGeometryClean(page, overlaysRegion, {
+        hasClipStart: true,
+        minTouchPx: MIN_TOUCH_PX,
+      });
+      if (ownsStudioAxe({ suite: "compat", engine: browserName })) {
+        await expectPageAxeClean(page);
+      }
+      expect(pageErrors).toEqual([]);
+    });
+  });
+
+  test("renders Overlays tab cleanly at 200% text on desktop 1280x800 and 1024x768 with long names and m:ss.s time inputs on Chromium and WebKit", async ({
+    page,
+    browserName,
+  }) => {
+    const pageErrors: Error[] = [];
+    page.on("pageerror", (error) => pageErrors.push(error));
+
+    const stub = await enableVideoCapabilityAndStubApi(page, {
+      initialOverlays: LONG_NAME_OVERLAYS,
+    });
+
+    for (const vp of [
+      { width: 1280, height: 800 },
+      { width: 1024, height: 768 },
+    ]) {
+      await page.setViewportSize(vp);
+      const overlaysRegion = await openOverlaysTabAt200Pct(page, false);
+      for (const summary of [
+        LONG_SPACED_LOWER_THIRD_NAME,
+        LONG_UNBROKEN_BROLL_PATH.split("/").at(-1)!,
+        LONG_UNBROKEN_STILL_PATH.split("/").at(-1)!,
+      ]) {
+        await expect(overlaysRegion.getByText(summary)).toBeVisible();
+      }
+
+      // Open Lower third edit form, inspect m:ss.s + wide text fields, and save an edit.
+      await overlaysRegion
+        .getByRole("button", { name: EDIT_LT_LABEL, exact: true })
+        .click();
+      const editLtForm = overlaysRegion.getByRole("form", {
+        name: EDIT_LT_LABEL,
+      });
+      await expect(editLtForm).toBeVisible();
+      await expect(editLtForm.getByLabel("Name", { exact: true })).toHaveValue(
+        LONG_SPACED_LOWER_THIRD_NAME,
+      );
+      await expectOverlaysGeometryClean(page, overlaysRegion, {
+        hasClipStart: false,
+        minTimeInputWidthPx: MIN_DESKTOP_TIME_INPUT_PX,
+      });
+
+      if (vp.width === 1024) {
+        const beforeCount = stub.overlayCommandCalls.length;
+        await editLtForm.getByLabel("Start", { exact: true }).fill("12:30.5");
+        await editLtForm
+          .getByRole("button", { name: "Save", exact: true })
+          .click();
+        await expect
+          .poll(() => stub.overlayCommandCalls.length)
+          .toBe(beforeCount + 1);
+        expect(stub.overlayCommandCalls[beforeCount]).toMatchObject({
+          type: "TrimOverlay",
+          payload: { overlay_id: "ov-lt-long", start: 750.5 },
+        });
+      }
+
+      const addForm = overlaysRegion.getByRole("form", {
+        name: "Add video overlay",
+      });
+      if (vp.width === 1024) {
+        const beforeAdd = stub.overlayCommandCalls.length;
+        await addForm
+          .getByRole("combobox", { name: "Person", exact: true })
+          .selectOption({ index: 1 });
+        for (const [k, v] of [
+          ["Start", "14:00.5"],
+          ["End", "14:12.5"],
+          ["Row", "3"],
+          ["Name", LONG_SPACED_LOWER_THIRD_NAME],
+        ] as const) {
+          await addForm.getByLabel(k, { exact: true }).fill(v);
+        }
+        await addForm
+          .getByRole("button", { name: "Add overlay", exact: true })
+          .click();
+        await expect
+          .poll(() => stub.overlayCommandCalls.length)
+          .toBe(beforeAdd + 1);
+        expect(stub.overlayCommandCalls[beforeAdd]).toMatchObject({
+          type: "AddOverlay",
+          payload: {
+            kind: "lower_third",
+            start: 840.5,
+            end: 852.5,
+            z: 2,
+            name: LONG_SPACED_LOWER_THIRD_NAME,
+          },
+        });
+      }
+
+      // Open B-Roll edit form and test B-Roll Add form with m:ss.s values + long path.
+      await overlaysRegion
+        .getByRole("button", { name: EDIT_BROLL_LABEL, exact: true })
+        .click();
+      await overlaysRegion
+        .getByRole("radio", { name: "Still", exact: true })
+        .click();
+      await overlaysRegion
+        .getByRole("radio", { name: "B-Roll", exact: true })
+        .click();
+
+      await fillBrollInputs(addForm, LONG_UNBROKEN_BROLL_PATH);
+      await addForm.getByLabel("Row", { exact: true }).fill("3");
+
+      await expectOverlaysGeometryClean(page, overlaysRegion, {
+        hasClipStart: true,
+        minTimeInputWidthPx: MIN_DESKTOP_TIME_INPUT_PX,
+      });
+
+      if (ownsStudioAxe({ suite: "compat", engine: browserName })) {
+        await expectPageAxeClean(page);
+      }
+    }
+    expect(pageErrors).toEqual([]);
   });
 
   test("recovers Export readiness via Retry and forwards optional output_path on Export video on Chromium and WebKit", async ({

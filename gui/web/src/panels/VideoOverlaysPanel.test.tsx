@@ -906,4 +906,38 @@ describe("VideoOverlaysPanel", () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it("marks wide text fields (File, Name, Line under the name) so long paths and titles stretch without squeezing m:ss.s inputs", async () => {
+    setHostProject();
+    serve([]);
+    const user = userEvent.setup();
+    render(
+      <ModelsContext.Provider value={models(true)}>
+        <VideoOverlaysPanel />
+      </ModelsContext.Provider>,
+    );
+    const addForm = within(
+      await screen.findByRole("form", { name: "Add video overlay" }),
+    );
+    expect(addForm.getByLabelText("Name").closest("label")).toHaveClass(
+      "video-overlays-field--wide",
+    );
+    expect(
+      addForm.getByLabelText("Line under the name").closest("label"),
+    ).toHaveClass("video-overlays-field--wide");
+    expect(addForm.getByLabelText("Start").closest("label")).not.toHaveClass(
+      "video-overlays-field--wide",
+    );
+    expect(addForm.getByLabelText("End").closest("label")).not.toHaveClass(
+      "video-overlays-field--wide",
+    );
+
+    await user.click(addForm.getByRole("radio", { name: "B-Roll" }));
+    expect(addForm.getByLabelText("File").closest("label")).toHaveClass(
+      "video-overlays-field--wide",
+    );
+    expect(
+      addForm.getByLabelText("Start in clip").closest("label"),
+    ).not.toHaveClass("video-overlays-field--wide");
+  });
 });

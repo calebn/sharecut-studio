@@ -27,7 +27,10 @@ export function OverlayFileField({
   const id = useId();
   return (
     <>
-      <label className="video-overlays-field" htmlFor={id}>
+      <label
+        className="video-overlays-field video-overlays-field--wide"
+        htmlFor={id}
+      >
         <span>File</span>
         <input
           id={id}
