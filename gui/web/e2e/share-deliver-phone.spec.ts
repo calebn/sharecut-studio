@@ -788,6 +788,13 @@ function measureDeliver(page: Page) {
     const segmentedWrap = [
       ...dvPage.querySelectorAll<HTMLElement>(".ui-segmented"),
     ].map((el) => getComputedStyle(el).flexWrap);
+    const segmentedRows = [
+      ...dvPage.querySelectorAll<HTMLElement>(".ui-segmented"),
+    ].map(
+      (el) =>
+        new Set(Array.from(el.children, (c) => (c as HTMLElement).offsetTop))
+          .size,
+    );
     const toast = document.querySelector<HTMLElement>(
       ".ui-toast-region--app .ui-toast",
     );
@@ -866,6 +873,7 @@ function measureDeliver(page: Page) {
       valueWhiteSpace,
       controlMinInline,
       segmentedWrap,
+      segmentedRows,
       toastActions,
     };
   });
@@ -1017,10 +1025,11 @@ for (const { cell, theme } of withAppearance(CELLS)) {
           expect
             .soft(mEpisode.scrollWidth)
             .toBeLessThanOrEqual(mEpisode.innerWidth);
-          const wraps = new Set(mEpisode.segmentedWrap);
           expect(mEpisode.segmentedWrap.length).toBeGreaterThan(0);
-          if (rootPx === 16) expect.soft([...wraps]).toEqual(["nowrap"]);
-          else expect.soft([...wraps]).toEqual(["wrap"]);
+          // Segments may always wrap, and at normal text they still fit one row.
+          expect.soft([...new Set(mEpisode.segmentedWrap)]).toEqual(["wrap"]);
+          if (rootPx === 16)
+            expect.soft([...new Set(mEpisode.segmentedRows)]).toEqual([1]);
         });
       });
     });
