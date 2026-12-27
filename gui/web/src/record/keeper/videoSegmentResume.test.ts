@@ -8,7 +8,10 @@ import { fmp4Fragment, fmp4Init } from "../../test/fmp4Boxes";
 import { scriptedUpload, testUploader } from "../../test/videoSend";
 import type { UploadSource } from "../upload/videoSegmentUpload";
 import { concatBytes } from "./fmp4";
+import { opfsDirHandle } from "./opfsPath";
 import { videoSegmentLockName } from "./videoKeeperWriterHelpers";
+import { reclaimVideoSegment } from "./videoSegmentReclaim";
+import { createSegmentRecorder } from "./videoSegmentRecord";
 import { resumeVideoSegments } from "./videoSegmentResume";
 import { createVideoSendQueue } from "./videoSendQueue";
 import { createVideoUploadPacer } from "./videoUploadPacer";
@@ -81,13 +84,38 @@ function setup(options: { locks?: boolean } = {}) {
       locks,
       signal: controller.signal,
     });
+  const reclaim = ({ segment }: UploadSource) => {
+    const dir = path(segment.take, "").slice(0, -1);
+    const openDir = () => opfsDirHandle(fs.root, dir.split("/"), false);
+    return reclaimVideoSegment({
+      openDir,
+      lockName: videoSegmentLockName("s1", segment.take, "p1", segment.segment),
+      locks,
+      identity: segment,
+      facts: segment,
+      recorder: createSegmentRecorder({ path: dir, dir: openDir() }),
+      confirm: async () => true,
+      mayRun: () => true,
+      signal: controller.signal,
+    });
+  };
   const record = (take: number, segment: number) =>
     JSON.parse(
       new TextDecoder().decode(
         fs.bytes(path(take, `video-${String(segment)}.json`))!,
       ),
     );
-  return { fs, locks, queue, sources, controller, seed, resume, record };
+  return {
+    fs,
+    locks,
+    queue,
+    sources,
+    controller,
+    seed,
+    resume,
+    reclaim,
+    record,
+  };
 }
 
 const summary = (h: ReturnType<typeof setup>) =>
@@ -209,7 +237,7 @@ describe("resumeVideoSegments", () => {
     expect(h.sources).toEqual([]);
   });
 
-  it("sends the whole fragments of a cut-off file and leaves it as it was", async () => {
+  it("cuts a torn file to its whole fragments, so that it is freed once sent", async () => {
     const h = setup();
     h.seed(0, 0, torn, { ...opened(0, 0, 40), state: "open" });
     await h.resume();
@@ -222,8 +250,22 @@ describe("resumeVideoSegments", () => {
     };
     expect(h.sources[0]!.segment).toEqual(expected);
     expect(h.record(0, 0)).toEqual({ ...expected, state: "sealed" });
-    expect(h.fs.bytes(path(0, "video-0.mp4"))).toEqual(torn);
+    expect(h.fs.bytes(path(0, "video-0.mp4"))).toEqual(whole);
     expect(summary(h)).toEqual(["0:0 queued"]);
+
+    const reclaimed = await h.reclaim(h.sources[0]!);
+    expect(reclaimed).toBe("removed");
+    expect(h.fs.exists(path(0, "video-0.mp4"))).toBe(false);
+  });
+
+  it("sends the whole fragments also when the file cannot be cut", async () => {
+    const h = setup();
+    h.seed(0, 0, torn, { ...opened(0, 0), state: "open" });
+    h.fs.inject({ path: "video-0.mp4", op: "writable.close", survive: true });
+    await h.resume();
+    await waitFor(() => expect(h.sources).toHaveLength(1));
+    expect(h.sources[0]!.segment.bytes).toBe(whole.length);
+    expect(h.fs.bytes(path(0, "video-0.mp4"))).toEqual(torn);
   });
 
   it.each([

@@ -9,6 +9,10 @@ import {
   videoSegmentLockName,
 } from "./videoKeeperWriterHelpers";
 import {
+  createOpfsVideoStorageBackend,
+  createVideoOpfsWriter,
+} from "./videoOpfsWriter";
+import {
   createSegmentRecorder,
   readVideoSegmentRecord,
   type SegmentFacts,
@@ -197,6 +201,16 @@ export async function resumeVideoSegments(
         );
       }
     };
+    /** A copy longer than what is sent would never be freed. */
+    const cutTo = (bytes: number) =>
+      createVideoOpfsWriter(
+        createOpfsVideoStorageBackend({
+          sessionId,
+          takeIndex: take,
+          participantId,
+          root,
+        }),
+      ).recoverDurableSegment(segment, bytes);
     const salvage = async (manager: LockManager): Promise<void> => {
       const apply = await manager.request(lockName, { signal }, async () => {
         const { video, record } = await look();
@@ -209,6 +223,9 @@ export async function resumeVideoSegments(
         if (record?.state !== "open") return () => settle(record);
         const facts = await wholeFragments(video, signal);
         if (!facts) return async () => unreadable();
+        if (video.size > facts.bytes) {
+          await cutTo(facts.bytes).catch(() => undefined);
+        }
         const { v, rung, startSec } = record;
         const identity = { v, take, segment, rung, startSec };
         await recorder.sealed(identity, facts);

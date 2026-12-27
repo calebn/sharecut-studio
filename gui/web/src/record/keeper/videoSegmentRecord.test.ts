@@ -62,7 +62,9 @@ describe("createSegmentRecorder", () => {
 
   it("never rejects when a write or the directory fails, and keeps writing afterwards", async () => {
     const fs = createFakeSyncOpfs({ writable: true });
-    fs.inject({ path: "video-3.json", op: "writable.close", survive: true });
+    for (let i = 0; i < 2; i += 1) {
+      fs.inject({ path: "video-3.json", op: "writable.close", survive: true });
+    }
     const recorder = createSegmentRecorder({ path: "", dir: fs.root });
     void recorder.opened(identity);
     await recorder.sealed(identity, facts);
@@ -104,6 +106,19 @@ describe("a record a worker writes", () => {
       kind: "record",
       record: expected,
     });
+  });
+
+  it("is written once more when the first try fails", async () => {
+    const fs = createFakeSyncOpfs({ workerOnly: true });
+    fs.inject({
+      op: "write",
+      path: "video-3.json",
+      run: () => {
+        throw new DOMException("busy disk", "UnknownError");
+      },
+    });
+    await worker(fs).opened(identity);
+    expect(read(fs)).toEqual(open);
   });
 
   it("is read again when the read fell in the middle of the write", async () => {

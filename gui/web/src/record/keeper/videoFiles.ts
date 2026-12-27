@@ -139,6 +139,7 @@ export function createVideoFiles(
   const client = createSyncWriterClient(spawn, {
     readyTimeoutMs: VIDEO_WORKER_START_MS,
     openTimeoutMs: VIDEO_WORKER_START_MS,
+    fileOpBaseMs: VIDEO_WORKER_START_MS + VIDEO_REQUEST_BASE_MS,
     ...options,
   });
 

@@ -41,6 +41,8 @@ export type FakeSyncOpfsOptions = {
   workerOnly?: boolean;
   lockedRead?: "ok" | "throws";
   staleRead?: "ok" | "throws";
+  /** What a held file answers: Safari says InvalidStateError. */
+  lockedError?: "NoModificationAllowedError" | "InvalidStateError";
 };
 
 const SCJRNL_MAGIC = "SCJRNL01";
@@ -55,10 +57,6 @@ function copy(bytes: Uint8Array): Uint8Array {
 
 function notFound(name: string): DOMException {
   return new DOMException(`${name} not found`, "NotFoundError");
-}
-
-function busy(name: string): DOMException {
-  return new DOMException(`${name} is locked`, "NoModificationAllowedError");
 }
 
 export function testJournal(payload: Uint8Array): Uint8Array {
@@ -113,6 +111,9 @@ type FakeDirRec = {
 };
 
 export function createFakeSyncOpfs(options: FakeSyncOpfsOptions = {}) {
+  const { lockedError = "NoModificationAllowedError" } = options;
+  const busy = (name: string) =>
+    new DOMException(`${name} is locked`, lockedError);
   const top: FakeDirRec = { dirs: new Map(), files: new Map() };
   const faults: ActiveFault[] = [];
   const log: string[] = [];

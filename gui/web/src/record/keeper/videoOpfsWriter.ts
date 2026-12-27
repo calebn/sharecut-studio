@@ -14,7 +14,7 @@
  *   `durableLenBytes` so recovered segments have zero corrupt trailing bytes.
  */
 
-import { opfsFileHandle } from "./opfsPath";
+import { isFileLocked, opfsFileHandle } from "./opfsPath";
 import { keeperDirPrefix } from "./store";
 import { SyncWriterUnavailableError } from "./syncWriterProtocol";
 import {
@@ -248,8 +248,8 @@ export function createCrashableVideoStorage(): CrashableVideoStorage {
 
 const ignore = () => undefined;
 
-const isLocked = (error: unknown): boolean =>
-  error instanceof Error && error.name === "NoModificationAllowedError";
+/** As many segments as the host takes from one person in a session. */
+const SEGMENT_NUMBERS_TRIED = 512;
 
 export function createVideoOpfsWriter(
   backend: VideoSegmentStorageBackend,
@@ -327,7 +327,7 @@ export function createVideoOpfsWriter(
     try {
       handle = await backend.openSegmentFile(idx);
     } catch (error) {
-      if (isLocked(error)) return false;
+      if (isFileLocked(error)) return false;
       throw error;
     }
     if ((await handle.size()) > 0) {
@@ -340,7 +340,8 @@ export function createVideoOpfsWriter(
 
   return {
     open: async (segmentIndex) => {
-      for (let idx = assertSegmentIndex(segmentIndex); ; idx += 1) {
+      const first = assertSegmentIndex(segmentIndex);
+      for (let idx = first; idx < first + SEGMENT_NUMBERS_TRIED; idx += 1) {
         if (claims && !(await claims.claim(idx))) continue;
         try {
           if (await openEmpty(idx)) return idx;
@@ -350,6 +351,7 @@ export function createVideoOpfsWriter(
         }
         claims?.release(idx);
       }
+      throw new Error("No free number for a video segment");
     },
     append: async (segmentIndex, data) => {
       if (!(data instanceof Uint8Array)) {

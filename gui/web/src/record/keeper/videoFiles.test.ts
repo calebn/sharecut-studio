@@ -21,11 +21,12 @@ import {
 
 const DIR = "Sharecut Recordings/s1/0/p1";
 const MP4 = `${DIR}/video-0.mp4`;
+const JSON_PATH = `${DIR}/video-0.json`;
 const hex = (bytes: Uint8Array) => bytesToHex(sha256(bytes));
 
 /** A page as in browsers, where only a worker gets a sync access handle. */
 function page(
-  options: Pick<FakeSyncOpfsOptions, "writable" | "lockedRead">,
+  options: Pick<FakeSyncOpfsOptions, "writable" | "lockedRead" | "lockedError">,
   worker: Parameters<typeof fakeSyncWorker>[1] = {},
 ) {
   const fs = createFakeSyncOpfs({ workerOnly: true, ...options });
@@ -189,12 +190,18 @@ describe("a guest's video file", () => {
     await expect(writerOver(fs).writer.open(0, "avc1")).resolves.toBe(0);
   });
 
-  it("takes the next number when something else has the file open", async () => {
-    const { fs, writer } = page({});
-    fs.seed(MP4, new Uint8Array());
-    fs.hold(MP4);
-    await expect(writer.open(0, "avc1")).resolves.toBe(1);
-  });
+  it.each([
+    ["Chrome", "NoModificationAllowedError"],
+    ["Safari", "InvalidStateError"],
+  ] as const)(
+    "takes the next number when something else has the file open in %s",
+    async (_name, lockedError) => {
+      const { fs, writer } = page({ lockedError });
+      fs.seed(MP4, new Uint8Array());
+      fs.hold(MP4);
+      await expect(writer.open(0, "avc1")).resolves.toBe(1);
+    },
+  );
 
   it("keeps every flushed byte when the page is killed", async () => {
     const { fs, writer } = page({});
@@ -231,6 +238,29 @@ describe("a guest's video file", () => {
     );
     await expect(writer.digest?.(0, 10)).rejects.toThrow("shorter");
     expect(fs.bytes(MP4)).toEqual(patternBytes(4, 1));
+  });
+});
+
+describe("a segment's record", () => {
+  it("has the time of a worker's start and of a fragment on a slow disk", async () => {
+    vi.useFakeTimers();
+    const fs = createFakeSyncOpfs({ workerOnly: true });
+    const engine = fs.engine();
+    const { files } = writerOver(fs, {
+      engine: {
+        openHandle: async (path, how) => {
+          if (path === JSON_PATH) {
+            await new Promise((resolve) => setTimeout(resolve, 14_000));
+          }
+          return engine.openHandle(path, how);
+        },
+      },
+    });
+    const written = files.writeFile(JSON_PATH, patternBytes(10, 1));
+    written.catch(() => undefined);
+    await vi.advanceTimersByTimeAsync(14_500);
+    await expect(written).resolves.toBeUndefined();
+    expect(fs.bytes(JSON_PATH)).toEqual(patternBytes(10, 1));
   });
 });
 

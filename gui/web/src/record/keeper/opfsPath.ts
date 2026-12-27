@@ -59,6 +59,15 @@ export async function opfsFileHandle(
 }
 
 /**
+ * Whether something else has the file open: Safari says InvalidStateError. Goes
+ * by name, since a worker's answer is not a DOMException on the page.
+ */
+export function isFileLocked(error: unknown): boolean {
+  const name = (error as { name?: unknown } | null | undefined)?.name;
+  return name === "NoModificationAllowedError" || name === "InvalidStateError";
+}
+
+/**
  * Segment index a keeper directory entry names (`<n>.wav` or its `<n>.json`
  * metadata, case-insensitive); null for any other name.
  */

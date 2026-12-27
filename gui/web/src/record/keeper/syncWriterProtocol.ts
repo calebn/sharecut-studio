@@ -7,6 +7,7 @@ import {
   journalPath,
   type KeeperDigest,
 } from "./journal";
+import { isFileLocked } from "./opfsPath";
 
 export const KEEPER_FLUSH_INTERVAL_MS = 2_000;
 export { KEEPER_JOURNAL_HEADER_BYTES } from "./journal";
@@ -187,12 +188,8 @@ async function contended<T>(
     try {
       return await op();
     } catch (error) {
-      const name = errorField(error, "name");
       const wait = SYNC_WRITER_CONTENTION_BACKOFF_MS[attempt];
-      if (
-        wait === undefined ||
-        (name !== "NoModificationAllowedError" && name !== "InvalidStateError")
-      ) {
+      if (wait === undefined || !isFileLocked(error)) {
         throw error;
       }
       await engine.sleep(wait);
