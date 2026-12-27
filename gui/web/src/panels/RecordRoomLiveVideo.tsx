@@ -1,4 +1,5 @@
 import {
+  type ReactNode,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -53,7 +54,18 @@ export type RecordRoomLiveVideoProps = {
   readonly liveMedia?: "mesh" | "sfu";
   readonly videoEnabled?: boolean;
   readonly keepSegmentRecords?: boolean;
-  readonly keepLocalVideo?: boolean;
+  /** Where the panel shows, when that isn't here: null while that place isn't on screen. */
+  readonly slot?: HTMLElement | null;
+  /** The camera isn't recorded while this holds; its live picture goes on. */
+  readonly holdRecording?: boolean;
+  /** Says so when the camera goes on or off. */
+  readonly onCameraChange?: (on: boolean) => void;
+  /** What stands under the camera about its recording, in place of the guest's lines. */
+  readonly recordingNote?: (facts: {
+    readonly cameraOn: boolean;
+    readonly preflight: VideoPreflightReport | null;
+    readonly error: string | null;
+  }) => ReactNode;
   readonly bootstrapCapabilities?: readonly string[] | null;
   readonly bootstrapVideoEnabled?: boolean;
   readonly cameraNavigator?: CameraPermissionsNavigator;
@@ -97,7 +109,10 @@ function RecordRoomLiveVideoActive({
   onSendSummary,
   quietSend,
   keepSegmentRecords = false,
-  keepLocalVideo = true,
+  slot,
+  holdRecording = false,
+  onCameraChange,
+  recordingNote,
 }: RecordRoomLiveVideoActiveProps) {
   const [preferredDeviceId, setPreferredDeviceId] = useState("");
   const [persistedOverride, setPersistedOverride] = useState<boolean | null>(
@@ -148,7 +163,7 @@ function RecordRoomLiveVideoActive({
     return recordingClockMs(latest, performance.now() - receivedAtMs) / 1000;
   }, []);
   const keeper = useVideoKeeperCapture({
-    enabled: keepLocalVideo,
+    enabled: true,
     keepSegmentRecords,
     sessionId: snapshot.session_id,
     participantId: normalizedLocalId ?? knownLocalId ?? "local",
@@ -272,7 +287,12 @@ function RecordRoomLiveVideoActive({
     snapshot.state === "recording" &&
     localVideoConsented &&
     cameraActiveInRoom &&
+    !holdRecording &&
     cameraStream !== null;
+  useEffect(
+    () => onCameraChange?.(cameraGranted),
+    [onCameraChange, cameraGranted],
+  );
   const takeKey = `${snapshot.session_id}:${String(snapshot.take_index)}`;
 
   // Live room video (VID-16): offer the camera to peers only while it is on in
@@ -400,7 +420,12 @@ function RecordRoomLiveVideoActive({
       headingLevel={headingLevel}
       onEffectiveModeChange={setEffectiveVideoMode}
       onLocalSendCaps={setSendCaps}
-      keepsLocalVideo={keepLocalVideo}
+      slot={slot}
+      recordingNote={recordingNote?.({
+        cameraOn: cameraActiveInRoom,
+        preflight: keeper.preflight,
+        error: keeper.error ?? lifecycleError,
+      })}
       {...mapRoomToLiveVideo({
         videoEnabled: effectiveVideoEnabled,
         roomCapabilityVideo,

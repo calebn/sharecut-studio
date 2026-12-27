@@ -696,11 +696,12 @@ peer to peer, with no SFU. The camera never touches the audio path:
   larger media server rooms.
 - **Who sends.** Only a consented recorded person whose camera is on in the
   room sends. Producers never send. They receive like everyone else.
-- **The host's camera is live only, for now.** The host page runs no video
-  keeper: it writes no video to the device, uploads none and adds none to the
-  project, and the panel shows no saved or backlog line. The host's audio is
-  recorded as in any room. The host keeper comes back together with host video
-  landing and cleanup ([#6040](https://github.com/calebn/sharecut-studio/issues/6040)).
+- **The host's camera.** It is live like a guest's, and recorded straight into
+  the project ([The host's own camera](#the-hosts-own-camera-6042)). It lives above
+  the stages with the microphone (`panels/HostRoomVideo.tsx`, mounted by
+  `HostRecorder`), so opening Edit during a take stops neither. Its panel shows in
+  the Record stage. Away from Record, the Record tab shows a camera and is named
+  "camera on"; **Turn off camera** is on the stage it opens.
 - **Audio first.** Mic mute acts on the audio sender only, so it never blanks a
   camera. A peer's camera arrives on its own stream (`onRemoteVideo`), never
   through `onRemoteTrack`, so a camera starting or stopping never rebuilds that
@@ -826,6 +827,30 @@ When presign answers `mode: "peer"`, the guest's page hands each part to the hos
 - **When it doesn't work:** Three things hold the room's video for 5 minutes. `no_direct`: a connection that does not come up within 20 s although the host answered, or a relayed pair. `no_key`: 15 s without a room key, as with an old link or a browser that can't encrypt; no connection is made then. `no_bucket`, as when presign says `unavailable`: nobody answered the offer within 20 s, as with a host's page that has no WebRTC (the Linux app) or no room key. All are tried again after that time, on **Try again**, when the host's page comes back and when a new room key comes, and `no_direct` also after a network change. An offer that waits for its answer as the host's page comes back is made again at once. A drop is retried with the queue's backoff. A removed guest's page has no way to signal, so it holds its video as it does without a bucket.
 - **What people see:** The guest's camera panel has a line for each of the three reasons. The host's Record stage has one line for the video on its way (`directVideo/arrivals.ts`, `stage/hosts/videoArrivalNotes.ts`), which goes 15 s after the last part or as soon as the room hears that nothing of their video is left ([`video_left`](#session-kind-and-urls) is 0 for every take that isn't discarded), and one for each guest whose video broke off and did not come back within 15 s, which goes then too. A part that the guest's page left for audio (`paused`) broke nothing off, however long the audio takes: the line goes after 15 s and nothing takes its place. The amount counts what this page has stored since it was opened; once the take has stopped, what is to go is added from `video_left`, when it is known for everyone in the line. A guest's first arrival in the room and each stop are read aloud once.
 - **End room** (`endRoomVideo.ts`), with a bucket or without: ending the room closes the guests' links, so presign and `complete` answer 404 from then on and no more video can be sent either way (what had arrived whole is still landed). So End room looks at `video_left` once all audio is saved. If a guest who wasn't removed has video left of a take that isn't discarded, their page gets up to 5 s to send the end of it; then End room asks once, about everyone whose video is still left, those who have left the room included. When nothing is left it neither waits nor asks. A guest whose page is older than `VideoReport` isn't asked about.
+
+### The host's own camera (#6042)
+
+The host's page and its server are on one computer, so the host's camera is written into the project as it is recorded. Nothing of it is kept in the browser: the packaged app has a new origin at every launch, and a page in WebKit before 26 can't write its own storage. It lands as a camera on the host's own track ("Host camera" on the track "Host"), lined up with their sound and cut to by the director like every other.
+
+- **Page.** The keeper is the guest's: `MediaRecorder` MP4 in fragments of 2 s and segments of 5 minutes, at 1080p30. In place of the OPFS writer it has `record/hostVideoWriter.ts`, which sends each fragment as it comes, one request of at most 4 MiB at a time. There is no upload queue, no pacer, no digest and no read back. A server that is away or busy is asked again after 0.5 s, then at longer intervals up to 5 s, and what is recorded meanwhile waits in memory, at most 64 MiB (about 50 s). When that is full, or the server refuses, the video stops with a line that says why, and the audio and the live picture go on. A pause or the end of the take lets it try again.
+- **Load.** The live picture and the recording are two encoders. The keeper's pressure ladder is there, but no page feeds it any signals yet, for a guest or for the host, so nothing lowers the picture by itself.
+- **Routes** (`gui/routes/record_host_video.py`, host gate, `Cache-Control: no-store`; no guest and nothing relayed reaches them), under `/api/record/sessions/{session_id}/host-video`:
+  - `POST` opens a segment (`take_index`, `start_session_sec` on the take's clock, `rung_id`) and gives its number. It checks the session, a discarded take, the host's consent at that moment, the room for one more segment of 4 GiB in the 64 GiB a person has in a session, and the disk.
+  - `PUT …/{take_index}/{segment_index}?offset=` appends the body and answers the file's `size`. Bytes that are there already may come again. An offset past the end is `video_gap`, whose message tells the size.
+  - `POST …/finish` (`byte_length`, `duration_sec`) closes the segment. The length must be the file's. Finishing twice changes nothing.
+  - `GET` counts the segments that are `waiting`, `on_timeline` and `failed`, and gives the project disk's `free_bytes`.
+  - Refusals: 403 `record_consent_required` and `video_disabled`, 404 `record_session_not_found`, 409 `take_discarded`, `video_gap` and `video_upload_gone` (no such open segment), 413 `video_segment_too_large`, 429 `video_quota_exceeded`, 503 `video_store_error`, 507 `disk_full`.
+  - They take the session's id, not the open room, so the end of a take is still taken after End room.
+- **Files** (`services/record/video_host_files.py`): `artifacts/record/video_host/{session}/{take}/`, one file a segment. Its name holds the number, the start, the rung and, once finished, the length, so there is no other record to lose. The file is synced each time it passes another 16 MiB (about every 13 s) and when it is finished.
+- **Into the ledger** (`services/record/video_host_collect.py`, run by the landing worker while no take runs). A finished segment is hashed, linked to its place under `media/video_segments/` and made a ledger row that is `uploaded`; staging finds the file there, so nothing is copied. From there on consent, quotas, the land lock and undo are a guest's.
+- **What nobody finished** (the page reloaded or crashed, the app or the computer stopped, the disk was full): once no take runs and the file has not grown for 20 s, counted at the earliest from when Studio started, the worker cuts it after its last whole `moof` and `mdat` and finishes it with the length FFmpeg reads. A crash of the page or the app loses the fragment being recorded and what still waited in memory; a power cut can also lose what was not synced. A file without one whole fragment is deleted.
+- **Free space.** The server opens and grows a segment only while 2 GiB stay free, and says `disk_full` otherwise. The page also asks before a take: under 700 MB it records no video, and it warns when an hour (4.5 GB) and those 2 GiB don't fit.
+- **Discard.** The worker deletes the take's folder, also while the next take runs, and purges its ledger rows like a guest's.
+- **End room** gives the last fragment the same 5 s as the guests' ([Between the pages](#between-the-pages)) and asks nothing: the server finishes the rest by itself.
+- **What the host reads** (`hostVideoCopy.ts`): before and during a take one line, "Your camera is recorded into the project in each take."; afterwards that it goes on the timeline next, and that it is there. A line that says why the video stopped stays until some is saved again.
+- **Not recorded:** a host who declined their own recording, a camera that is off or in Audio only, and an app or browser without H.264 MP4 in `MediaRecorder`, such as Firefox. The live picture goes on, and the panel says so. Safari records MP4 with H.264 ([WebKit](https://webkit.org/blog/11353/mediarecorder-api/), which names iOS 14.3); Chromium has an MP4 container with H.264 in `MediaRecorder` ([Intent to ship](https://groups.google.com/a/chromium.org/g/blink-dev/c/p1OMVj1FrMI)), which Edge and WebView2 are built on. Neither page speaks of WKWebView or WebView2, so the app asks `MediaRecorder.isTypeSupported` and goes by the answer. A guest's page in the app's web view is unchanged.
+
+Not tried yet: a real camera, the packaged apps, and an hour of video on a slow disk. `e2e-video-upload/host-video.spec.ts` runs with Chromium's fake camera.
 
 ## Keeper file spec
 
@@ -1092,7 +1117,8 @@ and the bucket already holds most of the take if the device loses its copy.
 
 **Browser video keeper queue.** The guest room passes an `uploader`
 (`useGuestVideoUploader`) when the build can upload and the viewer is not a
-producer; a host room passes none, so a host sends no video. With an `uploader`,
+producer; the host's page passes none and
+[writes into the project](#the-hosts-own-camera-6042). With an `uploader`,
 `useVideoKeeperCapture` adds each sealed segment to one send queue
 (`keeper/videoSendQueue.ts`, run by `useVideoSendQueue`). The queue runs each upload one step per paced task, with
 the pacer's abort signal; a step sends at most one 16 MiB part, and one video

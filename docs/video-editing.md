@@ -1081,6 +1081,12 @@ K2 needs both `MediaStreamTrackProcessor` in a dedicated worker and
 no `MediaStreamTrackProcessor` in a worker. Safari 18 and later on macOS and iOS
 may have it, and the spikes confirm it for each engine.
 
+The host's own page writes no file into the browser: its fragments go straight
+into the project, and it needs no OPFS
+([recording-session.md](recording-session.md#the-hosts-own-camera-6042)). In the
+desktop apps' web views it uses K3 where the web view has it, because K1 is not
+built.
+
 K2 is not selected yet, because it has no MP4 muxer and its files do not play.
 Those devices use K3 or K4
 ([recording-session.md](recording-session.md)).

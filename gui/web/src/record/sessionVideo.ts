@@ -19,9 +19,9 @@ const HOLD_COPY = {
     `${time} can't be fetched right now. ShareCut keeps trying.`,
   probe_unreadable: (time) =>
     `${time} can't be read yet. ShareCut keeps trying.`,
-  waiting_audio: (time) =>
-    `${time} goes on the timeline once their audio is there.`,
-} as const satisfies Record<HoldReason, (time: string) => string>;
+  waiting_audio: (time, own) =>
+    `${time} goes on the timeline once ${own ? "your" : "their"} audio is there.`,
+} as const satisfies Record<HoldReason, (time: string, own: boolean) => string>;
 
 /** Waits that end by themselves or by something the host does here; the others may never end. */
 const HOLD_ENDS: Readonly<Record<HoldReason, boolean>> = {
@@ -37,9 +37,10 @@ function length(sec: number): string {
   return clockText(Math.max(1, Math.round(sec)));
 }
 
-/** What became of a person's camera video, one plain sentence each; empty when there was none. */
+/** What became of a person's camera video, or the host's `own`, one plain sentence each; empty when there was none. */
 export function sessionVideoLines(
   video: SessionVideo | null | undefined,
+  own = false,
 ): string[] {
   if (!video) return [];
   const lines: string[] = [];
@@ -51,16 +52,16 @@ export function sessionVideoLines(
   ].filter((part) => part !== null);
   if (parts.length > 0) lines.push(`Camera video: ${parts.join(", ")}.`);
   for (const { reason, sec } of video.held) {
-    lines.push(HOLD_COPY[reason](`${length(sec)} of camera video`));
+    lines.push(HOLD_COPY[reason](`${length(sec)} of camera video`, own));
   }
   if (video.not_agreed_sec > 0) {
     lines.push(
-      `${length(video.not_agreed_sec)} of camera video was not kept, because it includes time they had not agreed to be recorded.`,
+      `${length(video.not_agreed_sec)} of camera video was not kept, because it includes time ${own ? "you" : "they"} had not agreed to be recorded.`,
     );
   }
   if (video.unfinished_sec > 0) {
     lines.push(
-      `${length(video.unfinished_sec)} of camera video hasn't finished uploading.`,
+      `${length(video.unfinished_sec)} of camera video hasn't finished ${own ? "saving" : "uploading"}.`,
     );
   }
   if (video.failed_sec > 0) {

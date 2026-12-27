@@ -373,7 +373,7 @@ flowchart TD
    who agreed to video shows their live camera in their tile (up to 4 cameras),
    with their voice still from the room; your own camera stays in the preview. A
    person in Audio only, or past the 4-camera limit, keeps a name tile. The
-   host's camera is live only: guests see it, and no video of it is saved. With video on, a browser that cannot use device storage shows
+   host's camera is recorded too, straight into their project. With video on, a browser that cannot use device storage shows
   the video size as "not saved to device", never as saved. The camera
   recording is kept as MP4 pieces that each play on their own, and reloading the
   page during a take adds a new piece without replacing the earlier ones. A

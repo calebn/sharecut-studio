@@ -332,6 +332,33 @@ describe("useEndRoom", () => {
       expect(result.current.phase).toBe("ended");
     });
 
+    it("gives the end of the host's own video the same moment, and asks nothing", async () => {
+      const saving = (saves: boolean) =>
+        act(() =>
+          useRecordHostStore.setState({
+            hostVideo: { saving: saves, stopped: null, held: false },
+          }),
+        );
+      saving(true);
+      const result = await endIn(room({ g1: 0 }));
+      await tick(GRACE_MS - 1);
+      expect(endRoom).not.toHaveBeenCalled();
+      saving(false);
+      await tick(0);
+      expect(result.current.phase).toBe("ended");
+
+      endRoom.mockClear();
+      saving(true);
+      const again = await endIn({
+        ...room({ g1: 0 }),
+        session_id: "rec-2",
+      } as RecordSnapshot);
+      await tick(GRACE_MS);
+      expect(again.current.phase).toBe("ended");
+      expect(ask).toHaveBeenCalledTimes(2);
+      saving(false);
+    });
+
     it("ends once the host agrees", async () => {
       const result = await endIn(room({ g1: null }));
       await tick(GRACE_MS);

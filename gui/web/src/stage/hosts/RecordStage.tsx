@@ -16,7 +16,6 @@ import { useElapsedSince } from "../../hooks/useElapsedSince";
 import { useLandscape } from "../../hooks/useLandscape";
 import { useViewportClass } from "../../hooks/useViewportClass";
 import { slugText, uniqueTrackId } from "../../ingest/ingestFiles";
-import { RecordRoomLiveVideo } from "../../panels/RecordRoomLiveVideo";
 import {
   announceRoomToneAsks,
   COMMENTS_CLOSED_REASON,
@@ -83,6 +82,7 @@ import { takeAutoRoom } from "../../utils/openIntent";
 import { toastCopy } from "../../utils/toastCatalog";
 import { timesHead } from "../../video/timesHead";
 import { copyWhenReady } from "./copyWhenReady";
+import { HostVideoSlot } from "./HostVideoSlot";
 import { selectHandoffClips } from "./handoffSelection";
 import { hostStateOf, type LoadFailure } from "./hostModels";
 import { RecordMoreSheet } from "./RecordMoreSheet";
@@ -746,18 +746,7 @@ function RecordStageBody({
         onRemovePerson: canRecord ? confirmRemovePerson : undefined,
         takes,
         target: targetChip,
-        liveVideo: (
-          <RecordRoomLiveVideo
-            snapshot={snapshot}
-            snapshotReceivedAtMs={receivedAtMs}
-            localParticipantId={host?.participant_id ?? HOST_PARTICIPANT_ID}
-            online={!room.offline}
-            viewerWidth={viewerWidth}
-            people={people}
-            liveMedia={cap.liveMedia}
-            keepLocalVideo={false}
-          />
-        ),
+        liveVideo: <HostVideoSlot snapshot={snapshot} people={people} />,
       }
     : null;
 

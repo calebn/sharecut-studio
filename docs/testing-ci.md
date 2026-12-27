@@ -195,6 +195,11 @@ in `finally`, so later specs see the fixture unchanged
 
 ### Record-room Playwright scenarios
 
+`gui/web/e2e-video-upload/host-video.spec.ts` runs beside the guest's spec below.
+It records the host's camera, opens Edit during the take, reloads, answers
+`disk_full` in the middle, and checks that the video lands and that the browser
+holds none of it.
+
 `gui/web/e2e-video-upload/guest-video-upload.spec.ts` runs under
 `playwright.video-upload.config.ts`, which starts Studio with `PODCAST_VIDEO` on
 against the fake bucket in `tests/fake_s3_runner.py`. It needs an H.264 MP4

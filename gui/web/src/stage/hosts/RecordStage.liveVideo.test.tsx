@@ -1,19 +1,16 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearRegisteredCommands } from "../../commands/execute";
 import { registerDawCommands } from "../../commands/register";
 import { type ModelsApi, ModelsContext } from "../../models/useModels";
+import { HostRoomVideo } from "../../panels/HostRoomVideo";
 import { HostRoomProvider } from "../../record/hostRoomContext";
 import { useRecordHostStore } from "../../record/hostStore";
-import {
-  getLocalLiveVideo,
-  resetLiveVideoBridge,
-} from "../../record/monitor/liveVideoBridge";
+import { resetLiveVideoBridge } from "../../record/monitor/liveVideoBridge";
 import { useHostRoom } from "../../record/useHostRoom";
 import { useDawStore } from "../../state/dawStore";
 import { expectNoA11yViolations } from "../../test/a11y";
-import { createFakeSyncOpfs } from "../../test/fakeSyncOpfs";
 import {
   minimalProject,
   recordParticipant,
@@ -119,36 +116,18 @@ function models(video: boolean): ModelsApi {
   };
 }
 
-function Harness({
-  video,
-  audioUploading = false,
-  uploadPatch,
-}: {
-  readonly video: boolean;
-  readonly audioUploading?: boolean;
-  readonly uploadPatch?: Partial<ReturnType<typeof useHostRoom>["upload"]>;
-}) {
+function Harness({ video }: { readonly video: boolean }) {
   const room = useHostRoom({}, { hydrate: false });
-  const value =
-    audioUploading || uploadPatch
-      ? {
-          ...room,
-          upload: {
-            ...room.upload,
-            ...(audioUploading ? { uploading: true } : {}),
-            ...uploadPatch,
-          },
-        }
-      : room;
   return (
     <ModelsContext.Provider value={models(video)}>
-      <HostRoomProvider value={value}>
+      <HostRoomProvider value={room}>
         <h1 className="sr-only">Episode</h1>
         <main>
           <FrameAlerts>
             <RecordStage />
           </FrameAlerts>
         </main>
+        <HostRoomVideo projectPath="/episodes/ep-1/episode.sharecut" />
       </HostRoomProvider>
     </ModelsContext.Provider>
   );
@@ -280,96 +259,5 @@ describe("RecordStage live video wiring (VID-16 Slice 2)", () => {
         "sharecut:record-live-video-mode:session:host-room-2:p_host",
       ),
     ).toBe("audio_only");
-  });
-
-  it("sends the host camera live and keeps no copy of it, during a take with audio uploading", async () => {
-    const track = {
-      stop: vi.fn(),
-      getSettings: () => ({ deviceId: "cam" }),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    };
-    const stream = {
-      getTracks: () => [track],
-      getVideoTracks: () => [track],
-    } as unknown as MediaStream;
-    const recorders = vi.fn();
-    class FakeMediaRecorder {
-      static isTypeSupported = () => true;
-      state = "inactive";
-      ondataavailable = null;
-      onerror = null;
-      onstop: (() => void) | null = null;
-      constructor() {
-        recorders();
-      }
-      start() {
-        this.state = "recording";
-      }
-      stop() {
-        this.state = "inactive";
-        this.onstop?.();
-      }
-    }
-    vi.stubGlobal("MediaRecorder", FakeMediaRecorder);
-    const fs = createFakeSyncOpfs({ writable: true, promises: true });
-    const estimate = async () => ({ quota: 2 ** 35, usage: 0 });
-    Object.defineProperty(navigator, "storage", {
-      configurable: true,
-      value: {
-        estimate,
-        persisted: async () => false,
-        getDirectory: fs.storage.getDirectory,
-      },
-    });
-    Object.defineProperty(navigator, "mediaDevices", {
-      configurable: true,
-      value: {
-        getUserMedia: vi.fn(async () => stream),
-        enumerateDevices: vi.fn(async () => []),
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn(),
-      },
-    });
-    useRecordHostStore.getState().setSnapshot(
-      recordSnapshot({
-        session_id: "host-room-3",
-        state: "recording",
-        video_enabled: true,
-        participants: [
-          recordParticipant({
-            participant_id: "p_host",
-            role: "host",
-            display_name: "Host",
-          }),
-          recordParticipant({
-            participant_id: "p_g",
-            role: "guest",
-            display_name: "Bo",
-          }),
-        ],
-      }),
-    );
-
-    const user = userEvent.setup();
-    const { unmount } = render(<Harness video={true} audioUploading={true} />);
-    await user.click(
-      await screen.findByRole("button", { name: "Enable camera" }),
-    );
-    await waitFor(() => expect(getLocalLiveVideo()?.track).toBe(track));
-    await screen.findByText("Camera ready");
-    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
-
-    expect(recorders).not.toHaveBeenCalled();
-    expect([...fs.files().keys()]).toEqual([]);
-    expect(
-      screen.queryByRole("region", { name: "Browser video keeper" }),
-    ).toBeNull();
-    expect(
-      screen.getByRole("region", { name: "Live room video" }).textContent,
-    ).not.toMatch(/saved|durable|backup|captur|storage|upload|on device/i);
-    unmount();
-    Reflect.deleteProperty(navigator, "storage");
-    Reflect.deleteProperty(navigator, "mediaDevices");
   });
 });
