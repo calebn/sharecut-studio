@@ -28,12 +28,15 @@ export type HostVideoState = {
   } | null;
   /** Nothing is recorded until `allow`. */
   readonly held: boolean;
+  /** The server has been away or busy for several seconds. */
+  readonly stuck: boolean;
 };
 
 export const NO_HOST_VIDEO: HostVideoState = {
   saving: false,
   stopped: null,
   held: false,
+  stuck: false,
 };
 
 export type HostVideoWriter = VideoWriterSink & {
@@ -71,6 +74,8 @@ export function createHostVideoWriter(http: HostVideoHttp): HostVideoWriter {
   let state = NO_HOST_VIDEO;
   let segments: Segment[] = [];
   let running = false;
+  /** Segments that were already open at the last stop don't take its reason back. */
+  let before: readonly Segment[] = [];
 
   const change = (next: Partial<HostVideoState>) => {
     state = { ...state, ...next };
@@ -79,7 +84,12 @@ export function createHostVideoWriter(http: HostVideoHttp): HostVideoWriter {
 
   const stop = (why: HostVideoStop, takeIndex: number) => {
     segments = [];
-    change({ saving: false, stopped: { why, takeIndex }, held: true });
+    change({
+      saving: false,
+      stopped: { why, takeIndex },
+      held: true,
+      stuck: false,
+    });
   };
 
   const heldBytes = () =>
@@ -106,7 +116,9 @@ export function createHostVideoWriter(http: HostVideoHttp): HostVideoWriter {
         await http.append(takeIndex, index, segment.sentBytes, piece);
         pieces.shift();
         segment.sentBytes += piece.byteLength;
-        if (state.stopped !== null && segments.includes(segment)) {
+        const asked = segments.includes(segment) && !before.includes(segment);
+        if (state.stopped !== null && asked) {
+          before = [];
           change({ stopped: null });
         }
       };
@@ -132,10 +144,12 @@ export function createHostVideoWriter(http: HostVideoHttp): HostVideoWriter {
       try {
         await request();
         wait = RETRY_FIRST_MS;
+        if (state.stuck) change({ stuck: false });
       } catch (error) {
         const refusal = refusalOf(error);
         if (segments[0] !== segment) continue;
         if (refusal === null) {
+          if (wait === RETRY_MAX_MS && !state.stuck) change({ stuck: true });
           await new Promise((resolve) => setTimeout(resolve, wait));
           wait = Math.min(wait * 2, RETRY_MAX_MS);
         } else if (QUIET.includes(refusal)) {
@@ -145,6 +159,7 @@ export function createHostVideoWriter(http: HostVideoHttp): HostVideoWriter {
           // Only this segment lost its end; the others go on.
           if (segment.pieces.length > 0) {
             const { takeIndex } = segment;
+            before = [...segments];
             change({ stopped: { why: "behind", takeIndex } });
           }
         } else {
@@ -156,7 +171,9 @@ export function createHostVideoWriter(http: HostVideoHttp): HostVideoWriter {
       }
     }
     running = false;
-    if (segments.length === 0 && state.saving) change({ saving: false });
+    if (segments.length === 0 && state.saving) {
+      change({ saving: false, stuck: false });
+    }
   };
 
   return {

@@ -203,7 +203,12 @@ async function devicePiece(
         "SHA-256",
         await video.arrayBuffer(),
       );
-      const record = JSON.parse(await (await read("video-0.json")).text());
+      // The page's worker writes the record in place, so a read may meet half of one.
+      const text = await (await read("video-0.json")).text();
+      let record: unknown = { state: "being written" };
+      try {
+        record = JSON.parse(text);
+      } catch {}
       return {
         record: record as {
           state: string;

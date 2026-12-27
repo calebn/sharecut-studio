@@ -58,5 +58,9 @@ describe("useHostCloseGuard", () => {
     expect(desktopCloseGuardArmed()).toBe(true);
     rerender(recordSnapshot({ state: "stopped" }));
     expect(desktopCloseGuardArmed()).toBe(false);
+    rerender(recordSnapshot({ state: "recording" }));
+    rerender(null);
+    act(() => useRecordHostStore.setState({ noRoom: true }));
+    expect(desktopCloseGuardArmed()).toBe(false);
   });
 });

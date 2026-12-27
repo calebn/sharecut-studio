@@ -168,6 +168,8 @@ test("a reload and a full disk in a take leave what was recorded before", async 
       ).toBeVisible({ timeout: 60_000 });
       await host.unroute("**/host-video/**");
       await stopHostTake(host, reloaded, projectPath);
+      // The audio from before the reload waits for the host's word.
+      await host.getByRole("button", { name: "Recover partial take" }).click();
       await waitForSegmentsAcked(host, projectPath, [HOST], {
         timeout: 90_000,
       });

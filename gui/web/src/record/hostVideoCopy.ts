@@ -28,6 +28,8 @@ type HostVideoFacts = TakeFacts & {
     "capabilities" | "storage"
   > | null;
   readonly saving: boolean;
+  /** Saving waits for a server or a disk that doesn't answer. */
+  readonly stuck: boolean;
   readonly status: HostVideoStatusResponse | null;
 };
 
@@ -76,6 +78,7 @@ function afterTakeLines({
   stopped,
   faulty,
   saving,
+  stuck,
   status,
 }: HostVideoFacts): string[] {
   if (discarded) {
@@ -94,7 +97,9 @@ function afterTakeLines({
   if (saving) {
     return [
       ...lines,
-      "Saving the end of your video to the project. Keep this page open.",
+      stuck
+        ? "The end of your video can't be saved to the project right now. Check that ShareCut Studio is running and that the project's disk is connected. Keep this page open: it tries again by itself."
+        : "Saving the end of your video to the project. Keep this page open.",
     ];
   }
   if (!status) return lines;

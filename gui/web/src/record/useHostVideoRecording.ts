@@ -16,6 +16,8 @@ import {
 } from "./videoPreflight";
 
 const STATUS_MS = 5000;
+/** Between takes nothing changes but the space on the disk. */
+const DISK_MS = 30_000;
 
 /**
  * Where the host's camera is recorded to: the project on this computer (#6042).
@@ -81,8 +83,9 @@ export function useHostVideoRecording(
       const next = await http.status().catch(() => null);
       if (over) return;
       if (next) setStatus(next);
-      const again = takeOpen ? !next : next?.waiting !== 0 || hostDiskLow(next);
-      if (again) timer = setTimeout(() => void read(), STATUS_MS);
+      if (takeOpen && next) return;
+      const settled = next?.waiting === 0 && !hostDiskLow(next);
+      timer = setTimeout(() => void read(), settled ? DISK_MS : STATUS_MS);
     };
     void read();
     return () => {

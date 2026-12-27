@@ -261,6 +261,25 @@ def test_what_comes_after_a_jump_in_the_times_lands_too(
     assert files(room) == []
 
 
+def test_the_video_after_a_jump_lands_before_the_next_segment(
+    room: VideoRoom, slept: bytes, clip: bytes
+) -> None:
+    for at in (0.0, 3608.0):
+        body = slept if at == 0.0 else clip
+        segment = start(room, at=at).json()["segment_index"]
+        assert grow(room, body, segment=segment).status_code == 200
+        assert finish(room, len(body), segment=segment).status_code == 200
+    command(room, "Stop", 3_612_000)
+    land_audio(room, 0)
+    run_worker(room, later_s=21)
+    assert [(row.segment_index, row.start_session_sec) for row in rows(room)] == [
+        (0, 0.0),
+        (1, pytest.approx(3602.0)),
+        (8, 3608.0),
+    ]
+    assert status(room) == {"waiting": 0, "on_timeline": 3, "failed": 0, "takes": [0]}
+
+
 def test_a_crash_while_a_jump_is_cut_out_leaves_one_of_each(
     room: VideoRoom, slept: bytes, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -420,13 +439,13 @@ def test_a_fragment_may_come_twice_but_never_leaves_a_gap(room: VideoRoom) -> No
 
 def test_a_segment_number_is_never_given_twice(room: VideoRoom, clip: bytes) -> None:
     record(room, clip)
-    assert start(room, at=5).json() == {"segment_index": 1}
+    assert start(room, at=5).json() == {"segment_index": 8}
     command(room, "Stop", 20_000)
     land_audio(room, 0)
     run_worker(room, later_s=21)
     assert files(room) == []
     # The page asks again after the take, as when Studio was away: past the ledger's too.
-    assert start(room, at=6).json() == {"segment_index": 1}
+    assert start(room, at=6).json() == {"segment_index": 8}
 
 
 def test_a_full_disk_is_said_and_asked_again(

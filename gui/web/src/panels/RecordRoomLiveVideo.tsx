@@ -289,7 +289,9 @@ function RecordRoomLiveVideoActive({
     cameraActiveInRoom &&
     !holdRecording &&
     cameraStream !== null;
-  const cameraLost = cameraStatus === "lost";
+  // Not for someone who then chose to go on without it.
+  const cameraLost =
+    cameraStatus === "lost" && effectiveVideoMode !== "audio_only";
   const cameraFaulty = (keeper.error ?? lifecycleError) !== null;
   useEffect(
     () =>

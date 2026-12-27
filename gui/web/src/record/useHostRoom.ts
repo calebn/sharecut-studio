@@ -470,6 +470,7 @@ export function useHostRoom(
           const { receivedAtMs } = useRecordHostStore.getState();
           if (receivedAtMs === null || receivedAtMs < startedAtMs) {
             setSnapshot(null);
+            useRecordHostStore.setState({ noRoom: true });
           }
           return;
         }
