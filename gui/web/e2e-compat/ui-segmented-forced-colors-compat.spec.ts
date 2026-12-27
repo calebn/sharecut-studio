@@ -11,6 +11,7 @@ import {
   selectRangeSec,
 } from "../e2e/stageNav";
 import { ownsStudioAxe } from "../e2e/studioAxeOwnership";
+import { inspectTrack } from "../e2e/trackHeader";
 
 const SUBPIXEL_TOLERANCE = 1;
 
@@ -142,7 +143,6 @@ async function expectForcedGatedChoice(
       const result = {
         ink: [style.color, style.borderTopColor],
         face: style.backgroundColor,
-        mark: style.textDecorationLine,
         grayText: system.color,
         buttonFace: system.backgroundColor,
       };
@@ -154,12 +154,54 @@ async function expectForcedGatedChoice(
       const chosen = await look(gated);
       expect(chosen.ink).toEqual([chosen.grayText, chosen.grayText]);
       expect(chosen.face).toBe(chosen.buttonFace);
-      expect(chosen.mark).toBe("underline");
-      expect((await look(unchosen)).mark).toBe("none");
     }).toPass();
   await expectLook();
+  await expectPressedShows(gated);
   await gated.hover();
   await expectLook();
+  await gated.page().mouse.move(0, 0);
+  expect((await look(unchosen)).ink).not.toEqual((await look(gated)).ink);
+}
+
+/** The pressed state changes what is painted, whatever the button holds. */
+async function expectPressedShows(button: Locator): Promise<void> {
+  const pressed = await button.screenshot({ animations: "disabled" });
+  // ToggleButton draws the state from `.active` too.
+  const setPressed = (on: boolean) =>
+    button.evaluate((el, next) => {
+      el.setAttribute("aria-pressed", String(next));
+      el.classList.toggle("active", next);
+    }, on);
+  await setPressed(false);
+  const released = await button.screenshot({ animations: "disabled" });
+  await setPressed(true);
+  // A count of clearly changed pixels: antialiasing alone is not a mark.
+  const changed = await button.page().evaluate(
+    async ([a, b]) => {
+      const pixels = async (png: string) => {
+        const bytes = Uint8Array.from(atob(png), (c) => c.charCodeAt(0));
+        const image = await createImageBitmap(new Blob([bytes]));
+        const context = new OffscreenCanvas(
+          image.width,
+          image.height,
+        ).getContext("2d")!;
+        context.drawImage(image, 0, 0);
+        return context.getImageData(0, 0, image.width, image.height).data;
+      };
+      const [one, two] = await Promise.all([pixels(a!), pixels(b!)]);
+      let count = 0;
+      for (let i = 0; i < one.length; i += 4) {
+        const delta = [0, 1, 2].reduce(
+          (sum, c) => sum + Math.abs(one[i + c]! - two[i + c]!),
+          0,
+        );
+        if (delta > 60) count += 1;
+      }
+      return count;
+    },
+    [pressed.toString("base64"), released.toString("base64")],
+  );
+  expect(changed, "pixels the pressed state changes").toBeGreaterThan(40);
 }
 
 async function expectForcedActiveMatchesSystem(
@@ -260,6 +302,40 @@ test.describe("segmented controls and forced-colors active state compat (Chromiu
 
   test.describe("forced colors active", () => {
     test.use({ forcedColors: "active" });
+
+    test("marks a gated, pressed icon-only choice while a save is held", async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await withShareableProject(async (projectPath) => {
+        await openProject(page, projectPath);
+        await inspectTrack(page, "reference");
+        const kinds = page.getByRole("group", { name: "Kind", exact: true });
+        const next = kinds.locator('button[aria-pressed="false"]').first();
+        const name = (await next.getAttribute("aria-label")) ?? "";
+        let release = () => {};
+        const held = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        await page.route("**/api/document/command**", async (route) => {
+          if (route.request().postDataJSON()?.type === "SetTrackMeta") {
+            await held;
+          }
+          await route.continue();
+        });
+        try {
+          const gated = kinds.getByRole("button", { name, exact: true });
+          await gated.click();
+          // The pick shows at once and every kind waits for the save.
+          await expect(gated).toHaveAttribute("aria-pressed", "true");
+          await expect(gated).toHaveAttribute("aria-disabled", "true");
+          await page.mouse.move(0, 0);
+          await expectPressedShows(gated);
+        } finally {
+          release();
+        }
+      });
+    });
 
     test("distinguishes active segmented and standalone ToggleButton controls in forced-colors mode on Chromium and WebKit", async ({
       page,

@@ -133,9 +133,10 @@
 
 @media (forced-colors: active) {
   /* The two gated selectors keep the cue over ui-gate.css's gray gate. */
-  .sys-need-extra .ui-control[aria-pressed="true"][aria-disabled="true"],
   .sys-need-extra
-    .ui-control[aria-pressed="true"][aria-disabled="true"]:focus-visible,
+    .ui-control.ui-control[aria-pressed="true"][aria-disabled="true"],
+  .sys-need-extra
+    .ui-control.ui-control[aria-pressed="true"][aria-disabled="true"]:focus-visible,
   .sys-need-extra .ui-control[aria-pressed="true"] {
     border-block-end: 0.1875rem solid SelectedItem;
   }
