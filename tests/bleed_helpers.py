@@ -118,8 +118,10 @@ def call(
 
     ``latency[track]`` delays a whole file; ``ppm[track]`` slows its clock (dry second ``tau``
     lands at file second ``(tau + latency) / (1 - ppm * 1e-6)``, so the file runs longer);
-    ``tail_sec[track]`` keeps a recorder running after the others stop; ``gated`` tracks carry only their own talker (a call recording's gate); ``steps[track]`` is a jitter buffer: from every other long silence of that talker the file
-    plays ``steps[track]`` seconds later, back to its own latency at the next.
+    ``tail_sec[track]`` keeps a recorder running after the others stop; ``gated`` tracks carry
+    only their own talker (a call recording's gate); ``steps[track]`` is a jitter buffer: from
+    every other long silence of that talker the file plays ``steps[track]`` seconds later, back
+    to its own latency at the next.
     """
     dry = {
         name: np.concatenate([voice] * repeats + [voice[: voice.size // 2]])
@@ -137,17 +139,80 @@ def call(
         heard = heard + noise * rng.standard_normal(dry[mic].size)
         if mic in gated:
             heard[dry[mic] == 0] = 0.0
-        delay = np.full(heard.size, latency.get(mic, 0.0) * RATE)
-        voiced = np.flatnonzero(dry[mic] != 0)
-        if steps and mic in steps:
-            for number, first in enumerate(np.flatnonzero(np.diff(voiced) > 1.5 * RATE)[::2]):
-                at = voiced[first] + RATE // 2
-                delay[at:] = (latency.get(mic, 0.0) + steps[mic] * (number % 2 == 0)) * RATE
-        index = np.arange(heard.size)
-        late = delay + (ppm or {}).get(mic, 0.0) * 1e-6 * index
-        grid = np.arange(round(heard.size + late.max() + (tail_sec or {}).get(mic, 0.0) * RATE))
-        arrives = index + late
-        out[mic] = np.interp(grid, arrives, heard, left=0.0, right=0.0)
+        out[mic] = _recorded(
+            heard,
+            dry[mic],
+            latency_sec=latency.get(mic, 0.0),
+            ppm=(ppm or {}).get(mic, 0.0),
+            step_sec=(steps or {}).get(mic, 0.0),
+            tail_sec=(tail_sec or {}).get(mic, 0.0),
+        )
+    return out
+
+
+def _recorded(
+    heard: np.ndarray,
+    voice: np.ndarray,
+    *,
+    latency_sec: float,
+    ppm: float,
+    step_sec: float,
+    tail_sec: float = 0.0,
+) -> np.ndarray:
+    """``heard`` as a late recorder with a slow clock and a jitter buffer files it (:func:`call`)."""
+    delay = np.full(heard.size, latency_sec * RATE)
+    voiced = np.flatnonzero(voice != 0)
+    if step_sec:
+        for number, first in enumerate(np.flatnonzero(np.diff(voiced) > 1.5 * RATE)[::2]):
+            at = voiced[first] + RATE // 2
+            delay[at:] = (latency_sec + step_sec * (number % 2 == 0)) * RATE
+    index = np.arange(heard.size)
+    late = delay + ppm * 1e-6 * index
+    grid = np.arange(round(heard.size + late.max() + tail_sec * RATE))
+    return np.interp(grid, index + late, heard, left=0.0, right=0.0)
+
+
+def room(
+    *,
+    seed: int,
+    noise: float,
+    latency: dict[str, float] | None = None,
+    ppm: dict[str, float] | None = None,
+    steps: dict[str, float] | None = None,
+    repeats: int = 2,
+) -> dict[str, np.ndarray]:
+    """Three headsets in one live room, as a real meeting records it (#5589).
+
+    The talkers interrupt each other. Each voice reaches the other mics about 26 dB down under
+    twice its own energy of reverberation (0.5 s to fall 60 dB), so a copy's level swells and
+    dies late and says little about its lag. ``noise`` is each open mic's room tone: 0.0002
+    leaves its pauses silent, 0.004 does not. ``latency``, ``ppm`` and ``steps`` are :func:`call`'s.
+    """
+    dry = {
+        name: np.concatenate([voices(seed + 100 * k)[name]] * repeats)
+        for k, name in enumerate(SPEAKERS)
+    }
+    rng = np.random.default_rng(seed + 1)
+    size = round(0.5 * RATE)
+    bins = 1 << int(np.ceil(np.log2(dry[SPEAKERS[0]].size + size)))
+    out: dict[str, np.ndarray] = {}
+    for mic in SPEAKERS:
+        heard = noise * rng.standard_normal(dry[mic].size)
+        for name, voice in dry.items():
+            tail = rng.standard_normal(size) * 10 ** (-3 * np.arange(size) / size)
+            path = tail * (0.02 if name == mic else 0.1) / np.linalg.norm(tail)
+            path[0 if name == mic else round(rng.uniform(0.002, 0.006) * RATE)] += (
+                1.0 if name == mic else 0.05
+            )
+            wet = np.fft.irfft(np.fft.rfft(voice, bins) * np.fft.rfft(path, bins), bins)
+            heard += wet[: voice.size]
+        out[mic] = _recorded(
+            heard,
+            dry[mic],
+            latency_sec=(latency or {}).get(mic, 0.0),
+            ppm=(ppm or {}).get(mic, 0.0),
+            step_sec=(steps or {}).get(mic, 0.0),
+        )
     return out
 
 
