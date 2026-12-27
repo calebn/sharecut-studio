@@ -172,6 +172,7 @@ html[data-shell="phone"] .video-monitor-toolbar .ui-segmented {
 
 .video-monitor-media[data-fit="contain"] {
   object-fit: contain;
+  background: var(--color-picture-room);
 }
 
 .video-monitor-media[data-framed="true"] {

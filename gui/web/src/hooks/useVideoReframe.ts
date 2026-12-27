@@ -121,6 +121,8 @@ export type VideoReframeModel = ReframeCaptions & {
   readonly nudgeCenter: (dx: number, dy: number) => void;
   readonly stepZoom: (deltaZoom: number) => void;
   readonly resetFraming: () => void;
+  /** Shows all of the picture, or fills the frame with the crop it had. */
+  readonly setWhole: (whole: boolean) => void;
   readonly startCropDrag: () => void;
   /** Moves the crop from where the drag began, in shares of the picture. */
   readonly moveCropDrag: (dx: number, dy: number) => void;
@@ -276,9 +278,9 @@ export function useVideoReframe(
     program,
     pickedTarget === "camera" ? null : shotInViewId,
   );
-  const { cx, cy, zoom } =
+  const { cx, cy, zoom, whole } =
     drag?.from.cameraKey === scope.cameraKey ? drag.framing : scope.crop;
-  const framing: FramingDraft = { cx, cy, zoom };
+  const framing: FramingDraft = { cx, cy, zoom, whole };
   const firstFile = selectedCamera ? primaryQuickFp(selectedCamera) : null;
   const { timelines, error: previewError } = useCameraTimelines(
     firstFile !== null,
@@ -349,6 +351,10 @@ export function useVideoReframe(
   const stepZoom = (deltaZoom: number) =>
     editFraming((cur) => stepFramingZoom(cur, deltaZoom));
   const resetFraming = () => editFraming(() => DEFAULT_FRAMING);
+  const setWhole = (next: boolean) => {
+    editFraming((cur) => ({ ...cur, whole: next }));
+    flushCrop();
+  };
   const setCropTarget = (target: CropTarget) => {
     flushCrop();
     setPickedTarget(target);
@@ -538,6 +544,7 @@ export function useVideoReframe(
     nudgeCenter,
     stepZoom,
     resetFraming,
+    setWhole,
     startCropDrag,
     moveCropDrag,
     endCropDrag,

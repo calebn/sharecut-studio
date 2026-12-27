@@ -270,6 +270,72 @@ describe("VideoReframePanel", () => {
     await expectNoA11yViolations(container);
   });
 
+  it("shows all of a shot's picture in the frame, and says why there is no crop to move", async () => {
+    showEpisode(PROJECT_PATH);
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [videoCamera({ camera_id: "cam-a", label: "Ann" })],
+    });
+    vi.mocked(submitDocumentCommand).mockImplementation(pictureHost);
+    const user = userEvent.setup();
+    const { container } = renderPanel(true);
+    const button = (name: string) => screen.getByRole("button", { name });
+    const preview = await screen.findByRole("region", {
+      name: "Reframe crop preview",
+    });
+    const shape = () => preview.style.getPropertyValue("--source-aspect");
+    expect(button("Fill the frame")).toHaveAttribute("aria-pressed", "true");
+    expect(shape()).toBe(String(16 / 9));
+
+    await user.click(button("Show all of it"));
+    expect(submitDocumentCommand).toHaveBeenCalledExactlyOnceWith(
+      PROJECT_PATH,
+      "SetShotFraming",
+      {
+        shot_id: "shot-1",
+        camera_id: "cam-a",
+        framing: { aspect: "9:16", cx: 0.5, cy: 0.5, zoom: 1, whole: true },
+      },
+    );
+    expect(button("Show all of it")).toHaveAttribute("aria-pressed", "true");
+    // The preview has the frame's shape now, with the room beside the picture.
+    expect(shape()).toBe(String(9 / 16));
+    expect(
+      screen.getByText("This shot shows all of the picture in 9:16."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "All of the picture shows. The room beside it is black. Choose Fill the frame to crop it.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("slider", { name: "Crop frame controls" }),
+    ).toHaveAttribute("aria-valuetext", "All of the picture shows");
+    for (const name of ["Nudge left", "Nudge down", "Zoom in", "Zoom out"]) {
+      expectTip(
+        button(name),
+        "All of the picture shows. Choose Fill the frame to crop it.",
+      );
+    }
+    expectTip(
+      button("Auto-frame"),
+      "All of the picture shows, so there is no crop to move.",
+    );
+
+    await user.click(button("4:5"));
+    // It borrows the 9:16 framing, whole too.
+    expect(button("Show all of it")).toHaveAttribute("aria-pressed", "true");
+    expectTip(
+      button("Fill the frame"),
+      "4:5 uses the 9:16 crop. Change that one instead.",
+    );
+    await user.click(button("9:16"));
+    await expectNoA11yViolations(container);
+
+    await user.click(button("Reset framing"));
+    await waitFor(() => expect(button("Zoom in")).toBeEnabled());
+  });
+
   it("shows an accessible inline error when camera fetch fails", async () => {
     setHostProject();
     vi.mocked(fetchVideoCameras).mockRejectedValue(

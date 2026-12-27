@@ -27,6 +27,8 @@ export type VideoOverlayEditDraft = LowerThirdTextDraft & {
   readonly mediaPath: string;
   /** The second of its clip that b-roll starts at. */
   readonly sourceStartText: string;
+  /** Shows all of the picture; null is what its kind does by itself (`showsWhole`). */
+  readonly whole: boolean | null;
 };
 
 /** The form of a new overlay. */
@@ -38,7 +40,20 @@ export type VideoOverlayDraft = LowerThirdTextDraft & {
   readonly mediaPath: string;
   readonly sourceStartText: string;
   readonly rowText: string;
+  readonly whole: boolean | null;
 };
+
+/** Whether an overlay shows all of its picture. Until someone chooses, a new still does. */
+export const showsWhole = (kind: OverlayKindWire, whole: boolean | null) =>
+  whole ?? kind === "still";
+
+/** Whether an overlay of the show has all of its picture in every shape. */
+export const overlayIsWhole = ({
+  framing,
+}: Pick<OverlayEntryResponse, "framing">): boolean =>
+  (["16:9", "9:16", "1:1"] as const).every(
+    (aspect) => framing?.[aspect]?.whole,
+  );
 
 /** Someone in the show a lower third can name. */
 export type VideoOverlayPerson = {
@@ -178,7 +193,7 @@ export function validateAddInputs(
 /** Validate an inline edit of *overlay*. */
 export function validateEditInputs(
   overlay: Pick<OverlayEntryResponse, "kind"> & SavedTimes,
-  draft: Omit<VideoOverlayEditDraft, keyof LowerThirdTextDraft>,
+  draft: Omit<VideoOverlayEditDraft, keyof LowerThirdTextDraft | "whole">,
   options?: { readonly phoneSingleRow?: boolean },
 ): OverlayPlaceValidation {
   return validateOverlayPlace(
@@ -320,6 +335,7 @@ export function seedEditDraft(
     ref: overlay.ref,
     mediaPath: overlay.media_path ?? overlay.ref,
     sourceStartText: timeFieldText(overlay.source_start ?? 0),
+    whole: overlayIsWhole(overlay),
     name: overlay.name ?? "",
     subtitle: overlay.subtitle ?? "",
     alignment: overlay.align ?? "left",
@@ -356,6 +372,7 @@ export const NEW_OVERLAY_DRAFT: VideoOverlayDraft = {
   endText: timeFieldText(4),
   mediaPath: "",
   sourceStartText: CLIP_BEGINNING,
+  whole: null,
   name: "",
   subtitle: "",
   alignment: "left",

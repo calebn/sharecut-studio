@@ -2204,6 +2204,7 @@ export interface OverlayFrameBoxResponse {
   cx: number;
   cy: number;
   zoom: number;
+  whole?: boolean;
 }
 
 export interface OverlayListResponse {
@@ -2508,6 +2509,7 @@ export interface ProgramFramingView {
   cx: number;
   cy: number;
   zoom: number;
+  whole?: boolean;
 }
 
 export interface ProgramOutputView {

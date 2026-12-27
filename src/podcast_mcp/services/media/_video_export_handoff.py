@@ -76,6 +76,8 @@ def _canvas_aspect(width: int, height: int) -> Aspect:
 def _framing_meta(box: FrameBox | None) -> Mapping[str, Any] | None:
     if box is None:
         return None
+    if box.whole:
+        return {"framing_aspect": box.aspect, "framing_whole": True}
     return {
         "framing_aspect": box.aspect,
         "framing_cx": box.cx,

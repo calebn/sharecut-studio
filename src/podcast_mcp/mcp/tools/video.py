@@ -29,7 +29,7 @@ _OVERLAY_COMMANDS: dict[str, DocumentCommandType] = {
     "update": "UpdateOverlay",
     "remove": "RemoveOverlay",
 }
-_OVERLAY_LOOK = {"framing", "source_start", "name", "subtitle", "align"}
+_OVERLAY_LOOK = {"framing", "whole", "source_start", "name", "subtitle", "align"}
 _PICTURE_COMMANDS: dict[str, DocumentCommandType] = {
     "frame_shot": "SetShotFraming",
     "frame_camera": "SetCameraFraming",
@@ -159,7 +159,7 @@ def _auto_frame(
 ) -> dict[str, object]:
     ws = ProjectWorkspace.open(project_path, adopt=False)
     auto = find_auto_framing(ws, aspect=aspect, camera_id=camera_id, shot_id=shot_id)
-    found = dict(auto.found.to_dict())
+    found = None if auto.found is None else dict(auto.found.to_dict())
     if auto.payload is None:
         return {"changed": False, "summary": auto.why_unchanged, "found": found}
     command = _PICTURE_COMMANDS["frame_camera" if shot_id is None else "frame_shot"]
@@ -288,7 +288,8 @@ def register(mcp: MCPServer) -> None:
             "action add: kind (broll, still or lower_third), ref, start, end and optional z, "
             "look and media_path. ref is a media source id for broll and still, and a "
             "speaker or track id for lower_third, which shows that speaker's name. look is an "
-            "object with framing (a box per aspect, {} to clear), for broll source_start (the "
+            "object with, for broll and still, whole (true shows all of the picture with black beside it, false fills the frame and crops it; "
+            "a new still shows whole and new broll fills unless told otherwise), framing (a box per aspect, {} to clear), for broll source_start (the "
             "second of its clip it starts at) and, for a lower_third, name "
             "(shown for the speaker's own), subtitle (a smaller line under it, such as a role) "
             'and align (left, center or right); "" clears name or subtitle. media_path '
@@ -311,7 +312,8 @@ def register(mcp: MCPServer) -> None:
             "Change how the finished picture looks: the crop of a shot or a camera, the "
             "captions, their colors and font, and the export frame rates. Read them with video_program_tool action "
             "show. framing is one crop box: aspect (16:9, 9:16 or 1:1), cx and cy (the center, "
-            "0 to 1 across and down, default 0.5) and zoom (1 or more, default 1). action "
+            "0 to 1 across and down, default 0.5) and zoom (1 or more, default 1), or whole true "
+            "to show all of the picture with black beside it, as for an upright phone in a wide show. action "
             "frame_shot: shot_id and framing, or clear with the aspect whose crop to remove; a "
             "shot keeps one crop per aspect, and a crop pins the shot so the director keeps it. "
             "The crop is for camera_id, or for the camera the shot shows now, and is refused once "
@@ -321,7 +323,7 @@ def register(mcp: MCPServer) -> None:
             "camera_id, and aspect (9:16 unless given); it looks for faces and saves the crop as "
             "frame_shot or frame_camera would, and found says what it saw (a change held for the host gives the crop in "
             "its summary instead). With no clear face "
-            "nothing changes, and a crop that someone changed meanwhile stays (crop_changed). action captions: look, an object "
+            "nothing changes, nor where all of the picture shows (whole), and a crop that someone changed meanwhile stays (crop_changed). action captions: look, an object "
             "with any of enabled, style_id (default, bold in capitals, or clean on a see-through box) "
             "and max_lines; the rest stay. action colors: look, an object with any of text (name "
             "titles and captions), box (behind them) and highlight (the word being said, where "

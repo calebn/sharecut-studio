@@ -331,6 +331,7 @@ export interface ProgramFramingView {
   cx: number;
   cy: number;
   zoom: number;
+  whole?: boolean;
 }
 
 export interface ProgramOutputView {

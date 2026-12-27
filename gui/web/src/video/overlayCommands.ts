@@ -12,7 +12,7 @@ import {
 import type { HistoryEntryId } from "../types/project";
 import { undoPendingRippleTimes } from "../utils/ripplePreview";
 import { sendVideoEdit, type VideoEditReply } from "./videoEdits";
-import type { LowerThirdTextDraft } from "./videoOverlaysDraft";
+import { type LowerThirdTextDraft, overlayIsWhole } from "./videoOverlaysDraft";
 
 export type OverlayCommand =
   | { readonly kind: "add"; readonly payload: AddOverlayPayload }
@@ -78,6 +78,8 @@ export function overlayEditCommand(
     readonly sourceStartSec: number;
     /** Someone typed it, so a trimmed start doesn't move it along. */
     readonly sourceStartTyped: boolean;
+    /** Shows all of its picture. Without it, or with null, that stays as it is. */
+    readonly whole?: boolean | null;
     readonly text: LowerThirdTextDraft;
   },
 ): OverlayCommand | null {
@@ -101,7 +103,11 @@ export function overlayEditCommand(
     (next.sourceStartTyped && shift !== 0)
       ? { source_start: next.sourceStartSec }
       : {}),
-    ...(overlay.kind === "lower_third" ? textChanges(overlay, next.text) : {}),
+    ...(overlay.kind === "lower_third"
+      ? textChanges(overlay, next.text)
+      : next.whole != null && next.whole !== overlayIsWhole(overlay)
+        ? { whole: next.whole }
+        : {}),
   };
   const moved =
     shift !== 0 &&

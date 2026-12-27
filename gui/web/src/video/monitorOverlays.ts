@@ -218,7 +218,8 @@ function clipFraming(value: unknown): OverlayClip["framing"] {
     if (!isPlainRecord(box)) continue;
     const [cx, cy, zoom] = [box.cx, box.cy, box.zoom].map(finiteNonNeg);
     if (cx != null && cy != null && zoom != null) {
-      framing[aspect] = { aspect, cx, cy, zoom };
+      const whole = box.whole === true;
+      framing[aspect] = { aspect, cx, cy, zoom, ...(whole ? { whole } : {}) };
     }
   }
   return framing;

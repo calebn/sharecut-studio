@@ -105,6 +105,7 @@ function OverlayInlineEditForm({
         onTypeFile={model.setEditMediaPath}
         onChooseFile={(file) => model.setEditMediaPath(file.path)}
         onText={model.setEditText}
+        onWhole={model.setEditWhole}
       />
       {model.isPhone && overlay.z > 0 ? (
         <p className="video-overlays-meta">
@@ -315,6 +316,7 @@ export function VideoOverlaysPanelView({
           onTypeFile={model.setMediaPath}
           onChooseFile={model.chooseFile}
           onText={model.setText}
+          onWhole={model.setWhole}
         >
           {getPlayheadSec ? (
             <Button

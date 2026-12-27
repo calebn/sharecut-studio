@@ -566,6 +566,7 @@ describe("usePhoneVideoControls", () => {
       focalX: 0.36,
       focalY: 0.42,
       zoom: 1.5,
+      whole: false,
       autoFramed: true,
       isDirty: true,
     });

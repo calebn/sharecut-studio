@@ -2,9 +2,7 @@ import {
   type CSSProperties,
   type KeyboardEvent,
   type ReactNode,
-  type RefObject,
   useId,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -31,7 +29,6 @@ import {
 } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
 import { plural } from "../utils/format";
-import { isOff } from "../utils/isOff";
 import { formatSpanShort, spanLabels } from "../utils/time";
 import { cropPlace, toastCopy } from "../utils/toastCatalog";
 import { cameraName } from "../video/cameraNames";
@@ -46,13 +43,14 @@ import { availableTiersFor } from "../video/monitorHelpers";
 import type { MonitorSlotMediaInput } from "../video/monitorSlotMedia";
 import {
   type CropSharpness,
-  MAX_ZOOM,
-  MIN_ZOOM,
   type NormalizedFrameBox,
+  targetAspectRatio,
 } from "../video/videoReframeMath";
 import { FaceModelNeed } from "./FaceModelNeed";
 import { ReframeCaptionFile } from "./ReframeCaptionFile";
 import { ReframeCaptionPicture } from "./ReframeCaptionPicture";
+import { ReframeCropSteps } from "./ReframeCropSteps";
+import { StepPair } from "./StepPair";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 import { VideoColorsField } from "./VideoColorsField";
 import { VideoFontField } from "./VideoFontField";
@@ -75,6 +73,8 @@ const FORMAT_OPTIONS: readonly {
 ];
 const NO_MARK_REASON = "SRT and VTT files can't mark a word. Choose ASS.";
 const FOUR_FIVE_REASON = "4:5 uses the 9:16 crop. Change that one instead.";
+const WHOLE_AUTO_REASON =
+  "All of the picture shows, so there is no crop to move.";
 
 /** Why no shot can be framed, or undefined when one can. */
 function noShotReason(model: VideoReframeModel): string | undefined {
@@ -89,6 +89,9 @@ function dragHint(
   shotLabel: string | undefined,
   canMove: boolean,
 ): string {
+  if (model.framing.whole) {
+    return "All of the picture shows. The room beside it is black. Choose Fill the frame to crop it.";
+  }
   if (!canMove) return "The crop fills the picture. Zoom in to drag it.";
   if (!model.wireAspectSupported) {
     return `Dragging moves this preview only. ${FOUR_FIVE_REASON}`;
@@ -115,58 +118,6 @@ function cropBoxStyle(box: NormalizedFrameBox): CSSProperties {
     "--crop-width": `${(box.w * 100).toFixed(2)}%`,
     "--crop-height": `${(box.h * 100).toFixed(2)}%`,
   } as CSSProperties;
-}
-
-type CropStep = {
-  readonly label: string;
-  /** Why it can go no further. */
-  readonly limit: string | undefined;
-  readonly step: () => void;
-};
-
-/** Two buttons that step a value. One that reaches its limit gives the focus to the other. */
-function StepPair({
-  less,
-  more,
-  children,
-}: {
-  readonly less: CropStep;
-  readonly more: CropStep;
-  readonly children?: ReactNode;
-}) {
-  const lessRef = useRef<HTMLButtonElement>(null);
-  const moreRef = useRef<HTMLButtonElement>(null);
-  const steppedRef = useRef<HTMLButtonElement | null>(null);
-  useLayoutEffect(() => {
-    const stepped = steppedRef.current;
-    steppedRef.current = null;
-    if (!stepped || !isOff(stepped)) return;
-    const active = document.activeElement;
-    if (active !== stepped && active !== document.body) return;
-    (stepped === lessRef.current ? moreRef : lessRef).current?.focus();
-  });
-  const button = (
-    { label, limit, step }: CropStep,
-    ref: RefObject<HTMLButtonElement | null>,
-  ) => (
-    <Button
-      ref={ref}
-      disabledReason={limit}
-      onClick={() => {
-        steppedRef.current = ref.current;
-        step();
-      }}
-    >
-      {label}
-    </Button>
-  );
-  return (
-    <>
-      {button(less, lessRef)}
-      {children}
-      {button(more, moreRef)}
-    </>
-  );
 }
 
 export function VideoReframePanelView({
@@ -344,6 +295,7 @@ export function VideoReframePanelView({
   const fourFiveReason = model.wireAspectSupported
     ? undefined
     : FOUR_FIVE_REASON;
+  const { whole } = model.framing;
   /** Not each step of a drag: the saved crop is spoken once, when it is let go. */
   const spoken = model.dragTarget.from ?? model.framing;
 
@@ -404,7 +356,12 @@ export function VideoReframePanelView({
         aria-label="Reframe crop preview"
         data-has-media={hasPreviewMedia ? "true" : undefined}
         style={
-          { "--source-aspect": String(model.sourceAspect) } as CSSProperties
+          {
+            // A picture that shows whole is seen in the frame, with the room beside it.
+            "--source-aspect": String(
+              whole ? targetAspectRatio(model.aspect) : model.sourceAspect,
+            ),
+          } as CSSProperties
         }
       >
         {hasPreviewMedia ? (
@@ -420,12 +377,7 @@ export function VideoReframePanelView({
           aria-valuemax={1}
           aria-valuenow={spoken.cx}
           aria-describedby={hintId}
-          aria-valuetext={toastCopy(
-            "framing.crop",
-            spoken.cx,
-            spoken.cy,
-            spoken.zoom,
-          )}
+          aria-valuetext={toastCopy("framing.crop", spoken)}
           aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown Shift+ArrowLeft Shift+ArrowRight Shift+ArrowUp Shift+ArrowDown Equal Plus Minus 0"
           tabIndex={0}
           onKeyDown={handlePreviewKeyDown}
@@ -466,12 +418,7 @@ export function VideoReframePanelView({
 
       <div className="video-reframe-row">
         <span className="video-reframe-readout">
-          {toastCopy(
-            "framing.crop",
-            model.framing.cx,
-            model.framing.cy,
-            model.framing.zoom,
-          )}
+          {toastCopy("framing.crop", model.framing)}
         </span>
         {model.sharpness ? (
           <Pill tone={model.sharpness.soft ? "warning" : "ok"}>
@@ -501,64 +448,15 @@ export function VideoReframePanelView({
             Whole camera
           </ToggleButton>
         </SegmentedControl>
-        <StepPair
-          less={{
-            label: "Nudge left",
-            limit:
-              model.framing.cx <= 0
-                ? "The crop is at the left edge."
-                : undefined,
-            step: () => model.nudgeCenter(-0.05, 0),
-          }}
-          more={{
-            label: "Nudge right",
-            limit:
-              model.framing.cx >= 1
-                ? "The crop is at the right edge."
-                : undefined,
-            step: () => model.nudgeCenter(0.05, 0),
-          }}
-        />
-        <StepPair
-          less={{
-            label: "Nudge up",
-            limit:
-              model.framing.cy <= 0
-                ? "The crop is at the top edge."
-                : undefined,
-            step: () => model.nudgeCenter(0, -0.05),
-          }}
-          more={{
-            label: "Nudge down",
-            limit:
-              model.framing.cy >= 1
-                ? "The crop is at the bottom edge."
-                : undefined,
-            step: () => model.nudgeCenter(0, 0.05),
-          }}
-        />
-        <StepPair
-          less={{
-            label: "Zoom out",
-            limit:
-              model.framing.zoom <= MIN_ZOOM
-                ? "Already zoomed all the way out."
-                : undefined,
-            step: () => model.stepZoom(-0.25),
-          }}
-          more={{
-            label: "Zoom in",
-            limit:
-              model.framing.zoom >= MAX_ZOOM
-                ? "Already zoomed all the way in."
-                : undefined,
-            step: () => model.stepZoom(0.25),
-          }}
-        />
+        <ReframeCropSteps model={model} fourFiveReason={fourFiveReason} />
         <Button onClick={model.resetFraming}>Reset framing</Button>
         <Button
           variant="primary"
-          disabledReason={model.busy ? BUSY_REASON : noCameraReason}
+          disabledReason={
+            model.busy
+              ? BUSY_REASON
+              : (noCameraReason ?? (whole ? WHOLE_AUTO_REASON : undefined))
+          }
           onClick={(event) => work(event.currentTarget, model.runAutoReframe)}
         >
           Auto-frame
@@ -603,7 +501,9 @@ export function VideoReframePanelView({
         <span className="video-reframe-readout">
           {noShotReason(model) ??
             (model.shotFraming
-              ? `This shot's own ${model.shotFraming.aspect} crop: ${cropPlace(model.shotFraming.cx, model.shotFraming.cy, model.shotFraming.zoom)}`
+              ? model.shotFraming.whole
+                ? `This shot shows all of the picture in ${model.shotFraming.aspect}.`
+                : `This shot's own ${model.shotFraming.aspect} crop: ${cropPlace(model.shotFraming)}`
               : `This shot has no ${model.aspect} crop of its own, so it uses the camera's.`)}
         </span>
       </div>

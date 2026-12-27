@@ -89,10 +89,14 @@ def omit_default(value: object) -> bool:
 
 
 class FrameBox(SparseModel):
+    """How a picture fills a frame of *aspect*: a crop, or all of it with black beside it."""
+
     aspect: Aspect
     cx: float = Field(default=0.5, ge=0, le=1, allow_inf_nan=False)
     cy: float = Field(default=0.5, ge=0, le=1, allow_inf_nan=False)
     zoom: float = Field(default=1.0, ge=1, allow_inf_nan=False)
+    #: Shows all of the picture. The crop stays beside it, for when it is to fill the frame again.
+    whole: bool = False
 
 
 _CENTER_FROM: dict[str, tuple[Aspect, ...]] = {
@@ -104,7 +108,7 @@ _CENTER_FROM: dict[str, tuple[Aspect, ...]] = {
 
 
 def crop_for(framing: Mapping[Aspect, FrameBox] | None, aspect: str) -> FrameBox | None:
-    """The crop made for *aspect*. A 4:5 picture borrows the one of 9:16, then of 1:1."""
+    """The framing made for *aspect*. A 4:5 picture borrows the one of 9:16, then of 1:1."""
     held = {str(name): box for name, box in (framing or {}).items()}
     wanted = ("9:16", "1:1") if aspect == "4:5" else (aspect,)
     return next((held[name] for name in wanted if name in held), None)
@@ -275,13 +279,14 @@ class Camera(SparseModel):
         """Its crop for *aspect*, or the center of another one without its zoom.
 
         So a zoom made for upright clips leaves the wide show alone, and a square clip still
-        looks at the face the upright crop was put on.
+        looks at the face the upright crop was put on. One that is shown whole for another
+        aspect fills this one.
         """
         own = crop_for(self.framing, aspect)
         if own is not None or not self.framing:
             return own
         near = next(self.framing[name] for name in _CENTER_FROM[aspect] if name in self.framing)
-        return near.model_copy(update={"zoom": 1.0})
+        return near.model_copy(update={"zoom": 1.0, "whole": False})
 
     def unsynced_for(self, lead_source_id: str) -> bool:
         return not self.media or any(media.unsynced_for(lead_source_id) for media in self.media)

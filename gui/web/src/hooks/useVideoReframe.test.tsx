@@ -169,7 +169,12 @@ describe("useVideoReframe", () => {
       result.current.stepZoom(0.5);
     });
     const box = { aspect: "9:16", cx: 0.6, cy: 0.4, zoom: 1.5 };
-    expect(result.current.framing).toEqual({ cx: 0.6, cy: 0.4, zoom: 1.5 });
+    expect(result.current.framing).toEqual({
+      cx: 0.6,
+      cy: 0.4,
+      zoom: 1.5,
+      whole: false,
+    });
     expect(
       result.current.cropBox.x + result.current.cropBox.w,
     ).toBeLessThanOrEqual(1);
@@ -195,7 +200,63 @@ describe("useVideoReframe", () => {
       "Cleared camera framing",
       expect.objectContaining({ undo: expect.any(String) }),
     );
-    expect(result.current.framing).toEqual({ cx: 0.5, cy: 0.5, zoom: 1 });
+    expect(result.current.framing).toEqual({
+      cx: 0.5,
+      cy: 0.5,
+      zoom: 1,
+      whole: false,
+    });
+  });
+
+  it("shows all of a camera's picture in one step, and gives its crop back", async () => {
+    const box = { aspect: "9:16", cx: 0.6, cy: 0.4, zoom: 1.5 };
+    act(() => void saveFraming("cam-a", box));
+    const result = await openPanel();
+    act(() => result.current.setCropTarget("camera"));
+    await act(async () => result.current.setWhole(true));
+    expect(submitDocumentCommand).toHaveBeenCalledExactlyOnceWith(
+      PATH,
+      "SetCameraFraming",
+      { camera_id: "cam-a", framing: { ...box, whole: true } },
+    );
+    expect(announceStatus).toHaveBeenLastCalledWith(
+      "All of the picture shows. Saved for the whole camera.",
+      { undo: expect.any(String) },
+    );
+    expect(result.current.cropBox).toEqual({ x: 0, y: 0, w: 1, h: 1 });
+
+    // The arrow keys and + move no crop now.
+    act(() => {
+      result.current.nudgeCenter(0.1, 0);
+      result.current.stepZoom(0.5);
+    });
+    await settle();
+    expect(submitDocumentCommand).toHaveBeenCalledTimes(1);
+
+    await act(async () => result.current.setWhole(false));
+    expect(submitDocumentCommand).toHaveBeenLastCalledWith(
+      PATH,
+      "SetCameraFraming",
+      { camera_id: "cam-a", framing: box },
+    );
+    expect(result.current.framing).toEqual({
+      cx: 0.6,
+      cy: 0.4,
+      zoom: 1.5,
+      whole: false,
+    });
+
+    // Undo, or another window, brings it back.
+    act(() => void saveFraming("cam-a", { ...box, whole: true }));
+    expect(result.current.framing.whole).toBe(true);
+    // The other shapes fill the frame, looking at the same place.
+    act(() => result.current.setAspect("16:9"));
+    expect(result.current.framing).toEqual({
+      cx: 0.6,
+      cy: 0.4,
+      zoom: 1,
+      whole: false,
+    });
   });
 
   it("saves and clears one aspect of a shot and shows what the shot holds", async () => {
@@ -261,7 +322,12 @@ describe("useVideoReframe", () => {
     expect(result.current.autoResult?.face_frames).toBe(22);
 
     act(() => result.current.setCropTarget("camera"));
-    expect(result.current.framing).toEqual({ cx: 0.5, cy: 0.5, zoom: 1 });
+    expect(result.current.framing).toEqual({
+      cx: 0.5,
+      cy: 0.5,
+      zoom: 1,
+      whole: false,
+    });
     await act(() => result.current.runAutoReframe());
     expect(vi.mocked(autoReframeCamera).mock.lastCall?.[0].shotId).toBeNull();
     expect(submitDocumentCommand).toHaveBeenLastCalledWith(
@@ -275,7 +341,12 @@ describe("useVideoReframe", () => {
     act(() => {
       saveFraming("cam-a", null);
     });
-    expect(result.current.framing).toEqual({ cx: 0.5, cy: 0.5, zoom: 1 });
+    expect(result.current.framing).toEqual({
+      cx: 0.5,
+      cy: 0.5,
+      zoom: 1,
+      whole: false,
+    });
     expect(result.current.autoResult).toBeNull();
   });
 
@@ -367,7 +438,12 @@ describe("useVideoReframe", () => {
       { toast: false },
     );
     await act(() => result.current.runAutoReframe());
-    expect(result.current.framing).toEqual({ cx: 0.48, cy: 0.36, zoom: 1.2 });
+    expect(result.current.framing).toEqual({
+      cx: 0.48,
+      cy: 0.36,
+      zoom: 1.2,
+      whole: false,
+    });
     expect(result.current.autoResult).not.toBeNull();
     expect(submitDocumentCommand).not.toHaveBeenCalled();
   });
@@ -397,7 +473,12 @@ describe("useVideoReframe", () => {
       });
       await act(async () => found.resolve(autoReframeResult()));
       expect(submitDocumentCommand).not.toHaveBeenCalled();
-      expect(result.current.framing).toEqual({ cx: 0.2, cy: 0.6, zoom: 2 });
+      expect(result.current.framing).toEqual({
+        cx: 0.2,
+        cy: 0.6,
+        zoom: 2,
+        whole: false,
+      });
       expect(announceStatus).toHaveBeenCalledExactlyOnceWith(NEWER_STAYS, {
         toast: false,
         tone: undefined,
@@ -412,7 +493,12 @@ describe("useVideoReframe", () => {
       new ApiError("The crop was changed.", "crop_changed", 409),
     );
     await act(() => result.current.runAutoReframe());
-    expect(result.current.framing).toEqual({ cx: 0.5, cy: 0.5, zoom: 1 });
+    expect(result.current.framing).toEqual({
+      cx: 0.5,
+      cy: 0.5,
+      zoom: 1,
+      whole: false,
+    });
     expect(result.current.error).toBeNull();
     expect(announceStatus).toHaveBeenCalledExactlyOnceWith(NEWER_STAYS, {
       toast: false,
@@ -538,7 +624,12 @@ describe("useVideoReframe", () => {
     act(() => {
       saveFraming("cam-a", { aspect: "9:16", cx: 0.2, cy: 0.3, zoom: 2 });
     });
-    expect(result.current.framing).toEqual({ cx: 0.2, cy: 0.3, zoom: 2 });
+    expect(result.current.framing).toEqual({
+      cx: 0.2,
+      cy: 0.3,
+      zoom: 2,
+      whole: false,
+    });
   });
 
   it("sends the last press after the save that runs, and shows it all along", async () => {
@@ -672,7 +763,12 @@ describe("useVideoReframe", () => {
     await zoomed.refuse();
     await dragged.refuse();
     act(() => result.current.setCropTarget("camera"));
-    expect(result.current.framing).toEqual({ cx: 0.5, cy: 0.5, zoom: 1 });
+    expect(result.current.framing).toEqual({
+      cx: 0.5,
+      cy: 0.5,
+      zoom: 1,
+      whole: false,
+    });
     expect(result.current.error).toBe(REFUSED);
   });
 
@@ -821,12 +917,22 @@ describe("useVideoReframe", () => {
     act(() => result.current.nudgeCenter(0.1, 0));
     await settle();
     // The refused step goes back to the crop that waits.
-    expect(result.current.framing).toEqual({ cx: 0.5, cy: 0.5, zoom: 1.5 });
+    expect(result.current.framing).toEqual({
+      cx: 0.5,
+      cy: 0.5,
+      zoom: 1.5,
+      whole: false,
+    });
 
     act(() => {
       saveFraming("cam-a", null);
     });
-    expect(result.current.framing).toEqual({ cx: 0.5, cy: 0.5, zoom: 1 });
+    expect(result.current.framing).toEqual({
+      cx: 0.5,
+      cy: 0.5,
+      zoom: 1,
+      whole: false,
+    });
   });
 
   it("is quiet when the project already had the crop", async () => {
@@ -1165,11 +1271,21 @@ describe("useVideoReframe", () => {
         ],
       });
       const result = await openPanel();
-      expect(result.current.framing).toEqual({ cx: 0.3, cy: 0.5, zoom: 2 });
+      expect(result.current.framing).toEqual({
+        cx: 0.3,
+        cy: 0.5,
+        zoom: 2,
+        whole: false,
+      });
       expect(result.current.shotFraming).toEqual(own);
 
       at(6);
-      expect(result.current.framing).toEqual({ cx: 0.6, cy: 0.5, zoom: 1 });
+      expect(result.current.framing).toEqual({
+        cx: 0.6,
+        cy: 0.5,
+        zoom: 1,
+        whole: false,
+      });
       expect(result.current.shotFraming).toBeNull();
       at(12);
       expect(result.current.playheadShot?.id).toBe("shot-2");
@@ -1180,7 +1296,12 @@ describe("useVideoReframe", () => {
       act(() => {
         moveProgram({ shots: twoShots() });
       });
-      expect(result.current.framing).toEqual({ cx: 0.6, cy: 0.5, zoom: 1 });
+      expect(result.current.framing).toEqual({
+        cx: 0.6,
+        cy: 0.5,
+        zoom: 1,
+        whole: false,
+      });
     });
 
     it("keeps a change on its own shot and aspect", async () => {
@@ -1218,7 +1339,12 @@ describe("useVideoReframe", () => {
       act(() => {
         moveProgram({ shots: twoShots() });
       });
-      expect(result.current.framing).toEqual({ cx: 0.5, cy: 0.5, zoom: 1 });
+      expect(result.current.framing).toEqual({
+        cx: 0.5,
+        cy: 0.5,
+        zoom: 1,
+        whole: false,
+      });
       at(6);
       expect(result.current.framing.zoom).toBe(1);
     });
@@ -1456,7 +1582,12 @@ describe("useVideoReframe", () => {
         await waitFor(() =>
           expect(ownCrop()).toMatchObject({ cx: 0.7, zoom: 1 }),
         );
-        expect(result.current.framing).toEqual({ cx: 0.7, cy: 0.5, zoom: 1.5 });
+        expect(result.current.framing).toEqual({
+          cx: 0.7,
+          cy: 0.5,
+          zoom: 1.5,
+          whole: false,
+        });
       });
 
       it("keeps the error of another save that failed first", async () => {
@@ -1542,7 +1673,12 @@ describe("useVideoReframe", () => {
           release(result, 0.1, saveTo);
           await auto.land();
           expect((saveTo === "shot" ? ownCrop() : cameraCrop())?.cx).toBe(0.6);
-          expect(result.current.framing).toEqual({ cx: 0.6, cy: 0.5, zoom: 1 });
+          expect(result.current.framing).toEqual({
+            cx: 0.6,
+            cy: 0.5,
+            zoom: 1,
+            whole: false,
+          });
         },
       );
 
@@ -1637,7 +1773,12 @@ describe("useVideoReframe", () => {
       act(() => {
         saveFraming("cam-a", { aspect: "9:16", cx: 0.5, cy: 0.3, zoom: 1 });
       });
-      expect(result.current.framing).toEqual({ cx: 0.5, cy: 0.3, zoom: 1 });
+      expect(result.current.framing).toEqual({
+        cx: 0.5,
+        cy: 0.3,
+        zoom: 1,
+        whole: false,
+      });
       await drag(result, 0.1, "shot");
       expect(shownProgram().shots[0]?.framing[0]?.cx).toBe(0.6);
       expect(result.current.error).toBeNull();
@@ -1685,21 +1826,46 @@ describe("useVideoReframe", () => {
     const result = await openPanel();
     // Upright takes where the wide crop looks, and not its zoom.
     expect(result.current.aspect).toBe("9:16");
-    expect(result.current.framing).toEqual({ cx: 0.35, cy: 0.4, zoom: 1 });
+    expect(result.current.framing).toEqual({
+      cx: 0.35,
+      cy: 0.4,
+      zoom: 1,
+      whole: false,
+    });
     act(() => result.current.setAspect("16:9"));
-    expect(result.current.framing).toEqual({ cx: 0.35, cy: 0.4, zoom: 1.75 });
+    expect(result.current.framing).toEqual({
+      cx: 0.35,
+      cy: 0.4,
+      zoom: 1.75,
+      whole: false,
+    });
 
     act(() => {
       result.current.nudgeCenter(0.05, 0);
       result.current.setSelectedCameraId("cam-b");
     });
     expect(result.current.aspect).toBe("16:9");
-    expect(result.current.framing).toEqual({ cx: 0.5, cy: 0.5, zoom: 1 });
+    expect(result.current.framing).toEqual({
+      cx: 0.5,
+      cy: 0.5,
+      zoom: 1,
+      whole: false,
+    });
 
     act(() => result.current.setSelectedCameraId("cam-a"));
-    expect(result.current.framing).toEqual({ cx: 0.4, cy: 0.4, zoom: 1.75 });
+    expect(result.current.framing).toEqual({
+      cx: 0.4,
+      cy: 0.4,
+      zoom: 1.75,
+      whole: false,
+    });
     act(() => result.current.resetFraming());
-    expect(result.current.framing).toEqual({ cx: 0.5, cy: 0.5, zoom: 1 });
+    expect(result.current.framing).toEqual({
+      cx: 0.5,
+      cy: 0.5,
+      zoom: 1,
+      whole: false,
+    });
     await settle();
   });
 
@@ -1715,7 +1881,12 @@ describe("useVideoReframe", () => {
     const upright = { aspect: "9:16", cx: 0.35, cy: 0.4, zoom: 2 };
     expect(shownProgram().cameras[0]?.framing).toEqual([wide, upright]);
     act(() => result.current.setAspect("16:9"));
-    expect(result.current.framing).toEqual({ cx: 0.35, cy: 0.4, zoom: 1.2 });
+    expect(result.current.framing).toEqual({
+      cx: 0.35,
+      cy: 0.4,
+      zoom: 1.2,
+      whole: false,
+    });
 
     vi.mocked(submitDocumentCommand).mockResolvedValue({ queued: true });
     act(() => result.current.setAspect("9:16"));
@@ -1726,7 +1897,12 @@ describe("useVideoReframe", () => {
       { camera_id: "cam-a", clear: "9:16" },
     );
     // Offline it already shows what clearing leaves: the center of the wide crop.
-    expect(result.current.framing).toEqual({ cx: 0.35, cy: 0.4, zoom: 1 });
+    expect(result.current.framing).toEqual({
+      cx: 0.35,
+      cy: 0.4,
+      zoom: 1,
+      whole: false,
+    });
   });
 
   it("tracks loading through refresh() after errors and across an overlapping refresh", async () => {

@@ -125,6 +125,13 @@ export type FramingDraft = {
   readonly cx: number;
   readonly cy: number;
   readonly zoom: number;
+  /** Shows all of the picture. The crop stays beside it, for when it fills the frame again. */
+  readonly whole: boolean;
+};
+
+/** A crop as the host gives it, which leaves `whole` out of one that crops. */
+export type FramingLike = Omit<FramingDraft, "whole"> & {
+  readonly whole?: boolean | undefined;
 };
 
 /** A crop on screen; 4:5 is for previews and captions, and is never saved. */
@@ -143,7 +150,7 @@ function clampUnit(value: number, fallback = 0.5): number {
   return Math.min(1, Math.max(0, Math.round(value * 1000) / 1000));
 }
 
-export function clampFramingDraft(draft: FramingDraft): FramingDraft {
+export function clampFramingDraft(draft: FramingLike): FramingDraft {
   const zoom = Number.isFinite(draft.zoom)
     ? Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(draft.zoom * 100) / 100))
     : MIN_ZOOM;
@@ -151,6 +158,7 @@ export function clampFramingDraft(draft: FramingDraft): FramingDraft {
     cx: clampUnit(draft.cx, 0.5),
     cy: clampUnit(draft.cy, 0.5),
     zoom,
+    whole: draft.whole ?? false,
   };
 }
 
@@ -197,18 +205,21 @@ function resolveCropBaseDimensions(options?: {
   };
 }
 
+const WHOLE_PICTURE: NormalizedFrameBox = { x: 0, y: 0, w: 1, h: 1 };
+
 /**
  * Derive a clamped `[0, 1]` crop preview box from center `(cx, cy)`, `zoom`,
  * target aspect ratio, and source camera aspect ratio.
  */
 export function framingToNormalizedBox(
-  framing: FramingDraft,
+  framing: FramingLike,
   options?: {
     readonly targetAspect?: CropReframeAspect;
     readonly sourceAspect?: number;
   },
 ): NormalizedFrameBox {
   const safe = clampFramingDraft(framing);
+  if (safe.whole) return WHOLE_PICTURE;
   const { baseW, baseH } = resolveCropBaseDimensions(options);
   const w = Math.min(1, baseW / safe.zoom);
   const h = Math.min(1, baseH / safe.zoom);
@@ -247,6 +258,7 @@ export function dragFraming(
     cx: along(from.cx, baseW / from.zoom, dx),
     cy: along(from.cy, baseH / from.zoom, dy),
     zoom: from.zoom,
+    whole: from.whole,
   });
 }
 
@@ -264,18 +276,22 @@ export type CropSharpness = {
 
 export function cropSharpness(
   source: PixelSize | null,
-  framing: FramingDraft,
+  framing: FramingLike,
   aspect: CropReframeAspect,
   target: PixelSize = EXPORT_SIZES[aspect],
 ): CropSharpness | null {
   if (!source) return null;
-  const { baseW, baseH } = resolveCropBaseDimensions({
-    targetAspect: aspect,
-    sourceAspect: source.width / source.height,
-  });
-  const width = (source.width * baseW) / framing.zoom;
-  const height = (source.height * baseH) / framing.zoom;
-  const enlarged = target.width / width;
+  const { baseW, baseH } = framing.whole
+    ? { baseW: 1, baseH: 1 }
+    : resolveCropBaseDimensions({
+        targetAspect: aspect,
+        sourceAspect: source.width / source.height,
+      });
+  const zoom = framing.whole ? 1 : framing.zoom;
+  const width = (source.width * baseW) / zoom;
+  const height = (source.height * baseH) / zoom;
+  // The same both ways for a crop. A whole picture is as large as its longer way allows.
+  const enlarged = Math.min(target.width / width, target.height / height);
   return {
     crop: { width: Math.round(width), height: Math.round(height) },
     target,
@@ -287,7 +303,7 @@ export function cropSharpness(
 /** For the YouTube 4K preset; null where the camera has no more pixels than 1080p. */
 export function cropSharpness4k(
   source: PixelSize | null,
-  framing: FramingDraft,
+  framing: FramingLike,
   aspect: CropReframeAspect,
 ): CropSharpness | null {
   return source &&
@@ -334,7 +350,7 @@ const CENTER_FROM: Readonly<Record<CropReframeAspect, readonly string[]>> = {
   "4:5": ["16:9"],
 };
 
-/** A camera's crop for `aspect`, or the center of another one without its zoom. */
+/** A camera's crop for `aspect`, or the center of another one, which fills the frame. */
 export function cameraCropFor(
   crops: Crops,
   aspect: CropReframeAspect,
@@ -344,7 +360,7 @@ export function cameraCropFor(
   const near = CENTER_FROM[aspect]
     .map((name) => crops.find((box) => box.aspect === name))
     .find((box) => box !== undefined);
-  return near ? { ...near, zoom: 1 } : null;
+  return near ? { ...near, zoom: 1, whole: false } : null;
 }
 
 export function savedCameraCrops(
@@ -356,7 +372,7 @@ export function savedCameraCrops(
 
 /** The crop a camera shows with no local edits. */
 export function shownCameraCrop(
-  saved: FramingDraft | null,
+  saved: FramingLike | null,
   aspect: CropReframeAspect,
 ): ShownCrop {
   return { aspect, ...(saved ? clampFramingDraft(saved) : DEFAULT_FRAMING) };
@@ -427,12 +443,17 @@ export function cropScope(
 
 /** True when a crop box, once clamped, is the crop on screen. */
 export function isSameCrop(
-  box: (FramingDraft & { readonly aspect: string }) | null,
+  box: (FramingLike & { readonly aspect: string }) | null,
   shown: ShownCrop,
 ): boolean {
   if (box?.aspect !== shown.aspect) return false;
-  const { cx, cy, zoom } = clampFramingDraft(box);
-  return cx === shown.cx && cy === shown.cy && zoom === shown.zoom;
+  const { cx, cy, zoom, whole } = clampFramingDraft(box);
+  return (
+    cx === shown.cx &&
+    cy === shown.cy &&
+    zoom === shown.zoom &&
+    whole === shown.whole
+  );
 }
 
 export type EchoFocusPending = {
@@ -514,13 +535,27 @@ export function resolveSelectedShotId(params: {
     : null;
 }
 
-export const DEFAULT_FRAMING: FramingDraft = { cx: 0.5, cy: 0.5, zoom: 1 };
+export const DEFAULT_FRAMING: FramingDraft = {
+  cx: 0.5,
+  cy: 0.5,
+  zoom: 1,
+  whole: false,
+};
+
+/** What the host saves: `whole` only where it is on. */
+export function framingBox<Aspect extends string>(
+  aspect: Aspect,
+  { cx, cy, zoom, whole }: FramingLike,
+) {
+  return { aspect, cx, cy, zoom, ...(whole ? { whole } : {}) };
+}
 
 export function stepFramingCenter(
   cur: FramingDraft,
   dx: number,
   dy: number,
 ): FramingDraft {
+  if (cur.whole) return cur;
   return clampFramingDraft({
     cx: cur.cx + (Number.isFinite(dx) ? dx : 0),
     cy: cur.cy + (Number.isFinite(dy) ? dy : 0),
@@ -532,7 +567,7 @@ export function stepFramingZoom(
   cur: FramingDraft,
   deltaZoom: number,
 ): FramingDraft {
-  if (!Number.isFinite(deltaZoom)) return cur;
+  if (cur.whole || !Number.isFinite(deltaZoom)) return cur;
   return clampFramingDraft({
     cx: cur.cx,
     cy: cur.cy,

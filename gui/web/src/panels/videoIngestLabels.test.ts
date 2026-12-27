@@ -7,6 +7,7 @@ import {
   everyoneLine,
   filesInShow,
   folderCameras,
+  framingBadgeLabel,
   mediaSummary,
   scanSummary,
 } from "./videoIngestLabels";
@@ -53,6 +54,22 @@ describe("a camera file", () => {
     expect(summary(true)).toBe(
       "cameras/cam-a.mp4 · 1920x1080 · outside the project",
     );
+  });
+});
+
+describe("how a camera sits in each shape", () => {
+  it("names the shapes that show the whole picture", () => {
+    const box = (aspect: "16:9" | "9:16" | "1:1", zoom = 1, whole = false) => ({
+      aspect,
+      cx: 0.5,
+      cy: 0.5,
+      zoom,
+      whole,
+    });
+    expect(
+      framingBadgeLabel([box("16:9", 1, true), box("9:16", 1.4), box("1:1")]),
+    ).toBe("16:9 whole, 9:16 1.40x, 1:1");
+    expect(framingBadgeLabel([])).toBeNull();
   });
 });
 

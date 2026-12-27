@@ -32,6 +32,7 @@ from podcast_mcp.engines.video_plan_layers import MAX_SHOT_CAMERAS, layout_for, 
 from podcast_mcp.engines.video_reframe import (
     NormalizedRect,
     PixelCrop,
+    WholePicture,
 )
 
 _ASPECT_TOL = 1e-3
@@ -74,7 +75,7 @@ class CompositeTileInput:
     source_path: str | Path
     source_start_sec: float | None = None
     source_mode: TileSourceMode = "play"
-    crop: PixelCrop | None = None
+    crop: PixelCrop | WholePicture | None = None
     source_dims: tuple[int, int] | None = None
     colors: SourceColors | None = None
 
@@ -85,8 +86,8 @@ class CompositeTileInput:
             raise _invalid("tile source_mode must be 'play' or 'hold'")
         clean_path = validate_cli_path(self.source_path, "tile.source_path")
         object.__setattr__(self, "source_path", clean_path)
-        if self.crop is not None and not isinstance(self.crop, PixelCrop):
-            raise _invalid("tile crop must be a PixelCrop or None")
+        if self.crop is not None and not isinstance(self.crop, PixelCrop | WholePicture):
+            raise _invalid("tile crop must be a PixelCrop, a WholePicture or None")
         if self.source_dims is not None:
             if len(self.source_dims) != 2:
                 raise _invalid("tile source_dims must be (width, height)")
@@ -166,7 +167,7 @@ def compute_tile_cover_crop(
 def _tile_aspect_crop(
     tile: CompositeTileInput,
     rect: CompositeTileRect,
-) -> PixelCrop | None:
+) -> PixelCrop | WholePicture | None:
     if tile.crop is not None:
         return tile.crop
     if tile.source_dims is None:

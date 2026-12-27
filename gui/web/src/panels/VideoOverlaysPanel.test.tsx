@@ -290,6 +290,86 @@ describe("VideoOverlaysPanel", () => {
     );
   });
 
+  it("shows a new still whole and fills the frame with b-roll, until someone chooses", async () => {
+    setHostProject();
+    const box = (aspect: "16:9" | "9:16" | "1:1") =>
+      ({ aspect, cx: 0.5, cy: 0.5, zoom: 1, whole: true }) as const;
+    const cover = overlayEntry({
+      id: "ov-1",
+      kind: "still",
+      ref: "cover",
+      media_path: "raw/cover.png",
+      start_sec: 20,
+      end_sec: 24,
+      framing: {
+        "16:9": box("16:9"),
+        "9:16": box("9:16"),
+        "1:1": box("1:1"),
+      },
+    });
+    serve([cover]);
+    vi.mocked(keepOverlayFile).mockResolvedValue({
+      ref: "desk",
+      media_path: "broll/desk.mp4",
+      kind: "broll",
+    });
+    const user = userEvent.setup();
+    const { container } = render(
+      <ModelsContext.Provider value={{ ...models(true), canPickFolder: false }}>
+        <VideoOverlaysPanel />
+      </ModelsContext.Provider>,
+    );
+    const add = await screen.findByRole("form", { name: "Add video overlay" });
+    const fits = () =>
+      within(
+        within(add).getByRole("radiogroup", { name: "Picture in the frame" }),
+      );
+    expect(within(add).queryByText("Picture in the frame")).toBeNull();
+    await user.click(within(add).getByRole("radio", { name: "Still" }));
+    expect(fits().getByRole("radio", { name: "Show all of it" })).toBeChecked();
+    expect(
+      within(add).getByText(
+        "Where its shape differs from the frame, the room beside it is black.",
+      ),
+    ).toBeInTheDocument();
+    await user.click(within(add).getByRole("radio", { name: "B-Roll" }));
+    expect(fits().getByRole("radio", { name: "Fill the frame" })).toBeChecked();
+    await user.click(fits().getByRole("radio", { name: "Show all of it" }));
+    await user.type(within(add).getByLabelText("File"), "broll/desk.mp4");
+    await user.click(within(add).getByRole("button", { name: "Add overlay" }));
+    await waitFor(() =>
+      expect(submitDocumentCommand).toHaveBeenLastCalledWith(
+        PROJECT_PATH,
+        "AddOverlay",
+        expect.objectContaining({ kind: "broll", whole: true }),
+      ),
+    );
+    // The next clip starts from what b-roll usually does.
+    await waitFor(() =>
+      expect(
+        fits().getByRole("radio", { name: "Fill the frame" }),
+      ).toBeChecked(),
+    );
+
+    const name = "Edit still cover.png, 0:20 to 0:24";
+    await user.click(await screen.findByRole("button", { name }));
+    const edit = screen.getByRole("form", { name });
+    const whole = within(edit).getByRole("radio", { name: "Show all of it" });
+    expect(whole).toBeChecked();
+    await expectNoA11yViolations(container);
+    await user.click(
+      within(edit).getByRole("radio", { name: "Fill the frame" }),
+    );
+    await user.click(within(edit).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(submitDocumentCommand).toHaveBeenLastCalledWith(
+        PROJECT_PATH,
+        "UpdateOverlay",
+        { overlay_id: "ov-1", whole: false },
+      ),
+    );
+  });
+
   it("chooses a file in the computer's window, for a new overlay and for one there is", async () => {
     setHostProject();
     serve([

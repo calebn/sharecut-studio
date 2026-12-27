@@ -11,7 +11,7 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, fields, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 from podcast_mcp.edits.part_times import check_starts_in_the_show
 from podcast_mcp.engines import video_overlays as _vo
@@ -23,7 +23,7 @@ from podcast_mcp.engines.video_probe_parser import (
 )
 from podcast_mcp.engines.video_reframe import AspectRatio, parse_aspect_ratio
 from podcast_mcp.models import EpisodeProject, SourceRecording, VideoStreamInfo
-from podcast_mcp.models.video import Aspect, Overlay, OverlayKind
+from podcast_mcp.models.video import Aspect, FrameBox, Overlay, OverlayKind
 from podcast_mcp.project.history.program_times import overlay_times
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media._lower_third_name import lower_third_name
@@ -174,6 +174,20 @@ def _set_text(row: Overlay, given: Mapping[str, Any], now: Overlay | None = None
     row.align = wanted("align") or "left"
 
 
+def _set_whole(row: Overlay, whole: bool | None) -> None:
+    """Show all of the picture in every shape, or fill the frame. The crops stay either way."""
+    if whole is None:
+        return
+    if row.kind == "lower_third":
+        raise _err("A lower third has no picture to show all of.")
+    held = row.framing or {}
+    boxes = {
+        aspect: (held.get(aspect) or FrameBox(aspect=aspect)).model_copy(update={"whole": whole})
+        for aspect in get_args(Aspect)
+    }
+    row.framing = {k: box for k, box in boxes.items() if box != FrameBox(aspect=k)} or None
+
+
 def _set_source_start(
     project: EpisodeProject, row: Overlay, seconds: float | None, added: SourceRecording | None
 ) -> None:
@@ -195,7 +209,7 @@ def _sort_key(ov: Overlay) -> tuple[int, float, float, str]:
 def _entry_view(project: EpisodeProject, ov: Overlay) -> OverlayEntryView:
     fr = (
         {
-            k: {"aspect": b.aspect, "cx": b.cx, "cy": b.cy, "zoom": b.zoom}
+            k: {"aspect": b.aspect, "cx": b.cx, "cy": b.cy, "zoom": b.zoom, "whole": b.whole}
             for k, b in ov.framing.items()
         }
         if ov.framing
@@ -310,6 +324,11 @@ def apply_add_overlay(
         z=z,
         framing=payload.get("framing") or None,
     )
+    whole = payload.get("whole")
+    if whole is None and kind == "still" and payload.get("framing") is None:
+        # A slide or a cover loses its text to a crop, and editors show stills whole too.
+        whole = True
+    _set_whole(row, whole)
     _set_text(row, payload)
     _set_source_start(project, row, payload.get("source_start"), source)
     _store(project, [*overlays, row], source)
@@ -386,6 +405,7 @@ def apply_update_overlay(
         z=z,
         framing=wanted("framing") or None,
     )
+    _set_whole(row, payload.get("whole"))
     _set_text(row, payload, target)
     if source_start is None:
         row.source_start = trimmed

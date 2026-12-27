@@ -39,10 +39,12 @@ program_app = typer.Typer(
 )
 video_app.add_typer(program_app, name="program")
 overlay_app = typer.Typer(
-    help="B-roll, stills and lower thirds: list, add, move, trim, update, remove."
+    help="B-roll, stills and lower thirds: list, add, move, trim, update, fit, remove."
 )
 video_app.add_typer(overlay_app, name="overlay")
-framing_app = typer.Typer(help="Crop the picture: one shot, or every shot of a camera.")
+framing_app = typer.Typer(
+    help="Crop the picture or show all of it: one shot, or every shot of a camera."
+)
 video_app.add_typer(framing_app, name="framing")
 video_app.add_typer(camera_app, name="camera")
 
@@ -348,6 +350,22 @@ def overlay_text_cmd(
     _overlay_edit(project, "UpdateOverlay", "changed", json_out, overlay_id=overlay, **texts)
 
 
+@overlay_app.command("fit")
+def overlay_fit_cmd(
+    overlay: str = typer.Argument(..., help="Id of b-roll or a still"),
+    project: Path = typer.Option(..., "--project"),
+    whole: bool = typer.Option(
+        ...,
+        "--whole/--fill",
+        help="Show all of the picture with black beside it, or fill the frame and crop it",
+    ),
+    json_out: bool = typer.Option(False, "--json"),
+) -> None:
+    """Show all of a picture, or fill the frame with it. A new still shows whole, new b-roll fills."""
+    payload = {"overlay_id": overlay, "whole": whole}
+    _overlay_edit(project, "UpdateOverlay", "changed", json_out, **payload)
+
+
 @overlay_app.command("remove")
 def overlay_remove_cmd(
     overlay: str = typer.Argument(..., help="Overlay id"),
@@ -372,14 +390,25 @@ def _picture_edit(
     typer.echo(done if result["changed"] else "unchanged")
 
 
-def _crop(aspect: str, cx: float, cy: float, zoom: float) -> dict[str, object]:
-    return {"aspect": aspect, "cx": cx, "cy": cy, "zoom": zoom}
+def _framing_change(
+    aspect: str, crop: tuple[float, float, float], whole: bool, clear: bool
+) -> dict[str, object]:
+    if clear:
+        if whole:
+            raise typer.BadParameter("give --clear or --whole, not both")
+        return {"clear": aspect}
+    cx, cy, zoom = crop
+    box = {"aspect": aspect, "cx": cx, "cy": cy, "zoom": zoom}
+    return {"framing": {**box, "whole": True} if whole else box}
 
 
 _ASPECT = typer.Option(..., "--aspect", help="16:9, 9:16 or 1:1")
 _CX = typer.Option(0.5, "--cx", help="Center across the frame, 0 (left) to 1 (right)")
 _CY = typer.Option(0.5, "--cy", help="Center down the frame, 0 (top) to 1 (bottom)")
 _ZOOM = typer.Option(1.0, "--zoom", help="1 or more")
+_WHOLE = typer.Option(
+    False, "--whole", help="Show all of the picture, black beside it, instead of a crop"
+)
 
 
 @framing_app.command("shot")
@@ -390,13 +419,14 @@ def framing_shot_cmd(
     cx: float = _CX,
     cy: float = _CY,
     zoom: float = _ZOOM,
+    whole: bool = _WHOLE,
     clear: bool = typer.Option(False, "--clear", help="Remove the shot's crop for this aspect"),
     camera: str | None = typer.Option(
         None, "--camera", help="The camera the crop is for: refused once the shot shows another"
     ),
     json_out: bool = typer.Option(False, "--json"),
 ) -> None:
-    change = {"clear": aspect} if clear else {"framing": _crop(aspect, cx, cy, zoom)}
+    change = _framing_change(aspect, (cx, cy, zoom), whole, clear)
     done = f"{'cleared' if clear else 'framed'} {shot} {aspect}"
     made_for = camera or camera_of_shot(ProjectWorkspace.open(project, adopt=False), shot)
     payload = {"shot_id": shot, "camera_id": made_for, **change}
@@ -411,10 +441,11 @@ def framing_camera_cmd(
     cx: float = _CX,
     cy: float = _CY,
     zoom: float = _ZOOM,
+    whole: bool = _WHOLE,
     clear: bool = typer.Option(False, "--clear", help="Remove the camera's crop for this aspect"),
     json_out: bool = typer.Option(False, "--json"),
 ) -> None:
-    change = {"clear": aspect} if clear else {"framing": _crop(aspect, cx, cy, zoom)}
+    change = _framing_change(aspect, (cx, cy, zoom), whole, clear)
     done = f"{'cleared' if clear else 'framed'} {camera} {aspect}"
     _picture_edit(project, "SetCameraFraming", done, json_out, {"camera_id": camera, **change})
 
@@ -431,8 +462,12 @@ def framing_auto_cmd(
     ws = ProjectWorkspace.open(project, adopt=False)
     auto = find_auto_framing(ws, aspect=cast(Aspect, aspect), camera_id=camera, shot_id=shot)
     found = auto.found
-    if auto.payload is None:
-        kept = {"changed": False, "summary": auto.why_unchanged, "found": dict(found.to_dict())}
+    if found is None or auto.payload is None:
+        kept = {
+            "changed": False,
+            "summary": auto.why_unchanged,
+            "found": None if found is None else dict(found.to_dict()),
+        }
         typer.echo(json.dumps(kept, indent=2) if json_out else auto.why_unchanged)
         return
     command: DocumentCommandType = "SetCameraFraming" if shot is None else "SetShotFraming"

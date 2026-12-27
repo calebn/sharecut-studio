@@ -175,6 +175,27 @@ function normalizeSlot(rect: PixelRect): PixelRect {
   return r(x0, y0, width, height);
 }
 
+const nearestEven = (value: number) => Math.floor(value / 2 + 0.5) * 2;
+
+/**
+ * Where all of a picture shows in `into`, as an export places it: in the middle, on even
+ * pixels (`fit_inside` in engines/video_reframe.py, held to `fits` of contracts/video-plan.json).
+ */
+function wholeRect(sourceAspect: number, into: PixelRect): PixelRect {
+  const width = Math.max(2, into.width - (into.width % 2));
+  const height = Math.max(2, into.height - (into.height % 2));
+  const fitted = (side: number, most: number) =>
+    Math.max(2, Math.min(most, nearestEven(side)));
+  const w = fitted(height * sourceAspect, width);
+  const h = fitted(width / sourceAspect, height);
+  return r(
+    into.x + nearestEven((width - w) / 2),
+    into.y + nearestEven((height - h) / 2),
+    w,
+    h,
+  );
+}
+
 export function computeCameraFitGeometry(
   input: CameraFitGeometryInput,
 ): CameraFitGeometry {
@@ -190,22 +211,7 @@ export function computeCameraFitGeometry(
   const [u0, u1] = clampedSpan(fx, uScale / zoom);
   const [v0, v1] = clampedSpan(fy, vScale / zoom);
   const sourceUv = { u0, v0, u1, v1 };
-  if (fit === "cover") return { fit, destRect: slot, sourceUv };
-
-  const w =
-    srcA > slotA
-      ? slot.width
-      : Math.max(1, Math.min(slot.width, Math.round(slot.height * srcA)));
-  const h =
-    srcA > slotA
-      ? Math.max(1, Math.min(slot.height, Math.round(slot.width / srcA)))
-      : slot.height;
-  const destRect = r(
-    slot.x + Math.floor((slot.width - w) / 2),
-    slot.y + Math.floor((slot.height - h) / 2),
-    w,
-    h,
-  );
+  const destRect = fit === "cover" ? slot : wholeRect(srcA, slot);
   return { fit, destRect, sourceUv };
 }
 

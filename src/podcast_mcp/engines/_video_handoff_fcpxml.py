@@ -104,6 +104,12 @@ def _clip_media_start_frac(clip: HandoffClip, asset: HandoffMediaAsset) -> Fract
     )
 
 
+def _attach_whole_picture(clip_el: ET.Element, clip: HandoffClip) -> None:
+    """Fit a picture that the show has whole, first in its clip as the format wants it."""
+    if clip.metadata and clip.metadata.get("framing_whole"):
+        ET.SubElement(clip_el, "adjust-conform", {"type": "fit"})
+
+
 def _attach_clip_metadata(clip_el: ET.Element, clip: HandoffClip) -> None:
     pairs: list[tuple[str, str]] = []
     if clip.camera_id:
@@ -161,6 +167,7 @@ def _populate_fcpxml_spine(
                     **_picture_only(slot.clip, vt),
                 },
             )
+            _attach_whole_picture(el, slot.clip)
             deferred_meta.append((el, slot.clip))
             entries.append((slot.start_frames, slot.duration_frames, start_frac, el))
     return entries, deferred_meta, has_video_track
@@ -198,6 +205,7 @@ def _attach_connected_clip(
             **_picture_only(slot.clip, vt),
         },
     )
+    _attach_whole_picture(el, slot.clip)
     _attach_clip_metadata(el, slot.clip)
 
 

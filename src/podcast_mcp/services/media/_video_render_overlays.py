@@ -4,17 +4,18 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 
 from podcast_mcp.engines import video_export_presets as _vp
 from podcast_mcp.engines import video_overlays as _vo
 from podcast_mcp.engines.ffmpeg.video_args import ChunkOverlayInput
 from podcast_mcp.engines.video_colors import source_colors
-from podcast_mcp.engines.video_reframe import OverlayCrop
+from podcast_mcp.engines.video_reframe import OverlayCrop, WholePicture
 from podcast_mcp.models.episode import EpisodeProject
-from podcast_mcp.models.video import Overlay, crop_for
+from podcast_mcp.models.video import FrameBox, Overlay, VideoStreamInfo, crop_for
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media._see_through import picture_is_see_through
 from podcast_mcp.services.media._video_render_sources import ResolvedSlice
 from podcast_mcp.services.media.video_export import _resolve_contained_path
 from podcast_mcp.util.coded_error import CodedValueError
@@ -36,6 +37,21 @@ class ResolvedRenderOverlay:
 
     overlay_input: ChunkOverlayInput
     media_fingerprint: str
+
+
+def _overlay_fit(
+    media_path: Path,
+    kind: str,
+    video: VideoStreamInfo | None,
+    aspect: _vp.AspectRatio,
+    box: FrameBox | None,
+) -> OverlayCrop | WholePicture:
+    squared = video.square_pixel_size if video else None
+    if box is None:
+        return OverlayCrop(aspect, squared=squared)
+    if box.whole:
+        return WholePicture(kind == "still" and picture_is_see_through(media_path), squared)
+    return OverlayCrop(aspect, box.cx, box.cy, box.zoom, squared)
 
 
 def resolve_overlay_media(
@@ -69,9 +85,7 @@ def resolve_overlay_media(
     rect = _vo.resolve_overlay_rect(
         ov.kind, aspect=aspect, canvas_width=width, canvas_height=height, fit_mode="cover"
     )
-    box = crop_for(ov.framing, aspect)
-    crop = OverlayCrop(aspect, box.cx, box.cy, box.zoom) if box is not None else OverlayCrop(aspect)
-    crop = replace(crop, squared=src.video.square_pixel_size if src.video else None)
+    crop = _overlay_fit(media_path, ov.kind, src.video, aspect, crop_for(ov.framing, aspect))
     source_start_sec = ov.source_start + max(0.0, s0 - ov.start) if ov.kind == "broll" else 0.0
     eng_ov = _vo.VideoOverlay(
         overlay_id=ov.id,

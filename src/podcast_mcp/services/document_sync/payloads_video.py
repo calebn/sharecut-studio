@@ -193,6 +193,9 @@ class FramingBox(FrameBox):
     model_config = ConfigDict(extra="forbid")
 
 
+_BOX = "A crop, or with whole all of the picture, black beside it."
+
+
 _Framing = dict[Aspect, FramingBox]
 _OverlayId = Annotated[str, Field(min_length=1, description="The overlay to change.")]
 _Line = Annotated[
@@ -227,7 +230,13 @@ class AddOverlayPayload(BaseModel):
     z: _Row = Field(
         default=0, description="Row. A higher row shows on top; one row holds one at a time."
     )
-    framing: _Framing | None = Field(default=None, description="A crop for each output aspect.")
+    framing: _Framing | None = Field(default=None, description=f"For each output aspect. {_BOX}")
+    whole: bool | None = Field(
+        default=None,
+        description="Not for a lower third. true shows all of the picture in every aspect, with "
+        "black beside it; false fills the frame and crops what is over. Without this and framing "
+        "a still shows whole and b-roll fills the frame.",
+    )
     media_path: _Name | None = Field(
         default=None,
         description="A media file inside the project folder. The same step adds it as source ref.",
@@ -290,7 +299,10 @@ class UpdateOverlayPayload(BaseModel):
         default=None, description="As in AddOverlay, for a ref the project does not have yet."
     )
     framing: _Framing | None = Field(
-        default=None, description="Replaces every crop. An empty object clears them."
+        default=None, description=f"Replaces every crop. An empty object clears them. {_BOX}"
+    )
+    whole: bool | None = Field(
+        default=None, description="As in AddOverlay. The crops stay for when it is false again."
     )
     start: _Sec | None = None
     end: _Sec | None = None
@@ -353,6 +365,7 @@ class SetShotFramingPayload(BaseModel):
     framing: FramingBox | None = Field(
         default=None,
         description="The crop for its aspect; the shot's other aspects keep theirs. "
+        "With whole it shows all of the picture instead, black beside it. "
         "The shot becomes pinned.",
     )
     clear: Aspect | None = Field(
@@ -374,7 +387,8 @@ class SetCameraFramingPayload(BaseModel):
     framing: FramingBox | None = Field(
         default=None,
         description="The crop, for its aspect, of this camera's shots that have none of their own. "
-        "The camera's other aspects keep theirs.",
+        "The camera's other aspects keep theirs. With whole they show all of the picture instead, "
+        "black beside it.",
     )
     clear: Aspect | None = Field(
         default=None, description="Instead of framing: the aspect whose crop to remove."

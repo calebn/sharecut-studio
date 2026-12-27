@@ -353,6 +353,8 @@ def describe_framing(payload: Mapping[str, Any]) -> Summary:
     if not framing:
         return Summary(_clip(f"Clear the {payload.get('clear')} framing of {target}"), None, ())
     box = FrameBox.model_validate(framing)
+    if box.whole:
+        return Summary(_clip(f"Show all of the picture of {target} at {box.aspect}"), None, ())
     crop = f"center {box.cx:g}, {box.cy:g}, zoom {box.zoom:g}"
     return Summary(_clip(f"Frame {target} at {box.aspect}: {crop}"), None, ())
 

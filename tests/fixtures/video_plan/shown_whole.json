@@ -1,0 +1,134 @@
+{
+ "aspect": "16:9",
+ "format": "sharecut.video-plan",
+ "fps": [
+  30000,
+  1001
+ ],
+ "frames": 300,
+ "media": [
+  {
+   "fps": [
+    30000,
+    1001
+   ],
+   "h": 1920,
+   "key": "qfp:fp-cam0-m0",
+   "rotation": 0,
+   "vfr": 0,
+   "w": 1080
+  },
+  {
+   "fps": [
+    30000,
+    1001
+   ],
+   "h": 1080,
+   "key": "qfp:fp-cam1-m0",
+   "rotation": 0,
+   "vfr": 0,
+   "w": 1920
+  }
+ ],
+ "out": [
+  1920,
+  1080
+ ],
+ "pieces": [
+  {
+   "captions": [],
+   "f0": 0,
+   "frames": 151,
+   "key": "dc2d15b5200fa6a10a612f9236673074add09bd5c9e7c88e64a5257c37a3233c",
+   "layers": [
+    {
+     "chunk": 0,
+     "crop": [
+      0,
+      0,
+      1080,
+      1920
+     ],
+     "dest": [
+      656,
+      0,
+      608,
+      1080
+     ],
+     "media": 0,
+     "s_in": 96000,
+     "step": [
+      8008,
+      5
+     ],
+     "z": 0
+    }
+   ],
+   "layout": "single",
+   "overlays": [],
+   "t_in": 0,
+   "t_out": 240000,
+   "take": 150
+  },
+  {
+   "captions": [],
+   "f0": 150,
+   "frames": 151,
+   "key": "b04cc7aedd33104b89e74cbc77bea413388d8687500fc02d3b9b965afdfd9566",
+   "layers": [
+    {
+     "chunk": 0,
+     "crop": [
+      480,
+      0,
+      960,
+      1080
+     ],
+     "dest": [
+      0,
+      0,
+      960,
+      1080
+     ],
+     "media": 1,
+     "s_in": 336000,
+     "step": [
+      8008,
+      5
+     ],
+     "z": 0
+    },
+    {
+     "chunk": 0,
+     "crop": [
+      0,
+      0,
+      1080,
+      1920
+     ],
+     "dest": [
+      1136,
+      0,
+      608,
+      1080
+     ],
+     "media": 0,
+     "s_in": 336000,
+     "step": [
+      8008,
+      5
+     ],
+     "z": 1
+    }
+   ],
+   "layout": "split_2up",
+   "overlays": [],
+   "t_in": 240000,
+   "t_out": 480000,
+   "take": 150
+  }
+ ],
+ "plan_hash": "a107688f13c7096edbd1e3a480658920b9ff8a2dd1fffdef2cc6cf6e35caca3c",
+ "rev": 3,
+ "tick_hz": 48000
+}

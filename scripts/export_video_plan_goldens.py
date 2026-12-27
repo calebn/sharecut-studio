@@ -15,11 +15,24 @@ for entry in (ROOT, ROOT / "src"):
 
 from tests.video_plan_cases import GOLDEN_CASES, OUTPUT_ID
 
+from podcast_mcp.engines.video_export_presets import VIDEO_EXPORT_PRESETS
 from podcast_mcp.engines.video_plan import RenderPlan, build_render_plan, plan_document, sample_at
+from podcast_mcp.engines.video_plan_layers import layout_for, slot_rects
+from podcast_mcp.engines.video_reframe import fit_inside
 
 CONTRACT = ROOT / "contracts" / "video-plan.json"
 OUT = ROOT / "tests" / "fixtures" / "video_plan"
 PROBES_PER_GOLDEN = 8
+#: Pictures shown whole: upright and wide phones, a cinema camera, a slide, a cover, a page, a banner.
+WHOLE_PICTURES = (
+    (1080, 1920),
+    (1920, 1080),
+    (4096, 1716),
+    (1440, 1080),
+    (1400, 1400),
+    (1701, 2203),
+    (2000, 99),
+)
 
 
 def _probe_frames(plan: RenderPlan) -> list[int]:
@@ -30,11 +43,24 @@ def _probe_frames(plan: RenderPlan) -> list[int]:
     return sorted({*frames[::step][:PROBES_PER_GOLDEN], frames[-1]})
 
 
+def _fits() -> list[dict[str, Any]]:
+    """Where each picture goes in every export's frame, and in a tile of a grid."""
+    frames = {(p.width, p.height) for p in VIDEO_EXPORT_PRESETS.values()}
+    tiles = {(r.w - r.w % 2, r.h - r.h % 2) for r in slot_rects(layout_for(3), 1920, 1080)}
+    return [
+        {"source": list(source), "into": list(size), "place": list(fit_inside(source, *size))}
+        for source in WHOLE_PICTURES
+        for size in sorted(frames | tiles)
+    ]
+
+
 def _contract_text(contract: dict[str, Any]) -> str:
-    probes = contract.pop("probes")
-    head = json.dumps(contract, indent=2)
-    rows = ",\n".join(f"    {json.dumps(p, sort_keys=True)}" for p in probes)
-    return f'{head[:-2]},\n  "probes": [\n{rows}\n  ]\n}}\n'
+    tables = {name: contract.pop(name, []) for name in ("fits", "probes")}
+    text = json.dumps(contract, indent=2)[:-2]
+    for name, table in tables.items():
+        rows = ",\n".join(f"    {json.dumps(row, sort_keys=True)}" for row in table)
+        text += f',\n  "{name}": [\n{rows}\n  ]'
+    return f"{text}\n}}\n"
 
 
 def build() -> tuple[dict[Path, str], list[str]]:
@@ -59,6 +85,7 @@ def build() -> tuple[dict[Path, str], list[str]]:
             for n in _probe_frames(plan)
         )
     contract["golden_digests"][rev] = digests
+    contract["fits"] = _fits()
     contract["probes"] = probes
     files[CONTRACT] = _contract_text(contract)
     return files, changed
