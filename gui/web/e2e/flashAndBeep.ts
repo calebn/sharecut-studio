@@ -127,14 +127,28 @@ export function onsets(
   return found;
 }
 
-async function decoded(file: string, args: string[]): Promise<Buffer> {
-  const { stdout } = await promisify(execFile)(
-    process.env.PODCAST_MCP_FFMPEG ?? "ffmpeg",
-    ["-v", "error", "-i", file, ...args, "-"],
-    { encoding: "buffer", maxBuffer: 256 * 1024 * 1024 },
-  );
+export function median(values: readonly number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const half = Math.floor(sorted.length / 2);
+  const above = sorted[half] ?? Number.NaN;
+  return sorted.length % 2 ? above : (above + (sorted[half - 1] ?? 0)) / 2;
+}
+
+async function output(command: string, args: string[]): Promise<Buffer> {
+  const { stdout } = await promisify(execFile)(command, args, {
+    encoding: "buffer",
+    maxBuffer: 256 * 1024 * 1024,
+  });
   return stdout;
 }
+
+const decoded = (file: string, args: string[]): Promise<Buffer> =>
+  output(process.env.PODCAST_MCP_FFMPEG ?? "ffmpeg", [
+    ..."-v error -i".split(" "),
+    file,
+    ...args,
+    "-",
+  ]);
 
 /** When the beeps of a recording start. */
 export async function beepsIn(file: string): Promise<number[]> {
@@ -147,6 +161,73 @@ export async function beepsIn(file: string): Promise<number[]> {
     raw.readInt16LE(i * 2),
   );
   return onsets(samples, rate, 0.4);
+}
+
+/** A piece that decoding a file's sound gives: when the file plays it, and how long it is. */
+export type SoundPiece = { readonly at: number; readonly length: number };
+
+/**
+ * When a file plays the moments *atSec* of its decoded sound. A decoder leaves out the lead-in
+ * that the header names and the gaps where sound was lost. The browser stamps each piece a few
+ * milliseconds off, so those around a moment tell it together.
+ */
+export function playedAt(
+  atSec: readonly number[],
+  pieces: readonly SoundPiece[],
+): number[] {
+  let begin = 0;
+  const later = pieces.map(({ at, length }) => {
+    const piece = { begin, later: at - begin };
+    begin += length;
+    return piece;
+  });
+  return atSec.map((sec) => {
+    const around = later.filter((row) => Math.abs(row.begin - sec) <= 0.25);
+    return sec + median(around.map((row) => row.later));
+  });
+}
+
+type ProbedSound = {
+  format: { start_time?: string };
+  streams: {
+    codec_type?: string;
+    sample_rate?: string;
+    initial_padding?: number;
+    start_time?: string;
+  }[];
+  frames?: { pts_time?: string; nb_samples?: number }[];
+};
+
+/** The beeps in a camera file's own sound, by the file's times, and what its header says. */
+export async function ownBeepsIn(file: string) {
+  const probe = async (args: string) =>
+    JSON.parse(
+      (
+        await output(process.env.PODCAST_MCP_FFPROBE ?? "ffprobe", [
+          ...`-v error ${args} -of json`.split(" "),
+          file,
+        ])
+      ).toString("utf8"),
+    ) as ProbedSound;
+  const { format, streams } = await probe("-show_format -show_streams");
+  const sound = streams.find((row) => row.codec_type === "audio");
+  const picture = streams.find((row) => row.codec_type === "video");
+  const start = Number(format.start_time ?? 0);
+  const { frames = [] } = await probe(
+    "-select_streams a:0 -show_entries frame=pts_time,nb_samples",
+  );
+  const pieces = frames.map((row) => ({
+    at: Number(row.pts_time) - start,
+    length: (row.nb_samples ?? 0) / Number(sound?.sample_rate),
+  }));
+  return {
+    beeps: playedAt(await beepsIn(file), pieces),
+    header: {
+      leadInSamples: sound?.initial_padding,
+      soundStart: sound?.start_time,
+      pictureStart: picture?.start_time,
+    },
+  };
 }
 
 /** When the flashes of a camera file start, in seconds from the start of the file. */

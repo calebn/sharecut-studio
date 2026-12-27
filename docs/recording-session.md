@@ -1455,12 +1455,21 @@ puts the picture where that sound is in their full-quality recording.
   A match gives the sync row the method `audio`. Silence, another sound, a file without sound, a damaged
   one and any error while listening keep the clock's place (`ledger`). A file is listened to once while
   Studio runs, also when the project was busy after it.
+- **The file's times count, not the decoder's (`engines/sync_sound_times.py`).** The picture goes by the times in
+  the file. FFmpeg drops the lead-in that an Opus header names, up to 80 ms, and closes the gap where the
+  browser lost sound, and what is left would then be heard that much too early. So the sound is laid out by
+  when the file plays it. Chromium stamps each piece a few milliseconds off, so half a second of them is taken
+  together and a gap counts from 15 ms.
+- **Lost sound is a jump, not a drift.** An overloaded computer loses a few milliseconds of the recording. In a
+  short file that looked like two clocks 1000 ppm apart. As both sounds are one microphone's, windows of 2 s tell
+  jumps from 3 ms on, and the picture follows each of them to within a second of where it was. In the first
+  and the last 2 s of a file one can be missed.
 - **One recorder, one shift (`engines/video_segment_sound.py`).** Segments cut from one recorder follow
   each other on the clock and are off by the same time. A segment that can't be heard takes the shift of
   the last one before it that was, or else of the next, also when that one lands later. Two clocks drift, so each segment that was
   heard has its own shift. Where that leaves a moment without a picture between two that follow the same
   recording (one of them, where they have several), and drift explains it (300 ppm of the longer one and a frame), the drift of the later row
-  closes it; otherwise each keeps its own place. What someone placed by hand stays. The order and overlap rules go by the
+  closes it, or where sound was lost in it, a jump 1 s from its end; otherwise each keeps its own place. What someone placed by hand stays. The order and overlap rules go by the
   clock's times.
 - **It is never heard.** It is treated as an imported camera's sound: mix, export, previews, review links,
   clean-up and transcripts read tracks and their recordings, never a camera's file. The project doesn't
@@ -1468,7 +1477,9 @@ puts the picture where that sound is in their full-quality recording.
 
 Chromium's MP4 starts both tracks at zero, though the first sound and the first picture can be up to a
 frame apart, so the picture can be off by about that. Not tried yet with a real camera, in WebKit or in the
-desktop apps. `e2e-video-upload/camera-sync.spec.ts` measures it with a page that flashes and beeps.
+desktop apps. `e2e-video-upload/camera-sync.spec.ts` measures it with a page that flashes and beeps: closely for
+the sound in the file, which is what Studio lines up, and loosely for the flashes, since that page's camera is late
+itself.
 
 ### A pause the page never heard of (#6040)
 
