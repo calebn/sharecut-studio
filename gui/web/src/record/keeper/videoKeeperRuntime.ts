@@ -16,6 +16,8 @@ import type { UploadTaskHandle, VideoUploadPacer } from "./videoUploadPacer";
 const SHA256_HEX = /^[0-9a-f]{64}$/;
 const noop = () => undefined;
 const MAX_INT = Number.MAX_SAFE_INTEGER;
+const VIDEO_NOT_SAVED =
+  "This device couldn't save your video. Your audio is recorded separately. To try again, turn the camera off and on.";
 const COMPUTE_LEVELS = ["nominal", "fair", "serious", "critical"];
 
 export type VideoWriterSink = {
@@ -98,6 +100,15 @@ export type VideoKeeperRuntimeDeps = {
 
 function fail(message: string): never {
   throw new RangeError(message);
+}
+
+/** Says a failed file step in the guest's words, with the reason as its cause. */
+async function saving<T>(step: () => Promise<T> | T): Promise<T> {
+  try {
+    return await step();
+  } catch (cause) {
+    throw new Error(VIDEO_NOT_SAVED, { cause });
+  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -185,6 +196,8 @@ class VideoKeeperRuntimeImpl {
   private takeBaseSec = 0;
   private ladder: Ladder.PressureLadderState | null = null;
   private videoStopped = false;
+  /** The journal's segment has a file that is not sealed yet. */
+  private segmentOpen = false;
   private wake: WakeLockHandle | null = null;
   private persisted: boolean | null = null;
   private notices: KeeperNotice[] = [];
@@ -284,6 +297,7 @@ class VideoKeeperRuntimeImpl {
       this.announceSegment();
     } catch (error) {
       this.journal = null;
+      this.segmentOpen = false;
       this.phase = "idle";
       await this.releaseWakeLock();
       throw error;
@@ -315,7 +329,10 @@ class VideoKeeperRuntimeImpl {
     journal: Journal.KeeperJournalState,
   ): Promise<Journal.KeeperJournalState> {
     const { writer } = this.deps;
-    const opened = await writer.open(journal.segmentIndex, journal.codec);
+    const opened = await saving(() =>
+      writer.open(journal.segmentIndex, journal.codec),
+    );
+    this.segmentOpen = true;
     return { ...journal, segmentIndex: opened ?? journal.segmentIndex };
   }
 
@@ -364,10 +381,18 @@ class VideoKeeperRuntimeImpl {
         ptsSec: f.ptsSec as number,
         durationSec: f.durationSec as number | undefined,
       });
-      await this.deps.writer.append(journal.segmentIndex, stored);
-      this.journal = next;
-      if (next.pendingDurationSec >= Journal.FRAGMENT_DURATION_SEC - 1e-9) {
-        await this.flushNow();
+      try {
+        await saving(() =>
+          this.deps.writer.append(journal.segmentIndex, stored),
+        );
+        this.journal = next;
+        if (next.pendingDurationSec >= Journal.FRAGMENT_DURATION_SEC - 1e-9) {
+          await this.flushNow();
+        }
+      } catch (error) {
+        this.videoStopped = true;
+        await this.sealLast().catch(noop);
+        throw error;
       }
       return { accepted: true };
     });
@@ -384,7 +409,7 @@ class VideoKeeperRuntimeImpl {
   private async commitPending(): Promise<void> {
     const journal = this.journal;
     if (!journal || journal.pendingFragments.length === 0) return;
-    await this.deps.writer.flush(journal.segmentIndex);
+    await saving(() => this.deps.writer.flush(journal.segmentIndex));
     this.journal = Journal.commitFlush(journal, {
       fragmentCount: journal.pendingFragments.length,
     });
@@ -432,10 +457,12 @@ class VideoKeeperRuntimeImpl {
     const rec = rotated.sealedSegments[rotated.sealedSegments.length - 1];
     if (!rec) return fail("rotation did not seal a segment");
     const { segmentIndex, durableLenBytes: size } = rec;
+    await this.deps.writer.close?.(segmentIndex);
     const digest =
       size > 0 ? await this.deps.digestSha256(segmentIndex, size) : "";
     const sha256 = size > 0 ? parseDigest(digest) : null;
     this.journal = openNext ? await this.openSegment(rotated) : rotated;
+    this.segmentOpen = openNext;
     if (openNext) this.announceSegment();
     if (sha256 === null) return;
     const sealed = {
@@ -483,20 +510,31 @@ class VideoKeeperRuntimeImpl {
     });
   }
 
+  /** Seals the segment still open, if any, and says when bytes stay unsealed. */
+  private async sealLast(): Promise<void> {
+    try {
+      if (this.journal && this.segmentOpen) {
+        await this.seal("stop", this.journal.rung, false);
+      }
+    } finally {
+      const left = this.journal;
+      if (left && this.segmentOpen) {
+        await this.deps.writer.close?.(left.segmentIndex);
+      }
+      this.deps.onStopped?.(
+        left !== null &&
+          left.durableLenBytes + left.pendingFragments.length > 0,
+      );
+    }
+  }
+
   stop() {
     return this.serial(async () => {
-      if (this.phase === "stopped") return this.status();
+      if (this.phase === "stopped" && !this.segmentOpen) return this.status();
       try {
-        if (this.journal && !this.videoStopped) {
-          await this.seal("stop", this.journal.rung, false);
-        }
-        this.phase = "stopped";
+        await this.sealLast();
       } finally {
-        const left = this.journal;
-        this.deps.onStopped?.(
-          left !== null &&
-            left.durableLenBytes + left.pendingFragments.length > 0,
-        );
+        this.phase = "stopped";
         await this.releaseWakeLock();
       }
       return this.status();

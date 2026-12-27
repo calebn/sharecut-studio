@@ -233,6 +233,7 @@ export function createConfiguredKeeperRuntime(params: {
     writer: resolvedWriter,
     digestSha256:
       digestSha256 ??
+      resolvedWriter.digest ??
       ((segmentIndex, durableLenBytes) =>
         computeFallbackDigest(resolvedWriter, segmentIndex, durableLenBytes)),
     requestWakeLock: async () => {
@@ -268,7 +269,7 @@ export function startHookCaptureSession(params: {
 }): BrowserVideoCaptureSession {
   const { activeRuntime, isRuntimeShown, onStatusUpdate, onErrorMessage } =
     params;
-  return startBrowserVideoCapture({
+  const session = startBrowserVideoCapture({
     tier: params.tier,
     stream: params.stream,
     initialRung: params.initialRung,
@@ -284,9 +285,12 @@ export function startHookCaptureSession(params: {
       ) {
         return;
       }
-      await activeRuntime.pushFragment(fragment);
-      if (isRuntimeShown()) {
-        onStatusUpdate(activeRuntime.status());
+      try {
+        await activeRuntime.pushFragment(fragment);
+      } finally {
+        const status = activeRuntime.status();
+        if (isRuntimeShown()) onStatusUpdate(status);
+        if (status.videoStopped) void session.stop().catch(() => undefined);
       }
     },
     onError: (err) => {
@@ -295,6 +299,7 @@ export function startHookCaptureSession(params: {
       }
     },
   });
+  return session;
 }
 
 export function retireCaptureAndRuntime(params: {
