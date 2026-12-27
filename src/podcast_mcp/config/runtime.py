@@ -593,6 +593,9 @@ def _oauth_file_secret(path: Path) -> list[object]:
 
 # Same file as services/media/storage_profiles.SECRETS_FILENAME (config cannot import services).
 _STORAGE_SECRETS_FILE = "storage-profile-secrets.json"
+# Same file as services/collaboration/enrollment.LEASE_FILENAME (config cannot import services).
+_LEASE_FILENAME = "relay_lease.json"
+_LEASE_SECRET_KEYS = ("lease", "claim_key")
 
 
 def _storage_profile_secrets(path: Path) -> list[object]:
@@ -608,6 +611,15 @@ def _storage_profile_secrets(path: Path) -> list[object]:
     ]
 
 
+def _lease_file_secrets(path: Path) -> list[object]:
+    if not path.is_file():
+        return []
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        return []
+    return [data.get(key) for key in _LEASE_SECRET_KEYS]
+
+
 def configured_secrets(
     config_path: Path | None = None,
     *,
@@ -618,9 +630,10 @@ def configured_secrets(
     Read-only and best effort: it never raises, never mints ``relay_host_id`` and
     returns what it could read. Each source is read on its own, so one that cannot be
     read costs only itself: the environment, ``relay.yaml`` (line-scanned when it does
-    not parse), ``relay-admin.yaml``, the OAuth client JSON files and the bring-your-own bucket keys. Every source is
-    listed, not just the winning one, because a stale value can reach a log. Values
-    shorter than eight characters are skipped so a placeholder cannot mask ordinary text.
+    not parse), ``relay-admin.yaml``, ``relay_lease.json``, the OAuth client JSON files
+    and the bring-your-own bucket keys. Every source is listed, not just the winning one,
+    because a stale value can reach a log. Values shorter than eight characters are skipped
+    so a placeholder cannot mask ordinary text.
     """
     found: dict[str, None] = {}
 
@@ -660,6 +673,8 @@ def configured_secrets(
             relay_path().with_name(RELAY_ADMIN_FILENAME), _ADMIN_YAML_SECRET_KEYS
         )
     )
+    source(lambda: _lease_file_secrets(relay_path().with_name(_LEASE_FILENAME)))
+    source(lambda: _lease_file_secrets(settings.config_dir() / _LEASE_FILENAME))
 
     def oauth_file(env_name: str, default_file: str) -> Iterator[object]:
         yield from _oauth_file_secret(
