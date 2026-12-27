@@ -1,49 +1,63 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PHONE_MQ } from "../../hooks/useViewportClass";
+import { ModelsContext } from "../../models/useModels";
+import { VideoStudioHost } from "../../panels/VideoStudioHost";
 import { useDawStore } from "../../state/dawStore";
 import { emptyProgramSession } from "../../state/programSessionSlice";
+import { Sheet } from "../../system/Sheet";
+import { minimalProject, sampleTrack } from "../../test/fixtures";
 import { notesNaming } from "../../test/readableText";
+import {
+  modelStatus,
+  modelsApi,
+  registryRows,
+} from "../../test/renderWithModels";
+import { Button } from "../../ui";
 import { RecordMoreSheet, type RecordMoreSheetProps } from "./RecordMoreSheet";
 
+// Read before the tests, so none of them waits for its first import.
+await import("../../panels/VideoStudio");
+
+const PROPS: RecordMoreSheetProps = {
+  open: true,
+  onClose: vi.fn(),
+  busy: false,
+  upload: {
+    acked: 0,
+    total: 0,
+    fileAck: false,
+    landed: false,
+    landFailed: false,
+    takes: new Map(),
+    remote: [],
+    notRecorded: null,
+    reclaimFailed: false,
+    uploading: false,
+    pending: false,
+    recoverable: false,
+    error: null,
+    segments: [],
+  },
+  keeperActions: undefined,
+  stopped: false,
+  onResumeUpload: vi.fn(),
+  removedInvite: false,
+  onInvite: vi.fn(),
+  guestsSeeNotes: true,
+  onGuestsSeeNotesChange: vi.fn(),
+  preRollEnabled: true,
+  onPreRollChange: vi.fn(),
+  onDevices: vi.fn(),
+  onRoomTone: vi.fn(),
+  micOn: true,
+  onMicChange: vi.fn(),
+};
+
 function sheet(overrides: Partial<RecordMoreSheetProps> = {}) {
-  return render(
-    <RecordMoreSheet
-      open
-      onClose={vi.fn()}
-      busy={false}
-      upload={{
-        acked: 0,
-        total: 0,
-        fileAck: false,
-        landed: false,
-        landFailed: false,
-        takes: new Map(),
-        remote: [],
-        notRecorded: null,
-        reclaimFailed: false,
-        uploading: false,
-        pending: false,
-        recoverable: false,
-        error: null,
-        segments: [],
-      }}
-      keeperActions={undefined}
-      stopped={false}
-      onResumeUpload={vi.fn()}
-      removedInvite={false}
-      onInvite={vi.fn()}
-      guestsSeeNotes
-      onGuestsSeeNotesChange={vi.fn()}
-      preRollEnabled
-      onPreRollChange={vi.fn()}
-      onDevices={vi.fn()}
-      onRoomTone={vi.fn()}
-      micOn
-      onMicChange={vi.fn()}
-      {...overrides}
-    />,
-  );
+  return render(<RecordMoreSheet {...PROPS} {...overrides} />);
 }
 
 describe("RecordMoreSheet Guests see comments", () => {
@@ -73,7 +87,12 @@ describe("RecordMoreSheet Video studio", () => {
     useDawStore.setState({ programSession: emptyProgramSession("/ep") });
   });
   afterEach(() => {
-    useDawStore.setState({ programSession: null });
+    useDawStore.setState({
+      programSession: null,
+      project: null,
+      projectPath: "",
+    });
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 
@@ -84,6 +103,67 @@ describe("RecordMoreSheet Video studio", () => {
     fireEvent.click(studio()!);
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(useDawStore.getState().programSession?.studioOpen).toBe(true);
+  });
+
+  it("puts the keyboard in the studio over Comments, and Escape takes it back to More", async () => {
+    shell(true);
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      Response.json({ visible: false, cameras: [] }),
+    );
+    useDawStore
+      .getState()
+      .hydrate("/ep", minimalProject({ tracks: [sampleTrack({ id: "t1" })] }));
+    const video = {
+      ...modelsApi({ status: modelStatus(registryRows()) }),
+      video: true,
+    };
+    function Stage({ comments }: { comments: boolean }) {
+      const [more, setMore] = useState(false);
+      const [open, setOpen] = useState(true);
+      return (
+        <ModelsContext.Provider value={video}>
+          <div data-daw-app-chrome>
+            <Button onClick={() => setMore(true)}>More</Button>
+            <VideoStudioHost />
+          </div>
+          <Sheet
+            form="bottom"
+            title="Comments"
+            open={comments && open}
+            onClose={() => setOpen(false)}
+          >
+            Comments here
+          </Sheet>
+          <RecordMoreSheet
+            {...PROPS}
+            open={more}
+            onClose={() => setMore(false)}
+          />
+        </ModelsContext.Provider>
+      );
+    }
+    const view = render(<Stage comments={false} />);
+    await screen.findByRole("button", { name: "Video" });
+    const opener = screen.getByRole("button", { name: "More" });
+    const there = () => screen.queryByRole("dialog", { name: "Video studio" });
+    const round = async () => {
+      await userEvent.click(opener);
+      await userEvent.click(studio()!);
+      const dialog = there();
+      await waitFor(() =>
+        expect(dialog).toContainElement(
+          document.activeElement as HTMLElement | null,
+        ),
+      );
+      await userEvent.keyboard("{Escape}");
+      expect(there()).toBeNull();
+      expect(opener).toHaveFocus();
+    };
+    await round();
+    // The phone is turned, and Comments opens for the first time.
+    view.rerender(<Stage comments />);
+    await round();
+    expect(screen.getByRole("dialog", { name: "Comments" })).toBeVisible();
   });
 
   it("isn't there on a computer, or without video", () => {

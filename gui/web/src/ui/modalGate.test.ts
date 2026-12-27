@@ -28,6 +28,17 @@ describe("modalGate stack rank", () => {
     expect(overlayOpen()).toBe(true);
   });
 
+  it("puts a sheet that was closed and is opened again over the ones opened meanwhile", async () => {
+    const before = openOverlay(false, [], () => undefined, "studio");
+    closeOverlay(before);
+    await Promise.resolve();
+    const comments = openOverlay(false, [], () => undefined, "comments");
+    layers.push(comments);
+    const again = openOverlay(false, [], () => undefined, "studio");
+    layers.push(again);
+    expect(isInnermostOverlay(again)).toBe(true);
+  });
+
   it("keeps a modal innermost over a remounted sheet", () => {
     const sheet = openOverlay(false, [], () => undefined, "inspector");
     layers.push(sheet);
