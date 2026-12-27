@@ -1,3 +1,5 @@
+import { isGuestPage } from "./guestPage";
+
 const ENV_NAME =
   /\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b|\$\{?[A-Za-z_]\w*\}?|%[A-Za-z_]\w*%/;
 const POSIX_PATH =
@@ -50,11 +52,12 @@ export type PlainErrorOptions = {
  * a path alone becomes "the file", a first sentence keeps the words before
  * its colon, anything else goes. Later clean sentences stay, and when the
  * cause was lost with no next step left, a recovery step is added unless
- * `nextStep` is false (`guest` omits host-only diagnostics advice).
+ * `nextStep` is false. A guest can't report a problem from Commands and shortcuts, so on
+ * a review or record link the step is one that a guest can take.
  */
 export function plainError(
   message: string,
-  { nextStep = true, guest = false }: PlainErrorOptions = {},
+  { nextStep = true, guest }: PlainErrorOptions = {},
 ): string {
   if (!carriesInternals(message)) return message;
   // A machine code in parentheses is no use to a person.
@@ -83,7 +86,7 @@ export function plainError(
     .map((sentence) => sentence.replace(/^./, (c) => c.toUpperCase()))
     .map((sentence) => (/[.!?]$/.test(sentence) ? sentence : `${sentence}.`));
   if (changed && !advice && nextStep) {
-    text.push(guest ? GUEST_NEXT_STEP : HOST_NEXT_STEP);
+    text.push((guest ?? isGuestPage()) ? GUEST_NEXT_STEP : HOST_NEXT_STEP);
   }
   return text.join(" ");
 }

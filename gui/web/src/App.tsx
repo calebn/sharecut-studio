@@ -66,12 +66,13 @@ import {
 import { OpenBundleHost } from "./system/importSheet/OpenBundleHost";
 import type { ProjectView } from "./types/project";
 import { ErrorScreen } from "./ui";
+import { isGuestPage } from "./utils/guestPage";
 import { peekOpenStage } from "./utils/openIntent";
 import { projectNameFromPath } from "./utils/projectUrl";
 import { entryOf, shouldPrefetchStudio } from "./utils/studioPrefetch";
 
 if (shouldPrefetchStudio(window.location, readNotServed() !== null)) {
-  void (isGuestLocation() ? import("./dawApp") : import("./hostDawApp"));
+  void (isGuestPage() ? import("./dawApp") : import("./hostDawApp"));
 }
 
 const DawApp = lazy(() =>
@@ -758,11 +759,6 @@ function AppInner({ bootName }: { bootName: string | null }) {
   );
 }
 
-function isGuestLocation(): boolean {
-  const project = projectPathFromQuery();
-  return shareRouteFromLocation() !== null || isShareProjectKey(project ?? "");
-}
-
 export default function App({ bootName = null }: { bootName?: string | null }) {
   const notServed = readNotServed();
   if (notServed) {
@@ -774,7 +770,7 @@ export default function App({ bootName = null }: { bootName?: string | null }) {
       />
     );
   }
-  const guest = isGuestLocation();
+  const guest = isGuestPage();
   const inner = <AppInner bootName={bootName} />;
   return (
     <StudioLoadBoundary guest={guest}>
