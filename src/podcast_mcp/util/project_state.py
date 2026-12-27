@@ -186,6 +186,18 @@ def grounded_copy_lock(workspace: Path, *, timeout: float = 10.0) -> Iterator[No
         yield
 
 
+def record_session_summaries_lock_path(workspace_dir: Path) -> Path:
+    """Writer lock for ``artifacts/record_session_summaries.json``; stores nothing."""
+    return workspace_artifacts_dir(workspace_dir.resolve()) / "record_session_summaries.json.lock"
+
+
+@contextmanager
+def record_session_summaries_lock(workspace_dir: Path, *, timeout: float = 10.0) -> Iterator[None]:
+    """Serialize ``artifacts/record_session_summaries.json`` writes across threads and processes."""
+    with hold_shared_file_lock(record_session_summaries_lock_path(workspace_dir), timeout=timeout):
+        yield
+
+
 def record_ingest_lock_path(
     workspace_dir: Path, session_id: str, kind: str, participant_id: str
 ) -> Path:

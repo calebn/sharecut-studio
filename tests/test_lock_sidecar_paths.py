@@ -12,6 +12,7 @@ from podcast_mcp.util.project_state import (
     project_commit_lock_path,
     prosody_lock_path,
     record_land_lock_path,
+    record_session_summaries_lock_path,
     render_lock_path,
     transcript_context_lock_path,
     waveform_lock_path,
@@ -46,6 +47,10 @@ def test_lock_sidecars_keep_their_names_on_disk(tmp_path: Path) -> None:
         == "artifacts/play_cache/.cache.lock"
     )
     assert _rel(grounded_copy_lock_path(root), root) == "artifacts/deliver/.grounded_copy.lock"
+    assert (
+        _rel(record_session_summaries_lock_path(root), root)
+        == "artifacts/record_session_summaries.json.lock"
+    )
     assert _rel(record_land_lock_path(root, "room1"), root) == "artifacts/record/land-room1.lock"
     assert (
         _rel(prosody_lock_path(project.transcripts_dir() / "prosody", "host"), root)

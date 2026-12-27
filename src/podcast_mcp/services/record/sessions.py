@@ -5,9 +5,8 @@ from __future__ import annotations
 import json
 import logging
 import re
-import threading
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -61,12 +60,13 @@ from podcast_mcp.services.record.upload import (
     parse_session_id,
 )
 from podcast_mcp.services.record.upload_marks import ROOM_TONE_TAKE_INDEX
+from podcast_mcp.util.atomic_file import read_text_shared, retry_windows_sharing
 from podcast_mcp.util.atomic_json import write_json_atomic
 from podcast_mcp.util.coded_error import CodedKeyError, CodedPermissionError
+from podcast_mcp.util.project_state import record_session_summaries_lock
 
 log = logging.getLogger(__name__)
 _SUMMARIES_NAME = "record_session_summaries.json"
-_summaries_lock = threading.Lock()
 _DEFAULT_SHARE_ORIGIN = "http://127.0.0.1:8765"
 
 _SESSION_ID = re.compile(r"^rec-([0-9a-f]{12})-")
@@ -153,13 +153,13 @@ def _summaries_path(workspace: Path) -> Path:
 
 
 def _read_summaries(workspace: Path) -> Mapping[str, dict[str, Any]] | None:
-    """The saved summaries; empty when there is no file, None when the file is unreadable."""
+    """The saved summaries; empty when absent, None when corrupt. Raises OSError on I/O error."""
     path = _summaries_path(workspace)
-    if not path.exists():
-        return {}
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+        data = json.loads(read_text_shared(path))
+    except FileNotFoundError:
+        return {}
+    except (UnicodeDecodeError, json.JSONDecodeError):
         return None
     if not isinstance(data, dict):
         return None
@@ -168,11 +168,46 @@ def _read_summaries(workspace: Path) -> Mapping[str, dict[str, Any]] | None:
 
 def session_summaries_readable(project: EpisodeProject) -> bool:
     """False when the saved summaries exist and cannot be read."""
-    return _read_summaries(project.workspace_path()) is not None
+    try:
+        return _read_summaries(project.workspace_path()) is not None
+    except OSError:
+        return False
 
 
 def _load_summaries(workspace: Path) -> Mapping[str, dict[str, Any]]:
-    return _read_summaries(workspace) or {}
+    try:
+        return _read_summaries(workspace) or {}
+    except OSError:
+        return {}
+
+
+def _landed_origin_s(row: Mapping[str, Any] | None) -> float | None:
+    if not isinstance(row, Mapping):
+        return None
+    val = row.get("landed_origin_s")
+    return float(val) if isinstance(val, int | float) and not isinstance(val, bool) else None
+
+
+def _mutate_summaries(
+    workspace: Path,
+    session_id: str,
+    merge: Callable[[Mapping[str, Any] | None], Mapping[str, Any] | None],
+) -> None:
+    """Read-modify-write one session's entry in ``record_session_summaries.json`` under lock."""
+    with record_session_summaries_lock(workspace):
+        saved = _read_summaries(workspace)
+        if saved is None:
+            path = _summaries_path(workspace)
+            aside = path.with_name(f"{path.name}.corrupt-{time.time_ns()}")
+            retry_windows_sharing(lambda: path.replace(aside))
+            log.warning("unreadable record session summaries kept at %s", aside)
+            saved = {}
+        updated = merge(saved.get(session_id))
+        if updated is None:
+            return
+        rows = dict(saved)
+        rows[session_id] = dict(updated)
+        write_json_atomic(_summaries_path(workspace), rows, ensure_ascii=False)
 
 
 def _persisted_takes(snap: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -241,8 +276,9 @@ def persist_session_summary(project: EpisodeProject, session_id: str) -> None:
     Nothing is saved for a session the store holds no takes or participants for, nor while its
     take is still running (a later save, once it stops, has the whole take). Updates an existing
     summary when the live session gains stopped takes or changes participant/consent/removal/track
-    state, and never overwrites a non-empty summary with an empty or shrunken snapshot. An
-    unreadable sidecar is renamed aside, never overwritten. Never raises.
+    state, and never overwrites a non-empty summary with an empty or shrunken snapshot. A corrupt
+    sidecar is renamed aside, never overwritten; transient I/O errors leave it untouched. Never
+    raises.
     """
     try:
         snap, choices = _snapshot(project, session_id)
@@ -259,44 +295,25 @@ def persist_session_summary(project: EpisodeProject, session_id: str) -> None:
             "participants": participants,
             "track_choices": dict(choices),
         }
-        workspace = project.workspace_path()
-        with _summaries_lock:
-            saved = _read_summaries(workspace)
-            if saved is None:
-                path = _summaries_path(workspace)
-                aside = path.with_name(f"{path.name}.corrupt-{time.time_ns()}")
-                path.replace(aside)
-                log.warning("unreadable record session summaries kept at %s", aside)
-                saved = {}
-            existing = saved.get(session_id)
+
+        def _merge(existing: Mapping[str, Any] | None) -> Mapping[str, Any] | None:
+            merged = dict(entry)
             if existing is not None:
-                if (
-                    "landed_origin_s" in existing
-                    and isinstance(existing["landed_origin_s"], int | float)
-                    and not isinstance(existing["landed_origin_s"], bool)
-                ):
-                    entry["landed_origin_s"] = float(existing["landed_origin_s"])
-                if existing == entry:
-                    return
-                existing_takes = existing.get("takes") or []
-                if len(takes) < len(existing_takes):
-                    return
-            rows = dict(saved)
-            rows[session_id] = entry
-            write_json_atomic(_summaries_path(workspace), rows, ensure_ascii=False)
+                prev_origin = _landed_origin_s(existing)
+                if prev_origin is not None:
+                    merged["landed_origin_s"] = prev_origin
+                if existing == merged or len(takes) < len(existing.get("takes") or []):
+                    return None
+            return merged
+
+        _mutate_summaries(project.workspace_path(), session_id, _merge)
     except Exception:
         log.exception("could not persist the summary of record session %s", session_id)
 
 
 def load_session_landed_origin_s(project: EpisodeProject, session_id: str) -> float | None:
     """Return the persisted ``end``-target landing origin for ``session_id``, if recorded."""
-    saved = _load_summaries(project.workspace_path()).get(session_id)
-    if not isinstance(saved, Mapping):
-        return None
-    val = saved.get("landed_origin_s")
-    if isinstance(val, int | float) and not isinstance(val, bool):
-        return float(val)
-    return None
+    return _landed_origin_s(_load_summaries(project.workspace_path()).get(session_id))
 
 
 def record_session_landed_origin_s(
@@ -305,35 +322,20 @@ def record_session_landed_origin_s(
     """Persist an ``end``-target session's landing origin in ``record_session_summaries.json``."""
     try:
         origin = float(origin_s)
-        workspace = project.workspace_path()
-        with _summaries_lock:
-            saved = _read_summaries(workspace)
-            if saved is None:
-                path = _summaries_path(workspace)
-                aside = path.with_name(f"{path.name}.corrupt-{time.time_ns()}")
-                path.replace(aside)
-                log.warning("unreadable record session summaries kept at %s", aside)
-                saved = {}
-            existing = saved.get(session_id)
+
+        def _merge(existing: Mapping[str, Any] | None) -> Mapping[str, Any] | None:
             if existing is not None:
-                prev = existing.get("landed_origin_s")
-                if (
-                    isinstance(prev, int | float)
-                    and not isinstance(prev, bool)
-                    and float(prev) == origin
-                ):
-                    return
-                updated = {**existing, "landed_origin_s": origin}
-            else:
-                updated = {
-                    "session_id": session_id,
-                    "takes": [],
-                    "participants": [],
-                    "landed_origin_s": origin,
-                }
-            rows = dict(saved)
-            rows[session_id] = updated
-            write_json_atomic(_summaries_path(workspace), rows, ensure_ascii=False)
+                if _landed_origin_s(existing) == origin:
+                    return None
+                return {**existing, "landed_origin_s": origin}
+            return {
+                "session_id": session_id,
+                "takes": [],
+                "participants": [],
+                "landed_origin_s": origin,
+            }
+
+        _mutate_summaries(project.workspace_path(), session_id, _merge)
     except Exception:
         log.exception("could not persist landed origin for record session %s", session_id)
 
