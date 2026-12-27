@@ -120,14 +120,17 @@ function readingFact(value: unknown): ReadingFact {
   return [text(word), num(start), num(end)];
 }
 
-function recording<F>(
+function factList<F>(
   value: unknown,
   fact: (value: unknown) => F,
-): Recording<F> {
-  const raw = record(value);
-  const facts = list(raw.facts).map((item) =>
-    item === null ? null : fact(item),
-  );
+): (F | null)[] {
+  return list(value).map((item) => (item === null ? null : fact(item)));
+}
+
+function recording<F>(
+  raw: Record<string, unknown>,
+  facts: F[],
+): RecordingMeta & { facts: F[] } {
   return {
     track_id: text(raw.track_id),
     source_id: raw.source_id === null ? null : text(raw.source_id),
@@ -137,60 +140,73 @@ function recording<F>(
   };
 }
 
+function recordingList<F>(
+  value: unknown,
+  fact: (value: unknown) => F,
+): Recording<F>[] {
+  return list(value).map((item) => {
+    const raw = record(item);
+    return recording(raw, factList(raw.facts, fact));
+  });
+}
+
+function runLists(value: unknown): Run[][] {
+  return list(value).map((row) =>
+    list(row).map((run) => list(run, 3).map(count) as Run),
+  );
+}
+
 /** The `words` of a wire transcript. A row that already holds words throws. */
 export function parseTranscriptWords(transcript: unknown): TranscriptWords {
   const wire = record(transcript);
   for (const row of list(wire.utterances))
     if ("words" in record(row)) fail("a wire row holds words");
   const words = record(wire.words);
-  const runs = list(words.runs).map((row) =>
-    list(row).map((run) => list(run, 3).map(count) as Run),
-  );
+  const runs = runLists(words.runs);
   if (words.detail === "full")
     return {
       detail: "full",
       runs,
-      recordings: list(words.recordings).map((r) => recording(r, wordFact)),
+      recordings: recordingList(words.recordings, wordFact),
     };
   if (words.detail !== "reading") return fail("detail");
   return {
     detail: "reading",
     runs,
-    recordings: list(words.recordings).map((r) => recording(r, readingFact)),
+    recordings: recordingList(words.recordings, readingFact),
   };
 }
 
 function spliced(
   base: readonly (WordFact | null)[],
-  splices: WordsSplice[],
+  splices: unknown,
 ): (WordFact | null)[] {
   const out: (WordFact | null)[] = [];
   let cursor = 0;
-  for (const edit of splices) {
-    if (edit.index < cursor || edit.index + edit.delete > base.length)
-      fail("splice range");
-    for (let i = cursor; i < edit.index; i++) out.push(base[i] ?? null);
-    for (const fact of edit.insert) out.push(fact);
-    cursor = edit.index + edit.delete;
+  for (const item of list(splices)) {
+    const edit = record(item);
+    const index = count(edit.index);
+    const end = index + count(edit.delete);
+    if (index < cursor || end > base.length) fail("splice range");
+    for (let i = cursor; i < index; i++) out.push(base[i] ?? null);
+    for (const fact of factList(edit.insert, wordFact)) out.push(fact);
+    cursor = end;
   }
   for (let i = cursor; i < base.length; i++) out.push(base[i] ?? null);
   return out;
 }
 
-/** The words after `op`, from the facts held by `rev`. */
+/** The words after `op`, from the facts held by `rev`. A malformed op throws. */
 export function applyWordsOp(held: HeldFacts, op: WordsOp): TranscriptWords {
+  const wire = record(op);
   return {
     detail: "full",
-    runs: op.runs,
-    recordings: op.recordings.map((delta) => {
-      const { track_id, source_id, rev, clock: next } = delta;
-      let facts: (WordFact | null)[];
-      if ("facts" in delta) facts = delta.facts;
-      else {
-        const base = held.get(delta.base_rev) ?? fail("unknown base_rev");
-        facts = spliced(base, delta.splices);
-      }
-      return { track_id, source_id, rev, clock: next, facts };
+    runs: runLists(wire.runs),
+    recordings: list(wire.recordings).map((item) => {
+      const raw = record(item);
+      if ("facts" in raw) return recording(raw, factList(raw.facts, wordFact));
+      const base = held.get(text(raw.base_rev)) ?? fail("unknown base_rev");
+      return recording(raw, spliced(base, raw.splices));
     }),
   };
 }

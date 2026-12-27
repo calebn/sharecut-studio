@@ -150,16 +150,36 @@ def test_planted_keys_reach_no_guest_read(world, link):
     ("link", "transport"),
     [("live_commenter", "http"), ("live_commenter", "mcp"), ("live_editor", "http")],
 )
-def test_planted_keys_reach_no_command_reply_or_event(world, link, transport):
+def test_planted_keys_reach_no_retried_command_reply(world, link, transport):
     cut = {"action": "cut", "targets": [world.target(UNCLE)]}
+
+    def submit() -> dict[str, Any]:
+        if transport == "http":
+            res = world.guest(link, "EditSelectedRange", cut, "cmd_retried")
+            assert res.status_code == 200, res.text
+            return res.json()
+        command = {"type": "EditSelectedRange", "payload": cut, "command_id": "cmd_retried"}
+        reply = _mcp(world, link, "guest_submit_document_command", command)
+        return json.loads(reply["result"]["content"][0]["text"])
+
     with world.client.websocket_connect(_api(world, link, "daw/ws")) as socket:
         _frames_until(socket, lambda f: _is_document(f) and "snapshot" in f)
-        if transport == "http":
-            res = world.guest(link, "EditSelectedRange", cut)
-            assert res.status_code == 200, res.text
-            reply = res.json()
-        else:
-            reply = world.mcp(link, "EditSelectedRange", cut)
-            assert "error" not in reply and not reply["result"].get("isError"), reply
-        frames = _frames_until(socket, lambda f: _is_document(f) and f.get("command") is not None)
-    assert MARKER not in json.dumps([reply, frames])
+        first, retried = submit(), submit()
+    assert _rows(retried["snapshot"]["project"])
+    assert MARKER not in json.dumps([first, retried])
+
+
+@pytest.mark.parametrize("link", LIVE)
+def test_planted_keys_reach_no_event_that_carries_a_transcript(world, link):
+    with world.client.websocket_connect(_api(world, link, "daw/ws")) as socket:
+        _frames_until(socket, lambda f: _is_document(f) and "snapshot" in f)
+        cut = world.host("EditSelectedRange", {"action": "cut", "targets": [world.target(UNCLE)]})
+        assert cut.status_code == 200, cut.text
+        head = load_project(world.path).history.head_id()
+        undone = world.host("UndoHistory", {"expected_head_id": head})
+        assert undone.status_code == 200, undone.text
+        frames = _frames_until(
+            socket, lambda f: _is_document(f) and "project" in (f.get("snapshot") or {})
+        )
+    assert _rows(frames[-1]["snapshot"]["project"])
+    assert MARKER not in json.dumps(frames)
