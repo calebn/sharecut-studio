@@ -293,7 +293,7 @@ def presign_video_multipart_parts(
     )
 
 
-def _install_staged(staged_path: Path, final_path: Path, expected_sha256: str) -> bool:
+def install_staged(staged_path: Path, final_path: Path, expected_sha256: str) -> bool:
     make_parents(final_path.parent)
     try:
         os.link(staged_path, final_path)
@@ -372,7 +372,7 @@ def stage_video_segment(
     staged_out: list[StagedVideoSegment] = []
 
     def ack(result: DownloadResult) -> None:
-        _install_staged(result.path, final_path, result.sha256)
+        install_staged(result.path, final_path, result.sha256)
         staged = StagedVideoSegment(seg_rel, result.sha256, result.size, False)
         staged_out.append(staged)
         on_staged(staged)
@@ -557,6 +557,7 @@ __all__ = [
     "abort_video_multipart",
     "complete_video_multipart",
     "discard_rejected_upload",
+    "install_staged",
     "make_parents",
     "presign_video_multipart_parts",
     "purge_video_segment_files",

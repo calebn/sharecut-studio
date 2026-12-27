@@ -267,6 +267,20 @@ def atomic_create_new(
     return publish_no_clobber(staged, dest, claim=claim)
 
 
+def grow_file(path: Path, offset: int, data: bytes, *, sync: bool) -> None:
+    """Write *data* at *offset* of an existing file.
+
+    Only for a file whose reader copes with an unfinished end, such as a fragmented MP4 while
+    it is recorded: nothing here is all or nothing.
+    """
+    with path.open("r+b") as handle:
+        handle.seek(offset)
+        handle.write(data)
+        if sync:
+            handle.flush()
+            os.fsync(handle.fileno())
+
+
 def fsync_directory(directory: Path) -> None:
     if not host_platform.current().is_posix:
         return

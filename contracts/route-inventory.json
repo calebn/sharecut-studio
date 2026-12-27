@@ -804,6 +804,30 @@
     },
     {
       "gate": "host",
+      "handler": "podcast_mcp.gui.routes.record_host_video:get_host_video",
+      "method": "GET",
+      "path": "/api/record/sessions/{session_id}/host-video"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.record_host_video:post_host_video",
+      "method": "POST",
+      "path": "/api/record/sessions/{session_id}/host-video"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.record_host_video:put_host_video",
+      "method": "PUT",
+      "path": "/api/record/sessions/{session_id}/host-video/{take_index}/{segment_index}"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.record_host_video:post_host_video_finish",
+      "method": "POST",
+      "path": "/api/record/sessions/{session_id}/host-video/{take_index}/{segment_index}/finish"
+    },
+    {
+      "gate": "host",
       "handler": "podcast_mcp.gui.routes.record_host:post_record_session_land",
       "method": "POST",
       "path": "/api/record/sessions/{session_id}/land"

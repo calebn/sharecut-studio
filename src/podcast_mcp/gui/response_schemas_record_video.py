@@ -6,6 +6,9 @@ from pydantic import BaseModel, ConfigDict, Field
 
 VideoIndex = Annotated[int, Field(strict=True, ge=0, le=4095)]
 VideoSha256 = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+StartSec = Annotated[float, Field(strict=True, ge=0, le=86_400, allow_inf_nan=False)]
+DurationSec = Annotated[float, Field(strict=True, gt=0, le=900, allow_inf_nan=False)]
+RungId = Literal["4k60", "4k30", "1080p60", "1080p30", "720p30", "360p30"]
 
 
 class VideoPartDigest(BaseModel):
@@ -22,9 +25,9 @@ class VideoPresignRequest(BaseModel):
     segment_index: VideoIndex
     sha256: VideoSha256
     declared_bytes: Annotated[int, Field(strict=True, ge=1)]
-    start_session_sec: Annotated[float, Field(strict=True, ge=0, le=86_400, allow_inf_nan=False)]
-    duration_sec: Annotated[float, Field(strict=True, gt=0, le=900, allow_inf_nan=False)]
-    rung_id: Literal["4k60", "4k30", "1080p60", "1080p30", "720p30", "360p30"]
+    start_session_sec: StartSec
+    duration_sec: DurationSec
+    rung_id: RungId
     parts: Annotated[list[VideoPartDigest], Field(max_length=16)] = Field(default_factory=list)
 
 
@@ -98,3 +101,37 @@ class VideoSegmentStatus(BaseModel):
 
 class VideoStatusResponse(BaseModel):
     segments: list[VideoSegmentStatus]
+
+
+class HostVideoOpenRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    take_index: VideoIndex
+    start_session_sec: StartSec
+    rung_id: RungId
+
+
+class HostVideoOpenedResponse(BaseModel):
+    segment_index: int
+
+
+class HostVideoFinishRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    byte_length: Annotated[int, Field(strict=True, ge=1)]
+    duration_sec: DurationSec
+
+
+class HostVideoGrownResponse(BaseModel):
+    """How long the segment's file is now."""
+
+    size: int
+
+
+class HostVideoStatusResponse(BaseModel):
+    """How many segments of the host's own camera stand where (#6042)."""
+
+    waiting: int
+    on_timeline: int
+    failed: int
+    free_bytes: int

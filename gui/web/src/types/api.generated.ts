@@ -1754,6 +1754,23 @@ export interface HostSharesListResponse {
   public_origin: string;
 }
 
+/** How long the segment's file is now. */
+export interface HostVideoGrownResponse {
+  size: number;
+}
+
+export interface HostVideoOpenedResponse {
+  segment_index: number;
+}
+
+/** How many segments of the host's own camera stand where (#6042). */
+export interface HostVideoStatusResponse {
+  waiting: number;
+  on_timeline: number;
+  failed: number;
+  free_bytes: number;
+}
+
 /** Single WebRTC ``RTCIceServer`` configuration entry. */
 export interface IceServerResponse {
   urls: string | Array<string>;
@@ -4753,6 +4770,7 @@ export interface ApiRouteResponses {
   readonly "GET /api/rec/{token}/video/segments": VideoStatusResponse;
   readonly "GET /api/record/ice-servers": RecordIceServersResponse;
   readonly "GET /api/record/sessions": RecordSessionsListResponse;
+  readonly "GET /api/record/sessions/{session_id}/host-video": HostVideoStatusResponse;
   readonly "GET /api/record/state": RecordStateResponse;
   readonly "GET /api/record/tracks": RecordTracksResponse;
   readonly "GET /api/record/upload": RecordUploadStatusResponse;
@@ -4901,6 +4919,8 @@ export interface ApiRouteResponses {
   readonly "POST /api/record/command": RecordSnapshotResponse;
   readonly "POST /api/record/discard-take": RecordDiscardTakeResponse;
   readonly "POST /api/record/land": RecordLandResultSummary;
+  readonly "POST /api/record/sessions/{session_id}/host-video": HostVideoOpenedResponse;
+  readonly "POST /api/record/sessions/{session_id}/host-video/{take_index}/{segment_index}/finish": HostVideoGrownResponse;
   readonly "POST /api/record/sessions/{session_id}/land": SessionLandResult;
   readonly "POST /api/record/sessions/{session_id}/recovery-link": RecordRecoveryLinkResponse;
   readonly "POST /api/record/sessions/{session_id}/refuse-removed-audio": RecordRefuseRemovedAudioResponse;
@@ -5001,6 +5021,7 @@ export interface ApiRouteResponses {
   readonly "POST /auth/password/login": AuthSessionResponse;
   readonly "POST /auth/password/register": AuthSessionResponse;
   readonly "PUT /api/pipeline/config": PipelineConfigResponse;
+  readonly "PUT /api/record/sessions/{session_id}/host-video/{take_index}/{segment_index}": HostVideoGrownResponse;
   readonly "PUT /api/record/video/part": VideoPartStoredResponse;
   readonly "PUT /api/review/{token}/daw/transcript/vocabulary": GuestTranscriptVocabularyResponse;
   readonly "PUT /api/transcript/vocabulary": TranscriptVocabularyResponse;

@@ -1,0 +1,369 @@
+"""The host's own camera, written into the project by the host's page as it records (#6042)."""
+
+from __future__ import annotations
+
+import os
+import time
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from tests.test_record_landing import _ack_pcm, _cmd, _noise_pcm
+from tests.video_guest_fixtures import VideoRoom, video_room
+from tests.video_segment_fixtures import make_mp4
+
+from podcast_mcp.edits.program_direct import direct_full
+from podcast_mcp.gui.server import create_app
+from podcast_mcp.models import record_artifacts_dir
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.collaboration.share import ShareService
+from podcast_mcp.services.media import DISK_RESERVE_BYTES
+from podcast_mcp.services.record import (
+    HOST_PARTICIPANT_ID,
+    RecordUploadService,
+    VideoLandingWorker,
+    video_host,
+    video_host_files,
+)
+from podcast_mcp.services.record.landing import RecordLandingService
+from podcast_mcp.services.record.video_host_collect import whole_fragments_end
+from podcast_mcp.services.record.video_segment_probe import ProbeToolMissingError
+from podcast_mcp.services.record.video_segment_store import VideoSegmentRow, VideoSegmentState
+from podcast_mcp.services.remote_mcp.limits import reset_host_limiters_for_tests
+
+_S = VideoSegmentState
+NS = 10**9
+
+
+@pytest.fixture
+def room(
+    minimal_project: Path, sample_wav: Path, tmp_workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[VideoRoom]:
+    """A room whose take is running."""
+    reset_host_limiters_for_tests()
+    with video_room(minimal_project, sample_wav, monkeypatch, stop=False) as built:
+        yield built
+
+
+@pytest.fixture(scope="module")
+def clip(tmp_path_factory: pytest.TempPathFactory) -> bytes:
+    """Four seconds of fragmented MP4, as a browser's recorder makes it."""
+    path = tmp_path_factory.mktemp("clip") / "camera.mp4"
+    return make_mp4(path, seconds=4.0, fragmented=True).read_bytes()
+
+
+def call(room: VideoRoom, method: str = "GET", tail: str = "", **request: Any) -> Any:
+    params = {"path": str(room.ws.path), **request.pop("params", {})}
+    url = f"/api/record/sessions/{room.sid}/host-video{tail}"
+    return room.http.request(method, url, params=params, **request)
+
+
+def start(room: VideoRoom, take: int = 0, at: float = 0.0) -> Any:
+    body = {"take_index": take, "start_session_sec": at, "rung_id": "1080p30"}
+    return call(room, "POST", json=body)
+
+
+def grow(room: VideoRoom, data: bytes, offset: int = 0, take: int = 0, segment: int = 0) -> Any:
+    return call(room, "PUT", f"/{take}/{segment}", params={"offset": offset}, content=data)
+
+
+def finish(
+    room: VideoRoom, size: int, duration: float = 4.0, take: int = 0, segment: int = 0
+) -> Any:
+    body = {"byte_length": size, "duration_sec": duration}
+    return call(room, "POST", f"/{take}/{segment}/finish", json=body)
+
+
+def record(room: VideoRoom, clip: bytes, take: int = 0, at: float = 0.0) -> None:
+    segment = start(room, take, at).json()["segment_index"]
+    half = len(clip) // 2
+    assert grow(room, clip[:half], 0, take, segment).json() == {"size": half}
+    assert grow(room, clip[half:], half, take, segment).json() == {"size": len(clip)}
+    assert finish(room, len(clip), take=take, segment=segment).status_code == 200
+
+
+def command(room: VideoRoom, name: str, at_ms: int, **payload: Any) -> None:
+    room.service().submit(_cmd(name, payload=payload or None), now_wall_ms=at_ms)
+
+
+def project_of(room: VideoRoom) -> Any:
+    return ProjectWorkspace.open(room.ws.path).project
+
+
+def land_audio(room: VideoRoom, *takes: int) -> None:
+    for take in takes:
+        _ack_pcm(
+            RecordUploadService(project_of(room)),
+            session_id=room.sid,
+            take=take,
+            pid=HOST_PARTICIPANT_ID,
+            segment=0,
+            join_offset_ms=0,
+            pcm=_noise_pcm(duration_s=6.0),
+        )
+    RecordLandingService(ProjectWorkspace.open(room.ws.path)).land(align=lambda _p: None)
+
+
+def run_worker(room: VideoRoom, *, later_s: float = 0.0, **over: Any) -> None:
+    """The landing worker, *later_s* seconds after it started."""
+    skip = [0]
+    worker = VideoLandingWorker(
+        lambda: room.ws.path,
+        client_factory=lambda: None,
+        clock=lambda: time.time_ns() + skip[0],
+        **over,
+    )
+    skip[0] = int(later_s * NS)
+    while worker.process_once():
+        pass
+
+
+def rows(room: VideoRoom) -> list[VideoSegmentRow]:
+    return room.store().rows_for_participant(room.sid, HOST_PARTICIPANT_ID)
+
+
+def files(room: VideoRoom) -> list[str]:
+    root = record_artifacts_dir(room.ws.project.workspace_path()) / "video_host"
+    return sorted(path.name for path in root.rglob("*.mp4"))
+
+
+def status(room: VideoRoom) -> dict[str, Any]:
+    answer = call(room).json()
+    assert answer.pop("free_bytes") > 0
+    return dict(answer)
+
+
+def assert_code(response: Any, http_status: int, code: str) -> None:
+    assert (response.status_code, response.headers["x-sharecut-error-code"]) == (http_status, code)
+    assert response.headers["cache-control"] == "no-store"
+
+
+def test_both_takes_of_the_host_land_as_a_camera_on_their_own_track(
+    room: VideoRoom, clip: bytes
+) -> None:
+    record(room, clip, at=0.5)
+    # Nothing is hashed, read or moved while the take runs.
+    run_worker(room, later_s=60)
+    assert rows(room) == []
+    assert status(room) == {"waiting": 1, "on_timeline": 0, "failed": 0}
+    command(room, "Stop", 20_000)
+    command(room, "Start", 30_000)
+    record(room, clip, take=1)
+    command(room, "Stop", 50_000)
+    land_audio(room, 0, 1)
+    run_worker(room)
+
+    assert [(row.take_index, row.state, row.start_session_sec) for row in rows(room)] == [
+        (0, _S.LANDED, 0.5),
+        (1, _S.LANDED, 0.0),
+    ]
+    assert status(room) == {"waiting": 0, "on_timeline": 2, "failed": 0}
+    assert files(room) == []
+    project = project_of(room)
+    [track] = {
+        item.track_id
+        for item in project.clips
+        if (item.source_id or "").startswith(f"rec-{room.sid}")
+    }
+    [camera] = project.timeline.cameras
+    assert (camera.id, camera.follows_track_id) == (f"cam_rec_{track}", track)
+    assert (project.track_by_id(track).label, camera.label) == ("Host", "Host camera")
+    assert len(camera.media) == 2
+    # The automatic cuts take it like any camera of a person's track.
+    direct_full(project)
+    assert camera.id in {shot.cam for shot in project.timeline.program.shots}
+
+
+def test_what_nobody_finished_keeps_its_whole_fragments(room: VideoRoom, clip: bytes) -> None:
+    cut = clip.rindex(b"moof") + 2
+    start(room, at=0.25)
+    # Studio restarts in the middle: the page goes on with the same segment.
+    assert grow(room, clip[:1000]).status_code == 200
+    room.http.app = create_app()
+    assert grow(room, clip[1000:cut], 1000).json() == {"size": cut}
+    command(room, "Stop", 20_000)
+    land_audio(room, 0)
+
+    # The page may still be sending the end of it, also after Studio was away for long.
+    root = record_artifacts_dir(room.ws.project.workspace_path()) / "video_host"
+    [path] = root.rglob("*.mp4")
+    os.utime(path, (0, 0))
+    run_worker(room, later_s=19)
+    assert rows(room) == []
+    run_worker(room, later_s=21)
+    [row] = rows(room)
+    whole = clip.rindex(b"moof") - 4
+    assert (row.state, row.declared_bytes, row.start_session_sec) == (_S.LANDED, whole, 0.25)
+    assert 3.5 < row.duration_sec < 4.0
+    assert list(root.iterdir()) == []
+
+
+def test_a_segment_without_a_whole_fragment_is_dropped(room: VideoRoom, clip: bytes) -> None:
+    start(room)
+    start(room)
+    grow(room, clip[: clip.index(b"moof") + 20], segment=1)
+    command(room, "Stop", 20_000)
+    run_worker(room, later_s=21)
+    assert (files(room), rows(room)) == ([], [])
+
+
+def test_a_segment_waits_for_the_tool_that_reads_it(room: VideoRoom, clip: bytes) -> None:
+    start(room)
+    grow(room, clip)
+    command(room, "Stop", 20_000)
+
+    def missing(_path: Path, **_kw: Any) -> Any:
+        raise ProbeToolMissingError
+
+    run_worker(room, later_s=21, probe=missing)
+    assert len(files(room)) == 1
+    run_worker(room, later_s=21)
+    assert [row.state for row in rows(room)] == [_S.STAGED]
+
+
+def test_the_end_of_whole_fragments(tmp_path: Path, clip: bytes) -> None:
+    def end_of(data: bytes) -> int:
+        path = tmp_path / "part.mp4"
+        path.write_bytes(data)
+        return whole_fragments_end(path)
+
+    index = clip.index(b"mfra") - 4
+    assert end_of(clip) == index
+    last = clip.rindex(b"moof") - 4
+    assert end_of(clip[: index - 1]) == last
+    assert end_of(clip[:last]) == last
+    assert end_of(clip[: clip.index(b"moof") - 4]) == 0
+    assert end_of(b"") == 0
+    assert end_of(b"\0\0\0\2free" * 3) == 0
+    large = (1).to_bytes(4, "big") + b"mdat" + (20).to_bytes(8, "big") + b"abcd"
+    assert end_of((8).to_bytes(4, "big") + b"moof" + large) == 28
+
+
+def test_a_fragment_may_come_twice_but_never_leaves_a_gap(room: VideoRoom) -> None:
+    start(room)
+    assert grow(room, b"abcd").json() == {"size": 4}
+    assert grow(room, b"abcd").json() == {"size": 4}
+    # The answer to a longer piece got lost half way.
+    assert grow(room, b"cdef", 2).json() == {"size": 6}
+    gap = grow(room, b"x", 9)
+    assert_code(gap, 409, "video_gap")
+    assert "6 bytes" in gap.json()["detail"]
+    assert_code(finish(room, 7), 409, "video_gap")
+    assert finish(room, 6).json() == {"size": 6}
+    assert finish(room, 6).json() == {"size": 6}
+    assert grow(room, b"cdef", 2).json() == {"size": 6}
+    assert_code(grow(room, b"g", 6), 409, "video_upload_gone")
+    assert_code(grow(room, b"g", segment=5), 409, "video_upload_gone")
+
+
+def test_a_segment_number_is_never_given_twice(room: VideoRoom, clip: bytes) -> None:
+    record(room, clip)
+    assert start(room, at=5).json() == {"segment_index": 1}
+    command(room, "Stop", 20_000)
+    land_audio(room, 0)
+    run_worker(room, later_s=21)
+    assert files(room) == []
+    # The page asks again after the take, as when Studio was away: past the ledger's too.
+    assert start(room, at=6).json() == {"segment_index": 1}
+
+
+def test_a_full_disk_is_said_and_asked_again(
+    room: VideoRoom, clip: bytes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    free = [DISK_RESERVE_BYTES + 1000]
+    monkeypatch.setattr(video_host_files, "free_disk_bytes", lambda _path: free[0])
+    start(room)
+    whole = clip.rindex(b"moof") - 4
+    free[0] = DISK_RESERVE_BYTES + whole
+    assert grow(room, clip[:whole]).status_code == 200
+    assert_code(grow(room, clip[whole:] + b"x" * whole, whole), 507, "disk_full")
+    free[0] = DISK_RESERVE_BYTES - 1
+    assert_code(start(room, at=9), 507, "disk_full")
+    free[0] = DISK_RESERVE_BYTES
+    assert start(room, at=9).status_code == 200
+    # What fitted is kept.
+    command(room, "Stop", 20_000)
+    land_audio(room, 0)
+    run_worker(room, later_s=21)
+    assert [(row.state, row.declared_bytes) for row in rows(room)] == [(_S.LANDED, whole)]
+
+
+def test_a_write_that_fails_on_a_full_disk_is_said_too(
+    room: VideoRoom, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    start(room)
+
+    def full(_fd: int) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(video_host_files, "SYNC_BYTES", 4)
+    monkeypatch.setattr(os, "fsync", full)
+    assert grow(room, b"abc").status_code == 200
+    assert_code(grow(room, b"def", 3), 507, "disk_full")
+
+
+def test_a_discarded_take_deletes_its_video(room: VideoRoom, clip: bytes) -> None:
+    record(room, clip)
+    command(room, "Stop", 20_000)
+    RecordUploadService(project_of(room)).tombstone_take(room.sid, 0)
+    assert status(room) == {"waiting": 0, "on_timeline": 0, "failed": 0}
+    command(room, "Start", 30_000)
+    # Also while the next take runs.
+    run_worker(room)
+    assert files(room) == []
+    assert_code(grow(room, b"x"), 409, "video_upload_gone")
+    assert_code(start(room), 409, "take_discarded")
+
+
+def test_a_host_who_declined_their_own_recording_records_no_video(room: VideoRoom) -> None:
+    command(room, "Stop", 20_000)
+    command(room, "Consent", 25_000, accepted=False)
+    command(room, "Start", 30_000)
+    assert_code(start(room, take=1), 403, "record_consent_required")
+    assert_code(start(room, take=7), 403, "record_consent_required")
+    assert files(room) == []
+
+
+def test_the_end_of_the_take_comes_after_the_room_ended(room: VideoRoom, clip: bytes) -> None:
+    start(room)
+    command(room, "Stop", 20_000)
+    land_audio(room, 0)
+    ShareService(ProjectWorkspace.open(room.ws.path)).revoke_room(room.sid)
+    ShareService(ProjectWorkspace.open(room.ws.path)).create_record_room(with_video=True)
+    assert grow(room, clip).status_code == 200
+    assert finish(room, len(clip)).status_code == 200
+    assert room.wakes.count == 1
+    run_worker(room)
+    assert status(room)["on_timeline"] == 1
+
+
+def test_only_the_host_reaches_these_routes(room: VideoRoom) -> None:
+    body = {"take_index": 0, "start_session_sec": 0, "rung_id": "1080p30"}
+    done = {"byte_length": 1, "duration_sec": 1.0}
+    for headers in ({"X-ShareCut-Relayed": "1"}, room.guests[0].headers):
+        for refused in (
+            call(room, headers=headers),
+            call(room, "POST", json=body, headers=headers),
+            call(room, "PUT", "/0/0", params={"offset": 0}, content=b"x", headers=headers),
+            call(room, "POST", "/0/0/finish", json=done, headers=headers),
+        ):
+            assert refused.status_code in {401, 403}
+    assert files(room) == []
+
+
+def test_refusals_have_codes(room: VideoRoom, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(video_host, "VIDEO_PARTICIPANT_SESSION_BYTES", 10)
+    assert_code(start(room), 429, "video_quota_exceeded")
+    monkeypatch.undo()
+    monkeypatch.setenv("PODCAST_VIDEO", "1")
+    start(room)
+    monkeypatch.setattr(video_host_files, "VIDEO_SEGMENT_MAX_BYTES", 3)
+    assert_code(grow(room, b"abcd"), 413, "video_segment_too_large")
+    known, room.room["session_id"] = room.sid, "rec-unknown"
+    assert_code(call(room), 404, "record_session_not_found")
+    assert_code(start(room), 404, "record_session_not_found")
+    room.room["session_id"] = known
+    monkeypatch.setenv("PODCAST_VIDEO", "0")
+    assert_code(call(room), 403, "video_disabled")
+    assert_code(grow(room, b"a"), 403, "video_disabled")

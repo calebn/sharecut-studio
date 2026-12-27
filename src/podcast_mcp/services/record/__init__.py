@@ -177,6 +177,8 @@ if TYPE_CHECKING:
         guest_video_status,
         presign_guest_video,
     )
+    from podcast_mcp.services.record.video_host import host_video_status, open_host_video
+    from podcast_mcp.services.record.video_host_files import HostVideoFiles
     from podcast_mcp.services.record.video_landing_worker import VideoLandingWorker
     from podcast_mcp.services.record.video_peer_part import PeerPartWrite, open_peer_part
     from podcast_mcp.services.record.video_segment_store import (
@@ -265,6 +267,7 @@ __all__ = [
     "GuestVideoTarget",
     "HostRecordAttachment",
     "HostRecordPorts",
+    "HostVideoFiles",
     "InviteClosure",
     "ItemReason",
     "ItemState",
@@ -356,6 +359,7 @@ __all__ = [
     "guest_video_span",
     "guest_video_status",
     "hold_staged_beds",
+    "host_video_status",
     "ingest_part_from_file",
     "invalidate_record_session_cache",
     "keep_session_bed",
@@ -367,6 +371,7 @@ __all__ = [
     "load_session_recovery_state",
     "measure_keeper_drifts",
     "observer_view",
+    "open_host_video",
     "open_peer_part",
     "owed_segments",
     "parse_input_device",
@@ -588,6 +593,9 @@ _MODULE_BY_NAME = {
     "VideoUsage": "video_segment_store",
     "cached_video_segment_store": "video_segment_store",
     "StagedVideoSegment": "video_upload_multipart",
+    "HostVideoFiles": "video_host_files",
+    "host_video_status": "video_host",
+    "open_host_video": "video_host",
     "VideoLandingWorker": "video_landing_worker",
     "CompleteOutcome": "video_guest_upload",
     "GuestVideoPart": "video_guest_upload",

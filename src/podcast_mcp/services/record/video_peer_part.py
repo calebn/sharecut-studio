@@ -36,7 +36,7 @@ from podcast_mcp.util.workspace_admission import operation, project_ref
 from podcast_mcp.util.write_failure import is_disk_full
 
 
-def _write_error(exc: OSError) -> RecordUploadError:
+def video_write_error(exc: OSError) -> RecordUploadError:
     if is_disk_full(exc):
         return VideoDiskFullError("The disk is full. Free some space, then the video goes on.")
     if isinstance(exc, FileNotFoundError):
@@ -73,7 +73,7 @@ class PeerPartWrite:
                     )
                     self._open = opening.pop_all()
             except OSError as exc:
-                raise _write_error(exc) from exc
+                raise video_write_error(exc) from exc
 
     def __enter__(self) -> PeerPartWrite:
         return self
@@ -115,7 +115,7 @@ class PeerPartWrite:
         try:
             self._handle.write(chunk)
         except OSError as exc:
-            raise _write_error(exc) from exc
+            raise video_write_error(exc) from exc
 
     def finish(self) -> None:
         digest = base64.b64encode(self._digest.digest()).decode("ascii")
@@ -127,7 +127,7 @@ class PeerPartWrite:
                 self._handle.close()
                 publish_completed_file(Path(self._handle.name), self._path)
             except OSError as exc:
-                raise _write_error(exc) from exc
+                raise video_write_error(exc) from exc
 
 
 def open_peer_part(ws: ProjectWorkspace, ticket: str, *, body_bytes: int | None) -> PeerPartWrite:
@@ -138,4 +138,4 @@ def open_peer_part(ws: ProjectWorkspace, ticket: str, *, body_bytes: int | None)
     return PeerPartWrite(ws, part)
 
 
-__all__ = ["PeerPartWrite", "open_peer_part"]
+__all__ = ["PeerPartWrite", "open_peer_part", "video_write_error"]
