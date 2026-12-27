@@ -17,7 +17,7 @@ SHARED_FIELDS: dict[str, str] = {
     "Director": (
         "enabled interjection_sec lead_in_sec max_shot_sec min_shot_sec recut_window_sec ruleset"
     ),
-    "FrameBox": ("aspect cx cy zoom"),
+    "FrameBox": ("aspect cx cy whole zoom"),
     "MediaStorage": ("bookmark mode quick_fp remote sha256 size_bytes"),
     "Overlay": ("align end framing id kind name ref source_start start subtitle z"),
     "Program": ("captions colors director font outputs overlays shots"),
