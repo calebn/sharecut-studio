@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { focusLaneJump } from "../commands/itemStops";
 import { useDawStore } from "../state/dawStore";
 import {
+  appliedEditRecord,
   clipRow,
   editBoundaries,
   minimalProject,
@@ -429,5 +430,90 @@ describe("TrackLane horizontal viewport virtualization", () => {
     expect(
       [...seams].map((el) => el.getAttribute("data-lane-seam-id")),
     ).toEqual(["eb:c59:c60", "eb:c60:c61"]);
+  });
+
+  it("bounds mounted .applied-tick DOM nodes to viewWindow + overscan for 1,500 clips and 1,000 applied edits", () => {
+    const count = 1500;
+    const recordCount = 1000;
+    const clipSec = 6;
+    const zoom = 20;
+    const track = sampleTrack({ id: "host", label: "Host", speaker: "Host" });
+    const clips = Array.from({ length: count }, (_, i) =>
+      clipRow({
+        id: `c${i}`,
+        track_id: "host",
+        source_start: i * clipSec,
+        source_end: (i + 1) * clipSec,
+        timeline_start: i * clipSec,
+        timeline_end: (i + 1) * clipSec,
+        source_duration_sec: count * clipSec,
+      }),
+    );
+    const appliedRecords = Array.from({ length: recordCount }, (_, i) =>
+      appliedEditRecord({
+        id: `m-${i}`,
+        operation: "approve_edits",
+        track_ids: ["host"],
+        timeline_start: i * clipSec + 1,
+        timeline_end: i * clipSec + 2,
+        source_start: i * clipSec + 1,
+        source_end: i * clipSec + 2,
+        params: { mute: true },
+      }),
+    );
+    const width = count * clipSec * zoom;
+
+    useDawStore.setState({
+      projectPath: "/tmp/p.json",
+      project: minimalProject({
+        tracks: [track],
+        clips: { tracks: { host: clips }, clip_count: clips.length },
+      }),
+      timelineViewportWidth: 1000,
+      scrollLeft: 0,
+    });
+
+    const { container } = render(
+      <TrackLane
+        track={track}
+        trackIndex={0}
+        clips={clips}
+        width={width}
+        laneHeight={104}
+        zoomPxPerSec={zoom}
+        projectPath="/tmp/p.json"
+        selection={null}
+        showLevels={false}
+        envelopes={[]}
+        appliedRecords={appliedRecords}
+        pendingEdits={[]}
+        onSeek={vi.fn()}
+        onSelectClip={vi.fn()}
+        onSelectPending={vi.fn()}
+        onSelectSeam={vi.fn()}
+      />,
+    );
+
+    const mountedAtOrigin =
+      container.querySelectorAll<HTMLElement>(".applied-tick");
+    // Viewport 0..1000px + chunk 500px + overscan 1000px = 2500px -> ~20s / 6s => <= 60 ticks (vs 2,000 total).
+    expect(mountedAtOrigin.length).toBeGreaterThan(0);
+    expect(mountedAtOrigin.length).toBeLessThan(80);
+    for (const tick of mountedAtOrigin) {
+      expect(Number.parseFloat(tick.style.left)).toBeLessThanOrEqual(2500);
+    }
+
+    act(() => {
+      useDawStore.setState({ scrollLeft: 60000 });
+    });
+    const mountedAfterPan =
+      container.querySelectorAll<HTMLElement>(".applied-tick");
+    expect(mountedAfterPan.length).toBeGreaterThan(0);
+    expect(mountedAfterPan.length).toBeLessThan(80);
+    for (const tick of mountedAfterPan) {
+      const leftPx = Number.parseFloat(tick.style.left);
+      expect(leftPx).toBeGreaterThanOrEqual(59000);
+      expect(leftPx).toBeLessThanOrEqual(62500);
+    }
   });
 });

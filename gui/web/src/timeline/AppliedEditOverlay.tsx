@@ -3,12 +3,14 @@ import type { AppliedEditRecord, ClipRow } from "../types/project";
 import { isRestorableMuteRecord } from "../utils/appliedRecords";
 import { appliedKind, markerVariant } from "../utils/editMarkerRegistry";
 import { appliedEditTicks } from "./appliedEditTicks";
+import type { LaneViewportWindow } from "./useLaneViewportWindow";
 
 interface AppliedEditOverlayProps {
   records: readonly AppliedEditRecord[];
   clips: readonly ClipRow[];
   trackId: string;
   zoomPxPerSec: number;
+  viewWindow?: LaneViewportWindow | null;
 }
 
 /**
@@ -25,6 +27,7 @@ export const AppliedEditOverlay = memo(function AppliedEditOverlay({
   clips,
   trackId,
   zoomPxPerSec,
+  viewWindow = null,
 }: AppliedEditOverlayProps) {
   // `appliedEditTicks` still filters by `trackId` on purpose, though
   // TimelineView passes this lane its own slice (see PendingEditOverlay).
@@ -38,14 +41,23 @@ export const AppliedEditOverlay = memo(function AppliedEditOverlay({
       ),
     [records, trackId, clips],
   );
+  const visibleTicks = useMemo(() => {
+    if (!viewWindow || zoomPxPerSec <= 0) {
+      return ticks;
+    }
+    return ticks.filter((tick) => {
+      const xPx = tick.sec * zoomPxPerSec;
+      return xPx >= viewWindow.leftPx && xPx <= viewWindow.rightPx;
+    });
+  }, [ticks, viewWindow, zoomPxPerSec]);
 
-  if (ticks.length === 0) {
+  if (visibleTicks.length === 0) {
     return null;
   }
 
   return (
     <div className="applied-edit-layer" aria-hidden="true">
-      {ticks.map((t) => (
+      {visibleTicks.map((t) => (
         <div
           key={t.key}
           className={`applied-tick applied-tick--${markerVariant(appliedKind(t))}`}
