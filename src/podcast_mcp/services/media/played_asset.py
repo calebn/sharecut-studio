@@ -3,6 +3,8 @@ from __future__ import annotations
 import logging
 import os
 import threading
+import time
+from contextlib import suppress
 from fractions import Fraction
 from pathlib import Path
 
@@ -35,8 +37,12 @@ from podcast_mcp.util.hashing import short_digest
 log = logging.getLogger(__name__)
 
 _KEPT_PER_SEGMENT = 8
+_STALE_PART_SEC = 60 * 60.0
+_RETRY_FAILED_SEC = 60.0
 _LOCKS_GUARD = threading.Lock()
 _LOCKS: dict[str, threading.Lock] = {}
+_RENDER_SLOTS = threading.BoundedSemaphore(2)
+_FAILED_AT: dict[str, float] = {}
 
 
 def played_picture_asset(
@@ -84,19 +90,42 @@ def _held_asset(
     quick_fp: str,
     local: tuple[Span, ...],
 ) -> CachedVideoAsset:
-    size, mtime_ns = file_stamp(asset.path).content
-    digest = played_digest(short_digest(f"{size}:{mtime_ns}"), local)
-    dest = _played_path(previews, quick_fp, spec, f"{asset.path.stem}-{digest}.mp4")
-    with _LOCKS_GUARD:
-        lock = _LOCKS.setdefault(str(dest), threading.Lock())
-    with lock:
-        if not dest.is_file():
-            failure = _render(previews, asset.path, dest, spec, local)
-            if failure is not None:
-                log.warning("Could not cut a preview to what plays: %s", failure)
-                raise _unplayed()
-            _drop_old(dest, asset.path.stem)
-    return CachedVideoAsset(dest, asset.media_type, asset.asset_key, dest.stat().st_size)
+    try:
+        size, mtime_ns = file_stamp(asset.path).content
+        digest = played_digest(short_digest(f"{size}:{mtime_ns}"), local)
+        dest = _played_path(previews, quick_fp, spec, f"{asset.path.stem}-{digest}.mp4")
+        with _LOCKS_GUARD:
+            lock = _LOCKS.setdefault(str(dest), threading.Lock())
+        with lock:
+            if not dest.is_file():
+                _render_once(previews, asset.path, dest, spec, local)
+                _prune(dest, asset.path.stem)
+            length = dest.stat().st_size
+    except OSError as exc:
+        log.warning("Could not serve a cut preview: %s", exc)
+        raise _unplayed() from exc
+    return CachedVideoAsset(dest, asset.media_type, asset.asset_key, length)
+
+
+def _render_once(
+    previews: VideoProxyService,
+    source: Path,
+    dest: Path,
+    spec: ProxyTierSpec,
+    local: tuple[Span, ...],
+) -> None:
+    failed_at = _FAILED_AT.get(str(dest))
+    if failed_at is not None and time.monotonic() - failed_at < _RETRY_FAILED_SEC:
+        raise _unplayed()
+    with _RENDER_SLOTS:
+        try:
+            failure = _render(previews, source, dest, spec, local)
+        except (OSError, ValueError, KeyError, StopIteration) as exc:
+            failure = repr(exc)
+    if failure is not None:
+        _FAILED_AT[str(dest)] = time.monotonic()
+        log.warning("Could not cut a preview to what plays: %s", failure)
+        raise _unplayed()
 
 
 def _played_path(
@@ -147,11 +176,21 @@ def _render(
     return failure
 
 
-def _drop_old(newest: Path, stem: str) -> None:
+def _mtime_ns(path: Path) -> int:
+    try:
+        return file_stamp(path).mtime_ns
+    except OSError:
+        return 0
+
+
+def _prune(newest: Path, stem: str) -> None:
     older = sorted(
         (path for path in newest.parent.glob(f"{stem}-*.mp4") if path != newest),
-        key=lambda path: file_stamp(path).mtime_ns,
+        key=_mtime_ns,
         reverse=True,
     )
-    for path in older[_KEPT_PER_SEGMENT - 1 :]:
-        path.unlink(missing_ok=True)
+    before = (time.time() - _STALE_PART_SEC) * 1e9
+    stale = [path for path in newest.parent.glob("part-*") if _mtime_ns(path) < before]
+    for path in (*older[_KEPT_PER_SEGMENT - 1 :], *stale):
+        with suppress(OSError):
+            path.unlink(missing_ok=True)
