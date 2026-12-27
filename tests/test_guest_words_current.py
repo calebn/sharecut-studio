@@ -34,8 +34,9 @@ from test_guest_mix_current import _get, _pause, _publish, _undo
 from test_share_frozen_timeline import _cut
 
 MUTED = 6
-CUT_WORD = "quetzal"
-MUTED_WORD = "ocelot"
+#: Made up, because a share's own token is three words of ``coolname``, animals too.
+CUT_WORD = "zyxcut"
+MUTED_WORD = "zyxmute"
 
 
 def _mark(path: Path) -> None:
