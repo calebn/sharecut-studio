@@ -290,6 +290,8 @@ is the fix, enforced in copy review.
   reason to restore activation. A gate keeps keyboard focus. A mouse press
   does not leave focus on a gate: pressing one leaves focus where it was, and
   a button that gates after a click lets focus go, so Space plays again. A
+  menu row is the exception: it keeps focus, because the menu closes when
+  focus leaves it. A
   held Enter does not repeat a shared button's action. In forced colors a
   gate takes the system's disabled color. The same rule covers hand-rolled
   controls:
