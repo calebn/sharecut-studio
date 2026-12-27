@@ -15,9 +15,18 @@ from podcast_mcp.edits.cut_policy import (
     CutJoin,
 )
 from podcast_mcp.edits.cut_quality import LONG_FADE_SEC
+from podcast_mcp.edits.receipt_index import (
+    SourceIntervalIndex,
+    build_clip_source_index,
+    find_unremoved_sources,
+    first_written_by_edit,
+    index_rows_by_decision,
+    should_check_source_absent,
+    trim_receipt_ok,
+)
+from podcast_mcp.edits.receipt_index import TailReceiptState as TailReceiptState
 from podcast_mcp.edits.ripple import RippleRemoval, TrimPlan, ripple_track_ids
 from podcast_mcp.engines.audio import Audio, GainRamp, MuteSampleEnvelope, PlacedSource, SourceAudio
-from podcast_mcp.engines.clip_origin import lane_player
 from podcast_mcp.models import (
     AppliedEditRecord,
     Clip,
@@ -513,32 +522,6 @@ def pause_edge_clips(project: EpisodeProject, edge: PauseEdgeFade) -> list[Clip]
     return matched
 
 
-def _is_recorded_pad(
-    clip: Clip,
-    pad_origins: dict[str, PadEffect],
-    written_by_edit: dict[str, AppliedEditRecord],
-) -> bool:
-    """A native pad clip that the edit which laid it recorded: its window and its samples."""
-
-    origin = pad_origins.get(clip_split_origin(clip.id, set(pad_origins)) or "")
-    row = written_by_edit.get(origin.edit_id) if origin is not None else None
-    return (
-        origin is not None
-        and row is not None
-        and row.timeline_start is not None
-        and origin.plan.at_time >= row.timeline_start - 1e-6
-        and origin.plan.at_time + origin.plan.seconds
-        <= row.timeline_start + float(row.params.get("replace_gap_sec") or 0) + 1e-6
-        and any(
-            sample["track_id"] == clip.track_id
-            and sample.get("source_id") == clip.source_id
-            and clip.source_start >= sample["source_start"] - 1e-6
-            and clip.source_end <= sample["source_end"] + 1e-6
-            for sample in row.params.get("pad_samples", [])
-        )
-    )
-
-
 def _removed_source_still_present(
     before: EpisodeProject,
     candidate: EpisodeProject,
@@ -546,23 +529,47 @@ def _removed_source_still_present(
     row: AppliedEditRecord,
     pad_origins: dict[str, PadEffect],
     written_by_edit: dict[str, AppliedEditRecord],
+    *,
+    clip_index: dict[tuple[str, str | None], SourceIntervalIndex] | None = None,
+    equiv_cache: dict[tuple[str, str | None], frozenset[str | None]] | None = None,
+    pad_origin_keys: set[str | None] | None = None,
 ) -> bool:
-    if (
-        edit.type is not EditDecisionType.REMOVE
-        or edit.exact_range is not None
-        or edit.track_id is None
-        or row.params.get("mute")
-    ):
+    if not should_check_source_absent(edit, row):
         return False
-    source_ids = before.equivalent_source_ids(edit.track_id, edit.source_id)
-    plays = lane_player(candidate)
+    assert edit.track_id is not None
+    key = (edit.track_id, edit.source_id)
+    if equiv_cache is None:
+        source_ids = before.equivalent_source_ids(*key)
+    else:
+        if key not in equiv_cache:
+            equiv_cache[key] = before.equivalent_source_ids(*key)
+        source_ids = equiv_cache[key]
+    index = build_clip_source_index(candidate) if clip_index is None else clip_index
+    keys: set[str | None] | None = pad_origin_keys
+    if keys is None and pad_origins:
+        keys = set(pad_origins)
     return any(
-        clip.source_id in source_ids
-        and plays(clip, edit.track_id)
-        and min(edit.end, clip.source_end) - max(edit.start, clip.source_start) > 1e-6
-        and not _is_recorded_pad(clip, pad_origins, written_by_edit)
-        for clip in candidate.clips
+        bucket.has_overlapping(edit.start, edit.end, pad_origins, keys, written_by_edit)
+        for sid in source_ids
+        if (bucket := index.get((edit.track_id, sid))) is not None
     )
+
+
+def unremoved_source_holds(
+    before: EpisodeProject,
+    candidate: EpisodeProject,
+    accepted: Sequence[EditDecision],
+) -> list[CutScopeHold]:
+    """Check once across ``candidate.clips`` that none of ``accepted`` still play."""
+    if not accepted:
+        return []
+    new_rows = candidate.editorial.edit_log[len(before.editorial.edit_log) :]
+    written_by_edit = first_written_by_edit(accepted, index_rows_by_decision(new_rows))
+    bad = find_unremoved_sources(before, candidate, accepted, written_by_edit, native_pad_origins())
+    return [
+        CutScopeHold(edit_id, (), "source_geometry", detail="source_receipt")
+        for edit_id in sorted(bad)
+    ]
 
 
 def complete_effect_receipts(
@@ -574,16 +581,34 @@ def complete_effect_receipts(
     removal: RippleRemoval | None = None,
     trim: TrimPlan | None = None,
     clip_ids: tuple[str, ...] = (),
+    tail_state: TailReceiptState | None = None,
 ) -> list[CutScopeHold]:
     pad_origins = native_pad_origins()
     old = before.editorial.edit_log
     rows = candidate.editorial.edit_log
     bad: set[str] = set()
     ids = operation_ids | frozenset(edit.id for edit in accepted)
-    if rows[: len(old)] != old or len({row.id for row in rows}) != len(rows):
-        bad.update(ids)
-    for row in rows[len(old) :]:
-        if any(candidate.track_by_id(track_id) is None for track_id in row.track_ids):
+    new_rows = rows[len(old) :]
+    if tail_state is None:
+        if (
+            len(rows) < len(old)
+            or rows[: len(old)] != old
+            or len({row.id for row in rows}) != len(rows)
+        ):
+            bad.update(ids)
+    else:
+        seen_tail: set[str] = set()
+        if len(rows) < len(old):
+            bad.update(ids)
+        else:
+            for row in new_rows:
+                if row.id in seen_tail or row.id in tail_state.known_row_ids:
+                    bad.update(ids)
+                    break
+                seen_tail.add(row.id)
+    candidate_track_ids = {track.id for track in candidate.timeline.tracks}
+    for row in new_rows:
+        if any(track_id not in candidate_track_ids for track_id in row.track_ids):
             bad.update(row.decision_ids or ids)
         for lo, hi in ((row.source_start, row.source_end), (row.timeline_start, row.timeline_end)):
             if (
@@ -592,42 +617,9 @@ def complete_effect_receipts(
                 and (not math.isfinite(lo) or not math.isfinite(hi) or lo < 0 or hi < lo)
             ):
                 bad.update(row.decision_ids or ids)
-    new_rows = rows[len(old) :]
     if trim is not None:
-        original = next((clip for clip in before.clips if clip.id == trim.clip_id), None)
-        clipped = next((clip for clip in candidate.clips if clip.id == trim.clip_id), None)
-        if original is None or clipped is None or len(new_rows) != 1:
+        if not trim_receipt_ok(before, candidate, new_rows, trim):
             bad.update(ids)
-        else:
-            row = new_rows[0]
-            if (
-                (row.source_start, row.source_end, row.timeline_start, row.timeline_end)
-                != (
-                    clipped.source_start,
-                    clipped.source_end,
-                    clipped.timeline_start,
-                    clipped.timeline_end,
-                )
-                or row.params.get("previous_source_start") != original.source_start
-                or row.params.get("previous_source_end") != original.source_end
-                or row.params.get("previous_timeline_start") != original.timeline_start
-                or row.params.get("previous_timeline_end") != original.timeline_end
-                or set(row.track_ids) != set(trim.track_ids)
-                or any(
-                    not any(
-                        clip.id == move.clip_id
-                        and clip.track_id == move.track_id
-                        and abs(
-                            (clip.source_start if trim.edge == "in" else clip.source_end)
-                            - move.source_sec
-                        )
-                        <= 1e-6
-                        for clip in candidate.clips
-                    )
-                    for move in trim.moves
-                )
-            ):
-                bad.update(ids)
     elif removal is not None and clip_ids:
         selected = [clip for clip in before.clips if clip.id in clip_ids]
         if len(selected) != len(set(clip_ids)) or len(new_rows) != 1:
@@ -654,7 +646,6 @@ def complete_effect_receipts(
     elif removal is not None:
         if {(row.timeline_start, row.timeline_end) for row in new_rows} != set(removal.spans):
             bad.update(ids)
-
         for row in new_rows:
             if row.timeline_start is None or row.timeline_end is None:
                 bad.update(ids)
@@ -666,20 +657,21 @@ def complete_effect_receipts(
             )
             if row.params.get("per_track_source") != expected:
                 bad.update(ids)
-    written_by_edit = {
-        edit.id: min(written, key=lambda row: row.timeline_start or 0.0)
-        for edit in accepted
-        if (written := [row for row in new_rows if edit.id in row.decision_ids])
-    }
+    prior_decision_ids = (
+        tail_state.known_decision_ids
+        if tail_state is not None
+        else ({did for row in old for did in row.decision_ids} if accepted else frozenset())
+    )
+    written_by_decision = index_rows_by_decision(new_rows) if accepted else {}
+    written_by_edit = first_written_by_edit(accepted, written_by_decision)
     for edit in accepted:
         if edit.exact_range is not None and edit.type not in (
             EditDecisionType.REMOVE,
             EditDecisionType.MUTE,
         ):
             bad.add(edit.id)
-        previous = [row for row in old if edit.id in row.decision_ids]
-        written = [row for row in rows[len(old) :] if edit.id in row.decision_ids]
-        if previous or not written:
+        written = written_by_decision.get(edit.id)
+        if edit.id in prior_decision_ids or not written:
             bad.add(edit.id)
             continue
         # A removal of several spans writes one row per span; every one must match the edit.
@@ -694,11 +686,11 @@ def complete_effect_receipts(
                 and row.params.get("source_id") != edit.source_id
             ):
                 bad.add(edit.id)
-        row = written_by_edit[edit.id]
-        if _removed_source_still_present(
-            before, candidate, edit, row, pad_origins, written_by_edit
-        ):
-            bad.add(edit.id)
+    if tail_state is None and accepted:
+        remaining = [edit for edit in accepted if edit.id in written_by_edit and edit.id not in bad]
+        bad.update(
+            find_unremoved_sources(before, candidate, remaining, written_by_edit, pad_origins)
+        )
     return [
         CutScopeHold(edit_id, (), "source_geometry", detail="source_receipt")
         for edit_id in sorted(bad)

@@ -89,6 +89,26 @@ class _ApprovalRules:
     override_peer_holds: set[str] | None
 
 
+def _log_ids(project: EpisodeProject) -> tuple[set[str], set[str]]:
+    row_ids: set[str] = set()
+    decision_ids: set[str] = set()
+    for row in project.editorial.edit_log:
+        row_ids.add(row.id)
+        decision_ids.update(row.decision_ids)
+    return row_ids, decision_ids
+
+
+def _record_tail_ids(
+    previous: EpisodeProject,
+    candidate: EpisodeProject,
+    row_ids: set[str],
+    decision_ids: set[str],
+) -> None:
+    for row in candidate.editorial.edit_log[len(previous.editorial.edit_log) :]:
+        row_ids.add(row.id)
+        decision_ids.update(row.decision_ids)
+
+
 def _apply_mutes(
     project: EpisodeProject,
     mutes: Sequence[EditDecision],
@@ -96,6 +116,7 @@ def _apply_mutes(
     rules: _ApprovalRules,
 ) -> tuple[EpisodeProject, set[str]]:
     applied_ids: set[str] = set()
+    known_row_ids, known_decision_ids = _log_ids(project)
     for edit in sorted(mutes, key=lambda e: e.start, reverse=True):
         previous = project
         muted = _apply_mute_edit(
@@ -121,11 +142,17 @@ def _apply_mutes(
             params=params,
             inverse=inverse,
         )
-        receipts = cut_effects.complete_effect_receipts(previous, project, [edit])
+        receipts = cut_effects.complete_effect_receipts(
+            previous,
+            project,
+            [edit],
+            tail_state=cut_effects.TailReceiptState(known_row_ids, known_decision_ids),
+        )
         if receipts:
             waiting.held.extend(receipts)
             project = previous
             continue
+        _record_tail_ids(previous, project, known_row_ids, known_decision_ids)
         applied_ids.add(edit.id)
     return project, applied_ids
 
@@ -156,6 +183,17 @@ class _RemoveRun:
     read_by: dict[str, frozenset[str] | None] = field(default_factory=dict)
     # The project before each recently applied cut, so a pass resumes there (#1958).
     marks: dict[str, _ResumeMark] = field(default_factory=dict)
+    # Incremental lookup so per-edit checks do not rebuild O(E) / O(L) indices every edit.
+    decision_indices: dict[str, int] = field(default_factory=dict)
+    known_log_ids: set[str] = field(default_factory=set)
+    known_decision_ids: set[str] = field(default_factory=set)
+
+    def current_decision(self, previous: EpisodeProject, edit: EditDecision) -> EditDecision:
+        idx = self.decision_indices.get(edit.id)
+        decisions = previous.edit_decisions
+        if idx is not None and idx < len(decisions) and decisions[idx].id == edit.id:
+            return decisions[idx]
+        return as_moved(previous, [edit])[edit.id]
 
     def rewind(
         self, resume: _ResumeMark | None, mute_base: EpisodeProject, mute_ids: set[str]
@@ -171,6 +209,7 @@ class _RemoveRun:
             self.marks = {a: m for a, m in self.marks.items() if m.position < first}
         for gone in set(self.read_by) - set(self.applied_removes):
             del self.read_by[gone]
+        self.known_log_ids, self.known_decision_ids = _log_ids(self.project)
         return first
 
     def depends_on(self, a: str, others: Iterable[str], neighbours: _CutNeighbours) -> bool:
@@ -195,7 +234,7 @@ def _apply_batch_remove(
     rules: _ApprovalRules,
 ) -> bool:
     previous = run.project
-    edit = as_moved(previous, [edit])[edit.id]
+    edit = run.current_decision(previous, edit)
     read = verdict_cache.batch_cuts_read(
         previous,
         edit,
@@ -236,11 +275,17 @@ def _apply_batch_remove(
         params=params,
         cuts=cuts,
     )
-    receipts = cut_effects.complete_effect_receipts(previous, run.project, [edit])
+    receipts = cut_effects.complete_effect_receipts(
+        previous,
+        run.project,
+        [edit],
+        tail_state=cut_effects.TailReceiptState(run.known_log_ids, run.known_decision_ids),
+    )
     if receipts:
         waiting.held.extend(receipts)
         run.project = previous
         return True
+    _record_tail_ids(previous, run.project, run.known_log_ids, run.known_decision_ids)
     run.marks[edit.id] = _ResumeMark(
         position, previous, frozenset(run.applied_ids), len(run.applied_removes)
     )
@@ -277,7 +322,12 @@ def _apply_removes(
     mute_ids = applied_ids.copy()
     excluded: set[str] = set()
     order = sorted(removes, key=lambda e: e.start, reverse=True)
-    run = _RemoveRun(project, applied_ids)
+    remove_by_id = {e.id: e for e in removes}
+    run = _RemoveRun(
+        project,
+        applied_ids,
+        decision_indices={e.id: idx for idx, e in enumerate(project.edit_decisions)},
+    )
     resume: _ResumeMark | None = None
     base: BatchBase | None = None
     while True:
@@ -307,7 +357,20 @@ def _apply_removes(
         # every other check is unchanged by running the pass again.
         excluded.update(newly_held)
         undone = newly_held
-        if not any(run.depends_on(a, newly_held, neighbours) for a in run.applied_removes):
+        needs_rerun = any(run.depends_on(a, newly_held, neighbours) for a in run.applied_removes)
+        if not needs_rerun:
+            source_holds = cut_effects.unremoved_source_holds(
+                mute_base,
+                run.project,
+                [remove_by_id[eid] for eid in run.applied_removes],
+            )
+            if source_holds:
+                waiting.held.extend(source_holds)
+                held_ids = {h.edit_id for h in source_holds}
+                excluded.update(held_ids)
+                undone = newly_held | held_ids
+                needs_rerun = True
+        if not needs_rerun:
             leaning = (
                 [a for a in run.applied_removes if neighbours.beside_any(a, waiting.pending_ids())]
                 if hold_neighbours
