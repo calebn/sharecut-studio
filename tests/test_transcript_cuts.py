@@ -422,6 +422,24 @@ def test_a_word_match_holds_only_the_words_that_match(tmp_path):
     ]
 
 
+def test_every_place_a_word_is_said_is_found(tmp_path):
+    proj = _project_with_media(tmp_path)
+    said = ["more", "coffee", "and", "sour", "coffee", "coffee", "please"]
+    proj.transcripts = [
+        Transcript(
+            track_id="host",
+            words=[
+                TranscriptWord(text=text, start=at, end=at + 0.4) for at, text in enumerate(said, 1)
+            ],
+        )
+    ]
+    found = search_transcript(proj, "coffee", defaults=load_defaults())
+    words = [m.word_start_index for m in found if m.word_start_index is not None]
+    assert words == [1, 4, 5]
+    phrase = search_transcript(proj, "sour coffee", defaults=load_defaults())
+    assert [m.word_end_index for m in phrase if m.word_start_index is not None] == [4]
+
+
 def test_search_transcript_empty_query(tmp_path):
     proj = _project_with_transcript(tmp_path)
     assert search_transcript(proj, "   ", defaults=load_defaults()) == []
