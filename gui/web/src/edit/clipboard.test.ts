@@ -321,4 +321,17 @@ describe("selectionClipboard", () => {
     expect(payload?.timelineStart).toBe(1);
     expect(payload?.timelineEnd).toBe(2);
   });
+
+  it("leaves the music under copied words where it is, as Duplicate does", () => {
+    const project = sampleProject();
+    project.tracks[1]!.role = "music";
+    const sel: Selection = {
+      kind: "transcriptRange",
+      trackId: "host",
+      startWordIndex: 0,
+      endWordIndex: 1,
+    };
+    const payload = payloadFromSelection(project, sel, "copy");
+    expect(payload?.extracts.map((e) => e.track_id)).toEqual(["host"]);
+  });
 });

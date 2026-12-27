@@ -120,6 +120,18 @@ describe("edit.copy/cut/paste", () => {
     expect(api.duplicateSegment).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["dialogue", "ripple"],
+    ["music", "gap"],
+  ])("pastes a %s clip on its own in %s mode", async (role, mode) => {
+    const project = sampleProject();
+    project.tracks[0]!.role = role;
+    useDawStore.setState({ project });
+    expect((await execute("edit.copy")).status).toBe("ok");
+    expect((await execute("edit.paste")).status).toBe("ok");
+    expect(vi.mocked(api.pasteSegment).mock.calls[0]?.[4]).toBe(mode);
+  });
+
   it("pastes at the playhead without a time and at atTime with one", async () => {
     expect((await execute("edit.cut")).status).toBe("ok");
     expect((await execute("edit.paste")).status).toBe("ok");

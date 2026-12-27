@@ -719,7 +719,8 @@ def paste_segment_tool(
     """Paste a ``copy_segment_tool`` clipboard at ``insert_at`` timeline seconds (Studio Paste).
 
     ``mode="ripple"`` opens ``duration`` of time on every dialogue track at
-    ``insert_at``, then places each dialogue extract on its own track. ``mode="gap"``
+    ``insert_at``, and on a music or effect track the clipboard names beside them, then
+    places each extract on its own track; it needs a dialogue extract. ``mode="gap"``
     replaces ``[insert_at, insert_at + duration)`` on the pasted dialogue, music or
     sound-effect tracks. The same clipboard can be pasted again. A clipboard naming an
     ineligible track, unknown source or impossible range is rejected with a ``paste_*``

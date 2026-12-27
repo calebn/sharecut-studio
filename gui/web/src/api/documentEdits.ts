@@ -911,13 +911,14 @@ export async function pasteSegment(
   insertAt: number,
   duration: number,
   extracts: Array<Record<string, unknown>>,
+  mode: "ripple" | "gap",
 ): Promise<HistoryEntryId | null> {
   return replyHistoryHead(
     await submitDocumentCommand(projectPath, DocumentCommand.PasteSegment, {
       insert_at: insertAt,
       duration,
       extracts,
-      mode: "ripple",
+      mode,
     }),
   );
 }

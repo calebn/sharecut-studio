@@ -504,6 +504,13 @@ export function registerClipboardCommands(): void {
       return { status: "disabled", reason: "atTime must be a number" };
     }
     const duration = clip.timelineEnd - clip.timelineStart;
+    const roles = new Map(s.project.tracks.map((t) => [t.id, t.role]));
+    // Music or an effect on its own goes over the playhead; the show doesn't move for it.
+    const over =
+      clip.extracts.length > 0 &&
+      clip.extracts.every((e) =>
+        ["music", "sfx"].includes(roles.get(e.track_id) ?? ""),
+      );
     try {
       const undo =
         clip.mode === "cut" || clip.extracts.length > 0
@@ -512,6 +519,7 @@ export function registerClipboardCommands(): void {
               at,
               duration,
               clip.extracts as unknown as Array<Record<string, unknown>>,
+              over ? "gap" : "ripple",
             )
           : await duplicateSegment(
               s.projectPath,

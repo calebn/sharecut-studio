@@ -1,5 +1,6 @@
 import { SPLIT_MICRO_FADE_MS } from "../types/limits.generated";
 import type { ClipRow, ProjectView, Selection } from "../types/project";
+import { dialogueTrackIds } from "../utils/bladeTracks";
 import {
   clipTimingSteps,
   clipVirtualPieces,
@@ -216,7 +217,7 @@ function finishPayload(
 
 /**
  * Build clipboard payload from current selection.
- * Session-range (all dialogue) for transcript ranges; single-track for one clip.
+ * The speakers for transcript ranges, as Duplicate; single-track for one clip.
  */
 export function payloadFromSelection(
   project: ProjectView,
@@ -249,6 +250,7 @@ export function payloadFromSelection(
     }
     return finishPayload(project, span.start, span.end, {
       mode,
+      trackIds: dialogueTrackIds(project.tracks),
       plainText: span.text,
     });
   }
