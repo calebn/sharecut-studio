@@ -7,6 +7,7 @@ import {
 } from "react";
 import {
   canOfferLink,
+  HOST_PARTICIPANT_ID,
   inboxLines,
   isPlacementConflict,
   LATE_PLACEMENT_NOTE,
@@ -118,10 +119,13 @@ function participantIsLocalOnly(
 function PersonLines({
   recorded_until,
   video,
-}: Pick<RecordSessionParticipant, "recorded_until" | "video">) {
+  own = false,
+}: Pick<RecordSessionParticipant, "recorded_until" | "video"> & {
+  own?: boolean;
+}) {
   return [
     ...recordedUntilLines(recorded_until),
-    ...sessionVideoLines(video),
+    ...sessionVideoLines(video, own),
   ].map((line) => (
     <p key={line} className="stage-host-note stage-host-participant-detail">
       {line}
@@ -433,6 +437,7 @@ export function EndedSessionCard({
                 <PersonLines
                   recorded_until={p.recorded_until}
                   video={p.video}
+                  own={p.participant_id === HOST_PARTICIPANT_ID}
                 />
                 {roomToneAsk ? (
                   <RoomToneAskRow

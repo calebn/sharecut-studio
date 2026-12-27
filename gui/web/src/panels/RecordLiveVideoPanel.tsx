@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   type CameraDeviceOption,
   type CameraPermissionStatus,
@@ -144,7 +145,7 @@ export function RecordLiveVideoBody({
   remoteVideo,
   localParticipantId,
   mediaServer = false,
-  keepsLocalVideo = true,
+  recordingNote,
 }: {
   readonly model: RecordLiveVideoModel;
   readonly headingLevel?: 2 | 3;
@@ -155,7 +156,8 @@ export function RecordLiveVideoBody({
   readonly localParticipantId?: string;
   /** The room's live media goes through the host's media server. */
   readonly mediaServer?: boolean;
-  readonly keepsLocalVideo?: boolean;
+  /** Stands in place of the browser keeper's section and of what the device holds. */
+  readonly recordingNote?: ReactNode;
 }) {
   const { roomPlan, tilePlan, preflight, preflightWarnings, backlog } = model;
   // A phone, held either way: it decodes and downloads fewer cameras.
@@ -378,7 +380,8 @@ export function RecordLiveVideoBody({
         </div>
       ) : null}
 
-      {hasKeeperSection && browserKeeper ? (
+      {recordingNote}
+      {hasKeeperSection && browserKeeper && recordingNote === undefined ? (
         <div
           className="record-live-video-keeper"
           role="region"
@@ -574,7 +577,7 @@ export function RecordLiveVideoBody({
         </div>
       ) : null}
 
-      {backlog && showBacklog && keepsLocalVideo ? (
+      {backlog && showBacklog && recordingNote === undefined ? (
         <div
           className="record-live-video-backlog"
           role="region"
@@ -600,7 +603,9 @@ export type RecordLiveVideoPanelProps = UseRecordLiveVideoOptions & {
   readonly onEffectiveModeChange?: (mode: LocalLiveVideoMode) => void;
   /** What the local camera may send to each peer now (`null`: nothing). */
   readonly onLocalSendCaps?: (caps: LiveVideoSendCaps | null) => void;
-  readonly keepsLocalVideo?: boolean;
+  readonly recordingNote?: ReactNode;
+  /** Where the panel shows, when that isn't here: null while that place isn't on screen. */
+  readonly slot?: HTMLElement | null;
 };
 
 /**
@@ -614,7 +619,8 @@ export function RecordLiveVideoPanel({
   browserKeeper = null,
   onEffectiveModeChange,
   onLocalSendCaps,
-  keepsLocalVideo = true,
+  recordingNote,
+  slot,
   ...options
 }: RecordLiveVideoPanelProps) {
   const model = useRecordLiveVideo(options);
@@ -646,7 +652,7 @@ export function RecordLiveVideoPanel({
   if (!model.visible) {
     return null;
   }
-  return (
+  const body = (
     <RecordLiveVideoBody
       model={model}
       headingLevel={headingLevel}
@@ -655,7 +661,9 @@ export function RecordLiveVideoPanel({
       remoteVideo={remoteVideo}
       localParticipantId={options.localParticipantId}
       mediaServer={options.topology === "sfu"}
-      keepsLocalVideo={keepsLocalVideo}
+      recordingNote={recordingNote}
     />
   );
+  if (slot === undefined) return body;
+  return slot ? createPortal(body, slot) : null;
 }

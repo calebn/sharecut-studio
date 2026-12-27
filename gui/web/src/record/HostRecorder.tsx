@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect } from "react";
 import { useDesktopCloseGuard } from "../desktop/useDesktopCloseGuard";
+import { HostRoomVideo } from "../panels/HostRoomVideo";
 import { useDawStore } from "../state/dawStore";
 import { useDirectVideoReceiver } from "./directVideo/useDirectVideoReceiver";
 import { withLiveKeys } from "./e2ee/hostLinkKeys";
@@ -116,6 +117,7 @@ export function HostRecorder({
       >
         {children}
       </KeeperBusyContext.Provider>
+      {enabled ? <HostRoomVideo projectPath={projectPath} /> : null}
     </HostRoomProvider>
   );
 }

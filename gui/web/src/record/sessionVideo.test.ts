@@ -105,6 +105,20 @@ describe("sessionVideoLines", () => {
       "3:00 of camera video couldn't be added to the project.",
     ]);
   });
+
+  it("speaks to the host about their own", () => {
+    const held = [{ reason: "waiting_audio" as const, sec: 90 }];
+    expect(
+      sessionVideoLines(
+        video({ held, not_agreed_sec: 60, unfinished_sec: 120 }),
+        true,
+      ),
+    ).toEqual([
+      "1:30 of camera video goes on the timeline once your audio is there.",
+      "1:00 of camera video was not kept, because it includes time you had not agreed to be recorded.",
+      "2:00 of camera video hasn't finished saving.",
+    ]);
+  });
 });
 
 describe("recordedUntilLines", () => {

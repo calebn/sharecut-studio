@@ -99,6 +99,21 @@ describe("EndedSessionCard", () => {
     await expectNoA11yViolations(container);
   });
 
+  it("speaks to the host of their own camera video", () => {
+    const video = {
+      saved_sec: 0,
+      arriving_sec: 0,
+      not_agreed_sec: 0,
+      unfinished_sec: 0,
+      failed_sec: 0,
+      held: [{ reason: "waiting_audio" as const, sec: 90 }],
+    };
+    mount({ participants: [person({ participant_id: "p_host", video })] });
+    expect(screen.getByRole("listitem")).toHaveTextContent(
+      "1:30 of camera video goes on the timeline once your audio is there.",
+    );
+  });
+
   it("offers to stop adding a removed person's recordings, or says it was stopped", async () => {
     const user = userEvent.setup();
     const onStopAddingAudio = vi.fn();

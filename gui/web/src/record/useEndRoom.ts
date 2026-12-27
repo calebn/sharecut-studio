@@ -65,7 +65,7 @@ export type EndRoomOptions = {
 };
 
 const LOST_GRACE_MS = 5000;
-/** How long guests' pages get, once all audio is saved, to send the end of the last take's video. */
+/** How long guests' pages and this one get, once all audio is saved, to send the end of the last take's video. */
 const VIDEO_GRACE_MS = 5000;
 const READ_TIMEOUT_MS = 20000;
 
@@ -387,7 +387,13 @@ export function useEndRoom(options: EndRoomOptions) {
     async (current: Run): Promise<Step> => {
       const missing = () =>
         videoMissing(useRecordHostStore.getState().snapshot);
-      await waitUpTo(current, VIDEO_GRACE_MS, () => missing().length === 0);
+      // The host's own needs no question: the server keeps what it has (#6042).
+      const saving = () => useRecordHostStore.getState().hostVideo.saving;
+      await waitUpTo(
+        current,
+        VIDEO_GRACE_MS,
+        () => missing().length === 0 && !saving(),
+      );
       if (current.cancelled) return back();
       const question = videoMissingQuestion(missing());
       if (!question) return "go";

@@ -61,6 +61,7 @@ export {
   roomToneRoundLeftMs,
   type StartBlockerItem,
 } from "./hostControls";
+export { hostRecordsMic } from "./hostRecording";
 export {
   useHostRoomContext,
   useHostRoomReader,
@@ -76,6 +77,7 @@ export {
   useRecordHostStore,
 } from "./hostStore";
 export { submitHostRecordTransport } from "./hostTransport";
+export { hostVideoLines } from "./hostVideoCopy";
 export { bindRecordHostSend, sendRecordHostCommand } from "./hostWire";
 export {
   countsForBadge,
@@ -260,6 +262,7 @@ export {
 export { UploadStatus } from "./UploadStatus";
 export { isAudioUploadPriorityActive } from "./upload/useRecordUpload";
 export type { GuestVideoUploader } from "./upload/videoSegmentUpload";
+export { useAskBeforeUnload } from "./useAskBeforeUnload";
 export {
   type UseCameraPermissionOptions,
   type UseCameraPermissionResult,
@@ -273,6 +276,7 @@ export {
   type RecordRoomLookup,
   useHostRoom,
 } from "./useHostRoom";
+export { useHostVideoRecording } from "./useHostVideoRecording";
 export { useInputPeakDb } from "./useInputPeakDb";
 export {
   useDisplayedSessions,
@@ -289,6 +293,7 @@ export {
   useRecordLiveVideo,
 } from "./useRecordLiveVideo";
 export { useRecordSessionFeed } from "./useRecordSessionFeed";
+export { useRoomLiveVideoCapable } from "./useRoomLiveVideoCapable";
 export {
   usePreRollAnnouncement,
   useRoomToneAnnouncement,
