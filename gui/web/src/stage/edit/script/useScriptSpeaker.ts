@@ -1,6 +1,7 @@
 import { type RefObject, useMemo, useRef, useState } from "react";
 import { runMoveSpeakerLaneSpan } from "../../../commands/speakerMoveLaneSpan";
 import { sendTrackMeta } from "../../../hooks/trackMeta";
+import { isGuestSession } from "../../../shareMode";
 import { useDawStore } from "../../../state/dawStore";
 import type { PickerPerson } from "../../../system/PersonPicker";
 import { errorMessage } from "../../../utils/apiError";
@@ -89,7 +90,10 @@ export function useScriptSpeaker(
     try {
       await sendTrackMeta(id, { speaker: name });
     } catch (error) {
-      return errorMessage(error);
+      const s = useDawStore.getState();
+      return errorMessage(error, undefined, {
+        guest: isGuestSession(s.projectPath, s.guestMode),
+      });
     }
     say(`Speaker renamed to ${name}`);
     return undefined;

@@ -1,5 +1,6 @@
 import type { StateCreator } from "zustand";
 import { cssViewportWidth, readShell } from "../hooks/useViewportClass";
+import { isGuestSession } from "../shareMode";
 import { readHandheld } from "../utils/handheldScreen";
 import {
   readLaneHeightPref,
@@ -449,7 +450,9 @@ export const createUiSlice: StateCreator<DawStore, [], [], UiSlice> = (
             } else {
               failure = true;
               jobFeedback.set(id, { kind: "failure-delivered" });
-              const copy = plainError(record.outcome.copy);
+              const copy = plainError(record.outcome.copy, {
+                guest: isGuestSession(s.projectPath, s.guestMode),
+              });
               live.set(id, copy);
               if (record.surface === "toast") {
                 toastFailures.push(copy);

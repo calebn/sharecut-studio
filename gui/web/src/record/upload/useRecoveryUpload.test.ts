@@ -227,4 +227,24 @@ describe("Pause while a saved file is being reclaimed", () => {
     await waitFor(() => expect(result.current.phase).toBe(phase));
     expect(await sink.read(wavPath)).toBeNull();
   });
+
+  it("uses guest-safe error advice when recovery upload status fails with internals", async () => {
+    const sink = new MemorySink();
+    const transport: RecordUploadTransport = {
+      status: () => Promise.reject(new Error("Upload failed: internal error")),
+      put: () => Promise.reject(new Error("Upload failed: internal error")),
+    };
+    const { result } = renderHook(() =>
+      useRecoveryUpload(bootstrap, "tok", {
+        sinkFactory: async () => sink,
+        transport,
+        offlinePollMs: 600_000,
+      }),
+    );
+    await waitFor(() => expect(result.current.phase).toBe("error"));
+    expect(result.current.errorDetail).toBe(
+      "Upload failed. Try again in a moment.",
+    );
+    expect(result.current.errorDetail).not.toContain("Commands and shortcuts");
+  });
 });

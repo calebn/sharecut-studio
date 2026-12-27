@@ -93,7 +93,11 @@ export function usePostComment(): {
         ? { ok: true, comment: null, kept: true }
         : { ok: true, comment };
     } catch (e) {
-      setError(errorMessage(e));
+      setError(
+        errorMessage(e, undefined, {
+          guest: isGuestSession(state.projectPath, state.guestMode),
+        }),
+      );
       return { ok: false };
     }
   }, []);

@@ -1392,4 +1392,37 @@ describe("useKeeperCapture segment reports", () => {
     await waitFor(() => expect(applySpy).toHaveBeenCalledTimes(1));
     expect(applySpy.mock.calls[0]?.[0].pauseCutoffMs).toBeUndefined();
   });
+
+  it("uses guest-safe error advice for a guest keeper failure and host advice for host", async () => {
+    const stream = { getTracks: () => [] } as unknown as MediaStream;
+    vi.mocked(createOpfsSink)
+      .mockRejectedValueOnce(new Error("Open failed: /tmp/ep/0.wav is broken"))
+      .mockRejectedValueOnce(new Error("Open failed: /tmp/ep/0.wav is broken"));
+    const guestHook = renderHook(() =>
+      useKeeperCapture({ ...args, role: "guest", enabled: true, stream }),
+    );
+    await waitFor(() => {
+      expect(guestHook.result.current.error).toBe(
+        "Open failed. Try again in a moment.",
+      );
+    });
+    expect(guestHook.result.current.error).not.toContain(
+      "Commands and shortcuts",
+    );
+
+    const hostHook = renderHook(() =>
+      useKeeperCapture({
+        ...args,
+        role: "host",
+        participantId: "p_host",
+        enabled: true,
+        stream,
+      }),
+    );
+    await waitFor(() => {
+      expect(hostHook.result.current.error).toBe(
+        "Open failed. Try again, or report a problem from Commands and shortcuts.",
+      );
+    });
+  });
 });

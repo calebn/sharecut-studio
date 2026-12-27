@@ -1,4 +1,10 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { StrictMode, useRef } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -579,5 +585,40 @@ describe("ScriptHost Fix text", () => {
     });
     render(<ScriptHost />);
     expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
+  it("uses guest-safe error advice when an editor guest's fix fails", async () => {
+    submitWordCorrection.mockRejectedValueOnce(
+      new Error("Fix failed: internal error"),
+    );
+    seedScript({
+      projectPath: "share:abc",
+      guestMode: "edit",
+      shareCapabilities: ["play", "view", "comment", "edit"],
+    });
+    render(
+      <>
+        <ScriptHost />
+        <StatusLive />
+      </>,
+    );
+    await userEvent.dblClick(word("show"));
+    fireEvent.keyDown(word("show (selected)"), { key: "F2" });
+    await userEvent.type(field(), "!{Enter}");
+    await waitFor(() => {
+      expect(submitWordCorrection).toHaveBeenCalledTimes(1);
+    });
+    expect(
+      await screen.findByText("Fix failed. Try again in a moment."),
+    ).toBeInTheDocument();
+    const statuses = screen
+      .getAllByRole("status")
+      .map((region) => region.textContent ?? "");
+    expect(statuses).toContain(
+      "Text not fixed. Fix failed. Try again in a moment.",
+    );
+    for (const status of statuses) {
+      expect(status).not.toContain("Commands and shortcuts");
+    }
   });
 });

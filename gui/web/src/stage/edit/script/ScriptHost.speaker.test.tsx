@@ -152,4 +152,38 @@ describe("ScriptHost speaker popover", () => {
       useDawStore.setState({ projectEditBasis: basis });
     }
   });
+
+  it("uses guest-safe error advice when an editor guest rename fails", async () => {
+    setTrackMeta.mockRejectedValueOnce(
+      new Error("Save failed: internal error"),
+    );
+    seedScript({
+      projectPath: "share:abc",
+      guestMode: "edit",
+      shareCapabilities: ["play", "view", "comment", "edit"],
+      project: {
+        tracks: [
+          sampleTrack({ id: "host", speaker: "Maya", speaker_split_id: "s1" }),
+          sampleTrack({
+            id: "guest",
+            speaker: "Anneke",
+            speaker_split_id: "s1",
+          }),
+        ],
+      },
+    });
+    render(<ScriptHost />);
+    await userEvent.click(speakerButton("Maya"));
+    await userEvent.click(
+      screen.getAllByRole("button", { name: /Fix text/ })[0]!,
+    );
+    const field = screen.getByRole("textbox", { name: "Name for Maya" });
+    await userEvent.type(field, "x{Enter}");
+    expect(
+      await screen.findByText("Save failed. Try again in a moment."),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Commands and shortcuts/),
+    ).not.toBeInTheDocument();
+  });
 });

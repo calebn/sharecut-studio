@@ -128,7 +128,7 @@ export function GuestBootFailureCover({
         }
       } catch (err) {
         if (mountedRef.current) {
-          setDownloadStatus(errorMessage(err));
+          setDownloadStatus(errorMessage(err, undefined, { guest: true }));
         }
       }
     });

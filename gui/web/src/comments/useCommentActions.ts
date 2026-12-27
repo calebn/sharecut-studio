@@ -54,6 +54,7 @@ export function useCommentActions(opts: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { role, author, setAuthor } = opts;
+  const guest = role === "guest";
   // A reply sent again after a failure keeps its key, so a try that landed
   // without its answer is not made twice.
   const attempts = useRef(new Map<string, string>());
@@ -74,13 +75,13 @@ export function useCommentActions(opts: {
         await fn();
         return true;
       } catch (e) {
-        onError(errorMessage(e));
+        onError(errorMessage(e, undefined, { guest }));
         return false;
       } finally {
         setBusy(false);
       }
     },
-    [],
+    [guest],
   );
 
   const resolve = useCallback(

@@ -54,4 +54,25 @@ describe("a guest's reply", () => {
     expect(await send(one, "Thanks")).not.toBe(first);
     expect(await send(two, "Thanks")).not.toBe(first);
   });
+
+  it("projects guest reply errors with guest-safe advice", async () => {
+    addCommentReply.mockRejectedValueOnce(
+      new Error("Reply failed: internal error"),
+    );
+    const { result } = renderHook(
+      () => useCommentActions({ role: "guest", author: "Ana" }),
+      {
+        wrapper: ({ children }) => (
+          <DawProvider projectPath={key} initialProject={minimalProject()}>
+            {children}
+          </DawProvider>
+        ),
+      },
+    );
+    await act(async () => {
+      await result.current.reply(sampleComment({ id: "c1" }), "Thanks");
+    });
+    expect(result.current.error).toBe("Reply failed. Try again in a moment.");
+    expect(result.current.error).not.toContain("Commands and shortcuts");
+  });
 });

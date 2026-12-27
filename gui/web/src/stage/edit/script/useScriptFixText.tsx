@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { isGuestSession } from "../../../shareMode";
 import {
   FixTextField,
   type FixTextVia,
@@ -289,12 +290,13 @@ export function useScriptFixText(
       } catch (reason) {
         offer?.cancel();
         const current = useDawStore.getState();
+        const guest = isGuestSession(current.projectPath, current.guestMode);
         if (
           current.projectPath !== projectPath ||
           current.projectEpoch !== projectEpoch
         )
-          return errorMessage(reason);
-        const message = errorMessage(reason);
+          return errorMessage(reason, undefined, { guest });
+        const message = errorMessage(reason, undefined, { guest });
         if (mounted.current) {
           say(`Text not fixed. ${message}`);
         } else {

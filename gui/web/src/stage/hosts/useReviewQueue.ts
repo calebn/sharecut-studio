@@ -576,9 +576,12 @@ export function useReviewQueue(guestShare = false) {
         revert([CHECK_ID]);
         useDawStore
           .getState()
-          .announceStatus(changedMessage(error) ?? errorMessage(error), {
-            tone: "error",
-          });
+          .announceStatus(
+            changedMessage(error) ?? errorMessage(error, undefined, { guest }),
+            {
+              tone: "error",
+            },
+          );
         return false;
       }
     } else if (changed && seen?.clear) {
@@ -700,9 +703,14 @@ export function useReviewQueue(guestShare = false) {
         error instanceof ApiError &&
         error.code === TRANSCRIPT_REFINE_REQUIRED_CODE;
       if (gate) void refreshStatus();
-      say(gate ? REFINE_GATE_GUI_MESSAGE : errorMessage(error), {
-        tone: "error",
-      });
+      say(
+        gate
+          ? REFINE_GATE_GUI_MESSAGE
+          : errorMessage(error, undefined, { guest }),
+        {
+          tone: "error",
+        },
+      );
       return false;
     }
   };
@@ -867,7 +875,10 @@ export function useReviewQueue(guestShare = false) {
         say(CUT_AGAIN);
       else
         say(
-          changedText ?? (gate ? REFINE_GATE_GUI_MESSAGE : errorMessage(error)),
+          changedText ??
+            (gate
+              ? REFINE_GATE_GUI_MESSAGE
+              : errorMessage(error, undefined, { guest })),
           {
             tone: "error",
           },
@@ -941,7 +952,12 @@ export function useReviewQueue(guestShare = false) {
       } catch (error) {
         const s = useDawStore.getState();
         if (s.projectPath === path && s.projectEpoch === epoch)
-          s.announceStatus(errorMessage(error), { tone: "error" });
+          s.announceStatus(
+            errorMessage(error, undefined, {
+              guest: isGuestSession(s.projectPath, s.guestMode, guestShare),
+            }),
+            { tone: "error" },
+          );
         return false;
       } finally {
         switching.current.delete(suggestionId);

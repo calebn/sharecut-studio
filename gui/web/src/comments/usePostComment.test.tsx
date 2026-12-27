@@ -141,4 +141,19 @@ describe("usePostComment while the selected words are refreshing", () => {
     );
     expect(createComment).not.toHaveBeenCalled();
   });
+
+  it("formats failed comment posts with guest-safe advice in a guest session", async () => {
+    createComment
+      .mockReset()
+      .mockRejectedValue(new Error("Save failed: internal error"));
+    useDawStore
+      .getState()
+      .hydrate("share:tok", minimalProject(), "comment", ["view", "comment"]);
+    const { result } = renderHook(() => usePostComment());
+    await act(async () => {
+      await result.current.post({ body: "Hi", author: "Sam" });
+    });
+    expect(result.current.error).toBe("Save failed. Try again in a moment.");
+    expect(result.current.error).not.toContain("Commands and shortcuts");
+  });
 });
