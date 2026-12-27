@@ -2696,6 +2696,32 @@
       }
     },
     {
+      "id": "daw.record.videoStatus",
+      "label": "Show camera video status",
+      "effect": "session",
+      "service": "record_video_status",
+      "industry_standard_key": false,
+      "gates": [
+        "canManageProjects"
+      ],
+      "surfaces": {
+        "cli": "podcast record video",
+        "mcp": [
+          "record_video_tool"
+        ],
+        "skill": "podcast-record-session"
+      },
+      "omit": {
+        "keyboard_reason": "host CLI/MCP only",
+        "guest": true
+      },
+      "tooltip": "Show what became of each person's camera video, and why any was refused",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
       "id": "daw.record.assignTrack",
       "label": "Move a person to a track",
       "effect": "project",

@@ -112,6 +112,7 @@ if TYPE_CHECKING:
         RecordedUntil,
         RemovedPerson,
         SessionVideo,
+        VideoStatus,
     )
     from podcast_mcp.services.record.state import (
         HOST_PARTICIPANT_ID,
@@ -185,6 +186,7 @@ if TYPE_CHECKING:
     from podcast_mcp.services.record.video_host_files import HostVideoFiles
     from podcast_mcp.services.record.video_landing_worker import VideoLandingWorker
     from podcast_mcp.services.record.video_peer_part import PeerPartWrite, open_peer_part
+    from podcast_mcp.services.record.video_refusals import noting_refusal
     from podcast_mcp.services.record.video_segment_store import (
         ReserveResult,
         TransitionResult,
@@ -196,6 +198,7 @@ if TYPE_CHECKING:
         VideoUsage,
         cached_video_segment_store,
     )
+    from podcast_mcp.services.record.video_status import record_video_status
     from podcast_mcp.services.record.video_upload_caps import (
         VIDEO_DURATION_MAX_SEC,
         VIDEO_INDEX_MAX,
@@ -337,6 +340,7 @@ __all__ = [
     "VideoSegmentState",
     "VideoSegmentStore",
     "VideoSegmentTooLargeError",
+    "VideoStatus",
     "VideoStoreUnavailableError",
     "VideoUploadGoneError",
     "VideoUsage",
@@ -375,6 +379,7 @@ __all__ = [
     "live_request_id",
     "load_session_recovery_state",
     "measure_keeper_drifts",
+    "noting_refusal",
     "observer_view",
     "open_host_video",
     "open_peer_part",
@@ -394,6 +399,7 @@ __all__ = [
     "read_view",
     "record_hub_key",
     "record_source_id",
+    "record_video_status",
     "recorded_cap",
     "recording_ms_at",
     "refuse_land_first",
@@ -513,6 +519,7 @@ _MODULE_BY_NAME = {
     "RecordedUntil": "sessions_video",
     "RemovedPerson": "sessions_video",
     "SessionVideo": "sessions_video",
+    "VideoStatus": "sessions_video",
     "SessionLandResult": "recovery_results",
     "left_behind_message": "preflight",
     "refuse_land_first": "preflight",
@@ -615,6 +622,8 @@ _MODULE_BY_NAME = {
     "guest_video_span": "video_guest_upload",
     "guest_video_status": "video_guest_upload",
     "presign_guest_video": "video_guest_upload",
+    "noting_refusal": "video_refusals",
+    "record_video_status": "video_status",
     "VideoStoreUnavailableError": "video_upload_caps",
     "complete_video_multipart": "video_upload_multipart",
     "stage_video_segment": "video_upload_multipart",

@@ -71,7 +71,6 @@ import {
 import { sessionItemId } from "../../review/reviewItems";
 import { useDawStore } from "../../state/dawStore";
 import { setRoomKeys } from "../../state/roomKeys";
-import { shareUndoOpen, UNDO_STILL_OPEN } from "../../state/shareUndoOpen";
 import { DeviceSheet } from "../../system/DeviceSheet";
 import type { StartPromptView } from "../../system/RecordButton";
 import {
@@ -84,9 +83,11 @@ import { dbToFraction } from "../../ui/metering";
 import { takeAutoRoom } from "../../utils/openIntent";
 import { toastCopy } from "../../utils/toastCatalog";
 import { copyWhenReady } from "./copyWhenReady";
+import { endRoomBlockedReason } from "./endRoomBlockedReason";
 import { HostVideoSlot } from "./HostVideoSlot";
 import { selectHandoffClips } from "./handoffSelection";
 import { hostStateOf, type LoadFailure } from "./hostModels";
+import { liveRoomVideoOf } from "./liveRoomVideoOf";
 import { RecordMoreSheet } from "./RecordMoreSheet";
 import {
   type RecordNotice,
@@ -106,7 +107,7 @@ import {
   takeIndexOf,
   trayTakes,
 } from "./recordStageModel";
-import { ANOTHER_CHANGE, Flow, type ShareFlow } from "./shareFlowContext";
+import { Flow } from "./shareFlowContext";
 import { useCloseHiddenStartPrompt } from "./useCloseHiddenStartPrompt";
 import { usePendingRecordTarget } from "./usePendingRecordTarget";
 import { useRecoveryRowActions } from "./useRecoveryRowActions";
@@ -119,12 +120,6 @@ import { videoArrivalNotes } from "./videoArrivalNotes";
 export type RecordStageProps = {
   loadFailure?: LoadFailure | null;
 };
-
-/** An end the revoke would refuse: an earlier Stop sharing or End room still has its Undo open, or a link change holds the flow. */
-function endRoomBlockedReason(flow: ShareFlow | null): string | null {
-  if (shareUndoOpen()) return UNDO_STILL_OPEN;
-  return flow?.busy ? ANOTHER_CHANGE : null;
-}
 
 const SPEAKING_FRACTION = 0.2;
 const TAKE_START = { segmentIndex: 0, segmentStartMs: 0, startMs: 0, endMs: 0 };
@@ -211,7 +206,8 @@ function RecordStageBody({
     snapshot?.session_id ?? null,
     snapshot?.state,
   );
-  const displayedSessions = useDisplayedSessions(allSessions, lookup, now);
+  const displayed = useDisplayedSessions(allSessions, lookup, now, projectPath);
+  const displayedSessions = displayed.sessions;
   const tunnelOffered = useHasFeature(FEATURE_TUNNEL_STATUS);
   const needsTunnel =
     tunnelOffered &&
@@ -914,6 +910,7 @@ function RecordStageBody({
 
   const endedCards = buildEndedSessionCards({
     displayedSessions,
+    dismissals: displayed.dismissals,
     now,
     project,
     clipTracks,
@@ -945,6 +942,7 @@ function RecordStageBody({
       hydrateError={room.hydrateError}
       transportError={room.transportError}
       room={roomProps}
+      video={liveRoomVideoOf(snapshot)}
       lastSession={lastSession}
       now={now}
       endedCards={endedCards}

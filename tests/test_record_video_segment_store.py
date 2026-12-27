@@ -23,6 +23,7 @@ from podcast_mcp.services.record.upload_direct import (
     video_segment_object_key,
     video_segment_relpath,
 )
+from podcast_mcp.services.record.video_segment_states import VideoRefusal
 from podcast_mcp.services.record.video_segment_store import (
     VideoSegmentKey,
     VideoSegmentReason,
@@ -1564,3 +1565,148 @@ def test_a_move_that_names_another_upload_is_not_applied(store: VideoSegmentStor
         upload_id="upload-2",
     )
     assert moved.applied is False and moved.row.state == "open"
+
+
+def _refuse(
+    store: VideoSegmentStore,
+    key: VideoSegmentKey,
+    reason: VideoRefusal = VideoRefusal.STORE_UNREACHABLE,
+    *,
+    seed: str = "a",
+    duration: float = 30.0,
+    now_ns: int | None = None,
+) -> None:
+    store.note_refusal(key, sha256=_sha(seed), reason=reason, duration_sec=duration, now_ns=now_ns)
+
+
+def _refusals(store: VideoSegmentStore) -> list[tuple[str, int, int, str, float, int]]:
+    with sqlite3.connect(store.db_path) as conn:
+        return conn.execute(
+            "SELECT participant_id, take_index, segment_index, reason, duration_sec, refused_ns "
+            "FROM record_video_refusals ORDER BY participant_id, take_index, segment_index"
+        ).fetchall()
+
+
+def test_the_same_refusal_again_is_read_and_not_written(store: VideoSegmentStore) -> None:
+    _refuse(store, _key(), now_ns=5)
+    written = store._conn.total_changes
+    for attempt in range(1_000):
+        _refuse(store, _key(), now_ns=10 + attempt)
+    assert store._conn.total_changes == written
+    assert _refusals(store) == [(PID, 0, 0, "store_unreachable", 30.0, 5)]
+
+
+def test_a_refusal_keeps_its_first_time_until_the_answer_or_the_bytes_change(
+    store: VideoSegmentStore,
+) -> None:
+    _refuse(store, _key(), now_ns=5)
+    _refuse(store, _key(), duration=12.0, now_ns=6)
+    assert _refusals(store) == [(PID, 0, 0, "store_unreachable", 12.0, 5)]
+    _refuse(store, _key(), VideoRefusal.PENDING_FULL, now_ns=7)
+    assert _refusals(store) == [(PID, 0, 0, "pending_full", 30.0, 7)]
+    _refuse(store, _key(), VideoRefusal.PENDING_FULL, seed="b", now_ns=8)
+    assert _refusals(store)[0][5] == 8
+
+
+def test_clearing_a_refusal_frees_only_that_slot(store: VideoSegmentStore) -> None:
+    _refuse(store, _key(0))
+    _refuse(store, _key(1))
+    store.clear_refusal(_key(0))
+    store.clear_refusal(_key(5))
+    assert [row[2] for row in _refusals(store)] == [1]
+
+
+def test_refusals_stop_at_the_row_caps_and_existing_slots_still_update(
+    store: VideoSegmentStore,
+) -> None:
+    for segment in range(caps.VIDEO_PARTICIPANT_MAX_ROWS + 1):
+        _refuse(store, _key(segment))
+    assert len(_refusals(store)) == 512
+    _refuse(store, _key(0), VideoRefusal.TOO_LARGE)
+    assert _refusals(store)[0][3] == "too_large"
+    for person in range(1, 9):
+        for segment in range(caps.VIDEO_PARTICIPANT_MAX_ROWS):
+            _refuse(store, _key(segment, pid=f"p_other{person}"))
+    assert len(_refusals(store)) == caps.VIDEO_SESSION_MAX_ROWS
+    assert _reserve(store, _key(0, pid="p_last")).created is True
+
+
+def test_discarding_a_take_deletes_its_refusals(store: VideoSegmentStore) -> None:
+    _refuse(store, _key(0, take=0))
+    _refuse(store, _key(0, take=1))
+    store.mark_take_discarded(SESSION, 0)
+    assert [row[1] for row in _refusals(store)] == [1]
+
+
+def test_an_older_database_gains_the_refusal_table(tmp_path: Path) -> None:
+    first = VideoSegmentStore(tmp_path / "sync.db")
+    first._conn.execute("DROP TABLE record_video_refusals")
+    first._conn.commit()
+    first.close()
+    reopened = VideoSegmentStore(tmp_path / "sync.db")
+    _refuse(reopened, _key())
+    assert len(_refusals(reopened)) == 1
+    reopened.close()
+
+
+def test_a_limit_that_frees_up_is_never_reported_for_a_session_limit(
+    store: VideoSegmentStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    module = "podcast_mcp.services.record.video_segment_store"
+    monkeypatch.setattr(f"{module}.VIDEO_PARTICIPANT_PENDING_BYTES", 10)
+    with pytest.raises(caps.VideoQuotaExceededError) as pending:
+        _reserve(store, _key(), declared=11)
+    monkeypatch.setattr(f"{module}.VIDEO_PARTICIPANT_SESSION_BYTES", 10)
+    with pytest.raises(caps.VideoQuotaExceededError) as both:
+        _reserve(store, _key(), declared=11)
+    assert (pending.value.limit, both.value.limit) == ("pending", "session")
+
+
+def _counted(store: VideoSegmentStore, **kwargs: int) -> tuple[list[tuple], list[tuple]]:
+    totals = store.session_totals(SESSION, **kwargs)
+    return (
+        [(t.state.value, t.duration_sec) for t in totals.segments],
+        [(t.reason.value, t.duration_sec) for t in totals.refusals],
+    )
+
+
+@pytest.mark.parametrize("state", list(VideoSegmentState))
+def test_the_latest_answer_wins_for_the_same_bytes_and_other_bytes_count_too(
+    store: VideoSegmentStore, state: VideoSegmentState
+) -> None:
+    _reserve(store, _key())
+    store._conn.execute("UPDATE record_video_segments SET state = ?", (state.value,))
+    store._conn.commit()
+    replaceable = state.value in {"open", "failed", "expired"}
+    _refuse(store, _key(), VideoRefusal.TOO_LARGE)
+    assert _counted(store) == (
+        ([], [("too_large", 30.0)]) if replaceable else ([(state.value, 30.0)], [])
+    )
+    store.clear_refusal(_key())
+    _refuse(store, _key(), VideoRefusal.TOO_LARGE, seed="b")
+    assert _counted(store) == (
+        ([], [("too_large", 30.0)])
+        if replaceable
+        else ([(state.value, 30.0)], [("too_large", 30.0)])
+    )
+
+
+def test_an_unreachable_bucket_counts_only_after_a_minute(store: VideoSegmentStore) -> None:
+    _reserve(store, _key())
+    now = 10**18
+    _refuse(store, _key(), now_ns=now)
+    assert _counted(store, now_ns=now + 59 * 10**9) == ([("open", 30.0)], [])
+    assert _counted(store, now_ns=now + 61 * 10**9) == ([], [("store_unreachable", 30.0)])
+
+
+def test_an_unreachable_bucket_counts_at_once_when_the_session_has_ended(
+    store: VideoSegmentStore,
+) -> None:
+    _reserve(store, _key())
+    now = 10**18
+    _refuse(store, _key(), now_ns=now)
+    assert _counted(store, now_ns=now + 10**9) == ([("open", 30.0)], [])
+    assert _counted(store, ended=True, now_ns=now + 10**9) == (
+        [],
+        [("store_unreachable", 30.0)],
+    )

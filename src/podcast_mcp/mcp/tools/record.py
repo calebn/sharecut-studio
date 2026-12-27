@@ -6,7 +6,11 @@ from podcast_mcp.mcp.actor_boundary import refuse_host_agent
 from podcast_mcp.mcp.serialize import to_json
 from podcast_mcp.models.actor import agent_is_held
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.record import RecordControlService, refuse_removed_audio
+from podcast_mcp.services.record import (
+    RecordControlService,
+    record_video_status,
+    refuse_removed_audio,
+)
 
 
 def _ctrl(project_path: str) -> RecordControlService:
@@ -122,6 +126,11 @@ def record_tracks_tool(project_path: str) -> str:
     return to_json(_ctrl(project_path).tracks())
 
 
+def record_video_tool(project_path: str) -> str:
+    """Show each person's camera video per record session, in seconds: saved (added to the project; an Undo that takes it out does not lower this, and Add to episode brings back audio only), arriving (sending_sec of it not fully uploaded), held, not agreed, unfinished, failed, and refused before it was sent. Take numbers here count from 0 (the page's "take 1" is 0). video_status is off, ok or unreadable. A refused reason is host_away (no usable bucket, and the host's page was not in the live room to take it from the guest's page), store_unreachable, pending_full (too much earlier video still waiting), session_full (a session video limit), too_large, or rejected; may_arrive: a later try by their page may get through; never for session_full, too_large or rejected, nor once the room has ended or the host stopped adding that person's recordings, nor for host_away once the host removed them. For host_away and store_unreachable, sec is only what was offered, so more may be missing. Video a device has not offered is not counted. The host's own (participant_id p_host) is written into the project on this computer, never sent, so its sending_sec is 0; it is counted only once Studio has taken it up after a take, and its refused list is empty. Read-only; never sent to guests."""
+    return to_json(record_video_status(ProjectWorkspace.open(project_path).project))
+
+
 def record_assign_track_tool(project_path: str, participant_id: str, track: str) -> str:
     """Correct a person's track: put their recordings on an existing track id, or pass track="new" for a new one. At agent review `required` (the default) an assistant's call waits for the host: the reply is `pending_host_approval` and nothing changes until the host approves, so stop and do not retry. Allowed until the session is accepted; one undo step when takes are already staged; a replace follows the person and returns to their old track once no staged take or bed of theirs is left, unless a staged take or bed sits on either track or another person holds it by choice or by an acknowledged, non-tombstoned take (the moved person's own pin or take does not block). Refusal codes: unknown_participant, unknown_track, track_taken, replace_target_track, person_removed, session_already_accepted, session_skipped."""
     from dataclasses import asdict
@@ -156,4 +165,5 @@ def register(mcp: MCPServer) -> None:
     mcp.tool()(record_discard_take_tool)
     mcp.tool()(record_refuse_removed_audio_tool)
     mcp.tool()(record_tracks_tool)
+    mcp.tool()(record_video_tool)
     mcp.tool()(record_assign_track_tool)

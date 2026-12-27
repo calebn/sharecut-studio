@@ -443,7 +443,9 @@ describe("recoveryModel with temporary storage", () => {
     ]);
     expect(recoveryEvents(after, after, [], [], NOW)).toEqual([]);
     expect(
-      recoveryEvents(before, after, [], [attention()], NOW).map((e) => e.name),
+      recoveryEvents(before, after, [], [attention()], NOW).map((e) =>
+        "name" in e ? e.name : null,
+      ),
     ).toEqual([null]);
   });
 

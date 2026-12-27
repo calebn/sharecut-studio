@@ -319,6 +319,11 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     tooltip:
       "Show which track each person is matched to: matched, new or ambiguous",
   },
+  "daw.record.videoStatus": {
+    label: "Show camera video status",
+    tooltip:
+      "Show what became of each person's camera video, and why any was refused",
+  },
   "daw.record.assignTrack": {
     label: "Move a person to a track",
     tooltip:

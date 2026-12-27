@@ -25,16 +25,16 @@ html:is([data-shell="phone"], [data-shell="tablet"]) .bottom-sheet-root {
   visibility: hidden;
 }
 
-/* The Comments sheet rests on the Room dock. The column rule zeroes the end
+/* The Comments and Camera video sheets rest on the Room dock. The column rule zeroes the end
    padding so the panel meets the dock edge; the row rule keeps it for the notch
    clearance. The keyboard rule below wins while the keyboard is up. */
 html[data-room-sheet="bottom"]:not([data-keyboard="open"])
-  .bottom-sheet-root:has(> .bottom-sheet.sys-room-comments) {
+  .bottom-sheet-root:has(> .bottom-sheet.sys-room-docked) {
   bottom: var(--room-sheet-bottom);
 }
 
 html[data-room-sheet="end"]:not([data-keyboard="open"])
-  .bottom-sheet-root:has(> .bottom-sheet.sys-room-comments) {
+  .bottom-sheet-root:has(> .bottom-sheet.sys-room-docked) {
   inset-inline-end: var(--room-sheet-end);
   padding-inline-end: 0;
 }

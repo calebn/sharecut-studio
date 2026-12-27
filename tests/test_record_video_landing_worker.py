@@ -767,13 +767,15 @@ def test_a_refused_guest_keeps_only_the_video_already_stored(
 
 
 def _video(world: World) -> SessionVideo:
-    return session_videos(
+    video = session_videos(
         world.project(),
         world.sid,
+        None,
         ended=False,
         tombstoned=set(),
         refused={world.guest},
-    )[world.guest]
+    )
+    return video.by_person[world.guest]
 
 
 @pytest.mark.parametrize(

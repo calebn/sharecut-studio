@@ -76,6 +76,10 @@ const SCROLL_KEYS = new Set([
   " ",
 ]);
 
+/** Focused boxes that only scroll: they keep the bare scroll keys. */
+const SCROLL_REGIONS =
+  '.ui-toast-message[tabindex="0"], .stage-host-record-video-body';
+
 /**
  * A toast message that scrolls is a keyboard stop, and keeps the bare keys that
  * scroll it. Shift+Space stays the Hear chord.
@@ -83,7 +87,7 @@ const SCROLL_KEYS = new Set([
 export function isScrollRegionKey(e: KeyboardEvent): boolean {
   return (
     e.target instanceof HTMLElement &&
-    e.target.matches('.ui-toast-message[tabindex="0"]') &&
+    e.target.matches(SCROLL_REGIONS) &&
     !hasCommandModifier(e) &&
     !e.shiftKey &&
     SCROLL_KEYS.has(e.key)

@@ -452,6 +452,7 @@ describe("stable callback source governance", () => {
       "system/MarkerLane.tsx:press",
       "system/MarkerLane.tsx:select",
       "system/MarkerLane.tsx:up",
+      "system/RoomView.tsx:dismissStageSheet",
       "system/Ruler.tsx:endNudge",
       "system/TrackHeader.tsx:commitLevel",
       "system/clippedText.ts:measure",

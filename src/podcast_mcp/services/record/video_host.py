@@ -91,7 +91,7 @@ def open_host_video(
         segment.path.stat().st_size for segment in files.segments(session_id)
     )
     if used + VIDEO_SEGMENT_MAX_BYTES > VIDEO_PARTICIPANT_SESSION_BYTES:
-        raise VideoQuotaExceededError("video upload quota exceeded")
+        raise VideoQuotaExceededError("video upload quota exceeded", limit="session")
     rows = ledger.rows_for_participant(session_id, HOST_PARTICIPANT_ID)
     taken = [row.segment_index for row in rows if row.take_index == take_index]
     with operation(project_ref(ws.project)):

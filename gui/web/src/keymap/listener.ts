@@ -78,7 +78,7 @@ function handedOnEscape(e: KeyboardEvent): boolean {
  * but Escape while it has focus, as a text field does. A radio keeps the bare
  * arrow keys and a SegmentedControl segment keeps Up and Down
  * (`isChoiceControlArrow`). A toast message that scrolls keeps its scroll keys
- * (`isScrollRegionKey`).
+ * (`isScrollRegionKey`), as do the camera video sheet's rows.
  *
  * When several keymap rows share a key (Backspace track or clip;
  * Escape follow or selection), try each match in the order

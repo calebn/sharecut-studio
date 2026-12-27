@@ -128,6 +128,8 @@ const ON_KEY_DOWN_ALLOWLIST = new Set([
   "stage/edit/CommentPanel.tsx",
   // The separator pattern: arrows resize the Script pane, Enter resets it.
   "stage/edit/ScriptDivider.tsx",
+  // Arrow, Page, Home and End on the Camera video toggle scroll its open panel.
+  "stage/hosts/LiveRoomVideo.tsx",
   "tracks/TrackMuteSoloButtonsView.tsx",
   // Keep clip clearing on the focused button from toggling global playback.
   "tracks/TrackPlaybackMeter.tsx",

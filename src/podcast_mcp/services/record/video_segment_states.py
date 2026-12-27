@@ -1,4 +1,4 @@
-"""States of a guest video segment in the ledger, and the moves between them."""
+"""States of a guest video segment in the ledger, the moves between them, and refusals."""
 
 from __future__ import annotations
 
@@ -37,6 +37,27 @@ class VideoSegmentReason(StrEnum):
     FILE_MISSING = "file_missing"
     PROBE_UNREADABLE = "probe_unreadable"
 
+
+class VideoRefusal(StrEnum):
+    """Why presign refused a segment, in the order the host is told."""
+
+    HOST_AWAY = "host_away"
+    STORE_UNREACHABLE = "store_unreachable"
+    PENDING_FULL = "pending_full"
+    SESSION_FULL = "session_full"
+    TOO_LARGE = "too_large"
+    REJECTED = "rejected"
+    NOT_AGREED = "not_agreed"
+
+
+#: The refusals a later try by the guest's page can get past.
+RETRYABLE_REFUSALS = frozenset(
+    {
+        VideoRefusal.HOST_AWAY,
+        VideoRefusal.STORE_UNREACHABLE,
+        VideoRefusal.PENDING_FULL,
+    }
+)
 
 _S = VideoSegmentState
 

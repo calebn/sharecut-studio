@@ -510,7 +510,7 @@ PROBES: dict[tuple[str, str], Probe] = {
     ),
     ("GET", VIDEO): Probe(Site(record_video_upload, "authorize_guest_video_upload")),
     ("POST", VIDEO_PRESIGN): Probe(
-        Site(record_video_upload, "authorize_guest_video_upload"),
+        Site(record_video_upload, "authorize_guest_video_person"),
         {
             "json": {
                 "take_index": 0,

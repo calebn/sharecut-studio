@@ -46,6 +46,10 @@ export type RecordButtonProps = {
   /** Idle: start. Paused: resume. */
   onStart: () => void;
   onStop: () => void;
+  /** The Stop take question is about to open: clear whatever would cover it. */
+  onAskStop?: () => void;
+  /** Something has opened over the room: opening it answers Keep recording. */
+  covered?: boolean;
   /** For a dock with no tooltips to hover. */
   words?: boolean;
   /** Id of the visible note for `disabledReason`. */
@@ -78,6 +82,8 @@ export function RecordButton({
   disabledReason,
   onStart,
   onStop,
+  onAskStop,
+  covered = false,
   words = false,
   describedBy,
   startPrompt,
@@ -94,6 +100,11 @@ export function RecordButton({
     setSeenFace(face);
     setHolding(false);
     setConfirming(false);
+  }
+  const [seenCovered, setSeenCovered] = useState(covered);
+  if (seenCovered !== covered) {
+    setSeenCovered(covered);
+    if (covered) setConfirming(false);
   }
   const descId = useId();
   const reason =
@@ -259,6 +270,7 @@ export function RecordButton({
       event.preventDefault();
       // A repeat is the press that started the take, still held.
       if (reason === undefined && !event.repeat) {
+        onAskStop?.();
         setConfirming(true);
       }
     }

@@ -2,14 +2,21 @@ import { useEffect, useRef } from "react";
 import { refreshDocumentProject } from "../document/applyDocumentUpdate";
 import { useDawStore } from "../state/dawStore";
 import { useRecordHostStore } from "./hostStore";
-import { attentionCopy, receivedCopy, recoveryEvents } from "./recoveryModel";
+import {
+  attentionCopy,
+  openRefusals,
+  receivedCopy,
+  recoveryEvents,
+  videoRefusedCopy,
+} from "./recoveryModel";
 import type { InboxItem, RecordSessionSummary } from "./types";
 import { useRecordSessionFeed } from "./useRecordSessionFeed";
 
 /**
  * Host-wide watcher for ended recording sessions across every Studio stage.
  * Publishes the latest session list to `useRecordHostStore`, polls only while
- * an ended session still owes audio, and announces transitions ("Recording
+ * a room is open, an ended session still owes audio or video, or after a read
+ * fails, and announces transitions ("Recording
  * received from {Name}." / "Recording from {Name} needs attention…") wherever
  * the host currently is.
  */
@@ -21,7 +28,8 @@ export function useHostRecordRecovery(
   const historyHead = useDawStore((s) => s.project?.history?.head_id ?? "");
   const refreshTick = useRecordHostStore((s) => s.recoveryRefreshTick);
   const rev = useDawStore((s) => s.recordSessionsRev);
-  const refreshKey = `${projectEpoch}:${historyHead}:${refreshTick}:${rev}`;
+  const roomSession = useRecordHostStore((s) => s.snapshot?.session_id ?? "");
+  const refreshKey = `${projectEpoch}:${historyHead}:${refreshTick}:${rev}:${roomSession}`;
 
   const { sessions, inboxOther, inboxCheckedAt, now, loaded } =
     useRecordSessionFeed(projectPath, enabled, refreshKey);
@@ -43,6 +51,8 @@ export function useHostRecordRecovery(
     inboxOther: readonly InboxItem[];
   } | null>(null);
 
+  const seenRefusals = useRef(new Set<string>());
+
   useEffect(() => {
     if (!enabled || !projectPath) {
       prev.current = null;
@@ -62,6 +72,7 @@ export function useHostRecordRecovery(
       );
     if (prev.current === null || prev.current.projectPath !== projectPath) {
       prev.current = { projectPath, sessions, inboxOther };
+      seenRefusals.current = new Set(openRefusals(sessions).keys());
       return;
     }
     const events = recoveryEvents(
@@ -70,7 +81,11 @@ export function useHostRecordRecovery(
       prev.current.inboxOther,
       inboxOther,
       now,
+      seenRefusals.current,
     );
+    for (const key of openRefusals(sessions).keys()) {
+      seenRefusals.current.add(key);
+    }
     prev.current = { projectPath, sessions, inboxOther };
     if (events.length === 0) {
       return;
@@ -78,7 +93,11 @@ export function useHostRecordRecovery(
     const { announceStatus, stage } = useDawStore.getState();
     let anyReceived = false;
     for (const event of events) {
-      if (event.kind === "received") {
+      if (event.kind === "video_refused") {
+        announceStatus(videoRefusedCopy(event.names, stage === "record"), {
+          tone: "error",
+        });
+      } else if (event.kind === "received") {
         anyReceived = true;
         announceStatus(receivedCopy(event.name, event.takesOnly));
       } else {

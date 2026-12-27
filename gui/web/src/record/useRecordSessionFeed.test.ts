@@ -112,3 +112,19 @@ describe("useRecordSessionFeed with recordings in temporary storage", () => {
     unmount();
   });
 });
+
+describe("useRecordSessionFeed after a failed read", () => {
+  it("tries again until a read succeeds, then stops if nothing is left", async () => {
+    loadHostRecordFeed
+      .mockRejectedValueOnce(new Error("down"))
+      .mockResolvedValue(feed([]));
+    const { result, unmount } = mount();
+    await wait(0);
+    expect(result.current.loaded).toBe(false);
+    await wait(LIVE_POLL_MS);
+    expect(result.current.loaded).toBe(true);
+    await wait(LIVE_POLL_MS * 3);
+    expect(loadHostRecordFeed).toHaveBeenCalledTimes(2);
+    unmount();
+  });
+});

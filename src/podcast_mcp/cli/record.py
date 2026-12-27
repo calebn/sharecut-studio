@@ -16,6 +16,7 @@ from podcast_mcp.services.record import (
     RecordLandingError,
     RecordStateError,
     RecordUploadError,
+    record_video_status,
     refuse_removed_audio,
 )
 from podcast_mcp.util.coded_error import CodedKeyError, CodedValueError, describe_error
@@ -206,6 +207,17 @@ def record_refuse_removed_audio(
 def record_tracks(project: Path = typer.Option(..., "--project")) -> None:
     """Show which track each person lands on: matched by name to an existing track, new, or ambiguous (two people or tracks share a name, or the track is already used by someone else)."""
     _invoke(project, lambda ctrl: ctrl.tracks())
+
+
+@record_app.command("video")
+def record_video(project: Path = typer.Option(..., "--project")) -> None:
+    """Show each person's camera video per session: saved, coming, held or refused, and why."""
+    try:
+        out = record_video_status(ProjectWorkspace.open(project).project)
+    except FileNotFoundError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(json.dumps(out, indent=2))
 
 
 @record_app.command("assign-track")

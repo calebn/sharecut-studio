@@ -13,6 +13,8 @@ const NOW = Date.parse("2026-12-24T12:00:00Z");
 const video = (over: Partial<SessionVideo> = {}): SessionVideo => ({
   saved_sec: 0,
   arriving_sec: 0,
+  sending_sec: 0,
+  refused: [],
   not_agreed_sec: 0,
   unfinished_sec: 0,
   failed_sec: 0,
@@ -106,17 +108,147 @@ describe("sessionVideoLines", () => {
     ]);
   });
 
+  it("never says the host's own is sent or arriving", () => {
+    const own = video({ saved_sec: 60, arriving_sec: 120 });
+    for (const live of [true, false]) {
+      expect(sessionVideoLines(own, { own: true, live })).toEqual([
+        "Camera video: 1:00 saved, 2:00 still to go on the timeline.",
+      ]);
+    }
+  });
+
   it("speaks to the host about their own", () => {
     const held = [{ reason: "waiting_audio" as const, sec: 90 }];
     expect(
       sessionVideoLines(
         video({ held, not_agreed_sec: 60, unfinished_sec: 120 }),
-        true,
+        { own: true },
       ),
     ).toEqual([
       "1:30 of camera video goes on the timeline once your audio is there.",
       "1:00 of camera video was not kept, because it includes time you had not agreed to be recorded.",
       "2:00 of camera video hasn't finished saving.",
+    ]);
+  });
+});
+
+type Refused = SessionVideo["refused"][number];
+
+const refused = (
+  reason: Refused["reason"],
+  may_arrive: boolean,
+  takes = [1],
+): Refused => ({ reason, sec: 724, takes, may_arrive });
+
+const RETRIES = "It can still arrive while they stay in the room.";
+const KEEPS =
+  "If it is still on their device, they can save a copy and send it to you.";
+
+describe("refused camera video", () => {
+  it.each([
+    [
+      "host_away",
+      "Some camera video hasn't arrived, because your page wasn't in the live room to take it.",
+    ],
+    [
+      "store_unreachable",
+      "Some camera video hasn't arrived, because sending it didn't work.",
+    ],
+    [
+      "pending_full",
+      "12:04 of camera video hasn't arrived, because too much earlier video was still waiting.",
+    ],
+    [
+      "session_full",
+      "12:04 of camera video hasn't arrived, because it went over a video limit for this session.",
+    ],
+    [
+      "too_large",
+      "12:04 of camera video hasn't arrived, because the file is too large.",
+    ],
+    ["rejected", "This computer couldn't accept 12:04 of camera video."],
+  ] as const)(
+    "says why for %s, with no length where it would be false",
+    (reason, line) => {
+      expect(
+        sessionVideoLines(video({ refused: [refused(reason, false)] })),
+      ).toEqual([line, KEEPS]);
+    },
+  );
+
+  it("names the takes when the session has several", () => {
+    const one = video({ refused: [refused("too_large", false)] });
+    expect(sessionVideoLines(one, { takes: 2 })[0]).toBe(
+      "12:04 of camera video from take 2 hasn't arrived, because the file is too large.",
+    );
+    const two = video({ refused: [refused("rejected", false, [0, 2])] });
+    expect(sessionVideoLines(two, { takes: 3 })[0]).toBe(
+      "This computer couldn't accept 12:04 of camera video from takes 1 and 3.",
+    );
+  });
+
+  it("says once what may still happen, after the lines it is about", () => {
+    const lines = sessionVideoLines(
+      video({
+        refused: [
+          refused("host_away", true),
+          refused("pending_full", true),
+          refused("rejected", false),
+          refused("too_large", false),
+        ],
+      }),
+    );
+    expect(lines.map((line) => line.slice(0, 20))).toEqual([
+      "Some camera video ha",
+      "12:04 of camera vide",
+      "It can still arrive ",
+      "This computer couldn",
+      "12:04 of camera vide",
+      "If it is still on th",
+    ]);
+    expect(lines[2]).toBe(RETRIES);
+    expect(lines[5]).toBe(KEEPS);
+  });
+
+  it("does not say a removed person stays in the room", () => {
+    const lines = sessionVideoLines(
+      video({ refused: [refused("store_unreachable", true)] }),
+      { live: true, removed: true },
+    );
+    expect(lines.at(-1)).toBe(
+      "It may still arrive while their page and this room stay open.",
+    );
+  });
+
+  it("says it can still arrive only when it can", () => {
+    expect(
+      sessionVideoLines(video({ refused: [refused("host_away", true)] })),
+    ).toEqual([expect.stringContaining("live room"), RETRIES]);
+    expect(
+      sessionVideoLines(video({ refused: [refused("host_away", false)] })).join(
+        " ",
+      ),
+    ).not.toMatch(/can still arrive|between takes|room open/i);
+  });
+});
+
+describe("camera video while the room is open", () => {
+  it("splits what is coming into sent and still to send, leaving out zeros", () => {
+    const coming = video({
+      saved_sec: 480,
+      arriving_sec: 1020,
+      sending_sec: 300,
+    });
+    expect(sessionVideoLines(coming, { live: true })).toEqual([
+      "Camera video: 8:00 saved, 12:00 sent, 5:00 still to send.",
+    ]);
+    expect(
+      sessionVideoLines(video({ arriving_sec: 60, sending_sec: 60 }), {
+        live: true,
+      }),
+    ).toEqual(["Camera video: 1:00 still to send."]);
+    expect(sessionVideoLines(coming)).toEqual([
+      "Camera video: 8:00 saved, 17:00 still to arrive.",
     ]);
   });
 });

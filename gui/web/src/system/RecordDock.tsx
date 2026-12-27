@@ -40,7 +40,14 @@ export type RecordDockProps = {
   /** Host only: the Record button's face and handlers. */
   record?: Pick<
     RecordButtonProps,
-    "face" | "busy" | "disabledReason" | "onStart" | "onStop" | "startPrompt"
+    | "face"
+    | "busy"
+    | "disabledReason"
+    | "onStart"
+    | "onStop"
+    | "onAskStop"
+    | "covered"
+    | "startPrompt"
   >;
   muted?: boolean;
   /** Comment is hidden until a take is live; a waiting room has nothing to mark. */

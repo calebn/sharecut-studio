@@ -302,7 +302,7 @@ describe("App styles", () => {
     expect(rule("\\.sys-listen-dock-cluster")).toMatch(/flex-wrap:\s*nowrap/);
   });
 
-  it("rests the Comments sheet on the dock with rules keyed on its panel and the keyboard, and keeps the notch padding in row mode", () => {
+  it("rests the room's sheets on the dock with rules keyed on its panel and the keyboard, and keeps the notch padding in row mode", () => {
     const here = dirname(fileURLToPath(import.meta.url));
     const css = readFileSync(
       join(here, "styles/partials/bottom-sheet.css"),
@@ -311,7 +311,7 @@ describe("App styles", () => {
     const rule = (mode: string) =>
       css.match(
         new RegExp(
-          `html\\[data-room-sheet="${mode}"\\]:not\\(\\[data-keyboard="open"\\]\\)\\s+\\.bottom-sheet-root:has\\(> \\.bottom-sheet\\.sys-room-comments\\)\\s*\\{([^}]*)}`,
+          `html\\[data-room-sheet="${mode}"\\]:not\\(\\[data-keyboard="open"\\]\\)\\s+\\.bottom-sheet-root:has\\(> \\.bottom-sheet\\.sys-room-docked\\)\\s*\\{([^}]*)}`,
         ),
       )?.[1];
     const row = rule("bottom");

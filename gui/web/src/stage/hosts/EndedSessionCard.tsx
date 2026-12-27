@@ -81,6 +81,21 @@ function heading({
     : name;
 }
 
+/** Moves focus off a card that is leaving: to the next card, else the stage heading. */
+function focusPast(card: Element) {
+  const next = card.nextElementSibling;
+  const target =
+    next?.querySelector<HTMLElement>(":scope > .sys-group") ??
+    card
+      .closest("[data-stage-host]")
+      ?.querySelector<HTMLElement>("#record-room") ??
+    card.closest<HTMLElement>("[data-stage-host]");
+  if (target && !target.hasAttribute("tabindex")) {
+    target.tabIndex = -1;
+  }
+  target?.focus();
+}
+
 function totalClock({ takes }: RecordSessionSummary): string {
   return clock(takes.reduce((sum, t) => sum + t.recording_ms, 0));
 }
@@ -121,13 +136,15 @@ function participantIsLocalOnly(
 function PersonLines({
   recorded_until,
   video,
+  takes,
   own = false,
 }: Pick<RecordSessionParticipant, "recorded_until" | "video"> & {
+  takes: number;
   own?: boolean;
 }) {
   return [
     ...recordedUntilLines(recorded_until),
-    ...sessionVideoLines(video, own),
+    ...sessionVideoLines(video, { takes, own }),
   ].map((line) => (
     <p key={line} className="stage-host-note stage-host-participant-detail">
       {line}
@@ -187,6 +204,8 @@ export type EndedSessionCardProps = {
   onResolveConflict?: (participantId: string, mode: LandConflictMode) => void;
   /** Adds no more audio from a removed guest. */
   onStopAddingAudio?: (participantId: string, name: string) => void;
+  /** Hides a card that shows only for its missing camera video. */
+  onDismiss?: () => void;
 };
 
 const NO_TRACKS: readonly { id: string; label: string }[] = [];
@@ -285,6 +304,7 @@ export function EndedSessionCard({
   onRevokeRecoveryLink,
   onResolveConflict,
   onStopAddingAudio,
+  onDismiss,
 }: EndedSessionCardProps) {
   const [reviewOpenId, setReviewOpenId] = useState<string | null>(null);
   const [confirmReplaceId, setConfirmReplaceId] = useState<string | null>(null);
@@ -449,6 +469,7 @@ export function EndedSessionCard({
                   recorded_until={p.recorded_until}
                   video={p.video}
                   own={p.participant_id === HOST_PARTICIPANT_ID}
+                  takes={session.takes.length}
                 />
                 {roomToneAsk ? (
                   <RoomToneAskRow
@@ -601,6 +622,7 @@ export function EndedSessionCard({
               <PersonLines
                 recorded_until={gone.recorded_until}
                 video={gone.video}
+                takes={session.takes.length}
               />
               {gone.audio && onStopAddingAudio ? (
                 <StopAddingAudio
@@ -615,10 +637,30 @@ export function EndedSessionCard({
             </li>
           ))}
         </ul>
+        {session.video_status === "unreadable" ? (
+          <p className="stage-host-note">Camera video couldn't be checked.</p>
+        ) : null}
         {[...stored, ...removed.map((row) => row.lines)].some(
           (lines) => lines.length > 0,
         ) ? (
           <InboxCheckedLine at={inboxCheckedAt} />
+        ) : null}
+        {onDismiss ? (
+          <div className="stage-host-actions">
+            <Button
+              variant="link"
+              aria-label={`Dismiss missing video from ${heading(session)}`}
+              onClick={(event) => {
+                const card = event.currentTarget.closest(
+                  ".stage-host-record-empty",
+                );
+                if (card) focusPast(card);
+                onDismiss();
+              }}
+            >
+              Dismiss
+            </Button>
+          </div>
         ) : null}
         {localOnly ? (
           <p

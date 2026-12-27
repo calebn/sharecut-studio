@@ -1,11 +1,13 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   carryStagePrefs,
   readDeliverOutput,
   readLastStage,
+  readVideoLossSeen,
   removeStagePrefs,
   writeDeliverOutput,
   writeLastStage,
+  writeVideoLossSeen,
 } from "./stagePref";
 
 const SRC = "/Users/ada/Episodes/ep-12/episode.sharecut";
@@ -61,5 +63,35 @@ describe("stagePref", () => {
     expect(readDeliverOutput(SRC)).toBeNull();
     expect(readLastStage(DST)).toBe("prepare");
     expect(readDeliverOutput(DST)).toBe("listen");
+  });
+});
+
+describe("dismissed missing video", () => {
+  const seen = { s1: { failed: 60 } };
+
+  it("is kept per project and follows a moved one", () => {
+    writeVideoLossSeen(SRC, seen);
+    expect(readVideoLossSeen(SRC)).toEqual(seen);
+    expect(readVideoLossSeen(DST)).toEqual({});
+    carryStagePrefs(SRC, DST);
+    expect(readVideoLossSeen(DST)).toEqual(seen);
+    removeStagePrefs(SRC);
+    expect(readVideoLossSeen(SRC)).toEqual({});
+  });
+
+  it("is held for the tab when storage refuses it", () => {
+    const refuse = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(() => {
+        throw new Error("quota");
+      });
+    writeVideoLossSeen("/refused.sharecut", seen);
+    expect(readVideoLossSeen("/refused.sharecut")).toEqual(seen);
+    refuse.mockRestore();
+  });
+
+  it("reads anything else in the key as nothing seen", () => {
+    localStorage.setItem(`sharecut.videoLossSeen:${SRC}`, "[1");
+    expect(readVideoLossSeen(SRC)).toEqual({});
   });
 });

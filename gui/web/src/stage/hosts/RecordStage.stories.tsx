@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import type { ReactNode } from "react";
 import { expect, fn, userEvent, within } from "storybook/test";
+import { useRecordHostStore } from "../../record";
 import { HostRoomProvider } from "../../record/hostRoomContext";
 import { useHostRoom } from "../../record/useHostRoom";
 import {
@@ -13,6 +14,12 @@ import { recordParticipant, recordSnapshot } from "../../test/fixtures";
 import { episodeBeforeEach, withEpisode } from "../../test/withEpisode";
 import { StageFrame } from "../frame/StageFrame";
 import { CHECKED_AT, storedItem } from "./inboxStoryData";
+import {
+  LIVE_VIDEO_SESSION_ID,
+  liveVideoFeed,
+  person,
+  video,
+} from "./liveVideoStoryData";
 import { StageHost, type StageHostProps } from "./StageHost";
 import { loadAllStages } from "./stageCode";
 
@@ -360,6 +367,46 @@ export const Lobby: Story = {
       await canvas.findByRole("button", { name: "Record" }),
     ).toBeVisible();
     await expect(canvas.queryByRole("group", { name: "Player" })).toBeNull();
+  },
+};
+
+export const LiveCameraVideo: Story = {
+  parameters: withRoom(
+    room({
+      state: "recording",
+      session_id: LIVE_VIDEO_SESSION_ID,
+      video_enabled: true,
+      take_index: 0,
+      recording_ms: 600_000,
+    }),
+  ),
+  beforeEach: () => {
+    useRecordHostStore.getState().setRecoverySessions(
+      "/p",
+      liveVideoFeed(
+        ["Ava", "Sam", "Kim", "Lee"].map((name) =>
+          person(
+            name,
+            video({
+              saved_sec: 480,
+              arriving_sec: 1020,
+              sending_sec: 300,
+              refused: [
+                { reason: "host_away", sec: 300, takes: [0], may_arrive: true },
+              ],
+            }),
+          ),
+        ),
+      ),
+      Date.now(),
+    );
+    return () => useRecordHostStore.getState().setRecoverySessions(null, [], 0);
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByRole("button", { name: /Camera video/ }),
+    ).toHaveTextContent("Check video from 4 people");
   },
 };
 

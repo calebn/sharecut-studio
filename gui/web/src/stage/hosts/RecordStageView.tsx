@@ -1,8 +1,16 @@
-import { type ReactNode, type Ref, useEffect, useRef } from "react";
+import {
+  type ComponentProps,
+  type ReactNode,
+  type Ref,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { pointerKindFromPointerType } from "../../hooks/usePointerType";
 import type { RecordSessionSummary } from "../../record";
 import type { ShellBreakpoint } from "../../state/types";
 import { RoomView, type RoomViewProps } from "../../system/RoomView";
+import type { RoomPhase } from "../../system/roomPhase";
 import { Button, type ButtonVariant } from "../../ui";
 import {
   EndedSessionCard,
@@ -12,6 +20,7 @@ import { HostBody } from "./HostBody";
 import type { HostState, LoadFailure } from "./hostModels";
 import { InboxGroup, type InboxGroupProps } from "./InboxGroup";
 import { LiveRoomToneAsks } from "./LiveRoomToneAsks";
+import { LiveRoomVideo } from "./LiveRoomVideo";
 import { PendingTargetNote } from "./PendingTargetNote";
 
 /** A screen-reader-only note; a new key makes the live region speak it again. */
@@ -43,6 +52,11 @@ export type RecordStageViewProps = {
   hydrateError: string | null;
   transportError: string | null;
   room: RoomViewProps | null;
+  /** The open room's camera video strip. */
+  video?: Pick<
+    ComponentProps<typeof LiveRoomVideo>,
+    "sessionId" | "videoEnabled"
+  >;
   lastSession?: RecordSessionSummary | null;
   /** The session feed's time. */
   now: number;
@@ -298,6 +312,14 @@ function RecordNoticeRow({
   );
 }
 
+/** Where the take is; saving progress and a lost connection do not move it. */
+function takeStep(kind: RoomPhase["kind"] | undefined, last: string): string {
+  if (kind === "reconnecting") return last;
+  return kind === "preroll" || kind === "live" || kind === "paused"
+    ? kind
+    : "idle";
+}
+
 export function RecordStageView({
   shell,
   state,
@@ -307,6 +329,7 @@ export function RecordStageView({
   hydrateError,
   transportError,
   room,
+  video,
   lastSession,
   now,
   endedCards,
@@ -330,6 +353,48 @@ export function RecordStageView({
   onCreateSoloRoom,
   onCheckAgain,
 }: RecordStageViewProps) {
+  // Held by session, so the next room's strip starts closed.
+  const [videoOpenFor, setVideoOpenFor] = useState<string | null>(null);
+  // A phone has no height to spare: the strip shares the Comments bar's row
+  // and its details open as a sheet.
+  const phone = shell === "phone";
+  const promptOpen = room?.startPrompt?.open === true;
+  const phaseKind = room?.phase.kind;
+  const [seen, setSeen] = useState(() => ({
+    take: takeStep(phaseKind, "idle"),
+    promptOpen,
+    phone,
+  }));
+  const take = takeStep(phaseKind, seen.take);
+  // Buttons, held keys and shortcuts all change one of these, so the phone's
+  // sheet closes here and does not come back by itself.
+  if (
+    seen.take !== take ||
+    seen.promptOpen !== promptOpen ||
+    seen.phone !== phone
+  ) {
+    setSeen({ take, promptOpen, phone });
+    // A desktop panel left open must not turn into a sheet on narrowing.
+    if (phone && (seen.take !== take || promptOpen || !seen.phone))
+      setVideoOpenFor(null);
+  }
+  const videoOpen =
+    video !== undefined &&
+    video.videoEnabled &&
+    videoOpenFor === video.sessionId &&
+    !(phone && promptOpen);
+  const strip = video ? (
+    <LiveRoomVideo
+      {...video}
+      sheet={phone}
+      open={videoOpen}
+      onOpenChange={(open) => {
+        // Over the start question the press also answers Wait, like Comments.
+        if (open && phone && promptOpen) room?.startPrompt?.onWait();
+        setVideoOpenFor(open ? video.sessionId : null);
+      }}
+    />
+  ) : null;
   return (
     <HostBody
       stage="record"
@@ -352,8 +417,18 @@ export function RecordStageView({
               ))}
               {storage}
             </div>
-            <RoomView {...room} embedded alertsInFrame />
+            <RoomView
+              {...room}
+              embedded
+              alertsInFrame
+              stageSheet={{
+                open: phone && videoOpen,
+                onDismiss: () => setVideoOpenFor(null),
+              }}
+              footer={phone && video?.videoEnabled ? strip : undefined}
+            />
             <LiveRoomToneAsks busy={busy} />
+            {phone ? null : strip}
           </div>
           {endedCards && endedCards.length > 0
             ? endedCards.map((card) => (

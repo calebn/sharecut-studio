@@ -85,8 +85,8 @@ async function openSheet(
         open
         panelClassName={
           pinned
-            ? "sys-room-comments bottom-sheet--panel-scroll"
-            : "sys-room-comments"
+            ? "sys-room-docked sys-room-comments bottom-sheet--panel-scroll"
+            : "sys-room-docked sys-room-comments"
         }
         onClose={() => {}}
         detent={current}

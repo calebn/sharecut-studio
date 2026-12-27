@@ -1,4 +1,5 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
+import { readVideoLossSeen, writeVideoLossSeen } from "../utils/stagePref";
 import { useRecordHostStore } from "./hostStore";
 import { type GroupRow, groupRows } from "./inboxModel";
 import {
@@ -8,6 +9,7 @@ import {
 } from "./recoveryModel";
 import type { InboxItem, RecordSessionSummary } from "./types";
 import { useRecordSessionFeed } from "./useRecordSessionFeed";
+import { sessionLostVideo, videoLoss } from "./videoLoss";
 
 const NONE: readonly RecordSessionSummary[] = [];
 const NO_INBOX: {
@@ -90,18 +92,48 @@ export function useLastEndedSession(
   return { session, sessions, recoverySessions, now, inbox, refresh };
 }
 
-/** The ended sessions with a card; none until the room lookup has answered. */
+/**
+ * The ended sessions to show, and a `dismiss` for each card that shows only
+ * because camera video is missing from it.
+ */
 export function useDisplayedSessions(
   sessions: readonly RecordSessionSummary[],
   lookup: "checking" | "failed" | "none" | "found",
   now: number,
-): RecordSessionSummary[] {
+  projectPath: string,
+): {
+  sessions: RecordSessionSummary[];
+  dismissals: ReadonlyMap<string, () => void>;
+} {
   const kept = useRecordHostStore((s) => s.stoppedSessionIds);
-  return useMemo(
-    () =>
-      lookup === "none" || lookup === "found"
-        ? endedSessionsToDisplay(sessions, lookup === "found", now, kept)
-        : [],
-    [sessions, lookup, now, kept],
-  );
+  // Reread from storage after each dismissal and project change.
+  const [written, setWritten] = useState(0);
+  return useMemo(() => {
+    const seen = written >= 0 ? readVideoLossSeen(projectPath) : {};
+    const dismissals = new Map<string, () => void>();
+    if (lookup !== "none" && lookup !== "found") {
+      return { sessions: [], dismissals };
+    }
+    const open = lookup === "found";
+    const shown = endedSessionsToDisplay(sessions, open, now, kept, (s) =>
+      sessionLostVideo(s, seen),
+    );
+    const anyway = new Set(
+      endedSessionsToDisplay(sessions, open, now, kept, () => false),
+    );
+    for (const session of shown) {
+      if (anyway.has(session)) continue;
+      dismissals.set(session.session_id, () => {
+        const listed = new Set(sessions.map((s) => s.session_id));
+        writeVideoLossSeen(projectPath, {
+          ...Object.fromEntries(
+            Object.entries(seen).filter(([id]) => listed.has(id)),
+          ),
+          [session.session_id]: videoLoss(session),
+        });
+        setWritten((n) => n + 1);
+      });
+    }
+    return { sessions: shown, dismissals };
+  }, [sessions, lookup, now, kept, projectPath, written]);
 }

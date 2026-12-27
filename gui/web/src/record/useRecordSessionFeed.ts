@@ -81,8 +81,8 @@ export function useRecordSessionFeed(
     const resume = () => {
       if (!document.hidden) bump();
     };
-    const again = () => {
-      if (stale || !(owing.current || live.current)) return;
+    const again = (failed = false) => {
+      if (stale || !(failed || owing.current || live.current)) return;
       if (document.hidden) {
         document.addEventListener("visibilitychange", resume, { once: true });
         return;
@@ -121,7 +121,7 @@ export function useRecordSessionFeed(
                 ok: false,
               },
         );
-        again();
+        again(true);
       },
     );
     return () => {

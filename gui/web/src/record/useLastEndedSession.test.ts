@@ -146,6 +146,8 @@ describe("useLastEndedSession", () => {
       const video = (arriving_sec: number) => ({
         saved_sec: 0,
         arriving_sec,
+        sending_sec: 0,
+        refused: [],
         not_agreed_sec: 0,
         unfinished_sec: 0,
         failed_sec: 0,

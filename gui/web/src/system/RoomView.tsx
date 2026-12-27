@@ -14,6 +14,7 @@ import type { DrawerDetent } from "../ui/BottomSheet";
 import { isUnavailable } from "../ui/disabledReason";
 import { Tab, TabList } from "../ui/Tabs";
 import { tip } from "../ui/tip";
+import { useStableCallback } from "../utils/useStableCallback";
 import { DeclinedScrim } from "./DeclinedScrim";
 import type { JoinBlocker } from "./joinSheetModel";
 import { NotesRail } from "./NotesRail";
@@ -21,6 +22,7 @@ import type { NoteDraft, NoteItem } from "./notesRailModel";
 import type { StartPromptView } from "./RecordButton";
 import { RecordDock } from "./RecordDock";
 import { RoomAlert } from "./RoomAlert";
+import { RoomFoot } from "./RoomFoot";
 import { RoomStatusPill } from "./RoomStatusPill";
 import {
   ListenerAvatar,
@@ -151,6 +153,17 @@ export type RoomViewProps = {
   loading?: boolean;
   /** Focus the title when this turns true. The title stays focusable by script either way. */
   focusTitle?: boolean;
+  /**
+   * A sheet the stage draws over the room, resting on its dock. While it is
+   * open the Comments sheet stands down; a dock action or scrolling the room
+   * away dismisses it.
+   */
+  stageSheet?: { open: boolean; onDismiss: () => void };
+  /**
+   * A stage row that shares the Comments bar's row on a phone, where the room
+   * has no height for one of its own.
+   */
+  footer?: ReactNode;
   /** Optional `PODCAST_VIDEO`-gated live video panel mounted inside the room stage. */
   liveVideo?: ReactNode;
 };
@@ -252,7 +265,17 @@ export function RoomView({
   loading = false,
   focusTitle = false,
   liveVideo,
+  stageSheet,
+  footer,
 }: RoomViewProps) {
+  const stageSheetOpen = stageSheet?.open ?? false;
+  const dismissStageSheet = useStableCallback(() => {
+    if (stageSheetOpen) stageSheet?.onDismiss();
+  });
+  const overSheet = (run: () => void) => () => {
+    dismissStageSheet();
+    run();
+  };
   const titleRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (focusTitle) titleRef.current?.focus();
@@ -359,18 +382,24 @@ export function RoomView({
       return;
     }
     const onScroll = () => {
-      setScrolledAway(host.scrollTop > 4);
+      const away = host.scrollTop > 4;
+      setScrolledAway(away);
+      if (away) dismissStageSheet();
     };
     host.addEventListener("scroll", onScroll, { passive: true });
     return () => {
       host.removeEventListener("scroll", onScroll);
     };
-  }, [embedded]);
+  }, [embedded, dismissStageSheet]);
   const promptPending = startPrompt?.open === true;
   const commentsSheetOpen =
-    model.sheetOpen && !declined && !loading && !hostScrolledAway;
+    model.sheetOpen &&
+    !declined &&
+    !loading &&
+    !hostScrolledAway &&
+    !stageSheetOpen;
   const sheetShowing = commentsSheetOpen && !promptPending;
-  useRoomSheetFloor(rootRef, commentsSheetOpen, embedded);
+  useRoomSheetFloor(rootRef, commentsSheetOpen || stageSheetOpen, embedded);
   const unread = useUnreadNotes({
     notes,
     selfId,
@@ -586,7 +615,7 @@ export function RoomView({
                       {...(tile.props.presence === "live" && tile.props.isMe
                         ? {
                             ...tile.props,
-                            onPress: onSelfPress,
+                            onPress: onSelfPress && overSheet(onSelfPress),
                             you: !embedded,
                           }
                         : tile.props)}
@@ -613,63 +642,67 @@ export function RoomView({
           </aside>
         ) : null}
       </div>
-      {(viewerWidth === "phone" ||
-        (viewerWidth === "phone-landscape" && embedded)) &&
-      !loading ? (
-        <button
-          type="button"
-          className="sys-room-view-peek"
-          inert={declined ? true : undefined}
-          aria-haspopup="dialog"
-          aria-expanded={sheetShowing}
-          onClick={() => {
-            if (embedded) {
-              const host = rootRef.current?.closest<HTMLElement>(".stage-host");
-              if (host && host.scrollTop > 0) {
-                host.scrollTo({ top: 0 });
-                setScrolledAway(false);
+      <RoomFoot footer={footer}>
+        {(viewerWidth === "phone" ||
+          (viewerWidth === "phone-landscape" && embedded)) &&
+        !loading ? (
+          <button
+            type="button"
+            className="sys-room-view-peek"
+            inert={declined ? true : undefined}
+            aria-haspopup="dialog"
+            aria-expanded={sheetShowing}
+            onClick={() => {
+              dismissStageSheet();
+              if (embedded) {
+                const host =
+                  rootRef.current?.closest<HTMLElement>(".stage-host");
+                if (host && host.scrollTop > 0) {
+                  host.scrollTo({ top: 0 });
+                  setScrolledAway(false);
+                }
               }
-            }
-            if (promptPending) startPrompt.onWait();
-            setRailTab("comments");
-            setNotesChoice(true);
-          }}
-        >
-          <SystemIcon name="chevron-up" size={16} />
-          <span className="sys-room-view-peek-label">Comments</span>
-          <span className="sys-room-view-peek-text">
-            {model.peek
-              ? `${model.peek.author}: ${model.peek.text}`
-              : "No comments yet"}
-          </span>
-          {model.peek?.time && model.peek.take !== undefined ? (
-            <>
-              {/* As in the rail: one phrase, "Take 2, 0:10", for a screen reader. */}
-              <span className="sr-only">{`Take ${model.peek.take}, ${model.peek.time}`}</span>
-              <span
-                className="sys-mono sys-room-view-peek-time"
-                aria-hidden="true"
-              >
+              if (promptPending) startPrompt.onWait();
+              setRailTab("comments");
+              setNotesChoice(true);
+            }}
+          >
+            <SystemIcon name="chevron-up" size={16} />
+            <span className="sys-room-view-peek-label">Comments</span>
+            <span className="sys-room-view-peek-text">
+              {model.peek
+                ? `${model.peek.author}: ${model.peek.text}`
+                : "No comments yet"}
+            </span>
+            {model.peek?.time && model.peek.take !== undefined ? (
+              <>
+                {/* As in the rail: one phrase, "Take 2, 0:10", for a screen reader. */}
+                <span className="sr-only">{`Take ${model.peek.take}, ${model.peek.time}`}</span>
+                <span
+                  className="sys-mono sys-room-view-peek-time"
+                  aria-hidden="true"
+                >
+                  {model.peek.time}
+                </span>
+              </>
+            ) : model.peek?.time ? (
+              <span className="sys-mono sys-room-view-peek-time">
                 {model.peek.time}
               </span>
-            </>
-          ) : model.peek?.time ? (
-            <span className="sys-mono sys-room-view-peek-time">
-              {model.peek.time}
-            </span>
-          ) : null}
-          {unread.count > 0 ? (
-            <span
-              key={unread.pulseKey}
-              className="sys-dock-badge sys-dock-badge--inline"
-              data-pulse={unread.pulseKey > 0 ? "" : undefined}
-            >
-              {unreadBadgeText(unread.count)}
-              <span className="sr-only"> unread</span>
-            </span>
-          ) : null}
-        </button>
-      ) : null}
+            ) : null}
+            {unread.count > 0 ? (
+              <span
+                key={unread.pulseKey}
+                className="sys-dock-badge sys-dock-badge--inline"
+                data-pulse={unread.pulseKey > 0 ? "" : undefined}
+              >
+                {unreadBadgeText(unread.count)}
+                <span className="sr-only"> unread</span>
+              </span>
+            ) : null}
+          </button>
+        ) : null}
+      </RoomFoot>
       <Dockbar
         embedded={embedded}
         inert={declined || loading ? true : undefined}
@@ -684,8 +717,10 @@ export function RoomView({
                     recordDisabledReason ?? model.record.disabledReason,
                   busy: recordBusy,
                   startPrompt,
-                  onStart: onStartTake,
-                  onStop: onStopTake,
+                  onStart: overSheet(onStartTake),
+                  onStop: overSheet(onStopTake),
+                  onAskStop: dismissStageSheet,
+                  covered: stageSheet?.open === true,
                 }
               : undefined
           }
@@ -700,8 +735,9 @@ export function RoomView({
           onMute={onMute}
           onComment={onComment}
           onPause={onPause}
-          onStop={onStopPaused}
+          onStop={onStopPaused && overSheet(onStopPaused)}
           onNotes={() => {
+            dismissStageSheet();
             if (promptPending) {
               startPrompt.onWait();
               setRailTab("comments");
@@ -715,7 +751,7 @@ export function RoomView({
             if (!model.notesOpen) setRailTab("comments");
             setNotesChoice(!model.notesOpen);
           }}
-          onMore={onMore}
+          onMore={onMore && overSheet(onMore)}
           onLeave={onLeave}
         />
       </Dockbar>
@@ -735,8 +771,8 @@ export function RoomView({
           open={commentsSheetOpen}
           panelClassName={
             promptPending
-              ? "sys-room-comments sys-room-comments--yield"
-              : "sys-room-comments"
+              ? "sys-room-docked sys-room-comments sys-room-comments--yield"
+              : "sys-room-docked sys-room-comments"
           }
           onClose={closeSheet}
           detent={detent}
