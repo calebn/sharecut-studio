@@ -1,4 +1,4 @@
-"""Keep link tokens out of uvicorn's request and WebSocket log lines.
+"""Keep share, host-session, and auth secrets out of uvicorn's log lines.
 
 uvicorn writes the full path and query of every request to ``uvicorn.access`` and of every
 WebSocket accept, refusal and close to ``uvicorn.error``, whatever ``access_log`` says. Both
@@ -14,9 +14,30 @@ from collections.abc import Mapping
 from typing import Any
 from urllib.parse import unquote
 
+from podcast_mcp.util.host_session_wire import EXCHANGE_PARAM, SESSION_COOKIE
 from podcast_mcp.util.redact import redact_share_paths
 
 _SPACE = re.compile(r"\s")
+_PCT_Q_OR_AMP = r"%(?:25)?(?:3[Ff]|26)"
+_PCT_EQ = r"(?:=|%(?:25)?3[Dd])"
+_QUERY_VAL = r"(?:(?!&|%(?:25)?26|#)[^\s\"'<>])+"
+_SENSITIVE_QUERY_PARAM = re.compile(
+    rf"(?i)((?:(?<=[?&])|{_PCT_Q_OR_AMP})(?:token|session_token|{re.escape(EXCHANGE_PARAM)}){_PCT_EQ}){_QUERY_VAL}"
+)
+_BARE_TOKEN_PARAM = re.compile(
+    rf"(?i)((?<![A-Za-z0-9_-])(?:token|session_token|{re.escape(SESSION_COOKIE)}){_PCT_EQ}){_QUERY_VAL}"
+)
+_ASGI_QUERY_START_CODE = re.compile(
+    rf"(?i)(query_string['\"]\s*:\s*b?['\"]{re.escape(EXCHANGE_PARAM)}{_PCT_EQ}){_QUERY_VAL}"
+)
+_DICT_HEADER = re.compile(
+    r"(?i)(b?['\"](?:authorization|set-cookie|cookie|x-sharecut-boot-token|x-podcast-token|x-sharecut-handoff-token)['\"]\s*(?::|,)\s*b?)(['\"])((?:\\.|(?!\2)[^\\\r\n])*)\2"
+)
+_LINE_HEADER = re.compile(
+    r"(?i)((?:authorization|set-cookie|cookie)\s*:\s*|(?:x-sharecut-boot-token|x-podcast-token|x-sharecut-handoff-token)\s*[:=]\s*)([^\r\n]+)"
+)
+_IDENT_PCT = re.compile(r"%(?:25)?([0-9A-Fa-f]{2})")
+_IDENT_BYTES = frozenset(b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-")
 UVICORN_LOGGERS = ("uvicorn.access", "uvicorn.error", "uvicorn.asgi")
 
 
@@ -59,39 +80,98 @@ def _cut(text: str) -> str:
     return "".join(kept)
 
 
+def _redact_secrets(text: str) -> str:
+    out = text
+    total = 0
+    for pattern, repl in (
+        (_DICT_HEADER, r"\1\2<redacted>\2"),
+        (_LINE_HEADER, r"\1<redacted>"),
+        (_SENSITIVE_QUERY_PARAM, r"\1<redacted>"),
+        (_BARE_TOKEN_PARAM, r"\1<redacted>"),
+        (_ASGI_QUERY_START_CODE, r"\1<redacted>"),
+    ):
+        out, n = pattern.subn(repl, out)
+        total += n
+    masked = redact_share_paths(out)
+    if masked != out:
+        return masked
+    return out if total else text
+
+
 def _redact_route(text: str) -> str:
-    return redact_share_paths(_cut(text))
+    cut = _cut(text)
+    redacted = _redact_secrets(cut)
+    return text if cut is text and redacted is cut else redacted
 
 
-def _text(value: object) -> str | None:
+def _unquote_ident_match(match: re.Match[str]) -> str:
+    code = int(match.group(1), 16)
+    return chr(code) if code in _IDENT_BYTES else match.group(0)
+
+
+def _unquote_ident(text: str) -> str:
+    return _IDENT_PCT.sub(_unquote_ident_match, text)
+
+
+def _scrub_text(raw: str) -> str:
+    plain = _cut(raw)
+    if "%" in plain:
+        norm = _unquote_ident(plain)
+        norm_redacted = _redact_route(norm)
+        cur = norm_redacted if norm_redacted != norm else _redact_route(plain)
+    else:
+        cur = _redact_route(plain)
+    decoded = _decoded(cur)
+    from_decoded = _redact_route(decoded)
+    if from_decoded != decoded:
+        return from_decoded
+    return cur
+
+
+def _raw_text(value: object) -> str | None:
     try:
-        return _decoded(_cut(str(value)))
+        return _cut(str(value))
     except Exception:
         return None
 
 
-def _without_query(value: Any) -> Any:
+def _scrub_query_string(value: Any) -> Any:
+    if isinstance(value, (bytes, bytearray)):
+        raw = bytes(value).decode("utf-8", errors="surrogateescape")
+        scrubbed = _scrub_text(f"?{raw}")
+        if scrubbed != f"?{raw}":
+            return scrubbed[1:].encode("utf-8", errors="surrogateescape")
+        return value
+    if isinstance(value, str):
+        raw = str.__str__(value)
+        scrubbed = _scrub_text(f"?{raw}")
+        return scrubbed[1:] if scrubbed != f"?{raw}" else value
+    return value
+
+
+def _without_query(value: Any, *, is_share: bool = True) -> Any:
     if isinstance(value, Mapping) and "query_string" in value:
-        return {**value, "query_string": b""}
+        next_qs = b"" if is_share else _scrub_query_string(value["query_string"])
+        if next_qs is not value["query_string"]:
+            return {**value, "query_string": next_qs}
     return value
 
 
 def _scrub(value: Any) -> Any:
-    """``value`` with every token route masked and, in its own text, the query of each such route dropped."""
+    """``value`` with share tokens, share-route queries, and sensitive query/header secrets masked."""
     if isinstance(value, str):
-        plain = _cut(str.__str__(value))
-        decoded = _decoded(plain)
-        from_decoded = _redact_route(decoded)
-        from_plain = _redact_route(plain)
-        if from_decoded != decoded and _decoded(from_plain) != from_decoded:
-            return from_decoded
-        if from_plain != plain:
-            return from_plain
-        return plain
-    text = _text(value)
-    if text is None or redact_share_paths(text) == text:
+        return _scrub_text(str.__str__(value))
+    raw = _raw_text(value)
+    if raw is None:
         return value
-    return _redact_route(_text(_without_query(value)) or text)
+    scrubbed_raw = _scrub_text(raw)
+    if scrubbed_raw == raw:
+        return value
+    decoded_raw = _decoded(raw)
+    is_share = redact_share_paths(decoded_raw) != decoded_raw
+    target = _without_query(value, is_share=is_share)
+    target_raw = _raw_text(target) if target is not value else None
+    return _scrub_text(target_raw) if target_raw is not None else scrubbed_raw
 
 
 def _changed(new: Any, old: Any) -> bool:
@@ -105,12 +185,11 @@ def _fail_closed(record: logging.LogRecord) -> None:
         text = record.getMessage()
     except Exception:
         msg = record.msg
-        if type(msg) is str and (redacted := _redact_route(msg)) != msg:
+        if type(msg) is str and (redacted := _scrub_text(msg)) != msg:
             record.msg = redacted
             record.args = ()
         return
-    redacted = _redact_route(text)
-    if redacted != text:
+    if (redacted := _scrub_text(text)) != text:
         record.msg = redacted
         record.args = ()
 
@@ -125,9 +204,15 @@ class ShareTokenFilter(logging.Filter):
                 if any(new is not old for new, old in zip(scrubbed_args, args, strict=True)):
                     args = scrubbed_args
             elif isinstance(args, Mapping):
-                scrubbed = {key: _scrub(arg) for key, arg in args.items()}
+                scrubbed = {
+                    key: (_scrub_query_string(arg) if key == "query_string" else _scrub(arg))
+                    for key, arg in args.items()
+                }
                 if any(_changed(scrubbed[key], arg) for key, arg in args.items()):
-                    args = _without_query(scrubbed)
+                    raw = _raw_text(args)
+                    decoded = _decoded(raw) if raw is not None else None
+                    is_share = decoded is not None and redact_share_paths(decoded) != decoded
+                    args = _without_query(scrubbed, is_share=is_share)
         except Exception:
             _fail_closed(record)
             return True

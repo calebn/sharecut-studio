@@ -7,6 +7,7 @@ import logging
 from collections import OrderedDict, defaultdict
 from collections.abc import Iterator, Mapping
 from enum import Enum
+from pathlib import Path
 from types import MappingProxyType
 from typing import ClassVar
 
@@ -771,3 +772,201 @@ def test_a_dotted_name_that_is_not_a_dot_segment_keeps_its_query(path: str) -> N
     line = _format('%s - "WebSocket %s" 403', "1.2.3.4:5", f"{path}?name=Ava")
 
     assert line == f'1.2.3.4:5 - "WebSocket {path}?name=Ava" 403'
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (
+            "/api/audio?path=x&token=HOST_SECRET_123",
+            "/api/audio?path=x&token=<redacted>",
+        ),
+        (
+            "/api/host/ws?token=HOST_SECRET_123",
+            "/api/host/ws?token=<redacted>",
+        ),
+        (
+            "/?project=%2Fep.sharecut&session_token=HOST_SECRET_123",
+            "/?project=%2Fep.sharecut&session_token=<redacted>",
+        ),
+        (
+            "/?session_token=HOST_SECRET_123",
+            "/?session_token=<redacted>",
+        ),
+        (
+            "/api/session/exchange?code=EXCHANGE_SECRET_456",
+            "/api/session/exchange?code=<redacted>",
+        ),
+        (
+            "/api/audio?path=%2Ftmp%2Fep&Token=MIXED_CASE_789#frag",
+            "/api/audio?path=%2Ftmp%2Fep&Token=<redacted>#frag",
+        ),
+        (
+            "/auth?next=%2Fapi%2Fhost%2Fws%3Fpath%3Dkeep%26token%3DENC_SECRET_999",
+            "/auth?next=%2Fapi%2Fhost%2Fws%3Fpath%3Dkeep%26token%3D<redacted>",
+        ),
+        (
+            "/auth?next=%252Fapi%252Fsession%252Fexchange%253Fcode%253DDBL_SECRET_111",
+            "/auth?next=%252Fapi%252Fsession%252Fexchange%253Fcode%253D<redacted>",
+        ),
+    ],
+)
+def test_host_session_tokens_and_exchange_codes_are_redacted_across_all_routes(
+    raw: str, expected: str
+) -> None:
+    line = _format('%s - "%s %s HTTP/%s" %d', "127.0.0.1:5000", "GET", raw, "1.1", 200)
+
+    assert "SECRET" not in line
+    assert expected in line
+
+
+def test_percent_encoded_param_name_cannot_evade_host_token_redaction() -> None:
+    line = _format(
+        '%s - "WebSocket %s" [accepted]', "127.0.0.1:5000", "/api/host/ws?%74oken=RAW_SEC"
+    )
+
+    assert "RAW_SEC" not in line
+    assert "<redacted>" in line
+
+    for encoded in (
+        "/api/host/ws?token=HEAD_%20TAIL_SECRET",
+        "/api/host/ws?%74oken=HEAD_%20TAIL_SECRET",
+        "/api/session/exchange?code=HEAD_%23TAIL_SECRET",
+        "/?session_token=HEAD_%22TAIL_SECRET",
+    ):
+        redacted = _format('%s - "%s %s HTTP/%s" %d', "127.0.0.1:5000", "GET", encoded, "1.1", 200)
+        assert "HEAD_" not in redacted
+        assert "TAIL_SECRET" not in redacted
+        assert "<redacted>" in redacted
+
+
+def test_headers_cookies_and_asgi_host_scopes_are_redacted() -> None:
+    auth_line = _format("Authorization: Bearer HEADER_SECRET_123")
+    assert "HEADER_SECRET_123" not in auth_line
+    assert auth_line == "Authorization: <redacted>"
+
+    for hdr in (
+        "Cookie: sharecut_host_session=cookie_secret_val; pref=dark",
+        "Set-Cookie: sharecut_host_session=setcookie_secret_val; HttpOnly",
+        "X-Podcast-Token: podcast_hdr_secret_val",
+        "X-Sharecut-Handoff-Token: handoff_hdr_secret_val",
+    ):
+        redacted_hdr = _format("%s", hdr)
+        assert "secret_val" not in redacted_hdr
+        assert "<redacted>" in redacted_hdr
+
+    scope = {
+        "type": "websocket",
+        "path": "/api/host/ws",
+        "query_string": b"path=keep&token=WS_SECRET_789",
+        "headers": [
+            (b"authorization", b"Bearer HDR_SECRET_000"),
+            (b"cookie", b"sharecut_host_session=HDR_COOKIE_111"),
+            (b"set-cookie", b"sharecut_host_session=HDR_SETCOOKIE_111"),
+            (b"x-podcast-token", b"HDR_PODCAST_SECRET_222"),
+            (b"x-sharecut-handoff-token", b"HDR_HANDOFF_SECRET_333"),
+        ],
+    }
+    scope_line = _format("Started scope=%s", scope)
+    for secret in (
+        "WS_SECRET_789",
+        "HDR_SECRET_000",
+        "HDR_COOKIE_111",
+        "HDR_SETCOOKIE_111",
+        "HDR_PODCAST_SECRET_222",
+        "HDR_HANDOFF_SECRET_333",
+    ):
+        assert secret not in scope_line
+    assert "path=keep" in scope_line
+
+    # Non-Latin-1 UTF-8 path in ASGI query_string must not raise UnicodeEncodeError or leak %63ode.
+    utf8_scope = {
+        "type": "http",
+        "path": "/api/session/exchange",
+        "query_string": b"title=ep%E2%80%94one&%63ode=UTF8_CODE_SECRET_444&token=HEAD_%20TAIL",
+    }
+    for formatted in (_format("scope=%s", utf8_scope), _format("%s %s", "Started", utf8_scope)):
+        assert "UTF8_CODE_SECRET_444" not in formatted
+        assert "HEAD_" not in formatted
+        assert "TAIL" not in formatted
+        assert "ep—one" in formatted or "ep%E2%80%94one" in formatted
+
+    # _fail_closed when formatting raises must still scrub percent-encoded params.
+    bad_record = logging.LogRecord(
+        "uvicorn.error", logging.INFO, __file__, 1, "/api/host/ws?%74oken=FAIL_SECRET %s", (), None
+    )
+    ShareTokenFilter().filter(bad_record)
+    assert "FAIL_SECRET" not in str(bad_record.msg)
+
+    # Unclosed backslash run inside _DICT_HEADER stays linear time (no ReDoS).
+    import time
+
+    t0 = time.monotonic()
+    adversarial = '{"authorization": "' + "\\" * 20000
+    assert _format("%s", adversarial) == adversarial
+    assert time.monotonic() - t0 < 0.5
+
+    exchange_scope = {
+        "type": "http",
+        "path": "/api/session/exchange",
+        "query_string": b"code=CODE_SECRET_222",
+    }
+    exchange_line = _format("scope=%s", exchange_scope)
+    assert "CODE_SECRET_222" not in exchange_line
+    assert "code=<redacted>" in exchange_line
+
+    tuple_line = _format("%s %s", "Started", scope)
+    for secret in ("WS_SECRET_789", "HDR_SECRET_000", "HDR_COOKIE_111"):
+        assert secret not in tuple_line
+    assert "path=keep" in tuple_line
+
+
+def test_configured_secrets_and_diagnostics_redact_relay_lease_secrets(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import base64
+    import json
+
+    from podcast_mcp.config.runtime import configured_secrets
+    from podcast_mcp.util.redact import compile_secret_redactor
+
+    config_dir = tmp_path / "cfg"
+    config_dir.mkdir()
+    monkeypatch.setenv("PODCAST_CONFIG_DIR", str(config_dir))
+
+    # Unpadded base64url.base64url Ed25519 lease + claim_key (do not match _B64_RUN).
+    body_part = base64.urlsafe_b64encode(b"relay-lease-payload-body").decode("ascii").rstrip("=")
+    sig_part = base64.urlsafe_b64encode(b"relay-lease-signature").decode("ascii").rstrip("=")
+    lease_secret = f"{body_part}.{sig_part}"
+    claim_key_secret = (
+        base64.urlsafe_b64encode(b"relay-claim-key-value").decode("ascii").rstrip("=")
+    )
+    lease_path = config_dir / "relay_lease.json"
+    lease_path.write_text(
+        json.dumps(
+            {
+                "origin": "https://relay.example.com",
+                "install_id": "inst-12345678",
+                "lease": lease_secret,
+                "claim_key": claim_key_secret,
+                "exp": 9999999999,
+                "renew_at": 9999999000,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    secrets = set(configured_secrets(config_dir / "relay.yaml", environ={}))
+    assert lease_secret in secrets
+    assert claim_key_secret in secrets
+    assert "inst-12345678" not in secrets
+
+    redactor = compile_secret_redactor(tuple(secrets))
+    bundle_text = redactor(f"POST /renew lease={lease_secret} key={claim_key_secret}")
+    assert lease_secret not in bundle_text
+    assert claim_key_secret not in bundle_text
+
+    # Corrupt JSON in relay_lease.json must never crash configured_secrets().
+    lease_path.write_text("{corrupt-json", encoding="utf-8")
+    assert configured_secrets(config_dir / "relay.yaml", environ={}) == ()
