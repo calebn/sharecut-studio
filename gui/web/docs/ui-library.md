@@ -28,7 +28,7 @@ Import from [`src/ui/index.ts`](../src/ui/index.ts) (or `../ui`). Hooks used by 
 
 ### Disabled reasons
 
-`Button`, `ToggleButton` and `CommandButton` take `disabledReason`. A string is a gate (`aria-disabled`, focusable, inert); `selfWait("...")` keeps native `disabled` for a wait the control's own press caused. A gate keeps keyboard focus; focus from a mouse press is released (`releasePointerFocus`, installed beside `installTooltips`), except inside a `role="menu"`, which closes when focus leaves it. A held Enter clicks an enabled button once (see [communication philosophy](../../../docs/communication-philosophy.md#control-placement-rules)).
+`Button`, `ToggleButton` and `CommandButton` take `disabledReason`. A string is a gate (`aria-disabled`, focusable, inert); `selfWait("...")` keeps native `disabled` for a wait the control's own press caused. A gate keeps keyboard focus; focus from a mouse press is released (`releasePointerFocus`, installed beside `installTooltips`), except inside a `role="menu"`, which closes when focus leaves it, and on an `aria-busy` button, which keeps it. In forced colors a gate is GrayText; one that is also the pressed choice stands on ButtonFace, underlined. A held Enter clicks an enabled button once (see [communication philosophy](../../../docs/communication-philosophy.md#control-placement-rules)).
 
 ### `.ui-control` interaction primitive
 
