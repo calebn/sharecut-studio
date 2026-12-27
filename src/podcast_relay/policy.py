@@ -1,7 +1,7 @@
 """Relay access policy: who may hold a lease and which leases are still honored.
 
 ``RelayPolicy`` is built once from the environment. With no signing key it is ``None`` on the app
-state and the relay behaves exactly as before (host tokens only). The deny file is the one piece
+state, and only host tokens are checked. The deny file is the one piece
 that changes while the relay runs: ``DenylistWatcher`` rereads it and the tunnel route closes the
 live tunnels of installs it names.
 """

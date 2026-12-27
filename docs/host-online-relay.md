@@ -566,7 +566,9 @@ lines and the guest websocket close lines at INFO on stderr, beside uvicorn's ow
 `Content-Security-Policy`.
 
 A relay with no signing key sends the same headers on proxied responses, except that its policy
-has no `report-to` and it sends no `Reporting-Endpoints`; browsers report through `report-uri`.
+has no `report-to` and it sends no `Reporting-Endpoints` on them; browsers report through
+`report-uri`. The relay-generated offline `/rec/` page still sends `Reporting-Endpoints`, since it
+does not go through the meter.
 
 The enforced policy limits the page's fetches to the relay. With an
 [object store](#proxy-media-sharecut-studio-view) whose CORS rule admits guests, the proxy manifest
