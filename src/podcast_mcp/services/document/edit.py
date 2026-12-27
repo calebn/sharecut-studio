@@ -657,13 +657,14 @@ class EditService(StagedCutsServiceMixin, PendingOpsServiceMixin, CutMutatingSer
         return crr.cut_range_result(out)
 
     def ripple_delete_text(
-        self, query: str, *, use_inaudible_opt: bool | None = None
+        self, query: str, *, at: float | None = None, use_inaudible_opt: bool | None = None
     ) -> crr.RippleDeleteTextResult:
         self._require_refine_clear()
         with self.ws.transaction() as project:
             removal = plan_ripple_delete_text(
                 project,
                 query,
+                at=at,
                 use_inaudible_opt=use_inaudible_opt,
                 defaults=self.ws.effective_config(),
             )

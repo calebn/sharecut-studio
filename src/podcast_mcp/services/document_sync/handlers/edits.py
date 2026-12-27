@@ -634,7 +634,10 @@ def move_by_text(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     return (
         TimelineService(ws)
         .move_by_text(
-            str(p["source_query"]), str(p["destination_query"]), str(p.get("position", "after"))
+            str(p["source_query"]),
+            str(p["destination_query"]),
+            str(p.get("position", "after")),
+            at=(p.get("source_at"), p.get("destination_at")),
         )
         .model_dump()
     )
@@ -683,7 +686,9 @@ def cut_range(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
 def ripple_delete_text(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     return (
         EditService(ws)
-        .ripple_delete_text(p["query"], use_inaudible_opt=p.get("use_inaudible_opt"))
+        .ripple_delete_text(
+            p["query"], at=p.get("at"), use_inaudible_opt=p.get("use_inaudible_opt")
+        )
         .model_dump()
     )
 

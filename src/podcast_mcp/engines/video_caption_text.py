@@ -38,6 +38,11 @@ _WORD_JOINER = "\u2060"
 _RIGHT_ARROW = "\u2192"
 
 
+def is_unspaced(text: str) -> bool:
+    """Whether *text* holds letters of Chinese or Japanese, which has no spaces between words."""
+    return _UNSPACED_RE.search(text) is not None
+
+
 def clean_text(raw: str) -> str:
     """*raw* on one line, with single spaces."""
     return " ".join(CONTROL_CHARS_RE.sub("", raw).split())

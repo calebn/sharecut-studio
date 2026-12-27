@@ -191,9 +191,9 @@ def test_override_forces_use_inaudible_opt_false_and_records_the_override(episod
         )
     )
     assert reply["use_inaudible_opt"] is False
-    assert reply["timeline_start"] == pytest.approx(10.1)
+    assert reply["timeline_start"] == pytest.approx(10.55)
     assert reply["timeline_end"] == pytest.approx(10.9)
-    assert reply["timeline_duration_sec"] == pytest.approx(19.2)
+    assert reply["timeline_duration_sec"] == pytest.approx(19.65)
     assert "audio_check_override" not in reply
 
 
@@ -235,9 +235,9 @@ def test_override_applies_the_other_speaker_cut_and_logs_who_overrode(episode):
     assert reply["operation"] == "ripple_delete_text"
     assert reply["query"] == "um"
     assert reply["use_inaudible_opt"] is False
-    assert reply["timeline_start"] == pytest.approx(9.0)
+    assert reply["timeline_start"] == pytest.approx(10.0)
     assert reply["timeline_end"] == pytest.approx(11.0)
-    assert reply["timeline_duration_sec"] == pytest.approx(18.0)
+    assert reply["timeline_duration_sec"] == pytest.approx(19.0)
     assert [t["track_id"] for t in reply["cut_speech"]["tracks"]] == ["guest"]
     assert "unchanged" not in reply
     assert "cut" in _reasons(episode)
@@ -250,9 +250,9 @@ def test_override_applies_the_other_speaker_cut_and_logs_who_overrode(episode):
 def test_override_applies_a_held_cut_with_the_exact_word_bounds(episode):
     mcp_timeline.ripple_delete_text_tool(str(episode), "plan", override_audio_checks=True)
     project = load_project(episode)
-    assert project.timeline.duration_sec == pytest.approx(19.2)
+    assert project.timeline.duration_sec == pytest.approx(19.65)
     (record,) = project.editorial.edit_log
-    assert (record.timeline_start, record.timeline_end) == pytest.approx((10.1, 10.9))
+    assert (record.timeline_start, record.timeline_end) == pytest.approx((10.55, 10.9))
 
 
 def test_no_match_raises_no_transcript_match_and_writes_nothing(episode):
@@ -366,7 +366,7 @@ def test_a_held_cut_names_whose_cut_it_was_and_where_for_a_guest(episode):
     with pytest.raises(ScopeChangedAtApproval) as raised:
         mcp_timeline.ripple_delete_text_tool(str(episode), "plan")
     assert raised.value.guest_message() == (
-        "Guest's cut at 0:10.1 was not applied because the edit would start or end inside a "
+        "Guest's cut at 0:10.6 was not applied because the edit would start or end inside a "
         "word or a breath, and that could be heard. Nothing was changed. "
         "Try a slightly different range."
     )

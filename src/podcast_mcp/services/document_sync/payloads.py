@@ -119,14 +119,27 @@ from podcast_mcp.services.document_sync.payloads_room_tone import (
     ReplaceRoomToneBedCommand as ReplaceRoomToneBedCommand,
 )
 from podcast_mcp.services.document_sync.payloads_settings import SetAgentReviewCommand
+from podcast_mcp.services.document_sync.payloads_text import (
+    MoveByTextCommand as MoveByTextCommand,
+)
+from podcast_mcp.services.document_sync.payloads_text import (
+    MoveByTextPayload as MoveByTextPayload,
+)
+from podcast_mcp.services.document_sync.payloads_text import (
+    RippleDeleteTextCommand as RippleDeleteTextCommand,
+)
+from podcast_mcp.services.document_sync.payloads_text import (
+    RippleDeleteTextPayload as RippleDeleteTextPayload,
+)
 from podcast_mcp.services.document_sync.payloads_video import VideoCommand
 from podcast_mcp.services.document_sync.payloads_word_list import ApplyWordListCommand
 from podcast_mcp.services.document_sync.proposal_payloads import (
-    DocumentCommandEnvelope as DocumentCommandEnvelope,
-)
-from podcast_mcp.services.document_sync.proposal_payloads import (
+    OVERRIDE_DESCRIPTION,
     DuckingConfigBase,
     check_unique_expected_ids,
+)
+from podcast_mcp.services.document_sync.proposal_payloads import (
+    DocumentCommandEnvelope as DocumentCommandEnvelope,
 )
 from podcast_mcp.services.document_sync.proposal_payloads import (
     ExpectedEnvelopePoint as ExpectedEnvelopePoint,
@@ -230,14 +243,6 @@ class SetActionDonePayload(BaseModel):
 class AddActionPayload(BaseModel):
     comment_id: str
     text: str
-
-
-OVERRIDE_DESCRIPTION = (
-    "Apply even if the automatic audio-quality and cut-position checks would hold this "
-    "edit (a mid-word or harsh cut the owner wants anyway). Allowed for any caller that "
-    "may run the command; the history entry and applied edits record who overrode and "
-    "through which surface."
-)
 
 
 class ApproveEditsPayload(BaseModel):
@@ -1080,12 +1085,6 @@ class CrossfadeJoinsPayload(BaseModel):
     )
 
 
-class MoveByTextPayload(BaseModel):
-    source_query: str
-    destination_query: str
-    position: str = "after"
-
-
 class CutRangePayload(BaseModel):
     start: float = Field(ge=0, allow_inf_nan=False)
     end: float = Field(allow_inf_nan=False)
@@ -1116,15 +1115,6 @@ class CutRangePayload(BaseModel):
         if self.end <= self.start:
             raise ValueError("end must be after start")
         return self
-
-
-class RippleDeleteTextPayload(BaseModel):
-    query: str
-    use_inaudible_opt: bool | None = None
-    override_audio_checks: bool = Field(
-        default=False,
-        description=OVERRIDE_DESCRIPTION,
-    )
 
 
 class RenameProjectPayload(BaseModel):
@@ -1564,19 +1554,9 @@ class CrossfadeJoinsCommand(DocumentCommandEnvelope):
     payload: CrossfadeJoinsPayload
 
 
-class MoveByTextCommand(DocumentCommandEnvelope):
-    type: Literal["MoveByText"] = "MoveByText"
-    payload: MoveByTextPayload
-
-
 class CutRangeCommand(DocumentCommandEnvelope):
     type: Literal["CutRange"] = "CutRange"
     payload: CutRangePayload
-
-
-class RippleDeleteTextCommand(DocumentCommandEnvelope):
-    type: Literal["RippleDeleteText"] = "RippleDeleteText"
-    payload: RippleDeleteTextPayload
 
 
 class RenameProjectCommand(DocumentCommandEnvelope):

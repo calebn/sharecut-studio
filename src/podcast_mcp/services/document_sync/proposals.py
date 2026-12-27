@@ -22,6 +22,7 @@ from podcast_mcp.models.actor import (
     agent_slug_of,
 )
 from podcast_mcp.models.agent_policy import Verdict
+from podcast_mcp.project.history.episode_at import Past
 from podcast_mcp.project.history.held_times import with_times_now
 from podcast_mcp.project.history.session import mutation_epilogue
 from podcast_mcp.services.app import ProjectWorkspace
@@ -420,7 +421,7 @@ def _replay_held(
     )
     settled: list[bool] = []
     try:
-        inner.payload = with_times_now(ws.history(), ws.project, proposal, payload)
+        inner.payload = with_times_now(Past(ws.history(), ws.project), proposal, payload)
         with (
             acting_as(proposer),
             mutation_epilogue(lambda p: settled.append(settle_command(p, item.id))),

@@ -21,7 +21,7 @@ CLAUDE = Implementation(name="claude-code", version="1")
 
 CALLS: dict[str, dict[str, Any]] = {
     "cut_time_range_tool": {"track_id": "c", "start": 5.0, "end": 5.4, "use_inaudible_opt": False},
-    "cut_text_match_tool": {"query": "welcome", "track_id": "a", "use_inaudible_opt": False},
+    "cut_text_match_tool": {"query": "the show today", "track_id": "a", "use_inaudible_opt": False},
     "cut_utterance_tool": {"utterance_index": 0, "use_inaudible_opt": False},
     "cut_words_tool": {
         "track_id": "a",

@@ -92,6 +92,9 @@ JOIN_QUALITY_KEYS = [
     "disclaimer",
     "ranker",
 ]
+# Everything that the host says in one go, in the two projects below.
+TURN = "h0 h1 h2"
+HELD_TURN = "h0 h1"
 APPLY_ANYWAY = (
     "To apply it as is, repeat the call with override_audio_checks=true "
     "(CLI --override-audio-checks)."
@@ -177,7 +180,7 @@ def _cut(path: str, start=START, end=END, *, mode=EditMode.RIPPLE, **kw) -> dict
     return _as_dict(_service(path).cut_range(start, end, mode=mode, **kw))
 
 
-def _text(path: str, query="h1", **kw) -> dict:
+def _text(path: str, query=TURN, **kw) -> dict:
     return _as_dict(_service(path).ripple_delete_text(query, **kw))
 
 
@@ -252,7 +255,7 @@ def _check_held(result: dict, message: str, *, keys=HELD_KEYS, operation="ripple
     assert [list(s) for s in held["speech"]["spans"]] == [["start", "end"]]
 
 
-def _check_text(result: dict, *, query="h1", inaudible=False) -> None:
+def _check_text(result: dict, *, query=TURN, inaudible=False) -> None:
     assert list(result) == TEXT_KEYS
     assert result["operation"] == "ripple_delete_text"
     assert result["affected_tracks"] == ["host", "guest"]
@@ -478,8 +481,8 @@ def test_text_applied_key_order_and_values_with_query_after_the_duration(tmp_pat
 
 
 def test_text_multiword_query_is_echoed_verbatim(tmp_path):
-    result = _text(_applied(tmp_path), "h1 h2", use_inaudible_opt=False)
-    _check_text(result, query="h1 h2")
+    result = _text(_applied(tmp_path), "H0 h1, h2", use_inaudible_opt=False)
+    _check_text(result, query="H0 h1, h2")
 
 
 def test_text_has_no_join_quality_and_no_cut_speech(tmp_path):
@@ -502,9 +505,9 @@ def test_text_default_optimisation_that_holds_the_cut_raises_scope_changed(tmp_p
 def test_text_over_another_speakers_speech_is_held_with_query_last(tmp_path):
     path = _held(tmp_path)
     before = Path(path).read_bytes()
-    result = _text(path, use_inaudible_opt=False)
+    result = _text(path, HELD_TURN, use_inaudible_opt=False)
     _check_held(result, MSG_TEXT, keys=HELD_TEXT_KEYS, operation="ripple_delete_text")
-    assert result["query"] == "h1"
+    assert result["query"] == HELD_TURN
     assert result["needs_confirmation"]["speech"]["spans"] == [{"start": 0.0, "end": 1.2}]
     (track,) = result["needs_confirmation"]["speech"]["tracks"]
     assert [w["text"] for w in track["words"]] == ["g0", "g1"]
@@ -601,24 +604,24 @@ def test_cli_range_override_applies_and_prints_cut_speech_before_join_quality(tm
 
 
 def test_cli_text_default_stdout_is_the_summary_without_a_join_verdict(tmp_path):
-    result = _cli(_applied(tmp_path), "--query", "h1", "--no-inaudible-opt")
+    result = _cli(_applied(tmp_path), "--query", TURN, "--no-inaudible-opt")
     assert result.exit_code == 0
     assert result.stdout == "Ripple-deleted: timeline now 4.50s, 2 track(s).\n"
 
 
 def test_cli_text_json_stdout_is_the_indented_report(tmp_path):
-    result = _cli(_applied(tmp_path), "--query", "h1", "--no-inaudible-opt", "--json")
+    result = _cli(_applied(tmp_path), "--query", TURN, "--no-inaudible-opt", "--json")
     assert result.exit_code == 0
     _check_text(_stdout_is_indent_2(result.stdout))
     assert result.stdout.startswith(
         '{\n  "operation": "ripple_delete_text",\n  "affected_tracks": [\n    "host",\n'
         '    "guest"\n  ],\n  "clip_count": 2,\n  "timeline_duration_sec": 4.5,\n'
-        '  "query": "h1",\n  "use_inaudible_opt": false,\n'
+        '  "query": "h0 h1 h2",\n  "use_inaudible_opt": false,\n'
     )
 
 
 def test_cli_query_wins_over_a_range(tmp_path):
-    result = _cli(_applied(tmp_path), "--query", "h1", *RANGE_ARGS, "--json")
+    result = _cli(_applied(tmp_path), "--query", TURN, *RANGE_ARGS, "--json")
     assert result.exit_code == 0
     assert list(json.loads(result.stdout)) == TEXT_KEYS
 
@@ -626,7 +629,7 @@ def test_cli_query_wins_over_a_range(tmp_path):
 def test_cli_text_held_prints_to_stderr_exits_one_and_changes_nothing(tmp_path):
     path = _held(tmp_path)
     before = Path(path).read_bytes()
-    result = _cli(path, "--query", "h1", "--no-inaudible-opt")
+    result = _cli(path, "--query", HELD_TURN, "--no-inaudible-opt")
     assert result.exit_code == 1
     assert result.stdout == ""
     assert result.stderr == f"{MSG_TEXT}\n{CLI_HOLD_TAIL}\n"
@@ -634,7 +637,7 @@ def test_cli_text_held_prints_to_stderr_exits_one_and_changes_nothing(tmp_path):
 
 
 def test_cli_text_override_applies_the_held_cut(tmp_path):
-    result = _cli(_held(tmp_path), "--query", "h1", "--override-audio-checks", "--json")
+    result = _cli(_held(tmp_path), "--query", HELD_TURN, "--override-audio-checks", "--json")
     assert result.exit_code == 0
     body = json.loads(result.stdout)
     assert list(body) == [*TEXT_KEYS[:-1], "per_track_source", "cut_speech"]
@@ -807,26 +810,26 @@ def test_tool_range_held_non_ascii_track_id_is_escaped_in_the_text(tmp_path):
 
 
 def test_tool_text_applied_text_is_the_indented_report(tmp_path):
-    text = mcp_timeline.ripple_delete_text_tool(_applied(tmp_path), "h1", False)
+    text = mcp_timeline.ripple_delete_text_tool(_applied(tmp_path), TURN, False)
     _check_text(_text_is_indent_2(text))
     assert text.startswith(
         '{\n  "operation": "ripple_delete_text",\n  "affected_tracks": [\n    "host",\n'
         '    "guest"\n  ],\n  "clip_count": 2,\n  "timeline_duration_sec": 4.5,\n'
-        '  "query": "h1",\n  "use_inaudible_opt": false,\n'
+        '  "query": "h0 h1 h2",\n  "use_inaudible_opt": false,\n'
     )
 
 
 def test_tool_text_held_text_and_project_untouched(tmp_path):
     path = _held(tmp_path)
     before = Path(path).read_bytes()
-    text = mcp_timeline.ripple_delete_text_tool(path, "h1", False)
+    text = mcp_timeline.ripple_delete_text_tool(path, HELD_TURN, False)
     body = _text_is_indent_2(text)
     _check_held(body, MSG_TEXT, keys=HELD_TEXT_KEYS, operation="ripple_delete_text")
     _untouched(path, before)
 
 
 def test_tool_text_override_applies_the_held_cut(tmp_path):
-    text = mcp_timeline.ripple_delete_text_tool(_held(tmp_path), "h1", None, True)
+    text = mcp_timeline.ripple_delete_text_tool(_held(tmp_path), HELD_TURN, None, True)
     body = _text_is_indent_2(text)
     assert list(body) == [*TEXT_KEYS, "cut_speech"]
     assert body["use_inaudible_opt"] is False
@@ -903,13 +906,13 @@ def test_handler_ripple_held_returns_the_four_key_dict_and_changes_nothing(tmp_p
 
 
 def test_handler_text_applied_matches_the_service_shape(tmp_path):
-    _check_text(_handler_text(_applied(tmp_path), query="h1", use_inaudible_opt=False))
+    _check_text(_handler_text(_applied(tmp_path), query=TURN, use_inaudible_opt=False))
 
 
 def test_handler_text_held_returns_the_five_key_dict_and_changes_nothing(tmp_path):
     path = _held(tmp_path)
     before = Path(path).read_bytes()
-    result = _handler_text(path, query="h1", use_inaudible_opt=False)
+    result = _handler_text(path, query=HELD_TURN, use_inaudible_opt=False)
     _check_held(result, MSG_TEXT, keys=HELD_TEXT_KEYS, operation="ripple_delete_text")
     _untouched(path, before)
 
@@ -933,7 +936,7 @@ def test_handler_reports_removed_chapter_titles(tmp_path, operation):
     if operation == "range":
         result = _handler_cut(path, start=0.2, end=0.65, mode="ripple", use_inaudible_opt=False)
     else:
-        result = _handler_text(path, query="h1", use_inaudible_opt=False)
+        result = _handler_text(path, query=TURN, use_inaudible_opt=False)
     assert result["dropped_chapter_titles"] == ["Cut"]
 
 

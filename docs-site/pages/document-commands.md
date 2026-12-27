@@ -82,7 +82,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `KeepRoomToneBed` | `participant_id` (string), `session_id` (string) | — |
 | `LabelSpeakerWindow` | `end_sec` (number), `start_sec` (number), `track_id` (string) | — |
 | `MarkShotsReviewed` | — | `shot_ids` (array \| null) |
-| `MoveByText` | `destination_query` (string), `source_query` (string) | `position` (string) |
+| `MoveByText` | `destination_query` (string), `source_query` (string) | `destination_at` (number \| null), `position` (string), `source_at` (number \| null) |
 | `MoveClips` | `clips` (array[object]) | `times_head_id` (string \| null) |
 | `MoveLaneSpan` | `from_lane` (string), `source_end` (number), `source_start` (number), `to_lane` (string) | — |
 | `MoveOverlay` | `overlay_id` (string), `start` (number) | `times_head_id` (string \| null), `z` (integer \| null) |
@@ -113,7 +113,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `RestoreAppliedEdit` | `ids` (array[string]) | `dry_run` (boolean) |
 | `RestoreClipBleed` | `target` (object) | — |
 | `RestoreHistory` | `expected_head_id` (string), `target` (object) | — |
-| `RippleDeleteText` | `query` (string) | `override_audio_checks` (boolean), `use_inaudible_opt` (boolean \| null) |
+| `RippleDeleteText` | `query` (string) | `at` (number \| null), `override_audio_checks` (boolean), `use_inaudible_opt` (boolean \| null) |
 | `RollClipJoin` | `delta_sec` (number), `expected_token` (string), `left_clip_id` (string), `right_clip_id` (string) | — |
 | `RunPipeline` | `settings` (object), `steps` (array[string]) | `from_step` (string \| null), `only_step` (string \| null), `skip_steps` (array[string]), `track_label` (string \| null) |
 | `SaveSnapshot` | `name` (string) | `entry_id` (string \| null) |

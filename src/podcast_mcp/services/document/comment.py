@@ -25,7 +25,7 @@ from podcast_mcp.edits.comments import (
 )
 from podcast_mcp.models.editorial import RangeInterval, TimelineComment
 from podcast_mcp.models.episode import EpisodeProject
-from podcast_mcp.project.history.episode_at import episode_at
+from podcast_mcp.project.history.episode_at import Past
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document.comment_results import (
     CommentActionItemResult,
@@ -104,7 +104,7 @@ class CommentService:
             if heard is not None:
                 seen = heard_episode(p, heard)
             elif times_head_id is not None:
-                seen = episode_at(self.ws.history(), p, times_head_id)
+                seen = Past(self.ws.history(), p).episode(times_head_id)
             if seen is not None and seen is not p:
                 comment = anchor_to_heard(p, comment, seen)
             if receipt:

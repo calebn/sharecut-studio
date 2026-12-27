@@ -100,6 +100,11 @@ class TimelineSourceSpan:
     source_start: SourceSec
     source_end: SourceSec
 
+    def timeline_at(self, source_s: float) -> float:
+        """Where the interval plays a second of its source."""
+        scale = (self.timeline_end - self.timeline_start) / (self.source_end - self.source_start)
+        return self.timeline_start + (source_s - self.source_start) * scale
+
 
 @dataclass(frozen=True)
 class TimelineClipSpan(TimelineSourceSpan):
