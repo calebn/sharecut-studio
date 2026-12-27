@@ -7,10 +7,9 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from podcast_mcp.models.editorial import TimelineComment
-from podcast_mcp.segments.kit import KitAddStatus, KitEntry
-from podcast_mcp.segments.store import AddStatus
 from podcast_mcp.services.collaboration import FailureKind, TunnelPhase, TunnelState
 from podcast_mcp.services.document import (
+    AddStatus,
     BoundaryAudition,
     BoundaryContext,
     ClipCopyProposal,
@@ -18,6 +17,8 @@ from podcast_mcp.services.document import (
     CommentDeletedResult,
     CommentReplyResult,
     FeedView,
+    KitAddStatus,
+    KitEntry,
     LinkCalloutHit,
     ShowNoteBulletProposal,
 )

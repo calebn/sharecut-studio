@@ -66,7 +66,8 @@ pre-commit hook runs that test whenever a commit stages files under
 rather than in CI.
 
 Adapters do not reach into the domain packages either. `cli/`, `mcp/` and `gui/`
-importing `edits/`, `engines/`, `feed/`, `ingest/` or `pipeline/`, adapter importing adapter, and
+importing `clips/`, `edits/`, `effects/`, `engines/`, `feed/`, `ingest/`,
+`pipeline/` or `segments/`, adapter importing adapter, and
 `util/` importing an adapter all fail `tests/test_service_boundaries.py` unless
 the edge is on its allowlist. New code goes through a service; a change that
 removes an edge also deletes its allowlist entry.

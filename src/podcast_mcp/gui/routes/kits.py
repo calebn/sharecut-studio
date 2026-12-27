@@ -25,12 +25,17 @@ from podcast_mcp.gui.routes.deps import (
 )
 from podcast_mcp.gui.routes.project import pin_served_if_allowed
 from podcast_mcp.gui.schemas import KitSaveRequest
-from podcast_mcp.segments.kit import KitStore
-from podcast_mcp.segments.kit_bundle import export_kit
-from podcast_mcp.segments.kit_offer import KitOffer
-from podcast_mcp.segments.kit_summary import kit_rows, make_entry, save_kit
-from podcast_mcp.segments.store import SegmentStore
-from podcast_mcp.services.document import report_kit_offer, submit_kit_apply
+from podcast_mcp.services.document import (
+    KitOffer,
+    KitStore,
+    SegmentStore,
+    export_kit,
+    kit_rows,
+    make_entry,
+    report_kit_offer,
+    save_kit,
+    submit_kit_apply,
+)
 from podcast_mcp.services.document_sync import DocumentConflictError
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
 

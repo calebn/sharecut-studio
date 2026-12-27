@@ -26,6 +26,8 @@ from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.document.service_base import WorkspaceService
 from podcast_mcp.util.coded_error import CodedValueError
 
+__all__ = ["EffectTrackListResult", "EffectsService"]
+
 
 def _needs_rnnoise(effect: str | None, params: dict[str, Any] | None) -> bool:
     return effect == "arnndn" and not (params or {}).get("model")

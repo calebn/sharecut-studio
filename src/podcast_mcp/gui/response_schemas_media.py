@@ -9,11 +9,12 @@ from pydantic import BaseModel, ConfigDict, Field
 from podcast_mcp.gui.response_schemas import SegmentAddResultResponse
 from podcast_mcp.gui.schemas import ExportSettingsEvidence
 from podcast_mcp.models.timeline import SegmentRef
-from podcast_mcp.segments.drift import DriftState
-from podcast_mcp.segments.model import SegmentFile, SegmentKind
-from podcast_mcp.segments.store import AddStatus
 from podcast_mcp.services.document import (
+    AddStatus,
+    DriftState,
     ExportedFileKind,
+    SegmentFile,
+    SegmentKind,
     TranscriptReplacementPreview,
     WaveformSnapWindow,
     WordTimingContext,

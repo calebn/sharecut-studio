@@ -14,14 +14,14 @@ from podcast_mcp.gui.routes.bundle_files import clip_audio_response, stage_uploa
 from podcast_mcp.gui.routes.deps import host_gate, media_host_gate
 from podcast_mcp.gui.routes.segments import STATUS, refuse
 from podcast_mcp.gui.schemas import SegmentImportCommit
-from podcast_mcp.segments.bundle import (
+from podcast_mcp.services.document import (
     MAX_BUNDLE_BYTES,
     BundlePreview,
+    ImportStaging,
+    SegmentStore,
     import_bundle,
     preview_segment_bundle,
 )
-from podcast_mcp.segments.import_staging import ImportStaging
-from podcast_mcp.segments.store import SegmentStore
 from podcast_mcp.util.body_limits import SEGMENT_IMPORT_PREVIEW_PATH
 from podcast_mcp.util.coded_error import CodedValueError
 
