@@ -75,10 +75,14 @@ def frame_rms_db(
             windows = windows[:max_frames]
         rms = np.sqrt(np.square(windows, dtype=np.float64).sum(axis=1) / frame)
     else:
-        windows = np.lib.stride_tricks.sliding_window_view(samples, frame)[::hop]
+        if max_frames is not None:
+            samples = samples[: max(max_frames - 1, 0) * hop + frame]
+        # Square each sample once, not once per window it is in: same bytes, a third of the work.
+        squares = np.square(samples, dtype=np.float64)
+        windows = np.lib.stride_tricks.sliding_window_view(squares, frame)[::hop]
         if max_frames is not None:
             windows = windows[:max_frames]
-        rms = np.sqrt(np.mean(np.square(windows, dtype=np.float64), axis=1))
+        rms = np.sqrt(np.mean(windows, axis=1))
     out = np.full(rms.shape, floor_db, dtype=np.float64)
     loud = rms >= DIGITAL_SILENCE_RMS
     out[loud] = 20.0 * np.log10(rms[loud])

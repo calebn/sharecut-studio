@@ -9,7 +9,7 @@ whole-lane moves the older solve gave lanes already in place are taken back (:fu
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import replace
 from pathlib import Path
 
@@ -117,12 +117,17 @@ def session_clock(
     def check() -> None:
         raise_if_cancelled(cancel_check)
 
+    def checked(chunks: Iterable[np.ndarray]) -> Iterator[np.ndarray]:
+        for chunk in chunks:
+            check()
+            yield chunk
+
     def full_band(track_id: str) -> bleed_lag_path.Blocks:
         path, profile = files[track_id]
         gain = np.float32(profile.voice_gain)
         stream = FFmpegEngine().stream_mono_f32(path, sample_rate=SILENCE_RATE)
         heard, peak = stream_level_and_peak_db(
-            (chunk * gain for chunk in stream), sample_rate=SILENCE_RATE, **_GRID
+            (chunk * gain for chunk in checked(stream)), sample_rate=SILENCE_RATE, **_GRID
         )
         size = recordings[track_id].level.size
         spurts = bleed_lag_segments.talk_spurts(heard[:size], peak, _open_db(profile))
@@ -137,6 +142,7 @@ def session_clock(
                 path = _lane_file(project, track, clips_for_track(project, track.id))
                 if path is None:
                     return None
+                prog.message(f"Reading {track.id}'s recording…")
                 recording, profile = _recording(path)
                 if recording.blocks.count:
                     recordings[track.id], files[track.id] = recording, (path, profile)
@@ -149,6 +155,7 @@ def session_clock(
                 pinned="host" in ((usual.label or "").lower(), (usual.speaker or "").lower()),
                 full_band=full_band,
                 check=check,
+                report=lambda lane, other: prog.message(f"Comparing {lane} with {other}…"),
             )
         except (OSError, CalledProcessError) as exc:
             log.warning("align_tracks: lane clocks skipped, a file could not be read: %s", exc)

@@ -51,7 +51,7 @@ other tracks, never from where the pieces sit, so a re-run finds the same segmen
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -290,14 +290,12 @@ class _Evidence:
         best = np.argmin(fit, axis=1)
         with np.errstate(invalid="ignore", divide="ignore"):
             combined = np.nan_to_num(np.sqrt(-np.expm1(2 * fit[rows, best] / weight[rows, best])))
-        far = np.abs(offsets - best[:, None]) >= smallest
-        margin = np.where(far, voiced - voiced[rows, best][:, None], np.inf).min(axis=1)
-        valid = (
-            (combined >= MIN_CORRELATION)
-            & (margin >= CONFIDENCE_NATS)
-            & (best > 0)
-            & (best < offsets.size - 1)
-        )
+        valid = (combined >= MIN_CORRELATION) & (best > 0) & (best < offsets.size - 1)
+        # The margin costs a pass over every offset: read it only where a piece could sit.
+        ok = np.flatnonzero(valid)
+        far = np.abs(offsets - best[ok, None]) >= smallest
+        margin = np.where(far, voiced[ok] - voiced[ok, best[ok]][:, None], np.inf).min(axis=1)
+        valid[ok] = margin >= CONFIDENCE_NATS
         if np.ndim(a) == 0 and np.ndim(b) == 0:
             return best[0], valid[0]
         return best, valid
@@ -317,7 +315,11 @@ def _span_row(evidence: _Evidence, end: int, smallest: int) -> np.ndarray:
 
 
 def _partitions(
-    evidence: _Evidence, largest: np.ndarray, smallest: int, penalties: Sequence[float]
+    evidence: _Evidence,
+    largest: np.ndarray,
+    smallest: int,
+    penalties: Sequence[float],
+    check: Callable[[], None] = lambda: None,
 ) -> list[list[Run] | None]:
     """Fit one partition per finite penalty, sharing one span row at a time."""
     count, size = evidence.count, evidence.fit.shape[1]
@@ -332,6 +334,7 @@ def _partitions(
     totals = np.full((len(penalties), size), np.inf)
     entry[:, 0] = 0.0
     for end in range(1, count + 1):
+        check()
         span = _span_row(evidence, end, smallest)
         allowed = (offsets > 0) & (offsets <= largest[end]) if end < count else None
         for c, penalty in enumerate(penalties):
@@ -450,7 +453,12 @@ def _segment(
     return place_steps(runs, np.diff(evidence.fit, axis=0), largest)
 
 
-def _step_cost(folds: np.ndarray, largest: np.ndarray, smallest: int) -> float:
+def _step_cost(
+    folds: np.ndarray,
+    largest: np.ndarray,
+    smallest: int,
+    check: Callable[[], None] = lambda: None,
+) -> float:
     """The step cost held-out speech on this lane supports (inf: no steps).
 
     ``folds`` is ``[block, fold, pair, offset, sums]``. For each fold the lane is segmented
@@ -467,7 +475,7 @@ def _step_cost(folds: np.ndarray, largest: np.ndarray, smallest: int) -> float:
     for f in range(FOLDS):
         train = _Evidence.of(total - folds[:, f])
         test = np.diff(_Evidence.of(folds[:, f]).fit, axis=0)
-        partitions = _partitions(train, largest, smallest, STEP_COSTS)
+        partitions = _partitions(train, largest, smallest, STEP_COSTS, check)
         for c, (cost, runs) in enumerate(zip(candidates, [*partitions, None], strict=True)):
             for a, b, k in _segment(train, runs, largest, smallest, cost):
                 held[c, a:b] += test[a:b, k]
@@ -495,6 +503,7 @@ def lag_segments(
     heard: np.ndarray,
     heard_peak: np.ndarray,
     deadband_sec: float,
+    check: Callable[[], None] = lambda: None,
 ) -> LagSteps | None:
     """Piecewise shift of a lane (``source``: its media envelope) from every pair it is in.
 
@@ -539,11 +548,11 @@ def lag_segments(
     # The largest lag step (hops) each gap holds: the silence less its edges.
     largest = np.floor(((gap_at[:, 1] - gap_at[:, 0]) * HOP_SEC - 2 * EDGE_SEC) / HOP_SEC + 1e-9)
     smallest = int(np.floor(deadband_sec / HOP_SEC + 1e-9)) + 1
-    step_cost = _step_cost(folds, largest, smallest)
+    step_cost = _step_cost(folds, largest, smallest, check)
     if not np.isfinite(step_cost):
         return None
     lane = _Evidence.of(folds.sum(axis=1))
-    (partition,) = _partitions(lane, largest, smallest, (step_cost,))
+    (partition,) = _partitions(lane, largest, smallest, (step_cost,), check)
     runs = _segment(lane, partition, largest, smallest, step_cost)
     if len(runs) == 1:
         return None

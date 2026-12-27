@@ -156,14 +156,23 @@ class Evidence:
         )
 
 
-def running_max(values: np.ndarray, width: int) -> np.ndarray:
-    """Maximum of every full window of ``width`` along the last axis."""
+def _trailing(extreme: np.ufunc, values: np.ndarray, width: int) -> np.ndarray:
+    """``extreme`` of each element and up to ``width - 1`` before it along the last axis."""
+    out = values.copy()
+    # In place: the passes are the whole cost of the path search, and fresh arrays double it.
     span = 1
     while span * 2 <= width:
-        values = np.maximum(values[..., :-span], values[..., span:])
+        extreme(out[..., span:], out[..., :-span], out=out[..., span:])
         span *= 2
     rest = width - span
-    return np.maximum(values[..., :-rest], values[..., rest:]) if rest else values
+    if rest:
+        extreme(out[..., rest:], out[..., :-rest], out=out[..., rest:])
+    return out
+
+
+def running_max(values: np.ndarray, width: int) -> np.ndarray:
+    """Maximum of every full window of ``width`` along the last axis."""
+    return _trailing(np.maximum, values, width)[..., width - 1 :]
 
 
 def window_of(values: np.ndarray, first: int, end: int, fill: float) -> np.ndarray:
@@ -303,9 +312,8 @@ def _best_before(cost: np.ndarray, hold: int, smallest: int) -> np.ndarray:
         out[..., :-smallest] = shorter[..., smallest:]
         width = min(hold, size) - smallest + 1
         if width > 0:
-            pad = np.full((*cost.shape[:-1], width - 1), np.inf)
-            longer = -running_max(-np.concatenate([pad, cost], axis=-1), width)
-            out[..., smallest:] = np.minimum(out[..., smallest:], longer[..., :-smallest])
+            longer = _trailing(np.minimum, cost, width)
+            np.minimum(out[..., smallest:], longer[..., :-smallest], out=out[..., smallest:])
     return out
 
 
@@ -386,14 +394,17 @@ def _settle(fit: np.ndarray, levels: np.ndarray, slack: int) -> np.ndarray:
 
 def _unsure(
     fit: np.ndarray,
+    ahead: np.ndarray,
     levels: np.ndarray,
     holds: np.ndarray,
     smallest: int,
     step_cost: float,
     far: int,
 ) -> np.ndarray:
-    """Blocks a path ``far`` hops or more from ``levels`` explains about as well (rates removed)."""
-    ahead = _forward(fit, holds, smallest, step_cost)
+    """Blocks a path ``far`` hops or more from ``levels`` explains about as well (rates removed).
+
+    ``ahead`` is :func:`_forward` at these arguments.
+    """
     # Backwards in time a longer lag becomes a shorter one, so the lag axis turns over too.
     turned = np.concatenate([[0], holds[:0:-1]])
     behind = _forward(fit[::-1, ::-1], turned, smallest, step_cost)[::-1, ::-1]
@@ -556,7 +567,7 @@ def _path_at(rate: float, evidence: Evidence, blocks: Blocks, settings: LatencyS
         step_cost = math.log(raw.shape[1]) + math.log(blocks.count / (steps + 1))
     held = levels.copy()
     far = round(settings.tolerance_sec / HOP_SEC)
-    unsure = _unsure(fit, levels, holds, smallest, chosen, far)
+    unsure = _unsure(fit, cost, levels, holds, smallest, chosen, far)
     # A block that would pay for a step there and back has no silence to take them.
     uncut = fit[np.arange(blocks.count), levels] - fit.min(axis=1) > 2 * chosen
     changes = [0, *(np.flatnonzero(np.diff(levels)) + 1).tolist(), blocks.count]

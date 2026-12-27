@@ -384,6 +384,7 @@ def solve_session(
     pinned: bool,
     full_band: Callable[[str], Blocks],
     check: Callable[[], None] = lambda: None,
+    report: Callable[[str, str], None] = lambda lane, other: None,
 ) -> SessionClock:
     """Every lane's latency behind one reference; a lane no copy reaches is left out.
 
@@ -392,7 +393,7 @@ def solve_session(
     reference keeps the job unless it steps and another recording holds steady with more
     (always when ``pinned``). ``full_band`` gives a stepping lane's silences
     with the sibilants a low decode rate hides, since its steps have to fall in them. ``check``
-    runs between solves and raises to stop.
+    runs between solves and raises to stop; ``report`` hears which two recordings are compared next.
 
     Lanes join the clock outward from the reference. A lane that moves is then read against
     every other lane on the clock.
@@ -406,6 +407,7 @@ def solve_session(
     def between(lane: str, other: str) -> Link | None:
         key = other if other == reference else f"{other} placed"
         if (lane, key) not in links:
+            report(lane, other)
             links[lane, key] = link(lanes[lane], clock[other], thirds(lane, other), settings, check)
         return links[lane, key]
 
@@ -415,6 +417,7 @@ def solve_session(
     for first, second in itertools.combinations(preferred, 2):
         # The other track's steps fall anywhere in this lane's speech, so none is ruled out.
         free = replace(lanes[second], blocks=lanes[second].blocks.anywhere())
+        report(second, first)
         found = link(free, lanes[first], thirds(first, second), settings, check)
         if found is None:
             continue

@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Set
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
 from podcast_mcp.config.defaults import EffectiveConfig
@@ -320,13 +321,15 @@ def plan_with_steadier_reference(
     An accepted take gets no plan: it stays where the person put it.
     """
     project = without_accepted_takes(project)
-    result = _plan_with_steadier_reference(project, defaults=defaults)
+    result, finish = _plan_with_steadier_reference(project, defaults=defaults)
     if result.skipped_reason:
         return result
     settings = _latency_settings(defaults)
     clock = align_lane_clock.session_clock(
         project, settings, result.latency, _cancel_check(defaults)
     )
+    if clock is None or clock.steady:
+        finish()  # otherwise these plans are replaced whole, so they are never finished
     if clock is not None and not clock.steady:
         result = plan_conversation_alignment(
             project, defaults=defaults, reference_id=clock.reference, clocked=clock.lanes.keys()
@@ -373,7 +376,7 @@ def _plan_with_steadier_reference(
     project: EpisodeProject,
     *,
     defaults: EffectiveConfig,
-) -> AlignResult:
+) -> tuple[AlignResult, Callable[[], None]]:
     """Plan every clip against the reference, again against a steadier one if it is the odd lane.
 
     The longest file is the default reference, and a recorder whose clock runs slow or
@@ -384,8 +387,13 @@ def _plan_with_steadier_reference(
     the plan is made again. The new plan stands unless it flags more lanes than the first; it
     is tried only when the first plan flags a lane and the lane is in a stepped pair. A track
     labelled Host is never replaced.
+
+    The choice rests on the latency solve alone, so the plans come back unfinished, with the
+    call that finishes them.
     """
-    result = plan_conversation_alignment(project, defaults=defaults)
+    later: list[Callable[[], None]] = []
+    result = plan_conversation_alignment(project, defaults=defaults, later=later)
+    finish = partial(_run_all, later)
     odd = _unsteady_lane(result.latency) if result.latency else None
     odd = odd or _rated_reference(project, result)
     stepping = any(
@@ -393,21 +401,27 @@ def _plan_with_steadier_reference(
         for p in (result.latency.pairs if result.latency else ())
     )
     if odd is None or odd != result.reference_track_id or not stepping or not _flagged(result):
-        return result
+        return result, finish
     tracks = {t.id: t for t in project.tracks}
     if _is_host(tracks[odd]):
-        return result
-    others = [tracks[t] for t in dict.fromkeys(p.track_id for p in result.plans) if t != odd]
+        return result, finish
+    others = [tracks[t] for t in sorted({p.track_id for p in result.plans} - {odd})]
+    tried: list[Callable[[], None]] = []
     trial = plan_conversation_alignment(
-        project, defaults=defaults, reference_id=pick_reference_track(others).id
+        project, defaults=defaults, reference_id=pick_reference_track(others).id, later=tried
     )
     if _flagged(trial) > _flagged(result):
-        return result
+        return result, finish
     trial.reference_note = (
         f"reference is {trial.reference_track_id}: {odd} drifts against every other "
         "track, so it was set aside as the reference"
     )
-    return trial
+    return trial, partial(_run_all, tried)
+
+
+def _run_all(calls: list[Callable[[], None]]) -> None:
+    for call in calls:
+        call()
 
 
 def _latency_settings(defaults: EffectiveConfig) -> bleed_latency.LatencySettings:
@@ -429,7 +443,9 @@ def plan_conversation_alignment(
     defaults: EffectiveConfig,
     reference_id: str | None = None,
     clocked: Set[str] = frozenset(),
+    later: list[Callable[[], None]] | None = None,
 ) -> AlignResult:
+    """Every clip's plan; with ``later``, the call that adds its latency steps goes there."""
     # Scorer-only knobs are read inline; shared ones use *_from_defaults accessors.
     cfg = defaults.get("align") or {}
     coarse_step = float(cfg.get("coarse_step_sec", 0.5))
@@ -613,21 +629,37 @@ def plan_conversation_alignment(
                 prog.advance(1, message=f"Pass {pass_i + 1}: clip {clip.id}")
         raise_if_cancelled(cancel_check)
         prog.set_phase("bleed_latency", "Measuring each lane's lag behind its bleed…")
-        latency = None
-        lag_segments: dict[str, LagSteps] = {}
+        solve = partial(_bleed_latency_stage, project, units, offsets, ref_track.id, ref_clips)
+        check = partial(raise_if_cancelled, cancel_check)
+        latency, steps = None, _no_steps
         if {t.id for t in tracks} - {ref_track.id, *clocked}:
-            latency, lag_segments = _bleed_latency_stage(
-                project, units, offsets, ref_track.id, ref_clips, latency_settings, realign=realign
-            )
-    plans = list(offsets.values())
-    # Stable order: reference first, then by track/clip
-    plans.sort(key=lambda p: (0 if p.method == REFERENCE_METHOD else 1, p.track_id, p.clip_id))
-    return AlignResult(
-        plans=plans,
-        reference_track_id=ref_track.id,
-        large_move_sec=large_move_sec,
-        latency=latency,
-        lag_segments=lag_segments,
+            latency, steps = solve(latency_settings, realign=realign, check=check)
+    result = AlignResult(
+        reference_track_id=ref_track.id, large_move_sec=large_move_sec, latency=latency
+    )
+    finish = partial(_finish_plans, result, offsets, steps)
+    if later is None:
+        finish()
+    else:
+        result.plans = list(offsets.values())  # which tracks have clips, for a reference trial
+        later.append(finish)
+    return result
+
+
+def _no_steps() -> dict[str, LagSteps]:
+    return {}
+
+
+def _finish_plans(
+    result: AlignResult,
+    offsets: dict[tuple[str, str], ClipAlignPlan],
+    steps: Callable[[], dict[str, LagSteps]],
+) -> None:
+    """Search for latency steps, then list the plans: reference first, then by track and clip."""
+    result.lag_segments = steps()
+    result.plans = sorted(
+        offsets.values(),
+        key=lambda p: (0 if p.method == REFERENCE_METHOD else 1, p.track_id, p.clip_id),
     )
 
 
