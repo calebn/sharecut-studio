@@ -214,6 +214,10 @@ test("a tablet track sheet owns the agent range controls", async ({ page }) => {
   const clientId = fixtureClientId(page, "track");
   await clearAgentRange(page, clientId, 1);
   await publishAgentRange(page, clientId, 2);
+  // The range's bar pushes the tracks down when it lands, so measure after it.
+  await expect(
+    page.getByRole("button", { name: "Use agent range on selected tracks" }),
+  ).toBeVisible();
   const trackName = page.locator(".sys-track-name").first();
   const trackNameBox = await trackName.boundingBox();
   if (!trackNameBox) throw new Error("track name has no visible bounds");
