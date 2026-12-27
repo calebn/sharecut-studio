@@ -211,7 +211,6 @@ def test_review_picture_gate_auth_range_head_and_bucket_allowlist(
     assert int(res_head.headers["content-length"]) == len(expected_360)
     assert res_head.headers["x-content-type-options"] == "nosniff"
 
-    # 6. Valid stills (.jpg and .png).
     res_jpg = client.get(f"/api/review/{token}/picture/{FP_A}/stills/still_0000001000.jpg")
     assert res_jpg.status_code == 200
     assert res_jpg.headers["content-type"] == "image/jpeg"

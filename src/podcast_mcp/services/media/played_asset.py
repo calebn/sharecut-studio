@@ -7,6 +7,7 @@ from fractions import Fraction
 from pathlib import Path
 
 from podcast_mcp.engines.ffmpeg.video_held_args import build_held_proxy_args
+from podcast_mcp.engines.heard_audio import Span
 from podcast_mcp.engines.video_cache import CACHE_BUCKET_RELPATHS, resolve_cache_bucket_path
 from podcast_mcp.engines.video_cache_project import link_location
 from podcast_mcp.engines.video_export_presets import parse_frame_rate
@@ -81,7 +82,7 @@ def _held_asset(
     asset: CachedVideoAsset,
     spec: ProxyTierSpec,
     quick_fp: str,
-    local: tuple[tuple[float, float], ...],
+    local: tuple[Span, ...],
 ) -> CachedVideoAsset:
     size, mtime_ns = file_stamp(asset.path).content
     digest = played_digest(short_digest(f"{size}:{mtime_ns}"), local)
@@ -119,7 +120,7 @@ def _render(
     source: Path,
     dest: Path,
     spec: ProxyTierSpec,
-    local: tuple[tuple[float, float], ...],
+    local: tuple[Span, ...],
 ) -> str | None:
     engine, probe, runner = previews.encoding_tools()
     if probe.tier == "none":

@@ -44,18 +44,18 @@ def _mpeg4_stands_in(argv: Sequence[str]) -> None:
     process.run(out, check=True, capture_output=True)
 
 
-def _ffmpeg(*args: str, stdin: bytes | None = None) -> bytes:
+def _ffmpeg(*args: str) -> bytes:
     return subprocess.run(
-        ["ffmpeg", "-loglevel", "error", *args], input=stdin, check=True, capture_output=True
+        ["ffmpeg", "-loglevel", "error", *args], check=True, capture_output=True
     ).stdout
 
 
-def _paint(target: Path, first_second: int, *extra: str) -> None:
+def _paint(target: Path, first_second: int) -> None:
     graph = (
         f"color=black:s=64x36:r={FPS}:d=10,format=yuv420p,"
         f"geq=lum='30+5*({first_second}+floor(T))':cb=128:cr=128"
     )
-    _ffmpeg("-f", "lavfi", "-i", graph, "-c:v", "mpeg4", "-q:v", "2", *extra, str(target))
+    _ffmpeg("-f", "lavfi", "-i", graph, "-c:v", "mpeg4", "-q:v", "2", str(target))
 
 
 def _seconds(media: bytes, tmp_path: Path) -> list[int]:
