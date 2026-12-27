@@ -33,6 +33,8 @@ type RecordBadgeSource = {
   dropped: boolean;
   /** The host mic has heard 10 s of speech while muted (`useMutedSpeech`). */
   mutedSpeech: boolean;
+  /** The host's camera is on (#6042). */
+  cameraOn: boolean;
   /** Alerts are the Record stage's own to show; away from it they earn a dot. */
   away: boolean;
   /** Guests whose link is out of date, so they can't hear the room (#6557). */
@@ -66,9 +68,18 @@ function waitingCount(room: RecordBadgeRoom): number {
  * saving outranks people waiting; any active alert adds a dot to those, and
  * stands alone when nothing else is going on. When none of that applies and
  * the host mic is live in an open room, the badge away from Record says
- * "Mic on": the mic follows the room, not the stage (#2478).
+ * "Mic on": the mic follows the room, not the stage (#2478). So does the
+ * camera, and away from Record the badge says so beside anything else.
  */
 export function recordBadge(
+  room: RecordBadgeRoom,
+  source: RecordBadgeSource,
+): RecordBadge {
+  const badge = roomBadge(room, source);
+  return source.away && source.cameraOn ? { ...badge, camera: true } : badge;
+}
+
+function roomBadge(
   room: RecordBadgeRoom,
   source: RecordBadgeSource,
 ): RecordBadge {

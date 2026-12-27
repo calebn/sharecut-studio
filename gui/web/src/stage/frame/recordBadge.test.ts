@@ -48,11 +48,31 @@ const source = {
   captureHealth: null,
   receivedAtMs: 40,
   dropped: false,
+  cameraOn: false,
   away: true,
   mutedSpeech: false,
 } as const;
 
 describe("recordBadge", () => {
+  it("says away from Record that the camera is on, beside anything else", () => {
+    const camera = { ...source, cameraOn: true };
+    expect(recordBadge(roomOf({}), camera)).toEqual({
+      kind: "idle",
+      camera: true,
+    });
+    expect(recordBadge(roomOf({}, { micLive: true }), camera)).toEqual({
+      kind: "mic",
+      camera: true,
+    });
+    expect(recordBadge(roomOf({ state: "recording" }), camera)).toMatchObject({
+      kind: "live",
+      camera: true,
+    });
+    expect(recordBadge(roomOf({}), { ...camera, away: false })).toEqual({
+      kind: "idle",
+    });
+  });
+
   it("is idle with no room or nobody waiting", () => {
     expect(recordBadge(roomOf(null), source)).toEqual({ kind: "idle" });
     expect(recordBadge(roomOf({}), source)).toEqual({ kind: "idle" });

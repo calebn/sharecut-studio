@@ -33,6 +33,7 @@ const ICONS = {
   ripple: true,
   flatline: true,
   bookmark: true,
+  camera: true,
 } satisfies Record<IconName, true>;
 
 const NAMES = Object.keys(ICONS) as IconName[];

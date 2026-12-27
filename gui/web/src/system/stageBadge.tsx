@@ -15,7 +15,9 @@ export function stageBadge(
 ): ReactNode {
   const given = badges?.[id];
   if (id === "record" && record && given?.kind !== "failed") {
-    return record.kind === "idle" ? null : <RecordBadgeView badge={record} />;
+    return record.kind === "idle" && !record.camera ? null : (
+      <RecordBadgeView badge={record} />
+    );
   }
   return given ? <Badge badge={given} /> : null;
 }

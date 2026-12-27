@@ -1007,8 +1007,12 @@ describe("RangeError guards", () => {
 });
 
 describe("onSegmentOpened", () => {
-  const harness = (takeClockSec = 50) => {
+  const harness = (
+    takeClockSec = 50,
+    more: Pick<VideoWriterSink, "opened" | "finish"> = {},
+  ) => {
     const { writer, state } = createFakeWriter();
+    const digestSha256 = vi.fn(async () => "a".repeat(64));
     const opened: unknown[] = [];
     const clock = createFakeClock();
     const runtime = createVideoKeeperRuntime({
@@ -1018,15 +1022,15 @@ describe("onSegmentOpened", () => {
       probeCapabilities: async () => K3_PROBE,
       nowMs: clock.nowMs,
       takeClockSec: () => takeClockSec,
-      writer,
-      digestSha256: async () => "a".repeat(64),
+      writer: { ...writer, ...more },
+      digestSha256,
       requestWakeLock: async () => ({ release: () => undefined }),
       requestStoragePersist: async () => true,
       pacer: createVideoUploadPacer({ clock: clock.clock }),
       onSegmentOpened: (segment) =>
         opened.push({ ...segment, opens: state.opens.length }),
     });
-    return { runtime, opened, state };
+    return { runtime, opened, state, digestSha256 };
   };
 
   it("reports each segment after its file opens, with its start on the take clock", async () => {
@@ -1041,6 +1045,28 @@ describe("onSegmentOpened", () => {
       { segmentIndex: 0, startSec: 50, rung: "1080p30", opens: 1 },
       { segmentIndex: 1, startSec: 350, rung: "1080p30", opens: 2 },
     ]);
+  });
+
+  it("lets a writer that keeps the video finish each segment, and reads none back", async () => {
+    const calls: unknown[] = [];
+    const { runtime, digestSha256 } = harness(50, {
+      opened: (take, segment) => calls.push([take, segment]),
+      finish: (...ended) => calls.push(ended),
+    });
+    await runtime.start();
+    await runtime.pushFragment({
+      data: new Uint8Array(4),
+      durationSec: 300,
+      ptsSec: 300,
+    });
+    await runtime.stop();
+    expect(calls).toEqual([
+      [0, { segmentIndex: 0, startSec: 50, rung: "1080p30" }],
+      [0, 4, 300],
+      [0, { segmentIndex: 1, startSec: 350, rung: "1080p30" }],
+      [1, 0, 0],
+    ]);
+    expect(digestSha256).not.toHaveBeenCalled();
   });
 
   it("reports nothing when the first file fails to open", async () => {

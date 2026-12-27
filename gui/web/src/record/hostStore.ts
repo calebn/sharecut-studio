@@ -7,6 +7,7 @@ import {
   type GoneGuestState,
   reconcileGoneGuests,
 } from "./goneGuestNotices";
+import { type HostVideoState, NO_HOST_VIDEO } from "./hostVideoWriter";
 import type { TakeClipping } from "./keeper/clipRegions";
 import type { ByteSink } from "./keeper/store";
 import type { CantHearReason } from "./monitor/e2eeBus";
@@ -68,6 +69,17 @@ type RecordHostState = {
   /** Guests whose camera video is coming straight to this page, or stopped on its way (#6041). */
   videoArrivals: readonly VideoArrival[];
   setVideoArrivals: (arrivals: readonly VideoArrival[]) => void;
+  /** Where the Record stage shows the host's camera panel; null while another stage is open (#6042). */
+  liveVideoSlot: HTMLElement | null;
+  setLiveVideoSlot: (slot: HTMLElement | null) => void;
+  /** Who speaks, by participant id, while the Record stage is open. */
+  speakingIds: readonly string[];
+  setSpeakingIds: (ids: readonly string[]) => void;
+  /** The host's camera is on, live or recorded (#6042). */
+  cameraOn: boolean;
+  setCameraOn: (on: boolean) => void;
+  /** How writing the host's own camera into the project goes (#6042). */
+  hostVideo: HostVideoState;
   takeClipping: TakeClipping | null;
   setTakeClipping: (clipping: TakeClipping | null) => void;
   setCaptureHealth: (health: CaptureHealth) => void;
@@ -177,6 +189,13 @@ export const useRecordHostStore = create<RecordHostState>((set) => ({
   setPeerCantHear: (peerCantHear) => set({ peerCantHear }),
   videoArrivals: [],
   setVideoArrivals: (videoArrivals) => set({ videoArrivals }),
+  liveVideoSlot: null,
+  setLiveVideoSlot: (liveVideoSlot) => set({ liveVideoSlot }),
+  speakingIds: [],
+  setSpeakingIds: (speakingIds) => set({ speakingIds }),
+  cameraOn: false,
+  setCameraOn: (cameraOn) => set({ cameraOn }),
+  hostVideo: NO_HOST_VIDEO,
   takeClipping: null,
   setTakeClipping: (takeClipping) => set({ takeClipping }),
   setCaptureHealth: (captureHealth) => set({ captureHealth }),

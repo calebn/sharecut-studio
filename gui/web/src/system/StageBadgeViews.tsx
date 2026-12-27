@@ -1,4 +1,5 @@
 import { useElapsedSince } from "../hooks/useElapsedSince";
+import { Icon } from "../ui/Icon";
 import { RoomStatusPill } from "./RoomStatusPill";
 import { StatusGlyph } from "./StatusGlyph";
 import { STATUS_TEXT, type StatusState } from "./statusText";
@@ -8,8 +9,9 @@ export type StageBadge = { kind: StatusState; count?: number };
 /**
  * `alert`: something in the room needs the host; on the others it adds a dot.
  * `mic`: the host mic is live in an open room and nothing outranks it.
+ * `camera`: the host's camera is on, whatever else is going on (#6042).
  */
-export type RecordBadge =
+export type RecordBadge = { camera?: boolean } & (
   | { kind: "idle" }
   | { kind: "waiting"; count: number }
   | {
@@ -24,7 +26,8 @@ export type RecordBadge =
   | { kind: "reconnecting"; alert?: boolean }
   | { kind: "saving"; progress?: number; alert?: boolean }
   | { kind: "mic" }
-  | { kind: "alert" };
+  | { kind: "alert" }
+);
 
 export function Badge({ badge }: { badge: StageBadge }) {
   const text = STATUS_TEXT[badge.kind];
@@ -64,7 +67,7 @@ function LiveClock({
  * The name carries the state, never the clock: a tab whose name changed every
  * second would be read out every second.
  */
-function recordName(badge: RecordBadge): string {
+function roomName(badge: RecordBadge): string {
   const alert = "alert" in badge && badge.alert ? ", needs attention" : "";
   switch (badge.kind) {
     case "idle":
@@ -86,8 +89,15 @@ function recordName(badge: RecordBadge): string {
   }
 }
 
+function recordName(badge: RecordBadge): string {
+  const name = roomName(badge);
+  if (!badge.camera) return name;
+  if (badge.kind === "mic") return "Mic and camera on";
+  return name ? `${name}, camera on` : "Camera on";
+}
+
 export function RecordBadgeView({ badge }: { badge: RecordBadge }) {
-  if (badge.kind === "idle") return null;
+  if (badge.kind === "idle" && !badge.camera) return null;
   const pill = badge.kind === "live" || badge.kind === "paused";
   return (
     <span className={`sys-stage-badge${pill ? " sys-stage-badge--pill" : ""}`}>
@@ -118,6 +128,7 @@ export function RecordBadgeView({ badge }: { badge: RecordBadge }) {
       {badge.kind === "mic" ? (
         <StatusGlyph state="not-yet" size={12} text={false} />
       ) : null}
+      {badge.camera ? <Icon name="camera" size={14} /> : null}
       {badge.kind === "waiting" ? (
         <span aria-hidden="true" className="sys-stage-count">
           {badge.count}

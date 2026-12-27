@@ -198,6 +198,7 @@ export {
 export type { HostMcpActivity } from "./api/hostMcp";
 export { fetchHostMcpActivity } from "./api/hostMcp";
 export {
+  apiFetch,
   apiSend,
   HOST_KEY,
   isHostProjectKey,
