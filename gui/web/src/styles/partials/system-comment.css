@@ -437,8 +437,13 @@ button.sys-comment-time-chip:hover {
 /* After the base rules so the floor wins at equal specificity. */
 @media (pointer: coarse) {
   button.sys-comment-main,
-  .sys-comment-action {
+  .sys-comment-action,
+  .sys-comment-action-label {
     min-block-size: var(--touch-min);
+  }
+
+  .sys-comment-action-label {
+    min-inline-size: var(--touch-min);
   }
 
   button.sys-comment-time-chip {

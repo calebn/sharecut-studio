@@ -99,34 +99,40 @@ function ModeRow({
   label,
   help,
   checked,
-  disabled,
+  blocked,
   describedBy,
   onSelect,
 }: {
   label: string;
   help: string;
   checked: boolean;
-  disabled: boolean;
+  /** It keeps focus, so that its reason can be read, but can't be picked. */
+  blocked: boolean;
   describedBy?: string;
   onSelect: () => void;
 }) {
   const id = useId();
   return (
-    <div className="storage-sheet-mode">
+    <label htmlFor={id} className="storage-sheet-mode">
       <input
         type="radio"
         id={id}
         name="storage-mode"
         checked={checked}
-        disabled={disabled}
+        aria-disabled={blocked || undefined}
+        aria-labelledby={`${id}-label`}
         aria-describedby={[`${id}-help`, describedBy].filter(Boolean).join(" ")}
-        onChange={onSelect}
+        onChange={() => {
+          if (!blocked) onSelect();
+        }}
       />
-      <span>
-        <label htmlFor={id}>{label}</label>
-        <Help id={`${id}-help`}>{help}</Help>
+      <span className="storage-sheet-mode-text">
+        <span id={`${id}-label`}>{label}</span>
+        <span id={`${id}-help`} className="settings-sheet-help">
+          {help}
+        </span>
       </span>
-    </div>
+    </label>
   );
 }
 
@@ -170,7 +176,7 @@ function WhereSection({
         label={HERE_LABEL}
         help={HERE_HELP}
         checked={status.stored_mode === "local" && !connecting}
-        disabled={frozen || (inBucket && away > 0)}
+        blocked={frozen || (inBucket && away > 0)}
         describedBy={blocked ? reasonId : undefined}
         onSelect={() => {
           setForm(null);
@@ -181,7 +187,7 @@ function WhereSection({
         label={BUCKET_LABEL}
         help={`Originals are copied to ${(inBucket && status.byo_profile) || bucket || "your bucket"} automatically. They stay here until you free up space.`}
         checked={inBucket || connecting}
-        disabled={frozen || noneToUse}
+        blocked={frozen || noneToUse}
         describedBy={blocked || noneToUse ? reasonId : undefined}
         onSelect={() => {
           if (inBucket) return setForm(null);

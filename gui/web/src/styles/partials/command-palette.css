@@ -775,6 +775,12 @@ html[data-shell="phone"]
   gap: var(--space-1);
 }
 
+.help-report-consent {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
 .help-action-link {
   display: inline-flex;
   align-items: center;
@@ -804,6 +810,7 @@ html[data-shell="phone"]
 
 @media (pointer: coarse) {
   .help-support-link > a,
+  .help-report-consent,
   .help-action-link,
   .help-report-actions .ui-control,
   .help-offline-offer .ui-control {
