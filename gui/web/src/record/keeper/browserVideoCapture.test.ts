@@ -540,19 +540,21 @@ describe("startBrowserVideoCapture with the sync sound (K3)", () => {
     });
 
     it.each([
-      ["whose sound stopped", 4000, {}],
+      ["3 s for one whose sound stopped", 4000, 3000, {}],
+      ["3 s for one whose sound just stopped", 0, 3000, {}],
       [
-        "that sent nothing for three fragments",
-        6000,
-        { isRunning: (): boolean => true },
-      ],
-      ["whose sound just stopped", 0, {}],
-      [
-        "whose camera is in a phone call",
+        "3 s for one whose camera is in a phone call",
         0,
+        3000,
         { isRunning: (): boolean => true, camera: { muted: true } },
       ],
-    ])("doesn't wait for long for a recorder %s", async (_, afterMs, more) => {
+      [
+        "10 s for any other, which may be busy",
+        4000,
+        10_000,
+        { isRunning: (): boolean => true },
+      ],
+    ])("waits at most %s to stop", async (_, afterMs, waitMs, more) => {
       const { session, close } = start({
         supports: () => true,
         isRunning: () => false,
@@ -561,9 +563,27 @@ describe("startBrowserVideoCapture with the sync sound (K3)", () => {
       });
       await vi.advanceTimersByTimeAsync(afterMs);
       const stopped = session.stop();
-      await vi.advanceTimersByTimeAsync(3000);
+      await vi.advanceTimersByTimeAsync(waitMs - 100);
+      expect(close).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(100);
       await stopped;
       expect(close).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ["leaves out the pictures of a sound that never came", true, 0],
+      ["keeps the pictures of a sound that stopped", false, 1],
+    ])("%s", async (_, runs, kept) => {
+      const { send, session, onSoundStalled, fragments } = start({
+        supports: () => true,
+        isRunning: () => runs,
+      });
+      await vi.advanceTimersByTimeAsync(17_000);
+      expect(onSoundStalled).toHaveBeenCalledTimes(1);
+      // What Chromium kept comes with the stop.
+      send(concatBytes(fmp4Init({ sound: true }), fragment(0)));
+      await session.stop();
+      expect(fragments).toHaveLength(kept);
     });
   });
 

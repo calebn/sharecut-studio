@@ -621,7 +621,8 @@ def _steps(
             parts.insert(k + 1, part)
             offsets.insert(k + 1, float(np.median([row.start(line.slope) for row in part])))
         else:
-            placed = placed and not unexplained
+            # A change this small leaves the picture in step wherever it is put.
+            placed = placed and (not unexplained or abs(change) <= _STEP_SEC)
             steps.append(SyncStep(at_sec, change))
     return tuple(steps), placed
 
@@ -685,8 +686,7 @@ def sync_from_sound(
 
     sizes = [_SEARCH_WINDOW_SEC]
     if same_microphone and camera.duration_sec < 3 * _SEARCH_WINDOW_SEC:
-        # Its place is about known, so short stretches tell more than one long one. Of a file that
-        # is too short for two they leave out the ends, so the long one is next.
+        # Its place is about known, so short stretches tell more than one long one.
         sizes.insert(0, max(2 * _MIN_WINDOW_SEC, camera.duration_sec / 3.0))
     search = itertools.chain.from_iterable(
         _search(
@@ -696,7 +696,7 @@ def sync_from_sound(
             camera_span=(0.0, camera.duration_sec),
             lead_span=(0.0, lead.duration_sec),
             window_sec=size,
-            to_ends=size < _SEARCH_WINDOW_SEC,
+            to_ends=same_microphone,
         )
         for size in sizes
     )
