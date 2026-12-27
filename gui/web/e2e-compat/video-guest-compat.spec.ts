@@ -522,10 +522,13 @@ test.describe("video guest compat (Chromium & WebKit)", () => {
             liveVideoPanel.getByText(/192 kbps audio reserved/i),
           ).toBeVisible();
           await expect(
-            liveVideoPanel.getByText(
-              /An hour of video needs about|only audio is recording|video is off to protect/,
-            ),
+            liveVideoPanel
+              .getByRole("region", { name: "Browser video keeper" })
+              .getByText("Audio only", { exact: true }),
           ).toBeVisible({ timeout: 15_000 });
+          await expect(
+            liveVideoPanel.getByText(/An hour of video needs about/),
+          ).toHaveCount(0);
 
           // Deny-by-default: opening and joining the room must never request camera access automatically.
           const gumCalls = await readGumCalls(guest);

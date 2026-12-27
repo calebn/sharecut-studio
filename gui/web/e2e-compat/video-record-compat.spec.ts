@@ -461,10 +461,13 @@ test.describe("video record compat (Chromium & WebKit)", () => {
             liveVideoPanel.getByText(/192 kbps audio reserved/i),
           ).toBeVisible();
           await expect(
-            liveVideoPanel.getByText(
-              /An hour of video needs about|only audio is recording|video is off to protect/,
-            ),
+            liveVideoPanel
+              .getByRole("region", { name: "Browser video keeper" })
+              .getByText("Audio only", { exact: true }),
           ).toBeVisible({ timeout: 15_000 });
+          await expect(
+            liveVideoPanel.getByText(/An hour of video needs about/),
+          ).toHaveCount(0);
 
           const modeGroup = liveVideoPanel.getByRole("radiogroup", {
             name: "Room camera mode",
@@ -557,10 +560,13 @@ test.describe("video record compat (Chromium & WebKit)", () => {
             }),
           ).toBeVisible();
           await expect(
-            liveVideoPanel.getByText(
-              /An hour of video needs about|only audio is recording|video is off to protect/,
-            ),
+            liveVideoPanel
+              .getByRole("region", { name: "Browser video keeper" })
+              .getByText("Audio only", { exact: true }),
           ).toBeVisible({ timeout: 15_000 });
+          await expect(
+            liveVideoPanel.getByText(/An hour of video needs about/),
+          ).toHaveCount(0);
 
           const modeGroup = liveVideoPanel.getByRole("radiogroup", {
             name: "Room camera mode",
@@ -663,6 +669,7 @@ test.describe("video record compat (Chromium & WebKit)", () => {
 
   test("pauses Live room video preview cleanly with Camera paused in Audio-only mode and resumes on Camera on across Chromium and WebKit", async ({
     browser,
+    browserName,
   }) => {
     test.slow();
     await withShareableProject(async (projectPath) => {
@@ -704,6 +711,13 @@ test.describe("video record compat (Chromium & WebKit)", () => {
           await expect(
             liveVideoPanel.getByLabel("Local camera preview"),
           ).toBeVisible();
+          await expect(
+            liveVideoPanel.getByText(
+              browserName === "webkit"
+                ? "This browser cannot record local H.264 video safely, so only audio is recording."
+                : /^An hour of video needs about .+ on this device\.$/,
+            ),
+          ).toBeVisible({ timeout: 15_000 });
 
           const modeGroup = liveVideoPanel.getByRole("radiogroup", {
             name: "Room camera mode",
