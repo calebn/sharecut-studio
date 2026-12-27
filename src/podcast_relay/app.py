@@ -15,6 +15,7 @@ from podcast_mcp import settings
 from podcast_mcp.util.body_limits import relay_ws_max_size
 from podcast_relay.caps import RelayMeter, load_caps_config
 from podcast_relay.csp_reports import router as csp_reports_router
+from podcast_relay.guest_headers import add_nosniff
 from podcast_relay.policy import RelayConfigError, RelayPolicy, load_policy, watch_denylist
 from podcast_relay.reports import router as reports_router
 from podcast_relay.reports import start_report_worker
@@ -128,6 +129,7 @@ def create_relay_app() -> FastAPI:
         openapi_url=None,
     )
     app.state.relay = state
+    add_nosniff(app)
     app.include_router(reports_router)
     _run_report_worker_while_running(app)
     app.include_router(build_status_router(state))

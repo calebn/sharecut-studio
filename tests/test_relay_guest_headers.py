@@ -1,4 +1,4 @@
-"""Security headers on proxied guest responses: the CSP policy, its switch, and nosniff."""
+"""Security headers on relay responses: the CSP policy, its switch, and nosniff."""
 
 from __future__ import annotations
 
@@ -60,31 +60,31 @@ def test_the_policy_allows_the_base_tag_a_share_page_reaches_the_guest_with(
         ("text/html; charset=utf-8", True),
         ("TEXT/HTML", True),
         ("application/xhtml+xml", False),
-        ("audio/mpeg", False),
         ("application/json", False),
         (None, False),
     ],
 )
-def test_only_html_gets_the_policy_and_every_response_gets_nosniff(
-    monkeypatch: pytest.MonkeyPatch, content_type: str | None, html: bool
+def test_only_text_html_counts_as_a_page_for_the_first_visit_notice(
+    content_type: str | None, html: bool
+) -> None:
+    assert is_html(content_type) is html
+
+
+def test_the_policy_is_report_only_until_the_switch_is_set(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.delenv("PODCAST_RELAY_CSP_ENFORCE", raising=False)
 
-    headers = proxied_security_headers(content_type, ORIGIN)
-
-    assert is_html(content_type) is html
-    expected = {"X-Content-Type-Options": "nosniff"}
-    if html:
-        expected["Content-Security-Policy-Report-Only"] = POLICY
-        expected["Reporting-Endpoints"] = ENDPOINTS
-    assert headers == expected
+    assert proxied_security_headers(ORIGIN) == {
+        "Content-Security-Policy-Report-Only": POLICY,
+        "Reporting-Endpoints": ENDPOINTS,
+    }
 
 
 def test_the_switch_enforces_the_same_policy(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PODCAST_RELAY_CSP_ENFORCE", "1")
 
-    assert proxied_security_headers("text/html", ORIGIN) == {
-        "X-Content-Type-Options": "nosniff",
+    assert proxied_security_headers(ORIGIN) == {
         "Content-Security-Policy": POLICY,
         "Reporting-Endpoints": ENDPOINTS,
     }

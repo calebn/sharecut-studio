@@ -621,7 +621,7 @@ def public_bundle(report_id: str) -> FileResponse:
         target,
         media_type="application/zip",
         filename="sharecut-diagnostics.zip",
-        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+        headers={"Cache-Control": "no-store"},
     )
 
 

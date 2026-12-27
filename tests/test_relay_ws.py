@@ -29,6 +29,7 @@ from podcast_mcp.util.ws_limits import (
     RECORD_SIGNAL_FRAME_MAX_BYTES,
 )
 from podcast_relay.app import _parse_host_tokens, create_relay_app, main, relay_log_config
+from podcast_relay.guest_headers import guest_csp
 from podcast_relay.state import RelayState, TunnelSession
 
 
@@ -381,6 +382,7 @@ async def test_proxy_stream_keeps_first_headers_and_all_chunks(monkeypatch):
 
     monkeypatch.setenv("PODCAST_RELAY_HOST_TOKENS", "secret")
     monkeypatch.setenv("PODCAST_RELAY_RATE_LIMIT", "0")
+    monkeypatch.delenv("PODCAST_RELAY_CSP_ENFORCE", raising=False)
     app = create_relay_app()
 
     class ChunkedHost:
@@ -429,6 +431,7 @@ async def test_proxy_stream_keeps_first_headers_and_all_chunks(monkeypatch):
     assert dict(response.headers) == {
         "content-type": "audio/wav",
         "content-range": "bytes 0-5/6",
+        "content-security-policy-report-only": guest_csp("http://t", report_to=False),
         "x-content-type-options": "nosniff",
     }
     assert session.pending == {}
