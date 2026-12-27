@@ -59,7 +59,7 @@ GROUPS = {
     "render_status": ("tracks", "invalidations"),
     "edit_impact": ("segments",),
     "history": ("groups", "entries"),
-    "transcript": ("utterances",),
+    "transcript": ("utterances", "words"),
     "video": ("shots",),
 }
 COLLECTIONS = LISTS | frozenset(
@@ -95,8 +95,12 @@ MEMBERS = {
     "groups": "history_groups",
     "entries": "history_entries",
     "utterances": "utterances",
+    "words": "words",
     "shots": "program_shots",
 }
+
+
+_WORDS: tuple[str, str | None] = ("words", None)
 
 
 def split(view: Mapping[str, Any]) -> Mapping[tuple[str, str | None], Any]:
@@ -137,22 +141,9 @@ def fingerprint(value: Any) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
-def _timing_track_id(word: Any) -> str | None:
-    target = word.get("timing_target") if isinstance(word, dict) else None
-    track_id = target.get("track_id") if isinstance(target, dict) else None
-    return track_id if isinstance(track_id, str) else None
-
-
 def match_key(section: str, row: dict[str, Any]) -> Any:
     if section == "utterances":
-        words = row.get("words")
-        if words:
-
-            def raw_key(word: dict[str, Any]) -> str:
-                return fingerprint(word.get("timing_target", word.get("word_index")))
-
-            return (row["track_id"], "raw-range", raw_key(words[0]), raw_key(words[-1]))
-        return (row["track_id"], "source-window", row["start"], row["end"])
+        return (row["track_id"], row.get("source_id"), row["start"], row["end"])
     if section == "envelopes":
         return (row["track_id"], row["parameter"])
     if section == "render_tracks":
@@ -195,24 +186,17 @@ def row_update(
         }
     if section != "utterances":
         return {"value": after}
-    headers = {k: v for k, v in after.items() if k not in ("words", "text") and before.get(k) != v}
+    headers = {k: v for k, v in after.items() if k != "text" and before.get(k) != v}
     deleted = [k for k in before if k not in after]
     op: dict[str, Any] = {"set": headers, "unset": deleted}
     if before.get("text") != after.get("text"):
         # Wire indices count Unicode scalar values, not UTF-16 code units.
         op["text"] = splice(before.get("text", ""), after.get("text", ""))
-    if before.get("words") != after.get("words") and "words" in after:
-        op["words"] = splice(before.get("words", []), after["words"])
-        op["requires_words"] = "words" in before
-        op["word_count"] = len(before.get("words", []))
     return op
 
 
 def inserted_utterance(
-    row: Mapping[str, Any],
-    previous: Sequence[Mapping[str, Any]],
-    positions: Mapping[str, tuple[int, int]],
-    text_budget: list[int],
+    row: Mapping[str, Any], previous: Sequence[Mapping[str, Any]], text_budget: list[int]
 ) -> InsertedUtterance:
     text = row.get("text", "")
     text_ref: UtteranceTextLiteral | UtteranceTextSpan = {"literal": text}
@@ -225,30 +209,7 @@ def inserted_utterance(
         if text and offset >= 0:
             text_ref = {"row": index, "index": offset, "count": len(text)}
             break
-    encoded: InsertedUtterance = {
-        "header": {k: v for k, v in row.items() if k not in ("words", "text")},
-        "text": text_ref,
-    }
-    if "words" in row:
-        parts: list[dict[str, Any]] = []
-        for word in row["words"]:
-            found = positions.get(fingerprint(word))
-            if found:
-                ri, wi = found
-                if (
-                    parts
-                    and parts[-1].get("row") == ri
-                    and parts[-1]["index"] + parts[-1]["count"] == wi
-                ):
-                    parts[-1]["count"] += 1
-                else:
-                    parts.append({"row": ri, "index": wi, "count": 1})
-            elif parts and "literal" in parts[-1]:
-                parts[-1]["literal"].append(word)
-            else:
-                parts.append({"literal": [word]})
-        encoded["words"] = parts
-    return encoded
+    return {"header": {k: v for k, v in row.items() if k != "text"}, "text": text_ref}
 
 
 def list_delta(
@@ -280,21 +241,6 @@ def list_delta(
             for tag, i, j, x, y in matcher.get_opcodes()
         )
     codes.append(("equal", old_end, len(before), new_end, len(after)))
-    positions: dict[str, tuple[int, int]] = {}
-    if section == "utterances":
-        inserted_tracks = {
-            _timing_track_id(word)
-            for tag, _, _, x, y in codes
-            if tag != "equal"
-            for row in after[x:y]
-            for word in row.get("words") or ()
-        }
-        if inserted_tracks:
-            all_tracks = None in inserted_tracks
-            for ri, prior in enumerate(before):
-                for wi, word in enumerate(prior.get("words", [])):
-                    if all_tracks or _timing_track_id(word) in inserted_tracks:
-                        positions.setdefault(fingerprint(word), (ri, wi))
     text_budget = [2_000_000]
     splices: list[SpliceOp] = []
     updates: list[dict[str, Any]] = []
@@ -305,7 +251,7 @@ def list_delta(
                     updates.append({"index": b, **row_update(section, before[a], after[b])})
         else:
             inserted: list[Any] = (
-                [inserted_utterance(row, before, positions, text_budget) for row in after[x:y]]
+                [inserted_utterance(row, before, text_budget) for row in after[x:y]]
                 if section == "utterances"
                 else after[x:y]
             )
@@ -328,8 +274,14 @@ def list_delta(
 
 def diff_projection(before: dict[str, Any], after: dict[str, Any]) -> list[dict[str, Any]]:
     old, new = split(before), split(after)
-    ops = []
+    ops: list[dict[str, Any]] = []
     for key, value in new.items():
+        if key == _WORDS:
+            from podcast_mcp.services.collaboration import words_op
+
+            # Sent even when unchanged: the reader strips its words and seats them again.
+            ops.append(dict(words_op(old.get(key), value)))
+            continue
         if key in old and old[key] == value:
             continue
         section, parent = key
@@ -346,6 +298,6 @@ def diff_projection(before: dict[str, Any], after: dict[str, Any]) -> list[dict[
             ops.append({"type": "replace", "section": section, "parent": parent, "value": value})
     for section, parent in old.keys() - new.keys():
         root = PARENTS.get(section, section)
-        if root in after:
+        if root in after and (section, parent) != _WORDS:
             ops.append({"type": "remove", "section": section, "parent": parent})
     return ops

@@ -34,6 +34,7 @@ from podcast_mcp.services.collaboration.share_capabilities import (
     ReviewRole,
     review_role_for_capabilities,
 )
+from podcast_mcp.services.collaboration.transcript_words import fixed_clock
 from podcast_mcp.services.document_sync import ViewProjection
 from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
 from podcast_mcp.util.fingerprint import FileStamp, file_stamp
@@ -93,6 +94,10 @@ def build_timeline_snapshot(dumped: Mapping[str, Any], project: EpisodeProject) 
     view = dict(sanitize_guest_project_view(dict(dumped), words=GuestWords.SELECTABLE))
     for key in _LIVE_ONLY_KEYS:
         view.pop(key, None)
+    transcript = view.get("transcript")
+    if isinstance(transcript, dict) and "words" in transcript:
+        # A published copy keeps its times, whatever later code does with clips.
+        view["transcript"] = {**transcript, "words": fixed_clock(transcript["words"])}
     rs = view.get("render_status")
     if isinstance(rs, dict) and isinstance(rs.get("premix"), dict):
         premix = dict(rs["premix"])
