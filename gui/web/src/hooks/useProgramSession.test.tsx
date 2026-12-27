@@ -70,6 +70,19 @@ describe("useProgramSession", () => {
     expect(useDawStore.getState().programSession).toBeNull();
   });
 
+  it("keeps a shot that was pressed on the timeline before the session opened", () => {
+    useDawStore.setState({ stage: "edit" });
+    useDawStore.getState().setSelection({ kind: "shot", id: "s1" }, null);
+    renderHook(() => useProgramSession(PATH));
+    act(() => {
+      useDawStore.getState().setPlayheadSec(1);
+    });
+    expect(useDawStore.getState().selection).toEqual({
+      kind: "shot",
+      id: "s1",
+    });
+  });
+
   it("keeps a live pin when the studio opens and closes", () => {
     renderHook(() => useProgramSession(PATH));
     act(() => {
