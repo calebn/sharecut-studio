@@ -759,11 +759,18 @@ rules its MCP tools follow:
   `episode init` in a folder without another episode's `history/` or `artifacts/session/`.
   A link counts as a file. `ingest import` and `ingest_import_folder_tool` also leave an existing
   manifest, at either setting.
+- These commands wait for the host, as their MCP tools do: `align done` and `waive`;
+  `transcript refine-done`, `refine-waive`, `context set`, `glossary add` and `remove`;
+  `speaker set-speaker-count` and `move-lane-span`; `speaker attribute`, `gate-track` and `split`
+  with `--apply`; and `edit debleed` and `set-debleed`. A call that would change nothing is
+  answered at once. `context set` waits only for terms and guest names: one that would also change
+  another setting is refused whole. Put all the terms in one `context set`, because approving one
+  waiting update makes another read from the same vocabulary refuse as changed.
 - Other commands that change the project are refused (`actor_not_permitted`), for example
-  `align done`, `transcribe`, `pipeline run`, `feed write`, `storage sync`, `episode add-track`
+  `transcribe`, `pipeline run`, `feed write`, `storage sync`, `episode add-track`
   and `video camera import`. The message names the MCP tool to use when there is one.
 - A refused command still runs with arguments that write nothing that waits: a `--dry-run` of
-  `kit apply`; `speaker attribute`, `gate-track` or `split` and `storage collect`,
+  `kit apply`; `storage collect`,
   `release-local` or `set-mode` without `--apply`; `storage sync` or `restore-local` with
   `--verify-only`; `record guests-see-notes --off`; `feed set` or `unset` of a key outside
   `channel.`; `review publish-version --no-activate` when no link would move; and `gui` on a
@@ -781,7 +788,8 @@ setting. The command still runs as the assistant, not as the host:
   only a step it wrote or undid, and it can approve, change or delete only its own items: not the
   host's comment, snapshot or edit.
 - What it records about who did it names the assistant: `set-speaker-count` saves an agent count,
-  which a split does not trust, and `edit join-label` saves `source: agent`.
+  which a split does not trust, and `edit join-label` and the `align` and `refine` `done` and
+  `waive` stamps save `source: agent`.
 - As over MCP, `feed set show` links an existing show and does not create one, and
   `feed copy propose --replace-pending` keeps the host's proposals.
 - The other commands refused at `required` run, also where the MCP tool is refused at both settings,

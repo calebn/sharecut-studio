@@ -1284,6 +1284,7 @@ evidence:
 - #3125 part 9b: refusing an assistant guest comments on and export cancel is a default, not an owner ruling; the owner can still override it
 - #3125 part 9c: refusing take discard, the Listen link update and a publish that review links would play is a default, not an owner ruling; the owner can still override it
 enforced-by:
+- tests/test_cli_held_twins.py::test_an_agents_command_queues_the_item_its_tool_would
 - tests/test_actor_policy_matrix.py::test_the_agent_column_drives_real_submits
 - tests/test_agent_review_policy.py::test_a_setting_that_flips_twice_is_a_retryable_conflict
 - tests/test_agent_review_policy.py::test_the_override_flag_is_refused_from_an_agent_outside_a_hold
@@ -1342,7 +1343,14 @@ submitted payload as an audit record and never reads `by` or `author` from it as
 
 A `podcast` command run from a coding agent's terminal is the same assistant
 ([setup.md § Commands in a coding agent's terminal](setup.md#commands-in-a-coding-agents-terminal)).
-Its document commands meet the same gate. While `agent_review` is `required`, a command that
+Its document commands meet the same gate. While `agent_review` is `required`, the CLI twins of
+`align_done_tool`, `align_waive_tool`, `transcript_refine_done_tool`,
+`transcript_refine_waive_tool`, `set_transcript_vocabulary_tool`, `add_glossary_entry_tool`,
+`remove_glossary_entry_tool`, `speaker_set_count_tool`, `speaker_attribute_tool`,
+`speaker_gate_track_tool`, `speaker_split_tool`, `speaker_move_lane_span_tool`,
+`debleed_tracks_tool` and `set_track_debleed_tool` submit the command their tool submits, so it
+waits for the host. `transcript context set` waits only for terms and guest names, and one that
+would also change another setting is refused whole. Any other command that
 writes without that gate is refused (`actor_not_permitted`), including where the MCP tool would
 hold it, and an export that would replace a file is refused. At `off` neither refusal applies to an episode,
 including for commands whose MCP tool is refused at both settings, such as
@@ -1351,7 +1359,7 @@ either setting. So are the commands that belong to no episode: `storage byo add`
 `relay bucket-setup` (except `--dry-run`), `kit remove`, `segment remove`, and replacing a file
 with a command that takes no `--project`.
 
-A command that writes only a sidecar file (a review gate stamp, the transcript vocabulary, the glossary, the speaker count and cleared approvals) takes no History step at either setting, and neither does choosing the active review version, which History does not restore. At `off` the command journal row credits the agent (`actor_author`). When the host approves a held one, the agent's credit is the hold row and the approval record in the edit log, and the stamp's journal row records the approving host. A review gate also records `source: mcp`. Undo does not reverse it, and there is no reopen for a stamp the host did not make. A recording track choice stored before the takes are staged is a sidecar write too, while moving staged takes is one History step. A gate goes stale, and closes again, only when what it reviewed changes (the transcript text for refine, the clips or the alignment plan for align; an agent's before-the-run align check below does not compare the clips). Its policy row says so (`applies at off; credited to the agent in the command journal; writes no History step, and Undo does not reverse it`).
+A command that writes only a sidecar file (a review gate stamp, the transcript vocabulary, the glossary, the speaker count and cleared approvals) takes no History step at either setting, and neither does choosing the active review version, which History does not restore. At `off` the command journal row credits the agent (`actor_author`). When the host approves a held one, the agent's credit is the hold row and the approval record in the edit log, and the stamp's journal row records the approving host. A review gate also records `source: agent` for an assistant. Undo does not reverse it, and there is no reopen for a stamp the host did not make. A recording track choice stored before the takes are staged is a sidecar write too, while moving staged takes is one History step. A gate goes stale, and closes again, only when what it reviewed changes (the transcript text for refine, the clips or the alignment plan for align; an agent's before-the-run align check below does not compare the clips). Its policy row says so (`applies at off; credited to the agent in the command journal; writes no History step, and Undo does not reverse it`).
 
 Some MCP tools write without a document command. `resolve_triage_item_tool`,
 `track_add`, `track_set_media_tool`, `decide_grounded_copy_tool`, `kit_apply_tool`,

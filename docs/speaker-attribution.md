@@ -12,7 +12,7 @@ There is one speaker model: the ECAPA ONNX export (`podcast bootstrap --componen
 
 ## Standalone CLI
 
-From a coding agent's terminal some of these commands are refused: [setup.md § Commands in a coding agent's terminal](setup.md#commands-in-a-coding-agents-terminal).
+From a coding agent's terminal some of these commands wait for the host: [setup.md § Commands in a coding agent's terminal](setup.md#commands-in-a-coding-agents-terminal).
 
 ```bash
 podcast speaker doctor
@@ -36,7 +36,7 @@ podcast speaker split --project PATH --track room --enroll "Ana=12:20" --enroll 
 
 `compare --start/--end` scores every dialogue stem at the same source window and returns `own` / `bleed` / `uncertain` roles. Pair mode (`--track-a` / `--track-b`) compares two windows A/B.
 
-The CLI `set-speaker-count`, `gate-track`, `attribute`, `split` and `move-lane-span` take no hold: at agent review `required` they are refused from a coding agent's terminal (`gate-track`, `attribute` and `split` still do a dry run), so an agent uses the MCP tools. At `off` an agent's `set-speaker-count` runs and records an agent count, as the tool does. `speaker_gate_track_tool` and `speaker_attribute_tool` compute the plan on a copy of the project outside every lock, store it under `artifacts/held_plans/` named by its sha256, and submit `ApplySpeakerPlan` with that digest; see [share-tokens.md](share-tokens.md). `gate-track` slides windows over speech regions and suppresses non-home speaker spans (primary path for same-room bleed). Then run bleed-mute to gate stems acoustically.
+From a coding agent's terminal at agent review `required`, the CLI `set-speaker-count`, `move-lane-span` and the `--apply` forms of `gate-track`, `attribute` and `split` wait for the host as the MCP tools do; a dry run runs at once. At `off` an agent's `set-speaker-count` runs and records an agent count, as the tool does. `speaker_gate_track_tool` and `speaker_attribute_tool` compute the plan on a copy of the project outside every lock, store it under `artifacts/held_plans/` named by its sha256, and submit `ApplySpeakerPlan` with that digest; see [share-tokens.md](share-tokens.md). `gate-track` slides windows over speech regions and suppresses non-home speaker spans (primary path for same-room bleed). Then run bleed-mute to gate stems acoustically.
 
 Long runs support `--json-progress` (`speaker-enroll`, `speaker-attribute`, `speaker-gate` task IDs). Parent contract: [progress.md](progress.md).
 
