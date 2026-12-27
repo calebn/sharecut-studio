@@ -22,7 +22,12 @@ const headOf = (s: DawStore) =>
 
 export function useProgramSession(hostPath: string): void {
   useEffect(() => {
-    useDawStore.getState().setProgramSession(emptyProgramSession(hostPath));
+    const { selection, setProgramSession } = useDawStore.getState();
+    setProgramSession({
+      ...emptyProgramSession(hostPath),
+      // This code loads after the timeline draws, so a shot may be pressed already.
+      timelineShotId: selection?.kind === "shot" ? selection.id : null,
+    });
     return () => {
       const state = useDawStore.getState();
       if (state.programSession?.hostPath === hostPath) {
