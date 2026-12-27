@@ -7,6 +7,7 @@ import {
   createCrashableVideoStorage,
   createVideoOpfsWriter,
   type MediaRecorderEventLike,
+  type MediaRecorderLike,
   type RecordSnapshot,
   type VideoPreflightBrowserAdapter,
   type VideoSegmentUploadHandler,
@@ -1289,6 +1290,64 @@ describe("RecordRoomLiveVideo", () => {
     rerender(view("paused", 1));
     expect(list()).toBeNull();
     unmount();
+  });
+
+  it("stops saying Capturing, and says why, when the first fragment cannot be written", async () => {
+    const user = userEvent.setup();
+    const { stream } = makeFakeStream();
+    const disk = createCrashableVideoStorage();
+    const storage = {
+      ...disk,
+      openSegmentFile: async (index: number) => ({
+        ...(await disk.openSegmentFile(index)),
+        writeAt: async () => {
+          throw new Error("no disk");
+        },
+      }),
+    };
+    let recorder: { ondataavailable: MediaRecorderLike["ondataavailable"] };
+    render(
+      <RecordRoomLiveVideo
+        snapshot={makeSnapshot({ state: "recording" })}
+        localParticipantId="p_g1"
+        videoEnabled={true}
+        cameraNavigator={{
+          mediaDevices: {
+            getUserMedia: vi.fn(async () => stream),
+            enumerateDevices: vi.fn(async () => []),
+          },
+        }}
+        preflightAdapter={makePreflightAdapter()}
+        captureFactories={{
+          isMediaRecorderTypeSupported: (mime) => mime === "video/mp4",
+          createMediaRecorder: () => {
+            const next: MediaRecorderLike = {
+              state: "inactive",
+              ondataavailable: null,
+              onerror: null,
+              onstop: null,
+              start: () => undefined,
+              stop: () => undefined,
+            };
+            recorder = next;
+            return next;
+          },
+        }}
+        storageBackend={storage}
+      />,
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Enable camera" }),
+    );
+    expect(await screen.findByText(/^Capturing 1080p30/)).toBeTruthy();
+
+    recorder!.ondataavailable?.({ data: blobOf(recordingBytes) });
+    expect(
+      await screen.findByText(
+        "This device couldn't save your video. Your audio is recorded separately. To try again, turn the camera off and on.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/^Capturing/)).toBeNull();
   });
 
   it("opens the copy list on its own when the send has stopped", async () => {

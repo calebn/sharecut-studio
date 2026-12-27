@@ -538,25 +538,28 @@ export function useVideoKeeperCapture(
       captureRef.current = null;
       const runtime = runtimeRef.current;
       const runtimeOwned = runtimeOwnedWriterRef.current;
+      const showStopped = (stopped: VideoKeeperStatus) => {
+        takeProgressRef.current = advanceTakeProgress(
+          takeProgressRef.current,
+          runtimeTakeKeyRef.current,
+          stopped,
+        );
+        if (mountedRef.current) {
+          setStatus(stopped);
+          if (pacerRef.current) {
+            setPacerSnapshot(pacerRef.current.snapshot());
+          }
+        }
+      };
       try {
         const nextStatus = await stopHookCaptureAndRuntime({
           capture,
           runtime,
         });
-        if (!nextStatus) return null;
-        takeProgressRef.current = advanceTakeProgress(
-          takeProgressRef.current,
-          runtimeTakeKeyRef.current,
-          nextStatus,
-        );
-        if (mountedRef.current) {
-          setStatus(nextStatus);
-          if (pacerRef.current) {
-            setPacerSnapshot(pacerRef.current.snapshot());
-          }
-        }
+        if (nextStatus) showStopped(nextStatus);
         return nextStatus;
       } catch (err) {
+        if (runtime) showStopped(runtime.status());
         if (mountedRef.current) {
           setError(errorMessage(err));
         }

@@ -135,6 +135,9 @@ function createFakeClock(startMs = 1_000) {
   };
 }
 
+const NOT_SAVED =
+  "This device couldn't save your video. Your audio is recorded separately. To try again, turn the camera off and on.";
+
 function digestFor(segmentIndex: number): string {
   return (segmentIndex + 1).toString(16).padStart(64, "0");
 }
@@ -423,23 +426,27 @@ describe("durable length", () => {
     });
   });
 
-  it("leaves durable_len unchanged when the flush rejects, then retries", async () => {
+  it("stops video when a flush rejects, and seals what a second flush saves", async () => {
     const h = createHarness();
     await h.runtime.start();
     const gate = deferred();
     h.fake.state.gate = gate;
     const push = h.push();
     gate.reject(new Error("disk full"));
-    await expect(push).rejects.toThrow("disk full");
-    expect(h.runtime.status()).toMatchObject({
-      durableLenBytes: 0,
-      pendingBytes: 100,
+    await expect(push).rejects.toMatchObject({
+      message: NOT_SAVED,
+      cause: new Error("disk full"),
     });
-    await h.runtime.flush();
     expect(h.runtime.status()).toMatchObject({
-      durableLenBytes: 100,
-      pendingBytes: 0,
+      phase: "recording",
+      videoStopped: true,
+      rung: "audio-only",
+      totalDurableBytes: 100,
     });
+    expect(h.sealed).toMatchObject([{ segmentIndex: 0, durableLenBytes: 100 }]);
+    await expect(h.push()).resolves.toEqual({ accepted: false });
+    await h.runtime.stop();
+    expect(h.sealed).toHaveLength(1);
   });
 
   it("queues a second fragment behind a pending flush", async () => {
@@ -487,6 +494,54 @@ describe("durable length", () => {
       expect(start).toBeGreaterThanOrEqual(0);
       expect(end).toBeLessThanOrEqual(200);
     }
+  });
+});
+
+describe("a fragment that cannot be written", () => {
+  it("stops video at once, and leaves nothing to seal when it was the first", async () => {
+    const onStopped = vi.fn();
+    const h = createHarness({ overrides: { onStopped } });
+    await h.runtime.start();
+    vi.spyOn(h.fake.writer, "append").mockRejectedValue(new Error("no disk"));
+    await expect(h.push()).rejects.toThrow(NOT_SAVED);
+    expect(h.runtime.status()).toMatchObject({
+      videoStopped: true,
+      totalDurableBytes: 0,
+    });
+    expect(h.sealed).toEqual([]);
+    expect(onStopped).toHaveBeenLastCalledWith(false);
+  });
+
+  it("seals the fragments before it without waiting for Stop", async () => {
+    const h = createHarness();
+    await h.runtime.start();
+    await pushMany(h, 2);
+    vi.spyOn(h.fake.writer, "append").mockRejectedValue(new Error("no disk"));
+    await expect(h.push()).rejects.toThrow(NOT_SAVED);
+    expect(h.sealed).toMatchObject([{ durableLenBytes: 200, durationSec: 4 }]);
+  });
+
+  it("says when the bytes before it stay unsealed, then seals them at Stop", async () => {
+    const onStopped = vi.fn();
+    const h = createHarness({ overrides: { onStopped } });
+    await h.runtime.start();
+    await h.push();
+    vi.spyOn(h.fake.writer, "append").mockRejectedValue(new Error("no disk"));
+    h.digest.mockRejectedValueOnce(new Error("no read"));
+    await expect(h.push()).rejects.toThrow(NOT_SAVED);
+    expect(onStopped).toHaveBeenLastCalledWith(true);
+    await h.runtime.stop();
+    expect(h.sealed).toHaveLength(1);
+    expect(onStopped).toHaveBeenLastCalledWith(false);
+  });
+
+  it("stops video when the next segment's file cannot be opened", async () => {
+    const h = createHarness();
+    await h.runtime.start();
+    h.fake.state.failOpen = true;
+    await expect(h.push({ durationSec: 300 })).rejects.toThrow(NOT_SAVED);
+    expect(h.runtime.status().videoStopped).toBe(true);
+    expect(h.sealed).toMatchObject([{ segmentIndex: 0, durationSec: 300 }]);
   });
 });
 
@@ -650,7 +705,7 @@ describe("wake lock and storage persist", () => {
     await expect(h.runtime.stop()).rejects.toThrow("digest failed");
     expect(h.wake.released).toBe(1);
     expect(h.runtime.status()).toMatchObject({
-      phase: "recording",
+      phase: "stopped",
       wakeLockHeld: false,
     });
     const stopped = await h.runtime.stop();
@@ -662,7 +717,7 @@ describe("wake lock and storage persist", () => {
   it("releases the wake lock when the first segment cannot be opened", async () => {
     const h = createHarness();
     h.fake.state.failOpen = true;
-    await expect(h.runtime.start()).rejects.toThrow("open failed");
+    await expect(h.runtime.start()).rejects.toThrow(NOT_SAVED);
     expect(h.wake.requested).toBe(1);
     expect(h.wake.released).toBe(1);
     expect(h.runtime.status()).toMatchObject({
@@ -991,7 +1046,7 @@ describe("onSegmentOpened", () => {
   it("reports nothing when the first file fails to open", async () => {
     const { runtime, opened, state } = harness();
     state.failOpen = true;
-    await expect(runtime.start()).rejects.toThrow("open failed");
+    await expect(runtime.start()).rejects.toThrow(NOT_SAVED);
     expect(opened).toEqual([]);
   });
 
