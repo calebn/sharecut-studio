@@ -386,7 +386,11 @@ export function createSyncWriterClient(
           }
           closed = true;
           try {
-            await conn.request((id) => ({ type: "close", id }));
+            await conn.request((id) => ({
+              type: "close",
+              id,
+              reserve: reserve(),
+            }));
           } finally {
             conn.worker.terminate();
           }

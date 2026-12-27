@@ -66,27 +66,51 @@ it("is made anew after the take in which audio took it", async () => {
   const page = await openPage();
   page.wantAudioReserve(BYTES);
   await page.audioReserveReady();
-  page.setAudioReserveTake(true);
+  page.setAudioReserveTake(0);
   await expect(page.audioReserveReady()).resolves.toBe(true);
   const path = page.audioReservePath() ?? "";
   await fs.engine().removeEntry(path);
   await expect(page.audioReserveReady()).resolves.toBe(false);
   expect(workers).toHaveLength(1);
-  page.setAudioReserveTake(false);
+  page.setAudioReserveTake(null);
   await expect(page.audioReserveReady()).resolves.toBe(true);
   expect(fs.bytes(path)).toHaveLength(BYTES);
 });
 
+it("gives its room to an audio file that only finds the disk full as it closes", async () => {
+  const { fs } = device();
+  const page = await openPage();
+  const { sharedKeeperSyncWriter } = await import("./syncWriterClient");
+  page.wantAudioReserve(BYTES);
+  await page.audioReserveReady();
+  await expect(page.audioReserveHeld()).resolves.toBe(true);
+  const audio = `${DIR}/s1/0/p1/1.wav`;
+  const stream = await sharedKeeperSyncWriter().open(audio);
+  await stream.write(patternBytes(50, 3), 0);
+  fs.inject({
+    path: audio,
+    op: "flush",
+    run: () => {
+      throw new DOMException("full", "QuotaExceededError");
+    },
+  });
+  await stream.close();
+  expect(fs.bytes(audio)).toEqual(patternBytes(50, 3));
+  expect(reserves(fs)).toEqual([]);
+  await expect(page.audioReserveHeld()).resolves.toBe(false);
+});
+
 describe("written in a take", () => {
   /** Each step seems to take `stepMs`. */
-  async function inTake(stepMs: number) {
+  async function inTake(stepMs: number, started = true) {
     const { fs } = device();
     let clock = 0;
-    stubSyncWorkers(fs, { engine: { now: () => (clock += stepMs) } });
+    const speed = { stepMs };
+    stubSyncWorkers(fs, { engine: { now: () => (clock += speed.stepMs) } });
     const page = await openPage();
-    page.setAudioReserveTake(true);
+    if (started) page.setAudioReserveTake(0);
     page.wantAudioReserve(2 * STEP + 1);
-    return { fs, page };
+    return { fs, page, speed };
   }
   const pauses = (timers: { mock: { calls: unknown[][] } }, ms: number) =>
     timers.mock.calls.filter(([, wait]) => wait === ms).length;
@@ -95,28 +119,42 @@ describe("written in a take", () => {
     const { fs, page } = await inTake(50);
     const timers = vi.spyOn(globalThis, "setTimeout");
     await expect(page.audioReserveReady()).resolves.toBe(true);
-    expect(pauses(timers, 200)).toBe(3);
+    expect(pauses(timers, 200)).toBe(2);
     expect(fs.countOf(`flush ${page.audioReservePath() ?? ""}`)).toBe(3);
   });
 
   it("goes on so when the take starts in the middle", async () => {
-    const { fs, page } = await inTake(50);
-    page.setAudioReserveTake(false);
-    const run = () => page.setAudioReserveTake(true);
+    const { fs, page } = await inTake(50, false);
+    const run = () => page.setAudioReserveTake(0);
     fs.inject({ path: "", op: "flush", nth: 2, run });
     const timers = vi.spyOn(globalThis, "setTimeout");
     await expect(page.audioReserveReady()).resolves.toBe(true);
-    expect(pauses(timers, 200)).toBe(2);
+    expect(pauses(timers, 200)).toBe(1);
   });
 
   it("ends for this take at the first slow step", async () => {
-    const { fs, page } = await inTake(1_001);
+    const { fs, page, speed } = await inTake(1_001);
     await expect(page.audioReserveReady()).resolves.toBe(false);
     expect(fs.diskBytes()).toBe(STEP);
     expect(reserves(fs)).toEqual([]);
     await expect(page.audioReserveReady()).resolves.toBe(false);
     expect(fs.diskBytes()).toBe(STEP);
-    page.setAudioReserveTake(false);
+    // Audio is still being saved right after Stop.
+    page.setAudioReserveTake(null);
+    await expect(page.audioReserveReady()).resolves.toBe(false);
+    expect(fs.diskBytes()).toBe(2 * STEP);
+    speed.stepMs = 50;
+    page.setAudioReserveTake(1);
+    // This page was offline when that take ended.
+    page.setAudioReserveTake(2);
+    const timers = vi.spyOn(globalThis, "setTimeout");
+    await expect(page.audioReserveReady()).resolves.toBe(true);
+    expect(pauses(timers, 200)).toBe(2);
+  });
+
+  it("is kept when only its last step was slow", async () => {
+    const { page } = await inTake(1_001);
+    page.wantAudioReserve(STEP);
     await expect(page.audioReserveReady()).resolves.toBe(true);
   });
 
@@ -169,8 +207,8 @@ it("goes for good before audio is written without a worker", async () => {
     expect.stringMatching(/^writable.close/),
   ]);
   expect(page.audioReservePath()).toBeUndefined();
-  page.setAudioReserveTake(true);
-  page.setAudioReserveTake(false);
+  page.setAudioReserveTake(0);
+  page.setAudioReserveTake(null);
   await expect(page.audioReserveReady()).resolves.toBe(true);
   expect(reserves(fs)).toEqual([]);
 });

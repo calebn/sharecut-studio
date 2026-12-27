@@ -1,9 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { audioReserveHeld } from "./audioReserve";
 import {
   createCrashableVideoStorage,
   createOpfsVideoStorageBackend,
   createVideoOpfsWriter,
 } from "./videoOpfsWriter";
+
+vi.mock("./audioReserve", { spy: true });
 
 describe("createVideoOpfsWriter", () => {
   it("hides uncommitted appended bytes from read() until flush() resolves", async () => {
@@ -147,6 +150,11 @@ describe("createVideoOpfsWriter", () => {
     await expect(writer.read(0, 1, 3)).resolves.toEqual(
       new Uint8Array([43, 44]),
     );
+    vi.mocked(audioReserveHeld).mockResolvedValue(false);
+    await expect(writer.append(0, new Uint8Array([45]))).rejects.toMatchObject({
+      name: "QuotaExceededError",
+    });
+    expect(stored).toHaveLength(3);
     await writer.closeAll();
   });
 });

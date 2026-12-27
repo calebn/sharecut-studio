@@ -462,6 +462,41 @@ describe("a full disk", () => {
     expect(fs.exists(RESERVE)).toBe(false);
     expect(fs.bytes(AUDIO)?.slice(0, 8)).toEqual(header);
   });
+
+  it.each(["close", "rewriteHeader"] as const)(
+    "takes the reserve when only the sync of a %s finds no room",
+    async (type) => {
+      const { fs } = disk();
+      fs.seed(RESERVE, patternBytes(10, 9));
+      fs.seed(AUDIO, patternBytes(60, 2));
+      const handler = createSyncWriterHandler(fs.engine());
+      if (type === "close") {
+        await handler({ type: "open", id: 1, path: AUDIO });
+      }
+      fs.inject({
+        path: AUDIO,
+        op: "flush",
+        run: () => {
+          throw new DOMException("full", "QuotaExceededError");
+        },
+      });
+      const header = new Uint8Array(8);
+      const reply = await handler(
+        type === "close"
+          ? { type, id: 2, reserve: RESERVE }
+          : {
+              type,
+              id: 2,
+              path: AUDIO,
+              header: header.buffer,
+              byteLength: 50,
+              reserve: RESERVE,
+            },
+      );
+      expect(reply.type).toBe("result");
+      expect(fs.exists(RESERVE)).toBe(false);
+    },
+  );
 });
 
 function fileOps(fs: FakeSyncOpfs, engine: SyncWriterEngine = fs.engine()) {

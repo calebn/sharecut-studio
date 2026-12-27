@@ -285,14 +285,15 @@ function RecordRoomLiveVideoActive({
     effectiveVideoMode === "camera_on" &&
     cameraStream !== null;
   const takeOpen = liveTakeOpen(snapshot.state);
-  useAudioReserve(reservesAudio, takeOpen);
+  useAudioReserve(reservesAudio, takeOpen ? snapshot.take_index : null);
+  const reservesInTake = reservesAudio && takeOpen;
 
   useEffect(() => {
     void keeperActionsRef.current.runPreflight();
   }, [
     preflightCameraGranted,
     reservesAudio,
-    takeOpen,
+    reservesInTake,
     snapshot.session_id,
     snapshot.take_index,
   ]);
