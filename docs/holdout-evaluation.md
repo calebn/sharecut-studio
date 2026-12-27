@@ -632,6 +632,8 @@ run with `nice -n 10`. The ingest manifest lists each file once per speaker with
 `session_start_in_file_sec: 0` and `session_offset_sec: 0` (locked Zoom or
 same-recorder tracks).
 
+From a coding agent's terminal some of these commands are refused: [setup.md § Commands in a coding agent's terminal](setup.md#commands-in-a-coding-agents-terminal).
+
 ```sh
 # ASR once, and the shipped pipeline (timestamps in the logs)
 podcast episode init --dir $R --name holdout

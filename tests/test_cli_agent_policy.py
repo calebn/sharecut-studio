@@ -21,6 +21,7 @@ from podcast_mcp.cli import video as video_cli
 from podcast_mcp.cli.actor_boundary import AGENT_MARKERS, resolve_cli_actor
 from podcast_mcp.cli.handoff import takes_path
 from podcast_mcp.cli.main import app
+from podcast_mcp.cli.progress import install_cli_progress
 from podcast_mcp.feed.show_store import ShowStore, default_directory
 from podcast_mcp.mcp.server import mcp as mcp_server
 from podcast_mcp.mcp.tools import ingest as mcp_tools
@@ -229,9 +230,18 @@ def test_a_waiting_command_is_refused_and_writes_nothing(op: str, project: Path)
 
 
 @pytest.mark.usefixtures("agent")
-def test_an_unlisted_command_is_refused(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(agent_policy, "RUNS", agent_policy.RUNS - {"info"})
-    assert RUN.invoke(app, ["info", "--project", str(project)]).exit_code == 1
+def test_an_extension_command_runs_for_an_agent() -> None:
+    extended, group = typer.Typer(), typer.Typer()
+    extended.add_typer(group, name="acme")
+
+    @group.command("stats")
+    def stats(out: Path = typer.Option(...)) -> None:
+        typer.echo("counted")
+
+    install_cli_progress(extended)
+    with acting_as(resolve_cli_actor()):
+        ran = RUN.invoke(extended, ["acme", "stats", "--out", __file__])
+    assert ran.exit_code == 0 and "counted" in ran.output, ran.output
 
 
 class _Submitted(BaseException):
@@ -373,10 +383,37 @@ def test_arguments_that_write_nothing_that_waits_are_not_refused(argv: str, proj
     assert "actor_not_permitted" not in result.output, result.output
 
 
-@pytest.mark.usefixtures("agent")
-def test_an_agent_links_no_new_show(project: Path) -> None:
+@pytest.mark.parametrize("mode", ["required", "off"])
+def test_an_agent_links_no_new_show(
+    mode: str, project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    review = ["episode", "set-agent-review", "--project", str(project), "--mode", mode]
+    assert RUN.invoke(app, review).exit_code == 0
+    monkeypatch.setenv("CLAUDECODE", "1")
     result = RUN.invoke(app, ["feed", "set", "--project", str(project), "show", "New Show"])
     assert result.exit_code == 1 and "actor_not_permitted" in result.output
+
+
+@pytest.mark.parametrize("mode", ["required", "off"])
+def test_an_agent_keeps_the_hosts_copy_proposals(
+    mode: str, project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    review = ["episode", "set-agent-review", "--project", str(project), "--mode", mode]
+    assert RUN.invoke(app, review).exit_code == 0
+    copy = ["feed", "copy", "propose", "--project", str(project), "--no-callouts"]
+    copy += ["--replace-pending", "--from-file", str(tmp_path / "copy.json")]
+    for at, text in ((1, "from the host"), (5, "from the agent")):
+        rows = {"show_notes": [{"at_sec": at, "text": text, "kind": "bullet"}]}
+        (tmp_path / "copy.json").write_text(json.dumps(rows), encoding="utf-8")
+        proposed = RUN.invoke(app, copy)
+        assert proposed.exit_code == 0, proposed.output
+        monkeypatch.setenv("CLAUDECODE", "1")
+    listed = RUN.invoke(app, ["feed", "copy", "list", "--project", str(project), "--no-callouts"])
+    notes = json.loads(listed.stdout)["show_notes"]
+    assert {(n["text"], n["author"]) for n in notes} == {
+        ("from the host", "person"),
+        ("from the agent", "agent"),
+    }
 
 
 def _refused(argv: list[str]) -> str:

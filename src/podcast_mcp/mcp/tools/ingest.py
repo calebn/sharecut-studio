@@ -24,7 +24,11 @@ def ingest_import_folder_tool(
     speakers_override: dict[str, str] | None = None,
     dry_run: bool = False,
 ) -> str:
-    """Scan a recorder export folder and write ingest.yaml (audio-only, no copy)."""
+    """Scan a recorder export folder and write ingest.yaml (audio-only, no copy).
+
+    Refused when the manifest is already there, so call with ``dry_run`` first and check the
+    speaker labels.
+    """
     result = IngestService.import_recorder_folder(
         Path(audio_dir),
         out_manifest=Path(out_manifest) if out_manifest else None,

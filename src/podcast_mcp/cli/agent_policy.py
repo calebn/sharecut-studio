@@ -1,9 +1,10 @@
 """What each CLI command does when a coding agent runs it (#3125).
 
-Every leaf command is in exactly one table. ``RUNS`` commands run: they read, submit a document
+Every built-in leaf command is in exactly one table. ``RUNS`` commands run: they read, submit a document
 command (whose own gate holds or refuses an agent), or are the assistant's to run. ``WAITS``
 commands write without that gate, so at agent review ``required`` an agent is refused.
-``EXPORTS`` commands run but may not replace a file. A command in no table is refused too.
+``EXPORTS`` commands run but may not replace a file. An extension's command is in no table and
+runs, as its MCP tools do: the extension answers for what it writes.
 
 ``PATHS`` says what a running command does with each path it takes. At agent review ``required``
 an agent's command replaces nothing at a path it names.
@@ -321,32 +322,36 @@ def review_required(project: Any) -> bool:
 
 
 def runs_in_caller(op: str, argv: list[str]) -> bool:
-    """Whether an agent's held ``op`` may be refused, so an older Studio must not run it."""
-    if op not in RUNS or any(use.writes for use in PATHS.get(op, {}).values()):
+    """Whether an agent's held ``op`` must not reach an older Studio.
+
+    That Studio would run what is refused here, or save an agent's copy as the host's.
+    """
+    if (
+        op not in RUNS
+        or op == "feed.copy.propose"
+        or any(use.writes for use in PATHS.get(op, {}).values())
+    ):
         return True
     return op == "video.captions" and any(arg.partition("=")[0] == "--file" for arg in argv)
 
 
 def refused_for_agent(op: str, params: Params) -> bool:
     """Whether an agent's ``op`` with these arguments has to be refused at this project's setting."""
-    if op in RUNS or op in EXPORTS:
-        return False
     row = WAITS.get(op)
-    if row is not None and row.runs_when(params):
+    if row is None or row.runs_when(params):
         return False
     return review_required(params.get("project"))
 
 
 def _refusal(op: str, actor: HostAgent, tool: str | None, why: str = "") -> CodedPermissionError:
     instead = (
-        f"Use the ShareCut MCP tool {tool}, which asks the host when it has to"
+        f"Use the ShareCut MCP tool {tool}, which asks the host or says what to do instead"
         if tool
         else "Ask the host to run it"
     )
     return CodedPermissionError(
-        f"{why}`podcast {op.replace('.', ' ')}` is the host's to run here while agent review is "
-        f"required, and this terminal belongs to a coding agent ({author_of(actor)}). Nothing was "
-        f"changed. {instead}. If you are the host, see 'Commands in a coding agent's terminal' in "
+        f"{why}`podcast {op.replace('.', ' ')}` is the host's to run here: this terminal belongs "
+        f"to a coding agent ({author_of(actor)}). Nothing was changed. {instead}. If you are the host, see 'Commands in a coding agent's terminal' in "
         "docs/setup.md",
         code="actor_not_permitted",
     )

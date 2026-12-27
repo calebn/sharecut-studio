@@ -47,6 +47,7 @@ compatibility paths, including the old `online` implication.
    `share.cli` unless you pass `feature_id`. An extension that is not the share
    surface passes its own ID, or `feature_id=None` when another call already contributes it.
 4. MCP/CLI registrars **must** use the host `mcp` / Typer `app` instance passed into the registrar. The host wraps those objects for the shared progress framework ([progress.md](progress.md)); registering on a private `MCPServer()` bypasses progress and `make generated-check`.
+5. The host does not hold or refuse an extension's own command or MCP tool when an assistant runs it. A document command it submits meets the usual gate. For any other write to an episode, check `podcast_mcp.models.actor.agent_is_held(project)` first ([setup.md § Commands in a coding agent's terminal](setup.md#commands-in-a-coding-agents-terminal)).
 
 Example (shipped, documentation only, no entry point): [`podcast_mcp.extensions.example`](../src/podcast_mcp/extensions/example.py). It contributes `extension.status.0` and loads only when `PODCAST_EXTENSIONS` names `example`.
 

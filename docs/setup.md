@@ -706,7 +706,8 @@ rules its MCP tools follow:
 - A document command is judged as its MCP tool is: it runs, waits for the host or is refused.
   `Held for host review:` is a success (exit 0).
 - Commands that read run. So do making, pausing and ending links, running a recording session,
-  and writes of derived files or of new files outside the saved episode.
+  and writes of derived files or of new files at a path the command names. That path is not
+  checked for being inside the episode folder.
 - An export writes new files. One that would replace a file is refused, and so are
   `pipeline export-audio` formats that carry `extra_args`. `video captions --file` counts as an
   export.
@@ -729,12 +730,20 @@ rules its MCP tools follow:
 `segment remove` belong to no episode, so an assistant is always refused. So is replacing a file
 with a command that names no episode, such as `kit export`.
 
-With agent review `off`, an assistant's command does not wait for the host, and the refusals above
-are gone except those that apply always or at either setting. The command still runs as the assistant, not as the host, with the rules that
-assistant has over MCP. It cannot change `set-agent-review`, and it cannot do what only the host
-may do to another author's item, for example edit or delete the host's comment, rename or delete
-the host's snapshot, or approve an edit. `undo`, `redo` and `history restore` are refused to it
-too.
+With agent review `off`, the refusals above are gone except those that apply always or at either
+setting. The command still runs as the assistant, not as the host:
+
+- A document command follows the rules the assistant has over MCP at `off`. Most apply at once
+  under its name. It cannot run `set-agent-review` or `history restore`. `undo` and `redo` move
+  only a step it wrote or undid, and it can approve, change or delete only its own items: not the
+  host's comment, snapshot or edit.
+- As over MCP, `feed set show` links an existing show and does not create one, and
+  `feed copy propose --replace-pending` keeps the host's proposals.
+- The other commands refused at `required` run, also where the MCP tool is refused at both settings,
+  for example `storage set-mode --apply` and `episode add-track`.
+
+A command an extension adds is not in these lists and runs at either setting. The extension answers
+for what it writes, as it does for its MCP tools.
 
 If you type in a terminal that sets one of these variables, set `PODCAST_ACTOR=host`.
 

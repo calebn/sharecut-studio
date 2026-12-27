@@ -23,6 +23,8 @@ Bleed fixtures need **reconcile** pipeline defaults (not the flag-only e2e yaml)
 export PODCAST_MCP_PIPELINE_DEFAULTS=tests/fixtures/synthetic_bleed_e2e_pipeline.yaml
 ```
 
+From a coding agent's terminal some of these commands are refused: [setup.md § Commands in a coding agent's terminal](setup.md#commands-in-a-coding-agents-terminal).
+
 Seed canned transcript for NL/social steps without live transcribe:
 
 ```bash
