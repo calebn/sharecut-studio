@@ -855,7 +855,17 @@ One row holds one overlay at a time, and an edit that would overlap is refused. 
 from `source_start`, a second of its clip. A trimmed start takes that along, so the picture
 stays where it was, and a trim goes back no further than the clip's first frame. New times that don't touch the
 old ones, a cut and an insert leave it alone. Near the end of its clip b-roll holds the last
-frame, in the app and in an export. The rules live in
+frame, in the app and in an export.
+
+B-roll and a still either fill the frame, which cuts off what is over, or show whole with black
+beside them (**Picture in the frame**: **Fill the frame** or **Show all of it**). It is `whole` in the
+box of each shape; `AddOverlay` and `UpdateOverlay` take `whole` for all shapes at once and keep the
+crops. A new still shows whole, as editors do it, because a crop takes the words off a slide or a
+cover. New b-roll fills the frame. A still or b-roll from before the choice has no box and fills the
+frame as it did. A still that is itself see-through, such as a logo, keeps the show in sight around it
+(`services/media/_see_through.py`).
+
+The rules live in
 `services/media/video_overlays.py` over the pure `engines/video_overlays.py`, and
 `edits/program_remap.py` moves overlays with every cut, insert, replace and move. The Overlays
 tab sends a move or a trim when that is all a Save did, else an update
@@ -899,7 +909,21 @@ Undo no other shot has the id of the one that was undone (`new_shot_ids` in `edi
 pins nothing. A camera without a crop for an aspect takes the center of its nearest other one and
 not the zoom (`Camera.crop_for`, `cameraCropFor` in the GUI): a zoom made for upright clips leaves
 the wide show alone, and a square clip still looks at the same face. 4:5 has no crop
-of its own: cameras, shots, b-roll and stills borrow the one of 9:16 there, then of 1:1. `SetCaptions` changes any of `enabled`, `style_id` and `max_lines` and keeps the
+of its own: cameras, shots, b-roll and stills borrow the one of 9:16 there, then of 1:1.
+
+A box with `whole` `true` shows all of the picture in its shape instead of a crop, such as an upright
+phone in a wide show: as large as it fits, in the middle, black beside it, and in a grid inside its
+own tile. It follows the rules of a crop (per shape, the camera's or the shot's own, Undo, Clear), and
+the `cx`, `cy` and `zoom` beside it stay for **Fill the frame**. `Camera.crop_for` lends another shape
+the center only, never `whole`. One rule gives the place, to the even pixel: `fit_inside` in
+`engines/video_reframe.py`, which `WholePicture` has FFmpeg count and `wholeRect` in
+`video/compositorLayout.ts` draws; `fits` in `contracts/video-plan.json` holds all of them to the same
+numbers. The room is plain black, not a blurred copy of the picture: it is the same in the app, an
+export, a review link and another editor, and a blur would have the monitor decode each such camera
+twice. A review link shows one camera file whole in any case, and the thumbnails of shots show the
+whole file.
+
+`SetCaptions` changes any of `enabled`, `style_id` and `max_lines` and keeps the
 rest. `SetVideoColors` does the same for `program.colors`. `SetVideoFont` sets `program.font`. `SetOutputs` sets the frame rate of the aspects it names and keeps the others, or clears
 them all; an export takes
 the rate of its preset's aspect, and an aspect not listed uses the preset's own rate. 4:5 takes the rate of 9:16.
@@ -964,6 +988,12 @@ show the row with **Get** and frame by themselves once it is there (`panels/Face
 It looks at 9 moments spread over the parts of the show with this camera, in whichever of its
 files they are, or at 5 moments of the shot when it frames a shot (`shot_id`).
 When it finds no clear face, or can't read the camera's video, it says so and changes no crop.
+Where all of the picture shows there is no crop to move, so it doesn't look: the button is off and
+says why, and the assistant's tool and `podcast video framing auto` answer "All of the picture shows,
+so there is no crop to move".
+**Fill the frame** and **Show all of it** pick that for the shot or the camera. While it shows whole,
+the drag, the arrows and the zoom are off and say why, and the preview takes the shape of the frame
+with the picture in it. On the phone, **Show all of it** in the reframe row is a switch.
 At the end of the show the last shot counts as the shot at the playhead, as in the monitor.
 A line beside the crop's numbers says how sharp it exports: "Sharp" with the source pixels
 inside the crop, or "Soft" with how many times export enlarges them, from 1.25 times. It
@@ -1579,7 +1609,9 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   `Clip.1`, which every version of OpenTimelineIO reads. An overlay whose file is gone is
   refused with `missing_media`, as in an export. B-roll that is shorter than its place ends
   there with its file, while an export holds its last frame. Clips play at normal speed there, so
-  a camera whose clock drifts starts again from the right place before it is a frame out.
+  a camera whose clock drifts starts again from the right place before it is a frame out. A camera
+  that shows whole says so (`framing_whole` in both files), and FCPXML also asks Final Cut Pro to
+  fit it (`adjust-conform`); OTIO has no field that editors read for it.
 - **Originals kept in place (#6038):** a camera imported with its file left where it is
   (storage mode `reference`) exports, hands off and auto-frames from there
   (`camera_source_path`). It has to be the imported file by its `quick_fp`: one that moved or
