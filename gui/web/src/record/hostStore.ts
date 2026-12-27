@@ -7,7 +7,11 @@ import {
   type GoneGuestState,
   reconcileGoneGuests,
 } from "./goneGuestNotices";
-import { type HostVideoState, NO_HOST_VIDEO } from "./hostVideoWriter";
+import {
+  type HostVideoState,
+  type HostVideoWriter,
+  NO_HOST_VIDEO,
+} from "./hostVideoWriter";
 import type { TakeClipping } from "./keeper/clipRegions";
 import type { ByteSink } from "./keeper/store";
 import type { CantHearReason } from "./monitor/e2eeBus";
@@ -28,6 +32,21 @@ export type HostPreRoll = {
   dueAtMs: number;
   /** `performance.now()` when the countdown opened here; a tap right after it is a double-click, not a skip. */
   armedAtMs: number;
+};
+
+/** The host's camera, live or recorded (#6042). */
+export type HostCamera = {
+  readonly on: boolean;
+  /** It was on and went away by itself: unplugged, or its permission taken back. */
+  readonly lost: boolean;
+  /** This page had trouble recording it. */
+  readonly faulty: boolean;
+};
+
+export const NO_HOST_CAMERA: HostCamera = {
+  on: false,
+  lost: false,
+  faulty: false,
 };
 
 type RecordHostState = {
@@ -75,11 +94,16 @@ type RecordHostState = {
   /** Who speaks, by participant id, while the Record stage is open. */
   speakingIds: readonly string[];
   setSpeakingIds: (ids: readonly string[]) => void;
-  /** The host's camera is on, live or recorded (#6042). */
-  cameraOn: boolean;
-  setCameraOn: (on: boolean) => void;
+  hostCamera: HostCamera;
+  setHostCamera: (camera: HostCamera) => void;
   /** How writing the host's own camera into the project goes (#6042). */
   hostVideo: HostVideoState;
+  /**
+   * The writers with video that only this page has. One outlives its room: what
+   * is left when the room ends still goes into the project.
+   */
+  unsavedHostVideo: ReadonlySet<HostVideoWriter>;
+  setHostVideoUnsaved: (writer: HostVideoWriter, unsaved: boolean) => void;
   takeClipping: TakeClipping | null;
   setTakeClipping: (clipping: TakeClipping | null) => void;
   setCaptureHealth: (health: CaptureHealth) => void;
@@ -193,9 +217,18 @@ export const useRecordHostStore = create<RecordHostState>((set) => ({
   setLiveVideoSlot: (liveVideoSlot) => set({ liveVideoSlot }),
   speakingIds: [],
   setSpeakingIds: (speakingIds) => set({ speakingIds }),
-  cameraOn: false,
-  setCameraOn: (cameraOn) => set({ cameraOn }),
+  hostCamera: NO_HOST_CAMERA,
+  setHostCamera: (hostCamera) => set({ hostCamera }),
   hostVideo: NO_HOST_VIDEO,
+  unsavedHostVideo: new Set(),
+  setHostVideoUnsaved: (writer, unsaved) =>
+    set(({ unsavedHostVideo }) => {
+      if (unsavedHostVideo.has(writer) === unsaved) return {};
+      const next = new Set(unsavedHostVideo);
+      if (unsaved) next.add(writer);
+      else next.delete(writer);
+      return { unsavedHostVideo: next };
+    }),
   takeClipping: null,
   setTakeClipping: (takeClipping) => set({ takeClipping }),
   setCaptureHealth: (captureHealth) => set({ captureHealth }),

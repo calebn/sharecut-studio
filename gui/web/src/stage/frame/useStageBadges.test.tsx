@@ -5,6 +5,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   type HostRoom,
+  NO_HOST_CAMERA,
   type RecordSessionParticipant,
   useRecordHostStore,
 } from "../../record";
@@ -20,6 +21,7 @@ import { deferred } from "../../test/deferred";
 import {
   minimalProject,
   pendingEditView,
+  recordSnapshot,
   sessionSuggestionView,
 } from "../../test/fixtures";
 import { SRC_ROOT, srcRelative, walkTsFiles } from "../../test/sourceFiles";
@@ -67,6 +69,77 @@ describe("useStageBadges mic loss", () => {
     });
     expect(result.current.record).toBeUndefined();
     expect(useDawStore.getState().statusAnnouncement).toBe("");
+  });
+});
+
+describe("the host's video stops while another stage is open", () => {
+  const live = {
+    snapshot: recordSnapshot({ state: "recording", take_index: 1 }),
+    state: "recording",
+    capture: {},
+    upload: { error: null, recoverable: false },
+    hostSegments: [],
+  } as unknown as HostRoom;
+  const stop = (takeIndex: number) =>
+    act(() =>
+      useRecordHostStore.setState({
+        hostVideo: {
+          saving: false,
+          stopped: { why: "disk_full", takeIndex },
+          held: true,
+        },
+      }),
+    );
+  const said = () => useDawStore.getState().statusAnnouncement;
+
+  beforeEach(() => {
+    useDawStore.setState({ stage: "edit", statusAnnouncement: "" });
+    useRecordHostStore.setState({ snapshot: live.snapshot });
+  });
+
+  afterEach(() => {
+    useRecordHostStore.setState(useRecordHostStore.getInitialState(), true);
+  });
+
+  it("adds the needs-attention dot and says it once", () => {
+    const { result, rerender } = renderHook(
+      () => ({ stages: useStageBadges(), record: useRecordBadge() }),
+      { wrapper: wrap(live) },
+    );
+    // A stop in the take before this one says nothing of this one.
+    stop(0);
+    expect(result.current.record).toMatchObject({ kind: "live", alert: false });
+    expect(said()).toBe("");
+    stop(1);
+    expect(result.current.record).toMatchObject({ kind: "live", alert: true });
+    expect(result.current.stages.record).toBeUndefined();
+    expect(said()).toBe(
+      "Your video isn't being recorded. Open Record to see why.",
+    );
+    useDawStore.setState({ statusAnnouncement: "" });
+    rerender();
+    expect(said()).toBe("");
+  });
+
+  it("does the same for a camera that went away", () => {
+    const { result } = renderHook(
+      () => ({ stages: useStageBadges(), record: useRecordBadge() }),
+      { wrapper: wrap(live) },
+    );
+    act(() =>
+      useRecordHostStore
+        .getState()
+        .setHostCamera({ on: false, lost: true, faulty: false }),
+    );
+    expect(result.current.record).toMatchObject({ alert: true });
+    expect(said()).toMatch(/^Your video isn't being recorded\./);
+  });
+
+  it("stays quiet on Record, whose Alert slot says why", () => {
+    useDawStore.setState({ stage: "record" });
+    renderHook(() => useStageBadges(), { wrapper: wrap(live) });
+    stop(1);
+    expect(said()).toBe("");
   });
 });
 
@@ -286,9 +359,13 @@ describe("useRecordBadge mic", () => {
     useDawStore.setState({ stage: "edit" });
     const away = renderHook(() => useRecordBadge(), { wrapper: wrap(open) });
     expect(away.result.current).toEqual({ kind: "mic" });
-    act(() => useRecordHostStore.getState().setCameraOn(true));
+    act(() =>
+      useRecordHostStore
+        .getState()
+        .setHostCamera({ on: true, lost: false, faulty: false }),
+    );
     expect(away.result.current).toEqual({ kind: "mic", camera: true });
-    act(() => useRecordHostStore.getState().setCameraOn(false));
+    act(() => useRecordHostStore.getState().setHostCamera(NO_HOST_CAMERA));
     useDawStore.setState({ stage: "record" });
     const onRecord = renderHook(() => useRecordBadge(), {
       wrapper: wrap(open),

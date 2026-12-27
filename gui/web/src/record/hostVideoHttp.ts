@@ -12,10 +12,7 @@ type OpenBody = {
   readonly rung_id: ActiveVideoRungId;
 };
 
-export type HostVideoEnd = {
-  readonly byte_length: number;
-  readonly duration_sec: number;
-};
+export type HostVideoEnd = { readonly byte_length: number };
 
 const TIMEOUT_MS = 30_000;
 const STATUS_TIMEOUT_MS = 3000;

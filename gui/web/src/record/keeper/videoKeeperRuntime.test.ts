@@ -1062,9 +1062,9 @@ describe("onSegmentOpened", () => {
     await runtime.stop();
     expect(calls).toEqual([
       [0, { segmentIndex: 0, startSec: 50, rung: "1080p30" }],
-      [0, 4, 300],
+      [0, 4],
       [0, { segmentIndex: 1, startSec: 350, rung: "1080p30" }],
-      [1, 0, 0],
+      [1, 0],
     ]);
     expect(digestSha256).not.toHaveBeenCalled();
   });

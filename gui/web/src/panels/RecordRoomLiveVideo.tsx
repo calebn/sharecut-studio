@@ -14,6 +14,7 @@ import {
   canRecordLocalRoomVideo,
   defaultBrowserVideoAdapter,
   type GuestVideoUploader,
+  type HostCamera,
   type LiveVideoSendCaps,
   type LocalLiveVideoMode,
   liveTakeOpen,
@@ -58,13 +59,12 @@ export type RecordRoomLiveVideoProps = {
   readonly slot?: HTMLElement | null;
   /** The camera isn't recorded while this holds; its live picture goes on. */
   readonly holdRecording?: boolean;
-  /** Says so when the camera goes on or off. */
-  readonly onCameraChange?: (on: boolean) => void;
+  /** Tells how the camera is, now and when that changes. */
+  readonly onCameraChange?: (camera: HostCamera) => void;
   /** What stands under the camera about its recording, in place of the guest's lines. */
   readonly recordingNote?: (facts: {
     readonly cameraOn: boolean;
     readonly preflight: VideoPreflightReport | null;
-    readonly error: string | null;
   }) => ReactNode;
   readonly bootstrapCapabilities?: readonly string[] | null;
   readonly bootstrapVideoEnabled?: boolean;
@@ -289,9 +289,16 @@ function RecordRoomLiveVideoActive({
     cameraActiveInRoom &&
     !holdRecording &&
     cameraStream !== null;
+  const cameraLost = cameraStatus === "lost";
+  const cameraFaulty = (keeper.error ?? lifecycleError) !== null;
   useEffect(
-    () => onCameraChange?.(cameraGranted),
-    [onCameraChange, cameraGranted],
+    () =>
+      onCameraChange?.({
+        on: cameraGranted,
+        lost: cameraLost,
+        faulty: cameraFaulty,
+      }),
+    [onCameraChange, cameraGranted, cameraLost, cameraFaulty],
   );
   const takeKey = `${snapshot.session_id}:${String(snapshot.take_index)}`;
 
@@ -424,7 +431,6 @@ function RecordRoomLiveVideoActive({
       recordingNote={recordingNote?.({
         cameraOn: cameraActiveInRoom,
         preflight: keeper.preflight,
-        error: keeper.error ?? lifecycleError,
       })}
       {...mapRoomToLiveVideo({
         videoEnabled: effectiveVideoEnabled,

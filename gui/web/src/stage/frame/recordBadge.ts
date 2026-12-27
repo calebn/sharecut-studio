@@ -35,6 +35,8 @@ type RecordBadgeSource = {
   mutedSpeech: boolean;
   /** The host's camera is on (#6042). */
   cameraOn: boolean;
+  /** The open take has lost the host's video (`useHostVideoTrouble`). */
+  videoTrouble: boolean;
   /** Alerts are the Record stage's own to show; away from it they earn a dot. */
   away: boolean;
   /** Guests whose link is out of date, so they can't hear the room (#6557). */
@@ -89,30 +91,31 @@ function roomBadge(
   }
   const alert =
     source.away &&
-    roomAlerts(
-      {
-        state,
-        captureHealth: source.captureHealth,
-        keeperError: room.capture.keeperError ?? null,
-        micLost: room.capture.micLost ?? false,
-        sinkError: room.sinkError,
-        uploadError: room.upload.error,
-        recoverable: room.upload.recoverable && state === "stopped",
-        monitorError: room.capture.monitorError ?? null,
-        transportError: room.transportError,
-        hydrateError: room.hydrateError,
-        clipping: clippingGate(room.takeClipping?.regions ?? []),
-        mutedSpeech: source.mutedSpeech,
-        micCheckFailed: room.capture.micCheckFailed,
-        // Only whether there are any counts here, so ids stand in for names.
-        staleLinks: source.staleLinks,
-        cantHear: source.cantHear && cantHearIdGroups(source.cantHear),
-      },
-      { recover: NO_ACTION },
-      // A live-locked row only informs (why the host can't hear the room, or that
-      // its keys won't last a reload); it asks nothing of the host. A guest whose
-      // link is out of date, or whose page can't hear the room, does, so those dot.
-    ).some((row) => row.kind !== "live-locked");
+    (source.videoTrouble ||
+      roomAlerts(
+        {
+          state,
+          captureHealth: source.captureHealth,
+          keeperError: room.capture.keeperError ?? null,
+          micLost: room.capture.micLost ?? false,
+          sinkError: room.sinkError,
+          uploadError: room.upload.error,
+          recoverable: room.upload.recoverable && state === "stopped",
+          monitorError: room.capture.monitorError ?? null,
+          transportError: room.transportError,
+          hydrateError: room.hydrateError,
+          clipping: clippingGate(room.takeClipping?.regions ?? []),
+          mutedSpeech: source.mutedSpeech,
+          micCheckFailed: room.capture.micCheckFailed,
+          // Only whether there are any counts here, so ids stand in for names.
+          staleLinks: source.staleLinks,
+          cantHear: source.cantHear && cantHearIdGroups(source.cantHear),
+        },
+        { recover: NO_ACTION },
+        // A live-locked row only informs (why the host can't hear the room, or that
+        // its keys won't last a reload); it asks nothing of the host. A guest whose
+        // link is out of date, or whose page can't hear the room, does, so those dot.
+      ).some((row) => row.kind !== "live-locked"));
   if (source.dropped && (state === "recording" || state === "paused")) {
     return { kind: "reconnecting", alert };
   }

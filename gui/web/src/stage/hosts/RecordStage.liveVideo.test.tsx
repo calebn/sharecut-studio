@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearRegisteredCommands } from "../../commands/execute";
@@ -221,6 +221,38 @@ describe("RecordStage live video wiring (VID-16 Slice 2)", () => {
         String(k).startsWith("sharecut:record-live-video-mode:"),
       ),
     ).toEqual([]);
+  });
+
+  it("says in the Alert slot why the host's video stopped", async () => {
+    useRecordHostStore.getState().setSnapshot(
+      recordSnapshot({
+        session_id: "host-room-3",
+        state: "recording",
+        video_enabled: true,
+        participants: [
+          recordParticipant({ participant_id: "p_host", role: "host" }),
+        ],
+      }),
+    );
+    render(<Harness video={true} />);
+    await screen.findByRole("region", { name: "Live room video" });
+    act(() =>
+      useRecordHostStore.setState((state) => ({
+        hostVideo: {
+          saving: false,
+          stopped: {
+            why: "behind",
+            takeIndex: state.snapshot?.take_index ?? -1,
+          },
+          held: true,
+        },
+      })),
+    );
+    expect(
+      screen.getAllByText(
+        "Your video stopped recording, because this computer couldn't save it fast enough. Your audio is still recording. Pause and resume to record your camera again.",
+      ),
+    ).toHaveLength(1);
   });
 
   it("mounts RecordLiveVideoPanel for host room with PODCAST_VIDEO + video capability and passes axe", async () => {

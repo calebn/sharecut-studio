@@ -1,8 +1,13 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ModelsContext } from "../models/useModels";
-import type { HostRoom, RecordSnapshot } from "../record";
+import {
+  type HostRoom,
+  type RecordSnapshot,
+  useHostVideoAlert,
+} from "../record";
 import { HostRoomProvider } from "../record/hostRoomContext";
 import { useRecordHostStore } from "../record/hostStore";
 import { concatBytes } from "../record/keeper/fmp4";
@@ -21,6 +26,8 @@ import { HostRoomVideo } from "./HostRoomVideo";
 
 const PROJECT = "/ep/episode.sharecut";
 const GB = 1_000_000_000;
+/** What the server keeps free (`DISK_RESERVE_BYTES`). */
+const RESERVE = 2 * 1024 ** 3;
 const INIT = fmp4Init();
 const PART = fmp4Fragment({ startSec: 0, durationSec: 2 });
 const LAST = fmp4Fragment({ startSec: 2, durationSec: 2 });
@@ -38,7 +45,13 @@ type File = {
 /** The host's own server: it keeps what the page writes, and lands it once told to. */
 function hostServer(free = 500 * GB) {
   const files: File[] = [];
-  const state = { landed: false, refuse: null as string | null, free };
+  const state = {
+    landed: false,
+    refuse: null as string | null,
+    free,
+    /** Holds back the answers to what the page writes. */
+    until: Promise.resolve(),
+  };
   const json = (value: unknown, status = 200, code?: string) =>
     new Response(JSON.stringify(value), {
       status,
@@ -60,10 +73,15 @@ function hostServer(free = 500 * GB) {
         waiting: state.landed ? 0 : done,
         on_timeline: state.landed ? done : 0,
         failed: 0,
+        takes: done > 0 ? [0] : [],
         free_bytes: state.free,
+        reserve_bytes: RESERVE,
       });
     }
-    if (state.refuse) return json({}, 507, state.refuse);
+    await state.until;
+    if (state.refuse || state.free < RESERVE) {
+      return json({}, 507, state.refuse ?? "disk_full");
+    }
     if (!tail) {
       files.push({
         body: JSON.parse(init.body as string),
@@ -170,6 +188,12 @@ const roomIn = (
     ...over,
   });
 
+/** Stands in for the Record stage's Alert slot. */
+function VideoAlert({ snapshot }: { snapshot: RecordSnapshot | null }) {
+  useEffect(() => useRecordHostStore.setState({ snapshot }), [snapshot]);
+  return <p>{useHostVideoAlert()}</p>;
+}
+
 function App({
   snapshot,
   stage = true,
@@ -206,6 +230,7 @@ function App({
             />
           ) : null}
         </main>
+        <VideoAlert snapshot={snapshot} />
         <HostRoomVideo projectPath={PROJECT} />
       </HostRoomProvider>
     </ModelsContext.Provider>
@@ -259,9 +284,9 @@ describe("HostRoomVideo", () => {
     expect(server.files[0]?.body.start_session_sec).toBeGreaterThanOrEqual(5);
     expect(screen.getByText(RECORDED)).toBeTruthy();
     expect(useRecordHostStore.getState().hostVideo.saving).toBe(true);
-    const leaves = () =>
-      window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
-    expect(leaves()).toBe(false);
+    const unsaved = () =>
+      useRecordHostStore.getState().unsavedHostVideo.size > 0;
+    expect(unsaved()).toBe(true);
     await expectNoA11yViolations(container);
 
     rerender(<App snapshot={roomIn("stopped")} />);
@@ -270,10 +295,9 @@ describe("HostRoomVideo", () => {
     expect(server.files[0]?.bytes).toEqual([...FIRST, ...LAST]);
     expect(server.files[0]?.end).toEqual({
       byte_length: FIRST.length + LAST.length,
-      duration_sec: 4,
     });
     expect(useRecordHostStore.getState().hostVideo.saving).toBe(false);
-    expect(leaves()).toBe(true);
+    expect(unsaved()).toBe(false);
     expect(getDirectory).not.toHaveBeenCalled();
     expect(screen.queryByText(/on this device|in this browser/)).toBeNull();
     expect(
@@ -299,7 +323,7 @@ describe("HostRoomVideo", () => {
     const { rerender, unmount } = render(
       <App snapshot={roomIn("recording")} />,
     );
-    expect(useRecordHostStore.getState().cameraOn).toBe(false);
+    expect(useRecordHostStore.getState().hostCamera.on).toBe(false);
     await turnOnCamera();
     await waitFor(() => expect(recorders).toHaveLength(1));
     rerender(<App snapshot={roomIn("recording")} stage={false} />);
@@ -309,7 +333,7 @@ describe("HostRoomVideo", () => {
     ).toBeNull();
     expect(track.stop).not.toHaveBeenCalled();
     expect(getLocalLiveVideo()?.track).toBe(track);
-    expect(useRecordHostStore.getState().cameraOn).toBe(true);
+    expect(useRecordHostStore.getState().hostCamera.on).toBe(true);
     recorders[0]?.give(FIRST);
     await waitFor(() => expect(server.files[0]?.bytes).not.toEqual([]));
 
@@ -319,12 +343,12 @@ describe("HostRoomVideo", () => {
     );
     await waitFor(() => expect(server.files[0]?.end).toBeTruthy());
     expect(track.stop).toHaveBeenCalled();
-    expect(useRecordHostStore.getState().cameraOn).toBe(false);
+    expect(useRecordHostStore.getState().hostCamera.on).toBe(false);
     await turnOnCamera();
     await waitFor(() => expect(recorders).toHaveLength(2));
     // The room ends: the end of the video still arrives.
     unmount();
-    expect(useRecordHostStore.getState().cameraOn).toBe(false);
+    expect(useRecordHostStore.getState().hostCamera.on).toBe(false);
     await waitFor(() => expect(server.files[1]?.end).toBeTruthy());
   });
 
@@ -346,6 +370,7 @@ describe("HostRoomVideo", () => {
     expect(recorders).toHaveLength(1);
     expect(recorders[0]?.state).toBe("inactive");
 
+    expect(screen.queryByText(RECORDED)).toBeNull();
     rerender(<App snapshot={roomIn("paused")} />);
     await settle();
     expect(screen.getByText(why)).toBeTruthy();
@@ -357,6 +382,90 @@ describe("HostRoomVideo", () => {
     expect(screen.queryByText(why)).toBeNull();
     unmount();
     await waitFor(() => expect(server.files.at(-1)?.end).toBeTruthy());
+  });
+
+  it("records the next stretch when the last fragment of the one before is refused", async () => {
+    const { recorders } = browser();
+    const server = hostServer();
+    const { rerender, unmount } = render(
+      <App snapshot={roomIn("recording")} />,
+    );
+    await turnOnCamera();
+    await waitFor(() => expect(recorders).toHaveLength(1));
+    recorders[0]?.give(FIRST);
+    await waitFor(() => expect(server.files[0]?.bytes).not.toEqual([]));
+    server.state.refuse = "disk_full";
+    rerender(<App snapshot={roomIn("paused")} />);
+    expect(
+      await screen.findByText(/^Your video stopped recording/),
+    ).toBeTruthy();
+    // The host frees space, as asked, and goes on.
+    server.state.refuse = null;
+    rerender(<App snapshot={roomIn("recording")} />);
+    await waitFor(() => expect(recorders).toHaveLength(2));
+    recorders[1]?.give(FIRST);
+    await waitFor(() => expect(server.files[1]?.bytes).not.toEqual([]));
+    expect(await screen.findByText(RECORDED)).toBeTruthy();
+    unmount();
+    await waitFor(() => expect(server.files[1]?.end).toBeTruthy());
+  });
+
+  it("keeps what is in memory when the room ends, and leaves nothing of it for the next room", async () => {
+    const { recorders } = browser();
+    const server = hostServer();
+    const { rerender, unmount } = render(
+      <App snapshot={roomIn("recording")} />,
+    );
+    await turnOnCamera();
+    await waitFor(() => expect(recorders).toHaveLength(1));
+    let answer = () => undefined as void;
+    server.state.until = new Promise((resolve) => {
+      answer = resolve;
+    });
+    recorders[0]?.give(FIRST);
+    await settle();
+    rerender(<App snapshot={null} />);
+    await settle();
+    const store = () => useRecordHostStore.getState();
+    expect(store().hostVideo.saving).toBe(false);
+    expect(store().unsavedHostVideo.size).toBe(1);
+    answer();
+    await waitFor(() => expect(store().unsavedHostVideo.size).toBe(0));
+    expect(server.files[0]?.bytes).toEqual([...FIRST, ...LAST]);
+    expect(server.files[0]?.end).toBeTruthy();
+    unmount();
+  });
+
+  it("says after a reload in a take that the camera isn't recorded any more until it is on again", async () => {
+    const { recorders } = browser();
+    const server = hostServer();
+    server.files.push({ body: {}, bytes: [1], end: null });
+    const { unmount } = render(<App snapshot={roomIn("recording")} />);
+    const off =
+      "Your camera isn't recorded in this take any more. Turn it on to record it again.";
+    expect(await screen.findByText(off)).toBeTruthy();
+    await turnOnCamera();
+    expect(await screen.findByText(RECORDED)).toBeTruthy();
+    expect(screen.queryByText(off)).toBeNull();
+    await waitFor(() => expect(recorders).toHaveLength(1));
+    unmount();
+    await waitFor(() => expect(server.files.at(-1)?.end).toBeTruthy());
+  });
+
+  it("tells that a camera went away", async () => {
+    const { track } = browser();
+    hostServer();
+    render(<App snapshot={roomIn("lobby")} />);
+    await turnOnCamera();
+    const ended = track.addEventListener.mock.calls.find(
+      ([name]) => name === "ended",
+    )?.[1] as () => void;
+    act(() => ended());
+    expect(useRecordHostStore.getState().hostCamera).toEqual({
+      on: false,
+      lost: true,
+      faulty: false,
+    });
   });
 
   it.each<[string, Partial<RecordSnapshot>, boolean]>([
@@ -414,10 +523,28 @@ describe("HostRoomVideo", () => {
     rerender(<App snapshot={roomIn("recording")} />);
     expect(
       await screen.findByText(
-        /^This computer is almost out of space, so your camera isn't recorded\./,
+        /^Your video stopped recording, because this computer is almost out of space\./,
       ),
     ).toBeTruthy();
-    expect(recorders).toEqual([]);
+    expect(recorders[0]?.state).toBe("inactive");
+    expect(server.files).toEqual([]);
+  });
+
+  it("says before a take that the server won't record the camera, until space is freed", async () => {
+    browser();
+    // More than what the browser keeps for audio, less than the server keeps free.
+    const server = hostServer(GB);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    render(<App snapshot={roomIn("lobby")} />);
+    await turnOnCamera();
+    const low =
+      /^This computer is almost out of space, so your camera won't be recorded\./;
+    expect(await screen.findByText(low)).toBeTruthy();
+    expect(screen.queryByText(RECORDED)).toBeNull();
+    server.state.free = 500 * GB;
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(await screen.findByText(RECORDED)).toBeTruthy();
+    expect(screen.queryByText(low)).toBeNull();
   });
 
   it("says that a discarded take has no video", async () => {

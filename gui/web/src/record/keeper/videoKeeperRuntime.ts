@@ -56,11 +56,7 @@ export type VideoWriterSink = {
    * Ends a segment, also an empty one. A writer that has this takes the video
    * where it stays, so it isn't read back for a digest to upload it with.
    */
-  readonly finish?: (
-    segmentIndex: number,
-    bytes: number,
-    durationSec: number,
-  ) => void;
+  readonly finish?: (segmentIndex: number, bytes: number) => void;
 };
 
 export type WakeLockHandle = { readonly release: () => Promise<void> | void };
@@ -479,7 +475,7 @@ class VideoKeeperRuntimeImpl {
     const { segmentIndex, durableLenBytes: size } = rec;
     await this.deps.writer.close?.(segmentIndex);
     const sha256 = await this.digest(segmentIndex, size);
-    this.deps.writer.finish?.(segmentIndex, size, rec.durableDurationSec);
+    this.deps.writer.finish?.(segmentIndex, size);
     this.journal = openNext ? await this.openSegment(rotated) : rotated;
     this.segmentOpen = openNext;
     if (openNext) this.announceSegment();

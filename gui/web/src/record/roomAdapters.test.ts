@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { roomAlertTitle } from "../system/roomAlertModel";
 import { roomPillRendering } from "../system/roomPhase";
 import { at } from "../test/at";
 import { recordParticipant, recordSnapshot } from "../test/fixtures";
@@ -555,6 +556,14 @@ describe("roomAlerts", () => {
     expect(roomAlerts({ ...quiet, state: "lobby", mutedSpeech: true })).toEqual(
       [],
     );
+  });
+
+  it("says why the host's video stopped", () => {
+    const message =
+      "Your video stopped recording, because it couldn't be saved.";
+    const [alert] = roomAlerts({ ...quiet, videoStopped: message });
+    expect(alert).toEqual({ kind: "video-stopped", message });
+    expect(alert && roomAlertTitle(alert)).toBe(message);
   });
 
   it("reports mic loss and suppresses no audio under it", () => {

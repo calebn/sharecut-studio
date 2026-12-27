@@ -1,8 +1,13 @@
 import { useEffect, useState } from "react";
 import type { HostVideoStatusResponse } from "../types/api.generated";
 import { useRecordHostStore } from "./hostStore";
+import { hostDiskLow } from "./hostVideoCopy";
 import { hostVideoHttp } from "./hostVideoHttp";
-import { createHostVideoWriter, type HostVideoWriter } from "./hostVideoWriter";
+import {
+  createHostVideoWriter,
+  type HostVideoWriter,
+  NO_HOST_VIDEO,
+} from "./hostVideoWriter";
 import { liveTakeOpen } from "./liveCommentQueue";
 import type { RecordSnapshot } from "./types";
 import {
@@ -33,45 +38,51 @@ export function useHostVideoRecording(
         ...defaultBrowserVideoAdapter(),
         // The app's web view records like a browser: its own recorder isn't built.
         isNativeApp: () => false,
-        // Nothing is stored in the browser, so only the project's disk counts.
+        // Nothing is stored in the browser, and the server alone says when the
+        // project's disk is too full.
         probeOpfsWritable: async () => true,
         persistStorage: undefined,
-        estimateStorage: () =>
-          http.status().then(
-            ({ free_bytes }) => ({ quota: free_bytes, usage: 0 }),
-            () => null,
-          ),
+        estimateStorage: undefined,
       },
     };
   });
   const [status, setStatus] = useState<HostVideoStatusResponse | null>(null);
-  const saving = useRecordHostStore((s) => s.hostVideo.saving);
+  const { saving, held, stopped } = useRecordHostStore((s) => s.hostVideo);
   const takeOpen = liveTakeOpen(snapshot.state);
 
-  useEffect(
-    () =>
-      writer.subscribe((hostVideo) =>
-        useRecordHostStore.setState({ hostVideo }),
-      ),
-    [writer],
-  );
-
-  // A pause or the end of the take lets the next stretch ask for the disk again.
-  const recording = snapshot.state === "recording";
   useEffect(() => {
-    if (!recording) writer.allow();
-  }, [recording, writer]);
+    const { setHostVideoUnsaved } = useRecordHostStore.getState();
+    // This one stays: what is in memory when the room ends still goes to the project.
+    writer.subscribe((state) => setHostVideoUnsaved(writer, state.saving));
+    const leave = writer.subscribe((hostVideo) =>
+      useRecordHostStore.setState({ hostVideo }),
+    );
+    return () => {
+      leave();
+      useRecordHostStore.setState({ hostVideo: NO_HOST_VIDEO });
+    };
+  }, [writer]);
 
-  // Nothing goes on the timeline while a take runs.
+  // Only the stretch that it stopped is held. A refusal may also come once that is over.
+  const stretchOver =
+    snapshot.state !== "recording" ||
+    stopped?.takeIndex !== snapshot.take_index;
   useEffect(() => {
-    if (takeOpen || saving) return;
+    if (held && stretchOver) writer.allow();
+  }, [held, stretchOver, writer]);
+
+  // In a take one read tells what it has from before a reload. After it, nothing is
+  // on the timeline at once, and space may be freed.
+  useEffect(() => {
+    if (saving) return;
     let over = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const read = async () => {
       const next = await http.status().catch(() => null);
       if (over) return;
       if (next) setStatus(next);
-      if (next?.waiting !== 0) timer = setTimeout(() => void read(), STATUS_MS);
+      const again = takeOpen ? !next : next?.waiting !== 0 || hostDiskLow(next);
+      if (again) timer = setTimeout(() => void read(), STATUS_MS);
     };
     void read();
     return () => {

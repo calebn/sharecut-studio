@@ -31,6 +31,8 @@ export type RoomAlertSource = {
   clipping: boolean;
   mutedSpeech: boolean;
   micCheckFailed?: boolean;
+  /** The host only: why the open take has lost their video (#6042). */
+  videoStopped?: string | null;
   /** The host only: names of guests whose link is out of date, so they can't hear the room. */
   staleLinks?: readonly string[];
   /** The host only: people whose page says it can't hear the room, one group per reason. */
@@ -102,6 +104,9 @@ export function roomAlerts(
   }
   if (source.recoverable && actions.recover) {
     alerts.push({ kind: "recovery", onAction: actions.recover });
+  }
+  if (source.videoStopped) {
+    alerts.push({ kind: "video-stopped", message: source.videoStopped });
   }
   if (source.monitorError && LIVE_LOCKS.has(source.monitorError)) {
     // A page that can't hear an encrypted room says why; Retry wouldn't help.

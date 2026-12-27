@@ -9,7 +9,6 @@ from __future__ import annotations
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import asdict
-from pathlib import Path
 
 from fastapi import APIRouter, Query, Request, Response
 from starlette.concurrency import run_in_threadpool
@@ -34,6 +33,7 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.record import (
     HostVideoFiles,
     RecordUploadError,
+    grow_host_video,
     host_video_status,
     open_host_video,
 )
@@ -70,11 +70,6 @@ def _boundary(response: Response) -> Iterator[None]:
         error = coded_exception_error(_STATUS.get(exc.code, 400), exc, code=exc.code)
         error.headers = {**(error.headers or {}), **NO_STORE}
         raise error from exc
-
-
-def _workspace(path: str, request: Request) -> Path:
-    """The project's folder. The project itself isn't read for each fragment of a take."""
-    return resolve_project_path(resolve_project(path, request)).parent
 
 
 @router.get(_VIDEO, response_model=HostVideoStatusResponse)
@@ -119,7 +114,7 @@ async def put_host_video(
     path: str = Query(..., description="Path to episode.sharecut"),
     offset: int = Query(..., ge=0),
 ) -> HostVideoGrownResponse:
-    workspace = _workspace(path, request)
+    project_file = resolve_project_path(resolve_project(path, request))
     try:
         data = await request.body()
     except ClientDisconnect as exc:
@@ -128,10 +123,9 @@ async def put_host_video(
         ) from exc
 
     def append() -> int:
-        with operation(workspace):
-            return HostVideoFiles(workspace).append(
-                session_id, take_index, segment_index, offset=offset, data=data
-            )
+        return grow_host_video(
+            project_file, session_id, take_index, segment_index, offset=offset, data=data
+        )
 
     with _boundary(response):
         return HostVideoGrownResponse(size=await run_in_threadpool(append))
@@ -147,14 +141,13 @@ def post_host_video_finish(
     body: HostVideoFinishRequest,
     path: str = Query(..., description="Path to episode.sharecut"),
 ) -> HostVideoGrownResponse:
-    workspace = _workspace(path, request)
+    workspace = resolve_project_path(resolve_project(path, request)).parent
     with _boundary(response), operation(workspace):
         HostVideoFiles(workspace).finish(
             session_id,
             take_index,
             segment_index,
             byte_length=body.byte_length,
-            duration_sec=body.duration_sec,
         )
     wake_video_landing(request)
     return HostVideoGrownResponse(size=body.byte_length)

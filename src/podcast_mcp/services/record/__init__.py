@@ -177,7 +177,11 @@ if TYPE_CHECKING:
         guest_video_status,
         presign_guest_video,
     )
-    from podcast_mcp.services.record.video_host import host_video_status, open_host_video
+    from podcast_mcp.services.record.video_host import (
+        grow_host_video,
+        host_video_status,
+        open_host_video,
+    )
     from podcast_mcp.services.record.video_host_files import HostVideoFiles
     from podcast_mcp.services.record.video_landing_worker import VideoLandingWorker
     from podcast_mcp.services.record.video_peer_part import PeerPartWrite, open_peer_part
@@ -354,6 +358,7 @@ __all__ = [
     "find_participant",
     "flush_pending_leaves",
     "forget_workspace_runtime",
+    "grow_host_video",
     "guest_upload_consented",
     "guest_video_consented",
     "guest_video_span",
@@ -594,6 +599,7 @@ _MODULE_BY_NAME = {
     "cached_video_segment_store": "video_segment_store",
     "StagedVideoSegment": "video_upload_multipart",
     "HostVideoFiles": "video_host_files",
+    "grow_host_video": "video_host",
     "host_video_status": "video_host",
     "open_host_video": "video_host",
     "VideoLandingWorker": "video_landing_worker",

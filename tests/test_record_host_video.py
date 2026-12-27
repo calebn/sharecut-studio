@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import threading
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -11,7 +12,7 @@ from typing import Any
 import pytest
 from tests.test_record_landing import _ack_pcm, _cmd, _noise_pcm
 from tests.video_guest_fixtures import VideoRoom, video_room
-from tests.video_segment_fixtures import make_mp4
+from tests.video_segment_fixtures import make_mp4, shift_fragment_clock
 
 from podcast_mcp.edits.program_direct import direct_full
 from podcast_mcp.gui.server import create_app
@@ -24,11 +25,21 @@ from podcast_mcp.services.record import (
     RecordUploadService,
     VideoLandingWorker,
     video_host,
+    video_host_collect,
     video_host_files,
 )
 from podcast_mcp.services.record.landing import RecordLandingService
-from podcast_mcp.services.record.video_host_collect import whole_fragments_end
-from podcast_mcp.services.record.video_segment_probe import ProbeToolMissingError
+from podcast_mcp.services.record.video_host_fragments import (
+    Fragment,
+    fitting,
+    length_sec,
+    whole_fragments,
+)
+from podcast_mcp.services.record.video_landing_cycle import VideoLandingCycle
+from podcast_mcp.services.record.video_segment_probe import (
+    ProbeToolMissingError,
+    probe_staged_video,
+)
 from podcast_mcp.services.record.video_segment_store import VideoSegmentRow, VideoSegmentState
 from podcast_mcp.services.remote_mcp.limits import reset_host_limiters_for_tests
 
@@ -68,11 +79,8 @@ def grow(room: VideoRoom, data: bytes, offset: int = 0, take: int = 0, segment: 
     return call(room, "PUT", f"/{take}/{segment}", params={"offset": offset}, content=data)
 
 
-def finish(
-    room: VideoRoom, size: int, duration: float = 4.0, take: int = 0, segment: int = 0
-) -> Any:
-    body = {"byte_length": size, "duration_sec": duration}
-    return call(room, "POST", f"/{take}/{segment}/finish", json=body)
+def finish(room: VideoRoom, size: int, take: int = 0, segment: int = 0) -> Any:
+    return call(room, "POST", f"/{take}/{segment}/finish", json={"byte_length": size})
 
 
 def record(room: VideoRoom, clip: bytes, take: int = 0, at: float = 0.0) -> None:
@@ -131,6 +139,7 @@ def files(room: VideoRoom) -> list[str]:
 def status(room: VideoRoom) -> dict[str, Any]:
     answer = call(room).json()
     assert answer.pop("free_bytes") > 0
+    assert answer.pop("reserve_bytes") == DISK_RESERVE_BYTES
     return dict(answer)
 
 
@@ -146,7 +155,7 @@ def test_both_takes_of_the_host_land_as_a_camera_on_their_own_track(
     # Nothing is hashed, read or moved while the take runs.
     run_worker(room, later_s=60)
     assert rows(room) == []
-    assert status(room) == {"waiting": 1, "on_timeline": 0, "failed": 0}
+    assert status(room) == {"waiting": 1, "on_timeline": 0, "failed": 0, "takes": [0]}
     command(room, "Stop", 20_000)
     command(room, "Start", 30_000)
     record(room, clip, take=1)
@@ -158,7 +167,7 @@ def test_both_takes_of_the_host_land_as_a_camera_on_their_own_track(
         (0, _S.LANDED, 0.5),
         (1, _S.LANDED, 0.0),
     ]
-    assert status(room) == {"waiting": 0, "on_timeline": 2, "failed": 0}
+    assert status(room) == {"waiting": 0, "on_timeline": 2, "failed": 0, "takes": [0, 1]}
     assert files(room) == []
     project = project_of(room)
     [track] = {
@@ -217,16 +226,168 @@ def test_a_segment_waits_for_the_tool_that_reads_it(room: VideoRoom, clip: bytes
         raise ProbeToolMissingError
 
     run_worker(room, later_s=21, probe=missing)
-    assert len(files(room)) == 1
-    run_worker(room, later_s=21)
+    assert [(row.state, row.reason) for row in rows(room)] == [(_S.UPLOADED, "probe_tool_missing")]
+    run_worker(room, later_s=60)
     assert [row.state for row in rows(room)] == [_S.STAGED]
+
+
+@pytest.fixture(scope="module")
+def slept(clip: bytes, tmp_path_factory: pytest.TempPathFactory) -> bytes:
+    """The same four seconds, with an hour's sleep of the computer after two of them."""
+    later = tmp_path_factory.mktemp("slept") / "later.mp4"
+    later.write_bytes(clip)
+    shift_fragment_clock(later, 3600.0)
+    fragments = whole_fragments(later)
+    middle = fragments[len(fragments) // 2].offset
+    return clip[:middle] + later.read_bytes()[middle:]
+
+
+@pytest.mark.parametrize("finished", [True, False])
+def test_what_comes_after_a_jump_in_the_times_lands_too(
+    room: VideoRoom, slept: bytes, finished: bool
+) -> None:
+    start(room, at=0.25)
+    assert grow(room, slept).status_code == 200
+    if finished:
+        assert finish(room, len(slept)).status_code == 200
+    command(room, "Stop", 20_000)
+    run_worker(room, later_s=21)
+
+    first, later = rows(room)
+    assert (first.state, later.state) == (_S.STAGED, _S.STAGED)
+    assert (first.start_session_sec, first.duration_sec) == (0.25, pytest.approx(2.0))
+    assert later.start_session_sec == pytest.approx(3602.25)
+    assert later.duration_sec == pytest.approx(2.0)
+    assert files(room) == []
+
+
+def test_a_crash_while_a_jump_is_cut_out_leaves_one_of_each(
+    room: VideoRoom, slept: bytes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    start(room)
+    grow(room, slept)
+    command(room, "Stop", 20_000)
+
+    def crash(*_args: Any) -> None:
+        raise KeyboardInterrupt
+
+    for where, name in ((os, "truncate"), (video_host_files.HostVideoFiles, "number_rest")):
+        with monkeypatch.context() as patched:
+            patched.setattr(where, name, crash)
+            with pytest.raises(KeyboardInterrupt):
+                run_worker(room, later_s=21)
+    run_worker(room, later_s=21)
+    assert [(row.segment_index, row.state) for row in rows(room)] == [
+        (0, _S.STAGED),
+        (1, _S.STAGED),
+    ]
+
+
+@pytest.mark.parametrize("finished", [True, False])
+def test_fragments_that_cannot_be_used_stay_and_are_counted(
+    room: VideoRoom, clip: bytes, finished: bool
+) -> None:
+    start(room)
+    broken = clip.replace(b"moov", b"free")
+    grow(room, broken)
+    if finished:
+        finish(room, len(broken))
+    command(room, "Stop", 20_000)
+    run_worker(room, later_s=21)
+    [row] = rows(room)
+    assert (row.state, row.reason) == (_S.FAILED, "not_video")
+    assert status(room) == {"waiting": 0, "on_timeline": 0, "failed": 1, "takes": [0]}
+    root = room.ws.project.workspace_path()
+    [kept] = (root / "media" / "video_segments").rglob("*.mp4")
+    assert kept.stat().st_size == row.declared_bytes
+
+
+def test_a_segment_is_found_again_after_a_crash_on_a_disk_without_hard_links(
+    room: VideoRoom, clip: bytes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record(room, clip)
+    command(room, "Stop", 20_000)
+    land_audio(room, 0)
+
+    def no_links(*_args: Any) -> None:
+        raise PermissionError(1, "Operation not permitted")
+
+    def crash(*_args: Any, **_kw: Any) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(os, "link", no_links)
+    with monkeypatch.context() as patched:
+        patched.setattr(video_host_collect, "_uploaded", crash)
+        with pytest.raises(KeyboardInterrupt):
+            run_worker(room)
+    assert (files(room), [row.state for row in rows(room)]) == ([], [_S.OPEN])
+    run_worker(room)
+    assert [row.state for row in rows(room)] == [_S.LANDED]
+
+
+def test_a_fragment_that_comes_while_the_segment_is_closed_waits_and_is_told(
+    room: VideoRoom, clip: bytes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cut = clip.rindex(b"moof") + 2
+    start(room)
+    grow(room, clip[:cut])
+    command(room, "Stop", 20_000)
+    answers: list[Any] = []
+    truncate = os.truncate
+
+    def late(path: Path, size: int) -> None:
+        truncate(path, size)
+        sender = threading.Thread(target=lambda: answers.append(grow(room, clip[cut:], cut)))
+        sender.start()
+        sender.join(0.5)
+        assert answers == []
+        senders.append(sender)
+
+    senders: list[threading.Thread] = []
+    monkeypatch.setattr(os, "truncate", late)
+    run_worker(room, later_s=21, probe=probe_staged_video)
+    [sender] = senders
+    sender.join()
+    assert_code(answers[0], 409, "video_upload_gone")
+    assert [row.state for row in rows(room)] == [_S.STAGED]
+
+
+def test_the_times_of_whole_fragments(tmp_path: Path, clip: bytes) -> None:
+    path = tmp_path / "part.mp4"
+
+    def times(data: bytes) -> list[tuple[float, float]]:
+        path.write_bytes(data)
+        return [(item.start_sec, item.end_sec) for item in whole_fragments(path)]
+
+    known = times(clip)
+    assert known[0][0] == 0.0
+    assert known[-1][1] == pytest.approx(4.0)
+    assert [end for _start, end in known[:-1]] == pytest.approx([s for s, _end in known[1:]])
+    # Without them each counts for what the page puts in one.
+    assert times(clip.replace(b"tfdt", b"free"))[:2] == [(0.0, 2.0), (2.0, 4.0)]
+    assert times(clip.replace(b"moov", b"free"))[:2] == [(0.0, 2.0), (2.0, 4.0)]
+
+
+def test_how_much_fits_into_one_segment() -> None:
+    def at(*times: tuple[float, float]) -> list[Fragment]:
+        return [Fragment(0, 0, start, end) for start, end in times]
+
+    assert (fitting(at((5, 7))), length_sec(at((5, 7)))) == (1, 2)
+    # A short sleep stays inside: the picture stands still for as long.
+    short = at((5, 7), (607, 609))
+    assert (fitting(short), length_sec(short)) == (2, 604)
+    assert fitting(at((0, 2), (2, 3602), (3602, 3604))) == 1
+    # The computer slept within the fragment: it is on its own, and too long to land.
+    asleep = at((2, 3602), (3602, 3604))
+    assert (fitting(asleep), length_sec(asleep[:1])) == (1, 2.0)
+    assert length_sec([]) == 2.0
 
 
 def test_the_end_of_whole_fragments(tmp_path: Path, clip: bytes) -> None:
     def end_of(data: bytes) -> int:
         path = tmp_path / "part.mp4"
         path.write_bytes(data)
-        return whole_fragments_end(path)
+        return max((item.end for item in whole_fragments(path)), default=0)
 
     index = clip.index(b"mfra") - 4
     assert end_of(clip) == index
@@ -289,6 +450,30 @@ def test_a_full_disk_is_said_and_asked_again(
     assert [(row.state, row.declared_bytes) for row in rows(room)] == [(_S.LANDED, whole)]
 
 
+def test_a_refused_segment_leaves_nothing_behind(
+    room: VideoRoom, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = record_artifacts_dir(room.ws.project.workspace_path()) / "video_host"
+    with monkeypatch.context() as patched:
+        patched.setattr(video_host_files, "free_disk_bytes", lambda _path: DISK_RESERVE_BYTES - 1)
+        assert_code(start(room), 507, "disk_full")
+
+    def full(_path: Path, **_kw: Any) -> None:
+        raise OSError(28, "No space left on device")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(Path, "touch", full)
+        assert_code(start(room), 507, "disk_full")
+    assert list(root.rglob("*")) == []
+
+    # A folder that a crash left empty isn't a reason to open the project again and again.
+    (root / room.sid / "0").mkdir(parents=True)
+    opened: list[Path] = []
+    monkeypatch.setattr(VideoLandingCycle, "workspace", lambda self: opened.append(self.path))
+    run_worker(room)
+    assert opened == []
+
+
 def test_a_write_that_fails_on_a_full_disk_is_said_too(
     room: VideoRoom, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -307,12 +492,12 @@ def test_a_discarded_take_deletes_its_video(room: VideoRoom, clip: bytes) -> Non
     record(room, clip)
     command(room, "Stop", 20_000)
     RecordUploadService(project_of(room)).tombstone_take(room.sid, 0)
-    assert status(room) == {"waiting": 0, "on_timeline": 0, "failed": 0}
+    assert status(room) == {"waiting": 0, "on_timeline": 0, "failed": 0, "takes": []}
     command(room, "Start", 30_000)
     # Also while the next take runs.
     run_worker(room)
     assert files(room) == []
-    assert_code(grow(room, b"x"), 409, "video_upload_gone")
+    assert_code(grow(room, b"x"), 409, "take_discarded")
     assert_code(start(room), 409, "take_discarded")
 
 
@@ -340,7 +525,7 @@ def test_the_end_of_the_take_comes_after_the_room_ended(room: VideoRoom, clip: b
 
 def test_only_the_host_reaches_these_routes(room: VideoRoom) -> None:
     body = {"take_index": 0, "start_session_sec": 0, "rung_id": "1080p30"}
-    done = {"byte_length": 1, "duration_sec": 1.0}
+    done = {"byte_length": 1}
     for headers in ({"X-ShareCut-Relayed": "1"}, room.guests[0].headers):
         for refused in (
             call(room, headers=headers),

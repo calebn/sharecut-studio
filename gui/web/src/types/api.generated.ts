@@ -1763,12 +1763,14 @@ export interface HostVideoOpenedResponse {
   segment_index: number;
 }
 
-/** How many segments of the host's own camera stand where (#6042). */
+/** How many segments of the host's own camera stand where (#6042). ``takes`` are those that have some of it. Nothing is recorded once less than ``reserve_bytes`` of ``free_bytes`` would be left. */
 export interface HostVideoStatusResponse {
   waiting: number;
   on_timeline: number;
   failed: number;
+  takes: Array<number>;
   free_bytes: number;
+  reserve_bytes: number;
 }
 
 /** Single WebRTC ``RTCIceServer`` configuration entry. */

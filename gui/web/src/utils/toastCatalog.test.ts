@@ -152,6 +152,9 @@ describe("toastCatalog", () => {
     expect(toastCopy("record.micStopped")).toBe(
       "Your mic stopped. Open Record to reconnect it.",
     );
+    expect(toastCopy("record.videoStopped")).toBe(
+      "Your video isn't being recorded. Open Record to see why.",
+    );
     expect(toastCopy("record.takeNotOnTimeline")).toBe(
       "That take is not on the timeline yet.",
     );
