@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   act,
   fireEvent,
@@ -521,4 +524,18 @@ describe("eye popover", () => {
       }
     },
   );
+
+  it("wraps chip, scale, and amplitude rows cleanly while keeping coarse touch floors (#6911)", () => {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const css = readFileSync(
+      join(here, "../../styles/partials/stage-edit.css"),
+      "utf8",
+    );
+    expect(css).toMatch(/\.view-popover-chips\s*\{[^}]*flex-wrap:\s*wrap/s);
+    expect(css).toMatch(/\.view-popover-scales\s*\{[^}]*flex-wrap:\s*wrap/s);
+    expect(css).toMatch(/\.view-popover-amp\s*\{[^}]*flex-wrap:\s*wrap/s);
+    expect(css).toMatch(
+      /@media \(pointer: coarse\) \{\s*\.view-popover-chip,\s*\.view-popover-scales > \.ui-control \{[^}]*min-inline-size:\s*var\(--touch-min\)[^}]*min-block-size:\s*var\(--touch-min\)/s,
+    );
+  });
 });
