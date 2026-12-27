@@ -255,7 +255,9 @@ def locate_seam(
                 seam.track_id,
             )
     pad_ids = set(inverse.pad.clip_ids) if inverse.pad is not None else set()
-    time = _seam_time(record, inverse, lanes, pad_ids)
+    ripple = tuple(ripple_track_ids(project, record.track_ids))
+    spoken = [lane for lane in ripple if lane in lanes.dialogue]
+    time = _seam_time(record, inverse, lanes, pad_ids, ripple)
     if lanes.plays_twice(inverse, skip=pad_ids):
         places = lanes.places(inverse, skip=pad_ids)
         if places:
@@ -269,13 +271,16 @@ def locate_seam(
         time = side_gone(record, inverse, lanes) or time
     if isinstance(time, SeamConflict):
         return time
-    ripple = tuple(ripple_track_ids(project, record.track_ids))
-    pad_conflict = _check_pad(lanes, inverse, time, [t for t in ripple if t in lanes.dialogue])
+    pad_conflict = _check_pad(lanes, inverse, time, spoken)
     return SeamLocation(time, ripple) if pad_conflict is None else pad_conflict
 
 
 def _seam_time(
-    record: AppliedEditRecord, inverse: ReinsertClips, lanes: SeamLanes, pad_ids: Collection[str]
+    record: AppliedEditRecord,
+    inverse: ReinsertClips,
+    lanes: SeamLanes,
+    pad_ids: Collection[str],
+    ripple: Sequence[str],
 ) -> float | SeamConflict:
     """Where the cut's seam is when nothing beside it plays twice."""
     times: list[float] = []
@@ -312,12 +317,28 @@ def _seam_time(
         elif right is not None:
             times.append(right.timeline_start - shift_right)
     if not times:
-        return SeamConflict("seam_not_found", "This cut has no clip left to anchor it on.")
+        return _seam_in_silence(record, inverse, lanes, ripple)
     if max(times) - min(times) > _TL_EPS:
         return SeamConflict(
             "seam_misaligned", "The tracks no longer meet at one point for this cut."
         )
     return times[0]
+
+
+def _seam_in_silence(
+    record: AppliedEditRecord, inverse: ReinsertClips, lanes: SeamLanes, ripple: Sequence[str]
+) -> float | SeamConflict:
+    """Where the cut was by what moved since: nobody's audio touched it on either side."""
+    now = lanes.history.seam(record)
+    if (
+        len(now) != 1
+        or inverse.pad is not None
+        or any(lanes.overlapping(lane, now[0] - _TL_EPS, now[0] + _TL_EPS) for lane in ripple)
+    ):
+        return SeamConflict(
+            "seam_not_found", "This cut has no clip left to anchor it on. Use History Undo."
+        )
+    return now[0]
 
 
 def _check_pad(

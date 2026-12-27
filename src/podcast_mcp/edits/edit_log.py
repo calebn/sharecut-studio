@@ -28,6 +28,7 @@ from podcast_mcp.edits.split_restorer import (
     apply_rejoin_split,
     plan_rejoin_split,
 )
+from podcast_mcp.edits.timeline_moves import watching_moves
 from podcast_mcp.engines.clips_ops import (
     clips_for_track,
     update_timeline_duration,
@@ -572,7 +573,21 @@ def plan_restores(
         if record_id not in by_id
     ]
     pending = [record_id for record_id in unique if record_id in by_id]
-    scratch = project if len(pending) == 1 else project.model_copy(deep=True)
+    if len(pending) == 1:
+        return _planned(project, pending, batch, conflicts, defaults)
+    scratch = project.model_copy(deep=True)
+    with watching_moves(scratch):  # so that a later seam is looked for where the ones before put it
+        return _planned(scratch, pending, batch, conflicts, defaults)
+
+
+def _planned(
+    scratch: EpisodeProject,
+    pending: list[str],
+    batch: frozenset[str],
+    conflicts: list[RestoreConflict],
+    defaults: EffectiveConfig,
+) -> tuple[list[RestorePlan], list[RestoreConflict]]:
+    several = len(pending) > 1
     plans: list[RestorePlan] = []
     blocked: dict[str, RestoreConflict] = {}
     while pending:
@@ -587,7 +602,7 @@ def plan_restores(
             plans.append(planned)
             pending.remove(record_id)
             progressed = True
-            if scratch is not project:
+            if several:
                 _restore_one(scratch, record, batch, defaults)
         if not progressed:
             conflicts.extend(blocked[record_id] for record_id in pending)
