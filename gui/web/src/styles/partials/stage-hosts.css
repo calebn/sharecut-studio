@@ -280,7 +280,7 @@
   border-block-end: 0;
 }
 
-.stage-host-record-notices:not(:empty):has(
+.stage-host-record-notices:has(> :not(.sr-only, :empty)):has(
   + .sys-room-view[data-width="phone-landscape"]
 ) {
   padding-block: var(--space-1);
