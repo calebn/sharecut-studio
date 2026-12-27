@@ -207,6 +207,7 @@ PATH_RULES: tuple[tuple[Glob, Scope], ...] = tuple(
         ("scripts/docs_sync.py", Scope.GUI),
         ("scripts/e2e_shards.py", Scope.GUI),
         ("scripts/path_vocab.py", Scope.GUI),
+        ("scripts/biome_format.py", Scope.GUI),
         ("scripts/export_capabilities_copy.py", Scope.GUI),
         ("scripts/export_timeline_zoom.py", Scope.GUI),
         ("scripts/export_limit_contracts.py", Scope.GUI),

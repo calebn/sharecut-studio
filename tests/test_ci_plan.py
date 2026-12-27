@@ -12,8 +12,10 @@ import pytest
 
 from github_yaml import load_github_yaml
 from script_loader import load_script
+from test_generated_artifacts import FRONTEND_JOB_CHECKS, PYTEST_JOB_CHECKS
 
 ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS = ROOT / "scripts"
 WORKFLOW = ROOT / ".github" / "workflows" / "test.yml"
 cp = load_script("ci_plan", register=True)
 
@@ -61,6 +63,7 @@ GUI_PATTERNS = [
     "scripts/docs_sync.py",
     "scripts/e2e_shards.py",
     "scripts/path_vocab.py",
+    "scripts/biome_format.py",
     "scripts/export_capabilities_copy.py",
     "scripts/export_timeline_zoom.py",
     "scripts/export_limit_contracts.py",
@@ -192,6 +195,7 @@ def test_an_unclassified_path_runs_the_browser_suites(
         (["scripts/export_actor_policy.py"], True, "changed", PR_E2E),
         (["scripts/export_document_command_schema.py"], True, "changed", PR_E2E),
         (["scripts/export_video_plan_goldens.py"], True, "changed", PR_E2E),
+        (["scripts/biome_format.py"], True, "changed", PR_E2E),
         ([".github/workflows/desktop.yml"], False, "changed", []),
         (["gui/desktop/src-tauri/src/main.rs"], False, "changed", []),
         (["scripts/desktop/lib.sh", "scripts/desktop/pack_macos_dmg.sh"], False, "changed", []),
@@ -824,3 +828,91 @@ def test_a_planner_meta_test_does_not_vouch_for_a_path(tmp_path: Path) -> None:
         'import ci_plan\nPATH = "deploy/relay/Dockerfile"\n'
     )
     assert cp.changed_tests(["deploy/relay/Dockerfile"], root) is None
+
+
+def test_biome_format_and_checkable_exporters_reach_their_tests() -> None:
+    assert "tests/test_biome_format.py" in (cp.changed_tests(["scripts/biome_format.py"]) or [])
+    checkable = sorted(
+        f"scripts/{path.name}"
+        for path in (ROOT / "scripts").glob("export_*.py")
+        if "--check" in path.read_text(encoding="utf-8")
+    )
+    assert checkable
+    for exporter in checkable:
+        reached = cp.changed_tests([exporter])
+        assert reached is not None
+        assert "tests/test_generated_artifacts.py" in reached, exporter
+
+
+_EXPORTER_OUTPUT_ATTRS: dict[str, tuple[str, ...]] = {
+    "export_actor_policy": ("OUT",),
+    "export_api_types": ("OUT",),
+    "export_bootstrap_unsupported": ("OUT",),
+    "export_capabilities_copy": ("OUT",),
+    "export_capabilities_docs": ("SCHEMA_SITE", "DOCS_PAGE"),
+    "export_docs_site_contract": ("SHARE_PAGE", "REMOTE_PAGE", "GUEST_OPENAPI"),
+    "export_document_command_schema": ("SCHEMA_PATH", "DOCS_SITE_SCHEMA", "DOCS_PAGE"),
+    "export_guest_inbox_fixtures": ("OUT",),
+    "export_limit_contracts": ("OUT",),
+    "export_persistent_stores": ("DOC",),
+    "export_pipeline_params": ("OUT",),
+    "export_project_types": ("PROJECT_OUT", "COMMANDS_OUT"),
+    "export_roles": ("OUT",),
+    "export_timeline_zoom": ("OUT",),
+    "export_video_plan_goldens": ("CONTRACT", "OUT"),
+}
+_EXPORTER_INPUT_ATTRS: dict[str, set[str]] = {
+    "export_capabilities_copy": {"MANIFEST"},
+    "export_capabilities_docs": {"MANIFEST", "SCHEMA_SRC"},
+    "export_persistent_stores": {"CONTRACT"},
+    "export_project_types": {"TYPES"},
+    "export_timeline_zoom": {"CONTRACT"},
+}
+
+
+def _scope_probe(rel: str) -> str:
+    return f"{rel}/probe.json" if (ROOT / rel).is_dir() else rel
+
+
+def test_frontend_job_exporters_are_classified_gui_and_web() -> None:
+    native = load_script("ci_native", register=True)
+    for command in FRONTEND_JOB_CHECKS:
+        script_rel = command.split()[0]
+        assert cp.scope_of(script_rel) is cp.Scope.GUI, script_rel
+        assert native.NativeFamily.WEB in native.select_native([script_rel]).required, script_rel
+
+
+def test_every_gui_or_web_exporter_is_classified_gui_and_web(monkeypatch) -> None:
+    native = load_script("ci_native", register=True)
+    checkable = {Path(check[0]).stem for check in PYTEST_JOB_CHECKS} | {
+        Path(command.split()[0]).stem for command in FRONTEND_JOB_CHECKS
+    }
+    exporter_names = {
+        path.stem
+        for path in SCRIPTS.glob("export_*.py")
+        if "--check" in path.read_text(encoding="utf-8")
+    }
+    assert exporter_names <= checkable
+    assert set(_EXPORTER_OUTPUT_ATTRS) == exporter_names
+
+    monkeypatch.syspath_prepend(str(SCRIPTS))
+    for stem in sorted(exporter_names):
+        mod = load_script(stem, register=True)
+        declared_paths = {
+            name: val.relative_to(ROOT).as_posix()
+            for name, val in vars(mod).items()
+            if name.isupper()
+            and name != "ROOT"
+            and isinstance(val, Path)
+            and val.is_relative_to(ROOT)
+        }
+        expected = set(_EXPORTER_OUTPUT_ATTRS[stem]) | _EXPORTER_INPUT_ATTRS.get(stem, set())
+        assert set(declared_paths) == expected, f"update exporter path map for {stem}"
+        outputs = [declared_paths[name] for name in _EXPORTER_OUTPUT_ATTRS[stem]]
+        script_rel = f"scripts/{stem}.py"
+        if any(cp.scope_of(_scope_probe(out)) is cp.Scope.GUI for out in outputs):
+            assert cp.scope_of(script_rel) is cp.Scope.GUI, f"{script_rel} writes {outputs}"
+        if any(out.startswith("gui/web/") for out in outputs):
+            assert native.select_native([script_rel]).required == frozenset(
+                (native.NativeFamily.WEB,)
+            ), f"{script_rel} writes {outputs}"
