@@ -40,7 +40,8 @@ DELIVER_COMMAND_SPECS: dict[str, CommandSpec] = {
         handler=feed.set_feed_show,
         host_only_reason="links an episode to a show in the host's own show store",
         generic_refusal=(
-            "resolve or create the show through feed_set/feed_unset with field show, "
+            "resolve the show through feed_set/feed_unset with field show (creating one is the "
+            "host's), "
             "or podcast feed set/unset show"
         ),
         gui=NO_GUI_SENDER,

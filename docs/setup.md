@@ -737,6 +737,8 @@ setting. The command still runs as the assistant, not as the host:
   under its name. It cannot run `set-agent-review` or `history restore`. `undo` and `redo` move
   only a step it wrote or undid, and it can approve, change or delete only its own items: not the
   host's comment, snapshot or edit.
+- What it records about who did it names the assistant: `set-speaker-count` saves an agent count,
+  which a split does not trust, and `edit join-label` saves `source: agent`.
 - As over MCP, `feed set show` links an existing show and does not create one, and
   `feed copy propose --replace-pending` keeps the host's proposals.
 - The other commands refused at `required` run, also where the MCP tool is refused at both settings,

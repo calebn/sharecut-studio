@@ -12,6 +12,7 @@ from podcast_mcp.edits.join_continuity import (
     assess_project_joins,
 )
 from podcast_mcp.edits.join_labels import record_label
+from podcast_mcp.models.actor import writer_label
 from podcast_mcp.services.document.join_quality_results import (
     JoinQualityReport,
     JoinQualitySweep,
@@ -111,7 +112,7 @@ class _JoinAnalysis(WorkspaceService):
                 "risk": features.risk,
                 "detectors": det_map,
             },
-            source="human",
+            source=writer_label("human"),
         )
         played = False
         if play:

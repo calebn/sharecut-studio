@@ -5,7 +5,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal, NewType
+from typing import TYPE_CHECKING, Literal, NewType, TypeVar
 
 from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
 
@@ -13,7 +13,7 @@ if TYPE_CHECKING:
     from podcast_mcp.models.episode import EpisodeProject
 
 HOST_AUTHOR = "host"
-AGENT_AUTHOR = "agent"
+AGENT_AUTHOR: Literal["agent"] = "agent"
 AGENT_AUTHOR_PREFIX = "agent:"
 SYSTEM_AUTHOR = "system"
 SHARE_AUTHOR_PREFIX = "share:"
@@ -111,6 +111,14 @@ def without_actor() -> Iterator[None]:
 
 def peek_actor() -> Actor | None:
     return _actor.get()
+
+
+_Label = TypeVar("_Label", bound=str)
+
+
+def writer_label(person: _Label) -> _Label | Literal["agent"]:
+    """What a write records about who made it: ``person``, or ``"agent"`` for an assistant."""
+    return AGENT_AUTHOR if isinstance(peek_actor(), HostAgent) else person
 
 
 def agent_is_held(project: EpisodeProject) -> bool:

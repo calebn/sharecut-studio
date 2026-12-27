@@ -25,6 +25,7 @@ from podcast_mcp.cli.progress import install_cli_progress
 from podcast_mcp.feed.show_store import ShowStore, default_directory
 from podcast_mcp.mcp.server import mcp as mcp_server
 from podcast_mcp.mcp.tools import ingest as mcp_tools
+from podcast_mcp.mcp.tools import speaker as speaker_tools
 from podcast_mcp.models import load_project, save_project
 from podcast_mcp.models.actor import HostAgent, HostPerson, acting_as
 from podcast_mcp.project.store import WriteGrantKind, write_grant
@@ -349,6 +350,37 @@ def test_off_runs_a_waiting_command_but_never_the_setting(
     monkeypatch.delenv("PODCAST_ACTOR")
     assert RUN.invoke(app, waive).exit_code == 0
     assert RUN.invoke(app, [*off[:-1], "required"]).exit_code == 1
+
+
+@pytest.mark.parametrize(
+    ("named", "count_source", "label_source"),
+    [(None, "agent", "agent"), ("host", "user", "human")],
+)
+@pytest.mark.usefixtures("agent")
+def test_a_direct_write_records_who_made_it(
+    named: str | None,
+    count_source: str,
+    label_source: str,
+    project: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("PODCAST_ACTOR", "host")
+    off = ["episode", "set-agent-review", "--project", str(project), "--mode", "off"]
+    assert RUN.invoke(app, off).exit_code == 0
+    if named is None:
+        monkeypatch.delenv("PODCAST_ACTOR")
+    where = ["--project", str(project)]
+    counted = RUN.invoke(app, ["speaker", "set-speaker-count", *where, "--speakers", "3"])
+    label = ["edit", "join-label", *where, "--join", "3", "--verdict", "pass", "--track", "a"]
+    labelled = RUN.invoke(app, label)
+    assert counted.exit_code == 0 and labelled.exit_code == 0, counted.output + labelled.output
+    assert json.loads(counted.stdout)["speaker_count_source"] == count_source
+    saved = json.loads((project.parent / "artifacts" / "join_labels.jsonl").read_text("utf-8"))
+    assert saved["source"] == label_source
+    if named is None:
+        with acting_as(HostAgent("claude-code", "mcp")):
+            twin = json.loads(speaker_tools.speaker_set_count_tool(str(project), 3))
+        assert twin["speaker_count_source"] == count_source
 
 
 @pytest.mark.usefixtures("agent")
