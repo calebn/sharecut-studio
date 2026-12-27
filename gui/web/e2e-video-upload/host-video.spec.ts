@@ -150,9 +150,10 @@ test("a reload and a full disk in a take leave what was recorded before", async 
       await expect(off).toBeVisible();
       await turnOnCamera(host);
       await expect(off).toBeHidden();
+      // The second one after the reload: the first is whole then.
       await expect
         .poll(async () => (await status()).waiting, { timeout: 60_000 })
-        .toBeGreaterThan(before);
+        .toBeGreaterThan(before + 1);
 
       await host.route("**/host-video/**", (route) =>
         route.fulfill({
@@ -184,6 +185,7 @@ test("a reload and a full disk in a take leave what was recorded before", async 
         timeout: 180_000,
       });
       const landed = await status();
+      // The one that the reload broke off may hold no whole fragment yet.
       expect(landed.on_timeline).toBeGreaterThanOrEqual(before);
       expect(landed).toMatchObject({ waiting: 0, failed: 0 });
     });
