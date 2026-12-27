@@ -9,7 +9,7 @@ import typer
 
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import ShareService
-from podcast_mcp.util.coded_error import CodedError
+from podcast_mcp.util.coded_error import CodedError, describe_error
 
 
 def review_pause_share_cmd(
@@ -27,6 +27,6 @@ def review_pause_share_cmd(
     try:
         result = ShareService(ws).set_paused(token, paused=not resume, public_base_url=base_url)
     except (KeyError, ValueError, CodedError) as exc:
-        typer.echo(str(exc), err=True)
+        typer.echo(describe_error(exc), err=True)
         raise typer.Exit(1) from exc
     typer.echo(json.dumps(result, indent=2))

@@ -311,6 +311,13 @@ def _fade_baseline(clip: Clip) -> dict[str, Any]:
     }
 
 
+def _clip_not_found(clip_id: str) -> CodedValueError:
+    return CodedValueError(
+        f"unknown clip_id: {clip_id!r}; call list_clips_tool to see valid clip IDs",
+        code="clip_not_found",
+    )
+
+
 def set_clip_fade_tool(
     project_path: str,
     clip_id: str,
@@ -332,7 +339,7 @@ def set_clip_fade_tool(
     ws = ProjectWorkspace.open(project_path)
     clip = next((c for c in ws.project.clips if c.id == clip_id), None)
     if clip is None:
-        raise CodedValueError(f"unknown clip_id: {clip_id!r}", code="clip_not_found")
+        raise _clip_not_found(clip_id)
     return to_json(
         submit_host_command_result(
             project_path,
@@ -366,7 +373,7 @@ def set_clips_fade_tool(
     by_id = {c.id: c for c in ws.project.clips}
     missing = next((cid for cid in clip_ids if cid not in by_id), None)
     if missing is not None:
-        raise CodedValueError(f"unknown clip_id: {missing!r}", code="clip_not_found")
+        raise _clip_not_found(missing)
     return to_json(
         submit_host_command_result(
             project_path,
@@ -396,7 +403,7 @@ def set_clip_gain_tool(project_path: str, clip_id: str, gain_db: float) -> str:
     ws = ProjectWorkspace.open(project_path)
     clip = next((c for c in ws.project.clips if c.id == clip_id), None)
     if clip is None:
-        raise CodedValueError(f"unknown clip_id: {clip_id!r}", code="clip_not_found")
+        raise _clip_not_found(clip_id)
     return to_json(
         submit_host_command_result(
             project_path,
@@ -433,7 +440,7 @@ def set_clips_gain_tool(project_path: str, clip_ids: list[str], gain_db: float) 
     by_id = {c.id: c for c in ws.project.clips}
     missing = next((cid for cid in clip_ids if cid not in by_id), None)
     if missing is not None:
-        raise CodedValueError(f"unknown clip_id: {missing!r}", code="clip_not_found")
+        raise _clip_not_found(missing)
     return to_json(
         submit_host_command_result(
             project_path,

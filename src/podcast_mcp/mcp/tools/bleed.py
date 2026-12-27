@@ -120,7 +120,10 @@ def set_clip_auto_reduction_tool(project_path: str, clip_id: str, auto_reduction
     ws = ProjectWorkspace.open(project_path)
     clip = next((c for c in ws.project.clips if c.id == clip_id), None)
     if clip is None:
-        raise CodedValueError(f"unknown clip_id: {clip_id!r}", code="clip_not_found")
+        raise CodedValueError(
+            f"unknown clip_id: {clip_id!r}; call list_clips_tool to see valid clip IDs",
+            code="clip_not_found",
+        )
     return to_json(
         submit_host_command_result(
             project_path,

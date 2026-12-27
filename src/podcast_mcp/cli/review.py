@@ -265,7 +265,7 @@ def review_set_active_cmd(
     try:
         result = ReviewService(ws).set_active(version_id)
     except KeyError as exc:
-        typer.echo(str(exc), err=True)
+        typer.echo(describe_error(exc), err=True)
         raise typer.Exit(1) from exc
     typer.echo(json.dumps(result, indent=2))
 
@@ -323,7 +323,7 @@ def _cli_create_record_share(
         echo_stale_record_room(exc)
         raise typer.Exit(1) from None
     except (KeyError, ValueError) as exc:
-        typer.echo(str(exc), err=True)
+        typer.echo(describe_error(exc), err=True)
         raise typer.Exit(1) from exc
     typer.echo(json.dumps(room, indent=2))
     if room.get("warning"):
@@ -468,7 +468,7 @@ def _cli_create_listen_share(
         ws = ProjectWorkspace.open(project)
         row = ShareService(ws).create_for_host(listen=True, public_base_url=base_url)
     except (KeyError, ValueError, CodedError) as exc:
-        typer.echo(str(exc), err=True)
+        typer.echo(describe_error(exc), err=True)
         raise typer.Exit(1) from exc
     _print_review_share_result(row, "viewer", None)
 
@@ -605,7 +605,7 @@ def review_share_cmd(
     try:
         caps = capabilities_for_role(review_role, with_mcp=with_mcp)
     except ValueError as exc:
-        typer.echo(str(exc), err=True)
+        typer.echo(describe_error(exc), err=True)
         raise typer.Exit(1) from exc
     ws = ProjectWorkspace.open(project)
     try:
@@ -621,7 +621,7 @@ def review_share_cmd(
             mcp_profile=mcp_profile,
         )
     except (KeyError, ValueError, CodedError) as exc:
-        typer.echo(str(exc), err=True)
+        typer.echo(describe_error(exc), err=True)
         raise typer.Exit(1) from exc
     _print_review_share_result(row, review_role, invite)
 
@@ -666,7 +666,7 @@ def review_update_listen_link_cmd(
             token, version_id=version, restorable_for=0.0, public_base_url=base_url
         )
     except (KeyError, ValueError, CodedError) as exc:
-        typer.echo(str(exc), err=True)
+        typer.echo(describe_error(exc), err=True)
         raise typer.Exit(1) from exc
     typer.echo(json.dumps(result, indent=2))
 
@@ -721,7 +721,7 @@ def review_revoke_share_cmd(
             else ShareService(ws).revoke(str(token))
         )
     except KeyError as exc:
-        typer.echo(str(exc), err=True)
+        typer.echo(describe_error(exc), err=True)
         raise typer.Exit(1) from exc
     typer.echo(json.dumps(result, indent=2))
 
