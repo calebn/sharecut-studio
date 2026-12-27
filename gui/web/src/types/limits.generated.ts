@@ -25,6 +25,6 @@ export const MIN_STEP_GAP_SEC = 1e-6;
 /** `video-plan.json` `constants.plan_format` */
 export const PLAN_FORMAT = "sharecut.video-plan";
 /** `video-plan.json` `constants.plan_semantics_rev` */
-export const PLAN_SEMANTICS_REV = 2;
+export const PLAN_SEMANTICS_REV = 3;
 /** `video-plan.json` `constants.tick_hz` */
 export const PLAN_TICK_HZ = 48000;

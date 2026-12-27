@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { at, first, last } from "../test/at";
+import { at, first } from "../test/at";
 import { SRC_ROOT } from "../test/sourceFiles";
 import {
   type PlanParseError,
@@ -198,13 +198,9 @@ describe("pieceAt and sampleAt", () => {
     expect(sampleAt(plan, plan.frames)).toBeUndefined();
   });
 
-  it("keep a slate slot as a slate", () => {
-    const plan = parsed("layouts_2_3_4");
-    const tail = last(plan.pieces);
-    expect(sampleAt(plan, tail.f0)?.layers[3]).toEqual({
-      slate: "no_camera",
-      dest: [960, 540, 960, 540],
-      z: 3,
-    });
+  it("keep a frame without a camera as a slate", () => {
+    expect(sampleAt(parsed("no_camera_slate"), 0)?.layers).toEqual([
+      { slate: "no_camera", dest: [0, 0, 1920, 1080], z: 0 },
+    ]);
   });
 });

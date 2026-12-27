@@ -185,7 +185,7 @@ def render_single_slice(
                 tile_inputs = tuple(
                     CompositeTileInput(
                         camera_id=t.camera_id,
-                        source_path=None if t.source_mode == "slate" else t.src_file,
+                        source_path=t.src_file,
                         source_start_sec=t.source_start_sec,
                         source_mode=t.source_mode,
                         crop=t.crop,

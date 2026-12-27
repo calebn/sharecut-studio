@@ -5,7 +5,7 @@
     "min_piece_frames": 2,
     "hold_last_frame_max_sec": 0.5,
     "plan_format": "sharecut.video-plan",
-    "plan_semantics_rev": 2
+    "plan_semantics_rev": 3
   },
   "layouts": {
     "single": {
@@ -727,6 +727,22 @@
       "vfr_and_2997": "7775884c94ad2a236ac1b1924713f8a4bc693e57cac140dcf2c1e302b19af75c",
       "drift_ppm": "b7934c224e2214dc19fb204d0c24f6bf3f3a9b0c9696a44d4af39a6d85721a72",
       "captions_overlays": "c1e8c573a8430290bd69228070de67abfa767417a26baad063752ad0abf6c63a"
+    },
+    "3": {
+      "single_camera_identity": "07b7571606fd139a40935cefe36129ef7d417b53fcf13c82e8779ef8e3a1bdb1",
+      "cut_mid_shot": "1281f5ba2a7acf65d58ea1c9132494eb8b70bb02bb44f1b41fe0adc8b4765d90",
+      "seam_on_a_tie": "b9288402bd92814c04e253bca736a77a25cf64a368058c69feb4bc78d81ab7e9",
+      "chunk_crossing": "1caa66b5d09a056160863d0197624e4a2e90a2bccc5f8bc794679a7402cbc702",
+      "hole_hold_short": "b747830286442d4fd9f6c0ac522df55e941354807af455ee01a7108d896f93bf",
+      "hole_long_angle": "689a8e5642ab2e8c88923e562528df547adaabb559d64939681b6b13cb32d05b",
+      "no_camera_slate": "ecbf882aa1764aec32f9a74d98b7462e440697f8a17706aa874b07d092191317",
+      "pad_continuity": "0ea8d72a1f8c22b3fce59c3022fb21f3e6df3cc574bed16d9d474539f8e29c4c",
+      "layouts_2_3_4": "2959ef8479768cb4919cff7b29b97f5130b75d336e09e29617adb601def63c2d",
+      "layouts_5_to_9": "051aa5c4e69a2aa562c570893c32da6c98d0ac15993c8455f1b2be466e048cc0",
+      "vertical_9x16": "ca9782003d662c595fd04e926b6e465a53169bc1cc27b7075213a28c1e198adc",
+      "vfr_and_2997": "277dec72b11f28913c20c9a4aa027658ca2a6295c8939bae171b24e95be8028f",
+      "drift_ppm": "b8cd9135054ccdf908f3a5c061e2744258f9ea7df7c50f2fb28c20dd799ae0a5",
+      "captions_overlays": "c68c9d78debf8c318c6874c17e24c3e1094731a278408eb7b851868222587ba5"
     }
   },
   "probes": [
@@ -790,7 +806,7 @@
     {"expected": {"captions": [], "layers": [{"crop": [480, 0, 960, 1080], "dest": [0, 0, 960, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 478590, "z": 0}, {"crop": [0, 0, 1920, 1080], "dest": [960, 0, 960, 540], "mediaKey": "qfp:fp-cam1-m0", "sourceTick": 478590, "z": 1}, {"crop": [0, 0, 1920, 1080], "dest": [960, 540, 960, 540], "mediaKey": "qfp:fp-cam2-m0", "sourceTick": 478590, "z": 2}], "overlays": []}, "frame": 239, "golden": "layouts_2_3_4"},
     {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 960, 540], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 480000, "z": 0}, {"crop": [0, 0, 1920, 1080], "dest": [960, 0, 960, 540], "mediaKey": "qfp:fp-cam1-m0", "sourceTick": 480000, "z": 1}, {"crop": [0, 0, 1920, 1080], "dest": [0, 540, 960, 540], "mediaKey": "qfp:fp-cam2-m0", "sourceTick": 480000, "z": 2}, {"crop": [0, 0, 1920, 1080], "dest": [960, 540, 960, 540], "mediaKey": "qfp:fp-cam3-m0", "sourceTick": 480000, "z": 3}], "overlays": []}, "frame": 240, "golden": "layouts_2_3_4"},
     {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 960, 540], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 528048, "z": 0}, {"crop": [0, 0, 1920, 1080], "dest": [960, 0, 960, 540], "mediaKey": "qfp:fp-cam1-m0", "sourceTick": 528048, "z": 1}, {"crop": [0, 0, 1920, 1080], "dest": [0, 540, 960, 540], "mediaKey": "qfp:fp-cam2-m0", "sourceTick": 528048, "z": 2}, {"crop": [0, 0, 1920, 1080], "dest": [960, 540, 960, 540], "mediaKey": "qfp:fp-cam3-m0", "sourceTick": 528048, "z": 3}], "overlays": []}, "frame": 270, "golden": "layouts_2_3_4"},
-    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 960, 540], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 670494, "z": 0}, {"crop": [0, 0, 1920, 1080], "dest": [960, 0, 960, 540], "mediaKey": "qfp:fp-cam1-m0", "sourceTick": 670494, "z": 1}, {"crop": [0, 0, 1920, 1080], "dest": [0, 540, 960, 540], "mediaKey": "qfp:fp-cam2-m0", "sourceTick": 670494, "z": 2}, {"dest": [960, 540, 960, 540], "slate": "no_camera", "z": 3}], "overlays": []}, "frame": 359, "golden": "layouts_2_3_4"},
+    {"expected": {"captions": [], "layers": [{"crop": [480, 0, 960, 1080], "dest": [0, 0, 960, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 670494, "z": 0}, {"crop": [0, 0, 1920, 1080], "dest": [960, 0, 960, 540], "mediaKey": "qfp:fp-cam1-m0", "sourceTick": 670494, "z": 1}, {"crop": [0, 0, 1920, 1080], "dest": [960, 540, 960, 540], "mediaKey": "qfp:fp-cam2-m0", "sourceTick": 670494, "z": 2}], "overlays": []}, "frame": 359, "golden": "layouts_2_3_4"},
     {"expected": {"captions": [], "layers": [{"crop": [320, 0, 1280, 1080], "dest": [0, 0, 640, 540], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 96000, "z": 0}, {"crop": [320, 0, 1280, 1080], "dest": [640, 0, 640, 540], "mediaKey": "qfp:fp-cam1-m0", "sourceTick": 96000, "z": 1}, {"crop": [320, 0, 1280, 1080], "dest": [1280, 0, 640, 540], "mediaKey": "qfp:fp-cam2-m0", "sourceTick": 96000, "z": 2}, {"crop": [320, 0, 1280, 1080], "dest": [320, 540, 640, 540], "mediaKey": "qfp:fp-cam3-m0", "sourceTick": 96000, "z": 3}, {"crop": [320, 0, 1280, 1080], "dest": [960, 540, 640, 540], "mediaKey": "qfp:fp-cam4-m0", "sourceTick": 96000, "z": 4}], "overlays": []}, "frame": 0, "golden": "layouts_5_to_9"},
     {"expected": {"captions": [], "layers": [{"crop": [320, 0, 1280, 1080], "dest": [0, 0, 640, 540], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 144048, "z": 0}, {"crop": [320, 0, 1280, 1080], "dest": [640, 0, 640, 540], "mediaKey": "qfp:fp-cam1-m0", "sourceTick": 144048, "z": 1}, {"crop": [320, 0, 1280, 1080], "dest": [1280, 0, 640, 540], "mediaKey": "qfp:fp-cam2-m0", "sourceTick": 144048, "z": 2}, {"crop": [320, 0, 1280, 1080], "dest": [320, 540, 640, 540], "mediaKey": "qfp:fp-cam3-m0", "sourceTick": 144048, "z": 3}, {"crop": [320, 0, 1280, 1080], "dest": [960, 540, 640, 540], "mediaKey": "qfp:fp-cam4-m0", "sourceTick": 144048, "z": 4}], "overlays": []}, "frame": 30, "golden": "layouts_5_to_9"},
     {"expected": {"captions": [], "layers": [{"crop": [320, 0, 1280, 1080], "dest": [0, 0, 640, 540], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 190494, "z": 0}, {"crop": [320, 0, 1280, 1080], "dest": [640, 0, 640, 540], "mediaKey": "qfp:fp-cam1-m0", "sourceTick": 190494, "z": 1}, {"crop": [320, 0, 1280, 1080], "dest": [1280, 0, 640, 540], "mediaKey": "qfp:fp-cam2-m0", "sourceTick": 190494, "z": 2}, {"crop": [320, 0, 1280, 1080], "dest": [320, 540, 640, 540], "mediaKey": "qfp:fp-cam3-m0", "sourceTick": 190494, "z": 3}, {"crop": [320, 0, 1280, 1080], "dest": [960, 540, 640, 540], "mediaKey": "qfp:fp-cam4-m0", "sourceTick": 190494, "z": 4}], "overlays": []}, "frame": 59, "golden": "layouts_5_to_9"},

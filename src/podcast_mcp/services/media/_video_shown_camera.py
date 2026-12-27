@@ -10,25 +10,30 @@ from pathlib import Path
 from podcast_mcp.engines.camera_frame import CameraSpan, HoleSpan, camera_syncs
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import EpisodeProject, Shot
-from podcast_mcp.models.video import Camera, CameraMedia, camera_name
-from podcast_mcp.services.media._video_export_paths import _episode_duration_sec, camera_source_path
+from podcast_mcp.models.video import Aspect, Camera, CameraMedia, FrameBox, camera_name
+from podcast_mcp.services.media._video_export_paths import (
+    _episode_duration_sec,
+    camera_source_path,
+    normalize_shot_cameras,
+)
 from podcast_mcp.services.media.camera_sync import camera_file_name
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.workspace_paths import resolve_under_workspace
 
 WINDOW_EPS = 1e-9
 _SEEN_SEC = 0.05  # a clip that only grazes a shot does not show it
-Window = tuple[str, str | None, float, float]  # camera, fallback source, start, end
+PlannedWindow = tuple[str, str | None, float, float]  # camera, fallback source, start, end
+Window = tuple[tuple[str, ...], str | None, float, float]  # the same for all cameras on screen
 
 
 def fill_shot_gaps(
-    ordered_windows: Sequence[Window],
+    ordered_windows: Sequence[PlannedWindow],
     w_start: float,
     w_end: float,
     fallback_cam: tuple[str, str | None],
-) -> list[Window]:
+) -> list[PlannedWindow]:
     fb_cam_id, fb_sid = fallback_cam
-    out: list[Window] = []
+    out: list[PlannedWindow] = []
     cursor = w_start
     for cam_id, sid, raw_s0, raw_s1 in ordered_windows:
         if raw_s1 <= cursor + WINDOW_EPS or raw_s0 >= w_end - WINDOW_EPS:
@@ -46,32 +51,40 @@ def fill_shot_gaps(
 
 
 def picture_windows(
-    timeline: SessionTimeline, planned: Sequence[Window], start: float, end: float
+    timeline: SessionTimeline, planned: Sequence[PlannedWindow], start: float, end: float
 ) -> list[Window]:
-    """The camera the edit shows over time, as the preview picks it.
+    """The cameras the edit shows over time, as the preview picks them.
 
-    A shot whose camera has no picture for a while shows another angle. Where no camera has one,
-    the *planned* windows stay, so the slice says why it is black.
+    Where no camera has a picture, the *planned* one stays, so the slice says why it is black.
     """
     out: list[Window] = []
     for shown in timeline.picture_spans(start, end):
+        lead = shown.camera_id
+        cameras = None if lead is None else normalize_shot_cameras(lead, shown.also)
         for cam_id, sid, s0, s1 in planned:
             a, b = max(s0, shown.start), min(s1, shown.end)
             if b > a + WINDOW_EPS:
-                cam = shown.camera_id
-                out.append((cam_id, sid, a, b) if cam is None else (cam, None, a, b))
-    return out or list(planned)
+                out.append(((cam_id,), sid, a, b) if cameras is None else (cameras, None, a, b))
+    return out or [((cam_id,), sid, a, b) for cam_id, sid, a, b in planned]
 
 
-def active_shot(project: EpisodeProject, cam_id: str, w0: float, w1: float) -> Shot | None:
+def active_shot(project: EpisodeProject, w0: float, w1: float) -> Shot | None:
     for sh in sorted(project.timeline.program.shots, key=lambda s: (s.start, s.end, s.id)):
-        if sh.cam == cam_id and sh.start < w1 - WINDOW_EPS and sh.end > w0 + WINDOW_EPS:
+        if sh.start < w1 - WINDOW_EPS and sh.end > w0 + WINDOW_EPS:
             return sh
     return None
 
 
+def shot_framing(
+    project: EpisodeProject, cam_id: str, w0: float, w1: float
+) -> Mapping[Aspect, FrameBox] | None:
+    """The crops of the shot there, which are for its own camera and no other."""
+    shot = active_shot(project, w0, w1)
+    return shot.framing if shot is not None and shot.cam == cam_id else None
+
+
 def shown_windows(project: EpisodeProject, timeline: SessionTimeline, end: float) -> list[Window]:
-    """The camera shown from the start to *end*, cut at every shot. Needs at least one camera."""
+    """The cameras shown from the start to *end*, cut at every shot. Needs at least one camera."""
     shots = sorted(project.timeline.program.shots, key=lambda s: (s.start, s.end, s.id))
     planned = fill_shot_gaps(
         [(shot.cam, None, shot.start, shot.end) for shot in shots],

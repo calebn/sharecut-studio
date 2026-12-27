@@ -203,6 +203,8 @@ enforced-by:
 - tests/test_camera_frame.py::test_gap_punch_keeps_rolling_when_both_sides_share_a_shift
 - tests/test_camera_frame.py::test_hole_up_to_half_a_second_holds_the_last_frame
 - tests/test_camera_frame.py::test_hole_past_half_a_second_is_a_long_gap
+- tests/test_camera_frame.py::test_a_camera_that_is_away_for_a_moment_keeps_its_place_on_its_last_frame
+- tests/test_camera_frame.py::test_a_grid_closes_up_to_the_cameras_with_a_picture_and_opens_again
 - tests/test_camera_frame.py::test_pad_equal_to_the_removed_span_keeps_the_picture_rolling
 - tests/test_camera_frame.py::test_pad_unequal_to_the_removed_span_cuts_at_the_seam
 - tests/test_camera_frame.py::test_picture_without_any_usable_camera_is_no_camera
@@ -238,10 +240,21 @@ where a person's microphone began a new file, when no more than 0.04 s was cut o
 or put in between them; such a join is no seam (#6041). The pad itself never maps: a clip whose source is a room-tone bed is skipped.
 A pad cut from the lane's own quiet audio is an ordinary clip, so it reads as a
 seam (rule 2). In rule 3 the held frame is the last mapped instant before the
-hole, and the 0.5 s limit is inclusive. A seam switches the picture on the first
+hole, and the 0.5 s limit is inclusive. It holds for any hole between two pictures of a
+camera, so also where one of its files ends a moment before the next one begins (#6038). A seam switches the picture on the first
 output frame whose middle is at or after it (D-video-piece-sampling). A muted
 track, mute region or `mute` edit changes no time, so the Program and the
 picture stay as they were.
+
+A grid goes by the same rules, camera by camera (#6038). A camera whose hole is up to 0.5 s
+stays in it on its last frame, so the layout doesn't jump for a moment. While one is away for
+longer, the grid closes up to the others: 3-up becomes 2-up, 2-up becomes one full screen with
+that camera's own crop, and it opens again when the picture is back. It makes no difference which
+camera is away, the first one included. A guest who drops out for some seconds is normal in a
+remote recording, and an empty tile would look like a mistake in the show. When none of them has a
+picture, the grid shows another angle as a single camera does. The saved shot stays a grid.
+`SessionTimeline.picture_spans` decides it, and the monitor, the phone, the thumbnails of the shots, a review link (which shows the
+first camera of a grid), exports, clips, hand-off files and the render plan all read it from there.
 
 ### Superseded decision: Cuts stay sample-exact and the picture is sampled by PTS
 
@@ -1333,7 +1346,7 @@ switches camera and grid, with the shot's own crop on the lead camera. Each crop
 out from the camera's file on screen, as one camera can hold files of different shapes. It follows
 `SessionTimeline.picture_spans`, the same rule export uses (#6038). This is the **Program** layout, the first of the monitor's layout buttons and the
 one it opens in until you choose another. The same request gives its `picture` rows: from
-when to when, the lead camera, and the cameras beside it. A row without a camera shows the
+when to when, the lead camera, and the cameras beside it, without those that have no picture there. A row without a camera shows the
 "No camera assigned" slate. The cameras of the next row load and play out of sight, so
 they are ready at the cut. A live switch shows at once. **Capture frame**, **Reframe** and the filmstrip
 act on the lead camera on screen, and a filmstrip drag that crosses a cut stays in the
@@ -1522,13 +1535,14 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
 `_video_render_captions.py`, and `engines/ffmpeg/` builders (`video_args.py`,
 `video_composite_args.py`, `_video_args_common.py`):
 
-- **Multicam (`Shot.also` 2-up to 9-up):** `_split_windows_by_shot_also` and
-  `_expand_camera_spans` split windows by active co-camera sets, keeping the first
-  9 distinct cameras (`normalize_shot_cameras`, `MAX_SHOT_CAMERAS`);
+- **Multicam (`Shot.also` 2-up to 9-up):** `picture_windows` gives the cameras on
+  screen over time, the first 9 distinct ones (`normalize_shot_cameras`, `MAX_SHOT_CAMERAS`), and
+  `_stretches` cuts them where one goes on in another file or stands still;
   `compute_composite_tile_rects` draws the render plan contract's cells
   (`layout_grid`) on edges rounded down to even pixels (a tile can be 1 px smaller
   than the plan's slot where a cut falls on an odd pixel), and `build_composite_chunk_render_args`
-  overlays each tile on a black canvas. The NLE handoff gives each camera its own
+  overlays each tile on a black canvas. The key of a rendered piece names the file, second and crop
+  of every tile, so a piece is made again only when its picture is another one. The NLE handoff gives each camera its own
   video track (V1 to V9) tagged with the layout name.
 - **Cover crops (`Camera.framing`, `Shot.framing`):** `resolve_frame_box`
   and `compute_tile_cover_crop` apply per-camera crops and shot overrides
@@ -1539,16 +1553,17 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   export scales such a file to it before it crops (`squared` of `PixelCrop` and `OverlayCrop`). A
   file with square pixels gets no extra step. Files imported before format 2.36 have no shape
   stored and count as square until they are taken out of their camera and imported again.
-- **Freeze-frames & black slates:** `_slice_pts_from_span` and
+- **Freeze-frames & black slates:** `_frame_in_file` and
   `_base_video_input_and_steps` emit `tpad=stop_mode=clone` for `hold` spans
-  and `lavfi` `color=c=black` for `HoleSpan` gaps.
-- **Which camera (#6038):** a slice shows the camera `SessionTimeline.picture_spans`
+  and `lavfi` `color=c=black` where no camera has a picture.
+- **Which camera (#6038):** a slice shows the cameras `SessionTimeline.picture_spans`
   gives, the same rule as guest review. A shot whose camera stopped, or
-  has no sync, shows another angle. The picture is black where no synced camera
+  has no sync, shows another angle, and a grid closes up to the cameras it still has. The picture is black where no synced camera
   recorded, as under an inserted ad, and a social clip with no camera, B-roll or
   still in it is refused. The OTIO and FCPXML
-  hand-off lists the same cameras. There a stretch no camera recorded is a gap, and a
-  camera without any sync sits at its own time for the editor to line up.
+  hand-off lists the same cameras: as a grid closes up, the others move to the lower tracks, and
+  the layout name of their clips changes. There a stretch no camera recorded is a gap, and a
+  camera without any sync sits at its own time for the editor to line up, also one of a grid.
 - **Hand-off files (#6038):** the timeline runs at the cameras' usual frame rate
   (`camera_frame_rate`), and a file counts from the timecode its camera wrote. Overlay
   tracks follow the overlay rows, lowest first. Beside the mix, FCPXML takes only the
@@ -1639,7 +1654,7 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   an export, so Deliver and the Export panel show it, and it never blocks. A finished show or clip
   carries the same line in `warnings`, and another line when the encoder failed partway and a
   different one made the whole file. The Export panel, the command line and `export_video_tool`
-  show both. A black tile inside a split or grid is not named.
+  show both.
 - **Overlays & ASS captions:** `_video_render_overlays.py`
   supports `PNG`, `JPEG`, `GIF`, `BMP`, and `WebP`, the first picture of an animated one,
   alongside `broll` clips via `_append_overlays_and_ass`. FFmpeg works out each crop from the
@@ -1807,7 +1822,7 @@ Route, gate, and wiring parity for both docs is checked by `tests/test_video_doc
 
 ## Render plan
 
-`engines/video_plan.build_render_plan` turns one Program output into a hashed, integer-only plan that preview and export both draw (#6031). `video_plan_pieces.py` owns time: it walks `picture_spans`, splits each span at every camera span edge, seam, shot edge and 60 s source chunk edge, and applies the piece sampling rule (D-video-piece-sampling in [video-editing.md](video-editing.md)). An output frame belongs to the piece that starts at the first frame whose middle, `(k + 0.5) / fps`, is at or after the seam (`seam_frame`, exact integer arithmetic, a middle exactly on the seam goes to the later piece, golden `seam_on_a_tie`), so picture and sound stay within one output frame and the error never accumulates (each frame samples within half a frame of the audio, and the decoder can show a frame up to one source frame earlier than that instant). A 60 s chunk edge within one frame of another edge makes no piece, and the piece that crosses it keeps the chunk of its in-point. It renders `ceil(L * fps / 48000) + 1` frames, with `L` its length in ticks (the float difference of its bounds, rounded once), the concat keeps the first `take`, and it samples its own grid from its source in-point, local frame j at `S_in + floor(j * step)` ticks, with `step` an exact rational. `video_plan_layers.py` owns space: the layout from the camera count (`single`, `split_2up`, then `grid_3up` to `grid_9up`; a shot with more than 9 cameras is refused with `plan_too_many_layers`), the slot rectangles from `contracts/video-plan.json`, and the framing precedence (shot, camera, output, centre) as an even pixel crop of the upright original. Each contract layout gives whole-unit cells on a `units` = `[cols, rows]` grid per orientation, and a square output takes the landscape grid. Past 4 cameras the tiles are equal: landscape is 3 across (2 rows for 5 and 6, 3 rows for 7 to 9) and portrait is 2 across, with a short last row centred and the rest of that row black (#6558).
+`engines/video_plan.build_render_plan` turns one Program output into a hashed, integer-only plan that preview and export both draw (#6031). `video_plan_pieces.py` owns time: it walks `picture_spans`, splits each span at every camera span edge, seam, shot edge and 60 s source chunk edge, and applies the piece sampling rule (D-video-piece-sampling in [video-editing.md](video-editing.md)). An output frame belongs to the piece that starts at the first frame whose middle, `(k + 0.5) / fps`, is at or after the seam (`seam_frame`, exact integer arithmetic, a middle exactly on the seam goes to the later piece, golden `seam_on_a_tie`), so picture and sound stay within one output frame and the error never accumulates (each frame samples within half a frame of the audio, and the decoder can show a frame up to one source frame earlier than that instant). A 60 s chunk edge within one frame of another edge makes no piece, and the piece that crosses it keeps the chunk of its in-point. It renders `ceil(L * fps / 48000) + 1` frames, with `L` its length in ticks (the float difference of its bounds, rounded once), the concat keeps the first `take`, and it samples its own grid from its source in-point, local frame j at `S_in + floor(j * step)` ticks, with `step` an exact rational. `video_plan_layers.py` owns space: the layout from how many cameras have a picture there (`single`, `split_2up`, then `grid_3up` to `grid_9up`; a shot with more than 9 cameras is refused with `plan_too_many_layers`), the slot rectangles from `contracts/video-plan.json`, and the framing precedence (shot, camera, output, centre) as an even pixel crop of the upright original. Each contract layout gives whole-unit cells on a `units` = `[cols, rows]` grid per orientation, and a square output takes the landscape grid. Past 4 cameras the tiles are equal: landscape is 3 across (2 rows for 5 and 6, 3 rows for 7 to 9) and portrait is 2 across, with a short last row centred and the rest of that row black (#6558).
 
 Each piece has a key: the SHA-256 of its media content key, source chunk, in-point within the chunk, step, frame count, crops, destinations, fps, output size, and its caption and overlay rows relative to the piece start. A row's offsets come from the float difference to the piece start, rounded once, so a cut off the tick grid cannot move them. Placement (`f0`, `take`, `t_in`), entity ids, review flags, gain, mute and comments stay out of it, so a sample-exact ripple leaves every later key unchanged and a 1-word cut re-renders at most the 2 pieces beside it plus pieces whose captions changed. The encoder is not known at plan time: the export cache keys a rendered piece by the piece key plus its encoder fingerprint, so one plan serves preview and every encoder tier. `plan_hash` covers the whole document, placement included, and names one exact export. Rounding is semantics: each float becomes an integer once, and a golden that changes requires a bump of `plan_semantics_rev` (`scripts/export_video_plan_goldens.py` refuses otherwise). The output fps is stored on `ProgramOutput` as `fps_num` and `fps_den` and changes only by an explicit command (`SetOutputs`), never after a cut, so a cut that changes which camera dominates leaves every key unchanged. The size is still chosen from the dominant camera. This supersedes the output-grid chunk hashes in `engines/video_export_presets.py` and `engines/video_export_orchestrator.py`, which go when export moves to pieces.
 

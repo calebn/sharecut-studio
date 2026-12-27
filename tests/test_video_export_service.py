@@ -505,7 +505,8 @@ class TestExportVideoHandoff:
         assert isinstance(otio_res, VideoHandoffExportResult)
         assert otio_res.format == "otio"
         assert otio_res.output_relpath == "export/handoff.otio"
-        assert otio_res.video_clip_count == 2
+        # The other camera of the last shot stops 2 s before the end, so its grid closes up there.
+        assert otio_res.video_clip_count == 3
         assert otio_res.audio_clip_count == 1
         assert otio_res.marker_count == 2
         raw_otio = Path(otio_res.output_path).read_bytes()
