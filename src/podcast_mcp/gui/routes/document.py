@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+from collections.abc import Callable, Mapping
 from typing import Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, TypeAdapter
 
 from podcast_mcp.edits.range_target import RangeChangedError
 from podcast_mcp.edits.transcript_refine_status import TranscriptRefineRequiredError
@@ -53,7 +54,6 @@ from podcast_mcp.services.document import (
 )
 from podcast_mcp.services.document_sync import (
     DocumentConflictError,
-    DocumentSnapshot,
     DocumentSubmitResult,
     DocumentSyncService,
     command_context_for_role,
@@ -72,6 +72,19 @@ log = logging.getLogger(__name__)
 
 router = APIRouter()
 _HOST_GATE = [Depends(host_gate)]
+_COMMENTS_WIRE_ADAPTER = TypeAdapter(DocumentCommentsResponse)
+_STATE_WIRE_ADAPTER = TypeAdapter(DocumentStateResponse)
+
+
+def _wire_encoder(adapter: TypeAdapter[Any]) -> Callable[[Mapping[str, Any]], bytes]:
+    def _encode(payload: Mapping[str, Any]) -> bytes:
+        return adapter.dump_json(adapter.validate_python(payload), exclude_unset=True)
+
+    return _encode
+
+
+_ENCODE_COMMENTS_WIRE = _wire_encoder(_COMMENTS_WIRE_ADAPTER)
+_ENCODE_STATE_WIRE = _wire_encoder(_STATE_WIRE_ADAPTER)
 
 
 @router.get(
@@ -108,11 +121,13 @@ def get_document_comments(
     path: str = Query(...),
     client_id: str = Query("viewer"),
     role: str = Query("viewer"),
-) -> DocumentSnapshot:
+) -> Response:
     require_authz(request, client_id=client_id, role=role)
     project_path = resolve_project(path, request)
-    svc = DocumentSyncService.open(project_path)
-    return svc.comments_snapshot()
+    wire = DocumentSyncService.snapshot_wire(
+        project_path, projection="comments", encode_wire=_ENCODE_COMMENTS_WIRE
+    )
+    return Response(content=wire, media_type="application/json")
 
 
 @router.get(
@@ -124,11 +139,14 @@ def get_document_state(
     request: Request,
     path: str = Query(...),
     phase: str = Query("shell", pattern="^(shell|detail|full)$"),
-) -> DocumentSnapshot:
+) -> Response:
     require_authz(request)
     project_path = resolve_project(path, request)
     pin_served_if_allowed(request, project_path)
-    return DocumentSyncService.open(project_path).document_snapshot(projection=phase)
+    wire = DocumentSyncService.snapshot_wire(
+        project_path, projection=phase, encode_wire=_ENCODE_STATE_WIRE
+    )
+    return Response(content=wire, media_type="application/json")
 
 
 @router.post(
