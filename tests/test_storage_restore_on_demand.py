@@ -45,6 +45,10 @@ from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.review import ReviewService
 from podcast_mcp.services.collaboration.share import ShareService
+from podcast_mcp.services.collaboration.share_capabilities import (
+    REVIEW_ROLE_CAPABILITIES,
+    ReviewRole,
+)
 from podcast_mcp.services.document import ClipService, TranscriptService
 from podcast_mcp.services.document import transcript as transcript_service
 from podcast_mcp.services.document.boundary import (
@@ -732,7 +736,7 @@ def test_a_boundary_token_from_freed_originals_needs_one_reload(
     _restored(freed, store)
 
 
-def _share_token(path: Path, sample: Path) -> str:
+def _share_token(path: Path, sample: Path, caps: tuple[str, ...] = ("play", "view", "edit")) -> str:
     ws = ProjectWorkspace.open(path)
     premix = ws.project.artifacts_dir() / "premix.wav"
     premix.parent.mkdir(parents=True, exist_ok=True)
@@ -740,7 +744,7 @@ def _share_token(path: Path, sample: Path) -> str:
     version = ReviewService(ws).publish(label="v")
     share = ShareService(ws).create(
         review_version_id=version["id"],
-        capabilities=["play", "view", "edit"],
+        capabilities=list(caps),
         follow_latest=True,
     )
     return str(share["token"])
@@ -1019,6 +1023,27 @@ def test_a_guest_waits_for_an_export_started_after_a_cancelled_one(
     _settle()
 
     assert during.headers["X-Sharecut-Error-Code"] == "source_restoring", during.text
+
+
+def test_a_guest_cancelling_their_export_does_not_stop_other_guests_fetching(
+    api: TestClient, freed: Freed, store: MemStore, sample_wav: Path
+) -> None:
+    path = freed[0]
+    token = _share_token(path, sample_wav, REVIEW_ROLE_CAPABILITIES[ReviewRole.EDITOR])
+    gate = _Gate(store)
+    export = f"/api/review/{token}/daw/export"
+
+    job = api.post(export, json={"formats": ["flac"]})
+    assert job.status_code == 202, job.text
+    assert gate.reached.wait(30)
+    cancelled = api.post(f"{export}/jobs/{job.json()['job']['id']}/cancel")
+    assert cancelled.status_code == 200, cancelled.text
+    gate.open.set()
+    _settle()
+    again = api.get(_manifest_url(token), params={"restore": "true"})
+    _settle()
+
+    assert again.headers["X-Sharecut-Error-Code"] == "source_restoring", again.text
 
 
 def _free_the_track_media(path: Path, profiles: ByoProfileStore, store: MemStore) -> None:
