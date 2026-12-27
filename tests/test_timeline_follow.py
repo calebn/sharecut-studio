@@ -678,3 +678,35 @@ def test_a_move_inside_a_social_clip_outdates_its_export(tmp_path):
     move_segment(project, 3.0, 4.0, 6.0, defaults=load_defaults())
     assert _social_clip(project) == (2.0, 9.0)
     assert project.social_clip_candidates[0].exported_path is None
+
+
+@pytest.mark.parametrize(
+    ("moved", "left"),
+    [
+        ((5.9, 7.6), (2.1, 3.6)),
+        ((6.05, 7.6), (2.0, 3.45)),
+        ((5.9, 7.4), (2.1, 3.5)),
+        ((7.2, 8.0), (6.8, 8.0)),
+    ],
+    ids=["all of it", "not its start", "not its end", "only its end"],
+)
+def test_a_social_clip_goes_with_its_longer_part(tmp_path, moved, left):
+    project = build(tmp_path)
+    _add_social_clip(project, 6.0, 7.5)
+    move_segment(project, *moved, 2.0, defaults=load_defaults())
+    assert _social_clip(project) == pytest.approx(left)
+    kept = left[1] - left[0] == pytest.approx(1.5)
+    assert project.social_clip_candidates[0].exported_path == ("a.wav" if kept else None)
+
+
+@pytest.mark.parametrize(
+    "moved",
+    [(6.2, 7.4, 6.1), (6.4, 7.5, 6.0), (6.0, 7.1, 7.5), (6.2, 7.4, 7.5)],
+    ids=["in it", "to its start", "from its start to its end", "to its end"],
+)
+def test_a_social_clip_stays_when_most_of_it_moves_inside_it(tmp_path, moved):
+    project = build(tmp_path)
+    _add_social_clip(project, 6.0, 7.5)
+    move_segment(project, *moved, defaults=load_defaults())
+    assert _social_clip(project) == pytest.approx((6.0, 7.5))
+    assert project.social_clip_candidates[0].exported_path is None
