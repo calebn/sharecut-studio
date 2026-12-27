@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fmp4Fragment, fmp4Init } from "../../test/fmp4Boxes";
 import {
   type BrowserVideoFragment,
@@ -288,6 +288,253 @@ describe("startBrowserVideoCapture (K3 MediaRecorder)", () => {
 
     expect(fragments).toEqual([]);
     expect(onError).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("startBrowserVideoCapture with the sync sound (K3)", () => {
+  type FakeRecorder = MediaRecorderLike & {
+    readonly tracks: unknown;
+    readonly bitrate: number | undefined;
+  };
+  const soundTrack = { id: "sound" } as unknown as MediaStreamTrack;
+
+  function start(options: {
+    readonly supports: (mime: string) => boolean;
+    readonly mimeType?: string;
+    readonly failsAtStart?: boolean;
+    readonly isRunning?: () => boolean;
+    readonly neverStops?: boolean;
+  }) {
+    const made: FakeRecorder[] = [];
+    const close = vi.fn();
+    const onError = vi.fn();
+    const onSoundStalled = vi.fn();
+    const fragments: BrowserVideoFragment[] = [];
+    const isRunning = options.isRunning ?? (() => true);
+    const session = startBrowserVideoCapture({
+      tier: "K3",
+      stream: makeStream(),
+      sound: { track: soundTrack, close, isRunning },
+      onSoundStalled,
+      mimeType: options.mimeType ?? "video/mp4;codecs=avc1.640028",
+      onFragment: (fragment) => {
+        fragments.push(fragment);
+      },
+      onError,
+      factories: {
+        isMediaRecorderTypeSupported: options.supports,
+        joinTracks: (tracks) => ({ getVideoTracks: () => tracks }),
+        createMediaRecorder: (stream, opts) => {
+          const recorder = {
+            state: "inactive",
+            mimeType: opts.mimeType,
+            bitrate: opts.audioBitsPerSecond,
+            tracks: stream.getVideoTracks(),
+            ondataavailable: null,
+            onerror: null,
+            onstop: null as (() => void) | null,
+            start: () => {
+              if (options.failsAtStart && opts.audioBitsPerSecond) {
+                throw new Error("no encoder");
+              }
+              recorder.state = "recording";
+            },
+            stop: () => {
+              recorder.state = "inactive";
+              if (!options.neverStops) recorder.onstop?.();
+            },
+          };
+          made.push(recorder);
+          return recorder;
+        },
+      },
+    });
+    const send = (bytes: Uint8Array, from = made.at(-1), timeStamp?: number) =>
+      from?.ondataavailable?.({ data: makeBlob(bytes), timeStamp });
+    return { session, made, close, onError, onSoundStalled, fragments, send };
+  }
+
+  const camera = { id: "cam-video-1" };
+  const opus = 'video/mp4;codecs="avc1.640028,opus"';
+  const aac = 'video/mp4;codecs="avc1.640028,mp4a.40.2"';
+
+  it.each([
+    ["Opus where there is a choice", () => true, opus],
+    ["AAC without Opus", (mime: string) => !mime.includes("opus"), aac],
+  ])("records both tracks, %s", async (_name, supports, mimeType) => {
+    const { session, made, close } = start({ supports });
+    expect(made).toHaveLength(1);
+    expect(made[0]).toMatchObject({ mimeType, bitrate: 64_000 });
+    expect(made[0]?.tracks).toEqual([camera, soundTrack]);
+    expect(close).not.toHaveBeenCalled();
+    await session.stop();
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it("records the picture alone where neither sound codec works", () => {
+    const { made } = start({ supports: (mime) => !mime.includes(",") });
+    expect(made).toHaveLength(1);
+    expect(made[0]).toMatchObject({
+      mimeType: "video/mp4;codecs=avc1.640028",
+      bitrate: undefined,
+      tracks: [camera],
+    });
+  });
+
+  it("goes on with the picture alone when the recorder with sound fails", async () => {
+    const thrown = start({ supports: () => true, failsAtStart: true });
+    expect(thrown.made.map((r) => r.tracks)).toEqual([
+      [camera, soundTrack],
+      [camera],
+    ]);
+    expect(thrown.made[1]?.state).toBe("recording");
+
+    const { made, session, send, fragments, onError } = start({
+      supports: () => true,
+    });
+    made[0]?.onerror?.(new Error("EncodingError"));
+    expect(made[1]).toMatchObject({ state: "recording", tracks: [camera] });
+    send(new Uint8Array([1, 2, 3]), made[0]);
+    made[0]?.onstop?.();
+    send(
+      concatBytes(fmp4Init(), fmp4Fragment({ startSec: 0, durationSec: 2 })),
+    );
+    await session.stop();
+    expect(onError).not.toHaveBeenCalled();
+    expect(fragments).toHaveLength(1);
+  });
+
+  it("reports a failure once video has come", () => {
+    const { made, send, onError } = start({ supports: () => true });
+    send(fmp4Init({ sound: true }));
+    made[0]?.onerror?.(new Error("lost"));
+    expect(made).toHaveLength(1);
+    expect(onError).toHaveBeenCalledTimes(1);
+  });
+
+  describe("whose sound stops coming", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+    const fragment = (startSec: number) =>
+      fmp4Fragment({ startSec, durationSec: 2 });
+
+    it("tells once when its context doesn't run for two seconds", async () => {
+      let running = true;
+      const { send, onSoundStalled } = start({
+        supports: () => true,
+        isRunning: () => running,
+      });
+      send(concatBytes(fmp4Init({ sound: true }), fragment(0)));
+      running = false;
+      await vi.advanceTimersByTimeAsync(1500);
+      running = true;
+      await vi.advanceTimersByTimeAsync(1000);
+      running = false;
+      await vi.advanceTimersByTimeAsync(1900);
+      expect(onSoundStalled).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(onSoundStalled).toHaveBeenCalledTimes(1);
+    });
+
+    it("tells when no video comes for three fragments, and not while it does", async () => {
+      const { send, onSoundStalled } = start({ supports: () => true });
+      send(fmp4Init({ sound: true }));
+      for (const at of [0, 2, 4, 6]) {
+        await vi.advanceTimersByTimeAsync(5000);
+        send(fragment(at));
+      }
+      await vi.advanceTimersByTimeAsync(5500);
+      expect(onSoundStalled).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(onSoundStalled).toHaveBeenCalledTimes(1);
+    });
+
+    it("says nothing without a sound track, once stopped or once the camera ended", async () => {
+      const alone = start({
+        supports: (mime) => !mime.includes(","),
+        isRunning: () => false,
+      });
+      const stopped = start({ supports: () => true, isRunning: () => false });
+      await stopped.session.stop();
+      const ended = start({ supports: () => true, isRunning: () => false });
+      (ended.made[0] as { state: string }).state = "inactive";
+      const failed = start({ supports: () => true, isRunning: () => false });
+      failed.made[0]?.onerror?.(new Error("EncodingError"));
+      await vi.advanceTimersByTimeAsync(20_000);
+      for (const { onSoundStalled } of [alone, stopped, ended, failed]) {
+        expect(onSoundStalled).not.toHaveBeenCalled();
+      }
+    });
+
+    it("doesn't wait for long for such a recorder to stop", async () => {
+      const { session, close } = start({
+        supports: () => true,
+        isRunning: () => false,
+        neverStops: true,
+      });
+      await vi.advanceTimersByTimeAsync(2000);
+      const stopped = session.stop();
+      await vi.advanceTimersByTimeAsync(3000);
+      await stopped;
+      expect(close).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it.each([
+    ["the blob's own time", 12_300, 0.3],
+    ["the page's when the blob's is from another clock", 1.7e12, 0.6],
+    ["the page's when the blob's is from before the start", 9000, 0.6],
+  ])("takes the first picture's delay from %s", async (_, timeStamp, delay) => {
+    const now = vi.spyOn(performance, "now").mockReturnValue(10_000);
+    const { session, made, send, fragments } = start({ supports: () => true });
+    now.mockReturnValue(12_600);
+    const first = fmp4Fragment({ startSec: 0, durationSec: 2 });
+    send(concatBytes(fmp4Init({ sound: true }), first), made[0], timeStamp);
+    await session.stop();
+    now.mockRestore();
+    expect(fragments.map((f) => f.startDelaySec)).toEqual([delay]);
+  });
+
+  it("never takes more than a second for the first picture's delay", async () => {
+    const now = vi.spyOn(performance, "now").mockReturnValue(10_000);
+    const { session, send, fragments } = start({ supports: () => true });
+    now.mockReturnValue(17_000);
+    send(
+      concatBytes(
+        fmp4Init({ sound: true }),
+        fmp4Fragment({ startSec: 0, durationSec: 2 }),
+      ),
+    );
+    await session.stop();
+    now.mockRestore();
+    expect(fragments.map((f) => f.startDelaySec)).toEqual([1]);
+  });
+
+  it("tells how long the first picture took to come", async () => {
+    const now = vi.spyOn(performance, "now").mockReturnValue(10_000);
+    const { session, send, fragments } = start({ supports: () => true });
+    // Four seconds of video, 4.25 s after the recorder was started.
+    now.mockReturnValue(14_250);
+    send(
+      concatBytes(
+        fmp4Init({ sound: true }),
+        fmp4Fragment({ startSec: 0.1, durationSec: 2 }),
+        fmp4Fragment({ startSec: 2.1, durationSec: 2 }),
+      ),
+    );
+    now.mockReturnValue(16_900);
+    send(fmp4Fragment({ startSec: 4.1, durationSec: 2 }));
+    await session.stop();
+    now.mockRestore();
+    expect(fragments.map((f) => f.startDelaySec)).toEqual([
+      0.25,
+      undefined,
+      undefined,
+    ]);
   });
 });
 

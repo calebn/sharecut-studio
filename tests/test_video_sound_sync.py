@@ -168,6 +168,23 @@ def test_a_track_that_is_silent_for_long_still_syncs() -> None:
     assert found.offset_sec == pytest.approx(20.0, abs=0.002)
 
 
+def test_silence_on_both_sides_says_nothing_of_one_microphone() -> None:
+    lead = np.zeros(LEAD.size)
+    spoken = slice(round(150 * RATE), round(170 * RATE))
+    lead[spoken] = LEAD[spoken]
+    camera = lead[10 * RATE : 290 * RATE]
+    ids = {"media_id": "cam", "lead_source_id": "lead"}
+    found = sync_from_sound(ArraySound(lead), ArraySound(camera), same_microphone=True, **ids)
+    assert found.status == "synced"
+    assert found.offset_sec == pytest.approx(10.0, abs=0.002)
+    assert sync(lead, camera).status == "unsynced"
+
+    # Another voice on one side alone still speaks against it.
+    camera = camera + np.where(camera == 0.0, speech(280.0, seed=78), 0.0)
+    found = sync_from_sound(ArraySound(lead), ArraySound(camera), same_microphone=True, **ids)
+    assert found.status == "unsynced"
+
+
 def test_a_camera_paused_where_the_track_is_silent_is_not_called_synced() -> None:
     guest = speech(300.0, seed=9)
     host = LEAD.copy()

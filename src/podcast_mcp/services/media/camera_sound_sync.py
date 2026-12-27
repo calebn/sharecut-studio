@@ -47,7 +47,7 @@ _CANCELLED = "Camera sync cancelled"
 #: How many of a file's sound tracks are listened to. Each that does not match takes a search.
 _MAX_TRACKS = 8
 #: What a damaged file or track raises. A cancel is none of them.
-_UNREADABLE = (RuntimeError, ValueError, OSError, process.SubprocessError)
+UNREADABLE_SOUND = (RuntimeError, ValueError, OSError, process.SubprocessError)
 
 
 @dataclass(frozen=True)
@@ -169,7 +169,7 @@ def _measure(
                 lip_offset_ms=lip_offset_ms,
                 on_progress=on_share,
             )
-        except _UNREADABLE:
+        except UNREADABLE_SOUND:
             log.warning("a sound track of %s can't be read", file.media_id, exc_info=True)
             continue
         if found.director_eligible and len(found.steps) <= MAX_SYNC_STEPS:
@@ -208,7 +208,7 @@ def _listen(
         raise FileNotFoundError(lead_path)
     try:
         return _measure(file, (path, lead_path), file.lead.id, lip_offset_ms, on_progress)
-    except _UNREADABLE:
+    except UNREADABLE_SOUND:
         # One damaged file is no reason to leave the other cameras out.
         log.warning("the sound of camera file %s can't be read", file.media_id, exc_info=True)
         return None

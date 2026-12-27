@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  askedForMs,
   consentBounds,
   consentLeadMs,
   partialCoverage,
@@ -9,6 +10,72 @@ import {
   takeLengthMs,
 } from "./takeCoverage";
 import type { RecordSnapshot, TakeState } from "./types";
+
+describe("askedForMs", () => {
+  const pause = (at: number, until: number | null) => ({
+    seq: 0,
+    pause_wall_ms: at,
+    resume_wall_ms: until,
+  });
+  // Started at 1000 on the wall; the recording starts 4 s into the take and is 10 s long.
+  const asked = (take: Partial<TakeState>) =>
+    askedForMs(
+      {
+        take_index: 0,
+        session_start_wall_ms: 1000,
+        session_start_iso: "",
+        pauses: [],
+        consented_participant_ids: ["p1"],
+        ...take,
+      },
+      "p1",
+      4000,
+      10_000,
+    );
+  const window = (end: number | null) => ({
+    consent_windows: { p1: [{ start_wall_ms: 1000, end_wall_ms: end }] },
+  });
+
+  it.each<[string, Partial<TakeState>, number]>([
+    ["all of it while the take goes on", window(null), 10_000],
+    ["up to a pause", { pauses: [pause(11_000, null)] }, 6000],
+    [
+      "up to a pause that is over, when it ended in it",
+      { pauses: [pause(11_000, 60_000)] },
+      6000,
+    ],
+    [
+      "all of it when it missed a whole pause",
+      { pauses: [pause(11_000, 12_000)] },
+      10_000,
+    ],
+    [
+      "all of it after an earlier pause",
+      { pauses: [pause(3000, 4000)] },
+      10_000,
+    ],
+    ["up to Stop", { stopped_wall_ms: 8000 }, 3000],
+    [
+      "up to the pause that Stop ended",
+      { pauses: [pause(11_000, 12_000)], stopped_wall_ms: 12_000 },
+      6000,
+    ],
+    [
+      "up to Stop after a missed pause, with the pause in it",
+      { pauses: [pause(7000, 9000)], stopped_wall_ms: 11_000 },
+      6000,
+    ],
+    ["up to a Decline or a removal", window(9000), 4000],
+    [
+      "up to a Decline before the pause",
+      { ...window(9000), pauses: [pause(11_000, null)] },
+      4000,
+    ],
+    ["nothing when all of it came after Stop", { stopped_wall_ms: 3000 }, 0],
+  ])("is %s", (_name, take, ms) => {
+    expect(asked(take)).toBe(ms);
+  });
+});
 
 describe("takeCoverage", () => {
   it("reads one span from the start to the end as full", () => {

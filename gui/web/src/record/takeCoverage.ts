@@ -53,6 +53,42 @@ function activeMsAt(take: TakeState, wallMs: number): number {
   return Math.max(0, clamped - take.session_start_wall_ms - paused);
 }
 
+/**
+ * How much the room asked for of a recording that began at `startMs` of the take's
+ * clock and is `lengthMs` long. A page that hears late of a pause, of Stop or that
+ * the person is not recorded any more goes on after it. One that missed a whole pause
+ * keeps it, as landing does (`on_record_spans`).
+ */
+export function askedForMs(
+  take: TakeState,
+  participantId: string,
+  startMs: number,
+  lengthMs: number,
+): number {
+  const over =
+    take.consent_windows?.[participantId]?.at(-1)?.end_wall_ms ??
+    take.stopped_wall_ms ??
+    Number.POSITIVE_INFINITY;
+  let clockMs = startMs;
+  let atMs = 0;
+  let pausedAtMs = 0;
+  for (const pause of take.pauses) {
+    const pauseMs = activeMsAt(take, pause.pause_wall_ms);
+    if (pauseMs <= startMs) continue;
+    if (pause.pause_wall_ms >= over) break;
+    const pausedAt = atMs + pauseMs - clockMs;
+    if (pausedAt >= lengthMs) return lengthMs;
+    const resumed = pause.resume_wall_ms ?? Number.POSITIVE_INFINITY;
+    atMs = pausedAt + resumed - pause.pause_wall_ms;
+    if (atMs >= lengthMs) return pausedAt;
+    pausedAtMs = pausedAt;
+    clockMs = pauseMs;
+  }
+  if (over === Number.POSITIVE_INFINITY) return lengthMs;
+  const leftMs = activeMsAt(take, over) - clockMs;
+  return leftMs > 0 ? Math.min(lengthMs, atMs + leftMs) : pausedAtMs;
+}
+
 /** When a person was in a take: the active time before they were, and the spans they had declined. */
 export type ConsentBounds = { leadMs: number; declined: readonly Span[] };
 

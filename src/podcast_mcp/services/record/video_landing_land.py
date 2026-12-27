@@ -5,17 +5,20 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from podcast_mcp.engines.video_sync import CameraSyncMeasurement
 from podcast_mcp.models import Camera, EpisodeProject
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import (
+    DownloadCancelled,
     SegmentLedgerAnchor,
     VideoSegmentSpec,
     find_landed_segment,
+    hear_segment,
     land_video_segment,
 )
 from podcast_mcp.services.record.landing_errors import RecordLandingError
 from podcast_mcp.services.record.landing_lock import room_land_lock
-from podcast_mcp.services.record.landing_math import record_source_id
+from podcast_mcp.services.record.landing_math import on_record_spans, record_source_id
 from podcast_mcp.services.record.landing_video import video_take_id
 from podcast_mcp.services.record.state import owed_segments
 from podcast_mcp.services.record.upload import RecordUploadService
@@ -43,6 +46,7 @@ from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.fingerprint import FileStamp, file_stamp
 from podcast_mcp.util.hashing import sha256_file
 from podcast_mcp.util.workspace_admission import operation, project_ref
+from podcast_mcp.util.workspace_paths import resolve_under_workspace
 from podcast_mcp.util.write_failure import ProjectWriteFailedError, is_disk_full
 
 if TYPE_CHECKING:
@@ -56,10 +60,13 @@ HASH_READS = 2
 DISK_FULL_STATUS = 507
 
 
-def _length(declared: float, measured: float) -> float:
-    if measured <= declared or measured - declared > OVERRUN_TOLERANCE_SEC:
-        return measured
-    return declared
+def _length(row: VideoSegmentRow, verdict: Verdict, facts: VideoSegmentFacts) -> float:
+    """How much of the file is shown: no more than up to a pause or Stop that it ran past."""
+    length, declared = facts.duration_sec, row.duration_sec
+    if declared < length <= declared + OVERRUN_TOLERANCE_SEC:
+        length = declared
+    spans = on_record_spans(verdict.take, round(row.start_session_sec * 1000), length)
+    return spans[-1].source_end_s
 
 
 def _hash_ok(path: Path, expected: str) -> bool:
@@ -73,8 +80,7 @@ def _waits_for_audio(project: EpisodeProject, row: VideoSegmentRow, verdict: Ver
         facts = VideoSegmentFacts.from_json(row.probe_json)
     except (ValueError, KeyError, TypeError):
         return False
-    length = _length(row.duration_sec, facts.duration_sec)
-    return _find_lead(project, row, verdict, length) is None
+    return _find_lead(project, row, verdict, _length(row, verdict, facts)) is None
 
 
 def _prelock(
@@ -228,19 +234,25 @@ def land_staged_row(cycle: VideoLandingCycle, row: VideoSegmentRow) -> bool:
         segment_index=row.segment_index,
         sha256=row.sha256,
     )
-    verified = None
+    verified = heard = None
     if already is None:
         checked = _prelock(cycle, outer.project, row, verdict, rel)
         if isinstance(checked, bool):
             return checked
         verified = checked
+        try:
+            heard = _hear(cycle, outer.project, row, verdict, rel)
+        except DownloadCancelled:
+            raise
+        except Exception:
+            log.warning("a camera segment stays where the clock puts it", exc_info=True)
     held = time.monotonic()
     try:
         with (
             operation(project_ref(outer.project)),
             room_land_lock(outer.project.workspace_path(), row.session_id),
         ):
-            return _land_locked(cycle, row, rel, verified)
+            return _land_locked(cycle, row, rel, verified, heard)
     except RecordLandingError:
         cycle.defer(row, _R.PROJECT_BUSY)
         return False
@@ -249,7 +261,11 @@ def land_staged_row(cycle: VideoLandingCycle, row: VideoSegmentRow) -> bool:
 
 
 def _land_locked(
-    cycle: VideoLandingCycle, row: VideoSegmentRow, rel: str, verified: FileStamp | None
+    cycle: VideoLandingCycle,
+    row: VideoSegmentRow,
+    rel: str,
+    verified: FileStamp | None,
+    heard: CameraSyncMeasurement | None,
 ) -> bool:
     store = cycle.store()
     current = store.get(row.key)
@@ -272,7 +288,7 @@ def _land_locked(
         return True
     try:
         facts = _facts(cycle, row, rel)
-        length = _length(row.duration_sec, facts.duration_sec)
+        length = _length(row, verdict, facts)
         found_lead = _find_lead(project, row, verdict, length)
         if found_lead is None:
             cycle.defer(row, _R.WAITING_AUDIO)
@@ -318,11 +334,60 @@ def _land_locked(
             verified=verified,
             # Everyone's video of the take undoes together, as its audio does.
             undo_group={"session_id": row.session_id, "take_index": row.take_index},
+            heard=heard,
         )
     except Exception as exc:
         log.warning("video landing failed (%s)", type(exc).__name__, exc_info=True)
         return _land_error(cycle, row, exc)
     return _mark_landed(cycle, row, result.media_id)
+
+
+def _hear(
+    cycle: VideoLandingCycle,
+    project: EpisodeProject,
+    row: VideoSegmentRow,
+    verdict: Verdict,
+    rel: str,
+) -> CameraSyncMeasurement | None:
+    """Where the file's sync sound puts it in the person's recording; None when it can't tell.
+
+    It reads both for some seconds, so it runs before the land lock, like the hash, and once for
+    a file while the worker lives, also when the project is busy after it.
+    """
+
+    def check(_share: float) -> None:
+        if cycle.stopping():
+            raise DownloadCancelled("The landing was cancelled.")
+
+    facts = _facts(cycle, row, rel)
+    length = _length(row, verdict, facts)
+    found = _find_lead(project, row, verdict, length)
+    if found is None:
+        return None
+    lead, _track = found
+    lead_id = record_source_id(
+        row.session_id, row.take_index, row.participant_id, lead.segment_index
+    )
+    source = project.source_by_id(lead_id)
+    assert source is not None
+    try:
+        lead_path = resolve_under_workspace(project, source.path)
+    except ValueError:
+        return None
+    if not lead_path.is_file():
+        return None
+    key = (row.sha256, lead_id)
+    if key not in cycle.heard:
+        cycle.heard[key] = hear_segment(
+            cycle.root / rel,
+            lead_path,
+            lead_source_id=lead_id,
+            offset_sec=row.start_session_sec - lead.join_sec - facts.start_pts_sec,
+            first_pts_sec=facts.start_pts_sec,
+            length_sec=length,
+            on_progress=check,
+        )
+    return cycle.heard[key]
 
 
 def _lead_track(

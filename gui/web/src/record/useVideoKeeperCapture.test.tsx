@@ -494,6 +494,83 @@ describe("useVideoKeeperCapture", () => {
     await waitFor(() => expect(sealedSizes).toEqual([recording.length]));
   });
 
+  it("records on with the picture alone, in a segment of its own, when the sound stalls", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      "AudioContext",
+      class {
+        state = "suspended";
+        createMediaStreamDestination = () => ({
+          stream: { getAudioTracks: () => [{ enabled: true }] },
+        });
+        createConstantSource = () => ({
+          offset: { value: 1 },
+          connect: () => undefined,
+          start: () => undefined,
+        });
+        resume = async () => {
+          this.state = "running";
+          contexts.push(this);
+        };
+        close = async () => undefined;
+      },
+    );
+    const contexts: { state: string }[] = [];
+    let clockSec = 10;
+    const bitrates: (number | undefined)[] = [];
+    const spans: [number, number][] = [];
+    const recording = concatBytes(
+      fmp4Init(),
+      fmp4Fragment({ startSec: 0, durationSec: 2 }),
+    );
+    const { result, unmount } = renderHook(() =>
+      useVideoKeeperCapture({
+        enabled: true,
+        cameraGranted: true,
+        adapter: makeAdapter({
+          probeWorkerMediaStreamTrackProcessor: async () => false,
+        }),
+        writer: makeMemoryWriter(),
+        digestSha256: async () => "1".padStart(64, "0"),
+        pacerOptions: { clock: makeFakeClock() },
+        mediaStream: { getVideoTracks: () => [{ id: "live-cam" }] },
+        takeClockSec: () => clockSec,
+        captureFactories: {
+          isMediaRecorderTypeSupported: () => true,
+          joinTracks: (tracks) => ({ getVideoTracks: () => tracks }),
+          createMediaRecorder: (_stream, options) => {
+            bitrates.push(options.audioBitsPerSecond);
+            return flushOnStopRecorder(recording);
+          },
+        },
+        onSegmentSealed: (segment) =>
+          spans.push([segment.segmentIndex, segment.segmentStartedSec]),
+      }),
+    );
+    try {
+      await act(async () => {
+        await result.current.startRecording();
+      });
+      clockSec = 17;
+      for (const context of contexts) context.state = "interrupted";
+      await act(() => vi.advanceTimersByTimeAsync(10_000));
+      expect(bitrates).toEqual([64_000, undefined]);
+      expect(result.current.status?.phase).toBe("recording");
+      // Without sound there is nothing left to stall.
+      await act(() => vi.advanceTimersByTimeAsync(60_000));
+      expect(bitrates).toHaveLength(2);
+      await act(async () => {
+        await result.current.stopRecording();
+      });
+      expect(spans.map(([index]) => index)).toEqual([0, 1]);
+      expect(spans[1]?.[1]).toBeGreaterThanOrEqual(17);
+    } finally {
+      unmount();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
   it("clears runtimeRef and surfaces error if startBrowserVideoCapture throws during startRecording", async () => {
     const { result } = renderHook(() =>
       useVideoKeeperCapture({
@@ -1114,6 +1191,45 @@ describe("useVideoKeeperCapture upload pipe defects", () => {
     expect(spans).toEqual([
       [0, 2],
       [2, 4],
+    ]);
+    unmount();
+  });
+
+  it("starts at the true clock again after a pause it heard of late", async () => {
+    let clockSec = 30;
+    const spans: [number, number, number][] = [];
+    const { result, unmount } = renderHook(() =>
+      useVideoKeeperCapture({
+        ...hookOptions(),
+        writer: makeMemoryWriter(),
+        takeClockSec: () => clockSec,
+        // The room paused at 31 s.
+        askedForSec: (take, startSec, lengthSec) =>
+          take === 0 && startSec === 30 ? 1 : lengthSec,
+        onSegmentSealed: (segment) =>
+          spans.push([
+            segment.segmentStartedSec,
+            segment.segmentEndedSec,
+            segment.durableLenBytes,
+          ]),
+      }),
+    );
+    await act(async () => {
+      await result.current.startRecording();
+      for (const ptsSec of [2, 4, 6]) {
+        await result.current.pushFragment({
+          data: new Uint8Array(5),
+          durationSec: 2,
+          ptsSec,
+        });
+      }
+      await result.current.stopRecording();
+    });
+    clockSec = 31.1;
+    await recordSegment(() => result.current, new Uint8Array([2]));
+    expect(spans).toEqual([
+      [30, 31, 5],
+      [31.1, 33.1, 1],
     ]);
     unmount();
   });

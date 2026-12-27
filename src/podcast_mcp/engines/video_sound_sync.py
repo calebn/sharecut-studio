@@ -573,13 +573,25 @@ def _steps(
     return tuple(steps), placed
 
 
+def _quiet(kept: Sequence[_Window]) -> tuple[float, float]:
+    """What counts as silence in the recording and in the camera, next to those that matched."""
+    lead = _LOUD_SHARE * float(np.median([row.lead_rms for row in kept]))
+    camera = _LOUD_SHARE * float(np.median([row.camera_rms for row in kept]))
+    return lead, camera
+
+
 def _loud(windows: Sequence[_Window], kept: Sequence[_Window]) -> int:
     """How many windows have sound on both sides, as those that matched do."""
     if not kept:
         return len(windows)
-    lead = _LOUD_SHARE * float(np.median([row.lead_rms for row in kept]))
-    camera = _LOUD_SHARE * float(np.median([row.camera_rms for row in kept]))
+    lead, camera = _quiet(kept)
     return sum(row.lead_rms > lead and row.camera_rms > camera for row in windows)
+
+
+def _speaking(windows: Sequence[_Window], kept: Sequence[_Window]) -> list[_Window]:
+    """Those that matched, and those with sound on either side."""
+    lead, camera = _quiet(kept)
+    return [row for row in windows if row in kept or row.lead_rms > lead or row.camera_rms > camera]
 
 
 def sync_from_sound(
@@ -589,9 +601,14 @@ def sync_from_sound(
     media_id: str,
     lead_source_id: str,
     lip_offset_ms: float = 0.0,
+    same_microphone: bool = False,
     on_progress: Callable[[float], None] = lambda _share: None,
 ) -> CameraSyncMeasurement:
-    """Measure *camera* against *lead*. ``on_progress`` gets 0 to 1 and may raise to stop."""
+    """Measure *camera* against *lead*. ``on_progress`` gets 0 to 1 and may raise to stop.
+
+    With *same_microphone* both are quiet at the same moments, so a window that is silent on
+    both sides says nothing. A camera's own microphone always hears something of the room.
+    """
 
     def result(
         offset: float,
@@ -648,6 +665,8 @@ def sync_from_sound(
     # Those that were added to find a jump don't count.
     windows = [row for row in placed if row.at_sec in set(grid)]
     kept = [row for row in kept if row.at_sec in set(grid)]
+    if same_microphone and kept:
+        windows = _speaking(windows, kept)
     # How many times more windows agree than would by chance.
     chance = _FINE_AGREE_SEC / _FINE_RADIUS_SEC
     confidence = min(_MAX_CONFIDENCE, len(kept) / (chance * len(windows)))

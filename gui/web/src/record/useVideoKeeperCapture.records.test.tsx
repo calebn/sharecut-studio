@@ -179,6 +179,31 @@ describe("useVideoKeeperCapture segment records", () => {
     });
   });
 
+  it("records the start again once the first picture says when it was", async () => {
+    stubLocks();
+    const fs = createFakeSyncOpfs({ writable: true });
+    const hook = mount(fs);
+    await start(hook);
+    await waitFor(() => expect(record(fs, 0)).toMatchObject({ startSec: 40 }));
+    await act(async () => {
+      await hook.result.current.pushFragment({
+        data: new Uint8Array([1, 2, 3]),
+        durationSec: 2,
+        ptsSec: 2,
+        startDelaySec: 0.3,
+      });
+    });
+    await waitFor(() =>
+      expect(record(fs, 0)).toMatchObject({ state: "open", startSec: 40.3 }),
+    );
+    expect(await lockFree(0)).toBe(false);
+    await stop(hook);
+    await waitFor(() =>
+      expect(record(fs, 0)).toMatchObject({ state: "sealed", startSec: 40.3 }),
+    );
+    await waitFor(async () => expect(await lockFree(0)).toBe(true));
+  });
+
   it("records a rotated segment with its own start", async () => {
     stubLocks();
     const fs = createFakeSyncOpfs({ writable: true });

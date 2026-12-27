@@ -51,8 +51,10 @@ function setup() {
   const writer = createHostVideoWriter(at.http);
   const seen: HostVideoState[] = [];
   writer.subscribe((state) => seen.push(state));
-  const start = (startSec = 0, takeIndex = 2) =>
+  const start = (startSec = 0, takeIndex = 2) => {
+    void writer.open(0, "avc1");
     writer.opened?.(takeIndex, { segmentIndex: 0, startSec, rung: "1080p30" });
+  };
   const now = () => seen.at(-1);
   return { ...at, writer, seen, start, now };
 }
@@ -99,12 +101,38 @@ describe("createHostVideoWriter", () => {
   });
 
   it("asks nothing of the server for a segment without video", async () => {
-    const { writer, start, now, log } = setup();
-    writer.finish?.(0, 0);
-    start();
+    const { writer, now, log } = setup();
+    void writer.open(0, "avc1");
     writer.finish?.(0, 0);
     await settle();
-    expect(log.filter((line) => !line.startsWith("open"))).toEqual([]);
+    expect(log).toEqual([]);
+    expect(now()?.saving).toBe(false);
+  });
+
+  it("is saving from when the camera records, also where one segment follows another", async () => {
+    const { writer, seen, now } = setup();
+    void writer.open(0, "avc1");
+    expect(now()?.saving).toBe(true);
+    const first = seen.length;
+    writer.opened?.(2, { segmentIndex: 0, startSec: 0, rung: "1080p30" });
+    void writer.append(0, bytes(2));
+    writer.finish?.(0, 2);
+    void writer.open(1, "avc1");
+    await settle();
+    expect(seen.slice(first).every(({ saving }) => saving)).toBe(true);
+    writer.finish?.(1, 0);
+    await settle();
+    expect(now()?.saving).toBe(false);
+  });
+
+  it("has the server drop a segment whose video all came after a pause", async () => {
+    const { writer, start, now, log } = setup();
+    start();
+    void writer.append(0, bytes(3));
+    await settle();
+    writer.finish?.(0, 0);
+    await settle();
+    expect(log.at(-1)).toBe("finish 2/0 0");
     expect(now()?.saving).toBe(false);
   });
 

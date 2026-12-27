@@ -46,6 +46,8 @@ export type VideoWriterSink = {
     startBytes: number,
     endBytes: number,
   ) => Promise<Uint8Array>;
+  /** Cuts a flushed segment back to its first bytes. */
+  readonly truncate?: (segmentIndex: number, bytes: number) => Promise<void>;
   /** Lets go of the segment's file until the next append. */
   readonly close?: (segmentIndex: number) => Promise<void>;
   /** The SHA-256 of the segment's first durable bytes. */
@@ -53,11 +55,15 @@ export type VideoWriterSink = {
     segmentIndex: number,
     durableLenBytes: number,
   ) => Promise<string>;
-  /** Tells where on the take's clock the segment that `open` made starts. */
+  /**
+   * Tells where on the take's clock the segment that `open` made starts, right
+   * before its first bytes: only the first picture says when recording began.
+   */
   readonly opened?: (takeIndex: number, segment: OpenedSegment) => void;
   /**
-   * Ends a segment, also an empty one. A writer that has this takes the video
-   * where it stays, so it isn't read back for a digest to upload it with.
+   * Ends a segment, also an empty one, at `bytes`, which can be fewer than it was
+   * given. A writer that has this takes the video where it stays, so it isn't read
+   * back for a digest to upload it with.
    */
   readonly finish?: (segmentIndex: number, bytes: number) => void;
 };
@@ -93,6 +99,12 @@ export type VideoKeeperRuntimeDeps = {
   readonly nowMs: () => number;
   readonly audioClockSec?: () => number;
   readonly takeClockSec?: () => number;
+  /**
+   * How much the room asked for of a recording that began at `startSec` of the
+   * take's clock and is `lengthSec` long: less when this page heard late of a
+   * pause, of Stop or that the person is not recorded any more.
+   */
+  readonly askedForSec?: (startSec: number, lengthSec: number) => number;
   readonly writer: VideoWriterSink;
   readonly digestSha256: (
     segmentIndex: number,
@@ -102,6 +114,7 @@ export type VideoKeeperRuntimeDeps = {
   readonly requestStoragePersist: () => Promise<boolean>;
   readonly pacer: VideoUploadPacer;
   readonly rotateSec?: number;
+  /** Told once more when the first picture says that the segment starts later. */
   readonly onSegmentOpened?: (segment: OpenedSegment) => void;
   readonly onSegmentSealed?: (segment: SealedSegmentDescriptor) => void;
   readonly onStopped?: (bytesUnsealed: boolean) => void;
@@ -194,6 +207,8 @@ class VideoKeeperRuntimeImpl {
   private caps: Capabilities.VideoKeeperCapabilityReport | null = null;
   private journal: Journal.KeeperJournalState | null = null;
   private takeBaseSec = 0;
+  /** The writer was told where the open segment starts. */
+  private announced = false;
   private ladder: Ladder.PressureLadderState | null = null;
   private videoStopped = false;
   /** No video of this take is written from then on. */
@@ -313,8 +328,9 @@ class VideoKeeperRuntimeImpl {
         MAX_INT,
         false,
       );
-      this.announceSegment();
+      this.deps.onSegmentOpened?.(this.openedSegment(this.journal));
     } catch (error) {
+      this.deps.writer.finish?.(this.deps.initialSegmentIndex ?? 0, 0);
       this.journal = null;
       this.segmentOpen = false;
       this.phase = "idle";
@@ -355,16 +371,29 @@ class VideoKeeperRuntimeImpl {
     return { ...journal, segmentIndex: opened ?? journal.segmentIndex };
   }
 
-  private announceSegment(): void {
-    const journal = this.journal;
-    if (!journal) return;
-    const segment = {
-      segmentIndex: journal.segmentIndex,
-      startSec: this.takeBaseSec + journal.segmentStartedSec,
-      rung: journal.rung,
+  private openedSegment(
+    journal: Journal.KeeperJournalState | null,
+  ): OpenedSegment {
+    const { segmentIndex, segmentStartedSec, rung } =
+      journal ?? fail("no video segment is open");
+    return {
+      segmentIndex,
+      startSec: this.takeBaseSec + segmentStartedSec,
+      rung,
     };
+  }
+
+  /** The recorder needs a while for its first picture, which the clock at `start` leaves out. */
+  private announceToWriter(
+    journal: Journal.KeeperJournalState,
+    startDelaySec: number,
+  ): void {
+    if (this.announced) return;
+    this.announced = true;
+    this.takeBaseSec += startDelaySec;
+    const segment = this.openedSegment(journal);
     this.deps.writer.opened?.(this.deps.takeIndex, segment);
-    this.deps.onSegmentOpened?.(segment);
+    if (startDelaySec > 0) this.deps.onSegmentOpened?.(segment);
   }
 
   private async releaseWakeLock(): Promise<void> {
@@ -382,6 +411,7 @@ class VideoKeeperRuntimeImpl {
     readonly bytes?: number;
     readonly durationSec?: number;
     readonly ptsSec: number;
+    readonly startDelaySec?: number;
   }) {
     return this.serial(async () => {
       const f = isRecord(input) ? input : fail("fragment must be an object");
@@ -402,6 +432,10 @@ class VideoKeeperRuntimeImpl {
         ptsSec: f.ptsSec as number,
         durationSec: f.durationSec as number | undefined,
       });
+      this.announceToWriter(
+        journal,
+        checkNumber(f.startDelaySec ?? 0, "startDelaySec", MAX_INT, false),
+      );
       try {
         await this.saving(() =>
           this.deps.writer.append(journal.segmentIndex, stored),
@@ -475,6 +509,26 @@ class VideoKeeperRuntimeImpl {
     await this.saving(() => this.deps.writer.close?.(index));
   }
 
+  /**
+   * Drops the fragments that began after the room stopped asking for them, and
+   * gives where on the recording that was.
+   */
+  private async cutLateEnd(): Promise<number> {
+    const { journal, takeBaseSec, deps } = this;
+    if (!journal) return 0;
+    const lengthSec = journal.lastCommittedPtsSec;
+    const endSec = deps.askedForSec?.(takeBaseSec, lengthSec) ?? lengthSec;
+    const cut = Journal.dropFragmentsFrom(journal, endSec);
+    if (cut !== journal) {
+      this.journal = cut;
+      // The digest and the upload go by the journal, also where the file stays longer.
+      await deps.writer
+        .truncate?.(cut.segmentIndex, cut.durableLenBytes)
+        .catch(noop);
+    }
+    return endSec;
+  }
+
   /** Seals the open segment after its pending bytes are durable. */
   private async seal(
     reason: Exclude<SegmentRotationReason, "crash_recovery">,
@@ -482,6 +536,7 @@ class VideoKeeperRuntimeImpl {
     openNext: boolean,
   ): Promise<void> {
     await this.commitPending();
+    const endSec = reason === "stop" ? await this.cutLateEnd() : Infinity;
     if (!this.journal) return;
     const rotated = Journal.rotateSegment(this.journal, {
       reason,
@@ -496,12 +551,13 @@ class VideoKeeperRuntimeImpl {
     this.deps.writer.finish?.(segmentIndex, size);
     this.journal = openNext ? await this.openSegment(rotated) : rotated;
     this.segmentOpen = openNext;
-    if (openNext) this.announceSegment();
+    this.announced = false;
+    if (openNext) this.deps.onSegmentOpened?.(this.openedSegment(this.journal));
     if (sha256 === null) return;
     const sealed = {
       ...rec,
       segmentStartedSec: this.takeBaseSec + rec.segmentStartedSec,
-      segmentEndedSec: this.takeBaseSec + rec.segmentEndedSec,
+      segmentEndedSec: this.takeBaseSec + Math.min(rec.segmentEndedSec, endSec),
       takeIndex: this.deps.takeIndex,
       durationSec: rec.durableDurationSec,
       sha256,

@@ -524,6 +524,9 @@ describe("HostRoomVideo", () => {
     ).toBeTruthy();
     server.state.free = GB / 2;
     rerender(<App snapshot={roomIn("recording")} />);
+    await waitFor(() => expect(recorders[0]?.state).toBe("recording"));
+    // The server is asked once there is something to save.
+    act(() => recorders[0]?.give(FIRST));
     expect(
       await screen.findByText(
         /^Your video stopped recording, because this computer is almost out of space\./,

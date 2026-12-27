@@ -475,18 +475,30 @@ export function selectInitialVideoRung(
 }
 
 export const MP4_MEDIARECORDER_CANDIDATES = [
-  "video/mp4;codecs=avc1.640028,mp4a.40.2",
-  "video/mp4;codecs=avc1.4D4028,mp4a.40.2",
-  "video/mp4;codecs=avc1.42E01E,mp4a.40.2",
   "video/mp4;codecs=avc1.640028",
   "video/mp4;codecs=avc1.4d4028",
+  "video/mp4;codecs=avc1.42E01E",
   "video/mp4",
 ] as const;
 
-export function pickSupportedMediaRecorderMp4Mime(
+/**
+ * *videoMime* for a recorder that also gets sound. Opus first: every Chromium can
+ * encode it and none delays it. AAC is what WebKit has.
+ */
+export function mp4MimesWithSound(videoMime: string): readonly string[] {
+  const codec = /codecs="?([^",]+)"?$/.exec(videoMime)?.[1];
+  // Without one the browser picks both itself.
+  if (!codec) return [videoMime];
+  return ["opus", "mp4a.40.2"].map(
+    (sound) => `video/mp4;codecs="${codec},${sound}"`,
+  );
+}
+
+export function pickSupportedMime(
+  mimes: readonly string[],
   isTypeSupported: (mime: string) => boolean,
 ): string | null {
-  for (const mime of MP4_MEDIARECORDER_CANDIDATES) {
+  for (const mime of mimes) {
     try {
       if (isTypeSupported(mime)) {
         return mime;
@@ -496,4 +508,10 @@ export function pickSupportedMediaRecorderMp4Mime(
     }
   }
   return null;
+}
+
+export function pickSupportedMediaRecorderMp4Mime(
+  isTypeSupported: (mime: string) => boolean,
+): string | null {
+  return pickSupportedMime(MP4_MEDIARECORDER_CANDIDATES, isTypeSupported);
 }

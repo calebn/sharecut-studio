@@ -229,7 +229,7 @@ export function VideoCopies({
   const body = (
     <>
       <p className="video-copies-text">
-        Save a copy in case the host needs it. The copy has no sound.
+        Save a copy in case the host needs it.
       </p>
       <p className="video-copies-text">
         Each copy needs its own free space on this device.

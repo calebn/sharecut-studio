@@ -3,10 +3,11 @@ from __future__ import annotations
 import contextlib
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Callable, MutableMapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from podcast_mcp.engines.video_sync import CameraSyncMeasurement
 from podcast_mcp.project.io import resolve_project_path
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import (
@@ -110,6 +111,8 @@ class WorkerMemory:
     purges: dict[RowId, tuple[int, int]] = field(default_factory=dict)
     primed: set[Path] = field(default_factory=set)
     waiting_logged: int = -1
+    #: Where the sound of a file, by its digest, was found in a recording, by its source.
+    heard: dict[tuple[str, str], CameraSyncMeasurement | None] = field(default_factory=dict)
 
 
 class CancellableObjects:
@@ -172,6 +175,13 @@ class VideoLandingCycle:
 
     def probe(self, path: Path) -> VideoSegmentFacts:
         return self._probe(path, cancel=self._cancel)
+
+    @property
+    def heard(self) -> MutableMapping[tuple[str, str], CameraSyncMeasurement | None]:
+        return self._mem.heard
+
+    def stopping(self) -> bool:
+        return self._cancel()
 
     def workspace(self) -> ProjectWorkspace:
         return ProjectWorkspace.open(self._path)
@@ -431,6 +441,8 @@ class VideoLandingCycle:
             try:
                 if land_staged_row(self, row):
                     return self._progressed(row)
+            except DownloadCancelled:
+                return False
             except Exception as exc:
                 log.warning("video landing deferred (%s)", type(exc).__name__)
                 self.defer(row, _R.PROJECT_BUSY)

@@ -118,7 +118,7 @@ class HostVideoOpenedResponse(BaseModel):
 class HostVideoFinishRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    byte_length: Annotated[int, Field(strict=True, ge=1)]
+    byte_length: Annotated[int, Field(strict=True, ge=0)]
 
 
 class HostVideoGrownResponse(BaseModel):

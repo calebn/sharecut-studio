@@ -1,7 +1,8 @@
 """The whole fragments of the host's camera video and their times (#6042).
 
 A fragmented MP4 plays up to its last whole fragment (a ``moof`` box and its ``mdat``), however
-the file ended. The page records the camera alone, so the first track is the only one.
+the file ended. Beside the picture there can be the sync sound (#6040): all times are the
+picture's, and a fragment that holds only sound goes with the one after it.
 """
 
 from __future__ import annotations
@@ -30,6 +31,8 @@ class Fragment:
 
 @dataclass(frozen=True)
 class _Track:
+    #: None for a file that doesn't say, whose first track is taken.
+    id: int | None = None
     ticks_per_sec: int = 0
     sample_ticks: int = 0
 
@@ -60,11 +63,16 @@ def _inside(data: bytes, *path: bytes) -> bytes:
 
 
 def _track(moov: bytes) -> _Track:
-    mdhd = _inside(moov, b"trak", b"mdia", b"mdhd")
-    return _Track(
-        ticks_per_sec=_uint(mdhd, 20 if mdhd[:1] == b"\1" else 12),
-        sample_ticks=_uint(_inside(moov, b"mvex", b"trex"), 12),
-    )
+    """The picture's track."""
+    for trak in _boxes(moov, b"trak"):
+        if _inside(trak, b"mdia", b"hdlr")[8:12] != b"vide":
+            continue
+        tkhd, mdhd = _inside(trak, b"tkhd"), _inside(trak, b"mdia", b"mdhd")
+        track_id = _uint(tkhd, 20 if tkhd[:1] == b"\1" else 12)
+        extends = _boxes(_inside(moov, b"mvex"), b"trex")
+        trex = next((box for box in extends if _uint(box, 4) == track_id), b"")
+        return _Track(track_id, _uint(mdhd, 20 if mdhd[:1] == b"\1" else 12), _uint(trex, 12))
+    return _Track()
 
 
 def _run_ticks(trun: bytes, sample_ticks: int) -> int:
@@ -76,9 +84,19 @@ def _run_ticks(trun: bytes, sample_ticks: int) -> int:
     return sum(_uint(trun, at) for at in range(first, len(trun), step)[:samples])
 
 
-def _times(moof: bytes, track: _Track, after_sec: float) -> tuple[float, float]:
+def _picture(moof: bytes, track: _Track) -> bytes | None:
+    """What a fragment says of the picture, or None when it holds only sound."""
+    if track.id is None:
+        return _inside(moof, b"traf")
+    for traf in _boxes(moof, b"traf"):
+        if _uint(_inside(traf, b"tfhd"), 4) == track.id:
+            runs = list(_boxes(traf, b"trun"))
+            return traf if not runs or any(_uint(run, 4) for run in runs) else None
+    return None
+
+
+def _times(traf: bytes, track: _Track, after_sec: float) -> tuple[float, float]:
     """When a fragment starts and ends; right after *after_sec* when it doesn't say."""
-    traf = _inside(moof, b"traf")
     tfhd, tfdt = _inside(traf, b"tfhd"), _inside(traf, b"tfdt")
     if not tfdt or not track.ticks_per_sec:
         return after_sec, after_sec + FRAGMENT_SEC
@@ -118,13 +136,14 @@ def whole_fragments(path: Path) -> list[Fragment]:
     moof: bytes | None = None
     with path.open("rb") as handle:
         for kind, end, said in _top_boxes(handle, path.stat().st_size):
-            if kind == b"mdat" and moof is not None:
-                start, stop = _times(moof, track, found[-1].end_sec if found else 0.0)
+            picture = _picture(moof, track) if kind == b"mdat" and moof is not None else None
+            if picture is not None:
+                start, stop = _times(picture, track, found[-1].end_sec if found else 0.0)
                 found.append(Fragment(offset, end, start, stop))
                 offset = end
             elif kind == b"moov":
                 track = _track(said)
-            if kind != b"moof" and not found:
+            if kind not in {b"moof", b"mdat"} and not found:
                 offset = end
             moof = said if kind == b"moof" else None
     return found

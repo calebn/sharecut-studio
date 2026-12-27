@@ -433,6 +433,7 @@ if TYPE_CHECKING:
         land_video_segment,
         segment_media_take_id,
     )
+    from podcast_mcp.services.media.video_segment_sound import hear_segment
     from podcast_mcp.services.media.waveform import (
         StaleWaveformKeyError,
         WaveformBusyError,
@@ -674,6 +675,7 @@ __all__ = [
     "guest_manifest",
     "gui_media_chunk_max_bytes",
     "gui_media_max_bytes",
+    "hear_segment",
     "held_for_host",
     "held_video_export",
     "hold_freed_originals",

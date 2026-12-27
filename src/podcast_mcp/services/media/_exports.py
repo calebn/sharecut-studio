@@ -308,6 +308,7 @@ for _mod, _syms in (
         "SegmentLedgerAnchor VideoSegmentSpec audit_camera_segment_continuity "
         "find_landed_segment land_video_segment segment_media_take_id",
     ),
+    ("video_segment_sound", "hear_segment"),
 ):
     for _sym in _syms.split():
         MODULE_BY_NAME[_sym] = _mod

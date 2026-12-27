@@ -75,8 +75,12 @@ function setup(options: { locks?: boolean } = {}) {
       fs.seed(path(take, `video-${String(segment)}.json`), text(record));
     }
   };
-  const resume = (root = fs.root) =>
+  const resume = (
+    root = fs.root,
+    askedForSec?: Parameters<typeof resumeVideoSegments>[0]["askedForSec"],
+  ) =>
     resumeVideoSegments({
+      askedForSec,
       root,
       sessionId: "s1",
       participantId: "p1",
@@ -256,6 +260,22 @@ describe("resumeVideoSegments", () => {
     const reclaimed = await h.reclaim(h.sources[0]!);
     expect(reclaimed).toBe("removed");
     expect(h.fs.exists(path(0, "video-0.mp4"))).toBe(false);
+  });
+
+  it("leaves out what a crashed page recorded after a pause", async () => {
+    const h = setup();
+    h.seed(0, 0, whole, { ...opened(0, 0, 40), state: "open" });
+    h.seed(0, 1, whole, { ...opened(0, 1, 50), state: "open" });
+    // The pause came 1.5 s into the first segment, and long after the second.
+    await h.resume(h.fs.root, (_take, startSec, lengthSec) =>
+      startSec === 40 ? 1.5 : lengthSec,
+    );
+    await waitFor(() => expect(h.sources).toHaveLength(2));
+    const [first, second] = [0, 1].map(
+      (at) => h.sources.find(({ segment }) => segment.segment === at)?.segment,
+    );
+    expect([first?.durationSec, second?.durationSec]).toEqual([2, 5]);
+    expect(h.fs.bytes(path(0, "video-0.mp4"))?.length).toBe(first?.bytes);
   });
 
   it("sends the whole fragments also when the file cannot be cut", async () => {

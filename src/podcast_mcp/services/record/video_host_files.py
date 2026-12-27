@@ -210,15 +210,22 @@ class HostVideoFiles:
     def finish(
         self, session_id: str, take_index: int, segment_index: int, *, byte_length: int
     ) -> None:
-        """Close a segment that is *byte_length* long; doing it again changes nothing."""
+        """Close a segment at *byte_length*; doing it again changes nothing.
+
+        It can hold more: the page takes back what it sent before it heard of a pause or Stop.
+        """
         with self._writing():
             found = self._find(session_id, take_index, segment_index)
             if found.closed:
                 return
             size = found.path.stat().st_size
-            if size != byte_length:
+            if size < byte_length:
                 raise VideoGapError(f"The camera video here is {size} bytes long.")
-            self._close(found, size)
+            if byte_length == 0:
+                self._remove(found.path)
+                return
+            os.truncate(found.path, byte_length)
+            self._close(found, byte_length)
 
     def _close(self, segment: HostVideoSegment, size: int) -> HostVideoSegment:
         grow_file(segment.path, size, b"", sync=True)

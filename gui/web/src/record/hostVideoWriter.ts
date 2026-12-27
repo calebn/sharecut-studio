@@ -21,7 +21,7 @@ const CLOSED = "video_upload_gone";
 export type HostVideoStop = "disk_full" | "behind" | "failed";
 
 export type HostVideoState = {
-  /** Some of the video is on its way to the project. */
+  /** The camera records, or some of its video is on its way to the project. */
   readonly saving: boolean;
   /** Why recording stopped, until some is saved again. */
   readonly stopped: {
@@ -77,6 +77,8 @@ export function createHostVideoWriter(http: HostVideoHttp): HostVideoWriter {
   let state = NO_HOST_VIDEO;
   let segments: Segment[] = [];
   let running = false;
+  /** The recorder has a segment open, though perhaps no video of it yet. */
+  let recording = false;
   /** Segments that were already open at the last stop don't take its reason back. */
   let before: readonly Segment[] = [];
 
@@ -87,6 +89,7 @@ export function createHostVideoWriter(http: HostVideoHttp): HostVideoWriter {
 
   const stop = (why: HostVideoStop, takeIndex: number) => {
     segments = [];
+    recording = false;
     change({
       saving: false,
       stopped: { why, takeIndex },
@@ -103,7 +106,7 @@ export function createHostVideoWriter(http: HostVideoHttp): HostVideoWriter {
   /** The segment's next request; null when it has none for now. */
   const next = (segment: Segment): (() => Promise<void>) | null => {
     const { takeIndex, index, pieces, end } = segment;
-    if (end?.byte_length === 0) return null;
+    if (end?.byte_length === 0 && index === null) return null;
     if (index === null) {
       return async () => {
         segment.index = await http.open({
@@ -174,7 +177,7 @@ export function createHostVideoWriter(http: HostVideoHttp): HostVideoWriter {
       }
     }
     running = false;
-    if (segments.length === 0 && state.saving) {
+    if (segments.length === 0 && !recording && state.saving) {
       change({ saving: false, stuck: false });
     }
   };
@@ -185,7 +188,10 @@ export function createHostVideoWriter(http: HostVideoHttp): HostVideoWriter {
       listen(state);
       return () => listeners.delete(listen);
     },
-    open: async () => undefined,
+    open: async () => {
+      recording = true;
+      change({ saving: true });
+    },
     opened: (takeIndex, segment) => {
       segments.push({
         ...segment,
@@ -196,7 +202,6 @@ export function createHostVideoWriter(http: HostVideoHttp): HostVideoWriter {
         end: null,
         finished: false,
       });
-      change({ saving: true });
       void run();
     },
     append: (_segmentIndex, data) => {
@@ -214,9 +219,9 @@ export function createHostVideoWriter(http: HostVideoHttp): HostVideoWriter {
     // The capture never waits for the server: `HELD_MAX_BYTES` bounds what it is ahead.
     flush: async () => undefined,
     finish: (_segmentIndex, bytes) => {
+      recording = false;
       const segment = segments.at(-1);
-      if (!segment || segment.end) return;
-      segment.end = { byte_length: bytes };
+      if (segment && !segment.end) segment.end = { byte_length: bytes };
       void run();
     },
     read: () => Promise.reject(new Error("This page keeps no video to read")),

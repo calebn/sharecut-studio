@@ -37,7 +37,15 @@ export type ResumeVideoDeps = {
   >;
   readonly locks: LockManager | null;
   readonly signal: AbortSignal;
+  /** How much the room asked for of a recording of a take, from where to how long. */
+  readonly askedForSec?: AskedForSec;
 };
+
+export type AskedForSec = (
+  take: number,
+  startSec: number,
+  lengthSec: number,
+) => number;
 
 export const SEGMENT_FILE = /^video-(\d+)\.(?:mp4|json)$/;
 
@@ -74,13 +82,14 @@ export async function fileIn(
 }
 
 /**
- * The header and the leading whole fragments that end by `maxSec` of media,
- * as a prefix of the file. Null when not one fragment does.
+ * The header and the leading whole fragments that end by `maxSec` of media and
+ * begin before `overSec`, as a prefix of the file. Null when not one fragment does.
  */
 export async function wholeFragments(
   file: Blob,
   signal: AbortSignal,
   maxSec = Number.POSITIVE_INFINITY,
+  overSec = Number.POSITIVE_INFINITY,
 ): Promise<SegmentFacts | null> {
   const split = createFmp4Splitter();
   let bytes = 0;
@@ -93,8 +102,9 @@ export async function wholeFragments(
     signal.throwIfAborted();
     for (const fragment of split(chunk)) {
       firstStartSec ??= fragment.startSec;
-      const endSec = fragment.startSec - firstStartSec + fragment.durationSec;
-      past = endSec > maxSec;
+      const startSec = fragment.startSec - firstStartSec;
+      const endSec = startSec + fragment.durationSec;
+      past = endSec > maxSec || startSec >= overSec;
       if (past) break;
       if (bytes === 0) bytes = fragment.init.byteLength;
       bytes += fragment.data.byteLength;
@@ -221,7 +231,12 @@ export async function resumeVideoSegments(
           };
         }
         if (record?.state !== "open") return () => settle(record);
-        const facts = await wholeFragments(video, signal);
+        let facts = await wholeFragments(video, signal);
+        const length = facts?.durationSec ?? 0;
+        const asked = deps.askedForSec?.(take, record.startSec, length);
+        if (asked !== undefined && asked < length) {
+          facts = await wholeFragments(video, signal, undefined, asked);
+        }
         if (!facts) return async () => unreadable();
         if (video.size > facts.bytes) {
           await cutTo(facts.bytes).catch(() => undefined);

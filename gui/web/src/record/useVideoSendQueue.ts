@@ -19,7 +19,10 @@ import {
   openOpfsRoot,
   type SegmentOutcomeRecord,
 } from "./keeper/videoKeeperWriterHelpers";
-import { resumeVideoSegments } from "./keeper/videoSegmentResume";
+import {
+  type AskedForSec,
+  resumeVideoSegments,
+} from "./keeper/videoSegmentResume";
 import {
   createVideoSendQueue,
   offersCopy,
@@ -49,6 +52,7 @@ export function useVideoSendQueue(params: {
   readonly opfsRoot: FileSystemDirectoryHandle | undefined;
   readonly scansDisk: boolean;
   readonly roomStopped: boolean;
+  readonly askedForSec: AskedForSec | undefined;
 }) {
   const { enabled, scopeKey, roomStopped, participantId, sessionId } = params;
   const wakeKey = params.uploader?.wakeKey ?? null;
@@ -135,6 +139,7 @@ export function useVideoSendQueue(params: {
         queue,
         locks: navigator.locks ?? null,
         signal,
+        askedForSec: latest.current.askedForSec,
       }));
     if (complete && !signal.aborted && round === scanRound.current) {
       setScanned({ scope, readDisk: root !== null });

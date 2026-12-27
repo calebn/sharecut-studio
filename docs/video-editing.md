@@ -1094,7 +1094,8 @@ K2 is not selected yet, because it has no MP4 muxer and its files do not play.
 Those devices use K3 or K4
 ([recording-session.md](recording-session.md)).
 
-There is no tier that copies frames through a canvas. The audio for sync is inside the video file.
+There is no tier that copies frames through a canvas. The audio for sync is inside the video file
+([recording-session.md](recording-session.md#the-sync-sound-in-a-cameras-file-6040)).
 Audio capture and audio upload are never delayed by video: they use a strict
 priority queue and a 700 MB storage reserve. No browser tells a page how much of
 the disk is free, so the reserve is a real file of that size, made before a

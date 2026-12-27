@@ -26,7 +26,7 @@ function baseEnv(
     hasVideoEncoder: true,
     supportsWebCodecsH264: true,
     hasWebCodecsMp4Muxer: true,
-    mediaRecorderMp4MimeType: "video/mp4;codecs=avc1.640028,mp4a.40.2",
+    mediaRecorderMp4MimeType: "video/mp4;codecs=avc1.640028",
     opfsWritable: true,
     storageEstimate: HEALTHY_STORAGE,
     signals: {
@@ -94,7 +94,7 @@ describe("detectVideoKeeperCapabilities", () => {
     expect(chromiumK3.badge).toBe("Reduced recovery");
     expect(chromiumK3.lossWindowSec).toBe(10);
     expect(chromiumK3.mediaRecorderMimeType).toBe(
-      "video/mp4;codecs=avc1.640028,mp4a.40.2",
+      "video/mp4;codecs=avc1.640028",
     );
 
     // Worker MSTP without VideoEncoder also drops to K3.

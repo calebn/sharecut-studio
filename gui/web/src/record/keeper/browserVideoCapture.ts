@@ -8,15 +8,31 @@
  * deterministically unit-testable in Vitest.
  */
 
+import { raceTimeout } from "../../utils/raceTimeout";
 import { createFmp4Splitter } from "./fmp4";
+import type { SyncSound } from "./syncSound";
 import {
+  mp4MimesWithSound,
   pickSupportedMediaRecorderMp4Mime,
+  pickSupportedMime,
   VIDEO_CAPTURE_FRAGMENT_SEC,
   VIDEO_RUNG_SPECS,
 } from "./videoCapabilities";
 import type { ActiveVideoRungId } from "./videoKeeperJournal";
 
 export const DEFAULT_FRAGMENT_DURATION_MS = VIDEO_CAPTURE_FRAGMENT_SEC * 1000;
+/** Half a megabyte a minute. The sound is only there to line the picture up. */
+const SYNC_SOUND_BPS = 64_000;
+/**
+ * How often the sync sound is looked after. What it may miss is counted in looks, so that a
+ * computer that slept isn't taken for a sound that stalled.
+ */
+const SOUND_LOOK_MS = 500;
+const SOUND_GONE_LOOKS = 2000 / SOUND_LOOK_MS;
+/** What a recorder may take to stop once its sound stalled. */
+const STALLED_STOP_MS = 3000;
+/** No camera needs longer for its first picture; more is a wrong reading. */
+const MAX_START_DELAY_SEC = 1;
 
 export type BrowserVideoFragment = {
   readonly data: Uint8Array;
@@ -24,6 +40,8 @@ export type BrowserVideoFragment = {
   readonly durationSec: number;
   readonly ptsSec: number;
   readonly hasKeyframe?: boolean;
+  /** With the first fragment: how long after the capture's start its first picture came. */
+  readonly startDelaySec?: number;
 };
 
 export type MediaStreamTrackLike = {
@@ -43,6 +61,7 @@ export type BlobLike = {
 export type MediaRecorderEventLike = {
   readonly data?: BlobLike | null;
   readonly timecode?: number;
+  readonly timeStamp?: number;
 };
 
 export type MediaRecorderLike = {
@@ -114,9 +133,13 @@ export type BrowserVideoCaptureFactories = {
     options: {
       readonly mimeType: string;
       readonly videoBitsPerSecond?: number;
+      readonly audioBitsPerSecond?: number;
       readonly videoKeyFrameIntervalDuration?: number;
     },
   ) => MediaRecorderLike;
+  readonly joinTracks?: (
+    tracks: readonly MediaStreamTrackLike[],
+  ) => MediaStreamLike;
   readonly createTrackProcessor?: (
     track: MediaStreamTrackLike,
   ) => MediaStreamTrackProcessorLike;
@@ -128,6 +151,13 @@ export type BrowserVideoCaptureFactories = {
 export type BrowserVideoCaptureOptions = {
   readonly tier: "K2" | "K3";
   readonly stream: MediaStreamLike;
+  /** Goes into the file beside the picture, and is closed with the capture. K3 only. */
+  readonly sound?: SyncSound | null;
+  /**
+   * The sound has stopped coming, or the recorder waits for it: both can cost picture, so the
+   * caller stops this capture and records on without sound. Told once.
+   */
+  readonly onSoundStalled?: () => void;
   readonly initialRung?: ActiveVideoRungId;
   readonly mimeType?: string | null;
   readonly fragmentDurationMs?: number;
@@ -178,6 +208,12 @@ function defaultCreateMediaRecorder(
     throw new Error("MediaRecorder is not available in this browser");
   }
   return new Ctor(stream, options);
+}
+
+function defaultJoinTracks(
+  tracks: readonly MediaStreamTrackLike[],
+): MediaStreamLike {
+  return new MediaStream([...tracks] as MediaStreamTrack[]);
 }
 
 function defaultCreateTrackProcessor(
@@ -245,6 +281,37 @@ function resolvePrimaryVideoTrack(
   return track;
 }
 
+type RecorderInput = {
+  readonly stream: MediaStreamLike;
+  readonly mimeType: string;
+  readonly audioBitsPerSecond?: number;
+};
+
+/** The camera with the sync sound beside it; null where that can't be recorded. */
+function inputWithSound(
+  options: BrowserVideoCaptureOptions,
+  videoMimeType: string,
+  isSupported: (mime: string) => boolean,
+): RecorderInput | null {
+  const { sound, stream, factories } = options;
+  if (!sound) return null;
+  const mimeType = pickSupportedMime(
+    mp4MimesWithSound(videoMimeType),
+    isSupported,
+  );
+  if (!mimeType) return null;
+  try {
+    const join = factories?.joinTracks ?? defaultJoinTracks;
+    return {
+      stream: join([resolvePrimaryVideoTrack(stream), sound.track]),
+      mimeType,
+      audioBitsPerSecond: SYNC_SOUND_BPS,
+    };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * K3 (`MediaRecorder` MP4) capture adapter.
  *
@@ -269,17 +336,15 @@ function startK3Capture(
   const createRecorder =
     factories.createMediaRecorder ?? defaultCreateMediaRecorder;
 
-  // Chromium starts an MP4 fragment at each keyframe, by default every 100
-  // frames; only whole fragments survive a crash or a removal cut.
-  const recorder = createRecorder(options.stream, {
-    mimeType,
-    videoBitsPerSecond: VIDEO_RUNG_SPECS[currentRung].targetBitrateBps,
-    videoKeyFrameIntervalDuration: fragmentMs,
-  });
-
+  let recorder = null as MediaRecorderLike | null;
+  let recording = false;
   let fifo: Promise<void> = Promise.resolve();
   const split = createFmp4Splitter();
+  const startedMs = performance.now();
   let firstStartSec: number | null = null;
+  let soundWatch: ReturnType<typeof setInterval> | undefined;
+  let looksSinceFragment = 0;
+  let stalled = false;
   let stopPromise: Promise<void> | null = null;
   let settleRecorderStop: (() => void) | null = null;
   let rejectRecorderStop: ((err: Error) => void) | null = null;
@@ -287,19 +352,37 @@ function startK3Capture(
   const enqueueBlob = (event: MediaRecorderEventLike): void => {
     const blob = event.data;
     if (!blob || blob.size <= 0) return;
+    const nowMs = performance.now();
+    // The page can be late to hear of a blob; its own time isn't.
+    const madeMs = event.timeStamp ?? nowMs;
+    const arrivedMs = madeMs > startedMs && madeMs < nowMs ? madeMs : nowMs;
+    recording = true;
     const bufferPromise = blob.arrayBuffer();
     fifo = fifo.then(async () => {
       const buf = await bufferPromise;
-      for (const fragment of split(new Uint8Array(buf))) {
-        firstStartSec ??= fragment.startSec;
+      const fragments = split(new Uint8Array(buf));
+      const last = fragments.at(-1);
+      if (last) looksSinceFragment = 0;
+      let startDelaySec: number | undefined;
+      if (firstStartSec === null && last) {
+        firstStartSec = fragments[0]?.startSec ?? 0;
+        const recordedSec = last.startSec + last.durationSec - firstStartSec;
+        const delaySec = (arrivedMs - startedMs) / 1000 - recordedSec;
+        startDelaySec = roundSec(
+          Math.min(Math.max(0, delaySec), MAX_START_DELAY_SEC),
+        );
+      }
+      for (const fragment of fragments) {
         await options.onFragment({
           data: fragment.data,
           initData: fragment.init,
           durationSec: roundSec(fragment.durationSec),
           ptsSec: roundSec(
-            fragment.startSec - firstStartSec + fragment.durationSec,
+            fragment.startSec - (firstStartSec ?? 0) + fragment.durationSec,
           ),
+          ...(startDelaySec === undefined ? {} : { startDelaySec }),
         });
+        startDelaySec = undefined;
       }
     });
     fifo = fifo.catch((err) => {
@@ -307,23 +390,75 @@ function startK3Capture(
     });
   };
 
-  recorder.ondataavailable = (event) => {
-    enqueueBlob(event);
-  };
-  recorder.onerror = (ev) => {
-    const err = toError(ev);
-    options.onError?.(err);
-    rejectRecorderStop?.(err);
-  };
-  recorder.onstop = () => {
-    settleRecorderStop?.();
+  const begin = (input: RecorderInput, onFailedStart?: () => void): void => {
+    // Chromium starts an MP4 fragment at each keyframe, by default every 100
+    // frames; only whole fragments survive a crash or a removal cut.
+    const made = createRecorder(input.stream, {
+      mimeType: input.mimeType,
+      videoBitsPerSecond: VIDEO_RUNG_SPECS[currentRung].targetBitrateBps,
+      videoKeyFrameIntervalDuration: fragmentMs,
+      ...(input.audioBitsPerSecond === undefined
+        ? {}
+        : { audioBitsPerSecond: input.audioBitsPerSecond }),
+    });
+    recorder = made;
+    made.ondataavailable = (event) => {
+      if (recorder === made) enqueueBlob(event);
+    };
+    made.onerror = (ev) => {
+      if (recorder !== made) return;
+      if (onFailedStart && !recording && !stopPromise) {
+        onFailedStart();
+        return;
+      }
+      const err = toError(ev);
+      options.onError?.(err);
+      rejectRecorderStop?.(err);
+    };
+    made.onstop = () => {
+      if (recorder === made) settleRecorderStop?.();
+    };
+    made.start(fragmentMs);
   };
 
-  recorder.start(fragmentMs);
+  const watchSound = (sound: SyncSound): void => {
+    const patience = (3 * fragmentMs) / SOUND_LOOK_MS;
+    let looksGone = 0;
+    soundWatch = setInterval(() => {
+      if (recorder?.state !== "recording") return;
+      looksGone = sound.isRunning() ? 0 : looksGone + 1;
+      looksSinceFragment += 1;
+      if (looksGone < SOUND_GONE_LOOKS && looksSinceFragment < patience) return;
+      clearInterval(soundWatch);
+      stalled = true;
+      options.onSoundStalled?.();
+    }, SOUND_LOOK_MS);
+  };
+
+  const plain: RecorderInput = { stream: options.stream, mimeType };
+  const withSound = inputWithSound(options, mimeType, isSupported);
+  if (withSound && options.sound) {
+    const withoutSound = () => {
+      clearInterval(soundWatch);
+      try {
+        begin(plain);
+      } catch (err) {
+        options.onError?.(toError(err));
+      }
+    };
+    try {
+      begin(withSound, withoutSound);
+      watchSound(options.sound);
+    } catch {
+      begin(plain);
+    }
+  } else {
+    begin(plain);
+  }
 
   return {
     tier: "K3",
-    mimeType: recorder.mimeType ?? mimeType,
+    mimeType: recorder?.mimeType ?? mimeType,
     currentRung: () => currentRung,
     reconfigure: async (rung) => {
       buildEncoderConfig(rung);
@@ -331,14 +466,15 @@ function startK3Capture(
     },
     stop: async () => {
       if (stopPromise) return stopPromise;
+      clearInterval(soundWatch);
       stopPromise = (async () => {
         try {
-          if (recorder.state !== "inactive") {
-            await new Promise<void>((resolve, reject) => {
+          if (recorder && recorder.state !== "inactive") {
+            const stopped = new Promise<void>((resolve, reject) => {
               settleRecorderStop = resolve;
               rejectRecorderStop = reject;
               try {
-                recorder.stop();
+                recorder?.stop();
               } catch (err) {
                 reject(toError(err));
               }
@@ -346,8 +482,12 @@ function startK3Capture(
               settleRecorderStop = null;
               rejectRecorderStop = null;
             });
+            await (stalled
+              ? raceTimeout(stopped, STALLED_STOP_MS, () => undefined)
+              : stopped);
           }
         } finally {
+          options.sound?.close();
           await fifo;
         }
       })();
