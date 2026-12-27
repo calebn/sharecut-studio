@@ -14,6 +14,7 @@ from unittest.mock import patch
 import numpy as np
 import pytest
 
+import align_matrix as am
 import bleed_helpers as bh
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits import conversation_align
@@ -265,61 +266,42 @@ def test_a_drifting_reference_that_flags_no_lane_stays_the_reference(tmp_path: P
         assert lana is not None and caleb == pytest.approx(lana + 0.145, abs=0.01)
 
 
-def test_a_lane_with_latency_steps_and_drift_gets_its_rate_and_offset_and_reports_the_steps(
-    tmp_path: Path,
-) -> None:
-    """Steps and drift together (a call's jitter buffer on a slow clock).
+def _off(ws: ProjectWorkspace, **call: object) -> dict[str, float]:
+    return {
+        lane: am.share_off(errors)
+        for lane, errors in am.truth_errors(ws, **{"repeats": 3, **call}).items()
+    }
 
-    The pair's windows sit on parallel sloped plateaus. The lane is corrected for the drift
-    and moved to the offset the pairs agree on; its steps are not corrected (a drifting lane
-    gets no steps, because the step search reads its media on its own clock), and the plan
-    says so. Each stretch is then off by the step it sits on, at most 200 ms.
-    """
-    steady = _call(tmp_path / "steady", ppm=0.0, steps=0.2, lana_tail_sec=0.25)
-    as_recorded = run_conversation_align(steady.project, defaults=load_defaults())
-    assert as_recorded.reference_track_id == "lana"
-    assert "not corrected" not in as_recorded.summary()
 
-    ws = _call(tmp_path / "drifting", ppm=80.0, steps=0.2, lana_tail_sec=0.25)
+def test_a_lane_with_latency_steps_and_drift_gets_its_rate_and_its_steps(tmp_path: Path) -> None:
+    """Steps and drift together (a call's jitter buffer on a slow clock) are both corrected."""
+    ws = _call(tmp_path, ppm=80.0, steps=0.2, lana_tail_sec=0.25)
 
     result = run_conversation_align(ws.project, defaults=load_defaults())
 
     assert result.reference_track_id == "lana"
     plan = next(p for p in result.plans if p.track_id == "audra")
     assert plan.method == "bleed_lag"
-    assert "clock drift" in (plan.detail or "")
-    assert "latency steps are not corrected on a drifting lane" in (plan.detail or "")
+    assert "clock drift" in (plan.detail or "") and "latency steps at" in (plan.detail or "")
+    assert "not corrected" not in result.summary()
     audra = _audra(ws)
-    assert audra.timing is not None and not audra.timing.steps
+    assert audra.timing is not None and audra.timing.steps
     assert audra.timing.drift_ppm == pytest.approx(-80.0, abs=8.0)
-    gained = audra.source_to_timeline(700.0) - audra.source_to_timeline(100.0)
-    assert gained == pytest.approx(600.0 * (1 - 80e-6), abs=0.008)
-    for file_sec in (100.0, 400.0, 700.0):
-        off_by = audra.source_to_timeline(file_sec) - (file_sec * (1 - 80e-6) + 0.045)
-        assert abs(off_by) <= 0.21
-    caleb = _clip(ws, "caleb")
-    assert caleb.source_to_timeline(400.0) == pytest.approx(400.145, abs=0.008)
+    assert max(_off(ws, ppm={"audra": 80.0}).values()) < 0.01
 
 
-def test_only_the_lane_that_steps_is_told_its_steps_are_not_corrected(tmp_path: Path) -> None:
-    ws = _call(tmp_path / "unsteady", ppm=80.0, steps=0.2, caleb_ppm=-60.0)
+@pytest.mark.parametrize(("caleb_ppm", "tail_sec"), [(-60.0, 0.0), (0.0, 0.5)])
+def test_every_lane_lands_when_one_steps_and_others_drift(
+    tmp_path: Path, caleb_ppm: float, tail_sec: float
+) -> None:
+    ws = _call(tmp_path, ppm=80.0, steps=0.2, caleb_ppm=caleb_ppm, lana_tail_sec=tail_sec)
 
     result = run_conversation_align(ws.project, defaults=load_defaults())
 
-    assert result.reference_track_id == "audra"
-    assert result.reference_note is None
-    lana = next(p for p in result.plans if p.track_id == "lana")
-    assert STEPS_NOT_CORRECTED not in (lana.detail or "")
-    assert "audra is the reference and its latency steps are not corrected" in result.summary()
-    assert "lana" not in (result.steps_note or "")
-    assert "caleb" not in (result.steps_note or "")
-
-    ws = _call(tmp_path / "swapped", ppm=80.0, steps=0.2, lana_tail_sec=0.5)
-    result = run_conversation_align(ws.project, defaults=load_defaults())
     assert result.reference_track_id == "lana"
-    assert "audra: latency steps not corrected on a drifting lane" in result.summary()
-    caleb = next(p for p in result.plans if p.track_id == "caleb")
-    assert STEPS_NOT_CORRECTED not in (caleb.detail or "")
+    assert "not corrected" not in result.summary()
+    assert ("set aside" in result.summary()) == (not tail_sec)
+    assert max(_off(ws, ppm={"audra": 80.0, "caleb": caleb_ppm}).values()) < 0.01
 
 
 def test_a_host_that_drifts_and_steps_stays_the_reference_and_no_lane_gets_its_note(
@@ -354,7 +336,9 @@ def test_the_reference_swap_is_explained_and_dropped_when_it_would_flag_more_lan
     with patch.object(
         conversation_align, "_flagged", lambda r: 1 + 2 * int(r.reference_track_id != "audra")
     ):
-        kept = run_conversation_align(rejected.project, defaults=load_defaults())
+        kept = conversation_align._plan_with_steadier_reference(
+            rejected.project, defaults=load_defaults()
+        )
     assert kept.reference_track_id == "audra"
     assert kept.reference_note is None
 
@@ -407,14 +391,15 @@ def test_a_lane_that_steps_without_drifting_is_left_as_it_always_was_on_every_re
     assert all(not any(STEPS_NOT_CORRECTED in (p.detail or "") for p in r.plans) for r in runs)
 
 
-def test_a_reference_that_steps_without_drifting_is_not_swapped_for_drift(tmp_path: Path) -> None:
+def test_a_reference_that_steps_makes_way_for_a_steady_one_and_every_lane_lands(
+    tmp_path: Path,
+) -> None:
     ws = _call(tmp_path, ppm=0.0, steps=0.2, lana_tail_sec=1.0, tail_on="audra")
 
-    runs = _again(ws)
-
-    assert {r.reference_track_id for r in runs} == {"audra"}
-    assert all(r.reference_note is None for r in runs)
-    assert all("drifts" not in r.summary() for r in runs)
+    for result in _again(ws):
+        assert result.reference_track_id == "lana"
+        assert "audra steps against every other track" in result.summary()
+        assert max(_off(ws, ppm={}).values()) < 0.01
 
 
 def test_a_reference_with_steps_and_no_real_trend_moves_nothing_on_rerun(tmp_path: Path) -> None:
@@ -429,27 +414,32 @@ def test_a_reference_with_steps_and_no_real_trend_moves_nothing_on_rerun(tmp_pat
     assert moved == pytest.approx([moved[0]] * 3, abs=1e-6)
 
 
-@pytest.mark.parametrize(
-    ("seed", "gated", "tail_sec", "repeats"),
-    [
-        (21, ("audra",), 0.0, 3),  # one lane moved, nothing said
-        (7, ("audra",), 1.0, 3),  # the other lanes left in place
-        (3, (), 1.0, 5),  # the other lanes only proposed
-    ],
-)
-def test_a_longest_file_that_drifts_with_small_steps_is_named_as_not_corrected(
-    tmp_path: Path, seed: int, gated: tuple[str, ...], tail_sec: float, repeats: int
+@pytest.mark.parametrize(("seed", "tail_sec"), [(21, 0.0), (7, 1.0)])
+def test_a_longest_file_that_drifts_with_small_steps_is_corrected(
+    tmp_path: Path, seed: int, tail_sec: float
 ) -> None:
-    """With 60 ms jitter-buffer steps on an 80 ppm slow reference, no clock rate gets written."""
+    ws = _call(tmp_path, ppm=80.0, steps=0.06, lana_tail_sec=tail_sec, tail_on="audra", seed=seed)
+
+    for result in _again(ws, runs=2):
+        assert result.reference_track_id == "lana"
+        assert "not corrected" not in result.summary()
+        off = _off(ws, ppm={"audra": 80.0}, steps={"audra": 0.06}, seed=seed)
+        assert max(off.values()) < 0.01
+
+
+def test_a_longest_file_that_drifts_with_small_steps_is_named_when_only_proposals_are_left(
+    tmp_path: Path,
+) -> None:
+    """With every mic open and the other lanes only proposed, no clock rate gets written."""
     ws = _call(
         tmp_path,
         ppm=80.0,
         steps=0.06,
-        lana_tail_sec=tail_sec,
+        lana_tail_sec=1.0,
         tail_on="audra",
-        repeats=repeats,
-        seed=seed,
-        gated=gated,
+        repeats=5,
+        seed=3,
+        gated=(),
     )
 
     runs = _again(ws, runs=2)

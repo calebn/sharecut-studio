@@ -14,7 +14,7 @@ import bleed_helpers as bh
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits import align_lane_clock
 from podcast_mcp.edits.conversation_align import run_conversation_align
-from podcast_mcp.engines import bleed_lag_path, bleed_latency
+from podcast_mcp.engines import bleed_lag_session, bleed_latency
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 
 WORKER = dedent(
@@ -80,7 +80,7 @@ def test_a_fault_in_the_solver_is_not_read_as_no_steps(
     def broken(*_args: object, **_kwargs: object) -> None:
         raise ValueError("solver fault")
 
-    monkeypatch.setattr(bleed_lag_path, "solve_session", broken)
+    monkeypatch.setattr(bleed_lag_session, "solve_session", broken)
     with write_grant(WriteGrantKind.DISPATCHER):
         ws = bh.workspace(tmp_path, bh.tracks(bleed={"caleb": {"audra": 0.0}}))
         with pytest.raises(ValueError, match="solver fault"):

@@ -542,22 +542,22 @@ def test_align_tracks_steps_the_lane_in_the_silence_and_undo_restores(
     PipelineService(stepped).run(only_step="align_tracks", unattended=True)
 
     clip = next(c for c in stepped.project.clips if c.track_id == "audra")
-    # The step sits mid-silence (182.81 s of Audra's file): the first piece plays her
-    # file 120 ms early, the second 200 ms early, and the 80 ms between them is silence.
+    # The step sits late in the silence, where her file was re-timed (``RESUMES_SEC``): the
+    # first piece plays 120 ms early, the second 200 ms early, the 80 ms between is silence.
     assert _clips(stepped, "audra") == [("clip_audra", 0.12, 240.0, 0.0)]
     assert clip.timing is not None
     assert _flat((s.at, s.delta_sec) for s in clip.timing.steps) == pytest.approx(
-        [182.77, -0.08], abs=1e-9
+        [212.905, -0.08], abs=1e-9
     )
     assert _flat(clip.virtual_pieces()) == pytest.approx(
-        [0.12, 182.77, 0.0, 182.85, 240.0, 182.65], abs=1e-9
+        [0.12, 212.905, 0.0, 212.985, 240.0, 212.785], abs=1e-9
     )
     assert clip.timeline_end == pytest.approx(239.8)
-    assert not np.any(_stepped()["audra"][round(182.77 * bh.RATE) : round(182.85 * bh.RATE)])
+    assert not np.any(_stepped()["audra"][round(212.905 * bh.RATE) : round(212.985 * bh.RATE)])
     artifact = json.loads(align_artifact_path(stepped.project).read_text())
-    # No dearer step cost fits held-out speech measurably better, so the smallest stands.
+    # The lane clocks placed it, so the cost is what naming one silence and one lag takes.
     lane = artifact["bleed_lag_segments"]["audra"]
-    assert (lane["step_cost"], len(lane["segments"])) == (0.5, 2)
+    assert (lane["step_cost"], len(lane["segments"])) == (6.6, 2)
     audra = next(p for p in artifact["plans"] if p["track_id"] == "audra")
     assert [(s["delta_sec"], s["quiet"] is not None) for s in audra["timing_steps"]] == [
         (pytest.approx(-0.08), True)

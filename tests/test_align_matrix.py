@@ -18,9 +18,13 @@ from podcast_mcp.edits.conversation_align import run_conversation_align
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 
-STILL = [c for c in am.CASES if not c.real_drift]
-DRIFTING = [c for c in am.CASES if c.real_drift]
-LONG = am.LONG
+# Snapshots hold for the calls the lane clocks do not move; the rest are held to the fixture's truth.
+STILL = [c for c in am.CASES if c.name in DEVELOP]
+DRIFTING = [c for c in am.CASES if c.name in EXPECTED]
+LONG = [c for c in am.LONG if c.name in DEVELOP]
+MOVED = [c for c in am.CASES + am.LONG if c.name not in DEVELOP and c.name not in EXPECTED]
+LANDED = [c for c in MOVED if c.steps != "host" and c.tracks == 3]
+STEPPING_REFERENCE = [c for c in MOVED if c not in LANDED]
 
 
 @pytest.fixture(autouse=True)
@@ -98,6 +102,45 @@ def test_a_long_call_whose_drift_is_under_the_tolerance_plans_as_the_merge_base_
     ] == DEVELOP[case.name]
 
 
+@pytest.mark.parametrize("case", LANDED, ids=lambda c: c.name)
+def test_a_stepping_lane_lands_with_its_true_rate_and_stays(case: am.Case, tmp_path: Path) -> None:
+    ws = am.build(case, tmp_path)
+    placed = []
+    for _ in range(3):
+        result = run_conversation_align(ws.project, defaults=load_defaults())
+        placed.append(
+            [(c.id, c.source_start, c.timeline_start, c.timing) for c in ws.project.clips]
+        )
+    assert placed[1] == placed[0] and placed[2] == placed[0]
+    assert result.reference_track_id == "lana"
+    assert "not corrected" not in result.summary() and "left in place" not in result.summary()
+    errors = am.truth_errors(ws, ppm={"audra": case.ppm}, repeats=case.repeats)
+    assert am.share_off(errors["audra"]) < 0.01
+    assert errors["lana"].max() < 0.01
+    # A drift under the tolerance across the call is not written: the steps carry it.
+    real = case.ppm if case.real_drift else 0.0
+    assert _rates(ws).get("audra", 0.0) == pytest.approx(-real, abs=8.0)
+    aside = "audra steps against" in result.summary() or "audra drifts against" in result.summary()
+    assert aside == (case.steps == "ref")
+
+
+@pytest.mark.parametrize("case", STEPPING_REFERENCE, ids=lambda c: c.name)
+def test_a_reference_that_has_to_stay_gives_the_others_its_rate_and_owns_up_to_its_steps(
+    case: am.Case, tmp_path: Path
+) -> None:
+    """A track labelled Host, or the longer of two, keeps the clock though it steps."""
+    ws = am.build(case, tmp_path)
+    result = run_conversation_align(ws.project, defaults=load_defaults())
+    assert result.reference_track_id == "audra"
+    assert "not corrected" in result.summary() or "not confirmed" in result.summary()
+    assert _rates(ws) == pytest.approx(
+        {c.track_id: case.ppm for c in ws.project.clips if c.track_id != "audra"}, abs=8.0
+    )
+    errors = am.truth_errors(ws, ppm={"audra": case.ppm}, repeats=case.repeats)
+    # Right on one of audra's two levels, a step off on the other.
+    assert am.share_off(errors["audra"]) < 0.5
+
+
 def test_a_nudged_drift_corrected_lane_is_put_back_or_flagged(tmp_path: Path) -> None:
     audio = bh.call(
         latency={"audra": 0.1, "lana": 0.145},
@@ -110,15 +153,15 @@ def test_a_nudged_drift_corrected_lane_is_put_back_or_flagged(tmp_path: Path) ->
     ws = bh.workspace(tmp_path, audio, duration_sec={n: s.size / bh.RATE for n, s in audio.items()})
     run_conversation_align(ws.project, defaults=load_defaults())
     audra = next(c for c in ws.project.clips if c.track_id == "audra")
-    placed = audra.timeline_start
+    played = audra.source_to_timeline(300.0)
     assert audra.timing is not None and audra.timing.drift_ppm
     audra.timeline_start += 0.1
     result = run_conversation_align(ws.project, defaults=load_defaults())
     audra = next(c for c in ws.project.clips if c.track_id == "audra")
-    flagged = "left in place" in result.summary()
-    assert abs(audra.timeline_start - placed) <= 0.02 or flagged
-    plan = next(p for p in result.plans if p.track_id == "audra")
-    assert "kept" not in plan.method or flagged
+    # A clip with a timing map slips its media under the edit point, so look at what plays.
+    assert audra.source_to_timeline(300.0) == pytest.approx(played, abs=0.02) or (
+        "left in place" in result.summary()
+    )
 
 
 def test_a_stepping_reference_in_a_short_call_is_not_swapped_for_drift(tmp_path: Path) -> None:
@@ -141,12 +184,6 @@ def test_a_stepping_reference_in_a_short_call_is_not_swapped_for_drift(tmp_path:
             assert not result.reference_note
 
 
-REPRO_NOTE = (
-    "bleed lag drifting: audra (left in place; clock rate +83.3 ppm kept: listen, and nudge "
-    "only if it sounds off)"
-)
-
-
 def _long_audra(ppm: float, seed: int, repeats: int = 5) -> dict[str, np.ndarray]:
     return bh.call(
         latency={"audra": 0.1, "lana": 0.145},
@@ -159,49 +196,27 @@ def _long_audra(ppm: float, seed: int, repeats: int = 5) -> dict[str, np.ndarray
     )
 
 
-def test_a_corrected_lane_flagged_on_a_re_run_says_its_rate_is_kept(tmp_path: Path) -> None:
-    audio = _long_audra(-80.0, 435, repeats=2)
-    ws = bh.workspace(tmp_path, audio, duration_sec={n: s.size / bh.RATE for n, s in audio.items()})
-    results = [run_conversation_align(ws.project, defaults=load_defaults()) for _ in range(3)]
-    assert "left in place" not in results[0].summary()
-    for result in results[1:]:
-        assert REPRO_NOTE in result.summary()
-        detail = next(p.detail for p in result.plans if p.track_id == "audra")
-        assert "clock rate +83.3 ppm kept" in detail
-    assert _rates(ws) == pytest.approx({"audra": 83.3}, abs=0.2)
-
-
-def test_a_long_corrected_lane_flagged_on_a_re_run_says_its_rate_is_kept(tmp_path: Path) -> None:
-    audio = _long_audra(30.0, 392)
-    ws = bh.workspace(tmp_path, audio, duration_sec={n: s.size / bh.RATE for n, s in audio.items()})
-    first = run_conversation_align(ws.project, defaults=load_defaults())
-    again = run_conversation_align(ws.project, defaults=load_defaults())
-    assert "left in place" not in first.summary()
-    assert (
-        "bleed lag drifting: audra (left in place; clock rate -31.3 ppm kept: listen, and nudge "
-        "only if it sounds off)"
-    ) in again.summary()
-    assert _rates(ws) == pytest.approx({"audra": -31.3}, abs=0.2)
-
-
-NEAR_THE_TOLERANCE = [
-    (392, 30.0, -31.3, 0.098),
-    (392, 35.0, -35.8, 0.098),
-    (394, 35.0, 0.0, 0.097),
-    (395, 35.0, 0.0, 0.119),
-]
-
-
-@pytest.mark.parametrize(("seed", "ppm", "rate", "develop_error"), NEAR_THE_TOLERANCE)
-def test_a_drift_near_the_tolerance_is_placed_as_accurately_as_develop_placed_it(
-    tmp_path: Path, seed: int, ppm: float, rate: float, develop_error: float
+@pytest.mark.parametrize(
+    ("seed", "ppm", "repeats", "rate"),
+    [
+        (435, -80.0, 2, 80.0),
+        # Under the 40 ms tolerance over 1320 s: the steps carry it.
+        (392, 30.0, 5, 0.0),
+        (392, 35.0, 5, -35.0),
+        (394, 35.0, 5, -35.0),
+        (395, 35.0, 5, -35.0),
+    ],
+)
+def test_a_stepping_lanes_rate_is_written_and_confirmed_on_a_re_run(
+    tmp_path: Path, seed: int, ppm: float, repeats: int, rate: float
 ) -> None:
-    audio = _long_audra(ppm, seed)
+    audio = _long_audra(ppm, seed, repeats=repeats)
     ws = bh.workspace(tmp_path, audio, duration_sec={n: s.size / bh.RATE for n, s in audio.items()})
-    run_conversation_align(ws.project, defaults=load_defaults())
-    assert sum(_rates(ws).values()) == pytest.approx(rate, abs=0.2)
-    error = am.mean_truth_error(ws, seed=seed, ppm=ppm, repeats=5)
-    assert error <= develop_error + 0.002
+    for _ in range(2):
+        result = run_conversation_align(ws.project, defaults=load_defaults())
+        assert "left in place" not in result.summary()
+        assert _rates(ws).get("audra", 0.0) == pytest.approx(rate, abs=6.0)
+        assert am.mean_truth_error(ws, seed=seed, ppm=ppm, repeats=repeats) < 0.005
 
 
 THIN_REVERSE_PAIR = [
@@ -274,7 +289,7 @@ def test_a_gated_lane_next_to_a_drifting_longest_file_is_not_moved_by_a_swap(
         assert audra == pytest.approx(lana, abs=0.003)
 
 
-def test_a_stepping_reference_with_few_settled_windows_is_not_swapped_for_drift(
+def test_a_stepping_reference_with_few_settled_windows_makes_way_for_a_steady_one(
     tmp_path: Path,
 ) -> None:
     audio = bh.call(
@@ -288,9 +303,9 @@ def test_a_stepping_reference_with_few_settled_windows_is_not_swapped_for_drift(
     ws = bh.workspace(tmp_path, audio, duration_sec={n: s.size / bh.RATE for n, s in audio.items()})
     for _ in range(3):
         result = run_conversation_align(ws.project, defaults=load_defaults())
-        assert result.reference_track_id == "audra"
-        assert "set aside" not in result.summary()
-        assert not result.reference_note
+        assert result.reference_track_id == "lana"
+        errors = am.truth_errors(ws, ppm={}, repeats=2, seed=42)
+        assert all(am.share_off(lane) < 0.01 for lane in errors.values())
 
 
 def test_a_plain_drift_lane_nudged_far_off_is_flagged_without_a_steps_clause(
@@ -437,7 +452,7 @@ def test_a_step_only_lane_is_not_read_as_a_drift_a_copy_cannot_confirm(tmp_path:
     assert not _rates(ws)
 
 
-def test_a_stepping_lane_placed_from_a_drift_line_says_its_steps_are_not_corrected(
+def test_a_stepping_lane_with_no_silence_to_cut_in_says_its_steps_are_not_corrected(
     tmp_path: Path,
 ) -> None:
     audio = bh.call(
@@ -451,5 +466,5 @@ def test_a_stepping_lane_placed_from_a_drift_line_says_its_steps_are_not_correct
     )
     ws = bh.workspace(tmp_path, audio, duration_sec={n: s.size / bh.RATE for n, s in audio.items()})
     result = run_conversation_align(ws.project, defaults=load_defaults())
-    assert "lana: placed using a measured clock drift" in result.summary()
-    assert "theirs or the reference's, are not corrected" in (result.steps_note or "")
+    assert "lana: latency steps are not corrected for" in result.summary()
+    assert "audra" not in (result.steps_note or "")
