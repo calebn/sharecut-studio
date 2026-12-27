@@ -20,22 +20,28 @@ export async function logRecorders(page: Page): Promise<void> {
     (window as LoggedWindow).__recorderLog = log;
     const Recorder = window.MediaRecorder;
     window.MediaRecorder = class extends Recorder {
+      readonly entry: RecorderLog["recorders"][number];
+
       constructor(stream: MediaStream, options?: MediaRecorderOptions) {
         super(stream, options);
         const entry: RecorderLog["recorders"][number] = {
           sound: stream.getAudioTracks().length > 0,
           blobs: [],
         };
+        this.entry = entry;
         log.recorders.push(entry);
-        this.addEventListener("start", () => {
-          entry.startMs = performance.now();
-        });
         this.addEventListener("dataavailable", ({ data }) => {
           entry.blobs.push({ atMs: performance.now(), bytes: data.size });
         });
         this.addEventListener("stop", () => {
           entry.stopMs = performance.now();
         });
+      }
+
+      // The start event comes with the first data only.
+      override start(timeslice?: number) {
+        this.entry.startMs = performance.now();
+        super.start(timeslice);
       }
     };
     const Context = window.AudioContext;

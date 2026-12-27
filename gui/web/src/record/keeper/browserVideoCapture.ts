@@ -30,23 +30,22 @@ const SYNC_SOUND_BPS = 64_000;
 const SOUND_LOOK_MS = 500;
 /**
  * A browser says that its audio stopped because of a call or another output, not because the
- * computer is busy. Most of these are over within a second or two.
+ * computer is busy. This bridges a short change of output.
  */
 const SOUND_GONE_LOOKS = 4000 / SOUND_LOOK_MS;
 /**
- * How many fragments a recorder may owe. Chromium writes at a keyframe only, holds what it wrote
- * until its slice is over, and sends the header alone first: with nothing wrong, it is quiet for up
- * to three. A stall sends nothing at all.
- */
-const USUAL_FRAGMENTS_LATE = 3;
-/**
- * Far more than that, for a computer that is too busy: without the sound the picture can't be lined
- * up from there on, and its file is cut in two. Waiting costs little, as Chromium keeps the pictures
- * of a sound that stopped and writes them at the end. Only of one that never came they are lost.
+ * How many fragments a recorder may owe before its sound counts as stalled. Chromium writes at a
+ * keyframe only, holds what it wrote until its slice is over, and sends the header alone first: with
+ * nothing wrong, it is quiet for up to three. This is far more, for a computer that is too busy:
+ * without the sound the picture can't be lined up from there on, and its file is cut in two. Waiting
+ * costs little, as Chromium keeps the pictures of a sound that stopped and writes them at the end.
+ * Only of one that never came they are lost.
  */
 const STALLED_FRAGMENTS_LATE = 8;
 /** What a recorder may take to stop once its sound or its camera stalled. */
 const STALLED_STOP_MS = 3000;
+/** What any other may take, which only has its last fragment to write. */
+const STOP_MS = 10_000;
 /** No camera that runs needs longer for its first picture; more is a wrong reading. */
 export const MAX_START_DELAY_SEC = 1;
 
@@ -376,13 +375,14 @@ function startK3Capture(
     camera.addEventListener?.("unmute", unmuted, { once: true });
   }
   let stalled = false;
+  let dropped = false;
   let stopPromise: Promise<void> | null = null;
   let settleRecorderStop: (() => void) | null = null;
   let rejectRecorderStop: ((err: Error) => void) | null = null;
 
   const enqueueBlob = (event: MediaRecorderEventLike): void => {
     const blob = event.data;
-    if (!blob || blob.size <= 0) return;
+    if (!blob || blob.size <= 0 || dropped) return;
     const nowMs = performance.now();
     // The page can be late to hear of a blob; its own time isn't.
     const madeMs = event.timeStamp ?? nowMs;
@@ -456,9 +456,6 @@ function startK3Capture(
     made.start(fragmentMs);
   };
 
-  const owesFragments = (count: number): boolean =>
-    quietLooks * SOUND_LOOK_MS >= count * fragmentMs;
-
   const watchSound = (sound: SyncSound): void => {
     let looksGone = 0;
     soundWatch = setInterval(() => {
@@ -471,13 +468,13 @@ function startK3Capture(
       }
       looksGone = sound.isRunning() ? 0 : looksGone + 1;
       quietLooks += 1;
-      if (
-        looksGone < SOUND_GONE_LOOKS &&
-        !owesFragments(STALLED_FRAGMENTS_LATE)
-      )
-        return;
+      const owesTooMany =
+        quietLooks * SOUND_LOOK_MS >= STALLED_FRAGMENTS_LATE * fragmentMs;
+      if (looksGone < SOUND_GONE_LOOKS && !owesTooMany) return;
       clearInterval(soundWatch);
       stalled = true;
+      // The sound never came: only the last pictures are left, and nothing says where they go.
+      dropped = owesTooMany && firstStartSec === null;
       options.onSoundStalled?.();
     }, SOUND_LOOK_MS);
   };
@@ -530,13 +527,12 @@ function startK3Capture(
               rejectRecorderStop = null;
             });
             const mayHang =
-              stalled ||
-              camera.muted ||
-              options.sound?.isRunning() === false ||
-              owesFragments(USUAL_FRAGMENTS_LATE);
-            await (mayHang
-              ? raceTimeout(stopped, STALLED_STOP_MS, () => undefined)
-              : stopped);
+              stalled || camera.muted || options.sound?.isRunning() === false;
+            await raceTimeout(
+              stopped,
+              mayHang ? STALLED_STOP_MS : STOP_MS,
+              () => undefined,
+            );
           }
         } finally {
           options.sound?.close();

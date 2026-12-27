@@ -302,6 +302,18 @@ def test_a_small_jump_in_a_short_camera_file_is_no_drift(
     assert off_ms(found, seconds - 2.0, 40.0) == pytest.approx(lost_ms, abs=1.0)
 
 
+@pytest.mark.parametrize("lost_ms", [20.0, 30.0])
+def test_a_small_jump_in_a_pause_of_the_talk_still_syncs(lost_ms: float) -> None:
+    lead = LEAD.copy()
+    lead[np.arange(LEAD.size) / RATE % 7.0 > 3.5] *= 1e-3
+    lead += np.random.default_rng(4).standard_normal(LEAD.size) * 1e-4
+    camera = with_holes(lead[40 * RATE : 85 * RATE], [(15.0, lost_ms)])
+    found = sync(lead, heard(camera))
+    assert found.status == "synced"
+    assert off_ms(found, 1.0, 40.0) == pytest.approx(0.0, abs=1.0)
+    assert off_ms(found, 43.0, 40.0) == pytest.approx(lost_ms, abs=1.0)
+
+
 @pytest.mark.parametrize("lost_ms", [300.0, 450.0, 800.0])
 @pytest.mark.parametrize("at_sec", [4.0, 6.5, 9.0])
 def test_more_lost_sound_in_a_short_file_of_one_microphone_is_a_jump_too(
@@ -315,10 +327,8 @@ def test_more_lost_sound_in_a_short_file_of_one_microphone_is_a_jump_too(
 
 
 @pytest.mark.parametrize("near_end", [False, True], ids=["the start", "the end"])
-@pytest.mark.parametrize("seconds", [5.0, 13.0, 30.0])
-def test_a_short_file_of_one_microphone_that_only_speaks_near(
-    seconds: float, near_end: bool
-) -> None:
+@pytest.mark.parametrize("seconds", [5.0, 13.0, 30.0, 70.0])
+def test_a_file_of_one_microphone_that_only_speaks_near(seconds: float, near_end: bool) -> None:
     lead = speech(seconds + 3.0, seed=7) * 1e-3
     said = round((1.5 + (seconds - 1.8 if near_end else 0.0)) * RATE)
     lead[said : said + round(1.8 * RATE)] *= 1e3

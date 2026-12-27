@@ -1470,7 +1470,7 @@ puts the picture where that sound is in their full-quality recording.
 - **Lost sound is a jump, not a drift.** An overloaded computer loses a few milliseconds of the recording. In a
   short file that looked like two clocks 1000 ppm apart. As both sounds are one microphone's, windows of 2 s tell
   jumps from 3 ms on, and the picture follows each of them to within a second of where it was. In the first
-  and the last 2 s of a file one can be missed. A short file is searched from end to end, since someone may
+  and the last 2 s of a file one can be missed, a loss of 0.3 s or more in the first and the last 3.5 s. A short file is searched from end to end, since someone may
   speak only near one of them.
 - **One recorder, one shift (`engines/video_segment_sound.py`).** Segments cut from one recorder follow
   each other on the clock and are off by the same time. A segment that can't be heard takes the shift of
