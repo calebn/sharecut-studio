@@ -98,9 +98,13 @@ class LagSegment:
     gap_sec: tuple[float, float] | None = None
 
 
-def talk_spurts(heard: np.ndarray, heard_peak: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """First and last open frame of each talk spurt (RMS or sample peak over its gate)."""
-    open_frames = np.flatnonzero((heard > PEER_OPEN_DB) | (heard_peak[: heard.size] > SKIP_PEAK_DB))
+def talk_spurts(
+    heard: np.ndarray, heard_peak: np.ndarray, open_db: float = PEER_OPEN_DB
+) -> tuple[np.ndarray, np.ndarray]:
+    """First and last open frame of each talk spurt (RMS over ``open_db``, or a sample peak over
+    ``SKIP_PEAK_DB``, which sits as far over the gate wherever the gate is)."""
+    peak_db = open_db + SKIP_PEAK_DB - PEER_OPEN_DB
+    open_frames = np.flatnonzero((heard > open_db) | (heard_peak[: heard.size] > peak_db))
     if open_frames.size == 0:
         return open_frames, open_frames
     breaks = np.flatnonzero(np.diff(open_frames) >= round(MIN_GAP_SEC / HOP_SEC))

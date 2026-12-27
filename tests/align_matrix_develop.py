@@ -3,37 +3,6 @@
 from __future__ import annotations
 
 DEVELOP = {
-    "r1_+0ppm_steps-host_3tracks": [
-        (
-            "3 clips; all near identity (ref=audra); bleed lag drifting: "
-            "caleb, lana (left in place)",
-            (("audra", "reference", 0.0), ("caleb", "gaps", 0.0), ("lana", "gaps", 0.0)),
-        ),
-        (
-            "3 clips; all near identity (ref=audra); bleed lag drifting: "
-            "caleb, lana (left in place)",
-            (("audra", "reference", 0.0), ("caleb", "gaps", 0.0), ("lana", "gaps", 0.0)),
-        ),
-        (
-            "3 clips; all near identity (ref=audra); bleed lag drifting: "
-            "caleb, lana (left in place)",
-            (("audra", "reference", 0.0), ("caleb", "gaps", 0.0), ("lana", "gaps", 0.0)),
-        ),
-    ],
-    "r1_+0ppm_steps-lane_2tracks": [
-        (
-            "2 clips; all near identity (ref=audra); bleed lag drifting: caleb (left in place)",
-            (("audra", "reference", 0.0), ("caleb", "gaps", 0.0)),
-        ),
-        (
-            "2 clips; all near identity (ref=audra); bleed lag drifting: caleb (left in place)",
-            (("audra", "reference", 0.0), ("caleb", "gaps", 0.0)),
-        ),
-        (
-            "2 clips; all near identity (ref=audra); bleed lag drifting: caleb (left in place)",
-            (("audra", "reference", 0.0), ("caleb", "gaps", 0.0)),
-        ),
-    ],
     "r1_+0ppm_steps-none_2tracks": [
         (
             "1 moved (caleb:/bleed_lag); ref=audra",
@@ -74,23 +43,6 @@ DEVELOP = {
             ),
         ),
     ],
-    "r1_+25ppm_steps-host_3tracks": [
-        (
-            "3 clips; all near identity (ref=audra); bleed lag "
-            "drifting: caleb, lana (left in place)",
-            (("audra", "reference", 0.0), ("caleb", "gaps", 0.0), ("lana", "gaps", 0.0)),
-        ),
-        (
-            "3 clips; all near identity (ref=audra); bleed lag "
-            "drifting: caleb, lana (left in place)",
-            (("audra", "reference", 0.0), ("caleb", "gaps", 0.0), ("lana", "gaps", 0.0)),
-        ),
-        (
-            "3 clips; all near identity (ref=audra); bleed lag "
-            "drifting: caleb, lana (left in place)",
-            (("audra", "reference", 0.0), ("caleb", "gaps", 0.0), ("lana", "gaps", 0.0)),
-        ),
-    ],
     "r1_+25ppm_steps-none_3tracks": [
         (
             "2 moved (audra:/bleed_lag, caleb:/bleed_lag); ref=lana",
@@ -114,32 +66,6 @@ DEVELOP = {
                 ("lana", "reference", 0.0),
                 ("audra", "bleed_lag", 0.04),
                 ("caleb", "bleed_lag", 0.145),
-            ),
-        ),
-    ],
-    "r2_+0ppm_steps-host_3tracks": [
-        (
-            "2 moved (caleb:/bleed_lag, lana:/bleed_lag); ref=audra",
-            (
-                ("audra", "reference", 0.0),
-                ("caleb", "bleed_lag", 0.3),
-                ("lana", "bleed_lag", 0.155),
-            ),
-        ),
-        (
-            "2 moved (caleb:/bleed_lag, lana:/bleed_lag); ref=audra",
-            (
-                ("audra", "reference", 0.0),
-                ("caleb", "bleed_lag", 0.3),
-                ("lana", "bleed_lag", 0.155),
-            ),
-        ),
-        (
-            "2 moved (caleb:/bleed_lag, lana:/bleed_lag); ref=audra",
-            (
-                ("audra", "reference", 0.0),
-                ("caleb", "bleed_lag", 0.3),
-                ("lana", "bleed_lag", 0.155),
             ),
         ),
     ],

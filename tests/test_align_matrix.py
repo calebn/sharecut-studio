@@ -136,9 +136,8 @@ def test_a_reference_that_has_to_stay_gives_the_others_its_rate_and_owns_up_to_i
     result = run_conversation_align(ws.project, defaults=load_defaults())
     assert result.reference_track_id == "audra"
     assert "not corrected" in result.summary() or "not confirmed" in result.summary()
-    assert _rates(ws) == pytest.approx(
-        {c.track_id: case.ppm for c in ws.project.clips if c.track_id != "audra"}, abs=8.0
-    )
+    lanes = [c.track_id for c in ws.project.clips if c.track_id != "audra" and case.real_drift]
+    assert _rates(ws) == pytest.approx(dict.fromkeys(lanes, case.ppm), abs=8.0)
     errors = am.truth_errors(ws, ppm={"audra": case.ppm}, repeats=case.repeats)
     # Right on one of audra's two levels, a step off on the other.
     assert am.share_off(errors["audra"]) < 0.5
@@ -442,10 +441,11 @@ def test_a_conflicted_triangle_does_not_move_the_clean_lane_the_wrong_way(tmp_pa
             assert abs(miss) <= 0.1455
 
 
-def test_a_step_only_lane_is_not_read_as_a_drift_a_copy_cannot_confirm(tmp_path: Path) -> None:
+def test_a_step_only_lane_lands_and_is_not_read_as_a_drift(tmp_path: Path) -> None:
+    steps, latency = {"audra": 0.1}, {"audra": 0.054, "lana": 0.224}
     audio = bh.call(
-        latency={"audra": 0.054, "lana": 0.224},
-        steps={"audra": 0.1},
+        latency=latency,
+        steps=steps,
         tail_sec={"caleb": 1.0},
         gated=("lana",),
         repeats=3,
@@ -453,12 +453,13 @@ def test_a_step_only_lane_is_not_read_as_a_drift_a_copy_cannot_confirm(tmp_path:
     )
     ws = bh.workspace(tmp_path, audio, duration_sec={n: s.size / bh.RATE for n, s in audio.items()})
     summary = run_conversation_align(ws.project, defaults=load_defaults()).summary()
-    assert "bleed lag drifting: audra (left in place)" in summary
-    assert "proposed" not in summary
+    assert "drifting" not in summary and "proposed" not in summary
     assert not _rates(ws)
+    errors = am.truth_errors(ws, ppm={}, repeats=3, seed=538569, steps=steps, latency=latency)
+    assert all(am.share_off(lane) < 0.01 for lane in errors.values())
 
 
-def test_a_stepping_lane_with_no_silence_to_cut_in_says_its_steps_are_not_corrected(
+def test_a_lane_that_steps_against_a_drifting_reference_gets_its_rate_and_its_steps(
     tmp_path: Path,
 ) -> None:
     audio = bh.call(
@@ -472,5 +473,9 @@ def test_a_stepping_lane_with_no_silence_to_cut_in_says_its_steps_are_not_correc
     )
     ws = bh.workspace(tmp_path, audio, duration_sec={n: s.size / bh.RATE for n, s in audio.items()})
     result = run_conversation_align(ws.project, defaults=load_defaults())
-    assert "lana: latency steps are not corrected for" in result.summary()
-    assert "audra" not in (result.steps_note or "")
+    assert "not corrected" not in result.summary()
+    assert _rates(ws) == pytest.approx({"audra": 80.0, "lana": 80.0}, abs=3.0)
+    errors = am.truth_errors(
+        ws, ppm={"caleb": 80.0}, repeats=3, seed=2322, steps={"lana": am.STEP_SEC}
+    )
+    assert all(am.share_off(lane) < 0.01 for lane in errors.values())

@@ -29,10 +29,15 @@ from podcast_mcp.edits.align_plan import (
 )
 from podcast_mcp.edits.align_timing import _same_steps, _timing_for
 from podcast_mcp.engines import bleed_lag_path, bleed_lag_segments, bleed_lag_session, bleed_latency
+from podcast_mcp.engines.bleed_lag_wave import whitened
 from podcast_mcp.engines.clips_ops import clips_for_track
-from podcast_mcp.engines.envelope_lag import stream_level_and_peak_db
+from podcast_mcp.engines.envelope_lag import PEER_OPEN_DB, stream_level_and_peak_db
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
-from podcast_mcp.engines.level_profile import track_profile
+from podcast_mcp.engines.level_profile import (
+    VOICE_FLOOR_OVER_ROOM_DB,
+    LevelProfile,
+    track_profile,
+)
 from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
 from podcast_mcp.engines.transcript_align import raise_if_cancelled
 from podcast_mcp.engines.ungated_audio import load_mono_full
@@ -50,6 +55,8 @@ SPARSE_SEC = 60.0
 # Samples levelled at a time (a minute): each one's frames overlap six deep in float64.
 LEVEL_CHUNK = 60 * LATENCY_RATE
 _DOUBTS: tuple[bleed_latency.TrackReason, ...] = ("conflict", "copy_later")
+# Highest a lane's silence may sit under its voice, however loud its room.
+QUIET_UNDER_VOICE_DB = 20.0
 _GRID = {"frame_sec": bleed_latency.FRAME_SEC, "hop_sec": bleed_latency.HOP_SEC}
 
 
@@ -59,7 +66,17 @@ def _lane_file(project: EpisodeProject, track: Track, clips: list[Clip]) -> Path
     return next(iter(paths)) if len(paths) == 1 else None
 
 
-def _recording(path: Path) -> tuple[bleed_lag_session.Recording, np.float32]:
+def _open_db(profile: LevelProfile) -> float:
+    """The level (over the lane's voice) that its own talk is told from its silence by.
+
+    A gated lane is silent between phrases. An open mic holds room tone and the others' voices
+    there, well over the gate level: silence is then what stays within the room's own flicker.
+    """
+    room_db = profile.room_db + VOICE_FLOOR_OVER_ROOM_DB - profile.path_reference_db
+    return max(PEER_OPEN_DB, min(room_db, -QUIET_UNDER_VOICE_DB))
+
+
+def _recording(path: Path) -> tuple[bleed_lag_session.Recording, LevelProfile]:
     samples = load_mono_full(path, sample_rate=LATENCY_RATE)
     profile = track_profile(samples, LATENCY_RATE)
     gain = np.float32(profile.voice_gain)
@@ -68,9 +85,13 @@ def _recording(path: Path) -> tuple[bleed_lag_session.Recording, np.float32]:
         sample_rate=LATENCY_RATE,
         **_GRID,
     )
-    spurts = bleed_lag_segments.talk_spurts(level, peak)
+    spurts = bleed_lag_segments.talk_spurts(level, peak, _open_db(profile))
     blocks = bleed_lag_path.Blocks.of(*spurts, level.size)
-    return bleed_lag_session.Recording(level, blocks, profile.path_reference_db), gain
+    wave = whitened(
+        samples[: level.size * round(bleed_latency.HOP_SEC * LATENCY_RATE)],
+        sample_rate=LATENCY_RATE,
+    )
+    return bleed_lag_session.Recording(level, blocks, profile.path_reference_db, wave), profile
 
 
 def session_clock(
@@ -79,7 +100,7 @@ def session_clock(
     solved: bleed_latency.LatencySolution | None,
     cancel_check: Callable[[], bool] | None = None,
 ) -> bleed_lag_session.SessionClock | None:
-    """Each lane's latency behind the best reference, when a lane steps or drifts.
+    """Each lane's latency behind the best reference, or None where it cannot be trusted.
 
     Measured from whole files, so it needs lanes that read one file each. A track labelled Host
     stays the reference even when it is the one that steps.
@@ -89,20 +110,22 @@ def session_clock(
     here is heard both ways: one direction cannot tell a late lane from a late copy.
     """
     tracks = list({t.id: t for t, _c, _tok, _d in dialogue_align_units(project)}.values())
-    files: dict[str, tuple[Path, np.float32]] = {}
+    files: dict[str, tuple[Path, LevelProfile]] = {}
     recordings: dict[str, bleed_lag_session.Recording] = {}
 
     def check() -> None:
         raise_if_cancelled(cancel_check)
 
     def full_band(track_id: str) -> bleed_lag_path.Blocks:
-        path, gain = files[track_id]
+        path, profile = files[track_id]
+        gain = np.float32(profile.voice_gain)
         stream = FFmpegEngine().stream_mono_f32(path, sample_rate=SILENCE_RATE)
         heard, peak = stream_level_and_peak_db(
             (chunk * gain for chunk in stream), sample_rate=SILENCE_RATE, **_GRID
         )
         size = recordings[track_id].level.size
-        return bleed_lag_path.Blocks.of(*bleed_lag_segments.talk_spurts(heard[:size], peak), size)
+        spurts = bleed_lag_segments.talk_spurts(heard[:size], peak, _open_db(profile))
+        return bleed_lag_path.Blocks.of(*spurts, size)
 
     usual = pick_reference_track(tracks)
     with resolve_progress_task("align_tracks", "Aligning conversation", prefer_parent=True) as prog:
@@ -113,9 +136,9 @@ def session_clock(
                 path = _lane_file(project, track, clips_for_track(project, track.id))
                 if path is None:
                     return None
-                recording, gain = _recording(path)
+                recording, profile = _recording(path)
                 if recording.blocks.count:
-                    recordings[track.id], files[track.id] = recording, (path, gain)
+                    recordings[track.id], files[track.id] = recording, (path, profile)
             if usual.id not in recordings:
                 return None
             found = bleed_lag_session.solve_session(
@@ -129,12 +152,56 @@ def session_clock(
         except (OSError, CalledProcessError) as exc:
             log.warning("align_tracks: lane clocks skipped, a file could not be read: %s", exc)
             return None
-    if found is None or any(c.timing for c in clips_for_track(project, found.reference)):
+    if not found.steady and any(c.timing for c in clips_for_track(project, found.reference)):
         return None
     doubted = solved is not None and any(track.reason in _DOUBTS for track in solved.tracks)
     if doubted and not all(lane.mutual for lane in found.lanes.values()):
         return None
-    return found if any(not lane.path.steady for lane in found.lanes.values()) else None
+    return found
+
+
+def disputed(
+    project: EpisodeProject,
+    result: AlignResult,
+    clock: bleed_lag_session.SessionClock,
+    settings: bleed_latency.LatencySettings,
+) -> bleed_lag_session.SessionClock | None:
+    """The lanes ``result`` steps or moves that a steady ``clock`` finds in place already.
+
+    The older solve reads lags from levels alone. In a real room, reverberation and open mics
+    bend those by more than it asks of a step, on lanes that never moved. Steps go wherever the
+    clock holds the lane still, those of an earlier run too. One move for the whole lane goes
+    only where both voices are heard and put the lane where it sits.
+    """
+    stepped = {c.track_id for c in project.clips if c.timing and c.timing.steps}
+    stepped |= result.lag_segments.keys()
+    references = clips_for_track(project, clock.reference)
+    clips = {(c.track_id, c.id): c for t in clock.lanes for c in clips_for_track(project, t)}
+    for plan in result.plans:
+        clip = clips.get((plan.track_id, plan.clip_id))
+        if clip is None or plan.method != BLEED_LAG_METHOD or not clock.lanes[clip.track_id].mutual:
+            continue
+        lane = clock.lanes[clip.track_id]
+        shift = _reference_shift_at(clip, references)
+        if (
+            _lane_plan(plan, clip, lane, lane.segments(), shift, settings).method
+            == BLEED_LAG_KEPT_METHOD
+        ):
+            stepped.add(clip.track_id)
+    lanes = {track: lane for track, lane in clock.lanes.items() if track in stepped}
+    return replace(clock, lanes=lanes) if lanes else None
+
+
+def unconfirmed_steps_note(
+    result: AlignResult, clock: bleed_lag_session.SessionClock | None
+) -> str | None:
+    """Names the lanes stepped on levels alone, which the waveforms could not speak to."""
+    unread = sorted(result.lag_segments.keys() - (clock.lanes.keys() if clock else set()))
+    return (
+        f"{', '.join(unread)}: latency steps not confirmed by the waveforms (listen after pauses)"
+        if unread
+        else None
+    )
 
 
 def _lane_plan(
@@ -195,6 +262,8 @@ def place_on_clock(
         shift = _reference_shift_at(clip, references)
         result.plans[i] = _lane_plan(plan, clip, lane, pieces[plan.track_id], shift, settings)
     result.lag_segments = {
+        track: steps for track, steps in result.lag_segments.items() if track not in clock.lanes
+    } | {
         track: bleed_lag_segments.LagSteps(pieces[track], round(lane.path.step_cost, 1))
         for track, lane in clock.lanes.items()
         if lane.path.steps
