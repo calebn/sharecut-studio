@@ -300,19 +300,36 @@ def _sent(project: EpisodeProject, mapped: list[dict[str, Any]]) -> tw.Transcrip
 
 def _case(rows: list[dict[str, Any]], words: tw.TranscriptWords) -> dict[str, Any]:
     wire = [{k: v for k, v in row.items() if k != "words"} for row in rows]
-    return {"utterances": wire, "words": words, "expected": [row["words"] for row in rows]}
+    expected = [
+        [{k: v for k, v in w.items() if k != "unheard"} for w in row["words"]] for row in rows
+    ]
+    return {"utterances": wire, "words": words, "expected": expected}
 
 
 def _variants(mapped: list[dict[str, Any]], words: tw.TranscriptWords) -> dict[str, Any]:
     out = {"host": _case(mapped, words), "host_fixed": _case(mapped, tw.fixed_clock(words))}
-    kept = [i for i, row in enumerate(mapped) if not row.get("suppressed_only")]
-    for grant in GRANTS:
-        seen = guest_transcript({"utterances": mapped}, words=grant)
+    links = [(grant.value, grant, False) for grant in GRANTS]
+    links.append(("editor", GuestWords.SELECTABLE, True))
+    for link, grant, cut_words in links:
+        seen = guest_transcript({"utterances": mapped}, words=grant, cut_words=cut_words)
         assert seen is not None
+        kept = [
+            i
+            for i, row in enumerate(mapped)
+            if not row.get("suppressed_only") and (cut_words or not row.get("unheard"))
+        ]
+        hidden = (
+            {}
+            if cut_words
+            else {
+                i: {w["word_index"] for w in row["words"] if w.get("unheard")}
+                for i, row in enumerate(mapped)
+            }
+        )
         for clock, source in (("", words), ("_fixed", tw.fixed_clock(words))):
-            view = tw.guest_words_view(source, kept, grant)
+            view = tw.guest_words_view(source, kept, grant, hidden=hidden)
             assert view is not None
-            out[f"{grant.value}{clock}"] = _case(seen["utterances"], view)
+            out[f"{link}{clock}"] = _case(seen["utterances"], view)
     return out
 
 
@@ -356,7 +373,7 @@ def generated() -> dict[str, Any]:
         cases[f"{name}/stored"] = _case(rows, transcript["words"])
         for grant in GRANTS:
             seen = guest_transcript({"utterances": rows}, words=grant)
-            view = tw.guest_words_view(transcript["words"], range(len(rows)), grant)
+            view = tw.guest_words_view(transcript["words"], range(len(rows)), grant, hidden={})
             assert seen is not None and view is not None
             cases[f"{name}/{grant.value}"] = _case(seen["utterances"], view)
     return {"cases": cases, "op": _edited()}
@@ -393,6 +410,9 @@ def test_the_cases_reach_what_they_are_named_for():
     assert cases["plays_as_recorded/host"]["words"]["recordings"][0]["clock"]["played"] is None
     assert cases["plays_nothing/host"]["words"]["recordings"][0]["clock"]["played"] == []
     assert len(cases["multi_take/host"]["words"]["recordings"]) == 2
+    assert cases["plays_nothing/reading"]["expected"] == []
+    assert cases["plays_nothing/selectable"]["words"]["recordings"] == []
+    assert cases["plays_nothing/editor"]["words"]["recordings"]
     assert "" not in [w["text"] for w in words("off_record")]
     assert [w["text"] for w in words("edge_suppressed")] == ["lead", "said", "tail"]
     assert cases["suppressed_only/host"]["utterances"][1]["suppressed_only"]
@@ -416,7 +436,7 @@ def test_word_recordings_leaves_an_off_record_word_out():
 def test_a_guest_holds_nothing_about_a_hidden_word(grant):
     project, mapped = _old_view("suppressed_only")
     host = _sent(project, mapped)
-    view = tw.guest_words_view(host, [0], grant)
+    view = tw.guest_words_view(host, [0], grant, hidden={})
     assert view is not None
     [recording] = view["recordings"]
     assert recording["facts"][2] is None
@@ -427,7 +447,7 @@ def test_a_guest_holds_nothing_about_a_hidden_word(grant):
 
 def test_a_guest_with_no_grant_gets_no_words():
     project, mapped = _old_view("teaser")
-    assert tw.guest_words_view(_sent(project, mapped), [0], GuestWords.NONE) is None
+    assert tw.guest_words_view(_sent(project, mapped), [0], GuestWords.NONE, hidden={}) is None
 
 
 def _applied(before: tw.TranscriptWords, op: tw.WordsOp) -> list[list[Any]]:
@@ -477,7 +497,7 @@ def test_a_captured_copy_upgrades_without_being_rewritten(path):
     snapshot = upgrade_timeline_snapshot(raw)
     assert snapshot is not None
     assert raw == json.loads(stored)
-    assert snapshot["format"] == 2
+    assert snapshot["format"] == 3
     transcript = snapshot["view"]["transcript"]
     assert all("words" not in row for row in transcript["utterances"])
     assert {r["source_id"] for r in transcript["words"]["recordings"]} == {None, "reference_take2"}
@@ -504,6 +524,13 @@ def _stored_word(**changed: Any) -> dict[str, Any]:
     return {**word, **changed}
 
 
+def test_a_format_2_copy_upgrades_to_the_same_words():
+    old = _stored(_stored_word())
+    upgraded = upgrade_timeline_snapshot({**old, "format": 2})
+    assert upgraded == upgrade_timeline_snapshot(old)
+    assert upgraded is not None and upgraded["format"] == 3
+
+
 def test_one_index_with_two_values_opens_another_recording():
     later = _stored_word(timeline_start=9.0, timeline_end=9.5)
     snapshot = upgrade_timeline_snapshot(_stored(_stored_word(), later, _stored_word()))
@@ -517,7 +544,7 @@ def test_one_index_with_two_values_opens_another_recording():
     "raw",
     [
         None,
-        {"format": 3, "view": {}},
+        {"format": 4, "view": {}},
         {"format": "1", "view": {}},
         {"format": 1, "view": None},
         {"format": 1, "view": {"transcript": {"utterances": "no"}}},

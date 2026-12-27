@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any, Literal, NotRequired
 
 from typing_extensions import TypedDict
@@ -181,12 +181,18 @@ def word_recordings(
 
 
 def guest_words_view(
-    words: TranscriptWords, kept_rows: Sequence[int], grant: GuestWords
+    words: TranscriptWords,
+    kept_rows: Sequence[int],
+    grant: GuestWords,
+    *,
+    hidden: Mapping[int, Collection[int]],
 ) -> TranscriptWords | None:
     """*words* cut to the rows a guest keeps and to what their link may read.
 
-    Suppressed and struck words become holes and ``rev`` is recomputed, since the host's
-    hash would confirm hidden words. ``NONE`` gives no words.
+    ``hidden[i]`` names the word indices of row ``i`` that the link may not hear (the mapper's
+    ``unheard``; empty for a link that reads cut words). They, suppressed words and struck
+    words become holes and ``rev`` is recomputed, since the host's hash would confirm hidden
+    words. ``NONE`` gives no words.
     """
     grant = GuestWords.of(grant)
     if grant is GuestWords.NONE:
@@ -197,10 +203,11 @@ def guest_words_view(
     runs: list[list[Run]] = []
     for position in kept_rows:
         refs: list[tuple[int, int]] = []
+        unheard = hidden.get(position, ())
         for source, first, count in words["runs"][position]:
             for index in range(first, first + count):
                 fact = words["recordings"][source]["facts"][index]
-                if fact is None or fact[4] & (SUPPRESSED | IGNORED):
+                if fact is None or fact[4] & (SUPPRESSED | IGNORED) or index in unheard:
                     continue
                 slot = slots.get(source)
                 if slot is None:

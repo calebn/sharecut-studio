@@ -1,7 +1,8 @@
 """Upgrade a stored ``timeline.json`` in memory. The file itself is never rewritten.
 
-Format 1 stored seated words on each transcript row. Format 2 stores them once per
-recording with a ``fixed`` clock: the stored times, copied.
+Formats 1 and 2 stored seated words on each transcript row (2 holds only what a Viewer may
+hear). Format 3 stores them once per recording with a ``fixed`` clock: the stored times,
+copied.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ from podcast_mcp.services.collaboration import transcript_words as tw
 if TYPE_CHECKING:
     from podcast_mcp.services.collaboration.review_versions import TimelineSnapshot
 
-UPGRADED_TIMELINE_FORMAT = 2
+UPGRADED_TIMELINE_FORMAT = 3
 _MAX_WORD_INDEX = 2_000_000
 
 
@@ -127,17 +128,18 @@ def _seated_words_to_recordings(raw: Mapping[str, Any]) -> Mapping[str, Any]:
             "utterances": rows,
             "words": words,
         }
-    return {**raw, "format": 2, "view": view}
+    return {**raw, "format": UPGRADED_TIMELINE_FORMAT, "view": view}
 
 
-# Each step takes a snapshot of its key's format to the next one.
+# Each step takes a snapshot of its key's format to a later one.
 STEPS: Mapping[int, Callable[[Mapping[str, Any]], Mapping[str, Any]]] = {
     1: _seated_words_to_recordings,
+    2: _seated_words_to_recordings,
 }
 
 
 def upgrade_timeline_snapshot(raw: object) -> TimelineSnapshot | None:
-    """*raw* at the current format, or None for an unknown format or a malformed format 1 word.
+    """*raw* at the current format, or None for an unknown format or a malformed stored word.
 
     A snapshot already at the current format comes back unchecked.
     """
