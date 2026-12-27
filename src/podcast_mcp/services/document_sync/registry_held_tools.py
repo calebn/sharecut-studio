@@ -252,6 +252,7 @@ HELD_TOOL_COMMAND_SPECS: dict[str, CommandSpec] = {
         agent=HOLD,
         render_lock=True,
         reads_originals=True,
+        background="export",
         describe=describe_export_social_clips,
     ),
     "ExportAudio": CommandSpec(

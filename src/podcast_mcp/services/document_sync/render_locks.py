@@ -9,7 +9,7 @@ from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.actor import Guest, HostPerson, SubmitActor
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document_sync.commands import DocumentCommand
-from podcast_mcp.services.document_sync.held_runs import runs_in_background
+from podcast_mcp.services.document_sync.held_runs import owns_a_run, runs_in_background
 from podcast_mcp.services.media import restore_freed
 from podcast_mcp.services.session_sync import SyncStore
 from podcast_mcp.util.project_state import (
@@ -74,7 +74,7 @@ def request_render_lock(
         and (store is None or existing_document_command(store, command) is None)
     ):
         restore_originals_for(ws, [(command.type, command.payload)], actor)
-    if _wants_render_lock(command.type, command.payload):
+    if _wants_render_lock(command.type, command.payload) and not owns_a_run():
         return render_lock(ws.project, timeout=REQUEST_RENDER_LOCK_TIMEOUT_SEC)
     return nullcontext()
 
@@ -88,6 +88,7 @@ def held_render_lock(project: EpisodeProject, ids: object) -> AbstractContextMan
         e.command_proposal is not None
         and e.id in ids
         and not runs_in_background(e)
+        and not owns_a_run()
         and _wants_render_lock(e.command_proposal.command_type, e.command_proposal.payload)
         for e in project.edit_decisions
     ):

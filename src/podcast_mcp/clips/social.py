@@ -28,6 +28,8 @@ from podcast_mcp.util.atomic_file import publish_completed_file
 from podcast_mcp.util.atomic_json import write_text_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.export_marker import with_export_marker
+from podcast_mcp.util.progress import raise_if_cancel_requested
+from podcast_mcp.util.project_state import current_cancel_check
 from podcast_mcp.util.review import approve_by_id, reject_by_id
 from podcast_mcp.util.tracks import unknown_track
 
@@ -540,6 +542,7 @@ def export_social_clips(
     accepted_copy = read_accepted_clip_copy_by_clip_id(project.workspace_path())
     try:
         for output in outputs:
+            raise_if_cancel_requested(current_cancel_check(), "Clip export cancelled")
             clip, wav_out, json_out = output.clip, output.wav, output.sidecar
             start = max(0.0, clip.start - padding)
             end = clip.end + padding

@@ -197,6 +197,8 @@ def _start_export(
     config = {"command_type": command_type, "payload": dict(payload)}
     if command_type == "ExportVideo":
         job = HeldJob("video_export", "Render video", config)
+    elif command_type == "ExportSocialClips":
+        job = HeldJob("export", "Export clips", config)
     else:
         job = HeldJob("export", "Export audio", config)
     manager.start_held_run(svc.ws.path, held, job)

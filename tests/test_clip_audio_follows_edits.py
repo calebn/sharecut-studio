@@ -32,7 +32,9 @@ from podcast_mcp.services import jobs
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import ClipService, EditService
 from podcast_mcp.services.document_sync import DocumentSyncService
+from podcast_mcp.services.jobs import manager as jobs_manager
 from podcast_mcp.services.pipeline import PipelineService
+from polling import wait_for
 
 _RATE = 48_000
 _TONES = (300.0, 700.0, 1500.0)  # 4 seconds each
@@ -213,13 +215,79 @@ def test_the_cli_and_studio_approve_a_clip_export_over_a_stale_mix(
         ran = CliRunner().invoke(app, approve)
         assert ran.exit_code == 0, ran.output
     else:
-        # A Studio server hosts jobs; a clip export is still replayed in the approval.
-        monkeypatch.setattr(jobs, "hosted_job_manager", object)
-        result = host(DocumentSyncService.open(episode.path), "ApproveEdits", ids=[item_id])
-        assert result["held"] == []
+        monkeypatch.setattr(jobs_manager, "_SHARED_JOBS", None)
+        manager = jobs.shared_job_manager(reset=True, studio_host=True)
+        try:
+            result = host(DocumentSyncService.open(episode.path), "ApproveEdits", ids=[item_id])
+            assert [h["code"] for h in result["held"]] == ["running"]
+            job = next(
+                j for j in manager.slot_jobs() if j.held is not None and j.held.item_id == item_id
+            )
+            manager.wait(job, timeout=90)
+            assert (job.kind, job.label, job.status) == ("export", "Export clips", "ok"), job.error
+        finally:
+            for active in manager.slot_jobs():
+                manager.cancel(active.id)
+                manager.wait(active, timeout=60)
+            monkeypatch.setattr(jobs_manager, "_SHARED_JOBS", None)
 
     assert held_items(DocumentSyncService.open(episode.path)) == []
     assert _pitch(written["wav"]) == pytest.approx(700.0, abs=5)
+
+
+def test_studio_clip_export_job_runs_without_holding_the_project_lock(
+    episode: ProjectWorkspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clip_id = _clip(episode, 5.0, 7.0)
+    (written,) = ClipService(episode).export([clip_id])
+    item_id = hold(
+        DocumentSyncService.open(episode.path),
+        "ExportSocialClips",
+        **clips_request(ProjectWorkspace.open(episode.path).project, [clip_id]),
+    )
+    _cut(ProjectWorkspace.open(episode.path, adopt=False), 0.0, 4.0)
+
+    rendering, release = threading.Event(), threading.Event()
+    real = steps.master_loudness
+
+    def gated(*args: Any, **kwargs: Any) -> Any:
+        rendering.set()
+        assert release.wait(60)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(steps, "master_loudness", gated)
+    monkeypatch.setattr(jobs_manager, "_SHARED_JOBS", None)
+    manager = jobs.shared_job_manager(reset=True, studio_host=True)
+    try:
+        result = host(DocumentSyncService.open(episode.path), "ApproveEdits", ids=[item_id])
+        assert [h["code"] for h in result["held"]] == ["running"]
+        job = next(
+            j for j in manager.slot_jobs() if j.held is not None and j.held.item_id == item_id
+        )
+        try:
+            wait_for(rendering.is_set, timeout=60)
+            assert held_items(DocumentSyncService.open(episode.path)) == []
+            host(
+                DocumentSyncService.open(episode.path),
+                "RenameProject",
+                name="renamed while exporting clips",
+            )
+        finally:
+            release.set()
+        manager.wait(job, timeout=90)
+        assert (job.kind, job.status) == ("export", "ok"), job.error
+    finally:
+        for active in manager.slot_jobs():
+            manager.cancel(active.id)
+            manager.wait(active, timeout=60)
+        monkeypatch.setattr(jobs_manager, "_SHARED_JOBS", None)
+
+    assert _pitch(written["wav"]) == pytest.approx(700.0, abs=5)
+    reloaded = ProjectWorkspace.open(episode.path, adopt=False).project
+    assert reloaded.meta.name == "renamed while exporting clips"
+    assert reloaded.social_clip_candidates[-1].exported_path == str(
+        Path(written["wav"]).relative_to(episode.path.parent)
+    )
 
 
 def _retime(ws: ProjectWorkspace) -> None:
