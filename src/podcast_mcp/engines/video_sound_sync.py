@@ -76,6 +76,7 @@ _LOBE_SEC = 0.010
 _MAX_LEAD_READ_SEC = 300.0
 _MAX_WINDOWS_ACROSS_JUMP = 2
 _FADE_SEC = 0.1
+_ANYWHERE = (-math.inf, math.inf)
 
 
 class Sound(Protocol):
@@ -131,10 +132,12 @@ def _search(
     lead_span: tuple[float, float],
     window_sec: float = _SEARCH_WINDOW_SEC,
     to_ends: bool = False,
+    offsets: tuple[float, float] = _ANYWHERE,
 ) -> Iterator[list[_Found]]:
     """Look for stretches of a part of the camera in a part of *lead*, three at a time.
 
-    They are nearer to its middle than to its ends, unless *to_ends*.
+    They are nearer to its middle than to its ends, unless *to_ends*. Only places with an offset
+    between *offsets* count.
     """
     rate = _SEARCH_RATE
     low, high = camera_span
@@ -171,6 +174,8 @@ def _search(
             for start, wanted in spectra:
                 corr = np.abs(np.fft.irfft(spectrum * wanted, n)[:step])
                 scale = float(np.sqrt(np.mean(corr**2))) + 1e-12
+                spots = (begin + np.arange(step)) / rate - start
+                corr[(spots < offsets[0]) | (spots > offsets[1])] = 0.0
                 lobe = round(_LOBE_SEC * rate)
                 for _ in range(3):
                     at = int(np.argmax(corr))
@@ -673,13 +678,16 @@ def sync_from_sound(
     lead_source_id: str,
     lip_offset_ms: float = 0.0,
     same_microphone: bool = False,
+    offsets: tuple[float, float] = _ANYWHERE,
     on_progress: Callable[[float], None] = lambda _share: None,
 ) -> CameraSyncMeasurement:
     """Measure *camera* against *lead*. ``on_progress`` gets 0 to 1 and may raise to stop.
 
     With *same_microphone* both are quiet at the same moments, so a window that is silent on
     both sides says nothing, and jumps of a few milliseconds are found too. A camera's own
-    microphone always hears something of the room.
+    microphone always hears something of the room. *offsets* is the least and the most that the
+    place can be, where something else tells about where it is. Sounds that come back, like a
+    ring tone, would else be found at another place.
     """
 
     def result(
@@ -714,6 +722,7 @@ def sync_from_sound(
             lead_span=(0.0, lead.duration_sec),
             window_sec=size,
             to_ends=same_microphone,
+            offsets=offsets,
         )
         for size in sizes
     )

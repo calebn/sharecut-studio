@@ -602,20 +602,26 @@ describe("startBrowserVideoCapture with the sync sound (K3)", () => {
     expect(fragments.map((f) => f.startDelaySec)).toEqual([delay]);
   });
 
-  it("never takes more than a second for the first picture's delay", async () => {
-    const now = vi.spyOn(performance, "now").mockReturnValue(10_000);
-    const { session, send, fragments } = start({ supports: () => true });
-    now.mockReturnValue(17_000);
-    send(
-      concatBytes(
-        fmp4Init({ sound: true }),
-        fmp4Fragment({ startSec: 0, durationSec: 2 }),
-      ),
-    );
-    await session.stop();
-    now.mockRestore();
-    expect(fragments.map((f) => f.startDelaySec)).toEqual([1]);
-  });
+  it.each([
+    ["keeps a fragment until its next keyframe, as Chromium does", 14_100, 0.1],
+    ["is far too late to tell", 17_000, 0],
+  ])(
+    "doesn't take it for the camera's delay when the recorder %s",
+    async (_why, at, delay) => {
+      const now = vi.spyOn(performance, "now").mockReturnValue(10_000);
+      const { session, send, fragments } = start({ supports: () => true });
+      now.mockReturnValue(at);
+      send(
+        concatBytes(
+          fmp4Init({ sound: true }),
+          fmp4Fragment({ startSec: 0, durationSec: 2 }),
+        ),
+      );
+      await session.stop();
+      now.mockRestore();
+      expect(fragments.map((f) => f.startDelaySec)).toEqual([delay]);
+    },
+  );
 
   it("counts the whole wait for a camera that gave no pictures yet", async () => {
     const now = vi.spyOn(performance, "now").mockReturnValue(10_000);
