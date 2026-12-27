@@ -312,9 +312,10 @@ def plan_with_steadier_reference(
 
     :mod:`edits.align_lane_clock` has the last word on steps. When it reads a lane that steps or
     drifts, the reference and every lane it reached come from there. When it reads them all
-    steady, steps the first solve gave them are dropped, and so is a move of a lane in place. Otherwise, or where it cannot prove
-    that the first solve's flags are wrong, :func:`_plan_with_steadier_reference` stands, and
-    any steps in it are marked as not confirmed.
+    steady, steps the first solve gave them are dropped, and so is a move of a lane in place.
+    Otherwise, or where it cannot prove that the first solve's flags are wrong,
+    :func:`_plan_with_steadier_reference` stands. Steps and rates it could not read are marked
+    as not confirmed.
 
     An accepted take gets no plan: it stays where the person put it.
     """
@@ -331,12 +332,14 @@ def plan_with_steadier_reference(
             project, defaults=defaults, reference_id=clock.reference, clocked=clock.lanes.keys()
         )
         align_lane_clock.place_on_clock(project, result, clock, settings)
-    elif clock is not None and align_lane_clock.disputed(project, result, clock, settings):
+    elif clock is not None and (
+        still := align_lane_clock.disputed(project, result, clock, settings)
+    ):
         if result.reference_track_id != clock.reference:
             result = plan_conversation_alignment(
                 project, defaults=defaults, reference_id=clock.reference
             )
-        still = align_lane_clock.disputed(project, result, clock, settings)
+            still = align_lane_clock.disputed(project, result, clock, settings)
         if still:
             align_lane_clock.place_on_clock(project, result, still, settings)
     result.lane_rates = {

@@ -2,7 +2,8 @@
 
 :mod:`podcast_mcp.engines.bleed_lag_session` reads each lane's rate and steps together from the
 files; this turns them into clip plans: one offset and one timing map per clip, with the rate as
-``drift_ppm`` and each step in a silence. A session where nothing steps or drifts is not touched.
+``drift_ppm`` and each step in a silence. Where no lane steps or drifts, only the steps and
+whole-lane moves the older solve gave lanes already in place are taken back (:func:`disputed`).
 """
 
 from __future__ import annotations
