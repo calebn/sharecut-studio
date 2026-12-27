@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -18,9 +19,10 @@ from podcast_mcp.services.media import (
 )
 from podcast_mcp.services.record.landing_errors import RecordLandingError
 from podcast_mcp.services.record.landing_lock import room_land_lock
-from podcast_mcp.services.record.landing_math import on_record_spans, record_source_id
+from podcast_mcp.services.record.landing_math import duration_s, record_source_id
 from podcast_mcp.services.record.landing_video import video_take_id
-from podcast_mcp.services.record.state import owed_segments
+from podcast_mcp.services.record.state import TakeState, owed_segments
+from podcast_mcp.services.record.take_wall import shown_length, starts_in_take
 from podcast_mcp.services.record.upload import RecordUploadService
 from podcast_mcp.services.record.upload_direct import video_segment_relpath
 from podcast_mcp.services.record.video_landing_authority import (
@@ -45,6 +47,7 @@ from podcast_mcp.services.record.video_upload_multipart import MISMATCH_SUFFIX
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.fingerprint import FileStamp, file_stamp
 from podcast_mcp.util.hashing import sha256_file
+from podcast_mcp.util.wav import WAV_HEADER_BYTES
 from podcast_mcp.util.workspace_admission import operation, project_ref
 from podcast_mcp.util.workspace_paths import resolve_under_workspace
 from podcast_mcp.util.write_failure import ProjectWriteFailedError, is_disk_full
@@ -65,8 +68,7 @@ def _length(row: VideoSegmentRow, verdict: Verdict, facts: VideoSegmentFacts) ->
     length, declared = facts.duration_sec, row.duration_sec
     if declared < length <= declared + OVERRUN_TOLERANCE_SEC:
         length = declared
-    spans = on_record_spans(verdict.take, round(row.start_session_sec * 1000), length)
-    return spans[-1].source_end_s
+    return shown_length(verdict.take, verdict.start_sec, length)
 
 
 def _hash_ok(path: Path, expected: str) -> bool:
@@ -123,43 +125,45 @@ def _prelock(
 
 
 def _spans(
-    project: EpisodeProject, uploads: RecordUploadService, row: VideoSegmentRow
+    project: EpisodeProject, uploads: RecordUploadService, row: VideoSegmentRow, take: TakeState
 ) -> tuple[list[AudioSpan], int]:
     status = uploads.status(session_id=row.session_id, participant_id=row.participant_id)
+    acked = sorted(
+        (
+            seg
+            for seg in status["segments"]
+            if int(seg["take_index"]) == row.take_index and seg.get("file_ack")
+        ),
+        key=lambda seg: int(seg["segment_index"]),
+    )
+    files: list[tuple[float, float]] = []
     spans: list[AudioSpan] = []
-    have_max = -1
-    for seg in status["segments"]:
-        if int(seg["take_index"]) != row.take_index or not seg.get("file_ack"):
-            continue
+    for seg in acked:
         index = int(seg["segment_index"])
-        have_max = max(have_max, index)
         source = project.source_by_id(
             record_source_id(row.session_id, row.take_index, row.participant_id, index)
         )
-        landed = bool(seg.get("landed")) and source is not None and source.duration_sec is not None
-        spans.append(
-            AudioSpan(
-                index,
-                int(seg.get("join_offset_ms") or 0) / 1000.0,
-                float(source.duration_sec)
-                if landed and source is not None and source.duration_sec
-                else None,
-                landed,
-            )
-        )
-    return spans, have_max
+        landed = source.duration_sec if seg.get("landed") and source is not None else None
+        # Where the files after it begin also hangs on one that is still on its way to the project.
+        samples = max(0, int(seg.get("byte_length") or 0) - WAV_HEADER_BYTES) // 2
+        length = duration_s(samples) if landed is None else landed
+        files.append((int(seg.get("join_offset_ms") or 0) / 1000.0, length))
+        spans.append(AudioSpan(index, 0.0, landed or None, landed is not None))
+    starts = starts_in_take(take, files)
+    placed = [replace(span, start_sec=start) for span, start in zip(spans, starts, strict=True)]
+    return placed, max((span.segment_index for span in spans), default=-1)
 
 
 def _find_lead(
     project: EpisodeProject, row: VideoSegmentRow, verdict: Verdict, length: float
 ) -> tuple[Lead, str] | None:
-    spans, have_max = _spans(project, RecordUploadService(project), row)
     assert verdict.take is not None and verdict.person is not None
+    spans, have_max = _spans(project, RecordUploadService(project), row, verdict.take)
     owed = owed_segments(verdict.take, verdict.person, have_max)
-    lead = choose_lead(start_sec=row.start_session_sec, length_sec=length, spans=spans, owed=owed)
+    lead = choose_lead(start_sec=verdict.start_sec, length_sec=length, spans=spans, owed=owed)
     if lead is None:
         return None
-    track_id = _lead_track(project, row, lead, length)
+    track_id = _lead_track(project, row, lead, verdict.start_sec - lead.start_sec, length)
     return None if track_id is None else (lead, track_id)
 
 
@@ -305,7 +309,7 @@ def _land_locked(
         lead_id = record_source_id(
             row.session_id, row.take_index, row.participant_id, lead.segment_index
         )
-        offset = row.start_session_sec - lead.join_sec
+        offset = verdict.start_sec - lead.start_sec
         anchor = SegmentLedgerAnchor(
             max(facts.start_pts_sec, 0.0), offset - min(facts.start_pts_sec, 0.0)
         )
@@ -318,7 +322,7 @@ def _land_locked(
             width=facts.width,
             height=facts.height,
             fps=facts.fps,
-            start_session_sec=row.start_session_sec,
+            start_session_sec=verdict.start_sec,
             duration_sec=length,
             sha256=row.sha256,
             codec=facts.codec,
@@ -382,7 +386,7 @@ def _hear(
             cycle.root / rel,
             lead_path,
             lead_source_id=lead_id,
-            offset_sec=row.start_session_sec - lead.join_sec - facts.start_pts_sec,
+            offset_sec=verdict.start_sec - lead.start_sec - facts.start_pts_sec,
             first_pts_sec=facts.start_pts_sec,
             length_sec=length,
             on_progress=check,
@@ -391,12 +395,12 @@ def _hear(
 
 
 def _lead_track(
-    project: EpisodeProject, row: VideoSegmentRow, lead: Lead, length: float
+    project: EpisodeProject, row: VideoSegmentRow, lead: Lead, start: float, length: float
 ) -> str | None:
     source_id = record_source_id(
         row.session_id, row.take_index, row.participant_id, lead.segment_index
     )
-    return _track_for(project, source_id, row.start_session_sec - lead.join_sec, length)
+    return _track_for(project, source_id, start, length)
 
 
 __all__ = ["land_staged_row"]

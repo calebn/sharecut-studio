@@ -90,7 +90,7 @@ html[data-shell="phone"] .video-studio-host > .ui-control {
 html[data-shell="phone"]
   .stage-frame:not(.stage-frame--guest):has(.sys-dock[data-seat="host"])
   ~ .video-studio-host
-  > .ui-control {
+  > .ui-control[aria-haspopup="dialog"] {
   display: none;
 }
 

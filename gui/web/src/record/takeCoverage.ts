@@ -24,6 +24,9 @@ const MISSING_TOTAL_MS = 3000;
 
 const PCM_BYTES_PER_MS = 96;
 
+/** A recording that began as a pause ended may read a hair before it. */
+const ROUNDING_MS = 10;
+
 export function takeLengthMs(
   take: TakeState,
   snapshot: RecordSnapshot,
@@ -74,7 +77,7 @@ export function askedForMs(
   let pausedAtMs = 0;
   for (const pause of take.pauses) {
     const pauseMs = activeMsAt(take, pause.pause_wall_ms);
-    if (pauseMs <= startMs) continue;
+    if (pauseMs <= startMs + ROUNDING_MS) continue;
     if (pause.pause_wall_ms >= over) break;
     const pausedAt = atMs + pauseMs - clockMs;
     if (pausedAt >= lengthMs) return lengthMs;

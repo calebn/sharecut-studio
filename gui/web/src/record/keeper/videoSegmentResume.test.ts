@@ -264,18 +264,45 @@ describe("resumeVideoSegments", () => {
 
   it("leaves out what a crashed page recorded after a pause", async () => {
     const h = setup();
-    h.seed(0, 0, whole, { ...opened(0, 0, 40), state: "open" });
+    // The recorder began at 40 s and had run for 300 s; it missed a pause, so by the
+    // room's clock the segment doesn't start at 340 s.
+    const cutFromIt = { clockSec: 40, atSec: 300, state: "open" };
+    h.seed(0, 0, whole, { ...opened(0, 0, 340), ...cutFromIt });
     h.seed(0, 1, whole, { ...opened(0, 1, 50), state: "open" });
-    // The pause came 1.5 s into the first segment, and long after the second.
-    await h.resume(h.fs.root, (_take, startSec, lengthSec) =>
-      startSec === 40 ? 1.5 : lengthSec,
-    );
+    const asked: number[][] = [];
+    // The next pause came 1.5 s into the first segment, and long after the second.
+    await h.resume(h.fs.root, (_take, clockSec, lengthSec) => {
+      asked.push([clockSec, lengthSec]);
+      return clockSec === 40 ? 301.5 : lengthSec;
+    });
     await waitFor(() => expect(h.sources).toHaveLength(2));
+    expect(asked).toEqual([
+      [40, 305],
+      [50, 5],
+    ]);
     const [first, second] = [0, 1].map(
       (at) => h.sources.find(({ segment }) => segment.segment === at)?.segment,
     );
     expect([first?.durationSec, second?.durationSec]).toEqual([2, 5]);
     expect(h.fs.bytes(path(0, "video-0.mp4"))?.length).toBe(first?.bytes);
+  });
+
+  it("sends nothing of a segment that a crashed page began after a pause", async () => {
+    const h = setup();
+    const cutFromIt = { clockSec: 40, atSec: 300, state: "open" };
+    h.seed(0, 0, whole, { ...opened(0, 0, 340), ...cutFromIt });
+    await h.resume(h.fs.root, () => 290);
+    await waitFor(() => expect(summary(h)).toEqual([]));
+    expect(h.sources).toEqual([]);
+    expect(h.fs.bytes(path(0, "video-0.mp4"))?.length).toBe(0);
+  });
+
+  it("keeps the file of an older page that seems to begin after a pause", async () => {
+    const h = setup();
+    h.seed(0, 0, whole, { ...opened(0, 0, 340), state: "open" });
+    await h.resume(h.fs.root, () => 0);
+    await waitFor(() => expect(summary(h)).toEqual(["0:0 stopped unreadable"]));
+    expect(h.fs.bytes(path(0, "video-0.mp4"))).toEqual(whole);
   });
 
   it("sends the whole fragments also when the file cannot be cut", async () => {

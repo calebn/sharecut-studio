@@ -1226,6 +1226,60 @@ def test_a_declined_span_is_read_on_the_clock_that_skips_pauses(
         _assert_refused_and_purged(world, key)
 
 
+@pytest.mark.parametrize("how", ["decline", "remove"])
+def test_a_guest_who_missed_a_pause_keeps_the_video_from_before_they_left(
+    world: World, how: str
+) -> None:
+    # Their page was offline from 3 s to 12 s on the wall, and recorded on in one go.
+    world.start_take()
+    world.svc.submit(_cmd("Pause"), now_wall_ms=world.wall + 4_000)
+    world.svc.submit(_cmd("Resume"), now_wall_ms=world.wall + 10_000)
+    if how == "decline":
+        _consent_at(world, False, 14_000)
+    else:
+        world.svc.submit(
+            _cmd("RemoveParticipant", payload={"participant_id": world.guest}),
+            now_wall_ms=world.wall + 14_000,
+        )
+    world.ack_audio(0, ((0, 0, 14.0),))
+    world.stop_take()
+    world.land_audio()
+    # By the clock of the room they left at 8 s.
+    kept = [
+        world.row(0, 0, world.mp4(9.0), start=0.0, duration=9.0),
+        world.row(0, 1, world.mp4(4.0), start=9.0, duration=4.0),
+    ]
+    after = world.row(0, 2, world.mp4(3.0), start=13.0, duration=3.0)
+    world.drain(world.worker())
+    assert [world.get(key).state for key in kept] == [_S.LANDED, _S.LANDED]
+    _assert_refused_and_purged(world, after, landed=2)
+
+
+@pytest.mark.parametrize("how", ["decline", "remove"])
+def test_video_that_runs_past_a_guests_leaving_in_a_pause_they_missed_is_refused(
+    world: World, how: str
+) -> None:
+    world.start_take()
+    world.svc.submit(_cmd("Pause"), now_wall_ms=world.wall + 4_000)
+    if how == "decline":
+        _consent_at(world, False, 6_000)
+    else:
+        world.svc.submit(
+            _cmd("RemoveParticipant", payload={"participant_id": world.guest}),
+            now_wall_ms=world.wall + 6_000,
+        )
+    world.svc.submit(_cmd("Resume"), now_wall_ms=world.wall + 10_000)
+    world.ack_audio(0, ((0, 0, 4.0),))
+    world.stop_take()
+    world.land_audio()
+    # Neither has a second after 4 s on the room's clock. One stops before they left.
+    before = world.row(0, 0, world.mp4(5.5), start=0.0, duration=5.5)
+    past = world.row(0, 1, world.mp4(3.5), start=5.5, duration=3.5)
+    world.drain(world.worker())
+    assert world.get(before).state is _S.LANDED
+    _assert_refused_and_purged(world, past, landed=1)
+
+
 def test_the_consent_rule_allows_an_overrun_only_past_the_end_of_a_stopped_take() -> None:
     def refused(stopped: int | None, start: float, seconds: float) -> bool:
         take = TakeState(

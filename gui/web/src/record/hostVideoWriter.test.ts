@@ -53,7 +53,13 @@ function setup() {
   writer.subscribe((state) => seen.push(state));
   const start = (startSec = 0, takeIndex = 2) => {
     void writer.open(0, "avc1");
-    writer.opened?.(takeIndex, { segmentIndex: 0, startSec, rung: "1080p30" });
+    writer.opened?.(takeIndex, {
+      segmentIndex: 0,
+      startSec,
+      clockSec: startSec,
+      atSec: 0,
+      rung: "1080p30",
+    });
   };
   const now = () => seen.at(-1);
   return { ...at, writer, seen, start, now };
@@ -114,7 +120,13 @@ describe("createHostVideoWriter", () => {
     void writer.open(0, "avc1");
     expect(now()?.saving).toBe(true);
     const first = seen.length;
-    writer.opened?.(2, { segmentIndex: 0, startSec: 0, rung: "1080p30" });
+    writer.opened?.(2, {
+      segmentIndex: 0,
+      startSec: 0,
+      clockSec: 0,
+      atSec: 0,
+      rung: "1080p30",
+    });
     void writer.append(0, bytes(2));
     writer.finish?.(0, 2);
     void writer.open(1, "avc1");

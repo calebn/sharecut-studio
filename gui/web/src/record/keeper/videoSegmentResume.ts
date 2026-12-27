@@ -225,17 +225,25 @@ export async function resumeVideoSegments(
       const apply = await manager.request(lockName, { signal }, async () => {
         const { video, record } = await look();
         signal.throwIfAborted();
-        if (!video?.size) {
-          return async () => {
-            queue.runtimeStopped(new Set([key]));
-          };
-        }
+        const nothing = async () => {
+          queue.runtimeStopped(new Set([key]));
+        };
+        if (!video?.size) return nothing;
         if (record?.state !== "open") return () => settle(record);
         let facts = await wholeFragments(video, signal);
         const length = facts?.durationSec ?? 0;
-        const asked = deps.askedForSec?.(take, record.startSec, length);
-        if (asked !== undefined && asked < length) {
-          facts = await wholeFragments(video, signal, undefined, asked);
+        const { clockSec = record.startSec, atSec = 0 } = record;
+        const asked = deps.askedForSec?.(take, clockSec, atSec + length);
+        if (asked !== undefined && asked < atSec + length) {
+          // Without `atSec` the start may be ahead of the room's clock: keep the file.
+          if (record.atSec === undefined && asked <= 0) {
+            return async () => unreadable();
+          }
+          if (asked <= atSec) {
+            await cutTo(0).catch(() => undefined);
+            return nothing;
+          }
+          facts = await wholeFragments(video, signal, undefined, asked - atSec);
         }
         if (!facts) return async () => unreadable();
         if (video.size > facts.bytes) {

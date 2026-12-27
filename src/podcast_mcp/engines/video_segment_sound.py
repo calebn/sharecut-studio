@@ -31,7 +31,8 @@ _FRAME_SEC = 0.04
 
 @dataclass(frozen=True)
 class SegmentPart:
-    """A segment by the clock: *start_sec* on the take's, *clock_offset_sec* from file to lead."""
+    """A segment by the clock: *start_sec* since the take's Start, with the pauses in it, and
+    *clock_offset_sec* from file to lead."""
 
     media_id: str
     lead_source_id: str

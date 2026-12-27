@@ -1054,8 +1054,8 @@ describe("RangeError guards", () => {
 describe("onSegmentOpened", () => {
   const harness = (
     takeClockSec = 50,
-    more: Pick<VideoWriterSink, "opened" | "finish" | "truncate"> = {},
-    askedForSec?: VideoKeeperRuntimeDeps["askedForSec"],
+    more: Partial<VideoWriterSink> = {},
+    deps: Pick<VideoKeeperRuntimeDeps, "askedForSec"> = {},
   ) => {
     const { writer, state } = createFakeWriter();
     const digestSha256 = vi.fn(async () => "a".repeat(64));
@@ -1069,7 +1069,7 @@ describe("onSegmentOpened", () => {
       probeCapabilities: async () => K3_PROBE,
       nowMs: clock.nowMs,
       takeClockSec: () => takeClockSec,
-      askedForSec,
+      ...deps,
       writer: { ...writer, ...more },
       digestSha256,
       requestWakeLock: async () => ({ release: () => undefined }),
@@ -1082,7 +1082,7 @@ describe("onSegmentOpened", () => {
     return { runtime, opened, sealed, state, digestSha256 };
   };
 
-  it("reports each segment after its file opens, with its start on the take clock", async () => {
+  it("reports each segment after its file opens, with its start and its recorder's on the take clock", async () => {
     const { runtime, opened } = harness();
     await runtime.start();
     await runtime.pushFragment({
@@ -1091,8 +1091,22 @@ describe("onSegmentOpened", () => {
       ptsSec: 300,
     });
     expect(opened).toEqual([
-      { segmentIndex: 0, startSec: 50, rung: "1080p30", opens: 1 },
-      { segmentIndex: 1, startSec: 350, rung: "1080p30", opens: 2 },
+      {
+        segmentIndex: 0,
+        startSec: 50,
+        clockSec: 50,
+        atSec: 0,
+        rung: "1080p30",
+        opens: 1,
+      },
+      {
+        segmentIndex: 1,
+        startSec: 350,
+        clockSec: 50,
+        atSec: 300,
+        rung: "1080p30",
+        opens: 2,
+      },
     ]);
   });
 
@@ -1110,12 +1124,33 @@ describe("onSegmentOpened", () => {
     });
     await runtime.stop();
     expect(calls).toEqual([
-      [0, { segmentIndex: 0, startSec: 50, rung: "1080p30" }],
+      [
+        0,
+        {
+          segmentIndex: 0,
+          startSec: 50,
+          clockSec: 50,
+          atSec: 0,
+          rung: "1080p30",
+        },
+      ],
       [0, 4],
       // The next one, which was still empty.
       [1, 0],
     ]);
     expect(digestSha256).not.toHaveBeenCalled();
+  });
+
+  it("lets the writer finish a segment that didn't open", async () => {
+    const finish = vi.fn();
+    const { runtime } = harness(50, {
+      finish,
+      open: async () => {
+        throw new Error("no file");
+      },
+    });
+    await expect(runtime.start()).rejects.toThrow(/couldn't save your video/);
+    expect(finish.mock.calls).toEqual([[0, 0]]);
   });
 
   it("starts the video where its first picture came, not where the recorder was asked to start", async () => {
@@ -1157,9 +1192,11 @@ describe("onSegmentOpened", () => {
       const { runtime, sealed } = harness(
         50,
         { truncate: async (...cut) => void cuts.push(cut) },
-        (...recording) => {
-          asked.push(recording);
-          return Math.min(askedSec, recording[1]);
+        {
+          askedForSec: (...recording) => {
+            asked.push(recording);
+            return Math.min(askedSec, recording[1]);
+          },
         },
       );
       await runtime.start();
@@ -1183,6 +1220,35 @@ describe("onSegmentOpened", () => {
         endSec === null ? [] : [[fragments * 10, fragments * 2, endSec]],
       );
       expect(runtime.status().totalDurableBytes).toBe(fragments * 10);
+    },
+  );
+
+  it.each([
+    ["a camera's usual delay", 0.5, 50, 53.5],
+    ["a camera that was away at first", 20.5, 69.5, 73],
+  ])(
+    "leaves %s out of a cutoff only as far as it is sure of it",
+    async (_, startDelaySec, clockSec, endSec) => {
+      const asked: unknown[] = [];
+      const askedForSec = (...recording: [number, number]) => {
+        asked.push(recording);
+        return 3.5;
+      };
+      const { runtime, sealed } = harness(50, {}, { askedForSec });
+      await runtime.start();
+      for (const ptsSec of [2, 4, 6, 8]) {
+        await runtime.pushFragment({
+          data: new Uint8Array(10),
+          durationSec: 2,
+          ptsSec,
+          ...(ptsSec === 2 ? { startDelaySec } : {}),
+        });
+      }
+      await runtime.stop();
+      expect(asked).toEqual([[clockSec, 8]]);
+      expect(sealed.map((s) => s.durableLenBytes)).toEqual([20]);
+      // The pause itself, where the next recording may begin.
+      expect(sealed.map((s) => s.segmentEndedSec)).toEqual([endSec]);
     },
   );
 

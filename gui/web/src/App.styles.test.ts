@@ -440,7 +440,7 @@ describe("App styles", () => {
     );
     // Over the host's Record dock it isn't shown at all (#6929).
     expect(videoCss).toMatch(
-      /:has\(\.sys-dock\[data-seat="host"\]\)\s*~ \.video-studio-host\s*> \.ui-control\s*\{\s*display:\s*none/,
+      /:has\(\.sys-dock\[data-seat="host"\]\)\s*~ \.video-studio-host\s*> \.ui-control\[aria-haspopup="dialog"\]\s*\{\s*display:\s*none/,
     );
     expect(videoCss).toContain("--action-dock-height");
     expect(videoCss).toContain("--phone-edit-corner-height");

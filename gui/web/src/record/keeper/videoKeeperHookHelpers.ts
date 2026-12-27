@@ -426,7 +426,6 @@ export type TakeProgress = {
   readonly takeKey: string;
   readonly nextSegmentIndex: number;
   readonly totalDurableBytes: number;
-  readonly endSec: number;
 };
 
 export function advanceTakeProgress(
@@ -548,7 +547,6 @@ export async function executeHookStartRecording(params: {
       takeKey,
       nextSegmentIndex: 0,
       totalDurableBytes: 0,
-      endSec: 0,
     };
   }
   const startProgress = takeProgressRef.current;
@@ -599,8 +597,7 @@ export async function executeHookStartRecording(params: {
       resolvedWriter,
       nowMs: params.nowMs,
       audioClockSec: params.audioClockSec,
-      takeClockSec: () =>
-        Math.max(params.takeClockSec?.() ?? 0, takeProgressRef.current.endSec),
+      takeClockSec: params.takeClockSec,
       askedForSec: params.askedForSec,
       digestSha256: params.digestSha256,
       pacer: params.pacer,
@@ -614,13 +611,6 @@ export async function executeHookStartRecording(params: {
       },
       onSegmentSealed: (segment) => {
         const record = records?.sealed(segment) ?? null;
-        const progress = takeProgressRef.current;
-        if (progress.takeKey === takeKey) {
-          takeProgressRef.current = {
-            ...progress,
-            endSec: Math.max(progress.endSec, segment.segmentEndedSec),
-          };
-        }
         params.onSegmentSealed?.(segment);
         params.enqueueSealedSegment(
           segment,

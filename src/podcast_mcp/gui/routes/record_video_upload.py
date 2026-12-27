@@ -139,6 +139,7 @@ def _require_segment_consent(access: GuestVideoAccess, segment: GuestVideoSegmen
         access.session,
         access.participant_id,
         take_index=segment.take_index,
+        segment_index=segment.segment_index,
         span=span,
         reserved_ns=reserved_ns,
     ):

@@ -54,6 +54,11 @@ describe("askedForMs", () => {
       { pauses: [pause(3000, 4000)] },
       10_000,
     ],
+    [
+      "all of it when its clock was read a hair before the pause it followed",
+      { pauses: [pause(5000.4, 60_000)] },
+      10_000,
+    ],
     ["up to Stop", { stopped_wall_ms: 8000 }, 3000],
     [
       "up to the pause that Stop ended",

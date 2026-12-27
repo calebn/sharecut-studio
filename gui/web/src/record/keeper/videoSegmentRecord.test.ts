@@ -151,6 +151,18 @@ describe("a record a worker writes", () => {
 });
 
 describe("parseVideoSegmentRecord", () => {
+  it("keeps where the recorder of an open segment began, and reads one without it", async () => {
+    const fs = createFakeSyncOpfs({ writable: true });
+    const recorder = createSegmentRecorder({ path: "", dir: fs.root });
+    await recorder.opened({ ...identity, clockSec: 11, atSec: 300 });
+    const stored = parseVideoSegmentRecord(JSON.stringify(read(fs)), 3);
+    expect(stored).toEqual({ ...open, clockSec: 11, atSec: 300 });
+    for (const wrong of [{ clockSec: "x", atSec: 300 }, { clockSec: 11 }]) {
+      const text = JSON.stringify({ ...open, ...wrong });
+      expect(parseVideoSegmentRecord(text, 3)).toEqual(open);
+    }
+  });
+
   it("reads every state", () => {
     for (const record of [
       open,

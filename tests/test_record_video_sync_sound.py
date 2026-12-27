@@ -55,12 +55,14 @@ def voice(start_sec: float, end_sec: float) -> FloatArray:
     return VOICE[round(start_sec * RATE) : round(end_sec * RATE)]
 
 
-def camera_file(path: Path, sound: FloatArray, *, codec: str = "aac") -> Path:
+def camera_file(
+    path: Path, sound: FloatArray, *, codec: str = "aac", picture: str = "color=navy:s=64x48:r=30"
+) -> Path:
     """A picture with the sync sound beside it, in fragments as a browser's recorder makes them."""
     seconds = sound.size / RATE
     argv = [FFmpegEngine().ffmpeg, "-v", "error", "-y"]
     argv += ["-i", str(_wav(path.with_suffix(".wav"), sound))]
-    argv += ["-f", "lavfi", "-i", f"color=navy:s=64x48:r=30:d={seconds}"]
+    argv += ["-f", "lavfi", "-i", picture, "-t", str(seconds)]
     argv += ["-map", "0:a", "-map", "1:v", "-c:v", "prores_ks", "-c:a", codec]
     argv += ["-movflags", "+empty_moov+default_base_moof+delay_moov"]
     argv += ["-frag_duration", "2000000", "-f", "mov", str(path)]

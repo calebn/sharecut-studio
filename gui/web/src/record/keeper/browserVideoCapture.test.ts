@@ -6,6 +6,7 @@ import {
   type MediaRecorderEventLike,
   type MediaRecorderLike,
   type MediaStreamLike,
+  type MediaStreamTrackLike,
   type ReadableStreamReaderLike,
   startBrowserVideoCapture,
   type VideoEncoderChunkLike,
@@ -304,7 +305,9 @@ describe("startBrowserVideoCapture with the sync sound (K3)", () => {
     readonly failsAtStart?: boolean;
     readonly isRunning?: () => boolean;
     readonly neverStops?: boolean;
+    readonly camera?: MediaStreamTrackLike;
   }) {
+    const { camera: track } = options;
     const made: FakeRecorder[] = [];
     const close = vi.fn();
     const onError = vi.fn();
@@ -313,7 +316,7 @@ describe("startBrowserVideoCapture with the sync sound (K3)", () => {
     const isRunning = options.isRunning ?? (() => true);
     const session = startBrowserVideoCapture({
       tier: "K3",
-      stream: makeStream(),
+      stream: track ? { getVideoTracks: () => [track] } : makeStream(),
       sound: { track: soundTrack, close, isRunning },
       onSoundStalled,
       mimeType: options.mimeType ?? "video/mp4;codecs=avc1.640028",
@@ -453,6 +456,28 @@ describe("startBrowserVideoCapture with the sync sound (K3)", () => {
       expect(onSoundStalled).toHaveBeenCalledTimes(1);
     });
 
+    it("waits for a camera that gives no pictures for now", async () => {
+      const paused = { id: "phone", muted: false };
+      let running = true;
+      const { send, onSoundStalled } = start({
+        supports: () => true,
+        isRunning: () => running,
+        camera: paused,
+      });
+      send(concatBytes(fmp4Init({ sound: true }), fragment(0)));
+      await vi.advanceTimersByTimeAsync(4000);
+      paused.muted = true;
+      running = false;
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(onSoundStalled).not.toHaveBeenCalled();
+      // The phone call is over: the camera is back, and its sound is not.
+      paused.muted = false;
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(onSoundStalled).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(500);
+      expect(onSoundStalled).toHaveBeenCalledTimes(1);
+    });
+
     it("says nothing without a sound track, once stopped or once the camera ended", async () => {
       const alone = start({
         supports: (mime) => !mime.includes(","),
@@ -470,13 +495,22 @@ describe("startBrowserVideoCapture with the sync sound (K3)", () => {
       }
     });
 
-    it("doesn't wait for long for such a recorder to stop", async () => {
+    it.each([
+      ["whose sound stopped", 2000, {}],
+      ["whose sound just stopped", 0, {}],
+      [
+        "whose camera is in a phone call",
+        0,
+        { isRunning: () => true, camera: { muted: true } },
+      ],
+    ])("doesn't wait for long for a recorder %s", async (_, afterMs, more) => {
       const { session, close } = start({
         supports: () => true,
         isRunning: () => false,
         neverStops: true,
+        ...more,
       });
-      await vi.advanceTimersByTimeAsync(2000);
+      await vi.advanceTimersByTimeAsync(afterMs);
       const stopped = session.stop();
       await vi.advanceTimersByTimeAsync(3000);
       await stopped;
@@ -512,6 +546,33 @@ describe("startBrowserVideoCapture with the sync sound (K3)", () => {
     await session.stop();
     now.mockRestore();
     expect(fragments.map((f) => f.startDelaySec)).toEqual([1]);
+  });
+
+  it("counts the whole wait for a camera that gave no pictures yet", async () => {
+    const now = vi.spyOn(performance, "now").mockReturnValue(10_000);
+    let unmute = (_event: { timeStamp: number }) => undefined as void;
+    const { session, send, fragments } = start({
+      supports: () => true,
+      camera: {
+        muted: true,
+        addEventListener: (_type, listener) => {
+          unmute = listener;
+        },
+      },
+    });
+    // The page hears of it late.
+    now.mockReturnValue(34_000);
+    unmute({ timeStamp: 33_000 });
+    now.mockReturnValue(35_250);
+    send(
+      concatBytes(
+        fmp4Init({ sound: true }),
+        fmp4Fragment({ startSec: 0, durationSec: 2 }),
+      ),
+    );
+    await session.stop();
+    now.mockRestore();
+    expect(fragments.map((f) => f.startDelaySec)).toEqual([23.25]);
   });
 
   it("tells how long the first picture took to come", async () => {
