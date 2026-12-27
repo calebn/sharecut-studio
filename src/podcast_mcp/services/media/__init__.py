@@ -18,7 +18,6 @@ if TYPE_CHECKING:
     )
     from podcast_mcp.services.media.bucket_setup import (
         ABORT_MPU_DAYS,
-        ADMIN_FILENAME,
         EXPIRE_REC_UPLOADS_RULE_ID,
         REC_UPLOADS_EXPIRE_DAYS,
         REC_UPLOADS_PREFIX,
@@ -39,10 +38,12 @@ if TYPE_CHECKING:
     from podcast_mcp.services.media.camera_batch_import import (
         CamerasImportResult,
         CameraToImport,
+        RefusedCamera,
         cameras_in_folder,
         check_camera_paths,
         import_camera,
         import_cameras,
+        new_people_of,
     )
     from podcast_mcp.services.media.camera_overview import (
         CameraFileRow,
@@ -64,7 +65,6 @@ if TYPE_CHECKING:
         camera_file_name,
         camera_syncs,
         place_camera,
-        sync_camera_to_track,
     )
     from podcast_mcp.services.media.camera_timeline import (
         camera_places,
@@ -87,13 +87,7 @@ if TYPE_CHECKING:
         WordListPlanStaleError,
     )
     from podcast_mcp.services.media.glossary_learn_results import (
-        GlossaryAddResult,
         GlossaryApplyResult,
-        GlossaryApplyTranscript,
-        GlossaryEntryView,
-        GlossaryListView,
-        GlossaryRemoveResult,
-        GlossarySuggestion,
     )
     from podcast_mcp.services.media.guest_proxy import (
         guest_chunk_path,
@@ -102,7 +96,6 @@ if TYPE_CHECKING:
     )
     from podcast_mcp.services.media.held_transfer import HeldTransfer
     from podcast_mcp.services.media.import_staging import (
-        PublishedStagedMedia,
         StagedMediaItem,
         cancel_staged_batch,
         cleanup_staged_batch_best_effort,
@@ -135,7 +128,6 @@ if TYPE_CHECKING:
         UploadChunkDone,
         UploadChunkPending,
         UploadChunkStaged,
-        UploadedFile,
     )
     from podcast_mcp.services.media.object_store_cors import (
         CorsStatus,
@@ -143,7 +135,6 @@ if TYPE_CHECKING:
         cached_guest_put_cors,
         cors_blocked_message,
         cors_rule,
-        probe_guest_put_cors,
     )
     from podcast_mcp.services.media.openh264 import (
         PINNED_OPENH264_DIGESTS,
@@ -152,7 +143,6 @@ if TYPE_CHECKING:
         OpenH264Service,
         OpenH264ServiceMutation,
         OpenH264ServiceStatus,
-        OpenH264Transport,
         detect_openh264_platform,
     )
     from podcast_mcp.services.media.played_asset import played_picture_asset
@@ -161,7 +151,6 @@ if TYPE_CHECKING:
         ensure_and_upload_all_proxies,
         ensure_track_proxy,
         guest_bucket_urls,
-        local_proxy_chunk_path,
         presigned_proxy_urls,
     )
     from podcast_mcp.services.media.proxy_original import (
@@ -187,7 +176,6 @@ if TYPE_CHECKING:
         GeneratingWaveformEntry,
         ReadyWaveformEntry,
         UnavailableWaveformEntry,
-        WaveformEntry,
         WaveformLevel,
         WaveformStatusResult,
     )
@@ -220,23 +208,16 @@ if TYPE_CHECKING:
     from podcast_mcp.services.media.storage_collect import CollectResult, collect_media
     from podcast_mcp.services.media.storage_connect import connect_profile
     from podcast_mcp.services.media.storage_modes import (
-        StorageModeError,
-        StorageStatus,
-        active_features,
-        ceiling_for,
         check_profile,
         list_profiles,
         parse_mode,
         parse_target,
-        plan_storage,
         remove_profile,
         set_mode,
-        status_of,
     )
     from podcast_mcp.services.media.storage_profiles import (
         ByoCredentials,
         ByoProfile,
-        ByoProfileError,
         ByoProfileStore,
     )
     from podcast_mcp.services.media.storage_record import freed_sound_paths, hold_freed_originals
@@ -248,15 +229,12 @@ if TYPE_CHECKING:
     )
     from podcast_mcp.services.media.storage_relocate import add_profile
     from podcast_mcp.services.media.storage_restore import (
-        RestoreResult,
         announcing_restores,
         restore_local,
     )
     from podcast_mcp.services.media.storage_summary import (
         FileProblem,
         StorageFiles,
-        StoragePanel,
-        StorageReport,
         StorageReportWire,
         cloud_only_paths,
         freeable_paths,
@@ -266,7 +244,6 @@ if TYPE_CHECKING:
         read_status,
     )
     from podcast_mcp.services.media.storage_sync import (
-        StorageSyncError,
         SyncResult,
         SyncStep,
         sole_sync,
@@ -308,7 +285,6 @@ if TYPE_CHECKING:
     )
     from podcast_mcp.services.media.video_caption_file import CaptionFileResult, export_caption_file
     from podcast_mcp.services.media.video_caption_pictures import (
-        ProgramCaptionCue,
         draw_caption_picture,
         program_caption_timing,
     )
@@ -321,14 +297,8 @@ if TYPE_CHECKING:
         resolve_preview_source,
     )
     from podcast_mcp.services.media.video_export import (
-        ProjectChunkExportPlanResult,
-        SocialVideoClipPlanResult,
-        VideoExportReadinessResult,
-        VideoHandoffExportResult,
         check_video_export_readiness,
         export_video_handoff,
-        plan_project_social_clip,
-        plan_project_video_export,
     )
     from podcast_mcp.services.media.video_export_job import (
         SocialClipRequest,
@@ -344,7 +314,6 @@ if TYPE_CHECKING:
     )
     from podcast_mcp.services.media.video_ingest import (
         CAMERA_FILE_TYPES,
-        ImportVideoCameraResult,
         VideoImportOptions,
         check_camera_import,
         import_video_camera,
@@ -358,8 +327,6 @@ if TYPE_CHECKING:
     from podcast_mcp.services.media.video_overlay_pictures import draw_overlay_picture
     from podcast_mcp.services.media.video_overlays import (
         OverlayEditOutcome,
-        OverlayEntryView,
-        OverlayListResult,
         apply_add_overlay,
         apply_move_overlay,
         apply_remove_overlay,
@@ -383,21 +350,12 @@ if TYPE_CHECKING:
         apply_shot_framing,
     )
     from podcast_mcp.services.media.video_proxies import (
-        CacheEvictionResult,
         CameraVideoSource,
-        ProxyBuildResult,
-        ProxyJobOutcome,
-        StillExtractResult,
         VideoProxyService,
-        VideoProxyStorageStatus,
-        project_camera_quick_fps,
-        project_camera_sources,
         project_has_cameras,
         resolve_project_camera_source,
     )
     from podcast_mcp.services.media.video_reframe import (
-        AutoFraming,
-        AutoReframeResult,
         FaceDetection,
         FaceLandmarks,
         Point2D,
@@ -418,13 +376,10 @@ if TYPE_CHECKING:
         VideoRenderOptions,
         VideoRenderResult,
         render_project_social_clip,
-        render_project_video,
     )
     from podcast_mcp.services.media.video_segment_files import landed_segment_paths
     from podcast_mcp.services.media.video_segment_landing import (
-        CameraContinuityAuditResult,
         LandVideoSegmentResult,
-        SegmentContinuitySpanResult,
         SegmentLedgerAnchor,
         VideoSegmentSpec,
         audit_camera_segment_continuity,
@@ -449,7 +404,6 @@ if TYPE_CHECKING:
 
 __all__ = [
     "ABORT_MPU_DAYS",
-    "ADMIN_FILENAME",
     "CAMERA_FILE_TYPES",
     "DISK_RESERVE_BYTES",
     "EXPIRE_REC_UPLOADS_RULE_ID",
@@ -462,8 +416,6 @@ __all__ = [
     "SPLIT_COMMAND",
     "AdminCredentials",
     "AlignMode",
-    "AutoFraming",
-    "AutoReframeResult",
     "BounceRequest",
     "BounceService",
     "BucketCorsResult",
@@ -471,10 +423,7 @@ __all__ = [
     "BucketSetupError",
     "ByoCredentials",
     "ByoProfile",
-    "ByoProfileError",
     "ByoProfileStore",
-    "CacheEvictionResult",
-    "CameraContinuityAuditResult",
     "CameraFileRow",
     "CameraFileState",
     "CameraImportPlan",
@@ -482,8 +431,6 @@ __all__ = [
     "CameraToImport",
     "CameraVideoSource",
     "CamerasImportResult",
-    "CaptionFileResult",
-    "CollectResult",
     "CorsStatus",
     "DownloadBusy",
     "DownloadCancelled",
@@ -497,19 +444,12 @@ __all__ = [
     "FaceLandmarks",
     "FileProblem",
     "GeneratingWaveformEntry",
-    "GlossaryAddResult",
     "GlossaryApplyResult",
-    "GlossaryApplyTranscript",
     "GlossaryConflictError",
-    "GlossaryEntryView",
     "GlossaryFullError",
     "GlossaryLearnService",
-    "GlossaryListView",
     "GlossaryNotLearnableError",
-    "GlossaryRemoveResult",
-    "GlossarySuggestion",
     "HeldTransfer",
-    "ImportVideoCameraResult",
     "IngestManifest",
     "IngestService",
     "LandVideoSegmentResult",
@@ -518,50 +458,34 @@ __all__ = [
     "OpenH264Service",
     "OpenH264ServiceMutation",
     "OpenH264ServiceStatus",
-    "OpenH264Transport",
     "OverlayEditOutcome",
-    "OverlayEntryView",
-    "OverlayListResult",
     "OverlayMediaKind",
     "PicturePlan",
     "PlanKind",
     "Point2D",
     "PrepareState",
-    "ProgramCaptionCue",
     "ProgramEditOutcome",
     "ProgramMode",
-    "ProjectChunkExportPlanResult",
-    "ProxyBuildResult",
-    "ProxyJobOutcome",
-    "PublishedStagedMedia",
     "ReadyWaveformEntry",
     "ReframeConfig",
+    "RefusedCamera",
     "ReleaseResult",
     "ReleaseStep",
-    "RestoreResult",
     "RestoreUnderLockError",
     "SampledFrameDetections",
-    "SegmentContinuitySpanResult",
     "SegmentLedgerAnchor",
     "SocialClipRenderOptions",
     "SocialClipRenderResult",
     "SocialClipRequest",
-    "SocialVideoClipPlanResult",
     "SourceRestoringError",
     "SpeakerPlanService",
     "SpeakerService",
     "StagedMediaItem",
     "StaleWaveformKeyError",
-    "StillExtractResult",
     "StorageCliService",
     "StorageCliView",
     "StorageFiles",
-    "StorageModeError",
-    "StoragePanel",
-    "StorageReport",
     "StorageReportWire",
-    "StorageStatus",
-    "StorageSyncError",
     "StorageToolOutcome",
     "SyncCameraResult",
     "SyncEvidence",
@@ -576,25 +500,19 @@ __all__ = [
     "UploadChunkDone",
     "UploadChunkPending",
     "UploadChunkStaged",
-    "UploadedFile",
-    "VideoExportReadinessResult",
     "VideoExportRequest",
-    "VideoHandoffExportResult",
     "VideoImportOptions",
     "VideoPrepareQueue",
     "VideoProxyService",
-    "VideoProxyStorageStatus",
     "VideoRenderOptions",
     "VideoRenderResult",
     "VideoSegmentSpec",
     "VocabularyConflictError",
     "WaveformBusyError",
-    "WaveformEntry",
     "WaveformLevel",
     "WaveformStatusResult",
     "WordListPlanStaleError",
     "accepted_proxy_chunk_path",
-    "active_features",
     "add_profile",
     "add_video_sound",
     "admin_config_path",
@@ -628,7 +546,6 @@ __all__ = [
     "camera_timelines",
     "cameras_in_folder",
     "cancel_staged_batch",
-    "ceiling_for",
     "check_bucket_cors",
     "check_bucket_lifecycle",
     "check_camera_import",
@@ -696,11 +613,11 @@ __all__ = [
     "live_key",
     "load_admin_credentials",
     "load_staged_item",
-    "local_proxy_chunk_path",
     "make_admin_client",
     "media_index",
     "media_type_for_path",
     "missing_recordings",
+    "new_people_of",
     "original_proxy_chunk_path",
     "original_proxy_manifest",
     "originals_to_copy",
@@ -715,10 +632,7 @@ __all__ = [
     "piece_storage",
     "place_camera",
     "plan_camera_import",
-    "plan_project_social_clip",
-    "plan_project_video_export",
     "plan_review_picture",
-    "plan_storage",
     "plan_vendor_video_folder",
     "played_picture_asset",
     "prepare_new_track",
@@ -726,11 +640,8 @@ __all__ = [
     "presigned_review_audio_url",
     "preview_places",
     "preview_report",
-    "probe_guest_put_cors",
     "program_caption_timing",
     "project_basis",
-    "project_camera_quick_fps",
-    "project_camera_sources",
     "project_clip_files",
     "project_clip_quick_fps",
     "project_has_cameras",
@@ -747,7 +658,6 @@ __all__ = [
     "remove_camera",
     "remove_profile",
     "render_project_social_clip",
-    "render_project_video",
     "render_range_audio",
     "render_video_export",
     "reserved_raw_paths",
@@ -776,12 +686,10 @@ __all__ = [
     "shown_media_path",
     "social_clip_request",
     "sole_sync",
-    "status_of",
     "stored_media_path",
     "submit_held_transfer",
     "suggest_alignment_for_manifest",
     "suggest_result_to_dict",
-    "sync_camera_to_track",
     "sync_cameras_from_sound",
     "sync_project",
     "tile_bytes",

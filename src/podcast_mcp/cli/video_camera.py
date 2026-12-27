@@ -14,11 +14,14 @@ from podcast_mcp.cli.cancel import CANCELLED_EXIT_CODE, sigint_cancel
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import (
     CameraFileRow,
+    CameraToImport,
+    RefusedCamera,
     cameras_in_folder,
     check_camera_paths,
     import_camera,
     import_cameras,
     list_cameras,
+    new_people_of,
     place_camera,
     plan_vendor_video_folder,
     relink_camera_media,
@@ -43,8 +46,8 @@ _SAME_TIME = (
 _NEW = typer.Option(
     False,
     "--new-person",
-    help="The files' own sound becomes the track of a new person, called --label. In a folder, "
-    "everyone without a track comes in like that",
+    help="The files' own sound becomes the track of a new person: one for each name in the files, "
+    "or one called --label. In a folder, everyone without a track comes in like that",
 )
 _LIP = typer.Option(0.0, "--lip-offset", help="Milliseconds the picture is late in the file")
 
@@ -154,6 +157,8 @@ def _plan_lines(plan: Mapping[str, Any]) -> list[str]:
         lines.append(f"{row['path']}: {row['refusal'] or kept}")
         if row["sound_note"]:
             lines.append(row["sound_note"])
+    for person in plan["people"]:
+        lines.append(f"{person['label']}: {len(person['files'])} file(s), a new person")
     if plan["same_time"]:
         lines.append(_SAME_TIME)
     return [*lines, _room_line(plan)]
@@ -181,14 +186,17 @@ def camera_import_cmd(
 
     A folder takes the people whose name is a track's; the others need their files and --track,
     or --new-person, which makes a track of the files' own sound with the camera in step.
-    Exits 1 if someone is left out or the folder has no camera files. A camera whose sound does
+    Exits 1 if someone is left out or there are no camera files. A camera whose sound does
     not match is in the show, and the output says so.
     """
     files = _full(paths)
     if len(files) == 1 and files[0].is_dir():
         if track or camera or label or offset is not None:
             raise typer.BadParameter("a folder takes only --storage, --lip-offset and --new-person")
-        _import_folder(project, files[0], storage, lip_offset, new_person, json_out)
+        ws = ProjectWorkspace.open(project)
+        found = plan_vendor_video_folder(ws, files[0], anywhere=True)
+        everyone = cameras_in_folder(ws, found, new_people=new_person)
+        _import_everyone(project, everyone, storage, lip_offset, json_out)
         return
     if [track is not None, camera is not None, new_person].count(True) != 1:
         raise typer.BadParameter(
@@ -197,6 +205,10 @@ def camera_import_cmd(
         )
     if new_person and offset is not None:
         raise typer.BadParameter("a new person's camera is in step already, so leave out --offset")
+    if new_person:
+        everyone = new_people_of(ProjectWorkspace.open(project), files, label=label)
+        _import_everyone(project, everyone, storage, lip_offset, json_out)
+        return
     if len(files) > 1:
         ws = ProjectWorkspace.open(project, adopt=False)
         if check_camera_paths(ws, files, camera_id=camera, storage_mode=storage)["same_time"]:
@@ -211,13 +223,10 @@ def camera_import_cmd(
             storage_mode=storage,
             offset_sec=offset,
             lip_offset_ms=lip_offset,
-            new_person=new_person,
             cancel_check=cancel_requested,
         )
     lines = [f"{done.camera.camera_id}  {done.camera.label}: {len(done.camera.media)} file(s)"]
     lines += _heard_lines(done.sound.to_dict()) if done.sound is not None else []
-    if new_person:
-        lines.append(f"New track {done.camera.follows_track_id}, with the sound of the camera")
     if done.sync_failed:
         lines.append("The camera is in, but it could not be lined up. Run sync.")
     if done.sync_cancelled:
@@ -227,17 +236,14 @@ def camera_import_cmd(
         raise typer.Exit(CANCELLED_EXIT_CODE)
 
 
-def _import_folder(
+def _import_everyone(
     project: Path,
-    folder: Path,
+    everyone: tuple[tuple[CameraToImport, ...], tuple[RefusedCamera, ...]],
     storage: str,
     lip_offset: float,
-    new_people: bool,
     json_out: bool,
 ) -> None:
-    ws = ProjectWorkspace.open(project)
-    found = plan_vendor_video_folder(ws, folder, anywhere=True)
-    cameras, left = cameras_in_folder(ws, found, new_people=new_people)
+    cameras, left = everyone
     with _cancellable("The cameras before it stay in the show.") as cancel_requested:
         done = import_cameras(
             project,

@@ -319,10 +319,18 @@ def test_the_panel_checks_and_adds_two_people(
 
 def test_the_command_line_adds_a_new_person(ws: ProjectWorkspace, tmp_path: Path) -> None:
     video = video_with(tmp_path / "ava-video.mp4", beep(2.0))
-    assert "the sound takes" in _cli(ws, "check", video, "--new-person")
-    said = _cli(ws, "import", video, "--new-person")
-    assert said.splitlines()[-1] == "New track ava, with the sound of the camera"
-    assert "in sync at 0.000s" in _cli(ws, "list")
+    ben = video_with(tmp_path / "Ben.mp4", beep(2.0, at=1.5))
+    wide = video_with(tmp_path / "Wide.mp4")
+    said = _cli(ws, "check", video, ben, "--new-person")
+    assert "the sound takes" in said
+    assert "Ava: 1 file(s), a new person\nBen: 1 file(s), a new person" in said
+    said = _cli(ws, "import", video, ben, wide, "--new-person", exit_code=1)
+    assert "New in the show: Ava, Ben" in said
+    assert "Wide.mp4: not taken. Wide.mp4 has no sound" in said
+    assert _cli(ws, "list").count("in sync at 0.000s") == 2
+    parts = [video_with(tmp_path / f"part{n}.mp4", beep(2.0, at=n / 4)) for n in (2, 3)]
+    said = _cli(ws, "import", *parts, "--new-person", "--label", "Cleo")
+    assert "New in the show: Cleo" in said
     _cli(ws, "import", video, "--new-person", "--track", "ava", exit_code=2)
     _cli(ws, "import", video, "--new-person", "--offset", "1", exit_code=2)
 
