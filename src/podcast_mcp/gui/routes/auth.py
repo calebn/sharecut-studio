@@ -385,8 +385,9 @@ def passkey_register_finish(
         )
     except ValueError as exc:
         code = exc.code if isinstance(exc, CodedError) else "passkey_invalid"
+        status = 503 if code == "passkey_verification_unavailable" else 400
         log.warning("passkey registration failed (%s): %s", code, exc)
-        raise coded_http_error(400, guest_message_for_code(code), code=code) from exc
+        raise coded_http_error(status, guest_message_for_code(code), code=code) from exc
 
 
 @router.post("/auth/passkey/login/begin", response_model=PasskeyLoginBeginResponse)
@@ -413,8 +414,9 @@ def passkey_login_finish(
         )
     except ValueError as exc:
         code = exc.code if isinstance(exc, CodedError) else "passkey_invalid"
+        status = 503 if code == "passkey_verification_unavailable" else 400
         log.warning("passkey login failed (%s): %s", code, exc)
-        raise coded_http_error(400, guest_message_for_code(code), code=code) from exc
+        raise coded_http_error(status, guest_message_for_code(code), code=code) from exc
     session = store.create_session(user["id"])
     _set_session_cookie(response, session)
     return {"user": user, "session": session}

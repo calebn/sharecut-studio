@@ -102,6 +102,7 @@ _GUEST_MESSAGES = {
     "passkey_unknown": "That passkey isn't recognized. Try another passkey or sign-in option.",
     "passkey_user_mismatch": "That passkey belongs to a different account. Try another sign-in option.",
     "passkey_user_missing": "That passkey's account isn't available. Try another sign-in option.",
+    "passkey_verification_unavailable": "Passkey sign-in isn't available on this host. Try another sign-in option.",
     "password_empty": "Enter a password and try again.",
     "password_too_short": "Password must be at least 8 characters.",
     "pending_edit_changed": "This edit changed since you reviewed it. Review the updated edit before trying again.",

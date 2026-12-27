@@ -1,10 +1,8 @@
-"""Passkey (WebAuthn) helpers - optional ``webauthn`` package; test-mode fallback."""
+"""Passkey (WebAuthn) helpers - fail-closed unless ``PODCAST_WEBAUTHN_TEST_MODE=1``."""
 
 from __future__ import annotations
 
 import base64
-import hashlib
-import hmac
 import importlib.util
 import secrets
 from typing import Any
@@ -27,6 +25,10 @@ def _b64url(data: bytes) -> str:
 
 def _rp_id() -> str:
     return settings.text("PODCAST_WEBAUTHN_RP_ID", "localhost") or "localhost"
+
+
+def _test_mode() -> bool:
+    return settings.value("PODCAST_WEBAUTHN_TEST_MODE", "0") == "1"
 
 
 def begin_registration(
@@ -70,9 +72,9 @@ def finish_registration(
     attestation_object: str | None = None,
     client_data_json: str | None = None,
 ) -> PasskeyRegisterFinishResult:
-    """Persist a passkey. Production should verify attestation via ``webauthn``.
+    """Persist a passkey. Production requires cryptographic WebAuthn attestation.
 
-    When ``PODCAST_WEBAUTHN_TEST_MODE=1`` (default in tests), attestation is not
+    When ``PODCAST_WEBAUTHN_TEST_MODE=1`` (opt-in for tests), attestation is not
     cryptographically verified - only the stored challenge must match.
     """
     ch = store.take_webauthn_challenge(challenge, purpose="register")
@@ -81,8 +83,17 @@ def finish_registration(
             "invalid or expired registration challenge",
             code="passkey_registration_challenge_invalid",
         )
-    test_mode = settings.value("PODCAST_WEBAUTHN_TEST_MODE", "1") == "1"
-    if not test_mode and attestation_object and client_data_json:
+    if not _test_mode():
+        if (
+            not attestation_object
+            or not attestation_object.strip()
+            or not client_data_json
+            or not client_data_json.strip()
+        ):
+            raise CodedValueError(
+                "attestation_object and client_data_json are required",
+                code="passkey_signature_required",
+            )
         _verify_registration_webauthn(
             challenge=challenge,
             attestation_object=attestation_object,
@@ -144,8 +155,19 @@ def finish_authentication(
         raise CodedValueError("unknown passkey", code="passkey_unknown")
     if ch.get("user_id") and ch["user_id"] != pk["user_id"]:
         raise CodedValueError("passkey does not match challenge user", code="passkey_user_mismatch")
-    test_mode = settings.value("PODCAST_WEBAUTHN_TEST_MODE", "1") == "1"
-    if not test_mode and authenticator_data and client_data_json and signature:
+    if not _test_mode():
+        if (
+            not authenticator_data
+            or not authenticator_data.strip()
+            or not client_data_json
+            or not client_data_json.strip()
+            or not signature
+            or not signature.strip()
+        ):
+            raise CodedValueError(
+                "authenticator_data, client_data_json, and signature are required",
+                code="passkey_signature_required",
+            )
         _verify_authentication_webauthn(
             challenge=challenge,
             credential_id=credential_id,
@@ -155,18 +177,6 @@ def finish_authentication(
             signature=signature,
             sign_count=pk.get("sign_count") or 0,
         )
-    elif not test_mode:
-        # Deterministic HMAC proof for hosts without the webauthn package:
-        # client sends signature = hex(hmac_sha256(public_key, challenge)).
-        if not signature:
-            raise CodedValueError("signature required", code="passkey_signature_required")
-        expected = hmac.new(
-            pk["public_key_b64"].encode("utf-8"),
-            challenge.encode("utf-8"),
-            hashlib.sha256,
-        ).hexdigest()
-        if not hmac.compare_digest(expected, signature):
-            raise CodedValueError("invalid passkey signature", code="passkey_signature_invalid")
     if sign_count:
         store.update_passkey_sign_count(credential_id, sign_count)
     user = store.get_user(pk["user_id"])
@@ -175,19 +185,27 @@ def finish_authentication(
     return user
 
 
-def _verify_registration_webauthn(**kwargs: Any) -> None:  # pragma: no cover
+def _verify_registration_webauthn(**kwargs: Any) -> None:
     if importlib.util.find_spec("webauthn") is None:
-        raise RuntimeError("webauthn package required when PODCAST_WEBAUTHN_TEST_MODE=0")
-    raise RuntimeError(
+        raise CodedValueError(
+            "webauthn package required when PODCAST_WEBAUTHN_TEST_MODE=0",
+            code="passkey_verification_unavailable",
+        )
+    raise CodedValueError(
         "configure webauthn.verify_registration_response with RP id/origin; "
-        f"got keys={sorted(kwargs)}"
+        f"got keys={sorted(kwargs)}",
+        code="passkey_verification_unavailable",
     )
 
 
-def _verify_authentication_webauthn(**kwargs: Any) -> None:  # pragma: no cover
+def _verify_authentication_webauthn(**kwargs: Any) -> None:
     if importlib.util.find_spec("webauthn") is None:
-        raise RuntimeError("webauthn package required when PODCAST_WEBAUTHN_TEST_MODE=0")
-    raise RuntimeError(
+        raise CodedValueError(
+            "webauthn package required when PODCAST_WEBAUTHN_TEST_MODE=0",
+            code="passkey_verification_unavailable",
+        )
+    raise CodedValueError(
         "configure webauthn.verify_authentication_response with RP id/origin; "
-        f"got keys={sorted(kwargs)}"
+        f"got keys={sorted(kwargs)}",
+        code="passkey_verification_unavailable",
     )
