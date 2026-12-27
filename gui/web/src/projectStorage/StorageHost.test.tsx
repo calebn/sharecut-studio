@@ -441,10 +441,52 @@ it("does not offer a bucket a LAN browser cannot connect", async () => {
   const radio = await screen.findByRole("radio", {
     name: "On this computer and in your bucket",
   });
-  expect(radio).toBeDisabled();
+  expect(radio).toHaveAttribute("aria-disabled", "true");
   expect(radio).toHaveAccessibleDescription(
     /Connect a bucket on the computer that runs ShareCut first\./,
   );
+});
+
+describe("a storage choice that is off for now", () => {
+  const modes = () => storageCalls().filter((c) => c.url.endsWith("/mode"));
+  const here = () => screen.findByRole("radio", { name: "On this computer" });
+  const inBucket = () =>
+    screen.findByRole("radio", { name: "On this computer and in your bucket" });
+
+  it("takes focus and says why, and a tap or a key changes nothing", async () => {
+    const user = userEvent.setup();
+    panel = storagePanel({ files: { cloud_only: { count: 2, bytes: 1 } } });
+    const dialog = await openSheet();
+    const blocked = await here();
+    expect(blocked).not.toHaveAttribute("disabled");
+    expect(blocked).toHaveAttribute("aria-disabled", "true");
+
+    await user.click(blocked);
+    expect(blocked).toHaveFocus();
+    expect(blocked).toHaveAccessibleDescription(/Get 2 originals back first\./);
+    expect(blocked).not.toBeChecked();
+    expect(await inBucket()).toBeChecked();
+
+    const current = await inBucket();
+    act(() => current.focus());
+    await user.keyboard("{ArrowUp}");
+    expect(blocked).toHaveFocus();
+    await user.keyboard(" ");
+    expect(blocked).not.toBeChecked();
+    expect(await inBucket()).toBeChecked();
+    expect(modes()).toEqual([]);
+    await expectNoA11yViolations(dialog);
+  });
+
+  it("can be picked anywhere on its row once nothing holds it", async () => {
+    const user = userEvent.setup();
+    await openSheet();
+    expect(await here()).not.toHaveAttribute("aria-disabled");
+    await user.click(
+      screen.getByText("Originals stay on this computer.", { exact: false }),
+    );
+    expect(modes()).toHaveLength(1);
+  });
 });
 
 it("fills the region the endpoint names", async () => {

@@ -293,7 +293,7 @@ describe("an automatic copy", () => {
     ).toBeEnabled();
     expect(
       within(dialog).getByRole("radio", { name: "On this computer" }),
-    ).toBeEnabled();
+    ).not.toHaveAttribute("aria-disabled");
     expect(
       within(dialog).getByRole("button", { name: "Remove studio" }),
     ).toBeEnabled();

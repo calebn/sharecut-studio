@@ -698,7 +698,7 @@ export function HelpDialogView({
                 onChange={(event) => onDescriptionChange(event.target.value)}
               />
               {reportAvailable ? (
-                <label>
+                <label className="help-report-consent">
                   <input
                     type="checkbox"
                     checked={consent}

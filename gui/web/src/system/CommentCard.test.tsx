@@ -457,6 +457,7 @@ describe("CommentCard touch floor", () => {
     for (const selector of [
       "button.sys-comment-main",
       ".sys-comment-action",
+      ".sys-comment-action-label",
       "button.sys-comment-time-chip",
     ]) {
       expect(block).toContain(selector);
