@@ -1,6 +1,9 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import userEvent from "@testing-library/user-event";
+import type { ComponentProps } from "react";
+import { describe, expect, it, vi } from "vitest";
 import { useRecordHostStore } from "../../record/hostStore";
+import type { RoomView } from "../../system/RoomView";
 import type { RoomPerson } from "../../system/roomViewModel";
 import { expectNoA11yViolations } from "../../test/a11y";
 import { FrameAlerts } from "../frame/FrameAlerts";
@@ -18,7 +21,115 @@ const AVA: RoomPerson = {
   presence: "cantRecord",
 };
 
+function phoneHostWithVideo({
+  asking = false,
+  onWait = vi.fn(),
+  phase = { kind: "waiting" },
+}: {
+  asking?: boolean;
+  onWait?: () => void;
+  phase?: ComponentProps<typeof RoomView>["phase"];
+}) {
+  return (
+    <RecordStageView
+      now={0}
+      shell="phone"
+      state="ready"
+      lookup="found"
+      busy={false}
+      notices={[]}
+      srNotes={[]}
+      failure={null}
+      hydrateError={null}
+      transportError={null}
+      video={{ sessionId: "s1", videoEnabled: true } as never}
+      onCreateRoom={vi.fn()}
+      onCheckAgain={vi.fn()}
+      room={{
+        seat: "host",
+        title: "Episode",
+        people: [HOST],
+        phase,
+        notes: [],
+        selfId: "p_host",
+        onSendNote: vi.fn(),
+        lookingIn: 0,
+        viewerWidth: "phone",
+        embedded: true,
+        onStartTake: vi.fn(),
+        onStopTake: vi.fn(),
+        startPrompt: {
+          open: asking,
+          text: "Jon has not joined.",
+          actionLabel: "Start without Jon",
+          onWait,
+          onStartWithout: vi.fn(),
+        },
+      }}
+    />
+  );
+}
+
 describe("RecordStageView", () => {
+  it.each([
+    [
+      "saving finishes",
+      { kind: "saving", savedPeople: 1, totalPeople: 2 },
+      { kind: "saved" },
+    ],
+    [
+      "the host page reconnects",
+      { kind: "live", clockSec: 5 },
+      { kind: "reconnecting", clockSec: 5, paused: false },
+    ],
+  ] as const)(
+    "keeps the phone's Camera video sheet open when %s",
+    async (_name, from, to) => {
+      const view = render(phoneHostWithVideo({ phase: from }));
+      await userEvent.click(
+        screen.getByRole("button", { name: /Camera video/ }),
+      );
+      view.rerender(phoneHostWithVideo({ phase: to }));
+      view.rerender(phoneHostWithVideo({ phase: from }));
+      view.rerender(phoneHostWithVideo({ phase: to }));
+      expect(
+        screen.getByRole("dialog", { name: "Camera video" }),
+      ).toBeInTheDocument();
+    },
+  );
+
+  it("answers Wait when the phone's Camera video is pressed over the start question", async () => {
+    const onWait = vi.fn();
+    const view = render(phoneHostWithVideo({ asking: true, onWait }));
+    await userEvent.click(screen.getByRole("button", { name: /Camera video/ }));
+    expect(onWait).toHaveBeenCalledTimes(1);
+    view.rerender(phoneHostWithVideo({ asking: false, onWait }));
+    expect(
+      screen.getByRole("dialog", { name: "Camera video" }),
+    ).toBeInTheDocument();
+  });
+
+  it.each([
+    ["the start question opens", { asking: true }],
+    ["the countdown starts", { phase: { kind: "preroll", secondsLeft: 3 } }],
+    ["a key pauses the take", { phase: { kind: "paused", clockSec: 5 } }],
+    ["a held R stops the take", { phase: { kind: "waiting" } }],
+  ] as const)(
+    "closes the phone's Camera video sheet for good when %s",
+    async (_name, change) => {
+      const from = { phase: { kind: "live", clockSec: 5 } } as const;
+      const view = render(phoneHostWithVideo(from));
+      await userEvent.click(
+        screen.getByRole("button", { name: /Camera video/ }),
+      );
+      view.rerender(phoneHostWithVideo({ ...from, ...change }));
+      view.rerender(phoneHostWithVideo(from));
+      expect(
+        screen.queryByRole("dialog", { name: "Camera video" }),
+      ).not.toBeInTheDocument();
+    },
+  );
+
   it("shows the host a guest who cannot record once in the frame alert slot", () => {
     render(
       <FrameAlerts>

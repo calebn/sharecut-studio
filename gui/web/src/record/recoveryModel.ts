@@ -8,12 +8,14 @@ import {
 } from "./inboxItems";
 import { participantName } from "./participantName";
 import { removedName, sessionOwesVideo } from "./sessionVideo";
+import { takeNames } from "./takeNames";
 import type {
   InboxItem,
   RecordSessionParticipant,
   RecordSessionSummary,
   RecoveryStatus,
 } from "./types";
+import { sessionLostVideo } from "./videoLoss";
 
 /** How often a session list that still owes audio is read again; nothing polls once every person is received. */
 export const RECOVERY_POLL_MS = 5000;
@@ -226,7 +228,8 @@ export function newestEnded(
 /**
  * Ended sessions that belong on the Record stage:
  * - While a newer room is open: only ended sessions still owing audio or camera video,
- *   or with a recording in temporary storage, plus those in ``kept``.
+ *   or with a recording in temporary storage, those missing video (``lost``),
+ *   plus those in ``kept``.
  * - When no room is open: every such session, those with a take that left the
  *   episode, and the newest ended session worth summarising, deduplicated.
  */
@@ -235,12 +238,14 @@ export function endedSessionsToDisplay(
   roomOpen: boolean,
   now: number,
   kept: ReadonlySet<string> = new Set(),
+  lost: (session: RecordSessionSummary) => boolean = sessionLostVideo,
 ): RecordSessionSummary[] {
   const owing = sessions.filter(
     (session) =>
       kept.has(session.session_id) ||
       sessionOwesAudio(session) ||
       sessionOwesVideo(session) ||
+      lost(session) ||
       (session.state === "ended" &&
         liveItems(sessionInboxItems(session), now).length > 0) ||
       (!roomOpen &&
@@ -259,14 +264,6 @@ export function endedSessionsToDisplay(
 
 function takeCountCopy(count: number): string {
   return count === 1 ? "1 take" : `${count} takes`;
-}
-
-/** "take 2" or "takes 1 and 3", from take indexes. */
-function takeNames(takes: readonly number[]): string {
-  const numbers = takes.map((take) => take + 1);
-  const head = numbers.slice(0, -1).join(", ");
-  const listed = head ? `${head} and ${numbers.at(-1)}` : String(numbers[0]);
-  return `${numbers.length > 1 ? "takes" : "take"} ${listed}`;
 }
 
 function heldCopy(what: string, many: boolean): string {
@@ -421,7 +418,49 @@ export type RecoveryEvent =
       participantId: string | null;
       /** Null when nothing says whose recording it is. */
       name: string | null;
-    };
+    }
+  /** Camera video newly refused in an open room, one name a person. */
+  | { kind: "video_refused"; names: string[] };
+
+/**
+ * The refusals an open room shows, keyed by person and reason, with the
+ * person's name. A limit that clears between takes is not one to speak of.
+ */
+export function openRefusals(
+  sessions: readonly RecordSessionSummary[],
+): Map<string, { person: string; name: string }> {
+  const out = new Map<string, { person: string; name: string }>();
+  for (const session of sessions) {
+    if (session.state !== "open") continue;
+    const people = [
+      ...session.participants.map((p) => [p, recoveryName(p)] as const),
+      ...(session.removed_people ?? []).map(
+        (p) => [p, removedName(p)] as const,
+      ),
+    ];
+    for (const [{ participant_id, video }, name] of people) {
+      for (const { reason } of video?.refused ?? []) {
+        if (reason === "pending_full") continue;
+        const person = `${session.session_id}:${participant_id}`;
+        out.set(`${person}:${reason}`, { person, name });
+      }
+    }
+  }
+  return out;
+}
+
+export function videoRefusedCopy(
+  names: readonly string[],
+  onRecord: boolean,
+): string {
+  const said =
+    names.length === 1
+      ? `Some of ${names[0]}'s camera video isn't arriving.`
+      : `Some camera video from ${names.length} people isn't arriving.`;
+  return onRecord
+    ? `${said} See Camera video under the room.`
+    : `${said} Open Record to see why.`;
+}
 
 function endedStatusByKey(
   sessions: readonly RecordSessionSummary[],
@@ -523,9 +562,19 @@ export function recoveryEvents(
   beforeOther: readonly InboxItem[],
   afterOther: readonly InboxItem[],
   now: number,
+  /** The keys of ``openRefusals`` already seen in this tab. */
+  seenRefusals: ReadonlySet<string> = new Set(),
 ): RecoveryEvent[] {
   const was = endedStatusByKey(before);
   const events: RecoveryEvent[] = [];
+  const refused = new Map(
+    [...openRefusals(after)]
+      .filter(([key]) => !seenRefusals.has(key))
+      .map(([, { person, name }]) => [person, name]),
+  );
+  if (refused.size > 0) {
+    events.push({ kind: "video_refused", names: [...refused.values()] });
+  }
   for (const session of after) {
     if (session.state !== "ended") continue;
     for (const person of session.participants) {

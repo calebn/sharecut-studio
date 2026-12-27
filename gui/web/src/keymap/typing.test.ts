@@ -4,6 +4,7 @@ import {
   hasCommandModifier,
   isButtonActivation,
   isChoiceControlArrow,
+  isScrollRegionKey,
   isScrubValue,
 } from "./typing";
 
@@ -181,4 +182,22 @@ describe("isChoiceControlArrow", () => {
     const plain = document.createElement("button");
     expect(isChoiceControlArrow(press(plain, { key: "ArrowUp" }))).toBe(false);
   });
+});
+
+describe("isScrollRegionKey on the camera video sheet's rows", () => {
+  const press = (key: string, className: string) => {
+    const box = document.createElement("div");
+    box.className = className;
+    const event = new KeyboardEvent("keydown", { key });
+    Object.defineProperty(event, "target", { value: box });
+    return isScrollRegionKey(event);
+  };
+
+  it.each(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"])(
+    "keeps %s from the playhead",
+    (key) => {
+      expect(press(key, "stage-host-record-video-body")).toBe(true);
+      expect(press(key, "stage-host-list")).toBe(false);
+    },
+  );
 });

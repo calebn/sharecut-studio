@@ -758,7 +758,10 @@ def list_record_sessions(
             sid,
         )
         ended = not any(share_is_usable(row) for row in live_rows)
-        videos = session_videos(project, sid, ended=ended, tombstoned=tombstoned, refused=refused)
+        video = session_videos(
+            project, sid, typed_snap, ended=ended, tombstoned=tombstoned, refused=refused
+        )
+        videos = video.by_person
         target = (
             stored.target_kind
             if stored
@@ -770,6 +773,7 @@ def list_record_sessions(
             "planned_number": stored.number if stored else record_session_number(project, sid),
             "name": stored.name if stored else None,
             "state": "ended" if ended else "open",
+            "video_status": video.status,
             "target_kind": target,
             "takes": takes,
             "inbox_facts": inbox.facts(),

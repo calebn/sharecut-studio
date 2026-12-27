@@ -60,10 +60,47 @@ const mount = (over: Partial<RecordSessionSummary> = {}) =>
   );
 
 describe("EndedSessionCard", () => {
+  it("says why video was refused, and when it could not be checked", async () => {
+    const { container } = mount({
+      video_status: "unreadable",
+      takes: [
+        { take_index: 0, recording_ms: 60_000 },
+        { take_index: 1, recording_ms: 60_000 },
+      ],
+      participants: [
+        person({
+          video: {
+            saved_sec: 0,
+            arriving_sec: 0,
+            sending_sec: 0,
+            not_agreed_sec: 0,
+            unfinished_sec: 0,
+            failed_sec: 0,
+            held: [],
+            refused: [
+              { reason: "too_large", sec: 30, takes: [1], may_arrive: false },
+            ],
+          },
+        }),
+      ],
+    });
+    expect(
+      screen.getByText(
+        "0:30 of camera video from take 2 hasn't arrived, because the file is too large.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Camera video couldn't be checked."),
+    ).toBeInTheDocument();
+    await expectNoA11yViolations(container);
+  });
+
   it("says what became of each person's camera video, and of someone removed", async () => {
     const video = {
       saved_sec: 1440,
       arriving_sec: 300,
+      sending_sec: 0,
+      refused: [],
       not_agreed_sec: 0,
       unfinished_sec: 0,
       failed_sec: 0,
@@ -80,6 +117,8 @@ describe("EndedSessionCard", () => {
           video: {
             ...video,
             arriving_sec: 0,
+            sending_sec: 0,
+            refused: [],
             not_agreed_sec: 60,
             held: [],
           },
@@ -107,6 +146,8 @@ describe("EndedSessionCard", () => {
       unfinished_sec: 0,
       failed_sec: 0,
       held: [{ reason: "waiting_audio" as const, sec: 90 }],
+      sending_sec: 0,
+      refused: [],
     };
     mount({ participants: [person({ participant_id: "p_host", video })] });
     expect(screen.getByRole("listitem")).toHaveTextContent(

@@ -135,6 +135,46 @@
   flex: 1 1 auto;
 }
 
+/* Squeezed, scroll rather than paint over the rows below; not beside a rail. */
+.stage-host-record-live .sys-room-view-body:not(:has(> .sys-room-view-rail)) {
+  overflow-y: auto;
+}
+
+/* A phone's Comments bar and camera video strip, side by side: the bar keeps
+   its name and gives its preview up first. The grid cell is the landscape
+   room's. */
+.sys-room-view-foot {
+  display: flex;
+  flex: none;
+  grid-column: 1;
+  grid-row: 3;
+  min-inline-size: 0;
+}
+
+/* Its automatic minimum keeps the name, time and unread badge whole. */
+.sys-room-view-foot > .sys-room-view-peek {
+  flex: 1 1 0;
+}
+
+/* The preview takes what is left and asks for none. */
+.sys-room-view-foot .sys-room-view-peek-text {
+  contain: inline-size;
+}
+
+.sys-room-view-foot > .stage-host-record-video {
+  flex: 0 1 auto;
+  border-inline-start: 1px solid var(--color-border-subtle);
+}
+
+/* No taller than the bar alone, hairline included, with the label on two lines. */
+.sys-room-view-foot .stage-host-record-video-toggle {
+  min-block-size: calc(var(--touch-min) - 1px);
+  padding: 0 var(--space-3);
+  font-size: var(--font-size-small);
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
 .stage-host--record:has(> .stage-host-record-empty) > .stage-host-record-live {
   flex: 0 0 100%;
   block-size: 100%;
@@ -257,6 +297,95 @@
   gap: var(--space-3);
   padding: var(--space-3) var(--space-5);
   border-block-start: 1px solid var(--color-border-subtle);
+}
+
+.stage-host-record-video {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  justify-content: center;
+  min-inline-size: 0;
+  border-block-start: 1px solid var(--color-border-subtle);
+}
+
+/* The strip meets the scroller's edge, so its ring is drawn inside it. */
+.stage-host-record-video > .stage-host-record-video-toggle:focus-visible {
+  outline-offset: calc(-1 * var(--focus-ring-width));
+}
+
+.stage-host-record-video-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--space-3);
+  min-inline-size: 0;
+  padding: var(--space-3) var(--space-5);
+  border: 0;
+  border-radius: 0;
+  text-align: start;
+}
+
+.stage-host-record-video-title {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* One line, so a longer status does not move the dock mid-take. */
+.stage-host-record-video-label {
+  display: flex;
+  flex: 1 1 auto;
+  column-gap: var(--space-3);
+  min-inline-size: 0;
+}
+
+.stage-host-record-video-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-inline-size: 0;
+  white-space: nowrap;
+}
+
+/* The panel under it says what the ellipsis cuts. */
+.stage-host-record-video-line > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stage-host-record-video-toggle[aria-expanded="true"] > svg {
+  transform: rotate(180deg);
+}
+
+.stage-host-record-video-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  /* One height, so lines coming and going do not move the dock mid-take. */
+  block-size: min(16rem, 30dvh);
+  overflow-y: auto;
+  padding: var(--space-3) var(--space-5);
+}
+
+.stage-host-record-video-panel > :is(.stage-host-list, .stage-host-note) {
+  flex: none;
+  margin: 0;
+}
+
+/* The phone sheet's rows: the sheet scrolls them. */
+.stage-host-record-video-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-5);
+}
+
+.stage-host-record-video-body > :is(.stage-host-list, .stage-host-note) {
+  margin: 0;
+}
+
+.stage-host-record-video-body:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: calc(-1 * var(--focus-ring-width));
 }
 
 .stage-host-record-notices:not(:empty) {

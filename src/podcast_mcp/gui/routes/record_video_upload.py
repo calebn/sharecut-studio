@@ -56,6 +56,7 @@ from podcast_mcp.services.record import (
     guest_video_consented,
     guest_video_span,
     guest_video_status,
+    noting_refusal,
     presign_guest_video,
 )
 from podcast_mcp.util.coded_error import (
@@ -95,6 +96,7 @@ class GuestVideoAccess:
     session_id: str
     participant_id: str
     host_takes_it: bool
+    session: RecordSessionService
 
 
 @dataclass(frozen=True)
@@ -121,9 +123,7 @@ def _store_client() -> ObjectStoreClient | None:
         return None
 
 
-def _require_segment_consent(
-    access: GuestVideoAccess, session: RecordSessionService, segment: GuestVideoSegment
-) -> None:
+def _require_segment_consent(access: GuestVideoAccess, segment: GuestVideoSegment) -> None:
     span, reserved_ns = segment.span, None
     if span is None:
         held = guest_video_span(
@@ -136,7 +136,7 @@ def _require_segment_consent(
         if held is not None:
             span, reserved_ns = held[:2], held[2]
     if not guest_video_consented(
-        session,
+        access.session,
         access.participant_id,
         take_index=segment.take_index,
         span=span,
@@ -145,9 +145,10 @@ def _require_segment_consent(
         raise CodedPermissionError("consent required", code="record_consent_required")
 
 
-def authorize_guest_video_upload(
-    token: str, participant_id: str, lease: str | None, segment: GuestVideoSegment | None
+def authorize_guest_video_person(
+    token: str, participant_id: str, lease: str | None
 ) -> GuestVideoAccess:
+    """Who is sending: the link, its video capability, the room and the lease."""
     row = lookup_share(token, kind=SHARE_KIND_RECORD)
     if not video_enabled():
         raise CodedPermissionError("video is disabled", code="video_disabled")
@@ -162,11 +163,23 @@ def authorize_guest_video_upload(
     pid, _removed = require_guest_or_removed_sender(
         session, share_id_of(row), participant_id, lease
     )
-    access = GuestVideoAccess(ws, session_id, pid, session.host_takes_direct_video())
+    return GuestVideoAccess(ws, session_id, pid, session.host_takes_direct_video(), session)
+
+
+def check_guest_video_segment(access: GuestVideoAccess, segment: GuestVideoSegment) -> None:
+    """What they may send: a take that still counts, inside what they agreed to."""
+    uploads = RecordUploadService(access.ws.project)
+    if segment.take_index in uploads.tombstoned_takes(access.session_id):
+        raise RecordUploadError("the take was discarded", code="take_discarded")
+    _require_segment_consent(access, segment)
+
+
+def authorize_guest_video_upload(
+    token: str, participant_id: str, lease: str | None, segment: GuestVideoSegment | None
+) -> GuestVideoAccess:
+    access = authorize_guest_video_person(token, participant_id, lease)
     if segment is not None:
-        if segment.take_index in RecordUploadService(ws.project).tombstoned_takes(session_id):
-            raise RecordUploadError("the take was discarded", code="take_discarded")
-        _require_segment_consent(access, session, segment)
+        check_guest_video_segment(access, segment)
     return access
 
 
@@ -224,21 +237,25 @@ async def post_record_video_presign(
         segment = GuestVideoSegment(
             body.take_index, body.segment_index, (body.start_session_sec, body.duration_sec)
         )
-        access = authorize_guest_video_upload(token, x_record_participant, x_record_lease, segment)
-        target = presign_guest_video(
-            access.ws,
-            None if loopback else _store_client(),
-            session_id=access.session_id,
-            participant_id=access.participant_id,
-            request=GuestVideoPresign(
-                **body.model_dump(exclude={"parts"}),
-                parts=tuple((part.n, part.digest_b64) for part in body.parts),
-            ),
-            put_allowed=lambda url, header: cached_guest_put_cors(
-                url, origin, request_header=header
-            ),
-            host_takes_it=access.host_takes_it,
-        )
+        access = authorize_guest_video_person(token, x_record_participant, x_record_lease)
+        with noting_refusal(access.ws, access.session_id, access.participant_id, body) as noted:
+            check_guest_video_segment(access, segment)
+            target = noted(
+                presign_guest_video(
+                    access.ws,
+                    None if loopback else _store_client(),
+                    session_id=access.session_id,
+                    participant_id=access.participant_id,
+                    request=GuestVideoPresign(
+                        **body.model_dump(exclude={"parts"}),
+                        parts=tuple((part.n, part.digest_b64) for part in body.parts),
+                    ),
+                    put_allowed=lambda url, header: cached_guest_put_cors(
+                        url, origin, request_header=header
+                    ),
+                    host_takes_it=access.host_takes_it,
+                )
+            )
         if target is None:
             return VideoPresignResponse(mode="unavailable")
         if target.mode == "peer":

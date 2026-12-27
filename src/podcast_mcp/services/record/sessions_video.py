@@ -1,20 +1,25 @@
-"""What a record session's list says about each guest's camera video, and who left a take early."""
+"""What a record session's list says about each person's camera video, and who left a take early."""
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping, Sequence, Set
-from typing import Any, Literal, NotRequired, get_args
+import time
+from collections.abc import Iterator, Mapping, Sequence, Set
+from dataclasses import dataclass, field, replace
+from typing import Any, Literal, NotRequired, cast, get_args
 
 from typing_extensions import TypedDict
 
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.record.state import (
+    HOST_PARTICIPANT_ID,
     RecordSnapshot,
     recording_ms_at,
     take_recording_duration_ms,
 )
+from podcast_mcp.services.record.video_segment_states import RETRYABLE_REFUSALS, VideoRefusal
 from podcast_mcp.services.record.video_segment_store import (
+    VideoRefusalTotal,
     VideoSegmentReason,
     VideoSegmentState,
     VideoSegmentTotal,
@@ -34,7 +39,28 @@ VideoHold = Literal[
 ]
 _HOLDS: tuple[VideoHold, ...] = get_args(VideoHold)
 
+#: Why video was refused, in the order the host is told. ``not_agreed`` is counted
+#: with ``not_agreed_sec``.
+ListedRefusal = Literal[
+    "host_away",
+    "store_unreachable",
+    "pending_full",
+    "session_full",
+    "too_large",
+    "rejected",
+]
+_LISTED: tuple[ListedRefusal, ...] = get_args(ListedRefusal)
+
+#: Whether a session's video could be read; ``off`` while video is off on this host.
+VideoStatus = Literal["off", "ok", "unreadable"]
+
 _Bucket = Literal["saved_sec", "arriving_sec", "not_agreed_sec", "unfinished_sec", "failed_sec"]
+
+
+@dataclass(frozen=True)
+class SessionVideos:
+    status: VideoStatus
+    by_person: Mapping[str, SessionVideo] = field(default_factory=dict)
 
 
 class HeldVideo(TypedDict):
@@ -42,19 +68,37 @@ class HeldVideo(TypedDict):
     sec: float
 
 
+class RefusedVideo(TypedDict):
+    reason: ListedRefusal
+    #: From the lengths the guest's page declared. For ``host_away`` and
+    #: ``store_unreachable`` it is only what was offered, so more may be missing.
+    sec: float
+    #: Take indexes.
+    takes: list[int]
+    #: A later try by their page may get through. False once the room has ended,
+    #: and for ``host_away`` once the host removed them.
+    may_arrive: bool
+
+
 class SessionVideo(TypedDict):
     """One person's camera video in a session, in seconds. A discarded take is left out."""
 
     saved_sec: float
     arriving_sec: float
+    #: The part of ``arriving_sec`` in ``open`` rows. Never the host's own, which
+    #: is on this computer already.
+    sending_sec: float
     #: Reached the host's side but waits, one entry a reason.
     held: list[HeldVideo]
     #: Dropped because it holds time the person had not agreed to be recorded.
     not_agreed_sec: float
-    #: Did not finish uploading, and the room has ended or the person was removed.
+    #: Did not finish uploading, and nothing can send it now: the room has ended or
+    #: the person was removed.
     unfinished_sec: float
     #: Arrived but could not be added to the project.
     failed_sec: float
+    #: Refused before it was sent, one entry a reason.
+    refused: list[RefusedVideo]
 
 
 class RecordedUntil(TypedDict):
@@ -74,13 +118,19 @@ class RemovedPerson(TypedDict):
     video: SessionVideo | None
 
 
-def _bucket(total: VideoSegmentTotal, *, ended: bool, refused: bool) -> _Bucket | None:
+def _bucket(
+    total: VideoSegmentTotal, *, ended: bool, refused: bool, removed: bool
+) -> _Bucket | None:
     match total.state:
         case _S.LANDED:
             return "saved_sec"
         case _S.OPEN:
             # Nobody can ask for new part URLs once the room has ended or they were refused.
-            return "unfinished_sec" if refused or (ended and total.lapsed) else "arriving_sec"
+            # A removed guest's page cannot signal, so it cannot send to the host's page.
+            # The host's own has no part URLs to lose: the worker moves it on by itself.
+            own = total.participant_id == HOST_PARTICIPANT_ID
+            stuck = refused or (removed and total.to_host) or (ended and total.lapsed and not own)
+            return "unfinished_sec" if stuck else "arriving_sec"
         case _S.COMPLETING | _S.UPLOADED | _S.STAGED:
             return "arriving_sec"
         case _S.EXPIRED:
@@ -97,62 +147,134 @@ def _bucket(total: VideoSegmentTotal, *, ended: bool, refused: bool) -> _Bucket 
             return None
 
 
+def _no_video() -> SessionVideo:
+    return {
+        "saved_sec": 0.0,
+        "arriving_sec": 0.0,
+        "sending_sec": 0.0,
+        "held": [],
+        "not_agreed_sec": 0.0,
+        "unfinished_sec": 0.0,
+        "failed_sec": 0.0,
+        "refused": [],
+    }
+
+
+def _within_takes(
+    refusals: Sequence[VideoRefusalTotal], recorded: Mapping[int, float] | None
+) -> Iterator[VideoRefusalTotal]:
+    """A person's refused time in a take, cut off at what was recorded in it."""
+    left: dict[tuple[str, int], float] = {}
+    order = list(VideoRefusal)
+    for total in sorted(refusals, key=lambda item: (order.index(item.reason), item.take_index)):
+        sec = total.duration_sec
+        if recorded is not None:
+            key = (total.participant_id, total.take_index)
+            room = left.setdefault(key, recorded.get(total.take_index, 0.0))
+            sec = min(sec, room)
+            left[key] = room - sec
+        if sec > 0:
+            yield replace(total, duration_sec=sec)
+
+
 def summarize_video(
-    totals: Sequence[VideoSegmentTotal], *, ended: bool, refused: Set[str] = frozenset()
+    totals: Sequence[VideoSegmentTotal],
+    refusals: Sequence[VideoRefusalTotal] = (),
+    *,
+    ended: bool,
+    refused: Set[str] = frozenset(),
+    removed: Set[str] = frozenset(),
+    recorded: Mapping[int, float] | None = None,
 ) -> Mapping[str, SessionVideo]:
     out: dict[str, SessionVideo] = {}
     held: dict[str, dict[str, float]] = {}
     for total in totals:
-        bucket = _bucket(total, ended=ended, refused=total.participant_id in refused)
+        pid = total.participant_id
+        bucket = _bucket(total, ended=ended, refused=pid in refused, removed=pid in removed)
         if bucket is None:
             continue
-        video = out.setdefault(
-            total.participant_id,
-            {
-                "saved_sec": 0.0,
-                "arriving_sec": 0.0,
-                "held": [],
-                "not_agreed_sec": 0.0,
-                "unfinished_sec": 0.0,
-                "failed_sec": 0.0,
-            },
-        )
+        video = out.setdefault(total.participant_id, _no_video())
         if bucket == "arriving_sec" and total.reason in _HOLDS:
             waits = held.setdefault(total.participant_id, {})
             waits[total.reason] = waits.get(total.reason, 0.0) + total.duration_sec
-        else:
-            video[bucket] += total.duration_sec
+            continue
+        video[bucket] += total.duration_sec
+        if bucket == "arriving_sec" and total.state is _S.OPEN and pid != HOST_PARTICIPANT_ID:
+            video["sending_sec"] += total.duration_sec
     for pid, waits in held.items():
         out[pid]["held"] = [
             {"reason": hold, "sec": waits[hold]} for hold in _HOLDS if hold in waits
         ]
+    said: dict[str, dict[str, RefusedVideo]] = {}
+    for item in _within_takes(refusals, recorded):
+        video = out.setdefault(item.participant_id, _no_video())
+        if item.reason is VideoRefusal.NOT_AGREED:
+            video["not_agreed_sec"] += item.duration_sec
+            continue
+        line = said.setdefault(item.participant_id, {}).setdefault(
+            item.reason.value,
+            {
+                "reason": cast(ListedRefusal, item.reason.value),
+                "sec": 0.0,
+                "takes": [],
+                "may_arrive": item.reason in RETRYABLE_REFUSALS
+                and not ended
+                and item.participant_id not in refused
+                # A removed guest may still send through a bucket, not to the host's page.
+                and not (item.participant_id in removed and item.reason is VideoRefusal.HOST_AWAY),
+            },
+        )
+        line["sec"] += item.duration_sec
+        line["takes"].append(item.take_index)
+    for pid, lines in said.items():
+        out[pid]["refused"] = [lines[reason] for reason in _LISTED if reason in lines]
     return out
+
+
+def _recorded_sec(snap: RecordSnapshot | None) -> Mapping[int, float] | None:
+    """How long each take is, an open one so far."""
+    if snap is None:
+        return None
+    now_ms = int(time.time() * 1000)
+    return {
+        take.take_index: recording_ms_at(
+            take,
+            wall_ms=now_ms if take.stopped_wall_ms is None else take.stopped_wall_ms,
+        )
+        / 1000
+        for take in snap.takes
+    }
 
 
 def session_videos(
     project: EpisodeProject,
     session_id: str,
+    snap: RecordSnapshot | None,
     *,
     ended: bool,
     tombstoned: Set[int],
     refused: Set[str] = frozenset(),
-) -> Mapping[str, SessionVideo]:
-    """Camera video by participant; empty while video is off or when the ledger can't be read."""
+) -> SessionVideos:
+    """Camera video by participant, and whether it could be read."""
     if not video_enabled():
-        return {}
+        return SessionVideos("off")
     try:
         store = cached_video_segment_store(
             sync_db_path(project), workspace_ref=project_ref(project)
         )
-        totals = [
-            total
-            for total in store.session_totals(session_id)
-            if total.take_index not in tombstoned
-        ]
-        return summarize_video(totals, ended=ended, refused=refused)
+        totals = store.session_totals(session_id, ended=ended)
+        by_person = summarize_video(
+            [total for total in totals.segments if total.take_index not in tombstoned],
+            [total for total in totals.refusals if total.take_index not in tombstoned],
+            ended=ended,
+            refused=refused,
+            removed={p.participant_id for p in snap.participants if p.removed} if snap else set(),
+            recorded=_recorded_sec(snap),
+        )
+        return SessionVideos("ok", by_person)
     except Exception:
-        log.debug("Could not read video for record session %s", session_id, exc_info=True)
-        return {}
+        log.warning("Could not read video for record session %s", session_id, exc_info=True)
+        return SessionVideos("unreadable")
 
 
 def recorded_until(

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from podcast_mcp.services.record.state import DEFAULT_RECORDED_CAP, recorded_cap
 from podcast_mcp.services.record.upload import RecordUploadError
@@ -26,6 +26,9 @@ VIDEO_MAX_ATTEMPTS = 3
 VIDEO_START_MAX_SEC = 86_400.0
 VIDEO_DURATION_MAX_SEC = 900.0
 VIDEO_RUNG_ID_MAX_CHARS = 32
+#: While a room is open, a refusal that may pass by itself (the host's page away, the store
+#: unreachable) is not counted until it is this old.
+VIDEO_REFUSAL_BLIP_S = 60
 
 
 class VideoSegmentTooLargeError(RecordUploadError):
@@ -34,6 +37,10 @@ class VideoSegmentTooLargeError(RecordUploadError):
 
 class VideoQuotaExceededError(RecordUploadError):
     code = "video_quota_exceeded"
+
+    def __init__(self, message: str, *, limit: Literal["pending", "session"]) -> None:
+        super().__init__(message)
+        self.limit = limit
 
 
 class VideoSegmentConflictError(RecordUploadError):

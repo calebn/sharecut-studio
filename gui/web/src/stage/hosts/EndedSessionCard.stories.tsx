@@ -190,6 +190,8 @@ export const CameraVideo: Story = {
           video: {
             saved_sec: 1440,
             arriving_sec: 300,
+            sending_sec: 0,
+            refused: [],
             not_agreed_sec: 0,
             unfinished_sec: 0,
             failed_sec: 0,
@@ -205,6 +207,8 @@ export const CameraVideo: Story = {
           video: {
             saved_sec: 600,
             arriving_sec: 0,
+            sending_sec: 0,
+            refused: [],
             not_agreed_sec: 300,
             unfinished_sec: 0,
             failed_sec: 0,

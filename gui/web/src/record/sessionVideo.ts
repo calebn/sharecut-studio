@@ -2,9 +2,11 @@ import { clockText } from "../system/roomPhase";
 import type {
   HeldVideo,
   RecordedUntil,
+  RefusedVideo,
   SessionVideo,
 } from "../types/api.generated";
 import { participantName } from "./participantName";
+import { takeNames } from "./takeNames";
 import type { RecordSessionSummary } from "./types";
 
 type HoldReason = HeldVideo["reason"];
@@ -23,6 +25,26 @@ const HOLD_COPY = {
     `${time} goes on the timeline once ${own ? "your" : "their"} audio is there.`,
 } as const satisfies Record<HoldReason, (time: string, own: boolean) => string>;
 
+type RefusalReason = RefusedVideo["reason"];
+
+/**
+ * Why the upload routes refused video, in the past tense: the fact is what
+ * happened when the page last asked. ``what`` is the length, left out where
+ * only part of what is missing may have been offered.
+ */
+const REFUSAL_COPY = {
+  host_away: () =>
+    "Some camera video hasn't arrived, because your page wasn't in the live room to take it.",
+  store_unreachable: () =>
+    "Some camera video hasn't arrived, because sending it didn't work.",
+  pending_full: (what) =>
+    `${what} hasn't arrived, because too much earlier video was still waiting.`,
+  session_full: (what) =>
+    `${what} hasn't arrived, because it went over a video limit for this session.`,
+  too_large: (what) => `${what} hasn't arrived, because the file is too large.`,
+  rejected: (what) => `This computer couldn't accept ${what}.`,
+} as const satisfies Record<RefusalReason, (what: string) => string>;
+
 /** Waits that end by themselves or by something the host does here; the others may never end. */
 const HOLD_ENDS: Readonly<Record<HoldReason, boolean>> = {
   disk_full: true,
@@ -37,20 +59,85 @@ function length(sec: number): string {
   return clockText(Math.max(1, Math.round(sec)));
 }
 
-/** What became of a person's camera video, or the host's `own`, one plain sentence each; empty when there was none. */
+/** The refused lines, then once what may still happen to that video. */
+function refusalLines(
+  refused: readonly RefusedVideo[],
+  takes: number,
+  removed: boolean,
+): string[] {
+  const line = ({ reason, sec, takes: of }: RefusedVideo) => {
+    const from = takes > 1 ? ` from ${takeNames(of)}` : "";
+    return REFUSAL_COPY[reason](`${length(sec)} of camera video${from}`);
+  };
+  const retried = refused.filter((one) => one.may_arrive);
+  const kept = refused.filter((one) => !one.may_arrive);
+  const lines: string[] = [];
+  if (retried.length > 0) {
+    lines.push(
+      ...retried.map(line),
+      removed
+        ? "It may still arrive while their page and this room stay open."
+        : "It can still arrive while they stay in the room.",
+    );
+  }
+  if (kept.length > 0) {
+    lines.push(
+      ...kept.map(line),
+      "If it is still on their device, they can save a copy and send it to you.",
+    );
+  }
+  return lines;
+}
+
+/** What is saved and what is still coming, with sent and to-send apart in an open room. */
+function progressLine(
+  video: SessionVideo,
+  live: boolean,
+  own: boolean,
+): string | null {
+  const amount = (sec: number, what: string) =>
+    sec > 0 ? `${length(sec)} ${what}` : null;
+  const parts = [
+    amount(video.saved_sec, "saved"),
+    ...(live && !own
+      ? [
+          amount(video.arriving_sec - video.sending_sec, "sent"),
+          amount(video.sending_sec, "still to send"),
+        ]
+      : [
+          // Nothing of the host's own is sent: it is on this computer already.
+          amount(
+            video.arriving_sec,
+            own ? "still to go on the timeline" : "still to arrive",
+          ),
+        ]),
+  ].filter((part) => part !== null);
+  return parts.length > 0 ? `Camera video: ${parts.join(", ")}.` : null;
+}
+
+/**
+ * What became of a person's camera video, one plain sentence each; empty when
+ * there was none. ``takes`` is how many the session has, ``live`` an open room,
+ * ``removed`` someone the host took out of it, ``own`` the host themselves.
+ */
 export function sessionVideoLines(
   video: SessionVideo | null | undefined,
-  own = false,
+  {
+    takes = 1,
+    live = false,
+    removed = false,
+    own = false,
+  }: {
+    takes?: number;
+    live?: boolean;
+    removed?: boolean;
+    own?: boolean;
+  } = {},
 ): string[] {
   if (!video) return [];
   const lines: string[] = [];
-  const parts = [
-    video.saved_sec > 0 ? `${length(video.saved_sec)} saved` : null,
-    video.arriving_sec > 0
-      ? `${length(video.arriving_sec)} still to arrive`
-      : null,
-  ].filter((part) => part !== null);
-  if (parts.length > 0) lines.push(`Camera video: ${parts.join(", ")}.`);
+  const progress = progressLine(video, live, own);
+  if (progress) lines.push(progress);
   for (const { reason, sec } of video.held) {
     lines.push(HOLD_COPY[reason](`${length(sec)} of camera video`, own));
   }
@@ -69,7 +156,7 @@ export function sessionVideoLines(
       `${length(video.failed_sec)} of camera video couldn't be added to the project.`,
     );
   }
-  return lines;
+  return [...lines, ...refusalLines(video.refused, takes, removed)];
 }
 
 /** When someone declined or was removed mid-take: "Stopped being recorded 12:04 into take 2." */

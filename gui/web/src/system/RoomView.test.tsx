@@ -1,6 +1,13 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { expectNoA11yViolations } from "../test/a11y";
@@ -11,6 +18,7 @@ import { SRC_ROOT } from "../test/sourceFiles";
 import { stubViewportShell } from "../test/viewportShell";
 import { DeclinedScrim, type DeclinedScrimProps } from "./DeclinedScrim";
 import type { NoteItem } from "./notesRailModel";
+import { HOLD_TO_STOP_MS } from "./RecordButton";
 import { RoomView, type RoomViewProps } from "./RoomView";
 import type { RoomPerson } from "./roomViewModel";
 import { UnreadStore } from "./useUnreadNotes";
@@ -682,6 +690,131 @@ describe("RoomView on a phone", () => {
     await userEvent.click(peek);
     expect(onWait).toHaveBeenCalledTimes(1);
   });
+
+  it("dismisses the stage's sheet when the Stop take question opens", async () => {
+    const onDismiss = vi.fn();
+    renderRoom({
+      viewerWidth: "phone",
+      seat: "host",
+      embedded: true,
+      onStartTake: vi.fn(),
+      onStopTake: vi.fn(),
+      stageSheet: { open: true, onDismiss },
+    });
+    screen.getByRole("button", { name: "Stop take" }).focus();
+    await userEvent.keyboard("{Enter}");
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+    expect(
+      screen.getByRole("button", { name: "Keep recording" }),
+    ).toHaveFocus();
+  });
+
+  it("dismisses the stage's sheet when the held record disc stops the take", () => {
+    vi.useFakeTimers();
+    try {
+      const onDismiss = vi.fn();
+      const onStopTake = vi.fn();
+      renderRoom({
+        viewerWidth: "phone",
+        seat: "host",
+        embedded: true,
+        onStartTake: vi.fn(),
+        onStopTake,
+        stageSheet: { open: true, onDismiss },
+      });
+      fireEvent.pointerDown(screen.getByRole("button", { name: "Stop take" }), {
+        button: 0,
+      });
+      act(() => {
+        vi.advanceTimersByTime(HOLD_TO_STOP_MS);
+      });
+      expect(onStopTake).toHaveBeenCalledTimes(1);
+      expect(onDismiss).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("dismisses the stage's sheet when the viewer's own tile opens Devices", async () => {
+    const onDismiss = vi.fn();
+    renderRoom({
+      viewerWidth: "phone",
+      seat: "host",
+      selfId: "p_host",
+      people: [{ ...HOST, you: true }, JON],
+      embedded: true,
+      onSelfPress: vi.fn(),
+      stageSheet: { open: true, onDismiss },
+    });
+    await userEvent.click(
+      first(
+        screen
+          .getAllByRole("button", { name: "Devices" })
+          .filter((b) => b.closest(".sys-dock") === null),
+      ),
+    );
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it("answers Keep recording when the stage's sheet opens over the Stop question", async () => {
+    const onStopTake = vi.fn();
+    const sheet = (open: boolean) => ({ open, onDismiss: vi.fn() });
+    const { update } = renderRoom({
+      viewerWidth: "phone",
+      seat: "host",
+      embedded: true,
+      onStartTake: vi.fn(),
+      onStopTake,
+      stageSheet: sheet(false),
+    });
+    screen.getByRole("button", { name: "Stop take" }).focus();
+    await userEvent.keyboard("{Enter}");
+    update({ stageSheet: sheet(true) });
+    expect(
+      screen.queryByRole("button", { name: "Keep recording" }),
+    ).not.toBeInTheDocument();
+    expect(onStopTake).not.toHaveBeenCalled();
+  });
+
+  it("dismisses the stage's sheet on a paused take's Stop", async () => {
+    const onDismiss = vi.fn();
+    const onStopPaused = vi.fn();
+    renderRoom({
+      viewerWidth: "phone",
+      seat: "host",
+      phase: { kind: "paused", clockSec: 30 },
+      embedded: true,
+      onStartTake: vi.fn(),
+      onStopTake: vi.fn(),
+      onStopPaused,
+      stageSheet: { open: true, onDismiss },
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Stop take" }));
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+    expect(onStopPaused).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["Record", "Comments"])(
+    "dismisses the stage's sheet on %s",
+    async (pressed) => {
+      const onDismiss = vi.fn();
+      renderRoom({
+        viewerWidth: "phone",
+        seat: "host",
+        phase: { kind: "waiting" },
+        embedded: true,
+        onStartTake: vi.fn(),
+        onStopTake: vi.fn(),
+        stageSheet: { open: true, onDismiss },
+      });
+      await userEvent.click(
+        pressed === "Record"
+          ? screen.getByRole("button", { name: "Record" })
+          : (document.querySelector(".sys-room-view-peek") as HTMLElement),
+      );
+      expect(onDismiss).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("posts a comment from the sheet with the live clock time", async () => {
     const { onSendNote } = renderRoom({ viewerWidth: "phone" });

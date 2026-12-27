@@ -141,6 +141,10 @@ export {
   postLiveComment,
 } from "./liveCommentQueue";
 export {
+  type LiveVideo,
+  liveVideo,
+} from "./liveVideo";
+export {
   canRecordLocalRoomVideo,
   type LiveVideoRoomGateInput,
   type MapRoomToLiveVideoInput,

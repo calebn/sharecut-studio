@@ -3120,6 +3120,7 @@ export interface RecordSessionSummaryResponse {
   planned_number: number;
   name: string | null;
   state: "open" | "ended";
+  video_status: "off" | "ok" | "unreadable";
   target_kind: string | null;
   takes: Array<RecordSessionTakeSummaryResponse>;
   participants: Array<RecordSessionParticipantResponse>;
@@ -3330,6 +3331,19 @@ export interface RecoveryLinkSummary {
   token: string;
   url: string;
   expires_at: string | null;
+}
+
+export interface RefusedVideo {
+  reason:
+    | "host_away"
+    | "store_unreachable"
+    | "pending_full"
+    | "session_full"
+    | "too_large"
+    | "rejected";
+  sec: number;
+  takes: Array<number>;
+  may_arrive: boolean;
 }
 
 /** A removed person's row as the route answers it. */
@@ -3777,10 +3791,12 @@ export interface SessionTakesWire {
 export interface SessionVideo {
   saved_sec: number;
   arriving_sec: number;
+  sending_sec: number;
   held: Array<HeldVideo>;
   not_agreed_sec: number;
   unfinished_sec: number;
   failed_sec: number;
+  refused: Array<RefusedVideo>;
 }
 
 export interface SetEdit {

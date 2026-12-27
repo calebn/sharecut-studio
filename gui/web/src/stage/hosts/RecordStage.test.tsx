@@ -1582,6 +1582,78 @@ describe("Record stage", () => {
       await expectNoA11yViolations(baseElement);
     });
 
+    const lost = (failed_sec: number) => ({
+      ...ended,
+      participants: [
+        {
+          ...first(ended.participants),
+          video: {
+            saved_sec: 0,
+            arriving_sec: 0,
+            sending_sec: 0,
+            held: [],
+            not_agreed_sec: 0,
+            unfinished_sec: 0,
+            failed_sec,
+            refused: [],
+          },
+        },
+      ],
+    });
+    const newer = {
+      ...ended,
+      session_id: "newer",
+      number: 2,
+      planned_number: 2,
+      ended_at: "2026-10-26T12:00:00Z",
+    };
+    const olderName = "Session 1 · Sun 25 Oct";
+    const newerName = "Session 2 · Mon 26 Oct";
+    const dismissName = `Dismiss missing video from ${olderName}`;
+
+    it("keeps an older card whose video is missing until it is dismissed, and again when more goes missing", async () => {
+      localStorage.clear();
+      useDawStore.getState().hydrate("/tmp/loss.json", minimalProject());
+      vi.mocked(loadHostRecordSessions).mockResolvedValue([lost(60), newer]);
+      const view = mount();
+      const dismiss = await screen.findByRole("button", { name: dismissName });
+      expect(
+        screen.queryByRole("button", { name: /Dismiss .*Session 2/ }),
+      ).not.toBeInTheDocument();
+      await expectNoA11yViolations(view.baseElement);
+      await userEvent.click(dismiss);
+      expect(
+        screen.queryByRole("region", { name: olderName }),
+      ).not.toBeInTheDocument();
+      expect(screen.getByRole("region", { name: newerName })).toHaveFocus();
+      view.unmount();
+
+      vi.mocked(loadHostRecordSessions).mockResolvedValue([lost(61), newer]);
+      const same = mount();
+      await screen.findByRole("region", { name: newerName });
+      expect(
+        screen.queryByRole("region", { name: olderName }),
+      ).not.toBeInTheDocument();
+      same.unmount();
+
+      vi.mocked(loadHostRecordSessions).mockResolvedValue([lost(62), newer]);
+      mount();
+      expect(
+        await screen.findByRole("button", { name: dismissName }),
+      ).toBeInTheDocument();
+    });
+
+    it("offers no Dismiss on the newest card, which shows anyway", async () => {
+      localStorage.clear();
+      useDawStore.getState().hydrate("/tmp/loss.json", minimalProject());
+      vi.mocked(loadHostRecordSessions).mockResolvedValue([lost(60)]);
+      mount();
+      await screen.findByRole("region", { name: olderName });
+      expect(
+        screen.queryByRole("button", { name: /Dismiss/ }),
+      ).not.toBeInTheDocument();
+    });
+
     it("moves all of a participant's session clips to the picked track in one command", async () => {
       const base = minimalProject();
       const row = (id: string, track: string, source: string, start: number) =>

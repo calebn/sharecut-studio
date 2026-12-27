@@ -18,6 +18,7 @@ from podcast_mcp.services.record import (
     RecoveryStatus,
     RemovedAudio,
     SessionVideo,
+    VideoStatus,
 )
 from podcast_mcp.services.record import (
     RemovedPerson as SessionRemovedPerson,
@@ -253,6 +254,7 @@ class RecordSessionSummaryResponse(BaseModel):
     planned_number: int
     name: str | None
     state: Literal["open", "ended"]
+    video_status: VideoStatus
     target_kind: str | None
     takes: list[RecordSessionTakeSummaryResponse]
     participants: list[RecordSessionParticipantResponse]

@@ -255,6 +255,7 @@ export type RecordSessionSummary = {
   participants: RecordSessionParticipant[];
   /** People the host removed, who are not in `participants`. */
   removed_people?: RemovedPerson[];
+  video_status?: "off" | "ok" | "unreadable";
   landed: boolean;
   ended_at: string | null;
 };

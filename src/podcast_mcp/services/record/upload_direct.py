@@ -30,7 +30,7 @@ _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _BUCKET_ROOT = "rec-uploads/"
 #: Keys of video that came straight from the guest's page (#6041): the host's own folder
 #: holds it (``video_peer_store.py``), never a bucket.
-_PEER_ROOT = "peer-uploads/"
+PEER_VIDEO_ROOT = "peer-uploads/"
 
 
 def _non_neg_int(value: int, *, name: str) -> int:
@@ -126,7 +126,7 @@ def _video_key_parts(
 
 def is_peer_video_key(object_key: str) -> bool:
     """Whether the host's own folder holds this object, not the bucket."""
-    return object_key.startswith(_PEER_ROOT)
+    return object_key.startswith(PEER_VIDEO_ROOT)
 
 
 def video_segment_object_key(
@@ -141,7 +141,7 @@ def video_segment_object_key(
     sid, pid, take_idx, seg_idx, digest = _video_key_parts(
         session_id, participant_id, take_index, segment_index, sha256
     )
-    return f"{_PEER_ROOT if peer else _BUCKET_ROOT}{sid}/video/{pid}/{take_idx}/{seg_idx}-{digest[:16]}.mp4"
+    return f"{PEER_VIDEO_ROOT if peer else _BUCKET_ROOT}{sid}/video/{pid}/{take_idx}/{seg_idx}-{digest[:16]}.mp4"
 
 
 def video_segment_relpath(

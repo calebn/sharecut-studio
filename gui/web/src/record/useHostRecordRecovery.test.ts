@@ -86,6 +86,59 @@ describe("useHostRecordRecovery", () => {
     vi.useRealTimers();
   });
 
+  it("reads again when a room opens after the first read", async () => {
+    loadHostRecordSessions.mockResolvedValue([]);
+    const { unmount } = renderHook(() =>
+      useHostRecordRecovery("/tmp/ep.sharecut", true),
+    );
+    await flushMicrotasks();
+    expect(loadHostRecordSessions).toHaveBeenCalledTimes(1);
+
+    loadHostRecordSessions.mockResolvedValue([
+      { ...endedSession([]), state: "open", ended_at: null },
+    ]);
+    act(() => {
+      useRecordHostStore.setState({
+        snapshot: { session_id: "s1" } as never,
+      });
+    });
+    await flushMicrotasks();
+    expect(loadHostRecordSessions).toHaveBeenCalledTimes(2);
+    expect(useRecordHostStore.getState().recoverySessions).toHaveLength(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(LIVE_POLL_MS);
+    });
+    expect(loadHostRecordSessions).toHaveBeenCalledTimes(3);
+    unmount();
+    useRecordHostStore.setState({ snapshot: null });
+  });
+
+  it("reads again after the read a new room triggers fails", async () => {
+    loadHostRecordSessions.mockResolvedValue([]);
+    const { unmount } = renderHook(() =>
+      useHostRecordRecovery("/tmp/ep.sharecut", true),
+    );
+    await flushMicrotasks();
+
+    loadHostRecordSessions.mockRejectedValueOnce(new Error("down"));
+    loadHostRecordSessions.mockResolvedValue([
+      { ...endedSession([]), state: "open", ended_at: null },
+    ]);
+    act(() => {
+      useRecordHostStore.setState({
+        snapshot: { session_id: "s1" } as never,
+      });
+    });
+    await flushMicrotasks();
+    expect(useRecordHostStore.getState().recoverySessions).toHaveLength(0);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(LIVE_POLL_MS);
+    });
+    expect(useRecordHostStore.getState().recoverySessions).toHaveLength(1);
+    unmount();
+    useRecordHostStore.setState({ snapshot: null });
+  });
+
   it("polls while sending, announces 'Recording received from Ava.' outside Record, refreshes project, and stops polling once all received", async () => {
     loadHostRecordSessions
       .mockResolvedValueOnce([
@@ -293,5 +346,129 @@ describe("useHostRecordRecovery", () => {
     expect(loadHostRecordSessions).toHaveBeenCalledTimes(3);
     hidden.mockRestore();
     unmount();
+  });
+});
+
+describe("useHostRecordRecovery and refused camera video", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    loadHostRecordSessions.mockReset();
+    useDawStore.setState({
+      stage: "edit",
+      statusAnnouncement: "",
+      feedbackToast: null,
+      projectEpoch: 1,
+    });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  type Reason = "host_away" | "too_large" | "pending_full";
+
+  const openSession = (
+    refused: Record<string, Reason[]>,
+  ): RecordSessionSummary => ({
+    ...endedSession(
+      Object.entries(refused).map(([name, reasons]) =>
+        participant({
+          participant_id: `p_${name}`,
+          display_name: name,
+          video: {
+            saved_sec: 0,
+            arriving_sec: 0,
+            sending_sec: 0,
+            held: [],
+            not_agreed_sec: 0,
+            unfinished_sec: 0,
+            failed_sec: 0,
+            refused: reasons.map((reason) => ({
+              reason,
+              sec: 1,
+              takes: [0],
+              may_arrive: true,
+            })),
+          },
+        }),
+      ),
+    ),
+    state: "open",
+    ended_at: null,
+  });
+
+  async function reads(...feeds: RecordSessionSummary[][]) {
+    for (const feed of feeds)
+      loadHostRecordSessions.mockResolvedValueOnce(feed);
+    loadHostRecordSessions.mockResolvedValue(feeds.at(-1));
+    const said: string[] = [];
+    const stop = useDawStore.subscribe((now, before) => {
+      if (now.statusAnnouncement !== before.statusAnnouncement)
+        said.push(now.statusAnnouncement);
+    });
+    const hook = renderHook(() =>
+      useHostRecordRecovery("/tmp/ep.sharecut", true),
+    );
+    await flushMicrotasks();
+    for (let i = 1; i < feeds.length; i += 1) {
+      await act(async () => {
+        vi.advanceTimersByTime(LIVE_POLL_MS);
+      });
+      await flushMicrotasks();
+    }
+    stop();
+    hook.unmount();
+    return said;
+  }
+
+  it("says nothing for what was refused before this page looked, or for a full queue", async () => {
+    expect(
+      await reads(
+        [openSession({ Ava: ["host_away"] })],
+        [openSession({ Ava: ["host_away"], Sam: ["pending_full"] })],
+      ),
+    ).toEqual([]);
+  });
+
+  it("speaks once for a person, and not again when the reason clears and returns", async () => {
+    const trouble = [openSession({ Ava: ["host_away"] })];
+    expect(
+      await reads([openSession({})], trouble, [openSession({})], trouble),
+    ).toEqual([
+      "Some of Ava's camera video isn't arriving. Open Record to see why.",
+    ]);
+  });
+
+  it("speaks once for several people, and points under the room on Record", async () => {
+    useDawStore.setState({ stage: "record" });
+    expect(
+      await reads(
+        [openSession({})],
+        [
+          openSession({
+            Ava: ["host_away", "too_large"],
+            Sam: ["host_away"],
+            Kim: ["host_away"],
+            Lee: ["host_away"],
+          }),
+        ],
+      ),
+    ).toEqual([
+      "Some camera video from 4 people isn't arriving. See Camera video under the room.",
+    ]);
+  });
+
+  it("leaves the one toast to an audio problem in the same read", async () => {
+    const stuck = (status: "sending" | "needs_attention") => ({
+      ...endedSession([participant({ recovery_status: status })]),
+      session_id: "s0",
+    });
+    await reads(
+      [stuck("sending"), openSession({})],
+      [stuck("needs_attention"), openSession({ Ava: ["host_away"] })],
+    );
+    expect(useDawStore.getState().statusAnnouncement).toBe(
+      "Recording from Ava needs attention. Open Record to review it.",
+    );
   });
 });

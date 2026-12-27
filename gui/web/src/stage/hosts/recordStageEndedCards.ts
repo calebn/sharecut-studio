@@ -9,6 +9,8 @@ export type BuildEndedSessionCardsInput = {
   /** The session feed's time. */
   readonly now: number;
   readonly displayedSessions: readonly RecordSessionSummary[];
+  /** By session id, for the cards that can be dismissed. */
+  readonly dismissals: ReadonlyMap<string, () => void>;
   readonly project: ProjectView | null;
   readonly clipTracks: NonNullable<ProjectView["clips"]>["tracks"] | undefined;
   readonly projectTracks: EndedSessionCardProps["tracks"];
@@ -59,6 +61,7 @@ export function buildEndedSessionCards(
 ): EndedSessionCardProps[] {
   const {
     displayedSessions,
+    dismissals,
     now,
     project,
     clipTracks,
@@ -97,6 +100,7 @@ export function buildEndedSessionCards(
       ? recoveryBusyKey.slice(prefix.length)
       : null;
     return {
+      onDismiss: dismissals.get(cardSession.session_id),
       session: cardSession,
       now,
       trackNames,

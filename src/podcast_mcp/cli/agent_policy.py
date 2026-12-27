@@ -68,7 +68,7 @@ READS = (
     | _ops("kit", "list offer show")
     | _ops("pipeline", "analyze config list")
     | _ops("play", "ab compose context pending-preview")
-    | _ops("record", "roster state tracks")
+    | _ops("record", "roster state tracks video")
     | _ops("relay", "bucket-check report-lookup")
     | _ops(
         "review",
