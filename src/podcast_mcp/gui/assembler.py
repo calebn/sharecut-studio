@@ -432,9 +432,10 @@ def projection_dependencies(
     from podcast_mcp.export.held_exports import held_export_files
     from podcast_mcp.feed.grounded_copy_store import grounded_copy_path
     from podcast_mcp.feed.inputs import feed_path
+    from podcast_mcp.models import workspace_artifacts_dir
     from podcast_mcp.project.store import history_index_path
-    from podcast_mcp.services.document_sync import file_certificate
-    from podcast_mcp.services.pipeline import held_export_run_files
+    from podcast_mcp.services.document_sync import file_certificate, live_listen_stamp
+    from podcast_mcp.services.pipeline import held_export_run_files, reconcile_pending
     from podcast_mcp.util.tracks import stem_path
 
     project = ws.project
@@ -444,6 +445,7 @@ def projection_dependencies(
         premix_hash_path(project),
         feed_path(project),
         grounded_copy_path(project.workspace_path()),
+        workspace_artifacts_dir(project.workspace_path()) / "review" / "shares.json",
     }
     for track in project.tracks:
         paths.update((stem_path(project, track.id), stem_hash_path(project, track.id)))
@@ -460,4 +462,6 @@ def projection_dependencies(
         *((str(path), file_certificate(path)) for path in sorted(paths)),
         ("defaults", defaults),
         ("mix_rebuild", None if until is None else f"{until:.6f}"),
+        ("live_listen", live_listen_stamp(project.workspace_path())),
+        ("reconcile_pending", "1" if reconcile_pending(ws.path) else "0"),
     )

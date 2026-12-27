@@ -502,11 +502,12 @@ class DocumentSyncService:
     def _snapshot_key(self, projection: str) -> SnapshotKey:
         from podcast_mcp.gui.assembler import projection_dependencies
 
+        proj = parse_view_projection(str(projection), default=ViewProjection.SHELL).value
         return SnapshotKey(
             str(self.ws.path.resolve()),
             file_certificate(self.ws.path),
             self._current_server_seq(),
-            projection,
+            proj,
             projection_dependencies(self.ws),
         )
 

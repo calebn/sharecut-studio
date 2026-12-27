@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import statistics
 import time
 from dataclasses import replace
@@ -34,6 +35,7 @@ from podcast_mcp.services.document_sync.snapshot_cache import (
     SnapshotCache,
     SnapshotKey,
     snapshot_cache,
+    state_token,
 )
 from podcast_mcp.services.jobs import shared_job_manager
 from podcast_mcp.services.pipeline import config_store
@@ -132,6 +134,52 @@ def test_snapshot_cache_bounds_full_projections_and_evicts_full_first() -> None:
     assert cache.get(detail_a) == {"value": "detail"}
 
 
+def test_full_eviction_never_evicts_same_path_shell_under_slot_or_byte_pressure() -> None:
+    # 1. With entries=4 and (ep_a, shell) as oldest, FULL must evict ep_b, never ep_a's shell.
+    slot_cache = SnapshotCache(entries=4, bytes_limit=4096, full_entries=1)
+    rev = (1, 1, 1, 1, 1)
+    shell_a = SnapshotKey("ep_a", rev, 0, "shell", ())
+    comments_a = SnapshotKey("ep_a", rev, 0, "comments", ())
+    detail_a = SnapshotKey("ep_a", rev, 0, "detail", ())
+    shell_b = SnapshotKey("ep_b", (1, 1, 1, 1, 2), 0, "shell", ())
+    full_a = SnapshotKey("ep_a", rev, 0, "full", ())
+    for key in (shell_a, comments_a, detail_a, shell_b):
+        assert slot_cache.put(key, {"k": key.projection})
+    assert slot_cache.put(full_a, {"k": "full"})
+    assert slot_cache.get(shell_a) is not None
+    assert slot_cache.get(comments_a) is not None
+    assert slot_cache.get(detail_a) is not None
+    assert slot_cache.get(full_a) is not None
+    assert slot_cache.get(shell_b) is None
+
+    # 2. If all 4 slots belong to same-path smaller slices, FULL refuses rather than evict shell.
+    summary_a = SnapshotKey("ep_a", rev, 0, "summary", ())
+    all_a_cache = SnapshotCache(entries=4, bytes_limit=4096, full_entries=1)
+    for key in (shell_a, comments_a, detail_a, summary_a):
+        assert all_a_cache.put(key, {"k": key.projection})
+    assert not all_a_cache.put(full_a, {"k": "full"})
+    assert all_a_cache.get(shell_a) is not None
+    assert all_a_cache.get(full_a) is None
+
+    # 3. Under tight byte budget across ep_a + ep_b, FULL evicts ep_b and keeps ep_a's shell.
+    payload_small = {"v": "x" * 20}
+    payload_full = {"v": "y" * 60}
+    small_size = len(json.dumps(payload_small, separators=(",", ":")).encode())
+    full_size = len(json.dumps(payload_full, separators=(",", ":")).encode())
+    tight_cache = SnapshotCache(entries=4, bytes_limit=small_size + full_size + 4, full_entries=1)
+    assert tight_cache.put(shell_a, payload_small)
+    assert tight_cache.put(shell_b, payload_small)
+    assert tight_cache.put(full_a, payload_full)
+    assert tight_cache.get(shell_a) is not None
+    assert tight_cache.get(full_a) is not None
+    assert tight_cache.get(shell_b) is None
+
+    # 4. Oversized attach_wire fails closed without evicting ep_a's shell or dropping encoded FULL.
+    tight_cache.attach_wire("ep_a", "full", state_token(full_a), b"z" * (small_size + full_size))
+    assert tight_cache.get(shell_a) is not None
+    assert tight_cache.get(full_a) is not None
+
+
 def test_document_snapshot_hits_cache_for_same_service_and_full_projection(
     minimal_project: Path,
 ) -> None:
@@ -216,6 +264,7 @@ def test_http_warm_hit_validates_prepopulated_internal_cache_and_stays_byte_exac
 
 def test_http_cache_invalidates_on_edit_external_write_and_dependencies(
     minimal_project: Path,
+    sample_wav: Path,
 ) -> None:
     client = TestClient(create_app())
 
@@ -286,6 +335,71 @@ def test_http_cache_invalidates_on_edit_external_write_and_dependencies(
         assert fetch("shell")["state_token"] != token_before_mix
     finally:
         mgr._catalog._job = previous_job
+
+    # 7. reconcile_pending toggles render_status.reconciliation.pending on warm paths.
+    from podcast_mcp.services.pipeline import reconcile_background
+
+    before_rec = fetch("shell")
+    assert before_rec["project"]["render_status"]["reconciliation"]["pending"] is False
+    assert reconcile_background.reserve_reconcile(minimal_project, "fp-test")
+    try:
+        during_rec = fetch("shell")
+        assert during_rec["project"]["render_status"]["reconciliation"]["pending"] is True
+        assert during_rec["state_token"] != before_rec["state_token"]
+    finally:
+        with reconcile_background._lock:
+            reconcile_background._running.discard(reconcile_background._key(minimal_project))
+    assert fetch("shell")["project"]["render_status"]["reconciliation"]["pending"] is False
+
+    # 8. Deliver Listen share create / revoke invalidates deliver_empty.listen.
+    from podcast_mcp.engines.mastering import MasterTarget
+    from podcast_mcp.engines.play_audit import master_fingerprint, write_mastered_hash
+    from podcast_mcp.export.render_record import cached_file_sha256, write_export_render
+    from podcast_mcp.services.collaboration import ReviewService, ShareService
+    from podcast_mcp.services.pipeline import read_export_settings
+
+    ws = ProjectWorkspace.open(minimal_project)
+    ws.project.artifacts_dir().mkdir(parents=True, exist_ok=True)
+    (ws.project.artifacts_dir() / "premix.wav").write_bytes(sample_wav.read_bytes())
+    mastered = ws.project.artifacts_dir() / "mastered.wav"
+    mastered.write_bytes(sample_wav.read_bytes())
+    ep_wav = ws.project.export_dir() / "episode.wav"
+    ep_wav.parent.mkdir(parents=True, exist_ok=True)
+    ep_wav.write_bytes(sample_wav.read_bytes())
+    with write_grant(WriteGrantKind.DISPATCHER):
+        save_project(ws.project, minimal_project)
+    ws.reload()
+    mt = MasterTarget.from_defaults(ws.effective_config())
+    write_mastered_hash(ws.project, mt, master_fingerprint(ws.project, mt))
+    settings_res = read_export_settings(ws.path)
+    write_export_render(
+        ws.project,
+        ws.project.history.edit_head_id(),
+        [ep_wav],
+        export_id="exp-1",
+        finished_at="2026-12-27T00:00:00Z",
+        applied_settings=settings_res.get("settings"),
+        mastered_sha256=cached_file_sha256(mastered),
+    )
+    version_id = str(ReviewService(ws).publish(label="v1")["id"])
+    assert version_id
+    assert fetch("shell")["project"]["deliver_empty"]["listen"] is True
+    created = ShareService(ws).create_for_host(listen=True)
+    assert created["tracked"] is True
+    after_listen = fetch("shell")
+    assert after_listen["project"]["deliver_empty"]["listen"] is False
+    assert (
+        DocumentSyncService.open(minimal_project).document_snapshot(projection="shell")["project"][
+            "deliver_empty"
+        ]["listen"]
+        is False
+    )
+    ShareService(ws).revoke(str(created["token"]))
+    assert fetch("shell")["project"]["deliver_empty"]["listen"] is True
+
+    # 9. Non-canonical projection names share one cache key.
+    svc = DocumentSyncService.open(minimal_project)
+    assert svc._snapshot_key("") == svc._snapshot_key("SHELL")
 
 
 def test_host_cache_never_leaks_to_guest_snapshot(minimal_project: Path) -> None:
