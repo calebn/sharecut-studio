@@ -5828,8 +5828,10 @@ button.sys-scope:hover {
 
 .sys-scrub-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1);
+  max-inline-size: 100%;
 }
 
 .sys-scrub-box {

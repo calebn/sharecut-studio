@@ -444,4 +444,18 @@ describe("App styles", () => {
       /(?:^|[^0-9.])(?:0|[2-9]|\d{2,})(?:\.\d+)?px\b/,
     );
   });
+
+  it("lets .sys-scrub-row wrap inside narrow 200% containers while keeping non-cyclic min-inline-size (#6933)", () => {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const systemCss = readFileSync(
+      join(here, "styles/partials/system.css"),
+      "utf8",
+    );
+    expect(systemCss).toMatch(
+      /\.sys-scrub-row\s*\{[^}]*flex-wrap:\s*wrap;[^}]*max-inline-size:\s*100%;/s,
+    );
+    expect(systemCss).toMatch(
+      /\.sys-scrub-box\s*\{[^}]*min-inline-size:\s*5\.5rem;/s,
+    );
+  });
 });

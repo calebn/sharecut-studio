@@ -245,22 +245,25 @@ async function expectViewPopoverWrappedAndContained(
   const metrics = await popover.evaluate((el) => {
     const pr = el.getBoundingClientRect();
     const doc = el.ownerDocument.documentElement;
-    const buttons = [
+    const controls = [
       ...el.querySelectorAll<HTMLElement>(
-        ".view-popover-chips > button, .view-popover-scales > button",
+        ".view-popover-chips > button, .view-popover-scales > button, .sys-scrub-box, .sys-scrub-reset",
       ),
-    ].map((btn) => {
-      const br = btn.getBoundingClientRect();
+    ].map((ctl) => {
+      const br = ctl.getBoundingClientRect();
       return {
-        label: btn.getAttribute("aria-label") ?? "",
+        label:
+          ctl.getAttribute("aria-label") ||
+          ctl.className.split(/\s+/)[0] ||
+          ctl.tagName.toLowerCase(),
         left: br.left,
         right: br.right,
         top: br.top,
         bottom: br.bottom,
         width: br.width,
         height: br.height,
-        sw: btn.scrollWidth,
-        cw: btn.clientWidth,
+        sw: ctl.scrollWidth,
+        cw: ctl.clientWidth,
       };
     });
     return {
@@ -270,29 +273,29 @@ async function expectViewPopoverWrappedAndContained(
       popoverCw: el.clientWidth,
       popoverLeft: pr.left,
       popoverRight: pr.right,
-      buttons,
+      controls,
     };
   });
 
   expect(metrics.docSw).toBeLessThanOrEqual(metrics.docCw + 1);
   expect(metrics.popoverSw).toBeLessThanOrEqual(metrics.popoverCw + 1);
 
-  for (const btn of metrics.buttons) {
-    expect(btn.width, `${btn.label} width`).toBeGreaterThanOrEqual(FLOOR_PX);
-    expect(btn.height, `${btn.label} height`).toBeGreaterThanOrEqual(FLOOR_PX);
-    expect(btn.sw, `${btn.label} scrollWidth`).toBeLessThanOrEqual(btn.cw + 1);
-    expect(btn.left, `${btn.label} left`).toBeGreaterThanOrEqual(
+  for (const ctl of metrics.controls) {
+    expect(ctl.width, `${ctl.label} width`).toBeGreaterThanOrEqual(FLOOR_PX);
+    expect(ctl.height, `${ctl.label} height`).toBeGreaterThanOrEqual(FLOOR_PX);
+    expect(ctl.sw, `${ctl.label} scrollWidth`).toBeLessThanOrEqual(ctl.cw + 1);
+    expect(ctl.left, `${ctl.label} left`).toBeGreaterThanOrEqual(
       metrics.popoverLeft - 1,
     );
-    expect(btn.right, `${btn.label} right`).toBeLessThanOrEqual(
+    expect(ctl.right, `${ctl.label} right`).toBeLessThanOrEqual(
       metrics.popoverRight + 1,
     );
   }
 
-  for (let i = 0; i < metrics.buttons.length; i += 1) {
-    const a = metrics.buttons[i]!;
-    for (let j = i + 1; j < metrics.buttons.length; j += 1) {
-      const b = metrics.buttons[j]!;
+  for (let i = 0; i < metrics.controls.length; i += 1) {
+    const a = metrics.controls[i]!;
+    for (let j = i + 1; j < metrics.controls.length; j += 1) {
+      const b = metrics.controls[j]!;
       const ix = Math.min(a.right, b.right) - Math.max(a.left, b.left);
       const iy = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
       expect(
@@ -356,6 +359,63 @@ for (const cfg of [
     }
     const popover = await openViewPopover(page);
     await expectViewPopoverWrappedAndContained(page, popover, cfg.chips);
+    await context.close();
+  });
+}
+
+for (const cfg of [
+  {
+    name: "phone 390x844 at 100% text",
+    width: 390,
+    height: 844,
+    rootPx: 16,
+    expectSingleRow: true,
+  },
+  {
+    name: "phone 320x568 at 200% text",
+    width: 320,
+    height: 568,
+    rootPx: 32,
+    expectSingleRow: false,
+  },
+] as const) {
+  test(`coarse pointer, ${cfg.name} with non-default amplitude: .sys-scrub-row lays out cleanly without overflow (#6933)`, async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      viewport: { width: cfg.width, height: cfg.height },
+      isMobile: true,
+      hasTouch: true,
+    });
+    const page = await context.newPage();
+    await openProject(page, e2eProjectPath);
+    await expect(saveStatus(page)).toBeVisible();
+    await setRootFontSize(page, cfg.rootPx);
+    if (cfg.rootPx >= 32) {
+      await expect(
+        page.getByRole("button", {
+          name: /^Tools(, (Timeline|Script))?(, range armed)?$/,
+        }),
+      ).toBeVisible();
+    }
+    const popover = await openViewPopover(page);
+    const amp = popover.getByRole("spinbutton", { name: "Waveform amplitude" });
+    await amp.focus();
+    await page.keyboard.press("ArrowUp");
+    const reset = popover.locator(".sys-scrub-reset");
+    await expect(reset).toBeVisible();
+    await expectViewPopoverWrappedAndContained(page, popover, 4);
+    const ampBox = (await amp.boundingBox())!;
+    const resetBox = (await reset.boundingBox())!;
+    if (cfg.expectSingleRow) {
+      expect(ampBox.width).toBeGreaterThanOrEqual(88 - 0.5);
+      expect(Math.abs(ampBox.y - resetBox.y)).toBeLessThanOrEqual(2);
+    } else {
+      expect(resetBox.y).toBeGreaterThan(ampBox.y + ampBox.height - 1);
+    }
+    await reset.click();
+    await expect(reset).toBeHidden();
+    await expect(amp).toHaveAttribute("aria-valuenow", "1");
     await context.close();
   });
 }

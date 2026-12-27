@@ -409,6 +409,10 @@ html[data-frame-short] .edit-dock {
   box-shadow: var(--shadow-floating);
 }
 
+.view-popover > * {
+  flex-shrink: 0;
+}
+
 .sys-inspector--popover {
   position: fixed;
   z-index: var(--z-menu);
