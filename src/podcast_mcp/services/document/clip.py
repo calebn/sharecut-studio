@@ -20,12 +20,19 @@ from podcast_mcp.clips import (
     update_social_clip_times,
 )
 from podcast_mcp.engines.waveform_media import ensure_project_waveforms
+from podcast_mcp.export.held_exports import CLIP_MISSING, missing_clips
 from podcast_mcp.export.names import refuse_existing
 from podcast_mcp.models import EpisodeProject, SocialClipCandidate
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import restore_freed
+from podcast_mcp.util.coded_error import CodedValueError
 
 _Written = tuple[list[dict[str, str]], list[SocialClipCandidate]]
+
+
+def _require_clips(project: EpisodeProject, requested: Sequence[str]) -> None:
+    if missing_clips(project, list(requested)):
+        raise CodedValueError(CLIP_MISSING, code="social_clip_not_found")
 
 
 class ClipService:
@@ -150,12 +157,15 @@ class ClipService:
         *,
         replaceable: Collection[str] | None = None,
         cancel_check: Callable[[], bool] | None = None,
+        require_all_ids: bool = False,
     ) -> builtins.list[dict[str, str]]:
         """Write clips as audio, cut from a master mix of the episode as it is edited now."""
         from podcast_mcp.services.document_sync import submit_system_mutation
         from podcast_mcp.services.pipeline import refresh_master
 
         requested = list(ids) if ids is not None else None
+        if require_all_ids and requested is not None:
+            _require_clips(self.ws.project, requested)
         if not social_clips_to_export(self.ws.project, requested):
             return []
         if replaceable is not None:
@@ -164,6 +174,8 @@ class ClipService:
         restore_freed(self.ws, cancel_check=cancel_check)
 
         def write(mastered: Path) -> _Written:
+            if require_all_ids and requested is not None:
+                _require_clips(self.ws.project, requested)
             clips = [clip.model_copy() for clip in self.ws.project.social_clip_candidates]
             project = self.ws.project.model_copy(update={"social_clip_candidates": clips})
             files = export_social_clips(

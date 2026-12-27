@@ -39,6 +39,7 @@ from podcast_mcp.services.document_sync.expected_file import check_expected_file
 from podcast_mcp.services.document_sync.held_runs import (
     applied_to_digest,
     is_prepared,
+    owns_a_run,
     prepare_held,
     replays_in_background,
     runs_in_background,
@@ -189,13 +190,15 @@ def approve_held(
 
     report = _Report()
     ids = command.payload.get("ids") if command.type == "ApproveEdits" else None
-    if approves_commands(command, actor, svc.ws.project):
+    if approves_commands(command, actor, svc.ws.project) and not owns_a_run():
         restore_originals_for(
             svc.ws,
             [
                 (e.command_proposal.command_type, e.command_proposal.payload)
                 for e in svc.ws.project.edit_decisions
-                if e.command_proposal is not None and e.id in cast(list[object], ids)
+                if e.command_proposal is not None
+                and e.id in cast(list[object], ids)
+                and not runs_in_background(e)
             ],
             actor,
         )

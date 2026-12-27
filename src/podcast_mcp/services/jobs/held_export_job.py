@@ -14,6 +14,7 @@ from typing import Any
 from podcast_mcp.export.held_exports import NAMES_TAKEN
 from podcast_mcp.export.names import ExportFilesExistError
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.document import ClipService
 from podcast_mcp.services.jobs.held_run_job import settle_approval
 from podcast_mcp.services.jobs.job import Job
 from podcast_mcp.services.media import (
@@ -73,6 +74,16 @@ def run_held_export(job: Job) -> tuple[str, dict[str, Any]]:
     ws = ProjectWorkspace.open(path)
     files = payload["files"]
     try:
+        if command_type == "ExportSocialClips":
+            exported = ClipService(ws).export(
+                payload["ids"],
+                replaceable=files,
+                cancel_check=cancel_check,
+                require_all_ids=True,
+            )
+            return "Export complete", {
+                "written": [Path(row[kind]).name for row in exported for kind in ("wav", "json")]
+            }
         if video is not None:
             rendered = render_video_export(ws, video, cancel_check=cancel_check, replaceable=files)
             return "Video exported", dict(rendered.to_dict())

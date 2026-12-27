@@ -8,10 +8,17 @@ from collections.abc import Collection, Mapping
 from pathlib import Path
 from typing import Any
 
+from podcast_mcp.clips import clip_outputs
 from podcast_mcp.config.defaults import EffectiveConfig, load_defaults
 from podcast_mcp.engines.timeline_render import timeline_duration_sec
 from podcast_mcp.export.episode import episode_destinations
-from podcast_mcp.export.held_exports import NAMES_CHANGED, USES_NOW, names_line
+from podcast_mcp.export.held_exports import (
+    CLIP_GONE,
+    NAMES_CHANGED,
+    USES_NOW,
+    missing_clips,
+    names_line,
+)
 from podcast_mcp.export.names import (
     MAX_FILENAME_COMPONENT_BYTES,
     classify_part_name,
@@ -112,6 +119,11 @@ def _outputs(
 
     A Part overwrite removes every earlier file of its name that it does not write again.
     """
+    if command_type == "ExportSocialClips":
+        return _nameable(
+            [path for output in clip_outputs(project, payload["ids"]) for path in output.files],
+            [],
+        )
     if command_type == "ExportVideo":
         return _nameable([video_export_file(project, payload["preset"], payload["clip_id"])], [])
     if command_type == "ExportPart":
@@ -142,6 +154,8 @@ def _unasked(written: list[Path], removed: list[Path], asked: Collection[str]) -
 
 def admit_export(project: EpisodeProject, payload: Mapping[str, Any], *, command_type: str) -> None:
     """Keep the item if the export would now replace a file it was not asked for."""
+    if command_type == "ExportSocialClips" and missing_clips(project, payload["ids"]):
+        raise CodedValueError(CLIP_GONE, code="social_clip_not_found")
     if command_type == "ExportPart":
         validate_part_range(payload["start_s"], payload["end_s"], timeline_duration_sec(project))
     if command_type == "ExportVideo":

@@ -25,6 +25,7 @@ from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.models import (
     ChapterMarker,
     MediaAsset,
+    SocialClipCandidate,
     Track,
     TrackRole,
     Transcript,
@@ -756,3 +757,149 @@ async def test_a_part_overwrite_in_another_letter_case_can_be_approved(
         "New:": {"intro.wav", "intro.mp3", "intro.md", "intro.srt"},
     }
     _assert_card_is_what_happens(project, jobs)
+
+
+@pytest.mark.parametrize("reason", ["missing_clip", "unasked_file"])
+async def test_held_social_clip_job_admission_keeps_item_on_invalid_state(
+    project: Path, jobs: jobs_manager.JobManager, reason: str
+) -> None:
+    def add_clips(p: Any) -> None:
+        p.social_clip_candidates = [
+            SocialClipCandidate(
+                id=cid,
+                track_id="host",
+                start=0.1,
+                end=1.0,
+                score=1.0,
+                title_suggestion=title,
+                approved=True,
+                review_required=False,
+            )
+            for cid, title in (("a", "one"), ("b", "two"))
+        ]
+
+    _edit(project, add_clips)
+    await _ok(project, "export_social_clips_tool", ids=["a"])
+    unasked = _export_dir(project) / "clips" / "other_b.json"
+    reply = await _reply(project, "export_social_clips_tool")
+    assert reply["status"] == "pending_host_approval"
+    (item,) = _pending(project)
+
+    if reason == "missing_clip":
+        _edit(project, lambda p: p.social_clip_candidates.pop(0))
+        expected_code = "social_clip_not_found"
+    else:
+        _edit(project, lambda p: setattr(p.social_clip_candidates[1], "title_suggestion", "other"))
+        unasked.write_bytes(b"by hand")
+        expected_code = "export_names_changed"
+
+    job = _run(project, jobs, item.id)
+
+    assert (job.status, job.error_code) == ("error", expected_code), job.error
+    assert [e.id for e in _pending(project)] == [item.id]
+    if reason == "unasked_file":
+        assert unasked.read_bytes() == b"by hand"
+
+
+async def test_held_social_clip_job_turns_late_name_clash_into_export_names_changed(
+    project: Path, jobs: jobs_manager.JobManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _edit(
+        project,
+        lambda p: setattr(
+            p,
+            "social_clip_candidates",
+            [
+                SocialClipCandidate(
+                    id="a",
+                    track_id="host",
+                    start=0.1,
+                    end=1.0,
+                    score=1.0,
+                    title_suggestion="one",
+                    approved=True,
+                    review_required=False,
+                )
+            ],
+        ),
+    )
+    await _ok(project, "export_social_clips_tool", ids=["a"])
+    assert (await _reply(project, "export_social_clips_tool", ids=["a"]))[
+        "status"
+    ] == "pending_host_approval"
+    (item,) = _pending(project)
+
+    from podcast_mcp.export.names import ExportFilesExistError
+    from podcast_mcp.services.document import ClipService
+
+    def late_clash(*_args: Any, **_kwargs: Any) -> list[dict[str, str]]:
+        raise ExportFilesExistError(
+            "Already in the export folder: one_a.wav.",
+            code="export_files_exist",
+        )
+
+    monkeypatch.setattr(ClipService, "export", late_clash)
+
+    job = _run(project, jobs, item.id)
+
+    assert (job.status, job.error_code) == ("error", "export_names_changed"), job.error
+
+
+async def test_held_social_clip_job_fails_with_social_clip_not_found_if_clip_removed_after_settle(
+    project: Path, jobs: jobs_manager.JobManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _edit(
+        project,
+        lambda p: setattr(
+            p,
+            "social_clip_candidates",
+            [
+                SocialClipCandidate(
+                    id="a",
+                    track_id="host",
+                    start=0.1,
+                    end=1.0,
+                    score=1.0,
+                    title_suggestion="one",
+                    approved=True,
+                    review_required=False,
+                )
+            ],
+        ),
+    )
+    await _ok(project, "export_social_clips_tool", ids=["a"])
+    wav_path = _export_dir(project) / "clips" / "one_a.wav"
+    assert wav_path.is_file()
+    wav_path.write_bytes(b"keep-existing")
+    assert (await _reply(project, "export_social_clips_tool", ids=["a"]))[
+        "status"
+    ] == "pending_host_approval"
+    (item,) = _pending(project)
+
+    for mastered_file in project.parent.rglob("mastered*"):
+        if mastered_file.is_file():
+            mastered_file.unlink()
+
+    from podcast_mcp.pipeline import steps
+    from podcast_mcp.services.document import ClipService
+
+    real_ensure_master = steps.ensure_current_master
+    deleted = False
+
+    def delete_clip_during_mix(ep: Any, defaults: dict[str, Any]) -> Path:
+        nonlocal deleted
+        mastered = real_ensure_master(ep, defaults)
+        if not deleted:
+            deleted = True
+            host(DocumentSyncService.open(project), "RejectSocialClips", ids=["a"])
+        return mastered
+
+    monkeypatch.setattr(steps, "ensure_current_master", delete_clip_during_mix)
+
+    job = _run(project, jobs, item.id)
+
+    assert deleted
+    assert (job.status, job.error_code) == ("error", "social_clip_not_found"), job.error
+    assert _pending(project) == []
+    assert wav_path.read_bytes() == b"keep-existing"
+    assert ClipService(ProjectWorkspace.open(project)).export(["a"]) == []

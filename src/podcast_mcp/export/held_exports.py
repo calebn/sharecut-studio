@@ -12,6 +12,9 @@ from podcast_mcp.export.transcript import TRANSCRIPT_FORMATS
 from podcast_mcp.models import CommandProposal, EditDecisionType, EpisodeProject
 
 CLIP_GONE = "A clip in this request no longer exists. Reject it and ask again."
+CLIP_MISSING = (
+    "A clip in this export no longer exists. Nothing was replaced. Ask for the export again."
+)
 NAMES_CHANGED = "This would now replace a file it was not asked for. Reject it and ask again."
 NAMES_TAKEN = (
     "Another file now has one of these names. Nothing was replaced. Ask for the export again."
