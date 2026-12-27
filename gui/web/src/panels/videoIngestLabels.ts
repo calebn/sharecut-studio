@@ -147,18 +147,9 @@ export function buildCandidateGroups(
   return [...groups, all];
 }
 
-/**
- * Whether somebody of a scanned folder who has no track can get one from the sound of their
- * video. In a folder with audio files a video may be a second camera of someone who has one.
- */
-export function canBeNewPerson(
-  person: VideoFolderPersonResponse,
-  people: readonly VideoFolderPersonResponse[],
-): boolean {
-  return (
-    !person.suggested_track_id &&
-    people.every(({ audio_paths }) => audio_paths.length === 0)
-  );
+/** Whether somebody of a scanned folder who has no track can get one from their video's sound. */
+export function canBeNewPerson(person: VideoFolderPersonResponse): boolean {
+  return !person.suggested_track_id && !person.new_person_refusal;
 }
 
 /** What pressing the button for everyone of a scanned folder would do, before a check. */
@@ -196,11 +187,7 @@ export function folderCameras(
     const shared = withVideo.some(
       (other) => other !== person && other.suggested_track_id === track?.id,
     );
-    const name = person.speaker_label.toLowerCase();
-    const isNew =
-      canBeNewPerson(person, people) &&
-      !tracks.some(({ label }) => label.toLowerCase() === name);
-    const clear = track ? !shared : isNew;
+    const clear = track ? !shared : canBeNewPerson(person);
     return only && more.length === 0 && clear && !only.inShow
       ? [
           {

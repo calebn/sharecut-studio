@@ -1,8 +1,9 @@
 import { createEpisodeProject, enqueueSetupRun } from "../../api";
+import { isAudioIngestFile, isVideoFile } from "../../ingest/dropLabels";
 import { ingestIntoNewProject } from "../../ingest/ingestFiles";
 import { errorMessage } from "../../utils/apiError";
 import { plural } from "../../utils/format";
-import { writeOpenIntent } from "../../utils/openIntent";
+import { type LeftOutVideos, writeOpenIntent } from "../../utils/openIntent";
 import { applySoundScanStart } from "../prepare/applySoundScanStart";
 import { importingLine, importStoppedLine } from "./homeModel";
 
@@ -23,11 +24,24 @@ export type HomeFileImportCallbacks = {
   navigate: (projectPath: string) => true;
 };
 
+/** The files an episode starts with, and the videos among the rest. */
+export function homeFiles(
+  files: readonly File[],
+  cameras: boolean,
+): { audio: File[]; leftOut?: LeftOutVideos } {
+  const names = files.filter(isVideoFile).map((file) => file.name);
+  return {
+    audio: files.filter(isAudioIngestFile),
+    leftOut: names.length > 0 ? { names, cameras } : undefined,
+  };
+}
+
 /** Create a new episode from Home and atomically import all selected files with live progress and cancel. */
 export async function runHomeFileImport(
   files: readonly File[],
   name: string,
   callbacks: HomeFileImportCallbacks,
+  leftOut?: LeftOutVideos,
 ): Promise<boolean | undefined> {
   if (files.length === 0) return undefined;
   const controller = new AbortController();
@@ -93,6 +107,7 @@ export async function runHomeFileImport(
     writeOpenIntent(created.project_path, {
       stage: "prepare",
       autoRun: !queued || undefined,
+      leftOut,
     });
     return callbacks.navigate(created.project_path);
   } finally {

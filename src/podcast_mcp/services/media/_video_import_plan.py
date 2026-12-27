@@ -21,10 +21,9 @@ from podcast_mcp.engines.video_ingest_plan import (
     plan_video_ingest_preflight,
 )
 from podcast_mcp.engines.video_probe_parser import VideoProbeMetadata, parse_video_probe_payload
-from podcast_mcp.engines.video_sound import video_sound
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.media._video_new_person import silent_reason, sound_to_make
+from podcast_mcp.services.media._video_new_person import refuse_long_name, sound_of_person
 from podcast_mcp.services.media.video_ingest import (
     VIDEO_DIR,
     VideoImportOptions,
@@ -37,7 +36,7 @@ from podcast_mcp.services.media.video_ingest import (
     preflight_input,
     requested_storage_mode,
 )
-from podcast_mcp.services.media.video_sound_file import SoundToMake, which_sound
+from podcast_mcp.services.media.video_sound_file import SoundToMake
 from podcast_mcp.util.coded_error import CodedValueError
 
 __all__ = ["CameraImportPlan", "PlannedCameraFile", "PlannedPerson", "plan_camera_import"]
@@ -213,6 +212,8 @@ def plan_camera_import(
     Only headers are read, so a large file answers as fast as a small one.
     """
     requested = requested_storage_mode(storage_mode)
+    if people_from and label is not None:
+        refuse_long_name(label.strip())
     opts = options if options is not None else VideoImportOptions()
     probe = opts.probe if opts.probe is not None else FFmpegEngine().probe_video_json
     known = known_camera(ws.project, camera_id) if camera_id is not None else None
@@ -239,10 +240,11 @@ def plan_camera_import(
             refused.append(_refused(raw, f"{raw.name} {told}"))
             continue
         if is_new:
-            if video_sound(meta.audio_streams) is None:
-                refused.append(_refused(raw, silent_reason(raw.name)))
+            try:
+                sounds[found.path] = sound_of_person(found.path, meta)
+            except CodedValueError as exc:
+                refused.append(_refused(raw, str(exc)))
                 continue
-            sounds[found.path] = sound_to_make(found.path, meta)
             found = replace(found, sound_bytes=sounds[found.path].bytes)
         held[digest] = f"is the same file as {raw.name}."
         seen[found.path] = (found, meta)
@@ -273,7 +275,7 @@ def plan_camera_import(
             preview_bytes=row.preview_bytes,
             refusal=row.refusal_reason,
             sound_note=(
-                which_sound(row.path.name, sounds[row.path].sound) if row.path in sounds else None
+                sounds[row.path].sound.which(row.path.name) if row.path in sounds else None
             ),
         )
         for row, (_found, meta) in zip(plan.items, ordered, strict=True)

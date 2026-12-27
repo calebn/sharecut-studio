@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import errno
+import json
 import subprocess
 import wave
 from pathlib import Path
@@ -17,6 +18,7 @@ from podcast_mcp.engines.ffmpeg import FFmpegEngine, runtime
 from podcast_mcp.engines.video_probe_parser import AudioStreamInfo, parse_audio_streams
 from podcast_mcp.engines.video_sound import VideoSound, video_sound
 from podcast_mcp.models import EpisodeProject, save_project
+from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import EpisodeService
 from podcast_mcp.services.media import _camera_files, video_sound_file
@@ -72,6 +74,12 @@ def video_with(
     for n in range(1, len(sounds) + 1):
         path.with_name(f"{path.stem}-{n}.wav").unlink()
     return path
+
+
+def cut_in_half(path: Path) -> bytes:
+    """What is there of a file whose copy broke off."""
+    whole = path.read_bytes()
+    return whole[: len(whole) // 2]
 
 
 def samples(path: Path, stream: int = 0) -> np.ndarray:
@@ -231,6 +239,78 @@ def test_a_video_in_the_project_folder_is_no_audio_file_either(ws: ProjectWorksp
     assert _track_file(ws).name == "Ava.wav"
     EpisodeService(ws).set_track_media("ava", str(video))
     assert _track_file(ws).name == "Ava_2.wav"
+
+
+def test_a_command_never_takes_the_sound_out_while_it_holds_the_project(
+    ws: ProjectWorkspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    video_with(ws.path.parent / "raw" / "video" / "Ava.mp4", beep(2.0))
+    with write_grant(WriteGrantKind.DISPATCHER):
+        EpisodeService(ws).add_empty_track("ava")
+
+    def never(*_args: Any) -> bytes:
+        raise AssertionError("the project is held")
+
+    monkeypatch.setattr(runtime, "_run_cancellable", never)
+    payload = json.dumps({"track_id": "ava", "rel_path": "raw/video/Ava.mp4"})
+    argv = ["doc", "submit", "--project", str(ws.path), "SetTrackMedia", "--payload", payload]
+    result = CliRunner().invoke(app, argv)
+    assert result.exit_code == 0, result.output
+    assert _track_file(ws).name == "Ava.mp4"
+
+
+def test_new_audio_for_a_track_says_which_sound_it_is(ws: ProjectWorkspace, tmp_path: Path) -> None:
+    video = video_with(tmp_path / "Ava.mkv", beep(2.0), beep(2.0), codec="flac")
+    with write_grant(WriteGrantKind.DISPATCHER):
+        EpisodeService(ws).add_empty_track("ava")
+    done = EpisodeService(ws).set_track_media("ava", str(video))
+    assert done.note == "Ava.mkv has 2 sound tracks, and ShareCut uses number 1."
+
+
+def test_a_file_that_was_cut_off_or_damaged_comes_in_and_says_so(
+    ws: ProjectWorkspace, tmp_path: Path
+) -> None:
+    whole = video_with(tmp_path / "whole.mkv", beep(4.0), codec="flac")
+    cut, bad = tmp_path / "cut.mkv", tmp_path / "bad.mkv"
+    cut.write_bytes(cut_in_half(whole))
+    wrong = bytearray(whole.read_bytes())
+    at = len(wrong) // 2
+    wrong[at : at + 20_000] = bytes(20_000)
+    bad.write_bytes(wrong)
+    said = EpisodeService(ws).add_track("cut", str(cut))
+    assert "The sound of cut.mkv stops at 0:0" in said and "instead of 0:04." in said
+    assert "If you have a whole one, import that instead." in said
+    said = EpisodeService(ws).add_track("bad", str(bad))
+    assert "Parts of the sound of bad.mkv can't be read and may be missing." in said
+    # A sound that ends before the picture is as it was recorded.
+    short = video_with(tmp_path / "short.mp4", beep(2.0))
+    assert EpisodeService(ws).add_track("short", str(short)) == "Added track short"
+
+
+def test_a_file_that_is_no_video_is_refused_in_plain_words(
+    ws: ProjectWorkspace, tmp_path: Path
+) -> None:
+    (tmp_path / "Ava.mp4").write_bytes(b"not yet")
+    with pytest.raises(CodedValueError) as caught:
+        EpisodeService(ws).add_track("ava", str(tmp_path / "Ava.mp4"))
+    assert str(caught.value) == "Ava.mp4 can't be read. It may be damaged or still copying."
+
+
+def test_a_name_in_another_script_works(ws: ProjectWorkspace, tmp_path: Path) -> None:
+    EpisodeService(ws).add_track("a", str(video_with(tmp_path / "日本.mp4", beep(2.0))))
+    EpisodeService(ws).add_track("b", str(write_wav(tmp_path / "Иван.wav", beep(2.0), 48_000)))
+    assert [_track_file(ws, name).name for name in ("a", "b")] == ["audio.wav", "audio_2.wav"]
+
+
+def test_a_track_that_is_saved_stays_when_it_cannot_be_prepared(
+    ws: ProjectWorkspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fails(*_args: Any, **_given: Any) -> None:
+        raise OSError(errno.ENAMETOOLONG, "File name too long")
+
+    monkeypatch.setattr(video_sound_file, "schedule_track_waveforms", fails)
+    video = video_with(tmp_path / "Ava.mp4", beep(2.0))
+    assert EpisodeService(ws).add_track("ava", str(video)) == "Added track ava"
 
 
 class _Stop(NullProgress):

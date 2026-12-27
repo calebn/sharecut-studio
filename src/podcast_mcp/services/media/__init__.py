@@ -389,7 +389,11 @@ if TYPE_CHECKING:
         segment_media_take_id,
     )
     from podcast_mcp.services.media.video_segment_sound import hear_segment
-    from podcast_mcp.services.media.video_sound_file import add_video_sound, prepare_new_track
+    from podcast_mcp.services.media.video_sound_file import (
+        add_video_sound,
+        prepare_new_track,
+        video_wavs,
+    )
     from podcast_mcp.services.media.waveform import (
         StaleWaveformKeyError,
         WaveformBusyError,
@@ -700,6 +704,7 @@ __all__ = [
     "video_export_file",
     "video_export_request",
     "video_prepare_queue",
+    "video_wavs",
     "waveform_status",
     "write_alignment_report",
     "write_upload_chunk",

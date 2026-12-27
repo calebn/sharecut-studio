@@ -301,10 +301,11 @@ class EpisodeService:
         if self.ws.project.track_by_id(track_id) is None:
             raise unknown_track(track_id)
         with operation(project_ref(self.ws.project)):
-            audio, store, media, copied, _ = stage_external_audio_for_commit(
+            audio, store, media, copied, note = stage_external_audio_for_commit(
                 Path(self.ws.project.workspace_dir),
                 file_path,
                 reserved_raw_paths(self.ws.project),
+                locked=not dispatch_system,
             )
             rev_before = project_file_revision(self.ws.project)
 
@@ -359,6 +360,7 @@ class EpisodeService:
                 track_id=track_id,
                 media_path=track.media.path,
                 duration_sec=track.media.duration_sec,
+                note=note,
             )
 
     def set_track_meta(

@@ -128,11 +128,13 @@ describe("a scanned folder", () => {
     expect(names([ann, person("Ann audio", "t1", [])])).toEqual(["Ann"]);
   });
 
-  it("makes new people of those without a track, unless the folder has audio", () => {
+  it("makes new people of those without a track, unless the scan says why not", () => {
     const ann = person("Ann", "t1", [["a.mp4"]]);
     const cy = person("Cy", null, [["c.mp4"]]);
-    // Bob is in the show under that name, so this is not somebody new.
-    const bob = person("bob", null, [["b.mp4"]]);
+    const bob = {
+      ...person("bob", null, [["b.mp4"]]),
+      new_person_refusal: "The show has this name already.",
+    };
     const found = folderCameras([ann, cy, bob], [], tracks);
     expect(found.map((row) => [row.label, row.followsTrackId])).toEqual([
       ["Ann", "t1"],
@@ -141,8 +143,5 @@ describe("a scanned folder", () => {
     expect(everyoneLine(found)).toBe(
       "Ann: one camera each, following their own track. New in the show, with the sound of their files: Cy.",
     );
-    const mic = { ...person("Dee", null, []), audio_paths: ["dee.wav"] };
-    const withAudio = folderCameras([ann, cy, mic], [], tracks);
-    expect(withAudio.map((row) => row.label)).toEqual(["Ann"]);
   });
 });

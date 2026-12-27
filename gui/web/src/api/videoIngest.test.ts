@@ -364,6 +364,7 @@ describe("videoIngest API adapter", () => {
     const result = {
       imported: ["Ann"],
       new_people: [],
+      sound_notes: [],
       present: [],
       refused: [{ label: "Bob", reason: "The disk is full." }],
       synced: ["Ann"],
@@ -377,6 +378,9 @@ describe("videoIngest API adapter", () => {
       parseCamerasImport({ ...result, refused: [{ label: "Bob" }] }),
     ).toThrow(/unreadable/);
     expect(() => parseCamerasImport({ ...result, present: undefined })).toThrow(
+      /unreadable/,
+    );
+    expect(() => parseCamerasImport({ ...result, sound_notes: [1] })).toThrow(
       /unreadable/,
     );
   });

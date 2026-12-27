@@ -138,6 +138,7 @@ class EncodeMixin:
         *,
         mute_spans: tuple[MuteEnvelope, ...] = (),
         gain_db: float = 0.0,
+        codec: str = "pcm_s16le",
     ) -> Path:
         """Extract [start_sec, end_sec] from src into output_path (non-destructive).
 
@@ -170,7 +171,8 @@ class EncodeMixin:
             "1",
             *seek.output_args(max(0.01, end_sec - start_sec)),
             "-acodec",
-            "pcm_s16le",
+            codec,
+            *(() if codec == "pcm_s16le" else ("-rf64", "auto")),  # these reach 4 GB sooner
             str(output_path),
         ]
         runtime.run(cmd, check=True, capture_output=True)

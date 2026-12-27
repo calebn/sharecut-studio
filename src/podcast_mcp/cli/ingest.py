@@ -15,6 +15,7 @@ from podcast_mcp.services.media import (
     suggest_alignment_for_manifest,
     suggest_result_to_dict,
     verify_result_to_dict,
+    video_wavs,
     write_alignment_report,
 )
 from podcast_mcp.util.atomic_json import write_json_atomic
@@ -116,14 +117,17 @@ def ingest_report_cmd(
     ),
 ) -> None:
     m = IngestManifest.load(manifest)
-    rows = alignment_report(
-        m,
-        audio_dir,
-        analysis_start_sec=analysis_start,
-        analysis_duration_sec=analysis_duration,
-        align_mode=align_mode,
-        transcript_path=transcript,
-    )
+    firsts = [paths[0] for _name, paths in m.resolve_sources(audio_dir) if paths]
+    with video_wavs(firsts) as videos:
+        rows = alignment_report(
+            m,
+            audio_dir,
+            analysis_start_sec=analysis_start,
+            analysis_duration_sec=analysis_duration,
+            align_mode=align_mode,
+            transcript_path=transcript,
+            videos=videos.wavs,
+        )
     if out:
         write_alignment_report(out, rows)
         typer.echo(f"Wrote {out}")

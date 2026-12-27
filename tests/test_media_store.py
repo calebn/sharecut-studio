@@ -34,6 +34,26 @@ def test_safe_audio_filename_rejects_exe():
         safe_audio_filename("evil.exe")
 
 
+@pytest.mark.parametrize(
+    ("name", "kept"),
+    [
+        ("日本.wav", "audio.wav"),
+        ("Иван Петров.WAV", "audio.wav"),
+        ("...x.flac", "x.flac"),
+        ("Zoë.mp3", "Zo_.mp3"),
+        ("take one.wav ", "take_one.wav"),
+    ],
+)
+def test_a_name_in_another_script_keeps_its_type(name: str, kept: str) -> None:
+    assert safe_audio_filename(name) == kept
+
+
+@pytest.mark.parametrize("name", ["", ".wav", "日本", "日本.exe"])
+def test_a_name_without_an_audio_type_is_refused(name: str) -> None:
+    with pytest.raises(CodedValueError, match="unsupported audio type"):
+        safe_audio_filename(name)
+
+
 def test_rewrite_share_html_edge_cases():
     from podcast_mcp.services.collaboration.tunnel import _rewrite_share_html
 

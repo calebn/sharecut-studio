@@ -227,6 +227,7 @@ def test_the_app_runs_it_as_a_job(
         "changed": [],
         "sync_failed": False,
         "new_people": [],
+        "sound_notes": [],
     }
     assert client.post(run, json={"cameras": []}).status_code == 422
     escape = {**body["cameras"][0], "source_paths": ["../ann.mov"]}  # type: ignore[index]

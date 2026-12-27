@@ -12,8 +12,9 @@ from fastapi import FastAPI
 from tests.test_camera_cli import _cli
 from tests.test_video_import_plan import _payload, _volume
 from tests.test_video_ingest_routes import RUN_IMPORT, _make_client
-from tests.test_video_sound import beep, beep_at, samples, video_with, ws
+from tests.test_video_sound import beep, beep_at, cut_in_half, samples, video_with, ws
 
+from podcast_mcp.cli.cancel import CANCELLED_EXIT_CODE
 from podcast_mcp.engines.camera_frame import CameraFrame
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import EpisodeProject
@@ -26,6 +27,7 @@ from podcast_mcp.services.media import (
     CameraToImport,
     VideoImportOptions,
     _video_import_plan,
+    _video_ingest_folder,
     camera_batch_import,
     import_cameras,
     import_video_camera,
@@ -129,6 +131,23 @@ def test_the_next_file_waits_for_a_picture_that_outlasts_the_sound(
     ]
     _add(ws, *files)
     assert sorted(c.timeline_start for c in _now(ws).clips) == [0.0, pytest.approx(4.0)]
+
+
+@pytest.mark.parametrize("name", ["mov", "mkv"])
+def test_a_picture_that_starts_late_leaves_no_gap_before_the_next_file(
+    ws: ProjectWorkspace, tmp_path: Path, name: str
+) -> None:
+    files = [
+        video_with(
+            tmp_path / f"Ava_part{n}.{name}",
+            beep(4.52, at=at),
+            codec="pcm_s16le",
+            picture_late=0.52,
+        )
+        for n, at in ((1, 1.0), (2, 2.0))
+    ]
+    _add(ws, *files)
+    assert sorted(c.timeline_start for c in _now(ws).clips) == [0.0, pytest.approx(4.52, abs=0.002)]
 
 
 def test_the_track_stays_without_its_camera_and_with_the_camera_removed(
@@ -348,7 +367,118 @@ def test_a_folder_makes_new_people_only_without_audio_files(
     assert plan["cameras"] == []
     reasons = {row["label"]: row["reason"] for row in plan["left_out"]}
     assert reasons["Ava"] == "Add Ava.wav to the show first. It has their sound."
-    assert reasons["Ben"] == camera_batch_import._MAYBE_SOMEONE_HERE
+    assert reasons["Ben"] == _video_ingest_folder._MAYBE_SOMEONE_HERE
     (folder / "Ava.wav").unlink()
     said = _cli(ws, "import", folder, "--new-person")
     assert "New in the show: Ava, Ben, Cleo" in said
+
+
+def test_two_imports_of_a_file_at_once_make_one_person(
+    ws: ProjectWorkspace, tmp_path: Path
+) -> None:
+    video = video_with(tmp_path / "Ava.mp4", beep(2.0))
+    others: list[str] = []
+
+    def meanwhile(_share: float, text: str) -> None:
+        if text.startswith("Taking") and not others:
+            others.append(_add(ProjectWorkspace.open(ws.path), video))
+
+    with pytest.raises(CodedValueError, match=r"^Ava\.mp4 is already in Ava\.$"):
+        _add(ws, video, options=VideoImportOptions(on_progress=meanwhile))
+    assert len(others) == 1
+    assert [t.id for t in _now(ws).tracks] == ["ava"]
+    assert [p.name for p in (ws.path.parent / "raw").rglob("*.wav")] == ["Ava.wav"]
+
+
+@pytest.mark.parametrize("when", ["Reading", "Taking"])
+def test_another_file_in_the_place_of_one_that_stays_there_is_noticed(
+    ws: ProjectWorkspace, tmp_path: Path, when: str
+) -> None:
+    video = video_with(tmp_path / "Ava.mp4", beep(2.0))
+    other = video_with(tmp_path / "other.mp4", beep(2.0, at=0.5))
+    # Of the same size, or the read would notice.
+    size = video.stat().st_size
+    other.write_bytes(other.read_bytes()[:size].ljust(size, b"\0"))
+
+    def swap(_share: float, text: str) -> None:
+        if text.startswith(when) and other.exists():
+            other.replace(video)
+
+    with pytest.raises(CodedValueError, match=r"^Ava\.mp4 changed while it was read\.") as caught:
+        _add(ws, video, storage_mode="reference", options=VideoImportOptions(on_progress=swap))
+    assert caught.value.code == "source_changed"
+    assert _now(ws).tracks == []
+
+
+def test_a_name_that_no_file_can_have_is_refused_before_anything_is_read(
+    ws: ProjectWorkspace, tmp_path: Path
+) -> None:
+    video = video_with(tmp_path / "Ava.mp4", beep(2.0))
+    done = import_cameras(ws.path, cameras=[CameraToImport((video,), "a" * 300, None)])
+    assert [row.reason for row in done.refused] == [
+        "This name is too long. Use up to 100 characters."
+    ]
+    with pytest.raises(CodedValueError, match="too long"):
+        plan_camera_import(ws, source_paths=[video], people_from=[video], label="a" * 300)
+    assert _now(ws).tracks == [] and not (ws.path.parent / "raw" / "video").exists()
+    # The name of a file is only cut.
+    long = video.rename(tmp_path / f"{'ab ' * 70}.mp4")
+    plan = plan_camera_import(ws, source_paths=[long], people_from=[long])
+    done = import_cameras(ws.path, cameras=[CameraToImport((long,), plan.people[0].label, None)])
+    assert len(done.imported[0]) == 80 and done.refused == ()
+
+
+def test_the_command_line_warns_of_files_that_ran_at_the_same_time_and_of_a_cut_off_one(
+    ws: ProjectWorkspace, tmp_path: Path
+) -> None:
+    clock = ("-metadata", "creation_time=2026-01-01T10:00:00Z")
+    files = [
+        video_with(tmp_path / f"{name}.mkv", beep(4.0, at=at), codec="flac", extra=clock)
+        for name, at in (("Ava", 0.5), ("Ben", 1.0))
+    ]
+    warning = "Warning: Some were recorded at the same time. If they are two people, import one "
+    assert warning in _cli(ws, "import", *files, "--new-person", "--label", "Room")
+    assert "same time" not in _cli(ws, "check", *files, "--new-person", exit_code=1)
+
+    cut = tmp_path / "Cy.mkv"
+    cut.write_bytes(cut_in_half(video_with(tmp_path / "x.mkv", beep(4.0, at=0.7), codec="flac")))
+    said = _cli(ws, "import", cut, "--new-person")
+    assert "New in the show: Cy" in said and "The sound of Cy.mkv stops at 0:0" in said
+
+
+def test_an_audio_file_that_matches_nobody_counts_for_the_panel_too(
+    ws: ProjectWorkspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PODCAST_VIDEO", "1")
+    client, _app = _make_client(served_project=ws.path)
+    folder = ws.path.parent / "in"
+    for name, at in (("Ann", 0.5), ("Ben", 1.0)):
+        video_with(folder / f"{name}.mp4", beep(2.0, at=at))
+
+    def said() -> dict[str, str | None]:
+        url = "/api/video/cameras/discover-folder"
+        found = client.post(url, json={"folder_path": "in"}).json()
+        return {row["speaker_label"]: row["new_person_refusal"] for row in found["people"]}
+
+    assert said() == {"Ann": None, "Ben": None}
+    (folder / "audio.m4a").write_bytes(b"")
+    maybe = _video_ingest_folder._MAYBE_SOMEONE_HERE
+    assert said() == {"Ann": maybe, "Ben": maybe}
+    (folder / "Ann.wav").write_bytes(b"")
+    assert said() == {
+        "Ann": "Add Ann.wav to the show first. It has their sound.",
+        "Ben": maybe,
+    }
+
+
+def test_ctrl_c_in_the_import_of_one_new_person_says_that_nothing_changed(
+    ws: ProjectWorkspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    video = video_with(tmp_path / "Ava.mp4", beep(2.0))
+
+    def stopped(*_args: Any, **_given: Any) -> Any:
+        raise CancelledProgress("stop")
+
+    monkeypatch.setattr(camera_batch_import, "import_video_camera", stopped)
+    said = _cli(ws, "import", video, "--new-person", exit_code=CANCELLED_EXIT_CODE)
+    assert "Cancelled. The cameras stay as they were." in said

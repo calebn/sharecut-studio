@@ -5,7 +5,7 @@ import wave
 from pathlib import Path
 
 import pytest
-from tests.test_video_sound import beep, video_with
+from tests.test_video_sound import beep, beep_at, cut_in_half, samples, video_with
 from typer.testing import CliRunner
 
 from podcast_mcp.cli.ingest import _parse_speaker_overrides
@@ -16,7 +16,12 @@ from podcast_mcp.ingest.manifest import IngestManifest
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.models import EpisodeProject, save_project
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.media.ingest import IngestService, _unique_speaker_name
+from podcast_mcp.services.media.ingest import (
+    IngestService,
+    _unique_speaker_name,
+    suggest_alignment_for_manifest,
+)
+from podcast_mcp.util.coded_error import CodedValueError
 
 
 def _write_wav(
@@ -560,7 +565,7 @@ def test_a_folder_with_only_videos_gives_a_track_for_each(tmp_path: Path) -> Non
         ("riverside_ava_raw-video.mp4", "Ava"),
     ]
     assert "no sound in: wide.mp4" in report.warnings
-    assert "Ben.mov has 2 sound tracks. The first is used." in report.warnings
+    assert "Ben.mov has 2 sound tracks, and ShareCut uses number 1." in report.warnings
 
     root = tmp_path / "ep"
     ws = ProjectWorkspace.open(save_project(EpisodeProject.create("Ep", str(root))))
@@ -593,5 +598,128 @@ def test_a_video_beside_audio_files_is_a_camera(tmp_path: Path) -> None:
 
 def test_a_folder_whose_videos_are_all_silent_has_nothing_to_import(tmp_path: Path) -> None:
     video_with(tmp_path / "rec" / "wide.mp4")
-    with pytest.raises(ValueError, match="no file with sound found"):
+    with pytest.raises(CodedValueError, match="no file with sound found") as caught:
         scan_recorder_folder(tmp_path / "rec")
+    assert caught.value.code == "ingest_no_audio_files"
+
+
+def test_a_stem_names_the_audio_file_and_not_the_camera_beside_it(tmp_path: Path) -> None:
+    folder = tmp_path / "rec"
+    _write_wav(folder / "caleb.wav")
+    video_with(folder / "caleb.mp4", beep(2.0))
+    report = IngestService.import_recorder_folder(
+        folder, dry_run=True, speakers_override={"caleb": "Caleb"}
+    )
+    assert [(row["filename"], row["speaker_label"]) for row in report.files] == [
+        ("caleb.wav", "Caleb")
+    ]
+    both = IngestService.import_recorder_folder(
+        folder, dry_run=True, speakers_override={"caleb.mp4": "Second"}
+    )
+    assert [row["filename"] for row in both.files] == ["caleb.mp4", "caleb.wav"]
+
+
+def test_a_link_out_of_the_folder_is_refused_only_where_it_would_be_used(tmp_path: Path) -> None:
+    folder = tmp_path / "rec"
+    _write_wav(folder / "caleb.wav")
+    outside = video_with(tmp_path / "elsewhere" / "big.mp4", beep(2.0))
+    (folder / "big.mp4").symlink_to(outside)
+    scan = scan_recorder_folder(folder)
+    assert [row.filename for row in scan.files] == ["caleb.wav"]
+    assert [row.filename for row in scan.skipped] == ["big.mp4"]
+    for named in (["big.mp4"], []):
+        if not named:  # alone in the folder its sound would be used
+            (folder / "caleb.wav").unlink()
+        with pytest.raises(CodedValueError, match=r"symlink escapes recorder folder: big\.mp4"):
+            scan_recorder_folder(folder, named=named)
+
+
+def test_a_video_that_cannot_be_read_is_left_out(tmp_path: Path) -> None:
+    folder = tmp_path / "rec"
+    video_with(folder / "Ava.mp4", beep(2.0))
+    (folder / "Ben.mp4").write_bytes((folder / "Ava.mp4").read_bytes()[:4000])
+    report = IngestService.import_recorder_folder(folder, dry_run=True)
+    assert [row["filename"] for row in report.files] == ["Ava.mp4"]
+    assert [row["filename"] for row in report.skipped] == ["Ben.mp4"]
+    assert report.warnings == ["could not be opened or read as audio: Ben.mp4"]
+    (folder / "Ava.mp4").unlink()
+    with pytest.raises(CodedValueError, match=r"could be read as audio: Ben\.mp4$"):
+        scan_recorder_folder(folder)
+
+
+def _speakers(**sources: str) -> IngestManifest:
+    return IngestManifest.model_validate(
+        {"speakers": [{"name": name, "sources": [path]} for name, path in sources.items()]}
+    )
+
+
+def test_a_folder_import_takes_the_sound_of_a_video_like_every_other_way(tmp_path: Path) -> None:
+    folder = tmp_path / "rec"
+    hole = ("-af", "asetpts=PTS+gt(T\\,0.5)*0.5/TB")
+    main = ("-disposition:a:0", "0", "-disposition:a:1", "default")
+    video_with(folder / "late.mp4", beep(3.0), late=0.7)
+    video_with(folder / "hole.mkv", beep(3.0), codec="flac", extra=hole)
+    video_with(folder / "two.mkv", beep(3.0), beep(3.0, at=2.0), codec="flac", extra=main)
+    whole = video_with(tmp_path / "whole.mkv", beep(3.0, 48_000, 2), codec="flac")
+    (folder / "cut.mkv").write_bytes(cut_in_half(whole))
+    ws = ProjectWorkspace.open(save_project(EpisodeProject.create("Ep", str(tmp_path / "ep"))))
+    service = IngestService(ws)
+    manifest = _speakers(Late="late.mp4", Hole="hole.mkv", Two="two.mkv", Cut="cut.mkv")
+
+    result = service.consolidate_to_dialogue_tracks(manifest, folder)
+    beeps = {name: beep_at(samples(wav), 48_000) for name, wav in result.speaker_tracks.items()}
+    assert beeps == {
+        "Late": pytest.approx(1.7, abs=0.002),
+        "Hole": pytest.approx(1.5, abs=0.002),
+        "Two": pytest.approx(2.0, abs=0.002),
+        "Cut": pytest.approx(1.0, abs=0.002),
+    }
+    assert FFmpegEngine().probe(result.speaker_tracks["Late"]).sample_fmt == "s32"
+    applied = service.apply_consolidated_tracks(result)
+    assert applied.warnings[0] == "two.mkv has 2 sound tracks, and ShareCut uses number 2."
+    assert applied.warnings[1].startswith("The sound of cut.mkv stops at 0:0")
+
+    trimmed = service.consolidate_to_dialogue_tracks(
+        _speakers(Late="late.mp4"), folder, extract_start_sec=0.5, extract_duration_sec=2.0
+    ).speaker_tracks["Late"]
+    assert beep_at(samples(trimmed), 48_000) == pytest.approx(1.2, abs=0.002)
+    assert FFmpegEngine().probe(trimmed).sample_fmt == "s32"
+    assert not list((ws.path.parent / "raw").glob(".*"))
+
+
+def test_the_offsets_of_an_ingest_are_measured_in_the_sound_that_it_takes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = tmp_path / "rec"
+    _write_wav(folder / "ann.wav", duration_sec=2.0)
+    video_with(folder / "late.mp4", beep(2.0), late=0.7)
+    manifest = _speakers(Ann="ann.wav", Late="late.mp4")
+    heard: dict[str, list[float]] = {}
+
+    def listen(way: str, path: Path) -> None:
+        heard.setdefault(way, []).append(beep_at(samples(path), 48_000))
+
+    def offsets(groups: list[tuple[str, list[Path]]], **_given: object) -> dict[str, object]:
+        listen("report", next(paths[0] for name, paths in groups if name == "Late"))
+        return {}
+
+    def suggested(_manifest: object, _dir: object, **given: object) -> str:
+        ((_name, path),) = given["guests"]  # type: ignore[misc]
+        listen("suggest", path)
+        return "done"
+
+    monkeypatch.setattr("podcast_mcp.ingest.consolidate.cross_speaker_offsets", offsets)
+    monkeypatch.setattr(
+        "podcast_mcp.services.media.ingest._suggest_alignment_for_manifest", suggested
+    )
+    assert suggest_alignment_for_manifest(manifest, folder) == "done"
+    written = folder / "ingest.yaml"
+    written.write_text(json.dumps(manifest.model_dump(exclude_none=True)))
+    argv = ["ingest", "report", "--audio-dir", str(folder), "--manifest", str(written)]
+    result = CliRunner().invoke(app, argv)
+    assert result.exit_code == 0, result.output
+    assert str(folder / "late.mp4") in result.output
+    assert heard == {
+        "suggest": [pytest.approx(1.7, abs=0.002)],
+        "report": [pytest.approx(1.7, abs=0.002)],
+    }

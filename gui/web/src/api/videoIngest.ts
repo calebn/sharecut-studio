@@ -297,7 +297,8 @@ function isValidFolderPerson(item: unknown): boolean {
     item.chapter_groups.every(isValidChapterGroup) &&
     (item.suggested_track_id === undefined ||
       item.suggested_track_id === null ||
-      typeof item.suggested_track_id === "string")
+      typeof item.suggested_track_id === "string") &&
+    isTextOrMissing(item.new_person_refusal)
   );
 }
 
@@ -496,6 +497,8 @@ export type CamerasImportResult = CameraSoundSyncResult & {
   readonly imported: readonly string[];
   /** Those of them who came with a track, made from the sound of their files. */
   readonly new_people: readonly string[];
+  /** Sentences on the sound that they came with, such as that it stops too early. */
+  readonly sound_notes: readonly string[];
   /** Were in the show already. */
   readonly present: readonly string[];
   readonly refused: readonly {
@@ -511,6 +514,7 @@ export function parseCamerasImport(body: unknown): CamerasImportResult {
     !isRecord(body) ||
     !isStringArray(body.imported) ||
     !isStringArray(body.new_people) ||
+    !isStringArray(body.sound_notes) ||
     !isStringArray(body.present) ||
     !Array.isArray(body.refused) ||
     typeof body.sync_failed !== "boolean"
@@ -531,6 +535,7 @@ export function parseCamerasImport(body: unknown): CamerasImportResult {
     ...parseCameraSoundSync(body),
     imported: body.imported,
     new_people: body.new_people,
+    sound_notes: body.sound_notes,
     present: body.present,
     refused,
     sync_failed: body.sync_failed,

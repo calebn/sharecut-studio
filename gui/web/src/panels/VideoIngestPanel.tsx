@@ -521,6 +521,11 @@ function VideoIngestPanelView({
                             <span className="video-ingest-meta">
                               {`Suggested track: ${resolveTrackDisplayName(person.suggested_track_id, trackOptions)}`}
                             </span>
+                          ) : candidateGroups.length > 0 &&
+                            person.new_person_refusal ? (
+                            <span className="video-ingest-meta">
+                              {person.new_person_refusal}
+                            </span>
                           ) : null}
                         </div>
                         {candidateGroups.length === 0 ? (
@@ -544,7 +549,7 @@ function VideoIngestPanelView({
                                       label: person.speaker_label,
                                       suggestedTrackId:
                                         person.suggested_track_id ?? null,
-                                      newPerson: canBeNewPerson(person, people),
+                                      newPerson: canBeNewPerson(person),
                                     })
                                   }
                                 >

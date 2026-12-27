@@ -46,7 +46,11 @@ import {
   HOME_SCREEN_HINT_DISMISSED_KEY,
   HOME_VISITS_KEY,
 } from "../../utils/homeScreenHint";
-import { takeAutoRun, takeOpenStage } from "../../utils/openIntent";
+import {
+  takeAutoRun,
+  takeLeftOutVideos,
+  takeOpenStage,
+} from "../../utils/openIntent";
 import {
   readDeliverOutput,
   readLastStage,
@@ -3127,6 +3131,36 @@ describe("HomeScreen", () => {
       expect(notAudioLine(files, false)).toBe(
         "Ava.mp4 is not an audio file. WAV, MP3, M4A, FLAC, AIFF and OGG work.",
       );
+    });
+
+    it("hands the videos of a mixed drop on, so that the open episode says where they go", async () => {
+      list.mockResolvedValue([]);
+      create.mockResolvedValue({ project_path: EP, name: "Rosa" });
+      ingestInto.mockResolvedValue({ added: 1 });
+      loadCfg.mockResolvedValue(freshConfig());
+      const models = modelsApi({ status: modelStatus(registryRows()) });
+      render(
+        <ModelsContext.Provider value={{ ...models, video: true }}>
+          <HomeScreen />
+        </ModelsContext.Provider>,
+      );
+      await screen.findByText("Your episodes will appear here.");
+      const drop = new Event("drop", { bubbles: true, cancelable: true });
+      const rosa = new File(["x"], "Rosa.wav", { type: "audio/wav" });
+      const ava = new File(["x"], "Ava.mp4", { type: "video/mp4" });
+      Object.assign(drop, {
+        dataTransfer: { files: [ava, rosa], types: ["Files"] },
+      });
+      act(() => {
+        document.body.dispatchEvent(drop);
+      });
+      await waitFor(() =>
+        expect(takeLeftOutVideos(EP)).toEqual({
+          names: ["Ava.mp4"],
+          cameras: true,
+        }),
+      );
+      expect(ingestInto.mock.calls[0]?.[1]).toEqual([rosa]);
     });
 
     it("still starts an episode from an audio-only drop, and leaves a bundle drop to the kit import", async () => {

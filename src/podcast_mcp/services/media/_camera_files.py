@@ -27,8 +27,17 @@ from podcast_mcp.util.atomic_json import atomic_write
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.fingerprint import file_stamp
 from podcast_mcp.util.process import pid_is_alive
+from podcast_mcp.util.project_state import FileRevision, file_revision
 
-__all__ = ["FileToRead", "HowFar", "ReadyFile", "reading", "ready_files", "staging_folder"]
+__all__ = [
+    "FileToRead",
+    "HowFar",
+    "ReadyFile",
+    "reading",
+    "ready_files",
+    "refuse_changed",
+    "staging_folder",
+]
 
 _CHUNK = 8 * 1024 * 1024
 _OWNER = re.compile(r"\.import-(\d+)-")
@@ -97,6 +106,20 @@ def reading(name: str) -> Iterator[None]:
             f"{name} can't be read. Check the card or disk it is on.",
             code="source_unreadable",
         ) from exc
+
+
+def _changed(name: str) -> CodedValueError:
+    return CodedValueError(
+        f"{name} changed while it was read. It may still be copying. Import it when that is done.",
+        code="source_changed",
+    )
+
+
+def refuse_changed(path: Path, before: FileRevision) -> None:
+    """Refuse a file that stays in its place when another one is there than *before*."""
+    with reading(path.name):
+        if file_revision(path) != before:
+            raise _changed(path.name)
 
 
 def _chunks(source: Path, name: str) -> Iterator[bytes]:
@@ -201,11 +224,7 @@ def ready_files(
             else:
                 read = _read(staged or file.path, file.path.name, partial(tell, file, False))
             if read.size_bytes != file.size_bytes:
-                raise CodedValueError(
-                    f"{file.path.name} changed while it was read. It may still be copying. "
-                    "Import it when that is done.",
-                    code="source_changed",
-                )
+                raise _changed(file.path.name)
             ready.append(ReadyFile(mode, read.sha256, staged))
             before += read.size_bytes
         yield ready

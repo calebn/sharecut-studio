@@ -28,6 +28,8 @@ class TrackMediaSetResult(_EpisodeResult):
     track_id: str
     media_path: str
     duration_sec: float | None
+    #: Of a video file: which of its sound tracks this is, and what is missing of the sound.
+    note: str | None = None
 
 
 class TrackMetaResult(_EpisodeResult):

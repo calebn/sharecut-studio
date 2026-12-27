@@ -494,7 +494,9 @@ person's. A file without sound can't be chosen for it and says why. The check sa
 counts the sound in the space needed. **Add Ava** or **Add 2 people** runs the import, and each person
 is one undo step with their track and camera together. In a scanned folder without audio files the
 button takes everyone who has no track. In a folder with audio files nobody is made new, since a
-video there is more often a second camera of someone whose own recording lies beside it.
+video there is more often a second camera of someone whose own recording lies beside it. The scan
+decides that for the tab and the command line alike and says why, such as "Add Ann.wav to the show
+first. It has their sound." (`new_person_refusal` in `services/media/_video_ingest_folder.py`).
 
 The sound is written as a WAV in `raw/` like any imported audio, by `add_video_sound` in
 `services/media/video_sound_file.py`:
@@ -502,13 +504,17 @@ The sound is written as a WAV in `raw/` like any imported audio, by `add_video_s
 - Its first sample is the first moment of the file on the file's own clock. Sound that starts later,
   or stops for a while, gets silence there, so nothing slides against the picture. The start that AAC
   adds is taken off by its decoder. The camera is synced to it as `ledger`, with no listening, and
-  reads **Synced from the recording**.
+  reads **Synced from the recording**. A hole of up to 35 ms waits for the next, so a clock that runs
+  off is followed in steps of that size.
 - It is decoded once and not resampled. 16-bit sound stays 16-bit, float stays float, everything
   else is written with 24 bits. More than two channels are mixed to stereo.
 - Of several sound tracks the one that the file marks as its main one is used, or the first, and the
   check says which.
 - FFmpeg streams it to a staging folder under the project, and it moves into place with the save. A
-  Cancel or a full disk leaves nothing behind.
+  Cancel or a full disk leaves nothing behind. So does another file in the place of one that isn't
+  copied, which is noticed before the save.
+- A file that was cut off or damaged comes in, and the result says so: "The sound of Ava.mkv stops at
+  0:30 instead of 1:00." or "Parts of the sound of Ava.mp4 can't be read and may be missing."
 
 Nothing new is stored in the project: a track and a camera, as if both had been imported. So an older
 app opens it, and removing the camera leaves the track. The CLI has it as `podcast video camera import

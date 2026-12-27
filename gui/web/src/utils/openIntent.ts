@@ -1,7 +1,8 @@
 /**
  * What Home asked of the project it is about to open: the stage a card named,
  * and whether to start processing the audio Home just imported. Edit's empty
- * Script also writes `autoRun` when it hands the episode to Prepare. One-shot and
+ * Script also writes `autoRun` when it hands the episode to Prepare. `leftOut` has the
+ * videos that Home could not import as audio, to say so where they go. One-shot and
  * per tab (`sessionStorage`), keyed by project path: the studio takes each part
  * once after the project loads, so a reload or a later open never replays it.
  * Not project state (see `docs/persistence.md`).
@@ -11,22 +12,40 @@ import { getTab, removeTab, setTab } from "./tabStorage";
 
 const PREFIX = "sharecut.openIntent:";
 
+export type LeftOutVideos = {
+  names: string[];
+  /** This computer takes cameras, so they have a place to go. */
+  cameras: boolean;
+};
+
 export type OpenIntent = {
   stage?: StageId;
   autoRun?: boolean;
   autoRoom?: boolean;
+  leftOut?: LeftOutVideos;
 };
+
+function leftOutOf(value: unknown): LeftOutVideos | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const { names, cameras } = value as Record<string, unknown>;
+  if (!Array.isArray(names) || names.length === 0) return undefined;
+  return { names: names.map(String), cameras: cameras === true };
+}
 
 function read(projectPath: string): OpenIntent {
   try {
     const raw = getTab(PREFIX + projectPath);
     const parsed: unknown = raw ? JSON.parse(raw) : null;
     if (!parsed || typeof parsed !== "object") return {};
-    const { stage, autoRun, autoRoom } = parsed as Record<string, unknown>;
+    const { stage, autoRun, autoRoom, leftOut } = parsed as Record<
+      string,
+      unknown
+    >;
     return {
       stage: STAGE_IDS.find((id) => id === stage),
       autoRun: autoRun === true ? true : undefined,
       autoRoom: autoRoom === true ? true : undefined,
+      leftOut: leftOutOf(leftOut),
     };
   } catch {
     return {};
@@ -35,7 +54,10 @@ function read(projectPath: string): OpenIntent {
 
 function write(projectPath: string, intent: OpenIntent): void {
   const empty =
-    intent.stage === undefined && !intent.autoRun && !intent.autoRoom;
+    intent.stage === undefined &&
+    !intent.autoRun &&
+    !intent.autoRoom &&
+    !intent.leftOut;
   if (empty) removeTab(PREFIX + projectPath);
   else setTab(PREFIX + projectPath, JSON.stringify(intent));
 }
@@ -53,10 +75,7 @@ export function requestAutoRun(projectPath: string): void {
 export function takeOpenStage(projectPath: string): StageId | null {
   const intent = read(projectPath);
   if (intent.stage === undefined) return null;
-  write(projectPath, {
-    autoRun: intent.autoRun,
-    autoRoom: intent.autoRoom,
-  });
+  write(projectPath, { ...intent, stage: undefined });
   return intent.stage;
 }
 
@@ -64,7 +83,7 @@ export function takeOpenStage(projectPath: string): StageId | null {
 export function takeAutoRun(projectPath: string): boolean {
   const intent = read(projectPath);
   if (!intent.autoRun) return false;
-  write(projectPath, { stage: intent.stage, autoRoom: intent.autoRoom });
+  write(projectPath, { ...intent, autoRun: undefined });
   return true;
 }
 
@@ -72,8 +91,16 @@ export function takeAutoRun(projectPath: string): boolean {
 export function takeAutoRoom(projectPath: string): boolean {
   const intent = read(projectPath);
   if (!intent.autoRoom) return false;
-  write(projectPath, { stage: intent.stage, autoRun: intent.autoRun });
+  write(projectPath, { ...intent, autoRoom: undefined });
   return true;
+}
+
+/** The videos that Home left out of the import it opened this project with, once. */
+export function takeLeftOutVideos(projectPath: string): LeftOutVideos | null {
+  const intent = read(projectPath);
+  if (!intent.leftOut) return null;
+  write(projectPath, { ...intent, leftOut: undefined });
+  return intent.leftOut;
 }
 
 /** The stage Home named, left in place: the Loading cover draws that stage's layout. */

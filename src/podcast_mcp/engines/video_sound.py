@@ -32,6 +32,8 @@ class VideoSound:
     codec_name: str
     sample_rate: int
     source_channels: int
+    #: When it ends on the clock of the file, where the file says so.
+    end_sec: float | None = None
 
     @property
     def channels(self) -> int:
@@ -44,6 +46,12 @@ class VideoSound:
         if self.codec_name.startswith(("pcm_f32", "pcm_f64")):
             return "pcm_f32le"
         return "pcm_s16le" if self.codec_name.startswith("pcm_s16") else "pcm_s24le"
+
+    def which(self, name: str) -> str | None:
+        """Which of several sound tracks of the file called *name* it is. None for its only one."""
+        if self.count < 2:
+            return None
+        return f"{name} has {self.count} sound tracks, and ShareCut uses number {self.index + 1}."
 
     def wav_bytes(self, duration_sec: float) -> int:
         width = {"pcm_s16le": 2, "pcm_s24le": 3, "pcm_f32le": 4}[self.wav_codec]
@@ -96,7 +104,17 @@ def video_sound(streams: Sequence[AudioStreamInfo]) -> VideoSound | None:
         codec_name=stream.codec_name,
         sample_rate=stream.sample_rate or _FALLBACK_RATE,
         source_channels=stream.channels or 1,
+        end_sec=stream.end_sec,
     )
 
 
-__all__ = ["VideoSound", "video_sound"]
+@dataclass(frozen=True)
+class SoundWav:
+    """The WAV that was made of a video's sound."""
+
+    path: Path
+    #: How its samples are written, for whoever cuts a part out of it.
+    codec: str
+
+
+__all__ = ["SoundWav", "VideoSound", "video_sound"]

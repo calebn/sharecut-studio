@@ -26,6 +26,7 @@ from podcast_mcp.models import (
     CameraMedia,
     CameraSync,
     EpisodeProject,
+    MediaAsset,
     SourceRecording,
     Track,
 )
@@ -109,6 +110,19 @@ def _find_lead_source(project: EpisodeProject, track: Track) -> SourceRecording 
     return None
 
 
+def new_recording(project: EpisodeProject, track: Track, media: MediaAsset) -> SourceRecording:
+    """What an audio file of *track* is as a recording, for the sources of *project*."""
+    return SourceRecording(
+        id=next_id(f"{track.id}_src", {s.id for s in project.sources}),
+        path=media.path,
+        label=track.label or track.id,
+        speaker=track.speaker,
+        duration_sec=media.duration_sec,
+        sample_rate=media.sample_rate,
+        channels=media.channels,
+    )
+
+
 def lead_source(project: EpisodeProject, track: Track, *, create: bool = False) -> SourceRecording:
     """Return (or materialize from ``track.media``) the audio recording for ``track``."""
     if (existing := _find_lead_source(project, track)) is not None:
@@ -118,15 +132,7 @@ def lead_source(project: EpisodeProject, track: Track, *, create: bool = False) 
         and track.media.path
         and not any(s.path == track.media.path for s in project.sources)
     ):
-        source = SourceRecording(
-            id=next_id(f"{track.id}_src", {s.id for s in project.sources}),
-            path=track.media.path,
-            label=track.label or track.id,
-            speaker=track.speaker,
-            duration_sec=track.media.duration_sec,
-            sample_rate=track.media.sample_rate,
-            channels=track.media.channels,
-        )
+        source = new_recording(project, track, track.media)
         if create:
             project.sources.append(source)
         return source

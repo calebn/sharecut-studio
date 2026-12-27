@@ -1578,6 +1578,9 @@ describe("VideoIngestPanel", () => {
           file_sizes: [1000],
         })),
         suggested_track_id: track,
+        new_person_refusal: track
+          ? null
+          : `Add ${name}.wav to the show first. It has their sound.`,
       };
     };
     return videoFolderDiscoveryResult({
@@ -1644,6 +1647,7 @@ describe("VideoIngestPanel", () => {
         result: {
           imported: ["Ann"],
           new_people: [],
+          sound_notes: [],
           present: [],
           refused: [{ label: "Bob", reason: "The disk is full." }],
           synced: ["Ann"],
@@ -1809,6 +1813,7 @@ describe("VideoIngestPanel", () => {
       result: {
         imported: [],
         new_people: [],
+        sound_notes: [],
         present: [],
         refused: [],
         synced: [],
@@ -1904,6 +1909,43 @@ describe("VideoIngestPanel", () => {
     );
     await user.click(screen.getByRole("button", { name: "Ava" }));
     expect(screen.getByLabelText("Manual offset (sec)")).toBeInTheDocument();
+  });
+
+  it("says that nothing changed when the import of one new person is cancelled", async () => {
+    const { user } = await emptyShow();
+    vi.mocked(planVideoImport).mockResolvedValue(
+      videoImportPlan({ people: [{ label: "Ava", files: [0] }] }),
+    );
+    await user.type(
+      screen.getByLabelText("Camera files (one per line)"),
+      "/shoot/Ava.mp4",
+    );
+    await user.click(screen.getByRole("button", { name: "Import camera" }));
+    const job = pipelineJobSnapshot({ id: "i1", kind: "video_import" });
+    vi.mocked(startVideoImport).mockResolvedValue(job);
+    vi.mocked(followJobToOk).mockRejectedValue(
+      new JobCancelledError(job, "Cancelled"),
+    );
+    await user.click(await screen.findByRole("button", { name: "Add Ava" }));
+    expect(
+      await screen.findByText("Cancelled. The cameras stay as they were."),
+    ).toBeInTheDocument();
+  });
+
+  it("says why someone of a folder is not to become a new person", async () => {
+    const { user } = await emptyShow();
+    const { people, ...found } = scannedPeople();
+    vi.mocked(discoverVideoCameraFolder).mockResolvedValue({
+      ...found,
+      people: people.slice(3),
+    });
+    await user.type(screen.getByLabelText("Recording folder"), "zoom");
+    await user.click(screen.getByRole("button", { name: "Scan folder" }));
+    expect(
+      await screen.findByText(
+        "Add Dee.wav to the show first. It has their sound.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("adds everyone of a folder of videos without audio files", async () => {

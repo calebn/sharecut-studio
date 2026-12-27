@@ -209,7 +209,7 @@ for _mod, _syms in (
         "SyncCameraResult SyncEvidence camera_file_name camera_syncs place_camera ",
     ),
     ("camera_remove", "remove_camera"),
-    ("video_sound_file", "add_video_sound prepare_new_track"),
+    ("video_sound_file", "add_video_sound prepare_new_track video_wavs"),
     ("camera_use_changed", "check_changed_file use_changed_file"),
     ("camera_sound_sync", "CameraSoundSyncResult sync_cameras_from_sound"),
     ("_video_import_plan", "CameraImportPlan plan_camera_import"),
