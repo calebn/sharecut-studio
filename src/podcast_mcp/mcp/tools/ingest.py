@@ -24,7 +24,8 @@ def ingest_import_folder_tool(
     speakers_override: dict[str, str] | None = None,
     dry_run: bool = False,
 ) -> str:
-    """Scan a recorder export folder and write ingest.yaml (audio-only, no copy).
+    """Scan a recorder export folder and write ingest.yaml (no copy). Videos give their sound: all of
+    them where the folder has no audio file, else only those that speakers_override names.
 
     Refused when the manifest is already there, so call with ``dry_run`` first and check the
     speaker labels.

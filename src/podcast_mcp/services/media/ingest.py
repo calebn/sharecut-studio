@@ -232,6 +232,7 @@ class IngestService:
                 audio_dir,
                 max_files=max_files,
                 max_total_duration_sec=max_total_duration_sec,
+                named=overrides or (),
                 on_probe=on_probe,
             )
             labels = _apply_speaker_overrides(scan, overrides)

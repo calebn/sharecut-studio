@@ -70,6 +70,7 @@ _VENDOR_WORD_RE = re.compile(
 )
 _DATE_RE = re.compile(r"\d{4}[-_]\d{2}[-_]\d{2}")
 _LONG_DIGITS_RE = re.compile(r"\d{6,}")
+_PICTURE_SIZE_RE = re.compile(r"(?<!\d)\d{3,4}x\d{3,4}(?!\d)", re.IGNORECASE)
 _GUID_RE = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", re.IGNORECASE)
 _CAMEL_RE = re.compile(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
 #: What cameras and phones call their files, which names nobody. A person can add a name to it.
@@ -218,6 +219,8 @@ class VideoPreflightInput:
     stream: VideoStreamDescriptor | None = None
     #: The project has a file with these bytes, so none are copied.
     in_project: bool = False
+    #: What its sound takes in a track of its own.
+    sound_bytes: int = 0
 
 
 @dataclass(frozen=True)
@@ -233,6 +236,7 @@ class VideoPreflightItem:
     codec_decision: CodecPolicyDecision | None
     accepted: bool
     refusal_reason: str | None
+    sound_bytes: int = 0
 
 
 @dataclass(frozen=True)
@@ -246,6 +250,7 @@ class VideoIngestPreflight:
     total_additional_bytes: int
     destination_free_bytes: int | None
     has_sufficient_space: bool | None
+    total_sound_bytes: int = 0
 
 
 @dataclass(frozen=True)
@@ -551,6 +556,7 @@ def plan_video_ingest_preflight(
                 decision,
                 True,
                 None,
+                item.sound_bytes,
             )
         )
 
@@ -560,7 +566,8 @@ def plan_video_ingest_preflight(
     total_source_bytes = sum(row.size_bytes for row in planned_items if row.accepted)
     total_copy_bytes = sum(row.copy_bytes for row in planned_items)
     total_preview_bytes = sum(row.preview_bytes for row in planned_items)
-    total_additional_bytes = total_copy_bytes + total_preview_bytes
+    total_sound_bytes = sum(row.sound_bytes for row in planned_items)
+    total_additional_bytes = total_copy_bytes + total_preview_bytes + total_sound_bytes
     has_sufficient_space = None if dest_free is None else dest_free >= total_additional_bytes
 
     return VideoIngestPreflight(
@@ -571,6 +578,7 @@ def plan_video_ingest_preflight(
         total_additional_bytes=total_additional_bytes,
         destination_free_bytes=dest_free,
         has_sufficient_space=has_sufficient_space,
+        total_sound_bytes=total_sound_bytes,
     )
 
 
@@ -667,6 +675,7 @@ def _normalize_speaker_label(stem: str, noise: frozenset[str] = _VENDOR_NOISE_TO
     stem = _GUID_RE.sub(" ", stem)
     stem = _DATE_RE.sub(" ", stem)
     stem = _LONG_DIGITS_RE.sub(" ", stem)
+    stem = _PICTURE_SIZE_RE.sub(" ", stem)
     stem = _VENDOR_WORD_RE.sub(" ", stem)
     stem = _CAMEL_RE.sub(" ", stem)
     raw_parts = [p for p in _WORD_BREAK_RE.split(stem) if p]
@@ -716,6 +725,20 @@ def _video_label(path: Path, root: Path | None) -> str:
     added = filter(_NAME_WORD_RE.fullmatch, _WORD_BREAK_RE.split(path.stem[camera.end() :]))
     names = [word for word in added if word.lower() not in _CAMERA_SUFFIX_TOKENS]
     return _normalize_speaker_label(" ".join(names)) or _folder_label(path, root)
+
+
+def video_person(path: Path) -> str:
+    """Whose video *path* is, by its name or by that of the folder it is in."""
+    return _video_label(path, None)
+
+
+def person_of(group: CameraChapterGroup) -> str:
+    """Whose recording *group* is, by the name of its first file."""
+    path = group.files[0]
+    chapter = _CHAPTER_SUFFIX_RE.match(path.stem) if group.camera_family != "gopro" else None
+    if chapter is not None and len(group.files) > 1:
+        path = path.with_stem(chapter.group("stem"))
+    return video_person(path)
 
 
 def pair_vendor_folder_media(

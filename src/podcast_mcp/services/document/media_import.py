@@ -6,14 +6,16 @@ import logging
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from podcast_mcp.engines.track_ids import slug_track_id
 from podcast_mcp.engines.track_media import media_asset_from_path
+from podcast_mcp.engines.video_identity import is_video_media_path
 from podcast_mcp.models import EpisodeProject, MediaAsset, TrackRole
 from podcast_mcp.project.store import commit_landed
 from podcast_mcp.services.media import (
     StagedMediaItem,
+    add_video_sound,
     ensure_audio_in_workspace,
     is_reserved_raw_path,
     load_staged_item,
@@ -60,22 +62,37 @@ def _unique_id(preferred: str, taken: set[str]) -> str:
     return tid
 
 
+class StagedAudio(NamedTuple):
+    """An audio file that is in the project folder and not in the show yet."""
+
+    path: Path
+    store: str
+    media: MediaAsset
+    #: The import made the file, so it goes again when the commit doesn't land.
+    is_new: bool
+    #: Which sound track of a video file it is, where the file has several.
+    note: str | None = None
+
+
 def stage_external_audio_for_commit(
     workspace_dir: Path,
     file_path: str,
     reserved: Collection[str],
-) -> tuple[Path, str, MediaAsset, bool]:
+) -> StagedAudio:
     """Validate and probe *file_path* BEFORE copying into ``raw/`` or taking the commit lock.
 
-    Returns ``(audio_path, store_rel_path, media_asset, copied_new_raw)``.
+    Of a video file it takes the sound.
     """
     audio_in = Path(file_path).expanduser().resolve()
     if not audio_in.is_file():
         raise CodedFileNotFoundError(
             f"audio file not found: {audio_in.name}", code="file_not_found"
         )
-    probed = media_asset_from_path(audio_in, store_path="")
     ws_dir = workspace_dir.expanduser().resolve()
+    if is_video_media_path(audio_in):
+        made = add_video_sound(ws_dir, audio_in, reserved)
+        return StagedAudio(made.path, made.media.path, made.media, True, made.note)
+    probed = media_asset_from_path(audio_in, store_path="")
     audio, store = ensure_audio_in_workspace(ws_dir, audio_in, reserved)
     media = MediaAsset(
         path=store,
@@ -83,7 +100,7 @@ def stage_external_audio_for_commit(
         sample_rate=probed.sample_rate,
         channels=probed.channels,
     )
-    return audio, store, media, audio != audio_in
+    return StagedAudio(audio, store, media, audio != audio_in)
 
 
 def refuse_reserved_name(project: EpisodeProject, rel_path: str) -> None:

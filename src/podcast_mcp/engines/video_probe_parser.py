@@ -35,6 +35,7 @@ VFR_DIVERGENCE_THRESHOLD: float = 0.01
 MAX_REASONABLE_CFR_FPS: float = 240.0
 RAW_REFUSAL_MESSAGE: str = "Transcode RAW camera files to ProRes, H.264, or HEVC before importing."
 
+UNKNOWN_CODEC = "unknown"
 _INVALID_ARGS = "invalid_arguments"
 _UNSUPPORTED_CODEC = "unsupported_codec"
 _CLOCK_TAG_RE = re.compile(r"(\d{1,3}):([0-5]\d):([0-5]\d(?:\.\d+)?)")
@@ -130,6 +131,8 @@ class AudioStreamInfo:
     channel_layout: str | None
     duration_sec: float | None
     start_time_sec: float | None
+    #: The file marks it as the one to play.
+    is_default: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -564,24 +567,23 @@ def extract_camera_tags(
     )
 
 
-def _is_attached_pic(stream: Mapping[str, Any]) -> bool:
+def _is_marked(stream: Mapping[str, Any], mark: str) -> bool:
     raw_disp = stream.get("disposition")
     if raw_disp is None:
         return False
-    attached = _require_mapping(raw_disp, "disposition").get("attached_pic")
+    value = _require_mapping(raw_disp, "disposition").get(mark)
     return (
-        attached is not None
-        and _parse_int(attached, "disposition.attached_pic", min_value=0, allow_str=False) == 1
+        value is not None
+        and _parse_int(value, f"disposition.{mark}", min_value=0, allow_str=False) == 1
     )
 
 
 def _parse_audio_stream(stream: Mapping[str, Any], fallback_index: int) -> AudioStreamInfo:
     codec_name = _clean_optional_str(stream.get("codec_name"), "audio codec_name", lowercase=True)
-    if codec_name is None:
-        raise CodedValueError("audio stream is missing codec_name", code=_INVALID_ARGS)
     return AudioStreamInfo(
         stream_index=_parse_stream_index(stream, fallback_index),
-        codec_name=codec_name,
+        # FFprobe names no codec that FFmpeg can't read, as the spatial sound of an iPhone.
+        codec_name=codec_name or UNKNOWN_CODEC,
         sample_rate=_parse_optional_int(
             stream.get("sample_rate"), "sample_rate", min_value=0, allow_str=True
         ),
@@ -597,6 +599,17 @@ def _parse_audio_stream(stream: Mapping[str, Any], fallback_index: int) -> Audio
         start_time_sec=_parse_optional_finite_float(
             stream.get("start_time"), "audio start_time", require_positive=False
         ),
+        is_default=_is_marked(stream, "default"),
+    )
+
+
+def parse_audio_streams(payload: Mapping[str, Any]) -> tuple[AudioStreamInfo, ...]:
+    """The sound tracks in an FFprobe JSON payload, also of a file without a picture."""
+    streams = _require_sequence(payload.get("streams"), "streams")
+    return tuple(
+        _parse_audio_stream(_require_mapping(stream, "streams entry"), pos)
+        for pos, stream in enumerate(streams)
+        if _clean_optional_str(stream.get("codec_type"), "codec_type", lowercase=True) == "audio"
     )
 
 
@@ -613,7 +626,7 @@ def parse_video_probe_payload(payload: Mapping[str, Any]) -> VideoProbeMetadata:
     primary_video: tuple[int, Mapping[str, Any]] | None = None
     for pos, stream in enumerate(streams):
         codec_type = _clean_optional_str(stream.get("codec_type"), "codec_type", lowercase=True)
-        if codec_type == "video" and not _is_attached_pic(stream):
+        if codec_type == "video" and not _is_marked(stream, "attached_pic"):
             primary_video = (pos, stream)
             break
 
@@ -632,11 +645,7 @@ def parse_video_probe_payload(payload: Mapping[str, Any]) -> VideoProbeMetadata:
     ):
         raise CodedValueError(RAW_REFUSAL_MESSAGE, code=_UNSUPPORTED_CODEC)
 
-    audio_streams = tuple(
-        _parse_audio_stream(stream, pos)
-        for pos, stream in enumerate(streams)
-        if _clean_optional_str(stream.get("codec_type"), "codec_type", lowercase=True) == "audio"
-    )
+    audio_streams = parse_audio_streams(root)
     coded_width = _parse_int(video_stream.get("width"), "width", min_value=1, allow_str=False)
     coded_height = _parse_int(video_stream.get("height"), "height", min_value=1, allow_str=False)
     rotation_deg = extract_video_rotation_deg(video_stream)

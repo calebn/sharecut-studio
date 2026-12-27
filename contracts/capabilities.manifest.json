@@ -5529,7 +5529,7 @@
       "id": "daw.video.relinkCamera",
       "label": "Relink camera file",
       "effect": "project",
-      "service": "video_ingest.relink_camera_media",
+      "service": "camera_relink.relink_camera_media",
       "industry_standard_key": false,
       "gates": [
         "hostProjectLoaded"

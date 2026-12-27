@@ -46,7 +46,13 @@ from podcast_mcp.project.invariants import project_invariant_violations
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document_sync import submit_system_mutation
-from podcast_mcp.services.media import _camera_files, plan_camera_import, remove_camera
+from podcast_mcp.services.media import (
+    _camera_files,
+    camera_relink,
+    plan_camera_import,
+    relink_camera_media,
+    remove_camera,
+)
 from podcast_mcp.services.media import video_ingest as vi
 from podcast_mcp.services.media._camera_files import FileToRead, ready_files
 from podcast_mcp.services.media.camera_sync import (
@@ -58,7 +64,6 @@ from podcast_mcp.services.media.camera_sync import (
 from podcast_mcp.services.media.video_ingest import (
     VideoImportOptions,
     import_video_camera,
-    relink_camera_media,
 )
 from podcast_mcp.services.media.video_program import set_program_mode
 from podcast_mcp.services.media.video_proxies import VideoProxyService
@@ -1063,11 +1068,11 @@ def test_a_match_must_be_a_plain_file_inside_the_roots_with_the_same_fingerprint
     changed = _fake_file(root, "changed.mp4", b"W" * 4096)
     mid_swapped = _fake_file(root, "mid.mp4", original.read_bytes())
     bad_mid = _fake_file(root, "bad_mid.mp4", b"V" * 100 + b"X" + b"V" * (4096 - 101))
-    assert vi._verified_match(original, [root], stored, None) == original.resolve()
-    assert vi._verified_match(mid_swapped, [root], stored, None) == mid_swapped.resolve()
+    assert camera_relink._verified_match(original, [root], stored, None) == original.resolve()
+    assert camera_relink._verified_match(mid_swapped, [root], stored, None) == mid_swapped.resolve()
     for bad in (link, sub_link / "real.mp4", creds, spoof, other, changed, root / "absent.mp4"):
         with pytest.raises(CodedValueError):
-            vi._verified_match(bad, [root, creds.parent], stored, None)
+            camera_relink._verified_match(bad, [root, creds.parent], stored, None)
     bad_roots_val: Any = [123]
     bad_cam_id: Any = 123
     for bad_kw in (
@@ -1078,14 +1083,14 @@ def test_a_match_must_be_a_plain_file_inside_the_roots_with_the_same_fingerprint
         with pytest.raises(CodedValueError):
             relink_camera_media(ws, **bad_kw)
     with pytest.raises(CodedValueError) as sample_exc:
-        vi._verified_match(bad_mid, [root], stored, None)
+        camera_relink._verified_match(bad_mid, [root], stored, None)
     assert _code(sample_exc) == "relink_missing"
     # Written to while it was read, where no sample shows it.
     read_at = file_stamp(original)
-    assert vi._verified_match(original, [root], stored, read_at) == original.resolve()
+    assert camera_relink._verified_match(original, [root], stored, read_at) == original.resolve()
     os.utime(original, ns=(0, read_at.mtime_ns + 1_000_000_000))
     with pytest.raises(CodedValueError) as written_exc:
-        vi._verified_match(original, [root], stored, read_at)
+        camera_relink._verified_match(original, [root], stored, read_at)
     assert _code(written_exc) == "relink_missing"
 
 

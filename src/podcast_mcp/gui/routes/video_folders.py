@@ -100,7 +100,8 @@ class VideoFolderDiscoveryResponse(_FromAttr):
 class VideoPersonCameraRequest(_Strict):
     source_paths: list[StrictStr] = Field(..., min_length=1)
     label: StrictStr = Field(..., min_length=1)
-    follows_track_id: StrictStr = Field(..., min_length=1)
+    #: Null makes a new person, whose track has the sound of the files.
+    follows_track_id: StrictStr | None = Field(..., min_length=1)
 
 
 class VideoOneCameraRequest(_Strict):
