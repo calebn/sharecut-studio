@@ -1,6 +1,11 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
+import {
+  DEFAULT_STUDIO_PROGRAM,
+  enableVideoCapabilityAndStubApi,
+} from "../e2e-compat/videoStudioFixtures";
 import { postDocumentCommand } from "./documentCommand";
 import { e2eProjectPath } from "./env";
+import { setRootFontSize } from "./rootFontSize";
 import { withShareableProject } from "./shareableProject";
 import {
   goToStage,
@@ -223,6 +228,134 @@ for (const size of SIZES.filter(
       const box = (await row.boundingBox())!;
       expect(box.height).toBeGreaterThanOrEqual(FLOOR_PX);
     });
+    await context.close();
+  });
+}
+
+async function expectViewPopoverWrappedAndContained(
+  page: Page,
+  popover: Locator,
+  expectedChipCount: number,
+): Promise<void> {
+  const chips = popover.locator(".view-popover-chips > button");
+  const scales = popover.locator(".view-popover-scales > button");
+  await expect(chips).toHaveCount(expectedChipCount);
+  await expect(scales).toHaveCount(3);
+
+  const metrics = await popover.evaluate((el) => {
+    const pr = el.getBoundingClientRect();
+    const doc = el.ownerDocument.documentElement;
+    const buttons = [
+      ...el.querySelectorAll<HTMLElement>(
+        ".view-popover-chips > button, .view-popover-scales > button",
+      ),
+    ].map((btn) => {
+      const br = btn.getBoundingClientRect();
+      return {
+        label: btn.getAttribute("aria-label") ?? "",
+        left: br.left,
+        right: br.right,
+        top: br.top,
+        bottom: br.bottom,
+        width: br.width,
+        height: br.height,
+        sw: btn.scrollWidth,
+        cw: btn.clientWidth,
+      };
+    });
+    return {
+      docSw: doc.scrollWidth,
+      docCw: doc.clientWidth,
+      popoverSw: el.scrollWidth,
+      popoverCw: el.clientWidth,
+      popoverLeft: pr.left,
+      popoverRight: pr.right,
+      buttons,
+    };
+  });
+
+  expect(metrics.docSw).toBeLessThanOrEqual(metrics.docCw + 1);
+  expect(metrics.popoverSw).toBeLessThanOrEqual(metrics.popoverCw + 1);
+
+  for (const btn of metrics.buttons) {
+    expect(btn.width, `${btn.label} width`).toBeGreaterThanOrEqual(FLOOR_PX);
+    expect(btn.height, `${btn.label} height`).toBeGreaterThanOrEqual(FLOOR_PX);
+    expect(btn.sw, `${btn.label} scrollWidth`).toBeLessThanOrEqual(btn.cw + 1);
+    expect(btn.left, `${btn.label} left`).toBeGreaterThanOrEqual(
+      metrics.popoverLeft - 1,
+    );
+    expect(btn.right, `${btn.label} right`).toBeLessThanOrEqual(
+      metrics.popoverRight + 1,
+    );
+  }
+
+  for (let i = 0; i < metrics.buttons.length; i += 1) {
+    const a = metrics.buttons[i]!;
+    for (let j = i + 1; j < metrics.buttons.length; j += 1) {
+      const b = metrics.buttons[j]!;
+      const ix = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+      const iy = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+      expect(
+        ix > 1 && iy > 1,
+        `controls "${a.label}" and "${b.label}" overlap`,
+      ).toBe(false);
+    }
+  }
+
+  const last = popover.getByRole("button").last();
+  await last.scrollIntoViewIfNeeded();
+  const vpHeight = page.viewportSize()?.height ?? 0;
+  const lastBox = (await last.boundingBox())!;
+  expect(lastBox.y + lastBox.height).toBeLessThanOrEqual(vpHeight + 1);
+}
+
+for (const cfg of [
+  {
+    name: "tablet 1024x768 at 100% text with picture (5 chips)",
+    width: 1024,
+    height: 768,
+    rootPx: 16,
+    chips: 5,
+  },
+  {
+    name: "phone 390x844 at 100% text",
+    width: 390,
+    height: 844,
+    rootPx: 16,
+    chips: 4,
+  },
+  {
+    name: "phone 320x568 at 200% text",
+    width: 320,
+    height: 568,
+    rootPx: 32,
+    chips: 4,
+  },
+] as const) {
+  test(`coarse pointer, ${cfg.name}: .view-popover wraps cleanly without overflow or sub-44px targets (#6911)`, async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      viewport: { width: cfg.width, height: cfg.height },
+      isMobile: true,
+      hasTouch: true,
+    });
+    const page = await context.newPage();
+    await enableVideoCapabilityAndStubApi(page, {
+      programVideo: DEFAULT_STUDIO_PROGRAM,
+    });
+    await openProject(page, e2eProjectPath);
+    await expect(saveStatus(page)).toBeVisible();
+    await setRootFontSize(page, cfg.rootPx);
+    if (cfg.rootPx >= 32) {
+      await expect(
+        page.getByRole("button", {
+          name: /^Tools(, (Timeline|Script))?(, range armed)?$/,
+        }),
+      ).toBeVisible();
+    }
+    const popover = await openViewPopover(page);
+    await expectViewPopoverWrappedAndContained(page, popover, cfg.chips);
     await context.close();
   });
 }
