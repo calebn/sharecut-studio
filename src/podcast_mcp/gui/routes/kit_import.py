@@ -14,16 +14,17 @@ from podcast_mcp.gui.routes.bundle_files import stage_upload
 from podcast_mcp.gui.routes.deps import ERROR_CODE_HEADER, host_gate
 from podcast_mcp.gui.routes.kits import KIT_STATUS, refuse_kit
 from podcast_mcp.gui.schemas import KitImportCommit
-from podcast_mcp.segments.bundle import MAX_BUNDLE_BYTES
-from podcast_mcp.segments.import_staging import KIT_KIND, ImportStaging
-from podcast_mcp.segments.kit import KitStore
-from podcast_mcp.segments.kit_bundle import (
+from podcast_mcp.services.document import (
+    KIT_KIND,
+    MAX_BUNDLE_BYTES,
+    ImportStaging,
     KitImportIncomplete,
     KitPreview,
+    KitStore,
+    SegmentStore,
     import_kit_bundle,
     preview_kit_bundle,
 )
-from podcast_mcp.segments.store import SegmentStore
 from podcast_mcp.util.body_limits import KIT_IMPORT_PREVIEW_PATH
 from podcast_mcp.util.coded_error import CodedValueError
 

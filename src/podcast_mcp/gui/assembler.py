@@ -8,7 +8,6 @@ from typing import Any, Literal
 
 from podcast_mcp.edits.comments import comments_for_view
 from podcast_mcp.edits.speaker_split import split_for_track, split_lane_audio_sec
-from podcast_mcp.effects.results import EffectTrackListResult
 from podcast_mcp.engines.timeline_render import timeline_duration_sec
 from podcast_mcp.gui.mapper import (
     map_applied_edits_to_timeline,
@@ -24,6 +23,7 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import (
     AnalysisService,
     EditService,
+    EffectTrackListResult,
     HistoryListResult,
     HistoryService,
     LaneRecordings,

@@ -8,16 +8,21 @@ from typing import Any
 
 import typer
 
-from podcast_mcp.segments.kit import KitAddResult, KitStore
-from podcast_mcp.segments.kit_bundle import (
+from podcast_mcp.services.document import (
+    KitAddResult,
     KitImportResult,
+    KitStore,
+    SegmentStore,
     conflict_policy,
     export_kit,
     import_kit_bundle,
+    kit_rows,
+    parse_entry_spec,
+    report_kit_offer,
+    save_kit,
+    show_kit,
+    submit_kit_apply,
 )
-from podcast_mcp.segments.kit_summary import kit_rows, parse_entry_spec, save_kit, show_kit
-from podcast_mcp.segments.store import SegmentStore
-from podcast_mcp.services.document import report_kit_offer, submit_kit_apply
 
 kit_app = typer.Typer(
     help="Show kits: intro, outro and the rest, applied to an episode in one step."

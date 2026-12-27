@@ -9,12 +9,21 @@ from typing import Any
 import typer
 
 from podcast_mcp.models.timeline import TrackRole
-from podcast_mcp.segments.bundle import export_segments, import_bundle
-from podcast_mcp.segments.model import SegmentFile, segment_kind
-from podcast_mcp.segments.store import AddResult, SegmentStore
-from podcast_mcp.segments.summary import damaged_fix, library_rows, show_segment
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.document import parse_range, report_segment_drift, save_segment
+from podcast_mcp.services.document import (
+    AddResult,
+    SegmentFile,
+    SegmentStore,
+    damaged_fix,
+    export_segments,
+    import_bundle,
+    library_rows,
+    parse_range,
+    report_segment_drift,
+    save_segment,
+    segment_kind,
+    show_segment,
+)
 from podcast_mcp.services.document_sync import submit_segment_insert, submit_segment_update
 
 segment_app = typer.Typer(help="The segment library: intros, outros, sponsor reads and stings.")

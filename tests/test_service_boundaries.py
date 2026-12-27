@@ -37,11 +37,14 @@ _ADAPTER_EXCEPTIONS = {
 
 
 _DOMAIN_PACKAGES = (
+    "podcast_mcp.clips",
     "podcast_mcp.edits",
+    "podcast_mcp.effects",
     "podcast_mcp.engines",
     "podcast_mcp.feed",
     "podcast_mcp.ingest",
     "podcast_mcp.pipeline",
+    "podcast_mcp.segments",
 )
 _ADAPTER_NAMES = ("gui", "cli", "mcp")
 _ADAPTER_DOMAIN_ALLOWLIST_SIZE = 30
@@ -227,6 +230,21 @@ def test_architecture_edges_are_allowed_and_allowlists_match_the_tree_exactly() 
         ("from podcast_mcp.pipeline.meta import X", "podcast_mcp.cli.pipeline", set()),
         ("from podcast_mcp import edits", "podcast_mcp.cli.review", {"domain:podcast_mcp.edits"}),
         ("from . import edits", "podcast_mcp.cli.review", set()),
+        (
+            "from podcast_mcp.segments.store import X",
+            "podcast_mcp.cli.segment",
+            {"domain:podcast_mcp.segments.store"},
+        ),
+        (
+            "from podcast_mcp.clips.social import X",
+            "podcast_mcp.mcp.tools.social",
+            {"domain:podcast_mcp.clips.social"},
+        ),
+        (
+            "from podcast_mcp.effects.results import X",
+            "podcast_mcp.gui.assembler",
+            {"domain:podcast_mcp.effects.results"},
+        ),
         (
             "from podcast_mcp.feed.model import FeedEdit",
             "podcast_mcp.gui.schemas",

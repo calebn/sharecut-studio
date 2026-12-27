@@ -17,8 +17,12 @@ from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 
 from podcast_mcp.gui.routes.deps import NO_STORE
-from podcast_mcp.segments.bundle import os_write_code
-from podcast_mcp.segments.import_staging import ImportStaging, Upload, bundle_too_large
+from podcast_mcp.services.document import (
+    ImportStaging,
+    Upload,
+    bundle_too_large,
+    os_write_code,
+)
 from podcast_mcp.util.coded_error import CodedValueError
 
 _WRITE_BLOCK = 1 << 20

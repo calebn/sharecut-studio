@@ -31,18 +31,20 @@ from podcast_mcp.gui.routes.deps import (
 )
 from podcast_mcp.gui.routes.project import pin_served_if_allowed
 from podcast_mcp.gui.schemas import SegmentSaveRequest
-from podcast_mcp.segments.bundle import export_segments, os_write_code
-from podcast_mcp.segments.model import segment_kind
-from podcast_mcp.segments.position import parse_placement
-from podcast_mcp.segments.store import SegmentStore
-from podcast_mcp.segments.summary import library_rows, show_segment
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import (
+    SegmentStore,
+    export_segments,
+    library_rows,
+    os_write_code,
+    parse_placement,
     parse_range,
     preview_segment_insert,
     preview_segment_update,
     report_segment_drift,
     save_segment,
+    segment_kind,
+    show_segment,
 )
 from podcast_mcp.services.media import restore_freed
 from podcast_mcp.util.coded_error import CodedValueError

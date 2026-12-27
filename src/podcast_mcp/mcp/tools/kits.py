@@ -8,10 +8,16 @@ from mcp.server import MCPServer
 
 from podcast_mcp.mcp.actor_boundary import refuse_host_agent
 from podcast_mcp.mcp.serialize import to_json
-from podcast_mcp.segments.kit import KitStore
-from podcast_mcp.segments.kit_summary import entry_from_mapping, kit_rows, save_kit, show_kit
-from podcast_mcp.segments.store import SegmentStore
-from podcast_mcp.services.document import report_kit_offer, submit_kit_apply
+from podcast_mcp.services.document import (
+    KitStore,
+    SegmentStore,
+    entry_from_mapping,
+    kit_rows,
+    report_kit_offer,
+    save_kit,
+    show_kit,
+    submit_kit_apply,
+)
 
 
 def kit_list_tool() -> str:
