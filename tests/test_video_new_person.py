@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
 
+import click
 import pytest
 from fastapi import FastAPI
 from tests.test_camera_cli import _cli
@@ -290,9 +291,10 @@ def test_a_file_whose_header_has_no_length_is_measured(
 ) -> None:
     # As a browser writes one, or a recorder that crashed. The picture is there for 4 seconds.
     whole = video_with(tmp_path / "whole.mkv", beep(3.0), codec="flac")
-    codecs = ["-c:v", "libvpx", "-c:a", "libopus"] if name.endswith("webm") else ["-c", "copy"]
     video = tmp_path / name
-    argv = ["ffmpeg", "-v", "error", "-i", str(whole), *codecs, "-live", "1", str(video)]
+    # A WebM is a Matroska file; one with its own codecs needs encoders that not every FFmpeg has.
+    live = ["-c", "copy", "-live", "1", "-f", "matroska"]
+    argv = ["ffmpeg", "-v", "error", "-i", str(whole), *live, str(video)]
     subprocess.run(argv, check=True)
     assert "duration" not in FFmpegEngine().probe_video_json(video)["format"]
     plan = plan_camera_import(ws, source_paths=[video], people_from=[video])
@@ -519,7 +521,8 @@ def test_the_command_line_warns_of_files_that_ran_at_the_same_time_and_of_a_cut_
     assert "same time" not in _cli(ws, "check", *more, "--new-person")
     checked = _cli(ws, "check", *more, "--new-person", "--label", "Hall")
     assert warning.removeprefix("Warning: ") in checked and "Hall: 2 file(s)" in checked
-    assert "--label goes with --new-person" in _cli(ws, "check", *more, "--label", "A", exit_code=2)
+    refused = _cli(ws, "check", *more, "--label", "A", exit_code=2)
+    assert "--label goes with --new-person" in click.unstyle(refused)
 
     cut = tmp_path / "Cy.mkv"
     cut.write_bytes(cut_in_half(video_with(tmp_path / "x.mkv", beep(4.0, at=0.7), codec="flac")))
