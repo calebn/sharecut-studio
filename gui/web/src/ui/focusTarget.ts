@@ -5,12 +5,17 @@ export const firstOn = <T extends Element>(controls: readonly T[]) =>
   controls.find((el) => !isOff(el)) ?? controls[0];
 
 /** A gate keeps keyboard focus. Focus left by a mouse press goes, as it does
- *  from a native disabled button, so Space plays again. */
+ *  from a native disabled button, so Space plays again. A menu row keeps it:
+ *  the menu closes when focus leaves. */
 export function releasePointerFocus(doc: Document = document): () => void {
   let watch: MutationObserver | undefined;
   const onFocus = ({ target }: FocusEvent) => {
     watch?.disconnect();
-    if (!(target instanceof HTMLButtonElement)) return;
+    if (
+      !(target instanceof HTMLButtonElement) ||
+      target.closest('[role="menu"]')
+    )
+      return;
     watch = new MutationObserver(() => {
       // Read now: a short request can clear the gate before the next frame.
       if (!isOff(target)) return;
