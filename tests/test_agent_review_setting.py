@@ -35,11 +35,11 @@ from podcast_mcp.models import (
 from podcast_mcp.models.actor import without_actor
 from podcast_mcp.models.agent_policy import AgentReview, Verdict
 from podcast_mcp.project.store import WriteGrantKind, write_grant
-from podcast_mcp.services.collaboration.share import (
+from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
+from podcast_mcp.services.collaboration.share_sanitize import (
     sanitize_guest_document_event,
     sanitize_guest_project_view,
 )
-from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
 from podcast_mcp.services.document_sync import DocumentCommand, DocumentSyncService
 from podcast_mcp.services.document_sync import service as service_mod
 from podcast_mcp.services.document_sync.actor_policy import verdict

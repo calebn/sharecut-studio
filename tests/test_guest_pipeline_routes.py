@@ -1085,7 +1085,7 @@ def test_a_relayed_owner_run_is_refused(world) -> None:
 
 
 def test_second_editor_link_cannot_see_or_cancel_first_editors_pipeline_job(runner) -> None:
-    from podcast_mcp.services.collaboration.share import lookup_share
+    from podcast_mcp.services.collaboration.share_access import lookup_share
 
     version = lookup_share(runner.tokens["editor"])["review_version_id"]
     editor_b = runner.share.create(

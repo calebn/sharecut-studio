@@ -20,7 +20,10 @@ from podcast_mcp.services.collaboration.guest_results import (
     GuestJobEnvelope,
     GuestMoveLaneSpanResult,
 )
-from podcast_mcp.services.collaboration.share import lookup_share, open_resolved_share_workspace
+from podcast_mcp.services.collaboration.share_access import (
+    lookup_share,
+    open_resolved_share_workspace,
+)
 from podcast_mcp.services.collaboration.share_capabilities import share_author
 from podcast_mcp.services.collaboration.share_pause import refuse_if_paused
 from podcast_mcp.services.collaboration.share_registry import SHARE_KIND_REVIEW

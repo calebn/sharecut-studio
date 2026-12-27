@@ -86,8 +86,8 @@ _cache_lock = threading.Lock()
 
 def build_timeline_snapshot(dumped: Mapping[str, Any], project: EpisodeProject) -> TimelineSnapshot:
     """The sidecar body for a FULL guest-audience dump: sanitized, superset of words."""
-    from podcast_mcp.services.collaboration.share import sanitize_guest_project_view
     from podcast_mcp.services.collaboration.share_capabilities import GuestWords
+    from podcast_mcp.services.collaboration.share_sanitize import sanitize_guest_project_view
     from podcast_mcp.services.media import plan_review_picture
 
     view = dict(sanitize_guest_project_view(dict(dumped), words=GuestWords.SELECTABLE))

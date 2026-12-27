@@ -33,14 +33,11 @@ from podcast_mcp.services.collaboration.review_shares import (
     list_shares,
     shares_path,
 )
-from podcast_mcp.services.collaboration.share import (
-    RecordStaleLinksError,
-    ShareService,
-    lookup_share,
-    open_share_workspace,
-    present_share,
-)
+from podcast_mcp.services.collaboration.share import ShareService
+from podcast_mcp.services.collaboration.share_access import lookup_share, open_share_workspace
 from podcast_mcp.services.collaboration.share_capabilities import RECORD_ROLE_PRESETS
+from podcast_mcp.services.collaboration.share_present import present_share
+from podcast_mcp.services.collaboration.share_record_mint import RecordStaleLinksError
 from podcast_mcp.services.collaboration.share_registry import (
     RECORD_REVIEW_VERSION_SENTINEL,
     get_share_registry,
@@ -48,6 +45,7 @@ from podcast_mcp.services.collaboration.share_registry import (
 )
 from podcast_mcp.services.record import RecordSessionService, RecordStateError
 from podcast_mcp.services.record.commands import RecordCommand
+from share_patches import patch_share
 
 
 def _seed_premix(minimal_project, sample_wav):
@@ -103,7 +101,7 @@ def test_create_record_room_rolls_back_guest_when_producer_fails(
             raise RuntimeError("producer mint failed")
         return orig(*args, **kwargs)
 
-    monkeypatch.setattr("podcast_mcp.services.collaboration.share.create_share", boom)
+    patch_share(monkeypatch, "create_share", boom)
     with pytest.raises(RuntimeError, match="producer mint failed"):
         ShareService(ws).create_record_room()
     rows = list_shares(ws.project)
@@ -690,8 +688,9 @@ def test_review_register_includes_create_record_room_tool():
 def test_render_record_spa_html_lookup_error_fallback(monkeypatch):
     from podcast_mcp.services.collaboration.share_page import render_record_spa_html
 
-    monkeypatch.setattr(
-        "podcast_mcp.services.collaboration.share.open_share_workspace",
+    patch_share(
+        monkeypatch,
+        "open_share_workspace",
         lambda *_a, **_k: (_ for _ in ()).throw(KeyError("missing")),
     )
     html = render_record_spa_html(
@@ -1270,16 +1269,16 @@ def test_cli_share_record_target_flag(minimal_project, sample_wav, tmp_workspace
 def test_a_share_row_without_an_id_does_not_break_the_invite_sheet(
     minimal_project, sample_wav, tmp_workspace, monkeypatch
 ):
-    from podcast_mcp.services.collaboration import share as share_module
+    from podcast_mcp.services.collaboration import share_record_mint
 
     ws = _seed_premix(minimal_project, sample_wav)
     room = ShareService(ws).create_record_room()
-    real = share_module.list_shares
+    real = share_record_mint.list_shares
 
     def without_ids(project):
         return [{k: v for k, v in row.items() if k != "id"} for row in real(project)]
 
-    monkeypatch.setattr(share_module, "list_shares", without_ids)
+    patch_share(monkeypatch, "list_shares", without_ids)
     presented = ShareService(ws).list_presented()
     by_token = {row["token"]: row for row in presented}
     assert set(by_token) == {room["guest"]["token"], room["producer"]["token"]}

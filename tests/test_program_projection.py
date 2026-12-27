@@ -38,7 +38,7 @@ from podcast_mcp.models.timeline import TrackRole
 from podcast_mcp.models.video import Program, Shot
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.frozen_view import frozen_document_snapshot
-from podcast_mcp.services.collaboration.share import (
+from podcast_mcp.services.collaboration.share_sanitize import (
     sanitize_guest_document_event,
     sanitize_guest_project_view,
 )

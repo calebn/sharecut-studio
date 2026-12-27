@@ -15,8 +15,8 @@ from aligned_share_world import (
 )
 from podcast_mcp.models import load_project
 from podcast_mcp.services.collaboration.frozen_view import is_pinned_frozen
-from podcast_mcp.services.collaboration.share import share_project_view
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
+from podcast_mcp.services.collaboration.share_views import share_project_view
 from test_share_frozen_timeline import (
     _api,
     _assert_host_client_stripped,

@@ -25,7 +25,7 @@ from podcast_mcp.config import runtime as runtime_module
 from podcast_mcp.config.runtime import RelayConfig, ready_relay_config
 from podcast_mcp.services.collaboration import enrollment as enrollment_module
 from podcast_mcp.services.collaboration.enrollment import Enrollment, LeaseStore, http_origin
-from podcast_mcp.services.collaboration.share import online_sharing_warnings
+from podcast_mcp.services.collaboration.share_present import online_sharing_warnings
 from podcast_mcp.services.collaboration.tunnel import TunnelClient
 from podcast_mcp.services.collaboration.tunnel_failure import (
     FailureKind,

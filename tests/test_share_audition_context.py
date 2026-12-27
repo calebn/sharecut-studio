@@ -19,8 +19,8 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.review import ReviewService
-from podcast_mcp.services.collaboration.share import (
-    ShareService,
+from podcast_mcp.services.collaboration.share import ShareService
+from podcast_mcp.services.collaboration.share_preview import (
     share_audition_context_cached,
     share_audition_context_image,
     share_audition_context_info,

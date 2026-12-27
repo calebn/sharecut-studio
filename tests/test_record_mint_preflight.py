@@ -12,7 +12,8 @@ from typer.testing import CliRunner
 from podcast_mcp.cli.main import app as cli_app
 from podcast_mcp.mcp.tools.record import record_state_tool
 from podcast_mcp.mcp.tools.review import create_record_room_tool
-from podcast_mcp.services.collaboration.share import ShareService, lookup_share
+from podcast_mcp.services.collaboration.share import ShareService
+from podcast_mcp.services.collaboration.share_access import lookup_share
 from podcast_mcp.services.document import HistoryService, SessionSuggestionService
 from podcast_mcp.services.record import (
     RecordControlService,

@@ -22,8 +22,8 @@ from podcast_mcp.services.collaboration import (
     RECORD_ROLE_RECOVERY,
     ShareService,
     lookup_share,
+    share_record_mint,
 )
-from podcast_mcp.services.collaboration import share as share_service_module
 from podcast_mcp.services.collaboration.review_shares import (
     shares_path,
     sidecar_share,
@@ -59,6 +59,7 @@ from podcast_mcp.util.workspace_admission import (
     exclusive_relocation,
     project_ref,
 )
+from share_patches import patch_share
 from test_record_landing import _ack, _cmd, _consent_room, _isolate, _seed
 
 
@@ -190,14 +191,14 @@ def test_recovery_link_retains_admission_through_publication(
     sid = room["session_id"]
     source = ws.project.workspace_path()
     move, destination = _relocate_and_replace(ws)
-    original = share_service_module.create_share
+    original = share_record_mint.create_share
     attempted = []
 
     def create_after_admission(project, **kwargs):
         attempted.append(_competing_move_is_busy(move))
         return original(project, **kwargs)
 
-    monkeypatch.setattr(share_service_module, "create_share", create_after_admission)
+    patch_share(monkeypatch, "create_share", create_after_admission)
     response = client.post(
         f"/api/record/sessions/{sid}/recovery-link",
         json={"path": str(ws.path), "participant_id": guest},

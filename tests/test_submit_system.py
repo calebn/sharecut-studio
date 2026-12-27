@@ -28,7 +28,7 @@ from podcast_mcp.project.store import (
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.frozen_view import frozen_guest_event
 from podcast_mcp.services.collaboration.review import ReviewService
-from podcast_mcp.services.collaboration.share import sanitize_guest_document_event
+from podcast_mcp.services.collaboration.share_sanitize import sanitize_guest_document_event
 from podcast_mcp.services.document import HistoryService
 from podcast_mcp.services.document.align_accept import AlignAcceptService
 from podcast_mcp.services.document_sync import (

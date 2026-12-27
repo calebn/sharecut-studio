@@ -201,7 +201,8 @@ def _present_listen_row(
     version_label: str | None = None,
 ) -> PresentedShare:
     from podcast_mcp.services.collaboration.review_versions import list_versions
-    from podcast_mcp.services.collaboration.share import ShareService, present_share
+    from podcast_mcp.services.collaboration.share import ShareService
+    from podcast_mcp.services.collaboration.share_present import present_share
 
     service = ShareService(ws)
     vid = str(row.get("review_version_id") or "")
@@ -494,8 +495,8 @@ def present_share_rows(
     rows: Sequence[Mapping[str, Any]] | None = None,
 ) -> list[PresentedShare]:
     from podcast_mcp.services.collaboration.review_versions import list_versions
-    from podcast_mcp.services.collaboration.share import present_share
     from podcast_mcp.services.collaboration.share_capabilities import is_recovery_record_role
+    from podcast_mcp.services.collaboration.share_present import present_share
     from podcast_mcp.services.collaboration.share_registry import (
         SHARE_KIND_RECORD,
         SHARE_KIND_REVIEW,
@@ -678,8 +679,9 @@ def update_listen_link(
     now: datetime | None = None,
 ) -> ListenUpdateOutcome:
     """Repin an existing Deliver Listen link to the current export (or *version_id*)."""
-    from podcast_mcp.services.collaboration.share import ShareService, present_share
+    from podcast_mcp.services.collaboration.share import ShareService
     from podcast_mcp.services.collaboration.share_pending import clamp_window, workspace_key
+    from podcast_mcp.services.collaboration.share_present import present_share
 
     service = ShareService(ws)
     service.sweep_pending(now=now)
@@ -736,8 +738,9 @@ def undo_listen_link_update(
     now: datetime | None = None,
 ) -> ListenUndoOutcome:
     """Compare-and-set undo of the latest ``update_listen_link`` within its Undo window."""
-    from podcast_mcp.services.collaboration.share import ShareService, present_share
+    from podcast_mcp.services.collaboration.share import ShareService
     from podcast_mcp.services.collaboration.share_pending import workspace_key
+    from podcast_mcp.services.collaboration.share_present import present_share
 
     service = ShareService(ws)
     key = workspace_key(ws)

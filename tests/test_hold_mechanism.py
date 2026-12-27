@@ -19,8 +19,8 @@ from hold_support import (
 )
 from pending_baseline import pending_baseline
 from podcast_mcp.models import load_project
-from podcast_mcp.services.collaboration.share import sanitize_guest_project_view
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
+from podcast_mcp.services.collaboration.share_sanitize import sanitize_guest_project_view
 from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.services.document_sync.commands import DocumentCommand
 from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError

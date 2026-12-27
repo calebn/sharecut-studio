@@ -146,7 +146,7 @@ def test_oversized_name_fields_are_refused(commenter_link):
 
 
 def test_action_done_label_is_a_display_name_too(minimal_project, sample_wav, tmp_workspace):
-    from podcast_mcp.services.collaboration.share import open_share_workspace
+    from podcast_mcp.services.collaboration.share_access import open_share_workspace
     from podcast_mcp.services.document import CommentService
 
     proj = load_project(minimal_project)

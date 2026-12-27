@@ -10,8 +10,8 @@ from filelock import FileLock
 
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.collaboration import share
 from podcast_mcp.util.project_state import record_room_lock_path
+from share_patches import patch_share
 
 ROUTES = [
     "/api/shares/record",
@@ -25,7 +25,7 @@ def test_host_room_routes_answer_project_busy_while_the_room_lock_is_held(
     monkeypatch: pytest.MonkeyPatch, minimal_project, tmp_workspace, route: str
 ) -> None:
     monkeypatch.setenv("PODCAST_EXTENSIONS", "collaboration")
-    monkeypatch.setattr(share, "RECORD_ROOM_LOCK_TIMEOUT_SEC", 0.2)
+    patch_share(monkeypatch, "RECORD_ROOM_LOCK_TIMEOUT_SEC", 0.2)
     client = TestClient(
         create_app(served_project=Path(minimal_project)), client=("127.0.0.1", 50000)
     )

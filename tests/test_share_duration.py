@@ -8,12 +8,13 @@ from podcast_mcp.models.episode import EpisodeProject
 from podcast_mcp.models.review_mix import ReviewMixVersion
 from podcast_mcp.models.timeline import Clip, MediaAsset, Track
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.collaboration import share
+from podcast_mcp.services.collaboration import share_views
 from podcast_mcp.services.collaboration.review_versions import (
     TIMELINE_SNAPSHOT_FORMAT,
     TIMELINE_SNAPSHOT_NAME,
     review_artifacts_dir,
 )
+from share_patches import patch_share
 
 
 @pytest.mark.parametrize("follow_latest", [False, True], ids=["pinned", "following"])
@@ -107,10 +108,10 @@ def test_review_share_duration_matches_the_selected_timeline(
         resolved.append(token)
         return row, ws
 
-    monkeypatch.setattr(share, "open_share_workspace", resolve)
+    patch_share(monkeypatch, "open_share_workspace", resolve)
     before = project.model_dump_json()
 
-    view = share.share_project_view("duration-token")
+    view = share_views.share_project_view("duration-token")
 
     assert resolved == ["duration-token"]
     assert project.model_dump_json() == before

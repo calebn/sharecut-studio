@@ -405,7 +405,7 @@ def test_the_request_models_forbid_unknown_fields() -> None:
 
 
 def test_the_studio_view_keeps_its_placeholders_for_every_role(world) -> None:
-    from podcast_mcp.services.collaboration.share import share_daw_project_view
+    from podcast_mcp.services.collaboration.share_views import share_daw_project_view
 
     for role in ("viewer", "commenter", "editor"):
         view = share_daw_project_view(world.tokens[role])

@@ -20,7 +20,8 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.guest_requests import GuestExportRequest, GuestRequest
 from podcast_mcp.services.collaboration.guest_routes import GUEST_OWNER_ROUTES
 from podcast_mcp.services.collaboration.review import ReviewService
-from podcast_mcp.services.collaboration.share import ShareService, lookup_share
+from podcast_mcp.services.collaboration.share import ShareService
+from podcast_mcp.services.collaboration.share_access import lookup_share
 from podcast_mcp.services.collaboration.share_capabilities import (
     capabilities_for_role,
     share_review_source,
@@ -618,7 +619,7 @@ def test_the_export_start_is_rate_limited_before_anything_else(world, monkeypatc
 
 
 def test_second_editor_link_cannot_see_or_cancel_first_editors_export_job(world) -> None:
-    from podcast_mcp.services.collaboration.share import lookup_share
+    from podcast_mcp.services.collaboration.share_access import lookup_share
 
     version = lookup_share(world.tokens["editor"])["review_version_id"]
     editor_b = world.share.create(

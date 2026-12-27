@@ -23,17 +23,18 @@ from podcast_mcp.models import load_project, save_project
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.review import ReviewService
 from podcast_mcp.services.collaboration.review_versions import get_version
-from podcast_mcp.services.collaboration.share import (
-    ShareService,
-    share_add_reply,
-    share_allows_mcp,
+from podcast_mcp.services.collaboration.share import ShareService
+from podcast_mcp.services.collaboration.share_access import share_allows_mcp
+from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
+from podcast_mcp.services.collaboration.share_comments import share_add_reply
+from podcast_mcp.services.collaboration.share_views import (
     share_daw_project_view,
     share_project_view,
 )
-from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
 from podcast_mcp.services.document import HistoryService
 from podcast_mcp.services.session_sync.access import GuestSeat
 from podcast_mcp.util.coded_error import GENERIC_GUEST_MESSAGE
+from share_patches import patch_share
 
 
 def _seed_premix(minimal_project, sample_wav):
@@ -189,7 +190,7 @@ def test_guest_action_done_http_twin(minimal_project, sample_wav, tmp_workspace,
         review_version_id=ver["id"],
         capabilities=["play", "comment", "action"],
     )
-    from podcast_mcp.services.collaboration.share import open_share_workspace
+    from podcast_mcp.services.collaboration.share_access import open_share_workspace
     from podcast_mcp.services.document import CommentService
 
     _row, sws = open_share_workspace(share["token"])
@@ -284,7 +285,7 @@ def test_share_capabilities_and_remote_mcp(minimal_project, sample_wav, tmp_work
 
 
 def test_sanitize_guest_project_view_strips_paths():
-    from podcast_mcp.services.collaboration.share import sanitize_guest_project_view
+    from podcast_mcp.services.collaboration.share_sanitize import sanitize_guest_project_view
 
     raw = {
         "project_path": "/Users/host/secret/episode.sharecut",
@@ -329,7 +330,7 @@ def test_sanitize_guest_project_view_strips_paths():
 
 
 def test_sanitize_guest_forces_transcript_words_false_when_words_omitted():
-    from podcast_mcp.services.collaboration.share import sanitize_guest_project_view
+    from podcast_mcp.services.collaboration.share_sanitize import sanitize_guest_project_view
 
     out = sanitize_guest_project_view(
         {
@@ -365,7 +366,7 @@ def test_sanitize_guest_forces_transcript_words_false_when_words_omitted():
 
 def test_sanitize_guest_keeps_integer_word_index_lists_on_utterances():
     """Guests get per-track word indices (integers only), never ``words[]`` (#633, #752)."""
-    from podcast_mcp.services.collaboration.share import sanitize_guest_project_view
+    from podcast_mcp.services.collaboration.share_sanitize import sanitize_guest_project_view
 
     out = sanitize_guest_project_view(
         {
@@ -390,7 +391,7 @@ def test_sanitize_guest_keeps_integer_word_index_lists_on_utterances():
 
 def test_sanitize_guest_view_drops_suppressed_only_rows():
     """Guests never see a view-only suppressed_only row: its text is suppressed words (#758)."""
-    from podcast_mcp.services.collaboration.share import sanitize_guest_project_view
+    from podcast_mcp.services.collaboration.share_sanitize import sanitize_guest_project_view
 
     out = sanitize_guest_project_view(
         {
@@ -450,8 +451,8 @@ def _words_view(*, patch: bool) -> dict:
 
 @pytest.mark.parametrize("patch", [False, True], ids=["full", "patch"])
 def test_sanitize_guest_words_modes(patch):
-    from podcast_mcp.services.collaboration.share import sanitize_guest_project_view
     from podcast_mcp.services.collaboration.share_capabilities import GuestWords
+    from podcast_mcp.services.collaboration.share_sanitize import sanitize_guest_project_view
 
     none = sanitize_guest_project_view(_words_view(patch=patch), words=GuestWords.NONE)
     assert "words" not in none["transcript"]["utterances"][0]
@@ -485,7 +486,7 @@ def test_sanitize_guest_words_modes(patch):
 @pytest.mark.parametrize("bad", [False, True, 0, None, "none"], ids=repr)
 def test_guest_transcript_fails_closed_on_a_non_enum_words_value(bad):
     from podcast_mcp.services.collaboration.guest_transcript_rows import guest_transcript
-    from podcast_mcp.services.collaboration.share import sanitize_guest_project_view
+    from podcast_mcp.services.collaboration.share_sanitize import sanitize_guest_project_view
 
     shown = guest_transcript(_words_view(patch=True)["transcript"], words=bad)
     assert "words" not in shown["utterances"][0]
@@ -497,12 +498,12 @@ def test_guest_transcript_fails_closed_on_a_non_enum_words_value(bad):
 
 def _transcript_on_every_sanitizer(transcript, mode):
     from podcast_mcp.services.collaboration.frozen_view import frozen_projection
-    from podcast_mcp.services.collaboration.share import (
+    from podcast_mcp.services.collaboration.share_capabilities import GuestWords
+    from podcast_mcp.services.collaboration.share_sanitize import (
         guest_words,
         sanitize_guest_document_event,
         sanitize_guest_project_view,
     )
-    from podcast_mcp.services.collaboration.share_capabilities import GuestWords
     from podcast_mcp.services.document_sync import ViewProjection
 
     words = GuestWords[mode]
@@ -615,8 +616,8 @@ def test_guest_timed_words_keep_indices_when_hidden_words_are_omitted(mode):
 
 @pytest.mark.parametrize("mode", ["NONE", "READING", "SELECTABLE"])
 def test_guest_spoken_text_keeps_a_path_said_inside_it(mode):
-    from podcast_mcp.services.collaboration.share import sanitize_guest_project_view
     from podcast_mcp.services.collaboration.share_capabilities import GuestWords
+    from podcast_mcp.services.collaboration.share_sanitize import sanitize_guest_project_view
 
     spoken = "The sample is named /synthetic/example.wav in this recording."
     view = {
@@ -638,8 +639,8 @@ def test_guest_spoken_text_keeps_a_path_said_inside_it(mode):
 
 
 def test_sanitize_guest_reading_words_still_null_an_absolute_path_text():
-    from podcast_mcp.services.collaboration.share import sanitize_guest_project_view
     from podcast_mcp.services.collaboration.share_capabilities import GuestWords
+    from podcast_mcp.services.collaboration.share_sanitize import sanitize_guest_project_view
 
     view = {
         "meta": {"name": "ep", "hydration": {"transcript_words": True}},
@@ -652,7 +653,7 @@ def test_sanitize_guest_reading_words_still_null_an_absolute_path_text():
 
 
 def test_sanitize_guest_tracks_patch_does_not_inject_keys():
-    from podcast_mcp.services.collaboration.share import sanitize_guest_project_view
+    from podcast_mcp.services.collaboration.share_sanitize import sanitize_guest_project_view
 
     out = sanitize_guest_project_view(
         {
@@ -664,7 +665,7 @@ def test_sanitize_guest_tracks_patch_does_not_inject_keys():
 
 
 def test_sanitize_guest_clips_patch_does_not_inject_keys():
-    from podcast_mcp.services.collaboration.share import sanitize_guest_project_view
+    from podcast_mcp.services.collaboration.share_sanitize import sanitize_guest_project_view
 
     out = sanitize_guest_project_view(
         {
@@ -678,7 +679,7 @@ def test_sanitize_guest_clips_patch_does_not_inject_keys():
 
 
 def test_sanitize_guest_project_view_proxy_and_edges():
-    from podcast_mcp.services.collaboration.share import sanitize_guest_project_view
+    from podcast_mcp.services.collaboration.share_sanitize import sanitize_guest_project_view
 
     raw = {
         "project_path": "/x",
@@ -1288,7 +1289,7 @@ def test_guest_render_preview_conflict_when_host_job_running(
 
 
 def test_sanitize_guest_session_snapshot_strips_wav():
-    from podcast_mcp.services.collaboration.share import (
+    from podcast_mcp.services.collaboration.share_sanitize import (
         sanitize_guest_session_event,
         sanitize_guest_session_snapshot,
     )
@@ -1357,7 +1358,7 @@ def test_auth_router_404_without_share_accounts(monkeypatch):
 
 
 def test_sanitize_guest_document_event_strips_paths():
-    from podcast_mcp.services.collaboration.share import sanitize_guest_document_event
+    from podcast_mcp.services.collaboration.share_sanitize import sanitize_guest_document_event
 
     event = {
         "type": "Applied",
@@ -1397,7 +1398,7 @@ def test_sanitize_guest_document_event_strips_paths():
 
 
 def test_sanitize_guest_document_event_keeps_file_signature():
-    from podcast_mcp.services.collaboration.share import sanitize_guest_document_event
+    from podcast_mcp.services.collaboration.share_sanitize import sanitize_guest_document_event
 
     event = {
         "type": "Applied",
@@ -1417,7 +1418,7 @@ def test_sanitize_guest_document_event_keeps_file_signature():
 
 
 def test_sanitize_guest_document_event_reduces_file_signature_to_numbers():
-    from podcast_mcp.services.collaboration.share import sanitize_guest_document_event
+    from podcast_mcp.services.collaboration.share_sanitize import sanitize_guest_document_event
 
     event = {
         "type": "Applied",
@@ -1606,7 +1607,7 @@ def test_guest_daw_ws_host_concurrency_gate(monkeypatch):
 
 
 def test_sanitize_guest_document_event_non_dict_fields():
-    from podcast_mcp.services.collaboration.share import sanitize_guest_document_event
+    from podcast_mcp.services.collaboration.share_sanitize import sanitize_guest_document_event
 
     out = sanitize_guest_document_event({"type": "Applied", "command": "raw", "snapshot": "raw"})
     assert out["command"] == "raw"
@@ -1969,7 +1970,7 @@ def test_proxy_manifest_lazy_ensure_failure(
 
 
 def test_share_proxy_manifest_play_denied(monkeypatch, minimal_project, sample_wav, tmp_workspace):
-    import podcast_mcp.services.collaboration.share as share_mod
+    from podcast_mcp.services.collaboration import share_access, share_playback
 
     monkeypatch.setattr(
         "podcast_mcp.services.media.proxy_media.load_object_store_config",
@@ -1983,22 +1984,22 @@ def test_share_proxy_manifest_play_denied(monkeypatch, minimal_project, sample_w
         capabilities=["play", "view"],
     )
 
-    real_has = share_mod.has_capability
+    real_has = share_access.has_capability
 
     def _has(caps, cap):
-        if cap == share_mod.CAP_PLAY:
+        if cap == share_playback.CAP_PLAY:
             return False
         return real_has(caps, cap)
 
-    monkeypatch.setattr(share_mod, "has_capability", _has)
+    patch_share(monkeypatch, "has_capability", _has)
     with pytest.raises(PermissionError, match="play"):
-        share_mod.share_proxy_manifest(share["token"])
+        share_playback.share_proxy_manifest(share["token"])
     with pytest.raises(PermissionError, match="play"):
-        share_mod.share_proxy_chunk_path(share["token"], "host", 0)
+        share_playback.share_proxy_chunk_path(share["token"], "host", 0)
 
 
 def test_sanitize_guest_session_event_passes_presence() -> None:
-    from podcast_mcp.services.collaboration.share import sanitize_guest_session_event
+    from podcast_mcp.services.collaboration.share_sanitize import sanitize_guest_session_event
 
     event = {
         "type": "Presence",
@@ -2024,7 +2025,7 @@ def test_sanitize_guest_session_event_passes_presence() -> None:
 def test_sanitize_guest_session_frozen_strips_host_presence_only() -> None:
     from copy import deepcopy
 
-    from podcast_mcp.services.collaboration.share import (
+    from podcast_mcp.services.collaboration.share_sanitize import (
         sanitize_guest_session_event,
         sanitize_guest_session_snapshot,
     )
@@ -2731,8 +2732,8 @@ def test_guest_waveform_status_and_tiles(minimal_project, sample_wav, monkeypatc
 
 def test_guest_waveform_warm_tiles_do_not_parse_project(minimal_project, sample_wav):
     import podcast_mcp.services.app.workspace as workspace
-    import podcast_mcp.services.collaboration.share as sharing
     import podcast_mcp.services.media.waveform as waveform
+    from podcast_mcp.services.collaboration import share_playback
     from podcast_mcp.services.collaboration.review_versions import review_artifacts_dir
 
     client, token = _waveform_share(minimal_project, sample_wav, ["play", "view"])
@@ -2755,7 +2756,9 @@ def test_guest_waveform_warm_tiles_do_not_parse_project(minimal_project, sample_
     with (
         patch.object(workspace, "open_project", wraps=workspace.open_project) as workspace_load,
         patch.object(waveform, "open_project", wraps=waveform.open_project) as media_load,
-        patch.object(sharing, "open_project", wraps=sharing.open_project) as review_load,
+        patch.object(
+            share_playback, "open_project", wraps=share_playback.open_project
+        ) as review_load,
     ):
         for _ in range(20):
             tile = client.get(url, params=params)
@@ -2807,7 +2810,7 @@ def test_guest_waveform_symlinked_project_uses_target_sidecar(
     minimal_project, sample_wav, tmp_path
 ):
     import podcast_mcp.services.app.workspace as workspace
-    import podcast_mcp.services.collaboration.share as sharing
+    from podcast_mcp.services.collaboration import share_playback
     from podcast_mcp.services.collaboration.review_shares import (
         resolve_share,
         shares_path_for_workspace,
@@ -2844,7 +2847,9 @@ def test_guest_waveform_symlinked_project_uses_target_sidecar(
 
     with (
         patch.object(workspace, "open_project", wraps=workspace.open_project) as workspace_load,
-        patch.object(sharing, "open_project", wraps=sharing.open_project) as review_load,
+        patch.object(
+            share_playback, "open_project", wraps=share_playback.open_project
+        ) as review_load,
     ):
         denied = client.get(url, params=params)
     assert denied.status_code == 401
@@ -2859,12 +2864,12 @@ def test_guest_waveform_symlinked_project_uses_target_sidecar(
 
 
 def test_review_version_cache_retries_racing_load(minimal_project, sample_wav, monkeypatch):
-    import podcast_mcp.services.collaboration.share as sharing
+    from podcast_mcp.services.collaboration import share_playback
 
     ws = _seed_premix(minimal_project, sample_wav)
     version = ReviewService(ws).publish(label="Race")
-    sharing._review_versions_at_revision.cache_clear()
-    real_open = sharing.open_project
+    share_playback._review_versions_at_revision.cache_clear()
+    real_open = share_playback.open_project
     calls = 0
 
     def changed_once(path):
@@ -2877,19 +2882,19 @@ def test_review_version_cache_retries_racing_load(minimal_project, sample_wav, m
             save_project(project, path)
         return loaded
 
-    monkeypatch.setattr(sharing, "open_project", changed_once)
-    assert sharing._current_review_versions(minimal_project).ids == frozenset()
-    assert version["id"] not in sharing._current_review_versions(minimal_project).ids
+    monkeypatch.setattr(share_playback, "open_project", changed_once)
+    assert share_playback._current_review_versions(minimal_project).ids == frozenset()
+    assert version["id"] not in share_playback._current_review_versions(minimal_project).ids
     assert calls == 2
-    assert sharing._review_versions_at_revision.cache_info().currsize == 1
+    assert share_playback._review_versions_at_revision.cache_info().currsize == 1
 
 
 def test_review_version_cache_stops_after_two_races(minimal_project, monkeypatch):
-    import podcast_mcp.services.collaboration.share as sharing
+    from podcast_mcp.services.collaboration import share_playback
     from podcast_mcp.util.project_state import ProjectBusyError
 
-    sharing._review_versions_at_revision.cache_clear()
-    real_open = sharing.open_project
+    share_playback._review_versions_at_revision.cache_clear()
+    real_open = share_playback.open_project
     calls = 0
 
     def changing(path):
@@ -2901,32 +2906,32 @@ def test_review_version_cache_stops_after_two_races(minimal_project, monkeypatch
         save_project(project, path)
         return loaded
 
-    monkeypatch.setattr(sharing, "open_project", changing)
+    monkeypatch.setattr(share_playback, "open_project", changing)
     with pytest.raises(ProjectBusyError):
-        sharing._current_review_versions(minimal_project)
+        share_playback._current_review_versions(minimal_project)
     assert calls == 2
-    assert sharing._review_versions_at_revision.cache_info().currsize == 0
+    assert share_playback._review_versions_at_revision.cache_info().currsize == 0
 
 
 def test_review_version_cache_is_bounded(minimal_project, tmp_path, monkeypatch):
-    import podcast_mcp.services.collaboration.share as sharing
+    from podcast_mcp.services.collaboration import share_playback
 
-    sharing._review_versions_at_revision.cache_clear()
-    real_open = sharing.open_project
+    share_playback._review_versions_at_revision.cache_clear()
+    real_open = share_playback.open_project
     loaded_paths = []
 
     def counted(path):
         loaded_paths.append(path)
         return real_open(path)
 
-    monkeypatch.setattr(sharing, "open_project", counted)
+    monkeypatch.setattr(share_playback, "open_project", counted)
     first = tmp_path / "project-0.json"
     for index in range(17):
         path = tmp_path / f"project-{index}.json"
         path.write_bytes(minimal_project.read_bytes())
-        assert sharing._current_review_versions(path).ids == frozenset()
-    assert sharing._review_versions_at_revision.cache_info().currsize == 16
-    assert sharing._current_review_versions(first).ids == frozenset()
+        assert share_playback._current_review_versions(path).ids == frozenset()
+    assert share_playback._review_versions_at_revision.cache_info().currsize == 16
+    assert share_playback._current_review_versions(first).ids == frozenset()
     assert loaded_paths.count(first) == 2
 
 
@@ -3242,7 +3247,7 @@ def test_guest_daw_ws_authorization_denials_precede_missing_review_version(
 def test_a_link_whose_version_is_missing_is_refused_and_not_revoked(
     minimal_project, sample_wav, tmp_workspace, role
 ):
-    from podcast_mcp.services.collaboration.share import open_share_workspace
+    from podcast_mcp.services.collaboration.share_access import open_share_workspace
     from podcast_mcp.services.collaboration.share_registry import get_share_registry
     from podcast_mcp.util.coded_error import CodedKeyError, CodedValueError, guest_message_for_code
 
@@ -3277,7 +3282,7 @@ def test_a_refused_link_warns_once_per_version_and_logs_the_rest_quietly(
 ):
     import logging
 
-    from podcast_mcp.services.collaboration.share import open_share_workspace
+    from podcast_mcp.services.collaboration.share_access import open_share_workspace
     from podcast_mcp.util.coded_error import CodedValueError
 
     ws = _seed_premix(minimal_project, sample_wav)
@@ -3299,7 +3304,7 @@ def test_a_version_lost_again_after_it_came_back_warns_again(
 ):
     import logging
 
-    from podcast_mcp.services.collaboration.share import open_share_workspace
+    from podcast_mcp.services.collaboration.share_access import open_share_workspace
     from podcast_mcp.util.coded_error import CodedValueError
 
     ws = _seed_premix(minimal_project, sample_wav)
@@ -3325,7 +3330,7 @@ def test_a_follow_latest_link_lost_again_after_a_newer_version_warns_again(
 ):
     import logging
 
-    from podcast_mcp.services.collaboration.share import open_share_workspace
+    from podcast_mcp.services.collaboration.share_access import open_share_workspace
     from podcast_mcp.util.coded_error import CodedKeyError
 
     ws = _seed_premix(minimal_project, sample_wav)
@@ -3354,7 +3359,7 @@ def test_a_refusal_warns_again_for_another_version_in_the_same_workspace(
 ):
     import logging
 
-    from podcast_mcp.services.collaboration.share import open_share_workspace
+    from podcast_mcp.services.collaboration.share_access import open_share_workspace
     from podcast_mcp.util.coded_error import CodedValueError
 
     ws = _seed_premix(minimal_project, sample_wav)
@@ -3440,7 +3445,7 @@ def test_the_tile_route_refuses_a_missing_version_before_it_checks_the_capabilit
 def test_a_follow_latest_link_whose_project_has_no_version_is_refused_and_not_revoked(
     minimal_project, sample_wav, tmp_workspace
 ):
-    from podcast_mcp.services.collaboration.share import open_share_workspace
+    from podcast_mcp.services.collaboration.share_access import open_share_workspace
     from podcast_mcp.services.collaboration.share_registry import get_share_registry
     from podcast_mcp.util.coded_error import CodedKeyError
 
@@ -3661,16 +3666,18 @@ def test_review_token_on_the_record_page_serves_the_app(
     _assert_shell(_shell_client(tmp_path).get(f"/rec/{token}"), token)
 
 
-def test_expired_share_pages_serve_the_app(minimal_project, sample_wav, tmp_path, tmp_workspace):
+def test_expired_share_pages_serve_the_app(
+    monkeypatch, minimal_project, sample_wav, tmp_path, tmp_workspace
+):
     ws = _seed_premix(minimal_project, sample_wav)
     version = ReviewService(ws).publish(label="Expired")
     service = ShareService(ws)
     review = service.create(review_version_id=version["id"], capabilities=["view"])["token"]
     record = service.create_record_room()["guest"]["token"]
     client = _shell_client(tmp_path)
-    with patch("podcast_mcp.services.collaboration.share.share_hard_expired", return_value=True):
-        _assert_shell(client.get(f"/r/{review}"), review)
-        _assert_shell(client.get(f"/rec/{record}"), record)
+    patch_share(monkeypatch, "share_hard_expired", lambda *_a, **_k: True)
+    _assert_shell(client.get(f"/r/{review}"), review)
+    _assert_shell(client.get(f"/rec/{record}"), record)
 
 
 def test_record_token_on_the_review_page_serves_the_app(
@@ -4238,7 +4245,7 @@ def test_guest_review_response_models_omit_host_fields_and_preserve_all_phases(
         GuestProjectMetaResponse,
         GuestReviewVersionResponse,
     )
-    from podcast_mcp.services.collaboration.share import share_daw_project_view
+    from podcast_mcp.services.collaboration.share_views import share_daw_project_view
     from podcast_mcp.services.document_sync import ViewProjection
 
     assert not (

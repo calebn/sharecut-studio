@@ -18,9 +18,9 @@ from podcast_mcp.services.collaboration.frozen_view import (
     sanitize_frozen_comments,
 )
 from podcast_mcp.services.collaboration.review import ReviewService
-from podcast_mcp.services.collaboration.share import share_project_view
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
 from podcast_mcp.services.collaboration.share_registry import get_share_registry
+from podcast_mcp.services.collaboration.share_views import share_project_view
 from test_share_frozen_timeline import _api, _is_document
 from test_share_tokens_on_the_wire import Tap
 

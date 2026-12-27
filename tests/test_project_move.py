@@ -24,7 +24,7 @@ from podcast_mcp.services.collaboration.review_shares import (
     list_shares,
     shares_path,
 )
-from podcast_mcp.services.collaboration.share import workspace_from_share_row
+from podcast_mcp.services.collaboration.share_access import workspace_from_share_row
 from podcast_mcp.services.collaboration.share_registry import (
     RECORD_REVIEW_VERSION_SENTINEL,
     SqliteShareRegistry,

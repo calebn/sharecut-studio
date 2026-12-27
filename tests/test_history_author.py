@@ -19,11 +19,8 @@ from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.app.workspace import MERGED_HISTORY_LABEL
 from podcast_mcp.services.collaboration.review import ReviewService
-from podcast_mcp.services.collaboration.share import (
-    ShareService,
-    lookup_share,
-    open_share_workspace,
-)
+from podcast_mcp.services.collaboration.share import ShareService
+from podcast_mcp.services.collaboration.share_access import lookup_share, open_share_workspace
 from podcast_mcp.services.collaboration.share_capabilities import (
     capabilities_for_role,
     share_author,

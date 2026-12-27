@@ -33,7 +33,6 @@
     "pipeline/meta.py": 1093,
     "pipeline/steps.py": 1479,
     "services/collaboration/review_versions.py": 1026,
-    "services/collaboration/share.py": 2772,
     "services/collaboration/share_registry.py": 1073,
     "services/collaboration/tunnel.py": 850,
     "services/document/timeline.py": 836,

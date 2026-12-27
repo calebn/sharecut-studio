@@ -15,15 +15,14 @@ from pathlib import Path
 import pytest
 
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.collaboration import share as share_module
+from podcast_mcp.services.collaboration import share_room_revoke, share_service_base
 from podcast_mcp.services.collaboration.review_shares import list_shares, shares_path
-from podcast_mcp.services.collaboration.share import (
-    RecordStaleLinksError,
-    ShareService,
-    lookup_share,
-    present_share,
-)
+from podcast_mcp.services.collaboration.share import ShareService
+from podcast_mcp.services.collaboration.share_access import lookup_share
+from podcast_mcp.services.collaboration.share_present import present_share
+from podcast_mcp.services.collaboration.share_record_mint import RecordStaleLinksError
 from podcast_mcp.util.project_state import ProjectBusyError, record_room_lock_path
+from share_patches import patch_share
 from test_record_room_cross_process import SMALL_TIMEOUT, _subprocess_holds
 from test_share_restorable_revoke import (  # noqa: F401  (effects and the autouse fixtures)
     _review_share,
@@ -106,15 +105,15 @@ def test_a_registry_only_link_that_cannot_be_ended_is_reported_stale(
     def refuse(workspace: Path, token: str) -> bool:
         raise OSError("registry is read-only")
 
-    end = share_module.end_registry_only_share
-    monkeypatch.setattr(share_module, "end_registry_only_share", refuse)
+    end = share_room_revoke.end_registry_only_share
+    patch_share(monkeypatch, "end_registry_only_share", refuse)
 
     with pytest.raises(RecordStaleLinksError) as raised:
         ShareService(ws).create_record_room()
 
     assert raised.value.stale_session_ids == [first["session_id"]]
     assert _opens(first["guest"]["token"], "record")
-    monkeypatch.setattr(share_module, "end_registry_only_share", end)
+    patch_share(monkeypatch, "end_registry_only_share", end)
     ShareService(ws).revoke_room(first["session_id"])
     assert not _opens(first["guest"]["token"], "record")
 
@@ -139,7 +138,7 @@ def test_a_kind_less_legacy_row_is_a_review_link_to_the_room_guard(
     ws = _seed(minimal_project, sample_wav)
     legacy = _review_share(ws)
     _strip_sidecar_kind(ws, legacy["token"])
-    monkeypatch.setattr(share_module, "RECORD_ROOM_LOCK_TIMEOUT_SEC", SMALL_TIMEOUT)
+    patch_share(monkeypatch, "RECORD_ROOM_LOCK_TIMEOUT_SEC", SMALL_TIMEOUT)
 
     room = ShareService(ws).create_record_room()
     assert _opens(legacy["token"], "review")
@@ -159,7 +158,7 @@ def test_a_lone_record_token_mint_waits_for_the_room_guard(
     room = _room(ws)
     before = {r["id"] for r in list_shares(ws.project)}
     lock_path = record_room_lock_path(Path(ws.project.workspace_dir))
-    monkeypatch.setattr(share_module, "RECORD_ROOM_LOCK_TIMEOUT_SEC", SMALL_TIMEOUT)
+    patch_share(monkeypatch, "RECORD_ROOM_LOCK_TIMEOUT_SEC", SMALL_TIMEOUT)
 
     with _subprocess_holds(lock_path, tmp_path) as release:
         with pytest.raises(ProjectBusyError):
@@ -172,7 +171,7 @@ def test_a_lone_record_token_mint_waits_for_the_room_guard(
 
 
 def test_the_room_guard_waits_thirty_seconds_by_default():
-    assert share_module.RECORD_ROOM_LOCK_TIMEOUT_SEC == 30.0
+    assert share_service_base.RECORD_ROOM_LOCK_TIMEOUT_SEC == 30.0
 
 
 @pytest.mark.usefixtures("effects")

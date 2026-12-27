@@ -19,7 +19,7 @@ from podcast_mcp.engines.asr_silence import peak_envelope
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.collaboration.guest_audio import review_mix_is_shareable
 from podcast_mcp.services.collaboration.review_versions import get_version, review_artifacts_dir
-from podcast_mcp.services.collaboration.share import open_share_workspace
+from podcast_mcp.services.collaboration.share_access import open_share_workspace
 from podcast_mcp.services.collaboration.share_capabilities import CAP_PLAY, has_capability
 from podcast_mcp.services.media import review_guest_audio_path
 from podcast_mcp.util.atomic_json import write_json_atomic

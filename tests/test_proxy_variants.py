@@ -36,6 +36,7 @@ from podcast_mcp.util.coded_error import CodedKeyError, CodedValueError
 from podcast_mcp.util.hashing import sha256_file
 from podcast_mcp.util.object_store import ObjectStoreConfig
 from podcast_mcp.util.wav import open_wav
+from share_patches import patch_share
 
 
 @pytest.fixture
@@ -1747,7 +1748,7 @@ def test_namespace_sync_failure_preserves_saved_authority_and_retries(
 def test_live_share_manifest_hands_loopback_pages_local_chunk_urls(
     workspace, monkeypatch, fast_encode, loopback_page, local
 ):
-    from podcast_mcp.services.collaboration import share
+    from podcast_mcp.services.collaboration import share_playback
 
     ws = workspace
     _choice(ws)
@@ -1755,8 +1756,8 @@ def test_live_share_manifest_hands_loopback_pages_local_chunk_urls(
     ws.project.tracks[0].proxy = generation.tracks["host"].model_copy()
     ws.save()
     probes = []
-    monkeypatch.setattr(
-        share,
+    patch_share(
+        monkeypatch,
         "require_share_cap",
         lambda *_: ({"capabilities": ["play", "view"], "follow_latest": True}, ws),
     )
@@ -1778,7 +1779,7 @@ def test_live_share_manifest_hands_loopback_pages_local_chunk_urls(
         )
 
     monkeypatch.setattr("podcast_mcp.services.media.cached_guest_cors", probe)
-    body = share.share_proxy_manifest("token", loopback_page=loopback_page)
+    body = share_playback.share_proxy_manifest("token", loopback_page=loopback_page)
     if local:
         (chunk_id,) = body["tracks"]["host"]["chunk_hashes"]
         assert body["tracks"]["host"]["urls"] == [f"/api/review/token/daw/proxy/host/{chunk_id}/0"]
@@ -1793,7 +1794,7 @@ def test_live_share_manifest_hands_loopback_pages_local_chunk_urls(
 def test_live_share_cors_fallback_preserves_current_complete_restore_generation(
     workspace, monkeypatch, fast_encode, probe_status
 ):
-    from podcast_mcp.services.collaboration import share
+    from podcast_mcp.services.collaboration import share_playback
     from podcast_mcp.services.media import object_store_cors as cors
 
     ws = workspace
@@ -1803,8 +1804,8 @@ def test_live_share_cors_fallback_preserves_current_complete_restore_generation(
     ws.save()
     saved = ws.path.read_bytes()
     probes = []
-    monkeypatch.setattr(
-        share,
+    patch_share(
+        monkeypatch,
         "require_share_cap",
         lambda *_: ({"capabilities": ["play", "view"], "follow_latest": True}, ws),
     )
@@ -1831,7 +1832,7 @@ def test_live_share_cors_fallback_preserves_current_complete_restore_generation(
 
     monkeypatch.setattr("podcast_mcp.services.media.cached_guest_cors", probe)
     monkeypatch.setattr(ws, "save", lambda: pytest.fail("Guest CORS probe wrote the project"))
-    body = share.share_proxy_manifest("token")
+    body = share_playback.share_proxy_manifest("token")
     assert body["project_basis"] == generation.project_basis.model_dump(mode="json")
     (artifact_id,) = body["artifacts"]
     assert body["occurrences"] == {
@@ -1843,12 +1844,16 @@ def test_live_share_cors_fallback_preserves_current_complete_restore_generation(
             assert descriptor[field] == getattr(published, field)
         (chunk_id,) = descriptor["chunk_hashes"]
         assert descriptor["urls"] == [f"/api/review/token/daw/proxy/host/{chunk_id}/0"]
-        assert share.share_proxy_chunk_path("token", "host", 0, proxy_hash=chunk_id).is_file()
+        assert share_playback.share_proxy_chunk_path(
+            "token", "host", 0, proxy_hash=chunk_id
+        ).is_file()
     assert probes == [("https://store.example.test/chunk", "https://share.example.test")]
     if probe_status == "blocked":
         (chunk_id,) = body["tracks"]["host"]["chunk_hashes"]
         assert body["tracks"]["host"]["urls"] == [f"/api/review/token/daw/proxy/host/{chunk_id}/0"]
-        assert share.share_proxy_chunk_path("token", "host", 0, proxy_hash=chunk_id).is_file()
+        assert share_playback.share_proxy_chunk_path(
+            "token", "host", 0, proxy_hash=chunk_id
+        ).is_file()
         assert body["object_store_cors"] == {
             "status": "blocked",
             "origin": "https://share.example.test",

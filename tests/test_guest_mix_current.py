@@ -22,10 +22,11 @@ from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.review import ReviewService
 from podcast_mcp.services.collaboration.review_versions import review_artifacts_dir
-from podcast_mcp.services.collaboration.share import ShareService, resolve_share_audio_redirect
+from podcast_mcp.services.collaboration.share import ShareService
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
 from podcast_mcp.services.collaboration.share_page import render_share_spa_html
 from podcast_mcp.services.collaboration.share_pause import paused_snapshot_dir
+from podcast_mcp.services.collaboration.share_playback import resolve_share_audio_redirect
 from podcast_mcp.services.document import PlayRequest, PlayService
 from test_deliver_listen_pin import _record_current_export
 from test_share_frozen_timeline import _api, _cut

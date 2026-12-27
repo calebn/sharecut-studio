@@ -16,6 +16,17 @@ _NO_TOP_LEVEL_GUI = (
     "services/document_sync/projections.py",
     "services/document_sync/service.py",
     "services/collaboration/share.py",
+    "services/collaboration/share_access.py",
+    "services/collaboration/share_comments.py",
+    "services/collaboration/share_playback.py",
+    "services/collaboration/share_present.py",
+    "services/collaboration/share_preview.py",
+    "services/collaboration/share_record_mint.py",
+    "services/collaboration/share_revoke.py",
+    "services/collaboration/share_room_revoke.py",
+    "services/collaboration/share_sanitize.py",
+    "services/collaboration/share_service_base.py",
+    "services/collaboration/share_views.py",
 )
 
 

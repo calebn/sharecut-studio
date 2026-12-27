@@ -458,7 +458,7 @@ def test_the_inverse_and_the_comment_bodies_in_it_stay_out_of_listings_views_and
     from podcast_mcp.gui.mapper import map_applied_edits_to_timeline
     from podcast_mcp.models.history import ProjectStateSnapshot
     from podcast_mcp.project.history.diff import diff_snapshots
-    from podcast_mcp.services.collaboration.share import sanitize_guest_project_view
+    from podcast_mcp.services.collaboration.share_sanitize import sanitize_guest_project_view
 
     secret = "HOST-ONLY-COMMENT-BODY"
     project = build(tmp_path)

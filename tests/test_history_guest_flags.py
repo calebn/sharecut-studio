@@ -17,15 +17,13 @@ from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import sanitize_guest_document_event
 from podcast_mcp.services.collaboration.review import ReviewService
-from podcast_mcp.services.collaboration.share import (
-    ShareService,
-    lookup_share,
-    share_daw_project_view,
-)
+from podcast_mcp.services.collaboration.share import ShareService
+from podcast_mcp.services.collaboration.share_access import lookup_share
 from podcast_mcp.services.collaboration.share_capabilities import (
     capabilities_for_role,
     share_author,
 )
+from podcast_mcp.services.collaboration.share_views import share_daw_project_view
 from podcast_mcp.services.document_sync import DocumentSyncService, host_document_event
 
 HISTORY_KEYS = {"cursor", "can_undo", "can_redo", "entries", "groups", "head_id", "edit_head_id"}

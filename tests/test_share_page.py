@@ -14,6 +14,7 @@ from podcast_mcp.services.collaboration.share_page import (
     render_share_spa_html,
     share_public_origin,
 )
+from share_patches import patch_share
 
 
 def test_render_share_spa_html_restricted_omits_audio(
@@ -313,8 +314,9 @@ def test_share_public_origin_empty_relay(monkeypatch):
 
 
 def test_render_share_spa_html_fallback_token(monkeypatch):
-    monkeypatch.setattr(
-        "podcast_mcp.services.collaboration.share.open_share_workspace",
+    patch_share(
+        monkeypatch,
+        "open_share_workspace",
         lambda token: (_ for _ in ()).throw(KeyError("missing")),
     )
     html = render_share_spa_html(

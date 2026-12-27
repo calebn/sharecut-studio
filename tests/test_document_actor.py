@@ -36,16 +36,16 @@ from podcast_mcp.models.actor import (
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.review import ReviewService
-from podcast_mcp.services.collaboration.share import (
-    ShareService,
-    sanitize_guest_document_event,
+from podcast_mcp.services.collaboration.share import ShareService
+from podcast_mcp.services.collaboration.share_capabilities import (
+    capabilities_for_role,
+)
+from podcast_mcp.services.collaboration.share_comments import (
     share_add_comment,
     share_add_reply,
     share_set_action_done,
 )
-from podcast_mcp.services.collaboration.share_capabilities import (
-    capabilities_for_role,
-)
+from podcast_mcp.services.collaboration.share_sanitize import sanitize_guest_document_event
 from podcast_mcp.services.document import EditService
 from podcast_mcp.services.document_sync import (
     PROGRAMMATIC_COMMAND,

@@ -27,6 +27,8 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from share_patches import patch_share
+
 SRC = Path(__file__).resolve().parents[1] / "src" / "podcast_mcp"
 
 # Baseline: 79 -> Slice 1: 46 -> Slice 2: 28 (Permanent Keep only).
@@ -454,8 +456,9 @@ def test_converted_gui_and_services_fallbacks_preserve_behavior_and_log_debug(
 
     # 4. services/collaboration/share_page.py -> render_share_spa_html version label fallback
     caplog.clear()
-    monkeypatch.setattr(
-        "podcast_mcp.services.collaboration.share.open_share_workspace",
+    patch_share(
+        monkeypatch,
+        "open_share_workspace",
         lambda _t: (
             {"review_version_id": "v1"},
             SimpleNamespace(project=SimpleNamespace(meta=SimpleNamespace(name="Ep Title"))),

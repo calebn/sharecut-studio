@@ -1062,7 +1062,7 @@ def test_set_target_payload_keeps_the_target_through_parse() -> None:
 
 
 def test_guest_project_view_strips_staged_session_suggestions() -> None:
-    from podcast_mcp.services.collaboration.share import sanitize_guest_project_view
+    from podcast_mcp.services.collaboration.share_sanitize import sanitize_guest_project_view
 
     staged = [
         {

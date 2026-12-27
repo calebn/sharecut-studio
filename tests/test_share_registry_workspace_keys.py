@@ -26,11 +26,10 @@ from podcast_mcp.services.collaboration.review_shares import (
     list_shares,
     shares_path,
 )
-from podcast_mcp.services.collaboration.share import (
-    ShareService,
+from podcast_mcp.services.collaboration.share import ShareService
+from podcast_mcp.services.collaboration.share_access import (
     lookup_share,
     open_share_workspace,
-    sweep_all_pending,
     workspace_from_share_row,
 )
 from podcast_mcp.services.collaboration.share_registry import (
@@ -40,7 +39,9 @@ from podcast_mcp.services.collaboration.share_registry import (
     reset_share_registry_for_tests,
 )
 from podcast_mcp.services.collaboration.share_rows import read_rows, save_rows
+from podcast_mcp.services.collaboration.share_service_base import sweep_all_pending
 from podcast_mcp.util import host_platform
+from share_patches import patch_share
 
 T0 = datetime(2030, 1, 1, tzinfo=UTC)
 OLDER_CONTAINER = "/var/mobile/Containers/Data/Application/OLD-UUID"
@@ -483,14 +484,14 @@ def test_restoring_a_group_returns_the_decoded_workspace(container: Path) -> Non
 def test_a_closed_invite_whose_active_row_names_another_workspace_is_not_replaced(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from podcast_mcp.services.collaboration import share as share_module
+    from podcast_mcp.services.collaboration import share_access
 
     project_file = _project(tmp_path / "real")
     other = _project(tmp_path / "other")
     source = _mint_record(project_file)
-    real_lookup = share_module.lookup_share
-    monkeypatch.setattr(
-        share_module,
+    real_lookup = share_access.lookup_share
+    patch_share(
+        monkeypatch,
         "lookup_share",
         lambda token, *, kind=None: {
             **real_lookup(token, kind=kind),

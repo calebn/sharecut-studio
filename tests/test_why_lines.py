@@ -148,7 +148,7 @@ def test_the_copy_table_in_the_docs_matches_the_code() -> None:
 
 
 def test_a_guest_view_keeps_the_why_line_on_pending_edits() -> None:
-    from podcast_mcp.services.collaboration.share import sanitize_guest_project_view
+    from podcast_mcp.services.collaboration.share_sanitize import sanitize_guest_project_view
 
     row = {"id": "d1", "reason": "filler:um", "why": "Filler word"}
     view = sanitize_guest_project_view({"pending_edits": [row]})

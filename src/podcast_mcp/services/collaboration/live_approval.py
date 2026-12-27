@@ -45,7 +45,7 @@ from podcast_mcp.services.collaboration.review_shares import (
     list_usable_shares,
 )
 from podcast_mcp.services.collaboration.review_versions import get_version
-from podcast_mcp.services.collaboration.share import (
+from podcast_mcp.services.collaboration.share_access import (
     admitted_share_workspace,
     lookup_share,
     workspace_from_share_row,

@@ -21,12 +21,10 @@ from podcast_mcp.project.history.summary import (
 )
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.review import ReviewService
-from podcast_mcp.services.collaboration.share import (
-    ShareService,
+from podcast_mcp.services.collaboration.share import ShareService
+from podcast_mcp.services.collaboration.share_access import (
     lookup_share,
     open_share_workspace,
-    share_add_comment,
-    share_add_reply,
     share_allows_mcp,
 )
 from podcast_mcp.services.collaboration.share_capabilities import (
@@ -34,7 +32,9 @@ from podcast_mcp.services.collaboration.share_capabilities import (
     has_capability,
     normalize_capabilities,
 )
+from podcast_mcp.services.collaboration.share_comments import share_add_comment, share_add_reply
 from podcast_mcp.util.timebase import clock_label
+from share_patches import patch_share
 
 
 def test_fmt_sec_and_human_op_and_tracks():
@@ -321,11 +321,9 @@ def test_share_object_store_warning_and_daw_meta(
 ):
     from datetime import datetime, timedelta
 
-    from podcast_mcp.services.collaboration.share import (
-        ShareService,
-        share_daw_meta,
-    )
+    from podcast_mcp.services.collaboration.share import ShareService
     from podcast_mcp.services.collaboration.share_registry import share_hard_expired
+    from podcast_mcp.services.collaboration.share_views import share_daw_meta
 
     ws, ver, share = _seed_share(
         minimal_project,
@@ -338,9 +336,7 @@ def test_share_object_store_warning_and_daw_meta(
     def _boom(*_a, **_k):
         raise RuntimeError("object_store down")
 
-    monkeypatch.setattr(
-        "podcast_mcp.services.collaboration.share.upload_review_version_to_object_store", _boom
-    )
+    patch_share(monkeypatch, "upload_review_version_to_object_store", _boom)
     again = ShareService(ws).create(
         review_version_id=ver["id"],
         capabilities=["play", "view"],

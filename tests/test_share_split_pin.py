@@ -9,11 +9,20 @@ from filelock import Timeout
 
 from podcast_mcp.models.episode import load_project
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.collaboration import share as share_module
+from podcast_mcp.services.collaboration import (
+    share,
+    share_access,
+    share_playback,
+    share_present,
+    share_preview,
+    share_sanitize,
+    share_service_base,
+)
 from podcast_mcp.services.collaboration.frozen_view import frozen_review_unavailable
 from podcast_mcp.services.collaboration.share_rows import ShareSidecarCorruptError
 from podcast_mcp.util.coded_error import CodedError
 from podcast_mcp.util.project_state import file_revision
+from share_patches import patch_share
 from test_share_restorable_revoke import _review_share, _seed
 
 
@@ -21,12 +30,12 @@ def test_sharing_warning_check_that_fails_adds_no_warning(monkeypatch):
     def boom():
         raise RuntimeError("no relay config")
 
-    monkeypatch.setattr(share_module, "ready_relay_config", boom)
-    assert share_module.online_sharing_warnings() == []
+    patch_share(monkeypatch, "ready_relay_config", boom)
+    assert share_present.online_sharing_warnings() == []
 
 
 def test_record_mint_refuses_the_recovery_role_and_a_non_positive_ttl(minimal_project):
-    service = share_module.ShareService(ProjectWorkspace.open(minimal_project))
+    service = share.ShareService(ProjectWorkspace.open(minimal_project))
     with pytest.raises(ValueError, match="create_record_recovery_link"):
         service.create_record_token(role="recovery", session_id="abc123abc123")
     with pytest.raises(ValueError, match="positive integer"):
@@ -39,7 +48,7 @@ def test_record_mint_refuses_the_recovery_role_and_a_non_positive_ttl(minimal_pr
 def test_replacing_an_invite_refuses_when_its_registry_row_cannot_be_read(
     minimal_project, monkeypatch, failure
 ):
-    service = share_module.ShareService(ProjectWorkspace.open(minimal_project))
+    service = share.ShareService(ProjectWorkspace.open(minimal_project))
     source = {
         "token": "tok",
         "kind": "record",
@@ -47,14 +56,14 @@ def test_replacing_an_invite_refuses_when_its_registry_row_cannot_be_read(
         "session_id": "s1",
         "capabilities": ["join"],
     }
-    monkeypatch.setattr(share_module, "list_shares", lambda _project: [source])
+    patch_share(monkeypatch, "list_shares", lambda _project: [source])
 
     def lookup(_token, *, kind=None):
         if failure == "lookup":
             raise KeyError("gone")
         return {"project_workspace": "\0"}
 
-    monkeypatch.setattr(share_module, "lookup_share", lookup)
+    patch_share(monkeypatch, "lookup_share", lookup)
     error = KeyError if failure == "lookup" else (KeyError, ValueError)
     with pytest.raises(error):
         service.replace_closed_record_invite("tok")
@@ -71,29 +80,29 @@ def test_a_failed_sweep_of_one_workspace_is_logged_and_skipped(tmp_path, monkeyp
         def demote_expired_unresolvable_active(self, *, now=None):
             return 0
 
-    monkeypatch.setattr(share_module, "get_share_registry", Registry)
+    patch_share(monkeypatch, "get_share_registry", Registry)
     with caplog.at_level(logging.WARNING, logger="podcast_mcp.services.collaboration.share"):
-        assert share_module.sweep_all_pending() == 0
+        assert share_service_base.sweep_all_pending() == 0
     assert "sweeping revoked shares of" in caplog.text
 
 
 def test_guest_sanitizers_drop_values_of_the_wrong_shape():
-    view = share_module.sanitize_guest_project_view(
+    view = share_sanitize.sanitize_guest_project_view(
         {"render_status": "busy", "edit_boundaries": "none"}
     )
     assert view["render_status"] == "busy"
     assert view["edit_boundaries"] == []
     assert (
-        share_module.sanitize_guest_project_view({"edit_boundaries": ["x"]})["edit_boundaries"]
+        share_sanitize.sanitize_guest_project_view({"edit_boundaries": ["x"]})["edit_boundaries"]
         == []
     )
     for bad in ("x", {"mtime_ns": "1", "size": 2}, {"mtime_ns": 1, "size": True}):
-        event = share_module.sanitize_guest_document_event({"snapshot": {"file": bad}})
+        event = share_sanitize.sanitize_guest_document_event({"snapshot": {"file": bad}})
         assert "file" not in event["snapshot"]
 
 
 def test_frozen_session_event_blanks_host_playhead_and_selection():
-    event = share_module.sanitize_guest_session_event(
+    event = share_sanitize.sanitize_guest_session_event(
         {"playhead_sec": 3.0, "selection": {"start": 1}}, frozen=True
     )
     assert (event["playhead_sec"], event["selection"]) == (None, None)
@@ -102,8 +111,8 @@ def test_frozen_session_event_blanks_host_playhead_and_selection():
 def test_version_index_refuses_a_stale_revision(minimal_project):
     stale = file_revision(minimal_project)
     minimal_project.write_text(minimal_project.read_text() + "\n")
-    with pytest.raises(share_module._ReviewVersionChanged):
-        share_module._review_versions_at_revision(minimal_project, stale)
+    with pytest.raises(share_playback._ReviewVersionChanged):
+        share_playback._review_versions_at_revision(minimal_project, stale)
 
 
 def test_frozen_link_with_no_version_serves_no_waveform_tiles(minimal_project, monkeypatch):
@@ -112,10 +121,10 @@ def test_frozen_link_with_no_version_serves_no_waveform_tiles(minimal_project, m
         "review_version_id": "",
         "capabilities": ["view"],
     }
-    monkeypatch.setattr(share_module, "lookup_share", lambda _token, *, kind=None: row)
-    monkeypatch.setattr(share_module, "is_pinned_frozen", lambda _row: True)
+    patch_share(monkeypatch, "lookup_share", lambda _token, *, kind=None: row)
+    patch_share(monkeypatch, "is_pinned_frozen", lambda _row: True)
     with pytest.raises(CodedError) as refused:
-        share_module.share_daw_waveform_tiles(
+        share_playback.share_daw_waveform_tiles(
             "tok", ref="track:host", key="k", level=0, start=0, count=1
         )
     assert refused.value.code == frozen_review_unavailable().code
@@ -123,7 +132,7 @@ def test_frozen_link_with_no_version_serves_no_waveform_tiles(minimal_project, m
 
 def test_audition_image_refuses_an_unknown_kind():
     with pytest.raises(ValueError, match="wave or spec"):
-        share_module.share_audition_context_image(
+        share_preview.share_audition_context_image(
             "tok", start=0.0, end=1.0, track_id="host", kind="png"
         )
 
@@ -137,12 +146,12 @@ def test_redirect_still_presigns_when_the_lazy_upload_fails(minimal_project, mon
     def boom(*_args):
         raise OSError("bucket down")
 
-    monkeypatch.setattr(share_module, "open_share_workspace", lambda _token: (row, ws))
-    monkeypatch.setattr(share_module, "keeps_pinned_mix", lambda _row: True)
-    monkeypatch.setattr(share_module, "upload_review_version_to_object_store", boom)
+    patch_share(monkeypatch, "open_share_workspace", lambda _token: (row, ws))
+    patch_share(monkeypatch, "keeps_pinned_mix", lambda _row: True)
+    patch_share(monkeypatch, "upload_review_version_to_object_store", boom)
     monkeypatch.setattr(media, "presigned_review_audio_url", lambda *_a, **_k: "https://x/v1")
     with caplog.at_level(logging.WARNING, logger="podcast_mcp.services.collaboration.share"):
-        assert share_module.resolve_share_audio_redirect("tok") == "https://x/v1"
+        assert share_playback.resolve_share_audio_redirect("tok") == "https://x/v1"
     assert "Lazy object storage upload failed" in caplog.text
 
 
@@ -155,6 +164,6 @@ def test_review_link_is_refused_when_its_list_fails_at_the_last_used_save(
     def refuse(_workspace, _token):
         raise error
 
-    monkeypatch.setattr(share_module, "touch_share_last_used_for_workspace", refuse)
+    patch_share(monkeypatch, "touch_share_last_used_for_workspace", refuse)
     with pytest.raises(type(error)):
-        share_module.lookup_share(token, kind="review")
+        share_access.lookup_share(token, kind="review")

@@ -35,7 +35,7 @@ from podcast_mcp.models import (
     save_project,
 )
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.collaboration.share import share_daw_waveform_snap
+from podcast_mcp.services.collaboration.share_playback import share_daw_waveform_snap
 from podcast_mcp.services.document import AnalysisService
 
 pytestmark = pytest.mark.unscoped_ok

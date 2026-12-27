@@ -8,7 +8,7 @@ from typing import Any
 
 from pydantic import TypeAdapter
 
-from podcast_mcp.services.collaboration import share
+from podcast_mcp.services.collaboration import share_record_mint
 from podcast_mcp.services.collaboration.share import ShareService
 from podcast_mcp.services.record import landing, landing_base, landing_deferred, landing_drift
 from podcast_mcp.services.record import landing_results as results
@@ -121,7 +121,7 @@ def test_local_and_attribute_annotations_are_pinned():
         ("due", "list[DeferredLandItem]"),
         ("drop", "list[DeferredLandItem]"),
     ]
-    assert _annotations(share, {"landed"}) == [("landed", "Mapping[str, Any] | None")]
+    assert _annotations(share_record_mint, {"landed"}) == [("landed", "Mapping[str, Any] | None")]
 
 
 def test_keys_are_required_except_staged_comments():

@@ -36,15 +36,13 @@ from podcast_mcp.services.collaboration.guest_insight_ops import (
 from podcast_mcp.services.collaboration.guest_project_ops import guest_move_lane_span
 from podcast_mcp.services.collaboration.review import ReviewService
 from podcast_mcp.services.collaboration.review_versions import review_artifacts_dir
-from podcast_mcp.services.collaboration.share import (
-    ShareService,
-    lookup_share,
-    sanitize_guest_project_view,
-)
+from podcast_mcp.services.collaboration.share import ShareService
+from podcast_mcp.services.collaboration.share_access import lookup_share
 from podcast_mcp.services.collaboration.share_capabilities import (
     GuestWords,
     capabilities_for_role,
 )
+from podcast_mcp.services.collaboration.share_sanitize import sanitize_guest_project_view
 from podcast_mcp.services.document import EditService, ExportBusyError, TranscriptService
 from podcast_mcp.services.document.transcript import TranscriptExport
 from podcast_mcp.services.document_sync.capabilities import authorize_document_command

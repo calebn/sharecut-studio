@@ -13,11 +13,9 @@ from starlette.websockets import WebSocketDisconnect
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import Clip, SourceRecording, Track, TrackRole, load_project, save_project
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.collaboration.share import (
-    RecordStaleLinksError,
-    ShareService,
-    lookup_share,
-)
+from podcast_mcp.services.collaboration.share import ShareService
+from podcast_mcp.services.collaboration.share_access import lookup_share
+from podcast_mcp.services.collaboration.share_record_mint import RecordStaleLinksError
 from podcast_mcp.services.record.commands import (
     CLIENT_VISIBLE_AUTHZ_CODES,
     RecordAuthzError,
@@ -1215,7 +1213,7 @@ def test_record_ws_reject_paths(minimal_project, sample_wav, tmp_workspace, monk
     token = room["guest"]["token"]
     from podcast_mcp.gui.routes import guest_ws_common as gwc
     from podcast_mcp.gui.routes import record_share as rec_mod
-    from podcast_mcp.services.collaboration.share import lookup_share
+    from podcast_mcp.services.collaboration.share_access import lookup_share
     from podcast_mcp.services.collaboration.share_registry import SHARE_KIND_RECORD
 
     row = lookup_share(token, kind=SHARE_KIND_RECORD)
@@ -3978,7 +3976,7 @@ def test_producer_without_comment_cap_forbidden_on_set_guests_see_notes_ws(
 ):
     from podcast_mcp.gui.routes import guest_ws_common as gwc
     from podcast_mcp.gui.routes import record_share as rec_mod
-    from podcast_mcp.services.collaboration.share import SHARE_KIND_RECORD
+    from podcast_mcp.services.collaboration.share_registry import SHARE_KIND_RECORD
 
     _ws, room, client = _room(minimal_project, sample_wav, tmp_workspace, monkeypatch)
     prod_token = room["producer"]["token"]

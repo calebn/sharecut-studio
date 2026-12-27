@@ -13,7 +13,7 @@ from podcast_mcp.models import (
     Transcript,
     TranscriptWord,
 )
-from podcast_mcp.services.collaboration.share import sanitize_guest_project_view
+from podcast_mcp.services.collaboration.share_sanitize import sanitize_guest_project_view
 
 
 def project_with_join(tmp_path: Path, left_source: str | None, right_source: str | None):

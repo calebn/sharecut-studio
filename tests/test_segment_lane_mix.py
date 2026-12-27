@@ -58,6 +58,7 @@ from podcast_mcp.util.binaries import resolve_ffmpeg
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.tracks import track_has_audio, tracks_with_audio
 from podcast_mcp.util.workspace_paths import SourceReleasedError
+from share_patches import patch_share
 from test_segments_insert import _insert, _save
 from test_segments_insert import project as seeded_episode  # noqa: F401
 
@@ -490,14 +491,13 @@ def test_share_range_audio_refuses_while_the_lane_stem_is_stale(
     episode_path: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from podcast_mcp.services import collaboration
-    from podcast_mcp.services.collaboration import share
 
     proj = _lane_project(episode_path, tmp_path)
     lane = _lane_id(proj)
     _mix(proj)
     ws = ProjectWorkspace.open(Path(episode_path))
-    monkeypatch.setattr(share, "require_share_cap", lambda *_a, **_k: ({}, ws))
-    monkeypatch.setattr(share, "share_daw_audio_path", lambda *_a, **_k: premix_path(proj))
+    patch_share(monkeypatch, "require_share_cap", lambda *_a, **_k: ({}, ws))
+    patch_share(monkeypatch, "share_daw_audio_path", lambda *_a, **_k: premix_path(proj))
     spans = [RangeInterval(start=8.2, end=8.8)]
     from podcast_mcp.edits.range_target import range_geometry, range_media_seal
 

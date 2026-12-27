@@ -17,11 +17,11 @@ from podcast_mcp.models.history import HISTORY_ROOT_ID, ProjectHistory
 from podcast_mcp.project.history.manager import StaleHistoryError
 from podcast_mcp.project.store import HISTORY_ENTRY_LIMIT, history_index_path, history_snapshot_path
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.collaboration.share import (
+from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
+from podcast_mcp.services.collaboration.share_sanitize import (
     sanitize_guest_document_event,
     sanitize_guest_project_view,
 )
-from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
 from podcast_mcp.services.document import HistoryService
 from podcast_mcp.services.document.history_results import HistoryStatusResult
 from podcast_mcp.services.document_sync import DocumentSyncService

@@ -303,7 +303,7 @@ looked at".
 
 **Guests get the real head.** Guest views and guest document events strip history
 labels and params (they can embed local paths) but keep the opaque `head_id`
-(`_guest_history` in `services/collaboration/share.py`): random hex or `root`, no path.
+(`_guest_history` in `services/collaboration/share_sanitize.py`): random hex or `root`, no path.
 A guest editor's Mod+Z or two-finger tap sends it like the host's, so a guest cannot
 revert an agent edit it never received. A guest command reply carries
 `history_head_id` too.

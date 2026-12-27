@@ -15,7 +15,7 @@ from podcast_mcp.models import (
     Track,
     TrackRole,
 )
-from podcast_mcp.services.collaboration.share import sanitize_guest_project_view
+from podcast_mcp.services.collaboration.share_sanitize import sanitize_guest_project_view
 
 SECRET = bytes(range(32))
 

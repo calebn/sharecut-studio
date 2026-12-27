@@ -554,7 +554,7 @@ def waveforms_shown(
 
 def shows_waveform(row: Mapping[str, Any], ref: str) -> bool:
     """Whether a guest may read the waveform *ref*: not of a recording that came after a pause."""
-    from podcast_mcp.services.collaboration.share import open_resolved_share_workspace
+    from podcast_mcp.services.collaboration.share_access import open_resolved_share_workspace
 
     if not is_share_paused(row):
         return True
@@ -658,7 +658,7 @@ def set_share_paused(
     public_base_url: str | None = None,
 ) -> _sr.PresentedShare:
     """Pause or resume live updates for one unpinned review link of *ws*."""
-    from podcast_mcp.services.collaboration.share import present_share
+    from podcast_mcp.services.collaboration.share_present import present_share
 
     workspace = ws.project.workspace_path().resolve()
     reg = get_share_registry()

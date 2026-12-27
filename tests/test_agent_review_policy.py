@@ -23,8 +23,8 @@ from podcast_mcp.models import EditDecision, TrackRole, load_project, save_proje
 from podcast_mcp.models.actor import HostAgent, acting_as
 from podcast_mcp.models.agent_policy import AgentReview, AllowOwn, Verdict
 from podcast_mcp.project.store import WriteGrantKind, write_grant
-from podcast_mcp.services.collaboration.share import sanitize_guest_project_view
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
+from podcast_mcp.services.collaboration.share_sanitize import sanitize_guest_project_view
 from podcast_mcp.services.document import EditService
 from podcast_mcp.services.document_sync import (
     DocumentSyncService,
