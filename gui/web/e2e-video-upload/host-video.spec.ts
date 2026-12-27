@@ -23,6 +23,8 @@ import { withBrowserPages } from "../e2e/twoBrowserPages";
 const ROTATE_SEC = 6;
 const HOST = "p_host";
 const RECORDED = "Your camera is recorded into the project in each take.";
+const CAMERA_OFF =
+  "Your camera isn't recorded in this take any more. Turn it on to record it again.";
 const ON_TIMELINE = "Your video is on the timeline.";
 
 type Status = { waiting: number; on_timeline: number; failed: number };
@@ -143,7 +145,10 @@ test("a reload and a full disk in a take leave what was recorded before", async 
       await reloadProject(host);
       const reloaded = await openHostRecordRoom(host);
       const before = (await status()).waiting;
+      const off = host.getByText(CAMERA_OFF);
+      await expect(off).toBeVisible();
       await turnOnCamera(host);
+      await expect(off).toBeHidden();
       await expect
         .poll(async () => (await status()).waiting, { timeout: 60_000 })
         .toBeGreaterThan(before);

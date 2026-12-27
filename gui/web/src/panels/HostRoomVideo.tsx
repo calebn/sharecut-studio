@@ -8,8 +8,9 @@ import {
   hostRecordsMic,
   hostVideoLines,
   liveTakeOpen,
+  NO_HOST_CAMERA,
   type RecordSnapshot,
-  useAskBeforeUnload,
+  stoppedInTake,
   useHostRoomContext,
   useHostVideoRecording,
   useRecordHostStore,
@@ -30,14 +31,14 @@ function CurrentRoomVideo({
   const slot = useRecordHostStore((s) => s.liveVideoSlot);
   const speaking = useRecordHostStore((s) => s.speakingIds);
   const state = useRecordHostStore((s) => s.hostVideo);
-  const setCameraOn = useRecordHostStore((s) => s.setCameraOn);
+  const { faulty } = useRecordHostStore((s) => s.hostCamera);
+  const setHostCamera = useRecordHostStore((s) => s.setHostCamera);
   const viewerWidth = roomViewerWidth(useViewportClass(), useLandscape());
   const { writer, adapter, status } = useHostVideoRecording(
     projectPath,
     snapshot,
   );
-  useAskBeforeUnload(state.saving);
-  useEffect(() => () => setCameraOn(false), [setCameraOn]);
+  useEffect(() => () => setHostCamera(NO_HOST_CAMERA), [setHostCamera]);
   const takes = snapshot.takes ?? [];
   return (
     <RecordRoomLiveVideo
@@ -52,18 +53,20 @@ function CurrentRoomVideo({
       preflightAdapter={adapter}
       videoWriter={writer}
       holdRecording={state.held}
-      onCameraChange={setCameraOn}
-      recordingNote={({ cameraOn, preflight, error }) => (
+      onCameraChange={setHostCamera}
+      recordingNote={({ cameraOn, preflight }) => (
         <HostRecordingNote
           lines={hostVideoLines({
             declined: !hostRecordsMic(snapshot),
             cameraOn,
             takeOpen: liveTakeOpen(snapshot.state),
             discarded: takes.length > 0 && takes.every((t) => t.discarded),
+            takeIndex: snapshot.take_index,
             preflight,
-            state,
+            saving: state.saving,
+            stopped: stoppedInTake(state, snapshot.take_index),
             status,
-            faulty: error !== null,
+            faulty,
           })}
         />
       )}

@@ -126,6 +126,20 @@ export const SavingFailedWithCopy: Story = {
   },
 };
 
+export const VideoStopped: Story = {
+  args: ONE("video-stopped", {
+    message:
+      "Your video stopped recording, because this computer is almost out of space. Your audio is still recording. Free up some space, then pause and resume to record your camera again.",
+  }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByText(/^Your video stopped recording, because/),
+    ).toBeVisible();
+    await expect(canvas.queryByRole("button")).toBeNull();
+  },
+};
+
 export const Recovery: Story = {
   args: ONE("recovery"),
   play: async ({ args, canvasElement }) => {

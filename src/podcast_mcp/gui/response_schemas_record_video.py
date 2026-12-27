@@ -119,7 +119,6 @@ class HostVideoFinishRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     byte_length: Annotated[int, Field(strict=True, ge=1)]
-    duration_sec: DurationSec
 
 
 class HostVideoGrownResponse(BaseModel):
@@ -129,9 +128,15 @@ class HostVideoGrownResponse(BaseModel):
 
 
 class HostVideoStatusResponse(BaseModel):
-    """How many segments of the host's own camera stand where (#6042)."""
+    """How many segments of the host's own camera stand where (#6042).
+
+    ``takes`` are those that have some of it. Nothing is recorded once less than
+    ``reserve_bytes`` of ``free_bytes`` would be left.
+    """
 
     waiting: int
     on_timeline: int
     failed: int
+    takes: list[int]
     free_bytes: int
+    reserve_bytes: int

@@ -1,5 +1,4 @@
 import { type ReactNode, useEffect } from "react";
-import { useDesktopCloseGuard } from "../desktop/useDesktopCloseGuard";
 import { HostRoomVideo } from "../panels/HostRoomVideo";
 import { useDawStore } from "../state/dawStore";
 import { useDirectVideoReceiver } from "./directVideo/useDirectVideoReceiver";
@@ -10,6 +9,7 @@ import { useRecordHostStore } from "./hostStore";
 import { sendRecordHostCommand } from "./hostWire";
 import { exposeE2eLinkKeys } from "./monitor/e2eHook";
 import { useRecordMonitor } from "./monitor/useRecordMonitor";
+import { useHostCloseGuard } from "./useHostCloseGuard";
 import { useHostKeeperCapture } from "./useHostKeeperCapture";
 import { useHostRecordRecovery } from "./useHostRecordRecovery";
 import { useHostRoom } from "./useHostRoom";
@@ -31,16 +31,7 @@ export function HostRecorder({
   const hasProject = useDawStore((s) => Boolean(s.project));
   const hostKeeper = useHostKeeperCapture(enabled);
   useHostRecordRecovery(projectPath, enabled && hasProject);
-  const hostStartPending = useRecordHostStore((s) => s.startPending);
-  useDesktopCloseGuard(
-    hostStartPending ||
-      hostKeeper.recordingLocally ||
-      hostKeeper.finalizing ||
-      hostKeeper.snapshot?.state === "recording" ||
-      hostKeeper.snapshot?.state === "paused",
-    "host",
-    hostKeeper.snapshot !== null,
-  );
+  useHostCloseGuard(hostKeeper);
   const recordSessionId = hostKeeper.snapshot?.session_id ?? null;
   const hostIce = useHostRoomIce(projectPath, enabled ? recordSessionId : null);
   const hostE2ee = useHostLiveE2ee(recordSessionId, hostIce.liveMedia);

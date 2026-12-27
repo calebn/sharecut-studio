@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 
+from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.media import free_disk_bytes
+from podcast_mcp.services.media import DISK_RESERVE_BYTES, free_disk_bytes
 from podcast_mcp.services.record.sessions import load_session_recovery_state
 from podcast_mcp.services.record.state import (
     HOST_PARTICIPANT_ID,
@@ -24,6 +26,7 @@ from podcast_mcp.services.record.video_upload_caps import (
     VIDEO_PARTICIPANT_SESSION_BYTES,
     VIDEO_SEGMENT_MAX_BYTES,
     VideoQuotaExceededError,
+    VideoUploadGoneError,
 )
 from podcast_mcp.services.session_sync import sync_db_path
 from podcast_mcp.util.coded_error import CodedKeyError, CodedPermissionError
@@ -36,12 +39,18 @@ _FAILED = frozenset({_S.FAILED, _S.LAND_FAILED, _S.EXPIRED})
 
 @dataclass(frozen=True)
 class HostVideoStatus:
-    """How many segments of the host's video in a session stand where."""
+    """How many segments of the host's video in a session stand where.
+
+    ``takes`` are those that have some of it. No segment is opened or grown while less than
+    ``reserve_bytes`` of the disk's ``free_bytes`` would be left.
+    """
 
     waiting: int
     on_timeline: int
     failed: int
+    takes: list[int]
     free_bytes: int
+    reserve_bytes: int
 
 
 def _session(ws: ProjectWorkspace, session_id: str) -> RecordSnapshot:
@@ -57,13 +66,17 @@ def _ledger(ws: ProjectWorkspace) -> VideoSegmentStore:
     )
 
 
+def _refuse_discarded(project: EpisodeProject, session_id: str, take_index: int) -> None:
+    if take_index in RecordUploadService(project).tombstoned_takes(session_id):
+        raise RecordUploadError("the take was discarded", code="take_discarded")
+
+
 def open_host_video(
     ws: ProjectWorkspace, session_id: str, take_index: int, *, start_sec: float, rung_id: str
 ) -> int:
     """Start a segment of the host's camera and give its number."""
     snap = _session(ws, session_id)
-    if take_index in RecordUploadService(ws.project).tombstoned_takes(session_id):
-        raise RecordUploadError("the take was discarded", code="take_discarded")
+    _refuse_discarded(ws.project, session_id, take_index)
     host = find_participant(snap, HOST_PARTICIPANT_ID)
     take = next((item for item in snap.takes if item.take_index == take_index), None)
     if (
@@ -87,21 +100,43 @@ def open_host_video(
         ).segment_index
 
 
+def grow_host_video(
+    project_file: Path,
+    session_id: str,
+    take_index: int,
+    segment_index: int,
+    *,
+    offset: int,
+    data: bytes,
+) -> int:
+    """Add to a segment and give its size. The project isn't read for each fragment of a take."""
+    workspace = project_file.parent
+    with operation(workspace):
+        try:
+            return HostVideoFiles(workspace).append(
+                session_id, take_index, segment_index, offset=offset, data=data
+            )
+        except VideoUploadGoneError:
+            project = ProjectWorkspace.open(project_file).project
+            _refuse_discarded(project, session_id, take_index)
+            raise
+
+
 def host_video_status(ws: ProjectWorkspace, session_id: str) -> HostVideoStatus:
     _session(ws, session_id)
     workspace = ws.project.workspace_path()
     gone = RecordUploadService(ws.project).tombstoned_takes(session_id)
-    files = HostVideoFiles(workspace).segments(session_id)
-    states = [
-        row.state for row in _ledger(ws).rows_for_participant(session_id, HOST_PARTICIPANT_ID)
-    ]
+    files = [s for s in HostVideoFiles(workspace).segments(session_id) if s.take_index not in gone]
+    rows = _ledger(ws).rows_for_participant(session_id, HOST_PARTICIPANT_ID)
+    states = [row.state for row in rows]
     return HostVideoStatus(
-        waiting=sum(segment.take_index not in gone for segment in files)
-        + sum(state in _WAITING for state in states),
+        waiting=len(files) + sum(state in _WAITING for state in states),
         on_timeline=states.count(_S.LANDED),
         failed=sum(state in _FAILED for state in states),
+        takes=sorted({s.take_index for s in files} | {row.take_index for row in rows} - gone),
         free_bytes=free_disk_bytes(workspace),
+        reserve_bytes=DISK_RESERVE_BYTES,
     )
 
 
-__all__ = ["HostVideoStatus", "host_video_status", "open_host_video"]
+__all__ = ["HostVideoStatus", "grow_host_video", "host_video_status", "open_host_video"]

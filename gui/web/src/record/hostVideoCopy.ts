@@ -1,6 +1,6 @@
 import { formatBytes } from "../models";
 import type { HostVideoStatusResponse } from "../types/api.generated";
-import type { HostVideoState } from "./hostVideoWriter";
+import type { HostVideoStop } from "./hostVideoWriter";
 import type { VideoPreflightReport } from "./videoPreflight";
 
 /**
@@ -9,23 +9,29 @@ import type { VideoPreflightReport } from "./videoPreflight";
  * sending or of a copy in the browser, and no line comes and goes during a take.
  */
 
-type HostVideoFacts = {
+type TakeFacts = {
   readonly declined: boolean;
-  readonly cameraOn: boolean;
   readonly takeOpen: boolean;
+  /** Why the video of this take stopped. */
+  readonly stopped: HostVideoStop | null;
+  /** This page had trouble recording the camera. */
+  readonly faulty: boolean;
+};
+
+type HostVideoFacts = TakeFacts & {
+  readonly cameraOn: boolean;
+  readonly takeIndex: number;
   /** Every take of the room was discarded. */
   readonly discarded: boolean;
   readonly preflight: Pick<
     VideoPreflightReport,
     "capabilities" | "storage"
   > | null;
-  readonly state: HostVideoState;
+  readonly saving: boolean;
   readonly status: HostVideoStatusResponse | null;
-  /** The browser reported a fault while it recorded. */
-  readonly faulty: boolean;
 };
 
-const STOPPED = {
+const STOPPED: Record<HostVideoStop, { why: string; fix: string }> = {
   disk_full: {
     why: "this computer is almost out of space",
     fix: "Free up some space, then pause and resume to record your camera again.",
@@ -38,35 +44,60 @@ const STOPPED = {
     why: "it couldn't be saved",
     fix: "Pause and resume to record your camera again.",
   },
-} as const;
+};
 
+const FAULTY =
+  "Some of your video couldn't be recorded. Your audio isn't affected.";
 const DECLINED =
   "You're not being recorded in this room, so your video isn't either.";
+const LOW_DISK =
+  "This computer is almost out of space, so your camera won't be recorded. Your audio will. Free up some space before the next take.";
 
-function stoppedLine(
-  reason: NonNullable<HostVideoState["stopped"]>,
-  takeOpen: boolean,
-): string {
-  const { why, fix } = STOPPED[reason];
-  if (takeOpen) {
+/** What the Alert slot says while a take is open and its video isn't recorded as it should be. */
+export function hostVideoAlert({
+  declined,
+  takeOpen,
+  stopped,
+  faulty,
+}: TakeFacts): string | null {
+  if (declined || !takeOpen) return null;
+  if (stopped !== null) {
+    const { why, fix } = STOPPED[stopped];
     return `Your video stopped recording, because ${why}. Your audio is still recording. ${fix}`;
   }
-  const next =
-    reason === "disk_full" ? " Free up some space before the next take." : "";
-  return `Your video stopped before the end of the take, because ${why}.${next}`;
+  return faulty
+    ? `${FAULTY} Pause and resume to record your camera again.`
+    : null;
 }
 
-function savedLines(
-  state: HostVideoState,
-  status: HostVideoStatusResponse | null,
-): string[] {
-  if (state.saving) {
+/** What became of the video once the take is over. */
+function afterTakeLines({
+  discarded,
+  stopped,
+  faulty,
+  saving,
+  status,
+}: HostVideoFacts): string[] {
+  if (discarded) {
+    return ["You discarded this take, so its video isn't in the project."];
+  }
+  const lines: string[] = [];
+  if (stopped !== null) {
+    const next =
+      stopped === "disk_full"
+        ? " Free up some space before the next take."
+        : "";
+    lines.push(
+      `Your video stopped before the end of the take, because ${STOPPED[stopped].why}.${next}`,
+    );
+  } else if (faulty) lines.push(FAULTY);
+  if (saving) {
     return [
+      ...lines,
       "Saving the end of your video to the project. Keep this page open.",
     ];
   }
-  if (!status) return [];
-  const lines: string[] = [];
+  if (!status) return lines;
   if (status.waiting > 0) {
     lines.push(
       "Your video is saved to the project and goes on the timeline next.",
@@ -80,60 +111,57 @@ function savedLines(
   return lines;
 }
 
-/** Space the server keeps free (`DISK_RESERVE_BYTES`): it records no video into it. */
-const DISK_RESERVE_BYTES = 2 * 1024 ** 3;
-
 /** A warning before a take that this computer may not hold. */
-function diskLines(needed: number, free: number | undefined): string[] {
-  const all = needed + DISK_RESERVE_BYTES;
-  if (free === undefined || free >= all) return [];
+function diskLines(needed: number, status: HostVideoStatusResponse): string[] {
+  const all = needed + status.reserve_bytes;
+  if (status.free_bytes >= all) return [];
   return [
-    `An hour with your camera on needs about ${formatBytes(all)} of free space on this computer, and it has ${formatBytes(free)}. Free up some space, or turn your camera off.`,
+    `An hour with your camera on needs about ${formatBytes(all)} of free space on this computer, and it has ${formatBytes(status.free_bytes)}. Free up some space, or turn your camera off.`,
   ];
 }
 
-/** What is said of recording a camera that is on, before and during a take. */
-function cameraLines({
-  k4Reason,
-}: VideoPreflightReport["capabilities"]): string[] {
-  if (k4Reason === "camera_denied") return [];
-  if (k4Reason === "storage_below_reserve") {
-    return [
-      "This computer is almost out of space, so your camera isn't recorded. Your audio is. Free up some space before the next take.",
-    ];
-  }
-  if (k4Reason !== null) {
-    return [
-      "This app or browser can't record your camera, so only your audio is recorded. To record your camera next time, open ShareCut Studio in a current Chrome, Edge or Safari on this computer.",
-    ];
-  }
-  return ["Your camera is recorded into the project in each take."];
+/** Whether the server would refuse to record the camera: it is the only one that decides. */
+export function hostDiskLow(status: HostVideoStatusResponse): boolean {
+  return status.free_bytes < status.reserve_bytes;
 }
 
-/** The lines under the host's camera. */
-export function hostVideoLines(facts: HostVideoFacts): string[] {
-  const { cameraOn, takeOpen, state, status, preflight } = facts;
-  if (facts.declined && takeOpen) return cameraOn ? [DECLINED] : [];
-  const lines: string[] = [];
-  if (state.stopped !== null) lines.push(stoppedLine(state.stopped, takeOpen));
-  else if (facts.faulty) {
-    lines.push(
-      "Some of your video couldn't be recorded. Your audio isn't affected.",
-    );
+/** What is said of recording a camera that is on, after *said*. */
+function cameraLines(facts: HostVideoFacts, said: number): string[] {
+  const { takeOpen, stopped, saving, status, preflight } = facts;
+  if (!preflight) return [];
+  if (facts.declined) return [DECLINED];
+  const { k4Reason } = preflight.capabilities;
+  if (k4Reason === "camera_denied") return [];
+  if (k4Reason !== null) {
+    return said > 0
+      ? []
+      : [
+          "This app or browser can't record your camera, so only your audio is recorded. To record your camera next time, open ShareCut Studio in a current Chrome, Edge or Safari on this computer.",
+        ];
   }
-  if (!takeOpen && facts.discarded) {
-    lines.splice(
-      0,
-      lines.length,
-      "You discarded this take, so its video isn't in the project.",
+  if (status && !saving && hostDiskLow(status)) {
+    return stopped === "disk_full" ? [] : [LOW_DISK];
+  }
+  const lines =
+    said === 0 && (status || saving)
+      ? ["Your camera is recorded into the project in each take."]
+      : [];
+  return takeOpen || !status
+    ? lines
+    : [...lines, ...diskLines(preflight.storage.estimatedBytesNeeded, status)];
+}
+
+/** The lines under the host's camera. The Alert slot has what goes wrong during a take. */
+export function hostVideoLines(facts: HostVideoFacts): string[] {
+  const { cameraOn, takeOpen, status, takeIndex } = facts;
+  if (facts.declined && takeOpen) return cameraOn ? [DECLINED] : [];
+  if (hostVideoAlert(facts) !== null) return [];
+  const lines = takeOpen ? [] : afterTakeLines(facts);
+  if (cameraOn) return [...lines, ...cameraLines(facts, lines.length)];
+  if (takeOpen && status?.takes.includes(takeIndex)) {
+    lines.push(
+      "Your camera isn't recorded in this take any more. Turn it on to record it again.",
     );
-  } else if (!takeOpen) lines.push(...savedLines(state, status));
-  if (!cameraOn || !preflight) return lines;
-  if (facts.declined) return [...lines, DECLINED];
-  const { capabilities, storage } = preflight;
-  if (lines.length === 0) lines.push(...cameraLines(capabilities));
-  if (!takeOpen && capabilities.k4Reason === null) {
-    lines.push(...diskLines(storage.estimatedBytesNeeded, status?.free_bytes));
   }
   return lines;
 }

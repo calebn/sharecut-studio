@@ -69,8 +69,10 @@ export {
 } from "./hostRoomContext";
 export { hostRoomPhase } from "./hostRoomPhase";
 export {
+  type HostCamera,
   isHostRecordBusy,
   isHostRecordBusyNow,
+  NO_HOST_CAMERA,
   NO_RECORD_ROOM_REASON,
   type RecordRoomStatus,
   recordRoomStatus,
@@ -262,7 +264,6 @@ export {
 export { UploadStatus } from "./UploadStatus";
 export { isAudioUploadPriorityActive } from "./upload/useRecordUpload";
 export type { GuestVideoUploader } from "./upload/videoSegmentUpload";
-export { useAskBeforeUnload } from "./useAskBeforeUnload";
 export {
   type UseCameraPermissionOptions,
   type UseCameraPermissionResult,
@@ -277,6 +278,11 @@ export {
   useHostRoom,
 } from "./useHostRoom";
 export { useHostVideoRecording } from "./useHostVideoRecording";
+export {
+  stoppedInTake,
+  useHostVideoAlert,
+  useHostVideoTrouble,
+} from "./useHostVideoTrouble";
 export { useInputPeakDb } from "./useInputPeakDb";
 export {
   useDisplayedSessions,

@@ -431,6 +431,8 @@ export const TOAST_COPY = {
         ? "Not set: a take is under way."
         : "Not set: this room has ended.",
   "record.takeNotOnTimeline": "That take is not on the timeline yet.",
+  "record.videoStopped":
+    "Your video isn't being recorded. Open Record to see why.",
   "restore.guest": "The recording is being prepared",
   "restore.host": "Fetching your originals before this can play or export",
   "restore.hostQueued":

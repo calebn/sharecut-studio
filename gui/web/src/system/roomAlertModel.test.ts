@@ -22,6 +22,7 @@ describe("ROOM_ALERT_PRIORITY", () => {
       "recovery",
       "connection-lost",
       "host-offline",
+      "video-stopped",
       "guest-cant-record",
       "guest-stale-link",
       "guest-cant-hear",

@@ -3,6 +3,7 @@ import { shallow } from "zustand/shallow";
 import {
   anyNeedsAttention,
   useHostRoomSelector,
+  useHostVideoTrouble,
   useMutedSpeech,
   useRecordHostStore,
 } from "../../record";
@@ -108,6 +109,12 @@ export function useStageBadges(): Partial<Record<StageId, StageBadge>> {
       announceStatus(toastCopy("record.micStopped"));
     }
   }, [micLostAway, announceStatus]);
+  const videoLostAway = useHostVideoTrouble() && !onRecord;
+  useEffect(() => {
+    if (videoLostAway) {
+      announceStatus(toastCopy("record.videoStopped"));
+    }
+  }, [videoLostAway, announceStatus]);
   const deliver = useDeliverBadge();
   const {
     pipelineJob,
@@ -184,7 +191,8 @@ export function useRecordBadge(): RecordBadge {
   const dropped = useRecordHostStore((s) => s.dropped);
   const staleLinks = useRecordHostStore((s) => s.peerStaleLinks);
   const cantHear = useRecordHostStore((s) => s.peerCantHear);
-  const cameraOn = useRecordHostStore((s) => s.cameraOn);
+  const cameraOn = useRecordHostStore((s) => s.hostCamera.on);
+  const videoTrouble = useHostVideoTrouble();
   const mic = useHostRoomSelector(
     (room) => ({
       stream: room?.capture.stream ?? null,
@@ -207,6 +215,7 @@ export function useRecordBadge(): RecordBadge {
             receivedAtMs,
             dropped,
             cameraOn,
+            videoTrouble,
             away,
             mutedSpeech,
             staleLinks,

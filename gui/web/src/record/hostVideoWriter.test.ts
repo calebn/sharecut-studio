@@ -37,9 +37,9 @@ function server() {
       if (data.byteLength < MIB) files[segment]?.push(...data);
       else files[segment] = { length: offset + data.byteLength } as number[];
     },
-    finish: (take, segment, { byte_length, duration_sec }) =>
+    finish: (take, segment, { byte_length }) =>
       answer(
-        `finish ${String(take)}/${String(segment)} ${String(byte_length)} ${String(duration_sec)}`,
+        `finish ${String(take)}/${String(segment)} ${String(byte_length)}`,
       ),
     status: () => Promise.reject(new Error("not asked here")),
   };
@@ -51,8 +51,8 @@ function setup() {
   const writer = createHostVideoWriter(at.http);
   const seen: HostVideoState[] = [];
   writer.subscribe((state) => seen.push(state));
-  const start = (startSec = 0) =>
-    writer.opened?.(2, { segmentIndex: 0, startSec, rung: "1080p30" });
+  const start = (startSec = 0, takeIndex = 2) =>
+    writer.opened?.(takeIndex, { segmentIndex: 0, startSec, rung: "1080p30" });
   const now = () => seen.at(-1);
   return { ...at, writer, seen, start, now };
 }
@@ -75,29 +75,29 @@ describe("createHostVideoWriter", () => {
     await settle();
     expect(files).toEqual([[1, 1, 2, 2, 2]]);
     expect(now()?.saving).toBe(true);
-    writer.finish?.(0, 5, 4);
+    writer.finish?.(0, 5);
     // The next segment is under way before the last one is finished there.
     start(16.5);
     void writer.append(0, bytes(1, 3));
-    writer.finish?.(0, 1, 2);
+    writer.finish?.(0, 1);
     await settle();
     expect(log).toEqual([
       "open 2 12.5 1080p30",
       "append 2/0 at 0",
       "append 2/0 at 2",
-      "finish 2/0 5 4",
+      "finish 2/0 5",
       "open 2 16.5 1080p30",
       "append 2/1 at 0",
-      "finish 2/1 1 2",
+      "finish 2/1 1",
     ]);
     expect(now()?.saving).toBe(false);
   });
 
   it("asks nothing of the server for a segment without video", async () => {
     const { writer, start, now, log } = setup();
-    writer.finish?.(0, 0, 0);
+    writer.finish?.(0, 0);
     start();
-    writer.finish?.(0, 0, 0);
+    writer.finish?.(0, 0);
     await settle();
     expect(log.filter((line) => !line.startsWith("open"))).toEqual([]);
     expect(now()?.saving).toBe(false);
@@ -126,7 +126,7 @@ describe("createHostVideoWriter", () => {
     await settle();
     state.error = error;
     void writer.append(0, bytes(2, 2));
-    writer.finish?.(0, 4, 2);
+    writer.finish?.(0, 4);
     await vi.advanceTimersByTimeAsync(20_000);
     expect(now()).toEqual({ saving: true, stopped: null, held: false });
     // Not a request each moment, but one at least every five seconds.
@@ -145,7 +145,11 @@ describe("createHostVideoWriter", () => {
     void writer.append(0, bytes(HELD_MAX_BYTES));
     expect(now()?.stopped).toBeNull();
     void writer.append(0, bytes(1));
-    expect(now()).toEqual({ saving: false, stopped: "behind", held: true });
+    expect(now()).toEqual({
+      saving: false,
+      stopped: { why: "behind", takeIndex: 2 },
+      held: true,
+    });
   });
 
   it.each([
@@ -155,7 +159,8 @@ describe("createHostVideoWriter", () => {
     [429, "video_quota_exceeded", "failed"],
   ])(
     "stops for good on %i %s until it may try again",
-    async (status, code, stopped) => {
+    async (status, code, why) => {
+      const stopped = { why, takeIndex: 2 };
       const { writer, start, now, log, state } = setup();
       start();
       void writer.append(0, bytes(2));
@@ -167,7 +172,7 @@ describe("createHostVideoWriter", () => {
       expect(now()).toEqual({ saving: false, stopped, held: true });
       const asked = log.length;
       void writer.append(0, bytes(2));
-      writer.finish?.(0, 8, 2);
+      writer.finish?.(0, 8);
       await vi.advanceTimersByTimeAsync(60_000);
       expect(log).toHaveLength(asked);
 
@@ -186,14 +191,59 @@ describe("createHostVideoWriter", () => {
     },
   );
 
-  it.each(["take_discarded", "record_consent_required", "video_upload_gone"])(
+  it("goes on with the next segment when the server has closed one, and says that its end is lost", async () => {
+    const { writer, start, now, files, state } = setup();
+    start();
+    void writer.append(0, bytes(2));
+    await settle();
+    state.error = new ApiError("gone", "network_error");
+    void writer.append(0, bytes(2));
+    writer.finish?.(0, 4);
+    await vi.advanceTimersByTimeAsync(5000);
+    state.error = refusal(409, "video_upload_gone");
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(now()).toEqual({
+      saving: false,
+      stopped: { why: "behind", takeIndex: 2 },
+      held: false,
+    });
+    state.error = null;
+    start(0, 3);
+    void writer.append(0, bytes(3));
+    await settle();
+    expect(files[1]).toHaveLength(3);
+    expect(now()?.stopped).toBeNull();
+  });
+
+  it("says nothing of a segment that the server closed with all of it", async () => {
+    const { writer, start, now, state } = setup();
+    start();
+    void writer.append(0, bytes(2));
+    await settle();
+    state.error = refusal(409, "video_upload_gone");
+    writer.finish?.(0, 2);
+    await settle();
+    expect(now()).toEqual({ saving: false, stopped: null, held: false });
+  });
+
+  it("names the take that loses its video, not the one the refused segment is of", async () => {
+    const { writer, start, now, state } = setup();
+    state.error = refusal(507, "disk_full");
+    start(0, 1);
+    writer.finish?.(0, 1);
+    start(0, 2);
+    await settle();
+    expect(now()?.stopped).toEqual({ why: "disk_full", takeIndex: 2 });
+  });
+
+  it.each(["take_discarded", "record_consent_required"])(
     "drops the segment without a word on %s",
     async (code) => {
       const { writer, start, now, state } = setup();
       state.error = refusal(409, code);
       start();
       void writer.append(0, bytes(2));
-      writer.finish?.(0, 2, 2);
+      writer.finish?.(0, 2);
       await settle();
       expect(now()).toEqual({ saving: false, stopped: null, held: false });
     },

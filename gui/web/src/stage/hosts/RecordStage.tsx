@@ -56,6 +56,7 @@ import {
   useGoneGuestNotices,
   useHostRoomContext,
   useHostRosterAnnouncer,
+  useHostVideoAlert,
   useInputPeakDb,
   useLastEndedSession,
   useLookingInAnnouncer,
@@ -540,6 +541,7 @@ function RecordStageBody({
     counting: state === "recording",
     onAir: state === "recording" || state === "paused",
   });
+  const videoStopped = useHostVideoAlert();
   const alerts = roomAlerts(
     {
       state,
@@ -555,6 +557,7 @@ function RecordStageBody({
       clipping: clippingGate(room.takeClipping?.regions ?? []),
       mutedSpeech,
       micCheckFailed: cap.micCheckFailed,
+      videoStopped,
       staleLinks: staleLinkNames(people, peerStaleLinks),
       cantHear: cantHearGroups(people, peerCantHear),
     },

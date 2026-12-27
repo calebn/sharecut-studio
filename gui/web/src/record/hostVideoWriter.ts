@@ -11,15 +11,10 @@ const PIECE_BYTES = 4 * 1024 * 1024;
 export const HELD_MAX_BYTES = 64 * 1024 * 1024;
 const RETRY_FIRST_MS = 500;
 const RETRY_MAX_MS = 5000;
-/**
- * Refusals that need no word: the host discarded the take or declined, or the
- * server has closed the segment itself, some time after the take.
- */
-const QUIET = [
-  "take_discarded",
-  "record_consent_required",
-  "video_upload_gone",
-];
+/** Refusals that need no word: the host discarded the take or declined. */
+const QUIET = ["take_discarded", "record_consent_required"];
+/** The server closed the segment itself, some time after the take. */
+const CLOSED = "video_upload_gone";
 
 export type HostVideoStop = "disk_full" | "behind" | "failed";
 
@@ -27,7 +22,10 @@ export type HostVideoState = {
   /** Some of the video is on its way to the project. */
   readonly saving: boolean;
   /** Why recording stopped, until some is saved again. */
-  readonly stopped: HostVideoStop | null;
+  readonly stopped: {
+    readonly why: HostVideoStop;
+    readonly takeIndex: number;
+  } | null;
   /** Nothing is recorded until `allow`. */
   readonly held: boolean;
 };
@@ -79,9 +77,9 @@ export function createHostVideoWriter(http: HostVideoHttp): HostVideoWriter {
     for (const listen of listeners) listen(state);
   };
 
-  const stop = (stopped: HostVideoStop) => {
+  const stop = (why: HostVideoStop, takeIndex: number) => {
     segments = [];
-    change({ saving: false, stopped, held: true });
+    change({ saving: false, stopped: { why, takeIndex }, held: true });
   };
 
   const heldBytes = () =>
@@ -142,8 +140,18 @@ export function createHostVideoWriter(http: HostVideoHttp): HostVideoWriter {
           wait = Math.min(wait * 2, RETRY_MAX_MS);
         } else if (QUIET.includes(refusal)) {
           segments.shift();
+        } else if (refusal === CLOSED) {
+          segments.shift();
+          // Only this segment lost its end; the others go on.
+          if (segment.pieces.length > 0) {
+            const { takeIndex } = segment;
+            change({ stopped: { why: "behind", takeIndex } });
+          }
         } else {
-          stop(refusal === "disk_full" ? "disk_full" : "failed");
+          stop(
+            refusal === "disk_full" ? "disk_full" : "failed",
+            (segments.at(-1) ?? segment).takeIndex,
+          );
         }
       }
     }
@@ -175,7 +183,7 @@ export function createHostVideoWriter(http: HostVideoHttp): HostVideoWriter {
       const segment = segments.at(-1);
       if (!segment || segment.end) return;
       if (heldBytes() + data.byteLength > HELD_MAX_BYTES) {
-        stop("behind");
+        stop("behind", segment.takeIndex);
         return;
       }
       for (let at = 0; at < data.byteLength; at += PIECE_BYTES) {
@@ -185,10 +193,10 @@ export function createHostVideoWriter(http: HostVideoHttp): HostVideoWriter {
     },
     // The capture never waits for the server: `HELD_MAX_BYTES` bounds what it is ahead.
     flush: async () => undefined,
-    finish: (_segmentIndex, bytes, durationSec) => {
+    finish: (_segmentIndex, bytes) => {
       const segment = segments.at(-1);
       if (!segment || segment.end) return;
-      segment.end = { byte_length: bytes, duration_sec: durationSec };
+      segment.end = { byte_length: bytes };
       void run();
     },
     read: () => Promise.reject(new Error("This page keeps no video to read")),

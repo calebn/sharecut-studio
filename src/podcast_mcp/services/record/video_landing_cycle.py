@@ -18,6 +18,7 @@ from podcast_mcp.services.media import (
     DownloadPaused,
     DownloadRangeFailed,
 )
+from podcast_mcp.services.record.state import HOST_PARTICIPANT_ID
 from podcast_mcp.services.record.upload import RecordUploadService
 from podcast_mcp.services.record.upload_direct import is_peer_video_key, video_segment_relpath
 from podcast_mcp.services.record.video_host_collect import (
@@ -541,14 +542,16 @@ class VideoLandingCycle:
             log.warning("rejected video object not deleted (%s)", type(exc).__name__)
             self.defer(row, _R.STORE_UNREACHABLE)
             return False
-        purge_video_segment_files(
-            self._root,
-            session_id=row.session_id,
-            participant_id=row.participant_id,
-            take_index=row.take_index,
-            segment_index=row.segment_index,
-            sha256=row.sha256,
-        )
+        # A guest's device has its own copy. The host's is this one, so it stays (#6042).
+        if row.participant_id != HOST_PARTICIPANT_ID:
+            purge_video_segment_files(
+                self._root,
+                session_id=row.session_id,
+                participant_id=row.participant_id,
+                take_index=row.take_index,
+                segment_index=row.segment_index,
+                sha256=row.sha256,
+            )
         return self._fail(row, _R.NOT_VIDEO)
 
     def _settle(self) -> bool:

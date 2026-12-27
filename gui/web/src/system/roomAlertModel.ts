@@ -14,6 +14,7 @@ export const ROOM_ALERT_PRIORITY = [
   "recovery",
   "connection-lost",
   "host-offline",
+  "video-stopped",
   "guest-cant-record",
   "guest-stale-link",
   "guest-cant-hear",
@@ -160,6 +161,10 @@ export const ROOM_ALERT_TEXT: Record<RoomAlertKind, RoomAlertText> = {
     title: "{name} dropped. You're still recording on this device.",
     nobody: "The host",
   },
+  "video-stopped": {
+    state: "needs-you",
+    title: "Your video stopped recording.",
+  },
   "guest-cant-record": {
     state: "unavailable",
     title:
@@ -265,6 +270,7 @@ export function roomAlertTitle({
     kind === "connection-lost" ||
     kind === "notice" ||
     kind === "live-locked" ||
+    kind === "video-stopped" ||
     kind === "guest-stale-link" ||
     kind === "guest-cant-hear" ||
     kind === "room-tone" ||

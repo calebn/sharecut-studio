@@ -49,6 +49,7 @@ const source = {
   receivedAtMs: 40,
   dropped: false,
   cameraOn: false,
+  videoTrouble: false,
   away: true,
   mutedSpeech: false,
 } as const;
@@ -71,6 +72,21 @@ describe("recordBadge", () => {
     expect(recordBadge(roomOf({}), { ...camera, away: false })).toEqual({
       kind: "idle",
     });
+  });
+
+  it("adds the dot away from Record when the take has lost the host's video", () => {
+    const trouble = { ...source, videoTrouble: true };
+    expect(recordBadge(roomOf({ state: "recording" }), trouble)).toMatchObject({
+      kind: "live",
+      alert: true,
+    });
+    expect(recordBadge(roomOf({ state: "paused" }), trouble)).toEqual({
+      kind: "paused",
+      alert: true,
+    });
+    expect(
+      recordBadge(roomOf({ state: "paused" }), { ...trouble, away: false }),
+    ).toEqual({ kind: "paused", alert: false });
   });
 
   it("is idle with no room or nobody waiting", () => {
