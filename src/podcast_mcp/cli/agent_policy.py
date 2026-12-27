@@ -207,14 +207,15 @@ def _replaces(use: PathUse, path: Path) -> bool:
     return False
 
 
-def _replaced_path(op: str, params: Params) -> Path | None:
+def _replaced_path(op: str, params: Params) -> tuple[PathUse, Path] | None:
     uses = PATHS.get(op, {})
     for name, value in params.items():
         if name == "project":
             continue
         for path in value if isinstance(value, list | tuple) else (value,):
-            if isinstance(path, Path) and _replaces(uses.get(name, _NEW_FILE), path):
-                return path
+            use = uses.get(name, _NEW_FILE)
+            if isinstance(path, Path) and _replaces(use, path):
+                return use, path
     return None
 
 
@@ -366,10 +367,18 @@ def refuse_waiting_command(op: str, params: Params) -> None:
         raise _refusal(op, actor, None if row is None else row.tool)
     if op not in RUNS and op not in EXPORTS:
         return
-    taken = _replaced_path(op, params)
-    if taken is not None and review_required(params.get("project")):
-        why = f"{taken} is already there: name a new one. Replacing it with "
-        raise _refusal(op, actor, None, why)
+    replaced = _replaced_path(op, params)
+    if replaced is None or not review_required(params.get("project")):
+        return
+    use, taken = replaced
+    if use is PathUse.NEW_EPISODE:
+        raise CodedPermissionError(
+            f"{taken} already holds an episode's history/ or artifacts/session/: name a new or "
+            "empty folder. Nothing was changed",
+            code="actor_not_permitted",
+        )
+    why = f"{taken} is already there: name a new one. Replacing it with "
+    raise _refusal(op, actor, None, why)
 
 
 @contextmanager

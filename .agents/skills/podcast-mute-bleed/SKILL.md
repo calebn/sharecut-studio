@@ -30,7 +30,7 @@ Pre-compression acoustic de-bleed (`debleed_tracks`, #5631, #5695) runs automati
 | `inspect_clip_bleed_tool` / `restore_clip_bleed_tool` | Inspect attenuated `Track.debleed` spans on a clip and save clip-local `bleed_restore` bypass spans that blend untouched raw audio back pre-FX (an agent's restore is held for the host by default; applied at once at agent review `off`) |
 | `play_audio_tool` / `play_compose_tool` | Audition processed vs raw audio in bleed or double-talk passages |
 
-**CLI (the host's; an agent uses the tools above and never runs these):** `podcast edit debleed`, `podcast edit set-debleed --track <id> [--disabled|--enabled]`, `podcast edit set-clip-auto-reduction --clip <id> --enabled|--disabled`, `podcast bleed diagnose <project>`
+**CLI (the host's; an agent uses the tools above; from your terminal at agent review `required`, `edit debleed` and `set-debleed` are refused and `set-clip-auto-reduction` is held):** `podcast edit debleed`, `podcast edit set-debleed --track <id> [--disabled|--enabled]`, `podcast edit set-clip-auto-reduction --clip <id> --enabled|--disabled`, `podcast bleed diagnose <project>`
 
 ## Workflow
 

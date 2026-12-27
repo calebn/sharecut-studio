@@ -133,7 +133,7 @@ After MCP is connected, these skills guide LLM clients:
 - `podcast-social-clips` — propose/export short clips (audio, or video when there are cameras)
 - `podcast-tighten-dialogue`, `podcast-pipeline-run`, `podcast-history`, etc.
 
-A `podcast` command you run from a coding agent's terminal runs as you, the assistant. At agent review `required` (the default) its edits wait for the host (`Held for host review:` is a success, exit 0), and some commands are refused: the message names the MCP tool to use, or asks you to ask the host. See [docs/setup.md § Commands in a coding agent's terminal](../../../docs/setup.md#commands-in-a-coding-agents-terminal). The MCP server always runs as the host agent.
+A `podcast` command you run from a coding agent's terminal runs as you, the assistant. At agent review `required` (the default) its edits wait for the host (`Held for host review:` is a success, exit 0), and some commands are refused: the message names the MCP tool to use, or asks you to ask the host. See [docs/setup.md § Commands in a coding agent's terminal](../../../docs/setup.md#commands-in-a-coding-agents-terminal). Never set `PODCAST_ACTOR=host` or unset your agent's variables to get past a refusal. The MCP server always runs as the host agent.
 
 See `docs/nl-editing.md`, `docs/timeline-comments.md`, `docs/inaudible-cuts.md`, and `docs/social-clips.md`.
 

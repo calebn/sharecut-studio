@@ -1344,10 +1344,12 @@ A `podcast` command run from a coding agent's terminal is the same assistant
 ([setup.md § Commands in a coding agent's terminal](setup.md#commands-in-a-coding-agents-terminal)).
 Its document commands meet the same gate. While `agent_review` is `required`, a command that
 writes without that gate is refused (`actor_not_permitted`), including where the MCP tool would
-hold it, and an export that would replace a file is refused. At `off` neither refusal applies,
+hold it, and an export that would replace a file is refused. At `off` neither refusal applies to an episode,
 including for commands whose MCP tool is refused at both settings, such as
 `podcast storage set-mode --apply`. Creating a show, and replacing an ingest manifest, are refused at
-either setting.
+either setting. So are the commands that belong to no episode: `storage byo add` and `remove`,
+`relay bucket-setup` (except `--dry-run`), `kit remove`, `segment remove`, and replacing a file
+with a command that takes no `--project`.
 
 A command that writes only a sidecar file (a review gate stamp, the transcript vocabulary, the glossary, the speaker count and cleared approvals) takes no History step at either setting, and neither does choosing the active review version, which History does not restore. At `off` the command journal row credits the agent (`actor_author`). When the host approves a held one, the agent's credit is the hold row and the approval record in the edit log, and the stamp's journal row records the approving host. A review gate also records `source: mcp`. Undo does not reverse it, and there is no reopen for a stamp the host did not make. A recording track choice stored before the takes are staged is a sidecar write too, while moving staged takes is one History step. A gate goes stale, and closes again, only when what it reviewed changes (the transcript text for refine, the clips or the alignment plan for align; an agent's before-the-run align check below does not compare the clips). Its policy row says so (`applies at off; credited to the agent in the command journal; writes no History step, and Undo does not reverse it`).
 
