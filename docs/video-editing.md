@@ -824,7 +824,7 @@ pinning in auto already is the assisted case. `PinShot`, `UnpinShots`,
 or an unpin re-cuts the window around it, so no auto shot beside it is left under
 the shortest shot while its camera covers the widened range, and in manual the fragments stay. A pin overwrites
 whatever lies under its range, and a remainder keeps its lock. A pin or a
-re-angle needs a synced camera with media across the whole range, and a missing
+re-angle needs a synced camera with media across the whole range (one of a grid may be away for a part), and a missing
 shot refuses the whole command. An unpin frees a pinned or reviewed shot and
 clears its review. Only a person marks a shot reviewed: the agent rule refuses a
 host agent through the host-agent gate. The three remap limits still stand. With the
@@ -1570,7 +1570,8 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   camera without any sync sits at its own time for the editor to line up, also one of a grid, its
   first included. Where the export holds the last frame of a file, the hand-off has a gap of up to
   0.5 s: Premiere lists only constant speeds for OTIO, and an editor that skips a freeze frame would
-  play other footage there. A held frame inside a file plays on.
+  play other footage there. A held frame inside a file plays on only where that leads right to the next
+  picture: elsewhere it would show a moment twice, or one that was cut.
 - **Hand-off files (#6038):** the timeline runs at the cameras' usual frame rate
   (`camera_frame_rate`), and a file counts from the timecode its camera wrote. Overlay
   tracks follow the overlay rows, lowest first. Beside the mix, FCPXML takes only the

@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from podcast_mcp.engines import video_handoff as _vh
-from podcast_mcp.engines.camera_frame import CameraSpan, camera_syncs
+from podcast_mcp.engines.camera_frame import HOLD_LAST_FRAME_MAX_SEC, CameraSpan, camera_syncs
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.video_image_probe import probe_image_file
 from podcast_mcp.engines.video_plan_layers import layout_for
@@ -34,6 +34,8 @@ from podcast_mcp.services.media._video_shown_camera import (
 from podcast_mcp.util.coded_error import CodedValueError
 
 _HANDOFF_EPS = 1e-9
+#: So little is no jump to see, and a gap this short would be a black flash.
+_PLAYS_ON_FRAMES = 2
 
 
 def _to_frames(sec: float, rate: Fraction) -> int:
@@ -101,7 +103,29 @@ def _clamp_source_start(
         return raw_src_s, max(0, tl_dur_f - math.ceil(over / step))
     # Only the rounding to frames took it past the end.
     eff_dur_f = min(tl_dur_f, math.floor(avail_f / step))
-    return _frames_to_sec(math.floor(avail_f - eff_dur_f * step), a_rate), eff_dur_f
+    # A whole file that lasts a part of a frame more than its clip still starts at its start.
+    last_start = _frames_to_sec(math.floor(avail_f - eff_dur_f * step), a_rate)
+    return min(raw_src_s, last_start), eff_dur_f
+
+
+def _plays_on(timeline: SessionTimeline, held: CameraSpan, rate: Fraction) -> bool:
+    """Whether the file goes on over a held frame right to the picture that comes after it.
+
+    Where it doesn't, it would show something twice or something that was cut.
+    """
+    end = held.timeline_start + HOLD_LAST_FRAME_MAX_SEC
+    after = next(
+        (
+            span
+            for span in timeline.camera_spans(held.camera_id, held.timeline_start, end + 0.1)
+            if isinstance(span, CameraSpan) and span.how != "hold"
+        ),
+        None,
+    )
+    if after is None or after.media_id != held.media_id:
+        return False
+    on = held.pts_start + after.timeline_start - held.timeline_start
+    return abs(after.pts_start - on) <= _PLAYS_ON_FRAMES / rate
 
 
 def _media_asset(
@@ -176,6 +200,8 @@ def _resolve_camera_shot_segments(
 
     if cam_spans:
         for sp in cam_spans:
+            if sp.how == "hold" and not _plays_on(timeline, sp, rate):
+                continue
             media = media_by_id.get(sp.media_id, cam.media[0])
             asset, base_pts = _media_asset(project, ws_root, cam, media, defaults, assets)
             for seg_s0_f, seg_dur_f in _in_step_frames(sp, rate):

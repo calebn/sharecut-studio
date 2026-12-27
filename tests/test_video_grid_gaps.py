@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import subprocess
 import wave
+from fractions import Fraction
 from pathlib import Path
 
 import pytest
@@ -13,7 +14,7 @@ from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe, probe_video_encoder_tier
 from podcast_mcp.engines.video_export_presets import FrameRate
-from podcast_mcp.engines.video_handoff import render_fcpxml, render_otio
+from podcast_mcp.engines.video_handoff import HandoffMediaAsset, render_fcpxml, render_otio
 from podcast_mcp.models import (
     Camera,
     CameraMedia,
@@ -32,7 +33,7 @@ from podcast_mcp.models.timeline import MediaAsset
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import _video_render_sources, _video_shown_camera
 from podcast_mcp.services.media import video_render as svc
-from podcast_mcp.services.media._video_export_handoff import build_handoff_spec
+from podcast_mcp.services.media._video_export_handoff import _clamp_source_start, build_handoff_spec
 from podcast_mcp.services.media._video_export_notes import black_parts
 from podcast_mcp.services.media._video_render_sources import (
     ResolvedSlice,
@@ -238,29 +239,36 @@ def test_a_hand_off_plays_no_picture_twice_where_the_export_holds_one(tmp_path: 
     assert _handed(pair)[1] == [("b0", 0.0, 1.0, 0.0), ("b1", 1.3, 4.7, 0.0)]
 
 
-def test_a_held_frame_inside_a_file_plays_on_in_a_hand_off_until_the_file_ends(
+@pytest.mark.parametrize(
+    ("next_at", "next_from", "over_the_hole"),
+    [
+        pytest.param(3.4, 3.4, [("a0", 3.0, 0.4, 3.0)], id="the file rolls on"),
+        pytest.param(3.5, 3.0, [], id="silence was put in"),
+        pytest.param(3.4, 4.0, [], id="something was cut"),
+    ],
+)
+def test_a_hand_off_plays_on_over_a_held_frame_only_where_nothing_repeats(
     tmp_path: Path,
+    next_at: float,
+    next_from: float,
+    over_the_hole: list[tuple[str, float, float, float]],
 ) -> None:
-    files: Files = {"a": [(0.0, 3.2, _RED), (4.0, _LENGTH, _RED)]}
-    ws = _episode(tmp_path / "ep", files, [Shot(id="s1", start=0.0, end=5.5, cam="a")])
+    ws = _episode(
+        tmp_path / "ep", {"a": [(0.0, _LENGTH, _RED)]}, [Shot(id="s1", start=0.0, end=5.0, cam="a")]
+    )
     (clip,) = ws.project.timeline.clips
     clip.source_end = 3.0
-    ws.project.timeline.clips.append(
-        clip.model_copy(
-            update={
-                "id": "c2",
-                "timeline_start": 3.4,
-                "source_start": 4.0,
-                "source_end": _LENGTH,
-            }
-        )
-    )
-    # 0.4 s are held, and the file has 0.2 s more.
-    assert _handed(ws)[0][:3] == [
-        ("a0", 0.0, 3.0, 0.0),
-        ("a0", 3.0, 0.2, 3.0),
-        ("a1", 3.4, 2.0, 0.0),
-    ]
+    later = {"id": "c2", "timeline_start": next_at, "source_start": next_from}
+    ws.project.timeline.clips.append(clip.model_copy(update={**later, "source_end": _LENGTH}))
+    clips = [clip for clip in _handed(ws)[0] if clip[1] < 5.0]
+    after = ("a0", next_at, pytest.approx(5.0 - next_at), next_from)
+    assert clips == [("a0", 0.0, 3.0, 0.0), *over_the_hole, after]
+
+
+def test_a_whole_file_at_another_rate_starts_at_its_start() -> None:
+    rate = Fraction(24000, 1001)
+    asset = HandoffMediaAsset("a", "a", "a.mp4", 1050.415, Fraction(60), 64, 36, True, False, 0, 0)
+    assert _clamp_source_start(0.0, asset, round(1050.415 * float(rate)), rate)[0] == 0.0
 
 
 @pytest.mark.parametrize("order", ["ad", "da"])
