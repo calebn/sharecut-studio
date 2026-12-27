@@ -285,7 +285,14 @@ export function parseProjectionDelta(value: unknown): ProjectionDelta {
   if (sent.length > 1) fail();
   const words = sent[0] === undefined ? undefined : object(sent[0]);
   if (words) {
-    fields(words, ["type", "section", "parent", "runs", "recordings"]);
+    fields(words, [
+      "type",
+      "section",
+      "parent",
+      "detail",
+      "runs",
+      "recordings",
+    ]);
     if (words.section !== "words" || words.parent !== null) fail();
   }
   const rowOps = operations.filter((value) => value !== sent[0]);

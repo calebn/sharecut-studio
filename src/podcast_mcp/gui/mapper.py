@@ -47,8 +47,6 @@ from podcast_mcp.util.intervals import HalfOpenIntervalIndex
 from podcast_mcp.util.timebase import TimelineSec
 
 
-
-
 def _flagged_word_indices_for_utterance(
     words: Sequence[Any],
     intervals: HalfOpenIntervalIndex,

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   applyWordsOp,
+  factsByRev,
   parseTranscriptWords,
   seatWords,
   type TranscriptWords,
@@ -24,6 +25,7 @@ const fixture = JSON.parse(
 ) as {
   cases: Record<string, Case>;
   op: { before: TranscriptWords; op: WordsOp; after: TranscriptWords };
+  reading_op: { before: TranscriptWords; op: WordsOp; after: TranscriptWords };
 };
 
 function seated(found: Case) {
@@ -102,6 +104,14 @@ describe("applyWordsOp", () => {
 
   it("rebuilds the words the server holds", () => {
     expect(applyWordsOp(held, op)).toStrictEqual(after);
+  });
+
+  it("rebuilds the words of a link that only reads", () => {
+    const edit = fixture.reading_op;
+    const words = edit.before as TranscriptWords;
+    expect(applyWordsOp(factsByRev(words), edit.op as WordsOp)).toStrictEqual(
+      edit.after,
+    );
   });
 
   it("refuses a predecessor it does not hold", () => {

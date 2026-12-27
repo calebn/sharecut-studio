@@ -32,6 +32,7 @@ from podcast_mcp.services.document import LaneRecordings
 from podcast_mcp.services.remote_mcp.protocol import handle_mcp_jsonrpc
 from test_guest_mix_current import _get, _pause, _publish, _undo
 from test_share_frozen_timeline import _cut
+from transcript_word_helpers import seated
 
 MUTED = 6
 #: Made up, because a share's own token is three words of ``coolname``, animals too.
@@ -136,7 +137,7 @@ def test_an_editor_still_reads_the_words_it_can_restore(world: AlignedShareWorld
     _remove_words(world)
 
     view = _get(world, "editor", "daw/document/state?phase=full").json()["project"]
-    words = {w["text"] for row in view["transcript"]["utterances"] for w in row["words"]}
+    words = {w["text"] for row in seated(view["transcript"])["utterances"] for w in row["words"]}
     assert {CUT_WORD, MUTED_WORD} <= words
     cutaway = [w["text"] for b in view["edit_boundaries"] for w in b["cutaway_word_ids"]]
     assert CUT_WORD in cutaway

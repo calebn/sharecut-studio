@@ -77,7 +77,7 @@ def wired(transcript: Mapping[str, Any]) -> dict[str, Any]:
         {**row, "words": [whole(w) for w in row["words"]]} if "words" in row else row
         for row in transcript["utterances"]
     ]
-    stored = {"format": 1, "view": {"transcript": {**transcript, "utterances": rows}}}
+    stored = {"format": 2, "view": {"transcript": {**transcript, "utterances": rows}}}
     upgraded = upgrade_timeline_snapshot(stored)
     assert upgraded is not None
     return upgraded["view"]["transcript"]

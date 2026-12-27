@@ -237,9 +237,9 @@ def test_unreadable_sidecar_fails_closed_for_frozen_roles(world, caplog, damage)
     if damage == "garbage":
         path.write_text("{ not json")
     elif damage == "shape":
-        path.write_text(json.dumps({"format": 1, "view": "nope"}))
+        path.write_text(json.dumps({"format": 2, "view": "nope"}))
     elif damage == "duration":
-        snap = {"format": 1, "view": {"timeline_duration_sec": "soon"}}
+        snap = {"format": 2, "view": {"timeline_duration_sec": "soon"}}
         path.write_text(json.dumps(snap))
     elif damage == "symlink":
         path.symlink_to(path.parent / "mix.wav")

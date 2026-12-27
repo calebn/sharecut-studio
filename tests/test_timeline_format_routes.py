@@ -24,15 +24,22 @@ CAPTURED = Path(__file__).parent / "fixtures" / "transcript_words" / "captured"
 
 @pytest.fixture
 def world(tmp_path, tmp_workspace) -> AlignedShareWorld:
-    caps = capabilities_for_role("commenter")
+    commenter = capabilities_for_role("commenter")
     return build_aligned_share_world(
-        tmp_path, {"pinned": caps, "paused": caps}, unpinned={"paused"}
+        tmp_path,
+        {
+            "pinned": commenter,
+            "pinned_viewer": capabilities_for_role("viewer"),
+            "paused": commenter,
+            "paused_editor": capabilities_for_role("editor"),
+        },
+        unpinned={"paused", "paused_editor"},
     )
 
 
 def _snapshot_path(world: AlignedShareWorld, link: str) -> Path:
     project = load_project(world.path)
-    if link == "pinned":
+    if link.startswith("pinned"):
         return review_artifacts_dir(project) / project.review.versions[0].id / "timeline.json"
     with write_grant(WriteGrantKind.DISPATCHER):
         set_share_paused(ProjectWorkspace.open(world.path), world.tokens[link], paused=True)
@@ -55,14 +62,15 @@ def _listed(rows: list[dict[str, Any]]) -> list[list[tuple[str, Any, Any]]]:
 @pytest.mark.parametrize(
     ("link", "capture"),
     [
-        ("pinned", "v0-1-6-published"),
-        ("pinned", "af23c309-published"),
-        ("paused", "af23c309-paused"),
+        ("pinned", "c095a700-published"),
+        ("pinned_viewer", "c095a700-published"),
+        ("paused", "c095a700-paused"),
+        ("paused_editor", "c095a700-paused"),
     ],
 )
-def test_a_format_1_copy_serves_its_stored_times_and_is_not_rewritten(world, link, capture):
+def test_a_format_2_copy_serves_its_stored_times_and_is_not_rewritten(world, link, capture):
     stored = (CAPTURED / f"{capture}.timeline.json").read_bytes()
-    assert json.loads(stored)["format"] == 1
+    assert json.loads(stored)["format"] == 2
     path = _snapshot_path(world, link)
     path.write_bytes(stored)
 
@@ -76,10 +84,30 @@ def test_a_format_1_copy_serves_its_stored_times_and_is_not_rewritten(world, lin
     assert path.read_bytes() == stored
 
 
+@pytest.mark.parametrize(
+    ("link", "capture"),
+    [
+        ("pinned", "v0-1-6-published"),
+        ("pinned_viewer", "af23c309-published"),
+        ("paused", "af23c309-paused"),
+        ("paused_editor", "af23c309-paused"),
+    ],
+)
+def test_a_format_1_copy_holds_cut_words_and_no_link_reads_it(world, link, capture):
+    path = _snapshot_path(world, link)
+    path.write_bytes((CAPTURED / f"{capture}.timeline.json").read_bytes())
+
+    for route in ("daw/document/state?phase=full", "daw/project"):
+        res = world.client.get(_api(world, link, route))
+
+        assert res.status_code == 409, res.text
+        assert "antonia" not in res.text
+
+
 @pytest.mark.parametrize("link", ["pinned", "paused"])
 def test_a_new_copy_holds_final_times(world, link):
     written = json.loads(_snapshot_path(world, link).read_text(encoding="utf-8"))
-    assert written["format"] == 2
+    assert written["format"] == 3
     words = written["view"]["transcript"]["words"]
     assert words["recordings"]
     assert {r["clock"]["kind"] for r in words["recordings"]} == {"fixed"}
@@ -108,7 +136,7 @@ def test_a_new_copy_holds_final_times(world, link):
         "unknown-flags",
     ],
 )
-def test_a_format_2_copy_with_malformed_words_is_refused(world, damage):
+def test_a_format_3_copy_with_malformed_words_is_refused(world, damage):
     path = _snapshot_path(world, "pinned")
     body = json.loads(path.read_text(encoding="utf-8"))
     damage(body["view"]["transcript"]["words"])
@@ -119,7 +147,7 @@ def test_a_format_2_copy_with_malformed_words_is_refused(world, damage):
     assert res.status_code == 409, res.text
 
 
-def test_a_format_2_copy_whose_transcript_has_no_words_is_refused(world):
+def test_a_format_3_copy_whose_transcript_has_no_words_is_refused(world):
     path = _snapshot_path(world, "pinned")
     body = json.loads(path.read_text(encoding="utf-8"))
     del body["view"]["transcript"]["words"]
