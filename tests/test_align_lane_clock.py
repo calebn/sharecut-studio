@@ -10,7 +10,10 @@ import pytest
 import bleed_helpers as bh
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.conversation_align import run_conversation_align
+from podcast_mcp.engines.bleed_lag_path import running_max
 from podcast_mcp.project.store import WriteGrantKind, write_grant
+from podcast_mcp.util.progress import bind_progress
+from podcast_mcp.util.progress.reporters import RecordingProgress
 
 LATENCY = {"caleb": 0.0, "audra": 0.1, "lana": 0.145}
 SEED = 21
@@ -47,3 +50,35 @@ def test_stepping_and_drifting_lane_lands_and_stays(tmp_path: Path, ppm: float) 
 
         run_conversation_align(project, defaults=load_defaults())
         assert _places(project, "audra", spoken, delay, ppm) == pytest.approx(lane, abs=1e-6)
+
+
+@pytest.mark.parametrize(
+    ("steps", "cancel_at"),
+    [({"audra": 0.2}, "Comparing "), ({}, "Looking for latency steps")],
+)
+def test_align_names_what_it_is_doing_and_stops_when_cancelled(
+    tmp_path: Path, steps: dict[str, float], cancel_at: str
+) -> None:
+    audio = bh.call(latency=LATENCY, steps=steps, gated=tuple(steps), repeats=1)
+    heard = RecordingProgress()
+
+    def reached() -> bool:
+        return any((event.message or "").startswith(cancel_at) for event in heard.events)
+
+    with write_grant(WriteGrantKind.DISPATCHER), bind_progress(heard):
+        sizes = {name: samples.size / bh.RATE for name, samples in audio.items()}
+        project = bh.workspace(tmp_path, audio, duration_sec=sizes).project
+        before = [clip.model_dump() for clip in project.clips]
+        with pytest.raises(RuntimeError, match="cancelled"):
+            run_conversation_align(
+                project, defaults=load_defaults() | {"_pipeline_cancel_check": reached}
+            )
+    assert [clip.model_dump() for clip in project.clips] == before
+    assert reached()
+
+
+@pytest.mark.parametrize("width", [1, 2, 3, 7, 16, 40])
+def test_the_path_search_window_maximum_is_every_full_window(width: int) -> None:
+    values = np.random.default_rng(SEED).standard_normal((3, 40))
+    windows = np.lib.stride_tricks.sliding_window_view(values, width, axis=-1)
+    assert np.array_equal(running_max(values, width), windows.max(axis=-1))

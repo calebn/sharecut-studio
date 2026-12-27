@@ -338,7 +338,7 @@ def test_the_reference_swap_is_explained_and_dropped_when_it_would_flag_more_lan
     with patch.object(
         conversation_align, "_flagged", lambda r: 1 + 2 * int(r.reference_track_id != "audra")
     ):
-        kept = conversation_align._plan_with_steadier_reference(
+        kept, _finish = conversation_align._plan_with_steadier_reference(
             rejected.project, defaults=load_defaults()
         )
     assert kept.reference_track_id == "audra"

@@ -2050,7 +2050,7 @@ def test_align_tracks_step_summary_names_skipped_track(tmp_path: Path, monkeypat
     )
     monkeypatch.setattr(
         "podcast_mcp.edits.conversation_align.plan_conversation_alignment",
-        lambda project, defaults=None: ambiguous_result,
+        lambda project, **_: ambiguous_result,
     )
     summary = steps.align_tracks(proj, {})
     assert "skipped guest" in summary

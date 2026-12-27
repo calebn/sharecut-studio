@@ -8,7 +8,7 @@ its clips need (or nothing, for a steady or drifting lane).
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -131,6 +131,7 @@ def stepped_lanes(
     measured: dict[str, float],
     sources: dict[Path, np.ndarray],
     settings: bleed_latency.LatencySettings,
+    check: Callable[[], None] = lambda: None,
 ) -> dict[str, bleed_lag_segments.LagSteps]:
     """Where each lane's latency steps, from every pair it shares with a track on the clock.
 
@@ -157,6 +158,7 @@ def stepped_lanes(
             # (measured now, or one its clips already correct) reads as a staircase of steps.
             lanes[track.id] = None
             continue
+        check()
         try:
             lanes[track.id] = _lane_media(project, track, sources, references[track.id])
         except (OSError, ValueError, RuntimeError, CalledProcessError) as exc:
@@ -190,6 +192,7 @@ def stepped_lanes(
             heard=media.heard,
             heard_peak=media.heard_peak,
             deadband_sec=settings.deadband_sec,
+            check=check,
         )
 
     def place(track_id: str, steps: bleed_lag_segments.LagSteps | None) -> np.ndarray:
