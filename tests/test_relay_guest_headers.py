@@ -90,18 +90,23 @@ def test_the_switch_enforces_the_same_policy(monkeypatch: pytest.MonkeyPatch) ->
     }
 
 
-async def _proxied_page(app) -> httpx.Response:
+_HOSTILE_PAGE_HEADERS = {
+    "Content-Type": "text/html",
+    "Content-Security-Policy": "default-src *",
+    "X-Content-Type-Options": "sniff",
+}
+
+
+async def _proxied_page(
+    app, host_headers: dict[str, str] = _HOSTILE_PAGE_HEADERS
+) -> httpx.Response:
     class Host:
         async def send_json(self, data):
             await _ingest_http_response(
                 session.pending[data["id"]],
                 {
                     "status": 200,
-                    "headers": {
-                        "Content-Type": "text/html",
-                        "Content-Security-Policy": "default-src *",
-                        "X-Content-Type-Options": "sniff",
-                    },
+                    "headers": host_headers,
                     "body_b64": base64.b64encode(b"<p>hi</p>").decode(),
                 },
             )
@@ -162,3 +167,63 @@ async def test_a_relay_with_no_signing_key_sends_the_policy_without_a_reporting_
     assert res.headers[header] == POLICY.removesuffix("; report-to csp")
     assert res.headers.get_list("x-content-type-options") == ["nosniff"]
     assert {absent, "reporting-endpoints"}.isdisjoint(res.headers)
+
+
+@pytest.mark.parametrize(
+    "host_headers",
+    [
+        {"Content-Type": "application/json", "content-type": "text/html"},
+        {"content-type": "application/json, text/html"},
+        {"content-type": "application/xhtml+xml"},
+        {"content-type": "image/svg+xml"},
+        {"content-type": "application/xml"},
+        {"content-type": "audio/mpeg"},
+        {},
+    ],
+    ids=["two-types", "joined-types", "xhtml", "svg", "xml", "audio", "untyped"],
+)
+@pytest.mark.asyncio
+async def test_a_proxied_response_carries_the_policy_whatever_type_the_host_names(
+    monkeypatch: pytest.MonkeyPatch, host_headers: dict[str, str]
+) -> None:
+    monkeypatch.setenv("PODCAST_RELAY_HOST_TOKENS", "secret")
+    monkeypatch.setenv("PODCAST_RELAY_RATE_LIMIT", "0")
+    monkeypatch.setenv("PODCAST_RELAY_CSP_ENFORCE", "1")
+
+    res = await _proxied_page(create_relay_app(), host_headers)
+
+    assert res.headers["content-security-policy"] == POLICY.removesuffix("; report-to csp")
+    assert res.headers.get_list("content-type") == list(host_headers.values())[:1]
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "status"),
+    [
+        ("GET", "/r/nobody/", 503),
+        ("GET", "/api/review/nobody/daw/bootstrap", 503),
+        ("GET", "/r/nobody/%2e%2e/x", 400),
+        ("GET", "/healthz", 200),
+        ("GET", "/llms.txt", 200),
+        ("POST", "/api/relay/csp-report", 415),
+        ("GET", "/no-such-route", 404),
+        ("PUT", "/healthz", 405),
+        ("GET", "/boom", 500),
+    ],
+)
+@pytest.mark.asyncio
+async def test_a_response_the_relay_writes_itself_carries_nosniff(
+    monkeypatch: pytest.MonkeyPatch, method: str, path: str, status: int
+) -> None:
+    monkeypatch.setenv("PODCAST_RELAY_HOST_TOKENS", "secret")
+    app = create_relay_app()
+
+    @app.get("/boom")
+    async def boom() -> None:
+        raise RuntimeError("boom")
+
+    transport = ASGITransport(app=app, raise_app_exceptions=False)
+    async with AsyncClient(transport=transport, base_url=ORIGIN) as http:
+        res = await http.request(method, path)
+
+    assert res.status_code == status
+    assert res.headers.get_list("x-content-type-options") == ["nosniff"]
