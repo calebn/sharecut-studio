@@ -100,6 +100,27 @@ def carried(start: float, end: float, insert_at: float) -> Move:
     return Move(point, span, (start, end, landed))
 
 
+def longer_part(start: float, end: float, insert_at: float) -> Move:
+    """:func:`carried`, but a stretch that lies only partly in it goes, or stays, with its longer part.
+
+    One that a part of it lands in or beside again still holds all it had.
+    """
+    move, closed = carried(start, end, insert_at), cut(start, end)
+
+    def span(left: float, right: float) -> Stretch | None:
+        rest = closed.span(left, right)
+        inside = left <= start + _EPS and end <= right + _EPS
+        if inside and rest is not None and rest[0] - _EPS <= insert_at <= rest[1] + _EPS:
+            return left, right
+        first, last = max(left, start), min(right, end)
+        lands_in_it = rest is not None and rest[0] < insert_at < rest[1]
+        if lands_in_it or last - first <= (right - left) / 2 + _EPS:
+            return move.span(left, right)
+        return max(first + insert_at - start, 0.0), last + insert_at - start
+
+    return replace(move, span=span)
+
+
 def replaced(start: float, end: float, new_length: float) -> Move:
     """Something ``new_length`` long put in place of ``[start, end)``."""
     move = opened(end, new_length - (end - start))

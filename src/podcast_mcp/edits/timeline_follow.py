@@ -144,11 +144,19 @@ def _pickup_tracks(row: SessionSuggestion, speakers: Collection[str]) -> set[str
     return named or set(speakers)
 
 
-def _follow(project: EpisodeProject, move: Place, track_ids: Collection[str] | None) -> None:
+def _follow(
+    project: EpisodeProject,
+    move: Place,
+    track_ids: Collection[str] | None,
+    social: Place | None = None,
+) -> None:
+    """``social`` says where social clips go, when that is not where everything else does."""
     speakers = dialogue_track_ids(project)
     tracks = speakers if track_ids is None else track_ids
     if project.social.clip_candidates and set(speakers) <= set(tracks):
-        moved = (_moved_social_clip(clip, move) for clip in project.social.clip_candidates)
+        moved = (
+            _moved_social_clip(clip, social or move) for clip in project.social.clip_candidates
+        )
         clips = [clip for clip in moved if clip is not None]
         # A cut's working copy shares this section with the project, so it is replaced whole.
         project.social = project.social.model_copy(update={"clip_candidates": clips})
@@ -192,7 +200,8 @@ def follow_cuts(
 
 def follow_move(project: EpisodeProject, start: float, end: float, insert_at: float) -> None:
     """Follow ``[start, end)`` to ``insert_at``, a time on the timeline without it."""
-    _follow(project, move_places.carried(start, end, insert_at), None)
+    clips = move_places.longer_part(start, end, insert_at)
+    _follow(project, move_places.carried(start, end, insert_at), None, clips)
 
 
 def follow_moves(
