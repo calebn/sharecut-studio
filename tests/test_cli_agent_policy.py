@@ -58,7 +58,6 @@ WRITING: dict[str, list[str]] = {
     **{op: ["--apply"] for op in APPLY},
 }
 FEED = {"feed.set": ["channel.title", "x"], "feed.unset": ["channel.title"]}
-# Every GATED command with arguments that make it write.
 GATED_ARGS: dict[str, str] = {
     "apply-edits": "",
     "propose-edits": "",
@@ -174,7 +173,6 @@ def agent(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _files(root: Path) -> dict[str, str]:
-    """Every file's hash but locks, WAL files and the room tone cache, which is derived."""
     return {
         str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()
         for p in root.rglob("*")
@@ -480,8 +478,8 @@ def test_a_parameter_named_for_an_output_is_a_classified_path() -> None:
             or param.name.endswith(("_out", "_dir", "_file", "_path"))
         )
     }
-    # ``--file`` of video captions is a format; the name it writes is checked by the export.
-    assert named - {("video.captions", "file")} <= _path_params()
+    format_options = {("video.captions", "file")}
+    assert named - format_options <= _path_params()
 
 
 @pytest.fixture
@@ -506,7 +504,6 @@ def _ingest(tmp_path: Path) -> str:
     return f"--audio-dir {tmp_path / 'drop'} --manifest {tmp_path / 'ingest.yaml'}"
 
 
-# Every command that names a file it writes, with ``{out}`` where the name goes.
 OUTPUTS = {
     "segment.export": "segment export {segment} --out {out}",
     "kit.export": "kit export {kit} --out {out}",
