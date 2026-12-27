@@ -21,7 +21,11 @@ import { revertOptimisticIfUnchanged } from "../document/optimisticRevert";
 import { getClipboard, setClipboard } from "../edit/clipboard";
 import { clipPlacementIsCurrent } from "../edit/clipPlacement";
 import { payloadFromSelection } from "../edit/selectionClipboard";
-import { canApplyPass12, canSuggestStructuralOnProject } from "../shareMode";
+import {
+  canApplyPass12,
+  canSuggestStructuralOnProject,
+  isGuestSession,
+} from "../shareMode";
 import { useDawStore } from "../state/dawStore";
 import {
   clipsSelection,
@@ -288,6 +292,15 @@ export async function runDeleteClips(
     return { status: "disabled", reason: msg, told: true };
   }
 }
+
+function announceSolo(message: string): void {
+  const s = useDawStore.getState();
+  s.announceStatus(
+    message,
+    isGuestSession(s.projectPath, s.guestMode) ? {} : { toast: false },
+  );
+}
+
 export function registerPrimaryEditingCommands(): void {
   registerCommand("edit.bladeCut", async (args, ctx) => {
     const raw = args.atTime;
@@ -371,7 +384,7 @@ export function registerPrimaryEditingCommands(): void {
     s.toggleSolo(trackId);
     const on = anySolo(useDawStore.getState().soloTracks);
     if (on !== wasOn) {
-      s.announceStatus(on ? SOLO_ON_ANNOUNCEMENT : SOLO_OFF_ANNOUNCEMENT);
+      announceSolo(on ? SOLO_ON_ANNOUNCEMENT : SOLO_OFF_ANNOUNCEMENT);
     }
     return { status: "ok" };
   });
@@ -382,7 +395,7 @@ export function registerPrimaryEditingCommands(): void {
       return { status: "disabled", reason: "No track is soloed" };
     }
     s.setSoloMap({});
-    s.announceStatus(SOLO_OFF_ANNOUNCEMENT);
+    announceSolo(SOLO_OFF_ANNOUNCEMENT);
     return { status: "ok" };
   });
 }

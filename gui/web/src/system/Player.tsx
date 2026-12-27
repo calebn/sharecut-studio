@@ -22,6 +22,7 @@ import { formatPlaybackSpeed } from "../utils/playbackSpeedPref";
 import { SKIP_SEC } from "../utils/time";
 import { DockComment } from "./DockComment";
 import { HistoryButtons, type HistoryButtonsProps } from "./HistoryButtons";
+import { HEAR_MODES } from "./hearModes";
 import { OverviewStrip, type OverviewTick } from "./OverviewStrip";
 import { PlayerChapters } from "./PlayerChapters";
 import { type MixActionProp, PlayerStatePills } from "./PlayerStatePills";
@@ -34,12 +35,6 @@ export type PlayerChapter = { title: string; time: string; at: number };
 
 /** What the A/B control plays: the full mix, the edited stems without mix processing, or the original. */
 export type HearMode = "mix" | "edited" | "original";
-
-const HEAR_MODES: readonly { id: HearMode; label: string }[] = [
-  { id: "mix", label: "Full mix" },
-  { id: "edited", label: "Without mix processing" },
-  { id: "original", label: "Original" },
-];
 
 /** The listening speed: what plays now, the next preset, and why a press does nothing. */
 export type PlayerSpeed = {
