@@ -3,6 +3,7 @@ approves, its card and the check the job runs first."""
 
 from __future__ import annotations
 
+import os
 from collections.abc import Collection, Mapping
 from pathlib import Path
 from typing import Any
@@ -13,6 +14,7 @@ from podcast_mcp.export.episode import episode_destinations
 from podcast_mcp.export.held_exports import NAMES_CHANGED, USES_NOW, names_line
 from podcast_mcp.export.names import (
     classify_part_name,
+    name_key,
     on_disk,
     transcript_files,
     validate_part_name,
@@ -65,11 +67,14 @@ def held_part_request(
     """The ``ExportPart`` payload: the range, the settings and the files that name has now."""
     stem = validate_part_name(name, project.name)
     existing = classify_part_name(project.export_dir(), project.name, stem)
+    settings = _settings(defaults, formats)
+    # A request that could never run is refused here, not held.
+    part_files(project, merge_pipeline_config(settings).get("export", {}), stem, start_s, end_s)
     return {
         "start_s": start_s,
         "end_s": end_s,
         "name": stem,
-        "settings": _settings(defaults, formats),
+        "settings": settings,
         "files": [path.name for path in existing],
     }
 
@@ -103,8 +108,21 @@ def _outputs(
     return episode_destinations(project, held_run_defaults(payload).get("export", {}))
 
 
-def _unasked(paths: list[Path], asked: Collection[str]) -> bool:
-    return any(path.name not in asked for path in on_disk(paths))
+def _taken(written: list[Path], removed: list[Path]) -> list[Path]:
+    """The written names already there.
+
+    A disk that ignores letter case also finds a removed file under the new spelling.
+    """
+    other = {name_key(path.name) for path in removed}
+    return [
+        path
+        for path in on_disk(written)
+        if name_key(path.name) not in other or path.name in os.listdir(path.parent)
+    ]
+
+
+def _unasked(written: list[Path], removed: list[Path], asked: Collection[str]) -> bool:
+    return any(path.name not in asked for path in (*_taken(written, removed), *on_disk(removed)))
 
 
 def admit_export(project: EpisodeProject, payload: Mapping[str, Any], *, command_type: str) -> None:
@@ -114,7 +132,7 @@ def admit_export(project: EpisodeProject, payload: Mapping[str, Any], *, command
     if command_type == "ExportVideo":
         check_held_range(project, payload)
     written, removed = _outputs(project, command_type, payload)
-    if _unasked([*written, *removed], payload["files"]):
+    if _unasked(written, removed, payload["files"]):
         raise CodedValueError(NAMES_CHANGED, code="export_names_changed")
 
 
@@ -146,9 +164,9 @@ def export_run_details(project: EpisodeProject, held: CommandProposal) -> list[s
         written, removed = _outputs(project, held.command_type, payload)
     except (ValueError, OSError) as exc:
         return [str(exc)]
-    if _unasked([*written, *removed], payload["files"]):
+    if _unasked(written, removed, payload["files"]):
         return [NAMES_CHANGED]
-    taken = on_disk(written)
+    taken = _taken(written, removed)
     rows = (
         ("Replaces", taken),
         ("Removes", on_disk(removed)),

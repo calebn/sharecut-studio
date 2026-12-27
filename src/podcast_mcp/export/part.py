@@ -195,7 +195,8 @@ def part_files(
     """What ``export_part`` writes as *stem*. The export and the held request's card both ask here."""
 
     def at(extension: str) -> Path:
-        return project.export_dir() / f"{stem}.{extension}"
+        # ``with_name`` refuses a separator: a format's extension is the caller's text.
+        return (project.export_dir() / stem).with_name(f"{stem}.{extension}")
 
     formats = part_sidecar_formats(project) if project.transcripts else ()
     chapters = window_chapters(project.chapters, start_s, end_s)
