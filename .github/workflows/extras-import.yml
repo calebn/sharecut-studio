@@ -59,6 +59,9 @@ jobs:
           persist-credentials: false
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version-file: uv.lock
+          require-checksums: true
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -68,7 +71,11 @@ jobs:
       # podcast_mcp.config (yaml). It is locked on purpose; only the per-extra venvs the
       # test builds are unlocked, and they never see this environment.
       - name: Install the test runner
-        run: uv sync --extra dev --locked
+        run: |
+          set -euo pipefail
+          uv sync --extra dev --locked --no-install-project
+          uv export --locked --only-group build-backend --no-emit-project -o "$RUNNER_TEMP/build-constraints.txt"
+          uv pip install --no-deps --build-constraints "$RUNNER_TEMP/build-constraints.txt" -e .
 
       - name: Import each extra in a clean venv
         env:

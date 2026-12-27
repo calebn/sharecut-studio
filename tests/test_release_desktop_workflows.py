@@ -420,7 +420,8 @@ def test_extension_wheel_freeze_isolated_from_signing_jobs() -> None:
     )
     assert install["if"] == "inputs.extension_from_store"
     assert "secrets." not in str(install)
-    assert re.search(r"boto3==\d+\.\d+\.\d+", install["run"])
+    assert "--only-group ci-object-store" in install["run"]
+    assert "--require-hashes" in install["run"]
     assert prepare["steps"].index(install) < prepare["steps"].index(fetch)
     artifact_download = next(
         step for step in prepare["steps"] if step.get("name") == "Download private extension wheel"

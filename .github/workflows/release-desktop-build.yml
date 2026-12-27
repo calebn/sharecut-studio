@@ -372,6 +372,8 @@ jobs:
       # No cache: uv would save the private wheel to a cache fork PRs can restore.
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          version-file: uv.lock
+          require-checksums: true
           enable-cache: false
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -393,7 +395,11 @@ jobs:
 
       - name: Install object-store client
         if: inputs.extension_from_store
-        run: python3 -m pip install --disable-pip-version-check --quiet boto3==1.45.3
+        run: |
+          set -euo pipefail
+          uv export --locked --only-group ci-object-store --no-emit-project -o "$RUNNER_TEMP/object-store-requirements.txt"
+          python3 -m pip install --disable-pip-version-check --quiet --require-hashes --only-binary=:all: \
+            -r "$RUNNER_TEMP/object-store-requirements.txt"
 
       - name: Fetch private extension wheel from the object store
         if: inputs.extension_from_store
@@ -610,6 +616,8 @@ jobs:
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          version-file: uv.lock
+          require-checksums: true
           enable-cache: true
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0

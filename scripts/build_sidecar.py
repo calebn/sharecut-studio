@@ -29,8 +29,6 @@ GUI_EXTRAS = ("gui", "aaf")
 PYTHON_VERSION = "3.12"
 LOCK_FILE = ROOT / "uv.lock"
 LOCK_CHECKED_PACKAGES = ("typer", "click")
-# The build backend and what hatch_build.py asks for; their dependencies come from uv.lock.
-BUILD_REQUIREMENTS = ("hatchling", "setuptools")
 # A shell's flags, such as -march=native or /arch:AVX2, would put instructions in the shipped
 # kernels that a user's CPU may lack. CC stays.
 COMPILER_FLAG_ENV = ("CFLAGS", "CPPFLAGS", "LDFLAGS", "CL", "_CL_", "ARCHFLAGS")
@@ -514,26 +512,6 @@ def install_extension_wheels(uv: str, venv_py: Path, directory: Path) -> None:
         raise SystemExit("extension wheels did not add a podcast_mcp.extensions entry point")
 
 
-def build_constraints(lock_text: str) -> str:
-    """Constraint lines that pin and hash the project build's own dependencies to uv.lock."""
-    packages = tomllib.loads(lock_text).get("package", [])
-    pending, seen, lines = list(BUILD_REQUIREMENTS), set(), []
-    while pending:
-        name = pending.pop()
-        if name in seen:
-            continue
-        seen.add(name)
-        entries = [package for package in packages if package["name"] == name]
-        if len(entries) != 1:
-            raise SystemExit(f"uv.lock must hold exactly one version of {name} to build with")
-        entry = entries[0]
-        artifacts = [*entry.get("wheels", []), *([entry["sdist"]] if "sdist" in entry else [])]
-        hashes = " ".join(f"--hash={artifact['hash']}" for artifact in artifacts)
-        lines.append(f"{name}=={entry['version']} {hashes}")
-        pending.extend(dependency["name"] for dependency in entry.get("dependencies", []))
-    return "".join(f"{line}\n" for line in sorted(lines))
-
-
 def kernel_build_env() -> dict[str, str]:
     """The environment that compiles the kernels for the machines the app supports."""
     env = {name: value for name, value in os.environ.items() if name not in COMPILER_FLAG_ENV}
@@ -542,6 +520,25 @@ def kernel_build_env() -> dict[str, str]:
         config = json.loads(TAURI_CONFIG.read_text(encoding="utf-8"))
         env["MACOSX_DEPLOYMENT_TARGET"] = config["bundle"]["macOS"]["minimumSystemVersion"]
     return env
+
+
+def export_build_constraints(uv: str, directory: Path) -> Path:
+    """Write uv.lock's hash-pinned build backend versions for ``--build-constraints``."""
+    constraints = directory / "build-constraints.txt"
+    subprocess.check_call(
+        [
+            uv,
+            "export",
+            "--locked",
+            "--only-group",
+            "build-backend",
+            "--no-emit-project",
+            "-o",
+            str(constraints),
+        ],
+        cwd=ROOT,
+    )
+    return constraints
 
 
 def install_locked_project(uv: str, venv_py: Path) -> None:
@@ -565,10 +562,7 @@ def install_locked_project(uv: str, venv_py: Path) -> None:
         subprocess.check_call(
             [uv, "pip", "install", "--python", str(venv_py), "-r", str(requirements)]
         )
-        constraints = Path(tmp) / "build-constraints.txt"
-        constraints.write_text(
-            build_constraints(LOCK_FILE.read_text(encoding="utf-8")), encoding="utf-8"
-        )
+        constraints = export_build_constraints(uv, Path(tmp))
         subprocess.check_call(
             [
                 uv,

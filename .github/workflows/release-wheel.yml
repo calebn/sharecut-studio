@@ -53,6 +53,9 @@ jobs:
           cache-dependency-path: gui/web/package-lock.json
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version-file: uv.lock
+          require-checksums: true
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -67,7 +70,8 @@ jobs:
       - name: Build sdist and wheel
         run: |
           uv --version
-          uv build --verbose --out-dir dist
+          uv export --locked --only-group build-backend --no-emit-project -o "$RUNNER_TEMP/build-constraints.txt"
+          uv build --verbose --build-constraints "$RUNNER_TEMP/build-constraints.txt" --require-hashes --out-dir dist
 
       - name: Inspect source archives
         if: always()

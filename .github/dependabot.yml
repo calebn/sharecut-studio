@@ -130,8 +130,12 @@ updates:
         versions:
           - ">= 1.46"
     groups:
+      # uv gets its own PR: setup-uv runs with require-checksums, so a uv release
+      # newer than the pinned action knows fails until the action is bumped too.
       uv-minor-patch:
         applies-to: version-updates
+        exclude-patterns:
+          - uv
         update-types:
           - minor
           - patch
