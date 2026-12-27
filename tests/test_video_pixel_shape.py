@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 from tests.test_video_render_service import _HW_PROBE, _fake_runner, _setup_video_ws
 
+from edit_wire_helpers import write_wav
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.video_probe_parser import (
     parse_video_probe_payload,
@@ -56,6 +57,7 @@ def test_real_ffmpeg_exports_a_square_as_a_square(
     except FFmpegPairResolutionError as exc:
         pytest.skip(f"no ffmpeg binary resolvable on this host: {exc}")
     ws = _setup_video_ws(tmp_path / "ep", duration_sec=1.0, with_video_file=False)
+    write_wav(tmp_path / "ep/raw/host.wav", seconds=1.0)
     flat, path = tmp_path / "flat.mov", tmp_path / "ep/raw/cam_a.mp4"
     square = "drawbox=x=150:y=95:w=60:h=80:color=white:t=fill"
     graph = f"color=black:s=360x270:r=30:d=1,{square},setsar=4/3"

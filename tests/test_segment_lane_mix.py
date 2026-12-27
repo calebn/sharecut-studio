@@ -12,8 +12,10 @@ from types import SimpleNamespace
 import pytest
 from typer.testing import CliRunner
 
+from actors import HOST_PERSON
 from podcast_mcp.cli.main import app
 from podcast_mcp.config.defaults import load_defaults
+from podcast_mcp.edits.timeline_ops import move_segment
 from podcast_mcp.engines.play_audit import (
     mix_gains,
     mix_render_hash,
@@ -38,10 +40,14 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.models.editorial import ExactRangeTarget, RangeInterval
 from podcast_mcp.models.timeline import SegmentRef
+from podcast_mcp.models.video import MediaStorage, RemoteCopy
 from podcast_mcp.pipeline import steps
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import PlayService
+from podcast_mcp.services.document.timeline import TimelineService
+from podcast_mcp.services.document_sync.commands import DocumentCommand
+from podcast_mcp.services.document_sync.service import DocumentSyncService
 from podcast_mcp.services.media.bounce import (
     _BOUNCEABLE_ROLES,
     BounceRequest,
@@ -51,6 +57,7 @@ from podcast_mcp.services.media.bounce import (
 from podcast_mcp.util.binaries import resolve_ffmpeg
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.tracks import track_has_audio, tracks_with_audio
+from podcast_mcp.util.workspace_paths import SourceReleasedError
 from test_segments_insert import _insert, _save
 from test_segments_insert import project as seeded_episode  # noqa: F401
 
@@ -817,3 +824,81 @@ def test_mix_refresh_non_dialogue_stems_sets_phase_and_honors_cancel(
                 )
         assert published == []
         assert any(event.phase == "stems" for event in recorder.events)
+
+
+@pytest.mark.parametrize("how", ["move", "move part", "cut and paste", "copy and delete"])
+def test_a_sponsor_read_still_plays_after(episode_path: str, tmp_path: Path, how: str) -> None:
+    read = _lane_project(episode_path, tmp_path, role="dialogue", at=4.0, own_lane=False)
+    (clip,) = (c for c in read.clips if c.segment_ref is not None)
+    sync = DocumentSyncService(ProjectWorkspace.open(Path(episode_path)))
+
+    def send(kind: str, **payload: object) -> None:
+        command = DocumentCommand(
+            type=kind, payload=payload, client_id="host", client_seq=None, role="viewer"
+        )
+        assert sync.submit(command, actor=HOST_PERSON)["ok"]
+
+    if how == "cut and paste":
+        held = TimelineService(sync.ws).copy_segment(4.0, 6.0, [clip.track_id]).model_dump()
+        gone = {"clip_ids": [clip.id], "mode": "gap", "override_audio_checks": True}
+        send("DeleteClip", **gone)
+        send("PasteSegment", insert_at=0.0, duration=2.0, extracts=held["extracts"], mode="gap")
+    elif how == "copy and delete":
+        send("DuplicateSegment", source_start=4.0, source_end=6.0, insert_at=0.0)
+        first = {"clip_ids": [clip.id], "mode": "gap", "override_audio_checks": True}
+        send("DeleteClip", **first)
+    else:
+        end = 6.0 if how == "move" else 5.0
+        send("MoveSegment", source_start=4.0, source_end=end, insert_at=0.0)
+
+    project = load_project(Path(episode_path))
+    assert track_has_audio(project, project.track_by_id(clip.track_id))
+    refs = [c.segment_ref for c in project.clips if c.track_id == clip.track_id]
+    if how.startswith("move"):
+        assert refs == [clip.segment_ref] * (1 if how == "move" else 2)
+    _mix(project)
+    assert _peak(premix_path(project), 0.2, 0.8) > 1000
+
+
+@pytest.mark.parametrize("at", [7.0, 437.718, 1312.3371])
+@pytest.mark.parametrize("overlap", [None, 0.5])
+def test_a_clip_that_moves_whole_stays_that_clip(
+    episode_path: str, tmp_path: Path, at: float, overlap: float | None
+) -> None:
+    project = _lane_project(episode_path, tmp_path, role="dialogue", at=4.0, own_lane=False)
+    (clip,) = (c for c in project.clips if c.segment_ref is not None)
+    clip.source_end, clip.timeline_start = 1.983, at
+    before = {clip.id: (clip.source_start, clip.source_end, clip.segment_ref)}
+    if overlap is not None:
+        second = clip.model_copy(
+            deep=True, update={"id": "second", "timeline_start": clip.timeline_end - overlap}
+        )
+        project.clips.append(second)
+        before["second"] = before[clip.id]
+
+    move_segment(project, at - 0.3, at + 4.2, 0.0, defaults=load_defaults())
+
+    on_lane = [c for c in project.clips if c.track_id == clip.track_id]
+    after = {c.id: (c.source_start, c.source_end, c.segment_ref) for c in on_lane}
+    assert after == before
+    assert len(on_lane) == len(before)
+    assert min(c.timeline_start for c in on_lane) == pytest.approx(0.3)
+
+
+def test_a_missing_file_of_a_pasted_segment_is_named(episode_path: str, tmp_path: Path) -> None:
+    project = _lane_project(episode_path, tmp_path)
+    (clip,) = (c for c in project.clips if c.segment_ref is not None)
+    clip.segment_ref = None
+    source = project.source_by_id(clip.source_id)
+    assert source is not None
+    (project.workspace_path() / source.path).unlink()
+    with pytest.raises(CodedValueError) as refused:
+        _require_segment_sources(project, project.track_by_id(clip.track_id), [clip])
+    assert refused.value.code == "segment_source_missing"
+    digest = "a" * 64
+    remote = RemoteCopy(
+        profile="b", key="k", sha256=digest, size_bytes=5, verified_at="2026-01-01", released=True
+    )
+    source.storage = MediaStorage(mode="copy", sha256=digest, size_bytes=5, remote=remote)
+    with pytest.raises(SourceReleasedError):
+        _require_segment_sources(project, project.track_by_id(clip.track_id), [clip])

@@ -418,6 +418,21 @@ def insert_gap(
     )
 
 
+def _moved_pieces(
+    clips: Sequence[Clip], start: float, end: float, edge_fade: RangeEdgeFade
+) -> list[Clip]:
+    """What *clips* play in ``[start, end)``, from its start. A clip moved whole stays that clip."""
+    pieces: list[Clip] = []
+    for clip in clips:
+        for piece in extract_clips_in_timeline_range([clip], start, end, edge_fade=edge_fade):
+            if start - 1e-9 <= clip.timeline_start and clip.timeline_end <= end + 1e-9:
+                # Its id is how a cut knows its room tone, and its bounds how a segment is known.
+                piece = clip.model_copy(deep=True, update={"timeline_start": piece.timeline_start})
+            piece.segment_ref = clip.segment_ref
+            pieces.append(piece)
+    return pieces
+
+
 def move_segment(
     project: EpisodeProject,
     source_start: float,
@@ -436,24 +451,11 @@ def move_segment(
     tracks = ripple_track_ids(project)
     if source_start <= insert_at <= source_end:  # it is there already
         return _moved_summary(project, tracks, source_start, source_end, insert_at)
-    extracted_by_track: dict[str, list[Clip]] = {}
-    for tid in tracks:
-        clips = clips_for_track(project, tid)
-        extracted_by_track[tid] = extract_clips_in_timeline_range(
-            clips,
-            source_start,
-            source_end,
-            edge_fade=RangeEdgeFade.cut(split_micro_fade_ms(defaults)),
-        )
-        # A clip that moves whole stays the same clip, so that a cut still knows its room tone.
-        whole = {
-            (c.source_id, c.source_start, c.timeline_start - source_start): c.id
-            for c in clips
-            if source_start <= c.timeline_start and c.timeline_end <= source_end
-        }
-        for piece in extracted_by_track[tid]:
-            key = (piece.source_id, piece.source_start, piece.timeline_start)
-            piece.id = whole.get(key, piece.id)
+    edge_fade = RangeEdgeFade.cut(split_micro_fade_ms(defaults))
+    extracted_by_track = {
+        tid: _moved_pieces(clips_for_track(project, tid), source_start, source_end, edge_fade)
+        for tid in tracks
+    }
     # Clip-only ripple: the words are on source clocks, so they follow their clips.
     ripple_remove_clips(
         project, [(source_start, source_end)], tracks, defaults=defaults, levels=False
