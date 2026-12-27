@@ -28,7 +28,7 @@ import re
 import subprocess
 import sys
 import tomllib
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
@@ -56,14 +56,19 @@ DOCS_READER_RE = re.compile(
     r"""|/\s*["'](?:docs|ux|docs-site)["']"""
     r"""|["']\.agents["']"""
 )
-SCRIPT_REF_RES = (
+SCRIPT_IMPORT_RES = (
     re.compile(r"""load_script\(\s*["'](\w+)["']"""),
-    re.compile(r"""scripts/(\w+)\.py"""),
-    re.compile(r"""["']scripts["']\s*/\s*["'](\w+)\.py["']"""),
     re.compile(r"""^\s*(?:from|import)\s+(\w+)""", re.MULTILINE),
-    re.compile(r"""^\s*(?:from|import)\s+scripts\.(\w+)""", re.MULTILINE),
+    re.compile(r"""^\s*(?:from|import)\s+scripts\.(?:\w+\.)*(\w+)""", re.MULTILINE),
 )
-_FROM_SCRIPTS_RE = re.compile(r"""^\s*from\s+scripts\s+import\s+\(?([^#\n)]+)""", re.MULTILINE)
+SCRIPT_REF_RES = (
+    *SCRIPT_IMPORT_RES,
+    re.compile(r"""scripts/(?:\w+/)*(\w+)\.py"""),
+    re.compile(r"""["']scripts["']\s*/\s*["'](\w+)\.py["']"""),
+)
+_FROM_SCRIPTS_RE = re.compile(
+    r"""^\s*from\s+scripts(?:\.\w+)*\s+import\s+(\([^)]*|[^#\n]+)""", re.MULTILINE
+)
 MAIN_SHARDS = 6
 PR_WEBKIT_SHARDS = 3
 # Browser specs a pull request runs: the critical paths. The promotion run keeps the rest.
@@ -729,27 +734,38 @@ def plan(
 
 
 def _script_readers(root: Path, reader: re.Pattern[str]) -> set[str]:
-    """Names of scripts/*.py whose source matches *reader*, or that import such a script."""
-    sources = {
-        path.stem: path.read_text(encoding="utf-8") for path in (root / "scripts").glob("*.py")
-    }
+    """Names of the scripts whose source matches *reader*, or that import such a script."""
+    sources = _script_sources(root)
     readers = {name for name, source in sources.items() if reader.search(source)}
+    return _with_users(readers, sources, SCRIPT_REF_RES)
+
+
+def _script_sources(root: Path) -> dict[str, str]:
+    return {
+        path.stem: path.read_text(encoding="utf-8") for path in (root / "scripts").rglob("*.py")
+    }
+
+
+def _with_users(
+    names: set[str], sources: Mapping[str, str], refs: Sequence[re.Pattern[str]]
+) -> set[str]:
+    """*names* and every script that refers to one of them, directly or through another script."""
+    reached = set(names)
     while grown := {
         name
         for name, source in sources.items()
-        if name not in readers and _referenced_scripts(source, sources) & readers
+        if name not in reached and _referenced_scripts(source, reached, refs)
     }:
-        readers |= grown
-    return readers
+        reached |= grown
+    return reached
 
 
-def _referenced_scripts(source: str, scripts: Iterable[str]) -> set[str]:
-    named = {name for ref in SCRIPT_REF_RES for name in ref.findall(source)}
+def _referenced_scripts(
+    source: str, scripts: Iterable[str], refs: Sequence[re.Pattern[str]] = SCRIPT_REF_RES
+) -> set[str]:
+    named = {name for ref in refs for name in ref.findall(source)}
     for raw in _FROM_SCRIPTS_RE.findall(source):
-        for part in raw.split(","):
-            token = part.strip().split(" as ", 1)[0].strip()
-            if token:
-                named.add(token)
+        named.update(re.findall(r"\w+", raw))
     return named & set(scripts)
 
 
@@ -810,10 +826,10 @@ def changed_tests(changed: Sequence[str], root: Path = ROOT) -> list[str] | None
     """Pytest files a diff can reach, or None when it reaches too many to be a smoke set.
 
     A changed test file runs. So does every test that names a changed path, the dotted
-    module of a changed source file, or a changed script it loads or imports. The
-    promotion run keeps the full suite, so a missed link costs a night, not a release.
-    Guards that walk the src tree are selected on any src change; the promotion full run is
-    the backstop for the ones that heuristic misses.
+    module of a changed source file, or a changed script it loads or imports, also through
+    another script. The promotion run keeps the full suite, so a missed link costs a night,
+    not a release. Guards that walk the src tree are selected on any src change; the promotion
+    full run is the backstop for the ones that heuristic misses.
     """
     if any(path in SUITE_WIDE_PATHS or Path(path).name in SUITE_WIDE_NAMES for path in changed):
         return None
@@ -827,6 +843,9 @@ def changed_tests(changed: Sequence[str], root: Path = ROOT) -> list[str] | None
     existing = {path for path in tests if (root / path).is_file()}
     others = [path for path in changed if path not in tests]
     script_stems = {Path(p).stem for p in others if p.startswith("scripts/") and p.endswith(".py")}
+    if script_stems:
+        # Imports only: this file and ci_native.py list the paths of scripts they don't use.
+        script_stems = _with_users(script_stems, _script_sources(root), SCRIPT_IMPORT_RES)
     needles = [needle for path in changed for needle in _needles(path)]
     selected = set(existing)
     for name, subset in SUBSETS.items():
