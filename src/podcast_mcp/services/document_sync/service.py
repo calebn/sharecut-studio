@@ -45,6 +45,7 @@ from podcast_mcp.services.document_sync.applied_snapshots import (
     AppliedSnapshots,
     build_applied_snapshots,
     has_guest_listeners,
+    hold_predecessor,
     published_applied,
 )
 from podcast_mcp.services.document_sync.applied_snapshots import _delta_snapshot as _delta_snapshot
@@ -782,6 +783,7 @@ class DocumentSyncService:
         audience: str,
         actor: SubmitActor,
         audit: CommandAudit | None = None,
+        replacement: str = "shell",
     ) -> tuple[sr.DocumentAppliedEvent, Mapping[str, Any] | None, StepOwners]:
         row, _snap, claimed = store.append_and_apply(
             command_id=command.command_id,
@@ -809,7 +811,7 @@ class DocumentSyncService:
             built = AppliedSnapshots({"server_seq": row["server_seq"], "resync": True})
         else:
             snap = self._snapshot_or_resync(
-                snap_proj if before is not None else "shell", int(row["server_seq"])
+                snap_proj if before is not None else replacement, int(row["server_seq"])
             )
             if file_before is not None and "resync" not in snap:
                 snap["file_before"] = file_before
@@ -945,21 +947,16 @@ class DocumentSyncService:
             if guest_repeat is not None:
                 return guest_repeat_reply(command, guest_repeat, _journal_server_seq(store))
             check_expected_file(command.expected_file, file_before, project_path=self.ws.path)
-            before: sr.DocumentSnapshot | None = None
-            if need_snapshot and command.type not in {"UndoHistory", "RedoHistory"}:
-                try:
-                    before = self._before_snapshot(snap_proj)
-                except Exception:
-                    log.warning(
-                        "Document predecessor projection failed; falling back to shell",
-                        exc_info=True,
-                    )
+            predecessor = hold_predecessor(
+                command.type, self.ws.project, need_snapshot, self._before_snapshot, snap_proj
+            )
             result_payload = approved or self._apply_saving_command(
                 command,
                 base_server_seq=_journal_server_seq(store),
                 gate=gate,
                 trusted_context=trusted_context,
             )
+            before, replacement = predecessor.to_diff(self.ws.project)
             head_after = self.ws.project.history.head_id()
             file_after = _file_wire(self.ws.loaded_file_revision)
             audit = CommandAudit(
@@ -984,6 +981,7 @@ class DocumentSyncService:
                 audience=audience,
                 actor=actor,
                 audit=audit,
+                replacement=replacement,
             )
         return build_applied_reply(
             command,

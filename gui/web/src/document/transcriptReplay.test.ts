@@ -84,4 +84,18 @@ describe("a replay of real commands", () => {
     ]);
     expect(hydrated).toBeGreaterThan(0);
   });
+
+  it("keeps the rows a word edit did not touch", () => {
+    resetDocumentAuthority(PATH);
+    useDawStore
+      .getState()
+      .hydrate(PATH, structuredClone(run.start.full.project!));
+    applyDocumentSnapshot(structuredClone(run.start.full));
+    const before = rows()!;
+    const edit = run.steps[0]!;
+    expect(edit.name).toBe("word edit");
+    applyDocumentSnapshot(structuredClone(edit.reply));
+    const kept = rows()!.filter((row) => before.includes(row));
+    expect(kept.map((row) => row.track_id)).toEqual(["guest"]);
+  });
 });

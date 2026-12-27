@@ -18,6 +18,7 @@ from typing_extensions import TypedDict
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.services.collaboration.share_capabilities import GuestWords
 from podcast_mcp.services.document import LaneRecording, is_off_record
+from podcast_mcp.util.redact import looks_like_abs_fs_path
 
 # Bits of a full fact's ``flags``.
 UNSURE = 1
@@ -25,6 +26,7 @@ SUPPRESSED = 2
 IGNORED = 4
 SUSPECT_HALLUCINATION = 8
 AUDIBILITY_LOCKED = 16
+_ALL_FLAGS = UNSURE | SUPPRESSED | IGNORED | SUSPECT_HALLUCINATION | AUDIBILITY_LOCKED
 
 # ``[text, start, end, confidence, flags]`` in full, ``[text, start, end]`` for reading.
 Fact = list[Any]
@@ -209,7 +211,7 @@ def _check_recording(recording: object, full: bool) -> None:
     _expect(isinstance(recording, Mapping))
     held = cast(Mapping[str, Any], recording)
     _expect(isinstance(held.get("track_id"), str))
-    _expect(isinstance(held.get("source_id"), str | None))
+    _expect("source_id" in held and isinstance(held["source_id"], str | None))
     _expect(isinstance(held.get("rev"), str))
     facts = held.get("facts")
     _expect(isinstance(facts, list))
@@ -221,6 +223,7 @@ def _check_recording(recording: object, full: bool) -> None:
         _expect(_is_number(fact[1]) and _is_number(fact[2]))
         if full:
             _expect((fact[3] is None or _is_number(fact[3])) and _is_index(fact[4]))
+            _expect(fact[4] <= _ALL_FLAGS)
     clock = held.get("clock")
     _expect(isinstance(clock, Mapping))
     clock = cast(Mapping[str, Any], clock)
@@ -274,8 +277,9 @@ def guest_words_view(
     ``hidden[i]`` names the word indices of row ``i`` that the link may not hear (the mapper's
     ``unheard_word_indices``; empty for a link that reads cut words). They, suppressed words
     and struck words become holes and ``rev`` is recomputed, since the host's hash would
-    confirm hidden words. Recordings and clocks are rebuilt key by key, so no other key
-    crosses. ``NONE`` gives no words. Words already cut for reading stay that way.
+    confirm hidden words. A word that is itself a host path loses its text first. Recordings
+    and clocks are rebuilt key by key, so no other key crosses. ``NONE`` gives no words.
+    Words already cut for reading stay that way.
     """
     grant = GuestWords.of(grant)
     if grant is GuestWords.NONE:
@@ -300,7 +304,10 @@ def guest_words_view(
                 if slot is None:
                     slot = slots[source] = len(facts)
                     facts.append({})
-                facts[slot][index] = fact[: 3 if reading else 5]
+                text = fact[0]
+                if isinstance(text, str) and looks_like_abs_fs_path(text):
+                    text = None
+                facts[slot][index] = [text, *fact[1 : 3 if reading else 5]]
                 refs.append((slot, index))
         runs.append(word_runs(refs))
     recordings: list[Recording] = []

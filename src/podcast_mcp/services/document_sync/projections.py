@@ -68,7 +68,8 @@ MIX_SLICE_COMMANDS: frozenset[str] = frozenset(
 def projection_for_command(command_type: str) -> ViewProjection:
     """Return the Applied snapshot projection for a document command type.
 
-    ``FULL`` is reserved for explicit hydrate (``GET ?phase=full``), not Applied.
+    ``FULL`` is for an explicit hydrate (``GET ?phase=full``) and for an undo, redo or restore
+    that changed words, which the submit decides.
     """
     if command_type in PROGRAM_COMMANDS:
         return ViewProjection.PROGRAM

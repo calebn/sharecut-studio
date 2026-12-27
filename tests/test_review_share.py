@@ -31,6 +31,7 @@ from podcast_mcp.services.collaboration.share_views import (
     share_daw_project_view,
     share_project_view,
 )
+from podcast_mcp.services.collaboration.transcript_words import facts_rev
 from podcast_mcp.services.document import HistoryService
 from podcast_mcp.services.session_sync.access import GuestSeat
 from podcast_mcp.util.coded_error import GENERIC_GUEST_MESSAGE
@@ -652,6 +653,9 @@ def test_sanitize_guest_reading_words_still_null_an_absolute_path_text():
     }
     out = sanitize_guest_project_view(view, words=GuestWords.READING)
     assert seated(out["transcript"])["utterances"][0]["words"][0]["text"] is None
+    # A hash of the removed path would confirm a guess at it.
+    [recording] = out["transcript"]["words"]["recordings"]
+    assert recording["rev"] == facts_rev(recording["facts"])
 
 
 def test_sanitize_guest_tracks_patch_does_not_inject_keys():

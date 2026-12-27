@@ -37,6 +37,11 @@ function sameHeaderValue(left: unknown, right: unknown): boolean {
   );
 }
 
+/** Same row, words included. */
+export function sameRow(a: CombinedUtterance, b: CombinedUtterance): boolean {
+  return sameHeaderValue(a, b);
+}
+
 export function sameRowHeader(
   a: CombinedUtterance,
   b: CombinedUtterance,

@@ -21,6 +21,7 @@ from podcast_mcp.services.document_sync import (
     edit_commands_allowed,
 )
 from podcast_mcp.services.session_sync import GUEST_CLIENT_ID_PREFIX
+from podcast_mcp.util.redact import looks_like_abs_fs_path
 
 log = logging.getLogger("podcast_mcp.services.collaboration.share")
 
@@ -401,27 +402,12 @@ def sanitize_guest_session_event(
     return _drop_absolute_path_strings(out)
 
 
-def _looks_like_abs_fs_path(value: str) -> bool:
-    s = value.strip()
-    if not s:
-        return False
-    if s.startswith("/") and not s.startswith("//"):
-        # Share-relative URLs like /api/review/... are OK.
-        return not (
-            s.startswith("/api/")
-            or s.startswith("/r/")
-            or s.startswith("/rec/")
-            or s.startswith("/assets/")
-        )
-    return len(s) >= 3 and s[1] == ":" and s[2] in ("\\", "/")
-
-
 def drop_absolute_path_strings(obj: Any) -> Any:
     """Fail-closed scan: drop string values that look like absolute filesystem paths."""
     if isinstance(obj, dict):
         out: dict[str, Any] = {}
         for k, v in obj.items():
-            if isinstance(v, str) and _looks_like_abs_fs_path(v):
+            if isinstance(v, str) and looks_like_abs_fs_path(v):
                 log.debug("Stripped absolute path from guest payload key %s", k)
                 out[k] = None
             else:
@@ -429,8 +415,6 @@ def drop_absolute_path_strings(obj: Any) -> Any:
         return out
     if isinstance(obj, list):
         return [drop_absolute_path_strings(x) for x in obj]
-    if isinstance(obj, str) and _looks_like_abs_fs_path(obj):
-        return None
     return obj
 
 

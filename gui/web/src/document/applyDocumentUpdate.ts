@@ -37,8 +37,9 @@ import {
   type DocumentSnapshot,
   projectFromDocumentSnapshot,
   snapshotFromResult,
+  utteranceSourceKey,
 } from "./projectPatch";
-import { sameItems } from "./reuseUnchanged";
+import { reuseByKey, sameItems } from "./reuseUnchanged";
 import {
   applyWordsOp,
   factsByRev,
@@ -47,7 +48,11 @@ import {
   seatWords,
 } from "./seatWords";
 import { settledTranscriptOf, transcriptGrantOf } from "./shownTranscript";
-import { sameRowHeader, transcriptRowHeader } from "./transcriptRowHeader";
+import {
+  sameRow,
+  sameRowHeader,
+  transcriptRowHeader,
+} from "./transcriptRowHeader";
 
 let recovery: {
   scope: DocumentScope;
@@ -334,7 +339,12 @@ export function applyDocumentSnapshot(
           ...project,
           transcript: {
             ...project.transcript,
-            utterances: seatWords(project.transcript.utterances, words),
+            utterances: reuseByKey(
+              previous.transcript?.utterances ?? [],
+              seatWords(project.transcript.utterances, words),
+              utteranceSourceKey,
+              sameRow,
+            ),
           },
         };
         facts = factsByRev(words);
