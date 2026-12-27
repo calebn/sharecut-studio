@@ -3,6 +3,9 @@
  * much is free, so while a guest's camera would be recorded the page holds a
  * file of its own. Audio that finds the disk full takes the file's room, and
  * from then on no video is written (`syncWriterProtocol.ts`).
+ *
+ * Writing the file competes with audio, so it is done before a take. In a take
+ * it is only written, or finished, when the camera first comes on there.
  */
 import { randomUuid } from "../../utils/randomUuid";
 import { lockIfFree } from "./lockIfFree";
@@ -12,23 +15,36 @@ import {
   inTime,
   type SyncWriterWorker,
 } from "./syncWriterConn";
-import type { SyncWriterInMsg } from "./syncWriterProtocol";
+import { contended } from "./syncWriterProtocol";
 
 const PREFIX = ".audio-reserve-";
 const BLOCK_BYTES = 1024 * 1024;
 const RANDOM_MAX_BYTES = 65_536;
 const WORKER_START_MS = 5_000;
+/** Written and synced at a time. */
+const STEP_BYTES = 8 * BLOCK_BYTES;
+/** In a take a step takes at least this long (32 MiB/s), */
+const TAKE_STEP_MS = 250;
+/** and one that takes longer than this ends the fill. */
+const TAKE_STEP_MAX_MS = 1_000;
+/** A worker that was ended in the middle of a write lets go of the file late. */
+const REMOVE_WAITS_MS = [25, 100, 250, 1_000, 4_000];
 
 const ownName = `${PREFIX}${randomUuid()}`;
 const ownPath = `${KEEPER_OPFS_ROOT}/${ownName}`;
 const lockName = (name: string) => `sharecut${name}`;
 
-/** Its size while the camera is on and would be recorded, else 0. */
+/** Its size while it is wanted, else 0. */
 let wantedBytes = 0;
-/** The file is there, or on its way. */
-let present = false;
+/** One try each time the camera comes on and after each take. */
+let mayFill = false;
+let takeOpen = false;
+/** False where audio can't take the room or no page can tell whose file it is. */
+let possible = true;
 /** This page holds its lock, and does so until it closes. */
 let locked = false;
+/** Kept, because a page that closes gets no time to look the folder up. */
+let dir: FileSystemDirectoryHandle | null = null;
 let tail: Promise<unknown> = Promise.resolve();
 
 function inOrder<T>(step: () => Promise<T>): Promise<T> {
@@ -37,27 +53,38 @@ function inOrder<T>(step: () => Promise<T>): Promise<T> {
   return run;
 }
 
-async function folder(): Promise<FileSystemDirectoryHandle> {
+const sleep = (ms: number) =>
+  new Promise<void>((resolve) => {
+    setTimeout(resolve, ms);
+  });
+
+async function folder(create: boolean): Promise<FileSystemDirectoryHandle> {
   const root = await navigator.storage.getDirectory();
-  return opfsDirHandle(root, [KEEPER_OPFS_ROOT], false);
+  return opfsDirHandle(root, [KEEPER_OPFS_ROOT], create);
 }
 
 async function sizeNow(): Promise<number> {
   try {
-    const file = await (await folder()).getFileHandle(ownName);
-    return (await file.getFile()).size;
+    const file = await dir?.getFileHandle(ownName);
+    return (await file?.getFile())?.size ?? 0;
   } catch {
     return 0;
   }
 }
 
+/** One try, made before this returns to its caller. */
+async function removeNow(): Promise<void> {
+  await dir?.removeEntry(ownName).catch(() => undefined);
+}
+
 async function remove(): Promise<void> {
-  present = false;
-  try {
-    await (await folder()).removeEntry(ownName);
-  } catch {
-    // It isn't there, or the next page removes it.
-  }
+  const held = dir;
+  if (!held) return;
+  await contended(
+    { sleep },
+    () => held.removeEntry(ownName),
+    REMOVE_WAITS_MS,
+  ).catch(() => undefined);
 }
 
 function spawn(): SyncWriterWorker | null {
@@ -69,7 +96,7 @@ function spawn(): SyncWriterWorker | null {
 }
 
 /** Random bytes, because a file system may store zeros without using room. */
-function randomBlock(): Uint8Array {
+function randomBlock(): Uint8Array<ArrayBuffer> {
   const block = new Uint8Array(BLOCK_BYTES);
   for (let at = 0; at < BLOCK_BYTES; at += RANDOM_MAX_BYTES) {
     crypto.getRandomValues(block.subarray(at, at + RANDOM_MAX_BYTES));
@@ -77,85 +104,111 @@ function randomBlock(): Uint8Array {
   return block;
 }
 
-async function fill(): Promise<"whole" | "failed" | "no_worker"> {
+/** Whether the whole file was written. */
+async function fill(): Promise<boolean> {
   const bytes = wantedBytes;
   const conn = connectSyncWriter(spawn, WORKER_START_MS);
-  if (!conn) return "no_worker";
-  if ((await conn.ready) !== "supported") {
-    conn.worker.terminate();
-    return "no_worker";
-  }
-  // Any request may have to sync all that was written before it.
-  const ask = (
-    build: (id: number) => SyncWriterInMsg,
-    transfer?: Transferable[],
-  ) => inTime(conn, bytes, conn.request(build, transfer));
   try {
-    await ask((id) => ({ type: "open", id, path: ownPath }));
-    const block = randomBlock();
-    for (let offset = 0; offset < bytes; offset += BLOCK_BYTES) {
-      if (wantedBytes === 0) throw new Error("The camera was turned off");
-      const part = block.slice(0, bytes - offset).buffer as ArrayBuffer;
-      await ask((id) => ({ type: "write", id, bytes: part, offset }), [part]);
+    if (!conn || (await conn.ready) !== "supported") {
+      possible = false;
+      return false;
     }
-    await ask((id) => ({ type: "flush", id }));
-    return "whole";
+    dir = await folder(true);
+    const block = randomBlock();
+    for (let offset = 0; offset < bytes; offset += STEP_BYTES) {
+      if (wantedBytes === 0 || !possible) return false;
+      const byteLength = Math.min(STEP_BYTES, bytes - offset);
+      const took = await inTime(
+        conn,
+        byteLength,
+        conn.request<number>((id) => ({
+          type: "fill",
+          id,
+          path: ownPath,
+          block,
+          offset,
+          byteLength,
+        })),
+      );
+      if (!takeOpen) continue;
+      if (took > TAKE_STEP_MAX_MS) return false;
+      await sleep(TAKE_STEP_MS - took);
+    }
+    return true;
   } catch {
-    // Before the close, which would first sync what the disk can't hold.
-    await ask((id) => ({ type: "truncate", id, byteLength: 0 })).catch(
-      () => undefined,
-    );
-    return "failed";
+    return false;
   } finally {
-    await ask((id) => ({ type: "close", id })).catch(() => undefined);
-    conn.worker.terminate();
+    conn?.worker.terminate();
   }
+}
+
+/** Tells whether a take is recorded or paused now. */
+export function setAudioReserveTake(open: boolean): void {
+  if (takeOpen && !open) mayFill = true;
+  takeOpen = open;
 }
 
 /** The camera is on and would be recorded. Returns what ends that. */
 export function wantAudioReserve(bytes: number): () => Promise<void> {
   wantedBytes = bytes;
+  mayFill = true;
   return () => {
     wantedBytes = 0;
+    const gone = removeNow();
     return inOrder(async () => {
+      await gone;
       if (wantedBytes === 0) await remove();
     });
   };
 }
 
 /**
- * Makes the reserve if it is wanted and not there whole. False when the device
- * has no room for it. Where it can't be made at all (no worker that writes in
- * place, no Web Locks to tell a crashed page's file from a live one's) there is
- * none, and video is recorded without.
+ * Makes the reserve if it is wanted, not there whole, and may be written now.
+ * False without it: then no video is recorded. Where it can't be made at all
+ * (no worker that writes in place, no Web Locks to tell a crashed page's file
+ * from a live one's) there is none, and video is recorded without.
  */
 export function audioReserveReady(): Promise<boolean> {
   return inOrder(async () => {
-    if (wantedBytes === 0) return true;
+    if (wantedBytes === 0 || !possible) return true;
     locked ||= typeof (await lockIfFree(lockName(ownName))) === "function";
-    if (!locked) return true;
-    present = true;
+    possible = locked;
+    if (!possible) return true;
+    const mayFillNow = mayFill;
+    mayFill = false;
     if ((await sizeNow()) === wantedBytes) return true;
-    await clearLeftAudioReserves();
-    const filled = await fill();
-    if (filled !== "whole") await remove();
-    return filled !== "failed";
+    if (mayFillNow) {
+      await clearLeftAudioReserves();
+      if (await fill()) return true;
+    }
+    await remove();
+    return wantedBytes === 0 || !possible;
   });
 }
 
+/** The file, whole or not, while this page may have one. */
 export function audioReservePath(): string | undefined {
-  return wantedBytes > 0 && present ? ownPath : undefined;
+  return wantedBytes > 0 && possible && locked ? ownPath : undefined;
+}
+
+/**
+ * For audio that isn't written by the worker, which alone can hand it the room
+ * in the middle of a write: the page does without a reserve from now on.
+ */
+export function giveUpAudioReserve(): Promise<void> {
+  possible = false;
+  return removeNow();
 }
 
 /** Removes what pages that crashed have left. */
 export async function clearLeftAudioReserves(): Promise<void> {
   try {
-    const dir = await folder();
-    for await (const [name] of dir.entries()) {
+    const left = await folder(false);
+    for await (const [name] of left.entries()) {
       if (!name.startsWith(PREFIX) || name === ownName) continue;
       const release = await lockIfFree(lockName(name));
       if (typeof release !== "function") continue;
-      await dir.removeEntry(name).catch(() => undefined);
+      await left.removeEntry(name).catch(() => undefined);
       release();
     }
   } catch {
@@ -172,6 +225,6 @@ export async function storageUpperBound(): Promise<StorageEstimate | null> {
   const storage = globalThis.navigator?.storage;
   if (typeof storage?.estimate !== "function") return null;
   const { quota, usage } = await storage.estimate();
-  if (usage === undefined || !audioReservePath()) return { quota, usage };
+  if (usage === undefined) return { quota, usage };
   return { quota, usage: Math.max(0, usage - (await sizeNow())) };
 }

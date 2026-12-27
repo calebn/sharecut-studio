@@ -17,7 +17,11 @@ import {
   type UseVideoKeeperCaptureOptions,
   useVideoKeeperCapture,
 } from "./index";
-import { audioReservePath, wantAudioReserve } from "./keeper/audioReserve";
+import {
+  audioReservePath,
+  setAudioReserveTake,
+  wantAudioReserve,
+} from "./keeper/audioReserve";
 import type { MediaRecorderLike } from "./keeper/browserVideoCapture";
 import { concatBytes } from "./keeper/fmp4";
 import { sharedKeeperSyncWriter } from "./keeper/syncWriterClient";
@@ -26,7 +30,7 @@ const DIR = "Sharecut Recordings/s1/0/p1";
 const NOT_SAVED =
   "This device couldn't save your video. Your audio is recorded separately. To try again, turn the camera off and on.";
 const NO_ROOM =
-  "Stopped video to protect your audio recording, because this device is almost out of space. To record video again, free some space, then turn the camera off and on.";
+  "Stopped video to protect your audio recording, because this device is almost out of space. Free some space before the next take to record video again.";
 const RESERVE_BYTES = 40_000;
 const mp4 = (segment: number) => `${DIR}/video-${String(segment)}.mp4`;
 
@@ -300,6 +304,7 @@ describe("a guest's camera in a real page", () => {
         .filter((name) => name.startsWith(".audio-reserve-"));
 
     afterEach(async () => {
+      setAudioReserveTake(false);
       await end?.();
       end = undefined;
     });
@@ -309,10 +314,12 @@ describe("a guest's camera in a real page", () => {
       end = wantAudioReserve(RESERVE_BYTES);
       const cam = camera();
       const heldAtStart: string[][] = [];
+      const take = { takeIndex: 0 };
       const { hook, sent } = mount(() => {
         heldAtStart.push(reserves(fs));
         return cam.createMediaRecorder();
-      });
+      }, take);
+      setAudioReserveTake(true);
       await start(hook);
       expect(heldAtStart).toEqual([[expect.any(String)]]);
       expect(fs.bytes(audioReservePath() ?? "")).toHaveLength(RESERVE_BYTES);
@@ -335,11 +342,24 @@ describe("a guest's camera in a real page", () => {
       await audio.close();
       expect(fs.bytes(`${DIR}/0.wav`)).toEqual(sound);
 
-      // The next take makes a new one first.
+      // For good in this take, also with room and after a pause.
       fs.setCapacity(1_000_000);
+      await act(async () => {
+        await hook.result.current.runPreflight();
+      });
+      expect(hook.result.current.error).toBe(NO_ROOM);
       await stop(hook);
       await start(hook);
+      expect(hook.result.current.error).toBe(NO_ROOM);
+      expect(cam.recorders).toHaveLength(1);
+      expect(reserves(fs)).toEqual([]);
+
+      setAudioReserveTake(false);
+      take.takeIndex = 1;
+      hook.rerender();
+      await start(hook);
       expect(hook.result.current.error).toBeNull();
+      expect(cam.recorders).toHaveLength(2);
       expect(reserves(fs)).toHaveLength(1);
       await stop(hook);
     });
@@ -358,6 +378,24 @@ describe("a guest's camera in a real page", () => {
       fs.setCapacity(1_000_000);
       await waitFor(() => expect(sent).toEqual([first]));
       expect(fs.bytes(mp4(0))).toEqual(first);
+    });
+
+    it("is over for this take when not even the first segment has room", async () => {
+      const fs = page({ writable: false });
+      const cam = camera();
+      const { hook } = mount(cam.createMediaRecorder);
+      fs.inject({
+        path: mp4(0),
+        op: "open",
+        run: () => {
+          throw new DOMException("full", "QuotaExceededError");
+        },
+      });
+      await start(hook);
+      expect(hook.result.current.error).toBe(NO_ROOM);
+      await start(hook);
+      expect(hook.result.current.error).toBe(NO_ROOM);
+      expect(cam.recorders).toEqual([]);
     });
 
     it("records no video where the reserve does not fit, and says why", async () => {

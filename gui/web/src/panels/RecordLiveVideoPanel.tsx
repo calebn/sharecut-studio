@@ -229,6 +229,16 @@ export function RecordLiveVideoBody({
   );
   const backlogTitle = pageOnly ? "Held on this page only" : "On this device";
   const showBacklog = Boolean(backlog) && (pageOnly || !memoryHeld);
+  const capabilities = browserKeeper?.preflight?.capabilities;
+  const audioOnlyReason =
+    capabilities?.tier === "K4" &&
+    !(capabilities.k4Reason === "camera_denied" && localCamera !== null)
+      ? capabilities.k4Message
+      : null;
+  // A take that started without video has the same reason among its notices.
+  const keeperNotices = (browserKeeper?.status?.notices ?? []).filter(
+    (notice) => notice.message !== audioOnlyReason,
+  );
   const hasKeeperSection = Boolean(
     browserKeeper &&
       (browserKeeper.preflight ||
@@ -476,20 +486,13 @@ export function RecordLiveVideoBody({
             </p>
           ) : null}
 
-          {browserKeeper.preflight?.capabilities.tier === "K4" &&
-          browserKeeper.preflight.capabilities.k4Message &&
-          !(
-            browserKeeper.preflight.capabilities.k4Reason === "camera_denied" &&
-            localCamera !== null
-          ) ? (
-            <p className="record-live-video-meta">
-              {browserKeeper.preflight.capabilities.k4Message}
-            </p>
+          {audioOnlyReason ? (
+            <p className="record-live-video-meta">{audioOnlyReason}</p>
           ) : null}
 
-          {browserKeeper.status && browserKeeper.status.notices.length > 0 ? (
+          {keeperNotices.length > 0 ? (
             <ul className="record-live-video-warnings">
-              {browserKeeper.status.notices.map((notice, index) => (
+              {keeperNotices.map((notice, index) => (
                 <li
                   key={`${notice.code}-${String(index)}`}
                   className="record-live-video-warning"

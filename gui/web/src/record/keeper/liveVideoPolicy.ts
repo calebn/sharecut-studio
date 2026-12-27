@@ -455,7 +455,7 @@ export type GuestVideoPreflightResult = {
   readonly recommendedMode: "video" | "audio_only_fallback";
   readonly projectedVideoBytes: number;
   readonly recommendedBytesNeeded: number;
-  readonly availableVideoBytes: number | null;
+  readonly maxVideoBytes: number | null;
   readonly audioReserveBytes: number;
   readonly audioReserveProtected: boolean;
   readonly reducedRecoveryBadge: boolean;
@@ -480,7 +480,7 @@ function pickPreflightRung(
   tier: VideoKeeperTier,
   durationMin: number,
   reserve: number,
-  availVideo: number | null,
+  maxVideoBytes: number | null,
   lowBattery: boolean,
 ): { readonly rungId: VideoRungId; readonly steppedForStorage: boolean } {
   const form =
@@ -498,7 +498,7 @@ function pickPreflightRung(
       k4Message: null,
       mediaRecorderMimeType: tier === "K3" ? "video/mp4" : null,
       audioReserveBytes: reserve,
-      maxVideoBytes: availVideo,
+      maxVideoBytes,
       signals: {
         wakeLock: false,
         pressureObserver: false,
@@ -534,7 +534,7 @@ function pickPreflightRung(
       VIDEO_RUNG_SPECS[cid].targetBitrateBps,
       durationMin,
     );
-    if (availVideo === null || need <= availVideo)
+    if (maxVideoBytes === null || need <= maxVideoBytes)
       return { rungId: cid, steppedForStorage };
     steppedForStorage = true;
     idx += 1;
@@ -563,7 +563,7 @@ export function evaluateGuestVideoPreflight(
   const bat = b !== null && b !== undefined ? reqNum(b, "batteryLevel") : null;
   if (bat !== null && bat > 1)
     throw new RangeError("batteryLevel must be in [0, 1]");
-  const availVideo =
+  const maxVideoBytes =
     availTotal !== null ? Math.max(0, availTotal - reserve) : null;
   const lowBat =
     bat !== null &&
@@ -577,7 +577,14 @@ export function evaluateGuestVideoPreflight(
         }
       : availTotal !== null && availTotal <= reserve
         ? { rungId: "audio-only" as const, steppedForStorage: true }
-        : pickPreflightRung(p, tier, durationMin, reserve, availVideo, lowBat);
+        : pickPreflightRung(
+            p,
+            tier,
+            durationMin,
+            reserve,
+            maxVideoBytes,
+            lowBat,
+          );
   const warnings: GuestPreflightWarningCode[] = [];
   if (p.storagePersisted !== true) warnings.push("storage_not_persisted");
   if (lowBat) warnings.push("low_battery");
@@ -595,7 +602,7 @@ export function evaluateGuestVideoPreflight(
       rungId === "audio-only"
         ? reserve
         : calcNeedBytes(bps, durationMin) + reserve,
-    availableVideoBytes: availVideo,
+    maxVideoBytes,
     audioReserveBytes: reserve,
     audioReserveProtected: availTotal === null || availTotal >= reserve,
     reducedRecoveryBadge: tier === "K3",
