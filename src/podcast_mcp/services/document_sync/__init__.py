@@ -153,7 +153,10 @@ if TYPE_CHECKING:
         GuestDocumentSubmitReply,
         StoredConfirmationAsk,
     )
-    from podcast_mcp.services.document_sync.snapshot_cache import file_certificate
+    from podcast_mcp.services.document_sync.snapshot_cache import (
+        file_certificate,
+        live_listen_stamp,
+    )
     from podcast_mcp.services.document_sync.system_submit import (
         SYSTEM_MUTATION,
         SkipSystemMutation,
@@ -271,6 +274,7 @@ __all__ = [
     "host_document_event",
     "intent_from_wire",
     "list_delta",
+    "live_listen_stamp",
     "note_render_metadata_save",
     "nothing_to_run_reason",
     "notify_document_changed",
@@ -395,6 +399,7 @@ _MODULE_BY_NAME = {
     "edit_surface_commands": "registry",
     "gui_named_types": "registry",
     "file_certificate": "snapshot_cache",
+    "live_listen_stamp": "snapshot_cache",
     "HeldForHost": "held",
     "held_cause": "held",
     "host_command_result": "host_submit",

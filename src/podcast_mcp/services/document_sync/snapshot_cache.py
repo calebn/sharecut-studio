@@ -7,6 +7,7 @@ from collections import OrderedDict
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from threading import RLock
 from typing import Any, Protocol, cast
@@ -152,7 +153,15 @@ class SnapshotCache:
             if existing.path == path and existing.projection != ViewProjection.FULL
         )
 
+    def _same_path_non_full_count(self, path: str) -> int:
+        return sum(
+            1
+            for existing in self._data
+            if existing.path == path and existing.projection != ViewProjection.FULL
+        )
+
     def _evict_one(self, *, keep: SnapshotKey | None = None) -> bool:
+        protect_same_path = keep is not None and keep.projection == ViewProjection.FULL
         full_victim = next(
             (k for k in self._data if k != keep and k.projection == ViewProjection.FULL),
             None,
@@ -160,7 +169,15 @@ class SnapshotCache:
         if full_victim is not None:
             self._pop_key(full_victim)
             return True
-        victim = next((k for k in self._data if k != keep), None)
+        victim = next(
+            (
+                k
+                for k in self._data
+                if k != keep
+                and not (protect_same_path and keep is not None and k.path == keep.path)
+            ),
+            None,
+        )
         if victim is None:
             return False
         self._pop_key(victim)
@@ -169,6 +186,8 @@ class SnapshotCache:
     def _trim(self, *, keep: SnapshotKey | None = None) -> None:
         while len(self._data) > self._entries or self._bytes > self._bytes_limit:
             if not self._evict_one(keep=keep):
+                if keep is not None and keep in self._data:
+                    self._pop_key(keep)
                 break
 
     def get(self, key: SnapshotKey) -> Mapping[str, Any] | None:
@@ -188,6 +207,7 @@ class SnapshotCache:
             is_full = key.projection == ViewProjection.FULL
             if is_full and (
                 self._full_entries <= 0
+                or self._same_path_non_full_count(key.path) >= self._entries
                 or len(encoded) + self._same_path_non_full_bytes(key.path) > self._bytes_limit
             ):
                 return False
@@ -203,7 +223,7 @@ class SnapshotCache:
             self._by_target[(key.path, key.projection)] = key
             self._bytes += entry.byte_size
             self._trim(keep=key)
-        return True
+            return key in self._data
 
     def attach_wire(
         self,
@@ -239,13 +259,21 @@ class SnapshotCache:
         if new_size + non_full_bytes > self._bytes_limit:
             return False
         old_size = entry.byte_size
+        unprotected_bytes = sum(
+            other.byte_size
+            for existing, other in self._data.items()
+            if existing != key
+            and not (key.projection == ViewProjection.FULL and existing.path == key.path)
+        )
+        if self._bytes + (new_size - old_size) - unprotected_bytes > self._bytes_limit:
+            return False
         entry.encoded = encoded
         entry.encoded_compressed = compressed
         entry.wire = wire
         self._bytes += new_size - old_size
         self._data.move_to_end(key)
         self._trim(keep=key)
-        return True
+        return key in self._data
 
     def lookup_wire(
         self,
@@ -285,14 +313,108 @@ def defaults_digest(defaults: Mapping[str, Any]) -> str:
     return hashlib.sha256(json.dumps(dict(defaults), sort_keys=True).encode()).hexdigest()
 
 
+_LISTEN_STAMP_LOCK = RLock()
+_LISTEN_STAMP_CACHE: dict[
+    tuple[str, str],
+    tuple[
+        tuple[FileCertificate | None, FileCertificate | None],
+        datetime | None,
+        str,
+    ],
+] = {}
+
+
+def _registry_db_stamp(
+    reg: object,
+) -> tuple[str, tuple[FileCertificate | None, FileCertificate | None]] | None:
+    db_path = getattr(reg, "db_path", None)
+    if not isinstance(db_path, Path):
+        return None
+    wal_path = db_path.with_name(f"{db_path.name}-wal")
+    return str(db_path), (file_certificate(db_path), file_certificate(wal_path))
+
+
+def _next_listen_deadline(
+    active: list[dict[str, Any]],
+    pending: list[dict[str, Any]],
+) -> datetime | None:
+    deadlines: list[datetime] = []
+    for row in active:
+        raw = row.get("expires_at")
+        if isinstance(raw, str) and raw:
+            try:
+                parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+                deadlines.append(parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC))
+            except ValueError:
+                pass
+    for row in pending:
+        raw = row.get("restorable_until")
+        if isinstance(raw, str) and raw:
+            try:
+                parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+                deadlines.append(parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC))
+            except ValueError:
+                pass
+    return min(deadlines) if deadlines else None
+
+
+def live_listen_stamp(workspace: Path) -> str:
+    """Digest of tracked Deliver Listen registry/pending state without loading the project."""
+    from podcast_mcp.services.collaboration import get_share_registry, share_is_usable
+
+    key = str(workspace.resolve())
+    now = datetime.now(UTC)
+    reg = get_share_registry()
+    db_info = _registry_db_stamp(reg)
+    if db_info is not None:
+        db_key, stamp_pair = db_info
+        with _LISTEN_STAMP_LOCK:
+            cached = _LISTEN_STAMP_CACHE.get((key, db_key))
+            if cached is not None:
+                cached_pair, deadline, digest = cached
+                if cached_pair == stamp_pair and (deadline is None or now < deadline):
+                    return digest
+    active_rows = [dict(r) for r in reg.list_active_for_workspace(key) if r.get("deliver_listen")]
+    pending_rows = [dict(r) for r in reg.list_pending(key)]
+    active = sorted(
+        (
+            str(row.get("id") or ""),
+            bool(row.get("paused")),
+            share_is_usable(row, now=now),
+            str(row.get("review_version_id") or ""),
+        )
+        for row in active_rows
+    )
+    pending = sorted(
+        (
+            str(row.get("id") or ""),
+            str(row.get("group_id") or ""),
+            str(row.get("restorable_until") or ""),
+        )
+        for row in pending_rows
+    )
+    digest = hashlib.sha256(
+        json.dumps((active, pending), separators=(",", ":")).encode()
+    ).hexdigest()
+    if db_info is not None:
+        db_key, stamp_pair = db_info
+        deadline = _next_listen_deadline(active_rows, pending_rows)
+        with _LISTEN_STAMP_LOCK:
+            _LISTEN_STAMP_CACHE[(key, db_key)] = (stamp_pair, deadline, digest)
+    return digest
+
+
 def dependencies_match(
     project_path: Path,
     dependencies: tuple[tuple[str, FileCertificate | str | None], ...],
     *,
     defaults_fn: Callable[[Path], Mapping[str, Any]],
     mix_rebuild_fn: Callable[[Path], float | None],
+    live_listen_fn: Callable[[Path], str] | None = None,
+    reconcile_pending_fn: Callable[[Path], bool] | None = None,
 ) -> bool:
     """Verify every recorded projection dependency without calling ``load_project``."""
+    ws_dir = project_path.parent
     for name, expected in dependencies:
         if name == "defaults":
             if defaults_digest(defaults_fn(project_path)) != expected:
@@ -301,6 +423,17 @@ def dependencies_match(
             until = mix_rebuild_fn(project_path)
             stamp = None if until is None else f"{until:.6f}"
             if stamp != expected:
+                return False
+        elif name == "live_listen":
+            fn = live_listen_stamp if live_listen_fn is None else live_listen_fn
+            if fn(ws_dir) != expected:
+                return False
+        elif name == "reconcile_pending":
+            if reconcile_pending_fn is None:
+                from podcast_mcp.services.pipeline import reconcile_pending
+
+                reconcile_pending_fn = reconcile_pending
+            if ("1" if reconcile_pending_fn(project_path) else "0") != expected:
                 return False
         elif file_certificate(Path(name)) != expected:
             return False
@@ -321,7 +454,7 @@ def resolve_cached_snapshot_wire(
         document_server_seq,
     )
     from podcast_mcp.services.jobs import shared_job_manager
-    from podcast_mcp.services.pipeline import run_defaults_for
+    from podcast_mcp.services.pipeline import reconcile_pending, run_defaults_for
 
     resolved = adopt_retired_entry_file(project_path)
     proj = parse_view_projection(str(projection), default=ViewProjection.SHELL).value
@@ -342,6 +475,8 @@ def resolve_cached_snapshot_wire(
             key.dependencies,
             defaults_fn=run_defaults_for,
             mix_rebuild_fn=_mix_rebuild,
+            live_listen_fn=live_listen_stamp,
+            reconcile_pending_fn=reconcile_pending,
         ):
             return False
         return (
