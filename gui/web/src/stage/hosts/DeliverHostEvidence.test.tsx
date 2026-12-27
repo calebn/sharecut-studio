@@ -174,7 +174,7 @@ async function exportPodcast(result: Record<string, unknown> = RECEIPT) {
 
 async function expectReceiptDetails() {
   expect(
-    await screen.findByText("Measured −16.1 LUFS, true peak −1.6 dBTP."),
+    await screen.findByText("Measured −16.1 LUFS, true peak −1.6 dB."),
   ).toBeVisible();
   const files = within(
     await screen.findByRole("group", { name: "Podcast files" }),
@@ -323,7 +323,7 @@ it("ignores a pending settings reply after leaving and revisiting the same recei
   const expectDetails = async () => {
     expect(screen.getByText("Exported 1 file to export/")).toBeVisible();
     expect(
-      screen.getByText("Measured −16.1 LUFS, true peak −1.6 dBTP."),
+      screen.getByText("Measured −16.1 LUFS, true peak −1.6 dB."),
     ).toBeVisible();
     expect(
       await screen.findByRole("link", { name: "Download ep.mp3, 64 B" }),
@@ -405,9 +405,9 @@ describe("successful files with uncertain settings", () => {
       }),
     );
 
-    expect(await screen.findByText(/Project target.*−1\.5 dBTP/)).toBeVisible();
+    expect(await screen.findByText(/Project target.*−1\.5 dB/)).toBeVisible();
     expect(
-      await screen.findByText("Measured −16.1 LUFS, true peak −1.6 dBTP."),
+      await screen.findByText("Measured −16.1 LUFS, true peak −1.6 dB."),
     ).toBeVisible();
     expect(screen.queryByText(/Mastered to/)).not.toBeInTheDocument();
     expect(server.settingsRequests.map(({ body }) => body)).toEqual([

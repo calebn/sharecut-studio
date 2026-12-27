@@ -49,6 +49,8 @@ import {
 } from "../utils/apiError";
 import { audioContextCtor } from "../utils/audio";
 import {
+  PLAYBACK_AUDIO_UNAVAILABLE,
+  PLAYBACK_TRACK_MISMATCH,
   RECONNECT_FOR_SAVED_AUDIO,
   SHARED_AUDIO_UNAVAILABLE,
   transportUnavailableMessage,
@@ -494,7 +496,7 @@ export function useProxyTransport(): boolean {
               restore,
             );
             if (!current()) return;
-            if (raw === null) throw new Error("Audio proxy is unavailable.");
+            if (raw === null) throw new Error(PLAYBACK_AUDIO_UNAVAILABLE);
             manifest = parseProxyManifest(raw);
           } catch (error) {
             if (!current()) return;
@@ -547,7 +549,7 @@ export function useProxyTransport(): boolean {
             (binding) => !outputIds.has(binding.outputTrackId),
           )
         )
-          throw new Error("Invalid proxy output track.");
+          throw new Error(PLAYBACK_TRACK_MISMATCH);
         pendingManifest.current = null;
         lastAcceptedRef.current = manifest;
         manifestByModeRef.current.set(modeCacheKey, manifest);

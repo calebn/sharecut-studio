@@ -121,9 +121,11 @@ describe("readiness", () => {
   });
 
   it("flags peaks over the limit", () => {
-    const row = readinessRows({ ...CLEAR_FACTS, truePeak: -0.4 }).find(
-      (r) => r.id === "peaks",
-    );
+    const row = readinessRows({
+      ...CLEAR_FACTS,
+      truePeak: -0.4,
+      truePeakLimit: -1.5,
+    }).find((r) => r.id === "peaks");
     expect(row?.state).toBe("needs-you");
     expect(row?.fix?.stage).toBe("edit");
   });
@@ -474,8 +476,17 @@ describe("clips", () => {
 });
 
 describe("peaks", () => {
-  const peaks = (truePeak?: number) =>
-    readinessRows({ ...CLEAR_FACTS, truePeak }).find((r) => r.id === "peaks");
+  const peaks = (
+    truePeak?: number,
+    truePeakLimit: number | undefined = -1.5,
+    truePeakTooLoud?: boolean,
+  ) =>
+    readinessRows({
+      ...CLEAR_FACTS,
+      truePeak,
+      truePeakLimit,
+      truePeakTooLoud,
+    }).find((r) => r.id === "peaks");
 
   it("allows the limit itself and flags anything over it", () => {
     expect(peaks(-1.5)?.state).toBe("done");
@@ -484,6 +495,56 @@ describe("peaks", () => {
     expect(peaks(-1.4)?.fix?.stage).toBe("edit");
     expect(peaks(undefined)?.fix).toBeUndefined();
     expect(peaks(-3)?.fix).toBeUndefined();
+  });
+
+  it("shows a generic Peak limit title when unconfigured and custom limit when set", () => {
+    const unconfigured = readinessRows({
+      ...CLEAR_FACTS,
+      truePeak: undefined,
+      truePeakLimit: undefined,
+    }).find((r) => r.id === "peaks");
+    expect(unconfigured?.title).toBe("Peak limit");
+    expect(unconfigured?.title).not.toContain("−1.5");
+    expect(unconfigured?.title).not.toContain("dBTP");
+    expect(unconfigured?.detail).toBe("Checked on export");
+    expect(unconfigured?.state).toBe("done");
+
+    const customOk = peaks(-2.1, -2.0);
+    expect(customOk?.title).toBe("Peaks under −2.0 dB");
+    expect(customOk?.detail).toBe("−2.1 dB");
+    expect(customOk?.state).toBe("done");
+    expect(customOk?.fix).toBeUndefined();
+
+    const customOver = peaks(-0.8, -2.0);
+    expect(customOver?.title).toBe("Peaks under −2.0 dB");
+    expect(customOver?.detail).toBe(
+      "Loudest point −0.8 dB, over the −2.0 dB limit",
+    );
+    expect(customOver?.state).toBe("needs-you");
+    expect(customOver?.fix?.name).toBe("Fix peaks");
+
+    const qcToleranceOk = peaks(-1.4, -1.5, false);
+    expect(qcToleranceOk?.state).toBe("done");
+    expect(qcToleranceOk?.detail).toBe("−1.4 dB");
+    expect(qcToleranceOk?.fix).toBeUndefined();
+
+    const missingPeakFlagged = peaks(undefined, -1.5, true);
+    expect(missingPeakFlagged?.state).toBe("done");
+    expect(missingPeakFlagged?.detail).toBe("Checked on export");
+    expect(missingPeakFlagged?.fix).toBeUndefined();
+
+    const unconfiguredOver = readinessRows({
+      ...CLEAR_FACTS,
+      truePeak: -0.4,
+      truePeakLimit: undefined,
+      truePeakTooLoud: true,
+    }).find((r) => r.id === "peaks");
+    expect(unconfiguredOver?.title).toBe("Peak limit");
+    expect(unconfiguredOver?.state).toBe("needs-you");
+    expect(unconfiguredOver?.detail).toBe(
+      "Loudest point −0.4 dB, over the peak limit",
+    );
+    expect(unconfiguredOver?.fix?.name).toBe("Fix peaks");
   });
 });
 
@@ -561,6 +622,7 @@ describe("readiness fixes", () => {
       unsureWordsLeft: 1,
       mixUpToDate: false,
       truePeak: -1,
+      truePeakLimit: -1.5,
     });
     expect(
       rows
@@ -606,10 +668,10 @@ describe("readiness rows say what they mean", () => {
     expect(reconciling?.title).toBe("Mix up to date");
     expect(reconciling?.detail).toBe("Transcript out of date");
     expect(reconciling?.fix).toBeUndefined();
-    expect(row("peaks")?.title).toBe("Peaks under −1.5 dBTP");
+    expect(row("peaks")?.title).toBe("Peak limit");
     expect(row("peaks")?.detail).toBe("Checked on export");
     expect(row("peaks", { ...CLEAR_FACTS, truePeak: -2.1 })?.detail).toBe(
-      "−2.1 dBTP",
+      "−2.1 dB",
     );
     expect(row("chapters", { ...CLEAR_FACTS, chapters: 7 })?.detail).toBe("7");
     expect(row("saved", { ...CLEAR_FACTS, editsSaved: 4.5 })?.detail).toBe(
@@ -846,6 +908,7 @@ describe("every readiness row keeps its exact title", () => {
     unsureWordsLeft: 2,
     mixUpToDate: false,
     truePeak: -0.5,
+    truePeakLimit: -1.5,
   };
   it.each([
     ["all clear", CLEAR_FACTS, "done"],
@@ -858,7 +921,7 @@ describe("every readiness row keeps its exact title", () => {
       ["unsure", "Unsure words checked"],
       ["mix", "Mix up to date"],
       ["loudness", "Loudness"],
-      ["peaks", "Peaks under −1.5 dBTP"],
+      ["peaks", state === "done" ? "Peak limit" : "Peaks under −1.5 dB"],
       ["chapters", "Chapters"],
       ["saved", "Edits saved"],
     ]);

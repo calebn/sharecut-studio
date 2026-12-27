@@ -72,8 +72,12 @@ export type ReadinessFacts = {
   loudness?: LoudnessId;
   /** Measured by the last export, in LUFS. */
   measuredLufs?: number;
-  /** Highest true peak of the last export, in dBTP. */
+  /** Highest true peak of the last export, in dB. */
   truePeak?: number;
+  /** Configured true peak limit, in dB. */
+  truePeakLimit?: number;
+  /** Server-evaluated QC flag when the last export exceeded its true peak limit. */
+  truePeakTooLoud?: boolean;
   chapters: number;
   /** Seconds the edits remove; the same number Review shows. */
   editsSaved: number;
@@ -96,8 +100,6 @@ export type ReadinessRow = {
   fix?: ReadinessFix;
 };
 
-const TRUE_PEAK_LIMIT = -1.5;
-
 const fixOf = (
   label: string,
   name: string,
@@ -111,7 +113,13 @@ export function readinessRows(
 ): ReadinessRow[] {
   const target = loudnessOf(facts.loudness ?? "podcast").lufs;
   const lufs = (n: number) => `${n.toFixed(1).replace("-", "−")} LUFS`;
-  const dbtp = (n: number) => `${n.toFixed(1).replace("-", "−")} dBTP`;
+  const formatDb = (n: number) => `${n.toFixed(1).replace("-", "−")} dB`;
+  const overLimit =
+    facts.truePeak !== undefined &&
+    (facts.truePeakTooLoud ??
+      (facts.truePeakLimit !== undefined
+        ? facts.truePeak > facts.truePeakLimit
+        : false));
   const openSuggestions = facts.suggestions.total - facts.suggestions.decided;
   const openComments = facts.comments.total - facts.comments.resolved;
   const core: ReadinessRow[] = [
@@ -182,19 +190,20 @@ export function readinessRows(
         ]),
     {
       id: "peaks",
-      state:
-        facts.truePeak === undefined || facts.truePeak <= TRUE_PEAK_LIMIT
-          ? "done"
-          : "needs-you",
-      title: `Peaks under ${dbtp(TRUE_PEAK_LIMIT)}`,
+      state: overLimit ? "needs-you" : "done",
+      title:
+        facts.truePeakLimit !== undefined
+          ? `Peaks under ${formatDb(facts.truePeakLimit)}`
+          : "Peak limit",
       detail:
         facts.truePeak === undefined
           ? "Checked on export"
-          : dbtp(facts.truePeak),
-      fix:
-        facts.truePeak !== undefined && facts.truePeak > TRUE_PEAK_LIMIT
-          ? fixOf("Fix", "Fix peaks", "edit", "peaks")
-          : undefined,
+          : overLimit
+            ? facts.truePeakLimit !== undefined
+              ? `Loudest point ${formatDb(facts.truePeak)}, over the ${formatDb(facts.truePeakLimit)} limit`
+              : `Loudest point ${formatDb(facts.truePeak)}, over the peak limit`
+            : formatDb(facts.truePeak),
+      fix: overLimit ? fixOf("Fix", "Fix peaks", "edit", "peaks") : undefined,
     },
     ...(facts.chapters === 0
       ? []

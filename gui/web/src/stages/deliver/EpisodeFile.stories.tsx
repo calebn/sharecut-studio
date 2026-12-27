@@ -255,7 +255,7 @@ const HOST_OPTIONS = {
     { id: "flac", label: "FLAC · lossless", bytesPerSecond: 97_000 },
   ],
   wavAlwaysWritten: true,
-  loudnessNote: "Project target preview is −16.0 LUFS, peaks under −1.5 dBTP.",
+  loudnessNote: "Project target preview is −16.0 LUFS, peaks under −1.5 dB.",
   loudness: { choice: null, onChoice: fn() },
   range: false,
 } as const;

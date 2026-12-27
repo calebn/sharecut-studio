@@ -180,7 +180,53 @@ export type DeliverFactsInput = {
   chapterCount: number;
   removedSeconds: number;
   hasRestorableEdits?: boolean;
+  truePeak?: number;
+  truePeakLimit?: number;
+  truePeakTooLoud?: boolean;
 };
+
+export type ExportMasterQcInput = {
+  target_true_peak_db?: number | null;
+  qc_true_peak_tolerance_db?: number | null;
+  measured_true_peak_db?: number | null;
+  too_loud?: boolean;
+};
+
+/**
+ * Align the Readiness peak limit and over-limit status with the active config
+ * and the last export's QC measurement so relaxing or tightening
+ * ``master.true_peak_db`` after export never reports a stale ``too_loud`` flag
+ * against a mismatched limit.
+ */
+export function deliverPeakFacts(
+  configuredLimit: number | undefined,
+  masterQc: ExportMasterQcInput | null | undefined,
+): Pick<DeliverFactsInput, "truePeak" | "truePeakLimit" | "truePeakTooLoud"> {
+  const truePeakLimit =
+    configuredLimit ?? masterQc?.target_true_peak_db ?? undefined;
+  const truePeak = masterQc?.measured_true_peak_db ?? undefined;
+  if (truePeak === undefined) {
+    return {
+      ...(truePeakLimit !== undefined ? { truePeakLimit } : {}),
+    };
+  }
+  let truePeakTooLoud: boolean | undefined;
+  if (
+    truePeakLimit === undefined ||
+    (masterQc?.target_true_peak_db != null &&
+      truePeakLimit === masterQc.target_true_peak_db)
+  ) {
+    truePeakTooLoud = masterQc?.too_loud;
+  } else {
+    truePeakTooLoud =
+      truePeak > truePeakLimit + (masterQc?.qc_true_peak_tolerance_db ?? 0);
+  }
+  return {
+    truePeak,
+    ...(truePeakLimit !== undefined ? { truePeakLimit } : {}),
+    ...(truePeakTooLoud !== undefined ? { truePeakTooLoud } : {}),
+  };
+}
 
 export function deliverFacts(input: DeliverFactsInput): ReadinessFacts {
   return {
@@ -198,6 +244,13 @@ export function deliverFacts(input: DeliverFactsInput): ReadinessFacts {
     chapters: input.chapterCount,
     editsSaved: input.removedSeconds,
     ...(input.hasRestorableEdits ? { hasRestorableEdits: true } : {}),
+    ...(input.truePeak !== undefined ? { truePeak: input.truePeak } : {}),
+    ...(input.truePeakLimit !== undefined
+      ? { truePeakLimit: input.truePeakLimit }
+      : {}),
+    ...(input.truePeakTooLoud !== undefined
+      ? { truePeakTooLoud: input.truePeakTooLoud }
+      : {}),
   };
 }
 

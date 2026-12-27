@@ -301,7 +301,7 @@ describe("dawStore listen-first transport", () => {
   it("hydrate resets per-project transport status (#78)", () => {
     useDawStore.setState({
       playStartSec: 12,
-      audioError: "Failed to load audio (premix)",
+      audioError: "Failed to load audio",
       isPlaying: true,
       playheadSec: 42,
       playbackRate: 1.25,
@@ -358,7 +358,7 @@ describe("dawStore listen-first transport", () => {
   it("keeps transport during same-path hydration and changes the epoch only on project switch", () => {
     const epoch = useDawStore.getState().projectEpoch;
     useDawStore.setState({
-      audioError: "Failed to load audio (premix)",
+      audioError: "Failed to load audio",
       isPlaying: true,
       playheadSec: 42,
       playbackRate: 1.25,
@@ -372,7 +372,7 @@ describe("dawStore listen-first transport", () => {
     useDawStore.getState().hydrate("/tmp/ep.project.json", minimalProject());
     const same = useDawStore.getState();
     expect(same.projectEpoch).toBe(epoch);
-    expect(same.audioError).toBe("Failed to load audio (premix)");
+    expect(same.audioError).toBe("Failed to load audio");
     expect(same.isPlaying).toBe(true);
     expect(same.playheadSec).toBe(42);
     expect(same.playbackRate).toBe(1.25);

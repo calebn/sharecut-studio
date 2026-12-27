@@ -24,6 +24,10 @@ export const AUDIO_ENGINE_LOAD_FAILED =
   "Couldn't start audio. Check your connection, then press Play to try again.";
 export const AUDIO_ENGINE_STOPPED =
   "Audio stopped unexpectedly. Press Play to restart it.";
+export const PLAYBACK_AUDIO_UNAVAILABLE =
+  "Playback audio isn't ready yet. Try again in a moment.";
+export const PLAYBACK_TRACK_MISMATCH =
+  "Audio tracks don't match the open project. Reload the page to refresh playback.";
 
 export function transportUnavailableMessage(error: {
   readonly reason: string;
@@ -56,6 +60,8 @@ const WHOLE_MESSAGES: ReadonlySet<string> = new Set([
   AUDIO_ENGINE_UNSUPPORTED,
   AUDIO_ENGINE_LOAD_FAILED,
   AUDIO_ENGINE_STOPPED,
+  PLAYBACK_AUDIO_UNAVAILABLE,
+  PLAYBACK_TRACK_MISMATCH,
 ]);
 
 /** The error in a sentence, where there is room for one. */
@@ -76,6 +82,8 @@ export function audioErrorLabel(message: string): string {
   if (message === AUDIO_ENGINE_UNSUPPORTED) return "Browser can't play audio";
   if (message === AUDIO_ENGINE_LOAD_FAILED) return "Audio didn't start";
   if (message === AUDIO_ENGINE_STOPPED) return "Audio stopped";
+  if (message === PLAYBACK_AUDIO_UNAVAILABLE) return "Audio isn't ready";
+  if (message === PLAYBACK_TRACK_MISMATCH) return "Reload to refresh audio";
   if (/^Failed to load audio/i.test(message)) {
     return "Audio failed to load";
   }

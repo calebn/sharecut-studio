@@ -68,6 +68,7 @@ import {
   clipsOf,
   clipWordsOf,
   deliverFacts,
+  deliverPeakFacts,
   editHeadOf,
   fixRoute,
   sameChapters,
@@ -487,6 +488,10 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
       project.edit_impact.pending_review_count === 0 &&
       project.applied_edits.count > 0 &&
       primaryAutoEditSelection(project) !== null,
+    ...deliverPeakFacts(
+      exportFlow.settings?.master.truePeakDb,
+      exportStatus?.master_qc,
+    ),
   });
   const playClip = (id: string) => {
     const clip = page.clips.find((c) => c.id === id);

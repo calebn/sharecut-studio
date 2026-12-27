@@ -543,7 +543,7 @@ describe("track content", () => {
       screen.getByText("Staging gain −2.0 dB; plays at −5.0 dB"),
     ).toBeVisible();
     expect(
-      screen.getByText("Balance stale · -24.5 LUFS · ungated"),
+      screen.getByText("Balance stale · -24.5 LUFS · includes pauses"),
     ).toBeVisible();
     view.unmount();
     open({ ...hostTrack, role: "music", gain_db: 0, fader_db: -3 }, [], "view");

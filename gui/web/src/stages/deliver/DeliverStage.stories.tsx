@@ -255,7 +255,7 @@ export const ExportedWithUnconfirmedSettings: Story = {
       phase: "done",
       settingsStatus: "unknown",
       summary: "Exported 2 files to export/",
-      measured: "Measured −16.1 LUFS, true peak −2.1 dBTP.",
+      measured: "Measured −16.1 LUFS, true peak −2.1 dB.",
     },
   },
   tags: ["wide-only"],
@@ -267,7 +267,7 @@ export const ExportedWithUnconfirmedSettings: Story = {
       view.getByText("Current export settings could not be checked."),
     ).toBeVisible();
     await expect(
-      view.getByText("Measured −16.1 LUFS, true peak −2.1 dBTP."),
+      view.getByText("Measured −16.1 LUFS, true peak −2.1 dB."),
     ).toBeVisible();
     await expect(
       view.getByRole("link", { name: /^Download field-notes\.mp3/ }),
