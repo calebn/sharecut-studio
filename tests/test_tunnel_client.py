@@ -1209,6 +1209,43 @@ async def test_readvertise_without_session_returns_false_and_next_connect_uses_n
         assert [share["token"] for share in ws.sent[1]["shares"]] == [other_token]
 
 
+_STORE_CONFIG = """object_store:
+  endpoint_url: https://nyc3.store.example.test
+  region: nyc3
+  bucket: media
+  access_key_id: test-key
+  secret_access_key: test-secret
+"""
+
+
+@pytest.mark.asyncio
+async def test_every_register_declares_the_origins_of_the_configured_store(
+    record_project, tmp_path
+):
+    mint_record_link(record_project)
+    client = TunnelClient(RelayConfig(host_token="t", relay_url="ws://relay"), record_project)
+    ws = _LiveRelayWs()
+
+    async with _live_session(client, ws):
+        (tmp_path / "relay.yaml").write_text(_STORE_CONFIG, encoding="utf-8")
+        assert await client.readvertise(record_project) is True
+
+    assert ws.sent[1]["store_origins"] == []
+    assert ws.sent[2]["store_origins"] == ["https://nyc3.store.example.test"]
+
+
+@pytest.mark.asyncio
+async def test_the_first_register_declares_the_store_origin(record_project, tmp_path):
+    (tmp_path / "relay.yaml").write_text(_STORE_CONFIG, encoding="utf-8")
+    client = TunnelClient(RelayConfig(host_token="t", relay_url="ws://relay"), record_project)
+    ws = _LiveRelayWs()
+
+    async with _live_session(client, ws):
+        pass
+
+    assert ws.sent[1]["store_origins"] == ["https://nyc3.store.example.test"]
+
+
 @pytest.mark.asyncio
 async def test_proxy_http_preserves_identity_body_length():
     tc = TunnelClient(RelayConfig(local_gui_url="http://gui.test"))

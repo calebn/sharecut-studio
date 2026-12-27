@@ -3,7 +3,12 @@
 from __future__ import annotations
 
 import base64
+import contextlib
+import json
+import logging
 import re
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import urljoin
 
@@ -11,6 +16,9 @@ import httpx
 import pytest
 from httpx import ASGITransport, AsyncClient
 from tests.relay_enroll import enable_enrollment
+from tests.relay_live import live_relay
+from websockets.sync.client import ClientConnection
+from websockets.sync.client import connect as ws_connect
 
 from podcast_mcp.util.relay_protocol.share_claims import attach_share_claims
 from podcast_relay.app import create_relay_app
@@ -227,3 +235,248 @@ async def test_a_response_the_relay_writes_itself_carries_nosniff(
 
     assert res.status_code == status
     assert res.headers.get_list("x-content-type-options") == ["nosniff"]
+
+
+STORE = "https://store.example.com"
+CDN = "https://cdn.example.com:8443"
+
+
+def _register(tunnel: ClientConnection, host_id: str, token: str, **fields: object) -> None:
+    rows = attach_share_claims(
+        [{"token": token, "capabilities": ["view"]}], host_id=host_id, secret="secret"
+    )
+    tunnel.send(json.dumps({"type": "register", "shares": rows, **fields}))
+    assert json.loads(tunnel.recv(timeout=5))["ok"] is True
+
+
+@contextlib.contextmanager
+def _host(base: str, host_id: str, token: str, **fields: object) -> Iterator[ClientConnection]:
+    with ws_connect(f"{base}/tunnel") as tunnel:
+        tunnel.send(json.dumps({"type": "hello", "host_token": "secret", "host_id": host_id}))
+        assert json.loads(tunnel.recv(timeout=5))["ok"] is True
+        _register(tunnel, host_id, token, **fields)
+        yield tunnel
+
+
+def _page_headers(base: str, tunnel: ClientConnection, token: str) -> httpx.Headers:
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        page = pool.submit(
+            httpx.get,
+            f"{base.replace('ws://', 'http://')}/r/{token}/",
+            timeout=5,
+            trust_env=False,
+        )
+        request = json.loads(tunnel.recv(timeout=5))
+        tunnel.send(
+            json.dumps(
+                {
+                    "type": "http_response",
+                    "id": request["id"],
+                    "status": 200,
+                    "headers": {"content-type": "text/html"},
+                    "body_b64": "",
+                }
+            )
+        )
+        return page.result(timeout=6).headers
+
+
+def _connect_src(headers: httpx.Headers, base: str) -> list[str]:
+    policy = headers.get("content-security-policy") or headers["content-security-policy-report-only"]
+    directives = dict(d.split(" ", 1) for d in policy.split("; "))
+    own = ["'self'", base]
+    sources = directives["connect-src"].split(" ")
+    assert sources[:2] == own
+    return sources[2:]
+
+
+@pytest.fixture
+def open_relay_env(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
+    monkeypatch.setenv("PODCAST_RELAY_RATE_LIMIT", "0")
+    monkeypatch.setenv("PODCAST_RELAY_CSP_ENFORCE", "1")
+    return monkeypatch
+
+
+@pytest.mark.parametrize("enforce", ["0", "1"])
+def test_a_host_s_store_origins_reach_its_own_pages_and_no_other_host_s(
+    open_relay_env: pytest.MonkeyPatch, enforce: str
+) -> None:
+    open_relay_env.setenv("PODCAST_RELAY_CSP_ENFORCE", enforce)
+    with live_relay(open_relay_env) as base:
+        with (
+            _host(base, "a", "share-a", store_origins=[STORE, CDN]) as a,
+            _host(base, "b", "share-b") as b,
+        ):
+            declaring = _page_headers(base, a, "share-a")
+            other = _page_headers(base, b, "share-b")
+
+    header = "content-security-policy" if enforce == "1" else "content-security-policy-report-only"
+    assert _connect_src(declaring, base) == [STORE, CDN]
+    assert other[header] == POLICY.replace("wss://share.example.com", base).removesuffix(
+        "; report-to csp"
+    )
+
+
+def test_a_register_without_store_origins_drops_the_ones_before_it(
+    open_relay_env: pytest.MonkeyPatch,
+) -> None:
+    with live_relay(open_relay_env) as base:
+        with _host(base, "a", "share-a", store_origins=[STORE]) as tunnel:
+            assert _connect_src(_page_headers(base, tunnel, "share-a"), base) == [STORE]
+
+            _register(tunnel, "a", "share-a")
+
+            assert _connect_src(_page_headers(base, tunnel, "share-a"), base) == []
+
+
+def test_the_offline_record_page_keeps_the_strict_policy_after_the_host_leaves(
+    open_relay_env: pytest.MonkeyPatch,
+) -> None:
+    with live_relay(open_relay_env) as base:
+        with _host(base, "a", "share-a", store_origins=[STORE]):
+            pass
+        offline = httpx.get(
+            f"{base.replace('ws://', 'http://')}/rec/share-a", timeout=5, trust_env=False
+        )
+
+    assert offline.status_code == 503
+    assert _connect_src(offline.headers, base) == []
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "https://store.example.com",
+        "https://nyc3.digitaloceanspaces.com",
+        "https://store.example.com:8443",
+        "https://store.example.com:65535",
+        "https://xn--bcher-kva.example",
+        "https://store.xn--p1ai",
+        "https://8.8.8.8",
+        "https://8.8.8.8:9000",
+    ],
+)
+def test_a_plain_https_origin_is_listed(open_relay_env: pytest.MonkeyPatch, origin: str) -> None:
+    with live_relay(open_relay_env) as base:
+        with _host(base, "a", "share-a", store_origins=[origin]) as tunnel:
+            headers = _page_headers(base, tunnel, "share-a")
+
+    assert _connect_src(headers, base) == [origin]
+
+
+REFUSED = [
+    "http://store.example.com",
+    "wss://store.example.com",
+    "https:",
+    "https://",
+    "store.example.com",
+    "*",
+    "'unsafe-inline'",
+    "data:",
+    "https://*",
+    "https://*.example.com",
+    "https://store.example.com:*",
+    "https://store.example.com/",
+    "https://store.example.com/bucket",
+    "https://store.example.com?x=1",
+    "https://store.example.com#x",
+    "https://user@store.example.com",
+    "https://user:secret@store.example.com",
+    "https://store.example.com https://evil.example.com",
+    "https://store.example.com; script-src *",
+    "https://store.example.com;script-src",
+    "https://store.example.com,https://evil.example.com",
+    'https://store.example.com"',
+    "https://store.example.com'",
+    "https://store.example.com\n",
+    "https://store.example.com\r\nSet-Cookie: a=1",
+    "https://store.example.com\t",
+    "https://store.example.com\x00",
+    "https://store.example.com\x7f",
+    " https://store.example.com",
+    "https://STORE.example.com",
+    "HTTPS://store.example.com",
+    "https://b\u00fccher.example",
+    "https://store\u3002example.com",
+    "https://\uff53tore.example.com",
+    "https://store.example.com.",
+    "https://store..example.com",
+    "https://-store.example.com",
+    "https://store-.example.com",
+    "https://st_ore.example.com",
+    "https://%73tore.example.com",
+    "https://store",
+    "https://localhost",
+    "https://localhost:9000",
+    "https://store.localhost",
+    "https://store.local",
+    "https://store.example.com:0",
+    "https://store.example.com:65536",
+    "https://store.example.com:-1",
+    "https://store.example.com:\u0664\u0664\u0663",
+    "https://0.0.0.0",
+    "https://10.0.0.1",
+    "https://127.0.0.1",
+    "https://127.1",
+    "https://172.16.0.1",
+    "https://192.168.1.1",
+    "https://169.254.169.254",
+    "https://100.64.0.1",
+    "https://224.0.0.1",
+    "https://240.0.0.1",
+    "https://255.255.255.255",
+    "https://2130706433",
+    "https://0x7f.0.0.1",
+    "https://127.0.0.0x1",
+    "https://[::1]",
+    "https://[2001:4860:4860::8888]",
+    "https://" + "a" * 64 + ".example.com",
+    "https://" + ".".join(["a" * 60] * 5) + ".com",
+    "",
+    None,
+    443,
+    True,
+    ["https://store.example.com"],
+    {"origin": "https://store.example.com"},
+]
+
+
+@pytest.mark.parametrize("entry", REFUSED, ids=[ascii(entry)[:60] for entry in REFUSED])
+def test_anything_but_a_plain_public_https_origin_leaves_the_policy_untouched(
+    open_relay_env: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, entry: object
+) -> None:
+    with live_relay(open_relay_env) as base:
+        with _host(base, "a", "share-a", store_origins=[entry, STORE]) as tunnel:
+            headers = _page_headers(base, tunnel, "share-a")
+            caplog.clear()
+            with caplog.at_level(logging.WARNING, logger="podcast_relay"):
+                _register(tunnel, "a", "share-a", store_origins=[entry])
+            after = _page_headers(base, tunnel, "share-a")
+
+    assert _connect_src(headers, base) == [STORE]
+    assert _connect_src(after, base) == []
+    assert [r.getMessage() for r in caplog.records if "store origin" in r.getMessage()] == [
+        "dropped 1 store origin(s) a host declared"
+    ]
+
+
+@pytest.mark.parametrize("value", ["https://store.example.com", 7, {"a": "b"}, True])
+def test_store_origins_that_are_not_a_list_are_ignored(
+    open_relay_env: pytest.MonkeyPatch, value: object
+) -> None:
+    with live_relay(open_relay_env) as base:
+        with _host(base, "a", "share-a", store_origins=value) as tunnel:
+            headers = _page_headers(base, tunnel, "share-a")
+
+    assert _connect_src(headers, base) == []
+
+
+def test_only_two_distinct_store_origins_are_listed(
+    open_relay_env: pytest.MonkeyPatch,
+) -> None:
+    declared = [STORE, STORE, CDN, "https://third.example.com"] + [STORE] * 500
+    with live_relay(open_relay_env) as base:
+        with _host(base, "a", "share-a", store_origins=declared) as tunnel:
+            headers = _page_headers(base, tunnel, "share-a")
+
+    assert _connect_src(headers, base) == [STORE, CDN]

@@ -460,3 +460,54 @@ def test_cached_probe_keeps_a_failure_for_a_shorter_time_than_a_success() -> Non
     cors.cached_guest_cors(ok_url, ORIGIN, fetch=ok, now=now)
     cors.cached_guest_cors(blocked_url, ORIGIN, fetch=blocked, now=now)
     assert (len(ok_calls), len(blocked_calls)) == (1, 2)
+
+
+def _configure_store(monkeypatch: pytest.MonkeyPatch, **overrides: str) -> None:
+    values = {
+        "endpoint_url": "https://nyc3.store.example.test",
+        "region": "nyc3",
+        "bucket": "media",
+        "access_key_id": "test-key",
+        "secret_access_key": "test-secret",
+        **overrides,
+    }
+    for name, value in values.items():
+        monkeypatch.setenv(f"PODCAST_OBJECT_STORE_{name.upper()}", value)
+
+
+@pytest.mark.parametrize(
+    ("overrides", "origins"),
+    [
+        ({}, ["https://nyc3.store.example.test"]),
+        (
+            {"cdn_endpoint": "https://media.cdn.example.test"},
+            ["https://media.cdn.example.test", "https://nyc3.store.example.test"],
+        ),
+        (
+            {"endpoint_url": "https://Store.Example.TEST:9000"},
+            ["https://store.example.test:9000"],
+        ),
+    ],
+    ids=["endpoint", "cdn", "port-and-case"],
+)
+def test_guest_store_origins_are_the_ones_the_signed_urls_name(
+    monkeypatch: pytest.MonkeyPatch, overrides: dict[str, str], origins: list[str]
+) -> None:
+    _configure_store(monkeypatch, **overrides)
+
+    assert cors.guest_store_origins() == origins
+
+
+def test_guest_store_origins_are_empty_without_a_store() -> None:
+    assert cors.guest_store_origins() == []
+
+
+def test_a_broken_store_config_declares_nothing_and_logs_no_secret(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setenv("PODCAST_OBJECT_STORE_SECRET_ACCESS_KEY", "do-not-log-me")
+
+    assert cors.guest_store_origins() == []
+
+    assert "RuntimeConfigError" in caplog.text
+    assert "do-not-log-me" not in caplog.text
