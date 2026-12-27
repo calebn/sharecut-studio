@@ -11,7 +11,8 @@ from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import EpisodeProject, save_project
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.review_shares import list_shares
-from podcast_mcp.services.collaboration.share import ShareService, lookup_share
+from podcast_mcp.services.collaboration.share import ShareService
+from podcast_mcp.services.collaboration.share_access import lookup_share
 from podcast_mcp.services.collaboration.share_capabilities import CAP_VIDEO, RECORD_ROLE_PRESETS
 from podcast_mcp.services.record import RecordSessionService
 from podcast_mcp.services.record.commands import RecordCommand

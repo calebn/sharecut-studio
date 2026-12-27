@@ -508,20 +508,20 @@ def test_host_ws_subscribes_document_as_host_and_skips_guest_sanitization(
     minimal_project, monkeypatch
 ):
     from podcast_mcp.services import collaboration
-    from podcast_mcp.services.collaboration import share as collaboration_share
+    from podcast_mcp.services.collaboration import share_sanitize
 
     hub = get_hub()
     hub.clear_for_tests()
     document_key = document_hub_key(load_project(minimal_project))
     calls: list[bool] = []
-    real_sanitize = collaboration_share.sanitize_guest_document_event
+    real_sanitize = share_sanitize.sanitize_guest_document_event
 
     def spy_sanitize(*args, **kwargs):
         calls.append(True)
         return real_sanitize(*args, **kwargs)
 
     monkeypatch.setattr(collaboration, "sanitize_guest_document_event", spy_sanitize)
-    monkeypatch.setattr(collaboration_share, "sanitize_guest_document_event", spy_sanitize)
+    monkeypatch.setattr(share_sanitize, "sanitize_guest_document_event", spy_sanitize)
 
     client = TestClient(create_app())
     with client.websocket_connect(_url(minimal_project)) as socket:

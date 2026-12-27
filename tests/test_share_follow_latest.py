@@ -14,11 +14,9 @@ from podcast_mcp.project.io import copy_relocated_workspace
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.review import ReviewService
 from podcast_mcp.services.collaboration.review_versions import NoMixError
-from podcast_mcp.services.collaboration.share import (
-    ShareService,
-    open_share_workspace,
-    share_project_view,
-)
+from podcast_mcp.services.collaboration.share import ShareService
+from podcast_mcp.services.collaboration.share_access import open_share_workspace
+from podcast_mcp.services.collaboration.share_views import share_project_view
 from podcast_mcp.util.coded_error import CodedValueError
 
 

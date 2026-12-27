@@ -219,7 +219,7 @@ Access layer: `ShareRegistryProtocol` in `services/collaboration/share_registry.
 `begin_pending_revoke`, `restore_group`, `claim_due`, `complete_finalize`, `list_pending`, `finalize_unresolvable_pending`, `repin_active_share`,
 `undo_repin`, `sweep_repins`, `mark_deliver_listen`, `set_paused`, `recording_key_secret`, `close`). Host backend: `SqliteShareRegistry` (WAL, `busy_timeout=5000`,
 `BEGIN IMMEDIATE` on registry writes and singleton secret initialization). Wired through `services/collaboration/review_shares.py`
-and `services/collaboration/share.py`. Do **not** hand-edit the DB or invent a third index.
+and `services/collaboration/share*.py`. Do **not** hand-edit the DB or invent a third index.
 
 Clip listing uses the secret once per service call to derive `rec_` identities
 with versioned HMAC-SHA-256 over the resolved workspace path and normalized

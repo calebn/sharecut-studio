@@ -20,6 +20,7 @@ from podcast_mcp.services.document_sync.policy import (
     open_gate,
     structural_mode,
 )
+from share_patches import patch_share
 
 
 def test_structural_mode_propose_override():
@@ -201,7 +202,7 @@ def test_share_audio_permission_and_redirect_errors(
     from pathlib import Path
     from unittest.mock import MagicMock
 
-    import podcast_mcp.services.collaboration.share as share_mod
+    from podcast_mcp.services.collaboration import share_access, share_playback
 
     monkeypatch.setattr(
         "podcast_mcp.services.media.proxy_media.load_object_store_config",
@@ -220,22 +221,22 @@ def test_share_audio_permission_and_redirect_errors(
     )
     token = share["token"]
 
-    real_has = share_mod.has_capability
+    real_has = share_access.has_capability
 
     def _deny_play(caps, cap):
-        if cap == share_mod.CAP_PLAY:
+        if cap == share_playback.CAP_PLAY:
             return False
         return real_has(caps, cap)
 
-    monkeypatch.setattr(share_mod, "has_capability", _deny_play)
+    patch_share(monkeypatch, "has_capability", _deny_play)
     with pytest.raises(PermissionError):
-        share_mod.share_audio_path(token)
+        share_playback.share_audio_path(token)
     with pytest.raises(PermissionError):
-        share_mod.resolve_share_audio_redirect(token)
+        share_playback.resolve_share_audio_redirect(token)
 
-    monkeypatch.setattr(share_mod, "has_capability", real_has)
+    patch_share(monkeypatch, "has_capability", real_has)
     with pytest.raises(KeyError, match="track"):
-        share_mod.share_daw_audio_path(token, kind="stem", track_id="nope")
+        share_playback.share_daw_audio_path(token, kind="stem", track_id="nope")
 
     monkeypatch.setattr(
         "podcast_mcp.services.media.upload_review_version_to_object_store",
@@ -245,7 +246,7 @@ def test_share_audio_permission_and_redirect_errors(
         "podcast_mcp.services.media.presigned_review_audio_url",
         lambda *_a, **_k: None,
     )
-    assert share_mod.resolve_share_audio_redirect(token) is None
+    assert share_playback.resolve_share_audio_redirect(token) is None
 
 
 def test_open_share_refuses_a_pruned_pin_until_its_published_version_returns(
@@ -255,7 +256,7 @@ def test_open_share_refuses_a_pruned_pin_until_its_published_version_returns(
     import logging
     from pathlib import Path
 
-    import podcast_mcp.services.collaboration.share as share_mod
+    from podcast_mcp.services.collaboration import share_access, share_views
     from podcast_mcp.services.collaboration.share_registry import get_share_registry
     from podcast_mcp.util.coded_error import CodedValueError
 
@@ -275,7 +276,7 @@ def test_open_share_refuses_a_pruned_pin_until_its_published_version_returns(
         capabilities=["play", "view"],
     )
     token = share["token"]
-    assert share_mod.share_project_view(token)["frozen_review_view"] is True
+    assert share_views.share_project_view(token)["frozen_review_view"] is True
     version = ws.project.review.versions[-1]
 
     def _clear(p):
@@ -287,7 +288,7 @@ def test_open_share_refuses_a_pruned_pin_until_its_published_version_returns(
 
     with caplog.at_level(logging.WARNING, logger="podcast_mcp.services.collaboration.share"):
         with pytest.raises(CodedValueError) as refused:
-            share_mod.open_share_workspace(token)
+            share_access.open_share_workspace(token)
     assert refused.value.code == "frozen_review_view_unavailable"
     assert any("Refusing share" in r.message for r in caplog.records)
     assert get_share_registry().get_active(token) is not None
@@ -301,7 +302,7 @@ def test_open_share_refuses_a_pruned_pin_until_its_published_version_returns(
         if row.get("id") == share["id"]
     ]
     assert sidecar and sidecar[0].get("revoked") is False
-    assert share_mod.lookup_share(token)["id"] == share["id"]
+    assert share_access.lookup_share(token)["id"] == share["id"]
 
     def _restore(p):
         p.review.versions.append(version)
@@ -309,6 +310,6 @@ def test_open_share_refuses_a_pruned_pin_until_its_published_version_returns(
         return {}
 
     ws.mutate("before restore version", "after restore version", _restore)
-    recovered = share_mod.share_project_view(token)
+    recovered = share_views.share_project_view(token)
     assert recovered["review_version"]["id"] == version.id
     assert recovered["frozen_review_view"] is True

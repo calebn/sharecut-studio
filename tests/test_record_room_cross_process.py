@@ -24,11 +24,14 @@ from typer.testing import CliRunner
 from podcast_mcp.cli.main import app
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.collaboration import share as share_module
+from podcast_mcp.services.collaboration import share_access, share_pending, share_service_base
 from podcast_mcp.services.collaboration.review_shares import list_shares
-from podcast_mcp.services.collaboration.share import ShareService, _row_live, lookup_share
+from podcast_mcp.services.collaboration.share import ShareService
+from podcast_mcp.services.collaboration.share_access import lookup_share
+from podcast_mcp.services.collaboration.share_room_revoke import _row_live
 from podcast_mcp.util import project_state
 from podcast_mcp.util.project_state import ProjectBusyError, record_room_lock_path
+from share_patches import patch_share
 from test_share_restorable_revoke import (  # noqa: F401  (effects and the autouse fixtures)
     _review_share,
     _room,
@@ -93,7 +96,7 @@ def test_mint_is_refused_while_another_process_holds_the_room_lock(
 ):
     ws = _seed(minimal_project, sample_wav)
     lock_path = record_room_lock_path(Path(ws.project.workspace_dir))
-    monkeypatch.setattr(share_module, "RECORD_ROOM_LOCK_TIMEOUT_SEC", SMALL_TIMEOUT)
+    patch_share(monkeypatch, "RECORD_ROOM_LOCK_TIMEOUT_SEC", SMALL_TIMEOUT)
     with _subprocess_holds(lock_path, tmp_path) as release:
         with pytest.raises(ProjectBusyError):
             ShareService(ws).create_record_room()
@@ -107,7 +110,7 @@ def test_mint_is_refused_while_another_process_holds_the_room_lock(
 def test_cli_names_the_lock_that_prevents_the_command(minimal_project, tmp_path, monkeypatch, kind):
     ws = ProjectWorkspace.open(minimal_project)
     monkeypatch.setenv("PODCAST_NO_STUDIO_HANDOFF", "1")
-    monkeypatch.setattr(share_module, "RECORD_ROOM_LOCK_TIMEOUT_SEC", SMALL_TIMEOUT)
+    patch_share(monkeypatch, "RECORD_ROOM_LOCK_TIMEOUT_SEC", SMALL_TIMEOUT)
     monkeypatch.setattr(project_state, "PROJECT_COMMIT_LOCK_TIMEOUT_SEC", SMALL_TIMEOUT)
     if kind == "record room":
         lock_path = record_room_lock_path(Path(ws.project.workspace_dir))
@@ -142,7 +145,7 @@ def test_revoke_room_is_refused_while_another_process_holds_the_room_lock(
     ws = _seed(minimal_project, sample_wav)
     room = _room(ws)
     lock_path = record_room_lock_path(Path(ws.project.workspace_dir))
-    monkeypatch.setattr(share_module, "RECORD_ROOM_LOCK_TIMEOUT_SEC", SMALL_TIMEOUT)
+    patch_share(monkeypatch, "RECORD_ROOM_LOCK_TIMEOUT_SEC", SMALL_TIMEOUT)
     with _subprocess_holds(lock_path, tmp_path):
         with pytest.raises(ProjectBusyError):
             ShareService(ws).revoke_room(room["session_id"])
@@ -160,7 +163,7 @@ def test_restore_is_refused_while_another_process_holds_the_room_lock(
     now = datetime(2030, 1, 1, tzinfo=UTC)
     ShareService(ws).revoke_room(room["session_id"], restorable_for=10.0, now=now)
     lock_path = record_room_lock_path(Path(ws.project.workspace_dir))
-    monkeypatch.setattr(share_module, "RECORD_ROOM_LOCK_TIMEOUT_SEC", SMALL_TIMEOUT)
+    patch_share(monkeypatch, "RECORD_ROOM_LOCK_TIMEOUT_SEC", SMALL_TIMEOUT)
     with _subprocess_holds(lock_path, tmp_path):
         with pytest.raises(ProjectBusyError):
             ShareService(ws).restore_room(room["session_id"], now=now)
@@ -255,12 +258,12 @@ def test_in_process_waiter_gives_up_with_project_busy_instead_of_waiting_forever
     minimal_project, sample_wav, tmp_workspace, monkeypatch
 ):
     ws = _seed(minimal_project, sample_wav)
-    monkeypatch.setattr(share_module, "RECORD_ROOM_LOCK_TIMEOUT_SEC", SMALL_TIMEOUT)
+    patch_share(monkeypatch, "RECORD_ROOM_LOCK_TIMEOUT_SEC", SMALL_TIMEOUT)
     held = threading.Event()
     release = threading.Event()
 
     def holder() -> None:
-        with share_module._room_thread_lock(Path(ws.project.workspace_dir).resolve()):
+        with share_service_base._room_thread_lock(Path(ws.project.workspace_dir).resolve()):
             held.set()
             release.wait(30)
 
@@ -327,7 +330,7 @@ def test_review_revoke_and_restore_do_not_wait_for_the_room_guard(
     ws = _seed(minimal_project, sample_wav)
     room = _room(ws)
     share = _review_share(ws)
-    monkeypatch.setattr(share_module, "RECORD_ROOM_LOCK_TIMEOUT_SEC", SMALL_TIMEOUT)
+    patch_share(monkeypatch, "RECORD_ROOM_LOCK_TIMEOUT_SEC", SMALL_TIMEOUT)
     now = datetime(2030, 1, 1, tzinfo=UTC)
     with _guard_held_by_another_thread(ws):
         ShareService(ws).revoke(share["token"], restorable_for=10.0, now=now)
@@ -348,10 +351,10 @@ def test_a_token_that_reads_as_unknown_waits_for_the_guard(
     ws = _seed(minimal_project, sample_wav)
     room = _room(ws)
     token = room["producer"]["token"]
-    monkeypatch.setattr(share_module, "RECORD_ROOM_LOCK_TIMEOUT_SEC", SMALL_TIMEOUT)
-    monkeypatch.setattr(share_module.share_pending, "pending_row", lambda ws, token: None)
-    monkeypatch.setattr(
-        share_module,
+    patch_share(monkeypatch, "RECORD_ROOM_LOCK_TIMEOUT_SEC", SMALL_TIMEOUT)
+    monkeypatch.setattr(share_pending, "pending_row", lambda ws, token: None)
+    patch_share(
+        monkeypatch,
         "list_shares",
         lambda project: [r for r in list_shares(project) if r.get("token") != token],
     )
@@ -370,17 +373,17 @@ def test_a_token_parked_between_the_two_reads_is_answered_from_the_guarded_read(
     token = room["producer"]["token"]
     now = datetime(2030, 1, 1, tzinfo=UTC)
     ShareService(ws).revoke_room(room["session_id"], restorable_for=10.0, now=now)
-    parked = share_module.share_pending.pending_row(ws, token)
+    parked = share_pending.pending_row(ws, token)
     assert parked is not None
-    monkeypatch.setattr(share_module, "RECORD_ROOM_LOCK_TIMEOUT_SEC", 30.0)
-    real = share_module.share_pending.pending_row
+    patch_share(monkeypatch, "RECORD_ROOM_LOCK_TIMEOUT_SEC", 30.0)
+    real = share_pending.pending_row
     calls: list[str] = []
 
     def pending_row(workspace, tok):
         calls.append(tok)
         return None if len(calls) == 1 else real(workspace, tok)
 
-    monkeypatch.setattr(share_module.share_pending, "pending_row", pending_row)
+    monkeypatch.setattr(share_pending, "pending_row", pending_row)
     with _guard_held_by_another_thread(ws) as release:
         threading.Timer(0.3, release.set).start()
         result = ShareService(ws).revoke(token, restorable_for=10.0, now=now)
@@ -395,11 +398,9 @@ def test_an_absent_token_gets_no_review_cleanup(
 ):
     ws = _seed(minimal_project, sample_wav)
     cleaned: list[object] = []
-    monkeypatch.setattr(share_module, "list_shares", lambda project: [])
-    monkeypatch.setattr(share_module, "revoke_share", lambda project, token: True)
-    monkeypatch.setattr(
-        share_module.share_pending, "delete_review_effects", lambda *a: cleaned.append(a)
-    )
+    patch_share(monkeypatch, "list_shares", lambda project: [])
+    patch_share(monkeypatch, "revoke_share", lambda project, token: True)
+    monkeypatch.setattr(share_pending, "delete_review_effects", lambda *a: cleaned.append(a))
     ShareService(ws).revoke("no-such-token")
     assert cleaned == []
 
@@ -416,11 +417,11 @@ def test_a_failed_row_read_propagates_and_revokes_nothing(
         raise OSError("sidecar unreadable")
 
     with monkeypatch.context() as patch:
-        patch.setattr(share_module.share_pending, "pending_row", boom)
+        patch.setattr(share_pending, "pending_row", boom)
         with pytest.raises(OSError, match="sidecar unreadable"):
             ShareService(ws).revoke(token, restorable_for=10.0)
-    assert share_module.get_share_registry().get_active(token) is not None
-    assert share_module.share_pending.pending_row(ws, token) is None
+    assert share_access.get_share_registry().get_active(token) is not None
+    assert share_pending.pending_row(ws, token) is None
     assert token not in caplog.text
 
 
@@ -429,11 +430,13 @@ def test_a_held_room_guard_on_one_project_does_not_block_another_project(
     minimal_project, sample_wav, tmp_workspace, tmp_path, monkeypatch
 ):
     ws = _seed(minimal_project, sample_wav)
-    monkeypatch.setattr(share_module, "RECORD_ROOM_LOCK_TIMEOUT_SEC", SMALL_TIMEOUT)
+    patch_share(monkeypatch, "RECORD_ROOM_LOCK_TIMEOUT_SEC", SMALL_TIMEOUT)
     other = Path(ws.project.workspace_dir).parent / "other-project-workspace"
     other.mkdir()
-    held = share_module._room_thread_lock(other)
-    assert held is not share_module._room_thread_lock(Path(ws.project.workspace_dir).resolve())
+    held = share_service_base._room_thread_lock(other)
+    assert held is not share_service_base._room_thread_lock(
+        Path(ws.project.workspace_dir).resolve()
+    )
     release = threading.Event()
     taken = threading.Event()
 

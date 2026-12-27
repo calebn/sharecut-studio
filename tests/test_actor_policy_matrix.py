@@ -52,13 +52,13 @@ from podcast_mcp.models.agent_policy import (
 from podcast_mcp.models.edit_inverses import DebleedBefore
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.collaboration import ReviewRole
-from podcast_mcp.services.collaboration.share import (
-    ShareService,
+from podcast_mcp.services.collaboration.share import ShareService
+from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
+from podcast_mcp.services.collaboration.share_comments import (
     share_add_comment,
     share_add_reply,
     share_set_action_done,
 )
-from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
 from podcast_mcp.services.document_sync import DocumentCommand, DocumentSyncService
 from podcast_mcp.services.document_sync import actor_policy as policy_module
 from podcast_mcp.services.document_sync.actor_policy import (

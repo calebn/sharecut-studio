@@ -174,7 +174,7 @@ SHARED: dict[str, str] = {
         "Pure function of (n_fft, sr) returning a read-only frequency grid."
     ),
     "podcast_mcp.engines.copy_timbre:_smoothing_matrix": "Pure function of the band width.",
-    "podcast_mcp.services.collaboration.share:_review_versions_at_revision": (
+    "podcast_mcp.services.collaboration.share_playback:_review_versions_at_revision": (
         "Keyed by project path and file revision."
     ),
     "podcast_mcp.services.document.play_headroom:_stem_mix_trim_db": "Keyed by stems and ceiling.",

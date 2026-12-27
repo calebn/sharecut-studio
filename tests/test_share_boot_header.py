@@ -20,6 +20,7 @@ from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.collaboration import share_page
 from podcast_mcp.services.collaboration.review import ReviewService
 from podcast_mcp.services.collaboration.share import ShareService
+from share_patches import patch_share
 from test_review_share import _seed_premix
 
 ROOT = '<div id="root"></div>'
@@ -211,7 +212,7 @@ def test_a_failed_lookup_names_nothing(
     def failing(_token: str):
         raise RuntimeError("workspace cannot be opened")
 
-    monkeypatch.setattr("podcast_mcp.services.collaboration.share.open_share_workspace", failing)
+    patch_share(monkeypatch, "open_share_workspace", failing)
     client = TestClient(create_app(static_dir=_dist(tmp_path)))
     response = client.get(f"/r/{token}")
     _assert_unnamed(response)

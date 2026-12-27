@@ -431,7 +431,7 @@ def _view_with_unsure_edit(tmp_path):
 
 
 def test_a_guest_without_the_word_grant_gets_the_count_but_not_the_words(tmp_path):
-    from podcast_mcp.services.collaboration.share import sanitize_guest_project_view
+    from podcast_mcp.services.collaboration.share_sanitize import sanitize_guest_project_view
 
     view = _view_with_unsure_edit(tmp_path)
     assert any(r["unsure_words"] for r in view["pending_edits"])
@@ -445,7 +445,7 @@ def test_a_guest_without_the_word_grant_gets_the_count_but_not_the_words(tmp_pat
 
 
 def test_a_guest_with_the_word_grant_keeps_the_per_cut_words(tmp_path):
-    from podcast_mcp.services.collaboration.share import sanitize_guest_project_view
+    from podcast_mcp.services.collaboration.share_sanitize import sanitize_guest_project_view
 
     view = _view_with_unsure_edit(tmp_path)
     shown = sanitize_guest_project_view(view, words=GuestWords.SELECTABLE)

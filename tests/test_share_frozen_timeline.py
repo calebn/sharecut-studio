@@ -41,10 +41,12 @@ from podcast_mcp.services.collaboration.review_versions import (
     version_mp3_path,
     version_timeline_snapshot,
 )
-from podcast_mcp.services.collaboration.share import ShareService, share_project_view
+from podcast_mcp.services.collaboration.share import ShareService
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
+from podcast_mcp.services.collaboration.share_views import share_project_view
 from podcast_mcp.util.coded_error import CodedValueError, guest_message_for_code
 from podcast_mcp.util.workspace_admission import StaleWorkspaceError, exclusive_relocation
+from share_patches import patch_share
 
 FROZEN = "frozen_review_view"
 
@@ -333,10 +335,9 @@ def test_words_follow_the_role_not_the_snapshot(world):
 
 
 def test_duration_is_the_published_one(world, monkeypatch):
-    from podcast_mcp.services.collaboration import share
 
     first = share_project_view(world.tokens["viewer"])["timeline_duration_sec"]
-    monkeypatch.setattr(share, "timeline_duration_sec", lambda _project: first + 90.0)
+    patch_share(monkeypatch, "timeline_duration_sec", lambda _project: first + 90.0)
     assert share_project_view(world.tokens["viewer"])["timeline_duration_sec"] == first
     assert share_project_view(world.tokens["commenter"])["timeline_duration_sec"] == first
     assert share_project_view(world.tokens["editor"])["timeline_duration_sec"] == first + 90.0
@@ -727,16 +728,16 @@ def _sha256(data: bytes) -> str:
 def test_review_audio_refuses_to_pin_a_repointed_workspace(world, tmp_path, monkeypatch, endpoint):
     from podcast_mcp.gui.pinned_file_response import PinnedFileResponse
     from podcast_mcp.gui.routes import review_share
-    from podcast_mcp.services.collaboration import share
+    from podcast_mcp.services.collaboration import share_access, share_playback
     from podcast_mcp.util.workspace_admission import WorkspaceBusyError
 
     old = ProjectWorkspace.open(world.path)
     source = old.project.workspace_ref
     assert source is not None
     version = _version_id(world)
-    audio = share.share_audio_path(world.tokens["viewer"]).read_bytes()
+    audio = share_playback.share_audio_path(world.tokens["viewer"]).read_bytes()
     moved = tmp_path / "moved"
-    acquire = share.operation
+    acquire = share_access.operation
     pinned = []
     pin = review_share._audio_file_response
 
@@ -746,7 +747,7 @@ def test_review_audio_refuses_to_pin_a_repointed_workspace(world, tmp_path, monk
             with exclusive_relocation(source, moved) as owner:
                 source.path.rename(moved)
                 with owner.episode_at(moved):
-                    share.get_share_registry().rebase_workspace(str(source.path), str(moved))
+                    share_access.get_share_registry().rebase_workspace(str(source.path), str(moved))
             with write_grant(WriteGrantKind.DISPATCHER):
                 ProjectWorkspace.create_new(source.path, name="Replacement")
         with acquire(workspace, **kwargs) as admitted:
@@ -756,7 +757,7 @@ def test_review_audio_refuses_to_pin_a_repointed_workspace(world, tmp_path, monk
         pinned.append((path, workspace))
         return pin(token, path, workspace, **kwargs)
 
-    monkeypatch.setattr(share, "operation", move_before_admission)
+    patch_share(monkeypatch, "operation", move_before_admission)
     monkeypatch.setattr(review_share, "operation", move_before_admission)
     monkeypatch.setattr(review_share, "_audio_file_response", capture_pin)
     url = _api(world, "viewer", endpoint)

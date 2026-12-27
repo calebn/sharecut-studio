@@ -189,7 +189,7 @@ def test_guest_payloads_carry_the_step_list_without_quiet_spans_or_evidence(
 
 def test_guest_sanitizer_keeps_the_step_list_of_any_clip_row(timed_project: Path) -> None:
     from podcast_mcp.gui.assembler import dump_project_projection
-    from podcast_mcp.services.collaboration.share import (
+    from podcast_mcp.services.collaboration.share_sanitize import (
         sanitize_guest_document_event,
         sanitize_guest_project_view,
     )

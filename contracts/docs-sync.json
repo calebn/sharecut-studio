@@ -1193,6 +1193,17 @@
           "src/podcast_mcp/services/collaboration/share_capabilities.py",
           "src/podcast_mcp/services/collaboration/review_shares.py",
           "src/podcast_mcp/services/collaboration/share.py",
+          "src/podcast_mcp/services/collaboration/share_access.py",
+          "src/podcast_mcp/services/collaboration/share_comments.py",
+          "src/podcast_mcp/services/collaboration/share_playback.py",
+          "src/podcast_mcp/services/collaboration/share_present.py",
+          "src/podcast_mcp/services/collaboration/share_preview.py",
+          "src/podcast_mcp/services/collaboration/share_record_mint.py",
+          "src/podcast_mcp/services/collaboration/share_revoke.py",
+          "src/podcast_mcp/services/collaboration/share_room_revoke.py",
+          "src/podcast_mcp/services/collaboration/share_sanitize.py",
+          "src/podcast_mcp/services/collaboration/share_service_base.py",
+          "src/podcast_mcp/services/collaboration/share_views.py",
           "src/podcast_mcp/gui/routes/review_share.py",
           "gui/web/src/shareMode.ts"
         ]

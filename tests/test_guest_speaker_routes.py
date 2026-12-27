@@ -28,7 +28,8 @@ from podcast_mcp.services.collaboration.guest_requests import (
 )
 from podcast_mcp.services.collaboration.guest_routes import GUEST_OWNER_ROUTES
 from podcast_mcp.services.collaboration.review import ReviewService
-from podcast_mcp.services.collaboration.share import ShareService, lookup_share
+from podcast_mcp.services.collaboration.share import ShareService
+from podcast_mcp.services.collaboration.share_access import lookup_share
 from podcast_mcp.services.collaboration.share_capabilities import (
     capabilities_for_role,
     share_review_source,

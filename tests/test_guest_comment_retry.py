@@ -232,7 +232,7 @@ def test_concurrent_retries_create_one_comment_one_reply_and_one_journal_row_eac
     from concurrent.futures import ThreadPoolExecutor
     from threading import Barrier
 
-    from podcast_mcp.services.collaboration.share import share_add_comment, share_add_reply
+    from podcast_mcp.services.collaboration.share_comments import share_add_comment, share_add_reply
     from podcast_mcp.services.document_sync import DocumentSyncService
     from podcast_mcp.services.session_sync import get_hub
 

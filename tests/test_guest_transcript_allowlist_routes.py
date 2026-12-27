@@ -15,12 +15,12 @@ from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import lookup_share
 from podcast_mcp.services.collaboration.review_versions import review_artifacts_dir
-from podcast_mcp.services.collaboration.share import guest_words
 from podcast_mcp.services.collaboration.share_capabilities import (
     GuestWords,
     capabilities_for_role,
 )
 from podcast_mcp.services.collaboration.share_pause import paused_snapshot_dir, set_share_paused
+from podcast_mcp.services.collaboration.share_sanitize import guest_words
 from podcast_mcp.services.remote_mcp.protocol import handle_mcp_jsonrpc
 from test_share_frozen_timeline import _api, _frames_until, _is_document
 

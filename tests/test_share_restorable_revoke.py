@@ -17,19 +17,17 @@ from podcast_mcp.services.collaboration import share_pending
 from podcast_mcp.services.collaboration.review import ReviewService
 from podcast_mcp.services.collaboration.review_shares import list_shares, settle_shares_pending
 from podcast_mcp.services.collaboration.review_versions import get_version
-from podcast_mcp.services.collaboration.share import (
-    RecordStaleLinksError,
-    ShareService,
-    _row_live,
-    lookup_share,
-    sweep_all_pending,
-)
+from podcast_mcp.services.collaboration.share import ShareService
+from podcast_mcp.services.collaboration.share_access import lookup_share
+from podcast_mcp.services.collaboration.share_record_mint import RecordStaleLinksError
 from podcast_mcp.services.collaboration.share_registry import (
     RecordRoomConflictError,
     RestoreWindowClosedError,
     ShareExpiredError,
     get_share_registry,
 )
+from podcast_mcp.services.collaboration.share_room_revoke import _row_live
+from podcast_mcp.services.collaboration.share_service_base import sweep_all_pending
 from podcast_mcp.util.object_store import ObjectStoreConfig
 
 T0 = datetime(2030, 1, 1, tzinfo=UTC)
@@ -830,7 +828,7 @@ def test_a_mint_cannot_take_the_room_lock_while_restore_room_runs(
 ):
     import threading
 
-    from podcast_mcp.services.collaboration import share as share_module
+    from podcast_mcp.services.collaboration import share_service_base
 
     ws = _seed(minimal_project, sample_wav)
     room = _room(ws)
@@ -839,7 +837,7 @@ def test_a_mint_cannot_take_the_room_lock_while_restore_room_runs(
     real = share_pending.restore
     probes: list[bool] = []
 
-    room_lock = share_module._room_thread_lock(Path(ws.project.workspace_dir).resolve())
+    room_lock = share_service_base._room_thread_lock(Path(ws.project.workspace_dir).resolve())
 
     def probe() -> None:
         got = room_lock.acquire(blocking=False)

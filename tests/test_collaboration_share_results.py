@@ -64,14 +64,16 @@ from podcast_mcp.services.collaboration import (
     share_daw_meta,
     share_daw_project_view,
     share_pending_preview_info,
+    share_present,
+    share_preview,
     share_project_view,
     share_proxy_manifest,
+    share_sanitize,
     share_set_action_done,
 )
 from podcast_mcp.services.collaboration import record_share as record_share_mod
 from podcast_mcp.services.collaboration import review as review_mod
 from podcast_mcp.services.collaboration import review_shares as review_shares_mod
-from podcast_mcp.services.collaboration import share as share_mod
 from podcast_mcp.services.collaboration import share_registry as share_registry_mod
 from podcast_mcp.services.collaboration import share_results as share_results_mod
 from podcast_mcp.services.collaboration import tunnel as tunnel_mod
@@ -86,6 +88,7 @@ from review_platform import (
 from review_platform import (
     unmarked_tests_run_as_unsupported_platform as unmarked_tests_run_as_unsupported_platform,
 )
+from share_patches import patch_share
 
 _SLICE_6B_MODULES = (
     "record_share.py",
@@ -728,7 +731,7 @@ def test_collaboration_package_has_no_bare_dict_returns() -> None:
 
 
 def test_slice_6c_runtime_type_hints() -> None:
-    assert typing.get_type_hints(share_mod.present_share)["return"] is PresentedShare
+    assert typing.get_type_hints(share_present.present_share)["return"] is PresentedShare
     assert typing.get_type_hints(ShareService.create)["return"] is PresentedShare
     assert typing.get_type_hints(ShareService.create_for_host)["return"] is PresentedShare
     assert typing.get_type_hints(ShareService.create_record_token)["return"] is PresentedShare
@@ -738,9 +741,9 @@ def test_slice_6c_runtime_type_hints() -> None:
     assert typing.get_type_hints(ShareService.create_record_room)["return"] is RecordRoomCreated
     assert typing.get_type_hints(ShareService.revoke_room)["return"] is RevokedRoom
     assert typing.get_type_hints(ShareService.revoke)["return"] is RevokedShare
-    assert typing.get_type_hints(share_mod._guest_history)["return"] is GuestHistoryState
+    assert typing.get_type_hints(share_sanitize._guest_history)["return"] is GuestHistoryState
     assert (
-        typing.get_type_hints(share_mod._guest_file_signature)["return"]
+        typing.get_type_hints(share_sanitize._guest_file_signature)["return"]
         == GuestFileSignature | None
     )
     assert typing.get_type_hints(share_project_view)["return"] is ShareProjectView
@@ -749,14 +752,14 @@ def test_slice_6c_runtime_type_hints() -> None:
 
     for fn in (
         lookup_share,
-        share_mod._with_viewer_flags,
-        share_mod.sanitize_guest_project_view,
+        share_sanitize._with_viewer_flags,
+        share_sanitize.sanitize_guest_project_view,
         sanitize_guest_document_event,
         sanitize_guest_session_snapshot,
         sanitize_guest_session_event,
         share_daw_project_view,
         share_proxy_manifest,
-        share_mod._guest_prosody,
+        share_preview._guest_prosody,
         share_audition_context_info,
         share_add_comment,
         share_add_reply,
@@ -778,7 +781,7 @@ def test_share_service_wire_parity(
     ws = ProjectWorkspace.open(minimal_project)
     svc = ShareService(ws)
     ver1 = ReviewService(ws).publish(label="Mix 1")
-    monkeypatch.setattr(share_mod, "ready_relay_config", lambda: None)
+    patch_share(monkeypatch, "ready_relay_config", lambda: None)
 
     created = svc.create(review_version_id=ver1["id"], capabilities=["view", "play", "comment"])
     assert type(created) is dict
@@ -832,12 +835,12 @@ def test_share_service_wire_parity(
 def test_guest_helpers_and_pending_preview_wire_parity(
     minimal_project: Path, sample_wav: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    sig = share_mod._guest_file_signature({"mtime_ns": 123, "size": 456, "dev": 9})
+    sig = share_sanitize._guest_file_signature({"mtime_ns": 123, "size": 456, "dev": 9})
     assert sig == {"mtime_ns": 123, "size": 456}
     _strict_validate(GuestFileSignature, sig)
-    assert share_mod._guest_file_signature({"mtime_ns": True, "size": 456}) is None
+    assert share_sanitize._guest_file_signature({"mtime_ns": True, "size": 456}) is None
 
-    hist = share_mod._guest_history({"head_id": "abc123", "edit_head_id": "0123456789ab"})
+    hist = share_sanitize._guest_history({"head_id": "abc123", "edit_head_id": "0123456789ab"})
     _strict_validate(GuestHistoryState, hist)
 
     from podcast_mcp.edits.pending_preview import PendingPreviewSpan, PendingPreviewWindow

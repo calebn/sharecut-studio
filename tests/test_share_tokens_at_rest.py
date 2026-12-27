@@ -37,7 +37,7 @@ from podcast_mcp.models import load_project, save_project
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.review import ReviewService
-from podcast_mcp.services.collaboration.share import lookup_share
+from podcast_mcp.services.collaboration.share_access import lookup_share
 from podcast_mcp.services.collaboration.share_registry import get_share_registry
 from podcast_mcp.services.record import RecordLandingService
 from podcast_mcp.services.record.service import reset_record_runtime_for_tests

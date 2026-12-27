@@ -860,7 +860,7 @@ def test_remote_mcp_and_waveform_snap_enforce_pause_and_frozen_isolation(
         GuestTranscriptExportRequest,
         GuestVocabularyPutRequest,
     )
-    from podcast_mcp.services.collaboration.share import share_daw_waveform_snap
+    from podcast_mcp.services.collaboration.share_playback import share_daw_waveform_snap
     from podcast_mcp.services.remote_mcp.context import (
         clear_remote_mcp_context,
         resolve_remote_mcp_context,

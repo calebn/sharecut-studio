@@ -139,7 +139,7 @@ def test_a_job_of_another_project_or_kind_is_404(world, monkeypatch) -> None:
 
 
 def test_second_editor_link_cannot_see_first_editors_render_preview_job(world) -> None:
-    from podcast_mcp.services.collaboration.share import lookup_share
+    from podcast_mcp.services.collaboration.share_access import lookup_share
 
     version = lookup_share(world.tokens["editor"])["review_version_id"]
     editor_b = world.share.create(

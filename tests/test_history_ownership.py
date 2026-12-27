@@ -15,7 +15,8 @@ from podcast_mcp.models.history import HistoryEntry, ProjectHistory, StepOwners
 from podcast_mcp.project.store import WriteGrantKind, history_index_path, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.review import ReviewService
-from podcast_mcp.services.collaboration.share import ShareService, lookup_share
+from podcast_mcp.services.collaboration.share import ShareService
+from podcast_mcp.services.collaboration.share_access import lookup_share
 from podcast_mcp.services.collaboration.share_capabilities import (
     capabilities_for_role,
     share_author,

@@ -26,7 +26,7 @@ def share_upload_media(
     batch_id: str | None = None,
 ) -> UploadChunkDone | UploadChunkStaged | UploadChunkPending:
     """Chunked upload into host ``raw/`` or staging (requires ``edit``)."""
-    from podcast_mcp.services.collaboration.share import require_share_edit
+    from podcast_mcp.services.collaboration.share_access import require_share_edit
     from podcast_mcp.services.media import reserved_raw_paths, write_upload_chunk
 
     _row, ws = require_share_edit(token)
@@ -46,7 +46,7 @@ def share_upload_media(
 
 def share_cancel_staged_media(token: str, *, batch_id: str) -> bool:
     """Cancel an uncommitted media import batch (requires ``edit``)."""
-    from podcast_mcp.services.collaboration.share import require_share_edit
+    from podcast_mcp.services.collaboration.share_access import require_share_edit
     from podcast_mcp.services.media import cancel_staged_batch
 
     _row, ws = require_share_edit(token)

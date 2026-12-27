@@ -25,8 +25,9 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.review import ReviewService
-from podcast_mcp.services.collaboration.share import ShareService, sanitize_guest_project_view
+from podcast_mcp.services.collaboration.share import ShareService
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
+from podcast_mcp.services.collaboration.share_sanitize import sanitize_guest_project_view
 from podcast_mcp.services.document import DeliverService
 from podcast_mcp.services.document_sync import submit_host_command_result
 from podcast_mcp.services.document_sync.capabilities import authorize_document_payload

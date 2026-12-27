@@ -15,7 +15,7 @@ from podcast_mcp.models import (
     load_project,
 )
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.collaboration.share import lookup_share
+from podcast_mcp.services.collaboration.share_access import lookup_share
 from podcast_mcp.services.remote_mcp.protocol import handle_mcp_jsonrpc
 
 

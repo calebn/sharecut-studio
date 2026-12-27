@@ -27,7 +27,7 @@ from podcast_mcp.services.collaboration import (
 )
 from podcast_mcp.services.collaboration.guest_scope import HOST_ONLY_COMMANDS
 from podcast_mcp.services.collaboration.live_approval_store import open_approval_store
-from podcast_mcp.services.collaboration.share import (
+from podcast_mcp.services.collaboration.share_sanitize import (
     sanitize_guest_document_event,
     sanitize_guest_project_view,
 )

@@ -11,8 +11,7 @@ from podcast_mcp.services.collaboration.ice_config import (
     IceServersBundle,
     resolve_ice_servers,
 )
-from podcast_mcp.services.collaboration.share import (
-    drop_absolute_path_strings,
+from podcast_mcp.services.collaboration.share_access import (
     lookup_share,
     share_episode_name,
     workspace_from_share_row,
@@ -32,6 +31,7 @@ from podcast_mcp.services.collaboration.share_results import (
     RecordBootstrapRecoveryPayload,
     RecordRecoveryBootstrapTake,
 )
+from podcast_mcp.services.collaboration.share_sanitize import drop_absolute_path_strings
 from podcast_mcp.util.coded_error import CodedKeyError, CodedPermissionError
 from podcast_mcp.util.video_gate import video_enabled
 

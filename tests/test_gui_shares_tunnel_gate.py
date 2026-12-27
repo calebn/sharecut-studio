@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from tests.record_links import make_project
 
 from podcast_mcp.gui.server import create_app
-from podcast_mcp.services.collaboration.share import online_sharing_warnings
+from podcast_mcp.services.collaboration.share_present import online_sharing_warnings
 from podcast_mcp.util.coded_error import guest_message_for_code
 from podcast_mcp.util.proxy_paths import RELAYED_REQUEST_HEADER
 

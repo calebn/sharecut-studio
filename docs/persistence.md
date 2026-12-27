@@ -529,7 +529,7 @@ or `artifacts/` without updating this catalog, AGENTS.md, and tests.
 | Project load / history commit | `services/app/workspace.py` (`ProjectWorkspace`), `project/store.py` (`ProjectStore`), `project/invariants.py` (`validate_project_invariants`, `ProjectInvariantError`), `project/history/session.py`, `project/history/rollback.py` |
 | Session sync sqlite | `services/session_sync/` (reference for sqlite access patterns) |
 | Share UNIQUE pools | `services/collaboration/share_registry.py` (`ShareRegistryProtocol` / `SqliteShareRegistry`) |
-| Share create / lookup / revoke / registry backup | `services/collaboration/review_shares.py`, `services/collaboration/share.py`, `podcast review backup-registry` |
+| Share create / lookup / revoke / registry backup | `services/collaboration/review_shares.py`, `services/collaboration/share.py` (create), `share_access.py` (lookup), `share_revoke.py` and `share_room_revoke.py` (revoke), `podcast review backup-registry` |
 | Share identity / Restricted ACL | `services/share_auth/` (`ShareIdentityStore`, OAuth loaders, `/auth/*`) |
 | Host preferences (Whisper model, video-used flag, OpenH264 state) | `util/host_prefs.py` (`engines/models/whisper.py`, `services/media/openh264.py`) → `~/.cache/podcast_mcp/prefs.yaml` + `prefs.yaml.lock` |
 | Show files, their lock and the episode-number ledger | `feed/show_store.py` (`ShowStore`, `ShowFile`); tests in `tests/test_feed_show_store.py` |

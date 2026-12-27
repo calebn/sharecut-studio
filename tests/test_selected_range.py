@@ -1318,7 +1318,7 @@ def test_range_history_excerpt_is_not_read_for_many_intervals(monkeypatch):
 
 
 def test_guest_history_never_carries_what_was_said_in_a_cut():
-    from podcast_mcp.services.collaboration.share import _guest_history
+    from podcast_mcp.services.collaboration.share_sanitize import _guest_history
 
     shown = _guest_history(
         {

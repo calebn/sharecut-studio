@@ -30,8 +30,8 @@ from podcast_mcp.project.snapshot_objects import encode_snapshot, read_snapshot_
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.review import ReviewService
-from podcast_mcp.services.collaboration.share import (
-    ShareService,
+from podcast_mcp.services.collaboration.share import ShareService
+from podcast_mcp.services.collaboration.share_playback import (
     share_daw_waveform_status,
     share_daw_waveform_tiles,
 )

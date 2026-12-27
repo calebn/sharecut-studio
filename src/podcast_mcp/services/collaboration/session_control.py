@@ -92,7 +92,7 @@ class SessionControlService:
         return self._sync.submit_control("SetRegion", payload)["snapshot"]
 
     def guest_presence(self, capabilities: Any, *, frozen: bool = False) -> Mapping[str, Any]:
-        from podcast_mcp.services.collaboration.share import sanitize_guest_session_event
+        from podcast_mcp.services.collaboration.share_sanitize import sanitize_guest_session_event
         from podcast_mcp.services.session_sync import access_for_review_guest, strip_link_roles
 
         role = access_for_review_guest({"capabilities": capabilities}).get("link_role")

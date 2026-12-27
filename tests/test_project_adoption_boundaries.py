@@ -38,15 +38,12 @@ from podcast_mcp.services.app.recent_projects import (
     record_recent,
 )
 from podcast_mcp.services.app.studio_host import HANDOFF_TOKEN_HEADER
-from podcast_mcp.services.collaboration import share as share_module
 from podcast_mcp.services.collaboration.review import ReviewService
-from podcast_mcp.services.collaboration.share import (
-    ShareService,
-    lookup_share,
-    workspace_from_share_row,
-)
+from podcast_mcp.services.collaboration.share import ShareService
+from podcast_mcp.services.collaboration.share_access import lookup_share, workspace_from_share_row
 from podcast_mcp.services.collaboration.tunnel import TunnelClient, run_tunnel_sync
 from podcast_mcp.services.support.doctor import _load_project
+from share_patches import patch_share
 
 LOOPBACK = ("127.0.0.1", 50000)
 CODE = "x-sharecut-error-code"
@@ -444,8 +441,8 @@ def test_a_share_adoption_oserror_reads_as_missing_and_is_logged_once(
     def too_long(workspace):
         raise OSError(errno.ENAMETOOLONG, "File name too long")
 
-    monkeypatch.setattr(share_module, "_REFUSED_ADOPTIONS", set())
-    monkeypatch.setattr(share_module, "adopt_retired_entry_file", too_long)
+    patch_share(monkeypatch, "_REFUSED_ADOPTIONS", set())
+    patch_share(monkeypatch, "adopt_retired_entry_file", too_long)
     row = {"project_workspace": str(legacy.parent)}
     with caplog.at_level(logging.WARNING, logger="podcast_mcp.services.collaboration.share"):
         for _ in range(2):

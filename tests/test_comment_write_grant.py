@@ -17,9 +17,9 @@ from podcast_mcp.project.store import (
 )
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.review import ReviewService
-from podcast_mcp.services.collaboration.share import (
-    ShareService,
-    open_share_workspace,
+from podcast_mcp.services.collaboration.share import ShareService
+from podcast_mcp.services.collaboration.share_access import open_share_workspace
+from podcast_mcp.services.collaboration.share_comments import (
     share_add_comment,
     share_add_reply,
     share_set_action_done,

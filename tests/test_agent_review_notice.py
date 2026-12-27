@@ -15,7 +15,7 @@ from podcast_mcp.gui.assembler import build_project_view
 from podcast_mcp.models import load_project, save_project
 from podcast_mcp.models.agent_policy import AgentReview
 from podcast_mcp.project.store import WriteGrantKind, write_grant
-from podcast_mcp.services.collaboration.share import sanitize_guest_project_view
+from podcast_mcp.services.collaboration.share_sanitize import sanitize_guest_project_view
 from podcast_mcp.services.document_sync import DocumentCommand, DocumentSyncService
 from podcast_mcp.services.document_sync.payloads import validate_payload
 from podcast_mcp.services.session_sync import SyncStore

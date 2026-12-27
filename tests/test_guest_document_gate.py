@@ -31,16 +31,16 @@ from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import EditDecision, MediaAsset, load_project, save_project
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.review import ReviewService
-from podcast_mcp.services.collaboration.share import (
-    ShareService,
-    share_add_comment,
-    share_add_reply,
-    share_set_action_done,
-)
+from podcast_mcp.services.collaboration.share import ShareService
 from podcast_mcp.services.collaboration.share_capabilities import (
     capabilities_for_role,
     share_author,
     share_id_of,
+)
+from podcast_mcp.services.collaboration.share_comments import (
+    share_add_comment,
+    share_add_reply,
+    share_set_action_done,
 )
 from podcast_mcp.services.collaboration.share_registry import (
     SHARE_COOLDOWN_DAYS,

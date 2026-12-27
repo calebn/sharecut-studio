@@ -67,7 +67,8 @@ from podcast_mcp.services.collaboration.review import ReviewService
 from podcast_mcp.services.collaboration.review_shares import (
     shares_path,
 )
-from podcast_mcp.services.collaboration.share import ShareService, workspace_from_share_row
+from podcast_mcp.services.collaboration.share import ShareService
+from podcast_mcp.services.collaboration.share_access import workspace_from_share_row
 from podcast_mcp.services.collaboration.share_registry import (
     SqliteShareRegistry,
     get_share_registry,

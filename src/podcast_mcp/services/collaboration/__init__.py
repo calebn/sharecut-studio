@@ -147,49 +147,16 @@ if TYPE_CHECKING:
         version_mp3_path,
     )
     from podcast_mcp.services.collaboration.session_control import SessionControlService
-    from podcast_mcp.services.collaboration.share import (
-        RecordStaleLinksError,
-        ShareService,
+    from podcast_mcp.services.collaboration.share import ShareService
+    from podcast_mcp.services.collaboration.share_access import (
         admitted_share_workspace,
-        drop_absolute_path_strings,
-        frozen_guest_document_state,
-        guest_words,
         lookup_share,
         open_resolved_share_workspace,
         open_share_workspace,
         require_share_cap,
         require_share_edit,
-        resolve_share_audio_redirect,
-        sanitize_guest_document_event,
-        sanitize_guest_session_event,
-        sanitize_guest_session_snapshot,
-        share_add_comment,
-        share_add_reply,
         share_allows_mcp,
-        share_audio_path,
-        share_audition_context_cached,
-        share_audition_context_image,
-        share_audition_context_image_cached,
-        share_audition_context_info,
-        share_daw_audio_path,
-        share_daw_meta,
-        share_daw_project_view,
-        share_daw_waveform_snap,
-        share_daw_waveform_status,
-        share_daw_waveform_tiles,
         share_episode_name,
-        share_pending_preview_image,
-        share_pending_preview_image_cached,
-        share_pending_preview_info,
-        share_pending_preview_span,
-        share_pending_preview_wav,
-        share_pending_preview_wav_cached,
-        share_project_view,
-        share_proxy_chunk_path,
-        share_proxy_manifest,
-        share_selected_range_audio,
-        share_set_action_done,
-        sweep_all_pending,
     )
     from podcast_mcp.services.collaboration.share_capabilities import (
         ALL_CAPABILITIES,
@@ -222,6 +189,11 @@ if TYPE_CHECKING:
         share_id_of,
         share_review_source,
     )
+    from podcast_mcp.services.collaboration.share_comments import (
+        share_add_comment,
+        share_add_reply,
+        share_set_action_done,
+    )
     from podcast_mcp.services.collaboration.share_media import (
         share_cancel_staged_media,
         share_upload_media,
@@ -240,6 +212,30 @@ if TYPE_CHECKING:
         set_share_paused,
         snapshot_for_share,
     )
+    from podcast_mcp.services.collaboration.share_playback import (
+        resolve_share_audio_redirect,
+        share_audio_path,
+        share_daw_audio_path,
+        share_daw_waveform_snap,
+        share_daw_waveform_status,
+        share_daw_waveform_tiles,
+        share_proxy_chunk_path,
+        share_proxy_manifest,
+        share_selected_range_audio,
+    )
+    from podcast_mcp.services.collaboration.share_preview import (
+        share_audition_context_cached,
+        share_audition_context_image,
+        share_audition_context_image_cached,
+        share_audition_context_info,
+        share_pending_preview_image,
+        share_pending_preview_image_cached,
+        share_pending_preview_info,
+        share_pending_preview_span,
+        share_pending_preview_wav,
+        share_pending_preview_wav_cached,
+    )
+    from podcast_mcp.services.collaboration.share_record_mint import RecordStaleLinksError
     from podcast_mcp.services.collaboration.share_registry import (
         SHARE_KIND_RECORD,
         SHARE_KIND_REVIEW,
@@ -283,6 +279,20 @@ if TYPE_CHECKING:
         ShareRegistryRow,
         ShareWarning,
         TunnelStatusRecord,
+    )
+    from podcast_mcp.services.collaboration.share_sanitize import (
+        drop_absolute_path_strings,
+        guest_words,
+        sanitize_guest_document_event,
+        sanitize_guest_session_event,
+        sanitize_guest_session_snapshot,
+    )
+    from podcast_mcp.services.collaboration.share_service_base import sweep_all_pending
+    from podcast_mcp.services.collaboration.share_views import (
+        frozen_guest_document_state,
+        share_daw_meta,
+        share_daw_project_view,
+        share_project_view,
     )
     from podcast_mcp.services.collaboration.tunnel import run_tunnel_sync
     from podcast_mcp.services.collaboration.tunnel_failure import FailureKind, TunnelError
@@ -612,7 +622,6 @@ _MODULE_BY_NAME = {
     "unlink_edits": "guest_scope",
     "guest_social_clip_view": "guest_insight_ops",
     "GuestRefusal": "guest_project_ops",
-    "frozen_guest_document_state": "share",
     "frozen_guest_event": "frozen_view",
     "frozen_snapshot_for": "frozen_view",
     "ShareFrozenState": "frozen_view",
@@ -643,9 +652,7 @@ _MODULE_BY_NAME = {
     "snapshot_for_share": "share_pause",
     "ReviewService": "review",
     "SessionControlService": "session_control",
-    "RecordStaleLinksError": "share",
     "ShareService": "share",
-    "admitted_share_workspace": "share",
     "ShareSource": "share_capabilities",
     "FailureKind": "tunnel_failure",
     "TunnelError": "tunnel_failure",
@@ -653,17 +660,12 @@ _MODULE_BY_NAME = {
     "TunnelState": "tunnel_status",
     "TunnelSupervisor": "tunnel_supervisor",
     "build_share_head_tags": "share_page",
-    "drop_absolute_path_strings": "share",
     "GUEST_OWNER_ROUTES": "guest_routes",
     "GuestRoute": "guest_routes",
     "guest_owner_route": "guest_routes",
     "guest_progress_hub": "guest_progress",
-    "guest_words": "share",
     "guest_ws_progress_sink": "guest_progress",
     "inject_share_document_head": "share_page",
-    "lookup_share": "share",
-    "open_resolved_share_workspace": "share",
-    "open_share_workspace": "share",
     "refuse_frozen_command": "frozen_view",
     "refuse_if_frozen": "frozen_view",
     "record_bootstrap": "record_share",
@@ -677,48 +679,15 @@ _MODULE_BY_NAME = {
     "validate_ice_url": "ice_config",
     "render_record_spa_html": "share_page",
     "render_share_spa_html": "share_page",
-    "require_share_cap": "share",
-    "require_share_edit": "share",
     "read_tunnel_status": "tunnel_status",
     "reset_guest_progress_hub": "guest_progress",
-    "resolve_share_audio_redirect": "share",
     "run_tunnel_sync": "tunnel",
-    "sanitize_guest_document_event": "share",
-    "sanitize_guest_session_event": "share",
-    "sanitize_guest_session_snapshot": "share",
     "scrub_guest_progress_text": "guest_progress",
-    "share_add_comment": "share",
-    "share_add_reply": "share",
-    "share_allows_mcp": "share",
-    "share_audio_path": "share",
     "episode_peaks": "review_peaks",
     "review_peaks_target": "review_peaks",
-    "share_audition_context_cached": "share",
-    "share_audition_context_image": "share",
-    "share_audition_context_image_cached": "share",
-    "share_audition_context_info": "share",
     "share_cancel_staged_media": "share_media",
-    "share_daw_audio_path": "share",
-    "share_selected_range_audio": "share",
-    "share_daw_meta": "share",
-    "share_daw_project_view": "share",
-    "share_daw_waveform_snap": "share",
-    "share_daw_waveform_status": "share",
-    "share_daw_waveform_tiles": "share",
-    "share_episode_name": "share",
-    "share_pending_preview_image": "share",
-    "share_pending_preview_image_cached": "share",
-    "share_pending_preview_info": "share",
-    "share_pending_preview_span": "share",
-    "share_pending_preview_wav": "share",
-    "share_pending_preview_wav_cached": "share",
-    "share_project_view": "share",
-    "share_proxy_chunk_path": "share",
-    "share_proxy_manifest": "share",
     "share_public_origin": "share_page",
-    "share_set_action_done": "share",
     "share_upload_media": "share_media",
-    "sweep_all_pending": "share",
     "GuestFileSignature": "share_results",
     "GuestHistoryState": "share_results",
     "GuestNewerVersion": "share_results",
@@ -794,6 +763,37 @@ _MODULE_BY_NAME = {
     "SHARE_ACTOR_PREFIX": "share_capabilities",
     "share_review_source": "share_capabilities",
 }
+
+
+_SHARE_EXPORTS = {
+    "share_access": (
+        "admitted_share_workspace lookup_share open_resolved_share_workspace open_share_workspace "
+        "require_share_cap require_share_edit share_allows_mcp share_episode_name"
+    ),
+    "share_comments": ("share_add_comment share_add_reply share_set_action_done"),
+    "share_playback": (
+        "resolve_share_audio_redirect share_audio_path share_daw_audio_path "
+        "share_daw_waveform_snap share_daw_waveform_status share_daw_waveform_tiles "
+        "share_proxy_chunk_path share_proxy_manifest share_selected_range_audio"
+    ),
+    "share_preview": (
+        "share_audition_context_cached share_audition_context_image "
+        "share_audition_context_image_cached share_audition_context_info "
+        "share_pending_preview_image share_pending_preview_image_cached "
+        "share_pending_preview_info share_pending_preview_span share_pending_preview_wav "
+        "share_pending_preview_wav_cached"
+    ),
+    "share_record_mint": ("RecordStaleLinksError"),
+    "share_sanitize": (
+        "drop_absolute_path_strings guest_words sanitize_guest_document_event "
+        "sanitize_guest_session_event sanitize_guest_session_snapshot"
+    ),
+    "share_service_base": ("sweep_all_pending"),
+    "share_views": (
+        "frozen_guest_document_state share_daw_meta share_daw_project_view share_project_view"
+    ),
+}
+_MODULE_BY_NAME |= {name: mod for mod, names in _SHARE_EXPORTS.items() for name in names.split()}
 
 
 def __getattr__(name: str) -> object:

@@ -37,11 +37,9 @@ from podcast_mcp.services.collaboration.review_shares import (
     touch_share_last_used,
     update_sidecar_share_pause,
 )
-from podcast_mcp.services.collaboration.share import (
-    RecordStaleLinksError,
-    ShareService,
-    lookup_share,
-)
+from podcast_mcp.services.collaboration.share import ShareService
+from podcast_mcp.services.collaboration.share_access import lookup_share
+from podcast_mcp.services.collaboration.share_record_mint import RecordStaleLinksError
 from podcast_mcp.services.collaboration.share_registry import (
     get_share_registry,
     reset_share_registry_for_tests,

@@ -33,8 +33,8 @@ from podcast_mcp.services.collaboration.guest_results import (
     GuestSocialClipCandidate,
     GuestSocialClipsView,
 )
-from podcast_mcp.services.collaboration.share import drop_absolute_path_strings
 from podcast_mcp.services.collaboration.share_pause import snapshot_for_share
+from podcast_mcp.services.collaboration.share_sanitize import drop_absolute_path_strings
 from podcast_mcp.util.redact import mentions_host_path
 
 GUEST_LIST_MAX = 500

@@ -30,18 +30,18 @@ from podcast_mcp.models import (
 from podcast_mcp.models.editorial import ExactRangeTarget, RangeInterval
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.guest_transcript_rows import guest_transcript
-from podcast_mcp.services.collaboration.share import (
-    guest_selects_transcript_words,
-    guest_words,
-    sanitize_guest_project_view,
-    share_project_view,
-)
 from podcast_mcp.services.collaboration.share_capabilities import (
     REVIEW_ROLE_CAPABILITIES,
     GuestWords,
     capabilities_for_role,
     guest_reads_transcript_words,
 )
+from podcast_mcp.services.collaboration.share_sanitize import (
+    guest_selects_transcript_words,
+    guest_words,
+    sanitize_guest_project_view,
+)
+from podcast_mcp.services.collaboration.share_views import share_project_view
 from podcast_mcp.services.document_sync import DocumentSyncService
 
 VIEW = capabilities_for_role("viewer")

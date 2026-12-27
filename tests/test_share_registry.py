@@ -24,7 +24,8 @@ from podcast_mcp.services.collaboration.review_shares import (
     revoke_share,
     shares_path_for_workspace,
 )
-from podcast_mcp.services.collaboration.share import ShareService, lookup_share
+from podcast_mcp.services.collaboration.share import ShareService
+from podcast_mcp.services.collaboration.share_access import lookup_share
 from podcast_mcp.services.collaboration.share_registry import (
     RECORD_REVIEW_VERSION_SENTINEL,
     SHARE_COOLDOWN_DAYS,
@@ -37,6 +38,7 @@ from review_platform import requires_safe_failed_cleanup
 from review_platform import (
     unmarked_tests_run_as_unsupported_platform as unmarked_tests_run_as_unsupported_platform,
 )
+from share_patches import patch_share
 from sqlite_helpers import FailingConnection
 
 
@@ -914,9 +916,7 @@ def test_lookup_touch_exception_fallback(minimal_project, sample_wav, tmp_worksp
     def _boom(*_a, **_k):
         raise RuntimeError("touch boom")
 
-    monkeypatch.setattr(
-        "podcast_mcp.services.collaboration.share.touch_share_last_used_for_workspace", _boom
-    )
+    patch_share(monkeypatch, "touch_share_last_used_for_workspace", _boom)
     # Age so registry touch path in lookup still runs after exception
     from podcast_mcp.services.collaboration.share_registry import get_share_registry
 
@@ -942,7 +942,7 @@ def test_share_is_usable_revoked():
 
 
 def test_sanitize_guest_view():
-    from podcast_mcp.services.collaboration.share import sanitize_guest_project_view
+    from podcast_mcp.services.collaboration.share_sanitize import sanitize_guest_project_view
 
     view = sanitize_guest_project_view(
         {

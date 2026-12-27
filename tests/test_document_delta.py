@@ -24,7 +24,7 @@ from podcast_mcp.models import (
     TranscriptWord,
     save_project,
 )
-from podcast_mcp.services.collaboration.share import sanitize_guest_document_event
+from podcast_mcp.services.collaboration.share_sanitize import sanitize_guest_document_event
 from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.services.document_sync.commands import DocumentCommand
 from podcast_mcp.services.document_sync.projection_delta import diff_projection
@@ -462,7 +462,7 @@ def test_host_submit_skips_guest_sanitization_without_guest_listeners(minimal_pr
     import asyncio
 
     from podcast_mcp.services import collaboration
-    from podcast_mcp.services.collaboration import share as collaboration_share
+    from podcast_mcp.services.collaboration import share_sanitize
     from podcast_mcp.services.document_sync.service import document_hub_key
     from podcast_mcp.services.session_sync.hub import get_hub
 
@@ -487,7 +487,7 @@ def test_host_submit_skips_guest_sanitization_without_guest_listeners(minimal_pr
                 wraps=sanitize_guest_document_event,
             ) as spy_init,
             patch.object(
-                collaboration_share,
+                share_sanitize,
                 "sanitize_guest_document_event",
                 wraps=sanitize_guest_document_event,
             ) as spy_share,
@@ -514,7 +514,7 @@ def test_host_submit_skips_guest_sanitization_without_guest_listeners(minimal_pr
                 wraps=sanitize_guest_document_event,
             ) as spy_init,
             patch.object(
-                collaboration_share,
+                share_sanitize,
                 "sanitize_guest_document_event",
                 wraps=sanitize_guest_document_event,
             ) as spy_share,

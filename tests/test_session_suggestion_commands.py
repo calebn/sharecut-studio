@@ -6,8 +6,8 @@ import pytest
 
 from actors import HOST_PERSON
 from podcast_mcp.gui.assembler import build_project_view
-from podcast_mcp.services.collaboration.share import sanitize_guest_project_view
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
+from podcast_mcp.services.collaboration.share_sanitize import sanitize_guest_project_view
 from podcast_mcp.services.document import HistoryService
 from podcast_mcp.services.document_sync.capabilities import (
     EDIT_COMMANDS,

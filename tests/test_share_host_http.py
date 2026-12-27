@@ -24,15 +24,17 @@ from podcast_mcp.gui import bind
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import MediaAsset, Track, TrackRole, load_project, save_project
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.collaboration import share as share_module
+from podcast_mcp.services.collaboration import share_access, share_pending
 from podcast_mcp.services.collaboration.review import ReviewService
 from podcast_mcp.services.collaboration.review_shares import list_room_shares
-from podcast_mcp.services.collaboration.share import ShareService, present_share
+from podcast_mcp.services.collaboration.share import ShareService
+from podcast_mcp.services.collaboration.share_present import present_share
 from podcast_mcp.services.collaboration.share_registry import get_share_registry
 from podcast_mcp.services.record.service import reset_record_runtime_for_tests
 from podcast_mcp.services.support.diagnostics import DiagnosticsService
 from podcast_mcp.services.support.doctor import DoctorReport
 from podcast_mcp.util import host_platform
+from share_patches import patch_share
 
 
 def _seed_premix(minimal_project, sample_wav):
@@ -451,7 +453,7 @@ def _drive_every_link_flow(served: Served, monkeypatch: pytest.MonkeyPatch) -> d
     def refuse(*_args: object, **_kwargs: object) -> bool:
         raise OSError("disk gone")
 
-    monkeypatch.setattr(share_module, "drop_share", refuse)
+    patch_share(monkeypatch, "drop_share", refuse)
     ShareService(served.ws)._rollback_room(room["session_id"])
     return tokens
 
@@ -556,8 +558,8 @@ def test_a_failed_room_revoke_and_a_failed_touch_name_the_share_id(
     monkeypatch.setattr(service, "revoke", fail)
     with pytest.raises(OSError, match="disk gone"):
         service._revoke_room_tokens(room["session_id"])
-    monkeypatch.setattr(share_module, "touch_share_last_used_for_workspace", fail)
-    share_module.lookup_share(token)
+    patch_share(monkeypatch, "touch_share_last_used_for_workspace", fail)
+    share_access.lookup_share(token)
 
     assert any(f"failed to revoke record share {i}" in caplog.text for i in ids)
     assert any(f"share last_used touch failed for {i}" in caplog.text for i in ids)
@@ -568,7 +570,7 @@ def test_a_share_that_cannot_be_parked_is_reported_without_its_token(
     served: Served, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     token = served.host_post("/api/shares", role="commenter").json()["share"]["token"]
-    monkeypatch.setattr(share_module.share_pending, "park", lambda *_a, **_k: [])
+    monkeypatch.setattr(share_pending, "park", lambda *_a, **_k: [])
 
     with pytest.raises(KeyError) as parked:
         ShareService(served.ws).revoke(token, restorable_for=60)
@@ -595,11 +597,11 @@ def test_a_row_without_an_id_does_not_stop_the_room_rollback_or_revoke(
         raise OSError("disk gone")
 
     service = ShareService(served.ws)
-    monkeypatch.setattr(share_module, "list_room_shares", lambda *_a: rows)
+    patch_share(monkeypatch, "list_room_shares", lambda *_a: rows)
     held = SimpleNamespace(list_active_for_workspace=lambda _key: rows)
-    monkeypatch.setattr(share_module, "get_share_registry", lambda: held)
+    patch_share(monkeypatch, "get_share_registry", lambda: held)
     monkeypatch.setattr(service, "_registry_only_record_links", list)
-    monkeypatch.setattr(share_module, "drop_share", refuse)
+    patch_share(monkeypatch, "drop_share", refuse)
     monkeypatch.setattr(service, "revoke", lambda token: refuse(None, token))
     caplog.set_level(logging.DEBUG, logger="podcast_mcp.services.collaboration.share")
 
@@ -618,18 +620,18 @@ def test_a_row_without_an_id_still_falls_back_to_touching_last_used(
     served: Served, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     token = served.host_post("/api/shares", role="commenter").json()["share"]["token"]
-    real = share_module.resolve_share
-    monkeypatch.setattr(share_module, "resolve_share", lambda t: {**(real(t) or {}), "id": None})
+    real = share_access.resolve_share
+    patch_share(monkeypatch, "resolve_share", lambda t: {**(real(t) or {}), "id": None})
     touched: list[str] = []
     monkeypatch.setattr(get_share_registry(), "touch_last_used", touched.append)
 
     def fail(*_args: object, **_kwargs: object) -> None:
         raise OSError("disk gone")
 
-    monkeypatch.setattr(share_module, "touch_share_last_used_for_workspace", fail)
+    patch_share(monkeypatch, "touch_share_last_used_for_workspace", fail)
     caplog.set_level(logging.DEBUG, logger="podcast_mcp.services.collaboration.share")
 
-    share_module.lookup_share(token)
+    share_access.lookup_share(token)
 
     assert touched == [token]
     assert "share last_used touch failed for unknown" in caplog.text
