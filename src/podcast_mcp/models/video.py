@@ -358,8 +358,12 @@ class OverlaySound(SparseModel):
     #: Its fades. Without any the sound clicks where it is cut out of a longer one.
     fade_in_ms: NonNegativeInt = 10
     fade_out_ms: NonNegativeInt = 10
-    #: Someone moved the sound by hand, so it doesn't follow until they want it to again.
-    moved: bool = False
+    #: The clips that someone moved by hand, so they don't follow until that is wanted again.
+    moved_clips: tuple[EntityId, ...] = ()
+
+    @property
+    def moved(self) -> bool:
+        return bool(self.moved_clips)
 
 
 class Overlay(SparseModel):

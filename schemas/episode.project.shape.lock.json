@@ -2920,9 +2920,13 @@
               "default": 0.0,
               "type": "number"
             },
-            "moved": {
-              "default": false,
-              "type": "boolean"
+            "moved_clips": {
+              "default": [],
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "type": "array"
             },
             "ref": {
               "minLength": 1,
@@ -9412,9 +9416,13 @@
               "default": 0.0,
               "type": "number"
             },
-            "moved": {
-              "default": false,
-              "type": "boolean"
+            "moved_clips": {
+              "default": [],
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "type": "array"
             },
             "ref": {
               "minLength": 1,

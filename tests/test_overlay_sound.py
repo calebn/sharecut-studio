@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import subprocess
+import threading
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +20,7 @@ from typer.testing import CliRunner
 
 from podcast_mcp.cli.main import app
 from podcast_mcp.edits.overlay_sound import OverlaySounds, follow_overlay_sounds
+from podcast_mcp.edits.overlay_sound_track import is_sound_track
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.timeline_render import timeline_duration_sec
 from podcast_mcp.mcp.tools.video import video_overlay_tool
@@ -27,6 +30,7 @@ from podcast_mcp.models import (
     Clip,
     EpisodeProject,
     Overlay,
+    ReinsertClips,
     Shot,
     TrackRole,
     load_project,
@@ -47,7 +51,7 @@ from podcast_mcp.util.tracks import dialogue_track_ids
 
 __all__ = ["engine"]
 
-TRACK = "b-roll_sound"
+TRACK = "b-roll_sound_"
 SHOT = Shot(id="s1", start=0.0, end=6.0, cam="a")
 
 
@@ -189,7 +193,12 @@ def test_removing_b_roll_or_turning_the_sound_off_takes_the_track_away(show: Pat
 
 
 def _restore_last_cut(path: Path) -> None:
-    _send(path, "RestoreAppliedEdit", ids=[load_project(path).editorial.edit_log[-1].id])
+    cuts = [
+        record.id
+        for record in load_project(path).editorial.edit_log
+        if isinstance(record.inverse, ReinsertClips)
+    ]
+    _send(path, "RestoreAppliedEdit", ids=cuts[-1:])
 
 
 @pytest.mark.parametrize("tracks", [None, ["host", TRACK]])
@@ -217,14 +226,29 @@ def test_b_roll_that_was_past_the_end_comes_back_with_the_sound_it_had(show: Pat
     _on_the_track(show, label="Trailers", muted=True, fader_db=-6.0)
     set_by_hand = {"gain_db": -7.0, "fade_in_ms": 400, "fade_out_ms": 250}
     _change_clip(show, **set_by_hand)
-    _send(show, "MoveOverlay", overlay_id=overlay, start=7.0)
+    _ends_at(show, 1.5)
     assert _heard(show) == []
-    _send(show, "MoveOverlay", overlay_id=overlay, start=1.0)
-    assert _heard(show) == [(1.0, 4.0, 0.0)]
+    _ends_at(show, 6.0)
+    assert _heard(show) == [(2.0, 5.0, 0.0)]
     _keeps(show, set_by_hand)
-    _send(show, "MoveOverlay", overlay_id=overlay, start=7.0)
+    _ends_at(show, 1.5)
     _send(show, "RemoveOverlay", overlay_id=overlay)
     assert load_project(show).track_by_id(TRACK) is None
+
+
+def _ends_at(path: Path, end: float) -> None:
+    """The talk is only as long as *end* now."""
+
+    def change(project: EpisodeProject) -> None:
+        project.timeline.duration_sec = end
+        project.clips = [
+            clip.model_copy(update={"timeline_end": end, "source_end": end})
+            if clip.track_id == "host"
+            else clip
+            for clip in project.clips
+        ]
+
+    _by_hand(path, change)
 
 
 def _keeps(path: Path, set_by_hand: dict[str, Any]) -> None:
@@ -419,6 +443,133 @@ def test_asking_for_a_moved_sound_again_puts_it_back_in_step(show: Path) -> None
     assert _heard(show) == [(2.0, 3.0, 0.0), (3.5, 4.5, 1.5)]
 
 
+def _nudge(path: Path, by: float, *starts: float) -> None:
+    """Move the clips on the sound track that begin at *starts*, or all of them, as a drag does."""
+    clips = [c for c in load_project(path).clips if c.track_id.startswith(TRACK)]
+    moved = [
+        {"clip_id": c.id, "timeline_start": c.timeline_start + by, "track_id": c.track_id}
+        for c in clips
+        if not starts or round(c.timeline_start, 3) in starts
+    ]
+    _send(path, "MoveClips", clips=moved)
+
+
+def _delete(path: Path, start: float, **given: Any) -> None:
+    (clip,) = [
+        c
+        for c in load_project(path).clips
+        if c.track_id == TRACK and round(c.timeline_start, 3) == start
+    ]
+    given = {"mode": "gap", "override_audio_checks": True, **given}
+    _send(path, "DeleteClip", clip_id=clip.id, **given)
+
+
+def _rows(path: Path) -> dict[str, tuple[bool, bool]]:
+    rows = list_project_overlays(ProjectWorkspace.open(path)).overlays
+    return {row.id: (row.sound, row.sound_moved) for row in rows}
+
+
+def _own_clip(path: Path, start: float, source_id: str) -> None:
+    """Someone's own second of sound on the track for b-roll sound."""
+
+    def add(project: EpisodeProject) -> None:
+        place = {"source_start": 0.0, "source_end": 1.0, "timeline_start": start}
+        own = Clip.model_validate({"id": "own", "track_id": TRACK, "source_id": source_id, **place})
+        project.clips = [*project.clips, own]
+
+    _by_hand(path, add)
+
+
+@pytest.mark.parametrize("wanted", [True, False])
+def test_two_moved_sounds_of_one_file_are_told_apart(show: Path, wanted: bool) -> None:
+    """They stand back to back in the file, so nothing but the clips themselves tells them apart."""
+    first = _add(show, start=0.0, end=1.0)["overlay_id"]
+    second = _add(show, start=1.0, end=2.0, source_start=1.0)["overlay_id"]
+    _nudge(show, 0.3)
+    assert _rows(show) == {first: (False, True), second: (False, True)}
+    _send(show, "UpdateOverlay", overlay_id=first, sound=wanted)
+    lined_up = [(0.0, 1.0, 0.0)] if wanted else []
+    assert _heard(show) == [*lined_up, (1.3, 2.3, 1.0)]
+    assert _rows(show) == {first: (wanted, False), second: (False, True)}
+
+
+def test_someones_own_copy_of_the_sound_is_never_taken(show: Path) -> None:
+    overlay = _add(show, start=0.0, end=1.0)["overlay_id"]
+    _own_clip(show, 4.0, "clip-sound")
+    _nudge(show, 0.3, 0.0)
+    _send(show, "UpdateOverlay", overlay_id=overlay, sound=False)
+    assert _heard(show) == [(4.0, 5.0, 0.0)]
+    _undo(show)
+    # Without its own clip the b-roll is silent, and says so.
+    _delete(show, 0.3)
+    assert _rows(show) == {overlay: (False, False)}
+    _send(show, "UpdateOverlay", overlay_id=overlay, sound=True)
+    assert _heard(show) == [(0.0, 1.0, 0.0), (4.0, 5.0, 0.0)]
+
+
+def test_the_pieces_of_a_moved_sound_stay_with_their_b_roll(show: Path) -> None:
+    first = _add(show, start=0.0, end=2.0)["overlay_id"]
+    second = _add(show, start=3.0, end=5.0)["overlay_id"]
+    _nudge(show, 0.5)
+    _send(show, "SplitAtTime", at_time=1.0, track_ids=[TRACK])
+    _cut(show, 4.0, 4.5, mode="gap", track_ids=[TRACK])
+    pieces = [(0.5, 1.0, 0.0), (1.0, 2.5, 0.5), (3.5, 4.0, 0.0), (4.5, 5.5, 1.0)]
+    assert _heard(show) == pieces
+    _send(show, "UpdateOverlay", overlay_id=first, sound=False)
+    assert _heard(show) == pieces[2:]
+    _undo(show)
+    _send(show, "UpdateOverlay", overlay_id=second, sound=True)
+    assert _heard(show) == [*pieces[:2], (3.0, 3.5, 0.0), (4.0, 5.0, 1.0)]
+    assert _rows(show) == {first: (False, True), second: (True, False)}
+
+
+def test_pieces_that_were_moved_apart_make_one_whole_sound_again(show: Path) -> None:
+    overlay = _add(show, start=1.0, end=3.0)["overlay_id"]
+    _change_clip(show, gain_db=-7.0)
+    _in_pieces(show, (1.0, 2.0, 0.0), (2.0, 3.0, 1.0))
+
+    def apart(project: EpisodeProject) -> None:
+        by = {"piece0": 2.5, "piece1": -1.5}
+        project.clips = [
+            c.model_copy(update={"timeline_start": c.timeline_start + by.get(c.id, 0.0)})
+            for c in project.clips
+        ]
+
+    _by_hand(show, apart)
+    assert _heard(show) == [(0.5, 1.5, 1.0), (3.5, 4.5, 0.0)] and _row(show) == (False, True)
+    _send(show, "UpdateOverlay", overlay_id=overlay, sound=True)
+    assert _heard(show) == [(1.0, 3.0, 0.0)] and _clip(show).gain_db == -7.0
+
+
+@pytest.mark.parametrize("tracks", [None, ["host", TRACK]])
+def test_a_cut_that_is_restored_leaves_a_moved_sound_with_its_b_roll(
+    show: Path, tracks: list[str] | None
+) -> None:
+    overlay = _add(show, start=2.0, end=3.0)["overlay_id"]
+    _nudge(show, 0.3)
+    _cut(show, 1.0, 3.1, **({} if tracks is None else {"track_ids": tracks}))
+    assert _rows(show) == {}
+    _send(show, "SplitAtTime", at_time=1.15 if tracks else 2.8, track_ids=[TRACK])
+    _restore_last_cut(show)
+    assert _rows(show) == {overlay: (False, True)}
+    assert (_heard(show)[0][0], _heard(show)[-1][1]) == (2.3, 3.3)
+    _send(show, "UpdateOverlay", overlay_id=overlay, sound=False)
+    assert _heard(show) == []
+
+
+def test_another_file_leaves_a_sound_that_someone_moved(show: Path) -> None:
+    """As removing the b-roll does."""
+    video_with(show.parent / "raw" / "other.mov", beep(2.0), codec="pcm_s16le")
+    overlay = _add(show, start=0.0, end=2.0)["overlay_id"]
+    _nudge(show, 0.3)
+    other = {"ref": "other", "media_path": "raw/other.mov"}
+    _send(show, "UpdateOverlay", overlay_id=overlay, **other)
+    assert _heard(show) == [(0.3, 2.3, 0.0)] and _row(show) == (False, False)
+    _undo(show)
+    _send(show, "UpdateOverlay", overlay_id=overlay, sound=True, **other)
+    assert _heard(show) == [(0.0, 2.0, 0.0), (0.3, 2.3, 0.0)] and _row(show) == (True, False)
+
+
 def test_a_moved_sound_goes_when_it_is_turned_off_or_deleted(show: Path) -> None:
     overlay = _add(show)["overlay_id"]
     _change_clip(show, timeline_start=2.3)
@@ -434,6 +585,70 @@ def test_a_moved_sound_goes_when_it_is_turned_off_or_deleted(show: Path) -> None
     assert _row(show) == (False, False)
     _send(show, "MoveOverlay", overlay_id=overlay, start=1.0)
     assert _heard(show) == []
+
+
+def test_the_empty_track_goes_with_what_can_not_come_back(show: Path) -> None:
+    """A deleted clip can't be restored as a cut can, so nothing waits for the track."""
+    _add(show, start=2.0, end=3.0)
+    for at in (1.0, 4.0):
+        _send(show, "SplitAtTime", at_time=at)
+    talk = next(c for c in load_project(show).clips if c.timeline_start == 1.0)
+    given = {"mode": "ripple", "override_audio_checks": True}
+    _send(show, "DeleteClip", clip_id=talk.id, **given)
+    assert load_project(show).timeline.program.overlays == []
+    assert load_project(show).track_by_id(TRACK) is None
+
+
+def test_the_empty_track_goes_with_the_last_sound_that_someone_moved(show: Path) -> None:
+    overlay = _add(show)["overlay_id"]
+    _nudge(show, 0.3)
+    _send(show, "RemoveOverlay", overlay_id=overlay)
+    assert _heard(show) == [(2.3, 5.3, 0.0)]
+    _delete(show, 2.3)
+    assert load_project(show).track_by_id(TRACK) is None
+
+
+def test_the_track_waits_for_someones_own_clip_that_a_cut_took(show: Path) -> None:
+    overlay = _add(show, start=0.0, end=1.0)["overlay_id"]
+    _own_clip(show, 3.0, "lead")
+    _cut(show, 2.5, 4.5, track_ids=["host", TRACK])
+    _send(show, "RemoveOverlay", overlay_id=overlay)
+    assert load_project(show).track_by_id(TRACK) is not None
+    _restore_last_cut(show)
+    assert [c.id for c in load_project(show).clips if c.track_id == TRACK] == ["own"]
+
+
+def test_a_cut_that_took_a_moved_sound_can_bring_it_back(show: Path) -> None:
+    """Also after the b-roll is gone: the clip is on its own then."""
+    overlay = _add(show)["overlay_id"]
+    _nudge(show, 0.3)
+    was = _heard(show)
+    everything = ["host", TRACK]
+    _cut(show, 1.0, 6.0, track_ids=everything)
+    _restore_last_cut(show)
+    assert _heard(show) == was
+    _send(show, "RemoveOverlay", overlay_id=overlay)
+    _cut(show, 1.0, 6.0, track_ids=everything)
+    assert _heard(show) == []
+    _restore_last_cut(show)
+    assert _heard(show) == was
+
+
+def test_someones_own_track_of_that_name_is_theirs(show: Path) -> None:
+    _send(show, "AddTrack", label="B-roll sound", role="sfx")
+    overlay = _add(show)["overlay_id"]
+    project = load_project(show)
+    assert [t.label for t in project.tracks] == ["Host", "B-roll sound", "B-roll sound 2"]
+    (sound,) = [c for c in project.clips if c.source_id == "clip-sound"]
+    assert sound.track_id == project.tracks[2].id
+    _send(show, "RemoveOverlay", overlay_id=overlay)
+    assert [t.label for t in load_project(show).tracks] == ["Host", "B-roll sound"]
+
+
+def test_nobody_can_add_a_track_that_passes_for_one_of_the_app(show: Path) -> None:
+    for name in (TRACK, f"{TRACK}2_"):
+        _send(show, "AddTrack", track_id=name, role="sfx")
+    assert not any(is_sound_track(track) for track in load_project(show).tracks)
 
 
 def test_deleting_the_track_leaves_silent_b_roll(show: Path) -> None:
@@ -656,6 +871,84 @@ def test_the_sound_is_ready_before_the_edit_holds_the_show(
     assert _send(show, "ApproveEdits", ids=[waiting])["approved_ids"] == [waiting]
     assert held == [(f"{name}.mov", False) for name in ("later", "line", "tool", "held")]
     assert len(_heard(show)) == 4
+
+
+def test_nothing_is_taken_out_for_an_edit_that_is_refused(
+    show: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def making(*_args: Any, **_given: Any) -> Any:
+        raise AssertionError("the edit can't be done")
+
+    silent = _add(show, 0.0, 2.0, sound=None)["overlay_id"]
+    monkeypatch.setattr(video_overlay_sound, "made_sounds", making)
+    with pytest.raises(CodedValueError, match="overlaps"):
+        _add(show, 1.0, 3.0)
+    late = r"^The clip is only 4\.0 s long, so it can't start at 9\.0 s\.$"
+    with pytest.raises(CodedValueError, match=late):
+        _add(show, 3.0, 4.0, source_start=9.0)
+    with pytest.raises(CodedValueError, match=late):
+        _send(show, "UpdateOverlay", overlay_id=silent, sound=True, source_start=9.0)
+
+
+def test_the_sound_that_several_wait_for_is_taken_out_once(
+    show: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root, video = show.parent, show.parent / "raw" / "clip.mov"
+    begun, go_on = threading.Event(), threading.Event()
+    real, made = video_overlay_sound.made_sounds, []
+
+    def making(items: Any, *args: Any, **given: Any) -> Any:
+        made.append(items[0].name)
+        begun.set()
+        assert go_on.wait(30)
+        return real(items, *args, **given)
+
+    def cancel(_written: int, _of: int) -> None:
+        raise InterruptedError("cancelled")
+
+    monkeypatch.setattr(video_overlay_sound, "made_sounds", making)
+    keep = video_overlay_sound.keep_overlay_sound
+    with ThreadPoolExecutor(4) as pool:
+        first = pool.submit(keep, root, video, "clip")
+        assert begun.wait(30)
+        waiting = [pool.submit(keep, root, video, f"copy{n}") for n in range(2)]
+        # Someone who waits can still stop.
+        with pytest.raises(InterruptedError):
+            pool.submit(keep, root, video, "stopped", cancel).result(30)
+        go_on.set()
+        kept = [job.result(30) for job in (first, *waiting)]
+    assert made == ["clip.mov"]
+    assert {sound.path for sound in kept} == {first.result().path}
+    assert [sound.made for sound in kept] == [True, False, False]
+
+
+def test_a_trim_listens_to_a_minute_at_most(show: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    overlay = _add(show, 0.0, 1200.0)["overlay_id"]
+
+    def longer(project: EpisodeProject) -> None:
+        for source in project.sources:
+            if source.id.startswith("clip"):
+                source.duration_sec = 5000.0
+
+    _by_hand(show, longer)
+    heard: list[tuple[float, float]] = []
+
+    def listen(_engine: FFmpegEngine, _wav: Path, part: tuple[float, float]) -> dict[str, float]:
+        heard.append(part)
+        return {"integrated_lufs": -12.0}
+
+    monkeypatch.setattr(FFmpegEngine, "measure_loudness_screen", listen)
+    # The ten minutes that were heard when it was added still play, so there is nothing new.
+    before = _clip(show).gain_db
+    _send(show, "TrimOverlay", overlay_id=overlay, end=1100.0)
+    assert heard == [] and _clip(show).gain_db == before
+    # Most of what is left was heard too, and its first minute alone could be a quiet one.
+    _send(show, "TrimOverlay", overlay_id=overlay, end=300.0)
+    assert heard == [] and _clip(show).gain_db == before
+    _send(show, "UpdateOverlay", overlay_id=overlay, source_start=400.0)
+    assert heard == [(400.0, 60.0)]
+    _send(show, "TrimOverlay", overlay_id=overlay, end=40.0)
+    assert heard[1:] == [(400.0, 40.0)]
 
 
 def test_a_project_without_b_roll_sound_is_not_touched(show: Path) -> None:
