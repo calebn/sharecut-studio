@@ -546,7 +546,8 @@ so ShareCut can sign in on its own, then start online sharing again."
 Every HTTP response the relay application sends carries `X-Content-Type-Options: nosniff`, the
 pages and errors it writes itself included (websocket handshakes are not covered). Every response
 it proxies from a host also carries, by default, `Content-Security-Policy-Report-Only` with
-`form-action 'none'`, `connect-src 'self'` plus the relay's own `wss://` origin,
+`form-action 'none'`, `connect-src 'self'` plus the relay's own `wss://` origin (and any
+admitted object-store / CDN origins below),
 `object-src 'none'`, `base-uri 'self'` (share pages carry a
 same-origin `<base href>`, which `'none'` would block) and `frame-ancestors 'none'`
 (`podcast_relay/guest_headers.py`). The relay does not choose by media type: browsers run script
@@ -576,10 +577,15 @@ has no `report-to` and it sends no `Reporting-Endpoints` on them; browsers repor
 `report-uri`. The relay-generated offline `/rec/` page still sends `Reporting-Endpoints`, since it
 does not go through the meter.
 
-The enforced policy limits the page's fetches to the relay. With an
-[object store](#proxy-media-sharecut-studio-view) whose CORS rule admits guests, the proxy manifest
-hands the guest page URLs on the store's origin, which `connect-src` blocks under
-`PODCAST_RELAY_CSP_ENFORCE=1`, with or without a signing key.
+When a host configures an [object store](#proxy-media-sharecut-studio-view), its tunnel `hello`
+declares its presigned GET/PUT origin(s) (`object_store_origins`, at most two, covering the
+bucket and an optional `cdn_endpoint`). The relay accepts only exact `https://` public DNS
+origins (no IP literals, loopback, or `.local`/`.internal` suffixes, and no CSP punctuation;
+`http://` loopback is admitted only under local/dev `PODCAST_RELAY_ALLOW_OPEN_TUNNEL=1` or when
+explicitly listed in the relay's `PODCAST_RELAY_CSP_CONNECT_SRC`), and merges them into that
+tunnel's `connect-src` so guest pages can fetch proxy chunks directly under
+`PODCAST_RELAY_CSP_ENFORCE=1`, with or without a signing key. Other tunnels on the same relay do
+not inherit another host's object-store origins.
 
 ### First-visit notice
 

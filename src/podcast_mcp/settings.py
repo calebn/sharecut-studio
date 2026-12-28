@@ -452,6 +452,11 @@ VARIABLES: tuple[Variable, ...] = (
             " process).",
         ),
         (
+            "PODCAST_RELAY_CSP_CONNECT_SRC",
+            "Comma- or space-separated extra origins allowed in guest CSP connect-src, e.g. a"
+            " local object store (relay process).",
+        ),
+        (
             "PODCAST_RELAY_ALLOW_OPEN_TUNNEL",
             "Let the relay start with no host tokens, local/dev only (1, true, yes, on).",
         ),

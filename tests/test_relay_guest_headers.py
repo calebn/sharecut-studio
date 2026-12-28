@@ -14,7 +14,12 @@ from tests.relay_enroll import enable_enrollment
 
 from podcast_mcp.util.relay_protocol.share_claims import attach_share_claims
 from podcast_relay.app import create_relay_app
-from podcast_relay.guest_headers import guest_csp, is_html, proxied_security_headers
+from podcast_relay.guest_headers import (
+    filter_tunnel_connect_origins,
+    guest_csp,
+    is_html,
+    proxied_security_headers,
+)
 from podcast_relay.routes.tunnel import _ingest_http_response
 from podcast_relay.state import TunnelSession
 
@@ -227,3 +232,179 @@ async def test_a_response_the_relay_writes_itself_carries_nosniff(
 
     assert res.status_code == status
     assert res.headers.get_list("x-content-type-options") == ["nosniff"]
+
+
+def test_guest_csp_admits_validated_connect_origins_and_operator_env(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(
+        "PODCAST_RELAY_CSP_CONNECT_SRC",
+        "https://cdn.example.test/ignored-path http://127.0.0.1:18333, https://bucket.example.test ; evil.invalid",
+    )
+    policy = guest_csp(
+        ORIGIN,
+        connect_origins=(
+            ORIGIN,
+            "https://bucket.example.test:443",
+            "https://media.example.test",
+            "https://bad.example.test; script-src 'unsafe-inline'",
+        ),
+    )
+    directives = dict(d.split(" ", 1) for d in policy.split("; "))
+    assert (
+        directives["connect-src"]
+        == "'self' wss://share.example.com https://bucket.example.test https://media.example.test http://127.0.0.1:18333"
+    )
+
+
+def test_filter_tunnel_connect_origins_rejects_unsafe_inputs_and_caps_at_two() -> None:
+    candidates = [
+        "http://s3.example.test",
+        "http://127.0.0.1:18333",
+        "https://127.0.0.1:8443",
+        "https://127.1:8443",
+        "https://0177.0.0.1:8443",
+        "https://0x7f.0.0.1:8443",
+        "https://169.254.169.254",
+        "https://169.254.43518",
+        "https://0xa9.0xfe.0xa9.0xfe",
+        "https://192.168.1",
+        "https://[::1]:8443",
+        "https://[::1%eth0]:8443",
+        "https://bucket.example.test:0",
+        "https://localhost:8443",
+        "https://store.local",
+        "https://metadata.google.internal",
+        "https://bucket.example.test/subpath",
+        "https://bucket.example.test?x=1",
+        "https://user:pass@bucket.example.test",
+        "https://evil.example.test;script-src *",
+        "*",
+        "https://media-one.example.test:443",
+        "https://media-one.example.test",
+        "https://media-two.example.test:8443",
+        "https://media-three.example.test",
+    ]
+    # Verify every disallowed form individually so the 16-item scan cap doesn't hide any case.
+    assert filter_tunnel_connect_origins(candidates[:16], allow_http_loopback=False) == ()
+    assert filter_tunnel_connect_origins(candidates[16:21], allow_http_loopback=False) == ()
+    assert filter_tunnel_connect_origins(
+        [
+            "https://media-one.example.test:443",
+            "https://media-one.example.test",
+            "https://media-two.example.test:8443",
+            "https://media-three.example.test",
+        ],
+        allow_http_loopback=False,
+    ) == (
+        "https://media-one.example.test",
+        "https://media-two.example.test:8443",
+    )
+    assert (
+        filter_tunnel_connect_origins(
+            [*["https://127.1"] * 16, "https://after-cap.example.test"],
+            allow_http_loopback=False,
+        )
+        == ()
+    )
+    assert filter_tunnel_connect_origins(
+        ["http://127.0.0.1:18333", "https://media-one.example.test"],
+        allow_http_loopback=True,
+    ) == ("http://127.0.0.1:18333", "https://media-one.example.test")
+    assert filter_tunnel_connect_origins("https://media-one.example.test") == ()
+
+
+@pytest.mark.parametrize("with_signing_key", [False, True])
+def test_tunnel_hello_admits_object_store_origin_under_enforced_csp_per_host(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, with_signing_key: bool
+) -> None:
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setenv("PODCAST_RELAY_HOST_TOKENS", "secret")
+    monkeypatch.setenv("PODCAST_RELAY_RATE_LIMIT", "0")
+    monkeypatch.setenv("PODCAST_RELAY_CSP_ENFORCE", "1")
+    monkeypatch.delenv("PODCAST_RELAY_CSP_CONNECT_SRC", raising=False)
+    if with_signing_key:
+        enable_enrollment(monkeypatch, tmp_path, PODCAST_RELAY_HOST_TOKENS="secret")
+
+    app = create_relay_app()
+    claims_one = attach_share_claims(
+        [{"token": "tok-store", "capabilities": ["play", "view"]}],
+        host_id="host-one",
+        secret="secret",
+    )
+    claims_two = attach_share_claims(
+        [{"token": "tok-plain", "capabilities": ["play", "view"]}],
+        host_id="host-two",
+        secret="secret",
+    )
+
+    with TestClient(app, base_url=ORIGIN) as client:
+        with client.websocket_connect("/tunnel") as ws_one:
+            ws_one.send_json(
+                {
+                    "type": "hello",
+                    "host_id": "host-one",
+                    "host_token": "secret",
+                    "object_store_origins": [
+                        "https://review-media.s3.example.test",
+                        "http://127.0.0.1:18333",
+                    ],
+                }
+            )
+            assert ws_one.receive_json()["ok"] is True
+            ws_one.send_json({"type": "register", "shares": claims_one})
+            assert ws_one.receive_json()["ok"] is True
+
+            with client.websocket_connect("/tunnel") as ws_two:
+                ws_two.send_json({"type": "hello", "host_id": "host-two", "host_token": "secret"})
+                assert ws_two.receive_json()["ok"] is True
+                ws_two.send_json({"type": "register", "shares": claims_two})
+                assert ws_two.receive_json()["ok"] is True
+
+                session_one = app.state.relay.tunnels["host-one"]
+                session_two = app.state.relay.tunnels["host-two"]
+                assert session_one.object_store_origins == ("https://review-media.s3.example.test",)
+                assert session_two.object_store_origins == ()
+
+                import threading
+
+                def _serve_one(ws, payload_html: bytes) -> None:
+                    req = ws.receive_json()
+                    assert req["type"] == "http"
+                    ws.send_json(
+                        {
+                            "type": "http_response",
+                            "id": req["id"],
+                            "status": 200,
+                            "headers": {"Content-Type": "text/html"},
+                            "body_b64": base64.b64encode(payload_html).decode(),
+                            "eof": True,
+                        }
+                    )
+
+                t_one = threading.Thread(target=_serve_one, args=(ws_one, b"<p>one</p>"))
+                t_two = threading.Thread(target=_serve_one, args=(ws_two, b"<p>two</p>"))
+                t_one.start()
+                t_two.start()
+                try:
+                    # Non-page fetch avoids first-visit HTML notice when signing key is set.
+                    res_one = client.get(
+                        "/r/tok-store/assets/chunk.json", headers={"Sec-Fetch-Dest": "empty"}
+                    )
+                    res_two = client.get(
+                        "/r/tok-plain/assets/chunk.json", headers={"Sec-Fetch-Dest": "empty"}
+                    )
+                finally:
+                    t_one.join(timeout=5)
+                    t_two.join(timeout=5)
+
+                csp_one = res_one.headers["content-security-policy"]
+                csp_two = res_two.headers["content-security-policy"]
+                d_one = dict(d.split(" ", 1) for d in csp_one.split("; "))
+                d_two = dict(d.split(" ", 1) for d in csp_two.split("; "))
+                assert (
+                    d_one["connect-src"]
+                    == "'self' wss://share.example.com https://review-media.s3.example.test"
+                )
+                assert d_two["connect-src"] == "'self' wss://share.example.com"

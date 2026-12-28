@@ -1225,3 +1225,45 @@ async def test_proxy_http_preserves_identity_body_length():
     assert sent[0]["headers"]["content-length"] == "5"
     assert b"".join(base64.b64decode(p["body_b64"]) for p in sent if p.get("body_b64")) == b"asset"
     assert sent[-1]["eof"] is True
+
+
+@pytest.mark.asyncio
+async def test_hello_includes_host_object_store_origins_only_when_configured(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    from podcast_mcp.services.collaboration.tunnel import host_object_store_origins
+
+    monkeypatch.setenv("PODCAST_RELAY_CONFIG", str(tmp_path / "missing-relay.yaml"))
+    for key in (
+        "PODCAST_OBJECT_STORE_ENDPOINT_URL",
+        "PODCAST_OBJECT_STORE_REGION",
+        "PODCAST_OBJECT_STORE_BUCKET",
+        "PODCAST_OBJECT_STORE_ACCESS_KEY_ID",
+        "PODCAST_OBJECT_STORE_SECRET_ACCESS_KEY",
+        "PODCAST_OBJECT_STORE_CDN_ENDPOINT",
+    ):
+        monkeypatch.delenv(key, raising=False)
+
+    assert host_object_store_origins() == ()
+
+    ws_plain = _LiveRelayWs()
+    client_plain = TunnelClient(RelayConfig(host_token="t", relay_url="ws://relay"))
+    async with _live_session(client_plain, ws_plain):
+        assert "object_store_origins" not in ws_plain.sent[0]
+
+    monkeypatch.setenv("PODCAST_OBJECT_STORE_ENDPOINT_URL", "https://s3.us-west-2.example.test")
+    monkeypatch.setenv("PODCAST_OBJECT_STORE_REGION", "us-west-2")
+    monkeypatch.setenv("PODCAST_OBJECT_STORE_BUCKET", "review-media")
+    monkeypatch.setenv("PODCAST_OBJECT_STORE_ACCESS_KEY_ID", "access-key")
+    monkeypatch.setenv("PODCAST_OBJECT_STORE_SECRET_ACCESS_KEY", "secret-key")
+    monkeypatch.setenv("PODCAST_OBJECT_STORE_CDN_ENDPOINT", "https://media.example.test")
+
+    origins = host_object_store_origins()
+    assert origins[0] == "https://media.example.test"
+    assert len(origins) == 2
+    assert "s3.us-west-2.example.test" in origins[1]
+
+    ws_store = _LiveRelayWs()
+    client_store = TunnelClient(RelayConfig(host_token="t", relay_url="ws://relay"))
+    async with _live_session(client_store, ws_store):
+        assert ws_store.sent[0]["object_store_origins"] == list(origins)
