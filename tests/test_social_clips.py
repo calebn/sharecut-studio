@@ -9,7 +9,6 @@ from unittest.mock import MagicMock
 import pytest
 
 from podcast_mcp.clips.social import (
-    _episode_duration,
     _platform_limits,
     _utterance_energy,
     approve_social_clips,
@@ -21,8 +20,11 @@ from podcast_mcp.clips.social import (
     update_social_clip_times,
 )
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.edits.transcript_search import derive_combined_transcript
+from podcast_mcp.export.spoken import spoken_words
 from podcast_mcp.models import (
+    ArchivedTranscriptWord,
+    Clip,
+    ClipMuteRegion,
     CombinedTranscript,
     CombinedUtterance,
     EditDecision,
@@ -30,6 +32,7 @@ from podcast_mcp.models import (
     EpisodeProject,
     MediaAsset,
     SocialClipCandidate,
+    SourceRecording,
     Track,
     TrackRole,
     Transcript,
@@ -439,42 +442,6 @@ def test_propose_keeps_approved_and_list_filters(tmp_path):
     assert list_social_clips(proj, approved=True) == [first[0]]
 
 
-def test_episode_duration_returns_zero_without_sources(tmp_path):
-    proj = EpisodeProject.create("t", str(tmp_path))
-    assert (
-        _episode_duration(proj, derive_combined_transcript(proj, defaults=load_defaults())) == 0.0
-    )
-
-
-def test_episode_duration_from_tracks_and_combined(tmp_path):
-    proj = EpisodeProject.create("t", str(tmp_path))
-    proj.tracks = [
-        Track(
-            id="host",
-            label="Host",
-            media=MediaAsset(path="host.wav", duration_sec=120.0),
-        )
-    ]
-    assert (
-        _episode_duration(proj, derive_combined_transcript(proj, defaults=load_defaults())) == 120.0
-    )
-    proj.tracks = []
-    proj.combined_transcript = CombinedTranscript(
-        utterances=[
-            CombinedUtterance(
-                track_id="host",
-                speaker="Host",
-                start=0.0,
-                end=45.0,
-                text="fallback duration",
-            )
-        ]
-    )
-    assert (
-        _episode_duration(proj, derive_combined_transcript(proj, defaults=load_defaults())) == 45.0
-    )
-
-
 def _exported_clip() -> tuple[EpisodeProject, str]:
     proj = EpisodeProject.create("t", "/tmp/ws")
     clip = SocialClipCandidate(
@@ -708,3 +675,146 @@ def test_an_exported_clip_has_the_words_that_it_plays_now(tmp_path, monkeypatch)
     (exported,) = export_social_clips(proj, {"social_clips": {"padding_ms": 0}}, _MIX)
     sidecar = json.loads(Path(exported["json"]).read_text(encoding="utf-8"))
     assert sidecar["transcript_excerpt"] == ""
+
+
+def _episode_with_answers(*clips: Clip) -> EpisodeProject:
+    """The host answers from 100 to 130 and from 200 to 230, a word each half second."""
+    proj = EpisodeProject.create("t", "/tmp/ws")
+    proj.tracks = [
+        Track(
+            id="host",
+            label="Host",
+            speaker="Host",
+            role=TrackRole.DIALOGUE,
+            media=MediaAsset(path="host.wav", duration_sec=600.0),
+        )
+    ]
+    words = [
+        TranscriptWord(
+            text=f"{'Why' if at == start else 'W'}{at}{'?' if at == start + 59 else ''}",
+            start=at / 2,
+            end=at / 2 + 0.4,
+        )
+        for start in (200, 400)
+        for at in range(start, start + 60)
+    ]
+    proj.transcripts = [Transcript(track_id="host", words=words)]
+    proj.clips = list(clips)
+    return proj
+
+
+def _clip(name: str, start: float, end: float, at: float) -> Clip:
+    return Clip(id=name, track_id="host", source_start=start, source_end=end, timeline_start=at)
+
+
+def _found(proj: EpisodeProject, **limits: float) -> list[tuple[float, float]]:
+    limits = {"min_sec": 10, "default_max_sec": 60, **limits}
+    clips = propose_social_clips(proj, {"social_clips": {"max_candidates": 5, **limits}})
+    assert all(
+        clip.transcript_excerpt == spoken_words(proj)("host", (clip.start, clip.end))
+        for clip in clips
+    )
+    return sorted((round(clip.start, 3), round(clip.end, 3)) for clip in clips)
+
+
+def test_a_suggested_clip_is_as_long_as_it_plays() -> None:
+    whole = _episode_with_answers(_clip("a", 0, 600, 0))
+    assert _found(whole) == [(100, 129.9), (200, 229.9)]
+    assert _found(whole, default_max_sec=25) == []
+
+    cut = _episode_with_answers(_clip("a", 0, 110, 0), _clip("b", 120, 600, 110))
+    assert _found(cut, default_max_sec=25) == [(100, 119.9)]
+    assert _found(cut, min_sec=25) == [(190, 219.9)]
+
+
+def test_a_suggested_clip_does_not_run_on_over_an_ad() -> None:
+    ad = _episode_with_answers(_clip("a", 0, 112, 0), _clip("b", 112, 600, 142))
+    assert _found(ad) == [(100, 111.9), (142, 159.9), (230, 259.9)]
+
+
+def test_a_suggested_clip_has_only_the_words_that_it_plays() -> None:
+    talk = _clip("a", 0, 600, 0)
+    talk.mute_regions = [ClipMuteRegion(start_s=99.9, end_s=102.95)]
+    proj = _episode_with_answers(talk)
+    assert _found(proj) == [(103, 129.9), (200, 229.9)]
+    [muted] = [clip for clip in proj.social_clip_candidates if clip.start == 103]
+    assert (muted.title_suggestion or "").startswith("W206 W207")
+
+
+def test_a_teaser_is_no_second_suggestion() -> None:
+    teaser = _episode_with_answers(_clip("copy", 100, 112, 0), _clip("a", 0, 600, 12))
+    assert len(_found(teaser)) == 2
+    [kept] = [clip for clip in teaser.social_clip_candidates if clip.end < 150]
+    approve_social_clips(teaser, [kept.id])
+    assert _found(teaser) == [(212, 241.9)]
+
+
+def test_two_answers_stay_two_when_the_pause_between_them_is_tightened() -> None:
+    tight = _episode_with_answers(_clip("a", 0, 130, 0), _clip("b", 199.5, 600, 130))
+    assert _found(tight, default_max_sec=40) == [(100, 129.9), (130.5, 160.4)]
+
+
+def test_a_cut_inside_an_answer_leaves_one_suggestion() -> None:
+    cut = _episode_with_answers(_clip("a", 0, 110, 0), _clip("b", 113, 600, 110))
+    [said] = cut.transcripts
+    said.archived_words = [
+        ArchivedTranscriptWord(ordinal=ordinal, word=word)
+        for ordinal, word in enumerate(said.words)
+        if 110 <= word.start < 113
+    ]
+    said.words = [word for word in said.words if not 110 <= word.start < 113]
+    assert _found(cut) == [(100, 126.9), (197, 226.9)]
+
+
+def test_an_ad_inside_a_word_ends_the_answer() -> None:
+    ad = _episode_with_answers(_clip("a", 0, 112.2, 0), _clip("b", 112.2, 600, 114.2))
+    assert _found(ad) == [(100, 111.9), (114.5, 131.9), (202, 231.9)]
+
+
+def test_equal_suggestions_come_in_the_order_of_the_show() -> None:
+    show = _episode_with_answers(_clip("a", 0, 600, 0))
+    guest = show.tracks[0].model_copy(update={"id": "guest", "speaker": "Guest"})
+    show.tracks.append(guest)
+    said = show.transcripts[0].words
+    show.transcripts.append(
+        Transcript(
+            track_id="guest",
+            words=[
+                word.model_copy(update={"start": word.start + 50, "end": word.end + 50})
+                for word in said
+            ],
+        )
+    )
+    show.clips.append(_clip("g", 0, 600, 0).model_copy(update={"track_id": "guest"}))
+    limits = {"min_sec": 10, "default_max_sec": 60, "max_candidates": 3}
+    top = propose_social_clips(show, {"social_clips": limits})
+    assert [clip.track_id for clip in top] == ["host", "guest", "host"]
+
+
+def test_bleed_in_a_pause_that_was_cut_does_not_join_two_answers() -> None:
+    tight = _episode_with_answers(_clip("a", 0, 130, 0), _clip("b", 199.5, 600, 130))
+    tight.transcripts[0].archived_words = [
+        ArchivedTranscriptWord(
+            ordinal=60 + n,
+            word=TranscriptWord(
+                text="b",
+                start=130 + n / 2,
+                end=130.4 + n / 2,
+                suppressed=True,
+                suppressed_reason="",
+            ),
+        )
+        for n in range(140)
+    ]
+    assert _found(tight, default_max_sec=40) == [(100, 129.9), (130.5, 160.4)]
+
+
+def test_a_take_put_into_an_answer_leaves_one_suggestion() -> None:
+    redone = _episode_with_answers(_clip("a", 0, 112, 0), _clip("b", 114, 600, 114))
+    redone.sources = [SourceRecording(id="take", path="take.wav", duration_sec=2.0)]
+    redone.clips.append(_clip("t", 0, 2, 112).model_copy(update={"source_id": "take"}))
+    said = [TranscriptWord(text=f"N{n}", start=n / 2, end=n / 2 + 0.4) for n in range(4)]
+    redone.transcripts.append(Transcript(track_id="host", source_id="take", words=said))
+    assert _found(redone) == [(100, 129.9), (200, 229.9)]
+    first = min(redone.social_clip_candidates, key=lambda clip: clip.start)
+    assert "W223 N0 N1 N2 N3 W228" in (first.transcript_excerpt or "")

@@ -12,18 +12,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
+from podcast_mcp.clips.answers import Answer, answers
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.tighten_reasons import is_filler_reason
-from podcast_mcp.edits.transcript_search import derive_combined_transcript
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
-from podcast_mcp.engines.main_play import main_play
-from podcast_mcp.engines.session_timeline import SessionTimeline
-from podcast_mcp.engines.utterance_runs import placement_ids
+from podcast_mcp.engines.timeline_render import heard_duration_sec
 from podcast_mcp.engines.waveform_media import track_pyramid
 from podcast_mcp.engines.waveform_pyramid import PyramidMeta, pyramid_peak
 from podcast_mcp.export.held_audio import heard_from_mix, record_held_audio
 from podcast_mcp.export.spoken import spoken_words
-from podcast_mcp.models import CombinedTranscript, EpisodeProject, SocialClipCandidate
+from podcast_mcp.models import EpisodeProject, SocialClipCandidate
 from podcast_mcp.models.actor import current_history_author
 from podcast_mcp.util.atomic_file import publish_completed_file
 from podcast_mcp.util.atomic_json import write_text_atomic
@@ -134,13 +132,10 @@ def _utterance_energy(
     return min(1.0, peak * 4.0)
 
 
-def _score_utterance(
+def _score_answer(
     project: EpisodeProject,
+    answer: Answer,
     *,
-    track_id: str,
-    start: float,
-    end: float,
-    text: str,
     duration_sec: float,
     min_sec: float,
     max_sec: float,
@@ -148,36 +143,42 @@ def _score_utterance(
     defaults: EffectiveConfig,
 ) -> tuple[float, list[str]]:
     reasons: list[str] = []
-    dur = end - start
-    if dur < min_sec or dur > max_sec:
+    if not min_sec <= answer.end - answer.start <= max_sec:
         return 0.0, ["duration_out_of_range"]
     score = 0.25
-    if _looks_like_complete_thought(text):
+    if _looks_like_complete_thought(answer.text):
         score += 0.2
         reasons.append("complete_thought")
     else:
         score -= 0.25
         reasons.append("incomplete_thought")
-    word_count = len(text.split())
+    word_count = len(answer.text.split())
     if 8 <= word_count <= 80:
         score += 0.15
         reasons.append("good_length")
     for pat in _HOOK_PATTERNS:
-        if pat.search(text):
+        if pat.search(answer.text):
             score += 0.12
             reasons.append("hook_pattern")
             break
-    energy = _utterance_energy(project, track_id, start, end, pyramids=pyramids, defaults=defaults)
+    energy = max(
+        _utterance_energy(
+            project, answer.track_id, part.start, part.end, pyramids=pyramids, defaults=defaults
+        )
+        for part in answer.recorded
+    )
     score += 0.2 * energy
     if energy > 0.6:
         reasons.append("high_energy")
-    if start < 60 or (duration_sec > 0 and end > duration_sec - 60):
+    if answer.start < 60 or (duration_sec > 0 and answer.end > duration_sec - 60):
         score -= 0.1
         reasons.append("edge_penalty")
     filler_hits = sum(
         1
         for e in project.edit_decisions
-        if e.track_id == track_id and e.start < end and e.end > start and is_filler_reason(e.reason)
+        if e.track_id == answer.track_id
+        and is_filler_reason(e.reason)
+        and any(e.start < part.end and e.end > part.start for part in answer.recorded)
     )
     if filler_hits > 2:
         score -= 0.2
@@ -185,16 +186,13 @@ def _score_utterance(
     return min(1.0, max(0.0, score)), reasons
 
 
-def _episode_duration(project: EpisodeProject, combined: CombinedTranscript) -> float:
-    best = 0.0
-    for t in project.tracks:
-        if t.media and t.media.duration_sec:
-            best = max(best, t.media.duration_sec)
-    if best > 0:
-        return best
-    if combined and combined.utterances:
-        return combined.utterances[-1].end
-    return 0.0
+def _same_words(answer: Answer, other: Answer) -> bool:
+    """Whether both play one part of a recording, as a teaser and the passage it was copied from do."""
+    return answer.track_id == other.track_id and any(
+        part.source_id == copy.source_id and part.start < copy.end and copy.start < part.end
+        for part in answer.recorded
+        for copy in other.recorded
+    )
 
 
 def is_manual_social_clip(clip: SocialClipCandidate) -> bool:
@@ -221,75 +219,66 @@ def propose_social_clips(
     """Propose clips; returns the new candidates only.
 
     ``"unapproved"`` keeps approved and manually added clips and replaces the rest;
-    new proposals skip any span that overlaps a kept clip on the same track, and
+    new proposals skip what a kept clip on the same track plays, also in a copy, and
     the limit counts new proposals only. ``"all"`` discards every candidate first.
     """
     cfg = defaults.get("social_clips", {})
     min_sec, max_sec = _platform_limits(defaults, platform)
     limit = max_clips or int(cfg.get("max_candidates", 12))
-    combined = derive_combined_transcript(project, defaults=defaults)
-    duration_sec = _episode_duration(project, combined)
-    st = SessionTimeline(project, frozen=True)
+    duration_sec = heard_duration_sec(project)
     pyramids: _PyramidCache = {}
+    kept = (
+        []
+        if replace_existing == "all"
+        else [c for c in project.social_clip_candidates if _keep_on_reproposal(c)]
+    )
 
-    scored: list[SocialClipCandidate] = []
-    for utt in combined.utterances:
-        score, reasons = _score_utterance(
+    found: list[tuple[float, list[str], Answer]] = []
+    taken: list[Answer] = []
+    for answer in answers(project, defaults=defaults):
+        if any(
+            k.track_id == answer.track_id and k.start < answer.end and answer.start < k.end
+            for k in kept
+        ):
+            taken.append(answer)
+            continue
+        score, reasons = _score_answer(
             project,
-            track_id=utt.track_id,
-            start=utt.start,
-            end=utt.end,
-            text=utt.text,
+            answer,
             duration_sec=duration_sec,
             min_sec=min_sec,
             max_sec=max_sec,
             pyramids=pyramids,
             defaults=defaults,
         )
-        if score < 0.4:
+        if score >= 0.4:
+            found.append((score, reasons, answer))
+    found.sort(key=lambda row: (-row[0], row[2].start))
+
+    top: list[SocialClipCandidate] = []
+    for score, reasons, answer in found:
+        if len(top) == limit:
+            break
+        if any(_same_words(answer, other) for other in taken):
             continue
-        # Candidate times are the deliverable (timeline) clock: export cuts
-        # premix/mastered, so map the source-clock utterance through the clips.
-        play = main_play(
-            st,
-            utt.track_id,
-            utt.start,
-            utt.end,
-            source_ids=placement_ids(st, utt.track_id, utt.source_id),
-        )
-        if play is None:
-            continue
-        title = _truncate_at_word(utt.text, 72)
-        scored.append(
+        taken.append(answer)
+        top.append(
             SocialClipCandidate(
                 id=f"clip_{uuid.uuid4().hex[:8]}",
-                track_id=utt.track_id,
-                start=play[0],
-                end=play[1],
+                track_id=answer.track_id,
+                start=answer.start,
+                end=answer.end,
                 score=round(score, 3),
                 reasons=reasons,
-                title_suggestion=title,
-                caption_suggestion=_truncate_at_word(utt.text, 280),
-                transcript_excerpt=utt.text,
-                speaker=utt.speaker,
+                title_suggestion=_truncate_at_word(answer.text, 72),
+                caption_suggestion=_truncate_at_word(answer.text, 280),
+                transcript_excerpt=answer.text,
+                speaker=answer.speaker,
                 review_required=True,
                 approved=False,
                 author=current_history_author(),
             )
         )
-
-    kept = (
-        []
-        if replace_existing == "all"
-        else [c for c in project.social_clip_candidates if _keep_on_reproposal(c)]
-    )
-    scored = [
-        c
-        for c in scored
-        if not any(k.track_id == c.track_id and k.start < c.end and c.start < k.end for k in kept)
-    ]
-    scored.sort(key=lambda c: c.score, reverse=True)
-    top = scored[:limit]
     project.social_clip_candidates = [*kept, *top]
     return top
 
