@@ -23,7 +23,11 @@ export function HistoryPreviewBanner() {
   const age = preview.at ? relativeTime(preview.at, new Date()) : "";
   const data = preview.data;
   const warnings = data
-    ? historyPreviewWarnings(data.cleared_undone, data.comments_removed)
+    ? historyPreviewWarnings(
+        data.cleared_undone,
+        data.comments_removed,
+        data.recordings_removed,
+      )
     : [];
   const reason = busy
     ? GOING_BACK_REASON

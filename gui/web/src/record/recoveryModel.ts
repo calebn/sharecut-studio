@@ -30,6 +30,7 @@ export const RECOVERY_LABEL: Readonly<Record<ShownStatus, string>> = {
   received: "Received",
   needs_attention: "Needs attention",
   not_recorded: "Not recorded",
+  undone: "Not in the episode",
   takes_received: "Takes received",
   not_confirmed: "Not confirmed",
   room_tone_waiting: "Room tone waiting",
@@ -113,7 +114,8 @@ export function hasRecoveryTakes(person: RecordSessionParticipant): boolean {
     (person.missing_takes?.length ?? 0) +
       (person.landed_takes?.length ?? 0) +
       (person.land_failed_takes?.length ?? 0) +
-      (person.not_recorded_takes?.length ?? 0) >
+      (person.not_recorded_takes?.length ?? 0) +
+      (person.undone_takes?.length ?? 0) >
     0
   );
 }
@@ -133,10 +135,23 @@ export function showsRecoveryStatus(
  */
 export function owesAudio(person: RecordSessionParticipant): boolean {
   const status = statusOf(person);
-  if (status === "not_recorded") {
-    return person.recovery_link != null;
+  if (status === "undone" || status === "not_recorded") {
+    return reportedNoAudio(person) && person.recovery_link != null;
   }
   return status !== "received";
+}
+
+/** Whether their device reported no audio for a take, also when a take they undid outranks that. */
+function reportedNoAudio(person: RecordSessionParticipant): boolean {
+  return (
+    person.recovery_status === "not_recorded" ||
+    (person.not_recorded_takes?.length ?? 0) > 0
+  );
+}
+
+/** Whether a take of theirs left the episode by Undo or an older version. */
+export function canAddBack(person: RecordSessionParticipant): boolean {
+  return (person.undone_takes?.length ?? 0) > 0;
 }
 
 /**
@@ -155,6 +170,7 @@ export function canOfferLink(
     (person.recovery_status === "incomplete" ||
       person.recovery_status === "sending" ||
       person.recovery_status === "not_recorded" ||
+      (person.recovery_status === "undone" && reportedNoAudio(person)) ||
       (person.recovery_status === "needs_attention" &&
         ((person.held_takes?.length ?? 0) > 0 ||
           liveItems(person.inbox, now).some(
@@ -211,8 +227,8 @@ export function newestEnded(
  * Ended sessions that belong on the Record stage:
  * - While a newer room is open: only ended sessions still owing audio or camera video,
  *   or with a recording in temporary storage, plus those in ``kept``.
- * - When no room is open: every such session plus the newest ended session worth
- *   summarising, deduplicated.
+ * - When no room is open: every such session, those with a take that left the
+ *   episode, and the newest ended session worth summarising, deduplicated.
  */
 export function endedSessionsToDisplay(
   sessions: readonly RecordSessionSummary[],
@@ -226,7 +242,10 @@ export function endedSessionsToDisplay(
       sessionOwesAudio(session) ||
       sessionOwesVideo(session) ||
       (session.state === "ended" &&
-        liveItems(sessionInboxItems(session), now).length > 0),
+        liveItems(sessionInboxItems(session), now).length > 0) ||
+      (!roomOpen &&
+        session.state === "ended" &&
+        session.participants.some(canAddBack)),
   );
   if (roomOpen) {
     return owing;
@@ -277,6 +296,7 @@ function outstandingDetail(
       ? `${takeCountCopy(absent.length)} not received yet.`
       : null,
     partly.length > 0 ? `Part of ${takeNames(partly)} not received yet.` : null,
+    undoneDetail(person),
   ].filter((line) => line !== null);
   return lines.length > 0 ? lines.join(" ") : null;
 }
@@ -304,24 +324,43 @@ export function recoveryDetail(
       );
     case "needs_attention":
       return andOutstanding(conflictCause(person), person, now);
-    case "not_recorded": {
-      const stored = inboxTakes(person, now);
-      const takes = (person.not_recorded_takes ?? []).filter(
-        (take) => !stored.has(take),
-      );
-      const [only] = takes;
-      if (only === undefined) return null;
-      const which =
-        takes.length === 1 ? `take ${only + 1}` : takeCountCopy(takes.length);
-      // A report of no audio comes from the browser that last opened the link,
-      // which may not be the one that recorded, so the link stays on offer.
-      return person.role === "guest"
-        ? `Their browser reported no audio for ${which}. If they recorded in another browser, send them a recovery link.`
-        : `This device reported no audio for ${which}.`;
-    }
+    case "not_recorded":
+      return notRecordedDetail(person, now);
+    case "undone":
+      return [undoneDetail(person), notRecordedDetail(person, now)]
+        .filter((line) => line !== null)
+        .join(" ");
     case "received":
       return null;
   }
+}
+
+function notRecordedDetail(
+  person: RecordSessionParticipant,
+  now: number,
+): string | null {
+  const stored = inboxTakes(person, now);
+  const takes = (person.not_recorded_takes ?? []).filter(
+    (take) => !stored.has(take),
+  );
+  const [only] = takes;
+  if (only === undefined) return null;
+  const which =
+    takes.length === 1 ? `take ${only + 1}` : takeCountCopy(takes.length);
+  // A report of no audio comes from the browser that last opened the link,
+  // which may not be the one that recorded, so the link stays on offer.
+  return person.role === "guest"
+    ? `Their browser reported no audio for ${which}. If they recorded in another browser, send them a recovery link.`
+    : `This device reported no audio for ${which}.`;
+}
+
+function undoneDetail(person: RecordSessionParticipant): string | null {
+  const takes = person.undone_takes ?? [];
+  if (takes.length === 0) return null;
+  const said = takeNames(takes);
+  return `${said.charAt(0).toUpperCase()}${said.slice(1)} ${
+    takes.length > 1 ? "are" : "is"
+  } saved but not in this version of the episode.`;
 }
 
 function andOutstanding(
@@ -500,7 +539,8 @@ export function recoveryEvents(
         person.recovery_status === "received" &&
         prior !== undefined &&
         prior !== "received" &&
-        prior !== "needs_attention"
+        prior !== "needs_attention" &&
+        prior !== "undone"
       ) {
         const shown = shownStatus(person, now);
         if (shown === "received" || shown === "takes_received") {

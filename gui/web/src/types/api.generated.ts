@@ -1631,6 +1631,7 @@ export interface HistoryPreviewViewResponse {
   summary: Array<string>;
   cleared_undone: number;
   comments_removed: number;
+  recordings_removed: number;
   already_here: boolean;
   view: ProjectView;
 }
@@ -3025,11 +3026,13 @@ export interface RecordSessionParticipantResponse {
     | "sending"
     | "received"
     | "needs_attention"
-    | "not_recorded";
+    | "not_recorded"
+    | "undone";
   missing_takes: Array<number>;
   landed_takes: Array<number>;
   land_failed_takes: Array<number>;
   not_recorded_takes: Array<number>;
+  undone_takes?: Array<number>;
   conflict_reason: string | null;
   held_takes?: Array<number>;
   recovery_link: RecoveryLinkSummary | null;

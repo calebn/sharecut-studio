@@ -2387,6 +2387,58 @@ describe("Record stage", () => {
       await expectNoA11yViolations(baseElement);
     });
 
+    it.each([
+      [
+        "is still here",
+        [{ id: "c1" }],
+        "Placed Ava's recording on the timeline.",
+      ],
+      [
+        "is gone",
+        [],
+        "Could not place Ava's recording: its file is no longer on this computer.",
+      ],
+    ])(
+      "adds an undone recording again when its file %s",
+      async (_, clips, said) => {
+        vi.mocked(loadHostRecordSessions).mockResolvedValue([
+          {
+            ...ended,
+            target_kind: "end" as const,
+            participants: [
+              {
+                ...first(ended.participants),
+                recovery_status: "undone" as const,
+                landed_takes: [],
+                undone_takes: [0],
+              },
+            ],
+          },
+        ]);
+        vi.mocked(landHostRecordSession).mockResolvedValue({
+          clips: clips as never,
+          conflicts: [],
+          roomToneAsks: [],
+        });
+        mount();
+        await userEvent.click(
+          await screen.findByRole("button", {
+            name: "Add Ava's recording to the episode",
+          }),
+        );
+        await waitFor(() =>
+          expect(landHostRecordSession).toHaveBeenCalledWith(
+            "/tmp/p.json",
+            "old",
+            { conflictMode: "skip", participantId: "p_g" },
+          ),
+        );
+        await waitFor(() =>
+          expect(useDawStore.getState().statusAnnouncement).toBe(said),
+        );
+      },
+    );
+
     it("announces the room tone ask once when a placed recording lands a held bed", async () => {
       const conflictSession = {
         ...ended,

@@ -11,11 +11,13 @@ from podcast_mcp.models import (
     EpisodeProject,
 )
 from podcast_mcp.services.media import record_raw_path
-from podcast_mcp.services.record.landing_math import (
-    record_source_id,
-)
 from podcast_mcp.services.record.landing_room_tone import (
     room_tone_missing,
+)
+from podcast_mcp.services.record.state import TakeState
+from podcast_mcp.services.record.undone_takes import (
+    landed_source_missing,
+    undone_segments,
 )
 from podcast_mcp.services.record.upload import (
     ROOM_TONE_KEPT_REASON,
@@ -64,22 +66,6 @@ def _registered_source_file(project: EpisodeProject, source_id: str) -> tuple[Pa
     return (dest, existing.path) if dest.is_file() else None
 
 
-def _staged_source_missing(
-    project: EpisodeProject, session_id: str, row: Mapping[str, Any], roles: Mapping[str, str]
-) -> bool:
-    """A landed keeper of a staged session whose source the project no longer holds.
-
-    Undoing the staging land removes the source but leaves the upload row landed; staging
-    again re-registers it. Segment rows never carry the room-tone take index (``status``
-    filters it out), so the source id is always a take's.
-    """
-    pid = str(row["participant_id"])
-    if roles.get(pid) == "producer":
-        return False
-    source_id = record_source_id(session_id, int(row["take_index"]), pid, int(row["segment_index"]))
-    return project.source_by_id(source_id) is None
-
-
 def pending_rows(
     project: EpisodeProject,
     upload: RecordUploadService,
@@ -87,6 +73,7 @@ def pending_rows(
     roles: Mapping[str, str],
     *,
     staged: bool,
+    undone: Sequence[TakeState] | None = None,
     track_id_for: Callable[[str], str],
     segments: Sequence[dict[str, Any]],
     tombstoned: Collection[int],
@@ -96,11 +83,16 @@ def pending_rows(
 
     ``segments`` is one read of ``upload.status`` shared with the caller, so a late ack cannot
     change the answer between the two uses. A removed person's bed counts only when they also
-    have a kept take. A landed row counts again when the staged source is gone; a landed bed
-    when its track has none. Called from ``assign`` without the room land lock, a source
+    have a kept take. A landed row counts again when its source is gone, in a staged session or
+    with ``undone``, the session's takes, when the host asks for what they undid; a landed bed when its track has none. Called from ``assign`` without the room land lock, a source
     already in the project with its row not yet marked landed still counts as pending: that
     errs toward holding the track, never toward a double claim.
     """
+    back = (
+        undone_segments(project, session_id, segments, roles, undone)
+        if undone is not None and not staged
+        else ()
+    )
     pending = [
         row
         for row in segments
@@ -108,7 +100,9 @@ def pending_rows(
         and int(row["take_index"]) not in tombstoned
         and (
             not row.get("landed")
-            or (staged and _staged_source_missing(project, session_id, row, roles))
+            or (staged and landed_source_missing(project, session_id, row, roles))
+            or (str(row["participant_id"]), int(row["take_index"]), int(row["segment_index"]))
+            in back
         )
     ]
     pending.sort(

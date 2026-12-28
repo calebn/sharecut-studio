@@ -6,6 +6,7 @@ import {
   useState,
 } from "react";
 import {
+  canAddBack,
   canOfferLink,
   HOST_PARTICIPANT_ID,
   inboxLines,
@@ -90,6 +91,7 @@ function recoveryTone(status: ShownStatus): PillTone {
     case "takes_received":
       return "ok";
     case "sending":
+    case "undone":
       return "neutral";
     case "incomplete":
     case "needs_attention":
@@ -373,8 +375,17 @@ export function EndedSessionCard({
               p.recovery_status === "needs_attention" &&
               !isPlacementConflict(p) &&
               !!onResolveConflict;
+            const addBack =
+              canAddBack(p) &&
+              !placementConflict &&
+              !retryLand &&
+              !!onResolveConflict;
             const hasActions =
-              offerLink || offerRevoke || placementConflict || retryLand;
+              offerLink ||
+              offerRevoke ||
+              placementConflict ||
+              retryLand ||
+              addBack;
             const rowBusy = busy || recoveryBusyId === p.participant_id;
             const reviewOpen =
               placementConflict && reviewOpenId === p.participant_id;
@@ -495,6 +506,18 @@ export function EndedSessionCard({
                         }
                       >
                         Try placing again
+                      </Button>
+                    ) : null}
+                    {addBack ? (
+                      <Button
+                        aria-label={`Add ${name}'s recording to the episode`}
+                        aria-busy={rowBusy || undefined}
+                        disabledReason={rowBusy ? BUSY_REASON : undefined}
+                        onClick={() =>
+                          onResolveConflict?.(p.participant_id, "skip")
+                        }
+                      >
+                        Add to episode
                       </Button>
                     ) : null}
                   </div>

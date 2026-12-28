@@ -184,6 +184,7 @@ export {
 export {
   anyNeedsAttention,
   attentionCopy,
+  canAddBack,
   canOfferLink,
   conflictCause,
   hasRecoveryTakes,

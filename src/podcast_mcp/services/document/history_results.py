@@ -113,6 +113,7 @@ class HistoryPreviewResult(_HistoryResult):
     summary: list[str]
     cleared_undone: int
     comments_removed: int
+    recordings_removed: int
     already_here: bool
 
 

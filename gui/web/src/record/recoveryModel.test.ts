@@ -3,6 +3,7 @@ import { first } from "../test/at";
 import {
   anyNeedsAttention,
   attentionCopy,
+  canAddBack,
   canOfferLink,
   conflictCause,
   endedSessionsToDisplay,
@@ -63,10 +64,44 @@ describe("recoveryModel", () => {
       received: "Received",
       needs_attention: "Needs attention",
       not_recorded: "Not recorded",
+      undone: "Not in the episode",
       takes_received: "Takes received",
       not_confirmed: "Not confirmed",
       room_tone_waiting: "Room tone waiting",
     });
+  });
+
+  it("offers a take that left the episode without calling it owed or announcing it", () => {
+    const undone = person({
+      recovery_status: "undone",
+      landed_takes: [],
+      undone_takes: [0, 2],
+    });
+    expect(owesAudio(undone)).toBe(false);
+    expect(canAddBack(undone)).toBe(true);
+    expect(canAddBack(person())).toBe(false);
+    expect(recoveryDetail(undone, NOW)).toBe(
+      "Takes 1 and 3 are saved but not in this version of the episode.",
+    );
+    expect(recoveryDetail({ ...undone, undone_takes: [1] }, NOW)).toBe(
+      "Take 2 is saved but not in this version of the episode.",
+    );
+    const both = person({ ...undone, not_recorded_takes: [1] });
+    expect(canOfferLink(both, NOW)).toBe(true);
+    expect(canOfferLink(undone, NOW)).toBe(false);
+    expect(recoveryDetail(both, NOW)).toContain(
+      "Their browser reported no audio for take 2.",
+    );
+    const older = session("older", { participants: [undone], landed: false });
+    const newer = session("newer");
+    const shown = (roomOpen: boolean) =>
+      endedSessionsToDisplay([older, newer], roomOpen, NOW).map(
+        (one) => one.session_id,
+      );
+    expect(shown(false)).toEqual(["older", "newer"]);
+    expect(shown(true)).toEqual([]);
+    const back = session("older", { participants: [person()] });
+    expect(recoveryEvents([older], [back], [], [], NOW)).toEqual([]);
   });
 
   it("reads a take the guest's browser reported no audio for as not recorded, not owed, with the link still offered", () => {

@@ -20,6 +20,7 @@ import { slugText, uniqueTrackId } from "../../ingest/ingestFiles";
 import {
   announceRoomToneAsks,
   COMMENTS_CLOSED_REASON,
+  canAddBack,
   canOfferLink,
   cantHearGroups,
   clippingGate,
@@ -433,6 +434,18 @@ function RecordStageBody({
             "record.placeRecordingFailed",
             name,
             "a conflict still remains.",
+          ),
+        );
+      } else if (
+        mode === "skip" &&
+        canAddBack(person) &&
+        result.clips.length === 0
+      ) {
+        announceError(
+          toastCopy(
+            "record.placeRecordingFailed",
+            name,
+            "its file is no longer on this computer.",
           ),
         );
       } else if (mode === "replace") {

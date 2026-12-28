@@ -6,7 +6,9 @@ from typing_extensions import TypedDict
 
 from podcast_mcp.services.record.landing_results import RoomToneAsk
 
-RecoveryStatus = Literal["incomplete", "sending", "received", "needs_attention", "not_recorded"]
+RecoveryStatus = Literal[
+    "incomplete", "sending", "received", "needs_attention", "not_recorded", "undone"
+]
 LandConflictMode = Literal["skip", "add", "replace"]
 
 CONFLICT_PARTIAL_ALREADY_PLACED = "partial_already_placed"

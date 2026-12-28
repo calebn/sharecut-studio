@@ -94,6 +94,7 @@ const PREVIEW = {
   summary: ["Removed 2 chapters"],
   cleared_undone: 2,
   comments_removed: 3,
+  recordings_removed: 1,
   already_here: false,
   view: { chapters: [] } as never,
 };
@@ -163,6 +164,11 @@ describe("History go back", () => {
     expect(
       screen.getByText("3 comments made since then go away until you Undo."),
     ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "1 recording made since then leaves the episode. You can add it again in Record.",
+      ),
+    ).toBeVisible();
     expect(screen.getByText("What's different")).toBeTruthy();
     expect(
       screen.getByRole("button", { name: "Save this point as a snapshot" }),

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal, NotRequired, TypeVar
@@ -10,7 +11,7 @@ from typing_extensions import TypedDict
 
 from podcast_mcp.edits.timeline_moves import keep_for_history
 from podcast_mcp.engines.history_stale import AudioStateBefore, mark_history_move_stale
-from podcast_mcp.models import EpisodeProject, HistoryEntry, SavedSnapshot
+from podcast_mcp.models import EpisodeProject, HistoryEntry, ProjectStateSnapshot, SavedSnapshot
 from podcast_mcp.models.actor import agent_slug_of, is_guest_author
 from podcast_mcp.project.history.diff import diff_snapshots
 from podcast_mcp.project.history.manager import (
@@ -68,12 +69,28 @@ class RestorePlan:
     apply: Callable[[EpisodeProject], None]
 
 
+_RECORDING = re.compile(r"^rec-(?P<session>[0-9a-f]{12})-\d+-[^-]+")
+
+
 def _comment_ids(review: dict[str, Any]) -> set[str]:
     return {
         str(comment.get("id"))
         for comment in review.get("comments") or []
         if isinstance(comment, dict) and comment.get("id") is not None
     }
+
+
+def _recordings(snapshot: ProjectStateSnapshot) -> set[str]:
+    """Each person's recorded takes in a snapshot, less those of a session that is a suggestion.
+
+    Such a session keeps its row once it is decided, but not the takes that were not chosen.
+    """
+    suggested = {
+        row.get("session_id") for row in snapshot.editorial.get("session_suggestions") or []
+    }
+    names = (str(row.get("id")) for row in snapshot.sources if isinstance(row, dict))
+    found = filter(None, map(_RECORDING.match, names))
+    return {match.group() for match in found if match["session"] not in suggested}
 
 
 def _snapshot_result(saved: SavedSnapshot) -> SavedSnapshotResult:
@@ -364,6 +381,7 @@ class HistoryService:
             summary=summarize_diff(diff_snapshots(target.snapshot, now)),
             cleared_undone=self._mgr.undone_steps(project),
             comments_removed=len(_comment_ids(now.review) - _comment_ids(target.snapshot.review)),
+            recordings_removed=len(_recordings(now) - _recordings(target.snapshot)),
             already_here=snapshot_matches_live(target.snapshot, now),
         )
 

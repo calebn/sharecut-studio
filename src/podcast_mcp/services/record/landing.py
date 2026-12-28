@@ -90,8 +90,13 @@ class RecordLandingService(LandingCommit):
         conflict_mode: LandConflictMode = "skip",
         participant_id: str | None = None,
         take_index: int | None = None,
+        undone: bool = False,
     ) -> LandResult:
         """Land every file-ACKed keeper, room-tone bed and live comment of this room.
+
+        ``undone`` also lands what was landed before and left the project by Undo or by going
+        back to an older version. Only the host asks for it: a land that runs by itself would
+        bring back what they took out.
 
         Land re-reads the saved project first (``workspace.reload()``; ``mutate()``
         re-reads under the cross-process lock), so the workspace must hold no unsaved
@@ -112,6 +117,7 @@ class RecordLandingService(LandingCommit):
                     conflict_mode=mode,
                     participant_id=pid_filter,
                     take_index=take_filter,
+                    undone=undone,
                 )
             except (SessionSuggestionClosedError, InsertAnchorTakenError):
                 raise
@@ -153,6 +159,7 @@ class RecordLandingService(LandingCommit):
                     conflict_mode=mode,
                     participant_id=pid_filter,
                     take_index=take_filter,
+                    undone=mode == "skip",
                 )
             except SessionSuggestionClosedError:
                 if mode != "skip":
@@ -237,6 +244,7 @@ class RecordLandingService(LandingCommit):
         conflict_mode: LandConflictMode = "skip",
         participant_id: str | None = None,
         take_index: int | None = None,
+        undone: bool = False,
     ) -> LandResult:
         try:
             return self._land_planned(
@@ -247,6 +255,7 @@ class RecordLandingService(LandingCommit):
                 conflict_mode=conflict_mode,
                 participant_id=participant_id,
                 take_index=take_index,
+                undone=undone,
             )
         finally:
             self._plan = None
@@ -261,6 +270,7 @@ class RecordLandingService(LandingCommit):
         conflict_mode: LandConflictMode = "skip",
         participant_id: str | None = None,
         take_index: int | None = None,
+        undone: bool = False,
     ) -> LandResult:
         if reload:
             # Land callers open their workspace before the body read / land lock wait;
@@ -274,6 +284,7 @@ class RecordLandingService(LandingCommit):
             conflict_mode=conflict_mode,
             participant_id=participant_id,
             take_index=take_index,
+            undone=undone,
         )
         self._preflight_land(inputs, scope)
         copies = self._copy_pending(

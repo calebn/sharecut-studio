@@ -96,6 +96,7 @@ const PREVIEW_RESPONSE = {
   summary: ["Removes chapter The harbor depot", "Undoes 1 word fix"],
   cleared_undone: 0,
   comments_removed: 0,
+  recordings_removed: 0,
   already_here: false,
   view: episode(),
 };
