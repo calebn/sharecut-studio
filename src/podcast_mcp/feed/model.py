@@ -357,3 +357,5 @@ class FeedInputs:
     show_unreadable: str | None = None
     # Accepted transcript-grounded show-note bullets & link callouts (#4459).
     show_note_bullets: tuple[ShowNoteEntry, ...] = ()
+    # How long the show is now, when it was edited since the exported audio was made.
+    edited_seconds: float | None = None

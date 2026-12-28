@@ -10,6 +10,8 @@ from pydantic import ValidationError
 
 from feed_helpers import StubShow, complete_show
 from podcast_mcp.export.names import sanitize_export_stem
+from podcast_mcp.export.render_record import export_render_path
+from podcast_mcp.feed.inputs import edited_seconds, gather_inputs
 from podcast_mcp.feed.model import (
     NoShows,
     SetEdit,
@@ -18,8 +20,9 @@ from podcast_mcp.feed.model import (
     ShowSummary,
     UnsetEdit,
 )
+from podcast_mcp.feed.resolve import resolve
 from podcast_mcp.gui.server import create_app
-from podcast_mcp.models import ChapterMarker, Track, TrackRole, load_project, save_project
+from podcast_mcp.models import ChapterMarker, Clip, Track, TrackRole, load_project, save_project
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import FeedFieldPinResult, FeedService
 from podcast_mcp.services.document import feed as feed_service
@@ -144,6 +147,35 @@ def test_an_unreadable_wav_leaves_the_duration_pending(episode: Path) -> None:
     view = _service(episode).read()
 
     assert view.item["item.duration"].source.kind == "pending"
+
+
+def test_audio_from_before_an_edit_that_changed_the_length_is_pointed_out(episode: Path) -> None:
+    _export(episode, mp3=b"m" * 4096, wav=_wav(42))
+    project = load_project(episode)
+    clip = {"id": "c", "track_id": "host", "source_start": 0.0, "timeline_start": 0.0}
+
+    def lasts(seconds: float) -> list[str]:
+        project.clips = [Clip.model_validate({**clip, "source_end": seconds})]
+        view = resolve(gather_inputs(project, OneShow(complete_show())), project.feed.pins)
+        return [f.message for f in view.findings if f.key == "item.duration"]
+
+    record = {"version": 1, "edit_head_id": project.history.edit_head_id(), "files": {}}
+    path = export_render_path(project)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(record), encoding="utf-8")
+    assert lasts(24.0) == []
+
+    path.write_text(json.dumps({**record, "edit_head_id": "earlier"}), encoding="utf-8")
+    assert lasts(42.4) == []
+    project.tracks.append(Track(id="spare", label="Spare", role=TrackRole.DIALOGUE, muted=True))
+    project.clips.append(
+        Clip(id="s", track_id="spare", source_start=0.0, source_end=90.0, timeline_start=0.0)
+    )
+    assert edited_seconds(project) == 42.4
+    assert lasts(24.0) == [
+        "The exported audio lasts 0:42, and the episode 0:24 since your last edits. "
+        "Export it again."
+    ]
 
 
 def test_a_single_show_on_the_machine_is_the_episodes_show_without_linking(episode: Path) -> None:
