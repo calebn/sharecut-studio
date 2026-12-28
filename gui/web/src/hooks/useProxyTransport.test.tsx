@@ -884,6 +884,7 @@ describe("useProxyTransport", () => {
         shareProjectKey("tok"),
         "edited",
         true,
+        expect.stringMatching(/^[A-Za-z0-9_-]{8,64}$/),
       );
       expect(useDawStore.getState().audioError).toBeNull();
     },
@@ -2558,8 +2559,10 @@ describe("useProxyTransport", () => {
           HOST_PATH,
           "edited",
           true,
+          expect.any(String),
         ),
       );
+      const firstPress = vi.mocked(loadProxyManifest).mock.lastCall?.[3];
       await vi.waitFor(() =>
         expect(useDawStore.getState().audioError).not.toBe("freed"),
       );
@@ -2572,7 +2575,11 @@ describe("useProxyTransport", () => {
         HOST_PATH,
         "edited",
         true,
+        expect.any(String),
       );
+      // Each Play press is its own: the server tells it from a resend of the last.
+      const secondPress = vi.mocked(loadProxyManifest).mock.lastCall?.[3];
+      expect(secondPress).not.toBe(firstPress);
     });
 
     it("keeps timeline_empty tracks silent and resets scope if source audio is removed and restored", async () => {

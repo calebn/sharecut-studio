@@ -123,11 +123,11 @@ def _cancel_a_host_fetch(fetch: _Fetch) -> None:
 
 
 def _guest_play(
-    fetch: _Fetch, share: str = "share:listener", *, pressed_play: bool = False
+    fetch: _Fetch, share: str = "share:listener", *, play: str | None = None
 ) -> type[BaseException] | None:
-    """A guest's request that needs the sound; ``pressed_play`` is the Play button's own."""
+    """A guest's request that needs the sound; *play* is the id of the Play press it carries."""
     try:
-        restore_freed(_ws(fetch, share), wait=False, guest=True, pressed_play=pressed_play)
+        restore_freed(_ws(fetch, share), wait=False, guest=True, play_id=play)
     except (SourceReleasedError, SourceRestoringError) as exc:
         return type(exc)
     return None
@@ -231,7 +231,7 @@ def test_a_guest_pressing_play_fetches_again_after_cancelling_their_own_job(
     _cancel_a_guest_job(fetch, "share:editor")
 
     assert _guest_play(fetch, "share:editor") is SourceReleasedError
-    assert _guest_play(fetch, "share:editor", pressed_play=True) is SourceRestoringError
+    assert _guest_play(fetch, "share:editor", play="press-after-01") is SourceRestoringError
     assert fetch.jobs_asked == 1
     assert fetch.path not in restore_on_demand._cancelled_by_guest
     assert _guest_play(fetch, "share:editor") is SourceRestoringError
@@ -240,7 +240,7 @@ def test_a_guest_pressing_play_fetches_again_after_cancelling_their_own_job(
 def test_a_guest_pressing_play_does_not_undo_a_host_cancel(fetch: _Fetch) -> None:
     _cancel_a_host_fetch(fetch)
 
-    assert _guest_play(fetch, "share:editor", pressed_play=True) is SourceReleasedError
+    assert _guest_play(fetch, "share:editor", play="press-after-01") is SourceReleasedError
     assert fetch.jobs_asked == 0
 
 
@@ -321,3 +321,30 @@ def test_a_host_cancel_between_the_request_and_the_fetch_job_stops_the_job(
 
     assert late.end() == [CancelledProgress]
     assert fetch.downloads == 1 and not fetch.here
+
+
+def test_a_play_resent_after_a_guests_own_cancel_does_not_fetch_again(fetch: _Fetch) -> None:
+    fetch.hold()
+    export = _guest_job(fetch, "share:editor")
+    assert fetch.started.wait(30)
+    # The guest pressed Play while their export downloaded; the page resends that request.
+    assert _guest_play(fetch, "share:editor", play="press-one-01") is SourceRestoringError
+    export.stop.set()
+    fetch.go.set()
+    assert export.end() == [CancelledProgress]
+
+    assert _guest_play(fetch, "share:editor", play="press-one-01") is SourceReleasedError
+    assert _guest_play(fetch, "share:editor") is SourceReleasedError
+    assert _guest_play(fetch, "share:editor", play="../../not-an-id") is SourceReleasedError
+    assert fetch.jobs_asked == 1
+
+    assert _guest_play(fetch, "share:editor", play="press-two-02") is SourceRestoringError
+    assert fetch.jobs_asked == 2
+
+
+def test_a_link_remembers_only_its_latest_play_ids(fetch: _Fetch) -> None:
+    for press in range(50):
+        _guest_play(fetch, "share:editor", play=f"press-{press:04d}")
+
+    remembered = restore_on_demand._plays[(fetch.path, "share:editor")]
+    assert list(remembered) == [f"press-{press:04d}" for press in range(42, 50)]

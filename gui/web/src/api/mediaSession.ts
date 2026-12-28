@@ -25,17 +25,26 @@ import {
 } from "../utils/audioErrorLabel";
 import { apiFetch, apiSend } from "./http";
 
+/**
+ * ``playId`` names one Play press. A guest's 503 resends repeat the same URL, so
+ * the server can tell them from a new press after the link's own cancel.
+ */
 export async function loadProxyManifest(
   projectPath: string,
   mode: ProxyManifestMode = "edited",
   restore = false,
+  playId?: string,
 ): Promise<ProxyManifest | null> {
   if (isShareProjectKey(projectPath)) {
     if (!shareTokenFromKey(projectPath)) {
       return null;
     }
+    const asked = new URLSearchParams();
+    if (restore) asked.set("restore", "true");
+    if (restore && playId) asked.set("play", playId);
+    const query = asked.toString();
     const res = await apiSend(projectPath, {
-      guest: `/daw/proxy/manifest${restore ? "?restore=true" : ""}`,
+      guest: `/daw/proxy/manifest${query ? `?${query}` : ""}`,
     });
     if (!res.ok) {
       const code = res.headers.get(ERROR_CODE_HEADER);

@@ -29,7 +29,11 @@ from podcast_mcp.models.project_format import (
 from podcast_mcp.project.io import ensure_utf8_path
 from podcast_mcp.services.app import WorkspaceQuiescingError
 from podcast_mcp.services.document_sync import CLIENT_OUTDATED_CODE, DocumentConflictError
-from podcast_mcp.services.media import SourceRestoringError, TranscriptContextBusyError
+from podcast_mcp.services.media import (
+    PLAY_ID_PATTERN,
+    SourceRestoringError,
+    TranscriptContextBusyError,
+)
 from podcast_mcp.services.session_sync import (
     HostCredential,
     authorize_client,
@@ -224,6 +228,13 @@ async def project_busy_exception_handler(request: Request, exc: Exception) -> Re
 
 AskedToPlay = Annotated[
     bool, Query(description="The guest asked to play: fetch freed originals back first")
+]
+PlayPress = Annotated[
+    str | None,
+    Query(
+        pattern=PLAY_ID_PATTERN,
+        description="A new id for each Play press, kept when the page resends the request",
+    ),
 ]
 
 

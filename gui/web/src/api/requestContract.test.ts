@@ -20,6 +20,7 @@ import {
   removeGlossaryEntry,
   suggestGlossaryEntry,
 } from "./glossary";
+import { setRestoreHolder } from "./http";
 import { cancelStagedMediaBatch } from "./mediaImport";
 import { loadProxyManifest, loadSessionMeta } from "./mediaSession";
 import {
@@ -404,6 +405,36 @@ describe("a guest's proxy manifest for freed originals", () => {
     });
     expect(seen.map((r) => r.url)).toEqual([
       "/api/review/tok%2F1/daw/proxy/manifest",
+    ]);
+  });
+
+  it("resends a Play while the fetch runs with that press's own id", async () => {
+    const answers = [
+      new Response("{}", {
+        status: 503,
+        headers: {
+          "X-Sharecut-Error-Code": "source_restoring",
+          "Retry-After": "2",
+        },
+      }),
+      respond({ tracks: {} }),
+    ];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        seen.push({ url: urlOf(input), method: "GET", token: null });
+        return answers.shift() ?? respond({});
+      }),
+    );
+    setRestoreHolder(() => ({ wait: async () => {}, end: () => {} }));
+    try {
+      await loadProxyManifest(GUEST, "edited", true, "press-0001");
+    } finally {
+      setRestoreHolder(null);
+    }
+    expect(seen.map((r) => r.url)).toEqual([
+      "/api/review/tok%2F1/daw/proxy/manifest?restore=true&play=press-0001",
+      "/api/review/tok%2F1/daw/proxy/manifest?restore=true&play=press-0001",
     ]);
   });
 

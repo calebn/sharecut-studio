@@ -204,13 +204,14 @@ def share_daw_waveform_snap(
 
 
 def share_proxy_manifest(
-    token: str, *, loopback_page: bool = False, restore: bool = False
+    token: str, *, loopback_page: bool = False, restore: bool = False, play: str | None = None
 ) -> Mapping[str, Any]:
     """Per-track proxy chunk URLs for guest ShareCut Studio (object storage or local fallback).
 
     A page served from a loopback origin cannot fetch object-store URLs under its
     ``connect-src 'self'`` policy, so it always gets the share's own chunk URLs.
     ``restore`` says the guest pressed Play: a live link then fetches freed originals back.
+    ``play`` is that press's id, which undoes the link's own cancel only if it is new.
     """
     from podcast_mcp.services.collaboration.share_page import object_store_cors_blocked
     from podcast_mcp.services.media import guest_bucket_urls, guest_manifest
@@ -222,7 +223,7 @@ def share_proxy_manifest(
     if (paused_manifest := _sp.paused_proxy_manifest_for(row, ws, token=token)) is not None:
         return paused_manifest
     if restore and not _sp.is_share_paused(row):
-        restore_freed(ws, wait=False, guest=True, pressed_play=True)
+        restore_freed(ws, wait=False, guest=True, play_id=play)
     plan = guest_manifest(ws)
     urls = guest_bucket_urls(ws, plan, expires_at=row.get("expires_at"))
 
