@@ -2629,6 +2629,7 @@ export interface ProjectProjectionPatchResponse {
   render_status?: Record<string, unknown> | null;
   transcript?: Record<string, unknown> | null;
   history?: Record<string, unknown> | null;
+  edit_boundaries?: Array<Record<string, unknown>> | null;
   meta?: Record<string, unknown> | null;
   video?: ProgramView | null;
 }

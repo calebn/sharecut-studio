@@ -37,6 +37,7 @@ from podcast_mcp.models import (
     save_project,
 )
 from podcast_mcp.models.editorial import RangeInterval
+from podcast_mcp.services.collaboration import transcript_words
 from podcast_mcp.services.document import LaneRecordings
 from podcast_mcp.services.document_sync import DocumentSyncService, applied_snapshots
 from podcast_mcp.services.document_sync.commands import DocumentCommand
@@ -45,6 +46,8 @@ from podcast_mcp.services.document_sync.word_views import word_views
 from podcast_mcp.services.session_sync.hub import get_hub
 
 FIXTURE = Path(__file__).parent / "fixtures" / "document_delta" / "host_cuts.json"
+SESSIONS = FIXTURE.with_name("host_sessions.json")
+SESSION_NAMES = ("cut_undo_cut", "cut_cut_correct_cut")
 CUTS: dict[str, tuple[list[tuple[float, float]], list[str], bool]] = {
     "early": ([(1.0, 1.5)], ["host"], False),
     "late": ([(17.0, 17.5)], ["host"], False),
@@ -183,10 +186,50 @@ def _stable(case: dict[str, Any], workspace: Path) -> dict[str, Any]:
     return walk(json.loads(json.dumps(case)))
 
 
+def record_session(name: str, workspace: Path) -> dict[str, Any]:
+    """Several host commands in a row: the state before, each reply, and the state after."""
+    path = build(workspace)
+    svc = DocumentSyncService.open(path)
+    before = svc.document_snapshot(projection="full")
+    replies: list[Any] = []
+
+    def send(cmd: DocumentCommand) -> None:
+        replies.append(svc.submit(cmd, actor=HOST_PERSON, intent="apply")["snapshot"])
+
+    if name == "cut_undo_cut":
+        send(cut(path, [(5.0, 5.5)], ["host"], 1))
+        head = load_project(path).history.head_id()
+        send(command("UndoHistory", {"expected_head_id": head}, 2))
+        send(cut(path, [(1.0, 1.5)], ["host"], 3))
+    else:
+        send(cut(path, [(9.0, 9.5)], ["host"], 1))
+        send(cut(path, [(13.5, 14.0)], ["host"], 2))
+        correction = {
+            "track_id": "host",
+            "start_word_index": 2,
+            "end_word_index": 2,
+            "text": "two words",
+        }
+        send(command("CorrectTranscriptPhrase", correction, 3))
+        send(cut(path, [(1.45, 1.55)], ["host"], 4))
+    return {
+        "before": before,
+        "replies": replies,
+        "after": svc.document_snapshot(projection="full"),
+    }
+
+
 def _recorded(name: str, root: Path) -> dict[str, Any]:
     snapshot_cache.__init__()
     word_views.clear()
-    return _stable(record(name, root / name), root / name)
+    make = record_session if name in SESSION_NAMES else record
+    return _stable(make(name, root / name), root / name)
+
+
+@pytest.mark.parametrize("name", SESSION_NAMES)
+def test_a_recorded_session_stays_true(name, tmp_path):
+    recorded = json.loads(SESSIONS.read_text(encoding="utf-8"))[name]
+    assert _recorded(name, tmp_path) == recorded
 
 
 def _ops(reply: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
@@ -298,6 +341,77 @@ def test_a_marker_sends_no_words(tmp_path):
     assert not any(op["type"] == "words" for op in reply["snapshot"]["delta"]["operations"])
 
 
+def _built_by(run: Any) -> list[bool]:
+    """``include_words`` of each transcript mapping that *run* makes."""
+    from podcast_mcp.gui import assembler
+
+    built: list[bool] = []
+    real = assembler.map_transcript_utterances_to_timeline
+
+    def spy(*args: Any, **kwargs: Any) -> Any:
+        built.append(kwargs.get("include_words", True))
+        return real(*args, **kwargs)
+
+    with patch.object(assembler, "map_transcript_utterances_to_timeline", spy):
+        run()
+    return built
+
+
+def test_a_second_marker_builds_no_words(tmp_path):
+    svc = DocumentSyncService.open(build(tmp_path / "reuse"))
+    svc.submit(command("AddChapter", {"time": 0, "title": "A"}, 1), actor=HOST_PERSON)
+
+    second = command("AddChapter", {"time": 1, "title": "B"}, 2)
+
+    assert _built_by(lambda: svc.submit(second, actor=HOST_PERSON)) == [False]
+
+
+def test_a_warm_cut_on_one_lane_hashes_one_recording(tmp_path):
+    path = build(tmp_path / "rev")
+    svc = DocumentSyncService.open(path)
+    svc.submit(cut(path, [(1.0, 1.5)], ["host"], 1), actor=HOST_PERSON, intent="apply")
+    real = transcript_words.facts_rev
+    hashed: list[int] = []
+
+    def counted(facts: Any) -> str:
+        hashed.append(len(facts))
+        return real(facts)
+
+    with patch.object(transcript_words, "facts_rev", counted):
+        svc.submit(cut(path, [(16.5, 17.0)], ["host"], 2), actor=HOST_PERSON, intent="apply")
+
+    assert len(hashed) == 1
+
+
+def test_detail_sends_history_entries_once(tmp_path):
+    svc = DocumentSyncService.open(build(tmp_path / "once"))
+    svc.submit(command("AddChapter", {"time": 0, "title": "A"}), actor=HOST_PERSON)
+
+    for projection in ("detail", "transcript_audio"):
+        snap = svc.document_snapshot(projection=projection)
+
+        assert snap["history"]["entries"]
+        assert "entries" not in snap["patch"]["history"]
+
+
+def test_words_are_held_for_two_states_of_each_of_two_projects(tmp_path):
+    def cuts(name: str, count: int) -> str:
+        path = build(tmp_path / name)
+        svc = DocumentSyncService.open(path)
+        for seq in range(1, count + 1):
+            interval = [(seq * 2.5 + 0.5, seq * 2.5 + 1.0)]
+            svc.submit(cut(path, interval, ["host"], seq), actor=HOST_PERSON, intent="apply")
+        return str(path.resolve())
+
+    word_views.clear()
+    first = cuts("first", 3)
+    assert len(word_views._data[first]) == 2
+
+    second = cuts("second", 1)
+
+    assert set(word_views._data) == {first, second}
+
+
 def test_only_a_host_delta_may_pass_the_guest_cap(tmp_path):
     path = build(tmp_path / "cap")
     svc = DocumentSyncService.open(path)
@@ -314,4 +428,6 @@ def test_only_a_host_delta_may_pass_the_guest_cap(tmp_path):
 if __name__ == "__main__" and sys.argv[1:] == ["--write"]:
     with tempfile.TemporaryDirectory() as root:
         cases = {name: _recorded(name, Path(root)) for name in CUTS}
-    FIXTURE.write_text(json.dumps(cases, separators=(",", ":")) + "\n", encoding="utf-8")
+        sessions = {name: _recorded(name, Path(root)) for name in SESSION_NAMES}
+    for fixture, recorded in ((FIXTURE, cases), (SESSIONS, sessions)):
+        fixture.write_text(json.dumps(recorded, separators=(",", ":")) + "\n", encoding="utf-8")
