@@ -387,8 +387,8 @@ def context_from_dict(data: dict[str, Any]) -> TranscriptContext:
     return TranscriptContext(
         show_title=data.get("show_title"),
         languages=list(data.get("languages") or ["en"]),
-        terms=list(data.get("terms") or []),
-        guest_names=list(data.get("guest_names") or []),
+        terms=[str(t) for t in data.get("terms") or []],
+        guest_names=[str(n) for n in data.get("guest_names") or []],
         vocabulary_revision=data.get("vocabulary_revision"),
         replacements=_parse_replacements(data.get("replacements")),
         learned_replacements=_parse_learned(data.get("learned_replacements")),
