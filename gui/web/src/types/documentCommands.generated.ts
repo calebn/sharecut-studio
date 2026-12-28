@@ -1808,7 +1808,7 @@ export interface UpdateOverlayPayload {
   z?: number | null;
   /** The second of its clip b-roll starts at. Without it, a new start time that changes the length moves this along, and another ref starts at 0. */
   source_start?: number | null;
-  /** As in AddOverlay. false takes the sound off its track again. */
+  /** As in AddOverlay. false takes the sound off its track again. true also lines up a sound that was moved by hand with the b-roll again. */
   sound?: boolean | null;
   /** "" shows the speaker's own name again. */
   name?: string | null;

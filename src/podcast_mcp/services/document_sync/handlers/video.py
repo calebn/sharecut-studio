@@ -211,7 +211,7 @@ def move_overlay(ws: ProjectWorkspace, p: dict[str, Any]) -> OverlayEditReply:
 
 
 def trim_overlay(ws: ProjectWorkspace, p: dict[str, Any]) -> OverlayEditReply:
-    return _edit_overlay(ws, "trim", apply_update_overlay, p)
+    return _edit_overlay(ws, "trim", partial(apply_update_overlay, talk_lufs=_talk_lufs(ws)), p)
 
 
 def update_overlay(ws: ProjectWorkspace, p: dict[str, Any]) -> OverlayEditReply:

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass, fields, replace
 from pathlib import Path
 from typing import Any, get_args
@@ -28,7 +29,12 @@ from podcast_mcp.project.history.program_times import overlay_times
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media._lower_third_name import lower_third_name
 from podcast_mcp.services.media.video_export import _resolve_contained_path
-from podcast_mcp.services.media.video_overlay_sound import TALK_LUFS, sound_to_play
+from podcast_mcp.services.media.video_overlay_sound import (
+    TALK_LUFS,
+    listened_again,
+    ready_overlay_sound,
+    sound_to_play,
+)
 from podcast_mcp.util.coded_error import CodedValueError
 
 _CTRL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
@@ -68,6 +74,8 @@ class OverlayEntryView(_DictResult):
     source_start: float = 0.0
     #: Whether b-roll plays its file's own sound.
     sound: bool = False
+    #: Whether someone moved that sound by hand, so it plays but doesn't follow the b-roll.
+    sound_moved: bool = False
 
 
 @dataclass(frozen=True)
@@ -214,6 +222,11 @@ class _SoundSet:
     note: str | None = None
 
 
+def _part(overlay: Overlay) -> tuple[float, float]:
+    """What of its file b-roll plays, to a thousandth of a second."""
+    return round(overlay.source_start, 3), round(overlay.end - overlay.start, 3)
+
+
 def _set_sound(
     project: EpisodeProject,
     ws_root: Path,
@@ -230,10 +243,17 @@ def _set_sound(
     if wanted and row.kind != "broll":
         raise _err("Only b-roll has a sound of its own.")
     held = now.sound if now is not None else None
-    if wanted is False or (wanted is None and held is None):
+    same_file = now is not None and now.ref == row.ref
+    asked = wanted is True
+    if wanted is None:
+        # Another file brings its own sound, unless someone took this one out of step.
+        wanted = held is not None and (same_file or not held.moved)
+    if not wanted:
         return _SoundSet()
-    if held is not None and now is not None and now.ref == row.ref:
-        row.sound = held
+    if held is not None and now is not None and same_file:
+        row.sound = held.model_copy(update={"moved": False}) if asked else held
+        if not row.sound.moved and (held.moved or _part(row) != _part(now)):
+            row.sound = listened_again(project, ws_root, row, row.sound, talk_lufs)
         return _SoundSet()
     video = added or project.source_by_id(row.ref)
     if video is None or added is None:
@@ -242,7 +262,7 @@ def _set_sound(
     try:
         made = sound_to_play(project, ws_root, row, video, talk_lufs)
     except CodedValueError as exc:
-        if wanted or exc.code != "invalid_audio":
+        if asked or exc.code != "invalid_audio":
             raise
         # Another file took the place of one with sound, and has none.
         return _SoundSet(note=str(exc))
@@ -265,8 +285,10 @@ def _entry_view(project: EpisodeProject, ov: Overlay) -> OverlayEntryView:
     )
     src = project.source_by_id(ov.ref) if ov.kind in ("broll", "still") else None
     head = (ov.id, ov.kind, ov.start, ov.end, ov.end - ov.start, ov.ref, ov.z)
-    text = (ov.name, ov.subtitle, ov.align, ov.source_start, ov.sound is not None)
-    return OverlayEntryView(*head, fr, src.path if src else None, *text)
+    text = (ov.name, ov.subtitle, ov.align, ov.source_start)
+    moved = ov.sound is not None and ov.sound.moved
+    heard = (ov.sound is not None and not moved, moved)
+    return OverlayEntryView(*head, fr, src.path if src else None, *text, *heard)
 
 
 def _to_engine(
@@ -329,6 +351,31 @@ def overlay_label(project: EpisodeProject, overlay: Overlay) -> str:
         return lower_third_name(project, overlay)
     source = project.source_by_id(overlay.ref)
     return Path(source.path).name if source else overlay.ref
+
+
+def ready_sound_for(ws: ProjectWorkspace, payload: Mapping[str, Any]) -> None:
+    """Take the sound out of the video that ``AddOverlay`` or ``UpdateOverlay`` will play.
+
+    That takes a while for a long one, and the edit holds the show. The edit itself refuses what
+    can't be done here.
+    """
+    project = ws.project
+    overlays = project.timeline.program.overlays
+    now = next((o for o in overlays if o.id == payload.get("overlay_id")), None)
+    kind = payload.get("kind") or (now.kind if now is not None else None)
+    ref = payload.get("ref") or (now.ref if now is not None else None)
+    held = now.sound if now is not None else None
+    wanted = held is not None if payload.get("sound") is None else payload["sound"]
+    made = held is not None and now is not None and ref == now.ref
+    if made or not wanted or kind != "broll" or not project.timeline.cameras:
+        return
+    known = project.source_by_id(ref) if ref is not None else None
+    file = payload.get("media_path") or (known.path if known is not None else None)
+    if file is None:
+        return
+    root = ws.path.parent.expanduser().resolve()
+    with suppress(CodedValueError, OSError):
+        ready_overlay_sound(root, _resolve_contained_path(root, file, label="media_path"))
 
 
 def apply_add_overlay(

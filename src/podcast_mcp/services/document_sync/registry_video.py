@@ -17,6 +17,7 @@ from podcast_mcp.services.document_sync.command_summary import (
     describe_set_video_font,
 )
 from podcast_mcp.services.document_sync.handlers import video
+from podcast_mcp.services.media import ready_sound_for
 
 _HOST_ONLY = "changes the episode's camera Program, which share roles do not direct"
 _OVERLAY_HOST_ONLY = "changes what shows over the episode's picture, which share roles do not edit"
@@ -105,6 +106,7 @@ VIDEO_COMMAND_SPECS: dict[str, CommandSpec] = {
         mcp=named("video_overlay_tool"),
         cli=named("podcast video overlay add"),
         agent=HOLD,
+        prepare=ready_sound_for,
     ),
     "MoveOverlay": CommandSpec(
         payload=p.MoveOverlayPayload,
@@ -132,6 +134,7 @@ VIDEO_COMMAND_SPECS: dict[str, CommandSpec] = {
         mcp=named("video_overlay_tool"),
         cli=named("podcast video overlay update"),
         agent=HOLD,
+        prepare=ready_sound_for,
     ),
     "RemoveOverlay": CommandSpec(
         payload=p.RemoveOverlayPayload,

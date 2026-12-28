@@ -12,6 +12,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    NonNegativeInt,
     SerializationInfo,
     SerializerFunctionWrapHandler,
     StringConstraints,
@@ -351,8 +352,14 @@ class OverlaySound(SparseModel):
 
     #: The source with the sound: its second *t* is second *t* of the b-roll's file.
     ref: EntityId
-    #: What brings it to the level of the talk where it is put on the track anew.
+    #: Its volume: what brings it to the level of the talk, or with *volume_set* what someone chose.
     gain_db: float = Field(default=0.0, allow_inf_nan=False)
+    volume_set: bool = False
+    #: Its fades. Without any the sound clicks where it is cut out of a longer one.
+    fade_in_ms: NonNegativeInt = 10
+    fade_out_ms: NonNegativeInt = 10
+    #: Someone moved the sound by hand, so it doesn't follow until they want it to again.
+    moved: bool = False
 
 
 class Overlay(SparseModel):

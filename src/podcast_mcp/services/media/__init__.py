@@ -336,6 +336,7 @@ if TYPE_CHECKING:
         apply_update_overlay,
         list_project_overlays,
         overlay_label,
+        ready_sound_for,
     )
     from podcast_mcp.services.media.video_prepare import (
         PrepareState,
@@ -656,6 +657,7 @@ __all__ = [
     "read_overlay_file",
     "read_panel",
     "read_status",
+    "ready_sound_for",
     "record_raw_path",
     "release_local",
     "relink_camera_media",

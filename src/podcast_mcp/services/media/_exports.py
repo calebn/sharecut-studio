@@ -227,7 +227,7 @@ for _mod, _syms in (
         "video_overlays",
         "OverlayEditOutcome apply_add_overlay "
         "apply_move_overlay apply_remove_overlay apply_update_overlay list_project_overlays "
-        "overlay_label",
+        "overlay_label ready_sound_for",
     ),
     (
         "video_clip_previews",

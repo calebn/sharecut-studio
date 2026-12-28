@@ -1,4 +1,4 @@
-"""What a command takes before the project lock: freed originals, then the render lock."""
+"""What a command takes before the project lock: its files, then the render lock."""
 
 from __future__ import annotations
 
@@ -40,20 +40,34 @@ def _reads_originals(command_type: str, payload: Mapping[str, object]) -> bool:
     return spec is not None and spec.reads_originals
 
 
-def restore_originals_for(
+def _prepares(command_type: str) -> bool:
+    from podcast_mcp.services.document_sync.registry import COMMANDS
+
+    spec = COMMANDS.get(command_type)
+    return spec is not None and spec.prepare is not None
+
+
+def ready_files_for(
     ws: ProjectWorkspace,
     commands: Iterable[tuple[str, Mapping[str, object]]],
     actor: SubmitActor,
 ) -> None:
-    """Fetch freed originals when any of ``commands`` reads them.
+    """Fetch freed originals when any of ``commands`` reads them, and make what they need.
 
     Studio and guests get ``source_restoring`` and retry; other hosts wait.
     """
-    if not any(_reads_originals(kind, payload) for kind, payload in commands):
-        return
-    guest = isinstance(actor, Guest)
-    studio = isinstance(actor, HostPerson) and actor.surface == "studio"
-    restore_freed(ws, wait=not (guest or studio), guest=guest, cancel_check=current_cancel_check())
+    from podcast_mcp.services.document_sync.registry import COMMANDS
+
+    commands = list(commands)
+    if any(_reads_originals(kind, payload) for kind, payload in commands):
+        guest = isinstance(actor, Guest)
+        studio = isinstance(actor, HostPerson) and actor.surface == "studio"
+        wait = not (guest or studio)
+        restore_freed(ws, wait=wait, guest=guest, cancel_check=current_cancel_check())
+    for kind, payload in commands:
+        spec = COMMANDS.get(kind)
+        if spec is not None and spec.prepare is not None:
+            spec.prepare(ws, payload)
 
 
 def request_render_lock(
@@ -62,18 +76,18 @@ def request_render_lock(
     actor: SubmitActor,
     store: SyncStore | None,
 ) -> AbstractContextManager[None]:
-    """Fetch what ``command`` reads, then return the render lock if it rerenders, else a no-op.
+    """Fetch or make what ``command`` reads, then return the render lock if it rerenders, else a no-op.
 
     A retry of a journaled command fetches nothing.
     """
     from podcast_mcp.services.document_sync.service import existing_document_command
 
     if (
-        _reads_originals(command.type, command.payload)
+        (_reads_originals(command.type, command.payload) or _prepares(command.type))
         and not project_or_render_lock_held(ws.project)
         and (store is None or existing_document_command(store, command) is None)
     ):
-        restore_originals_for(ws, [(command.type, command.payload)], actor)
+        ready_files_for(ws, [(command.type, command.payload)], actor)
     if _wants_render_lock(command.type, command.payload) and not owns_a_run():
         return render_lock(ws.project, timeout=REQUEST_RENDER_LOCK_TIMEOUT_SEC)
     return nullcontext()

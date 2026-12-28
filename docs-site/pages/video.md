@@ -95,7 +95,7 @@ On the Edit timeline, the row under the ruler shows the camera shots with their 
 
 Below the shots, the timeline shows your pictures, b-roll and name titles. Drag one to move it, or drag its edge to trim it. Press **Remove** to take it off the show, or **Inspect** and then **Edit in Overlays** to change the rest.
 
-B-roll with **Play its sound** also has a clip on the **B-roll sound** track. It comes in no louder than the talk. Change its volume and fades there, draw a volume curve, or mute the track, as for any other sound. If you move the sound by hand, it stays where you put it and no longer follows the video.
+B-roll with **Play its sound** also has a clip on the **B-roll sound** track. It comes in no louder than the talk. Change its volume and fades there, draw a volume curve, or mute the track, as for any other sound. If you move the sound by hand, it stays where you put it and no longer follows the video. To line the two up again, tick **Play its sound** once more.
 
 ### Overlays
 
