@@ -27,7 +27,6 @@ export interface ScriptPaneHeaderProps {
   following: boolean;
   captureReadingPosition: () => void;
   status: ScriptStatus;
-  findBar?: ReactNode;
 }
 
 export function ScriptPaneHeader({
@@ -49,7 +48,6 @@ export function ScriptPaneHeader({
   following,
   captureReadingPosition,
   status,
-  findBar,
 }: ScriptPaneHeaderProps) {
   const content = (
     <>
@@ -152,7 +150,6 @@ export function ScriptPaneHeader({
           </div>
         </div>
       ) : null}
-      {findBar}
     </>
   );
 

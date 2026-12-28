@@ -18,6 +18,7 @@ import { clipBleedSession } from "../../edit/clipBleedSession";
 import { useTriggerLayoutEffect } from "../../hooks/useTriggerEffect";
 import { SelectionSheetBody } from "../../inspector/SelectionSheetBody";
 import { useCrampedSheet } from "../../stages/edit/useCrampedSheet";
+import { useDawStore } from "../../state/dawStore";
 import { useDaw } from "../../state/useDaw";
 import type { BarId } from "../../system/editActionSets";
 import {
@@ -531,13 +532,16 @@ function Phone({
   dockClear: boolean;
 }) {
   const [detent, setDetent] = useState<InspectorDetent>("half");
-  const finding = useDaw((s) => s.chrome.transcriptFindReplaceOpen);
+  const findOpen = useDaw((s) => s.chrome.transcriptFindReplaceOpen);
+  const finding = useDawStore(
+    (s) => s.chrome.transcriptFindReplaceOpen && s.editSurface === "text",
+  );
   const [movedInFind, setMovedInFind] = useState(false);
-  if (!finding && movedInFind) setMovedInFind(false);
+  if (!findOpen && movedInFind) setMovedInFind(false);
   const shownDetent = finding && !movedInFind ? "dock" : detent;
   const moveTo = (next: InspectorDetent) => {
     chosen.current = true;
-    setMovedInFind(finding);
+    if (finding) setMovedInFind(true);
     setDetent(next);
   };
   const [tight, setTight] = useState(false);

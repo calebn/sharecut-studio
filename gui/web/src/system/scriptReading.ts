@@ -72,7 +72,10 @@ export function scrollWithin(
   const rect = el.getBoundingClientRect();
   const top = rect.top - box.top + body.scrollTop;
   const bottom = top + rect.height;
-  const view = body.clientHeight;
+  const covered = Number.parseFloat(
+    body.style.getPropertyValue("--sheet-clearance") || "0",
+  );
+  const view = body.clientHeight - covered;
   const from = body.scrollTop;
   let to = from;
   if (block === "center") to = top - (view - rect.height) / 2;

@@ -300,7 +300,8 @@ There are three overlay primitives.
    just-pressed control by less than the gap over the chrome, the card slides into
    that gap instead of moving away. The corner over the Edit timeline on tablet
    and desktop is protected too: the card rests above it. So are the
-   trim handles and fade corners of a selected clip, on every frame. On phones the floors include the host Record room's dock
+   trim handles and fade corners of a selected clip, on every frame, where a
+   clear position fits. On phones the floors include the host Record room's dock
    (#4660) and the visible Edit actions with the Inspect grip above them. When
    the resting spot reaches into Deliver's pinned Export button, the card rests
    above the button if that spot covers neither the pressed control nor a field;
