@@ -34,6 +34,7 @@ from podcast_mcp.services.media import (
     DrawnPicture,
     PictureOver,
     PicturePlan,
+    PreviewNotCutError,
     VideoProxyService,
     draw_cue_picture,
     draw_layer_picture,
@@ -74,7 +75,8 @@ _PICTURE_ASSET_HEADERS = {
 # A new month is the only thing that brings video back, so nothing should ask often.
 _MONTH_SPENT_RETRY_SEC = 3600.0
 # A preview may have to be cut first, which takes seconds. Each link has a few threads of its own
-# for that, so however many it asks for, the server's threads stay free for the other links.
+# for that, so however many it asks for, the server's threads stay free for the other links and
+# for the files that are ready.
 _CUTTING_THREADS = 4
 _CUTTING: WeakValueDictionary[str, anyio.CapacityLimiter] = WeakValueDictionary()
 _CAMERA_NOT_FOUND_CODES = frozenset({"no_video", "camera_media_missing", "video_metadata_missing"})
@@ -107,9 +109,12 @@ def _guest_picture(row: Mapping[str, Any]) -> tuple[ProjectWorkspace, PicturePla
 
 
 def resolve_review_picture_target(
-    row: Mapping[str, Any], quick_fp: str, asset_path: str
+    row: Mapping[str, Any], quick_fp: str, asset_path: str, *, cut: bool = True
 ) -> tuple[Path, str]:
-    """Validate guest review access and resolve a guest-safe proxy/still ``(path, media_type)``."""
+    """Validate guest review access and resolve a guest-safe proxy/still ``(path, media_type)``.
+
+    Without *cut*, one that has to be cut first raises ``PreviewNotCutError``.
+    """
     ws, plan = _guest_picture(row)
     live = plan is None
     plan = plan or plan_review_picture(ws.project)
@@ -120,7 +125,8 @@ def resolve_review_picture_target(
     else:
         raise CodedFileNotFoundError("Camera media unavailable.", code="camera_media_missing")
     try:
-        asset = played_picture_asset(VideoProxyService(ws.path.parent), plan, fp, asset_path)
+        previews = VideoProxyService(ws.path.parent)
+        asset = played_picture_asset(previews, plan, fp, asset_path, cut=cut)
     except CodedValueError as exc:
         if exc.code == "not_found":
             raise CodedFileNotFoundError("Picture asset not found.", code="not_found") from exc
@@ -192,12 +198,16 @@ async def get_review_picture(
     row = await run_in_threadpool(check_share_token, token)
     _allow_picture(token)
     release = _picture_slot(token) if request.method != "HEAD" else lambda: None
-    threads = _CUTTING.setdefault(token, anyio.CapacityLimiter(_CUTTING_THREADS))
     serve = partial(
         serve_review_picture, token, row, quick_fp, asset_path, request=request, release=release
     )
     try:
-        return await anyio.to_thread.run_sync(serve, limiter=threads)
+        response = await run_in_threadpool(serve, cut=False)
+        if response is None:
+            threads = _CUTTING.setdefault(token, anyio.CapacityLimiter(_CUTTING_THREADS))
+            response = await anyio.to_thread.run_sync(partial(serve, cut=True), limiter=threads)
+        assert response is not None
+        return response
     except BaseException:
         release()
         raise
@@ -339,10 +349,11 @@ def serve_review_picture(
     *,
     request: Request,
     release: Callable[[], None],
-) -> PinnedFileResponse:
+    cut: bool,
+) -> PinnedFileResponse | None:
     """Pin an authorized guest Review Picture asset and return its ranged response.
 
-    *release* runs once it is sent.
+    None for one that has to be cut first, unless it is to *cut* it. *release* runs once it is sent.
     """
     with guest_boundary(log, "review picture"), admitted_share_workspace(token) as workspace:
         # Before the file is looked up, since it may have to be cut.
@@ -351,7 +362,12 @@ def serve_review_picture(
             and asset_path.endswith(".mp4")
             and _require_video_allowance(token, request)
         )
-        asset_file, media_type = resolve_review_picture_target(row, quick_fp, asset_path)
+        try:
+            asset_file, media_type = resolve_review_picture_target(
+                row, quick_fp, asset_path, cut=cut
+            )
+        except PreviewNotCutError:
+            return None
         sent: list[PinnedFileResponse] = []
 
         def done() -> None:

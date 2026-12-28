@@ -1531,7 +1531,7 @@ export interface GuestReviewPictureFrameResponse {
   tiles: Array<GuestReviewPictureTileResponse>;
 }
 
-/** B-roll, a still or a name title over the cameras; ``look`` changes with its picture. The files that b-roll plays are the ``entries`` with its ``key`` as their camera. */
+/** B-roll, a still or a name title over the cameras; ``look`` changes with its picture. The files that b-roll plays are the ``entries`` with its ``key`` as their camera. B-roll with ``seeThrough`` has none: the show under it is seen through its picture. */
 export interface GuestReviewPictureLayerResponse {
   key: string;
   kind: "broll" | "still" | "lower_third";
@@ -1541,6 +1541,7 @@ export interface GuestReviewPictureLayerResponse {
   look: string;
   name?: string | null;
   clip?: GuestReviewPictureTileResponse | null;
+  seeThrough?: boolean | null;
 }
 
 /** One sanitized video proxy or full-resolution still entry. ``startSec`` and ``endSec`` are on the edited timeline. The file plays from ``mediaStartSec`` (0 when absent) at ``mediaRate`` (1 when absent); 0 holds that frame. */

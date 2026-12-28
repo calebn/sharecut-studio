@@ -49,6 +49,8 @@ export type GuestReviewPictureLayer = {
   readonly name?: string;
   /** How b-roll goes into the frame, when its video can play. */
   readonly clip?: GuestReviewPictureTile;
+  /** B-roll that the show under it can be seen through. It has no video, so its picture holds. */
+  readonly seeThrough?: boolean;
 };
 
 export type GuestReviewPictureCaption = {

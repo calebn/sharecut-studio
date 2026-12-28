@@ -23,6 +23,7 @@ import type {
   GuestReviewPictureOver,
 } from "../types/reviewPicture";
 import type { AspectRatio } from "../video/compositorLayout";
+import { type BusyHost, createBusyHost } from "../video/drawnPictures";
 import { pictureSec } from "../video/pictureClock";
 import { guestClipLooks, guestOverlays } from "../video/reviewPictureOver";
 import type { SlotLook } from "../video/slotBuffers";
@@ -123,6 +124,12 @@ type GuestPictureOverProps = {
   readonly onVideoError?: () => void;
 };
 
+type FromHost = {
+  readonly projectPath: string;
+  /** The host has one count for b-roll, stills, titles and captions. */
+  readonly host: BusyHost;
+};
+
 function GuestLayers({
   layers,
   aspectRatio,
@@ -133,10 +140,12 @@ function GuestLayers({
   reloadEpoch,
   playheadSec,
   onVideoError,
-}: Omit<GuestPictureOverProps, "over"> & {
-  readonly layers: readonly GuestReviewPictureLayer[];
-}) {
-  const projectPath = useDawStore((s) => s.projectPath);
+  projectPath,
+  host,
+}: Omit<GuestPictureOverProps, "over"> &
+  FromHost & {
+    readonly layers: readonly GuestReviewPictureLayer[];
+  }) {
   const bundle = useMemo(
     () => guestOverlays(layers, aspectRatio),
     [aspectRatio, layers],
@@ -144,6 +153,15 @@ function GuestLayers({
   const clipLooks = useMemo(
     () => guestClipLooks(bundle, aspectRatio),
     [aspectRatio, bundle],
+  );
+  const hides = useMemo(
+    () =>
+      new Set(
+        layers
+          .filter(({ kind, seeThrough }) => kind === "broll" && !seeThrough)
+          .map(({ key }) => key),
+      ),
+    [layers],
   );
   const [plays, setPlays] = useState<string | null>(null);
   const spent = useRef(onVideoError);
@@ -168,19 +186,24 @@ function GuestLayers({
     reloadEpoch,
     playheadSec,
     firstFrames: clipsHold,
+    host,
+    // Past its traffic a link still gets one picture of each, so only the clip waits.
+    onlyIts: isPictureTrafficSpent,
   });
   return (
     <ShownOverlayLayers
       bundle={bundle}
       aspectRatio={aspectRatio}
       drawn={drawn}
-      // The cameras go on without a still or a title. What b-roll hides is not in the show.
-      standIn={({ kind, overlayId }, style) =>
-        (kind === "broll" && overlayId !== plays) ||
-        (kind === "still" && !hasCamera) ? (
+      // The cameras go on without what doesn't hide them. What b-roll hides is not in the show.
+      standIn={({ kind, overlayId }, style) => {
+        const missed = hides.has(overlayId)
+          ? overlayId !== plays
+          : kind !== "lower_third" && !hasCamera;
+        return missed ? (
           <MissingPicture style={style} onMissing={onMissing} />
-        ) : null
-      }
+        ) : null;
+      }}
       playing={(key) => {
         const look = clipLooks.get(key);
         return look && clipAt ? (
@@ -204,13 +227,14 @@ function GuestCaptions({
   look,
   reloadEpoch,
   playheadSec,
-}: {
+  projectPath,
+  host,
+}: FromHost & {
   readonly captions: readonly GuestReviewPictureCaption[];
   readonly look: string;
   readonly reloadEpoch: number;
   readonly playheadSec?: number;
 }) {
-  const projectPath = useDawStore((s) => s.projectPath);
   const cues = useMemo(
     () =>
       captions.map(({ key, startSec, endSec, lines }) => ({
@@ -236,6 +260,7 @@ function GuestCaptions({
       draw={draw}
       keyOf={keyOf}
       playheadSec={playheadSec}
+      host={host}
     />
   );
 }
@@ -245,11 +270,17 @@ export function GuestPictureOver({
   over: { layers, captions, captionLook = "" },
   ...shown
 }: GuestPictureOverProps) {
+  const projectPath = useDawStore((s) => s.projectPath);
+  const from = useMemo<FromHost>(
+    () => ({ projectPath, host: createBusyHost() }),
+    [projectPath],
+  );
   return (
     <>
-      {layers ? <GuestLayers {...shown} layers={layers} /> : null}
+      {layers ? <GuestLayers {...shown} {...from} layers={layers} /> : null}
       {captions ? (
         <GuestCaptions
+          {...from}
           captions={captions}
           look={captionLook}
           reloadEpoch={shown.reloadEpoch}

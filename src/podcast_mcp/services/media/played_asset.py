@@ -45,9 +45,26 @@ _RENDER_SLOTS = threading.BoundedSemaphore(2)
 _FAILED_AT: dict[str, float] = {}
 
 
+class PreviewNotCutError(CodedValueError):
+    """A preview has to be cut to what the show plays before it can be sent."""
+
+    def __init__(self) -> None:
+        super().__init__("This preview is not cut yet.", code="preview_not_cut")
+
+
 def played_picture_asset(
-    previews: VideoProxyService, plan: PicturePlan, quick_fp: str, asset_key: str
+    previews: VideoProxyService,
+    plan: PicturePlan,
+    quick_fp: str,
+    asset_key: str,
+    *,
+    cut: bool = True,
 ) -> CachedVideoAsset:
+    """The file of *asset_key* with only what the show plays of it.
+
+    One that has to be cut for that takes seconds. Without *cut* it is refused with
+    ``PreviewNotCutError`` instead.
+    """
     asset = previews.resolve_guest_review_picture_asset(quick_fp, asset_key)
     *folder, name = asset.asset_key.split("/")
     spans = played_spans(plan, quick_fp)
@@ -76,7 +93,7 @@ def played_picture_asset(
         raise _unplayed()
     if is_whole(local, length):
         return asset
-    return _held_asset(previews, asset, spec, quick_fp, local)
+    return _held_asset(previews, asset, spec, quick_fp, local, cut=cut)
 
 
 def _unplayed() -> CodedValueError:
@@ -89,18 +106,23 @@ def _held_asset(
     spec: ProxyTierSpec,
     quick_fp: str,
     local: tuple[Span, ...],
+    *,
+    cut: bool,
 ) -> CachedVideoAsset:
     try:
         size, mtime_ns = file_stamp(asset.path).content
         digest = played_digest(short_digest(f"{size}:{mtime_ns}"), local)
         dest = _played_path(previews, quick_fp, spec, f"{asset.path.stem}-{digest}.mp4")
-        with _LOCKS_GUARD:
-            lock = _LOCKS.setdefault(str(dest), threading.Lock())
-        with lock:
-            if not dest.is_file():
-                _render_once(previews, asset.path, dest, spec, local)
-                _prune(dest, asset.path.stem)
-            length = dest.stat().st_size
+        if not dest.is_file():
+            if not cut:
+                raise PreviewNotCutError
+            with _LOCKS_GUARD:
+                lock = _LOCKS.setdefault(str(dest), threading.Lock())
+            with lock:
+                if not dest.is_file():
+                    _render_once(previews, asset.path, dest, spec, local)
+                    _prune(dest, asset.path.stem)
+        length = dest.stat().st_size
     except OSError as exc:
         log.warning("Could not serve a cut preview: %s", exc)
         raise _unplayed() from exc

@@ -292,7 +292,7 @@ def apply_camera_label(
     if not is_utf8(name):
         raise _refuse("This name has a character that can't be saved. Type it again without it.")
     changed = camera.label != name
-    if changed and instead_of is not None and camera.label.strip() != instead_of.strip():
+    if changed and instead_of is not None and plain_name(camera.label) != plain_name(instead_of):
         called = camera_name(camera, project.timeline.cameras)
         raise _refuse(
             f"This camera is called {called} now, so it keeps that name. "

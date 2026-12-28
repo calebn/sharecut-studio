@@ -260,6 +260,41 @@ describe("what lies over the cameras of a review link", () => {
     },
   );
 
+  it("asks a busy host for no other picture of the link until it is ready", async () => {
+    vi.mocked(drawReviewOverlay).mockRejectedValueOnce(
+      new ApiError("busy", "rate_limited", 429, null, null, 60),
+    );
+    let arrive = (_: Blob) => {};
+    vi.mocked(drawReviewCaption).mockReturnValueOnce(
+      new Promise((resolve) => {
+        arrive = resolve;
+      }),
+    );
+    seed(1.5);
+    mount();
+    await waitFor(() => expect(overlaysAsked()).toEqual(["over-city"]));
+    await act(async () => arrive(new Blob()));
+    expect(await screen.findByAltText("Hello there")).toBeVisible();
+    for (const sec of [5, 6, 7, 11, 20.5]) await at(sec);
+    expect(overlaysAsked()).toEqual(["over-city"]);
+    expect(captionsAsked()).toEqual(["cap-1"]);
+  });
+
+  it("goes on with titles and captions once b-roll has no traffic left", async () => {
+    const spent = { detail: { bucket: "review_picture_bytes" } };
+    vi.mocked(drawReviewOverlay).mockImplementation(
+      async (_link, { atSec }) => {
+        if (atSec === 0) return new Blob();
+        throw new ApiError("busy", "rate_limited", 429, null, spent, 3600);
+      },
+    );
+    seed(5, HIDDEN);
+    mount();
+    await waitFor(() => expect(overlaysAsked()).toContain("over-map"));
+    await at(20.5);
+    expect(await screen.findByAltText("Bye")).toBeVisible();
+  });
+
   it("reads the picture again when the host says that the link sent all it may", async () => {
     const spent = { detail: { bucket: "review_picture_bytes" } };
     vi.mocked(drawReviewOverlay).mockRejectedValue(
@@ -332,6 +367,62 @@ describe("what lies over the cameras of a review link", () => {
     await userEvent.click(screen.getByRole("radio", { name: "Off" }));
     await userEvent.click(screen.getByRole("radio", { name: "Auto" }));
     expect(await screen.findByText("Picture couldn't load")).toBeVisible();
+  });
+
+  describe("with b-roll that can be seen through", () => {
+    const CLEAR: Manifest = {
+      ...MANIFEST,
+      entries: filesOf("a", 0, 30),
+      layers: MANIFEST.layers?.map(({ clip, ...layer }) =>
+        clip ? { ...layer, seeThrough: true } : layer,
+      ),
+    };
+    const camera = "video[src='review/tok/a/proxy_360p']";
+
+    it("holds its picture over the camera while the show plays", async () => {
+      seed(5, CLEAR);
+      const container = mount();
+      expect(await screen.findByAltText("B-roll")).toBeVisible();
+      await at(5.5, true);
+      await at(7, true);
+      expect(await screen.findByAltText("B-roll")).toBeVisible();
+      expect(clipVideo()).toBeNull();
+      expect(container.querySelector(camera)).not.toBeNull();
+    });
+
+    it("takes a frame for a comment from the b-roll that hides the camera under it", async () => {
+      seed(5, {
+        ...HIDDEN,
+        layers: [
+          ...(HIDDEN.layers ?? []),
+          {
+            key: "over-smoke",
+            kind: "broll",
+            startSec: 4,
+            endSec: 8,
+            row: 1,
+            look: "smoke-1",
+            seeThrough: true,
+          },
+        ],
+      });
+      mount();
+      await waitFor(() =>
+        expect(screen.getAllByAltText("B-roll")).toHaveLength(2),
+      );
+      expect(
+        screen.getByRole("button", { name: /Attach frame/ }),
+      ).toBeEnabled();
+    });
+
+    it("shows the camera alone where it can't be drawn", async () => {
+      vi.mocked(drawReviewOverlay).mockRejectedValue(new Error("gone"));
+      seed(5, CLEAR);
+      const container = mount();
+      await waitFor(() => expect(overlaysAsked().length).toBeGreaterThan(2));
+      expect(screen.queryByText("Picture couldn't load")).toBeNull();
+      expect(container.querySelector(camera)).not.toBeNull();
+    });
   });
 
   it("asks for nothing once the picture is off", async () => {

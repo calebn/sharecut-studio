@@ -123,7 +123,8 @@ def build_clip_picture_args(
     h = _int(height, "height", minimum=2)
     seek, frame = _shown_frame(_flt(at_sec, "at_sec") + _FRAME_SNAP_SEC, length_sec)
     source = ("-noaccurate_seek", *seek.input_args(), "-i", validate_cli_path(clip_path, "clip"))
-    fit = ",".join(fit_steps(crop, w, h, colors))
+    # A camera's 10 or 12 bits would only make the file larger.
+    fit = ",".join([*fit_steps(crop, w, h, colors), "format=rgb24|rgba"])
     return _png_args(source, frame + fit, output_path, ffmpeg_bin)
 
 
@@ -144,11 +145,15 @@ def build_thumbnail_args(
     tiles: Sequence[ThumbnailTile],
     output_path: str | Path,
     *,
+    over: Sequence[str | Path] = (),
     width: int,
     height: int,
     ffmpeg_bin: str = "ffmpeg",
 ) -> tuple[str, ...]:
-    """Build FFmpeg argv for a small JPEG of the frames of previews on screen at one moment."""
+    """Build FFmpeg argv for a small JPEG of the frames of previews on screen at one moment.
+
+    The images *over* are laid over the whole of it, the uppermost last.
+    """
     w = _int(width, "width", minimum=2)
     h = _int(height, "height", minimum=2)
     bin_cmd = validate_cli_path(ffmpeg_bin, "ffmpeg_bin", allow_in_process_bin=True)
@@ -169,7 +174,13 @@ def build_thumbnail_args(
             )
         graph.append(f"[{n}:v:0]{frame}{fit},setsar=1,format=gbrp[t{n}]")
         graph.append(f"[p{n}][t{n}]overlay=x={x}:y={y}:format=gbrp[p{n + 1}]")
-    graph.append(f"[p{len(tiles)}]scale=out_color_matrix=bt601:out_range=full,setsar=1[out]")
+    for n, image in enumerate(over, start=len(tiles)):
+        sources += ["-i", validate_cli_path(image, "over")]
+        graph.append(f"[{n}:v:0]format=gbrap,scale={w}:{h}:flags=lanczos[t{n}]")
+        graph.append(f"[p{n}][t{n}]overlay=format=gbrp[p{n + 1}]")
+    graph.append(
+        f"[p{len(tiles) + len(over)}]scale=out_color_matrix=bt601:out_range=full,setsar=1[out]"
+    )
     output = ("-an", "-frames:v", "1", "-c:v", "mjpeg", "-q:v", "4", "-f", "image2pipe")
     out = validate_cli_path(output_path, "output_path")
     head = (bin_cmd, *_COMMON_HEAD, "-loglevel", "error", *sources)

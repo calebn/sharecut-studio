@@ -99,7 +99,7 @@ using MCP; REST `/comments*` is the HTTP twin for clients that do not use docume
 | `POST` | `…/feed/edit` | `Editor` | Change one plain show value (not the hosting address, not choosing the show, not artwork named by a file path) |
 | `POST` | `…/feed/write` | `Editor` | Write the episode's podcast feed file; returns the listing view |
 | `GET` | `…/frame` | `view (non-Listen)` | Small JPEG of what the show has on screen at `at_sec`, for a comment there (requires PODCAST_VIDEO=1) |
-| `GET` | `…/over/{key}` | `view (non-Listen)` | Picture of a name title or a still (PNG), or a frame of b-roll (JPEG), that the show lays over the cameras (requires PODCAST_VIDEO=1) |
+| `GET` | `…/over/{key}` | `view (non-Listen)` | Picture of a name title or a still (PNG), or a frame of b-roll (JPEG, or PNG where the show is seen through it), that the show lays over the cameras (requires PODCAST_VIDEO=1) |
 | `GET` | `…/peaks` | `play` | Frozen review mix overview peaks: 512 values 0..1, [] when unavailable |
 | `GET` | `…/picture/{quick_fp}/{asset_path}` | `view (non-Listen)` | Guest-safe 360p/540p proxy or full-res still stream with Range support (requires PODCAST_VIDEO=1) |
 | `GET` | `…/project` | `token` | Review-share project JSON: capabilities, guest mode, review version |

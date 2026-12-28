@@ -152,6 +152,12 @@ class _PictureScan:
         self._files = plan.files
         self._pieces = plan.pieces
         self._cache_loc = cache_loc
+        #: A preview can't be seen through, so the page holds the picture of such b-roll instead.
+        self._held = {
+            layer.key
+            for layer in (plan.over.layers(plan.shape) if plan.over is not None else ())
+            if layer.see_through
+        }
         self._token = token
 
     def entries(
@@ -173,6 +179,8 @@ class _PictureScan:
         index = 0
         ended: dict[str, float] = {}
         for piece in self._pieces:
+            if piece.camera_id in self._held:
+                continue
             fp = self._files[piece.media_id].fp
             if fp not in ranges:
                 played[fp] = played_spans(self._plan, fp)
@@ -262,6 +270,8 @@ def _shown_over(plan: PicturePlan, captions: Sequence[ProgramCaptionCue]) -> Map
         }
         if overlay.kind == "lower_third":
             row["name"] = overlay.name
+        elif layer.see_through:
+            row["seeThrough"] = True
         elif layer.clip is not None:
             box = layer.box
             crop = () if box is None else (box.cx, box.cy, box.zoom, box.whole)

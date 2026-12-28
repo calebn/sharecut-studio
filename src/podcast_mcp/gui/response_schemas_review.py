@@ -171,7 +171,8 @@ class GuestReviewPictureFrameResponse(_DropNoneReviewModel):
 class GuestReviewPictureLayerResponse(_DropNoneReviewModel):
     """B-roll, a still or a name title over the cameras; ``look`` changes with its picture.
 
-    The files that b-roll plays are the ``entries`` with its ``key`` as their camera.
+    The files that b-roll plays are the ``entries`` with its ``key`` as their camera. B-roll with
+    ``seeThrough`` has none: the show under it is seen through its picture.
     """
 
     key: str
@@ -182,6 +183,7 @@ class GuestReviewPictureLayerResponse(_DropNoneReviewModel):
     look: str
     name: str | None = None
     clip: GuestReviewPictureTileResponse | None = None
+    seeThrough: bool | None = None
 
 
 class GuestReviewPictureCaptionResponse(_DropNoneReviewModel):
