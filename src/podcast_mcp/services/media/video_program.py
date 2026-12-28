@@ -26,14 +26,16 @@ from podcast_mcp.edits.program_remap import new_shot_ids
 from podcast_mcp.edits.timeline_moves import joined
 from podcast_mcp.engines.camera_frame import CameraSpan, camera_syncs
 from podcast_mcp.engines.session_timeline import SessionTimeline
-from podcast_mcp.models import Director, EpisodeProject, Shot
+from podcast_mcp.models import Camera, Director, EpisodeProject, Shot
 from podcast_mcp.models.video import Aspect, FrameBox, ShotSource, camera_name
 from podcast_mcp.project.history.program_times import Span, pin_spans, time_put_in
 from podcast_mcp.services.media._newer_crop import keep_newer_crop
 from podcast_mcp.services.media._video_export_paths import resolve_frame_box
+from podcast_mcp.services.media._video_new_person import refuse_long_name
 from podcast_mcp.services.media._video_shown_camera import listed
 from podcast_mcp.services.media.camera_sync import dialogue_track
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.text import is_utf8
 
 if TYPE_CHECKING:
     from podcast_mcp.services.app import ProjectWorkspace
@@ -234,13 +236,18 @@ def apply_director_params(
     return _outcome(project, before)
 
 
-def _set_on_camera(
-    project: EpisodeProject, camera_id: str, field: Literal["wide", "follows_track_id"], value: Any
-) -> ProgramEditOutcome:
+def _camera(project: EpisodeProject, camera_id: str) -> Camera:
     _require_video(project)
     camera = next((cam for cam in project.timeline.cameras if cam.id == camera_id), None)
     if camera is None:
         raise _refuse(f"No camera {camera_id}.", code="camera_not_found")
+    return camera
+
+
+def _set_on_camera(
+    project: EpisodeProject, camera_id: str, field: Literal["wide", "follows_track_id"], value: Any
+) -> ProgramEditOutcome:
+    camera = _camera(project, camera_id)
     program = project.timeline.program
     before = program.model_dump_json()
     changed = getattr(camera, field) != value
@@ -267,6 +274,20 @@ def apply_camera_follows(
     _require_video(project)
     dialogue_track(project, track_id)
     return _set_on_camera(project, camera_id, "follows_track_id", track_id)
+
+
+def apply_camera_label(project: EpisodeProject, camera_id: str, label: str) -> ProgramEditOutcome:
+    """Call a camera *label*, by the rules an import has for it. The shots stay as they are."""
+    camera = _camera(project, camera_id)
+    name = label.strip()
+    if not name:
+        raise _refuse("Type a name for the camera.")
+    refuse_long_name(name)
+    if not is_utf8(name):
+        raise _refuse("This name has a character that can't be saved. Type it again without it.")
+    changed = camera.label != name
+    camera.label = name
+    return ProgramEditOutcome(changed, switch_count(project.timeline.program.shots))
 
 
 def set_program_mode(ws: ProjectWorkspace, *, mode: str) -> ProgramMutationResult:

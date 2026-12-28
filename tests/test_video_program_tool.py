@@ -132,6 +132,28 @@ def test_mcp_and_cli_choose_the_track_a_camera_follows(tmp_path: Path) -> None:
         _mcp(path, "follow", cam="camB")
 
 
+def test_mcp_and_cli_rename_a_camera(tmp_path: Path) -> None:
+    path = _manual(tmp_path)
+
+    def labels() -> list[str]:
+        return [cam.label for cam in load_project(path).timeline.cameras]
+
+    def rename(*args: str) -> str:
+        argv = ["video", "camera", "rename", *args, "--project", str(path)]
+        result = runner.invoke(app, argv)
+        assert result.exit_code == 0, result.output
+        return result.stdout
+
+    assert _mcp(path, "rename", cam="camB", name="Side cam")["changed"] is True
+    assert labels() == ["camA", "Side cam"]
+    assert rename("camB", "Wide") == "camB is now called Wide\n"
+    assert rename("camB", "Wide") == "camB is already called Wide\n"
+    assert json.loads(rename("camA", "Ann", "--json"))["changed"] is True
+    assert labels() == ["Ann", "Wide"]
+    with pytest.raises(CodedValueError, match="name"):
+        _mcp(path, "rename", cam="camB")
+
+
 def _program(path: Path) -> str:
     program = load_project(path).timeline.program
     return program.model_copy(update={"shots": alike(program.shots)}).model_dump_json()

@@ -171,6 +171,8 @@ of `CameraMedia`), `framing` (its crops, by aspect) and `wide` (it shows everyon
 **Shows everyone** on a camera in the Cameras tab. The director covers cuts and breaks up long shots
 with such a camera, W switches to it, and it is a person's own angle only when they have no other. `SetCameraFollows` changes
 `follows_track_id`, from **Follows** on a camera there: after a speaker split, or a wrong pick at the import.
+`SetCameraLabel` changes `label`, from the name of a camera there. The label is read where it is shown, so buttons, shots,
+messages and hand-off files have the new one at once; two cameras can share one, and `camera_name` then adds their number.
 A camera holds no clips. A lane with a recording and no clips plays it whole from the
 start, in the sound and in the picture alike. The picture
 at time `t` comes from `SessionTimeline.camera_frame_at(project, camera, t)`,
@@ -497,7 +499,7 @@ A person with several recordings is placed with **Use for import**, since those 
 two. So is a person without a track of that name, unless the folder has no audio files: then the
 video's sound makes the track (below).
 
-`podcast video camera` lists, checks, imports, lines up, relinks and removes cameras from the
+`podcast video camera` lists, checks, imports, renames, lines up, relinks and removes cameras from the
 command line, by the same rules (`cli/video_camera.py`), and `video_cameras_tool` gives an assistant
 the list and the check. Adding, moving or removing media stays with the host.
 

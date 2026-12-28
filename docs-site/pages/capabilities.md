@@ -258,6 +258,7 @@ Host/agent capabilities without a ShareCut Studio `command` id (pipeline, transc
 | Change director settings | project | `video_program_tool` | `podcast video program params` | — | — |
 | Camera shows everyone | project | `video_program_tool` | `podcast video program wide` | — | — |
 | Track a camera follows | project | `video_program_tool` | `podcast video program follow` | — | — |
+| Rename camera | project | `video_program_tool` | `podcast video camera rename` | — | — |
 | List overlays | view | `video_overlay_tool` | `podcast video overlay list` | — | — |
 | Add overlay | project | `video_overlay_tool` | `podcast video overlay add` | — | — |
 | Change overlay | project | `video_overlay_tool` | `podcast video overlay update` | — | — |

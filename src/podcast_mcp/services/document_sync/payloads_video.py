@@ -52,6 +52,16 @@ class SetCameraFollowsPayload(BaseModel):
     )
 
 
+class SetCameraLabelPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    camera_id: str = Field(min_length=1, description="The camera.")
+    label: str = Field(
+        description="Its new name, up to 100 characters. Buttons, shots, messages and hand-off "
+        "files use it. Cameras can share a name; they are then told apart by their number."
+    )
+
+
 class SetDirectorParamsPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -558,6 +568,11 @@ class SetCameraFollowsCommand(DocumentCommandEnvelope):
     payload: SetCameraFollowsPayload
 
 
+class SetCameraLabelCommand(DocumentCommandEnvelope):
+    type: Literal["SetCameraLabel"] = "SetCameraLabel"
+    payload: SetCameraLabelPayload
+
+
 class SetDirectorParamsCommand(DocumentCommandEnvelope):
     type: Literal["SetDirectorParams"] = "SetDirectorParams"
     payload: SetDirectorParamsPayload
@@ -648,6 +663,7 @@ VideoCommand = (
     | SetDirectorParamsCommand
     | SetCameraWideCommand
     | SetCameraFollowsCommand
+    | SetCameraLabelCommand
     | PinShotCommand
     | UnpinShotsCommand
     | SetShotAngleCommand

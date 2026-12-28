@@ -31,6 +31,7 @@ from podcast_mcp.models import (
     load_project,
     save_project,
 )
+from podcast_mcp.models.video import camera_name
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
@@ -41,6 +42,7 @@ from podcast_mcp.services.document_sync.host_submit import (
     submit_host_command_result,
     submit_host_document_command,
 )
+from podcast_mcp.services.media import apply_camera_label
 from podcast_mcp.services.media.camera_sync import SyncEvidence, sync_camera_to_track
 from podcast_mcp.util.coded_error import CodedError
 from ripple_helpers import ripple_cut
@@ -243,6 +245,56 @@ def test_a_wide_camera_in_manual_keeps_the_shots(tmp_path: Path) -> None:
     assert _send(path, "SetCameraWide", {"camera_id": "camC", "wide": True})["changed"] is True
     assert _program(path).shots == shots
     assert _refused(path, "SetCameraWide", {"camera_id": "x", "wide": True}) == "camera_not_found"
+
+
+def test_a_camera_gets_another_name_in_one_undo_step(tmp_path: Path) -> None:
+    path = _saved(tmp_path, talk_project(enabled=True))
+    before = _program(path)
+
+    def labels() -> list[str]:
+        return [cam.label for cam in load_project(path).timeline.cameras]
+
+    reply = _send(path, "SetCameraLabel", {"camera_id": "camB", "label": "  Side cam "})
+
+    assert set(reply) == REPLY_KEYS
+    assert reply["changed"] is True
+    assert labels() == ["camA", "Side cam"]
+    assert _program(path) == before  # nothing is cut again
+    assert [cam.label for cam in program_view(load_project(path)).cameras] == ["camA", "Side cam"]
+    entries = _entries(path)
+    assert _send(path, "SetCameraLabel", {"camera_id": "camB", "label": "Side cam"})["changed"] is (
+        False
+    )
+    assert _entries(path) == entries
+    _undo(path)
+    assert labels() == ["camA", "camB"]
+
+
+def test_two_cameras_can_share_a_name_and_messages_tell_them_apart(tmp_path: Path) -> None:
+    path = _manual(tmp_path)
+    for camera in ("camA", "camB"):
+        _send(path, "SetCameraLabel", {"camera_id": camera, "label": "Ann"})
+    cameras = load_project(path).timeline.cameras
+    assert [camera_name(cam, cameras) for cam in cameras] == ["Ann (camera 1)", "Ann (camera 2)"]
+
+
+@pytest.mark.parametrize(
+    ("camera", "label", "said"),
+    [
+        ("camB", " ", "Type a name for the camera."),
+        ("camB", "n" * 101, "This name is too long. Use up to 100 characters."),
+        ("nobody", "Ann", "No camera nobody."),
+    ],
+)
+def test_a_name_that_can_not_be_used_is_refused_in_words(
+    tmp_path: Path, camera: str, label: str, said: str
+) -> None:
+    path = _manual(tmp_path)
+    with pytest.raises(CodedError) as refused:
+        _send(path, "SetCameraLabel", {"camera_id": camera, "label": label})
+    assert str(refused.value) == said
+    with pytest.raises(CodedError, match="can't be saved"):
+        apply_camera_label(load_project(path), "camB", "a\ud800")
 
 
 def _split_mic(tmp_path: Path) -> Path:
@@ -1018,6 +1070,7 @@ def test_an_edit_next_to_a_pin_leaves_the_pin_alone(tmp_path: Path) -> None:
     [
         ("SetCameraWide", {"camera_id": "camB", "wide": True}),
         ("SetCameraFollows", {"camera_id": "camB", "track_id": "track-0"}),
+        ("SetCameraLabel", {"camera_id": "camB", "label": "Wide"}),
         ("PinShot", {"cam": "camB", "start": 2.0, "end": 4.0}),
         ("UnpinShots", {"shot_ids": ["shot-0001"]}),
         ("SetShotAngle", {"shot_id": "shot-0001", "cam": "camB"}),

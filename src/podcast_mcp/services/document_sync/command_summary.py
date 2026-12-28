@@ -385,6 +385,11 @@ def describe_set_camera_follows(payload: Mapping[str, Any]) -> Summary:
     return Summary(_clip(line), None, ())
 
 
+def describe_set_camera_label(payload: Mapping[str, Any]) -> Summary:
+    line = f'Rename camera {payload.get("camera_id")} to "{str(payload.get("label")).strip()}"'
+    return Summary(_clip(line), None, ())
+
+
 def describe_set_video_colors(payload: Mapping[str, Any]) -> Summary:
     named = [
         f"{part} {payload[part]}" for part in ("text", "box", "highlight") if payload.get(part)

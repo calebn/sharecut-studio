@@ -95,6 +95,7 @@ export type DocumentCommandType =
   | "SetAgentReview"
   | "SetCameraFollows"
   | "SetCameraFraming"
+  | "SetCameraLabel"
   | "SetCameraWide"
   | "SetCaptions"
   | "SetClipAutoReduction"
@@ -254,6 +255,7 @@ export const DocumentCommand = {
   SetAgentReview: "SetAgentReview",
   SetCameraFollows: "SetCameraFollows",
   SetCameraFraming: "SetCameraFraming",
+  SetCameraLabel: "SetCameraLabel",
   SetCameraWide: "SetCameraWide",
   SetCaptions: "SetCaptions",
   SetClipAutoReduction: "SetClipAutoReduction",
@@ -1362,6 +1364,13 @@ export interface SetCameraFramingPayload {
   instead_of?: FramingBox | null;
 }
 
+export interface SetCameraLabelPayload {
+  /** The camera. */
+  camera_id: string;
+  /** Its new name, up to 100 characters. Buttons, shots, messages and hand-off files use it. Cameras can share a name; they are then told apart by their number. */
+  label: string;
+}
+
 export interface SetCameraWidePayload {
   /** The camera. */
   camera_id: string;
@@ -2016,6 +2025,7 @@ export type DocumentCommandPayloads = {
   SetAgentReview: SetAgentReviewPayload;
   SetCameraFollows: SetCameraFollowsPayload;
   SetCameraFraming: SetCameraFramingPayload;
+  SetCameraLabel: SetCameraLabelPayload;
   SetCameraWide: SetCameraWidePayload;
   SetCaptions: SetCaptionsPayload;
   SetClipAutoReduction: SetClipAutoReductionPayload;

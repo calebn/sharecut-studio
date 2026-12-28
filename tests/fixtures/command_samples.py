@@ -408,6 +408,7 @@ SAMPLES: dict[str, Sample] = {
     "SetProgramMode": _static(mode="manual"),
     "SetCameraWide": _static(camera_id="camA", wide=True),
     "SetCameraFollows": _static(camera_id="camA", track_id="a"),
+    "SetCameraLabel": _static(camera_id="camA", label="Wide"),
     "SetDirectorParams": _static(recut_window_sec=10.0),
     "PinShot": _static(cam="camA", start=1.0, end=2.0),
     "UnpinShots": _static(shot_ids=["shot-0001"]),

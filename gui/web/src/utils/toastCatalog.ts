@@ -354,6 +354,8 @@ export const TOAST_COPY = {
     `${camera} follows ${person}`,
   "program.notWide": (camera: string) =>
     `${camera} is one person's angle again`,
+  "program.renamed": (before: string, now: string) =>
+    `Renamed ${before} to ${now}`,
   "program.wide": (camera: string) => `${camera} shows everyone`,
   "program.pace": (pace: string) =>
     `The show switches cameras at the ${pace} setting`,

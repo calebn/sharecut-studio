@@ -5694,6 +5694,30 @@
       }
     },
     {
+      "id": "daw.video.renameCamera",
+      "label": "Rename camera",
+      "effect": "project",
+      "service": "video_program.apply_camera_label (via the document command bus)",
+      "industry_standard_key": false,
+      "gates": [
+        "hostProjectLoaded"
+      ],
+      "surfaces": {
+        "cli": "podcast video camera rename",
+        "mcp": [
+          "video_program_tool"
+        ]
+      },
+      "omit": {
+        "keyboard_reason": "The name of the camera is a field in the Video studio's Cameras tab; CLI and MCP"
+      },
+      "tooltip": "Change what a camera is called on its buttons, shots and messages",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
       "id": "daw.video.pinShot",
       "label": "Switch to camera",
       "effect": "project",

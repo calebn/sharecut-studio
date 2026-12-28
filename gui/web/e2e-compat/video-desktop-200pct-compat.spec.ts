@@ -421,7 +421,10 @@ async function auditDesktopStudioAt200Pct(
     ingestPanel.getByRole("group", { name: "Keep files" }),
   ).toBeVisible();
   await expect(
-    ingestPanel.getByText(LONG_UNBROKEN_CAMERA).first(),
+    ingestPanel.getByRole("textbox", {
+      name: `Name of ${LONG_UNBROKEN_CAMERA}`,
+      exact: true,
+    }),
   ).toBeVisible();
   allIssues.push(
     ...(await collectHorizontalAndClipIssues(

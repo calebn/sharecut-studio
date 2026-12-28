@@ -12,6 +12,7 @@ import typer
 
 from podcast_mcp.cli.cancel import CANCELLED_EXIT_CODE, sigint_cancel
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.document_sync import submit_host_command_result
 from podcast_mcp.services.media import (
     CameraFileRow,
     CameraToImport,
@@ -32,7 +33,7 @@ from podcast_mcp.services.media import (
 from podcast_mcp.util.progress import CancelledProgress
 
 camera_app = typer.Typer(
-    help="The show's cameras: list, check files, import, sync, relink, remove."
+    help="The show's cameras: list, check files, import, rename, sync, relink, remove."
 )
 
 _PROJECT = typer.Option(..., "--project")
@@ -281,6 +282,21 @@ def _import_everyone(
     _say(wire, json_out, *(lines or ["No camera files here."]))
     if refused or not lines:
         raise typer.Exit(1)
+
+
+@camera_app.command("rename")
+def camera_rename_cmd(
+    camera: str = typer.Argument(..., help="Camera id"),
+    name: str = typer.Argument(..., help="Its new name"),
+    project: Path = _PROJECT,
+    json_out: bool = _JSON,
+) -> None:
+    """Give a camera another name. Its shots, messages and hand-off files use it."""
+    done = submit_host_command_result(
+        project, "SetCameraLabel", {"camera_id": camera, "label": name}
+    )
+    state = "is now called" if done["changed"] else "is already called"
+    _say(dict(done), json_out, f"{camera} {state} {name.strip()}")
 
 
 @camera_app.command("sync")

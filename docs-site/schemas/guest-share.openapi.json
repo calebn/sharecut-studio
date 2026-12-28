@@ -21411,6 +21411,128 @@
         "title": "SetCameraFramingPayload",
         "type": "object"
       },
+      "SetCameraLabelCommand": {
+        "properties": {
+          "causation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Causation Id"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_seq": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Seq"
+          },
+          "command_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payload": {
+            "$ref": "#/components/schemas/SetCameraLabelPayload"
+          },
+          "role": {
+            "default": "viewer",
+            "enum": [
+              "agent",
+              "viewer",
+              "cli",
+              "guest"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "structural_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structural Mode"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          },
+          "type": {
+            "const": "SetCameraLabel",
+            "default": "SetCameraLabel",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "payload"
+        ],
+        "title": "SetCameraLabelCommand",
+        "type": "object"
+      },
+      "SetCameraLabelPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "camera_id": {
+            "description": "The camera.",
+            "minLength": 1,
+            "title": "Camera Id",
+            "type": "string"
+          },
+          "label": {
+            "description": "Its new name, up to 100 characters. Buttons, shots, messages and hand-off files use it. Cameras can share a name; they are then told apart by their number.",
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "camera_id",
+          "label"
+        ],
+        "title": "SetCameraLabelPayload",
+        "type": "object"
+      },
       "SetCameraWideCommand": {
         "properties": {
           "causation_id": {
@@ -33873,6 +33995,7 @@
                     "SetAgentReview": "#/components/schemas/SetAgentReviewCommand",
                     "SetCameraFollows": "#/components/schemas/SetCameraFollowsCommand",
                     "SetCameraFraming": "#/components/schemas/SetCameraFramingCommand",
+                    "SetCameraLabel": "#/components/schemas/SetCameraLabelCommand",
                     "SetCameraWide": "#/components/schemas/SetCameraWideCommand",
                     "SetCaptions": "#/components/schemas/SetCaptionsCommand",
                     "SetClipAutoReduction": "#/components/schemas/SetClipAutoReductionCommand",
@@ -34211,6 +34334,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/SetCameraFollowsCommand"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SetCameraLabelCommand"
                   },
                   {
                     "$ref": "#/components/schemas/PinShotCommand"

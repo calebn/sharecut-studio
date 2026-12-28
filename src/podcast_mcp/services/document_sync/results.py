@@ -120,6 +120,7 @@ DocumentCommandType = Literal[
     "SetDirectorParams",
     "SetCameraWide",
     "SetCameraFollows",
+    "SetCameraLabel",
     "PinShot",
     "UnpinShots",
     "SetShotAngle",
