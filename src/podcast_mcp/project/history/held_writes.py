@@ -1,8 +1,8 @@
 """What a held command would write over or take away, compared with what was there when it was
 suggested.
 
-The person may have written their own text since, or put audio on a track that was empty. An
-approval must not undo that without a word, so such a command stays pending.
+The person may have written their own text since, picked another camera, or put audio on a track
+that was empty. An approval must not undo that without a word, so such a command stays pending.
 """
 
 from __future__ import annotations
@@ -13,14 +13,19 @@ from itertools import pairwise
 from types import MappingProxyType
 from typing import Any
 
+from podcast_mcp.edits.timeline_moves import span_after
 from podcast_mcp.engines.main_play import is_room_tone
 from podcast_mcp.models import CommandProposal, EpisodeProject
 from podcast_mcp.models.actor import agent_slug_of
 from podcast_mcp.project.history.episode_at import Past
 from podcast_mcp.project.history.held_words import HELD_CHANGED
+from podcast_mcp.project.history.moves import moves_between
+from podcast_mcp.project.history.program_times import SHORTEST, pin_spans
 from podcast_mcp.util.coded_error import CodedValueError
 
 Payload = Mapping[str, Any]
+#: Where the times of a payload are in the show now, put in here for `_pins`.
+_STRETCHES = "stretches"
 #: What a person can lose, each piece on its own, so that a change of one hides no other.
 Pieces = dict[Any, Any]
 
@@ -70,14 +75,66 @@ def _social_clips(project: EpisodeProject, payload: Payload) -> Pieces:
 _CLIP_FIELDS = ("title_suggestion", "approved")
 
 
-def _overlay_text(project: EpisodeProject, payload: Payload) -> Pieces:
+def _overlay_look(project: EpisodeProject, payload: Payload) -> Pieces:
     row = _row(project.timeline.program.overlays, payload["overlay_id"])
-    return _named(row, payload, {"name": "name", "subtitle": "subtitle"})
+    crops = _crops(row) if payload.get("framing") is not None else {}
+    return crops | _named(row, payload, {"name": "name", "subtitle": "subtitle"})
 
 
 def _overlay(project: EpisodeProject, payload: Payload) -> Pieces:
     row = _row(project.timeline.program.overlays, payload["overlay_id"])
-    return {name: getattr(row, name, None) for name in ("ref", "name", "subtitle")}
+    return _crops(row) | {name: getattr(row, name, None) for name in ("ref", "name", "subtitle")}
+
+
+def _crops(row: object) -> Pieces:
+    """Every crop of *row*, by the aspect it is for."""
+    return {("crop", aspect): box for aspect, box in (getattr(row, "framing", None) or {}).items()}
+
+
+def _crop(row: object, payload: Payload) -> Pieces:
+    """The crop of *row* that *payload* sets or clears."""
+    box = payload.get("framing")
+    piece = ("crop", box["aspect"] if box else payload.get("clear"))
+    return {piece: _crops(row).get(piece)}
+
+
+def _camera_crop(project: EpisodeProject, payload: Payload) -> Pieces:
+    return _crop(_row(project.timeline.cameras, payload["camera_id"]), payload)
+
+
+def _shot_crop(project: EpisodeProject, payload: Payload) -> Pieces:
+    return _crop(_row(project.timeline.program.shots, payload["shot_id"]), payload)
+
+
+def _pins(project: EpisodeProject, payload: Payload) -> Pieces:
+    """The pinned shots that *payload* names, or that its stretches touch; all of them with neither."""
+    ids = payload.get("shot_ids") or [payload.get("shot_id")]
+    stretches = payload.get(_STRETCHES)
+    return {
+        shot.id: (shot.cam, tuple(shot.also), dict(shot.framing or {}))
+        for shot in project.timeline.program.shots
+        if shot.source == "pinned"
+        and (ids == [None] or shot.id in ids)
+        and (stretches is None or any(a < shot.end and shot.start < b for a, b in stretches))
+    }
+
+
+def _settings(row: object, payload: Payload, *fields: str) -> Pieces:
+    """Those of *fields* that *payload* sets, or all when it clears them. Off is a choice too."""
+    names = [name for name in fields if payload.get("clear") or payload.get(name) is not None]
+    return {name: (getattr(row, name),) for name in names}
+
+
+def _rates(project: EpisodeProject, payload: Payload) -> Pieces:
+    named = {output["aspect"] for output in payload.get("outputs") or ()}
+    return {
+        output.aspect: (output.fps_num, output.fps_den)
+        for output in project.timeline.program.outputs
+        if payload.get("clear") or output.aspect in named
+    }
+
+
+_DIRECTOR = ("min_shot_sec", "max_shot_sec", "interjection_sec", "lead_in_sec", "recut_window_sec")
 
 
 def _session_name(project: EpisodeProject, payload: Payload) -> Pieces:
@@ -90,15 +147,33 @@ _REPLACES: Mapping[str, Callable[[EpisodeProject, Payload], Pieces]] = MappingPr
     {
         "ClearFeedField": _listing,
         "DeleteSocialClip": _social_clips,
+        "PinShot": _pins,
         "RejectSocialClips": _social_clips,
         "RemoveOverlay": _overlay,
         "RemoveTrack": _audio,
         "RenameProject": lambda project, _payload: {"name": project.meta.name},
+        "SetCameraFraming": _camera_crop,
+        "SetCaptions": lambda project, payload: _settings(
+            project.timeline.program.captions, payload, "enabled", "style_id", "max_lines"
+        ),
+        "SetDirectorParams": lambda project, payload: _settings(
+            project.timeline.program.director, payload, *_DIRECTOR
+        ),
         "SetFeedField": _listing,
+        "SetOutputs": _rates,
         "SetRecordSessionName": _session_name,
+        "SetShotAngle": _pins,
+        "SetShotFraming": _shot_crop,
         "SetTrackMedia": _audio,
         "SetTrackMeta": _track_names,
-        "UpdateOverlay": _overlay_text,
+        "SetVideoColors": lambda project, payload: _settings(
+            project.timeline.program.colors, payload, "text", "box", "highlight"
+        ),
+        "SetVideoFont": lambda project, payload: _settings(
+            project.timeline.program, payload, "font"
+        ),
+        "UnpinShots": _pins,
+        "UpdateOverlay": _overlay_look,
         "UpdateSocialClipDetails": _clip_title,
     }
 )
@@ -113,7 +188,9 @@ def require_nothing_newer(past: Past, held: CommandProposal, payload: Payload) -
     replaces = _REPLACES.get(held.command_type)
     if replaces is None:
         return
-    now = {piece: value for piece, value in replaces(past.project, payload).items() if value}
+    # A cut since moved the pins, so what was there then is told by the shots, not the times.
+    here = {**payload, _STRETCHES: _stretches_now(past.project, held)}
+    now = {piece: value for piece, value in replaces(past.project, here).items() if value}
     if not now:
         return
 
@@ -130,6 +207,26 @@ def require_nothing_newer(past: Past, held: CommandProposal, payload: Payload) -
             "newer version. Reject it, or ask again.",
             code=HELD_CHANGED,
         )
+
+
+def _stretches_now(
+    project: EpisodeProject, held: CommandProposal
+) -> list[tuple[float, float]] | None:
+    """Where the show now has what *held* names by its times; None when it names none."""
+    payload, kind = held.payload, held.command_type
+    if kind not in {"PinShot", "UnpinShots"} or payload.get("start") is None:
+        return None
+    read_at = payload.get("times_head_id") or held.base_head_id
+    if kind == "PinShot":
+        try:
+            spans = pin_spans(project, {**payload, "times_head_id": read_at})
+        except CodedValueError:
+            return []  # The command says itself that this part was cut.
+        # Without an end, a pin goes to the end of the shot that it starts in.
+        return [(start, start + SHORTEST if end is None else end) for start, end in spans]
+    moves = moves_between(project.history, read_at, project.history.head_id())
+    span = None if moves is None else span_after(payload["start"], payload["end"], moves)
+    return [] if span is None else [span]
 
 
 def _changed(now: Pieces, then: Pieces) -> Pieces:
