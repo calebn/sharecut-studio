@@ -16,10 +16,10 @@ from fastapi.testclient import TestClient
 from filelock import Timeout
 from pydantic import BaseModel, ValidationError
 
-from podcast_mcp.gui.routes import diagnostics as diagnostics_route
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.support import diagnostics as diagnostics_mod
+from podcast_mcp.services.support import diagnostics_host
 from podcast_mcp.services.support.diagnostics import NOT_OPENED_STATEMENT as STATEMENT
 from podcast_mcp.services.support.doctor import DoctorReport
 
@@ -58,7 +58,7 @@ def bundle_env(tmp_path, monkeypatch):
     )
     out = tmp_path / "out"
     for target in (
-        "podcast_mcp.gui.routes.diagnostics.default_bundle_dir",
+        "podcast_mcp.services.support.diagnostics_host.default_bundle_dir",
         "podcast_mcp.services.support.diagnostics.default_bundle_dir",
     ):
         monkeypatch.setattr(target, lambda: out)
@@ -489,7 +489,7 @@ def test_a_busy_episode_gets_a_bundle_without_it(minimal_project, bundle_env, mo
     def busy(_path):
         raise Timeout(str(minimal_project) + ".lock")
 
-    monkeypatch.setattr("podcast_mcp.gui.routes.diagnostics.ProjectWorkspace.open", busy)
+    monkeypatch.setattr("podcast_mcp.services.support.diagnostics_host.ProjectWorkspace.open", busy)
     with _client(minimal_project) as client:
         response = client.post("/api/diagnostics/bundle", json={})
     assert response.status_code == 200, response.text
@@ -503,11 +503,16 @@ def test_an_interrupt_is_not_swallowed_by_the_export(minimal_project, monkeypatc
     def interrupted(_path):
         raise KeyboardInterrupt
 
-    monkeypatch.setattr("podcast_mcp.gui.routes.diagnostics.resolve_project", lambda p, r: Path(p))
-    monkeypatch.setattr("podcast_mcp.gui.routes.diagnostics.ProjectWorkspace.open", interrupted)
-    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(served_project=None)))
+    monkeypatch.setattr(
+        "podcast_mcp.services.support.diagnostics_host.ProjectWorkspace.open",
+        interrupted,
+    )
     with pytest.raises(KeyboardInterrupt):
-        diagnostics_route._load_project(request, str(minimal_project))
+        diagnostics_host.load_diagnostics_episode(
+            str(minimal_project),
+            served_project=None,
+            resolve_path=lambda p: Path(p),
+        )
 
 
 def test_the_statement_says_what_is_provable():
@@ -621,15 +626,17 @@ def test_the_warning_for_an_unopened_episode_names_the_class_and_the_code_only(
     def fails(_path):
         raise _Failing("ZQMSG5521 words of the file", code="odd_failure")
 
-    monkeypatch.setattr("podcast_mcp.gui.routes.diagnostics.ProjectWorkspace.open", fails)
+    monkeypatch.setattr(
+        "podcast_mcp.services.support.diagnostics_host.ProjectWorkspace.open", fails
+    )
     with caplog.at_level(logging.DEBUG):
         with _client(minimal_project) as client:
             response = client.post("/api/diagnostics/bundle", json={})
     assert response.status_code == 200, response.text
     assert all("ZQMSG5521" not in r.getMessage() for r in caplog.records)
-    # Only this route's own records: the app's startup warm-up logs a failed open with its
+    # Only this service's own records: the app's startup warm-up logs a failed open with its
     # traceback too, and that text is what the bundle's sanitizing is for.
-    own = [r for r in caplog.records if r.name == diagnostics_route.__name__]
+    own = [r for r in caplog.records if r.name == diagnostics_host.__name__]
     assert own
     assert all("ZQMSG5521" not in r.getMessage() and not r.exc_info for r in own)
     named = [r.getMessage() for r in own if "did not open" in r.getMessage()]
@@ -657,7 +664,7 @@ def test_the_warning_for_an_unopened_episode_names_the_class_and_the_code_only(
     ],
 )
 def test_a_failed_open_uses_a_fixed_project_open_code(code, expected):
-    assert diagnostics_route._failure_code(_Failing("x", code=code)) == expected
+    assert diagnostics_host.classify_episode_open_failure(_Failing("x", code=code)) == expected
 
 
 def test_a_failed_job_message_with_a_folder_that_has_spaces_is_not_in_the_bundle(

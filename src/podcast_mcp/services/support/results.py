@@ -104,6 +104,25 @@ class DiagnosticsWhisperInfo(TypedDict):
     cached: bool
 
 
+class DiagnosticsMetaResult(TypedDict):
+    report_available: bool
+    pending_reports_count: int
+    support_url: str
+    privacy_url: str
+    repository_url: str
+    release_manifest_url: str | None
+
+
+class DiagnosticsBundleResult(TypedDict):
+    files: list[str]
+    app_version: str
+    created_at: str
+    path: str
+    filename: str
+    support_url: str
+    size_bytes: int
+
+
 class DiagnosticsReportPayload(TypedDict):
     app_version: str
     python: PythonRuntimeInfo
