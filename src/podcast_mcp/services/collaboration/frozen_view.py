@@ -104,7 +104,7 @@ def build_timeline_snapshot(dumped: Mapping[str, Any], project: EpisodeProject) 
         premix.pop("rebuilding_until", None)
         view["render_status"] = {**rs, "premix": premix}
     # Stored without cameras too: an absent plan means an older version, which shows the live edit.
-    picture = plan_review_picture(project).to_json()
+    picture = plan_review_picture(project, captions=True).to_json()
     heard = heard_spans(project)
     return TimelineSnapshot(
         format=TIMELINE_SNAPSHOT_FORMAT, view=view, picture=picture, heard=heard, drawn=heard

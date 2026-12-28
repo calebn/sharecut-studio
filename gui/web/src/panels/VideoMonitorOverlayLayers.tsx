@@ -1,12 +1,14 @@
 import {
   type ComponentProps,
   type CSSProperties,
+  type ReactNode,
   useCallback,
-  useMemo,
   useSyncExternalStore,
 } from "react";
+import { drawOverlayPicture } from "../api";
 import { useClipPreviews } from "../hooks/useClipPreviews";
 import {
+  type DrawOverlay,
   type OverlayPictureItem,
   type OverlayPictures,
   useOverlayPictures,
@@ -17,15 +19,11 @@ import { Pill } from "../ui";
 import type { AspectRatio } from "../video/compositorLayout";
 import type { DrawnPictures } from "../video/drawnPictures";
 import {
+  DEFAULT_MONITOR_OVERLAY_CANVAS,
   type MonitorOverlayPreviewBundle,
   planActiveMonitorOverlays,
 } from "../video/monitorOverlays";
-import type { MonitorSlotMediaInput } from "../video/monitorSlotMedia";
-import {
-  type OverlayClip,
-  type OverlayClips,
-  overlayClipFit,
-} from "../video/overlayClips";
+import { type OverlayClips, overlayClipFit } from "../video/overlayClips";
 import { pictureRuns, pictureSec } from "../video/pictureClock";
 import type { ActiveOverlayLayer } from "../video/videoOverlaysModel";
 import { VideoMonitorSlotMedia } from "./VideoMonitorSlotMedia";
@@ -115,6 +113,8 @@ function OverlayCard({
 type DrawnOverlayProps = ComponentProps<typeof OverlayCard> & {
   readonly item: OverlayPictureItem;
   readonly pictures: DrawnPictures<OverlayPictureItem>;
+  /** Whether a card stands for one that can't be drawn, or nothing does. */
+  readonly cards: boolean;
 };
 
 /**
@@ -122,18 +122,11 @@ type DrawnOverlayProps = ComponentProps<typeof OverlayCard> & {
  * under it until the file has something to show.
  */
 function PlayingOverlay({
-  clip,
-  entry,
-  canvas,
-  aspectRatio,
-  reloadEpoch,
+  children,
   ...drawn
 }: DrawnOverlayProps & {
-  readonly clip: OverlayClip;
-  readonly entry: MonitorSlotMediaInput;
-  readonly canvas: { readonly width: number; readonly height: number };
-  readonly aspectRatio: AspectRatio;
-  readonly reloadEpoch: number;
+  /** What plays it. */
+  readonly children: ReactNode;
 }) {
   const { item, layer, pictures, style } = drawn;
   const isPlaying = useDawStore(pictureRuns);
@@ -149,11 +142,7 @@ function PlayingOverlay({
       style={style}
     >
       <DrawnOverlay {...drawn} style={{}} />
-      <VideoMonitorSlotMedia
-        entry={entry}
-        reloadEpoch={reloadEpoch}
-        {...overlayClipFit(clip, aspectRatio, canvas)}
-      />
+      {children}
     </div>
   );
 }
@@ -165,6 +154,7 @@ function DrawnOverlay({
   mediaLabels,
   item,
   pictures,
+  cards,
 }: DrawnOverlayProps) {
   const shown = useSyncExternalStore(
     pictures.subscribe,
@@ -172,9 +162,9 @@ function DrawnOverlay({
   );
   if (shown === null) return null;
   if (shown === FAILED) {
-    return (
+    return cards ? (
       <OverlayCard layer={layer} style={style} mediaLabels={mediaLabels} />
-    );
+    ) : null;
   }
   const { overlayId, kind, content } = layer.overlay;
   return (
@@ -201,11 +191,10 @@ export type VideoMonitorOverlayLayersProps = {
   readonly canvasHeight?: number;
   /** The overlays as an export draws them; without it, cards stand for them. */
   readonly drawn?: OverlayPictures;
-  /** What plays the b-roll that follows the playhead. */
-  readonly playing?: {
-    readonly entries: ReadonlyMap<string, MonitorSlotMediaInput>;
-    readonly reloadEpoch: number;
-  };
+  /** What plays the b-roll *overlayId*, or null when nothing does. */
+  readonly playing?: (overlayId: string) => ReactNode;
+  /** Whether a card stands for an overlay that can't be drawn. */
+  readonly cards?: boolean;
 };
 
 /** Renders active lower-third and media overlay layers over `.video-monitor-stage`. */
@@ -217,6 +206,7 @@ export function VideoMonitorOverlayLayers({
   canvasHeight,
   drawn,
   playing,
+  cards = true,
 }: VideoMonitorOverlayLayersProps) {
   const plan = planActiveMonitorOverlays({
     bundle,
@@ -245,19 +235,12 @@ export function VideoMonitorOverlayLayers({
         if (!drawn) return <OverlayCard key={overlayId} {...card} />;
         const item = drawn.onScreen.get(overlayId);
         if (!item) return null;
-        const picture = { ...card, item, pictures: drawn.pictures };
-        const clip = bundle.clips[overlayId];
-        const entry = playing?.entries.get(overlayId);
-        return playing && clip && entry ? (
-          <PlayingOverlay
-            key={overlayId}
-            {...picture}
-            clip={clip}
-            entry={entry}
-            canvas={{ width: plan.canvasWidth, height: plan.canvasHeight }}
-            aspectRatio={aspectRatio}
-            reloadEpoch={playing.reloadEpoch}
-          />
+        const picture = { ...card, item, pictures: drawn.pictures, cards };
+        const player = playing?.(overlayId) ?? null;
+        return player !== null ? (
+          <PlayingOverlay key={overlayId} {...picture}>
+            {player}
+          </PlayingOverlay>
         ) : (
           <DrawnOverlay key={overlayId} {...picture} />
         );
@@ -320,9 +303,24 @@ function LivePlayheadOverlayLayers(
 }
 
 /**
- * Leaf wrapper that isolates `playheadSec` store subscriptions inside the
- * overlay layer so playhead ticks never re-render camera video slots or strip.
+ * The overlays at the playhead, or at a fixed moment, where nothing plays. A leaf, so that
+ * playhead ticks never render the cameras.
  */
+export function ShownOverlayLayers({
+  playing,
+  explicitPlayheadSec,
+  ...rest
+}: Omit<VideoMonitorOverlayLayersProps, "playheadSec"> & {
+  readonly explicitPlayheadSec?: number;
+}) {
+  return explicitPlayheadSec !== undefined ? (
+    <VideoMonitorOverlayLayers {...rest} playheadSec={explicitPlayheadSec} />
+  ) : (
+    <LivePlayheadOverlayLayers {...rest} playing={playing} />
+  );
+}
+
+/** The overlays of the show that is open, drawn and played from this computer. */
 export function ConnectedVideoMonitorOverlayLayers({
   projectPath,
   reloadEpoch,
@@ -339,11 +337,16 @@ export function ConnectedVideoMonitorOverlayLayers({
   /** Plays b-roll from the smallest files, as a phone does its cameras. */
   readonly phone?: boolean;
 }) {
+  const { aspectRatio, bundle } = rest;
+  const draw = useCallback<DrawOverlay>(
+    ({ id, atSec }, signal) =>
+      drawOverlayPicture(projectPath, id, aspectRatio, atSec, signal),
+    [aspectRatio, projectPath],
+  );
   const drawn = useOverlayPictures({
-    projectPath,
+    draw,
     reloadEpoch,
-    aspect: rest.aspectRatio,
-    bundle: rest.bundle,
+    bundle,
     playheadSec: explicitPlayheadSec,
   });
   // At a fixed moment nothing plays.
@@ -351,23 +354,28 @@ export function ConnectedVideoMonitorOverlayLayers({
     projectPath,
     reloadEpoch,
     prepare,
-    clips: explicitPlayheadSec === undefined ? rest.bundle.clips : NO_CLIPS,
+    clips: explicitPlayheadSec === undefined ? bundle.clips : NO_CLIPS,
     phone,
   });
-  const playing = useMemo(
-    () => ({ entries, reloadEpoch }),
-    [entries, reloadEpoch],
-  );
-  if (explicitPlayheadSec !== undefined) {
+  const playing = (overlayId: string) => {
+    const clip = bundle.clips[overlayId];
+    const entry = entries.get(overlayId);
+    if (!clip || !entry) return null;
+    const [width, height] = DEFAULT_MONITOR_OVERLAY_CANVAS[aspectRatio];
     return (
-      <VideoMonitorOverlayLayers
-        {...rest}
-        drawn={drawn}
-        playheadSec={explicitPlayheadSec}
+      <VideoMonitorSlotMedia
+        entry={entry}
+        reloadEpoch={reloadEpoch}
+        {...overlayClipFit(clip, aspectRatio, { width, height })}
       />
     );
-  }
+  };
   return (
-    <LivePlayheadOverlayLayers {...rest} drawn={drawn} playing={playing} />
+    <ShownOverlayLayers
+      {...rest}
+      drawn={drawn}
+      playing={playing}
+      explicitPlayheadSec={explicitPlayheadSec}
+    />
   );
 }

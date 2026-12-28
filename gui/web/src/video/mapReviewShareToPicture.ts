@@ -106,6 +106,7 @@ export function reviewPictureEdges(
   for (const { startSec, endSec } of [
     ...(manifest?.entries ?? []),
     ...(manifest?.frames ?? []),
+    ...(manifest?.layers ?? []),
   ]) {
     if (startSec !== undefined) edges.add(startSec);
     if (endSec !== undefined) edges.add(endSec);

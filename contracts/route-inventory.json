@@ -937,6 +937,12 @@
     },
     {
       "gate": "guest",
+      "handler": "podcast_mcp.gui.routes.review_picture:get_review_caption",
+      "method": "GET",
+      "path": "/api/review/{token}/caption/{key}"
+    },
+    {
+      "gate": "guest",
       "handler": "podcast_mcp.gui.routes.review_share:post_review_comment",
       "method": "POST",
       "path": "/api/review/{token}/comments"
@@ -1300,6 +1306,12 @@
       "handler": "podcast_mcp.gui.routes.review_picture:get_review_frame",
       "method": "GET",
       "path": "/api/review/{token}/frame"
+    },
+    {
+      "gate": "guest",
+      "handler": "podcast_mcp.gui.routes.review_picture:get_review_over",
+      "method": "GET",
+      "path": "/api/review/{token}/over/{key}"
     },
     {
       "gate": "guest",

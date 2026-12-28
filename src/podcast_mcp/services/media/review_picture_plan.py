@@ -27,6 +27,13 @@ from podcast_mcp.services.media._video_export_paths import (
     resolve_frame_box,
 )
 from podcast_mcp.services.media._video_shown_camera import shot_framing
+from podcast_mcp.services.media.review_picture_over import (
+    PictureLayer,
+    PictureOver,
+    StoredPictureOver,
+    plan_captions,
+    plan_picture_over,
+)
 from podcast_mcp.services.media.video_review_picture import (
     REVIEW_PICTURE_ASPECT_RATIOS,
     ReviewPictureAspectRatio,
@@ -35,6 +42,8 @@ from podcast_mcp.util.coded_error import CodedValueError
 
 _SAME_SEC = 1e-6
 _AROUND_SEC = 0.05
+#: As in the web app: the last frame of a file starts before its end.
+_INSIDE_END_SEC = 0.01
 _MAX_STORED_SEC = 7 * 24 * 3600.0
 _MAX_SIDE = 1 << 16
 #: What versions published before ``shape`` keep of an upright camera.
@@ -94,6 +103,7 @@ class StoredPicturePlan(TypedDict):
     shape: ReviewPictureAspectRatio
     pieces: list[tuple[Any, ...]]
     frames: NotRequired[list[tuple[Any, ...]]]
+    over: NotRequired[StoredPictureOver]
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,6 +116,8 @@ class PicturePlan:
     #: None on a version published before links showed grids and crops: it plays one camera at a
     #: time, all of its picture.
     frames: tuple[PictureFrame, ...] | None = None
+    #: What lies over the cameras. The files of b-roll are among ``pieces`` too, by its key.
+    over: PictureOver | None = None
 
     def quick_fps(self) -> frozenset[str]:
         """Cache keys of the files the plan shows."""
@@ -120,6 +132,8 @@ class PicturePlan:
         }
         if self.frames is not None:
             stored["frames"] = [astuple(frame) for frame in self.frames]
+        if self.over is not None:
+            stored["over"] = self.over.to_json()
         return stored
 
     @classmethod
@@ -154,11 +168,12 @@ class PicturePlan:
                     )
                     for start, end, tiles in raw["frames"]
                 )
+            over = PictureOver.from_json(raw["over"]) if "over" in raw else None
             if any(piece.media_id not in files for piece in pieces):
                 raise _damaged()
         except (AttributeError, KeyError, OverflowError, TypeError, ValueError) as exc:
             raise _damaged() from exc
-        return cls(files, shape, pieces, frames)
+        return cls(files, shape, pieces, frames, over)
 
 
 def _damaged() -> CodedValueError:
@@ -222,10 +237,16 @@ class ShownTile:
 class ShownMoment:
     shape: ReviewPictureAspectRatio
     tiles: tuple[ShownTile, ...]
+    #: B-roll over them, the uppermost first. Each hides all that is under it.
+    clips: tuple[ShownTile, ...] = ()
 
 
-def plan_review_picture(project: EpisodeProject) -> PicturePlan:
-    """The picture of *project* as it is edited now."""
+def plan_review_picture(project: EpisodeProject, *, captions: bool = False) -> PicturePlan:
+    """The picture of *project* as it is edited now.
+
+    Its captions take a moment for a long show, so they are read only for *captions*, which a
+    plan to store needs.
+    """
     files = _camera_files(project)
     if not files:
         return PicturePlan(files, "16:9", (), ())
@@ -233,7 +254,38 @@ def plan_review_picture(project: EpisodeProject) -> PicturePlan:
     shown = {cam_id for stretch in stretches for cam_id in stretch.cameras}
     cameras = [cam for cam in project.timeline.cameras if cam.id in shown]
     shape = _show_shape(_is_upright(project, cam) for cam in cameras)
-    return PicturePlan(files, shape, tuple(pieces), tuple(_frames(project, stretches, shape)))
+    frames = tuple(_frames(project, stretches, shape))
+    over = plan_picture_over(project) if frames else None
+    if over is None:
+        return PicturePlan(files, shape, tuple(pieces), frames)
+    if captions:
+        over = replace(over, cues=plan_captions(project, shape))
+    return _with_over(PicturePlan(files, shape, tuple(pieces), frames), over)
+
+
+def _with_over(plan: PicturePlan, over: PictureOver) -> PicturePlan:
+    clips = {
+        f"over:{ref}": PlanFile(clip.quick_fp, clip.duration_sec)
+        for ref, clip in over.clips.items()
+    }
+    pieces = [piece for layer in over.layers(plan.shape) for piece in _clip_pieces(layer)]
+    return replace(plan, files={**plan.files, **clips}, pieces=(*plan.pieces, *pieces), over=over)
+
+
+def _clip_pieces(layer: PictureLayer) -> list[PicturePiece]:
+    """What b-roll plays of its file. Where that is shorter than the overlay, its last frame stays."""
+    if layer.clip is None:
+        return []
+    overlay = layer.overlay
+    last = max(0.0, layer.clip.duration_sec - _INSIDE_END_SEC)
+    at = min(overlay.source_start, last)
+    hold = min(overlay.end, overlay.start + last - at)
+    media = f"over:{overlay.ref}"
+    pieces = [
+        PicturePiece(overlay.start, hold, layer.key, media, at, 1.0),
+        PicturePiece(hold, overlay.end, layer.key, media, last, 0.0),
+    ]
+    return [piece for piece in pieces if piece.end - piece.start > _SAME_SEC]
 
 
 def moment_shown_at(shown: EpisodeProject | PicturePlan, at_sec: float) -> ShownMoment:
@@ -247,20 +299,34 @@ def moment_shown_at(shown: EpisodeProject | PicturePlan, at_sec: float) -> Shown
         # Where two meet, the later one shows.
         frame = next((f for f in reversed(plan.frames) if _covers(f, at_sec)), None)
         tiles = list(frame.tiles) if frame is not None else []
-    if not tiles:
+    clips = [] if plan.over is None else _clips_at(plan.over, plan.shape, at_sec)
+    if not tiles and not clips:
         raise CodedValueError("There is no picture at this moment.", code="not_found")
-    out = []
-    for tile in tiles:
+
+    def shown_in(tile: PictureTile | None) -> ShownTile:
         piece = next(
             (p for p in reversed(here) if tile is None or p.camera_id == tile.camera_id), None
         )
         if piece is None:
-            out.append(ShownTile(tile, None))
-            continue
+            return ShownTile(tile, None)
         file = plan.files[piece.media_id]
         file_sec = min(max(0.0, piece.file_at(at_sec)), file.duration_sec)
-        out.append(ShownTile(tile, file, file_sec))
-    return ShownMoment(plan.shape, tuple(out))
+        return ShownTile(tile, file, file_sec)
+
+    return ShownMoment(plan.shape, tuple(map(shown_in, tiles)), tuple(map(shown_in, clips)))
+
+
+def _clips_at(
+    over: PictureOver, shape: ReviewPictureAspectRatio, at_sec: float
+) -> list[PictureTile]:
+    """The b-roll on screen at *at_sec*, the uppermost first."""
+    up = [
+        (layer, layer.clip)
+        for layer in over.layers(shape)
+        if layer.clip is not None and layer.overlay.start <= at_sec < layer.overlay.end
+    ]
+    up.sort(key=lambda pair: (pair[0].overlay.z, pair[0].overlay.start), reverse=True)
+    return [_tile(layer.key, (clip.width, clip.height), layer.box) for layer, clip in up]
 
 
 def _covers(part: PicturePiece | PictureFrame, at_sec: float) -> bool:
@@ -277,7 +343,13 @@ def _plan_around(project: EpisodeProject, at_sec: float) -> PicturePlan:
     upright = {_is_upright(project, cam) for cam in project.timeline.cameras}
     # Only a show with both kinds has to be seen whole to tell which of them it shows.
     shape = _show_shape(upright) if len(upright) == 1 else plan_review_picture(project).shape
-    return PicturePlan(files, shape, tuple(pieces), tuple(_frames(project, stretches, shape)))
+    plan = PicturePlan(files, shape, tuple(pieces), tuple(_frames(project, stretches, shape)))
+    covered = any(
+        overlay.kind == "broll" and overlay.start <= at_sec < overlay.end
+        for overlay in project.timeline.program.overlays
+    )
+    over = plan_picture_over(project) if covered else None
+    return plan if over is None else _with_over(plan, over)
 
 
 def _is_upright(project: EpisodeProject, cam: Camera) -> bool:

@@ -4,7 +4,10 @@
  * `VID-17` #6044). Zero DOM/window/storage calls.
  */
 
-import type { GuestReviewPictureFrame } from "../types/project.ts";
+import type {
+  GuestReviewPictureFrame,
+  GuestReviewPictureOver,
+} from "../types/project.ts";
 import type { FilePlace } from "./cameraTimeline.ts";
 import {
   type AvailableVideoTiers,
@@ -97,12 +100,12 @@ export type RawGuestManifestEntry = Omit<GuestManifestEntry, "tier"> & {
   readonly localOnly?: boolean;
   readonly [extra: string]: unknown;
 };
-export type RawGuestVideoManifest = {
+export type RawGuestVideoManifest = GuestReviewPictureOver & {
   readonly manifestVersion: string;
   readonly entries: readonly RawGuestManifestEntry[];
   readonly frames?: readonly GuestReviewPictureFrame[];
 };
-export type SanitizedGuestVideoManifest = {
+export type SanitizedGuestVideoManifest = GuestReviewPictureOver & {
   readonly manifestVersion: string;
   readonly availableTiers: AvailableVideoTiers;
   readonly allowedTiers: readonly GuestAllowedVideoTier[];
@@ -374,6 +377,9 @@ export function sanitizeGuestVideoManifest(
     allowedTiers: ALLOWED_TIERS.filter((t) => has.has(t)),
     entries,
     ...(raw.frames ? { frames: raw.frames.map(checkedFrame) } : {}),
+    ...(raw.layers ? { layers: raw.layers } : {}),
+    ...(raw.captions ? { captions: raw.captions } : {}),
+    ...(raw.captionLook ? { captionLook: raw.captionLook } : {}),
     strippedCount,
   };
 }

@@ -8,9 +8,11 @@ export type CaptionMoment = {
   readonly next: number;
 };
 
+type CaptionTimes = Pick<CaptionCueResponse, "start_sec" | "end_sec">;
+
 /** Where *sec* falls in *cues*, which follow each other in time. */
 export function captionMoment(
-  cues: readonly CaptionCueResponse[],
+  cues: readonly CaptionTimes[],
   sec: number,
 ): CaptionMoment {
   let low = 0;

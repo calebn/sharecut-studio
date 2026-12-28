@@ -383,6 +383,10 @@ export {
   clearReviewPeaksCache,
   loadReviewPeaks,
 } from "./api/reviewPeaks";
+export {
+  drawReviewCaption,
+  drawReviewOverlay,
+} from "./api/reviewPictureOver";
 export type {
   DamagedSegmentRow,
   SegmentClipRow,

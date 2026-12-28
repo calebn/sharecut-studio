@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
-import { drawOverlayPicture } from "../api";
 import { useDawStore } from "../state/dawStore";
-import type { AspectRatio } from "../video/compositorLayout";
 import {
   createDrawnPictures,
   type DrawnPictures,
@@ -22,6 +20,12 @@ export type OverlayPictures = {
   /** The ones on screen now, by overlay. */
   readonly onScreen: ReadonlyMap<string, OverlayPictureItem>;
 };
+
+/** Asks for the picture of an overlay, a clip's at a moment in it. */
+export type DrawOverlay = (
+  item: OverlayPictureItem,
+  signal: AbortSignal,
+) => Promise<Blob>;
 
 /** The overlays on screen at *sec*, then the first one after it. */
 function overlaysAround(
@@ -54,28 +58,26 @@ function overlaysAround(
  * stays on its first frame.
  */
 export function useOverlayPictures({
-  projectPath,
-  aspect,
+  draw,
   bundle,
   reloadEpoch,
   playheadSec,
 }: {
-  readonly projectPath: string;
+  /** Every picture is asked for again when it changes. */
+  readonly draw: DrawOverlay;
   /** Asks for every picture again when it changes. */
   readonly reloadEpoch: number;
-  readonly aspect: AspectRatio;
   readonly bundle: MonitorOverlayPreviewBundle;
   readonly playheadSec?: number;
 }): OverlayPictures {
   const pictures = useMemo(
     () =>
       createDrawnPictures<OverlayPictureItem>({
-        draw: ({ id, atSec }, signal) =>
-          drawOverlayPicture(projectPath, id, aspect, atSec, signal),
+        draw,
         keyOf: ({ id, look, atSec }) => JSON.stringify([id, look, atSec]),
         groupOf: ({ id, look }) => JSON.stringify([id, look]),
       }),
-    [aspect, projectPath],
+    [draw],
   );
   useEffect(() => () => pictures.clear(), [pictures]);
 

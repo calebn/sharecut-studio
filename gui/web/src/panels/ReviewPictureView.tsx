@@ -1,4 +1,4 @@
-import { type CSSProperties, useMemo, useState } from "react";
+import { type CSSProperties, useState } from "react";
 import {
   isProxyVideoTier,
   type ReviewPictureModel,
@@ -6,7 +6,6 @@ import {
   type UseReviewPictureOptions,
   useReviewPicture,
 } from "../hooks/useReviewPicture";
-import { useUpcomingVideo } from "../hooks/useUpcomingVideo";
 import {
   Button,
   InlineError,
@@ -17,13 +16,13 @@ import {
 import type { PillTone } from "../ui/pillClassName";
 import { formatTimeShort } from "../utils/time";
 import type { VideoFrameSourceTier } from "../video/frameSourceTiers";
-import {
-  type CommentFrameAttachment,
-  type GuestManifestEntry,
-  guestVideoOf,
+import type {
+  CommentFrameAttachment,
+  GuestManifestEntry,
 } from "../video/reviewPicture";
-import { createUpcomingReader, type SlotLook } from "../video/slotBuffers";
-import { BufferedVideo } from "./BufferedVideo";
+import type { SlotLook } from "../video/slotBuffers";
+import { GuestPictureOver } from "./GuestPictureOver";
+import { GuestTileVideo } from "./GuestTileVideo";
 import { slotLookProps } from "./slotLookProps";
 
 const SECTION_LABEL = "Review picture";
@@ -58,67 +57,6 @@ function emptyStageCopy(model: ReviewPictureModel): string {
   if (model.waitingForPlay) return "Press Play to see the picture.";
   if (model.pictureGap) return "No picture here; audio continues.";
   return "Video paused to save bandwidth; audio continues unaffected.";
-}
-
-function TileVideo({
-  tile,
-  entry,
-  look,
-  videoAt,
-  reloadEpoch,
-  onArrive,
-  onError,
-}: {
-  /** Its number among the cameras on screen. */
-  readonly tile: number;
-  /** The video on screen, or null while there is none. */
-  readonly entry: GuestManifestEntry | null;
-  readonly look: SlotLook;
-  readonly videoAt: ReviewPictureModel["videoAt"];
-  readonly reloadEpoch: number;
-  readonly onArrive: (url: string) => void;
-  readonly onError: (url: string) => void;
-}) {
-  const reader = useMemo(
-    () =>
-      videoAt &&
-      createUpcomingReader((showSec) => {
-        const found = videoAt(tile, showSec);
-        if (!found) return null;
-        const surface = { ...guestVideoOf(found.entry), look: found.look };
-        const { showSec: fromSec, fileSec, rate } = surface.place;
-        return { surface, sec: fileSec + (showSec - fromSec) * rate };
-      }),
-    [tile, videoAt],
-  );
-  const upcoming = useUpcomingVideo(reader);
-  const { startSec, endSec, mediaStartSec, mediaRate } = entry ?? {};
-  const clock = useMemo(
-    () => ({
-      segmentStartSec: startSec ?? 0,
-      segmentEndSec: endSec,
-      mediaStartSec,
-      mediaRate,
-    }),
-    [endSec, mediaRate, mediaStartSec, startSec],
-  );
-
-  return (
-    <BufferedVideo
-      className="video-monitor-media"
-      video={entry && { ...guestVideoOf(entry), look }}
-      upcoming={upcoming}
-      clock={clock}
-      reloadEpoch={reloadEpoch}
-      onArrive={() => {
-        if (entry) onArrive(entry.uri);
-      }}
-      onFail={(url, ahead) => {
-        // It is asked for again when the show gets there, and only then does a failure count.
-        if (!ahead) onError(url);
-      }}
-    />
-  );
 }
 
 const NO_LOOK: SlotLook = { fit: "cover" };
@@ -156,7 +94,7 @@ function PictureTiles({
         data-slot-kind={tile && anyShown ? "camera" : "hidden"}
         style={tile?.slot as CSSProperties | undefined}
       >
-        <TileVideo
+        <GuestTileVideo
           tile={index}
           entry={entry && isProxyVideoTier(entry.tier) ? entry : null}
           look={tile?.look ?? NO_LOOK}
@@ -325,6 +263,16 @@ export function ReviewPictureBody({
                 setFailedUrls((last) => [...last, uri]);
                 if (isProxyVideoTier(tier)) onVideoError?.();
               }}
+            />
+          )}
+          {pinnedUnavailable || !model.sanitizedManifest ? null : (
+            <GuestPictureOver
+              over={model.sanitizedManifest}
+              aspectRatio={aspectRatio}
+              clipAt={model.clipAt}
+              reloadEpoch={retryAttempt}
+              playheadSec={currentTimeSec}
+              onVideoError={onVideoError}
             />
           )}
           {pinnedUnavailable ? (

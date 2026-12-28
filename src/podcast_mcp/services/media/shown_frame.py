@@ -41,18 +41,23 @@ def draw_shown_frame(
     ffmpeg_bin: str | None = None,
     preview: Callable[[str, str], Path] | None = None,
 ) -> bytes:
-    """A JPEG of the cameras on screen at *at_sec*, read from their cached previews.
+    """A JPEG of the cameras on screen at *at_sec*, or of the b-roll over them, read from their
+    cached previews.
 
     Only previews are read. A camera without one has no picture yet, since decoding its original
-    for every comment would hold up the computer that is also playing the show.
+    for every comment would hold up the computer that is also playing the show. Stills, name
+    titles and captions are left out: their originals would have to be read, and at this size
+    their words can't be.
     """
     previews = VideoProxyService(ws_root)
     read = preview or (lambda fp, key: previews.resolve_guest_review_picture_asset(fp, key).path)
     moment = moment_shown_at(shown, at_sec)
     width, height = _SIZES[moment.shape]
     places = slot_rects(layout_for(len(moment.tiles)), width, height)
-    found = [_tile(read, tile, dest) for tile, dest in zip(moment.tiles, places, strict=True)]
-    tiles = [tile for tile in found if tile is not None]
+    clips = (_tile(read, clip, Rect(0, 0, width, height)) for clip in moment.clips)
+    clip = next((found for found in clips if found is not None), None)
+    cameras = [_tile(read, tile, dest) for tile, dest in zip(moment.tiles, places, strict=True)]
+    tiles = [clip] if clip is not None else [tile for tile in cameras if tile is not None]
     if not tiles:
         raise CodedValueError("This camera has no preview yet.", code="not_found")
     return draw_picture(

@@ -89,6 +89,13 @@ export type ReviewPictureModel = {
         readonly look: SlotLook;
       } | null)
     | null;
+  /**
+   * The video of the b-roll *key* at a second of the show, now or still to come. Null while
+   * none may load: before the first Play, on Save data and at the end of the link's traffic.
+   */
+  readonly clipAt:
+    | ((key: string, tSec: number) => GuestManifestEntry | null)
+    | null;
   readonly pinnedUnavailable: boolean;
   /** The edit shows no camera at this moment, or its preview isn't ready. */
   readonly pictureGap: boolean;
@@ -519,6 +526,16 @@ export function useReviewPicture(
         : null;
     };
   }, [entries, entriesOf, pictureOn, places, playsTier, selectTier, started]);
+  const clipsPlay = started && pictureOn && !tierSelection.saveData;
+  const clipAt = useMemo(() => {
+    if (!clipsPlay) return null;
+    return (key: string, tSec: number) => {
+      const files = entriesOf(key);
+      const then = selectTier(tiersAt(files, tSec, false), playsTier);
+      const entry = pickManifestEntryForTime(files, then.tier, tSec);
+      return entry && isProxyVideoTier(entry.tier) ? entry : null;
+    };
+  }, [clipsPlay, entriesOf, playsTier, selectTier]);
   const waitingForPlay = activeEntry === null && playedEntry !== null;
   const heldBack =
     placesHere.some(({ cameraId }) => {
@@ -630,6 +647,7 @@ export function useReviewPicture(
     mostTiles: places.most,
     activeEntry,
     videoAt,
+    clipAt,
     pinnedUnavailable,
     pictureGap,
     pictureOff,
