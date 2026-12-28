@@ -460,7 +460,9 @@ def _jump_in(part: Sequence[_Window], slope: float) -> int | None:
     return k if k is not None and apart[k] < _off(part, slope) else None
 
 
-def _fit(rows: Sequence[_Window], least_step: float = _STEP_SEC) -> _Line:
+def _fit(
+    rows: Sequence[_Window], least_step: float = _STEP_SEC, *, same_microphone: bool = False
+) -> _Line:
     """Split *rows* where the offset jumps, and leave out those that agree with no other."""
     runs: list[list[_Window]] = []
     for row in rows:
@@ -490,6 +492,11 @@ def _fit(rows: Sequence[_Window], least_step: float = _STEP_SEC) -> _Line:
         if (at := _jump_in(part, slope)) is not None:
             parts[longest : longest + 1] = [part[:at], part[at:]]
             slope = 0.0
+        elif (
+            same_microphone and abs(slope) * (rows[-1].at_sec - rows[0].at_sec) <= 2 * _FOLLOWED_SEC
+        ):
+            # Sound that a busy computer stamps late for a few seconds, not a clock.
+            slope = 0.0
     offsets = [float(np.median([row.start(slope) for row in part])) for part in parts]
     return _Line(slope, parts, offsets)
 
@@ -497,7 +504,10 @@ def _fit(rows: Sequence[_Window], least_step: float = _STEP_SEC) -> _Line:
 def _fit_same(rows: Sequence[_Window]) -> _Line:
     """The same for two recordings of one microphone, which show far smaller jumps."""
     least_step = _SAME_STEP_SEC
-    while len((line := _fit(rows, least_step)).parts) > _SAME_MAX_STEPS and least_step < _STEP_SEC:
+    while (
+        len((line := _fit(rows, least_step, same_microphone=True)).parts) > _SAME_MAX_STEPS
+        and least_step < _STEP_SEC
+    ):
         least_step *= 2.0
     return line
 

@@ -50,9 +50,10 @@ const SOUND_SHARE = 0.75;
  * How long before and after its beep a flash may come. Most of it is this test's camera, a canvas:
  * it is painted every 8 ms, drawn every 17 ms and gives a picture every 33 ms, all of which makes it
  * late. Early it can only be by what the browser's file takes off: its first sound and its first
- * picture start at the same moment, though they can be a picture (33 ms) apart.
+ * picture start at the same moment, though they can be a picture (33 ms) apart. The file goes by its
+ * sound, which may be off itself. Nobody sees a picture that is less than 125 ms early.
  */
-const FLASH_EARLY_MS = 40;
+const FLASH_EARLY_MS = 33 + SOUND_OFF_MS;
 const FLASH_LATE_MS = 100;
 /** A flash at an edge of a stretch can have lost its beep to the cut. */
 const EDGE_SEC = 0.25;

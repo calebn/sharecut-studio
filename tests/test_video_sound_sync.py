@@ -311,6 +311,20 @@ def test_a_small_jump_in_a_short_camera_file_is_no_drift(
     assert off_ms(found, seconds - 2.0, 40.0) == pytest.approx(lost_ms, abs=1.0)
 
 
+def test_sound_that_a_busy_computer_stamps_late_for_a_while_is_no_clock() -> None:
+    room = room_with_beeps(40.0, 3)
+    camera = room[4 * RATE : round(18.2 * RATE)]
+    # Its stamps fall behind for nine seconds, catch up at once and fall behind again.
+    at = np.arange(camera.size) / RATE
+    late = np.interp(at, [0.0, 8.9, 8.95, 14.2], [0.0, 0.012, -0.001, 0.005])
+    camera = np.interp(at + late, at, camera)
+    found = sync(room[round(3.8 * RATE) : 20 * RATE], camera, same_microphone=True)
+    assert found.status == "synced" and found.drift_ppm == 0.0
+    for at_sec in np.arange(1.0, 13.5, 0.5):
+        lost_ms = float(np.interp(at_sec, at, late)) * 1000
+        assert off_ms(found, float(at_sec), 0.2) == pytest.approx(lost_ms, abs=15.0)
+
+
 @pytest.mark.parametrize("lost_ms", [20.0, 30.0])
 def test_a_small_jump_in_a_pause_of_the_talk_still_syncs(lost_ms: float) -> None:
     lead = LEAD.copy()
