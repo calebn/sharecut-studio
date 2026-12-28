@@ -704,9 +704,11 @@ export function HelpDialogView({
                     checked={consent}
                     onChange={(event) => onConsentChange(event.target.checked)}
                   />
-                  I agree to upload my description and diagnostics ZIP. Both
-                  will be publicly accessible; the ZIP link expires after 30
-                  days.
+                  <span>
+                    I agree to upload my description and diagnostics ZIP. Both
+                    will be publicly accessible; the ZIP link expires after 30
+                    days.
+                  </span>
                 </label>
               ) : null}
               {submitted ? (
