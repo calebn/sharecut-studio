@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from podcast_mcp.models.agent_policy import Allow
+from podcast_mcp.models.irreversible import Effect
 from podcast_mcp.services.document_sync import payloads_held_tools as p
 from podcast_mcp.services.document_sync.command_spec import (
     HOLD,
@@ -62,7 +63,7 @@ HELD_TOOL_COMMAND_SPECS: dict[str, CommandSpec] = {
             "podcast align waive",
         ),
         agent=HOLD,
-        agent_off=NO_HISTORY_AT_OFF,
+        loses=Effect.NO_STEP,
         describe=describe_stamp_review_gate,
     ),
     "SetTranscriptVocabulary": CommandSpec(
@@ -73,7 +74,7 @@ HELD_TOOL_COMMAND_SPECS: dict[str, CommandSpec] = {
         mcp=named("set_transcript_vocabulary_tool"),
         cli=named("podcast transcript context set"),
         agent=HOLD,
-        agent_off=NO_HISTORY_AT_OFF,
+        loses=Effect.NO_STEP,
         describe=describe_set_transcript_vocabulary,
     ),
     "AddGlossaryEntry": CommandSpec(
@@ -84,7 +85,7 @@ HELD_TOOL_COMMAND_SPECS: dict[str, CommandSpec] = {
         mcp=named("add_glossary_entry_tool"),
         cli=named("podcast transcript glossary add"),
         agent=HOLD,
-        agent_off=NO_HISTORY_AT_OFF,
+        loses=Effect.NO_STEP,
         describe=describe_add_glossary_entry,
     ),
     "RemoveGlossaryEntry": CommandSpec(
@@ -95,7 +96,7 @@ HELD_TOOL_COMMAND_SPECS: dict[str, CommandSpec] = {
         mcp=named("remove_glossary_entry_tool"),
         cli=named("podcast transcript glossary remove"),
         agent=HOLD,
-        agent_off=NO_HISTORY_AT_OFF,
+        loses=Effect.NO_STEP,
         describe=describe_remove_glossary_entry,
     ),
     "SetExpectedSpeakerCount": CommandSpec(
@@ -106,7 +107,7 @@ HELD_TOOL_COMMAND_SPECS: dict[str, CommandSpec] = {
         mcp=named("speaker_set_count_tool"),
         cli=named("podcast speaker set-speaker-count"),
         agent=HOLD,
-        agent_off=NO_HISTORY_AT_OFF,
+        loses=Effect.NO_STEP,
         describe=describe_set_expected_speaker_count,
     ),
     "DebleedTracks": CommandSpec(
@@ -188,7 +189,7 @@ HELD_TOOL_COMMAND_SPECS: dict[str, CommandSpec] = {
         cli=named("podcast review set-active"),
         generic_refusal="only set_active_review_version_tool works out what this changes",
         agent=HOLD,
-        agent_off=NO_HISTORY_AT_OFF,
+        loses=Effect.LINKS_PLAY,
         describe=describe_set_active_review_version,
     ),
     "ClearReviewApproval": CommandSpec(
@@ -200,7 +201,7 @@ HELD_TOOL_COMMAND_SPECS: dict[str, CommandSpec] = {
         cli=named("podcast review approval clear"),
         generic_refusal="only clear_review_approval_tool works out what this changes",
         agent=HOLD,
-        agent_off=NO_HISTORY_AT_OFF,
+        loses=Effect.REVIEWER_APPROVAL,
         describe=describe_clear_review_approval,
     ),
     "AssignRecordTrack": CommandSpec(
@@ -239,6 +240,7 @@ HELD_TOOL_COMMAND_SPECS: dict[str, CommandSpec] = {
         cli=named("podcast feed write"),
         generic_refusal="only feed_write works out what this changes",
         agent=HOLD,
+        loses=Effect.FEED,
         render_lock=True,
         describe=describe_write_feed,
     ),
@@ -251,6 +253,7 @@ HELD_TOOL_COMMAND_SPECS: dict[str, CommandSpec] = {
         cli=named("podcast transcript export"),
         generic_refusal="only export_transcript works out what this replaces",
         agent=HOLD,
+        loses=Effect.REPLACE_FILE,
         render_lock=True,
         describe=describe_export_transcript,
     ),
@@ -263,6 +266,7 @@ HELD_TOOL_COMMAND_SPECS: dict[str, CommandSpec] = {
         cli=named("podcast clips export"),
         generic_refusal="only export_social_clips_tool works out what this replaces",
         agent=HOLD,
+        loses=Effect.REPLACE_FILE,
         render_lock=True,
         reads_originals=True,
         background="export",
@@ -277,6 +281,7 @@ HELD_TOOL_COMMAND_SPECS: dict[str, CommandSpec] = {
         cli=named("podcast pipeline export-audio"),
         generic_refusal="only the export tools work out which files this replaces",
         agent=HOLD,
+        loses=Effect.REPLACE_FILE,
         background="export",
         describe=describe_export_audio,
     ),
@@ -289,6 +294,7 @@ HELD_TOOL_COMMAND_SPECS: dict[str, CommandSpec] = {
         cli=named("podcast pipeline export-audio"),
         generic_refusal="only the export tools work out which files this replaces",
         agent=HOLD,
+        loses=Effect.REPLACE_FILE,
         background="export",
         describe=describe_export_part,
     ),
@@ -301,6 +307,7 @@ HELD_TOOL_COMMAND_SPECS: dict[str, CommandSpec] = {
         cli=named("podcast video export", "podcast video clip"),
         generic_refusal="only the export tools work out which files this replaces",
         agent=HOLD,
+        loses=Effect.REPLACE_FILE,
         background="export",
         describe=describe_export_video,
     ),
@@ -313,6 +320,7 @@ HELD_TOOL_COMMAND_SPECS: dict[str, CommandSpec] = {
         cli=named("podcast storage sync", "podcast storage restore-local"),
         generic_refusal="only the storage tools work out what this transfers",
         agent=HOLD,
+        agent_off=Allow("copies or fetches; deletes and overwrites nothing"),
         background="storage",
         card_only=frozenset({"files", "bytes"}),
         describe=describe_transfer_originals,

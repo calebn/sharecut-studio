@@ -8,6 +8,8 @@ the role gates the registry already holds. The host's MCP agent follows ``Comman
 - Deciding a proposal or moving history is refused, except that with agent review off an agent
   may decide or undo only its own item or head step.
 - Everything else waits for the host, or with agent review off applies as the agent's own step.
+- A command whose ``CommandSpec.loses`` names something Undo cannot bring back waits at both
+  settings.
 
 Rerunning a generator that replaces existing candidates, and closing another person's request,
 are host decisions.
@@ -35,6 +37,7 @@ from podcast_mcp.models.agent_policy import (
     Refuse,
     Verdict,
 )
+from podcast_mcp.models.irreversible import IRREVERSIBLE
 from podcast_mcp.services.collaboration import (
     REVIEW_ROLE_CAPABILITIES,
     ReviewRole,
@@ -76,6 +79,8 @@ _HOLD_CONDITIONS: Mapping[HoldCondition, Callable[[EpisodeProject], bool]] = {
 def _agent_verdict(
     spec: CommandSpec, agent_review: AgentReview, *, project: EpisodeProject | None = None
 ) -> Verdict:
+    if spec.loses is not None:
+        return Verdict.HOLD
     explicit = agent_review == "off" and spec.agent_off is not None
     rule = spec.agent_off if explicit and spec.agent_off is not None else spec.agent
     loosened = agent_review == "off" and not explicit
@@ -99,6 +104,8 @@ def _agent_verdict(
 
 
 def agent_reason_off(command_type: str, spec: CommandSpec) -> str | None:
+    if spec.loses is not None:
+        return IRREVERSIBLE[spec.loses].loses
     loosened = (
         isinstance(spec.agent, Hold | HoldIf | Propose) or command_type in REVIEWABLE_BY_DEFAULT
     )

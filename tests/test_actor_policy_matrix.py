@@ -377,7 +377,7 @@ def test_guest_and_host_columns_ignore_the_agent_rule(
     columns = [c for c in ACTOR_CLASSES if c != "host_agent"]
     baseline = {(t, c): verdict(c, t) for t in COMMANDS for c in columns}
     for command_type, spec in COMMANDS.items():
-        swapped = {**COMMANDS, command_type: dataclasses.replace(spec, agent=rule)}
+        swapped = {**COMMANDS, command_type: dataclasses.replace(spec, agent=rule, loses=None)}
         with monkeypatch.context() as patch:
             patch.setattr(policy_module, "COMMANDS", swapped)
             assert {(t, c): verdict(c, t) for t in COMMANDS for c in columns} == baseline
@@ -469,23 +469,10 @@ def test_the_host_person_may_do_everything_and_deciding_is_never_an_agents() -> 
         assert required[(command_type, "host_agent")] is Verdict.REFUSE
 
 
-NO_HISTORY_STEP = frozenset(
-    {
-        "SetTranscriptVocabulary",
-        "AddGlossaryEntry",
-        "RemoveGlossaryEntry",
-        "SetExpectedSpeakerCount",
-        "SetActiveReviewVersion",
-        "ClearReviewApproval",
-        "OpenNetworkViewer",
-    }
-)
-
-
-def test_turning_agent_review_off_frees_only_what_it_held_or_proposed() -> None:
+def test_turning_agent_review_off_frees_only_what_history_reverses_or_loses_nothing() -> None:
     required, off = policy_matrix("required"), policy_matrix("off")
     explicit = {t for t, s in COMMANDS.items() if s.agent_off is not None}
-    assert explicit == {
+    own_only = {
         "ApproveEdits",
         "UpdatePendingEdit",
         "UndoHistory",
@@ -493,24 +480,24 @@ def test_turning_agent_review_off_frees_only_what_it_held_or_proposed() -> None:
         "RestoreAppliedEdit",
         "RenameSnapshot",
         "DeleteSnapshot",
-        "EditSelectedRange",
         "UpdateSocialClip",
         "RejectSocialClips",
         "UpdateSocialClipDetails",
         "DeleteSocialClip",
         "RestoreClipBleed",
-        "StampReviewGate",
-        "AssignRecordTrack",
-        *NO_HISTORY_STEP,
     }
+    applies = {"AssignRecordTrack", "TransferOriginals", "OpenNetworkViewer"}
+    assert explicit == own_only | {"EditSelectedRange"} | applies
     for key, verdict_required in required.items():
         if key[1] != "host_agent":
             assert off[key] is verdict_required
+        elif COMMANDS[key[0]].loses is not None:
+            assert off[key] is verdict_required is Verdict.HOLD
         elif key[0] == "EditSelectedRange":
             assert off[key] is Verdict.PROPOSE
-        elif key[0] in NO_HISTORY_STEP | {"StampReviewGate", "AssignRecordTrack"}:
+        elif key[0] in applies:
             assert off[key] is Verdict.ALLOW
-        elif key[0] in explicit:
+        elif key[0] in own_only:
             assert off[key] is Verdict.ALLOW_OWN
         elif verdict_required in (Verdict.HOLD, Verdict.PROPOSE):
             assert off[key] is Verdict.ALLOW
