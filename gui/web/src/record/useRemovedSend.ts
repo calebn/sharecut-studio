@@ -73,10 +73,10 @@ async function takesOnDevice(
   unreadable: boolean;
 }> {
   let unreadable = false;
-  const unread = <T>(nothing: T) => {
+  function unread<T>(nothing: T): T {
     unreadable = true;
     return nothing;
-  };
+  }
   const files = await scanAllOriginKeepers(sink).catch(() =>
     unread<Awaited<ReturnType<typeof scanAllOriginKeepers>>>([]),
   );
