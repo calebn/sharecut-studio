@@ -5,7 +5,7 @@ from __future__ import annotations
 import collections
 import logging
 import wave
-from collections.abc import Callable
+from collections.abc import Callable, Set
 from dataclasses import replace
 from pathlib import Path
 
@@ -86,6 +86,7 @@ def _bleed_latency_stage(
     settings: bleed_latency.LatencySettings,
     *,
     realign: bool,
+    clocked: Set[str] = frozenset(),
     check: Callable[[], None] = lambda: None,
 ) -> tuple[
     bleed_latency.LatencySolution | None, Callable[[], dict[str, bleed_lag_segments.LagSteps]]
@@ -104,6 +105,9 @@ def _bleed_latency_stage(
     per clip from its segments instead, and the second half returns those segments per lane.
     A lane whose clean drift moves a clip past the deadband is placed on its latency line with
     a drift rate instead (:mod:`edits.align_drift`).
+
+    ``clocked`` names the lanes the lane clocks will place. When they cover every lane but the
+    reference, no steps are searched and only manifest-pinned lanes take their decision.
     """
     moves = _planned_moves(project, units, offsets, ref_clips)
     sources: dict[Path, np.ndarray] = {}
@@ -142,6 +146,20 @@ def _bleed_latency_stage(
 
     def steps() -> dict[str, bleed_lag_segments.LagSteps]:
         check()
+        if not moves.keys() - {ref_track_id, *clocked}:
+            # The lane clocks leave a pinned lane's plan alone, so its proposal comes from here.
+            pinned = [u for u in units if offsets[(u[0].id, u[1].id)].method == "manual"]
+            return _fold_latency(
+                project,
+                pinned,
+                offsets,
+                solution,
+                {},
+                measured,
+                ref_clips,
+                settings,
+                realign=realign,
+            )
         with resolve_progress_task(
             "align_tracks", "Aligning conversation", prefer_parent=True
         ) as prog:

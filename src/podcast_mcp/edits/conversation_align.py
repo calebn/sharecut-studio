@@ -632,8 +632,8 @@ def plan_conversation_alignment(
         solve = partial(_bleed_latency_stage, project, units, offsets, ref_track.id, ref_clips)
         check = partial(raise_if_cancelled, cancel_check)
         latency, steps = None, _no_steps
-        if {t.id for t in tracks} - {ref_track.id, *clocked}:
-            latency, steps = solve(latency_settings, realign=realign, check=check)
+        if {t.id for t in tracks} - {ref_track.id}:
+            latency, steps = solve(latency_settings, realign=realign, clocked=clocked, check=check)
     result = AlignResult(
         reference_track_id=ref_track.id, large_move_sec=large_move_sec, latency=latency
     )

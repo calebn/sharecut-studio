@@ -270,7 +270,10 @@ def place_on_clock(
     clock: bleed_lag_session.SessionClock,
     settings: bleed_latency.LatencySettings,
 ) -> None:
-    """Replace the plans of every lane on ``clock``, and what the older solve said of them."""
+    """Replace the plans of every lane on ``clock``, and what the older solve said of them.
+
+    A manifest-pinned lane keeps the older solve's plan, proposal and latency decision.
+    """
     references = clips_for_track(project, clock.reference)
     clips = {(c.track_id, c.id): c for t in clock.lanes for c in clips_for_track(project, t)}
     pieces = {track: lane.segments() for track, lane in clock.lanes.items()}
@@ -281,28 +284,37 @@ def place_on_clock(
         lane = clock.lanes[plan.track_id]
         shift = _reference_shift_at(clip, references)
         result.plans[i] = _lane_plan(plan, clip, lane, pieces[plan.track_id], shift, settings)
+    pinned = {p.track_id for p in result.plans if p.method == "manual"}
+    placed = {track: lane for track, lane in clock.lanes.items() if track not in pinned}
     result.lag_segments = {
         track: steps for track, steps in result.lag_segments.items() if track not in clock.lanes
     } | {
         track: bleed_lag_segments.LagSteps(pieces[track], round(lane.path.step_cost, 1))
-        for track, lane in clock.lanes.items()
+        for track, lane in placed.items()
         if lane.path.steps
     }
     if result.latency is not None:
+        # With every lane on moving clocks, only ``clock.stepping`` speaks for the reference.
+        others = {t.track_id for t in result.latency.tracks} - {clock.reference}
+        overruled = not clock.steady and others <= clock.lanes.keys()
         result.latency = replace(
             result.latency,
             pairs=tuple(
                 p
                 for p in result.latency.pairs
-                if not {p.source_track_id, p.mic_track_id} & clock.lanes.keys()
+                if not {p.source_track_id, p.mic_track_id} & placed.keys()
             ),
             tracks=tuple(
-                t if t.track_id not in clock.lanes else _latency(t, clock.lanes[t.track_id])
+                _latency(t, placed[t.track_id])
+                if t.track_id in placed
+                else replace(t, stepped=False)
+                if overruled and t.track_id == clock.reference
+                else t
                 for t in result.latency.tracks
             ),
             levelled=(),
         )
-    notes = [note for track, lane in clock.lanes.items() for note in _doubts(track, lane)]
+    notes = [note for track, lane in placed.items() for note in _doubts(track, lane)]
     if clock.stepping:
         notes.append(
             f"{clock.reference} is the reference and its latency steps are not corrected for "
