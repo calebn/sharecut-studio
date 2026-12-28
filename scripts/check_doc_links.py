@@ -35,18 +35,16 @@ _HEADING_RE = re.compile(r"^ {0,3}#{1,6}\s+(.*?)(?:\s+#+)?\s*$", re.M)
 _CODE_SPAN_RE = re.compile(r"(?<!`)(`+)(?!`)((?:(?!\n[ \t]*\n).)+?)(?<!`)\1(?!`)", re.S)
 _COMMENT_RE = re.compile(r"(?<!`)<!--.*?-->", re.S)
 _HTML_ID_RE = re.compile(r"""<a\s[^>]*?(?:id|name)=["']([^"']+)["']""")
-_LINK_RES = (
-    re.compile(r"\]\(\s*(<[^<>\n]*>|(?:[^()\s]|\([^()\s]*\))+)"),  # inline and image
-    re.compile(r"^ {0,3}\[[^\]^\n]+\]:[ \t]*(<[^<>\n]*>|\S+)", re.M),  # reference
-    re.compile(r"""<(?:a|img|source)\s[^>]*?(?:href|src)=["']([^"']*)["']"""),
-)
+_INLINE_LINK_RE = re.compile(r"\]\(\s*(<[^<>\n]*>|(?:[^()\s]|\([^()\s]*\))+)")
+_REFERENCE_DEF_RE = re.compile(r"^ {0,3}\[[^\]^\n]+\]:[ \t]*(<[^<>\n]*>|\S+)", re.M)
+_HTML_LINK_RE = re.compile(r"""<(?:a|img|source)\s[^>]*?(?:href|src)=["']([^"']*)["']""")
 _EXTERNAL_RE = re.compile(r"^(?:[a-zA-Z][a-zA-Z0-9+.-]*:|//)")
 _ROUTE_RE = re.compile(r'^\s*"?([\w-]*)"?:\s*\{\s*file:', re.M)
 
 
 @dataclass(frozen=True)
 class Problem:
-    doc: str  # repo-relative path
+    doc: str
     line: int
     target: str
     reason: str
@@ -96,7 +94,7 @@ def targets(text: str) -> Iterator[tuple[int, str]]:
     text = _COMMENT_RE.sub(_blank, text)
     found = [
         (match.start(1), match.group(1).strip("<>"))
-        for pattern in _LINK_RES
+        for pattern in (_INLINE_LINK_RE, _REFERENCE_DEF_RE, _HTML_LINK_RE)
         for match in pattern.finditer(text)
     ]
     for start, target in sorted(found):
