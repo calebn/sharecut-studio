@@ -59,7 +59,6 @@ def shared_project(minimal_project: Path, sample_wav: Path) -> ProjectWorkspace:
 
 def editor_share(ws: ProjectWorkspace, *, mcp: bool = False) -> tuple[str, str]:
     version = ReviewService(ws).publish(label="author")
-    # The host's link: one made as the assistant (``mcp_acts_as_host``) is limited.
     with acting_as(HOST_PERSON):
         share = ShareService(ws).create(
             review_version_id=version["id"],

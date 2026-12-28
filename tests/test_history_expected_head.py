@@ -468,7 +468,6 @@ def test_a_document_history_move_without_the_head_it_saw_is_refused(
 
 
 def _editor_share(published_share) -> str:
-    # The host's link: one made as the assistant (``mcp_acts_as_host``) is limited.
     with acting_as(HOST_PERSON):
         return published_share(capabilities=capabilities_for_role("editor"))[2]["token"]
 

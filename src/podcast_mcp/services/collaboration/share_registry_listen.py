@@ -314,7 +314,6 @@ def row_to_share_dict(row: sqlite3.Row, workspace: str, *, default_kind: str) ->
         out["participant_id"] = participant_id
     if row["deliver_listen"]:
         out["deliver_listen"] = True
-    # Only when set: an absent key cannot hide the sidecar's in ``lookup_share``'s merge.
     if row["minted_by"]:
         out["minted_by"] = row["minted_by"]
     paused_fields = pause_fields_from_row(row)

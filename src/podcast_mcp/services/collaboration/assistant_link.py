@@ -1,8 +1,9 @@
 """What a share link an assistant made may do (#3125).
 
 The registry marks such a link ``minted_by``. It carries the assistant's limits, whoever holds it.
-Document commands and comments are judged by the gate (``document_sync.policy.open_gate``);
-every other guest action has one row here, and one with no row is refused.
+Document commands and comments are judged by the gate (``document_sync.policy.open_gate``).
+Every guest action that changes something has one row in ``ACTIONS``; reads run, and anything
+else is refused.
 
 An assistant is also not handed the address of a link a person made (``hide_person_link``).
 """
@@ -73,7 +74,6 @@ ACTIONS: tuple[GuestAction, ...] = (
     ),
     _action("POST", "daw/boundary/context", None, Rule.RUNS),
     _action("POST", "daw/range-audio", None, Rule.RUNS),
-    # An upload replaces no file and changes nothing until a gated import uses it.
     _action("POST", "daw/media/upload", "guest_upload_media", Rule.RUNS),
     _action("DELETE", "daw/media/upload/{batch_id}", None, Rule.RUNS),
     _action("POST", "daw/speaker/split", "guest_speaker_split", Rule.WAITS),

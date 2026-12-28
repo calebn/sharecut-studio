@@ -103,7 +103,6 @@ async def test_no_tool_returns_a_persons_token(links: Links) -> None:
     assert {"create_review_share_tool", "record_state_tool", "create_record_room_tool"} <= set(
         tools
     )
-    # A new room ends the earlier ones, so it goes last.
     tools.sort(key=lambda name: name == "create_record_room_tool")
 
     leaked = {}
@@ -152,5 +151,5 @@ def test_an_assistant_copies_no_link_registry(
 
     printed = _cli(links, ["review", "backup-registry", "--dest", str(dest)], "agent", monkeypatch)
 
-    assert "it copies the private links you gave people".capitalize() in printed
+    assert "It copies the private links you gave people" in printed
     assert not dest.exists()
