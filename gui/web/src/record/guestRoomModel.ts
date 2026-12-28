@@ -737,10 +737,12 @@ export function bootRecoveryNotice(
       : null;
   }
   if (hasUnsentFiles) {
+    // A browser that never heard of a removal lands here too, and the host
+    // can't make a removed guest a recovery link, so the copy comes first.
     return {
       heading: "Recordings to send",
       detail:
-        "Your recording is still on this device. Ask the host for a fresh recovery link and open it in this same browser and device, or save a local copy now.",
+        "Your recording is still on this device. Save a local copy now and send it to the host, or ask the host for a fresh recovery link and open it in this same browser and device.",
     };
   }
   if (!unreadable) return null;

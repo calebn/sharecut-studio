@@ -58,6 +58,21 @@ describe("GuestBootFailureCover video", () => {
     ).toBeNull();
   });
 
+  it("leads with the copy to send, which a removed guest it never heard of can still use", async () => {
+    const fs = createFakeSyncOpfs();
+    fs.seed(`${ROOT}/s1/0/p1/0.wav`, new Uint8Array(64));
+    open(fs.storage);
+
+    expect(
+      await screen.findByText(
+        "Your recording is still on this device. Save a local copy now and send it to the host, or ask the host for a fresh recovery link and open it in this same browser and device.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Save a local copy" }),
+    ).toBeInTheDocument();
+  });
+
   it("tells apart pieces from different sessions and people", async () => {
     const fs = createFakeSyncOpfs();
     seedVideo(fs, "s1", "p1");

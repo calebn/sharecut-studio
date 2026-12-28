@@ -3603,7 +3603,10 @@ else. The server decides this; it needs the saved lease, the same link and the c
   reaches Studio, the dead-link cover uses them (`GuestBootFailureCover`); a browser that never
   heard of the removal shows the general dead-link notice. Through Studio's online sharing an
   ended link shows the relay's offline page instead (**Dead link**, below), which knows nothing
-  of the removal.
+  of the removal. Known limit: telling such a browser would need Studio to answer an ended link
+  about a lease, and the relay's page a relay deploy. So the general notice leads with what
+  works for a removed guest too, saving a local copy and sending it to the host, before the
+  recovery link the host can't make them (`bootRecoveryNotice`).
 - **Ends** at the first of: 24 hours after the removal, End room, the link expiring or being
   revoked, a new room, the host refusing their audio (final; the Remove confirm's box,
   `record refuse-removed-audio`, `record_refuse_removed_audio_tool` or, in a build with temporary

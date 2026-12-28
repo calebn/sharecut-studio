@@ -517,7 +517,10 @@ flowchart TD
    room has ended, reopening a link that still reaches Studio shows "This link
    doesn't open a room", which lists the unsent video, and any piece marked as
    not in the project, stored for this site in this browser with the same
-   **Save a copy** and says a recovery link sends audio only. Through Studio's
+   **Save a copy** and says a recovery link sends audio only. With unsent audio
+   it says to save a local copy and send it to the host first, then offers a
+   recovery link, because a browser that never heard of a removal can't tell
+   the guest the host won't make them one. Through Studio's
    online sharing, an ended link shows the "Studio not open yet" page instead,
    which lists the same video with **Save a copy** too. Each row
    names the take, part, times and size with **Save a copy**, which opens the
