@@ -321,3 +321,22 @@ def test_native_ambiguous_anchoring_refuses_before_creating_files(
             assert not expected.exists()
         finally:
             share_registry.reset_share_registry_for_tests()
+
+
+def test_registry_stays_writable_for_an_opener_racing_its_creation(tmp_path, monkeypatch):
+    path = tmp_path / "private" / "registry.sqlite"
+    verify_handle = _WindowsAPI.verify_handle
+    raced = []
+
+    def verify(api, handle, **kwargs):
+        if not raced and kwargs["path"] == path:
+            raced.append(True)
+            with closing(sqlite3.connect(path)) as opener, opener:
+                opener.execute("CREATE TABLE probe (value)")
+        return verify_handle(api, handle, **kwargs)
+
+    monkeypatch.setattr(_WindowsAPI, "verify_handle", verify)
+
+    with closing(SqliteShareRegistry(path)) as registry:
+        assert len(registry.recording_key_secret()) == 32
+    assert raced
