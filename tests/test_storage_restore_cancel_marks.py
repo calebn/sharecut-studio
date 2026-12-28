@@ -284,3 +284,15 @@ def test_get_originals_back_joining_a_waiting_fetch_still_runs_after_a_host_canc
     assert holder.end() == [CancelledProgress]
     assert waiter.end() == []
     assert fetch.downloads == 2 and fetch.here
+
+
+def test_a_host_cancel_between_the_request_and_the_fetch_job_stops_the_job(
+    fetch: _Fetch,
+) -> None:
+    assert _guest_play(fetch) is SourceRestoringError  # asks for the fetch job
+    _cancel_a_host_fetch(fetch)  # the host cancels before that job begins
+
+    late = _Job(lambda check: run_restore_job(_ws(fetch), check))
+
+    assert late.end() == [CancelledProgress]
+    assert fetch.downloads == 1 and not fetch.here
