@@ -4,11 +4,23 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
+import numpy as np
 import pytest
 
+from podcast_mcp.engines.ducking import MIX_DUCK_GENERATED_PREFIX
+from podcast_mcp.engines.envelope_ids import content_hash
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
-from podcast_mcp.models import Clip, EpisodeProject, Track, save_project
+from podcast_mcp.models import (
+    AutomationEnvelope,
+    AutomationPoint,
+    Clip,
+    EpisodeProject,
+    FadeCurve,
+    Track,
+    save_project,
+)
 from podcast_mcp.models.timeline import ClipJoinMode, MediaAsset, TrackRole
 from podcast_mcp.segments.store import SegmentStore
 from podcast_mcp.services.app import ProjectWorkspace
@@ -56,6 +68,12 @@ def workspace(tmp_workspace: Path, sample_wav: Path) -> ProjectWorkspace:
 
 def _duration(path: Path) -> float:
     return FFmpegEngine().probe(path).duration_sec
+
+
+def _rms(path: Path, start: float, end: float) -> float:
+    rate, _channels, chunks = FFmpegEngine().stream_pcm_f32(path)
+    samples = np.concatenate(list(chunks))
+    return float(np.sqrt(np.mean(samples[round(start * rate) : round(end * rate)] ** 2)))
 
 
 def test_two_clips_become_a_segment_with_relative_offsets(
@@ -246,20 +264,14 @@ def test_ignored_words_are_muted_in_the_captured_audio(
 ) -> None:
     from podcast_mcp.models.timeline import ClipMuteRegion
 
-    seen: list[object] = []
-    real = FFmpegEngine.extract_segment
-
-    def spy(self: FFmpegEngine, *args: object, **kwargs: object) -> object:
-        seen.append(kwargs.get("mute_spans"))
-        return real(self, *args, **kwargs)  # type: ignore[arg-type]
-
-    monkeypatch.setattr(FFmpegEngine, "extract_segment", spy)
     monkeypatch.setattr(
         "podcast_mcp.engines.mute_regions.IgnoredWordRegions.for_clip",
         lambda self, clip: [ClipMuteRegion(start_s=0.2, end_s=0.3)],
     )
-    capture_segment(workspace, name="Ignored", directory=tmp_path / "cut", clip_ids=["c1"])
-    assert seen and seen[0]
+    out = tmp_path / "cut"
+    segment = capture_segment(workspace, name="Ignored", directory=out, clip_ids=["c1"])
+    path = out / segment.clips[0].audio
+    assert _rms(path, 0.22, 0.28) < 1e-4 < _rms(path, 0.4, 0.6)
 
 
 @pytest.mark.parametrize(
@@ -319,3 +331,145 @@ def test_a_range_leaves_muted_tracks_out(workspace: ProjectWorkspace, tmp_path: 
     with pytest.raises(CodedValueError, match="aren't muted") as error:
         capture_segment(workspace, name="Quiet", directory=tmp_path / "cut2", time_range=whole)
     assert error.value.code == "segment_selection_empty"
+
+
+def _voice_over_music(workspace: ProjectWorkspace) -> EpisodeProject:
+    """A voice at -2 dB from 10 s, over music at -20 dB from 9 s that dips under it."""
+    project = workspace.project
+    music = project.tracks[0]
+    music.gain_db, music.fader_db = -14.0, -6.0
+    voice = Track(id="voice", label="Voice", role=TrackRole.DIALOGUE, media=music.media)
+    voice.gain_db, voice.fader_db = 3.0, -5.0
+    project.tracks.append(voice)
+    project.clips = [
+        Clip(id="m", track_id="host", source_start=0.0, source_end=2.0, timeline_start=9.0),
+        Clip(id="v", track_id="voice", source_start=0.0, source_end=1.0, timeline_start=10.0),
+    ]
+    points = [(9.0, 1.0), (9.9, 1.0), (10.0, 0.5), (11.0, 0.5)]
+    dips = [
+        AutomationPoint(
+            id=f"{MIX_DUCK_GENERATED_PREFIX}{content_hash(time, value)}", time=time, value=value
+        )
+        for time, value in points
+    ]
+    project.automation_envelopes.append(AutomationEnvelope(track_id="host", points=dips))
+    return project
+
+
+def test_a_voice_over_music_keeps_the_levels_of_the_episode(
+    workspace: ProjectWorkspace, tmp_path: Path
+) -> None:
+    _voice_over_music(workspace)
+    out = tmp_path / "cut"
+    segment = capture_segment(workspace, name="Intro", directory=out, time_range=(9.0, 11.0))
+
+    assert (segment.role, segment.fader_db) == (TrackRole.DIALOGUE, -2.0)
+    music, voice = (out / clip.audio for clip in segment.clips)
+    # 18 dB below the voice, as in the episode, and half of that where the mix dips it.
+    raw = _rms(voice, 0.2, 0.8)
+    assert _rms(music, 0.2, 0.8) == pytest.approx(raw * 10 ** (-18 / 20), rel=0.03)
+    assert _rms(music, 1.2, 1.8) == pytest.approx(raw * 10 ** (-18 / 20) / 2, rel=0.03)
+
+
+def test_music_saved_without_the_voice_leaves_the_dips_for_it_out(
+    workspace: ProjectWorkspace, tmp_path: Path
+) -> None:
+    _voice_over_music(workspace)
+    out = tmp_path / "cut"
+    segment = capture_segment(workspace, name="Bed", directory=out, clip_ids=["m"])
+
+    assert (segment.role, segment.fader_db) == (TrackRole.MUSIC, -20.0)
+    bed = out / segment.clips[0].audio
+    assert _rms(bed, 1.2, 1.8) == pytest.approx(_rms(bed, 0.2, 0.8), rel=0.03)
+
+
+def test_a_crossfade_inside_a_segment_blends_as_in_the_episode(
+    workspace: ProjectWorkspace, tmp_path: Path
+) -> None:
+    project = workspace.project
+    media = project.tracks[0].media
+    assert media is not None
+    media.duration_sec = _duration(workspace.path.parent / media.path)
+    blend = {"join_in_mode": ClipJoinMode.CROSSFADE, "fade_in_ms": 200}
+    a = Clip(id="a", track_id="host", source_start=0.0, source_end=0.8, timeline_start=0.0)
+    b = Clip(id="b", track_id="host", source_start=1.0, source_end=1.8, timeline_start=0.8)
+    c = Clip(id="c", track_id="host", source_start=0.0, source_end=0.5, timeline_start=1.6)
+    project.clips = [
+        a.model_copy(update={"fade_out_ms": 200, "fade_in_ms": 30}),
+        b.model_copy(update=blend),
+        c,
+    ]
+    out = tmp_path / "cut"
+    segment = capture_segment(workspace, name="Blend", directory=out, time_range=(0.0, 2.1))
+
+    assert [(k.offset_sec, k.duration_sec) for k in segment.clips] == [(0.0, 1.6), (1.6, 0.5)]
+    first = segment.clips[0]
+    assert (first.fade_in_ms, first.fade_out_ms, first.join_in_mode) == (30, 0, ClipJoinMode.FADE)
+    path = out / first.audio
+    assert _duration(path) == pytest.approx(1.6, abs=0.001)
+    assert _rms(path, 0.79, 0.81) > 0.6 * _rms(path, 0.2, 0.6)
+
+
+def test_a_curved_fade_is_saved_in_the_audio(workspace: ProjectWorkspace, tmp_path: Path) -> None:
+    clip = workspace.project.clips[0]
+    workspace.project.clips[0] = clip.model_copy(
+        update={"fade_out_ms": 400, "fade_out_curve": FadeCurve.EQUAL_POWER}
+    )
+    out = tmp_path / "cut"
+    segment = capture_segment(workspace, name="Curve", directory=out, clip_ids=["c1"])
+    saved = segment.clips[0]
+    assert (saved.fade_in_ms, saved.fade_out_ms) == (20, 0)
+    path = out / saved.audio
+    assert _rms(path, 0.98, 1.0) < 0.2 * _rms(path, 0.2, 0.5)
+
+
+@pytest.mark.parametrize("by_range", [False, True], ids=["clips", "range"])
+def test_a_fade_left_at_a_cut_is_not_saved(
+    workspace: ProjectWorkspace, tmp_path: Path, by_range: bool
+) -> None:
+    def saved(name: str, ids: list[str], until: float) -> list[Path]:
+        chosen: dict[str, Any] = {"time_range": (0.0, until)} if by_range else {"clip_ids": ids}
+        out = tmp_path / name
+        segment = capture_segment(workspace, name=name, directory=out, **chosen)
+        return [out / clip.audio for clip in segment.clips]
+
+    fades = {"fade_out_ms": 300, "fade_out_curve": FadeCurve.S}
+    start = {"fade_in_ms": 300, "fade_in_curve": FadeCurve.S, "join_in_mode": ClipJoinMode.CUT}
+    a = Clip(id="a", track_id="host", source_start=0.0, source_end=0.8, timeline_start=0.0)
+    b = Clip(id="b", track_id="host", source_start=1.0, source_end=1.8, timeline_start=0.8)
+    a, b = a.model_copy(update=fades), b.model_copy(update=start)
+    workspace.project.clips = [a, b]
+    left, right = saved("Cut", ["a", "b"], 1.6)
+    assert _rms(left, 0.7, 0.8) > 0.7 * _rms(left, 0.2, 0.5)
+    assert _rms(right, 0.0, 0.1) > 0.7 * _rms(right, 0.3, 0.6)
+
+    # Beside a short gap the episode plays both fades.
+    workspace.project.clips = [a, b.model_copy(update={"timeline_start": 0.82})]
+    left, right = saved("Gap", ["a", "b"], 1.62)
+    assert _rms(left, 0.75, 0.8) < 0.2 * _rms(left, 0.2, 0.45)
+    assert _rms(right, 0.0, 0.05) < 0.2 * _rms(right, 0.35, 0.6)
+
+    # The first clip of a lane has no join, so its fade plays too.
+    workspace.project.clips = [b.model_copy(update={"timeline_start": 0.0})]
+    [alone] = saved("Lead", ["b"], 0.8)
+    assert _rms(alone, 0.0, 0.05) < 0.2 * _rms(alone, 0.35, 0.6)
+
+
+def test_overlapping_clips_that_crossfade_are_saved_as_one(
+    workspace: ProjectWorkspace, tmp_path: Path
+) -> None:
+    project = workspace.project
+    media = project.tracks[0].media
+    assert media is not None
+    media.duration_sec = _duration(workspace.path.parent / media.path)
+    a = Clip(id="a", track_id="host", source_start=0.0, source_end=0.8, timeline_start=0.0)
+    b = Clip(id="b", track_id="host", source_start=1.0, source_end=1.8, timeline_start=0.7)
+    blend = {"join_in_mode": ClipJoinMode.CROSSFADE, "fade_in_ms": 300}
+    project.clips = [a.model_copy(update={"fade_out_ms": 300}), b.model_copy(update=blend)]
+    out = tmp_path / "cut"
+    segment = capture_segment(workspace, name="Over", directory=out, clip_ids=["a", "b"])
+    [saved] = segment.clips
+    assert saved.duration_sec == pytest.approx(1.5)
+    path = out / saved.audio
+    assert _duration(path) == pytest.approx(1.5, abs=0.001)
+    assert _rms(path, 0.74, 0.76) > 0.6 * _rms(path, 0.2, 0.5)

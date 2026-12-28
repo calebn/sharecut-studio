@@ -135,6 +135,11 @@ def _has_dependencies(project: EpisodeProject, clip: Clip) -> bool:
     )
 
 
+def _same_length(file_sec: float | None, layout_sec: float) -> bool:
+    """A file is a whole number of samples long, and its clip in the layout need not be."""
+    return file_sec is not None and abs(file_sec - layout_sec) < 1e-3
+
+
 def _check_layout(old: SegmentFile, new: SegmentFile) -> None:
     for segment in (old, new):
         check_layout(segment)
@@ -151,7 +156,6 @@ def _check_layout(old: SegmentFile, new: SegmentFile) -> None:
     if (
         old.role != new.role
         or old.kind != new.kind
-        or old.fader_db != new.fader_db
         or old.duck_under_dialogue != new.duck_under_dialogue
         or old.chapter_title != new.chapter_title
         or a.model_dump(exclude={"audio"}) != b.model_dump(exclude={"audio"})
@@ -191,7 +195,7 @@ def _check_clip(
         or not clip.auto_reduction
         or clip.bleed_restore is not None
         or source is None
-        or source.duration_sec != saved.duration_sec
+        or not _same_length(source.duration_sec, saved.duration_sec)
         or source.path != f"raw/segment-{sha}{Path(saved.audio).suffix}"
         or source.offset_sec != 0
         or _has_dependencies(project, clip)
@@ -232,7 +236,7 @@ def _target_audio(
     path = f"raw/segment-{sha}{Path(name).suffix}"
     asset = media_asset_from_path(library.path(new.id, new.version) / name, store_path=path)
     if (
-        asset.duration_sec != new.clips[0].duration_sec
+        not _same_length(asset.duration_sec, new.clips[0].duration_sec)
         or asset.sample_rate != source.sample_rate
         or asset.channels != source.channels
         or not asset.sample_rate
@@ -242,7 +246,7 @@ def _target_audio(
     intended = SegmentAudio(
         source_id=f"{SEGMENT_SOURCE_PREFIX}{sha}",
         path=path,
-        duration_sec=new.clips[0].duration_sec,
+        duration_sec=float(asset.duration_sec or 0.0),
         sample_rate=asset.sample_rate,
         channels=asset.channels,
     )
@@ -355,6 +359,9 @@ def update_saved_segment(
                 channels=audio.channels,
             )
         )
+    track = project.track_by_id(plan.clip.track_id)
+    assert track is not None, "the plan checked it"
+    track.fader_db = plan.new.fader_db
     plan.clip.source_id = audio.source_id
     plan.clip.segment_ref = SegmentRef(
         segment_id=plan.new.id,

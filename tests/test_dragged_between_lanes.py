@@ -11,6 +11,7 @@ import pytest
 from late_view import Show
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.timeline_ops import move_clips
+from podcast_mcp.engines.audio import Audio, sources
 from podcast_mcp.engines.debleed_pipeline import current_debleed_path
 from podcast_mcp.engines.dragged_clips import recorded_on
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
@@ -271,13 +272,13 @@ def test_a_saved_segment_has_the_cleaned_recording(
     ws = ProjectWorkspace.open(_make_lab_bleed_workspace(tmp_path))
     cleaned = _debleed(ws)
     read: list[Path] = []
-    cut = FFmpegEngine.extract_segment
+    render = FFmpegEngine.render_timeline
 
-    def spy(self: FFmpegEngine, source: Path, *args: Any, **kwargs: Any) -> Any:
-        read.append(source)
-        return cut(self, source, *args, **kwargs)
+    def spy(self: FFmpegEngine, output: Path, audio: Audio, *args: Any, **kwargs: Any) -> Any:
+        read.extend(leaf.path for leaf in sources(audio))
+        return render(self, output, audio, *args, **kwargs)
 
-    monkeypatch.setattr(FFmpegEngine, "extract_segment", spy)
+    monkeypatch.setattr(FFmpegEngine, "render_timeline", spy)
     [clip, *_] = [c for c in ws.project.clips if c.track_id == cleaned]
     capture_segment(ws, name="Part", directory=tmp_path / "cut", clip_ids=[clip.id])
     track = ws.project.track_by_id(cleaned)

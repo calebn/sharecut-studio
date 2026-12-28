@@ -14,16 +14,13 @@ from podcast_mcp.engines.clips_ops import (
     extract_clips_in_timeline_range,
 )
 from podcast_mcp.engines.crossfade_ends import within
-from podcast_mcp.engines.debleed_pipeline import resolve_effective_source_path
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.mute_regions import (
     IgnoredWordRegions,
-    mute_spans_for_source_window,
     room_tone_fills_for_source_window,
 )
-from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
 from podcast_mcp.models.episode import EpisodeProject
-from podcast_mcp.models.timeline import Clip, TrackRole
+from podcast_mcp.models.timeline import Clip, Track, TrackRole
 from podcast_mcp.segments.model import (
     SEGMENT_JSON,
     MediaEntry,
@@ -35,6 +32,13 @@ from podcast_mcp.segments.model import (
 )
 from podcast_mcp.segments.store import AddResult, SegmentStore, sha256_file
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.document.segment_audio import (
+    Run,
+    blended_runs,
+    has_talk,
+    render_run,
+    segment_levels,
+)
 from podcast_mcp.services.media import restore_freed
 from podcast_mcp.util.atomic_json import write_text_atomic
 from podcast_mcp.util.coded_error import CodedValueError
@@ -126,9 +130,12 @@ def _selected(
             for piece in extract_clips_in_timeline_range(
                 [original], start, end, edge_fade=RangeEdgeFade.cut(0)
             ):
-                # A cut made by the range is not a clip edge, so it gets no fade.
+                # A cut made by the range is not a clip edge, so it gets no fade. The id tells
+                # what is beside the clip in the episode.
                 chosen.append(
-                    piece.model_copy(update={"timeline_start": piece.timeline_start + start})
+                    piece.model_copy(
+                        update={"id": original.id, "timeline_start": piece.timeline_start + start}
+                    )
                 )
     if not chosen:
         raise CodedValueError(
@@ -162,15 +169,22 @@ def _refuse_unrenderable(clip: Clip) -> None:
 
 
 def _lane_for(
-    clip: Clip, ends: dict[tuple[str, int], float], lanes: dict[tuple[str, int], int]
+    run: Run, ends: dict[tuple[str, int], float], lanes: dict[tuple[str, int], int]
 ) -> int:
-    """One lane per track, plus another for each clip that overlaps an earlier one on it."""
+    """One lane per track, plus another for each run that overlaps an earlier one on it."""
     sub = 0
-    while (clip.track_id, sub) in ends and clip.timeline_start < ends[(clip.track_id, sub)] - _EPS:
+    while (run.track.id, sub) in ends and run.start < ends[(run.track.id, sub)] - _EPS:
         sub += 1
-    key = (clip.track_id, sub)
-    ends[key] = clip.timeline_end
+    key = (run.track.id, sub)
+    ends[key] = run.end
     return lanes.setdefault(key, len(lanes))
+
+
+def _track_of(project: EpisodeProject, clip: Clip) -> Track:
+    track = project.track_by_id(clip.track_id)
+    if track is None:
+        raise CodedValueError(f"Track {clip.track_id} is missing.", code="segment_clip_unknown")
+    return track
 
 
 def capture_segment(
@@ -185,16 +199,17 @@ def capture_segment(
 ) -> SegmentFile:
     """Write a segment folder (``segment.json`` and FLAC audio) into ``directory``.
 
-    Layout offsets count from the earliest selected clip. The role and fader come from
-    the first clip's track unless ``role`` overrides the role. A range cut through the
-    middle of a clip carries no fade at the cut. Clips that overlap on one track get
-    separate lanes.
+    Layout offsets count from the earliest selected clip. The role is ``role``, or
+    ``dialogue`` when a dialogue track is among the clips, or else that of the first clip's
+    track. A range cut through the middle of a clip carries no fade at the cut. Clips that
+    overlap on one track get separate lanes, and clips that crossfade share one file.
 
-    The audio is the clip's source window with its mute regions, ignored words and clip gain baked in,
-    as the episode renders them. Track gain, the processing chain, the transcript gate,
-    fades and joins are not baked in. Clips with room-tone fills, off-speaker mutes or bleed
-    restore are refused (``segment_render_unsupported``), since the episode would sound
-    different.
+    The audio is the clip's source window with its mute regions, ignored words and clip gain
+    baked in, as the episode renders them, and with its track's volume points and what the track
+    plays below the loudest one, whose level is the segment's fader. The processing chain, the
+    transcript gate, linear fades and the other joins are not baked in. Clips with room-tone
+    fills, off-speaker mutes or bleed restore are refused (``segment_render_unsupported``),
+    since the episode would sound different.
     """
     segment_id = segment_id_for(name)
     project = workspace.project
@@ -207,14 +222,16 @@ def capture_segment(
                 "Move the range edge or pick whole clips.",
                 code="segment_clip_too_short",
             )
-    first = clips[0]
-    first_track = project.track_by_id(first.track_id)
-    if first_track is None:
-        raise CodedValueError(f"Track {first.track_id} is missing.", code="segment_clip_unknown")
-    origin = first.timeline_start
+    placed = [(_track_of(project, clip), clip) for clip in clips]
+    first_track = placed[0][0]
+    tracks = list({track.id: track for track, _ in placed}.values())
+    talk = has_talk(tracks)
+    levels = segment_levels(tracks)
+    origin = clips[0].timeline_start
     end = max(clip.timeline_end for clip in clips)
     timeline_end = max((clip.timeline_end for clip in project.clips), default=end)
     chosen_kind = kind or guess_kind(origin, end, timeline_end)
+    curve = str(workspace.effective_config().get("render", {}).get("crossfade_curve", "tri"))
 
     lane_ends: dict[tuple[str, int], float] = {}
     lanes: dict[tuple[str, int], int] = {}
@@ -224,48 +241,40 @@ def capture_segment(
     segment_clips: list[SegmentClip] = []
     media: dict[str, MediaEntry] = {}
     with tempfile.TemporaryDirectory(prefix="segment-cut-") as scratch:
-        for index, clip in enumerate(clips, start=1):
-            track = project.track_by_id(clip.track_id)
-            if track is None:
-                raise CodedValueError(
-                    f"Track {clip.track_id} is missing.", code="segment_clip_unknown"
-                )
-            source = resolve_effective_source_path(
-                project, track, clip, resolve_clip_audio_path(project, track, clip)
-            )
-            cut = Path(scratch) / f"cut-{index}.wav"
-            engine.extract_segment(
-                source,
-                cut,
-                clip.source_start,
-                clip.source_end,
-                mute_spans=mute_spans_for_source_window(
-                    clip, clip.source_start, clip.source_end, extra=ignored_words.for_clip(clip)
-                ),
-                gain_db=clip.gain_db,
+        for index, run in enumerate(blended_runs(project, placed), start=1):
+            cut = render_run(
+                project,
+                run,
+                Path(scratch) / f"cut-{index}.wav",
+                engine=engine,
+                ignored=ignored_words,
+                offset_db=levels.offsets_db[run.track.id],
+                with_talk=talk,
+                crossfade_curve=curve,
             )
             audio = f"clip-{index:02d}.flac"
             rate, channels, chunks = engine.stream_pcm_f32(cut)
             engine.encode_flac_f32(chunks, directory / audio, sample_rate=rate, channels=channels)
             path = directory / audio
             media[audio] = MediaEntry(sha256=sha256_file(path), bytes=path.stat().st_size)
+            fade_in_ms, fade_out_ms = run.fades
             segment_clips.append(
                 SegmentClip(
                     audio=audio,
-                    offset_sec=round(clip.timeline_start - origin, 6),
-                    duration_sec=round(clip.source_end - clip.source_start, 6),
-                    fade_in_ms=clip.fade_in_ms,
-                    fade_out_ms=clip.fade_out_ms,
-                    join_in_mode=clip.join_in_mode,
-                    lane=_lane_for(clip, lane_ends, lanes),
+                    offset_sec=round(run.start - origin, 6),
+                    duration_sec=round(run.duration, 6),
+                    fade_in_ms=fade_in_ms,
+                    fade_out_ms=fade_out_ms,
+                    join_in_mode=run.clips[0].join_in_mode,
+                    lane=_lane_for(run, lane_ends, lanes),
                 )
             )
     segment = SegmentFile(
         id=segment_id,
         name=name.strip(),
         kind=chosen_kind,
-        role=role or first_track.role,
-        fader_db=first_track.fader_db,
+        role=role or (TrackRole.DIALOGUE if talk else first_track.role),
+        fader_db=levels.fader_db,
         clips=segment_clips,
         media=media,
     )

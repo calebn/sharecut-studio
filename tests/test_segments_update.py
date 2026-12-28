@@ -46,6 +46,8 @@ def _version(
     *,
     duration: int = 1,
     chapter_title: str | None = None,
+    fader_db: float = 0.0,
+    layout_sec: float | None = None,
 ) -> SegmentFile:
     folder = root / f"edition-{edition}"
     folder.mkdir()
@@ -59,7 +61,12 @@ def _version(
         kind="intro",
         role=TrackRole.INTRO,
         chapter_title=chapter_title,
-        clips=[SegmentClip(audio=path.name, offset_sec=0, duration_sec=duration, fade_in_ms=15)],
+        fader_db=fader_db,
+        clips=[
+            SegmentClip(
+                audio=path.name, offset_sec=0, duration_sec=layout_sec or duration, fade_in_ms=15
+            )
+        ],
         media={path.name: MediaEntry(sha256=sha256_file(path), bytes=path.stat().st_size)},
     )
     (folder / SEGMENT_JSON).write_text(segment_json(segment))
@@ -377,3 +384,30 @@ def _talk(project, segment_at: float) -> None:
     for clip in project.clips:
         if clip.segment_ref:
             clip.timeline_start = segment_at
+
+
+def test_a_version_at_another_level_sets_the_fader_of_the_copy(inserted, tmp_path) -> None:
+    ws, store, _old, _new = inserted
+    louder = _version(tmp_path, store, 3, fader_db=-3.5)
+    [clip] = ws.project.clips
+    preview = preview_segment_update(ws, clip.id, louder.version, store=store)
+    assert ws.project.track_by_id(clip.track_id).fader_db == 0.0
+    _update(ws, clip.id, louder.version, expected_revision=preview.revision, store=store)
+    [clip] = ws.project.clips
+    assert clip.segment_ref.version == louder.version
+    assert ws.project.track_by_id(clip.track_id).fader_db == -3.5
+
+
+def test_a_segment_whose_length_is_no_whole_number_of_samples_can_be_updated(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PODCAST_CONFIG_DIR", str(tmp_path / "config"))
+    store = SegmentStore()
+    old, new = (_version(tmp_path, store, n, layout_sec=0.99998) for n in (1, 2))
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws = ProjectWorkspace.create(tmp_path / "ws")
+        insert_saved_segment(ws, old.id, 0, version=old.version, store=store, placement="own_lane")
+        [clip] = ws.project.clips
+        preview = preview_segment_update(ws, clip.id, new.version, store=store)
+        _update(ws, clip.id, new.version, expected_revision=preview.revision, store=store)
+    assert ws.project.clips[0].segment_ref.version == new.version

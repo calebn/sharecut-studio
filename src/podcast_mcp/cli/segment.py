@@ -69,7 +69,9 @@ def segment_save_cmd(
         None, "--range", help="A timeline range such as 0:00-0:22"
     ),
     role: TrackRole | None = typer.Option(
-        None, "--role", help="The lane role. Defaults to the first clip's track"
+        None,
+        "--role",
+        help="The lane role. Defaults to dialogue with a voice in it, else the first clip's track",
     ),
     as_json: bool = typer.Option(False, "--json", help="The result as JSON"),
 ) -> None:
