@@ -271,8 +271,10 @@ def locate_seam(
         time = side_gone(record, inverse, lanes) or time
     if isinstance(time, SeamConflict):
         return time
-    pad_conflict = _check_pad(lanes, inverse, time, spoken)
-    return SeamLocation(time, ripple) if pad_conflict is None else pad_conflict
+    conflict = _check_pad(lanes, inverse, time, spoken) or _check_music(
+        lanes, inverse, time, [lane for lane in ripple if lane not in lanes.dialogue]
+    )
+    return SeamLocation(time, ripple) if conflict is None else conflict
 
 
 def _seam_time(
@@ -339,6 +341,25 @@ def _seam_in_silence(
             "seam_not_found", "This cut has no clip left to anchor it on. Use History Undo."
         )
     return now[0]
+
+
+def _check_music(
+    lanes: SeamLanes, inverse: ReinsertClips, time: float, beds: Sequence[str]
+) -> SeamConflict | None:
+    """A conflict where a bed that the cut found silent plays now, as Restore would tear it."""
+    met = {seam.track_id for seam in inverse.tracks if seam.pre or seam.post}
+    for lane in beds:
+        if lane in met:
+            continue
+        for clip in lanes.overlapping(lane, time - _TL_EPS, time + _TL_EPS):
+            if clip.timeline_start < time - _TL_EPS and clip.timeline_end > time + _TL_EPS:
+                return SeamConflict(
+                    "seam_misaligned",
+                    f"Track {lane} now plays across this cut, so restoring it would tear that apart. "
+                    "Move it away first, or use History Undo.",
+                    lane,
+                )
+    return None
 
 
 def _check_pad(

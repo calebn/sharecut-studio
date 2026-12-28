@@ -278,3 +278,20 @@ def test_two_whole_lines_go_back_together(show) -> None:
     result = show.send("RestoreAppliedEdit", {"ids": _cuts(show)})
     assert not result.get("restore_conflicts")
     assert _layout(show, "host") == before
+
+
+def test_a_cut_does_not_tear_music_that_was_put_across_it_since(show) -> None:
+    tracks = ["host", "guest", "music"]
+    cut = {"start": 103, "end": 104, "mode": "ripple", "track_ids": tracks}
+    show.send("CutRange", {**cut, "use_inaudible_opt": False, "override_audio_checks": True})
+    show.send("MoveClips", {"clips": [{"clip_id": "m", "track_id": "music", "timeline_start": 90}]})
+
+    [conflict] = _restore(show, _cuts(show)[0])
+    assert conflict["code"] == "seam_misaligned"
+    assert _layout(show, "music") == [(90, 0, 30)]
+
+    show.send(
+        "MoveClips", {"clips": [{"clip_id": "m", "track_id": "music", "timeline_start": 103}]}
+    )
+    assert _restore(show, _cuts(show)[0]) == []
+    assert _layout(show, "music") == [(104, 0, 30)]
