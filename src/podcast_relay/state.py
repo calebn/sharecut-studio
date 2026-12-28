@@ -89,6 +89,7 @@ class TunnelSession:
     refused_shares: int = 0
     limit_kind: str = ""
     video_budget: str = ""
+    object_store_origins: tuple[str, ...] = ()
     share_tokens: set[str] = field(default_factory=set)
     capabilities: dict[str, list[str]] = field(default_factory=dict)
     pending: dict[str, PendingHttp] = field(default_factory=dict)

@@ -1085,6 +1085,7 @@ read pipeline settings.
 | `PODCAST_RELAY_LEGACY_MONTHLY_BYTES` | `2000000000` | Bytes all tunnels of one legacy host token may proxy per calendar month; 0 is no cap (relay process). |
 | `PODCAST_RELAY_LEGACY_IP_MONTHLY_BYTES` | `4000000000` | Bytes all legacy hosts behind one address may proxy per calendar month; 0 is no cap (relay process). |
 | `PODCAST_RELAY_CSP_ENFORCE` |  | 1 sends the guest page Content-Security-Policy instead of Report-Only (relay process). |
+| `PODCAST_RELAY_CSP_CONNECT_SRC` |  | Comma- or space-separated extra origins allowed in guest CSP connect-src, e.g. a local object store (relay process). |
 | `PODCAST_RELAY_ALLOW_OPEN_TUNNEL` |  | Let the relay start with no host tokens, local/dev only (1, true, yes, on). |
 | `PODCAST_RELAY_HOST` | `0.0.0.0` | Interface the relay binds. |
 | `PODCAST_RELAY_PORT` | `8081` | Port the relay binds. |

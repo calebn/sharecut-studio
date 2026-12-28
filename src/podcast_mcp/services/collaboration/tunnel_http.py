@@ -2,11 +2,55 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import AsyncIterator, Mapping
 from typing import TYPE_CHECKING, Any, NamedTuple
+from urllib.parse import urlparse
 
+from podcast_mcp.config.runtime import RuntimeConfigError, load_object_store_config
 from podcast_mcp.util.proxy_paths import RELAYED_REQUEST_HEADER, VIDEO_SPENT_HEADER
 from podcast_mcp.util.relay_protocol.protocol import ENCODED_OK, VideoBudget
+
+log = logging.getLogger(__name__)
+
+
+def _origin_of(url: str | None) -> str | None:
+    if not url:
+        return None
+    parts = urlparse(url)
+    if parts.scheme in ("http", "https") and parts.netloc:
+        return f"{parts.scheme.lower()}://{parts.netloc.lower()}"
+    return None
+
+
+def host_object_store_origins() -> tuple[str, ...]:
+    """Presigned GET/PUT origins guests need in CSP ``connect-src`` when object storage is set."""
+    try:
+        cfg = load_object_store_config()
+    except RuntimeConfigError:
+        return ()
+    if cfg is None:
+        return ()
+    urls: list[str] = []
+    try:
+        from podcast_mcp.util.object_store import ObjectStoreClient
+
+        client = ObjectStoreClient(cfg)
+        urls.append(client.presigned_get_url("probe", expires_in=60))
+        if cfg.cdn_endpoint:
+            urls.append(client.presigned_put_url("probe", expires_in=60))
+    except Exception:
+        log.debug("Falling back to configured object-store endpoints for origins", exc_info=True)
+        if cfg.cdn_endpoint:
+            urls.append(cfg.cdn_endpoint)
+        urls.append(cfg.endpoint_url)
+    origins: list[str] = []
+    for url in urls:
+        origin = _origin_of(url)
+        if origin is not None and origin not in origins:
+            origins.append(origin)
+    return tuple(origins)
+
 
 if TYPE_CHECKING:
     import httpx

@@ -30,6 +30,7 @@ from podcast_mcp.services.collaboration.tunnel_http import (
     NO_LIMITS,
     RelayLimits,
     body_pieces,
+    host_object_store_origins,
     passes_encoded,
     relayed_headers,
     stream_headers_for_delivery,
@@ -591,6 +592,10 @@ class TunnelClient:
         """Hello, then register ``shares``. Returns how many the relay accepted and what it holds back."""
         cfg = self._cfg
         credentials = {"lease": self._credentials.lease} if self._credentials else {}
+        store_origins = await asyncio.to_thread(host_object_store_origins)
+        extra_hello: dict[str, Any] = (
+            {"object_store_origins": list(store_origins)} if store_origins else {}
+        )
         await send(
             msg(
                 "hello",
@@ -598,6 +603,7 @@ class TunnelClient:
                 host_id=self._host_id,
                 protocol_version=PROTOCOL_VERSION,
                 **credentials,
+                **extra_hello,
             )
         )
         try:

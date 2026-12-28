@@ -315,6 +315,7 @@ async def proxy_to_host(
             proxied_security_headers(
                 f"{request.url.scheme}://{request.url.netloc}",
                 report_to=meter is not None,
+                connect_origins=session.object_store_origins,
             )
         )
         idle = meter.idle_sec if meter is not None and meter.idle_sec > 0 else None
