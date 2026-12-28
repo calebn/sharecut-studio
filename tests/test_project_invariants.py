@@ -447,3 +447,45 @@ def test_three_hour_project_invariant_validation_succeeds(tmp_path: Path) -> Non
     assert len(project.timeline.clips) == 1200
     assert project_invariant_violations(project) == []
     validate_project_invariants(project)
+
+
+def test_clip_and_decision_invariants_reject_bool_whitespace_and_nan_values(tmp_path: Path):
+    import math
+
+    project = _valid_project(tmp_path)
+    project.timeline.clips.append(
+        Clip.model_construct(
+            id=" \t",
+            track_id="host",
+            source_id="src-host",
+            source_start=True,
+            source_end=math.nan,
+            timeline_start=False,
+            fade_in_ms=True,
+            fade_out_ms=-1,
+            gain_db=math.inf,
+        )
+    )
+    project.editorial.edit_decisions.append(
+        EditDecision.model_construct(
+            id="",
+            track_id="host",
+            type=EditDecisionType.REMOVE,
+            start=5.0,
+            end=5.0,
+            crossfade_ms=False,
+        )
+    )
+
+    violations = project_invariant_violations(project)
+
+    assert "clips[2].id must be non-empty" in violations
+    assert any("source_start must be finite and >= 0" in v for v in violations)
+    assert any("source_end must be finite and > source_start" in v for v in violations)
+    assert any("timeline_start must be finite and >= 0" in v for v in violations)
+    assert any("fade_in_ms must be finite and >= 0" in v for v in violations)
+    assert any("fade_out_ms must be finite and >= 0" in v for v in violations)
+    assert any("gain_db must be finite" in v for v in violations)
+    assert "edit_decisions[2].id must be non-empty" in violations
+    assert any("edit_decisions[2]" in v and "end must be > start" in v for v in violations)
+    assert any("crossfade_ms must be finite and >= 0" in v for v in violations)
