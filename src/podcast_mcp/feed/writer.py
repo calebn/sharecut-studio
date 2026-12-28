@@ -20,7 +20,8 @@ from podcast_mcp.feed.render import render
 from podcast_mcp.feed.resolve import resolve
 from podcast_mcp.feed.show_store import ShowStore, default_directory
 from podcast_mcp.models import EpisodeProject
-from podcast_mcp.models.actor import agent_is_held
+from podcast_mcp.models.actor import must_ask
+from podcast_mcp.models.irreversible import Effect
 from podcast_mcp.util.atomic_json import copy_file_atomic, write_text_atomic
 from podcast_mcp.util.atomic_render import render_atomic_all
 from podcast_mcp.util.coded_error import CodedValueError
@@ -189,7 +190,7 @@ def write_after_export(
 ) -> FeedWrite | None:
     """Refresh the feed file once the audio has published; never let it fail the export.
 
-    An assistant the host reviews writes no feed file and takes no episode number here: it
+    An assistant writes no feed file and takes no episode number here: it
     asks with ``feed_write``, which waits for the host.
 
     A blocker (no show yet, no hosting address) is the usual reason nothing is written. A
@@ -197,7 +198,7 @@ def write_after_export(
     and leaves the previous feed file, which then reads as stale until the next write.
     ``persist`` saves the project's new identity before the feed file is published.
     """
-    if agent_is_held(project):
+    if must_ask(Effect.FEED):
         log.warning(FEED_NOT_WRITTEN)
         return None
     try:

@@ -12,7 +12,8 @@ from podcast_mcp.mcp.tools.review_approval import (
     clear_review_approval_tool,
     review_approval_status_tool,
 )
-from podcast_mcp.models.actor import agent_is_held
+from podcast_mcp.models.actor import must_ask
+from podcast_mcp.models.irreversible import Effect
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import ReviewService
 
@@ -35,7 +36,7 @@ def publish_review_version_tool(
     """
     ws = ProjectWorkspace.open(project_path)
     service = ReviewService(ws)
-    if agent_is_held(ws.project) and service.publish_moves_links(set_active=set_active):
+    if must_ask(Effect.LINKS_PLAY) and service.publish_moves_links(set_active=set_active):
         refuse_host_agent(
             "publish_review_version_tool when review links would play the new version",
             "pass set_active=false (works while a version is active, or for the episode's "
@@ -398,7 +399,7 @@ def update_listen_link_tool(
     from podcast_mcp.services.jobs import current_job_manager
 
     ws = ProjectWorkspace.open(project_path)
-    if agent_is_held(ws.project):
+    if must_ask(Effect.LINKS_PLAY):
         refuse_host_agent(
             "update_listen_link_tool",
             "ask the host to use Update link on the Listen link in Studio "

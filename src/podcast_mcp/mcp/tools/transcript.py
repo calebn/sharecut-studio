@@ -11,7 +11,8 @@ from podcast_mcp.export.names import ExportFilesExistError
 from podcast_mcp.mcp.args import JsonObject, JsonObjectList
 from podcast_mcp.mcp.serialize import to_json
 from podcast_mcp.mcp.tools.pipeline import hold_run
-from podcast_mcp.models.actor import agent_is_held
+from podcast_mcp.models.actor import agent_is_held, must_ask
+from podcast_mcp.models.irreversible import Effect
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import export_slot
 from podcast_mcp.services.document import AnalysisService, TranscriptService
@@ -99,7 +100,7 @@ def export_transcript(
                     wanted,
                     dry_run=dry_run,
                     with_text=with_text,
-                    replaceable=() if agent_is_held(ws.project) else None,
+                    replaceable=() if must_ask(Effect.REPLACE_FILE) else None,
                 )
             )
     except ExportFilesExistError:

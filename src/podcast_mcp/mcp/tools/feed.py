@@ -9,7 +9,8 @@ from pydantic import BeforeValidator
 
 from podcast_mcp.mcp.actor_boundary import refuse_host_agent
 from podcast_mcp.mcp.serialize import to_json
-from podcast_mcp.models.actor import agent_is_held
+from podcast_mcp.models.actor import must_ask
+from podcast_mcp.models.irreversible import Effect
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import (
     FeedService,
@@ -98,7 +99,7 @@ def feed_write(project_path: str) -> str:
     """
     ws = ProjectWorkspace.open(project_path)
     service = FeedService(ws)
-    if agent_is_held(ws.project):
+    if must_ask(Effect.FEED):
         plan = service.plan_write()
         if plan.request is None:
             return to_json({"path": str(plan.path), "written": [], "file": "current"})
