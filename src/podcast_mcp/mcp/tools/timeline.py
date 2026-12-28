@@ -894,7 +894,7 @@ def set_effect_bypass_tool(
                 "track_id": lane,
                 "effect_index": effect_index,
                 "bypass": bypass,
-                "effect": AnalysisService(ws).effect_name(lane, effect_index),
+                **AnalysisService(ws).picked_effect(lane, effect_index),
             },
         )
     )

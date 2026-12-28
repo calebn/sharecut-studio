@@ -555,7 +555,12 @@ class SetEffectBypassPayload(BaseModel):
     effect: str | None = Field(
         default=None,
         description="Name of the effect at effect_index when it was picked. If another one is "
-        "there now, the only one with this name is switched, else effect_changed.",
+        "there now, the only one with this name (and effect_params, if given) is switched, "
+        "else effect_changed.",
+    )
+    effect_params: dict[str, Any] | None = Field(
+        default=None,
+        description="Its settings when it was picked, which tell two effects of one name apart.",
     )
 
 

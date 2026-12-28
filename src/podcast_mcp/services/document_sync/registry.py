@@ -90,8 +90,10 @@ from podcast_mcp.services.document_sync.command_spec import (
 from podcast_mcp.services.document_sync.command_summary import (
     describe_add_chapter,
     describe_apply_word_list,
+    describe_remove_effect,
     describe_rename_project,
     describe_restore_clip_bleed,
+    describe_set_effect_bypass,
     describe_split_at_time,
 )
 from podcast_mcp.services.document_sync.commands import DocumentCommandType
@@ -295,6 +297,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             mcp=named("set_effect_bypass_tool"),
             cli=named(GENERIC_CLI),
             agent=HOLD,
+            describe=describe_set_effect_bypass,
         ),
         "AddEffect": CommandSpec(
             payload=p.AddEffectPayload,
@@ -340,6 +343,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             mcp=named("remove_effect_tool"),
             cli=named(GENERIC_CLI),
             agent=HOLD,
+            describe=describe_remove_effect,
         ),
         "ReplaceTranscriptMatches": CommandSpec(
             payload=p.ReplaceTranscriptMatchesPayload,

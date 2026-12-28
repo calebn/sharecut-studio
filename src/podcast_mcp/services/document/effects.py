@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from podcast_mcp.effects.presets import (
@@ -18,6 +19,7 @@ from podcast_mcp.effects.results import (
     EffectBypassResult,
     EffectPresetListResult,
     EffectTrackListResult,
+    PickedEffect,
     RemoveEffectResult,
 )
 from podcast_mcp.engines.effect_filters import is_supported_effect, supported_effect_names
@@ -98,12 +100,13 @@ class EffectsService(WorkspaceService):
         effect_index: int,
         bypass: bool,
         effect: str | None = None,
+        effect_params: Mapping[str, Any] | None = None,
     ) -> EffectBypassResult:
         tid = self._resolve(track_id, speaker)
         return self.ws.mutate(
             "before set effect bypass",
             "after set effect bypass",
-            lambda p: set_effect_bypass(p, tid, effect_index, bypass, effect),
+            lambda p: set_effect_bypass(p, tid, effect_index, bypass, effect, effect_params),
             operation="set_effect_bypass",
             params={
                 "track_id": tid,
@@ -112,9 +115,13 @@ class EffectsService(WorkspaceService):
             },
         )
 
-    def effect_name(self, track_id: str, effect_index: int) -> str | None:
-        names = [row["effect"] for row in list_track_effects(self.ws.project, track_id)]
-        return names[effect_index] if 0 <= effect_index < len(names) else None
+    def picked_effect(self, track_id: str, effect_index: int) -> PickedEffect:
+        """The effect at ``effect_index``, as ``SetEffectBypass`` names it."""
+        rows = list_track_effects(self.ws.project, track_id)
+        if not 0 <= effect_index < len(rows):
+            return PickedEffect()
+        row = rows[effect_index]
+        return PickedEffect(effect=row["effect"], effect_params=row["params"])
 
     def list_effects(
         self,

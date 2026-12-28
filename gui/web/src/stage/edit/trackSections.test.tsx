@@ -622,7 +622,7 @@ describe("track content", () => {
       "host",
       0,
       true,
-      "acompressor",
+      effects[0],
     );
     expect(screen.getByRole("switch", { name: "acompressor" })).toBeChecked();
     expect(screen.getByRole("switch", { name: "deesser" })).not.toBeChecked();

@@ -413,6 +413,7 @@ def set_effect_bypass(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, A
             effect_index=int(p["effect_index"]),
             bypass=bool(p["bypass"]),
             effect=p.get("effect"),
+            effect_params=p.get("effect_params"),
         )
         .model_dump()
     )

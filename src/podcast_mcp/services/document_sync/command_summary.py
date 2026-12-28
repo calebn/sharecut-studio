@@ -109,6 +109,23 @@ def describe_apply_word_list(_payload: Mapping[str, Any]) -> Summary:
     return Summary("Apply the word list to the transcript", None, ())
 
 
+def describe_set_effect_bypass(payload: Mapping[str, Any]) -> Summary:
+    params = payload.get("effect_params") if payload.get("effect") else None
+    # Text settings are left out: a model's is a place on the host's disk.
+    known = [f"{key} {value}" for key, value in (params or {}).items() if _is_number(value)]
+    name = _name(payload.get("effect") or f"effect {payload.get('effect_index')}")
+    settings = f" ({', '.join(known)})" if known else ""
+    turn = "off" if payload.get("bypass") else "on"
+    line = f"Turn {turn} {name}{settings} on track {_name(payload.get('track_id'))}"
+    return Summary(_clip(line), None, _track_ids(payload))
+
+
+def describe_remove_effect(payload: Mapping[str, Any]) -> Summary:
+    name = _name(payload.get("effect") or "every effect")
+    line = f"Remove {name} from track {_name(payload.get('track_id'))}"
+    return Summary(_clip(line), None, _track_ids(payload))
+
+
 def describe_rename_project(payload: Mapping[str, Any]) -> Summary:
     return Summary(f"Rename the project to {payload.get('name')!r}", None, ())
 
