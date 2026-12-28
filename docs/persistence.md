@@ -360,8 +360,8 @@ decision, a frozen artifact or a record the relay serves to others.
 `_build`, `.git` at any depth) plus the files in `WORKSPACE_COPY_KEEP` and the de-bleed and gate-fill
 file that each track plays (`WORKSPACE_COPY_TRACK_FILES`); **Move** renames the whole folder, so every project path travels
 and only the host stores that name a workspace are repointed. The golden-ear scratch copy is a
-third copier: a duplicate plus `artifacts/premix.wav`, `premix.hash` and
-`transcript_refine_status.json` (rows marked in **Notes**). Host paths start with a
+third copier: a duplicate plus `artifacts/premix.wav` and `premix.hash` (rows marked in
+**Notes**). Host paths start with a
 root in angle brackets: `<config>`, `<state>`, `<cache>` and `<log>` are the
 [Data roots](#data-roots); `<relay>`, `<backup>` and `<tauri-config>` are the relay's, the
 registry backup's and the desktop app's own folders.
@@ -385,7 +385,7 @@ registry backup's and the desktop app's own folders.
 | `export-markers` | project | `artifacts/exporting/*.lock`<br>`artifacts/merging/*.lock`<br>`artifacts/rendering-video/*.lock` | `util/export_marker.py` | derived | yes | no | yes | One lock file per running export, merge or video render so a crash is distinguishable from a live run. |
 | `publish-journals` | project | `artifacts/tracks/.*.replace-published.json`<br>`artifacts/.*.replace-published.json` | `util/atomic_render.py` | derived | yes | no | yes | Journal of a multi-file render replacement in flight; removed once the set is published. |
 | `align-accept-gate` | project | `artifacts/align_accept_status.json` | `edits/align_accept_status.py` | authoritative | yes | no | yes | A person's done or waive on the align gate and per-clip accepted drift; deleting it resets the gate to pending. |
-| `refine-gate` | project | `artifacts/transcript_refine_status.json` | `edits/transcript_refine_status.py` | authoritative | yes | no | yes | The refine gate's done or waive and the transcript fingerprint it covers; deleting it resets the gate to pending. Golden-ear copies it. |
+| `refine-gate` | project | `artifacts/transcript_refine_status.json` | `edits/transcript_refine_status.py` | authoritative | yes | yes | yes | The refine gate's done or waive and the transcript fingerprint it covers; deleting it resets the gate to pending. |
 | `shares-json` | project | `artifacts/review/shares.json` | `services/collaboration/share_rows.py` | authoritative | no | no | yes | Per-episode share metadata without tokens or paths; a duplicate holds no working link, and Move rebases the registry rows instead. |
 | `session-sync-db` | project | `artifacts/session/sync.db` | `services/session_sync/service.py` | authoritative | no | no | yes | DAW session journal and presence, plus the record-session, upload, guest inbox segment note (record_inbox_segments) and review-approval tables that share this file. |
 | `document-log-db` | project | `artifacts/session/document.db` | `services/document_sync/service.py` | authoritative | no | no | yes | Append-only document command journal whose server_seq orders every announced change. |

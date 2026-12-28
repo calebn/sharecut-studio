@@ -325,9 +325,8 @@
       "owner": "src/podcast_mcp/edits/transcript_refine_status.py",
       "role": "authoritative",
       "deletable": true,
-      "copied_on_duplicate": false,
+      "copied_on_duplicate": true,
       "copied_on_move": true,
-      "golden_ear": "copied",
       "literals": [
         "transcript_refine_status.json"
       ],
