@@ -68,7 +68,7 @@ def record_range_ripples(
                 "action": "cut",
                 "mode": "ripple",
                 "action_id": owners[0].id,
-                "per_track_source": span.per_track_source,
+                **span.params(),
                 **cut_speech_params(speech),
             },
             inverse=span.inverse,

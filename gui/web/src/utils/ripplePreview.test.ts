@@ -18,15 +18,16 @@ import {
   laneRipple,
   patchClipTrim,
   rippleMoves,
-  rippleTrackIds,
   rippleTrimOf,
   trimDraft,
 } from "./ripplePreview";
+import { rippleTrackIds } from "./rippleScope";
 
 type Contract = {
   scope_cases: {
     name: string;
     tracks: { id: string; role: string; muted?: boolean }[];
+    clips?: Record<string, [string, number, number, string?][]>;
     edited: string[];
     scope: string[];
   }[];
@@ -79,14 +80,30 @@ const near = (rows: number[][]) =>
   rows.map((row) => row.map((v) => expect.closeTo(v, 9)));
 
 describe("ripple scope matches ripple_track_ids (contracts/ripple-scope.json)", () => {
-  it.each(CONTRACT.scope_cases)("$name", ({ tracks, edited, scope }) => {
-    expect(
-      rippleTrackIds(
-        tracks.map((t) => sampleTrack(t)),
-        edited,
-      ),
-    ).toEqual(scope);
-  });
+  it.each(CONTRACT.scope_cases)(
+    "$name",
+    ({ tracks, clips = {}, edited, scope }) => {
+      const lanes = Object.entries(clips).map(([trackId, rows]) => [
+        trackId,
+        rows.map(([id, start, end, source]) =>
+          clipRow({
+            id,
+            track_id: trackId,
+            source_id: source ?? null,
+            timeline_start: start,
+            timeline_end: end,
+          }),
+        ),
+      ]);
+      const project = {
+        tracks: tracks.map((t) =>
+          sampleTrack({ ...t, has_source_audio: true }),
+        ),
+        clips: { tracks: Object.fromEntries(lanes) },
+      };
+      expect(rippleTrackIds(project, edited)).toEqual(scope);
+    },
+  );
 });
 
 describe("a trim preview matches what the trim saves (contracts/ripple-scope.json)", () => {
@@ -149,7 +166,7 @@ describe("a trim preview matches what the trim saves (contracts/ripple-scope.jso
         ? { edge, sourceStart: source_sec, sourceEnd: clip.source_end }
         : { edge, sourceStart: clip.source_start, sourceEnd: source_sec };
     const trim = rippleTrimOf(clip, trimmed, mode);
-    const scope = rippleTrackIds(project.tracks, [trackId]);
+    const scope = rippleTrackIds(project, [trackId]);
     for (const track of project.tracks) {
       const lane = project.clips.tracks[track.id] ?? [];
       const ripple = trim ? laneRipple(trim, track, lane, scope) : null;
@@ -195,7 +212,10 @@ describe("ripple preview on a multi-track project (#1135)", () => {
     guest: [row("g1", "guest", 0, 18), row("g2", "guest", 22, 30)],
     music: [row("m", "music", 0, 30)],
   };
-  const scope = rippleTrackIds([host, guest, music], ["host"]);
+  const scope = rippleTrackIds(
+    { tracks: [host, guest, music], clips: { tracks: lanes } },
+    ["host"],
+  );
 
   it("shortening a clip's end moves every dialogue lane's later clips by the same amount", () => {
     const trim = rippleTrimOf(

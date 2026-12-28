@@ -33,7 +33,20 @@ PROGRAM_CASES = DATA["program_cases"]
 
 @pytest.mark.parametrize("case", SCOPE_CASES, ids=[c["name"] for c in SCOPE_CASES])
 def test_ripple_scope(case: dict) -> None:
-    assert ripple_track_ids(contract_project(case["tracks"]), case["edited"]) == case["scope"]
+    clips = [
+        Clip(
+            id=cid,
+            track_id=tid,
+            source_id=source[0] if source else None,
+            timeline_start=start,
+            source_start=0.0,
+            source_end=end - start,
+        )
+        for tid, rows in case.get("clips", {}).items()
+        for cid, start, end, *source in rows
+    ]
+    project = contract_project(case["tracks"], clips=clips)
+    assert ripple_track_ids(project, case["edited"]) == case["scope"]
 
 
 @pytest.mark.parametrize("case", TRIM_CASES, ids=[c["name"] for c in TRIM_CASES])

@@ -8,6 +8,8 @@ from podcast_mcp.util.coded_error import CodedKeyError, CodedValueError
 from podcast_mcp.util.workspace_paths import resolve_under_workspace
 
 CleanedFile = Literal["debleed", "gate_fill"]
+# A source copied in with a library segment: this, then the hash of its audio.
+SEGMENT_SOURCE_PREFIX = "seg_"
 
 
 def unknown_track(track_id: str) -> CodedValueError:

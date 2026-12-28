@@ -153,7 +153,12 @@ def test_edit_log_records_one_ripple_delete_with_the_query(episode):
     assert record.track_ids == ["host", "guest"]
     assert record.timeline_start == pytest.approx(1.03575)
     assert record.timeline_end == pytest.approx(1.4)
-    assert set(record.params) == {"query", "use_inaudible_opt", "per_track_source"}
+    assert set(record.params) == {
+        "query",
+        "use_inaudible_opt",
+        "per_track_source",
+        "segment_lanes",
+    }
     assert record.params["query"] == "hello"
     assert record.params["use_inaudible_opt"] is None
     assert "audio_check_override" not in record.params

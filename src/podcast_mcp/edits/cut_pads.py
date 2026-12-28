@@ -89,6 +89,7 @@ def lay_pad_for_binding(
     gap = edit.replace_gap_sec
     if placement is not None or gap is None:
         return {}
+    talk = ripple_track_ids(working)
     removal = RippleRemoval.of(
         [TrackExtent(_pending_ops.require_track_id(edit), float(span[0]), float(span[1]))]
     )
@@ -107,7 +108,7 @@ def lay_pad_for_binding(
         bound=pad_binding.usable_lanes(edit),
         defaults=defaults,
     )
-    insert_bound_room_tone_pad(working, plan, defaults=defaults)
+    insert_bound_room_tone_pad(working, plan, defaults=defaults, tracks=talk)
     return {
         lane.track_id: pad_binding.bound_lane(working, lane.track_id, lane.selection, lane.seam)
         for lane in plan.lanes
@@ -130,6 +131,7 @@ def _apply_replace_gap_pad(
     effects: list[cut_effects.PadEffect],
     defaults: EffectiveConfig,
     removed_ripple: tuple[float, float, Sequence[str]] | None = None,
+    talk: list[str] | None = None,
 ) -> _PadWrite:
     gap = edit.replace_gap_sec
     if gap is None or not writes_pad(edit):
@@ -152,7 +154,7 @@ def _apply_replace_gap_pad(
             bound=pad_binding.usable_lanes(edit),
             defaults=defaults,
         )
-        report = insert_bound_room_tone_pad(project, plan, defaults=defaults)
+        report = insert_bound_room_tone_pad(project, plan, defaults=defaults, tracks=talk)
         effect = cut_effects.PadEffect(
             edit.id,
             plan,
@@ -162,7 +164,7 @@ def _apply_replace_gap_pad(
         cut_effects.native_pad_origins().update((clip_id, effect) for clip_id in effect.clip_ids)
         samples = report["pad_samples"]
     else:
-        insert_gap(project, pad_start_sec, gap, defaults=defaults, shift_anchors=True)
+        insert_gap(project, pad_start_sec, gap, defaults=defaults, shift_anchors=True, tracks=talk)
         samples = []
     pad_end_sec = pad_start_sec + gap
     fills = [

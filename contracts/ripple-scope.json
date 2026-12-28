@@ -30,6 +30,82 @@
       "tracks": [{ "id": "host", "role": "dialogue", "muted": true }, { "id": "intro", "role": "intro" }, { "id": "guest", "role": "dialogue" }],
       "edited": [],
       "scope": ["host", "guest"]
+    },
+    {
+      "name": "an inserted segment after the talk moves with it",
+      "tracks": [{ "id": "host", "role": "dialogue" }, { "id": "outro", "role": "outro" }, { "id": "guest", "role": "dialogue" }],
+      "clips": {
+        "host": [["h", 0, 10]],
+        "guest": [["g", 5, 20]],
+        "outro": [["o", 20, 25, "seg_o"]]
+      },
+      "edited": [],
+      "scope": ["host", "guest", "outro"]
+    },
+    {
+      "name": "an inserted segment between two parts of the talk moves with it",
+      "tracks": [{ "id": "host", "role": "dialogue" }, { "id": "outro", "role": "music" }, { "id": "guest", "role": "dialogue" }],
+      "clips": {
+        "host": [["h", 0, 10], ["h2", 15, 20]],
+        "guest": [["g", 2, 10]],
+        "outro": [["o", 10, 15, "seg_o"]]
+      },
+      "edited": [],
+      "scope": ["host", "guest", "outro"]
+    },
+    {
+      "name": "an inserted segment that plays under a speaker stays",
+      "tracks": [{ "id": "host", "role": "dialogue" }, { "id": "outro", "role": "outro" }, { "id": "guest", "role": "dialogue" }],
+      "clips": {
+        "host": [["h", 0, 10]],
+        "guest": [["g", 5, 20]],
+        "outro": [["o", 18, 25, "seg_o"]]
+      },
+      "edited": [],
+      "scope": ["host", "guest"]
+    },
+    {
+      "name": "an inserted segment under a track that was never cut stays",
+      "tracks": [{ "id": "host", "role": "dialogue" }, { "id": "outro", "role": "outro" }, { "id": "guest", "role": "dialogue", "duration_sec": 30 }],
+      "clips": {
+        "host": [["h", 0, 10]],
+        "outro": [["o", 10, 15, "seg_o"]]
+      },
+      "edited": [],
+      "scope": ["host", "guest"]
+    },
+    {
+      "name": "a lane that also holds a recording stays",
+      "tracks": [{ "id": "host", "role": "dialogue" }, { "id": "outro", "role": "outro" }, { "id": "guest", "role": "dialogue" }],
+      "clips": {
+        "host": [["h", 0, 10]],
+        "guest": [["g", 5, 20]],
+        "outro": [["m", 25, 40], ["o", 20, 25, "seg_o"]]
+      },
+      "edited": [],
+      "scope": ["host", "guest"]
+    },
+    {
+      "name": "music of an inserted segment moves with its own voice",
+      "tracks": [{ "id": "host", "role": "dialogue" }, { "id": "outro", "role": "outro" }, { "id": "guest", "role": "dialogue" }],
+      "clips": {
+        "host": [["h", 0, 10]],
+        "guest": [["v", 10, 15, "seg_v"]],
+        "outro": [["o", 10, 15, "seg_o"]]
+      },
+      "edited": [],
+      "scope": ["host", "guest", "outro"]
+    },
+    {
+      "name": "an edited segment lane is named once",
+      "tracks": [{ "id": "host", "role": "dialogue" }, { "id": "outro", "role": "outro" }, { "id": "guest", "role": "dialogue" }],
+      "clips": {
+        "host": [["h", 0, 10]],
+        "guest": [["g", 5, 20]],
+        "outro": [["o", 20, 25, "seg_o"]]
+      },
+      "edited": ["outro"],
+      "scope": ["host", "guest", "outro"]
     }
   ],
   "trim_tracks": [

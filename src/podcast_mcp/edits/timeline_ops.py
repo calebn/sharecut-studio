@@ -55,6 +55,7 @@ from podcast_mcp.edits.ripple import (
     ripple_insert_clips,
     ripple_remove_clips,
     ripple_track_ids,
+    segment_lanes,
 )
 from podcast_mcp.edits.session_air import GeometricPause, MeasuredPause
 from podcast_mcp.edits.split_restorer import build_rejoin_split, make_split_pair, split_piece
@@ -219,6 +220,11 @@ class RippledSpan:
     per_track_source: dict[str, list[float]]
     inverse: ReinsertClips | None
     chapters_before: tuple[ChapterMarker, ...] = ()
+    segment_lanes: dict[str, bool] = field(default_factory=dict)  # and whether the cut moved each
+
+    def params(self) -> dict[str, Any]:
+        """What its edit-log record keeps of it beside the inverse."""
+        return {"per_track_source": self.per_track_source, "segment_lanes": self.segment_lanes}
 
 
 def _write_ripple_delete(
@@ -253,6 +259,7 @@ def _write_ripple_delete(
     for start, end in reversed(removal.spans):
         bounds = [(start, end)]
         held = AnchorsHeld.of(project)
+        beside = {tid: tid in tracks for tid in segment_lanes(project)}
         levels = capture_levels(project, start, end, tracks)
         clips_before = ripple_remove_clips(project, bounds, tracks, defaults=defaults)
         apply_batch_transcript_removes(
@@ -272,7 +279,9 @@ def _write_ripple_delete(
                 edges=edges,
                 levels=levels,
             )
-        done.append(RippledSpan(start, end, per_track_source, inverse, tuple(held.chapters)))
+        done.append(
+            RippledSpan(start, end, per_track_source, inverse, tuple(held.chapters), beside)
+        )
         if record_log:
             archive_timeline_op(
                 project,
@@ -282,7 +291,7 @@ def _write_ripple_delete(
                 timeline_end=end,
                 params={
                     **(params or {}),
-                    "per_track_source": per_track_source,
+                    **done[-1].params(),
                     **cut_speech_params(cut_speech),
                 },
                 inverse=inverse,
@@ -410,11 +419,12 @@ def insert_gap(
     defaults: EffectiveConfig,
     shift_anchors: bool = False,
     levels: bool = True,
+    tracks: list[str] | None = None,
 ) -> dict[str, Any]:
-    tracks = ripple_track_ids(project)
+    tracks = ripple_track_ids(project) if tracks is None else tracks
     ripple_insert_clips(project, at_time, duration_sec, tracks, defaults=defaults, levels=levels)
     if shift_anchors:
-        shift_review_anchors_for_insert(project, at_time, duration_sec)
+        shift_review_anchors_for_insert(project, at_time, duration_sec, track_ids=tracks)
     # Words stay in source coordinates; only clip placement moves.
     return change_summary(
         project,
@@ -465,7 +475,7 @@ def move_segment(
     ripple_remove_clips(
         project, [(source_start, source_end)], tracks, defaults=defaults, levels=False
     )
-    insert_gap(project, insert_point, duration, defaults=defaults, levels=False)
+    insert_gap(project, insert_point, duration, defaults=defaults, levels=False, tracks=tracks)
     move_levels(project, source_start, source_end, insert_point, tracks)
     for tid in tracks:
         clips = clips_for_track(project, tid)
@@ -1823,11 +1833,15 @@ def _tiled_fill_clips(
 
 
 def insert_bound_room_tone_pad(
-    project: EpisodeProject, pad: RoomTonePad, *, defaults: EffectiveConfig
+    project: EpisodeProject,
+    pad: RoomTonePad,
+    *,
+    defaults: EffectiveConfig,
+    tracks: list[str] | None = None,
 ) -> dict[str, Any]:
     """Insert one common gap and tile exactly the samples already measured."""
     at_time, duration_sec = pad.at_time, pad.seconds
-    insert_gap(project, at_time, duration_sec, defaults=defaults, shift_anchors=True)
+    insert_gap(project, at_time, duration_sec, defaults=defaults, shift_anchors=True, tracks=tracks)
     inserted: list[Clip] = []
     for lane in pad.lanes:
         if not isinstance(lane, LaneSample):

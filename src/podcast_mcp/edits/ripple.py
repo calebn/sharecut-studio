@@ -32,11 +32,11 @@ from podcast_mcp.engines.clips_ops import (
     update_timeline_duration,
 )
 from podcast_mcp.engines.ranges import SPAN_EPS_S
-from podcast_mcp.models import Clip, EditMode, EpisodeProject
+from podcast_mcp.models import Clip, EditMode, EpisodeProject, TrackRole
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.contracts import contract_constant
 from podcast_mcp.util.intervals import merge_intervals, subtract_intervals
-from podcast_mcp.util.tracks import dialogue_track_ids
+from podcast_mcp.util.tracks import SEGMENT_SOURCE_PREFIX, dialogue_track_ids
 
 TrimEdge = Literal["in", "out"]
 
@@ -45,18 +45,66 @@ _EPS = SPAN_EPS_S
 
 
 def ripple_track_ids(project: EpisodeProject, edited_track_ids: Iterable[str] = ()) -> list[str]:
-    """Tracks a ripple moves: every dialogue track, then any edited track that is not one.
+    """Tracks a ripple moves: every dialogue track, inserted segments beside the talk, edited tracks.
 
     The one scope rule for every rippling edit, so a ripple never moves one speaker
     without the others.
     """
-    tracks = dialogue_track_ids(project)
+    beside = [tid for tid, moves in segment_lanes(project).items() if moves]
+    tracks = dialogue_track_ids(project) + beside
     extra = [
         tid
         for tid in dict.fromkeys(edited_track_ids)
         if tid not in tracks and project.track_by_id(tid) is not None
     ]
     return tracks + extra
+
+
+def segment_lanes(project: EpisodeProject) -> dict[str, bool]:
+    """Lanes that hold only inserted segments, and whether a ripple moves each.
+
+    An intro, ad or outro with no speaker over it has its own place between the talk, so it
+    keeps that place when time closes or opens. Music under the talk stays where it is.
+    A lane that also holds a recording is not one of these.
+    """
+    lanes: dict[str, list[Clip]] = {
+        track.id: [] for track in project.tracks if track.role is not TrackRole.DIALOGUE
+    }
+    for clip in project.clips:
+        if clip.track_id in lanes:
+            lanes[clip.track_id].append(clip)
+    held = {tid: clips for tid, clips in lanes.items() if holds_only_segments(clips)}
+    if not held:
+        return {}
+    talk = talk_spans(project)
+    starts = [start for start, _ in talk]
+
+    def under_the_talk(clip: Clip) -> bool:
+        at = bisect_left(starts, clip.timeline_end - _EDGE_EPS_SEC)
+        return at > 0 and talk[at - 1][1] > clip.timeline_start + _EDGE_EPS_SEC
+
+    return {tid: not any(map(under_the_talk, clips)) for tid, clips in held.items()}
+
+
+def holds_only_segments(clips: Sequence[Clip]) -> bool:
+    return bool(clips) and all(_from_the_library(clip) for clip in clips)
+
+
+def _from_the_library(clip: Clip) -> bool:
+    return (clip.source_id or "").startswith(SEGMENT_SOURCE_PREFIX)
+
+
+def talk_spans(project: EpisodeProject) -> list[tuple[float, float]]:
+    """When the recorded speakers have a clip, merged and in order."""
+    dialogue = {track.id: track for track in project.tracks if track.role is TrackRole.DIALOGUE}
+    clips = [clip for clip in project.clips if clip.track_id in dialogue]
+    spans = [(c.timeline_start, c.timeline_end) for c in clips if not _from_the_library(c)]
+    for track_id in dialogue.keys() - {clip.track_id for clip in clips}:
+        track = dialogue[track_id]
+        if track.media is not None and not track.timeline_empty:
+            length = track.media.duration_sec
+            spans.append((0.0, math.inf if length is None else length))
+    return merge_intervals(spans)
 
 
 @dataclass(frozen=True)

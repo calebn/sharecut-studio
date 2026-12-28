@@ -13,6 +13,7 @@ from functools import cached_property
 from typing import Literal, NamedTuple
 
 from podcast_mcp.edits.cut_clock import in_order
+from podcast_mcp.edits.ripple import segment_lanes
 from podcast_mcp.edits.seam_history import SeamHistory
 from podcast_mcp.engines.clips_ops import clips_for_track
 from podcast_mcp.models import (
@@ -82,6 +83,16 @@ class SeamLanes:
     @cached_property
     def dialogue(self) -> frozenset[str]:
         return frozenset(dialogue_track_ids(self._project))
+
+    @cached_property
+    def segments(self) -> frozenset[str]:
+        """The lanes that hold only inserted segments."""
+        return frozenset(segment_lanes(self._project))
+
+    @cached_property
+    def padded(self) -> frozenset[str]:
+        """The tracks that a cut's pad moves."""
+        return self.dialogue | self.segments
 
     def clips(self, track_id: str) -> list[Clip]:
         """The track's clips in timeline order."""
@@ -213,7 +224,7 @@ class SeamLanes:
     def _time(
         self, clip: Clip, side: SourceSide, seam: TrackSeam, pad: ReinsertPad | None
     ) -> float:
-        left, right = pad_shifts(pad if seam.track_id in self.dialogue else None)
+        left, right = pad_shifts(pad if seam.track_id in self.padded else None)
         return clip.timeline_end - left if side == "source_end" else clip.timeline_start - right
 
     def original_at(self, inverse: ReinsertClips, time: float, skip: Collection[str]) -> bool:

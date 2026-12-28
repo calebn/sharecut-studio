@@ -28,10 +28,8 @@ import type { ClipRow } from "../types/project";
 import { errorMessage } from "../utils/apiError";
 import { clampTrimSourceSec, type TrimEdge } from "../utils/clipEdgePreview";
 import { clipTimeScale } from "../utils/clipTiming";
-import {
-  assertTrimWithinTimeline,
-  rippleTrackIds,
-} from "../utils/ripplePreview";
+import { assertTrimWithinTimeline } from "../utils/ripplePreview";
+import { rippleTrackIds } from "../utils/rippleScope";
 import { toastCopy } from "../utils/toastCatalog";
 import {
   clampToTrimLimits,
@@ -164,7 +162,7 @@ function clipEdgeTicks(
   if (!project || !limits) return [];
   const rippled =
     TRIM_MODE === "ripple"
-      ? new Set(rippleTrackIds(project.tracks, [clip.track_id]))
+      ? new Set(rippleTrackIds(project, [clip.track_id]))
       : new Set<string>();
   const edited = edge === "in" ? clip.timeline_start : clip.timeline_end;
   const times = [playhead];

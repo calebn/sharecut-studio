@@ -383,8 +383,10 @@ Trim, delete, cut and paste take one `mode` (`EditMode`, `ripple` | `gap`) on
 their document commands (`TrimClipEdge`, `DeleteClip`, `CutRange`, `PasteSegment`).
 
 - **Ripple** closes or opens the time on every track `edits/ripple.py`
-  `ripple_track_ids` names: every dialogue track, plus the edited track when it is
-  not one. Speakers stay in sync. A ripple trim moves the grabbed clip's edge and
+  `ripple_track_ids` names: every dialogue track, each lane of inserted segments that
+  has a place of its own between the talk, plus the edited track when it is not one.
+  Speakers stay in sync, and an intro, ad or outro keeps its place in the show
+  (#1449): see [what stays put](segments.md#insert). A ripple trim moves the grabbed clip's edge and
   shifts what follows by the duration change. On each other track, a clip edge at
   the same instant (a session-wide cut) moves by the same amount, revealing or
   hiding that track's own material; any other track loses the trimmed span, or gets
