@@ -574,7 +574,6 @@ def export_social_clips(
                 sidecar["caption_suggestion"] = _truncate_at_word(said, 280)
             copy = accepted_copy.get(clip.id)
             if copy is not None:
-                sidecar["title_suggestion"] = copy.title
                 sidecar["caption_suggestion"] = copy.post
                 sidecar["accepted_copy"] = {
                     "id": copy.id,
