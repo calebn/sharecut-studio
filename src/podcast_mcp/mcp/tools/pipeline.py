@@ -101,9 +101,9 @@ def pipeline_run(
     ``forced_alignment.reason`` in ``transcript_timing.json`` says what a run resolved to.
     At ``off`` a run that reaches the export does not replace a file for an assistant: taken
     names wait for the host (``pending_host_approval``), no gate is waived, and ``extra_args``
-    are refused. Replacing edited transcripts is refused when
-    ``unattended``; the host runs attended, or confirms in Studio (Prepare, Advanced,
-    More on Transcribe each track, Run again from here).
+    are refused, in ``config`` too even when the run stops before the export. Replacing
+    edited transcripts is refused when ``unattended``; the host runs attended, or confirms in
+    Studio (Prepare, Advanced, More on Transcribe each track, Run again from here).
     While the host's ``agent_review`` is ``required``, the call runs nothing: it is held, the reply
     is ``pending_host_approval``, and ``config`` is not saved to the working set. Stop and wait; do
     not call it again. When the host approves in Studio, a background job runs exactly the listed
@@ -200,10 +200,11 @@ def pipeline_set_config_tool(
 ) -> str:
     """Update the shared GUI/agent pipeline working set (visible params).
 
-    An assistant cannot ``reset`` at either agent review setting. While the host's
+    At either agent review setting an assistant cannot ``reset``, or pass
+    ``export.formats[].extra_args`` other than the staged ones. While the host's
     ``agent_review`` is ``required``, it also cannot set ``unattended=true``, turn a review gate step off (unticking ``align_tracks``
-    turns the align gate off with it), set ``transcribe.overwrite_edited``, change a gate mode
-    or the speaker count, or pass ``export.formats[].extra_args`` other than the staged ones.
+    turns the align gate off with it), set ``transcribe.overwrite_edited``, or change a gate mode
+    or the speaker count.
     """
     ws = ProjectWorkspace.open(project_path)
     payload = update_working_pipeline_config(

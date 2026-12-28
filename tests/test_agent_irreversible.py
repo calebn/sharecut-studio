@@ -44,6 +44,7 @@ from podcast_mcp.services.document_sync.command_spec import Gap, Named
 from podcast_mcp.services.jobs import JobOrigin
 from podcast_mcp.services.jobs import manager as jobs_manager
 from podcast_mcp.services.media import TranscriptRefineService
+from podcast_mcp.services.pipeline import config_store, run_defaults_for
 from podcast_mcp.util.coded_error import CodedPermissionError
 
 RUN = CliRunner()
@@ -305,6 +306,34 @@ async def test_at_off_a_run_refuses_extra_args_before_any_step(project: Path) ->
 
     assert reply.structured_content["error_code"] == "actor_not_permitted"
     assert not list(load_project(project).artifacts_dir().glob("premix*"))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("review", ["off", "required"])
+@pytest.mark.parametrize("tool", ["pipeline_set_config_tool", "pipeline_run"])
+async def test_an_assistant_stages_no_extra_args_for_the_host(
+    project: Path, review: str, tool: str
+) -> None:
+    _review(project, review)
+    config = {"export": {"formats": [{"ext": "mp3", "extra_args": ["-y", "/tmp/x"]}]}}
+    stops_short = {"only_step": "mix_with_music"} if tool == "pipeline_run" else {}
+    before = run_defaults_for(project)
+
+    reply = await _call(project, tool, config=config, **stops_short)
+
+    assert reply.structured_content["error_code"] == "actor_not_permitted"
+    assert run_defaults_for(project) == before
+
+
+@pytest.mark.asyncio
+async def test_an_assistant_may_repeat_the_extra_args_the_host_staged(project: Path) -> None:
+    _review(project, "off")
+    config = {"export": {"formats": [{"ext": "mp3", "extra_args": ["-ac", "1"]}]}}
+    config_store().put(project, config=config)
+
+    reply = await _call(project, "pipeline_set_config_tool", config=config)
+
+    assert not reply.is_error, reply.content
 
 
 @pytest.mark.refine_gate
