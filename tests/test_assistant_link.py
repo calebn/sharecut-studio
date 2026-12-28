@@ -17,8 +17,13 @@ from tests.test_deliver_listen_pin import _seed_dialogue
 from tests.test_held_av_exports import _review
 from tests.test_share_http_mcp_parity import _load_contract
 
-from actors import HOST_AGENT, guest_actor
-from fixtures.command_samples import OTHER_EDIT, SAMPLES, build_fixture_project
+from actors import HOST_AGENT, HOST_PERSON, guest_actor
+from fixtures.command_samples import (
+    OTHER_EDIT,
+    REVIEW_VERSION,
+    SAMPLES,
+    build_fixture_project,
+)
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import load_project
 from podcast_mcp.models.actor import Guest, SubmitActor, acting_as
@@ -37,6 +42,8 @@ from podcast_mcp.services.collaboration.assistant_link import (
     REFUSING_RULES,
     Rule,
 )
+from podcast_mcp.services.document import EditService
+from podcast_mcp.services.document.boundary import TrimBoundaryTarget
 from podcast_mcp.services.document_sync import COMMANDS, DocumentSyncService
 from podcast_mcp.services.document_sync import service as sync_service
 from podcast_mcp.services.document_sync.actor_policy import guest_verdict
@@ -317,3 +324,91 @@ def test_review_turned_on_during_a_marked_command_refuses_it(
 
     assert refused.value.code == LINK_LIMITED
     assert not any(track.muted for track in load_project(path).tracks)
+
+
+#: Ripple cuts on track "a" that also cut the words track "b" says at the same moment.
+CROSSING_CUTS: dict[str, dict[str, Any]] = {
+    "DeleteClip": {"clip_id": "first", "mode": "ripple"},
+    "TrimClipEdge": {"clip_id": "first", "edge": "out", "source_sec": 1.0, "mode": "ripple"},
+    "CutRange": {"start": 1.0, "end": 2.0, "mode": "ripple", "track_ids": ["a"]},
+}
+
+
+def _share(path: Path, *, assistant: bool) -> str:
+    with acting_as(HOST_AGENT if assistant else HOST_PERSON):
+        return ShareService(ProjectWorkspace.open(path)).create(
+            review_version_id=REVIEW_VERSION,
+            capabilities=capabilities_for_role("editor", with_mcp=True),
+        )["token"]
+
+
+def _crossing_payload(path: Path, command_type: str) -> dict[str, Any]:
+    payload = dict(CROSSING_CUTS[command_type])
+    if command_type == "TrimClipEdge":
+        ws = ProjectWorkspace.open(path)
+        target = TrimBoundaryTarget(
+            clip_id=payload["clip_id"], edge=payload["edge"], mode=payload["mode"]
+        )
+        with ws.transaction():
+            payload["expected_token"] = EditService(ws).boundary_context(target).token
+    if command_type == "CutRange":
+        _submit(path, HOST_PERSON, "StampReviewGate", _sample(path, "StampReviewGate", {}))
+    return payload
+
+
+def _over_http(token: str, command_type: str, payload: dict[str, Any]) -> None:
+    response = TestClient(create_app()).post(
+        f"/api/review/{token}/daw/document/command",
+        json={"type": command_type, "payload": payload, "client_id": "guest"},
+    )
+    assert response.status_code == 200, response.text
+
+
+def _over_mcp(token: str, command_type: str, payload: dict[str, Any]) -> None:
+    link = SimpleNamespace(tokens={"editor": token})
+    reply = call_tool(
+        link, "guest_submit_document_command", {"type": command_type, "payload": payload}
+    )
+    assert reply["result"]["isError"] is False, reply
+
+
+@pytest.mark.parametrize("send", [_over_http, _over_mcp], ids=["http", "mcp"])
+@pytest.mark.parametrize("command_type", CROSSING_CUTS)
+def test_a_marked_link_cuts_no_speech_the_assistant_would_ask_about(
+    command_type: str, send: Any, template: Path, tmp_path: Path
+) -> None:
+    own = _cell(template, tmp_path / "own", "off")
+    before = _clips(own)
+    _submit(own, HOST_AGENT, command_type, _crossing_payload(own, command_type))
+    theirs = _cell(template, tmp_path / "link", "off")
+
+    send(_share(theirs, assistant=True), command_type, _crossing_payload(theirs, command_type))
+
+    assert _clips(own) == before
+    assert _clips(theirs) == before
+
+
+@pytest.mark.parametrize("command_type", CROSSING_CUTS)
+def test_a_persons_editor_link_still_cuts_across_speech(
+    command_type: str, template: Path, tmp_path: Path
+) -> None:
+    path = _cell(template, tmp_path / "cell", "off")
+    before = _clips(path)
+
+    _over_http(_share(path, assistant=False), command_type, _crossing_payload(path, command_type))
+
+    assert _clips(path) != before
+
+
+def test_a_marked_links_staged_cut_is_not_a_persons(template: Path, tmp_path: Path) -> None:
+    path = _cell(template, tmp_path / "cell", "required")
+    seeded = {edit.id for edit in load_project(path).edit_decisions}
+
+    _over_http(
+        _share(path, assistant=True), "EditSelectedRange", _sample(path, "EditSelectedRange", {})
+    )
+
+    staged = [e for e in load_project(path).edit_decisions if e.id not in seeded]
+    assert [(e.proposal_origin, e.boundary_intent) for e in staged] == [
+        ("programmatic", "programmatic")
+    ]
