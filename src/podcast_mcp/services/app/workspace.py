@@ -10,9 +10,11 @@ from typing import Any, TypeVar
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.timeline_moves import keep_for_history, take_for_history
+from podcast_mcp.models.actor import must_ask
 from podcast_mcp.models.document_sync import SavedDocumentCommand
 from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME, EpisodeProject, project_not_found
 from podcast_mcp.models.history import HISTORY_ROOT_ID, MERGED_HISTORY_LABEL, ProjectHistory
+from podcast_mcp.models.irreversible import Effect
 from podcast_mcp.project.history import HistoryManager, HistoryStatus, run_mutation
 from podcast_mcp.project.history.author import (
     SYSTEM_AUTHOR,
@@ -46,7 +48,8 @@ from podcast_mcp.project.store import (
     ProjectStore,
 )
 from podcast_mcp.services.app.workspace_quiescence import get_quiescence_coordinator
-from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.atomic_file import holds_episode_files
+from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
 from podcast_mcp.util.project_state import (
     FileRevision,
     file_revision,
@@ -493,6 +496,12 @@ class ProjectWorkspace:
     ) -> ProjectWorkspace:
         """Create an episode in a folder without a saved project."""
         workspace = Path(workspace_dir).expanduser().resolve()
+        if must_ask(Effect.REPLACE_FILE) and holds_episode_files(workspace):
+            raise CodedPermissionError(
+                f"{workspace} already holds an episode's history/ or artifacts/session/: name a "
+                "new or empty folder. Nothing was changed",
+                code="actor_not_permitted",
+            )
         try:
             with creation(
                 workspace,

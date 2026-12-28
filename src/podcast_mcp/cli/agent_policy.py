@@ -15,7 +15,6 @@ at a path it names, at either setting.
 
 from __future__ import annotations
 
-import os
 from collections.abc import Callable, Collection, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -32,7 +31,7 @@ from podcast_mcp.models.actor import (
     peek_actor,
 )
 from podcast_mcp.models.irreversible import IRREVERSIBLE, Effect
-from podcast_mcp.util.atomic_file import name_taken
+from podcast_mcp.util.atomic_file import folder_in_use, holds_episode_files, name_taken
 from podcast_mcp.util.coded_error import CodedPermissionError
 
 Params = Mapping[str, Any]
@@ -230,10 +229,9 @@ def _replaces(use: PathUse, path: Path) -> bool:
     if use is PathUse.NEW_FILE:
         return name_taken(path)
     if use is PathUse.NEW_DIR:
-        return name_taken(path) and not (path.is_dir() and not any(path.iterdir()))
+        return folder_in_use(path)
     if use is PathUse.NEW_EPISODE:
-        folder = Path(os.path.expanduser(path))
-        return any(name_taken(folder / left) for left in ("history", "artifacts/session"))
+        return holds_episode_files(path)
     return False
 
 

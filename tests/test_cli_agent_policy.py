@@ -24,6 +24,7 @@ from podcast_mcp.cli.main import app
 from podcast_mcp.cli.progress import install_cli_progress
 from podcast_mcp.feed.show_store import ShowStore, default_directory
 from podcast_mcp.mcp.server import mcp as mcp_server
+from podcast_mcp.mcp.tools import episode as episode_tools
 from podcast_mcp.mcp.tools import ingest as mcp_tools
 from podcast_mcp.models import load_project, save_project
 from podcast_mcp.models.actor import HostAgent, HostPerson, acting_as
@@ -630,6 +631,71 @@ def test_an_assistant_tool_replaces_no_manifest(recordings: Path, tmp_path: Path
     with acting_as(HostAgent("claude-code", "mcp")), pytest.raises(CodedPermissionError):
         mcp_tools.ingest_import_folder_tool(str(recordings), out_manifest=str(taken))
     assert taken.read_bytes() == before
+
+
+def _draw(tool: str, project: Path, recordings: Path, **extra: Any) -> str:
+    if tool == "verify":
+        return mcp_tools.ingest_verify_alignment_tool(str(project), window_end_sec=5, **extra)
+    manifest = recordings.parent / "ingest.yaml"
+    return mcp_tools.ingest_suggest_alignment_tool(
+        str(recordings), str(manifest), analysis_duration_sec=2, sweep_start_max=0, **extra
+    )
+
+
+@pytest.mark.unscoped_ok
+@pytest.mark.parametrize("review", ["off", "required"])
+@pytest.mark.parametrize("tool", ["suggest", "verify"])
+def test_an_assistant_tool_draws_waveforms_over_no_file(
+    tool: str, review: str, project: Path, recordings: Path, tmp_path: Path
+) -> None:
+    ws = ProjectWorkspace.open(project)
+    ws.project.meta.agent_review = review
+    ws.save()
+    drawn = tmp_path / "drawn"
+    _draw(tool, project, recordings, diag_dir=str(drawn))
+    pictures = list(drawn.rglob("*.png"))
+    for picture in pictures:
+        picture.write_bytes(b"kept")
+    before = _files(drawn)
+
+    with acting_as(HostAgent("claude-code", "mcp")):
+        with pytest.raises(CodedPermissionError):
+            _draw(tool, project, recordings, diag_dir=str(drawn))
+        assert _files(drawn) == before
+        (tmp_path / "empty").mkdir()
+        for free in ("new", "empty"):
+            _draw(tool, project, recordings, diag_dir=str(tmp_path / free))
+            assert list((tmp_path / free).rglob("*.png"))
+        _draw(tool, project, recordings)
+        _draw(tool, project, recordings)
+
+    _draw(tool, project, recordings, diag_dir=str(drawn))
+    assert all(picture.read_bytes() != b"kept" for picture in pictures)
+
+
+def test_an_assistant_check_that_draws_nothing_may_name_a_used_folder(
+    project: Path, recordings: Path, tmp_path: Path
+) -> None:
+    drawn = tmp_path / "drawn"
+    drawn.mkdir()
+    (drawn / "A.png").write_bytes(b"kept")
+    with acting_as(HostAgent("claude-code", "mcp")):
+        _draw("verify", project, recordings, diag_dir=str(drawn), write_waveforms=False)
+    assert (drawn / "A.png").read_bytes() == b"kept"
+
+
+@pytest.mark.parametrize("left", ["history/index.json", "artifacts/session/document.db"])
+@pytest.mark.unscoped_ok
+def test_an_assistant_tool_starts_no_episode_over_the_files_of_another(
+    left: str, tmp_path: Path
+) -> None:
+    kept = tmp_path / "show" / left
+    kept.parent.mkdir(parents=True)
+    kept.write_bytes(b"kept")
+    with acting_as(HostAgent("claude-code", "mcp")), pytest.raises(CodedPermissionError):
+        episode_tools.episode_create(str(tmp_path / "show"))
+    assert kept.read_bytes() == b"kept"
+    assert not (tmp_path / "show" / "episode.sharecut").exists()
 
 
 @pytest.mark.parametrize(

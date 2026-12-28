@@ -1405,8 +1405,8 @@ premix, the play cache and the render metadata that goes with them, as `render_p
 in the project;
 `play_ab_wavs_tool` and `triage_review_queue_tool` with `include_audio=true` write only play-cache audio;
 `audition_context_tool` writes diagnostic images, and play-cache WAVs with `fresh` or
-`include_audio`; `ingest_suggest_alignment_tool` writes diagnostic images (under
-`diag_dir` when given); reading tools may fill the peak and waveform caches.
+`include_audio`; `ingest_suggest_alignment_tool` and `ingest_verify_alignment_tool` write diagnostic images (under
+`artifacts/alignment`, or a new or empty `diag_dir`); reading tools may fill the peak and waveform caches.
 The session tools `set_session_*`, `seek_session_*` and `stop_session_*` change
 only live session state. Delegated sharing operations (review/editor/listen share creation, pause,
 revoke and restore, recording room creation, invite replacement and revocation, and explicit
@@ -1577,6 +1577,11 @@ and landing:
 `kit_save_tool`, `segment_save_tool`,
 `record_target_tool` and `record_land_tool`. `record_target_tool` with `target="start"` makes
 the room's session, when it lands, move everything already in the episode later.
+Three of them refuse an agent a call that would replace a file, at either setting
+(`actor_not_permitted`): `ingest_verify_alignment_tool` and `ingest_suggest_alignment_tool` with a
+`diag_dir` that is not new or empty (their file names are fixed; without `diag_dir` they redraw
+`artifacts/alignment`), `ingest_import_folder_tool` onto a manifest that is there, and
+`episode_create` in a folder that holds another episode's `history/` or `artifacts/session/`.
 A CLI command runs as the host person unless `PODCAST_ACTOR` or a coding agent's terminal marker
 names an agent. A named
 agent slug is asserted by the client, so one agent can withdraw another

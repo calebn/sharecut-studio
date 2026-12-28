@@ -74,6 +74,17 @@ def name_taken(path: Path) -> bool:
     return any(os.path.lexists(p) or os.path.lexists(os.path.realpath(p)) for p in spellings)
 
 
+def folder_in_use(path: Path) -> bool:
+    """Whether writing files under names of the writer's choosing in ``path`` could replace one."""
+    return name_taken(path) and not (path.is_dir() and not any(path.iterdir()))
+
+
+def holds_episode_files(folder: Path) -> bool:
+    """Whether creating an episode in ``folder`` would write over what another one left there."""
+    base = Path(os.path.expanduser(folder))
+    return any(name_taken(base / left) for left in ("history", "artifacts/session"))
+
+
 def atomic_write(
     dest: Path,
     write: Callable[[IO[bytes]], object],
