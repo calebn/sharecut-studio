@@ -190,7 +190,9 @@ def build_image_picture_args(
     w = _int(width, "width", minimum=2)
     h = _int(height, "height", minimum=2)
     source = ("-i", validate_cli_path(image_path, "image_path"))
-    return _png_args(source, ",".join(fit_steps(crop, w, h)), output_path, ffmpeg_bin)
+    # Scaling a picture with a palette would drop what is see-through in it.
+    steps = ["format=rgba", *fit_steps(crop, w, h)]
+    return _png_args(source, ",".join(steps), output_path, ffmpeg_bin)
 
 
 def _png_args(
