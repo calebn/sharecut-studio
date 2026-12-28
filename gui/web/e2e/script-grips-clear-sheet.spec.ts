@@ -149,7 +149,15 @@ test.describe("Script grips 320x640", () => {
       el.lastElementChild!.textContent = "Update";
     });
     await expect(page.getByRole("button", { name: "Update" })).toBeVisible();
-    await page.waitForTimeout(300);
+    await expect(page.locator(".sys-script-header")).toBeVisible();
+    const sheet = page.locator(".sys-inspector--phone");
+    await expect
+      .poll(async () => {
+        const sheetTop = (await sheet.boundingBox())!.y;
+        const box = (await word.boundingBox())!;
+        return sheetTop - (box.y + box.height);
+      })
+      .toBeGreaterThanOrEqual(0);
     await page
       .locator(".sys-script-notice")
       .evaluate((el) => el.lastElementChild!.remove());
