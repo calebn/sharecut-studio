@@ -329,12 +329,18 @@ describe("VideoOverlaysPanel", () => {
     expect(fits().getByRole("radio", { name: "Show all of it" })).toBeChecked();
     expect(
       within(add).getByText(
-        "Where its shape differs from the frame, the room beside it is black.",
+        "Where its shape differs from the frame, the room beside it is black. A see-through logo keeps the show in sight around it.",
       ),
     ).toBeInTheDocument();
     await user.click(within(add).getByRole("radio", { name: "B-Roll" }));
     expect(fits().getByRole("radio", { name: "Fill the frame" })).toBeChecked();
     await user.click(fits().getByRole("radio", { name: "Show all of it" }));
+    // No part of a clip is see-through.
+    expect(
+      within(add).getByText(
+        "Where its shape differs from the frame, the room beside it is black.",
+      ),
+    ).toBeInTheDocument();
     await user.type(within(add).getByLabelText("File"), "broll/desk.mp4");
     await user.click(within(add).getByRole("button", { name: "Add overlay" }));
     await waitFor(() =>

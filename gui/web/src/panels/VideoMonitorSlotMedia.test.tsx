@@ -777,6 +777,10 @@ describe("VideoMonitorSlotMedia", () => {
         vi.advanceTimersByTime(1000);
       });
       expect(view.pieces()).toEqual(["2", "0"]);
+      // It is on screen, but has nothing to show until its first frame comes.
+      expect(view.on()).not.toHaveAttribute("data-has-picture");
+      load(view.on());
+      expect(view.on()).toHaveAttribute("data-has-picture");
       vi.useRealTimers();
     });
   });

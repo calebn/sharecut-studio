@@ -506,6 +506,13 @@ html[data-shell="phone"] .video-monitor-toolbar .ui-segmented {
   background: none;
 }
 
+/* Black hides the show beside a clip that shows whole, but not the host's picture before
+   the clip has one of its own. */
+.video-monitor-overlay-clip
+  .video-monitor-media[data-fit="contain"][data-has-picture] {
+  background: var(--color-picture-room);
+}
+
 /* The clip's own place in the stack and its fade are on what holds it. */
 .video-monitor-overlay-clip .video-monitor-overlay-layer,
 .video-monitor-overlay-clip .video-monitor-overlay-picture {

@@ -12,7 +12,7 @@ import {
 import type { HistoryEntryId } from "../types/project";
 import { undoPendingRippleTimes } from "../utils/ripplePreview";
 import { sendVideoEdit, type VideoEditReply } from "./videoEdits";
-import { type LowerThirdTextDraft, overlayIsWhole } from "./videoOverlaysDraft";
+import { type LowerThirdTextDraft, overlayFits } from "./videoOverlaysDraft";
 
 export type OverlayCommand =
   | { readonly kind: "add"; readonly payload: AddOverlayPayload }
@@ -105,7 +105,7 @@ export function overlayEditCommand(
       : {}),
     ...(overlay.kind === "lower_third"
       ? textChanges(overlay, next.text)
-      : next.whole != null && next.whole !== overlayIsWhole(overlay)
+      : next.whole != null && !overlayFits(overlay, next.whole)
         ? { whole: next.whole }
         : {}),
   };
