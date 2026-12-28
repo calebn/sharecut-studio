@@ -3,6 +3,13 @@ import { Button, InlineConfirm } from "../../ui";
 import { BUSY_REASON } from "../../ui/disabledReason";
 import { toastCopy } from "../../utils/toastCatalog";
 
+/**
+ * What a refusal keeps. A removed person's room tone lands only beside a take
+ * of theirs that is kept, so with none it stays on disk and is not added.
+ */
+export const REFUSAL_KEEPS =
+  "Audio still uploading or in temporary storage won't be added. Anything already in the episode, or already received from their page, stays, but their room tone is added only if a take of theirs is kept. You can't undo this.";
+
 export type StopAddingAudioProps = {
   /** The removed guest, without "(removed)". */
   name: string;
@@ -59,7 +66,7 @@ export function StopAddingAudio({
   if (confirming) {
     return (
       <InlineConfirm
-        prompt={`Stop adding recordings from ${name}? Audio still uploading or in temporary storage won't be added. Anything already in the episode, or already received from their page, stays. You can't undo this.`}
+        prompt={`Stop adding recordings from ${name}? ${REFUSAL_KEEPS}`}
         keepLabel="Keep adding"
         actionLabel="Stop adding"
         onKeep={close}

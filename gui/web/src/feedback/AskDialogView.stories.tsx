@@ -69,7 +69,7 @@ const REMOVE_PERSON: ConfirmQuestion = {
   danger: true,
   option: {
     label: "Also stop adding recordings they already made",
-    hint: "Audio still uploading or in temporary storage won't be added. Anything already in the episode, or already received from their page, stays. You can't undo this.",
+    hint: "Audio still uploading or in temporary storage won't be added. Anything already in the episode, or already received from their page, stays, but their room tone is added only if a take of theirs is kept. You can't undo this.",
   },
 };
 

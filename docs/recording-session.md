@@ -3603,7 +3603,8 @@ else. The server decides this; it needs the saved lease, the same link and the c
   revoked, a new room, the host refusing their audio (final; the Remove confirm's box,
   `record refuse-removed-audio`, `record_refuse_removed_audio_tool` or, in a build with temporary
   storage, **Stop adding recordings** on their row), or (for one take) the host discarding it.
-  `removed_refusal.py` says what a refusal keeps. Unless the host has refused them, undoing
+  `removed_refusal.py` says what a refusal keeps; room tone already received from someone with
+  no kept take stays stored and is not added, as the refusal's wording says. Unless the host has refused them, undoing
   End room while the room can still be restored reopens the send until the 24 hours are up. Discard works while
   their upload is unfinished. The send survives a page reload, a host restart and a
   replacement invite.
