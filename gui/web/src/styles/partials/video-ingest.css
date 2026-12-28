@@ -55,6 +55,16 @@
   overflow-wrap: anywhere;
 }
 
+.sys-inline-edit.video-ingest-name {
+  min-inline-size: min(8rem, 100%);
+  max-inline-size: 100%;
+  border-color: var(--color-border-subtle);
+  font-size: var(--font-size-field);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  field-sizing: content;
+}
+
 .video-ingest-card strong {
   min-inline-size: 0;
   max-inline-size: 100%;

@@ -1296,6 +1296,9 @@ CASES: dict[str, Case] = {
     "SetCameraFollows": _once(
         lambda r, t: {"camera_id": "camB", "track_id": "track-0"}, build=_open_video_workspace
     ),
+    "SetCameraLabel": _once(
+        lambda r, t: {"camera_id": "camB", "label": "Wide"}, build=_open_video_workspace
+    ),
     "PinShot": _once(
         lambda r, t: {"cam": "camB", "start": 2.0, "end": 4.0}, build=_open_video_workspace
     ),
@@ -1504,6 +1507,7 @@ CANNOT_MOVE_AUDIO: dict[str, Cannot] = {
     "SetDirectorParams": Cannot(PICTURE),
     "SetCameraWide": Cannot(PICTURE),
     "SetCameraFollows": Cannot(PICTURE),
+    "SetCameraLabel": Cannot(PICTURE),
     "PinShot": Cannot(PICTURE),
     "UnpinShots": Cannot(PICTURE),
     "SetShotAngle": Cannot(PICTURE),

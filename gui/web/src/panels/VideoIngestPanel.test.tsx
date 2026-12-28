@@ -243,7 +243,9 @@ describe("VideoIngestPanel", () => {
     );
 
     // A camera without a label goes by its number.
-    expect(await within(panel).findByText("Camera 1")).toBeInTheDocument();
+    expect(
+      await within(panel).findByPlaceholderText("Camera 1"),
+    ).toBeInTheDocument();
     expect(
       within(panel).getByText("cameras/cam-a.mp4 · 3840x2160"),
     ).toBeInTheDocument();
@@ -2046,7 +2048,7 @@ describe("VideoIngestPanel", () => {
       visible: true,
       cameras: [videoCamera({ camera_id: "cam-a", label: "Host Cam" })],
     });
-    expect(await within(panel).findByText("Host Cam")).toBeInTheDocument();
+    expect(await within(panel).findByDisplayValue("Host Cam")).toBeVisible();
     expect(panel).not.toHaveAttribute("aria-busy");
 
     // Clicking Refresh cameras while cameras are loaded refreshes cleanly.
@@ -2065,7 +2067,9 @@ describe("VideoIngestPanel", () => {
         videoCamera({ camera_id: "cam-b", label: "Guest Cam" }),
       ],
     });
-    expect(await within(panel).findByText("Guest Cam")).toBeInTheDocument();
+    expect(
+      await within(panel).findByDisplayValue("Guest Cam"),
+    ).toBeInTheDocument();
     expect(panel).not.toHaveAttribute("aria-busy");
     await expectNoA11yViolations(container);
   });

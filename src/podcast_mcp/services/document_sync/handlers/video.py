@@ -18,6 +18,7 @@ from podcast_mcp.services.media import (
     apply_auto_frame_shots,
     apply_camera_follows,
     apply_camera_framing,
+    apply_camera_label,
     apply_camera_wide,
     apply_captions,
     apply_colors,
@@ -123,6 +124,17 @@ def set_camera_follows(ws: ProjectWorkspace, p: dict[str, Any]) -> ProgramEditRe
         "after followed track",
         lambda project: apply_camera_follows(project, p["camera_id"], p["track_id"]),
         operation="set_camera_follows",
+        params=p,
+    )
+    return _reply(ws, outcome)
+
+
+def set_camera_label(ws: ProjectWorkspace, p: dict[str, Any]) -> ProgramEditReply:
+    outcome = ws.mutate(
+        "before camera name",
+        "after camera name",
+        lambda project: apply_camera_label(project, p["camera_id"], p["label"]),
+        operation="set_camera_label",
         params=p,
     )
     return _reply(ws, outcome)

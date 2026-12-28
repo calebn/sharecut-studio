@@ -125,6 +125,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `SetAgentReview` | `mode` (required \| off) | — |
 | `SetCameraFollows` | `camera_id` (string), `track_id` (string) | — |
 | `SetCameraFraming` | `camera_id` (string) | `clear` (16:9 \| 9:16 \| 1:1 \| null), `framing` (object \| null), `instead_of` (object \| null) |
+| `SetCameraLabel` | `camera_id` (string), `label` (string) | — |
 | `SetCameraWide` | `camera_id` (string), `wide` (boolean) | — |
 | `SetCaptions` | — | `enabled` (boolean \| null), `max_lines` (integer \| null), `style_id` (default \| bold \| clean \| null) |
 | `SetClipAutoReduction` | `auto_reduction` (boolean), `clip_id` (string), `expected` (object) | — |

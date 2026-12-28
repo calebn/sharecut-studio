@@ -702,6 +702,11 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     tooltip:
       "Choose whose picture a camera has, so the show uses it when they talk",
   },
+  "daw.video.renameCamera": {
+    label: "Rename camera",
+    tooltip:
+      "Change what a camera is called on its buttons, shots and messages",
+  },
   "daw.video.pinShot": {
     label: "Switch to camera",
     tooltip:

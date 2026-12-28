@@ -289,7 +289,10 @@ test.describe("video monitor, ingest & consent compat (Chromium & WebKit)", () =
     await refreshBtn.click();
 
     await expect(
-      ingestRegion.getByText("Studio Main Cam", { exact: true }),
+      ingestRegion.getByRole("textbox", {
+        name: "Name of Studio Main Cam",
+        exact: true,
+      }),
     ).toBeVisible();
     await expect(ingestRegion.getByText("16:9 1.50x")).toBeVisible();
     expect(camerasCalls).toBeGreaterThanOrEqual(2);

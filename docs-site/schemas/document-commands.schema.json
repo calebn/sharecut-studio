@@ -14881,6 +14881,134 @@
       "title": "SetCameraFramingPayload",
       "type": "object"
     },
+    "SetCameraLabelCommand": {
+      "properties": {
+        "causation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Causation Id"
+        },
+        "client_id": {
+          "title": "Client Id",
+          "type": "string"
+        },
+        "client_seq": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Seq"
+        },
+        "command_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "payload": {
+          "$ref": "#/$defs/SetCameraLabelPayload"
+        },
+        "role": {
+          "default": "viewer",
+          "enum": [
+            "agent",
+            "viewer",
+            "cli",
+            "guest"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "structural_mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Structural Mode"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token"
+        },
+        "type": {
+          "const": "SetCameraLabel",
+          "default": "SetCameraLabel",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "payload"
+      ],
+      "title": "SetCameraLabelCommand",
+      "type": "object"
+    },
+    "SetCameraLabelPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "camera_id": {
+          "description": "The camera.",
+          "minLength": 1,
+          "title": "Camera Id",
+          "type": "string"
+        },
+        "label": {
+          "description": "Its new name, up to 100 characters. Buttons, shots, messages and hand-off files use it. Cameras can share a name; they are then told apart by their number.",
+          "title": "Label",
+          "type": "string"
+        }
+      },
+      "required": [
+        "camera_id",
+        "label"
+      ],
+      "title": "SetCameraLabelPayload",
+      "type": "object"
+    },
     "SetCameraWideCommand": {
       "properties": {
         "causation_id": {
@@ -24385,6 +24513,7 @@
       "SetAgentReview": "#/$defs/SetAgentReviewCommand",
       "SetCameraFollows": "#/$defs/SetCameraFollowsCommand",
       "SetCameraFraming": "#/$defs/SetCameraFramingCommand",
+      "SetCameraLabel": "#/$defs/SetCameraLabelCommand",
       "SetCameraWide": "#/$defs/SetCameraWideCommand",
       "SetCaptions": "#/$defs/SetCaptionsCommand",
       "SetClipAutoReduction": "#/$defs/SetClipAutoReductionCommand",
@@ -24723,6 +24852,9 @@
     },
     {
       "$ref": "#/$defs/SetCameraFollowsCommand"
+    },
+    {
+      "$ref": "#/$defs/SetCameraLabelCommand"
     },
     {
       "$ref": "#/$defs/PinShotCommand"

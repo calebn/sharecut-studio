@@ -26,7 +26,7 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.models.video import VideoStreamInfo
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.media import draw_overlay_picture
+from podcast_mcp.services.media import apply_camera_label, draw_overlay_picture
 from podcast_mcp.services.media import video_render as svc
 from podcast_mcp.services.media._video_export_handoff import build_handoff_spec
 from podcast_mcp.util.binaries import FFmpegPairResolutionError
@@ -301,3 +301,11 @@ def test_a_hand_off_says_which_pictures_show_whole(tmp_path: Path) -> None:
     assert not (fills.metadata or {}).get("framing_whole")
     assert '"framing_whole": true' in render_otio(spec)
     assert render_fcpxml(spec).count('<adjust-conform type="fit"') == 1
+
+
+def test_a_hand_off_calls_a_camera_by_its_new_name(tmp_path: Path) -> None:
+    ws = _show(tmp_path / "ep", [Shot(id="s1", start=0.0, end=3.0, cam="b")])
+    apply_camera_label(ws.project, "b", "Side cam")
+    spec = build_handoff_spec(ws.project, ws.path.parent.resolve(), None)
+    assert spec.video_clips[0].name == "Side cam"
+    assert 'name="Side cam"' in render_fcpxml(spec)

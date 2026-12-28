@@ -32,6 +32,7 @@ import {
 } from "../video/videoIngestTracks";
 import { savedCameraCrops } from "../video/videoReframeMath";
 import { CameraFollowsField } from "./CameraFollowsField";
+import { CameraNameField } from "./CameraNameField";
 import { CameraWideToggle } from "./CameraWideToggle";
 import { ImportFollowsRow } from "./ImportFollowsRow";
 import { PickPathsButton } from "./PickPathsButton";
@@ -269,7 +270,11 @@ function VideoIngestPanelView({
               return (
                 <li key={cam.camera_id} className="video-ingest-card">
                   <div className="video-ingest-row">
-                    <strong>{title}</strong>
+                    <CameraNameField
+                      cameraId={cam.camera_id}
+                      name={title}
+                      label={cam.label}
+                    />
                     <CameraFollowsField
                       cameraId={cam.camera_id}
                       name={title}

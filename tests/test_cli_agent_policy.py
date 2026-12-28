@@ -131,6 +131,7 @@ GATED_ARGS: dict[str, str] = {
     "transcript.precorrect": "--apply",
     "transcript.set-word-timing": "--track a --word-index 0 --start 0 --end 0.3",
     "transcript.suppress-word": "--track a --word-index 0",
+    "video.camera.rename": "camA Wide",
     "video.captions": "--on",
     "video.colors": "--text '#112233'",
     "video.font": "nunito",
