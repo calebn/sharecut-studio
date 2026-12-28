@@ -42,7 +42,7 @@ for (const { name, width, height, root } of FOLDED) {
       }).toPass();
       const sheet = page.getByRole("dialog", { name: "Tools" });
       await expect.poll(() => heightOf(page)).toBe("Full height");
-      const actions = sheet.getByRole("group", { name: "Edit actions" });
+      const actions = sheet.getByRole("toolbar", { name: "Edit actions" });
       const named = async (verb: "Hear" | "Cut") =>
         (await actions
           .getByRole("button", { name: new RegExp(`^${verb}`) })

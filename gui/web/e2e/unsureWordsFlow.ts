@@ -24,7 +24,7 @@ function seedUnsureWords(projectPath: string): void {
 
 async function recordPlacement(page: Page, name: string) {
   await expect(
-    page.getByRole("group", { name: "Selection actions" }),
+    page.getByRole("toolbar", { name: "Selection actions" }),
   ).toBeVisible();
   const measured = await page.evaluate(() => {
     const word = document.querySelector<HTMLElement>(
@@ -35,7 +35,7 @@ async function recordPlacement(page: Page, name: string) {
       ?.querySelector(".sys-script-header");
     const content = word?.closest(".edit-workspace");
     const bar = document.querySelector(
-      '[role="group"][aria-label="Selection actions"]',
+      '[role="toolbar"][aria-label="Selection actions"]',
     );
     const next = document.querySelector(".sys-script-unsure");
     if (!word || !header || !bar || !next || !content)

@@ -684,7 +684,7 @@ test("exposed empty-lane range spans two lanes and reverses both axes without ed
         expect(initialCapture).toHaveLength(1);
         await page.mouse.move(start.x + 6, start.y);
         await expect(
-          page.getByRole("group", { name: "Selection actions" }),
+          page.getByRole("toolbar", { name: "Selection actions" }),
         ).toBeVisible();
         const previewLanes = await lanes();
         const oldEndpointHit = await page.evaluate((point) => {
@@ -695,7 +695,7 @@ test("exposed empty-lane range spans two lanes and reverses both axes without ed
           };
         }, originalEnd);
         const toolbar = await page
-          .getByRole("group", { name: "Selection actions" })
+          .getByRole("toolbar", { name: "Selection actions" })
           .boundingBox();
         receipts.push({
           checkpoint: "range-toolbar-insertion",
@@ -729,7 +729,7 @@ test("exposed empty-lane range spans two lanes and reverses both axes without ed
         await page.mouse.move(end.x, end.y, { steps: 6 });
         expect(await ownership()).toHaveLength(1);
         await expect(
-          page.getByRole("group", { name: "Selection actions" }),
+          page.getByRole("toolbar", { name: "Selection actions" }),
         ).toContainText("All");
         const forward = await rangeBounds(page);
         expect(Math.abs(forward.start - 15.2)).toBeLessThanOrEqual(
@@ -741,7 +741,7 @@ test("exposed empty-lane range spans two lanes and reverses both axes without ed
         const reverse = await emptyLanePoint(page, "reference", 10.2);
         await page.mouse.move(reverse.x, reverse.y, { steps: 6 });
         await expect(
-          page.getByRole("group", { name: "Selection actions" }),
+          page.getByRole("toolbar", { name: "Selection actions" }),
         ).not.toContainText("guest");
         const reversed = await rangeBounds(page);
         expect(Math.abs(reversed.start - 10.2)).toBeLessThanOrEqual(
@@ -835,7 +835,7 @@ test("numeric range refuses invalid bounds and maps chosen lanes to one Mute and
         const accepted = await acceptedCommand(page, "EditSelectedRange", () =>
           (async () => {
             await page
-              .getByRole("group", { name: "Selection actions" })
+              .getByRole("toolbar", { name: "Selection actions" })
               .getByRole("button", { name: "More" })
               .click();
             await page

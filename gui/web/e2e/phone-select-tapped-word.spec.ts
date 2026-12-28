@@ -29,7 +29,8 @@ async function proof(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: path.join(PROOF_DIR, `${name}.png`) });
 }
 
-const dock = (page: Page) => page.getByRole("group", { name: "Edit actions" });
+const dock = (page: Page) =>
+  page.getByRole("toolbar", { name: "Edit actions" });
 const select = (page: Page) =>
   dock(page).getByRole("button", { name: "Select", exact: true });
 

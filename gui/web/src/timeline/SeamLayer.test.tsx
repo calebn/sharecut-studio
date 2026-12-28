@@ -151,7 +151,7 @@ describe("SeamLayer", () => {
       );
     }
     render(<Stage />);
-    const bar = screen.getByRole("group", { name: "Edit actions" });
+    const bar = screen.getByRole("toolbar", { name: "Edit actions" });
     await userEvent.click(
       within(bar).getByRole("button", { name: "Clear selection" }),
     );

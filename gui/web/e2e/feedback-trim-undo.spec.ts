@@ -82,7 +82,9 @@ test("desktop back-to-back splits fold into one toast and Undo all reverts both"
     await openHostShare(page, projectPath);
     const before = snapshot(projectPath);
     await seekTo(page, 10);
-    const selectionBar = page.getByRole("group", { name: "Selection actions" });
+    const selectionBar = page.getByRole("toolbar", {
+      name: "Selection actions",
+    });
     await page
       .locator(
         '[data-testid="timeline-clip"][data-clip-id="clip_53f0f87f"] .clip-hit',

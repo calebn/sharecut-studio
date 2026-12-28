@@ -410,7 +410,7 @@ for (const cell of SIDEWAYS_PHONES) {
         await phone.showText(page);
         const header = page.locator(".sys-script-header");
         const bar = page.locator(
-          '[role="group"][aria-label="Selection actions"]',
+          '[role="toolbar"][aria-label="Selection actions"]',
         );
         const word = page
           .locator(".sys-script-body")
@@ -454,7 +454,7 @@ for (const cell of SIDEWAYS_PHONES) {
               if (isShort && at > 0) {
                 const visibleOverlap = await page.evaluate(() => {
                   const barEl = document.querySelector(
-                    '[role="group"][aria-label="Selection actions"]',
+                    '[role="toolbar"][aria-label="Selection actions"]',
                   );
                   const bodyEl = document.querySelector(".sys-script-body");
                   const headerEl = document.querySelector(".sys-script-header");
@@ -579,7 +579,7 @@ test.describe("A word selected low in the Script, scrolled out below, at 1180x60
         await expect(word).toHaveAttribute("data-selected", "");
         await scriptScrollTo(page, 0);
         await expect(
-          page.locator('[role="group"][aria-label="Selection actions"]'),
+          page.locator('[role="toolbar"][aria-label="Selection actions"]'),
         ).toBeVisible();
         await withDocumentCommandTypes(page, async (commands) => {
           const menu = page.getByRole("button", { name: /^Stage menu, / });
@@ -605,8 +605,8 @@ test.describe("A word selected low in the Script, scrolled out below, at 1180x60
 });
 
 const BAND_SCROLLS = [0, 40, 120, 240, 600] as const;
-const EDIT_DOCK = '[role="group"][aria-label="Edit actions"]';
-const FLOATING_BAR = '[role="group"][aria-label="Selection actions"]';
+const EDIT_DOCK = '[role="toolbar"][aria-label="Edit actions"]';
+const FLOATING_BAR = '[role="toolbar"][aria-label="Selection actions"]';
 
 for (const cell of SIDEWAYS_PHONES) {
   test.describe(`A word selected on a phone held sideways at ${cell.name} and 200% text`, () => {

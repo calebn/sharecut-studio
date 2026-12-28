@@ -310,7 +310,7 @@ test("crossfade length saves block competing pointer fades until acknowledged", 
   await expect(lane.locator(".clip-block")).toHaveCount(2);
   await lane.locator(".seam-mark .sys-seam-hit").click();
   await page
-    .getByRole("group", { name: /^(Selection|Edit) actions$/ })
+    .getByRole("toolbar", { name: /^(Selection|Edit) actions$/ })
     .getByRole("group", { name: "Join type" })
     .getByRole("button", { name: "Crossfade", exact: true })
     .click();

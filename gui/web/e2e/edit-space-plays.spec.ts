@@ -81,7 +81,7 @@ async function openScene(page: Page): Promise<void> {
     .nth(8)
     .click({ modifiers: ["Shift"] });
   await page
-    .getByRole("group", { name: "Selection actions" })
+    .getByRole("toolbar", { name: "Selection actions" })
     .getByRole("button", { name: "Cut", exact: true })
     .click();
   await expect(page.locator(".sys-script-pill .sys-seam-hit")).toHaveCount(1);

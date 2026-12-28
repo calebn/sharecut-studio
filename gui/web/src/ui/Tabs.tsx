@@ -13,6 +13,17 @@ type TabListProps = {
 
 const TAB_SELECTOR = '[role="tab"]:not([aria-disabled="true"]):not(:disabled)';
 
+export function horizontalStop(
+  key: string,
+  from: number,
+  count: number,
+): number | null {
+  if (key === "ArrowRight") return (from + 1) % count;
+  if (key === "ArrowLeft") return (from - 1 + count) % count;
+  if (key === "Home") return 0;
+  return key === "End" ? count - 1 : null;
+}
+
 /**
  * Container for `Tab`s: `role="tablist"` with Left, Right, Home and End
  * moving focus to a tab and selecting it. Tab order is one stop (the selected
@@ -25,17 +36,8 @@ export function TabList({ label, className, children }: TabListProps) {
     ];
     const from = tabs.findIndex((tab) => tab === document.activeElement);
     if (from < 0) return;
-    const to =
-      event.key === "ArrowRight"
-        ? (from + 1) % tabs.length
-        : event.key === "ArrowLeft"
-          ? (from - 1 + tabs.length) % tabs.length
-          : event.key === "Home"
-            ? 0
-            : event.key === "End"
-              ? tabs.length - 1
-              : -1;
-    if (to < 0) return;
+    const to = horizontalStop(event.key, from, tabs.length);
+    if (to === null) return;
     event.preventDefault();
     tabs[to]!.focus();
     tabs[to]!.click();

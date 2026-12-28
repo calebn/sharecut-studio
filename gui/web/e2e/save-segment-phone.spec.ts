@@ -80,7 +80,7 @@ async function openCard(
   await clip.tap();
   await expect(clip).toHaveAttribute("aria-pressed", "true");
   const more = page
-    .getByRole("group", { name: "Edit actions" })
+    .getByRole("toolbar", { name: "Edit actions" })
     .getByRole("button", { name: "More", exact: true });
   await openToolsIfFolded(page, more);
   await more.tap();

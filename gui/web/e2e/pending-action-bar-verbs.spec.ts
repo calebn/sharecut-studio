@@ -16,7 +16,7 @@ const APPROVED = {
 const FILLER = { reason: "filler:um", inspect: false };
 
 const editActions = (page: Page) =>
-  page.getByRole("group", { name: /^(Selection|Edit) actions$/ });
+  page.getByRole("toolbar", { name: /^(Selection|Edit) actions$/ });
 
 async function withSuggestion(
   page: Page,

@@ -369,7 +369,7 @@ export async function exerciseClipInspectorAffordances(
     await clip.press("Enter");
     await expect(clip).toHaveAttribute("aria-pressed", "true");
     const inspect = page
-      .getByRole("group", { name: /^(Selection|Edit) actions$/ })
+      .getByRole("toolbar", { name: /^(Selection|Edit) actions$/ })
       .getByRole("button", { name: "Inspect", exact: true });
     const toolsButton = page.getByRole("button", {
       name: /^Tools(, (Timeline|Script))?$/,

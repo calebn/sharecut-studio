@@ -517,7 +517,7 @@ test("the History sheet names each step in plain words and marks what Undo took 
     );
     const cut = page.waitForResponse(isCommand("EditSelectedRange"));
     await page
-      .getByRole("group", { name: /^(Selection|Edit) actions$/ })
+      .getByRole("toolbar", { name: /^(Selection|Edit) actions$/ })
       .getByRole("button", { name: "Cut", exact: true })
       .click();
     expect((await cut).status()).toBe(200);

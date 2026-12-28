@@ -116,7 +116,7 @@ function host(startWordIndex: number, endWordIndex: number) {
 }
 
 const barBox = (): Box => {
-  const bar = screen.getByRole("group", { name: "Selection actions" });
+  const bar = screen.getByRole("toolbar", { name: "Selection actions" });
   const left = Number.parseFloat(bar.style.left);
   const top = Number.parseFloat(bar.style.top);
   return {

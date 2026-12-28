@@ -15,7 +15,7 @@ const SIZES = [
 const FILLER = { reason: "filler:um", inspect: false };
 
 const bar = (page: Page) =>
-  page.getByRole("group", { name: /^(Selection|Edit) actions$/ });
+  page.getByRole("toolbar", { name: /^(Selection|Edit) actions$/ });
 const anchor = (page: Page) => page.locator("[data-pending-id]").first();
 
 async function openSelectedEdit(

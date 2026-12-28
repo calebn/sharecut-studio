@@ -47,9 +47,9 @@ import {
 } from "./transcriptEdit";
 
 const selectionBar = (page: Page) =>
-  page.getByRole("group", { name: "Selection actions" });
+  page.getByRole("toolbar", { name: "Selection actions" });
 const dockBar = (page: Page) =>
-  page.getByRole("group", { name: "Edit actions" });
+  page.getByRole("toolbar", { name: "Edit actions" });
 const inspector = (page: Page) =>
   page.getByRole("dialog", { name: "Inspector", exact: true });
 
@@ -494,7 +494,7 @@ test.describe("Keep on words", () => {
         page.evaluate(
           () =>
             document.activeElement
-              ?.closest('[role="group"]')
+              ?.closest('[role="toolbar"]')
               ?.getAttribute("aria-label") ?? document.activeElement?.tagName,
         ),
       )
@@ -1365,7 +1365,7 @@ test.describe("Keep on words at 320 px", () => {
         page.evaluate(
           () =>
             document.activeElement
-              ?.closest('[role="group"]')
+              ?.closest('[role="toolbar"]')
               ?.getAttribute("aria-label") ?? document.activeElement?.tagName,
         ),
       )
@@ -1742,7 +1742,7 @@ for (const cell of KNOB_CELLS) {
           return { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 };
         };
         const bar = document.querySelector(
-          '[role="group"][aria-label="Selection actions"]',
+          '[role="toolbar"][aria-label="Selection actions"]',
         );
         const hits = ["start", "end"].map((edge) => {
           const knob = document.querySelector(

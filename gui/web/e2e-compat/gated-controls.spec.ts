@@ -295,7 +295,7 @@ test.describe("gated controls take keyboard focus and do nothing", () => {
       await live.nth(1).click();
       await live.nth(2).click({ modifiers: ["Shift"] });
       const keep = page
-        .getByRole("group", { name: "Selection actions" })
+        .getByRole("toolbar", { name: "Selection actions" })
         .getByRole("button", { name: "Keep", exact: true });
       const sent = watchCommands(page);
       await expectGate(page, keep, "Undo this in History");

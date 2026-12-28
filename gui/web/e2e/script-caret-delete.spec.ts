@@ -133,7 +133,7 @@ for (const { cell: viewport, theme } of withAppearance([
       await words.nth(3).click();
       await expect(body.locator(".sys-script-caret[data-own]")).toHaveCount(1);
       await expect(
-        page.getByRole("group", { name: "Selection actions" }),
+        page.getByRole("toolbar", { name: "Selection actions" }),
       ).toHaveCount(0);
       await testInfo.attach(`caret-${theme}`, {
         body: await page.screenshot(),

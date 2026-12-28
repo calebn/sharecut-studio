@@ -68,7 +68,7 @@ function host(selection: Selection, extra: Record<string, unknown> = {}) {
   });
 }
 
-const dock = () => screen.getByRole("group", { name: "Edit actions" });
+const dock = () => screen.getByRole("toolbar", { name: "Edit actions" });
 const object = () => dock().querySelector(".sys-actions-object");
 const names = () =>
   within(dock())

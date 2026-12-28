@@ -559,7 +559,7 @@ test.describe("video studio cross-browser compatibility", () => {
       await expect(videoButton).toBeVisible();
 
       const moreButton = page
-        .getByRole("group", { name: "Edit actions" })
+        .getByRole("toolbar", { name: "Edit actions" })
         .getByRole("button", { name: "More" });
       await expect(moreButton).toBeVisible();
 

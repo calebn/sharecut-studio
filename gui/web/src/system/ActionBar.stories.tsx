@@ -237,7 +237,7 @@ const rulerStory = (gap: string, side: "above" | "below"): Story => ({
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const bar = canvas
-      .getByRole("group", { name: "Actions" })
+      .getByRole("toolbar", { name: "Actions" })
       .getBoundingClientRect();
     const selection = canvas
       .getByTestId("ruler-selection")
@@ -293,7 +293,7 @@ export const PinnedAway: Story = {
   ),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const bar = canvas.getByRole("group", { name: "Actions" });
+    const bar = canvas.getByRole("toolbar", { name: "Actions" });
     await expect(bar).toBeVisible();
     await expect(bar.getBoundingClientRect().bottom).toBeLessThanOrEqual(
       window.innerHeight,

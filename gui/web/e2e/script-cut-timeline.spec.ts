@@ -29,7 +29,7 @@ test("a Script cut closes every lane and keeps the timeline geometry and wavefor
     await words.nth(8).click({ modifiers: ["Shift"] });
     await expect(words.nth(8)).toHaveAttribute("data-selected");
     const cut = page
-      .getByRole("group", { name: "Selection actions" })
+      .getByRole("toolbar", { name: "Selection actions" })
       .getByRole("button", { name: "Cut", exact: true });
     await expect(cut).toBeVisible();
 

@@ -30,7 +30,7 @@ for (const { width, height, touch } of [
           name: "Clear selection",
           exact: true,
         });
-        const actions = page.getByRole("group", {
+        const actions = page.getByRole("toolbar", {
           name: "Selection actions",
           exact: true,
         });

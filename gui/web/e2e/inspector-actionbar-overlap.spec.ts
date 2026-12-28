@@ -80,7 +80,9 @@ for (const { width, height, touch, corner: hasCorner } of layouts) {
               name: "Inspector",
               exact: true,
             });
-            const bar = page.getByRole("group", { name: "Selection actions" });
+            const bar = page.getByRole("toolbar", {
+              name: "Selection actions",
+            });
             const corner = page.getByRole("group", { name: "Timeline view" });
             await expect(card).toBeVisible();
             await expect(bar).toBeVisible();
@@ -158,11 +160,13 @@ for (const { width, height, corner: hasCorner } of pendingLayouts) {
             name: "Inspector",
             exact: true,
           });
-          const strip = page.getByRole("group", { name: "Selection actions" });
+          const strip = page.getByRole("toolbar", {
+            name: "Selection actions",
+          });
           const corner = page.getByRole("group", { name: "Timeline view" });
           await expect(card).toBeVisible();
           await expect(
-            page.getByRole("group", { name: /^(Selection|Edit) actions$/ }),
+            page.getByRole("toolbar", { name: /^(Selection|Edit) actions$/ }),
           ).toHaveCount(1);
           await expect(strip).toBeVisible();
           if (hasCorner) await expect(corner).toBeVisible();

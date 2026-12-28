@@ -140,7 +140,7 @@ test("a slow word detail leaves the same busy Script, whose held words do not se
       // cut renumbers word_index.
       await selectWord(view, last);
       await expect(
-        view.getByRole("group", { name: "Selection actions" }),
+        view.getByRole("toolbar", { name: "Selection actions" }),
       ).toBeVisible();
       const selectedWords = () =>
         view
@@ -182,7 +182,7 @@ test("a slow word detail leaves the same busy Script, whose held words do not se
       expect(await seconds(view), "a tap on a held word does not seek").toBe(
         anchored,
       );
-      const bar = view.getByRole("group", { name: "Selection actions" });
+      const bar = view.getByRole("toolbar", { name: "Selection actions" });
       await expect(bar).toBeVisible();
       const comment = bar.getByRole("button", { name: "Comment" });
       await expect(comment).toBeDisabled();
@@ -240,7 +240,7 @@ for (const size of SIZES) {
         const section = view.locator(SECTION);
         const words = view.locator(`${WORD}[data-word-key^="guest:"]`);
         const selected = view.locator(`${WORD}[data-selected]`);
-        const bar = view.getByRole("group", { name: "Selection actions" });
+        const bar = view.getByRole("toolbar", { name: "Selection actions" });
         await words.last().click();
         await selectWord(view, words.last());
         await expect(selected).toHaveCount(1);

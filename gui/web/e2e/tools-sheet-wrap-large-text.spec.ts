@@ -30,7 +30,7 @@ for (const { width, height } of SIZES) {
         expect(await openToolsIfFolded(page)).toBe(true);
       }).toPass();
       const sheet = page.getByRole("dialog", { name: "Tools" });
-      const actions = sheet.getByRole("group", { name: "Edit actions" });
+      const actions = sheet.getByRole("toolbar", { name: "Edit actions" });
       for (const name of [/^Hear/, /^Fix text/, /^Comment/]) {
         const button = actions.getByRole("button", { name });
         await button.scrollIntoViewIfNeeded();
@@ -71,7 +71,7 @@ for (const { width, height } of SIZES) {
       }).toPass();
       const sheet = page.getByRole("dialog", { name: "Tools" });
       const buttons = sheet
-        .getByRole("group", { name: "Edit actions" })
+        .getByRole("toolbar", { name: "Edit actions" })
         .getByRole("button");
       await expect(buttons.first()).toBeVisible();
       const covered: (string | null)[] = [];

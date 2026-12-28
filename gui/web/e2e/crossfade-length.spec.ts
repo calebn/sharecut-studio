@@ -67,7 +67,7 @@ for (const width of [1280, 390]) {
       const badge = lane.locator(".seam-mark .sys-seam-hit");
       await badge.click();
       const joinType = page
-        .getByRole("group", { name: /^(Selection|Edit) actions$/ })
+        .getByRole("toolbar", { name: /^(Selection|Edit) actions$/ })
         .getByRole("group", { name: "Join type" });
       await joinType.getByRole("button", { name: "Crossfade" }).click();
       await expect(badge).toHaveAccessibleName(/Crossfade join/);

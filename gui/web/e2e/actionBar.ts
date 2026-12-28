@@ -32,7 +32,7 @@ export async function suggestOnFirstDialogueTrack(
 }
 
 export const selectionBar = (page: Page): Locator =>
-  page.getByRole("group", { name: /^(Selection|Edit) actions$/ });
+  page.getByRole("toolbar", { name: /^(Selection|Edit) actions$/ });
 
 export async function decideOnBar(
   page: Page,

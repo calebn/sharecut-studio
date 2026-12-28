@@ -84,7 +84,7 @@ test.describe("Transcript ignore mutes the stem; restore brings it back (#633)",
         }
       });
 
-      const selectionActions = page.getByRole("group", {
+      const selectionActions = page.getByRole("toolbar", {
         name: "Selection actions",
       });
       const more = selectionActions.getByRole("button", {

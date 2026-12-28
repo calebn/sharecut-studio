@@ -486,7 +486,7 @@ test("an Editor on a review link sees no offer and sends no word list request", 
       const word = script.getByRole("button", { name: "uncle", exact: true });
       await selectWord(guest!, word.first());
       await guest!
-        .getByRole("group", { name: /^(Selection|Edit) actions$/ })
+        .getByRole("toolbar", { name: /^(Selection|Edit) actions$/ })
         .getByRole("button", { name: "Fix text" })
         .click();
       const field = script.getByRole("textbox", { name: "Fix text" });

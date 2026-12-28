@@ -836,7 +836,7 @@ describe("EditWorkspace with no tracks", () => {
     expect(
       screen.queryByRole("separator", { name: "Resize Script" }),
     ).toBeNull();
-    expect(screen.queryByRole("group", { name: "Edit actions" })).toBeNull();
+    expect(screen.queryByRole("toolbar", { name: "Edit actions" })).toBeNull();
     expect(screen.queryByRole("group", { name: "Edit surface" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Mix" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Timeline" })).toBeNull();

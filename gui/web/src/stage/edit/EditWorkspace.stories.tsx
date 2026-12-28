@@ -155,7 +155,7 @@ export const InspectorClosed: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(
-      await canvas.findByRole("group", { name: "Selection actions" }),
+      await canvas.findByRole("toolbar", { name: "Selection actions" }),
     ).toBeVisible();
     await expect(canvas.queryByRole("dialog")).toBeNull();
   },
@@ -206,7 +206,7 @@ export const InspectorPhone: Story = {
       within(sheet).getByRole("slider", { name: "Sheet height" }),
     ).toHaveAttribute("aria-valuetext", "Half height");
     await expect(
-      within(sheet).getByRole("group", { name: "Edit actions" }),
+      within(sheet).getByRole("toolbar", { name: "Edit actions" }),
     ).toBeVisible();
     await expect(
       within(sheet).queryByRole("button", { name: "Inspect" }),
@@ -222,7 +222,7 @@ export const WithActionBar: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const bar = await canvas.findByRole("group", {
+    const bar = await canvas.findByRole("toolbar", {
       name: "Selection actions",
     });
     await expect(bar).toBeVisible();
@@ -260,7 +260,7 @@ export const SeamKeepBlocked: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const bar = await canvas.findByRole("group", {
+    const bar = await canvas.findByRole("toolbar", {
       name: "Selection actions",
     });
     await expect(

@@ -1571,7 +1571,7 @@ describe("the Inspector sheet on the phone", () => {
     expect(screen.getByRole("button", { name: "Inspect" })).toBeVisible();
     await inspect();
     const sheet = screen.getByRole("dialog", { name: "Inspector" });
-    const dock = within(sheet).getByRole("group", { name: "Edit actions" });
+    const dock = within(sheet).getByRole("toolbar", { name: "Edit actions" });
     expect(within(dock).queryByRole("button", { name: "Inspect" })).toBeNull();
     expect(
       within(sheet).getByRole("slider", { name: "Sheet height" }),
@@ -1639,7 +1639,7 @@ describe("a timeline target on the phone opens the Inspector sheet with its dock
       const sheet = screen.getByRole("dialog", { name: "Inspector" });
       expect(sheet).toHaveAttribute("data-detent", "half");
       expect(sheet.className).not.toContain("bottom-sheet");
-      const dock = within(sheet).getByRole("group", { name: "Edit actions" });
+      const dock = within(sheet).getByRole("toolbar", { name: "Edit actions" });
       expect(dock.querySelector(".sys-actions-object")).not.toBeNull();
       expect(within(dock).getByRole("button", { name: /^Hear/ })).toBeVisible();
       const grip = within(sheet).getByRole("slider", { name: "Sheet height" });
