@@ -16,7 +16,7 @@ from podcast_mcp.engines.clip_origin import origin_track_id_for_clip
 from podcast_mcp.engines.frozen_lookup import FrozenLookups
 from podcast_mcp.engines.off_record import heard_transcripts
 from podcast_mcp.engines.session_timeline import SessionTimeline, SourceSec
-from podcast_mcp.export.heard_runs import heard_word_runs, plays_out_of_order
+from podcast_mcp.export.heard_runs import heard_word_runs, turns_play_in_pieces
 from podcast_mcp.export.transcript import (
     readable_transcript_entries,
     timeline_utterances,
@@ -76,7 +76,7 @@ def test_a_pass_says_what_asking_for_each_clip_says(
     seed: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     project = random_word_show(seed, tmp_path, clips_per_recording=8)
-    passes = {**PASSES, "view": _transcript_view, "out of order": plays_out_of_order}
+    passes = {**PASSES, "view": _transcript_view, "out of order": turns_play_in_pieces}
     together = {name: run(project) for name, run in passes.items()}
     with monkeypatch.context() as patch:
         _ask_for_each_clip(patch)
@@ -87,7 +87,9 @@ def test_a_pass_says_what_asking_for_each_clip_says(
 
 def test_the_random_shows_cover_every_kind_of_track(tmp_path: Path) -> None:
     shows = [random_word_show(seed, tmp_path / str(seed)) for seed in range(12)]
-    assert {plays_out_of_order(show) for show in shows} == {True, False}
+    assert all(turns_play_in_pieces(show) for show in shows)
+    whole = random_word_show(3, tmp_path / "whole", clips_per_recording=1)
+    assert not turns_play_in_pieces(whole)
     assert {len(show.transcripts) for show in shows} >= {3, 4, 5}
     assert any({c.track_id for c in show.clips} < {t.id for t in show.tracks} for show in shows)
 

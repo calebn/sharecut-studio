@@ -4,7 +4,7 @@ import math
 import re
 from bisect import bisect_right, insort
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from itertools import chain, pairwise
 from typing import Any
@@ -19,13 +19,17 @@ from podcast_mcp.engines.utterance_runs import (
     transcript_word_runs,
 )
 from podcast_mcp.engines.video_caption_text import columns, spaced, spaces_before
-from podcast_mcp.export.caption_neighbours import OtherTracks, split_where_others_start
+from podcast_mcp.export.caption_neighbours import (
+    OtherTracks,
+    split_at_pauses,
+    split_where_others_start,
+)
 from podcast_mcp.export.heard_runs import (
     HeardRun,
     WordPlay,
     heard_word_runs,
     placed_word_runs,
-    plays_out_of_order,
+    turns_play_in_pieces,
     word_plays,
 )
 from podcast_mcp.export.readable_placements import ReadablePlacements
@@ -121,10 +125,10 @@ def timeline_utterances(
 
     With a ``window`` the utterances are rebuilt from the words inside it and shifted so the
     window starts at 0 (see ``window_words``). So are those of an episode with a copied or moved
-    part, because one utterance can then play in pieces, or twice. Muted words stay in, as they do
-    in the transcript on screen; only captions leave them out.
+    part or an added pause, because one utterance can then play in pieces, or twice. Muted words
+    stay in, as they do in the transcript on screen; only captions leave them out.
     """
-    if window is None and plays_out_of_order(project):
+    if window is None and turns_play_in_pieces(project):
         window = (0.0, math.inf)
     if window is not None:
         return _windowed_utterances(project, window)
@@ -414,6 +418,17 @@ def _windowed_utterances(project: EpisodeProject, window: TimeWindow) -> list[Ti
     return out
 
 
+def spoken_words(project: EpisodeProject) -> Callable[[str, TimeWindow], str]:
+    """What a track is heard to say within a window of the show, as text."""
+    runs = _timeline_word_runs(project)
+
+    def said(track_id: str, window: TimeWindow) -> str:
+        heard = (window_words(words, window) for on, words in runs if on == track_id)
+        return spaced([word.text for words in heard for word in words])
+
+    return said
+
+
 def _timeline_word_runs(
     project: EpisodeProject, window: TimeWindow | None = None
 ) -> list[tuple[str, list[_CueWord]]]:
@@ -445,8 +460,9 @@ def _timeline_runs(runs: Sequence[HeardRun]) -> list[tuple[str, str, list[_CueWo
             for w in heard
             if w.word.text.split()
         ]
-        if words:
-            kept.append((run.speaker, run.track_id, words))
+        kept.extend(
+            (run.speaker, run.track_id, part) for part in split_at_pauses(words, UTTERANCE_GAP_SEC)
+        )
     starts: dict[str, list[float]] = {}
     for _speaker, track_id, words in kept:
         insort(starts.setdefault(track_id, []), words[0].start)
@@ -516,9 +532,6 @@ def _split_run_into_cues(
     single word (e.g. "Anyway," alone) is skipped so a phrase break never strands a
     one-word lead cue (#790). When everything remaining fits, it stays one cue even if
     it contains internal punctuation: `` "Yeah, totally." `` is one cue, not two.
-
-    A pause or a sting put in between two words ends the cue, or the words after it would
-    show before they are said.
     """
     cues: list[_Cue] = []
     i, total = 0, len(words)
@@ -530,8 +543,6 @@ def _split_run_into_cues(
         truncated = False
         while j <= total:
             candidate = words[i:j]
-            if j - i >= 2 and words[j - 1].start - words[j - 2].end > UTTERANCE_GAP_SEC:
-                break
             if not _cue_fits(candidate, limits):
                 truncated = True
                 break
