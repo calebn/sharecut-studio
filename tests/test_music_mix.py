@@ -41,6 +41,7 @@ from podcast_mcp.models import (
 from podcast_mcp.pipeline import steps
 from podcast_mcp.services.document_sync import submit_host_command_result
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.tracks import SEGMENT_SOURCE_PREFIX
 
 SAMPLE_RATE = 48_000
 
@@ -636,6 +637,29 @@ def test_a_dragged_clip_of_a_file_with_two_speakers_has_the_words_of_both(tmp_pa
     project.clips = [clip]
     clip.track_id, clip.source_id, clip.timeline_start = "third", "room", 10.0
     assert dialogue_activity(project, ["third"]) == [(11.0, 12.0), (16.0, 16.5)]
+
+
+def test_a_saved_segment_does_not_set_the_level_of_the_music(tmp_path: Path) -> None:
+    project, rendered = _with_a_guest(tmp_path)
+
+    class Meter:
+        def measure_loudness_full(self, stem: Path) -> dict[str, float]:
+            return {"integrated_lufs": -38.0 if stem.stem == "guest" else -20.0}
+
+    def level() -> float | None:
+        return music_mix_engine.measure_dialogue_lufs(project, rendered, Meter(), {}).lufs
+
+    both = level()
+    assert both is not None and both < -21.0
+    # A voice on a lane that was added by hand, which has no recording of its own.
+    guest = project.track_by_id("guest")
+    assert guest is not None
+    guest.media = None
+    assert level() == both
+
+    [clip] = [clip for clip in project.clips if clip.track_id == "guest"]
+    clip.source_id = f"{SEGMENT_SOURCE_PREFIX}abc"
+    assert level() == pytest.approx(-20.0)
 
 
 def test_extract_integrated_lufs_guards_bool_mock_and_sentinel() -> None:

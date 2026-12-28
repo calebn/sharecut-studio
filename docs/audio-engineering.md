@@ -314,9 +314,10 @@ quiet-run windows, so a three-hour episode is never held in memory.
 
 Before summing tracks into the premix, `mix_with_music` (`engines/music_mix.py`) stages each
 music, intro, and outro track's `gain_db` from its un-enveloped source loudness (`ebur128`)
-relative to the combined effective loudness of audible dialogue stems (leaving `fader_db`
-untouched for user trim, and skipping staging when no dialogue track is present or when source
-loudness is unmeasurable such as silence or `< 400 ms` clips). With `mix.music_under_vo_db`
+relative to the combined effective loudness of audible dialogue stems. The lanes of saved
+segments don't count for it, since one can hold the music under a voice. It leaves `fader_db`
+untouched for user trim, and skips staging when no dialogue track is present or when source
+loudness is unmeasurable such as silence or `< 400 ms` clips. With `mix.music_under_vo_db`
 (default `-18.0` dB) and `mix.duck_db` (default `-10.0` dB), speech-overlapped music lands at
 `dialogue_lufs + music_under_vo_db` during dialogue and rises by `|duck_db|` in music-only
 intro/outro sections; setting `mix.duck_db: 0.0` disables automatic ducking and holds music

@@ -1083,7 +1083,7 @@ def test_tiled_room_tone_fill_clips_are_linear() -> None:
     assert all("_curve" not in c.model_dump_json() for c in clips)
 
 
-def test_a_saved_segment_drops_the_curves_a_documented_limitation(
+def test_a_saved_segment_has_a_curved_fade_in_its_audio(
     minimal_project: Path, sample_wav: Path, tmp_path: Path
 ) -> None:
     from podcast_mcp.segments.model import SegmentClip
@@ -1121,7 +1121,7 @@ def test_a_saved_segment_drops_the_curves_a_documented_limitation(
         clip_ids=["curved"],
         kind="sting",
     )
-    assert segment.clips[0].fade_in_ms == 50
+    assert segment.clips[0].fade_in_ms == 0
     assert "curve" not in segment.clips[0].model_dump_json()
 
 
