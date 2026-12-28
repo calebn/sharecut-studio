@@ -119,6 +119,14 @@ ISOLATED: dict[str, str] = {
         "Keyed by track ids, levels and a digest of the samples; tests patch and count the "
         "classifier on the same fixture audio, so each test starts empty (#6632)."
     ),
+    "podcast_mcp.project.store:_INDEX_CACHE": (
+        "Keyed by resolved index path and file_stamp; tests rewrite or corrupt history/index.json "
+        "within one clock tick and must start empty."
+    ),
+    "podcast_mcp.project.store:_SNAPSHOT_MATCH_CACHE": (
+        "Keyed by resolved snapshot path, file_stamp and workspace; tests rewrite or remove "
+        "snapshot files within one clock tick and must start empty."
+    ),
 }
 
 SHARED: dict[str, str] = {

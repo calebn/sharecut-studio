@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, TypeVar
@@ -41,7 +41,7 @@ from podcast_mcp.project.history.rollback import (
     rolled_back_on_failure,
     take_history_checkpoint,
 )
-from podcast_mcp.project.store import ProjectStore
+from podcast_mcp.project.store import ProjectStore, clone_history_shallow
 from podcast_mcp.util.project_state import (
     project_commit_lock,
     project_state_lock,
@@ -143,12 +143,22 @@ def _run_mutation_locked(
     take_for_history(project)  # what an edit that failed left
     with project_commit_lock(project):
         checkpoint = take_history_checkpoint(store, project)
+        before_history_sig = (
+            len(project.history.entries),
+            project.history.cursor,
+            project.history.head_id(),
+        )
         with (
             rolled_back_on_failure(project, checkpoint, on_failure=on_failure),
             history_author(SYSTEM_AUTHOR),
         ):
             mgr.record(project, label_before, snapshot=pre_mutate.editable)
-    checkpoint.own_indexes.append(project.history.model_dump(mode="json"))
+    if (
+        len(project.history.entries),
+        project.history.cursor,
+        project.history.head_id(),
+    ) != before_history_sig:
+        checkpoint.own_histories.append(clone_history_shallow(project.history))
     # Memory follows the file: the mutated state is kept only if the commit replaced it.
     with rolled_back_on_failure(
         project,
@@ -181,9 +191,15 @@ def _run_mutation_locked(
         # record() and commit() each take the re-entrant lock; this outer hold makes
         # record(after) + commit one cross-process step so no other commit lands between them.
         with project_commit_lock(project):
-            mgr.record(project, label_after, operation=operation, params=stamp_params(params))
-            checkpoint.start_commit(project)
-            commit(project)
+            defer = (
+                store.defer_history_index_writes()
+                if store.is_native_commit(commit)
+                else nullcontext()
+            )
+            with defer:
+                mgr.record(project, label_after, operation=operation, params=stamp_params(params))
+                checkpoint.start_commit(project)
+                commit(project)
     return result
 
 

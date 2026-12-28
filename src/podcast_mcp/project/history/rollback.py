@@ -14,6 +14,7 @@ from podcast_mcp.models import EpisodeProject, load_project, project_file_path
 from podcast_mcp.models.history import ProjectHistory
 from podcast_mcp.project.store import (
     ProjectStore,
+    clone_history_shallow,
     commit_landed,
     history_index_adoptable,
     history_index_path,
@@ -63,6 +64,7 @@ class HistoryCheckpoint:
     policy: HistoryRollbackPolicy = HistoryRollbackPolicy.OWNED_WRITES
     snapshots_before: set[str] = field(default_factory=set)
     own_indexes: list[dict[str, Any] | None] = field(default_factory=list)
+    own_histories: list[ProjectHistory] = field(default_factory=list)
     commit_started: bool = False
     revision_before_commit: FileRevision | None = None
 
@@ -100,7 +102,7 @@ def take_history_checkpoint(
                 "Unreadable %s; using the project's history as rollback baseline",
                 history_index_path(project),
             )
-    history_before = project.history.model_copy(deep=True)
+    history_before = clone_history_shallow(project.history)
     index_path = history_index_path(project)
     if unreadable_index:
         restore_history_index(index_path, history_before.model_dump(mode="json"))
@@ -226,7 +228,11 @@ def _roll_back_locked(project: EpisodeProject, checkpoint: HistoryCheckpoint) ->
         return RollbackOutcome.RESTORED
     before_ids = {entry.id for entry in checkpoint.history_before.entries}
     own_ids = [entry.id for entry in project.history.entries if entry.id not in before_ids]
-    own_indexes = [*checkpoint.own_indexes, project.history.model_dump(mode="json")]
+    own_indexes = [
+        *checkpoint.own_indexes,
+        *(history.model_dump(mode="json") for history in checkpoint.own_histories),
+        project.history.model_dump(mode="json"),
+    ]
     if rollback_own_history(checkpoint.index_path, checkpoint.index_before, own_indexes, own_ids):
         project.history = checkpoint.history_before
         return RollbackOutcome.RESTORED

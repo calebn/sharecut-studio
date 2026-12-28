@@ -29,13 +29,14 @@ from podcast_mcp.project.store import (
     history_snapshot_path,
     read_history_snapshot,
     read_saved_snapshot,
+    remember_history_snapshot,
     remove_saved_snapshot,
     saved_snapshot_path,
     snapshot_from_project,
     snapshots_equal,
+    write_history_index,
 )
 from podcast_mcp.project.transcript_objects import referenced_objects
-from podcast_mcp.util.atomic_json import write_json_atomic
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
 from podcast_mcp.util.project_state import project_commit_lock
 
@@ -177,10 +178,11 @@ class HistoryManager:
         return project.history
 
     def _save_index(self, project: EpisodeProject) -> None:
+        if self._store.index_writes_deferred:
+            return
         history = self._load_index(project)
         index_path = history_index_path(project)
-        index_path.parent.mkdir(parents=True, exist_ok=True)
-        write_json_atomic(index_path, history.model_dump(mode="json"))
+        write_history_index(index_path, history.model_dump(mode="json"), history)
 
     def _read_snapshot(
         self,
@@ -328,6 +330,7 @@ class HistoryManager:
 
         entry_id = uuid.uuid4().hex[:12]
         rel = write_snapshot(project, snap, entry_id)
+        remember_history_snapshot(project, rel, snap)
         entry = HistoryEntry(
             id=entry_id,
             label=label,

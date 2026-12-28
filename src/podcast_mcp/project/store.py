@@ -6,14 +6,14 @@ import re
 import sys
 import threading
 from collections import Counter
-from collections.abc import Collection, Iterable, Iterator
+from collections.abc import Callable, Collection, Iterable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 from types import FrameType
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 
 from podcast_mcp.models import (
     EpisodeProject,
@@ -76,6 +76,65 @@ class TranscriptVocabularyState:
 _FileSignature = tuple[int, int, int, int, int]
 _VocabularyCacheKey = tuple[Path, _FileSignature, _FileSignature | None]
 _VOCABULARY_CACHE: BoundedCache[_VocabularyCacheKey, TranscriptVocabularyState] = BoundedCache(16)
+
+
+class _CachedIndex(NamedTuple):
+    payload: dict[str, Any]
+    history: ProjectHistory | None = None
+
+
+class _CachedSnapshot(NamedTuple):
+    normalized: dict[str, Any]
+    sources: list[Any]
+
+
+_INDEX_CACHE: BoundedCache[tuple[Path, _FileSignature], _CachedIndex] = BoundedCache(8)
+_SNAPSHOT_MATCH_CACHE: BoundedCache[tuple[Path, _FileSignature, Path], _CachedSnapshot] = (
+    BoundedCache(4)
+)
+
+
+def clone_history_shallow(history: ProjectHistory) -> ProjectHistory:
+    """Shallow-copy ``history`` so list/entry edits in memory never alias cached entries."""
+    return history.model_copy(
+        update={
+            "entries": [entry.model_copy() for entry in history.entries],
+            "snapshots": [saved.model_copy() for saved in history.snapshots],
+        }
+    )
+
+
+def _index_cache_key(index_path: Path) -> tuple[Path, _FileSignature]:
+    return (index_path.resolve(), _file_signature(index_path))
+
+
+def _load_index_dict_cached(index_path: Path) -> dict[str, Any] | None:
+    try:
+        key = _index_cache_key(index_path)
+    except OSError:
+        return load_json_object(index_path)
+    cached = _INDEX_CACHE.get(key)
+    if cached is not None:
+        return cached.payload
+    data = load_json_object(index_path)
+    if data is None:
+        return None
+    _INDEX_CACHE.put(key, _CachedIndex(payload=data))
+    return data
+
+
+def write_history_index(
+    index_path: Path, payload: dict[str, Any], history: ProjectHistory | None = None
+) -> None:
+    """Write ``history/index.json`` atomically and memoize it by file signature."""
+    index_path.parent.mkdir(parents=True, exist_ok=True)
+    write_json_atomic(index_path, payload)
+    try:
+        key = _index_cache_key(index_path)
+    except OSError:
+        return
+    cached_history = clone_history_shallow(history) if history is not None else None
+    _INDEX_CACHE.put(key, _CachedIndex(payload=payload, history=cached_history))
 
 
 def _file_signature(path: Path) -> _FileSignature:
@@ -151,8 +210,24 @@ def read_history_index(index_path: Path) -> ProjectHistory | None:
     The one parser of the index. A present but unreadable or invalid index raises
     ``ValueError`` (incl. ``pydantic.ValidationError``); each caller picks its fallback.
     """
+    try:
+        key = _index_cache_key(index_path)
+    except OSError:
+        data = load_json_object(index_path)
+        return None if data is None else ProjectHistory.model_validate(data)
+    cached = _INDEX_CACHE.get(key)
+    if cached is not None:
+        if cached.history is not None:
+            return clone_history_shallow(cached.history)
+        history = ProjectHistory.model_validate(cached.payload)
+        _INDEX_CACHE.put(key, _CachedIndex(payload=cached.payload, history=history))
+        return clone_history_shallow(history)
     data = load_json_object(index_path)
-    return None if data is None else ProjectHistory.model_validate(data)
+    if data is None:
+        return None
+    history = ProjectHistory.model_validate(data)
+    _INDEX_CACHE.put(key, _CachedIndex(payload=data, history=history))
+    return clone_history_shallow(history)
 
 
 def restore_history_index(index_path: Path, payload: dict[str, Any] | None) -> None:
@@ -160,7 +235,7 @@ def restore_history_index(index_path: Path, payload: dict[str, Any] | None) -> N
     if payload is None:
         index_path.unlink(missing_ok=True)
     else:
-        write_json_atomic(index_path, payload)
+        write_history_index(index_path, payload)
 
 
 def history_snapshot_ids(index_path: Path) -> set[str]:
@@ -192,7 +267,7 @@ def history_index_to_restore(index_path: Path, fallback: ProjectHistory) -> dict
     so a corrupt index does not stop every mutation or long job.
     """
     try:
-        return load_json_object(index_path)
+        return _load_index_dict_cached(index_path)
     except ValueError:
         log.warning(
             "Unreadable %s; a rollback restores it from the project's history",
@@ -219,7 +294,7 @@ def rollback_own_history(
     fresh uuid id: an undo keeps entries in the index, and dropping the redo branch takes
     a record that adds a new id, so another writer's work never reads as ours.
     """
-    current = load_json_object(index_path)
+    current = _load_index_dict_cached(index_path)
     if current != index_before and current not in own_indexes:
         return False
     ids = set(own_entry_ids)
@@ -343,13 +418,52 @@ def read_history_snapshot(project: EpisodeProject, entry: HistoryEntry) -> Proje
     return read_snapshot_file(path, project.workspace_path(), entry.snapshot_file)
 
 
+def _build_cached_snapshot(raw: dict[str, Any]) -> _CachedSnapshot:
+    return _CachedSnapshot(
+        normalized=_normalize_snapshot_dict(raw),
+        sources=list(raw.get("sources") or ()),
+    )
+
+
+def remember_history_snapshot(
+    project: EpisodeProject, snapshot_file: str, snapshot: ProjectStateSnapshot
+) -> None:
+    """Memoize a newly published snapshot by file signature for fast head matching."""
+    workspace = project.workspace_path()
+    path = workspace / snapshot_file
+    try:
+        key = (path.resolve(), file_stamp(path), workspace.resolve())
+    except OSError:
+        return
+    _SNAPSHOT_MATCH_CACHE.put(key, _build_cached_snapshot(snapshot_json_dict(snapshot)))
+
+
+def _cached_history_snapshot(project: EpisodeProject, entry: HistoryEntry) -> _CachedSnapshot:
+    workspace = project.workspace_path()
+    path = workspace / entry.snapshot_file
+    key = (path.resolve(), file_stamp(path), workspace.resolve())
+    cached = _SNAPSHOT_MATCH_CACHE.get(key)
+    if cached is not None:
+        return cached
+    raw = snapshot_json_dict(read_history_snapshot(project, entry))
+    cached = _build_cached_snapshot(raw)
+    _SNAPSHOT_MATCH_CACHE.put(key, cached)
+    return cached
+
+
+def _same_as_cached(cached: _CachedSnapshot, live: dict[str, Any]) -> bool:
+    if not cached.sources and live.get("sources") == []:
+        live_filtered = live
+    else:
+        live_filtered = without_rows_no_edit_made({"sources": cached.sources}, live)
+    return cached.normalized == _normalize_snapshot_dict(live_filtered)
+
+
 def history_snapshot_matches(
     project: EpisodeProject, entry: HistoryEntry, snapshot: ProjectStateSnapshot
 ) -> bool:
     """Whether ``entry``'s snapshot file on disk holds the same undoable state as ``snapshot``."""
-    return _same_as_live(
-        snapshot_json_dict(read_history_snapshot(project, entry)), snapshot_json_dict(snapshot)
-    )
+    return _same_as_cached(_cached_history_snapshot(project, entry), snapshot_json_dict(snapshot))
 
 
 def _same_as_live(saved: dict[str, Any], live: dict[str, Any]) -> bool:
@@ -399,13 +513,13 @@ def match_history_to_project(project: EpisodeProject, history: ProjectHistory) -
         return HistoryMatch.NO_CURRENT_ENTRY
     entry = history.entries[history.cursor]
     try:
-        saved = snapshot_json_dict(read_history_snapshot(project, entry))
+        cached = _cached_history_snapshot(project, entry)
     except (OSError, ValueError):  # ValueError includes pydantic.ValidationError
         log.warning(
             "History snapshot %s is missing or unreadable", entry.snapshot_file, exc_info=True
         )
         return HistoryMatch.SNAPSHOT_UNREADABLE
-    if _same_as_live(saved, snapshot_editable_state(project)[0]):
+    if _same_as_cached(cached, snapshot_editable_state(project)[0]):
         return HistoryMatch.MATCHES
     return HistoryMatch.STATE_DIFFERS
 
@@ -511,6 +625,27 @@ class ProjectStore:
         self.project_path = Path(project_path).expanduser().resolve()
         if self.project_path.is_dir():
             self.project_path = project_file_path(self.project_path)
+        self._deferred_index_depth = 0
+
+    @property
+    def index_writes_deferred(self) -> bool:
+        return self._deferred_index_depth > 0
+
+    def is_native_commit(self, commit: Callable[[EpisodeProject], Any]) -> bool:
+        """Whether ``commit`` is this store's unpatched ``ProjectStore.commit``."""
+        return (
+            getattr(commit, "__self__", None) is self
+            and getattr(commit, "__func__", None) is _UNPATCHED_STORE_COMMIT
+        )
+
+    @contextmanager
+    def defer_history_index_writes(self) -> Iterator[None]:
+        """Defer intermediate ``history/index.json`` writes within a locked commit block."""
+        self._deferred_index_depth += 1
+        try:
+            yield
+        finally:
+            self._deferred_index_depth -= 1
 
     def load(self) -> EpisodeProject:
         if not self.project_path.is_file():
@@ -648,11 +783,13 @@ class ProjectStore:
         """
         index_path = history_index_path(project)
         if index_path.parent.exists() or not project.history.is_empty():
-            index_path.parent.mkdir(parents=True, exist_ok=True)
             desired = project.history.model_dump(mode="json")
             try:
-                current = load_json_object(index_path)
+                current = _load_index_dict_cached(index_path)
             except ValueError:
                 current = None
             if current != desired:
-                write_json_atomic(index_path, desired)
+                write_history_index(index_path, desired, project.history)
+
+
+_UNPATCHED_STORE_COMMIT = ProjectStore.commit

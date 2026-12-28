@@ -4,7 +4,7 @@ import errno
 import logging
 import os
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -471,9 +471,14 @@ class ProjectWorkspace:
                 # record() and the store's commit take project_commit_lock again inside this
                 # hold; that nests only because both locks are re-entrant per thread
                 # (tests/test_project_commit_lock.py::test_lock_is_reentrant_and_shared_per_workspace).
+                defer = (
+                    self._store.defer_history_index_writes()
+                    if self._store.is_native_commit(self._store.commit)
+                    else nullcontext()
+                )
                 with project_commit_lock(self.project):
                     checkpoint = take_history_checkpoint(self._store, self.project)
-                    with rolled_back_on_failure(self.project, checkpoint):
+                    with rolled_back_on_failure(self.project, checkpoint), defer:
                         entry = HistoryManager(self._store).record(self.project, label, force=force)
                         checkpoint.start_commit(self.project)
                         self._store.commit(self.project)
