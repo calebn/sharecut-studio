@@ -338,7 +338,7 @@ def find_missing_media(
             why.update({at: None for at, _, _ in known if at in why})
         read.stopped()
 
-    def apply(project: EpisodeProject) -> dict[int, str | CodedValueError]:
+    def apply(project: EpisodeProject) -> Mapping[int, str | CodedValueError]:
         now: dict[int, str | CodedValueError] = {}
         for at, (path, _) in found.items():
             file = missing[at]

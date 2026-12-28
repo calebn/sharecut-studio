@@ -243,7 +243,7 @@ CLI_ARGS: dict[str, list[list[str]]] = {
     "transcript context set": [["--show-title", "Sweep"]],
     "video clip": [["c1"], ["--all"]],
     "video outputs": [["--clear"]],
-    "video camera relink": [["--use-changed"]],
+    "video camera relink": [["--use-changed", "--camera", "cam1", "--file", "cam1_m1"], ["."]],
 }
 
 

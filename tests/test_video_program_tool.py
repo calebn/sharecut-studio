@@ -10,6 +10,7 @@ from typer.testing import CliRunner
 
 from podcast_mcp.cli.main import app
 from podcast_mcp.mcp.tools.video import video_program_tool
+from podcast_mcp.mcp.tools.video_camera import video_cameras_tool
 from podcast_mcp.models import EpisodeProject, TimelineComment, load_project, save_project
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
 
@@ -144,14 +145,17 @@ def test_mcp_and_cli_rename_a_camera(tmp_path: Path) -> None:
         assert result.exit_code == 0, result.output
         return result.stdout
 
-    assert _mcp(path, "rename", cam="camB", name="Side cam")["changed"] is True
+    def ask(**given: str) -> dict[str, Any]:
+        return dict(json.loads(video_cameras_tool(str(path), "rename", **given)))
+
+    assert ask(camera_id="camB", name="Side cam")["changed"] is True
     assert labels() == ["camA", "Side cam"]
     assert rename("camB", "Wide") == "camB is now called Wide\n"
     assert rename("camB", "Wide") == "camB is already called Wide\n"
     assert json.loads(rename("camA", "Ann", "--json"))["changed"] is True
     assert labels() == ["Ann", "Wide"]
     with pytest.raises(CodedValueError, match="name"):
-        _mcp(path, "rename", cam="camB")
+        ask(camera_id="camB")
 
 
 def test_mcp_and_cli_send_the_name_that_a_camera_has(
@@ -164,9 +168,9 @@ def test_mcp_and_cli_send_the_name_that_a_camera_has(
         sent.append(payload)
         return {"changed": True}
 
-    monkeypatch.setattr("podcast_mcp.mcp.tools.video.submit_host_command_result", submit)
+    monkeypatch.setattr("podcast_mcp.mcp.tools.video_camera.submit_host_command_result", submit)
     monkeypatch.setattr("podcast_mcp.cli.video_camera.submit_host_command_result", submit)
-    _mcp(path, "rename", cam="camB", name="Side cam")
+    video_cameras_tool(str(path), "rename", camera_id="camB", name="Side cam")
     argv = ["video", "camera", "rename", "camB", "Side cam", "--project", str(path)]
     assert runner.invoke(app, argv).exit_code == 0
     assert sent == [{"camera_id": "camB", "label": "Side cam", "instead_of": "camB"}] * 2

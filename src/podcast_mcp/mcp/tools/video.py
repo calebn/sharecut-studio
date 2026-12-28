@@ -14,7 +14,6 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import camera_frame_probe, program_show
 from podcast_mcp.services.document_sync import DocumentCommandType, submit_host_command_result
 from podcast_mcp.services.media import (
-    camera_label,
     camera_of_shot,
     find_auto_framing,
     frame_all_shots,
@@ -66,7 +65,6 @@ def _steer(
     start: float | None,
     end: float | None,
     track_id: str | None,
-    name: str | None,
 ) -> tuple[DocumentCommandType, dict[str, object]]:
     if action == "mode":
         _need(action, mode=mode)
@@ -80,9 +78,6 @@ def _steer(
     if action == "follow":
         _need(action, cam=cam, track_id=track_id)
         return "SetCameraFollows", {"camera_id": cam, "track_id": track_id}
-    if action == "rename":
-        _need(action, cam=cam, name=name)
-        return "SetCameraLabel", {"camera_id": cam, "label": name}
     if action == "pin":
         _need(action, cam=cam, start=start)
         span = {"start": start} if end is None else {"start": start, "end": end}
@@ -108,7 +103,6 @@ def video_program_tool(
         "wide",
         "not_wide",
         "follow",
-        "rename",
         "pin",
         "unpin",
         "angle",
@@ -122,17 +116,10 @@ def video_program_tool(
     start: float | None = None,
     end: float | None = None,
     track_id: str | None = None,
-    name: str | None = None,
 ) -> str:
     if action == "show":
         return to_json(program_show(project_path))
-    command, payload = _steer(
-        action, mode, director, shot_ids, cam, also, start, end, track_id, name
-    )
-    if action == "rename" and cam is not None:
-        # Held for the host, the name still knows which camera it was meant for.
-        ws = ProjectWorkspace.open(project_path, adopt=False)
-        payload["instead_of"] = camera_label(ws, cam)
+    command, payload = _steer(action, mode, director, shot_ids, cam, also, start, end, track_id)
     return to_json(submit_host_command_result(project_path, command, payload))
 
 
@@ -330,9 +317,7 @@ def register(mcp: MCPServer) -> None:
             "to cover cuts and break up long shots; in auto it re-cuts the show. action follow: "
             "cam and track_id, the dialogue track of the person that camera films, as after a "
             "speaker split; the camera needs a new sync only when that track plays another "
-            "recording, and in auto the show is re-cut. action rename: cam and name, what the "
-            "camera is called on its buttons, shots, messages and hand-off files; one that got another "
-            "name before the host approved it keeps that (camera_name_changed). action pin: "
+            "recording, and in auto the show is re-cut. action pin: "
             "cam, start and optional end (and also for a split or grid) pins that range to a "
             "camera; a grid closes up while one of its cameras has no picture, so each needs one "
             "somewhere in the range, and one of them all the way; with no end the pin runs to the next cut: the end of the shot under start, "

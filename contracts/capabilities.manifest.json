@@ -5705,7 +5705,7 @@
       "surfaces": {
         "cli": "podcast video camera rename",
         "mcp": [
-          "video_program_tool"
+          "video_cameras_tool"
         ]
       },
       "omit": {
