@@ -1,16 +1,32 @@
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { SRC_ROOT } from "../test/sourceFiles";
 import {
   automaticGainAt,
   automaticSpansOf,
+  edgeFadesSec,
   effectiveGainAt,
   envelopeGainAt,
   fadeGainAt,
   gainBreakpoints,
   muteGainAt,
   muteSpansOf,
-  renderedFadeSec,
 } from "./gainCurve";
+
+const { edge_fades: EDGE_FADES } = JSON.parse(
+  readFileSync(
+    join(SRC_ROOT, "../../../contracts/join-length-limits.json"),
+    "utf8",
+  ),
+) as {
+  edge_fades: {
+    name: string;
+    clip_sec: number;
+    asked: [number, number];
+    plays: [number, number];
+  }[];
+};
 
 interface Case {
   name: string;
@@ -66,8 +82,24 @@ describe("gain curve", () => {
     expect(effectiveGainAt(flat, clip, 3)).toBe(0);
   });
 
-  it("clamps a fade to half its clip, as the render does", () => {
-    expect(renderedFadeSec(0.1, 0.2)).toBeCloseTo(0.05);
+  it.each(EDGE_FADES)("plays edge fades as the render does: $name", (c) => {
+    const [fadeIn, fadeOut] = edgeFadesSec(c.clip_sec, ...c.asked);
+    expect(fadeIn).toBeCloseTo(c.plays[0], 9);
+    expect(fadeOut).toBeCloseTo(c.plays[1], 9);
+  });
+
+  it("lets a long fade run into a crossfade, as the render does", () => {
+    const clip = {
+      timelineStartSec: 0,
+      timelineEndSec: 7.5,
+      fadeInSec: 8,
+      fadeOutSec: 1,
+      blendsOut: true,
+    };
+    expect(fadeGainAt(clip, 3)).toBeCloseTo(0.4, 9);
+  });
+
+  it("keeps a fade inside its clip", () => {
     expect(
       fadeGainAt(
         {
@@ -76,7 +108,7 @@ describe("gain curve", () => {
           fadeInSec: 0.2,
           fadeOutSec: 0,
         },
-        0.025,
+        0.05,
       ),
     ).toBeCloseTo(0.5);
   });

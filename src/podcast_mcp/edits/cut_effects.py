@@ -299,7 +299,7 @@ def _is_manual_long_fade(ramp: GainRamp, source: SourceAudio) -> bool:
 
     A manual long fade is shaped over speech on purpose, so it is not a ramp a cut must find
     in dead air. A cut inside or near it can still change the ramp: the render shortens a fade
-    to half its clip, so splitting the clip shortens it. That changed ramp is not a finding;
+    its clip has no room for, so splitting the clip can shorten it. That changed ramp is not a finding;
     the cut's own removed span, assessed on the recording, is. The requested length decides,
     not the shortened ramp, so a long fade a split cut short stays one.
     """

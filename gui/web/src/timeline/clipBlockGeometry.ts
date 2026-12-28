@@ -1,3 +1,4 @@
+import { edgeFadesSec } from "../audio/gainCurve";
 import type { ClipRow } from "../types/project";
 import {
   clipGeometryDuringRoll,
@@ -124,8 +125,13 @@ export function clipBlockGeometry(input: {
   // Each edge has one corner handle whatever its length (`.zero` marks a
   // committed 0 ms), so the handle that starts a drag holds pointer capture
   // until it commits.
-  const fadeInPx = (fadeInMs / 1000) * zoomPxPerSec;
-  const fadeOutPx = (fadeOutMs / 1000) * zoomPxPerSec;
+  const [fadeInSec, fadeOutSec] = edgeFadesSec(
+    durationSec,
+    fadeInMs / 1000,
+    fadeOutMs / 1000,
+  );
+  const fadeInPx = fadeInSec * zoomPxPerSec;
+  const fadeOutPx = fadeOutSec * zoomPxPerSec;
   const growingOut =
     trimPreview != null && trimPreview.sourceEnd > clip.source_end + 1e-9;
   // The start edge moves with the finger and reveals real audio, so only a

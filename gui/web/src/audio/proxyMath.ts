@@ -92,6 +92,9 @@ export interface ClipEnvelope {
   readonly fadeOutSec: number;
   readonly fadeInCurve: FadeCurve;
   readonly fadeOutCurve: FadeCurve;
+  /** The edge blends into its neighbour, so its fade is the crossfade's ramp. */
+  readonly blendsIn?: boolean;
+  readonly blendsOut?: boolean;
   readonly gainLinear: number;
   /** Timeline seconds per source second (#5589); absent at rate 1. */
   readonly timeScale?: number;
@@ -487,6 +490,8 @@ export function buildSchedule(
           ? "linear"
           : clipEdgeCurve(clip, "out"),
       gainLinear: dbToLinear(clipGainDb(clip)),
+      ...(overlapInSec > 0 && { blendsIn: true }),
+      ...(overlapAfter > 0 && { blendsOut: true }),
       ...(scale !== 1 && { timeScale: scale }),
     };
     const first = chunkIndexForSource(clip.source_start, descriptor.chunk_sec);

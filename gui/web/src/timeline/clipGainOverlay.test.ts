@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { renderedFadeSec } from "../audio/gainCurve";
+import { edgeFadesSec } from "../audio/gainCurve";
 import { TIMED_CASES, timedRow } from "../test/timedCases";
 import type { ClipRow } from "../types/project";
 import { clipGainDips } from "./clipGainOverlay";
@@ -211,10 +211,9 @@ describe("clipGainDips on the timed shells", () => {
     for (const [srcA, srcB, tlA, fi, fo] of expectRows) {
       const len = srcB - srcA;
       const tlB = tlA + len * scale;
-      if (fi > 0)
-        want.push([tlA, tlA + renderedFadeSec(len, fi / 1000) * scale]);
-      if (fo > 0)
-        want.push([tlB - renderedFadeSec(len, fo / 1000) * scale, tlB]);
+      const [fadeIn, fadeOut] = edgeFadesSec(len, fi / 1000, fo / 1000);
+      if (fi > 0) want.push([tlA, tlA + fadeIn * scale]);
+      if (fo > 0) want.push([tlB - fadeOut * scale, tlB]);
     }
     const got = spans(dips);
     expect(got).toHaveLength(want.length);
@@ -270,7 +269,7 @@ describe("clipGainDips on the timed shells", () => {
       ...over,
     });
 
-  it("clamps a 15 ms inner piece to 7.5 ms in and 5 ms out", () => {
+  it("clamps a 15 ms inner piece to 10 ms in and 5 ms out", () => {
     const row = clip({
       source_end: 1,
       timeline_end: 2,
@@ -287,7 +286,7 @@ describe("clipGainDips on the timed shells", () => {
       .map(([a, b]) => (b - a) * 1000)
       .sort((x, y) => x - y);
     expect(ms).toHaveLength(4);
-    [5, 7.5, 10, 10].forEach((want, i) => {
+    [5, 10, 10, 10].forEach((want, i) => {
       expect(ms[i]).toBeCloseTo(want, 6);
     });
   });
@@ -301,7 +300,7 @@ describe("clipGainDips on the timed shells", () => {
       .map(([a, b]) => (b - a) * 1000)
       .sort((x, y) => x - y);
     expect(ms).toHaveLength(2);
-    expect(ms[0]).toBeCloseTo(200, 6);
+    expect(ms[0]).toBeCloseTo(500, 6);
     expect(ms[1]).toBeCloseTo(500, 6);
   });
 

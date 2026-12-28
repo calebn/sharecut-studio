@@ -1,5 +1,5 @@
 {
-  "$comment": "Longest join length SetClipJoin keeps on both edges of a dialogue join. gui/web/src/edit/fadeLimits.ts joinLengthMaxMs mirrors edits/join_modes.set_clip_join; gui/web/src/edit/fadeLimits.test.ts and tests/test_join_length_limits_contract.py both read these cases. A manual fade is bounded by its clips only. split_micro_fade_ms is the default inaudible_cuts.micro_fade_ms (config.defaults.DEFAULT_MICRO_FADE_MS): the fade the GUI clipboard gives a range-cut edge inside a clip, as clips_ops.split_micro_fade_ms does on the server.",
+  "$comment": "Longest join length SetClipJoin keeps on both edges of a dialogue join. gui/web/src/edit/fadeLimits.ts joinLengthMaxMs mirrors edits/join_modes.set_clip_join; gui/web/src/edit/fadeLimits.test.ts and tests/test_join_length_limits_contract.py both read these cases. A manual fade is bounded by its clips only. split_micro_fade_ms is the default inaudible_cuts.micro_fade_ms (config.defaults.DEFAULT_MICRO_FADE_MS): the fade the GUI clipboard gives a range-cut edge inside a clip, as clips_ops.split_micro_fade_ms does on the server. edge_fades: how long two requested edge fades play in a clip (seconds), engines/audio.edge_fades and gui/web/src/audio/gainCurve.ts edgeFadesSec.",
   "constants": { "join_gap_tolerance_sec": 0.05, "split_micro_fade_ms": 10, "join_fade_limit_max_ms": 200 },
   "cases": [
     { "name": "the left fade-in leaves room", "left_duration_sec": 2.0, "left_fade_in_ms": 500, "right_duration_sec": 3.0, "max_ms": 1500 },
@@ -9,5 +9,13 @@
     { "name": "a crossfade one step under the left room", "left_duration_sec": 0.078125, "left_fade_in_ms": 40, "right_duration_sec": 2.0, "max_ms": 38 },
     { "name": "a stored fade-in takes its share of the left clip first", "left_duration_sec": 0.125, "left_fade_in_ms": 90, "right_duration_sec": 2.0, "max_ms": 35 },
     { "name": "no room left", "left_duration_sec": 0.01, "left_fade_in_ms": 50, "right_duration_sec": 2.0, "max_ms": 0 }
+  ],
+  "edge_fades": [
+    { "name": "both fit", "clip_sec": 10, "asked": [2, 3], "plays": [2, 3] },
+    { "name": "a long fade plays in full", "clip_sec": 10, "asked": [0, 9], "plays": [0, 9] },
+    { "name": "a fade fills the clip at most", "clip_sec": 10, "asked": [12, 0], "plays": [10, 0] },
+    { "name": "a long fade leaves a short one its room", "clip_sec": 10, "asked": [0.5, 12], "plays": [0.5, 9.5] },
+    { "name": "two long fades meet halfway", "clip_sec": 10, "asked": [7, 8], "plays": [5, 5] },
+    { "name": "a fade under half keeps its length", "clip_sec": 10, "asked": [8, 4], "plays": [6, 4] }
   ]
 }

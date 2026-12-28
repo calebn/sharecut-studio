@@ -36,7 +36,7 @@ from podcast_mcp.engines.audio import (
     VarispeedAudio,
     audio_children,
     delay_frames,
-    fade_duration,
+    edge_fades,
     postorder,
 )
 from podcast_mcp.engines.media_probe import probe_media
@@ -221,16 +221,16 @@ def _edge_fades(
     if node.fade_in_sec <= 0 and node.fade_out_sec <= 0:
         return piece
     length = node.src_end - node.src_start
+    fade_in, fade_out = edge_fades(length, node.fade_in_sec, node.fade_out_sec)
     index = np.arange(start, start + piece.size)
     if node.fade_in_sec > 0:
-        count = min(size, round(fade_duration(length, node.fade_in_sec) * sample_rate))
+        count = min(size, round(fade_in * sample_rate))
         head = index < count
         ratio = index[head].astype(np.float32) / max(count, 1)
         piece[head] *= _edge_gain(node.fade_in_curve, ratio)
     if node.fade_out_sec > 0:
-        d = fade_duration(length, node.fade_out_sec)
-        fade_start = round(max(0.0, length - d) * sample_rate)
-        count = min(size - fade_start, round(d * sample_rate))
+        fade_start = round(max(0.0, length - fade_out) * sample_rate)
+        count = min(size - fade_start, round(fade_out * sample_rate))
         if count > 0:
             tail = (index >= fade_start) & (index < fade_start + count)
             ratio = (index[tail] - fade_start).astype(np.float32) / max(count, 1)

@@ -68,9 +68,18 @@ AFADE_CURVE_NAMES: dict[FadeCurve, str] = {
 }
 
 
-def fade_duration(segment_duration: float, requested: float) -> float:
-    """Duration used by FFmpeg's ordinary triangular edge ramp."""
-    return min(requested, max(segment_duration * 0.5, 0.001))
+def edge_fades(segment_duration: float, fade_in: float, fade_out: float) -> tuple[float, float]:
+    """The lengths two requested edge ramps play in a segment of ``segment_duration``.
+
+    A ramp plays at its full length, up to the whole segment. Two that would run into each
+    other share the segment instead: each may fill what the other leaves, and at least half.
+    The browser plays the same (``edgeFadesSec`` in ``gui/web/src/audio/gainCurve.ts``).
+    """
+    half = max(segment_duration * 0.5, 0.001)
+    return (
+        min(fade_in, max(half, segment_duration - max(fade_out, 0.0))),
+        min(fade_out, max(half, segment_duration - max(fade_in, 0.0))),
+    )
 
 
 @dataclass(frozen=True)
@@ -276,12 +285,13 @@ def placed_sources(audio: Audio, *, crossfade_curve: str) -> list[PlacedSource]:
             case SourceAudio():
                 body_length = lengths[id(node)]
                 length = body_length * rate
+                fade_in, fade_out = edge_fades(body_length, node.fade_in_sec, node.fade_out_sec)
                 own = []
                 if node.fade_in_sec > 0:
                     own.append(
                         GainRamp(
                             at,
-                            at + fade_duration(body_length, node.fade_in_sec) * rate,
+                            at + fade_in * rate,
                             True,
                             AFADE_CURVE_NAMES[node.fade_in_curve],
                             clip_fade=True,
@@ -290,7 +300,7 @@ def placed_sources(audio: Audio, *, crossfade_curve: str) -> list[PlacedSource]:
                 if node.fade_out_sec > 0:
                     own.append(
                         GainRamp(
-                            at + length - fade_duration(body_length, node.fade_out_sec) * rate,
+                            at + length - fade_out * rate,
                             at + length,
                             False,
                             AFADE_CURVE_NAMES[node.fade_out_curve],

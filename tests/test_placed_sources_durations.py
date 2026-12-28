@@ -19,7 +19,7 @@ from podcast_mcp.engines.audio import (
     SequenceAudio,
     SilenceAudio,
     SourceAudio,
-    fade_duration,
+    edge_fades,
     placed_sources,
     postorder,
 )
@@ -71,7 +71,7 @@ def oracle_placed_sources(audio: Audio, *, crossfade_curve: str) -> list[PlacedS
                     own.append(
                         GainRamp(
                             at,
-                            at + fade_duration(length, node.fade_in_sec),
+                            at + edge_fades(length, node.fade_in_sec, node.fade_out_sec)[0],
                             True,
                             "tri",
                             clip_fade=True,
@@ -80,7 +80,9 @@ def oracle_placed_sources(audio: Audio, *, crossfade_curve: str) -> list[PlacedS
                 if node.fade_out_sec > 0:
                     own.append(
                         GainRamp(
-                            at + length - fade_duration(length, node.fade_out_sec),
+                            at
+                            + length
+                            - edge_fades(length, node.fade_in_sec, node.fade_out_sec)[1],
                             at + length,
                             False,
                             "tri",

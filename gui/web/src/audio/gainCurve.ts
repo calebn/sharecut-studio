@@ -12,6 +12,9 @@ export interface ClipFade {
   readonly fadeOutSec: number;
   readonly fadeInCurve?: FadeCurve;
   readonly fadeOutCurve?: FadeCurve;
+  /** The fade is a crossfade's ramp, which takes no room from the other edge's fade. */
+  readonly blendsIn?: boolean;
+  readonly blendsOut?: boolean;
   /** Source second the clip starts at; with `mute`, places the mutes on the timeline. */
   readonly sourceStartSec?: number;
   readonly mute?: readonly MuteSpan[];
@@ -196,9 +199,30 @@ function clipAutomaticGainAt(clip: ClipFade, sec: number): number {
   return automaticGainAt(clip.automaticMute, sourceSecAt(clip, sec));
 }
 
-/** What `fade_duration` in `engines/audio.py` renders: no fade longer than half its clip. */
-export function renderedFadeSec(clipSec: number, requestedSec: number): number {
-  return Math.min(requestedSec, Math.max(clipSec * 0.5, 0.001));
+/**
+ * What `edge_fades` in `engines/audio.py` renders: each fade at its full length, except that two
+ * that would run into each other share the clip, at least half of it each.
+ */
+export function edgeFadesSec(
+  clipSec: number,
+  inSec: number,
+  outSec: number,
+): [number, number] {
+  const half = Math.max(clipSec * 0.5, 0.001);
+  return [
+    Math.min(inSec, Math.max(half, clipSec - Math.max(outSec, 0))),
+    Math.min(outSec, Math.max(half, clipSec - Math.max(inSec, 0))),
+  ];
+}
+
+/** The lengths `clip`'s two edge ramps play. */
+function clipFadesSec(clip: ClipFade): [number, number] {
+  const length = clip.timelineEndSec - clip.timelineStartSec;
+  const { fadeInSec, fadeOutSec } = clip;
+  return [
+    edgeFadesSec(length, fadeInSec, clip.blendsOut ? 0 : fadeOutSec)[0],
+    edgeFadesSec(length, clip.blendsIn ? 0 : fadeInSec, fadeOutSec)[1],
+  ];
 }
 
 /** The volume envelope at `sec`, the line `FFmpegEngine._volume_expression` renders. */
@@ -237,11 +261,7 @@ const unit = (x: number) => Math.min(1, Math.max(0, x));
 
 /** The clip's edge fades at `sec`: the two ramps `afade` renders, in and out. */
 export function fadeGainAt(clip: ClipFade, sec: number): number {
-  const length = clip.timelineEndSec - clip.timelineStartSec;
-  const fadeIn =
-    clip.fadeInSec > 0 ? renderedFadeSec(length, clip.fadeInSec) : 0;
-  const fadeOut =
-    clip.fadeOutSec > 0 ? renderedFadeSec(length, clip.fadeOutSec) : 0;
+  const [fadeIn, fadeOut] = clipFadesSec(clip);
   return (
     (fadeIn > 0
       ? edgeGain(clip.fadeInCurve, unit((sec - clip.timelineStartSec) / fadeIn))
@@ -283,11 +303,7 @@ export function gainBreakpoints(
   fromSec: number,
   toSec: number,
 ): number[] {
-  const length = clip.timelineEndSec - clip.timelineStartSec;
-  const fadeIn =
-    clip.fadeInSec > 0 ? renderedFadeSec(length, clip.fadeInSec) : 0;
-  const fadeOut =
-    clip.fadeOutSec > 0 ? renderedFadeSec(length, clip.fadeOutSec) : 0;
+  const [fadeIn, fadeOut] = clipFadesSec(clip);
   const times = [
     clip.timelineStartSec + fadeIn,
     clip.timelineEndSec - fadeOut,

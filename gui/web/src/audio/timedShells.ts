@@ -39,11 +39,12 @@ export function expandTimedRows(rows: readonly ClipRow[]): TimedShells {
       const last = k === pieces.length - 1;
       const id = pieces.length > 1 ? `${row.id}\u0001${k}` : row.id;
       const pieceMs = Math.max(0, Math.floor((srcB - srcA) * 1000));
-      const fadeIn = Math.min(first ? row.fade_in_ms : micro, pieceMs);
-      const fadeOut = Math.min(
-        last ? row.fade_out_ms : micro,
-        pieceMs - fadeIn,
-      );
+      let fadeIn = first ? row.fade_in_ms : micro;
+      let fadeOut = last ? row.fade_out_ms : micro;
+      if (pieces.length > 1) {
+        fadeIn = Math.min(fadeIn, pieceMs);
+        fadeOut = Math.min(fadeOut, pieceMs - fadeIn);
+      }
       parentOf.set(id, row.id);
       if (first) firstOf.set(row.id, id);
       if (last) lastOf.set(row.id, id);

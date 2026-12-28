@@ -1,3 +1,6 @@
+import { edgeFadesSec } from "../audio/gainCurve";
+import type { ClipRow } from "../types/project";
+
 // A fade set by hand is bounded by its clip only, as `join_modes.clamp_clip_fades`
 // bounds it: the Longest automatic join fade limits automatic join fades, never these.
 
@@ -53,4 +56,14 @@ export function clampClipFades(
     inMs: nextIn,
     outMs: clampFadeMs(outMs, edgeFadeMaxMs(clipDurationSec, nextIn)),
   };
+}
+
+/** The lengths a clip's two fades play and are drawn at: shorter when a trim left them no room. */
+export function playedFadesMs(clip: ClipRow): { inMs: number; outMs: number } {
+  const [inSec, outSec] = edgeFadesSec(
+    clip.source_end - clip.source_start,
+    clip.fade_in_ms / 1000,
+    clip.fade_out_ms / 1000,
+  );
+  return { inMs: Math.round(inSec * 1000), outMs: Math.round(outSec * 1000) };
 }

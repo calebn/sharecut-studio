@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { clipRow } from "../test/fixtures";
 import { SRC_ROOT } from "../test/sourceFiles";
 import {
   clampClipFades,
@@ -8,6 +9,7 @@ import {
   edgeFadeMaxMs,
   joinLengthMaxMs,
   maxFadeMs,
+  playedFadesMs,
 } from "./fadeLimits";
 
 describe("maxFadeMs", () => {
@@ -101,5 +103,19 @@ describe("clampClipFades", () => {
     expect(clampClipFades(1500, 1500, 2)).toEqual({ inMs: 1500, outMs: 500 });
     expect(clampClipFades(40, 40, 0.06)).toEqual({ inMs: 40, outMs: 20 });
     expect(clampClipFades(400, 0, 2)).toEqual({ inMs: 400, outMs: 0 });
+  });
+});
+
+describe("playedFadesMs", () => {
+  it("is the stored pair, or what a clip that became too short leaves of it", () => {
+    const clip = { source_start: 5, source_end: 15, fade_in_ms: 700 };
+    expect(playedFadesMs(clipRow({ ...clip, fade_out_ms: 9000 }))).toEqual({
+      inMs: 700,
+      outMs: 9000,
+    });
+    expect(playedFadesMs(clipRow({ ...clip, fade_out_ms: 9500 }))).toEqual({
+      inMs: 700,
+      outMs: 9300,
+    });
   });
 });

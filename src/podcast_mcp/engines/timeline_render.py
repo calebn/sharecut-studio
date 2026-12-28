@@ -29,7 +29,7 @@ from podcast_mcp.engines.audio import (
     StoredFillFades,
     delay_frames,
     duration,
-    fade_duration,
+    edge_fades,
 )
 from podcast_mcp.engines.clips_ops import (
     JOIN_GAP_TOLERANCE_SEC,
@@ -58,8 +58,8 @@ from podcast_mcp.util.process import run
 from podcast_mcp.util.workspace_paths import raise_if_freed, resolve_under_workspace
 from podcast_mcp.util.workspace_paths import source_audio_path as _source_audio_path
 
-RENDER_SEMANTICS_REV = 29
-WINDOW_RENDER_SEMANTICS_REV = 3
+RENDER_SEMANTICS_REV = 30
+WINDOW_RENDER_SEMANTICS_REV = 4
 _MAX_GRID_RATE = 192_000
 
 
@@ -1283,18 +1283,18 @@ def _window_clear_of_blends(
         return fade_in, fade_out
 
     # A hole's source ramps belong to its actual adjacent shells, even when
-    # other clips sort between those shells. Retain enough source for FFmpeg's
-    # half-segment fade cap without rendering the whole shell.
+    # other clips sort between those shells. Retain enough source for the cap in
+    # ``edge_fades`` without rendering the whole shell.
     hole_ramps = []
     if holes:
         indices = {id(piece): index for index, piece in enumerate(pieces)}
         for hole in holes.values():
             left, right = hole.left, hole.right
-            fade_out = fade_duration(
-                left.timeline_end - left.timeline_start, fades(indices[id(left)])[1]
+            _, fade_out = edge_fades(
+                left.timeline_end - left.timeline_start, *fades(indices[id(left)])
             )
-            fade_in = fade_duration(
-                right.timeline_end - right.timeline_start, fades(indices[id(right)])[0]
+            fade_in, _ = edge_fades(
+                right.timeline_end - right.timeline_start, *fades(indices[id(right)])
             )
             if fade_out > 0:
                 anchor = left.timeline_end
@@ -1344,7 +1344,7 @@ def _window_clear_of_blends(
         for index, piece in enumerate(pieces):
             fade_in, fade_out = fades(index)
             # A clip the window cuts plays no fade at the cut, and a fade at its kept edge is
-            # capped at half of what it keeps, so a moved edge that cuts into a fade, or
+            # capped by what it keeps (``edge_fades``), so a moved edge that cuts into a fade, or
             # keeps less than twice the other edge's fade, takes the whole clip. An edge with
             # no fade needs neither move.
             if (
