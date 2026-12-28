@@ -99,9 +99,9 @@ def derive_combined_transcript(
     return merge_transcripts_via_engine(project, defaults=defaults, engine_cls=TranscriptionEngine)
 
 
-def _searched(project: EpisodeProject, track_id: str | None) -> list[Transcript]:
-    """A song's lyrics are found only when its own track is asked for."""
-    return heard_transcripts(project) if track_id else spoken_transcripts(project)
+def _searched(project: EpisodeProject, named: str | None) -> list[Transcript]:
+    """A song's lyrics are found only when its own track or name is asked for."""
+    return heard_transcripts(project) if named else spoken_transcripts(project)
 
 
 def phrase_matches(
@@ -134,7 +134,7 @@ def phrase_matches(
     named = {t.id: t.speaker or t.id for t in project.tracks}
     heard = [
         (transcript, by)
-        for transcript in _searched(project, track_id)
+        for transcript in _searched(project, track_id or speaker)
         if wanted(transcript.track_id, by := named.get(transcript.track_id, transcript.track_id))
     ]
     timeline = SessionTimeline(project, frozen=True)

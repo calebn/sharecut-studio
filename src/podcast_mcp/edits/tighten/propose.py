@@ -61,12 +61,12 @@ from podcast_mcp.engines.models.whisper import ENGLISH_ONLY_PROBE_SKIP, WhisperW
 from podcast_mcp.engines.mute_regions import muted_source_spans
 from podcast_mcp.engines.off_record import heard_transcripts
 from podcast_mcp.engines.session_timeline import SessionTimeline
-from podcast_mcp.models import EditDecision, EpisodeProject, TrackRole, Transcript
+from podcast_mcp.models import EditDecision, EpisodeProject, Transcript
 from podcast_mcp.util.batch_scope import batch_scope
 from podcast_mcp.util.hardware import cpu_budget
 from podcast_mcp.util.model_missing import ModelMissing
 from podcast_mcp.util.parallel import run_parallel
-from podcast_mcp.util.tracks import dialogue_track_ids
+from podcast_mcp.util.tracks import dialogue_track_ids, wordless_tracks
 
 
 def format_tighten_propose_summary(
@@ -272,6 +272,12 @@ def _speaker_workers(speaker_context: Any) -> int:
     return min(8, cpu_budget()) if speaker_context is not None and speaker_context.profiles else 1
 
 
+def _voices(project: EpisodeProject) -> list[Transcript]:
+    """What the voices say. Another track's words, such as a song's, are no fillers of theirs."""
+    wordless = wordless_tracks(project)
+    return [t for t in heard_transcripts(project) if t.track_id not in wordless]
+
+
 def propose_tighten_edits(
     project: EpisodeProject,
     defaults: dict[str, Any],
@@ -303,9 +309,7 @@ def propose_tighten_edits(
         acoustic_cfg = AcousticGapConfig.from_tighten(cfg.get("tighten"))
         # The iterator only reads transcript words. Each gather owns its iterator
         # after this first peek, including the first gap it found.
-        songs = {track.id for track in project.tracks if track.role != TrackRole.DIALOGUE}
-        voices = [t for t in heard_transcripts(project) if t.track_id not in songs]
-        scans = [(t, _eligible_acoustic_gaps(t, acoustic_cfg)) for t in voices]
+        scans = [(t, _eligible_acoustic_gaps(t, acoustic_cfg)) for t in _voices(project)]
         has_acoustic_gaps = any(gaps is not None for _, gaps in scans)
         track_ids = {*dialogue_track_ids(project), *(t.track_id for t in project.transcripts)}
         configured_workers = cfg.get("performance", {}).get("max_workers") or 0

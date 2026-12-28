@@ -22,6 +22,9 @@ from podcast_mcp.engines.alignment_key import speaker_label
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import (
     AppliedEditRecord,
+    AutomationEnvelope,
+    AutomationPoint,
+    BalanceBasis,
     Clip,
     CommentSourceAnchor,
     CommentTimeMention,
@@ -39,6 +42,7 @@ from podcast_mcp.models import (
     SpeakerIngestAlignment,
     StagedTake,
     TimelineComment,
+    TrackRole,
     TrackSeam,
     UnmuteSource,
     UnmuteSpan,
@@ -608,6 +612,29 @@ def test_what_was_measured_in_the_old_recording_leaves_with_it(tmp_path, length,
     replace_track_audio(project, track, media)
     assert bool(project.meta.ingest_alignment) is stays
     assert (track.room_tone is not None) is stays
+
+
+@pytest.mark.parametrize(
+    ("length", "role", "stays"),
+    [(20.0, "dialogue", False), (12.0, "dialogue", True), (20.0, "music", True)],
+)
+def test_the_level_of_the_old_voice_leaves_with_it(tmp_path, length, role, stays):
+    project = build(tmp_path)
+    track = project.track_by_id("guest")
+    track.role = TrackRole(role)
+    track.gain_db, track.fader_db = 26.0, -3.0
+    track.balance_basis = BalanceBasis(digest="0" * 64, measured_lufs=-46.0, speech_gated=True)
+    points = [AutomationPoint(id=f"p{t}", time=t, value=-30.0) for t in (4.0, 6.0)]
+    project.automation_envelopes = [
+        AutomationEnvelope(track_id=name, parameter=kind, points=points)
+        for name, kind in (("guest", "volume"), ("guest", "pan"), ("host", "volume"))
+    ]
+    media = MediaAsset(path="raw/new.wav", duration_sec=length, sample_rate=RATE, channels=1)
+    replace_track_audio(project, track, media)
+    assert (track.gain_db, track.fader_db) == (26.0 if stays else 0.0, -3.0)
+    assert (track.balance_basis is not None) is stays
+    assert (project.volume_envelope_for("guest") is not None) is stays
+    assert len(project.automation_envelopes) == (3 if stays else 2)
 
 
 def test_only_the_swapped_recording_is_renamed_in_a_waiting_take(tmp_path):
