@@ -52,13 +52,15 @@ class Recording:
     """One track's file: its level envelope at its own voice level, cut at its silences.
 
     ``wave`` is its whitened waveform (:func:`~podcast_mcp.engines.bleed_lag_wave.whitened`),
-    a whole number of samples per envelope frame.
+    a whole number of samples per envelope frame. ``shift_hops`` is how much later than in the
+    file each envelope frame plays on the timeline now.
     """
 
     level: np.ndarray
     blocks: Blocks
     reference_db: float
     wave: np.ndarray
+    shift_hops: np.ndarray
 
 
 @dataclass(frozen=True)
@@ -141,8 +143,9 @@ def link(
     With path delays ``d`` the lane's voice on the other mic reads latency less ``d``, and the
     other's voice on the lane's mic reads latency plus ``d``. When both are heard and agree
     within the deadband there is no path to speak of. Otherwise only a direct track that
-    trails its copy proves latency (:mod:`~podcast_mcp.engines.bleed_latency`). A path delay
-    does not step, so trailing for ``TRAILING_SHARE`` of the talk proves it for all of it.
+    trails its copy proves latency (:mod:`~podcast_mcp.engines.bleed_latency`), judged where both
+    play now: a file that merely starts early trails in file time. A path delay does not step, so
+    trailing for ``TRAILING_SHARE`` of the talk proves it for all of it.
 
     The first search is wide; the second covers the lags the first one used, or would with steps
     allowed anywhere, so fewer frames are lost to a talker who is merely near. ``check`` runs
@@ -218,6 +221,7 @@ def link(
     talks = max(heard, key=lambda t: heard[t][1].gain)
     evidence, path = heard[talks]
     lags = path.lag_hops(blocks.middle)
+    played = lags + _shift_at(lane, blocks.middle) - _shift_at(other, blocks.middle - lags)
     dead = settings.deadband_sec / HOP_SEC
     # Latency reads from the lane's own voice when it trails, from the other's when it leads.
     sign = 1 if talks else -1
@@ -229,7 +233,7 @@ def link(
         )
         return most > dead or least >= -dead
 
-    latency = 0 if trails(sign * lags) else None
+    latency = 0 if trails(sign * played) else None
     if (not talks) not in heard:
         return Link(evidence, path, latency)
     second, _path = heard[not talks]
@@ -237,10 +241,16 @@ def link(
     mutual = abs(apart) <= dead
     if mutual:
         latency = round(apart / 2)
-    elif latency is None and trails(-sign * (lags + apart)):
+    elif latency is None and trails(-sign * (played + apart)):
         latency = apart
     pooled = evidence.plus(second, apart)
     return Link(pooled, solve_path(pooled, blocks, settings), latency, mutual)
+
+
+def _shift_at(recording: Recording, frames: np.ndarray) -> np.ndarray:
+    """``recording``'s shift at ``frames`` of its file, held past either end."""
+    last = recording.shift_hops.size - 1
+    return recording.shift_hops[np.clip(np.rint(frames).astype(int), 0, last)]
 
 
 def _tells(path: LagPath) -> bool:
@@ -317,8 +327,8 @@ class LaneClock:
         return tuple(out)
 
 
-def _on_clock(lane: Recording, path: LagPath) -> Recording:
-    """The lane's envelope where the reference's clock puts it."""
+def _on_clock(lane: Recording, path: LagPath, reference: Recording) -> Recording:
+    """The lane's envelope where the reference's clock puts it, playing where the reference does."""
     lags = np.repeat(path.lag_hops(lane.blocks.middle), np.diff(lane.blocks.bounds))
     at = np.arange(lane.level.size) - lags
     level = np.full(max(int(at.max()) + 1, 1), LEVEL_FLOOR_DB)
@@ -326,7 +336,8 @@ def _on_clock(lane: Recording, path: LagPath) -> Recording:
     hop = lane.wave.size // lane.level.size
     wave = np.zeros((level.size, hop), dtype=lane.wave.dtype)
     wave[at[at >= 0]] = lane.wave.reshape(-1, hop)[at >= 0]
-    return replace(lane, level=level, wave=wave.ravel())
+    shift = _shift_at(reference, np.arange(level.size))
+    return replace(lane, level=level, wave=wave.ravel(), shift_hops=shift)
 
 
 def _pooled(
@@ -464,7 +475,9 @@ def solve_session(
 
     pending = [track for track in preferred if track != reference]
     while ready := [track for track in pending if solve(track)]:
-        clock |= {track: _on_clock(lanes[track], solved[track].path) for track in ready}
+        clock |= {
+            track: _on_clock(lanes[track], solved[track].path, lanes[reference]) for track in ready
+        }
         pending = [track for track in pending if track not in ready]
     for track, lane in list(solved.items()):
         if not lane.path.steady and used[track] < set(clock) - {track}:
