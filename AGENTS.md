@@ -32,6 +32,9 @@ Before coding, state the outcome, acceptance proof, affected areas and non-goals
 ([contributing § Bound the outcome](docs/contributing.md#bound-the-outcome-before-coding)).
 
 - Run focused tests for changed behavior. CI runs the diff's tests on a PR; the full suite runs nightly and on release PRs ([docs/testing.md](docs/testing.md)).
+- For any Python change, run `make lint-py`, `make format-py-check` and `make typecheck`.
+- Before adding or changing user-facing copy or controls on any surface (CLI help and user docs included), read
+  [UI philosophy](docs/ui-philosophy.md) and [communication philosophy](docs/communication-philosophy.md). UI philosophy is binding and wins.
 - Do not add `# noqa`, `# nosec`, `*-disable`, `biome-ignore` or any other lint or detector suppression without **explicit user approval**.
 - A new top-level or `src/podcast_mcp` directory needs a rule in `scripts/ci_plan.py` ([testing § CI jobs](docs/testing.md#which-jobs-a-run-needs)).
 - Enter external workspace admission before workspace opens, filesystem writes and lower project locks. Bind asynchronous work and open handles
