@@ -18,7 +18,7 @@ Read **[docs/transcript-workflow.md](../../../docs/transcript-workflow.md)** for
 |---|-------|-------|------------------|
 | 1 | Acoustic — suppress bleed/inaudible | **podcast-transcript-reconcile** | `reconcile_transcript` (after `render_dialogue_stems` and after `assemble_timeline`; raw media is mapped through `SessionTimeline` when stems are absent) |
 | 2 | Rules — glossary, cross-track | **podcast-transcript-precorrect** | `precorrect_transcript` (once, after pass 1 reconcile) |
-| 3 | Refine — context/grammar fixes | **podcast-transcript-refine** | `require_transcript_refine` (agent clears via `refine-done`; the MCP tool waits for the host by default) |
+| 3 | Refine — context/grammar fixes | **podcast-transcript-refine** | `require_transcript_refine` (agent clears via `refine-done`; the MCP tool waits for the host) |
 | 4 | Escalate — one span, listen-first | **podcast-transcript-audition** | On demand from refine |
 
 Quick single-word fix: **podcast-transcript-correct** (use refine for batches). CLI word and phrase corrections, suppression/automatic changes, and cleanup batches use the same named document commands as MCP.
@@ -56,11 +56,11 @@ variant per recording job and audio hash. A pruned cache may require ASR again;
 stored project transcripts and undo history remain authoritative.
 
 Vocabulary edits are available through the host's CLI `context set --remove-term NAME`
-(and `--remove-guest-name NAME`, which from your terminal wait for the host by default) or MCP `get_transcript_vocabulary_tool` /
+(and `--remove-guest-name NAME`, which from your terminal wait for the host at either agent review setting) or MCP `get_transcript_vocabulary_tool` /
 `set_transcript_vocabulary_tool`. Read first and pass its exact revision as the
 required `base_revision`; null is valid only when the read revision is null.
 The MCP setter replaces both lists and preserves other context. An agent's call is
-held for the host by default (`pending_host_approval`; nothing is saved until the
+held for the host at either agent review setting (`pending_host_approval`; nothing is saved until the
 host approves, so stop and wait, do not retry), then read the vocabulary again for
 its new revision. Reload and review after a revision conflict. With CLI `--file`, flags add to merged values
 and removals apply last; absent removals are harmless. These edits affect future
@@ -68,7 +68,7 @@ ASR prompts and leave existing words unchanged.
 
 ## Workspace setup
 
-Host CLI (an agent uses `set_transcript_vocabulary_tool` and `add_glossary_entry_tool`; from your terminal the CLI commands wait for the host by default, and `context set` is refused if it would change more than terms and guest names, `--show-title` included. Put all the terms in one `context set`: approving one waiting update makes another refuse as changed. Never set `PODCAST_ACTOR=host` or unset your agent's variables to get past a refusal):
+Host CLI (an agent uses `set_transcript_vocabulary_tool` and `add_glossary_entry_tool`; from your terminal the CLI commands wait for the host at either agent review setting, and `context set` is refused if it would change more than terms and guest names, `--show-title` included. Put all the terms in one `context set`: approving one waiting update makes another refuse as changed. Never set `PODCAST_ACTOR=host` or unset your agent's variables to get past a refusal):
 
 ```bash
 podcast transcript context set --project PATH --show-title "..." --guest-name "..." --term "..."
@@ -96,7 +96,7 @@ edited episode's transcript next to the audio (all files or none; `transcript_em
 nothing is left, `export_busy` while another export runs). Use `--dry-run` / `dry_run` to
 preview the turns and language first. `podcast transcript exports` / `list_exported_transcripts`
 list the files on disk with their `mime`, `language` and whether each is still `current`.
-While `agent_review` is `required`, an `export_transcript` call that would replace a file replies
+At either agent review setting, an `export_transcript` call that would replace a file replies
 `pending_host_approval` and writes nothing: stop, do not retry, and tell the host it waits in
 Studio. Ask for formats that are not on disk yet in a separate call. The held reply has no text;
 use `dry_run` with `with_text` to read it.

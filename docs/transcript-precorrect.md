@@ -53,8 +53,7 @@ Remove entries with repeatable `--remove-term` / `--remove-guest-name` on
 exactly after trimming spaces. Host MCP `get_transcript_vocabulary_tool` reads
 both lists and their revision. `set_transcript_vocabulary_tool` replaces both
 lists using that required `base_revision`, rejecting a stale save. An agent's
-call is held for the host by default (`pending_host_approval`); at agent review
-`off` it applies at once. Vocabulary
+call is held for the host at either agent review setting (`pending_host_approval`). Vocabulary
 changes affect future ASR prompts, while glossary replacements below affect
 existing words.
 
@@ -95,9 +94,9 @@ podcast transcript glossary apply --project episode.sharecut [--plan-token <toke
 
 Host MCP twins: `suggest_glossary_entry_tool`, `add_glossary_entry_tool`,
 `remove_glossary_entry_tool`, `list_glossary_entries_tool`, and (full profile only)
-`apply_glossary_entries_tool`. An agent's add and remove are held for the host by default
-(`pending_host_approval`, no entry id until the host approves; list the entries
-afterwards) and apply at once at agent review `off`. Host HTTP:
+`apply_glossary_entries_tool`. An agent's add and remove are held for the host at either agent review
+setting (`pending_host_approval`, no entry id until the host approves; list the entries
+afterwards). Host HTTP:
 `POST /api/transcript/glossary/suggest`, `POST /api/transcript/glossary`,
 `DELETE /api/transcript/glossary/{entry_id}?path=`, `GET /api/transcript/glossary?path=`.
 None is available to guests, relayed callers or remote MCP.

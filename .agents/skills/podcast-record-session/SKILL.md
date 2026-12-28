@@ -41,15 +41,14 @@ sessions on its own; a refusal is `actor_not_permitted`):
 - At either agent review setting these run: making and ending rooms, start, pause, resume, stop,
   room tone, marker, pre-roll, turning guest comments off and `record_land_tool`. Guests see a
   marker's own `body` text while guest comments are on.
-- At `required` (the default) `record_guests_see_notes_tool` with `enabled=true` is refused: ask
-  the host, who turns it on in Studio. At `off` it runs.
+- At either setting `record_guests_see_notes_tool` with `enabled=true` is refused: ask
+  the host, who turns it on in Studio.
 - `record_assign_track_tool` changes where a person's recordings go, so call it only when the
   host asks. At `required` it waits for the host: the reply is `pending_host_approval`, so stop
   and do not retry.
-- At `required` `record_discard_take_tool` is refused; Studio has no button for discard, so the
+- At either setting `record_discard_take_tool` is refused; Studio has no button for discard, so the
   host does it from the command line. Do not run `podcast record discard-take` to get past a
-  refusal. At `off` it runs, and since it deletes a take, call it only
-  when the host asks.
+  refusal.
 - `record_target_tool` runs too, but change the target only when the host asks: with `start`, the
   session moves everything already in the episode later when it lands.
 
@@ -80,8 +79,8 @@ sessions on its own; a refusal is `actor_not_permitted`):
 | `keep_room_tone_bed_tool` | Answer the ask a later session's room tone raised by keeping the current bed (`session_id`, `participant_id`); host only, no project change and no undo. Replies `kept` true, or false with `reason` `no_bed` or `not_waiting`. A recorded bed is never swapped silently: a later session's bed waits (`room_tone` state `ask`, and `room_tone_asks` in the land result) until the host calls `replace_room_tone_bed_tool` or this |
 | `record_marker_tool` | Stamp the open take now (`body` default `"Marker"`); lands as a timeline comment |
 | `record_land_tool` | Land saved full-quality recordings into `raw/` + clips (idempotent; also runs on file ACK). Refused with "Stop the take to land it on the timeline." while a take is recording or paused |
-| `record_refuse_removed_audio_tool` | Accept no more audio from a guest the host removed, for one `session_id` (open or ended; no active room needed). What is already in the episode stays; audio still uploading or in temporary storage is never added. A complete take file their page already sent to this computer can still land, as can camera video already sent. Final. Ask the host first. Refused to an assistant at agent review `required` |
-| `record_discard_take_tool` | Delete a terminal take (refused while its recordings are still saving; in a session that starts the episode only the last take, else `take_not_last`). Refused to an assistant at agent review `required` |
+| `record_refuse_removed_audio_tool` | Accept no more audio from a guest the host removed, for one `session_id` (open or ended; no active room needed). What is already in the episode stays; audio still uploading or in temporary storage is never added. A complete take file their page already sent to this computer can still land, as can camera video already sent. Final. Ask the host first. Refused to an assistant at either agent review setting |
+| `record_discard_take_tool` | Delete a terminal take (refused while its recordings are still saving; in a session that starts the episode only the last take, else `take_not_last`). Refused to an assistant at either agent review setting |
 | `revoke_record_room_tool` | End both links |
 
 **CLI:**

@@ -14,13 +14,13 @@ Hub: [podcast-transcript-workflow](../podcast-transcript-workflow/SKILL.md). **L
 
 Learned rows (`apply` and the learned part of precorrect) skip a word a person or agent wrote, or one an older project saved with confidence 1.0 (`held_back`, and `held_back_unknown` for the older ones); hand rules in `show_glossary.yaml` still apply and leave the word marked as it was.
 
-Prerequisite: `{workspace}/show_glossary.yaml` for show-specific replacements. For a single mishearing an agent calls `add_glossary_entry_tool` (after `suggest` and the person's yes) instead of hand-editing; `podcast transcript glossary add` is its CLI form, which from your terminal waits for the host by default; keep hand edits for show-wide lists. Never set `PODCAST_ACTOR=host` or unset your agent's variables to get past a refusal. `podcast transcript glossary apply --dry-run` then `apply` (or `apply_glossary_entries_tool`) fixes the words already in the transcript with the learned rows, without waiting for a precorrect run.
+Prerequisite: `{workspace}/show_glossary.yaml` for show-specific replacements. For a single mishearing an agent calls `add_glossary_entry_tool` (after `suggest` and the person's yes) instead of hand-editing; `podcast transcript glossary add` is its CLI form, which from your terminal waits for the host at either agent review setting; keep hand edits for show-wide lists. Never set `PODCAST_ACTOR=host` or unset your agent's variables to get past a refusal. `podcast transcript glossary apply --dry-run` then `apply` (or `apply_glossary_entries_tool`) fixes the words already in the transcript with the learned rows, without waiting for a precorrect run.
 
 ## When to run
 
 After pass 1 `reconcile_transcript` (stems from `render_dialogue_stems` exist). Before **podcast-transcript-refine** agent gate.
 
-Host CLI (an agent uses `set_transcript_vocabulary_tool`; from your terminal `context set` waits for the host by default, and is refused if it would change more than terms and guest names, `--show-title` included. Put all the terms in one `context set`: approving one waiting update makes another refuse as changed):
+Host CLI (an agent uses `set_transcript_vocabulary_tool`; from your terminal `context set` waits for the host at either agent review setting, and is refused if it would change more than terms and guest names, `--show-title` included. Put all the terms in one `context set`: approving one waiting update makes another refuse as changed):
 
 ```bash
 podcast transcript context set --project PATH --show-title "..." --term "..." --guest-name "..."
@@ -31,11 +31,11 @@ podcast transcript precorrect --project PATH --apply
 Progress is automatic on MCP/CLI (relay tool headlines; do not invent status). Spec: [docs/progress.md](../../../docs/progress.md). Long CLI runs: `--json-progress` ([cli-progress.md](../../../docs/cli-progress.md)).
 
 Vocabulary edits are available through the host's CLI `context set --remove-term NAME`
-(and `--remove-guest-name NAME`, which from your terminal wait for the host by default) or MCP `get_transcript_vocabulary_tool` /
+(and `--remove-guest-name NAME`, which from your terminal wait for the host at either agent review setting) or MCP `get_transcript_vocabulary_tool` /
 `set_transcript_vocabulary_tool`. Read first and pass its exact revision as the
 required `base_revision`; null is valid only when the read revision is null.
 The MCP setter replaces both lists and preserves other context. An agent's call is
-held for the host by default (`pending_host_approval`; nothing is saved until the
+held for the host at either agent review setting (`pending_host_approval`; nothing is saved until the
 host approves, so stop and wait, do not retry), then read the vocabulary again for
 its new revision. Reload and review after a revision conflict. With CLI `--file`, flags add to merged values
 and removals apply last; absent removals are harmless. These edits affect future

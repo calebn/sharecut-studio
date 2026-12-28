@@ -564,9 +564,9 @@ terms, guest names, revision, and re-transcription status. Pass that exact
 Both lists replace the saved lists; empty lists clear them. Pass `null` only if
 the read returned a null revision. A stale revision rejects the entire save;
 reload and review the current values before retrying. Show title and other
-context settings are preserved. An agent's call is held for the host by default
-(`pending_host_approval`; read the vocabulary again after approval) and applies at
-once at agent review `off`. The tools use the same prompt-budget and
+context settings are preserved. An agent's
+call is held for the host at either agent review setting (`pending_host_approval`; read the
+vocabulary again after approval). The tools use the same prompt-budget and
 entry-limit validation as Studio.
 
 ### Example `show_glossary.yaml`
@@ -593,7 +593,7 @@ Show-specific names belong here, not in global `.agents/defaults/transcript_glos
 
 Replacements keep the matched word's edge punctuation (`wazoo,` becomes `Wazzu,`), and `phrase` rules match across it (`new york,` hits `new york`).
 
-For one mishearing, fix it, then `suggest_glossary_entry_tool` (`podcast transcript glossary suggest`), ask the person, and `add_glossary_entry_tool` to keep it in this episode's learned word list; `remove_glossary_entry_tool` undoes it and `list_glossary_entries_tool` shows the list. An agent's add and remove are held for the host by default (the reply has `pending_host_approval` and no entry id, so list the entries after approval); at agent review `off` they apply at once. To fix the words already in the transcript, call `apply_glossary_entries_tool` (full profile; `dry_run` defaults to true, then pass its `plan_token`) or `podcast transcript glossary apply [--dry-run]`; it is one undoable History entry and a finished refine needs a new pass; by default (agent review `required`) an agent's `dry_run=false` is held for the host to approve (the reply has `status` `pending_host_approval` and `proposal_ids`, not `changed`; at agent review `off` it applies at once; the preview is never held). Keep hand edits of `show_glossary.yaml` for show-wide lists. With `--profile transcript` only `add_glossary_entry_tool` is loaded (it judges the pair again and refuses what `suggest` would); use the `full` profile or the CLI for the rest. See [transcript-precorrect.md](transcript-precorrect.md#learned-words).
+For one mishearing, fix it, then `suggest_glossary_entry_tool` (`podcast transcript glossary suggest`), ask the person, and `add_glossary_entry_tool` to keep it in this episode's learned word list; `remove_glossary_entry_tool` undoes it and `list_glossary_entries_tool` shows the list. An agent's add and remove are held for the host at either agent review setting (the reply has `pending_host_approval` and no entry id, so list the entries after approval). To fix the words already in the transcript, call `apply_glossary_entries_tool` (full profile; `dry_run` defaults to true, then pass its `plan_token`) or `podcast transcript glossary apply [--dry-run]`; it is one undoable History entry and a finished refine needs a new pass; by default (agent review `required`) an agent's `dry_run=false` is held for the host to approve (the reply has `status` `pending_host_approval` and `proposal_ids`, not `changed`; at agent review `off` it applies at once; the preview is never held). Keep hand edits of `show_glossary.yaml` for show-wide lists. With `--profile transcript` only `add_glossary_entry_tool` is loaded (it judges the pair again and refuses what `suggest` would); use the `full` profile or the CLI for the rest. See [transcript-precorrect.md](transcript-precorrect.md#learned-words).
 
 ## Agent gate (`require_transcript_refine`)
 
@@ -613,7 +613,7 @@ Mode (`analysis.transcript_refine.mode` in pipeline.yaml):
 
 | Mode | Behavior |
 |------|----------|
-| `waive_unattended` (default) | Hard-fail interactive/MCP; auto-waive when `PODCAST_BATCH=1` or `--unattended` (never in an assistant's `pipeline_run` at `agent_review` `required`) |
+| `waive_unattended` (default) | Hard-fail interactive/MCP; auto-waive when `PODCAST_BATCH=1` or `--unattended` (never in an assistant's `pipeline_run`) |
 | `require` | Always hard-fail until done/waived |
 | `off` | Skip the gate step |
 
@@ -659,7 +659,7 @@ with_text)`, and host HTTP `POST /api/transcript/export` all return the same res
 - Content is the edited timeline: what is cut or muted is omitted, times are on the deliverable clock.
 - `txt` is the reading text: a title line, `Language: xx`, then `Speaker  m:ss` blocks. `md`
   is `**Speaker** [m:ss]: text` (`[h:mm:ss]` from one hour). `srt` and `vtt` are word-timed cues.
-- At `agent_review` `required`, an assistant's `export_transcript` writes new files at once. If any
+- At either `agent_review` setting, an assistant's `export_transcript` writes new files at once. If any
   file it would write is already there, the whole call waits for the host as `ExportTranscript`
   ([share tokens](share-tokens.md#decision-host-agent-edits-wait-for-the-host-by-default)).
 - The files are written together or not at all. `--dry-run` takes no lock or slot and writes nothing.
