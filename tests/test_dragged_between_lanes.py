@@ -90,6 +90,23 @@ def test_a_dragged_copy_keeps_its_words_when_the_first_one_is_cut(show) -> None:
     assert {"guest10", "guest15"} <= set(_words(show.sync.ws.project, "guest"))
 
 
+def test_a_cut_through_a_dragged_clip_takes_its_words_and_restore_brings_them_back(show) -> None:
+    show.send("SplitAtTime", {"at_time": 12.0, "track_ids": ["guest"]})
+    project = show.sync.ws.project
+    [late] = [c for c in project.clips if c.track_id == "guest" and c.timeline_start == 12.0]
+    _drag(show, late.id, "host", 40.0)
+    before = _words(show.sync.ws.project, "guest")
+    # The guest's seconds 14 to 21 play here now, and nothing of the host's.
+    cut = {"start": 42.0, "end": 49.0, "mode": "ripple", "track_ids": ["host"]}
+    show.send("CutRange", {**cut, "use_inaudible_opt": False, "override_audio_checks": True})
+    project = show.sync.ws.project
+    assert _words(project, "guest") == ["guest0", "guest5", "guest10", "guest25"]
+    assert len(_words(project, "host")) == 6
+    entry = project.editorial.edit_log[-1]
+    show.send("RestoreAppliedEdit", {"ids": [entry.id]})
+    assert _words(show.sync.ws.project, "guest") == before
+
+
 def test_a_split_speakers_dragged_clip_does_not_speak_for_the_other(tmp_path: Path) -> None:
     project = _split(_recording(tmp_path))
     media = MediaAsset(path="raw/host.wav", duration_sec=SECONDS)

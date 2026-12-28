@@ -17,7 +17,7 @@ from itertools import islice
 from operator import itemgetter
 
 from podcast_mcp.config.defaults import EffectiveConfig
-from podcast_mcp.engines.camera_frame import PAD_SOURCE_PREFIXES
+from podcast_mcp.engines.dragged_clips import RecordingTranscripts, is_pad, reads_itself
 from podcast_mcp.engines.off_record import hides_unplayed_words
 from podcast_mcp.engines.ranges import SPAN_EPS_S, overlaps_remove_range
 from podcast_mcp.engines.session_timeline import (
@@ -117,7 +117,7 @@ def rebuild_combined_if_inputs_moved(
 
 def _heard_spans(project: EpisodeProject, transcript: Transcript) -> list[tuple[float, float]]:
     """The parts of the transcript's recording that its clips play, on whichever lane they are."""
-    recorded = [clip for clip in project.clips if not _is_pad(clip)]
+    recorded = [clip for clip in project.clips if not is_pad(clip)]
     clips = [clip for clip in recorded if clip.track_id == transcript.track_id]
     own = {
         source_id
@@ -132,10 +132,6 @@ def _heard_spans(project: EpisodeProject, transcript: Transcript) -> list[tuple[
     ]
     away = _heard_on_other_lanes(project, transcript, recorded)
     return merge_intervals([*played, *away], gap=1e-9)
-
-
-def _is_pad(clip: Clip) -> bool:
-    return clip.source_id is not None and clip.source_id.startswith(PAD_SOURCE_PREFIXES)
 
 
 def _heard_on_other_lanes(
@@ -155,13 +151,13 @@ def _heard_on_other_lanes(
         if split is not None and other not in (lane, split.crosstalk_lane)
         for span in spans
     )
-    reads_itself = {
-        (track_id, source_id): _reads_itself(project, track_id, source_id, among=owned)
+    own_words = {
+        (track_id, source_id): reads_itself(project, track_id, source_id, among=owned)
         for track_id, source_id in {(clip.track_id, clip.source_id) for clip in away}
         if source_id in names
     }
     for clip in away:
-        if reads_itself.get((clip.track_id, clip.source_id), True):
+        if own_words.get((clip.track_id, clip.source_id), True):
             continue
         spans = [(start, end) for start, end, _ in clip.virtual_pieces()]
         mutes = [(r.start_s, r.end_s) for r in clip.mute_regions if r.gain_db is None]
@@ -171,19 +167,6 @@ def _heard_on_other_lanes(
         theirs = turns and _length(subtract_intervals(turns, mutes)) <= 0.05
         silent = mutes if theirs else intersect_intervals(mutes, others)
         yield from subtract_intervals(spans, silent)
-
-
-def _reads_itself(
-    project: EpisodeProject, track_id: str, source_id: str | None, *, among: Collection[str]
-) -> bool:
-    """Whether a lane has its own words for a recording that another lane made too.
-
-    It does when it was given the same file and is not one of ``among``, the lanes of a split. An
-    older version also transcribed a dragged clip a second time, for the lane it sits on.
-    """
-    if any(t.track_id == track_id and t.source_id == source_id for t in project.transcripts):
-        return True
-    return track_id not in among and None in project.equivalent_source_ids(track_id, source_id)
 
 
 def _length(spans: Iterable[tuple[float, float]]) -> float:
@@ -255,22 +238,25 @@ def timeline_removes_by_transcript(
 ) -> dict[TranscriptKey, list[tuple[float, float]]]:
     """Map removed clip material to the transcript for each recording."""
     ranges: dict[TranscriptKey, list[tuple[float, float]]] = {}
-    recordings: dict[tuple[str, str | None], Transcript | None] = {}
+    read = RecordingTranscripts(project)
     for clip in clips:
-        recording = (clip.track_id, clip.source_id)
-        if recording not in recordings:
-            recordings[recording] = project.transcript_for_source(*recording)
-        transcript = recordings[recording]
-        if transcript is None:
+        transcripts = read.of(clip)
+        if not transcripts:
             continue
-        key = (transcript.track_id, transcript.source_id)
         for timeline_span in timeline_removes:
             spans = map_timeline_spans_over_clips([clip], [timeline_span], merge_gap=SPAN_EPS_S)
-            if spans:
-                ranges.setdefault(key, []).extend(
+            for transcript in transcripts if spans else ():
+                ranges.setdefault(transcript.key, []).extend(
                     (float(start), float(end)) for start, end in spans
                 )
     return ranges
+
+
+def _with_origins(project: EpisodeProject, track_ids: Collection[str]) -> set[str]:
+    """``track_ids``, and the tracks that recorded what was dragged onto them."""
+    read = RecordingTranscripts(project)
+    clips = [clip for clip in project.clips if clip.track_id in track_ids]
+    return {*track_ids, *(tr.track_id for clip in clips for tr in read.of(clip))}
 
 
 def word_shares(project: EpisodeProject, track_ids: set[str]) -> WordShares:
@@ -333,9 +319,11 @@ def words_come_back(project: EpisodeProject, track_ids: set[str]) -> Iterator[No
 
     A change that fails restores none, so its caller only has to put the clips back.
     """
-    before = word_shares(project, track_ids)
+    before = word_shares(project, _every_lane(project))
+    touched = _with_origins(project, track_ids)
     yield
-    _give_back(project, track_ids, before, word_shares(project, track_ids))
+    touched |= _with_origins(project, track_ids)
+    _give_back(project, touched, before, word_shares(project, touched))
 
 
 @contextmanager
@@ -345,11 +333,13 @@ def words_follow_clips(project: EpisodeProject, track_ids: set[str]) -> Iterator
     A word goes when it loses sound and half of it or less still plays. It comes back when it
     gets sound back and more than half of it plays again, or when all of it plays.
     """
-    before = word_shares(project, track_ids)
+    before = word_shares(project, _every_lane(project))
+    touched = _with_origins(project, track_ids)
     yield
-    after = word_shares(project, track_ids)
+    touched |= _with_origins(project, track_ids)
+    after = word_shares(project, touched)
     for tr in project.transcripts:
-        if tr.track_id not in track_ids:
+        if tr.track_id not in touched:
             continue
         kept = []
         for ordinal, word in tr.active_words_with_ordinals():
@@ -360,7 +350,11 @@ def words_follow_clips(project: EpisodeProject, track_ids: set[str]) -> Iterator
                 kept.append(word)
         if len(kept) < len(tr.words):
             set_words(tr, kept)
-    _give_back(project, track_ids, before, after)
+    _give_back(project, touched, before, after)
+
+
+def _every_lane(project: EpisodeProject) -> set[str]:
+    return {tr.track_id for tr in project.transcripts}
 
 
 def _give_back(

@@ -354,7 +354,7 @@ def _write_punch_delete(
         project, clips_before, [(timeline_start, timeline_end)]
     )
     if removes_by_transcript:
-        apply_source_transcript_removes(project, removes_by_transcript)
+        apply_source_transcript_removes(project, removes_by_transcript, edited_track_ids=[track_id])
     sync_comments_after_punch(project, timeline_start)
     update_timeline_duration(project)
     per_track_source = seam_source_by_track({track_id: clips_before}, timeline_start, timeline_end)
