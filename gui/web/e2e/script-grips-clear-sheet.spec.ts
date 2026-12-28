@@ -3,6 +3,21 @@ import { e2eProjectPath } from "./env";
 import { inspectSelection, openPanel, openProject } from "./stageNav";
 import { selectWord } from "./transcriptEdit";
 
+async function expectHitsItself(target: Locator) {
+  await expect
+    .poll(() =>
+      target.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(
+          r.x + r.width / 2,
+          r.y + r.height / 2,
+        );
+        return el.contains(hit);
+      }),
+    )
+    .toBe(true);
+}
+
 const SIZES = [
   { width: 375, height: 667 },
   { width: 390, height: 844 },
@@ -138,6 +153,43 @@ test.describe("Script grips 320x640", () => {
       await expect(word).toBeFocused();
       await expectWordClear(page, word);
     }
+  });
+
+  test("Find drops the sheet to its dock and gives half back on close", async ({
+    page,
+  }) => {
+    const word = await selectLastAtHalf(page);
+    const sheet = page.locator(".sys-inspector--phone");
+    await page.keyboard.press("ControlOrMeta+f");
+    await expect(sheet).toHaveAttribute("data-detent", "dock");
+    const close = page.getByRole("button", { name: "Close find" });
+    await expect(close).toBeInViewport({ ratio: 1 });
+    await expectHitsItself(close);
+    await expectHitsItself(page.locator(".sys-edit-find input").first());
+    await expectWordClear(page, word);
+    await expect(word).toHaveAttribute("data-selected");
+    await page.screenshot({ path: test.info().outputPath("320-find.png") });
+    await close.tap();
+    await expect(sheet).toHaveAttribute("data-detent", "half");
+    await expect(word).toHaveAttribute("data-selected");
+  });
+
+  test("a sheet moved while Find is open stays where it was put", async ({
+    page,
+  }) => {
+    await selectLastAtHalf(page);
+    const sheet = page.locator(".sys-inspector--phone");
+    const grip = page.getByRole("slider", { name: "Sheet height" });
+    await page.keyboard.press("ControlOrMeta+f");
+    await expect(sheet).toHaveAttribute("data-detent", "dock");
+    await grip.press("End");
+    await expect(sheet).toHaveAttribute("data-detent", "full");
+    await grip.press("Home");
+    await expect(sheet).toHaveAttribute("data-detent", "dock");
+    await page.keyboard.press("ControlOrMeta+f");
+    await page.getByRole("button", { name: "Close find" }).tap();
+    await expect(page.locator(".sys-edit-find")).toHaveCount(0);
+    await expect(sheet).toHaveAttribute("data-detent", "dock");
   });
 
   test("a status is shown at half, and the header gives way after it", async ({
