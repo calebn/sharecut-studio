@@ -37,7 +37,7 @@ from podcast_mcp.services.document.warm_preview_results import (
     warm_preview_result,
 )
 from podcast_mcp.util.coded_error import CodedValueError
-from podcast_mcp.util.project_state import RENDER_LOCK_TIMEOUT_SEC
+from podcast_mcp.util.project_state import RENDER_LOCK_TIMEOUT_SEC, render_lock
 from podcast_mcp.util.workspace_paths import SourceReleasedError
 
 log = logging.getLogger(__name__)
@@ -225,6 +225,31 @@ class SessionSuggestionService:
             cached_only=False,
         )
         assert heard is not None
+        return heard
+
+    def hear_preview(
+        self,
+        suggestion_id: str,
+        *,
+        mode: str = "ab",
+        take_index: int | None = None,
+        pad_sec: float = DEFAULT_SESSION_PAD_SEC,
+    ) -> SessionHearResult:
+        """Return a cached session preview or render it under the render lock and transaction."""
+        # A window already rendered (by the warm) is a file read: it waits for no render,
+        # approve or other holder of the lock.
+        heard = self.cached_preview(
+            suggestion_id, mode=mode, take_index=take_index, pad_sec=pad_sec
+        )
+        if heard is None:
+            with render_lock(self.ws.project), self.ws.transaction():
+                heard = self.preview(
+                    suggestion_id,
+                    mode=mode,
+                    take_index=take_index,
+                    pad_sec=pad_sec,
+                    dry_run=True,
+                )
         return heard
 
     def cached_preview(

@@ -48,7 +48,6 @@ from podcast_mcp.services.document import (
     ProfileWarmCancelResult,
     ProfileWarmResult,
     RoomToneMeasuringError,
-    SessionHearResult,
     cancel_level_profile,
     warm_level_profile,
 )
@@ -332,35 +331,18 @@ def pending_preview_audio(
     """
     from podcast_mcp.gui.audio import pending_preview_headers, pinned_audio_response
     from podcast_mcp.services.app import ProjectWorkspace
-    from podcast_mcp.services.document import (
-        PREVIEW_POOL_WAIT_SEC,
-        PlayService,
-        require_room_tone_pools,
-    )
-    from podcast_mcp.util.project_state import render_lock
+    from podcast_mcp.services.document import PlayService
 
     ws = ProjectWorkspace.open(resolve_project(path, request))
     restore_freed(ws, wait=False)
     with operation(project_ref(ws.project)) as workspace:
         try:
-            # Before any lock or cache read: a preview plays the room-tone pool Approve will use,
-            # so a pool still being measured is waited for, briefly (#4874).
-            require_room_tone_pools(ws.project, wait_sec=PREVIEW_POOL_WAIT_SEC)
-            play = PlayService(ws)
-            # A preview already rendered (by the warm) is a file read: it waits for no render,
-            # approve or other holder of the lock.
-            audio = play.pending_preview_cached_wav(edit_id, mode=mode, pad_sec=pad_sec)
-            if audio is None:
-                with render_lock(ws.project), ws.transaction():
-                    audio = play.play_pending_preview(
-                        edit_id, mode=mode, pad_sec=pad_sec, dry_run=True
-                    ).wav_path
-            span = play.pending_preview_span(edit_id, audio, mode=mode, pad_sec=pad_sec)
+            preview = PlayService(ws).prepare_pending_preview(edit_id, mode=mode, pad_sec=pad_sec)
             return pinned_audio_response(
-                audio,
+                preview.wav_path,
                 media_type="audio/wav",
-                filename=audio.name,
-                headers=pending_preview_headers(span),
+                filename=preview.wav_path.name,
+                headers=pending_preview_headers(preview.span),
                 workspace=workspace,
             )
         except RoomToneMeasuringError as exc:
@@ -464,7 +446,9 @@ def session_suggestion_hear(
     ws, service = _session_heard(request, path)
     restore_freed(ws, wait=False)
     try:
-        heard = _hear_session(ws, service, suggestion_id, mode, take_index, pad_sec)
+        heard = service.hear_preview(
+            suggestion_id, mode=mode, take_index=take_index, pad_sec=pad_sec
+        )
     except KeyError as exc:
         raise coded_exception_error(404, exc, code="session_suggestion_not_found") from exc
     except TranscriptRefineRequiredError as exc:
@@ -492,7 +476,9 @@ def session_suggestion_hear_wav(
     restore_freed(ws, wait=False)
     with operation(project_ref(ws.project)) as workspace:
         try:
-            heard = _hear_session(ws, service, suggestion_id, mode, take_index, pad_sec)
+            heard = service.hear_preview(
+                suggestion_id, mode=mode, take_index=take_index, pad_sec=pad_sec
+            )
             audio = Path(heard.wav)
             return pinned_audio_response(
                 audio,
@@ -506,24 +492,3 @@ def session_suggestion_hear_wav(
             raise coded_http_error(409, str(exc), code=exc.code) from exc
         except ValueError as exc:
             raise bad_request_error(exc) from exc
-
-
-def _hear_session(
-    ws: Any,
-    service: Any,
-    suggestion_id: str,
-    mode: str,
-    take_index: int | None,
-    pad_sec: float,
-) -> SessionHearResult:
-    from podcast_mcp.util.project_state import render_lock
-
-    # A window already rendered (by the warm) is a file read: it waits for no render,
-    # approve or other holder of the lock.
-    heard = service.cached_preview(suggestion_id, mode=mode, take_index=take_index, pad_sec=pad_sec)
-    if heard is None:
-        with render_lock(ws.project), ws.transaction():
-            heard = service.preview(
-                suggestion_id, mode=mode, take_index=take_index, pad_sec=pad_sec, dry_run=True
-            )
-    return heard

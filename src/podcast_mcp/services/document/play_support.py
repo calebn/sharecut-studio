@@ -8,6 +8,7 @@ from typing import Any, Literal, NotRequired
 
 from typing_extensions import TypedDict
 
+from podcast_mcp.edits.pending_preview import PendingPreviewSpan
 from podcast_mcp.models import Track
 from podcast_mcp.util.fingerprint import mtime_ns_if_file
 
@@ -80,6 +81,14 @@ class PlayResult:
     tier: str
     compare_segments: list[dict[str, Any]] | None = None
     render_busy: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class PendingPreviewAudio:
+    """Prepared pending-edit preview WAV and its playback timeline span."""
+
+    wav_path: Path
+    span: PendingPreviewSpan
 
 
 @dataclass(frozen=True)
