@@ -224,7 +224,9 @@ def run_restore_job(
 ) -> None:
     """``everything`` also fetches originals that are absent here without having been freed."""
     try:
-        if everything:  # the host asked for it with Get originals back
+        if everything:  # the host asked for it with Get originals back: a host fetch
+            with _guard:
+                _forget_cancels(ws.path)
             _restore_all(ws, cancel_check)
         else:
             _restore_missing(ws, cancel_check, fetch_job=True)
