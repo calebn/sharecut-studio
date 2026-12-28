@@ -95,7 +95,7 @@ def test_a_pinned_late_lane_keeps_its_proposal_under_the_lane_clocks(
     assert plan.method == "manual"
     assert plan.candidate_offset_sec == pytest.approx(shift, abs=0.01)
     assert plan.proposal == "manifest pin kept; align.realign to apply"
-    assert f"{pinned}: bleed lag {shift:+.2f}s proposed" in result.summary()
+    assert f"{pinned}: bleed lag {plan.candidate_offset_sec:+.2f}s proposed" in result.summary()
     clip = next(c for c in project.clips if c.track_id == pinned)
     assert (clip.source_start, clip.timeline_start, clip.timing) == (0.0, 0.0, None)
     decided = {t["track_id"]: t["decision"] for t in artifact["bleed_latency"]["tracks"]}
@@ -124,6 +124,14 @@ def test_a_stepping_run_writes_every_lane_latency_decision(tmp_path: Path) -> No
         "audra": ("apply", "latency"),
         "lana": ("keep", "reference"),
     }
+
+
+def test_the_lane_clocks_keep_the_word_on_a_stepping_reference(tmp_path: Path) -> None:
+    audio = bh.call(latency=LATENCY, ppm={"caleb": 80.0}, steps={"caleb": 0.2}, repeats=3)
+    _project, result, _artifact = _align_pinned(tmp_path, audio, pinned=None)
+
+    note = "caleb is the reference and its latency steps are not corrected for the others"
+    assert f"{note} (listen after pauses)" in result.summary()
 
 
 @pytest.mark.parametrize(
