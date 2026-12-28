@@ -729,9 +729,8 @@ def _voice_refs(
     their own to read. Otherwise (a track with no media reads its clips' sources, which have
     no voice level of their own; an unreadable file), all are read as recorded: a scale on one
     side of a comparison only is not a scale (#1495, #1549). A track with no contrast whose
-    voice sits ``_RESIDUE_UNDER_LOUDEST_DB`` under the session's
-    loudest carries residue, not a mic, and is read as recorded: scaled up by its own residue
-    level it would out-sound every speaker. A contrast dialogue mic within that band plus
+    voice sits ``_RESIDUE_UNDER_LOUDEST_DB`` under the session's loudest carries residue, not a
+    mic, and is read as recorded: its own residue level would make it out-sound all. A contrast dialogue mic within that band plus
     ``_CONTRAST_MIC_RESIDUE_HEADROOM_DB`` keeps ``path_reference_db`` so tightening does not
     move when one track alone is scaled (#1529).
     """
@@ -770,8 +769,10 @@ def _voice_reach_db(
     project: EpisodeProject, track_id: str, caches: TrackRmsCacheSet | None
 ) -> float:
     """The level the mean of a stretch must reach to hold ``track_id``'s voice, in recorded dB."""
-    reach = _peer_profile(project, track_id, caches).voice_reach_db
-    return reach + _gain_db(project, track_id)
+    track = project.track_by_id(track_id)
+    if track and track.media is None and not (caches and caches.get(track_id)):
+        return -math.inf  # an inserted segment has no recording of its own to read
+    return _peer_profile(project, track_id, caches).voice_reach_db + _gain_db(project, track_id)
 
 
 # The window a short word is read in where the frame evidence is missing: inside the 40-100 ms
@@ -815,8 +816,7 @@ def _peer_voice_in_level(
     a peer with no live audio never speaks. A peer whose loudest frames show no contrast with
     its room has no voice level of its own to read, so it is held to the voice level of the
     session's other tracks (the median of theirs), at any recording level. A lane with no
-    recording to read has none to give. ``None`` when the session has no track to read it
-    against.
+    recording to read has none to give. ``None`` when the session has no track to read.
     """
     reach = _voice_reach_db(project, peer_track_id, caches)
     if reach == -math.inf:
