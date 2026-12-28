@@ -38,7 +38,7 @@ When the episode has cameras, `export_video_tool` with `clip_id` (CLI `podcast v
 
 ## Clocks
 
-Candidates are **scored** on source-clock combined utterances but store **timeline** `start`/`end` (mapped through `SessionTimeline`), because export cuts the master mix, which runs on the timeline clock. So candidate times line up with the listenable WAV, not the raw source. If you narrow a boundary with `cut_time_range_tool`, pass **source** seconds (re-propose to refresh mapped candidate times). See [docs/social-clips.md](../../../docs/social-clips.md).
+Candidates are picked from what is heard in the edited episode and store **timeline** `start`/`end`, because export cuts the master mix, which runs on the timeline clock. So candidate times line up with the listenable WAV, not the raw source. If you narrow a boundary with `cut_time_range_tool`, pass **source** seconds (re-propose to refresh candidate times). See [docs/social-clips.md](../../../docs/social-clips.md).
 
 Audibility checks also use timeline-clock samples. When no rendered stem exists, the cache places raw samples through `SessionTimeline` before measuring them.
 
