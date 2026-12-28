@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import shlex
 import shutil
 from pathlib import Path
@@ -508,6 +509,10 @@ def test_an_agent_publishes_no_version_a_link_would_play(
     assert _files(project.parent) == before
 
 
+# 3.13 prints the class as pathlib._local.Path.
+PATH_TYPE = re.compile(r"pathlib\.(_local\.)?Path\b")
+
+
 def _path_params() -> set[tuple[str, str]]:
     return {
         (op, param.name)
@@ -515,7 +520,7 @@ def _path_params() -> set[tuple[str, str]]:
         if op in agent_policy.RUNS or op in agent_policy.EXPORTS or op in agent_policy.WAITS
         for param in command.params
         if param.name != "project"
-        and (takes_path(param) or "pathlib.Path" in str(param.type_descriptor.annotation))
+        and (takes_path(param) or PATH_TYPE.search(str(param.type_descriptor.annotation)))
     }
 
 
