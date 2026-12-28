@@ -279,6 +279,7 @@ def test_1080p_files_make_room_for_another_cameras_small_previews(make: Any) -> 
 
 def test_one_bad_segment_is_skipped_and_reported(make: Any) -> None:
     rig = make(Runner(fail=("540p/seg_00001",)))
+    rig.film(1)
     rig.request()
     assert rig.settle() == [("failed", 6, 7, 1, "ffmpeg_exit_1")]
     rig.request()
@@ -291,8 +292,33 @@ def test_one_bad_segment_is_skipped_and_reported(make: Any) -> None:
 
 def test_repeated_failures_stop_the_camera_early(make: Any) -> None:
     rig = make(Runner(fail=("",)))
+    rig.film(1)
     rig.request()
     assert rig.settle() == [("failed", 0, 7, 3, "ffmpeg_exit_1")]
+
+
+def test_a_camera_file_that_is_gone_is_named_and_starts_again_once_found(
+    make: Any, tmp_path: Path
+) -> None:
+    rig = make(Runner(fail=("",)))
+    rig.film(1)
+    source = rig.sources[0]
+    found = source.source_path.rename(tmp_path / "found.mov")
+
+    def missing() -> list[str | None]:
+        rows = rig.queue.status(rig.service, rig.sources, workspace=rig.workspace)
+        return [row.missing_file for row in rows]
+
+    rig.request()
+    # One try tells, and there is no use in the others.
+    assert rig.settle() == [("failed", 0, 7, 0, "video_file_missing")]
+    assert missing() == ["camera-0.mov"]
+
+    rig.runner.fail = ()
+    rig.sources[0] = replace(source, source_path=found)
+    rig.request()
+    assert rig.settle() == [("ready", 7, 7, 0, None)]
+    assert missing() == [None]
 
 
 def test_cancel_stops_after_the_running_asset_until_retry(make: Any) -> None:
@@ -364,13 +390,15 @@ def test_a_failed_camera_starts_again_once_its_file_is_another_one(
     make: Any, tmp_path: Path
 ) -> None:
     rig = make(Runner(fail=("",)))
+    rig.film(1)
     rig.request()
     assert rig.settle()[0][0] == "failed"
     rig.request()  # nothing changed, so it stays stopped
     assert len(rig.runner.assets) == 3
 
     rig.runner.fail = ()
-    rig.sources[0] = replace(rig.sources[0], source_path=tmp_path / "relinked.mov")
+    relinked = rig.sources[0].source_path.rename(tmp_path / "relinked.mov")
+    rig.sources[0] = replace(rig.sources[0], source_path=relinked)
     rig.request()
     assert rig.settle() == [("ready", 7, 7, 0, None)]
 

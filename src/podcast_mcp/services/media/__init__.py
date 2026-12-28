@@ -50,7 +50,12 @@ if TYPE_CHECKING:
         shown_media_path,
         stored_media_path,
     )
-    from podcast_mcp.services.media.camera_relink import check_relink, relink_camera_media
+    from podcast_mcp.services.media.camera_relink import (
+        check_find_missing,
+        check_relink,
+        find_missing_media,
+        relink_camera_media,
+    )
     from podcast_mcp.services.media.camera_remove import remove_camera
     from podcast_mcp.services.media.camera_sound_sync import (
         CameraSoundSyncResult,
@@ -565,6 +570,7 @@ __all__ = [
     "check_camera_paths",
     "check_can_release",
     "check_changed_file",
+    "check_find_missing",
     "check_frame_all_shots",
     "check_held_range",
     "check_profile",
@@ -599,6 +605,7 @@ __all__ = [
     "export_video_handoff",
     "find_auto_framing",
     "find_landed_segment",
+    "find_missing_media",
     "follow_leads",
     "frame_all_shots",
     "frame_all_shots_job",

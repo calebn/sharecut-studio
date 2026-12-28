@@ -4562,6 +4562,7 @@ export interface VideoCameraPrepareResponse {
   failed?: number;
   error_code?: string | null;
   dropped?: number;
+  missing_file?: string | null;
 }
 
 export interface VideoCameraRemoveResponse {
@@ -5214,6 +5215,7 @@ export interface ApiRouteResponses {
     | ProjectPickCancelledResponse
     | ProjectPickUnavailableResponse;
   readonly "POST /api/video/cameras/preflight": VideoCameraPreflightResponse;
+  readonly "POST /api/video/cameras/relink/run": ExportJobStartedResponse;
   readonly "POST /api/video/cameras/sync": VideoCameraSyncResponse;
   readonly "POST /api/video/cameras/sync/run": ExportJobStartedResponse;
   readonly "POST /api/video/cameras/{camera_id}/auto-reframe": AutoReframeResponse;

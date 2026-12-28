@@ -10,6 +10,7 @@ from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.fingerprint import FileStamp, file_stamp
 
 VIDEO_FILE_CHANGED = "video_file_changed"
+VIDEO_FILE_MISSING = "video_file_missing"
 
 _QUICK_FP: BoundedCache[tuple[str, FileStamp], str] = BoundedCache(maxsize=256)
 
@@ -42,6 +43,15 @@ def is_another_file(path: Path, quick_fp: str) -> bool:
         return file_quick_fp(path) != quick_fp
     except OSError:
         return False
+
+
+def require_file(path: Path) -> None:
+    """Refuse a place where there is no file."""
+    if not path.is_file():
+        raise CodedValueError(
+            "This video file isn't where it was. Connect its drive, or find it in Cameras.",
+            code=VIDEO_FILE_MISSING,
+        )
 
 
 def require_same_file(path: Path, quick_fp: str) -> None:

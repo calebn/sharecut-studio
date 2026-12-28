@@ -324,8 +324,11 @@ class JobManager(MixRebuild, StorageJobStarts):
         return self._spawn(project_path, kind="video_import", label=label, config=cfg)
 
     def start_video_relink(self, project_path: Path, cfg: dict[str, Any]) -> Job:
-        """Find a camera file in ``search_roots`` of *cfg*, or without them use the changed one."""
-        label = "Check camera file"
+        """Find a camera file in ``search_roots`` of *cfg*, or without them use the changed one.
+
+        Without a ``camera_id`` it looks for every camera file that is missing.
+        """
+        label = "Check camera file" if "camera_id" in cfg else "Find missing camera files"
         return self._spawn(project_path, kind="video_relink", label=label, config=cfg)
 
     def start_video_frame(self, project_path: Path, *, aspect: str, camera_id: str | None) -> Job:

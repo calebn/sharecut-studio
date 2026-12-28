@@ -45,7 +45,9 @@ media_router = APIRouter()
 _T = TypeVar("_T")
 
 _NOT_FOUND_CODES = frozenset({"camera_media_missing", "not_found"})
-_CONFLICT_CODES = frozenset({"no_video", "video_metadata_missing", "video_file_changed"})
+_CONFLICT_CODES = frozenset(
+    {"no_video", "video_metadata_missing", "video_file_changed", "video_file_missing"}
+)
 _SERVER_ERROR_CODES = frozenset(
     {"video_still_failed", "ffmpeg_unavailable", "video_encoder_unavailable"}
 )
@@ -100,6 +102,7 @@ class VideoCameraPrepareResponse(_FromAttr):
     failed: int = 0
     error_code: str | None = None
     dropped: int = 0
+    missing_file: str | None = None
 
 
 class VideoPrepareResponse(BaseModel):

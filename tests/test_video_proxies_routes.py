@@ -21,7 +21,7 @@ from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import EpisodeProject, SourceRecording, Track, load_project, save_project
 from podcast_mcp.models.video import Camera, CameraMedia, MediaStorage, VideoStreamInfo
 from podcast_mcp.services.collaboration import ReviewService
-from podcast_mcp.services.media import VideoProxyService, video_prepare_queue
+from podcast_mcp.services.media import VideoProxyService, _video_file_check, video_prepare_queue
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.export_marker import video_pieces_marker
 
@@ -130,6 +130,7 @@ def _camera_row(fp: str, state: str, done: int, total: int, **extra: Any) -> dic
         "failed": 0,
         "error_code": None,
         "dropped": 0,
+        "missing_file": None,
         **extra,
     }
 
@@ -480,6 +481,11 @@ def test_camera_missing_bad_metadata_still_failure_and_path_scrubbing(
     assert bad_meta.status_code == 409
     assert bad_meta.headers["X-Sharecut-Error-Code"] == "video_metadata_missing"
 
+    gone = client.get(f"/api/video/still/{FP}", params={"source_sec": 1.0})
+    assert (gone.status_code, gone.headers["X-Sharecut-Error-Code"]) == (409, "video_file_missing")
+    (proj_path.parent / "raw").mkdir(exist_ok=True)
+    (proj_path.parent / "raw/cam1.mov").write_bytes(b"camera")
+    monkeypatch.setattr(_video_file_check, "is_another_file", lambda *_: False)
     still_fail = client.get(f"/api/video/still/{FP}", params={"source_sec": 1.0})
     assert still_fail.status_code == 500
     assert still_fail.headers["X-Sharecut-Error-Code"] == "video_still_failed"
@@ -750,8 +756,8 @@ def test_prepare_reports_a_failure_until_retry_and_skips_a_camera_without_metada
 
     client.post("/api/video/prepare", json={})
     failed = [
-        _camera_row(FP, "failed", 0, 7, failed=3, error_code="ffmpeg_exit_1"),
-        _camera_row(FP_B, "failed", 0, 5, failed=3, error_code="ffmpeg_exit_1"),
+        _camera_row(FP, "failed", 0, 7, error_code="video_file_missing", missing_file="cam1.mov"),
+        _camera_row(FP_B, "failed", 0, 5, error_code="video_file_missing", missing_file="cam2.mov"),
     ]
     assert _wait_prepared(client) == failed
     # Opening the monitor again does not start it over.

@@ -121,6 +121,7 @@ export function videoPrepareRow(
     failed: 0,
     error_code: null,
     dropped: 0,
+    missing_file: null,
     ...overrides,
   };
 }

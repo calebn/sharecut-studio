@@ -85,6 +85,8 @@ class RelinkMatch:
     reason: str = ""
     #: The file's stamp from before it was read in full, or None where samples told enough.
     read_at: FileStamp | None = None
+    #: Nothing there fits, so *reason* has nothing to say of this file alone.
+    nothing_fits: bool = False
 
 
 def is_video_media_path(path: Path) -> bool:
@@ -407,6 +409,7 @@ def _resolve_hits(
             target.media_id,
             "missing",
             reason=f"{name} isn't there. Only the same file counts, not a new export of it.",
+            nothing_fits=True,
         )
     return RelinkMatch(
         target.media_id, "matched", hits[0], "quick_fp", read_at=reads.stamp(hits[0])
@@ -420,11 +423,12 @@ def relink_by_quick_fp(
     extensions: frozenset[str] = VIDEO_MEDIA_EXTENSIONS,
     should_cancel: Callable[[], bool] | None = None,
     on_read: Callable[[Path, StreamHashProgress], None] | None = None,
+    on_target: Callable[[int], None] | None = None,
 ) -> list[RelinkMatch]:
     """Relocate moved or renamed video files by size, ``quick_fp``, and SHA-256 when one is known.
 
     Only a file with the size and the samples of a target is read in full, and *on_read* is told
-    how far that is.
+    how far that is. *on_target* is told the place of each target as its turn comes.
     """
     candidates = _collect_candidates(search_paths, extensions, should_cancel)
     by_size = _index_by_size(candidates)
@@ -432,8 +436,10 @@ def relink_by_quick_fp(
     reads = _WholeReads(should_cancel, on_read)
     results: list[RelinkMatch] = []
 
-    for target in targets:
+    for place, target in enumerate(targets):
         _check_cancelled(should_cancel, "relink")
+        if on_target is not None:
+            on_target(place)
         size_matches = by_size.get(target.size_bytes, [])
         hits: list[Path] = []
         for cand in size_matches:

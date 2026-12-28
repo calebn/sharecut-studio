@@ -101,6 +101,12 @@ def _source(tmp_path: Path, duration: float = 25.0, fp: str = FP) -> CameraVideo
     return CameraVideoSource(fp, tmp_path / "cam.mov", duration, 1920, 1080, 30.0)
 
 
+def _source_that_is_there(tmp_path: Path, duration: float = 25.0) -> CameraVideoSource:
+    (tmp_path / "cam.mov").write_bytes(b"camera")
+    fp = compute_quick_fp(tmp_path / "cam.mov").digest
+    return _source(tmp_path, duration, fp)
+
+
 def _service(tmp_path: Path, **overrides: Any) -> VideoProxyService:
     workspace = overrides.pop("workspace", tmp_path / "proj")
     workspace.mkdir(parents=True, exist_ok=True)
@@ -496,13 +502,15 @@ def test_runner_failure_reports_failed_and_leaves_nothing(
     tmp_path: Path, error: Exception, reason: str
 ) -> None:
     service = _service(tmp_path, runner=RaisingRunner(error))
-    result = service.build_camera_proxies(_source(tmp_path, duration=5.0))
+    source = _source_that_is_there(tmp_path, 5.0)
+    result = service.build_camera_proxies(source)
     assert (result.built, result.failed) == (0, 3)
     assert {o.reason for o in result.outcomes} == {reason}
     assert all("secret" not in (o.reason or "") for o in result.outcomes)
     assert _no_temp_files(service)
-    assert not list((_entry(service) / "proxies" / "540p").iterdir())
-    assert not list((_entry(service) / "sprites").iterdir())
+    entry = _entry(service, source.quick_fp)
+    assert not list((entry / "proxies" / "540p").iterdir())
+    assert not list((entry / "sprites").iterdir())
 
 
 @pytest.mark.parametrize("size", [None, 0])
@@ -846,11 +854,22 @@ def test_an_hdr_file_gets_ordinary_colors_in_every_preview(tmp_path: Path) -> No
 
 def test_still_failure_is_coded_and_leaves_no_file(tmp_path: Path) -> None:
     service = _service(tmp_path, runner=RaisingRunner(subprocess.CalledProcessError(1, "x")))
+    source = _source_that_is_there(tmp_path)
     with pytest.raises(CodedValueError) as info:
-        service.extract_full_res_still(_source(tmp_path), 3.0)
+        service.extract_full_res_still(source, 3.0)
     assert info.value.code == "video_still_failed"
     assert "ffmpeg_exit_1" in str(info.value)
-    assert not list((_entry(service) / "stills").iterdir())
+    assert not list((_entry(service, source.quick_fp) / "stills").iterdir())
+
+
+def test_a_still_of_a_file_that_is_gone_says_where_to_find_it(tmp_path: Path) -> None:
+    service = _service(tmp_path, runner=RaisingRunner(subprocess.CalledProcessError(1, "x")))
+    with pytest.raises(CodedValueError) as info:
+        service.extract_full_res_still(_source(tmp_path), 3.0)
+    assert (info.value.code, str(info.value)) == (
+        "video_file_missing",
+        "This video file isn't where it was. Connect its drive, or find it in Cameras.",
+    )
 
 
 def test_still_beyond_duration_is_refused(tmp_path: Path) -> None:

@@ -61,6 +61,7 @@ All `/api/video/*` routes are host-scoped (not mounted on `/api/review/{token}/â
 | `POST` | `/api/video/cameras/collect/run` | `host_gate` | Collect media: copy them as a job, if the plan (`expect_files`, `expect_bytes`) still holds |
 | `POST` | `/api/video/cameras/{camera_id}/remove` | `host_gate` | Take a camera, or one of its files, out of the project; the files stay on disk |
 | `POST` | `/api/video/cameras/{camera_id}/relink/run` | `host_gate` | Find a moved camera file in the given folders, or go on with one that changed where it is, as a job |
+| `POST` | `/api/video/cameras/relink/run` | `host_gate` | Find every missing camera file in the given folders, as one job; what is found is kept when some aren't there |
 
 ### Proxies, assets & cache storage
 

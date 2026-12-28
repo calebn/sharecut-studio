@@ -6,15 +6,18 @@ import {
   parseCameraImport,
   parseCameraSoundSync,
   parseCamerasImport,
+  parseFindMissing,
   parseVideoCollectCounts,
   type StartAutoFrameShotsOptions,
   type StartCameraImportOptions,
+  type StartFindMissingOptions,
   type StartVideoCollectOptions,
   type StartVideoImportOptions,
   type StartVideoRelinkOptions,
   type StartVideoSyncOptions,
   startAutoFrameShots,
   startCameraImport,
+  startFindMissing,
   startVideoCollect,
   startVideoImport,
   startVideoRelink,
@@ -116,6 +119,21 @@ export async function runVideoRelink(
     (signal) => startVideoRelink({ ...options, signal }),
     () => line,
     () => line,
+  );
+}
+
+/** Finds every missing camera file. Answers a sentence for each thing to say. */
+export function runFindMissing(
+  options: Omit<StartFindMissingOptions, "signal">,
+): Promise<readonly string[]> {
+  return runVideoFilesJob(
+    options.projectPath,
+    "video_relink",
+    "Couldn't look for the camera files.",
+    (signal) => startFindMissing({ ...options, signal }),
+    parseFindMissing,
+    // The rest is about single files, which the panel shows.
+    ([first = ""]) => first,
   );
 }
 

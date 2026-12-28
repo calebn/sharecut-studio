@@ -37,6 +37,7 @@ from podcast_mcp.services.media import (
     camera_file_state,
     camera_syncs,
     check_changed_file,
+    check_find_missing,
     check_relink,
     collect_media,
     place_camera,
@@ -75,6 +76,10 @@ class VideoCameraRelinkRequest(BaseModel):
     media_id: StrictStr = Field(..., min_length=1)
     #: Leave it out to go on with the changed file that is in the place of the imported one.
     search_roots: list[StrictStr] | None = Field(default=None, min_length=1)
+
+
+class VideoFindMissingRequest(_StrictInput):
+    search_roots: list[StrictStr] = Field(..., min_length=1)
 
 
 class VideoCameraRemoveRequest(_StrictInput):
@@ -462,6 +467,21 @@ def video_camera_relink_run(
         answered(lambda: check_relink(ws, **media))
     jobs: JobManager = request.app.state.jobs
     return job_started(lambda: jobs.start_video_relink(project_path, media))
+
+
+@router.post("/api/video/cameras/relink/run", response_model=ExportJobStartedResponse)
+def video_cameras_find_missing_run(
+    body: VideoFindMissingRequest, request: Request, path: str | None = Query(None)
+) -> ExportJobStartedResponse:
+    """Find every camera file that is missing, as a job with a Cancel."""
+    require_video_enabled()
+    project_path = require_project(request, path)
+    _video_project(project_path)
+    ws = ProjectWorkspace.open(project_path)
+    roots = answered(lambda: _search_folders(body.search_roots, project_path.parent))
+    answered(lambda: check_find_missing(ws, search_roots=roots))
+    jobs: JobManager = request.app.state.jobs
+    return job_started(lambda: jobs.start_video_relink(project_path, {"search_roots": roots}))
 
 
 @router.post("/api/video/cameras/sync", response_model=VideoCameraSyncResponse)

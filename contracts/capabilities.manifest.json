@@ -5542,7 +5542,7 @@
       "omit": {
         "keyboard_reason": "The Video studio's Cameras tab; CLI. The host adds, lines up and removes media, so MCP has only the list and the check"
       },
-      "tooltip": "Find a camera file that was moved",
+      "tooltip": "Find a camera file that was moved, or every missing one",
       "presence": {
         "cursor": "none",
         "follow": "none"

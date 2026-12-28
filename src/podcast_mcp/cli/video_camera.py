@@ -19,6 +19,7 @@ from podcast_mcp.services.media import (
     RefusedCamera,
     cameras_in_folder,
     check_camera_paths,
+    find_missing_media,
     import_camera,
     import_cameras,
     list_cameras,
@@ -347,10 +348,10 @@ def camera_sync_cmd(
 
 @camera_app.command("relink")
 def camera_relink_cmd(
-    folders: list[Path] | None = typer.Argument(None, help="Folders to search for the moved file"),
+    folders: list[Path] | None = typer.Argument(None, help="Folders to search for moved files"),
     project: Path = _PROJECT,
-    camera: str = typer.Option(..., "--camera"),
-    file: str = typer.Option(..., "--file", help="The file, by its id in the list"),
+    camera: str | None = typer.Option(None, "--camera"),
+    file: str | None = typer.Option(None, "--file", help="The file, by its id in the list"),
     changed: bool = typer.Option(
         False, "--use-changed", help="Take the changed file that is in its place instead"
     ),
@@ -358,6 +359,8 @@ def camera_relink_cmd(
 ) -> None:
     """Point a camera file at the place it was moved to. It must be the same file.
 
+    Without --camera and --file, look for every camera file that is missing. What is found is
+    kept, and it exits 1 while some are still missing.
     With --use-changed, go on with a file that a tool changed where it is, such as one that got
     a title. It must be the same recording.
     A file that fits is read in full, which takes minutes for a large one.
@@ -365,6 +368,15 @@ def camera_relink_cmd(
     if bool(folders) == changed:
         raise typer.BadParameter("give the folders to search, or --use-changed")
     ws = ProjectWorkspace.open(project)
+    if camera is None and file is None and folders:
+        with _cancellable("The cameras stay as they were.") as cancel:
+            result = find_missing_media(ws, search_roots=_full(folders), cancel_check=cancel)
+        _say(result.to_dict(), json_out, *result.lines)
+        if result.still_missing:
+            raise typer.Exit(1)
+        return
+    if camera is None or file is None:
+        raise typer.BadParameter("--camera and --file go together")
     with _cancellable("The cameras stay as they were.") as cancel:
         done = (
             relink_camera_media(
