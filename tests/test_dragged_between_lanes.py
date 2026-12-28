@@ -1,0 +1,213 @@
+"""A clip that was dragged to another person's lane keeps its words and its cleaned recording."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from late_view import Show
+from podcast_mcp.config.defaults import load_defaults
+from podcast_mcp.edits.timeline_ops import move_clips
+from podcast_mcp.engines.dragged_clips import recorded_on
+from podcast_mcp.engines.lane_words import lane_transcripts, word_timeline_window
+from podcast_mcp.engines.play_audit import track_render_hash
+from podcast_mcp.engines.session_timeline import SessionTimeline
+from podcast_mcp.engines.timeline_render import render_track_from_timeline
+from podcast_mcp.engines.transcribe import dialogue_transcribe_jobs
+from podcast_mcp.engines.transcript_sync import archive_unplayed_words
+from podcast_mcp.models import (
+    ClipMuteRegion,
+    EpisodeProject,
+    MediaAsset,
+    Track,
+    TrackRole,
+    Transcript,
+    TranscriptWord,
+)
+from podcast_mcp.project.store import WriteGrantKind, write_grant
+from podcast_mcp.services.app import ProjectWorkspace
+from test_copied_track_files import _debleed
+from test_debleed_pipeline import _make_lab_bleed_workspace
+from test_split_lane_cuts import ANA, BEN, SECONDS, _recording, _split
+
+DEFAULTS = load_defaults()
+
+
+@pytest.fixture
+def show(minimal_project) -> Show:
+    show = Show(minimal_project)
+
+    def transcribe(project: EpisodeProject) -> None:
+        project.transcripts = [
+            Transcript(
+                track_id=track,
+                words=[
+                    TranscriptWord(text=f"{track}{at}", start=at, end=at + 0.5)
+                    for at in range(0, 30, 5)
+                ],
+            )
+            for track in ("host", "guest")
+        ]
+
+    with write_grant(WriteGrantKind.DISPATCHER):
+        show.sync.ws.mutate("before", "after", transcribe)
+    return show
+
+
+def _drag(show: Show, clip_id: str, track_id: str, start: float) -> None:
+    move = {"clip_id": clip_id, "track_id": track_id, "timeline_start": start}
+    show.send("MoveClips", {"clips": [move]})
+
+
+def _words(project: EpisodeProject, track_id: str) -> list[str]:
+    [transcript] = [t for t in project.transcripts if t.track_id == track_id]
+    return _words_of(transcript)
+
+
+def _words_of(transcript: Transcript) -> list[str]:
+    return [word.text for word in transcript.words]
+
+
+def test_a_new_transcript_keeps_the_words_of_a_dragged_clip(show) -> None:
+    show.send("SplitAtTime", {"at_time": 12.0, "track_ids": ["guest"]})
+    project = show.sync.ws.project
+    [late] = [c for c in project.clips if c.track_id == "guest" and c.timeline_start == 12.0]
+    _drag(show, late.id, "host", 40.0)
+    project = show.sync.ws.project.model_copy(deep=True)
+    before = _words(project, "guest")
+    archive_unplayed_words(project, [t.key for t in project.transcripts])
+    assert _words(project, "guest") == before
+    assert len(before) == 6
+
+
+def test_a_dragged_copy_keeps_its_words_when_the_first_one_is_cut(show) -> None:
+    show.send("DuplicateSegment", {"source_start": 10.0, "source_end": 20.0, "insert_at": 80.0})
+    [copy] = [c for c in show.sync.ws.project.clips if c.track_id == "guest" and c.id != "g"]
+    _drag(show, copy.id, "host", 80.0)
+    cut = {"start": 10.0, "end": 20.0, "mode": "gap", "track_ids": ["guest"]}
+    show.send("CutRange", {**cut, "use_inaudible_opt": False, "override_audio_checks": True})
+    assert {"guest10", "guest15"} <= set(_words(show.sync.ws.project, "guest"))
+
+
+def test_a_split_speakers_dragged_clip_does_not_speak_for_the_other(tmp_path: Path) -> None:
+    project = _split(_recording(tmp_path))
+    media = MediaAsset(path="raw/host.wav", duration_sec=SECONDS)
+    project.tracks.append(Track(id="host", label="Host", role=TrackRole.DIALOGUE, media=media))
+    [ana] = [c for c in project.clips if c.track_id == ANA]
+    [ben] = [c for c in project.clips if c.track_id == BEN]
+    move_clips(
+        project, [{"clip_id": ana.id, "track_id": "host", "timeline_start": 0.0}], defaults=DEFAULTS
+    )
+    assert recorded_on(project, project.track_by_id("host"), ana).id == "host"
+    ana_words = _words(project, ANA)
+    # Ben's last word is trimmed off. The clip that was Ana's plays that second too, but muted.
+    ben.source_end = 13.0
+    archive_unplayed_words(project, [t.key for t in project.transcripts])
+    assert _words(project, BEN) == ["yes", "um", "no"]
+    assert _words(project, ANA) == ana_words
+
+
+def test_a_split_speaker_on_the_others_lane_keeps_the_words(tmp_path: Path) -> None:
+    project = _split(_recording(tmp_path))
+    [ana] = [c for c in project.clips if c.track_id == ANA]
+    before = _words(project, ANA), _words(project, BEN)
+    move = {"clip_id": ana.id, "track_id": BEN, "timeline_start": 60.0}
+    move_clips(project, [move], defaults=DEFAULTS)
+    archive_unplayed_words(project, [t.key for t in project.transcripts])
+    assert (_words(project, ANA), _words(project, BEN)) == before
+
+
+def test_crosstalk_on_a_dragged_clip_does_not_speak_for_the_other(tmp_path: Path) -> None:
+    project = _split(_recording(tmp_path), crosstalk=(12.5, 16.0), mode="both")
+    media = MediaAsset(path="raw/host.wav", duration_sec=SECONDS)
+    project.tracks.append(Track(id="host", label="Host", role=TrackRole.DIALOGUE, media=media))
+    [ana] = [c for c in project.clips if c.track_id == ANA]
+    [ben] = [c for c in project.clips if c.track_id == BEN]
+    ana.source_start, ana.timeline_start = 5.0, 5.0
+    ben_words = _words(project, BEN)
+    move_clips(
+        project, [{"clip_id": ben.id, "track_id": "host", "timeline_start": 0.0}], defaults=DEFAULTS
+    )
+    archive_unplayed_words(project, [t.key for t in project.transcripts])
+    assert _words(project, ANA) == ["right", "fine"]
+    assert _words(project, BEN) == ben_words
+
+
+def test_a_piece_of_a_split_speaker_keeps_the_words_around_a_muted_one(tmp_path: Path) -> None:
+    project = _split(_recording(tmp_path))
+    [ana] = [c for c in project.clips if c.track_id == ANA]
+    # "um" is muted, in a piece that holds only Ana's turn.
+    um = ClipMuteRegion(start_s=2.0, end_s=2.7)
+    piece = ana.model_copy(update={"id": "piece", "source_end": 5.0, "mute_regions": [um]})
+    ana.source_start, ana.timeline_start = 5.0, 5.0
+    project.clips.append(piece)
+    before = _words(project, ANA)
+    move = {"clip_id": "piece", "track_id": BEN, "timeline_start": 60.0}
+    move_clips(project, [move], defaults=DEFAULTS)
+    archive_unplayed_words(project, [t.key for t in project.transcripts])
+    assert _words(project, ANA) == before
+
+
+def test_a_dragged_recording_is_transcribed_once_and_keeps_its_words(tmp_path: Path) -> None:
+    project = ProjectWorkspace.open(_make_lab_bleed_workspace(tmp_path)).project
+    project = project.model_copy(deep=True)
+    moves = [
+        {"clip_id": c.id, "track_id": "host", "timeline_start": c.timeline_start + 40.0}
+        for c in project.clips
+        if c.track_id == "guest"
+    ]
+    move_clips(project, moves, defaults=DEFAULTS)
+    [dragged] = [c for c in project.clips if c.id == moves[0]["clip_id"]]
+    jobs = {job.key for job in dialogue_transcribe_jobs(project)}
+    assert jobs == {("host", None), ("guest", None)}
+    project.transcripts = [
+        Transcript(track_id=lane, words=[TranscriptWord(text=lane, start=0.5, end=1.0)])
+        for lane in ("host", "guest")
+    ]
+    archive_unplayed_words(project, [t.key for t in project.transcripts])
+    assert _words(project, "guest") == ["guest"]
+    # An older version transcribed the clip for the host's lane too. The words show once.
+    guest = project.transcripts[1]
+    project.transcripts.append(
+        guest.model_copy(update={"track_id": "host", "source_id": dragged.source_id}, deep=True)
+    )
+    archive_unplayed_words(project, [t.key for t in project.transcripts])
+    assert [_words_of(t) for t in project.transcripts] == [["host"], [], ["guest"]]
+
+
+def test_the_words_of_a_lane_that_was_emptied_are_not_looked_for_on_it(show) -> None:
+    [lane] = lane_transcripts(show.sync.ws.project, "guest")
+    assert lane.session_span(5.0, 5.5) == (5.0, 5.5)
+
+    _drag(show, "g", "host", 40.0)
+    project = show.sync.ws.project
+    [lane] = lane_transcripts(project, "guest")
+    assert lane.session_span(5.0, 5.5) is None
+    assert word_timeline_window(SessionTimeline(project), lane, 5.0, 5.5) is None
+
+
+def test_a_dragged_clip_plays_its_cleaned_recording(tmp_path: Path) -> None:
+    ws = ProjectWorkspace.open(_make_lab_bleed_workspace(tmp_path))
+    cleaned = _debleed(ws)
+    project = ws.project.model_copy(deep=True)
+    other = next(t for t in project.tracks if t.id != cleaned)
+    project.clips = [c for c in project.clips if c.track_id == cleaned]
+
+    def rendered(track_id: str) -> bytes:
+        out = tmp_path / "out.wav"
+        track = project.track_by_id(track_id)
+        return render_track_from_timeline(project, track, out, defaults=DEFAULTS).read_bytes()
+
+    at_home = rendered(cleaned)
+    moves = [
+        {"clip_id": c.id, "track_id": other.id, "timeline_start": c.timeline_start}
+        for c in project.clips
+    ]
+    move_clips(project, moves, defaults=DEFAULTS)
+    assert rendered(other.id) == at_home
+
+    fresh = track_render_hash(project, other.id, defaults=DEFAULTS)
+    project.track_by_id(cleaned).debleed = None
+    assert rendered(other.id) != at_home
+    assert track_render_hash(project, other.id, defaults=DEFAULTS) != fresh

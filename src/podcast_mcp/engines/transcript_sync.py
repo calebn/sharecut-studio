@@ -10,19 +10,21 @@ from __future__ import annotations
 
 import math
 from bisect import bisect_right
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from itertools import islice
 from operator import itemgetter
 
 from podcast_mcp.config.defaults import EffectiveConfig
+from podcast_mcp.engines.camera_frame import PAD_SOURCE_PREFIXES
 from podcast_mcp.engines.off_record import hides_unplayed_words
 from podcast_mcp.engines.ranges import SPAN_EPS_S, overlaps_remove_range
 from podcast_mcp.engines.session_timeline import (
     map_timeline_spans_over_clips,
     word_source_span,
 )
+from podcast_mcp.engines.split_lanes import owned_spans, split_for_track
 from podcast_mcp.engines.transcribe import TranscriptionEngine
 from podcast_mcp.engines.utterance_runs import merge_project_transcripts
 from podcast_mcp.models import (
@@ -35,7 +37,7 @@ from podcast_mcp.models import (
     TranscriptWord,
 )
 from podcast_mcp.models.words_revision import set_words
-from podcast_mcp.util.intervals import merge_intervals
+from podcast_mcp.util.intervals import intersect_intervals, merge_intervals, subtract_intervals
 
 MergeWord = tuple[float, float, str, bool]
 # By transcript and ordinal, from 0 to 1.
@@ -114,22 +116,78 @@ def rebuild_combined_if_inputs_moved(
 
 
 def _heard_spans(project: EpisodeProject, transcript: Transcript) -> list[tuple[float, float]]:
-    """The parts of the transcript's recording that its clips play."""
-    clips = [clip for clip in project.clips if clip.track_id == transcript.track_id]
+    """The parts of the transcript's recording that its clips play, on whichever lane they are."""
+    recorded = [clip for clip in project.clips if not _is_pad(clip)]
+    clips = [clip for clip in recorded if clip.track_id == transcript.track_id]
     own = {
         source_id
         for source_id in {clip.source_id for clip in clips}  # a lookup can read the disk
         if project.transcript_for_source(transcript.track_id, source_id) is transcript
     }
-    return merge_intervals(
-        [
-            (start, end)
-            for clip in clips
-            if clip.source_id in own
-            for start, end, _ in clip.virtual_pieces()
-        ],
-        gap=1e-9,
+    played = [
+        (start, end)
+        for clip in clips
+        if clip.source_id in own
+        for start, end, _ in clip.virtual_pieces()
+    ]
+    away = _heard_on_other_lanes(project, transcript, recorded)
+    return merge_intervals([*played, *away], gap=1e-9)
+
+
+def _is_pad(clip: Clip) -> bool:
+    return clip.source_id is not None and clip.source_id.startswith(PAD_SOURCE_PREFIXES)
+
+
+def _heard_on_other_lanes(
+    project: EpisodeProject, transcript: Transcript, clips: Iterable[Clip]
+) -> Iterator[tuple[float, float]]:
+    """What clips that were dragged to another lane play of the transcript's recording."""
+    lane = transcript.track_id
+    away = [clip for clip in clips if clip.track_id != lane and clip.source_id is not None]
+    if not away:
+        return
+    names = project.equivalent_source_ids(lane, transcript.source_id)
+    split = split_for_track(project, lane)
+    owned = owned_spans(split) if split is not None else {}
+    others = merge_intervals(
+        span
+        for other, spans in owned.items()
+        if split is not None and other not in (lane, split.crosstalk_lane)
+        for span in spans
     )
+    reads_itself = {
+        (track_id, source_id): _reads_itself(project, track_id, source_id, among=owned)
+        for track_id, source_id in {(clip.track_id, clip.source_id) for clip in away}
+        if source_id in names
+    }
+    for clip in away:
+        if reads_itself.get((clip.track_id, clip.source_id), True):
+            continue
+        spans = [(start, end) for start, end, _ in clip.virtual_pieces()]
+        mutes = [(r.start_s, r.end_s) for r in clip.mute_regions if r.gain_db is None]
+        # Every lane of a split plays the same file, muted where the other speakers talk. A clip
+        # that is silent in all of this speaker's own turns is somebody else's.
+        turns = intersect_intervals(spans, subtract_intervals(owned.get(lane, []), others))
+        theirs = turns and _length(subtract_intervals(turns, mutes)) <= 0.05
+        silent = mutes if theirs else intersect_intervals(mutes, others)
+        yield from subtract_intervals(spans, silent)
+
+
+def _reads_itself(
+    project: EpisodeProject, track_id: str, source_id: str | None, *, among: Collection[str]
+) -> bool:
+    """Whether a lane has its own words for a recording that another lane made too.
+
+    It does when it was given the same file and is not one of ``among``, the lanes of a split. An
+    older version also transcribed a dragged clip a second time, for the lane it sits on.
+    """
+    if any(t.track_id == track_id and t.source_id == source_id for t in project.transcripts):
+        return True
+    return track_id not in among and None in project.equivalent_source_ids(track_id, source_id)
+
+
+def _length(spans: Iterable[tuple[float, float]]) -> float:
+    return sum((end - start for start, end in spans), 0.0)
 
 
 def _heard_share(word: TranscriptWord, heard: list[tuple[float, float]]) -> float:

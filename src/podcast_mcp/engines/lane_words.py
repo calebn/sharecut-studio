@@ -57,6 +57,8 @@ class LaneTranscript:
     transcript: Transcript
     placement_source_ids: tuple[str | None, ...]
     placements: tuple[_Placement, ...]
+    emptied: bool = False
+    """The lane is marked empty: what it recorded was cut, or dragged to another lane."""
 
     @property
     def track_id(self) -> str:
@@ -78,10 +80,10 @@ class LaneTranscript:
         the word's start, else the longest one overlapping the word, and only the part
         of the word that clip plays counts. A word no clip
         plays has no session time (``None``); a lane with no clips reads the source
-        clock as the session clock.
+        clock as the session clock, unless it is marked empty.
         """
         if not self.placements:
-            return start, end
+            return None if self.emptied else (start, end)
         playing = [p for p in self.placements if p.source_start <= start < p.source_end] or [
             p for p in self.placements if p.source_start < end and start < p.source_end
         ]
@@ -102,6 +104,8 @@ def lane_transcripts(project: EpisodeProject, track_id: str) -> list[LaneTranscr
         ids = source_ids.setdefault(transcript.key, [])
         if source_id not in ids:
             ids.append(source_id)
+    track = project.track_by_id(track_id)
+    emptied = track is not None and track.timeline_empty
     out: list[LaneTranscript] = []
     for key, transcript in transcripts.items():
         placed_ids = tuple(source_ids[key])
@@ -111,7 +115,7 @@ def lane_transcripts(project: EpisodeProject, track_id: str) -> list[LaneTranscr
             if c.track_id == track_id and c.source_id in placed_ids
             for src_a, src_b, tl_a in c.virtual_pieces()
         )
-        out.append(LaneTranscript(transcript, placed_ids, placements))
+        out.append(LaneTranscript(transcript, placed_ids, placements, emptied))
     return out
 
 
@@ -137,6 +141,8 @@ def word_timeline_window(
             source_ids=lane.placement_source_ids,
             selected=True,
         )
+    if lane.emptied:
+        return None
     start, end = source_span_timeline_bounds(timeline, lane.track_id, src_start, src_end)
     return (start, end) if start is not None and end is not None else None
 

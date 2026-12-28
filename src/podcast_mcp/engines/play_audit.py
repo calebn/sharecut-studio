@@ -17,6 +17,7 @@ from podcast_mcp.engines.clips_ops import (
     mute_index,
 )
 from podcast_mcp.engines.debleed_pipeline import debleed_payload
+from podcast_mcp.engines.dragged_clips import carried_debleed
 from podcast_mcp.engines.ffmpeg import MASTER_SEMANTICS_REV, MIX_SEMANTICS_REV
 from podcast_mcp.engines.mastering import MasterTarget
 from podcast_mcp.engines.media_probe import has_several_audio_streams, probe_media
@@ -193,12 +194,11 @@ def track_audio_payload(
             if stable
             else gate_fill_payload(project, track)
         )
+    debleed = identity.stable_debleed_payload if stable else debleed_payload
     if track is not None and (track.debleed is not None or track.debleed_disabled):
-        payload["debleed"] = (
-            identity.stable_debleed_payload(project, track)
-            if stable
-            else debleed_payload(project, track)
-        )
+        payload["debleed"] = debleed(project, track)
+    if track is not None and (carried := carried_debleed(project, track, track_clips, debleed)):
+        payload["carried_debleed"] = carried
     if any(c.auto_reduction and c.bleed_restore is not None for c in track_clips):
         paths = identity.restore_media_paths(project, track_id, defaults=defaults)
         payload["bleed_restore_policy"] = {
