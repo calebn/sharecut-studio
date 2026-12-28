@@ -73,14 +73,20 @@ def _files(project: EpisodeProject) -> dict[str, Any]:
     return files if isinstance(files, dict) else {}
 
 
-def record_held_audio(project: EpisodeProject, paths: Iterable[Path], heard: Heard | None) -> None:
+def record_held_audio(
+    project: EpisodeProject, paths: Iterable[Path], heard: Heard | None, plays: str | None = None
+) -> None:
+    """Record which recorded seconds each file holds, and with ``plays`` what a clip's file plays."""
     files = _files(project)
     for path in paths:
         file_id = path.relative_to(project.export_dir()).as_posix()
-        if heard is None:
+        entry: dict[str, Any] = {} if heard is None else {"heard": dict(heard)}
+        if plays is not None:
+            entry["plays"] = plays
+        if not entry:
             files.pop(file_id, None)
         elif path.is_file():
-            files[file_id] = {"stamp": list(file_stamp(path).content), "heard": dict(heard)}
+            files[file_id] = {"stamp": list(file_stamp(path).content), **entry}
     target = held_audio_path(project)
     with suppress(OSError):
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -104,3 +110,12 @@ def held_audio(project: EpisodeProject, file_id: str, stamp: tuple[int, int]) ->
     if not isinstance(heard, dict) or not all(_spans(spans) for spans in heard.values()):
         return None
     return heard
+
+
+def recorded_plays(project: EpisodeProject) -> dict[str, str]:
+    """What each clip's file plays, by file id. A file an older version wrote has none."""
+    return {
+        file_id: entry["plays"]
+        for file_id, entry in _files(project).items()
+        if isinstance(entry, dict) and isinstance(entry.get("plays"), str)
+    }

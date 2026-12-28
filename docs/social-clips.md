@@ -35,11 +35,15 @@ The exported-files listing marks saved clip audio current when a candidate's
 export writer. Changing a clip's start, end or title clears that reference, so an
 edited clip's earlier file lists as out of date until the clip is exported again;
 approving, unapproving and saves that change nothing keep it. Projects edited
-before this change keep their old reference. Undo restores the saved reference,
-and a re-export of the same clip writes the same file name, so after a retime,
-a re-export and an undo the file can list as current while holding the newer
-audio; export again to refresh it. An older or unreferenced clip remains listed and
-downloadable.
+before this change keep their old reference. An older or unreferenced clip remains
+listed and downloadable.
+
+The export also notes what the file plays (`export/clip_audio.py`, kept in
+`artifacts/export_held_audio.json`): the pieces in the clip's window with their mutes,
+fades and volume, and each track's effects and fader. A mute, a volume change or a
+piece dragged away inside the clip makes its file out of date, an edit elsewhere in
+the episode doesn't, and Undo brings it back. A file from before this note goes by the
+reference alone.
 
 Titles/captions truncate at word boundaries. Platform presets: `.agents/defaults/pipeline.yaml` → `social_clips.platforms`. The merged config type (`EffectiveConfig`) lives in `podcast_mcp.config.defaults`. For transcript-grounded titles and short posts for approved clips (validated strictly against each clip's timeline span and merged into exported `.json` sidecars upon host approval), use `propose_grounded_copy_tool` / `decide_grounded_copy_tool` (an agent may propose, and `decide_grounded_copy_tool` is refused for an agent; `podcast feed copy ...`, skill `podcast-show-notes`).
 
