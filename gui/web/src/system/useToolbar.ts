@@ -21,19 +21,15 @@ const controlsIn = (root: HTMLElement | null) =>
     },
   );
 
+function moveStop(controls: readonly HTMLElement[], stop: HTMLElement) {
+  for (const control of controls) control.tabIndex = control === stop ? 0 : -1;
+}
+
 export function useToolbar(
   root: RefObject<HTMLElement | null>,
   enabled = true,
 ) {
   const used = useRef<{ control: HTMLElement; verb?: string } | null>(null);
-
-  const moveStop = useCallback(
-    (controls: readonly HTMLElement[], stop: HTMLElement) => {
-      for (const control of controls)
-        control.tabIndex = control === stop ? 0 : -1;
-    },
-    [],
-  );
 
   const sync = useCallback(() => {
     if (!enabled) return;
@@ -48,7 +44,7 @@ export function useToolbar(
         controls[0])
       : controls[0];
     if (next) moveStop(controls, next);
-  }, [root, enabled, moveStop]);
+  }, [root, enabled]);
 
   useLayoutEffect(sync);
   useEffect(() => {

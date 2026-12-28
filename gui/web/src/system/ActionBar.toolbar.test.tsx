@@ -1,7 +1,7 @@
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useRef } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { expectNoA11yViolations } from "../test/a11y";
 import { UNAVAILABLE_REASON } from "../utils/disabledReason";
 import { ActionBar, type ActionBarProps } from "./ActionBar";
@@ -46,10 +46,6 @@ function Scene({
 const button = (name: string) => screen.getByRole("button", { name });
 
 const outsideKeys: string[] = [];
-
-afterEach(() => {
-  outsideKeys.length = 0;
-});
 
 describe.each<Form>(["floating", "dock"])("%s Action bar toolbar", (form) => {
   async function enter() {
