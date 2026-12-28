@@ -221,6 +221,8 @@ RESTORED_IN_A_ROW = {
     "then-a-gap-there": [(61, 64), (21, 25), "back", "back", (61, 3.0)],
     "one-cut-stays": [(61, 64), (21, 25), (5, 8), "back", "back", (21, 4.0)],
     "the-same-cut-twice": [(61, 64), "back", (61, 64), "back"],
+    "the-first-of-two-after": [(61, 64), (21, 25), "first back"],
+    "the-first-of-two-before": [(61, 64), (71, 75), "first back"],
 }
 
 
@@ -237,8 +239,8 @@ def test_volume_drawn_before_several_restored_cuts(minimal_project, tmp_path, ed
             _send(show, "SetEnvelope", payload, head)
         made: list[str] = []
         for edit in edits:
-            if edit == "back":
-                back = {"ids": [made.pop()]}
+            if edit in ("back", "first back"):
+                back = {"ids": [made.pop(0 if edit == "first back" else -1)]}
                 ack = _submit(show, "RestoreAppliedEdit", back, HOST_PERSON)
                 assert ack["command"]["payload"]["result"]["status"] == "restored"
             elif isinstance(edit[1], float):
