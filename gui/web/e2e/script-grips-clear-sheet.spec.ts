@@ -186,7 +186,6 @@ test.describe("Script grips 320x640", () => {
     await expect(sheet).toHaveAttribute("data-detent", "full");
     await grip.press("Home");
     await expect(sheet).toHaveAttribute("data-detent", "dock");
-    await page.keyboard.press("ControlOrMeta+f");
     await page.getByRole("button", { name: "Close find" }).tap();
     await expect(page.locator(".sys-edit-find")).toHaveCount(0);
     await expect(sheet).toHaveAttribute("data-detent", "dock");

@@ -27,6 +27,7 @@ const FLOOR_SELECTORS = [
 const PROTECT_SELECTORS = [
   ".sys-composer",
   ".sys-actions--pinned",
+  ".clip-block.selected :is(.trim-handle, .fade-corner)",
   ".edit-timeline-col > .edit-corner",
   '.sys-inspector--card [data-row="refused"]',
   '.sys-inspector--card [data-row="error"]',

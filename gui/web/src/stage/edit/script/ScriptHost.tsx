@@ -25,6 +25,7 @@ import type {
   WordsSelection,
 } from "../../../system/scriptPieces";
 import { useCoachTip } from "../../../system/useCoachTip";
+import { inspectorSheetPanel } from "../../../ui/compactSheet";
 import { oneWordOf } from "../../../utils/rangeSelect";
 import { useStableCallback } from "../../../utils/useStableCallback";
 import { clearSelectionAction } from "../../hosts/clearSelectionAction";
@@ -98,9 +99,9 @@ export function ScriptHost({
   const hostEl = useRef<HTMLDivElement>(null);
   const handFocusBack = useStableCallback(() => {
     const word = hostEl.current?.querySelector<HTMLElement>(
-      "[data-header-yields] .sys-script-body [data-selected]",
+      ".sys-script-body [data-selected]",
     );
-    if (word) word.focus();
+    if (word && inspectorSheetPanel()) word.focus();
     else pane.current?.focusFind();
   });
   const onUpdate = useStableCallback(() => {
