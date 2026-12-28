@@ -1,4 +1,4 @@
-.PHONY: setup doctor hooks worktree-setup test test-fast test-quick test-e2e test-e2e-slow test-e2e-real test-web test-web-e2e profile-seek-trim test-desktop ios-sim ios-sim-proof ios-testflight ios-release-rehearsal ios-ffmpeg ios-ffmpeg-device ios-ffmpeg-sim ios-whisper ios-whisper-device ios-whisper-sim desktop-build desktop-linux-appimage-docker ci typecheck lint-py format-py format-py-check install ux-demo ux-demo-screens cheatsheet cheatsheet-check schema-export generated-check docs-sync docs-sync-table docs-sync-replay decisions-index golden-ear
+.PHONY: setup doctor hooks worktree-setup test test-fast test-quick test-e2e test-e2e-slow test-e2e-real test-web test-web-e2e profile-seek-trim test-desktop ios-sim ios-sim-proof ios-testflight ios-release-rehearsal ios-ffmpeg ios-ffmpeg-device ios-ffmpeg-sim ios-whisper ios-whisper-device ios-whisper-sim desktop-build desktop-linux-appimage-docker ci typecheck lint-py format-py format-py-check install ux-demo ux-demo-screens cheatsheet cheatsheet-check schema-export generated-check docs-sync doc-links docs-sync-table docs-sync-replay decisions-index golden-ear
 
 BASE ?= $(shell python3 scripts/branches.py base)
 
@@ -130,7 +130,7 @@ desktop-linux-appimage-docker:
 ci:
 	@$(MAKE) --no-print-directory ci-body
 
-ci-body: lint-py format-py-check typecheck generated-check docs-sync test test-web test-web-e2e
+ci-body: lint-py format-py-check typecheck generated-check docs-sync doc-links test test-web test-web-e2e
 
 # Regenerate docs/daw-shortcuts.md + ux/pages/shortcuts.md from KEYMAP_COMMANDS.
 cheatsheet:
@@ -162,6 +162,10 @@ generated-check:
 # not uncommitted worktree edits; commit first, then run this before opening a PR.
 docs-sync:
 	uv run python scripts/docs_sync.py check --range origin/$(BASE)...HEAD
+
+# Every relative link and heading anchor in tracked Markdown resolves.
+doc-links:
+	uv run python scripts/check_doc_links.py
 
 # Regenerate AGENTS.md § Docs in sync from contracts/docs-sync.json.
 docs-sync-table:
