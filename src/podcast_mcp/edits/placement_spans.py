@@ -48,14 +48,11 @@ def plays_whole(
     if abs(float(played[1] - played[0]) - (end - start)) <= 1e-6:
         return True
     names = project.equivalent_source_ids(track_id, source_id)
-    scale = next(
-        (
-            clip.time_scale
-            for clip in (timeline or SessionTimeline(project)).lane_clips(track_id)
-            if clip.source_id in names
-            and clip.source_start <= start + 1e-6
-            and end <= clip.source_end + 1e-6
-        ),
-        1.0,
-    )
+    # A split inside the span leaves both pieces the same clock.
+    scales = {
+        clip.time_scale
+        for clip in (timeline or SessionTimeline(project)).lane_clips(track_id)
+        if clip.source_id in names and clip.source_start < end and start < clip.source_end
+    }
+    scale = scales.pop() if len(scales) == 1 else 1.0
     return abs(float(played[1] - played[0]) - (end - start) * scale) <= 1e-6
