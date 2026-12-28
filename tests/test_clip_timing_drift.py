@@ -28,6 +28,7 @@ from podcast_mcp.engines.session_timeline import (
 from podcast_mcp.engines.timed_pieces import expand_timed_pieces
 from podcast_mcp.models import (
     Clip,
+    CutIntent,
     EditMode,
     EpisodeProject,
     MediaAsset,
@@ -230,9 +231,10 @@ def test_a_2_14_project_upgrades_and_a_drifting_one_saves_as_2_15(tmp_path: Path
     assert old.clips[0].timing is None
 
 
+@pytest.mark.parametrize("split", [False, True], ids=["one clip", "split in the word"])
 @pytest.mark.parametrize("ppm", [60.0, -900.0])
 def test_words_of_a_corrected_recording_can_be_cut_and_restored(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ppm: float
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ppm: float, split: bool
 ) -> None:
     monkeypatch.setattr("podcast_mcp.engines.vad_silero.get_shared_vad", lambda: None)
     words = [("alpha", 3.0, 3.6), ("bravo", 8.0, 8.6), ("charlie", 14.0, 14.6)]
@@ -247,7 +249,7 @@ def test_words_of_a_corrected_recording_can_be_cut_and_restored(
     whole = Clip(
         id="g", track_id="guest", source_start=0, source_end=20, timeline_start=0, timing=timing
     )
-    project.clips = [whole]
+    project.clips = [*split_clip_at(whole, 8.3, defaults=DEFAULTS)] if split else [whole]
     project.transcripts = [
         Transcript(
             track_id="guest", words=[TranscriptWord(text=t, start=a, end=b) for t, a, b in words]
@@ -256,7 +258,10 @@ def test_words_of_a_corrected_recording_can_be_cut_and_restored(
     REFINE_GATE.mark_done(project, notes="synthetic")
 
     edit = cut_words(project, "guest", 1, 1, defaults=DEFAULTS)
-    assert approve_edits(project, [edit.id], defaults=DEFAULTS) == 1
+    # The split's own declick fades lie in the voice, so only a person's approval takes that cut.
+    intent = CutIntent.HUMAN_BOUNDARIES if split else CutIntent.PROGRAMMATIC
+    approved = approve_edits(project, [edit.id], defaults=DEFAULTS, application_intent=intent)
+    assert approved == 1
 
     def plays(at: float) -> bool:
         return bool(SessionTimeline(project).map_source_span("guest", S(at), S(at + 0.1)))
