@@ -565,6 +565,83 @@ describe("marker lane regression contracts", () => {
     expect(onMoveSocial).toHaveBeenCalledExactlyOnceWith("social", 13, 17);
   });
 
+  it.each([
+    ["shorter", 39.5, 10, "0:13.0 to 0:17.0", [13, 17]],
+    ["shorter and is fitted anew", 36, 12, "0:13.0 to 0:17.0", [13, 17]],
+    ["too short for the whole move", 16, 10, "0:12.0 to 0:16.0", [12, 16]],
+  ])(
+    "keeps a drag when the show gets %s meanwhile",
+    (_n, duration, zoom, shown, saved) => {
+      const onMoveSocial = vi.fn();
+      const props = { ...base, readOnly: false, onMoveSocial };
+      const view = render(<MarkerLaneHost {...props} />);
+      const button = screen.getByRole("button", { name: /Clip idea Moment/ });
+      const track = view.container.querySelector(".sys-markers-track")!;
+      const mouse = { pointerId: 1, pointerType: "mouse" };
+      fireEvent.pointerDown(button, { ...mouse, button: 0, clientX: 100 });
+      fireEvent.pointerMove(track, { ...mouse, clientX: 130 });
+      view.rerender(
+        <MarkerLaneHost {...props} duration={duration} zoomPxPerSec={zoom} />,
+      );
+      expect(button).toHaveAccessibleName(new RegExp(shown));
+      fireEvent.pointerUp(track, { ...mouse, clientX: 130 });
+      expect(onMoveSocial).toHaveBeenCalledExactlyOnceWith("social", ...saved);
+    },
+  );
+
+  it("says so when the marker moved away under a drag", () => {
+    const onMoveSocial = vi.fn();
+    const props = { ...base, readOnly: false, onMoveSocial };
+    const view = render(<MarkerLaneHost {...props} />);
+    const button = screen.getByRole("button", { name: /Clip idea Moment/ });
+    const track = view.container.querySelector(".sys-markers-track")!;
+    const mouse = { pointerId: 1, pointerType: "mouse" };
+    fireEvent.pointerDown(button, { ...mouse, button: 0, clientX: 100 });
+    fireEvent.pointerMove(track, { ...mouse, clientX: 130 });
+    act(() =>
+      view.rerender(
+        <MarkerLaneHost
+          {...props}
+          socialClips={[{ ...clip, start: 20, end: 24 }]}
+        />,
+      ),
+    );
+    fireEvent.pointerUp(track, { ...mouse, clientX: 130 });
+    expect(onMoveSocial).not.toHaveBeenCalled();
+    expect(useDawStore.getState().statusAnnouncement).toBe(
+      "That clip changed while you were moving it. Try again.",
+    );
+  });
+
+  it("says nothing when the person's own earlier move is what moved it", async () => {
+    const saving = deferred<void>();
+    const onMoveSocial = vi.fn().mockReturnValue(saving.promise);
+    const props = { ...base, readOnly: false, onMoveSocial };
+    const view = render(<MarkerLaneHost {...props} />);
+    const button = screen.getByRole("button", { name: /Clip idea Moment/ });
+    const track = view.container.querySelector(".sys-markers-track")!;
+    const mouse = { pointerId: 1, pointerType: "mouse" };
+    act(() => useDawStore.getState().announceStatus(""));
+    for (const [from, to] of [
+      [100, 130],
+      [130, 150],
+    ]) {
+      fireEvent.pointerDown(button, { ...mouse, button: 0, clientX: from });
+      fireEvent.pointerMove(track, { ...mouse, clientX: to });
+      if (from === 130)
+        view.rerender(
+          <MarkerLaneHost
+            {...props}
+            socialClips={[{ ...clip, start: 13, end: 17 }]}
+          />,
+        );
+      fireEvent.pointerUp(track, { ...mouse, clientX: to });
+    }
+    expect(onMoveSocial).toHaveBeenCalledExactlyOnceWith("social", 13, 17);
+    expect(useDawStore.getState().statusAnnouncement).toBe("");
+    await act(async () => saving.resolve());
+  });
+
   it("cancels held keys and suppresses their repeats after source changes", () => {
     const onMoveSocial = vi.fn();
     const props = { ...base, readOnly: false, onMoveSocial };
