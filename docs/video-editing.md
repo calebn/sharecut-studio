@@ -865,6 +865,32 @@ cover. New b-roll fills the frame. A still or b-roll from before the choice has 
 frame as it did. A still that is itself see-through, such as a logo, keeps the show in sight around it
 (`services/media/_see_through.py`).
 
+**B-roll with its own sound (#6045).** B-roll is silent, as most of it goes under talk, until someone
+ticks **Play its sound** (`sound` in `AddOverlay` and `UpdateOverlay`, `podcast video overlay sound
+OVERLAY --on|--off`). The main sound of the file is written once, as a WAV whose second *t* is second
+*t* of the file (`services/media/video_overlay_sound.py`, `raw/overlays/<name>-sound-<fingerprint>.wav`),
+and becomes a source and a clip on the track **B-roll sound**. So its volume, mute, fades and ducking,
+the mix, an export, a review link and a hand-off all treat it like any other sound. The track is an
+effects track: nobody is transcribed, counted as a speaker or cut to because of it, and the mix doesn't
+press it down as it does music. All b-roll shares it; a second one is made only where two would play at
+once, and a track is gone with its last clip.
+
+The sound follows the picture in the same Undo step (`edits/overlay_sound.py`, called after every edit
+in `project/history/session.py` and after every pipeline step in `pipeline/step_publish.py`). A cut
+ripples only the speakers' tracks, so without this the first cut would part the two. Under a cut the
+picture of b-roll plays on without a jump and ends earlier, and so does its sound. A volume curve on
+the track goes with cuts and inserts too. A clip belongs to b-roll while it plays the same moment of
+the file as the picture. Its volume, fades, splits and edges are the podcaster's: an edge drawn out
+past the picture stays that far out. A sound that someone moved by hand is no longer in step, so it
+stays where they put it, and the box is off again. The same goes for one that they deleted. Restoring
+a cut that took b-roll away brings its sound back, at the volume it came in with.
+
+A sound louder than the talk comes in turned down to the level that Prepare gives the talk
+(`balance.dialogue_lufs`), as the clip's own volume; a quieter one stays as it is. It isn't lowered
+under talk by itself, because an excerpt is there to be heard. It never makes the show longer. In a file
+without sound there is nothing to play: the form says "This video has no sound." in place of the box,
+and a command is refused.
+
 The rules live in
 `services/media/video_overlays.py` over the pure `engines/video_overlays.py`, and
 `edits/program_remap.py` moves overlays with every cut, insert, replace and move. The Overlays
@@ -1275,7 +1301,7 @@ Video follows the `models/` → `engines/` → `services/` → adapters (`cli/`,
 | Models | `src/podcast_mcp/models/video.py` | `FrameBox`, `VideoStreamInfo`, `RemoteCopy`, `MediaStorage`, `SyncStep`, `CameraSync`, `CameraMedia`, `Camera`, `Shot`, `Overlay`, `Director`, `CaptionSettings`, `ProgramOutput`, `Program` |
 | Feature gate | `src/podcast_mcp/settings.py`, `src/podcast_mcp/util/video_gate.py` | `PODCAST_VIDEO` env flag via `video_enabled()` |
 | Engines | `src/podcast_mcp/engines/camera_frame.py`, `media_seek.py`, `video_*.py`, `engines/ffmpeg/video_args.py`, `video_composite_args.py`, `_video_args_common.py` | Frame geometry (`HoleSpan`), `MediaSeek`, proxy/sprite planning, Yunet face detection (`video_face_yunet`), director, captions, overlays, OpenH264 & encoder-tier probing, non-GPL FFmpeg args |
-| Services (media) | `src/podcast_mcp/services/media/video_render.py`, `_video_render_chunks.py`, `_video_render_fallback.py`, `_video_render_sources.py`, `_video_render_overlays.py`, `_video_render_captions.py`, `video_ingest.py`, `camera_relink.py`, `camera_batch_import.py`, `_video_new_person.py`, `video_sound_file.py`, `_whole_read.py`, `camera_sync.py`, `camera_sound_sync.py`, `video_proxies.py`, `video_prepare.py`, `video_program.py`, `video_reframe.py`, `_newer_crop.py`, `project/history/program_times.py`, `video_caption_file.py`, `video_overlays.py`, `video_export.py`, `video_segment_landing.py`, `video_review_picture.py`, `review_picture_plan.py` | Chunked render (`RenderTarget`), mid-export encoder tier fallback, proxy/still cache, background preview preparation, ingest/sync/relink, program/director, segment landing, export handoff/social-clip, review picture |
+| Services (media) | `src/podcast_mcp/services/media/video_render.py`, `_video_render_chunks.py`, `_video_render_fallback.py`, `_video_render_sources.py`, `_video_render_overlays.py`, `_video_render_captions.py`, `video_ingest.py`, `camera_relink.py`, `camera_batch_import.py`, `_video_new_person.py`, `video_sound_file.py`, `_whole_read.py`, `camera_sync.py`, `camera_sound_sync.py`, `video_proxies.py`, `video_prepare.py`, `video_program.py`, `video_reframe.py`, `_newer_crop.py`, `project/history/program_times.py`, `video_caption_file.py`, `video_overlays.py`, `video_overlay_sound.py`, `video_export.py`, `video_segment_landing.py`, `video_review_picture.py`, `review_picture_plan.py` | Chunked render (`RenderTarget`), mid-export encoder tier fallback, proxy/still cache, background preview preparation, ingest/sync/relink, program/director, segment landing, export handoff/social-clip, review picture |
 | Services (sync / record) | `services/document/video_probe.py`, `services/document_sync/payloads_video.py`, `handlers/video.py`, `registry_video.py`, `services/record/video_upload_caps.py` | Typed `SetProgramMode` / `SetDirectorParams` / `PinShot` / `UnpinShots` / `SetShotAngle` / `MarkShotsReviewed`, `AddOverlay` / `MoveOverlay` / `TrimOverlay` / `UpdateOverlay` / `RemoveOverlay` and `SetShotFraming` / `SetCameraFraming` / `SetCaptions` / `SetOutputs` commands and record upload caps |
 | Adapters | `src/podcast_mcp/cli/video*.py`, `src/podcast_mcp/mcp/tools/video*.py`, `src/podcast_mcp/gui/routes/video_*.py` | `podcast video` CLI, `video_cameras_tool` / `camera_frame_tool` / `video_program_tool` / `video_overlay_tool` / `video_picture_tool` / `export_video_tool` MCP tools, `/api/video/*` FastAPI routers |
 | Web UI | `gui/web/src/panels/`, `gui/web/src/video/`, `gui/web/src/hooks/useVideoWorkspace.ts`, `gui/web/src/record/keeper/videoCapabilities.ts` | Studio workspace, audio-clock sync, Phone Edit controls, Record room live video, Guest Review with Picture |

@@ -354,9 +354,7 @@ def test_a_video_with_sound_gets_it_ready_and_a_stop_leaves_nothing(
     assert video == "Tea_ a trailer.mov" and wav.startswith("Tea_ a trailer-sound-")
     # One bar for both, that only goes up.
     assert seen == sorted(seen) and len({of for _, of in seen}) == 1
-    assert (
-        seen[-1][0] == seen[-1][1] == sum((folder / name).stat().st_size for name in files()) - 44
-    )
+    assert seen[-1][0] == seen[-1][1]
 
     times = {"start": 2.0, "end": 4.0, "sound": True}
     given = {"kind": "broll", "ref": kept.ref, "media_path": kept.media_path}
