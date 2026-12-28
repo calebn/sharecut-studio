@@ -412,7 +412,7 @@ def test_play_transcript_query_mcp(tmp_path):
     from unittest.mock import patch
 
     from podcast_mcp.models import CombinedTranscript, CombinedUtterance
-    from podcast_mcp.services.document.play import PlayResult
+    from podcast_mcp.services.document.play import PlayResult, PlayService
 
     ws = tmp_path / "workspace"
     path = mcp_server.episode_create(str(ws))
@@ -437,8 +437,7 @@ def test_play_transcript_query_mcp(tmp_path):
         end_sec=6.0,
         tier="segment_render",
     )
-    with patch("podcast_mcp.mcp.tools.play.PlayService") as svc:
-        svc.return_value.play.return_value = fake
+    with patch.object(PlayService, "play", return_value=fake):
         out = mcp_server.play_transcript_query_tool(path, "family", dry_run=True)
     data = json.loads(out)
     assert data["ok"] is True

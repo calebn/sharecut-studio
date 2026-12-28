@@ -4,10 +4,53 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, NotRequired
+
+from typing_extensions import TypedDict
 
 from podcast_mcp.models import Track
 from podcast_mcp.util.fingerprint import mtime_ns_if_file
+
+
+class TranscriptQueryMatchDict(TypedDict):
+    track_id: str
+    start: float
+    end: float
+    timeline_start: float | None
+    timeline_end: float | None
+    text: str
+    speaker: str | None
+
+
+class TranscriptQueryPlayInfoDict(TypedDict):
+    wav: str
+    source: str
+    tier: str
+    render_busy: bool
+    start_sec: float
+    end_sec: float
+    player: list[str] | None
+
+
+class TranscriptQueryErrorResult(TypedDict):
+    ok: Literal[False]
+    query: str
+    error_code: str
+    error: str
+    match_index: NotRequired[int]
+    match_count: NotRequired[int]
+
+
+class TranscriptQuerySuccessResult(TypedDict):
+    ok: Literal[True]
+    query: str
+    match_index: int
+    match_count: int
+    match: TranscriptQueryMatchDict
+    play: TranscriptQueryPlayInfoDict
+
+
+TranscriptQueryPlayResult = TranscriptQuerySuccessResult | TranscriptQueryErrorResult
 
 
 @dataclass

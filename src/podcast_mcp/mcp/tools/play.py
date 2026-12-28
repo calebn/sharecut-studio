@@ -75,98 +75,16 @@ def play_transcript_query_tool(
 ) -> str:
     """Search transcript for query and play that span (NL: play where they talk about X)."""
     ws = ProjectWorkspace.open(project_path)
-    matches = EditService(ws).search(query)
-    if not matches:
-        return to_json(
-            {
-                "ok": False,
-                "query": query,
-                "error_code": "no_transcript_matches",
-                "error": (
-                    f"no transcript matches for {query!r}; "
-                    "try broader keywords or call search_transcript_tool first"
-                ),
-            },
-        )
-    if match_index < 0 or match_index >= len(matches):
-        return to_json(
-            {
-                "ok": False,
-                "query": query,
-                "error_code": "match_index_out_of_range",
-                "error": (
-                    f"match_index {match_index} out of range "
-                    f"(valid: 0..{len(matches) - 1}); "
-                    "call search_transcript_tool to inspect all matches"
-                ),
-                "match_index": match_index,
-                "match_count": len(matches),
-            },
-        )
-    m = matches[match_index]
-    if m.timeline_start is None or m.timeline_end is None:
-        if processed:
-            return to_json(
-                {
-                    "ok": False,
-                    "query": query,
-                    "error_code": "match_removed_from_timeline",
-                    "error": (
-                        "match falls in removed timeline material; "
-                        "pass processed=False to play the uncut source recording or call "
-                        "search_transcript_tool for remaining matches"
-                    ),
-                    "match_index": match_index,
-                    "match_count": len(matches),
-                },
-            )
-        restore_freed(ws)
-        result = PlayService(ws).play_source_span(
-            m.track_id,
-            m.source_id,
-            max(0.0, m.start - padding_sec),
-            max(m.start + 0.05, m.end) + padding_sec,
+    return to_json(
+        PlayService(ws).play_transcript_query(
+            query,
+            match_index=match_index,
+            padding_sec=padding_sec,
+            processed=processed,
             dry_run=dry_run,
             rerender=rerender,
+            edit_service=EditService(ws),
         )
-    else:
-        source = f"processed:{m.track_id}" if processed else f"track:{m.track_id}"
-        restore_freed(ws)
-        result = PlayService(ws).play(
-            PlayRequest(
-                source=source,
-                start_sec=max(0.0, m.timeline_start - padding_sec),
-                end_sec=m.timeline_end + padding_sec,
-                raw=not processed,
-                rerender=rerender,
-            ),
-            dry_run=dry_run,
-        )
-    return to_json(
-        {
-            "ok": True,
-            "query": query,
-            "match_index": match_index,
-            "match_count": len(matches),
-            "match": {
-                "track_id": m.track_id,
-                "start": m.start,
-                "end": m.end,
-                "timeline_start": m.timeline_start,
-                "timeline_end": m.timeline_end,
-                "text": m.text,
-                "speaker": m.speaker,
-            },
-            "play": {
-                "wav": str(result.wav_path),
-                "source": result.source_label,
-                "tier": result.tier,
-                "render_busy": result.render_busy,
-                "start_sec": result.start_sec,
-                "end_sec": result.end_sec,
-                "player": result.player_cmd,
-            },
-        },
     )
 
 

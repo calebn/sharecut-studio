@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from podcast_mcp.engines.timemap import TimelineMapError
 from podcast_mcp.models import TrackRole
+from podcast_mcp.services.media import restore_freed
 from podcast_mcp.util.atomic_json import copy_file_atomic
 from podcast_mcp.util.coded_error import CodedFileNotFoundError, CodedValueError
 from podcast_mcp.util.hashing import short_digest
@@ -17,9 +18,35 @@ from .play_boundary import _PlayBoundary
 from .play_cache import _with_workspace
 from .play_follow import _PlayFollow
 from .play_session import _PlaySession
-from .play_support import PlayRequest, PlayResult, TransportPath, _compose_gain_db
+from .play_support import (
+    PlayRequest,
+    PlayResult,
+    TranscriptQueryErrorResult,
+    TranscriptQueryMatchDict,
+    TranscriptQueryPlayInfoDict,
+    TranscriptQueryPlayResult,
+    TranscriptQuerySuccessResult,
+    TransportPath,
+    _compose_gain_db,
+)
 
-__all__ = ["PlayRequest", "PlayResult", "PlayService", "TransportPath", "_compose_gain_db"]
+
+class _TranscriptSearchService(Protocol):
+    def search(self, query: str) -> list[Any]: ...
+
+
+__all__ = [
+    "PlayRequest",
+    "PlayResult",
+    "PlayService",
+    "TranscriptQueryErrorResult",
+    "TranscriptQueryMatchDict",
+    "TranscriptQueryPlayInfoDict",
+    "TranscriptQueryPlayResult",
+    "TranscriptQuerySuccessResult",
+    "TransportPath",
+    "_compose_gain_db",
+]
 
 
 class PlayService(_PlaySession, _PlayFollow, _PlayBoundary):
@@ -277,3 +304,143 @@ class PlayService(_PlaySession, _PlayFollow, _PlayBoundary):
             start_sec=req.start_sec,
             end_sec=req.end_sec,
         )
+
+    @_with_workspace
+    def play_transcript_query(
+        self,
+        query: str,
+        *,
+        match_index: int = 0,
+        padding_sec: float = 1.5,
+        processed: bool = True,
+        dry_run: bool = False,
+        rerender: bool = False,
+        edit_service: _TranscriptSearchService | None = None,
+    ) -> TranscriptQueryPlayResult:
+        """Search transcript for ``query`` and play that span."""
+        if edit_service is None:
+            from .edit import EditService
+
+            edit_service = EditService(self.ws)
+        matches = edit_service.search(query)
+        if not matches:
+            return _query_error(
+                query,
+                error_code="no_transcript_matches",
+                error=(
+                    f"no transcript matches for {query!r}; "
+                    "try broader keywords or call search_transcript_tool first"
+                ),
+            )
+        if match_index < 0 or match_index >= len(matches):
+            return _query_error(
+                query,
+                error_code="match_index_out_of_range",
+                error=(
+                    f"match_index {match_index} out of range "
+                    f"(valid: 0..{len(matches) - 1}); "
+                    "call search_transcript_tool to inspect all matches"
+                ),
+                match_index=match_index,
+                match_count=len(matches),
+            )
+        match = matches[match_index]
+        if match.timeline_start is None or match.timeline_end is None:
+            if processed:
+                return _query_error(
+                    query,
+                    error_code="match_removed_from_timeline",
+                    error=(
+                        "match falls in removed timeline material; "
+                        "pass processed=False to play the uncut source recording or call "
+                        "search_transcript_tool for remaining matches"
+                    ),
+                    match_index=match_index,
+                    match_count=len(matches),
+                )
+            restore_freed(self.ws)
+            result = self.play_source_span(
+                match.track_id,
+                match.source_id,
+                max(0.0, match.start - padding_sec),
+                max(match.start + 0.05, match.end) + padding_sec,
+                dry_run=dry_run,
+                rerender=rerender,
+            )
+        else:
+            source = f"processed:{match.track_id}" if processed else f"track:{match.track_id}"
+            restore_freed(self.ws)
+            result = self.play(
+                PlayRequest(
+                    source=source,
+                    start_sec=max(0.0, match.timeline_start - padding_sec),
+                    end_sec=match.timeline_end + padding_sec,
+                    raw=not processed,
+                    rerender=rerender,
+                ),
+                dry_run=dry_run,
+            )
+        return _transcript_query_success(
+            query=query,
+            match_index=match_index,
+            match_count=len(matches),
+            match=match,
+            result=result,
+        )
+
+
+def _query_error(
+    query: str,
+    *,
+    error_code: str,
+    error: str,
+    match_index: int | None = None,
+    match_count: int | None = None,
+) -> TranscriptQueryErrorResult:
+    out: TranscriptQueryErrorResult = {
+        "ok": False,
+        "query": query,
+        "error_code": error_code,
+        "error": error,
+    }
+    if match_index is not None:
+        out["match_index"] = match_index
+    if match_count is not None:
+        out["match_count"] = match_count
+    return out
+
+
+def _transcript_query_success(
+    *,
+    query: str,
+    match_index: int,
+    match_count: int,
+    match: Any,
+    result: PlayResult,
+) -> TranscriptQuerySuccessResult:
+    match_payload: TranscriptQueryMatchDict = {
+        "track_id": match.track_id,
+        "start": match.start,
+        "end": match.end,
+        "timeline_start": match.timeline_start,
+        "timeline_end": match.timeline_end,
+        "text": match.text,
+        "speaker": match.speaker,
+    }
+    play_payload: TranscriptQueryPlayInfoDict = {
+        "wav": str(result.wav_path),
+        "source": result.source_label,
+        "tier": result.tier,
+        "render_busy": result.render_busy,
+        "start_sec": result.start_sec,
+        "end_sec": result.end_sec,
+        "player": result.player_cmd,
+    }
+    return {
+        "ok": True,
+        "query": query,
+        "match_index": match_index,
+        "match_count": match_count,
+        "match": match_payload,
+        "play": play_payload,
+    }
