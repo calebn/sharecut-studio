@@ -46,7 +46,7 @@ Hover tips come from one engine. Never write a native `title` (an `iframe`'s exc
 
 Pressed selectors: `.ui-control[aria-pressed="true"]` and `.ui-control.active` (alias during migrate). Hover is gated behind `@media (hover: hover) and (pointer: fine)`. Focus ring uses `:focus-visible` only (2px `--color-accent` outline).
 
-Product-facing state table: [`ux/pages/brand.md`](../../ux/pages/brand.md) § Mixing-room control states. Timeline canvas widgets are out of this primitive.
+Product-facing state table: [`ux/pages/brand.md`](../../../ux/pages/brand.md) § Mixing-room control states. Timeline canvas widgets are out of this primitive.
 
 ## Composition recipes
 

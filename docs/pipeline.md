@@ -96,7 +96,7 @@ such media until the step runs again. On single-stream media nothing is recorded
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `gate_fill.mode` | `auto` | `auto` fills every dialogue track that has source-gate holes (digital-zero runs or lossy/dithered near-floor plateaus, #5587): its recorded room-tone bed first, else comfort noise matched to its own noise under its speech. A track whose noise is not a floor (within 15 dB of its speech) or cannot be measured stays silent. A bleed-gate mute also takes the lane's own room tone ([Bleed mute fill](audio-engineering.md#bleed-mute-fill)). `off` clears every fill, bleed-mute fills included. |
+| `gate_fill.mode` | `auto` | `auto` fills every dialogue track that has source-gate holes (digital-zero runs or lossy/dithered near-floor plateaus, #5587): its recorded room-tone bed first, else comfort noise matched to its own noise under its speech. A track whose noise is not a floor (within 15 dB of its speech) or cannot be measured stays silent. A bleed-gate mute also takes the lane's own room tone ([Bleed mute fill](audio-engineering.md#bleed-room-floor-preservation)). `off` clears every fill, bleed-mute fills included. |
 | `gate_fill.fade_ms` | `10` | Raised-cosine fade in and out inside each hole (half the hole when it is shorter), so the gate's edges keep every sample. |
 
 The step is idempotent: the same media and settings write the same file, which is reused.

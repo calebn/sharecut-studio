@@ -45,7 +45,7 @@ model names into another harness's setup, or another harness's into the Cursor r
 |-----|--------|
 | [INSTRUCTIONS.md](INSTRUCTIONS.md) | **Required:** undoable `mutate` contract when changing code or skills |
 | [rules/engineering-standards.md](rules/engineering-standards.md) | Layering, DRY, non-destructive mutations |
-| [docs/contributing.md](../docs/contributing.md#history) | Contributor history contract |
+| [docs/contributing.md](../docs/contributing.md#history-non-destructive-undoable-state) | Contributor history contract |
 | [docs/history.md](../docs/history.md) | Undo/redo snapshots (operators) |
 | [docs/inaudible-cuts.md](../docs/inaudible-cuts.md) | Default cut boundary optimization |
 | [docs/nl-editing.md](../docs/nl-editing.md) | NL edit MCP/CLI tools |

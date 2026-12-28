@@ -29,7 +29,7 @@ Before enroll/compare on a new episode, ask how many distinct speakers (and name
 | Situation | Action |
 |-----------|--------|
 | Normal episode pipeline | Let `precorrect_transcript` gate speaker pass |
-| Same-room bleed cleanup | `enroll` → `speaker_gate_track_tool` apply (the host's CLI: `gate-track --apply`) → [podcast-mute-bleed](podcast-mute-bleed/SKILL.md) |
+| Same-room bleed cleanup | `enroll` → `speaker_gate_track_tool` apply (the host's CLI: `gate-track --apply`) → [podcast-mute-bleed](../podcast-mute-bleed/SKILL.md) |
 | Compare all tracks at one moment | `podcast speaker compare --start X --end Y` |
 | Several people on one recording, want a lane each | `speaker_split_tool` dry run, then apply (below; the host's CLI: `split --track T --speakers N`). The host can do it in Studio from Prepare's **Getting ready** entry card, any unsplit dialogue Source card, or track inspector → **Split speakers…**, using the inline **Split speakers** panel: required speaker count (`2` to `8`, never guessed), optional names and source-second **Voice sample** bounds (**Hear sample**), **Find voices** (`dry_run: true`) preview surfacing per-voice **Hear**, confidence %, **Low confidence**, and **Overlapping speech**, and 1-undo **Apply split** (owner crosstalk mode only; CLI/MCP also offer `--crosstalk both|lane`) |
 | Two people on one mic, keep one lane | `enroll --speaker A --track T --start … --end …` (repeat per person) |
@@ -69,7 +69,7 @@ Studio's **Split speakers** panel (Prepare stage) opens from **Getting ready**, 
 7. Known limitation: a short reply (under about a second) can land on the wrong speaker's lane; listen at hand-overs. Select the span on the wrong lane and move it to the sibling with **Move to {speaker}** / `speaker_move_lane_span_tool` (the host's CLI: `podcast speaker move-lane-span`; one undo). Range mute alone does not reopen the right lane. To try more enrollment instead, have the host undo the split (an agent cannot run `history_undo`) and rerun `speaker_split_tool` with `enrollment` (the host's CLI: `podcast speaker split --enroll NAME=START:END`, repeatable per speaker), dry-run first ([speaker split limitations](../../../docs/multitrack-ingest.md#known-limitations), #1204).
 8. Then run the pipeline as for any multitrack episode. Details: [multitrack-ingest.md § Split one recording by speaker](../../../docs/multitrack-ingest.md#split-one-recording-by-speaker).
 
-Progress is automatic on MCP/CLI (relay tool headlines; do not invent status). Spec: [docs/progress.md](../../docs/progress.md). Long CLI attribute/gate passes: `--json-progress`.
+Progress is automatic on MCP/CLI (relay tool headlines; do not invent status). Spec: [docs/progress.md](../../../docs/progress.md). Long CLI attribute/gate passes: `--json-progress`.
 
 ## MCP
 
@@ -83,6 +83,6 @@ Progress is automatic on MCP/CLI (relay tool headlines; do not invent status). S
 
 ## Hand off to audition
 
-When margin is below `min_margin` or text remains ambiguous after attribution, add items to the precorrect deferred queue and use [podcast-transcript-audition](podcast-transcript-audition/SKILL.md).
+When margin is below `min_margin` or text remains ambiguous after attribution, add items to the precorrect deferred queue and use [podcast-transcript-audition](../podcast-transcript-audition/SKILL.md).
 
-After the gate is applied, run [podcast-mute-bleed](podcast-mute-bleed/SKILL.md) so stems gate acoustically; speaker gap protection keeps owner speech across short holes between words.
+After the gate is applied, run [podcast-mute-bleed](../podcast-mute-bleed/SKILL.md) so stems gate acoustically; speaker gap protection keeps owner speech across short holes between words.

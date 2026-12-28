@@ -380,7 +380,7 @@ No word on either target — read speech or real 3-speaker Zoom audio — comes
 within 0.24 s of even the lowest 1.0 s threshold; the longest aligned word
 anywhere measured is 0.76 s (LibriSpeech). This is the data behind the
 Threshold (#715) rule in
-[docs/transcript-workflow.md § ASR timing flags](transcript-workflow.md#asr-timing-flags):
+[docs/transcript-workflow.md § ASR timing flags](transcript-workflow.md#what-reconcile-fixes-and-does-not):
 L (longest aligned word 0.76 s + worst |duration error| vs gold 0.22 s) = 0.98
 s, so `L + 0.5 = 1.48 <= 2.0` and `DEFAULT_MAX_WORD_DURATION_SEC` stays **2.0
 s** (see the comment above the constant in `engines/asr_timing.py`).

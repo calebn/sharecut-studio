@@ -12,20 +12,20 @@ description: >-
 
 ## Full pipeline order
 
-Transcript hub: **podcast-transcript-workflow** — [docs/transcript-workflow.md](../../docs/transcript-workflow.md).
+Transcript hub: **podcast-transcript-workflow** — [docs/transcript-workflow.md](../../../docs/transcript-workflow.md).
 
 1. ingest_tracks
 2. transcribe_tracks
 3. align_tracks — conversation clock (bleed/gaps); default on; skip for unrelated clips
 4. require_align_accept — hard agent gate (`podcast align done` / waive; auto-waive small moves if `--unattended`, never moves above `align.large_move_sec`)
 5. extract_room_tone_beds (`room_tone.extract_bed`, **on by default**) — cuts a room-tone bed from each eligible dialogue track that has none (an explicitly cleared bed stays off until successful explicit Extract), from its own quiet stretch, ahead of every step that picks a fill; a recorded bed is never replaced; music, intro and outro tracks are left alone; switched off, it reads no audio and changes nothing
-6. fill_gate_holes (`gate_fill.mode`, **auto by default**) — room tone under the digital silence a recorder's noise gate (Zoom) leaves between words on each dialogue track: its recorded bed, else comfort noise matched to its own noise under its speech; never another track. Runs before pass-1 stem rendering, reconciliation, prosody, and tighten analysis so downstream analysis and stems see filled room air instead of digital-silence collapse. The bleed-gate step fills its own mutes with the lane's room tone separately ([Bleed mute fill](../../../docs/audio-engineering.md#bleed-mute-fill)). The summary names each track's holes, seconds filled and level, or why it stayed silent. Undo `after fill_gate_holes` to remove it. See [docs/pipeline.md § Gate fill](../../docs/pipeline.md#gate-fill).
+6. fill_gate_holes (`gate_fill.mode`, **auto by default**) — room tone under the digital silence a recorder's noise gate (Zoom) leaves between words on each dialogue track: its recorded bed, else comfort noise matched to its own noise under its speech; never another track. Runs before pass-1 stem rendering, reconciliation, prosody, and tighten analysis so downstream analysis and stems see filled room air instead of digital-silence collapse. The bleed-gate step fills its own mutes with the lane's room tone separately ([Bleed mute fill](../../../docs/audio-engineering.md#bleed-room-floor-preservation)). The summary names each track's holes, seconds filled and level, or why it stayed silent. Undo `after fill_gate_holes` to remove it. See [docs/pipeline.md § Gate fill](../../../docs/pipeline.md#gate-fill).
 7. merge_transcript
 8. render_dialogue_stems — pass-1 stems for audibility
 9. reconcile_transcript — **pass 1** (suppress bleed/inaudible)
 10. precorrect_transcript — glossary, cross-track sync, report
 11. require_transcript_refine — hard agent gate (`refine-done` / waive; auto-waive if `--unattended`)
-12. analyze_prosody (`prosody.enabled` in pipeline.yaml, **on by default**) — caches a per-track prosody profile (pitch, rate, energy, prominent words, boundaries) for `audition_context` to read, compositing any active gate fill; runs after `precorrect_transcript` (a standalone `--only analyze_prosody` needs reconcile/precorrect done first); a no-op with a clear summary if `praat-parselmouth` (the `prosody` extra) is not installed. See [docs/pipeline.md § Prosody profile](../../docs/pipeline.md#prosody-profile).
+12. analyze_prosody (`prosody.enabled` in pipeline.yaml, **on by default**) — caches a per-track prosody profile (pitch, rate, energy, prominent words, boundaries) for `audition_context` to read, compositing any active gate fill; runs after `precorrect_transcript` (a standalone `--only analyze_prosody` needs reconcile/precorrect done first); a no-op with a clear summary if `praat-parselmouth` (the `prosody` extra) is not installed. See [docs/pipeline.md § Prosody profile](../../../docs/pipeline.md#prosody-profile).
 13. analyze_focus_cuts (`focus.enabled` in pipeline.yaml) — an outline (`artifacts/focus_outline.md`), **not a cut list**; when off it writes nothing and only reports `skipped (focus.enabled=false)`
 14. focus_from_transcript (no-op unless `focus.auto_apply: true`)
 15. analyze_fillers_pauses (no-op unless `tighten.enabled: true`)
@@ -68,7 +68,7 @@ The default pipeline cuts no content: focus and tighten are off, so a raw sessio
 
 Rationale and details: [docs/pipeline.md § Long raw sessions](../../../docs/pipeline.md#long-raw-sessions-content-cut-before-tighten).
 
-`podcast pipeline run` and `podcast render-preview` report progress automatically (stderr / `--json-progress`). MCP tools inherit the same progress framework — relay tool headlines to the user; do not invent status. Spec: [docs/progress.md](../../docs/progress.md). The first heartbeat of a long step can arrive about a second after the step starts; that quiet first second is normal, not a stall.
+`podcast pipeline run` and `podcast render-preview` report progress automatically (stderr / `--json-progress`). MCP tools inherit the same progress framework — relay tool headlines to the user; do not invent status. Spec: [docs/progress.md](../../../docs/progress.md). The first heartbeat of a long step can arrive about a second after the step starts; that quiet first second is normal, not a stall.
 
 **Unattended:** `podcast pipeline run --unattended` or `PODCAST_BATCH=1` auto-waives the align (small moves only; a move or held candidate above `align.large_move_sec`, or unlocked drift above it, stops the run) and refine gates when `align.accept.mode` / `analysis.transcript_refine.mode` are `waive_unattended` (default). Agents in MCP sessions leave this unset and clear gates with **podcast-align-audio** / **podcast-transcript-refine**.
 

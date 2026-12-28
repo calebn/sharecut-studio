@@ -140,7 +140,7 @@ Outputs in episode `export/`:
 - `{name}.md` combined transcript (whole utterances; timestamps are `[m:ss]`, `[h:mm:ss]` past an hour)
 - `{name}.srt` captions: word-timed cues split to `export.captions` limits (default ≤7s,
   ≤42 chars/line, ≤2 lines, ≥1s on screen) — see
-  [docs/transcript-workflow.md § Captions](../../docs/transcript-workflow.md#captions-srtvtt)
+  [docs/transcript-workflow.md § Captions](../../../docs/transcript-workflow.md#captions-srtvtt)
 - `{name}.chapters.json` Podcasting 2.0 chapters (only when the project has chapters; a project
   without chapters removes an older file)
 
@@ -195,7 +195,7 @@ export:
 
 `podcast transcript export --format srt` / `--format vtt` take the same limits as CLI options
 (`--max-duration-sec`, `--max-chars-per-line`, `--max-lines`); unset ones fall back to
-`export.captions`. See [docs/transcript-workflow.md § Captions](../../docs/transcript-workflow.md#captions-srtvtt).
+`export.captions`. See [docs/transcript-workflow.md § Captions](../../../docs/transcript-workflow.md#captions-srtvtt).
 
 ## Deliver status and optional outputs
 

@@ -45,4 +45,4 @@ A merged save uses `LOCKED_CALL` while holding the commit lock
 through capture and rollback. Pipeline progress alone does not create an undo
 snapshot; `render_last_completed_step` remains stored and restorable.
 
-Contributor detail: [docs/contributing.md § History](../docs/contributing.md#history). User/operator detail: [docs/history.md](../docs/history.md), skill [podcast-history](skills/podcast-history/SKILL.md).
+Contributor detail: [docs/contributing.md § History](../docs/contributing.md#history-non-destructive-undoable-state). User/operator detail: [docs/history.md](../docs/history.md), skill [podcast-history](skills/podcast-history/SKILL.md).

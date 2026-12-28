@@ -18,4 +18,4 @@ This skill was split into layered workflows. Use instead:
 | **One ambiguous span, listen-first** | [podcast-transcript-audition](../podcast-transcript-audition/SKILL.md) |
 | **Single word fix** | [podcast-transcript-correct](../podcast-transcript-correct/SKILL.md) |
 
-Canonical doc: [docs/transcript-workflow.md](../../docs/transcript-workflow.md).
+Canonical doc: [docs/transcript-workflow.md](../../../docs/transcript-workflow.md).

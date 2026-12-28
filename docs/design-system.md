@@ -76,7 +76,7 @@ organisms; domain screens are templates, colocated with their domain component
 | **Atoms** | Irreducible UI elements | Button, ToggleButton, Icon, Avatar, InlineError, LevelMeter, ClipLed, Pill, Timecode, EmptyState, SurfaceLadder (token reference), CloseButton |
 | **Molecules** | Small groups doing one job | Menu, DefinitionList, Field, FieldRow, SegmentedControl, Toast, FocusPull, InlineConfirm |
 | **Organisms** | Complex, generic, reusable components / sections | Dialog, AskDialog, BottomSheet, CoverScreen, LoadingScreen, ErrorScreen |
-| **Templates** | Assembled, context-specific domain screens and their shipped chrome, shown with static / representative content and locked domain copy; a store-bound one hydrates the shared episode instead (see [Catalog boundary](#catalog-boundary-store-bound-components)) | UploadStatus, Transport, TransportPlayControls, PipelineStatusChip, ListenHero, TimelineRange, AppliedEditOverlay, PendingEditOverlay, MarkerLaneHost, ClipBlock, CommentPlaybackBubble, TrackHeader, TranscriptTurn, InspectorSeekFooter, HostMcpDialog, CommandPalette |
+| **Templates** | Assembled, context-specific domain screens and their shipped chrome, shown with static / representative content and locked domain copy; a store-bound one hydrates the shared episode instead (see [Catalog boundary](#shell-chrome)) | UploadStatus, Transport, TransportPlayControls, PipelineStatusChip, ListenHero, TimelineRange, AppliedEditOverlay, PendingEditOverlay, MarkerLaneHost, ClipBlock, CommentPlaybackBubble, TrackHeader, TranscriptTurn, InspectorSeekFooter, HostMcpDialog, CommandPalette |
 
 **Organisms vs Templates:** an organism is generic and reusable anywhere in the
 app; a template is one specific domain screen or panel (record room, review
@@ -105,7 +105,7 @@ store, socket, AudioContext or router. The exception is a component that needs
 live app, session or sync context (the live `TimelineView`, `inspector/`, the
 live `StageFrame`, the full DAW page): it gets a story that hydrates the DAW
 store through `withEpisode`, as described under [Catalog
-boundary](#catalog-boundary-store-bound-components). Those components compose
+boundary](#shell-chrome). Those components compose
 the library (see `gui/web/docs/ui-library.md`), and Playwright still covers
 their integration. A domain screen that
 renders fully state-local — per the rules under [Adding a story](#adding-a-story):

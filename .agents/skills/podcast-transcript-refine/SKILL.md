@@ -66,7 +66,7 @@ podcast transcript refine-brief --project PATH
 podcast transcript refine-status --project PATH
 ```
 
-Ensure `show_glossary.yaml` / `transcript_context.yaml` exist (see [docs/transcript-workflow.md](../../docs/transcript-workflow.md)).
+Ensure `show_glossary.yaml` / `transcript_context.yaml` exist (see [docs/transcript-workflow.md](../../../docs/transcript-workflow.md)).
 
 ## Phase 1 — Whole-episode pass (required)
 

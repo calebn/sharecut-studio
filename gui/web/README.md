@@ -180,7 +180,7 @@ with a launcher that replays it, including the disabled-Undo (paused timer)
 state, a toast with nothing to undo, and a 360px phone variant;
 `Organisms/AskDialog` shows the app's confirm and text prompt; `Molecules/FocusPull` shows its initial view
 and the exit/enter transition. See
-[design-system.md § Catalog boundary](../../docs/design-system.md#catalog-boundary-store-bound-components)
+[design-system.md § Catalog boundary](../../docs/design-system.md#shell-chrome)
 for how store-bound components get hydrated stories.
 
 `Stages/Edit/Frame` composes the app-wired `StageFrame`: header, banners,
