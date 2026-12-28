@@ -45,7 +45,7 @@ def test_storybook_pr_build_cannot_deploy_pages() -> None:
     }
 
 
-def test_storybook_pull_requests_run_only_the_render_smoke() -> None:
+def test_storybook_pull_requests_run_only_the_render_smoke_e2e() -> None:
     workflow = load_github_yaml(WORKFLOW)
     assert workflow["jobs"]["sweep"]["if"] == "github.event_name != 'pull_request'"
     steps = {step["name"]: step for step in workflow["jobs"]["build"]["steps"] if "name" in step}
@@ -119,7 +119,7 @@ def _assert_layout_wiring(workflow_path: Path, package_path: Path) -> None:
         if step.get("run") == "npm run test:layout"
     ]
     assert len(layout) == 1, "the build must run the layout suite exactly once"
-    assert layout[0].get("if") == "github.event_name != 'pull_request'"
+    assert "if" not in layout[0], "the layout suite also runs on pull requests"
     assert layout[0].get("working-directory") == "gui/web"
     assert layout[0].get("continue-on-error", False) is False
     scripts = json.loads(package_path.read_text(encoding="utf-8"))["scripts"]
@@ -128,7 +128,7 @@ def _assert_layout_wiring(workflow_path: Path, package_path: Path) -> None:
     assert scripts.get("test:stories") == f"{command} sweep.browser"
 
 
-def test_storybook_layout_runs_only_outside_prs_with_separate_suite_filters() -> None:
+def test_storybook_layout_runs_on_every_event_with_separate_suite_filters() -> None:
     _assert_layout_wiring(WORKFLOW, PACKAGE)
 
 
@@ -139,8 +139,8 @@ def test_storybook_layout_runs_only_outside_prs_with_separate_suite_filters() ->
         "missing-layout",
         "wrong-layout-command",
         "ignored-layout-failure",
-        "unguarded-layout",
-        "pr-layout",
+        "skips-prs",
+        "pr-only-layout",
         "layout-selects-sweep",
         "sweep-selects-layout",
     ],
@@ -150,7 +150,7 @@ def test_layout_wiring_controls_use_isolated_copies(tmp_path: Path, mutation: st
     package = json.loads(PACKAGE.read_text(encoding="utf-8"))
     steps = workflow["jobs"]["build"]["steps"]
     layout = next(
-        step for step in steps if step.get("name") == "Verify Prepare text layout (Vitest browser)"
+        step for step in steps if step.get("name") == "Run the layout tests (Vitest browser)"
     )
     match mutation:
         case "missing-layout":
@@ -159,9 +159,9 @@ def test_layout_wiring_controls_use_isolated_copies(tmp_path: Path, mutation: st
             layout["run"] = "npm run test:stories"
         case "ignored-layout-failure":
             layout["continue-on-error"] = True
-        case "unguarded-layout":
-            layout.pop("if")
-        case "pr-layout":
+        case "skips-prs":
+            layout["if"] = "github.event_name != 'pull_request'"
+        case "pr-only-layout":
             layout["if"] = "github.event_name == 'pull_request'"
         case "layout-selects-sweep":
             package["scripts"]["test:layout"] = package["scripts"]["test:stories"]
