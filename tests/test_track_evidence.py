@@ -438,6 +438,8 @@ def test_stored_arrays_cannot_be_written(tmp_path: Path) -> None:
 
 def test_the_store_holds_to_its_byte_cap(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _ffmpeg_or_skip()
+    monkeypatch.setenv("PODCAST_EVIDENCE_KEEP_MB", "0")
+    track_evidence._RETAINED.clear()
     defaults = load_defaults()
     one = _project(tmp_path / "one", "fade joins")
     two = _project(tmp_path / "two", "crossfade joins")

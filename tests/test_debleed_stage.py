@@ -152,6 +152,41 @@ def test_a_full_disk_keeps_nothing_and_does_not_fail(
     assert list(tmp_path.iterdir()) == []
 
 
+def test_release_stage_tracks_lowers_free_space_threshold_and_releases_in_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stage = _stage()
+    per_track_bytes = TOTAL * np.dtype(np.float32).itemsize
+    total_bytes = per_track_bytes * len(IDS)
+    headroom = 1024
+    monkeypatch.setattr(debleed_stage, "SPILL_HEADROOM_BYTES", headroom)
+    usage = shutil.disk_usage(tmp_path)
+    # Between one-track+headroom and full-stage+headroom: legacy save skips, incremental keeps.
+    monkeypatch.setattr(
+        shutil, "disk_usage", lambda _path: usage._replace(free=per_track_bytes + headroom)
+    )
+    save_stage(tmp_path, "k", stage, lambda: None)
+    assert not (tmp_path / STAGE_NAME).exists()
+
+    released: list[int] = []
+    with debleed_stage.release_stage_tracks(lambda samples: released.append(len(samples))):
+        save_stage(tmp_path, "k", stage, lambda: None)
+    assert (tmp_path / STAGE_NAME).exists()
+    assert len(released) == len(IDS)
+    assert sum(released) * np.dtype(np.float32).itemsize == total_bytes
+    assert _load(tmp_path) is not None
+
+    released.clear()
+    (tmp_path / STAGE_NAME).unlink()
+    monkeypatch.setattr(
+        shutil, "disk_usage", lambda _path: usage._replace(free=per_track_bytes + headroom - 1)
+    )
+    with debleed_stage.release_stage_tracks(lambda samples: released.append(len(samples))):
+        save_stage(tmp_path, "k", stage, lambda: None)
+    assert not (tmp_path / STAGE_NAME).exists()
+    assert released == []
+
+
 def test_a_write_error_keeps_nothing_and_does_not_fail(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

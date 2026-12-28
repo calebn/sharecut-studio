@@ -643,6 +643,89 @@ def test_linux_available_ram_clamps_a_cgroup_over_its_limit_to_zero(
     assert hardware.available_ram_bytes() == 0
 
 
+def test_linux_available_ram_credits_reclaimable_cgroup_v2_page_cache(
+    monkeypatch, host, tmp_path
+) -> None:
+    _linux_ram(
+        monkeypatch,
+        host,
+        tmp_path,
+        {
+            "memory.max": "4000000000\n",
+            "memory.current": "3500000000\n",
+            "memory.stat": "anon 500000000\nshmem 100000000\ninactive_file 2000000000\nactive_file 500000000\n",
+        },
+    )
+    # 3.5 GB current minus 2.5 GB reclaimable file cache = 1.0 GB effective used -> 3.0 GB headroom
+    assert hardware.available_ram_bytes() == 3_000_000_000
+
+    # When reclaimable file cache exceeds memory.current, headroom is capped at the cgroup limit.
+    _linux_ram(
+        monkeypatch,
+        host,
+        tmp_path,
+        {
+            "memory.max": "2000\n",
+            "memory.current": "500\n",
+            "memory.stat": "inactive_file 900\n",
+        },
+    )
+    assert hardware.available_ram_bytes() == 2000
+
+
+@pytest.mark.parametrize(
+    "stat_body",
+    [
+        "total_inactive_file 2000000000\ntotal_active_file 500000000\n",
+        "inactive_file 2000000000\nactive_file 500000000\n",
+        "inactive_file 1000000000\ntotal_inactive_file 2000000000\nactive_file 100000000\ntotal_active_file 500000000\n",
+    ],
+)
+def test_linux_available_ram_credits_reclaimable_cgroup_v1_page_cache(
+    monkeypatch, host, tmp_path, stat_body
+) -> None:
+    _linux_ram(
+        monkeypatch,
+        host,
+        tmp_path,
+        {
+            "memory/memory.limit_in_bytes": "4000000000\n",
+            "memory/memory.usage_in_bytes": "3500000000\n",
+            "memory/memory.stat": stat_body,
+        },
+    )
+    assert hardware.available_ram_bytes() == 3_000_000_000
+
+
+def test_linux_available_ram_ignores_malformed_cgroup_memory_stat(
+    monkeypatch, host, tmp_path
+) -> None:
+    _linux_ram(
+        monkeypatch,
+        host,
+        tmp_path,
+        {
+            "memory.max": "4000000000\n",
+            "memory.current": "3500000000\n",
+            "memory.stat": "bad line\ninactive_file nope\nactive_file -5\n",
+        },
+    )
+    assert hardware.available_ram_bytes() == 500_000_000
+
+    # A negative value on one file stat does not reduce a valid positive paired counter.
+    _linux_ram(
+        monkeypatch,
+        host,
+        tmp_path,
+        {
+            "memory.max": "4000000000\n",
+            "memory.current": "3500000000\n",
+            "memory.stat": "inactive_file 2000000000\nactive_file -500000000\n",
+        },
+    )
+    assert hardware.available_ram_bytes() == 2_500_000_000
+
+
 def test_linux_available_ram_is_none_without_meminfo(monkeypatch, host, tmp_path) -> None:
     host(host_platform.LINUX, real_syscalls=False)
     monkeypatch.setattr(hardware, "_MEMINFO", tmp_path / "missing")

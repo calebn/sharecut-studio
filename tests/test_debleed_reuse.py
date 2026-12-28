@@ -267,6 +267,131 @@ def test_a_stage_that_causes_the_shortage_is_dropped(
     assert _leftovers(ws) == []
 
 
+def test_incremental_scratch_release_keeps_stage_when_free_disk_only_covers_one_track(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ws = _v2(tmp_path)
+    # Inspect track sample size cleanly by running a reference scratch pass first.
+    shutil.copytree(ws.project.workspace_path(), tmp_path / "control")
+    control = ProjectWorkspace.open(tmp_path / "control" / ws.path.name)
+    _run(control)
+    per_track = _stage(control).stat().st_size // 2
+    _reconcile(control)
+    _run(control)
+
+    calls = _count_stages(monkeypatch)
+    # Set simulated free space ample for Pass 1 scratch (~10 MB), with SPILL_HEADROOM_BYTES
+    # leaving room for one track's stage buffer (per_track) but NOT the full 2-track stage.
+    fake_free = 10_000_000
+    monkeypatch.setattr(debleed_stage, "SPILL_HEADROOM_BYTES", fake_free - per_track)
+    real_usage = shutil.disk_usage
+    released_calls: list[int] = []
+    orig_release = SampleScratch.release
+
+    def spy_release(self: SampleScratch, samples: object) -> None:
+        released_calls.append(1)
+        orig_release(self, samples)
+
+    monkeypatch.setattr(SampleScratch, "release", spy_release)
+    monkeypatch.setattr(
+        shutil,
+        "disk_usage",
+        lambda path: real_usage(path)._replace(free=fake_free),
+    )
+    _run(ws)
+    assert _stage(ws).is_file()
+    # Both raw tracks and both stage tracks are released early during Pass 1.
+    assert len(released_calls) >= 4
+    _reconcile(ws)
+    _run(ws)
+    assert len(calls) == 1
+    assert _outputs(ws) == _outputs(control)
+
+
+def test_reusing_stage_scratch_check_accepts_tighter_pass2_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real_usage = shutil.disk_usage
+    durations = [600.0, 600.0, 600.0, 600.0]
+    offsets = [0.0, 0.0, 0.0, 0.0]
+    rate = 48000
+    timeline = 600 * rate
+    tight_pass2_free = (
+        sum(4 * timeline + 4 * timeline + debleed_pipeline._FILE_ROUNDING_BYTES for _ in durations)
+        + 2 * timeline
+    )
+    with monkeypatch.context() as m:
+        m.setattr(
+            shutil,
+            "disk_usage",
+            lambda path: real_usage(path)._replace(free=tight_pass2_free),
+        )
+        with pytest.raises(debleed_pipeline.DiskSpaceShortError):
+            debleed_pipeline._require_scratch_space(tmp_path, durations, offsets, rate)
+        debleed_pipeline._require_scratch_space(
+            tmp_path, durations, offsets, rate, reusing_stage=True
+        )
+
+    # End-to-end Pass 2 succeeds under a tight Pass 2 budget that fails a full Pass 1 check.
+    ws = _v2(tmp_path / "ws")
+    calls = _count_stages(monkeypatch)
+    _run(ws)
+    _reconcile(ws)
+    n_samples = (_stage(ws).stat().st_size // 2) // 4
+    e2e_pass2_free = (
+        2 * (4 * n_samples + 4 * n_samples + debleed_pipeline._FILE_ROUNDING_BYTES) + 2 * n_samples
+    )
+    monkeypatch.setattr(
+        shutil,
+        "disk_usage",
+        lambda path: real_usage(path)._replace(free=e2e_pass2_free),
+    )
+    _run(ws)
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("reason", ["damaged", "missing_key"])
+def test_fallback_after_stale_or_unkeyed_stage_credits_decoded_raw_scratch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reason: str
+) -> None:
+    ws = _v2(tmp_path)
+    _run(ws)
+    _reconcile(ws)
+    if reason == "damaged":
+        _damaged(ws, monkeypatch)
+    else:
+        monkeypatch.setattr(debleed_pipeline, "stage_key", lambda *_a, **_k: None)
+
+    stage_bytes = _stage(ws).stat().st_size
+    n_samples = (stage_bytes // 2) // 4
+    reusing_min = (
+        2 * (4 * n_samples + 4 * n_samples + debleed_pipeline._FILE_ROUNDING_BYTES) + 2 * n_samples
+    )
+    real_usage = shutil.disk_usage
+    decoded = [0]
+    orig_decode = SampleScratch.decode
+
+    def tracked_decode(self: SampleScratch, path: Path, sr: int) -> Any:
+        arr = orig_decode(self, path, sr)
+        decoded[0] += 4 * arr.size
+        return arr
+
+    monkeypatch.setattr(SampleScratch, "decode", tracked_decode)
+    # Deterministic simulated disk free space independent of host background I/O:
+    # starts at reusing_min (< needed_full), drops as raw decodes, recovers stage_bytes on drop.
+    monkeypatch.setattr(
+        shutil,
+        "disk_usage",
+        lambda path: real_usage(path)._replace(
+            free=max(0, reusing_min - decoded[0] + (0 if _stage(ws).exists() else stage_bytes))
+        ),
+    )
+    calls = _count_stages(monkeypatch)
+    _run(ws)
+    assert len(calls) == 1
+    assert _leftovers(ws) == []
+
+
 def test_a_damaged_stage_is_gone_before_the_full_run_and_takes_no_scratch(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -185,6 +185,14 @@ class SampleScratch:
             array.close()
         self._arrays.clear()
 
+    def release(self, samples: object) -> None:
+        """Close ``samples`` early when backed by this scratch, returning its disk blocks."""
+        if not isinstance(samples, _ScratchArray):
+            return
+        with contextlib.suppress(ValueError):
+            self._arrays.remove(samples)
+        samples.close()
+
     def _open(self) -> io.RawIOBase:
         return cast(io.RawIOBase, tempfile.TemporaryFile(dir=self._directory, buffering=0))
 
