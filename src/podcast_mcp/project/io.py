@@ -155,6 +155,9 @@ def rewrite_workspace_dir(
     Reset only the copied project's embedded cursor when the history directory
     is absent. Never discard snapshots from a source or reused workspace.
 
+    A copy with its own *name* is another episode, so it drops the feed identity the source was
+    given at its first export.
+
     *source* is the project that was copied. Commands that wait for approval name a step of its
     History, so they are taken over as suggested now.
     """
@@ -167,6 +170,10 @@ def rewrite_workspace_dir(
         meta["workspace_dir"] = str(path.parent.resolve())
         if name is not None:
             meta["name"] = name
+            # Podcast apps tell episodes apart by this id, so the copy gets its own.
+            feed = data.get("feed") or {}
+            for minted in ("guid", "first_exported_at"):
+                feed.pop(minted, None)
         if reset_excluded_history and not (path.parent / "history").exists():
             history = ProjectHistory.model_validate(data.get("history") or {})
             if source is not None:

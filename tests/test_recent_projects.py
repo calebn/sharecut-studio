@@ -17,7 +17,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from podcast_mcp.gui.server import create_app
-from podcast_mcp.models.episode import PROJECT_NAME_MAX_CHARS
+from podcast_mcp.models.episode import PROJECT_NAME_MAX_CHARS, load_project
 from podcast_mcp.services.app import recent_projects as recent
 from podcast_mcp.services.app.workspace import ProjectWorkspace
 from podcast_mcp.services.media import VideoPrepareQueue
@@ -927,6 +927,20 @@ def test_duplicate_copies_the_episode_under_a_copy_name_and_lists_it(local, tmp_
     assert recent.read_recent()[0].path == str(copied.resolve())
     again = local.post("/api/projects/recent/duplicate", json={"path": str(project)})
     assert Path(again.json()["project_path"]).parent.name == "Interview copy 2"
+
+
+def test_duplicate_is_its_own_episode_to_podcast_apps(local, tmp_path):
+    project = _make(tmp_path, "Interview")
+    data = json.loads(project.read_text(encoding="utf-8"))
+    feed = {"guid": "urn:uuid:1", "first_exported_at": "2026-10-23T09:00:00Z", "show_id": "show"}
+    data["feed"] = {**feed, "pins": {"item.season": {"value": "2"}}}
+    project.write_text(json.dumps(data), encoding="utf-8")
+    res = local.post("/api/projects/recent/duplicate", json={"path": str(project)})
+    copied = load_project(Path(res.json()["project_path"])).feed
+    assert (copied.guid, copied.first_exported_at) == (None, None)
+    assert copied.show_id == "show"
+    assert copied.pins["item.season"].value == "2"
+    assert load_project(project).feed.guid == "urn:uuid:1"
 
 
 def test_duplicate_of_a_name_at_the_length_limit_still_ends_in_copy(local, tmp_path):
