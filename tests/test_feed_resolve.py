@@ -1043,7 +1043,16 @@ def test_every_message_a_field_rule_raises_is_on_the_refusal_allow_list() -> Non
 
     root = Path(module.__file__).parent
     unlisted = []
-    scanned = [root / name for name in ("extras.py", "fields.py", "urls.py")]
+    scanned = [
+        root / name
+        for name in (
+            "extras.py",
+            "field_resolvers.py",
+            "fields.py",
+            "optional_fields.py",
+            "urls.py",
+        )
+    ]
     scanned.append(root.parent / "models" / "feed.py")
     for path in scanned:
         for node in ast.walk(ast.parse(path.read_text())):
