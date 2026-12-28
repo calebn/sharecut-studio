@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
+from collections.abc import Callable
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 import pytest
@@ -13,11 +17,18 @@ from tests.test_video_ingest_routes import _make_client
 from tests.test_video_ingest_service import _fake_file, _import, _workspace
 
 from podcast_mcp.cli.cancel import CANCELLED_EXIT_CODE
+from podcast_mcp.engines import video_identity
 from podcast_mcp.engines.video_identity import DEFAULT_STREAM_CHUNK_BYTES
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document_sync.host_submit import submit_host_document_command
-from podcast_mcp.services.media import find_missing_media, list_cameras, remove_camera
+from podcast_mcp.services.media import (
+    camera_relink,
+    find_missing_media,
+    list_cameras,
+    relink_camera_media,
+    remove_camera,
+)
 from podcast_mcp.services.media.camera_relink import FindMissingResult, StillMissingFile
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.progress import CancelledProgress, bind_progress
@@ -78,6 +89,9 @@ def test_all_are_found_in_one_undo_step(ws: ProjectWorkspace, tmp_path: Path) ->
     assert done.lines == ["Found 3 camera files. The show uses them."]
     assert [Path(file.path).relative_to(tmp_path / "new").as_posix() for file in done.found] == [
         *FILES
+    ]
+    assert [(file.previous_path, Path(file.path)) for file in done.found] == [
+        (str(tmp_path / "old" / name), tmp_path / "new" / name) for name in FILES
     ]
     assert _states(ws) == ALL_HERE
     head = ProjectWorkspace.open(ws.path).project.history.head_id()
@@ -180,11 +194,126 @@ def test_a_camera_that_went_meanwhile_does_not_lose_the_others(
         lambda: remove_camera(ProjectWorkspace.open(ws.path), camera_id="cam2") and None,
     )
     done = _search(ws, tmp_path / "new")
+    assert done.lines == ["Found 2 camera files. The show uses them."]
+    assert _states(ws) == {"cam1_m1": "present", "cam1_m2": "present"}
+
+
+def test_a_camera_that_went_meanwhile_is_not_missing_where_nothing_was_found(
+    ws: ProjectWorkspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "empty").mkdir()
+
+    def remove(_roots: object) -> list[Path]:
+        for camera in gone:
+            remove_camera(ProjectWorkspace.open(ws.path), camera_id=camera)
+        return []
+
+    monkeypatch.setattr(camera_relink, "_gone", remove)
+    gone = ["cam2"]
+    assert _search(ws, tmp_path / "empty").lines == [
+        "None of the 2 camera files is there. Only the same files count, not new exports of them."
+    ]
+    gone = ["cam1"]
+    left = _search(ProjectWorkspace.open(ws.path), tmp_path / "empty")
+    assert (left.lines, left.still_missing) == (["No camera file is missing any more."], ())
+
+
+def _refusing(
+    monkeypatch: pytest.MonkeyPatch, module: Any, name: str, bad: Callable[[Path], bool]
+) -> None:
+    """The computer answers with an error where *bad* is true of a path."""
+    real = getattr(module, name)
+
+    def refuse(path: Any, *args: Any, **kwargs: Any) -> Any:
+        if bad(Path(path)):
+            raise PermissionError(13, "Permission denied", str(path))
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(module, name, refuse)
+
+
+@pytest.mark.parametrize("when", [video_identity, camera_relink])
+def test_a_file_that_can_not_be_read_does_not_lose_the_others(
+    ws: ProjectWorkspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, when: ModuleType
+) -> None:
+    """While its samples are compared, or when it is checked once more."""
+    _refusing(monkeypatch, when, "compute_quick_fp", lambda path: path.name == "C0002.MP4")
+    done = _search(ws, tmp_path / "new")
+    why = (
+        "Check the drive or the file permissions, then try again. "
+        "The right file could be ann/C0002.MP4, which can't be read."
+    )
+    assert done.lines == [
+        "Found 2 of 3 camera files. Still missing: C0002.MP4.",
+        f"C0002.MP4: {why}",
+    ]
+    assert _states(ws) == {**ALL_HERE, "cam1_m2": "missing"}
+    with pytest.raises(CodedValueError, match=r"ann/C0002\.MP4, which can't be read\.$"):
+        relink_camera_media(
+            ProjectWorkspace.open(ws.path),
+            camera_id="cam1",
+            media_id="cam1_m2",
+            search_roots=[tmp_path / "new"],
+        )
+
+
+def test_a_folder_that_can_not_be_read_is_named(
+    ws: ProjectWorkspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    new = tmp_path / "new"
+    # Every drive has some of these, and no camera file is in them.
+    for name in (".Trashes/501", "System Volume Information"):
+        (new / name).mkdir(parents=True)
+    locked = {"501", "System Volume Information", "bob"}
+    _refusing(monkeypatch, os, "scandir", lambda path: path.name in locked)
+    again = "Check the drive or the permissions, then try again."
+
+    done = _search(ws, new)
     assert done.lines == [
         "Found 2 of 3 camera files. Still missing: C0001.MP4 of Bob.",
-        "C0001.MP4 of Bob: This camera file changed in the show meanwhile. Try again.",
+        f"ShareCut couldn't read bob, where it could be. {again}",
     ]
-    assert _states(ws) == {"cam1_m1": "present", "cam1_m2": "present"}
+    assert done.to_dict()["unread_folders"] == [str(new / "bob")]
+    said = f"ShareCut couldn't read bob, where C0001.MP4 of Bob could be. {again}"
+    now = ProjectWorkspace.open(ws.path)
+    assert _search(now, new).lines == [said]
+    with pytest.raises(CodedValueError) as refused:
+        relink_camera_media(now, camera_id="cam2", media_id="cam2_m1", search_roots=[new])
+    assert str(refused.value) == said.replace(" of Bob", "")
+    locked.remove("bob")
+    (new / "bob").rename(tmp_path / "bob")
+    assert _search(now, new).lines == [
+        "C0001.MP4 of Bob isn't there. Only the same file counts, not a new export of it."
+    ]
+
+
+def test_a_drive_that_is_pulled_out_is_named(
+    ws: ProjectWorkspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    new = tmp_path / "new"
+    again = "Check the drive or the permissions, then try again."
+
+    def pull(folder: Path) -> None:
+        shutil.move(folder, tmp_path / "pulled")
+
+    with monkeypatch.context() as patched:
+        _while_reading(patched, lambda: pull(new))
+        done = _search(ws, new)
+    assert done.lines == [f"ShareCut couldn't read new, where the 3 camera files could be. {again}"]
+    shutil.move(tmp_path / "pulled", new)
+    with monkeypatch.context() as patched:
+        _while_reading(patched, lambda: pull(new))
+        with pytest.raises(CodedValueError) as refused:
+            relink_camera_media(ws, camera_id="cam1", media_id="cam1_m1", search_roots=[new])
+    assert str(refused.value) == f"ShareCut couldn't read new, where C0001.MP4 could be. {again}"
+
+
+def test_a_refusal_that_names_folders_is_never_cut() -> None:
+    folders = [Path("/", f"{n}{'f' * 90}") for n in range(12)]
+    for some in (folders[:2], folders):
+        said = camera_relink._not_read(some, f"{'n' * 30} could be")
+        assert len(said) <= 200, said
+        assert said.endswith("then try again.")
 
 
 def test_the_app_runs_it_as_a_job(

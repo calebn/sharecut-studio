@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import stat
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from functools import partial
@@ -195,74 +196,80 @@ def stream_sha256(
     )
 
 
-def _is_readable_file(path: Path) -> bool:
-    try:
-        resolved = path.resolve()
-        if not resolved.is_file():
-            return False
-        with resolved.open("rb"):
+#: Folders of a drive or a card that nobody may list, and that hold no camera files.
+_SYSTEM_FOLDERS = frozenset({"system volume information", "$recycle.bin", "lost+found"})
+
+
+def _is_system_folder(folder: Path, searched: Path) -> bool:
+    """Whether *folder*, in the *searched* one, is one of them or in one of them."""
+    return folder.is_relative_to(searched) and any(
+        name.startswith(".") or name.lower() in _SYSTEM_FOLDERS
+        for name in folder.relative_to(searched).parts
+    )
+
+
+@dataclass
+class _Candidates:
+    """The video files under the searched folders, by size, and the folders that can't be read."""
+
+    extensions: frozenset[str]
+    should_cancel: Callable[[], bool] | None
+    by_size: dict[int, list[Path]] = field(default_factory=dict)
+    seen: set[Path] = field(default_factory=set)
+    unread: dict[Path, None] = field(default_factory=dict)
+
+    def add(self, path: Path, inside: Path | None = None) -> bool:
+        """Take *path*, unless it is no file or leads out of the folder *inside*. False where
+        that can't be told."""
+        try:
+            resolved = path.resolve()
+            if resolved in self.seen or not (inside is None or resolved.is_relative_to(inside)):
+                return True
+            info = resolved.stat()
+        except FileNotFoundError:  # a link to nothing, or a file that went away just now
             return True
-    except OSError:
-        return False
+        except OSError:
+            return os.path.islink(path)
+        if stat.S_ISREG(info.st_mode):
+            self.seen.add(resolved)
+            self.by_size.setdefault(info.st_size, []).append(resolved)
+        return True
 
+    def add_folder(self, folder: Path) -> None:
+        def refused(unread: Path) -> None:
+            if not _is_system_folder(unread, folder):
+                self.unread[unread] = None
 
-def _collect_dir_candidates(
-    directory: Path,
-    ext_set: frozenset[str],
-    seen: dict[Path, Path],
-    should_cancel: Callable[[], bool] | None,
-) -> None:
-    try:
-        root_resolved = directory.resolve()
-    except OSError:
-        return
-    for dirpath, _dirnames, filenames in os.walk(directory, followlinks=False):
-        _check_cancelled(should_cancel, "relink scan")
-        base = Path(dirpath)
-        for fname in filenames:
-            cand = base / fname
-            if cand.suffix.lower() not in ext_set:
-                continue
-            try:
-                resolved = cand.resolve()
-            except OSError:
-                continue
-            if not resolved.is_relative_to(root_resolved):
-                continue
-            if resolved not in seen and _is_readable_file(resolved):
-                seen[resolved] = resolved
+        try:
+            inside = folder.resolve()
+        except OSError:
+            self.unread[folder] = None
+            return
+        for dirpath, _dirnames, filenames in os.walk(
+            folder, onerror=lambda exc: refused(Path(exc.filename or folder)), followlinks=False
+        ):
+            _check_cancelled(self.should_cancel, "relink scan")
+            for name in filenames:
+                path = Path(dirpath, name)
+                if path.suffix.lower() in self.extensions and not self.add(path, inside):
+                    refused(path.parent)
 
 
 def _collect_candidates(
     search_paths: Sequence[Path],
     extensions: frozenset[str],
     should_cancel: Callable[[], bool] | None,
-) -> list[Path]:
-    ext_set = frozenset(ext.lower() for ext in extensions)
-    seen: dict[Path, Path] = {}
+) -> _Candidates:
+    found = _Candidates(frozenset(ext.lower() for ext in extensions), should_cancel)
     for entry in search_paths:
         _check_cancelled(should_cancel, "relink scan")
-        try:
-            if entry.is_dir():
-                _collect_dir_candidates(entry, ext_set, seen, should_cancel)
-            elif entry.is_file():
-                resolved = entry.resolve()
-                if resolved not in seen and _is_readable_file(resolved):
-                    seen[resolved] = resolved
-        except OSError:
-            continue
-    return sorted(seen.values(), key=lambda p: str(p))
-
-
-def _index_by_size(candidates: Sequence[Path]) -> dict[int, list[Path]]:
-    by_size: dict[int, list[Path]] = {}
-    for cand in candidates:
-        try:
-            size = cand.stat().st_size
-        except OSError:
-            continue
-        by_size.setdefault(size, []).append(cand)
-    return by_size
+        if os.path.isfile(entry):
+            found.add(entry)
+        else:  # also one that is gone, which the walk says
+            found.add_folder(entry)
+    for paths in found.by_size.values():
+        paths.sort(key=str)
+    return found
 
 
 def _cached_quick_fp(
@@ -315,7 +322,7 @@ _REASON_MOST = 200
 _NAME_LEAST = 8
 
 
-def _short(name: str, most: int) -> str:
+def short_name(name: str, most: int) -> str:
     """*name* with its middle left out where it is longer than *most*: its ends tell files apart."""
     if len(name) <= most:
         return name
@@ -347,7 +354,7 @@ def _named_apart(paths: Sequence[Path], room: int) -> str:
             break
     longest = max(len(part) for tail in kept for part in tail)
     for most in range(longest, _NAME_LEAST - 1, -1):
-        names = ["/".join(_short(part, most) for part in tail) for tail in kept]
+        names = ["/".join(short_name(part, most) for part in tail) for tail in kept]
         said = ", ".join([*names, *more])
         if len(said) <= room:
             break
@@ -359,18 +366,30 @@ def _reason(advice: str, files: Sequence[Path], end: str) -> str:
     return f"{advice}{_named_apart(files, _REASON_MOST - len(advice) - len(end))}{end}"
 
 
+def unread_reason(files: Sequence[Path]) -> str:
+    """Why none of *files* was taken, which are the target's as far as can be told unread."""
+    return _reason(
+        "Check the drive or the file permissions, then try again. The right file could be ",
+        files,
+        ", which can't be read.",
+    )
+
+
 def _resolve_hits(
     target: RelinkTarget,
     hits: Sequence[Path],
+    unread: list[Path],
     reads: _WholeReads,
 ) -> RelinkMatch:
-    """The hit that is the target's file. Of identical copies any will do, so one is picked."""
-    name = _short(target.original_name or "The file", 60)
+    """The hit that is the target's file. Of identical copies any will do, so one is picked.
+
+    *unread* are files of its size whose samples couldn't be read.
+    """
+    name = short_name(target.original_name or "The file", 60)
     hits = sorted(
         hits, key=lambda hit: (hit.name != target.original_name, len(hit.parts), str(hit))
     )
     if target.sha256 is not None:
-        unread = []
         # A camera file can take minutes to read, so no copy is read after the right one.
         for hit in hits:
             digest = reads.sha256(hit)
@@ -380,17 +399,6 @@ def _resolve_hits(
                 )
             if digest is None:
                 unread.append(hit)
-        if unread:
-            return RelinkMatch(
-                target.media_id,
-                "missing",
-                reason=_reason(
-                    "Check the drive or the file permissions, then try again. "
-                    "The right file could be ",
-                    unread,
-                    ", which can't be read.",
-                ),
-            )
     elif len(hits) > 1:
         digests = {reads.sha256(hit) for hit in hits}
         if None in digests or len(digests) > 1:
@@ -405,6 +413,8 @@ def _resolve_hits(
                 ),
             )
     if target.sha256 is not None or not hits:
+        if unread:
+            return RelinkMatch(target.media_id, "missing", reason=unread_reason(unread))
         return RelinkMatch(
             target.media_id,
             "missing",
@@ -424,14 +434,18 @@ def relink_by_quick_fp(
     should_cancel: Callable[[], bool] | None = None,
     on_read: Callable[[Path, StreamHashProgress], None] | None = None,
     on_target: Callable[[int], None] | None = None,
+    on_unread: Callable[[Path], None] | None = None,
 ) -> list[RelinkMatch]:
     """Relocate moved or renamed video files by size, ``quick_fp``, and SHA-256 when one is known.
 
     Only a file with the size and the samples of a target is read in full, and *on_read* is told
-    how far that is. *on_target* is told the place of each target as its turn comes.
+    how far that is. *on_target* is told the place of each target as its turn comes, and
+    *on_unread* each folder that can't be read, where a file could be.
     """
     candidates = _collect_candidates(search_paths, extensions, should_cancel)
-    by_size = _index_by_size(candidates)
+    if on_unread is not None:
+        for folder in candidates.unread:
+            on_unread(folder)
     qfp_cache: dict[tuple[Path, int], QuickFingerprint | None] = {}
     reads = _WholeReads(should_cancel, on_read)
     results: list[RelinkMatch] = []
@@ -440,12 +454,14 @@ def relink_by_quick_fp(
         _check_cancelled(should_cancel, "relink")
         if on_target is not None:
             on_target(place)
-        size_matches = by_size.get(target.size_bytes, [])
         hits: list[Path] = []
-        for cand in size_matches:
+        unread: list[Path] = []
+        for cand in candidates.by_size.get(target.size_bytes, []):
             _check_cancelled(should_cancel, "relink")
             fp = _cached_quick_fp(cand, target.window_bytes, qfp_cache)
-            if fp is not None and fp.digest == target.quick_fp:
+            if fp is None:
+                unread.append(cand)
+            elif fp.digest == target.quick_fp:
                 hits.append(cand)
-        results.append(_resolve_hits(target, hits, reads))
+        results.append(_resolve_hits(target, hits, unread, reads))
     return results

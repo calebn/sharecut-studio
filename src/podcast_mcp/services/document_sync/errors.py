@@ -43,9 +43,17 @@ class DocumentSequenceConflictError(DocumentConflictError):
 # A command whose target has gone (a clip, track, comment or edit deleted since the client
 # read it) is an offline-rebase conflict, not a bad request. Decided by the refusal's code,
 # never by its wording. A crop worked out over one that has been changed since is the same, and so is a
-# time in a part of the show that has been cut, and an effect that is no longer where it was.
+# time in a part of the show that has been cut, an effect that is no longer where it was, and a new
+# name for a camera that got another one.
 _MISSING_TARGET_CODES = frozenset(
-    {"track_has_no_media", "crop_changed", "times_cut", "times_unknown", "effect_changed"}
+    {
+        "track_has_no_media",
+        "crop_changed",
+        "camera_name_changed",
+        "times_cut",
+        "times_unknown",
+        "effect_changed",
+    }
 )
 
 

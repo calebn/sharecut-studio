@@ -1367,8 +1367,10 @@ export interface SetCameraFramingPayload {
 export interface SetCameraLabelPayload {
   /** The camera. */
   camera_id: string;
-  /** Its new name, up to 100 characters. Buttons, shots, messages and hand-off files use it. Cameras can share a name; they are then told apart by their number. */
+  /** Its new name, up to 100 characters. Buttons, shots and messages use it, and add the camera's number where cameras share a name. Hand-off files have the name alone. */
   label: string;
+  /** What the camera was called when this name was picked. Where it has another name by now, that one stays: camera_name_changed. */
+  instead_of?: string | null;
 }
 
 export interface SetCameraWidePayload {

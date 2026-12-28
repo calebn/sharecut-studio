@@ -1,9 +1,12 @@
 import { submitDocumentCommand } from "../api";
 import { serverSeqOf } from "../document/projectPatch";
 import { useDawStore } from "../state/dawStore";
-import type { DocumentCommandPayloads } from "../types/documentCommands.generated";
+import {
+  DocumentCommand,
+  type DocumentCommandPayloads,
+} from "../types/documentCommands.generated";
 import { type HistoryEntryId, parseHistoryEntryId } from "../types/project";
-import { CROP_CHANGED_CODE } from "../utils/apiError";
+import { CAMERA_NAME_CHANGED_CODE, CROP_CHANGED_CODE } from "../utils/apiError";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -33,8 +36,17 @@ export async function sendVideoEdit<Type extends keyof DocumentCommandPayloads>(
     projectPath,
     type,
     { ...payload },
-    // Whoever sends an auto-frame says that the newer crop stays, so nothing needs attention.
-    ...("instead_of" in payload ? [{ refusalInline: CROP_CHANGED_CODE }] : []),
+    // Whoever sends an auto-frame or a name says that the newer one stays, so nothing needs attention.
+    ...("instead_of" in payload
+      ? [
+          {
+            refusalInline:
+              type === DocumentCommand.SetCameraLabel
+                ? CAMERA_NAME_CHANGED_CODE
+                : CROP_CHANGED_CODE,
+          },
+        ]
+      : []),
   );
   return {
     changed: resultOf(reply).changed === true,

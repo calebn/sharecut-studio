@@ -44,6 +44,8 @@ from podcast_mcp.util.workspace_paths import workspace_relpath
 #: moment. The next file of the recording follows the sound, or there would be a gap in it.
 _TAIL_SEC = 0.1
 PERSON_NAME_MAX_CHARS = 100
+#: For a name that shows nothing, at an import and later.
+NAME_NEEDED = "Type a name for the camera."
 
 
 @dataclass(frozen=True)
@@ -119,6 +121,7 @@ def add_person(
 
 
 __all__ = [
+    "NAME_NEEDED",
     "NewPerson",
     "add_person",
     "known_start",

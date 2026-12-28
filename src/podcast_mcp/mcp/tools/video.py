@@ -14,6 +14,7 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import camera_frame_probe, program_show
 from podcast_mcp.services.document_sync import DocumentCommandType, submit_host_command_result
 from podcast_mcp.services.media import (
+    camera_label,
     camera_of_shot,
     find_auto_framing,
     frame_all_shots,
@@ -128,6 +129,10 @@ def video_program_tool(
     command, payload = _steer(
         action, mode, director, shot_ids, cam, also, start, end, track_id, name
     )
+    if action == "rename" and cam is not None:
+        # Held for the host, the name still knows which camera it was meant for.
+        ws = ProjectWorkspace.open(project_path, adopt=False)
+        payload["instead_of"] = camera_label(ws, cam)
     return to_json(submit_host_command_result(project_path, command, payload))
 
 
@@ -326,7 +331,8 @@ def register(mcp: MCPServer) -> None:
             "cam and track_id, the dialogue track of the person that camera films, as after a "
             "speaker split; the camera needs a new sync only when that track plays another "
             "recording, and in auto the show is re-cut. action rename: cam and name, what the "
-            "camera is called on its buttons, shots, messages and hand-off files. action pin: "
+            "camera is called on its buttons, shots, messages and hand-off files; one that got another "
+            "name before the host approved it keeps that (camera_name_changed). action pin: "
             "cam, start and optional end (and also for a split or grid) pins that range to a "
             "camera; a grid closes up while one of its cameras has no picture, so each needs one "
             "somewhere in the range, and one of them all the way; with no end the pin runs to the next cut: the end of the shot under start, "

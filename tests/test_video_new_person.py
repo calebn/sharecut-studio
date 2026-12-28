@@ -485,6 +485,19 @@ def test_another_file_in_the_place_of_one_that_stays_there_is_noticed(
     assert _now(ws).tracks == []
 
 
+def test_a_name_with_a_line_break_is_put_on_one_line(ws: ProjectWorkspace, tmp_path: Path) -> None:
+    video = video_with(tmp_path / "Ava.mp4", beep(2.0))
+    typed = "Ann\n\x07Lee"
+    plan = plan_camera_import(ws, source_paths=[video], people_from=[video], label=typed)
+    assert [person.label for person in plan.people] == ["Ann Lee"]
+    with pytest.raises(CodedValueError, match=r"^Type a name for the camera\.$"):
+        _add(ws, video, name="\u200b")
+    _add(ws, video, name=typed)
+    project = _now(ws)
+    assert [camera.label for camera in project.timeline.cameras] == ["Ann Lee"]
+    assert [track.label for track in project.tracks] == ["Ann Lee"]
+
+
 def test_a_name_that_no_file_can_have_is_refused_before_anything_is_read(
     ws: ProjectWorkspace, tmp_path: Path
 ) -> None:

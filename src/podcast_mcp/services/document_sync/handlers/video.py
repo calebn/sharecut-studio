@@ -133,7 +133,9 @@ def set_camera_label(ws: ProjectWorkspace, p: dict[str, Any]) -> ProgramEditRepl
     outcome = ws.mutate(
         "before camera name",
         "after camera name",
-        lambda project: apply_camera_label(project, p["camera_id"], p["label"]),
+        lambda project: apply_camera_label(
+            project, p["camera_id"], p["label"], instead_of=p.get("instead_of")
+        ),
         operation="set_camera_label",
         params=p,
     )

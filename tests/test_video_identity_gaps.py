@@ -128,27 +128,35 @@ def test_relink_skips_unreadable_file_unresolvable_file_and_failing_entries(
     bad_root.mkdir()
     (bad_root / "inside.mp4").write_bytes(b"good-video-bytes")
 
+    broken_entry.rmdir()
+
     _raise_for(monkeypatch, "open", lambda p: p.name == "locked.mp4")
     _raise_for(monkeypatch, "resolve", lambda p: p.name in {"weird.mp4", "bad-root"})
-    _raise_for(monkeypatch, "is_dir", lambda p: p.name == "broken-entry")
 
-    matches = relink_by_quick_fp([_target_for(good)], [bad_root, broken_entry, root])
+    unread: list[Path] = []
+    matches = relink_by_quick_fp(
+        [_target_for(good)], [bad_root, broken_entry, root], on_unread=unread.append
+    )
+    assert unread == [bad_root, broken_entry, root]
     assert matches[0].status == "matched"
     assert matches[0].matched_path == good.resolve()
 
 
-def test_relink_skips_candidate_that_vanishes_before_size_index(
+def test_relink_names_a_folder_whose_files_can_not_be_looked_at(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    root = tmp_path / "root"
-    root.mkdir()
-    (root / "ghost.mp4").symlink_to(root / "missing-target.mp4")
-    probe = tmp_path / "probe.mp4"
-    probe.write_bytes(b"probe-bytes")
-    monkeypatch.setattr(video_identity, "_is_readable_file", lambda _p: True)
+    for name in ("shut/a.mp4", "shut/b.mp4", "open/c.mp4"):
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_bytes(b"video-bytes")
+    (tmp_path / "open" / "loop.mp4").symlink_to("loop.mp4")
+    target = _target_for(tmp_path / "shut" / "a.mp4")
+    (tmp_path / "open" / "c.mp4").write_bytes(b"other")
+    _raise_for(monkeypatch, "stat", lambda p: p.name in {"a.mp4", "b.mp4"})
 
-    matches = relink_by_quick_fp([_target_for(probe)], [root])
-    assert matches[0].status == "missing"
+    unread: list[Path] = []
+    (match,) = relink_by_quick_fp([target], [tmp_path], on_unread=unread.append)
+    assert match.nothing_fits
+    assert unread == [tmp_path / "shut"]
 
 
 def test_relink_treats_failed_fingerprint_as_non_match_and_caches_results(

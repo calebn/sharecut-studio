@@ -31,13 +31,17 @@ export function CameraNameField({
   const { picked, pick, error, projectPath } = useVideoPick<string>(
     `camera-name:${cameraId}`,
   );
-  const [leftEmpty, setLeftEmpty] = useState(false);
-  const problem = leftEmpty
-    ? `A camera needs a name, so this one is still called ${name}.`
-    : error;
+  const shown = picked ?? saved;
+  /** The name it had when it was left empty. */
+  const [leftEmpty, setLeftEmpty] = useState<string | null>(null);
+  if (leftEmpty !== null && leftEmpty !== shown) setLeftEmpty(null);
+  const problem =
+    leftEmpty !== null
+      ? `A camera needs a name, so this one is still called ${name}.`
+      : error;
 
   const save = (next: string) => {
-    setLeftEmpty(!next);
+    setLeftEmpty(next ? null : shown);
     if (!next) return false;
     void pick(
       next,
@@ -45,6 +49,7 @@ export function CameraNameField({
         sendVideoEdit(projectPath, DocumentCommand.SetCameraLabel, {
           camera_id: cameraId,
           label: next,
+          instead_of: shown,
         }),
       {
         done: toastCopy("program.renamed", name, next),
@@ -63,8 +68,11 @@ export function CameraNameField({
         trim
         commitOnUnmount
         describedBy={problem ? errorId : undefined}
-        value={picked ?? saved}
+        value={shown}
         onCommit={save}
+        onEnd={(how) => {
+          if (how === "escape") setLeftEmpty(null);
+        }}
       />
       <InlineError id={errorId} message={problem} />
     </>

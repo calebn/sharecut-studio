@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
@@ -15,6 +16,8 @@ from podcast_mcp.engines.video_identity import (
     compute_quick_fp,
     is_video_media_path,
     relink_by_quick_fp,
+    short_name,
+    unread_reason,
 )
 from podcast_mcp.models import EpisodeProject, MediaStorage, SourceRecording
 from podcast_mcp.models.video import camera_name
@@ -113,11 +116,24 @@ def relink_camera_media(
     source, stored, target, roots = check_relink(
         ws, camera_id=camera_id, media_id=media_id, search_roots=search_roots
     )
+    unread: list[Path] = []
     with whole_read(f"Looking for {target.original_name}", cancel_check) as read:
         (match,) = relink_by_quick_fp(
-            [target], roots, should_cancel=read.stopped, on_read=read.on_read
+            [target],
+            roots,
+            should_cancel=read.stopped,
+            on_read=read.on_read,
+            on_unread=unread.append,
         )
-        found = _found(match, roots, stored)
+        try:
+            found = _found(match, roots, stored)
+        except CodedValueError as exc:
+            gone = _gone(roots)
+            if gone or (unread and match.nothing_fits):
+                where = f"{short_name(target.original_name or 'it', _NAME_MOST)} could be"
+                told = _not_read(_still_unread(gone, unread), where)
+                raise _refuse(told, "relink_missing") from exc
+            raise
         read.stopped()
     previous = source.path
     replaced = _was_replaced(ws.path.parent / Path(previous).expanduser(), found, target.quick_fp)
@@ -141,6 +157,31 @@ def relink_camera_media(
     )
 
 
+def _gone(roots: Sequence[Path]) -> list[Path]:
+    """The folders to search that aren't there any more, as after a drive was pulled out."""
+    return [root for root in roots if not os.path.isdir(root)]
+
+
+def _still_unread(gone: Sequence[Path], unread: Sequence[Path]) -> list[Path]:
+    """*unread* without the folders that went with one of *gone*, which says enough."""
+    return [*gone, *(folder for folder in unread if os.path.isdir(folder))]
+
+
+#: As long as a name can be for a refusal to stay under the length a job cuts it at.
+_NAME_MOST = 30
+
+
+def _not_read(folders: Sequence[Path], where: str) -> str:
+    """That *folders* can't be read, where *where*, such as "they could be"."""
+    names = [short_name(folder.name or str(folder), _NAME_MOST) for folder in folders]
+    if len(names) > 2:
+        names = [names[0], f"{len(names) - 1} more folders"]
+    return (
+        f"ShareCut couldn't read {listed(names)}, where {where}. "
+        "Check the drive or the permissions, then try again."
+    )
+
+
 @dataclass(frozen=True)
 class StillMissingFile:
     camera_id: str
@@ -160,15 +201,23 @@ _REASONS_MOST = 3
 class FindMissingResult:
     found: tuple[RelinkVideoMediaResult, ...]
     still_missing: tuple[StillMissingFile, ...]
+    #: Folders that couldn't be read, where the missing files could be.
+    unread: tuple[Path, ...] = ()
 
     @property
     def lines(self) -> list[str]:
         """What came of it: how many were found, which weren't, and what helps with those."""
         found, left = len(self.found), self.still_missing
         asked = count_noun(found + len(left), "camera file")
+        if not left and not found:
+            return ["No camera file is missing any more."]
         if not left:
             return [f"Found {asked}. The show uses {'it' if found == 1 else 'them'}."]
-        if not found and all(file.reason is None for file in left):
+        unexplained = [file for file in left if file.reason is None]
+        if not found and len(unexplained) == len(left):
+            if self.unread:
+                whose = short_name(left[0].name, _NAME_MOST) if len(left) == 1 else f"the {asked}"
+                return [_not_read(self.unread, f"{whose} could be")]
             return [
                 f"None of the {asked} is there. Only the same files count, not new exports of them."
                 if len(left) > 1
@@ -183,12 +232,16 @@ class FindMissingResult:
         if len(told) > _REASONS_MOST:
             more = count_noun(len(told) - _REASONS_MOST, "more file")
             told = [*told[:_REASONS_MOST], f"To see why for {more}, press Find beside each."]
+        if self.unread and unexplained:
+            they = "it" if len(unexplained) == 1 else "they"
+            told.append(_not_read(self.unread, f"{they} could be"))
         return lines + told
 
     def to_dict(self) -> Mapping[str, Any]:
         return {
             "found": [file.to_dict() for file in self.found],
             "still_missing": [asdict(file) for file in self.still_missing],
+            "unread_folders": [str(folder) for folder in self.unread],
         }
 
 
@@ -198,6 +251,11 @@ class _MissingFile:
     media_id: str
     name: str
     source: SourceRecording
+
+
+def _key(file: _MissingFile) -> tuple[str | None, ...]:
+    stored = file.source.storage
+    return file.camera_id, file.media_id, stored.quick_fp if stored is not None else None
 
 
 def _missing_files(project: EpisodeProject, workspace: Path) -> list[_MissingFile]:
@@ -234,8 +292,8 @@ def find_missing_media(
     """Point every missing camera file at its moved copy under ``search_roots``, by the rules of
     ``relink_camera_media``.
 
-    What is found is kept in one undo step, also when the rest isn't there. A cancel changes
-    nothing.
+    What is found is kept in one undo step, also when the rest isn't there or can't be read. A
+    cancel changes nothing.
     """
     missing, roots = check_find_missing(ws, search_roots=search_roots)
     why: dict[int, str | None] = {}  # those not found, by their place in *missing*
@@ -248,7 +306,10 @@ def find_missing_media(
     sizes = [target.size_bytes for _, _, target in known]
     folder = ws.path.parent
     found: dict[int, tuple[Path, RelinkVerification]] = {}
+    keys = [_key(file) for file in missing]
+    before = [file.source.path for file in missing]  # the save changes the sources
     replaced: list[str] = []
+    unread: list[Path] = []
     with whole_read(f"Looking for {count_noun(len(missing), 'camera file')}", cancel_check) as read:
 
         def turn(place: int) -> None:
@@ -260,6 +321,7 @@ def find_missing_media(
             should_cancel=read.stopped,
             on_read=read.on_read,
             on_target=turn,
+            on_unread=unread.append,
         )
         for (at, stored, target), match in zip(known, matches, strict=True):
             try:
@@ -268,9 +330,12 @@ def find_missing_media(
                 why[at] = None if match.nothing_fits else str(exc)
                 continue
             found[at] = path, match.verified_by
-            previous = folder / Path(missing[at].source.path).expanduser()
+            previous = folder / Path(before[at]).expanduser()
             if _was_replaced(previous, path, target.quick_fp):
                 replaced.append(target.quick_fp)
+        if gone := _gone(roots):  # says more than a line for each file on that drive
+            unread = _still_unread(gone, unread)
+            why.update({at: None for at, _, _ in known if at in why})
         read.stopped()
 
     def apply(project: EpisodeProject) -> dict[int, str | CodedValueError]:
@@ -302,18 +367,25 @@ def find_missing_media(
             continue
         file = missing[at]
         ids = (file.camera_id, file.media_id, file.source.id)
-        done.append(RelinkVideoMediaResult(*ids, file.source.path, new_path, found[at][1]))
+        done.append(RelinkVideoMediaResult(*ids, before[at], new_path, found[at][1]))
+    # A camera can have been removed meanwhile, and its id taken by the next one.
+    now = _missing_files(ProjectWorkspace.open(ws.path, adopt=False).project, folder) if why else []
+    still = {_key(file) for file in now}
     left = [
         StillMissingFile(missing[at].camera_id, missing[at].media_id, missing[at].name, why[at])
         for at in sorted(why)
+        if keys[at] in still
     ]
-    return FindMissingResult(tuple(done), tuple(left))
+    return FindMissingResult(tuple(done), tuple(left), tuple(unread))
 
 
 def _found(match: RelinkMatch, roots: Sequence[Path], stored: MediaStorage) -> Path:
     if match.status != "matched" or match.matched_path is None:
         raise _refuse(match.reason, f"relink_{match.status}")
-    return _verified_match(match.matched_path, roots, stored, match.read_at)
+    try:
+        return _verified_match(match.matched_path, roots, stored, match.read_at)
+    except OSError as exc:
+        raise _refuse(unread_reason([match.matched_path]), "relink_missing") from exc
 
 
 def _was_replaced(previous: Path, found: Path, quick_fp: str) -> bool:
