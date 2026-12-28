@@ -687,6 +687,53 @@ def test_transcript_serialization_cache_invalidates_on_word_scalar_and_archive_e
     assert assert_matches_pydantic()["transcripts"]["per_track"][0]["words"][0]["text"] == "dos"
 
 
+def test_combined_serialization_cache_invalidates_on_utterance_and_list_edits(tmp_path):
+    from podcast_mcp.models.transcript import CombinedTranscript, CombinedUtterance
+
+    project = _rich_serialization_project(tmp_path)
+    out = tmp_path / "episode.sharecut"
+
+    def assert_matches_pydantic() -> dict[str, object]:
+        return _assert_saved_matches_pydantic(project, out)
+
+    assert_matches_pydantic()
+    combined = project.combined_transcript
+    assert combined is not None
+
+    # Utterance field mutations invalidate cached bytes immediately.
+    combined.utterances[0].text = "updated café utterance"
+    assert (
+        assert_matches_pydantic()["transcripts"]["combined"]["utterances"][0]["text"]
+        == "updated café utterance"
+    )
+    combined.utterances[0].start = 0.25
+    assert assert_matches_pydantic()["transcripts"]["combined"]["utterances"][0]["start"] == 0.25
+
+    # List mutations invalidate cached bytes immediately.
+    combined.utterances.append(
+        CombinedUtterance(track_id="host", speaker="Host Café", start=1.5, end=2.0, text="next")
+    )
+    assert len(assert_matches_pydantic()["transcripts"]["combined"]["utterances"]) == 2
+
+    combined.utterances = [
+        CombinedUtterance(track_id="host", speaker="Host", start=0.0, end=0.5, text="replaced")
+    ]
+    assert (
+        assert_matches_pydantic()["transcripts"]["combined"]["utterances"][0]["text"] == "replaced"
+    )
+
+    # Untracked plain list constructed via model_construct bypasses cache safely.
+    untracked = CombinedTranscript.model_construct(
+        utterances=[
+            CombinedUtterance(track_id="host", speaker="Host", start=0.0, end=0.5, text="uno")
+        ]
+    )
+    project.combined_transcript = untracked
+    assert assert_matches_pydantic()["transcripts"]["combined"]["utterances"][0]["text"] == "uno"
+    untracked.utterances[0].text = "dos"
+    assert assert_matches_pydantic()["transcripts"]["combined"]["utterances"][0]["text"] == "dos"
+
+
 @pytest.mark.parametrize("reader", ["project", "snapshot", "scratch"])
 def test_a_project_file_being_replaced_on_windows_is_read_a_moment_later(
     minimal_project: Path, monkeypatch: pytest.MonkeyPatch, reader: str
