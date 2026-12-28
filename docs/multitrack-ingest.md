@@ -59,14 +59,18 @@ offset can't keep it with the others: after each cut it would play too late by w
 Before placing the clips, `align_tracks` therefore makes the edit log's cuts on such a track
 (`edits/late_recording.py`). It measures the file against the episode as it was recorded, with
 every other track whole and its cut words back, and then replays the cuts in order, with the gaps
-they left. The words in those cuts leave the Script, and the track is added to each cut in the
-log, so Restore brings its audio back with everybody else's. A gap gets no room tone on it.
+they left. Time that was put in since, such as for an ad, is put into the track at the same place.
+The words in those cuts leave the Script, and the track is added to each cut in the log, so
+Restore brings its audio back with everybody else's. A gap gets no room tone on it.
 
 Only a dialogue track that plays its whole file from 0:00 and that no cut in the log names gets
 the cuts. It stays in one piece when its place is pinned or unsure, when every other track
 carries clock correction, or when no other track has audio at every cut and plays at least 90%
-of its file where the log's cuts put it, for example after time was put in or a passage was
-moved. After a speaker split, all lanes of one file get the cuts, or none do.
+of its file where the log's cuts and the time put in since put it, for example after a passage
+was moved. Time counts as put in when everybody plays later from there on and the reference
+went on talking or was cut there: put in where its lane is empty, its place is unsure. When the
+others all stopped before that place or came in after it, nobody shows whether time was put in or
+one voice was dragged, so the track stays in one piece too. After a speaker split, all lanes of one file get the cuts, or none do.
 
 A clip that plays where the reference has none, past its end for example, moves as far as its
 lane does for most of the time the two play together. So a drag of that clip alone stays.

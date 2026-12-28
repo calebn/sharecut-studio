@@ -27,6 +27,13 @@ class Cut(NamedTuple):
     pad: ReinsertPad | None
 
 
+class Opened(NamedTuple):
+    """Time put in after the cuts: ``start`` is on their clock, before any of it was put in."""
+
+    start: float
+    duration: float
+
+
 class Stretch(NamedTuple):
     """Seconds of the recording that play one after the other, ``shift`` later than there."""
 
@@ -138,6 +145,40 @@ def lag_behind(clips: Sequence[Clip], clock: Clock) -> tuple[float, float]:
             lag = other
         passed += length
     return lag, share_at(lag, clips, clock)
+
+
+def goes_with(clips: Sequence[Clip], clock: Clock) -> float:
+    """The seconds of *clips* that play just as on *clock*, in one lag and without a break."""
+    lag, _share = lag_behind(clips, clock)
+    total = 0.0
+    for clip in clips:
+        ends = (clip.source_start, clip.source_end - 2 * EPS)
+        places = [clock.place(sec) for sec in ends]
+        total += (clip.source_end - clip.source_start) * all(
+            at is not None and abs(clip.timeline_start + sec - ends[0] - at - lag) <= EPS
+            for at, sec in zip(places, ends, strict=True)
+        )
+    return total
+
+
+def opened_since(clips: Sequence[Clip], clock: Clock) -> list[Opened]:
+    """Where time was put in between *clips* after the cuts of *clock*.
+
+    Empty when a clip moved in any other way, or when it could have been put in at more than one
+    place: where two clips do not go on from each other.
+    """
+    rows = []
+    for clip in sorted(clips, key=lambda c: c.timeline_start):
+        if (at := clock.place(clip.source_start)) is not None:
+            rows.append((at, at + clip.source_end - clip.source_start, clip.timeline_start - at))
+    opened = []
+    for (_begin, end, lag), (begin, _end, later) in pairwise(rows):
+        if abs(later - lag) <= EPS:
+            continue
+        if later < lag or abs(begin - end) > EPS:
+            return []
+        opened.append(Opened(begin, later - lag))
+    return opened
 
 
 def in_order(spans: Sequence[tuple[float, float]]) -> list[int]:
