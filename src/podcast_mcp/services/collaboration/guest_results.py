@@ -1,6 +1,7 @@
 """Typed result shapes for ``podcast_mcp.services.collaboration.guest_*``."""
 
 from collections.abc import Mapping
+from typing import NotRequired
 
 from typing_extensions import TypedDict
 
@@ -141,3 +142,36 @@ class GuestDeliverStatusView(TypedDict):
     rows: list[GuestDeliverOutputRow]
     deliver_skip: list[str]
     next: str | None
+
+
+class GuestExportedFileRow(TypedDict):
+    id: str
+    name: str
+    kind: str
+    label: str
+    bytes: int
+    current: bool
+    format: str | None
+    downloadable: NotRequired[bool]
+
+
+class GuestExportArchiveInfo(TypedDict):
+    name: str
+    count: int
+    bytes: int
+
+
+class GuestExportFilesView(TypedDict):
+    files: list[GuestExportedFileRow]
+    archive: GuestExportArchiveInfo | None
+    last_exported_at: str | None
+    exporting: bool
+    guest_render: bool
+    revision: NotRequired[str | None]
+
+
+class GuestExportFilesRevisionView(TypedDict):
+    revision: str
+
+
+GuestExportFilesResult = GuestExportFilesView | GuestExportFilesRevisionView

@@ -8,15 +8,20 @@ code with the same copy. Nothing here takes a path from a client.
 
 from __future__ import annotations
 
+import hashlib
 import logging
-from collections.abc import Mapping, Sequence
-from typing import Any
+from collections.abc import Callable, Mapping, Sequence
+from typing import Any, cast
 
 from podcast_mcp.export.audio import GUEST_EXPORT_FORMATS
 from podcast_mcp.project.history.author import history_author
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.frozen_view import refuse_if_frozen
 from podcast_mcp.services.collaboration.guest_results import (
+    GuestExportArchiveInfo,
+    GuestExportedFileRow,
+    GuestExportFilesResult,
+    GuestExportFilesView,
     GuestJobEnvelope,
     GuestMoveLaneSpanResult,
 )
@@ -27,9 +32,11 @@ from podcast_mcp.services.collaboration.share_access import (
 from podcast_mcp.services.collaboration.share_capabilities import share_author
 from podcast_mcp.services.collaboration.share_pause import refuse_if_paused
 from podcast_mcp.services.collaboration.share_registry import SHARE_KIND_REVIEW
+from podcast_mcp.services.document import ExportFilesService
 from podcast_mcp.services.document_sync import edit_commands_allowed
 from podcast_mcp.services.jobs import (
     GUEST_PIPELINE_KINDS,
+    GUEST_RENDER_KINDS,
     GuestJobsStatus,
     Job,
     JobManager,
@@ -57,6 +64,7 @@ from podcast_mcp.util.coded_error import (
     CodedValueError,
     guest_message_for_code,
 )
+from podcast_mcp.util.guest_render import guest_render_enabled
 from podcast_mcp.util.model_missing import ModelMissing
 from podcast_mcp.util.progress import resolve_progress_task
 
@@ -214,6 +222,50 @@ def guest_start_pipeline_run(
     if projected is None:
         raise GuestRefusal(500, "Pipeline job unavailable", code="pipeline_job_unavailable")
     return {"job": projected}
+
+
+def guest_start_render_preview(jobs: JobManager, ws: ProjectWorkspace) -> GuestJobEnvelope:
+    """Start a guest render-preview job under the shared job manager and project it."""
+    share_id = _ws_share_id(ws)
+    job = jobs.start_render_preview(ws.path, share_id=share_id)
+    projected = guest_job_view(job, ws.path, GUEST_RENDER_KINDS, share_id=share_id)
+    if projected is None:
+        raise GuestRefusal(
+            500, "Render preview job unavailable", code="render_preview_job_unavailable"
+        )
+    return {"job": projected}
+
+
+def guest_export_files_view(
+    jobs: JobManager,
+    ws: ProjectWorkspace,
+    *,
+    token: str,
+    after: str | None,
+    list_files: Callable[[], Mapping[str, Any]],
+) -> GuestExportFilesResult:
+    """Return the guest export listing or only the revision token when ``after`` matches."""
+    exporting = jobs.export_running(ws)
+    guest_render = guest_render_enabled()
+    revision: str | None = None
+    if after is not None:
+        stamp = ExportFilesService(ws).publication_stamp()
+        revision = hashlib.sha256(
+            repr((token, ws.path, stamp, exporting, guest_render)).encode()
+        ).hexdigest()
+        if after == revision:
+            return {"revision": revision}
+    listing = list_files()
+    view: GuestExportFilesView = {
+        "files": cast(list[GuestExportedFileRow], listing["files"]),
+        "archive": cast(GuestExportArchiveInfo | None, listing["archive"]),
+        "last_exported_at": cast(str | None, listing["last_exported_at"]),
+        "exporting": exporting,
+        "guest_render": guest_render,
+    }
+    if revision is not None:
+        view["revision"] = revision
+    return view
 
 
 def guest_start_export(
