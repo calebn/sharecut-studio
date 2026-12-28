@@ -73,20 +73,25 @@ export function keepTargetClear(locate: string): boolean {
   const yielded =
     inScript && yieldScriptHeader(scroller, last, panel, sheetTop);
   const box = scroller.getBoundingClientRect();
+  const pane = scroller.closest(".sys-script")?.getBoundingClientRect();
+  const shownBottom = Math.min(box.bottom, pane?.bottom ?? box.bottom);
   scroller.style.setProperty(
     "--sheet-clearance",
-    `${Math.max(0, Math.round(box.bottom - sheetTop))}px`,
+    `${Math.max(0, Math.round(shownBottom - sheetTop))}px`,
   );
   if (inScript && sheetTop - KEEP_CLEAR_PX <= box.top) return yielded;
   const chrome = inScript ? box.top : pinnedChromeBottom(scroller);
-  const top = first.getBoundingClientRect().top;
-  const bottom = last.getBoundingClientRect().bottom;
+  const match = inScript
+    ? scroller.querySelector('[data-found="current"]')
+    : null;
+  const top = (match ?? first).getBoundingClientRect().top;
+  const bottom = (match ?? last).getBoundingClientRect().bottom;
   const gripReach = inScript ? gripReachPx() : 0;
   const delta = Math.min(
     bottom - (sheetTop - KEEP_CLEAR_PX - gripReach),
     top - chrome,
   );
-  if (delta > 0) scroller.scrollTop += delta;
+  if (delta > 0 || (match && top < chrome)) scroller.scrollTop += delta;
   return yielded;
 }
 

@@ -559,7 +559,6 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
         following={following}
         captureReadingPosition={captureReadingPosition}
         status={status}
-        findBar={findBar}
       />
     );
 
@@ -573,6 +572,7 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
         data-handle-grabbed={dragging || undefined}
       >
         {headerInline ? null : scriptHeader}
+        {findBar}
         {status.kind === "loading" ? (
           <Skeleton
             rows={6}
