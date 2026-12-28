@@ -12,7 +12,14 @@ from bisect import bisect_right
 from collections.abc import Callable, Collection, Iterator, Sequence
 from itertools import chain
 
-from podcast_mcp.models import Clip, ClipMuteRegion, EpisodeProject, SpeakerSplit, SpeakerTurnRecord
+from podcast_mcp.models import (
+    Clip,
+    ClipMuteRegion,
+    EpisodeProject,
+    SpeakerSplit,
+    SpeakerTurnRecord,
+    Track,
+)
 from podcast_mcp.util.batch_scope import frozen
 from podcast_mcp.util.intervals import intersect_intervals, merge_intervals, subtract_intervals
 
@@ -38,6 +45,49 @@ def split_lane_ids(split: SpeakerSplit) -> set[str]:
     if split.crosstalk_lane is not None:
         lanes.add(split.crosstalk_lane)
     return lanes
+
+
+def leave_split(project: EpisodeProject, track_id: str) -> None:
+    """Take a track that plays another recording now, or is about to be removed, out of its split.
+
+    The split goes on saying which seconds were this speaker's, under a name no track can have,
+    so the lanes left don't take over the words.
+    """
+    split = split_for_track(project, track_id)
+    if split is None:
+        return
+    gone = f"{track_id}~left"
+    split.lanes = [gone if lane == track_id else lane for lane in split.lanes]
+    if split.crosstalk_lane == track_id:
+        split.crosstalk_lane = gone
+    for turn in split.turns:
+        turn.speakers = [gone if lane == track_id else lane for lane in turn.speakers]
+
+
+def plays_split_recording(project: EpisodeProject, split: SpeakerSplit, track: Track) -> bool:
+    """Whether a lane still plays the recording that was split, or a cleaned copy of it.
+
+    A copy is another file, and keeps the lane's mutes where the others speak. A lane that was
+    given a recording of its own before :func:`leave_split` existed has none of them.
+    """
+    if track.media is None:
+        return False
+    if track.media.path == split.media_path:
+        return True
+    others = [
+        span for lane, spans in owned_spans(split).items() if lane != track.id for span in spans
+    ]
+    clips = [c for c in project.clips if c.track_id == track.id and c.source_id is None]
+    there = intersect_intervals(
+        merge_intervals(others), merge_intervals([(c.source_start, c.source_end) for c in clips])
+    )
+    muted = intersect_intervals(there, _muted_everywhere(project, track.id))
+    # A cough muted by hand doesn't make it a copy.
+    return bool(muted) and 2 * _length(muted) >= _length(there)
+
+
+def _length(spans: Sequence[Span]) -> float:
+    return sum(end - start for start, end in spans)
 
 
 def _turn_owners(split: SpeakerSplit, turn: SpeakerTurnRecord) -> list[str]:
@@ -98,9 +148,11 @@ def _given(project: EpisodeProject, split: SpeakerSplit) -> dict[str, list[Span]
     lanes = [t.id for t in project.tracks if t.id in split_lane_ids(split)]
     muted = {lane: _muted_everywhere(project, lane) for lane in lanes}
     owned = owned_spans(split)
+    # What a lane that left the split had is no more another lane's own than before.
+    left = merge_intervals([s for lane, spans in owned.items() if lane not in lanes for s in spans])
     given: dict[str, list[Span]] = {}
     for lane in lanes:
-        elsewhere: list[Span] = []
+        elsewhere = subtract_intervals(intersect_intervals(muted[lane], left), owned[lane])
         for other in lanes:
             if other != lane:
                 theirs = subtract_intervals(muted[lane], muted[other])

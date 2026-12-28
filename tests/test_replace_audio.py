@@ -10,8 +10,15 @@ from fastapi.testclient import TestClient
 
 from pause_policy_public_helpers import RATE, room, write_wav
 from podcast_mcp.edits.audio_replacement import replace_track_audio
-from podcast_mcp.edits.insert_anchor import capture_insert_anchor, capture_range_anchors
+from podcast_mcp.edits.insert_anchor import (
+    capture_insert_anchor,
+    capture_range_anchors,
+    resolve_insert_anchor,
+    resolve_range,
+)
+from podcast_mcp.edits.track_removal import forget_track
 from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
+from podcast_mcp.engines.alignment_key import speaker_label
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import (
     AppliedEditRecord,
@@ -19,6 +26,9 @@ from podcast_mcp.models import (
     CommentSourceAnchor,
     CommentTimeMention,
     EdgeFade,
+    EditDecision,
+    EditDecisionType,
+    EditTimebase,
     EpisodeProject,
     InsertAnchor,
     MediaAsset,
@@ -26,6 +36,7 @@ from podcast_mcp.models import (
     SessionSuggestion,
     SourceEdge,
     SourceRecording,
+    SpeakerIngestAlignment,
     StagedTake,
     TimelineComment,
     TrackSeam,
@@ -34,7 +45,8 @@ from podcast_mcp.models import (
     save_project,
 )
 from podcast_mcp.models.clip_timing import ClipTiming, QuietSpan, TimingStep
-from podcast_mcp.models.timeline import ClipMuteRegion, RoomToneFill
+from podcast_mcp.models.session_records import SoundActionRecord
+from podcast_mcp.models.timeline import ClipMuteRegion, RoomToneFill, RoomToneOrigin
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import (
@@ -43,6 +55,7 @@ from podcast_mcp.services.document import (
     HistoryService,
     SessionSuggestionService,
 )
+from podcast_mcp.util.coded_error import CodedValueError
 from ripple_restore_helpers import build, cut, workspace
 from test_atomic_media_import import _stage_http
 
@@ -184,6 +197,33 @@ def test_a_recorded_track_of_several_takes_starts_over(tmp_path):
     media = MediaAsset(path="raw/new.wav", duration_sec=12.0, sample_rate=RATE, channels=1)
     replace_track_audio(project, project.track_by_id("guest"), media)
     assert _guest(project) == [(None, 0.0, 12.0, 0.0)]
+
+
+@pytest.mark.parametrize(("length", "left"), [(20.0, {"show", "host"}), (12.0, None)])
+def test_suggestions_for_the_old_recording_leave_with_it(tmp_path, length, left):
+    def um(edit_id: str, track_id: str, **fields: object) -> EditDecision:
+        return EditDecision(
+            id=edit_id, track_id=track_id, start=1.0, end=1.3, applied=False, **fields
+        )
+
+    project = build(tmp_path)
+    waiting = [
+        um("um", "guest"),
+        um("mute", "guest", timebase=EditTimebase.TIMELINE, type=EditDecisionType.MUTE),
+        um("show", "guest", timebase=EditTimebase.TIMELINE, track_ids=["host", "guest"]),
+        um("host", "host"),
+    ]
+    project.edit_decisions = waiting
+    project.editorial.sound_actions = [
+        SoundActionRecord(track_id=track, start_s=2.0, end_s=2.5, action="leave")
+        for track in ("guest", "host")
+    ]
+    write_wav(tmp_path / "raw" / "new.wav", room(length, seed=5))
+    media = MediaAsset(path="raw/new.wav", duration_sec=length, sample_rate=RATE, channels=1)
+    replace_track_audio(project, project.track_by_id("guest"), media)
+    assert {edit.id for edit in project.edit_decisions} == (left or {e.id for e in waiting})
+    kept = {row.track_id for row in project.editorial.sound_actions}
+    assert kept == ({"host"} if left else {"guest", "host"})
 
 
 def test_a_fade_out_stays_when_the_file_is_a_little_shorter(tmp_path):
@@ -469,6 +509,105 @@ def test_a_waiting_take_is_accepted_after_the_swap(tmp_path, swapped, kind):
     assert (take.track_id, take.timeline_start) == (swapped, pytest.approx(middle))
     others = {c.source_id for c in ws.project.clips if c.track_id != swapped}
     assert others == {f"file {'host' if swapped == 'guest' else 'guest'}"}
+
+
+@pytest.mark.parametrize("gone", ["replaced", "removed"])
+def test_a_waiting_insert_stays_where_it_is_when_its_voice_goes(tmp_path, gone):
+    """The insert waits at 6 s after a cut, so the second it hangs on is a later one."""
+    project = build(tmp_path)
+    project.clips = [
+        clip.model_copy(update={"id": f"{track}-{clip.id}", "track_id": track})
+        for track in ("host", "guest")
+        for clip in (_clip("a", 0.0, 1.0, 0.0), _clip("b", 4.0, 12.0, 1.0))
+    ]
+    at = 6.0
+    anchor = capture_insert_anchor(project, at)
+    assert anchor.track_id and anchor.source_sec == pytest.approx(9.0)
+    row = SessionSuggestion(
+        id="ss-1", kind="insert", session_id="1", session_number=1, at_sec=at, anchor=anchor
+    )
+    project.editorial.session_suggestions = [row]
+    if gone == "replaced":
+        write_wav(tmp_path / "raw" / "new.wav", room(20.0, seed=5))
+        media = MediaAsset(path="raw/new.wav", duration_sec=20.0, sample_rate=RATE, channels=1)
+        replace_track_audio(project, project.track_by_id(anchor.track_id), media)
+    else:
+        forget_track(project, anchor.track_id)
+        project.clips = [c for c in project.clips if c.track_id != anchor.track_id]
+    assert row.anchor and row.anchor.track_id != anchor.track_id
+    assert resolve_insert_anchor(project, row.anchor) == pytest.approx(at)
+
+
+def test_an_insert_past_everybody_else_goes_to_the_end_with_the_last_voice_removed(tmp_path):
+    project = build(tmp_path)
+    project.clips = [
+        _clip("a", 0.0, 6.0, 0.0),
+        _clip("h", 0.0, 12.0, 0.0).model_copy(update={"track_id": "host"}),
+    ]
+    row = SessionSuggestion(
+        id="ss-1",
+        kind="insert",
+        session_id="1",
+        session_number=1,
+        at_sec=9.0,
+        anchor=capture_insert_anchor(project, 9.0),
+    )
+    project.editorial.session_suggestions = [row]
+    forget_track(project, "host")
+    project.clips = [clip for clip in project.clips if clip.track_id != "host"]
+    assert row.anchor and resolve_insert_anchor(project, row.anchor) == 6.0
+
+
+@pytest.mark.parametrize("over", ["guest", "host"])
+def test_a_waiting_retake_goes_stale_with_the_words_it_was_recorded_over(tmp_path, over):
+    project = build(tmp_path)
+    start, end = capture_range_anchors(project, 5.0, 6.0, ["guest"])
+    assert start and start.track_id == "guest"
+    row = SessionSuggestion(
+        id="ss-1",
+        kind="replace",
+        session_id="1",
+        session_number=1,
+        from_sec=5.0,
+        to_sec=6.0,
+        track_ids=[over],
+        anchor=start,
+        end_anchor=end,
+    )
+    project.editorial.session_suggestions = [row]
+    media = MediaAsset(path="raw/guest.wav", duration_sec=20.0, sample_rate=RATE, channels=1)
+    replace_track_audio(project, project.track_by_id("guest"), media)
+    if over == "host":
+        assert resolve_range(project, row) == (pytest.approx(5.0), pytest.approx(6.0))
+        return
+    with pytest.raises(CodedValueError) as stale:
+        resolve_range(project, row)
+    assert stale.value.code == "stale_anchor"
+
+
+@pytest.mark.parametrize(("length", "stays"), [(20.0, False), (12.0, True)])
+def test_what_was_measured_in_the_old_recording_leaves_with_it(tmp_path, length, stays):
+    project = build(tmp_path)
+    track = project.track_by_id("guest")
+    pin = SpeakerIngestAlignment.from_source_to_timeline_shift(3.0, align_method="manual")
+    project.meta.ingest_alignment = {speaker_label(track): pin}
+    track.room_tone = MediaAsset(path="raw/bed.wav", duration_sec=2.0)
+    track.room_tone_origin = RoomToneOrigin(
+        source_path="raw/guest.wav",
+        media_sha256="1" * 64,
+        source_start=5.0,
+        source_end=7.0,
+        media_size=10,
+        media_mtime_ns=1,
+        extractor_rev=1,
+        file_sha256="0" * 64,
+        floor_db=-70.0,
+        bed_rms_db=-70.0,
+    )
+    media = MediaAsset(path="raw/guest.wav", duration_sec=length, sample_rate=RATE, channels=1)
+    replace_track_audio(project, track, media)
+    assert bool(project.meta.ingest_alignment) is stays
+    assert (track.room_tone is not None) is stays
 
 
 def test_only_the_swapped_recording_is_renamed_in_a_waiting_take(tmp_path):

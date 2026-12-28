@@ -117,7 +117,6 @@
     "services/media/proxy_variants.py::_ensure": 147,
     "services/media/proxy_variants.py::_prepare": 121,
     "services/pipeline/export_variant.py::export_variant_bundle": 145,
-    "services/pipeline/export_variant_receipt.py::admit_bundle": 122,
     "services/record/reducer.py::apply_record_command": 156,
     "services/record/upload.py::RecordUploadService._ingest_part_locked": 200,
     "services/session_sync/viewer.py::publish_viewer_snapshot": 127,

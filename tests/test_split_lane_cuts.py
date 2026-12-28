@@ -504,8 +504,13 @@ def test_a_muted_original_does_not_hide_its_open_copy(recording: EpisodeProject)
     ]
 
 
-def test_a_deleted_lane_gives_its_part_back(recording: EpisodeProject) -> None:
+def test_the_part_of_a_deleted_lane_does_not_go_to_the_lane_that_is_left(
+    recording: EpisodeProject,
+) -> None:
+    """Older versions deleted a lane and left the split as it was."""
     _split(recording)
+    given = given_spans(recording, ANA)
+    assert given
     recording.tracks = [t for t in recording.tracks if t.id != BEN]
     recording.clips = [c for c in recording.clips if c.track_id != BEN]
-    assert given_spans(recording, ANA) == []
+    assert given_spans(recording, ANA) == given

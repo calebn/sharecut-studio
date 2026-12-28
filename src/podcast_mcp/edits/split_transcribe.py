@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-from podcast_mcp.engines.split_lanes import split_for_track, word_owner
+from podcast_mcp.engines.split_lanes import plays_split_recording, split_for_track, word_owner
 from podcast_mcp.engines.transcribe import TranscribeJob
 from podcast_mcp.models import EpisodeProject, Transcript, TranscriptKey
 from podcast_mcp.models.words_revision import set_words
@@ -18,7 +18,8 @@ from podcast_mcp.util.workspace_paths import resolve_under_workspace
 def _lanes_playing(project: EpisodeProject, job: TranscribeJob) -> list[str]:
     """The lanes of a split that play ``job``'s file, first lane first.
 
-    Empty for a recording of its own, also one that a split lane was given later.
+    Empty for a recording of its own, also one that a split lane was given later. A lane alone
+    with a cleaned copy of the split recording still gets only its own speaker's words.
     """
     split = split_for_track(project, job.track_id) if job.source_id is None else None
     if split is None:
@@ -31,8 +32,10 @@ def _lanes_playing(project: EpisodeProject, job: TranscribeJob) -> list[str]:
         and lane.media is not None
         and resolve_under_workspace(project, lane.media.path) == job.audio
     ]
-    shared = resolve_under_workspace(project, split.media_path) == job.audio
-    return lanes if shared or len(lanes) > 1 else []
+    if len(lanes) > 1:
+        return lanes
+    own = project.track_by_id(job.track_id)
+    return lanes if own is not None and plays_split_recording(project, split, own) else []
 
 
 def recording_job(project: EpisodeProject, job: TranscribeJob) -> TranscribeJob:

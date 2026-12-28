@@ -97,6 +97,15 @@ def _clean_session_name(name: str) -> str | None:
     return cleaned or None
 
 
+def _refuse_taken_id(project: EpisodeProject, track_id: str) -> None:
+    if project.track_by_id(track_id) is not None:
+        raise CodedValueError(
+            f"track already exists: {track_id}. Add this one under another id, or use Replace "
+            "audio in Studio (track_set_media for an assistant) to change the track's file.",
+            code="track_exists",
+        )
+
+
 def _validate_track_names(*, label: str | None, speaker: str | None) -> None:
     for field, value in (("track label", label), ("speaker name", speaker)):
         if value is not None and not is_utf8(value):
@@ -179,6 +188,7 @@ class EpisodeService:
         label: str | None = None,
     ) -> str:
         track_id = slug_track_id(track_id)
+        _refuse_taken_id(self.ws.project, track_id)
         _validate_track_names(label=label, speaker=speaker)
         with operation(project_ref(self.ws.project)):
             audio, store, media, copied = stage_external_audio_for_commit(
@@ -189,6 +199,7 @@ class EpisodeService:
             rev_before = project_file_revision(self.ws.project)
 
             def mutate(p: EpisodeProject) -> None:
+                _refuse_taken_id(p, track_id)
                 if copied:
                     refuse_reserved_name(p, store)
                 track = Track(
@@ -197,7 +208,6 @@ class EpisodeService:
                     role=TrackRole(role),
                     speaker=speaker or track_id,
                 )
-                p.tracks = [t for t in p.tracks if t.id != track_id]
                 p.tracks.append(track)
                 apply_full_span_media_asset(p, track, media)
                 record_invalidation(p, track_ids=[track_id], reason="other")
@@ -244,8 +254,7 @@ class EpisodeService:
         label: str | None = None,
     ) -> EmptyTrackAddedResult:
         track_id = slug_track_id(track_id)
-        if self.ws.project.track_by_id(track_id) is not None:
-            raise CodedValueError(f"track already exists: {track_id}", code="track_exists")
+        _refuse_taken_id(self.ws.project, track_id)
         _validate_track_names(label=label, speaker=speaker)
 
         def mutate(p: EpisodeProject) -> None:

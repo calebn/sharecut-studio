@@ -5,7 +5,9 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping
 from typing import Any
 
+from podcast_mcp.edits.insert_anchor import let_go_of_track
 from podcast_mcp.engines.alignment_key import forget_ingest_alignment
+from podcast_mcp.engines.split_lanes import leave_split
 from podcast_mcp.models import (
     AppliedEditRecord,
     EditDecision,
@@ -23,11 +25,13 @@ _KEPT_COMMANDS = frozenset({"RemoveTrack", "AddTrack", "ImportMediaBatch"})
 
 
 def forget_track(project: EpisodeProject, track_id: str) -> None:
-    """Take ``track_id`` out of the waiting suggestions, the applied edits and the name titles.
+    """Take ``track_id`` out of the waiting suggestions, applied edits, name titles and its split.
 
     Call it while the track's clips are still in ``project``.
     """
     forget_ingest_alignment(project, track_id)
+    leave_split(project, track_id)
+    let_go_of_track(project, track_id, removed=True)
     clip_ids = {clip.id for clip in project.clips if clip.track_id == track_id}
     project.edit_decisions = [
         left
