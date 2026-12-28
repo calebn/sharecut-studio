@@ -15,7 +15,7 @@ from podcast_mcp.engines.session_timeline import (
     SessionTimeline,
     SourceSpanMapper,
 )
-from podcast_mcp.models import Clip, EpisodeProject, Transcript
+from podcast_mcp.models import Clip, EpisodeProject, Transcript, TranscriptWord
 from podcast_mcp.util.timebase import TimelineSec
 
 
@@ -215,7 +215,7 @@ class LaneRecordings:
         return tuple(starts), tuple(ends)
 
     def unheard(
-        self, recording: LaneRecording, words: Sequence[Any], indices: Sequence[int]
+        self, recording: LaneRecording, words: Sequence[TranscriptWord], indices: Sequence[int]
     ) -> list[int]:
         """The *indices* of *words* the timeline does not play (:meth:`hears`, one row at once)."""
         found = self._spans_of(recording)
@@ -226,10 +226,8 @@ class LaneRecordings:
         for index in indices:
             low, high = words[index].start, words[index].end
             at = bisect_right(ends, low)
-            # Most words lie inside one heard span, which needs no coverage sum.
-            if at < len(starts) and starts[at] <= low < high <= ends[at]:
-                continue
-            if not self.hears(recording, low, high):
+            inside_one_span = at < len(starts) and starts[at] <= low < high <= ends[at]
+            if not inside_one_span and not self.hears(recording, low, high):
                 out.append(index)
         return out
 

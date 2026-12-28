@@ -38,10 +38,12 @@ class WordViews:
                 self._data.popitem(last=False)
 
     def get(self, token: object) -> Mapping[str, Any] | None:
+        if not isinstance(token, str):
+            return None
         with self._lock:
-            found = self._data.get(token) if isinstance(token, str) else None
+            found = self._data.get(token)
             if found is not None:
-                self._data.move_to_end(str(token))
+                self._data.move_to_end(token)
             return found
 
     def ensure(self, token: object, build: Callable[[], object]) -> None:

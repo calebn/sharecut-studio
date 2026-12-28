@@ -26,7 +26,6 @@ from podcast_mcp.services.document_sync.word_views import with_words
 log = logging.getLogger(__name__)
 
 GUEST_DELTA_MAX = 256 * 1024
-# Under half of what the reload it replaces puts on the wire for a 3 h episode (gzipped).
 HOST_DELTA_MAX = 2 * 1024 * 1024
 
 _HISTORY_MOVES = frozenset({"UndoHistory", "RedoHistory", "RestoreHistory"})

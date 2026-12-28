@@ -560,8 +560,9 @@ class DocumentSyncService:
             words = dumped.get("transcript")
             if keep_words:
                 dumped, words = take_words(dumped)
-            if proj is ViewProjection.FULL:  # its project history already lists the entries
-                api_snap["history"] = {k: v for k, v in history.items() if k != "entries"}
+            if proj is ViewProjection.FULL:
+                without_duplicate_entries = {k: v for k, v in history.items() if k != "entries"}
+                api_snap["history"] = without_duplicate_entries
             if proj in (ViewProjection.FULL, ViewProjection.SHELL):
                 api_snap["project"] = {
                     **dumped,
