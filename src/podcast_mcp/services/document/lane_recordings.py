@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -10,16 +11,15 @@ from podcast_mcp.engines.clip_origin import lane_player
 from podcast_mcp.engines.heard_audio import Span, heard_pieces, merge_spans
 from podcast_mcp.engines.main_play import main_line
 from podcast_mcp.engines.session_timeline import (
+    ZERO_LENGTH_WORD_PAD_SEC,
     SessionTimeline,
     SourceSpanMapper,
-    word_source_span,
 )
 from podcast_mcp.models import Clip, EpisodeProject, Transcript
-from podcast_mcp.util.intervals import HalfOpenIntervalIndex
 from podcast_mcp.util.timebase import TimelineSec
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class LaneRecording:
     """The recording a combined row's words come from, and the clips that play it.
 
@@ -44,7 +44,8 @@ class LaneRecording:
     @property
     def words_key(self) -> tuple[str, str | None]:
         """Identity of the transcript word list this recording reads."""
-        return (self.track_id, self.source_id)
+        transcript = self.transcript
+        return (self.track_id, None if transcript is None else transcript.source_id)
 
     @property
     def key(self) -> tuple[str, str | None, bool]:
@@ -109,7 +110,11 @@ class LaneRecordings:
         self._pieces: list[tuple[Clip, Span]] | None = None
         self._heard: dict[
             tuple[str, frozenset[str | None] | None],
-            tuple[tuple[Span, ...], HalfOpenIntervalIndex] | None,
+            tuple[tuple[float, ...], tuple[float, ...]] | None,
+        ] = {}
+        self._heard_by_id: dict[
+            int,
+            tuple[LaneRecording, tuple[tuple[float, ...], tuple[float, ...]] | None],
         ] = {}
 
     def _source_ids(self, track_id: str) -> tuple[str | None, ...]:
@@ -151,7 +156,10 @@ class LaneRecordings:
         return self.lane(track_id)[0]
 
     def for_row(self, row: Mapping[str, Any]) -> LaneRecording:
-        track_id = str(row.get("track_id", ""))
+        raw_track = row.get("track_id")
+        track_id = (
+            raw_track if type(raw_track) is str else ("" if raw_track is None else str(raw_track))
+        )
         source_id = row.get("source_id")
         cache_key = (track_id, source_id)
         cached = self._by_row_key.get(cache_key)
@@ -183,11 +191,11 @@ class LaneRecordings:
 
     def _heard_spans(
         self, track_id: str, placements: frozenset[str | None] | None
-    ) -> tuple[tuple[Span, ...], HalfOpenIntervalIndex] | None:
-        track = self._project.track_by_id(track_id)
-        if not any(self._clip_plays_lane(clip, track_id) for clip in self._project.clips):
+    ) -> tuple[tuple[float, ...], tuple[float, ...]] | None:
+        if not self._source_ids(track_id):
+            track = self._project.track_by_id(track_id)
             if track is not None and (track.muted or track.timeline_empty):
-                return (), HalfOpenIntervalIndex.build(())
+                return (), ()
             return None
         if self._pieces is None:
             self._pieces = list(heard_pieces(self._project))
@@ -197,26 +205,50 @@ class LaneRecordings:
             if self._clip_plays_lane(clip, track_id)
             and (placements is None or clip.source_id in placements)
         )
-        return spans, HalfOpenIntervalIndex.build(spans)
+        if not spans:
+            return (), ()
+        starts: list[float] = []
+        ends: list[float] = []
+        for a, b in spans:
+            starts.append(a)
+            ends.append(b)
+        return tuple(starts), tuple(ends)
 
     def hears(
         self, recording: LaneRecording, start: float, end: float, *, whole: bool = False
     ) -> bool:
-        key = recording.track_id, recording.placements
-        if key not in self._heard:
-            self._heard[key] = self._heard_spans(*key)
-        found = self._heard[key]
+        entry = self._heard_by_id.get(id(recording))
+        if entry is not None and entry[0] is recording:
+            found = entry[1]
+        else:
+            key = (recording.track_id, recording.placements)
+            if key in self._heard:
+                found = self._heard[key]
+            else:
+                found = self._heard_spans(*key)
+                self._heard[key] = found
+            self._heard_by_id[id(recording)] = (recording, found)
         if found is None:
             return True
-        spans, index = found
-        low, high = (float(edge) for edge in word_source_span(start, end))
-        covered = sum(
-            min(high, spans[i][1]) - max(low, spans[i][0])
-            for i in index.overlapping_ordinals(low, high)
-        )
+        low = start if type(start) is float else float(start)
+        raw_end = end if type(end) is float else float(end)
+        high = raw_end if raw_end > low else low + ZERO_LENGTH_WORD_PAD_SEC
+        starts, ends = found
+        n = len(starts)
+        i = bisect_right(ends, low)
+        if i >= n or starts[i] >= high:
+            return whole and high - low <= 1e-6
+        if starts[i] <= low and ends[i] >= high:
+            return True
+        covered = 0.0
+        while i < n and starts[i] < high:
+            a = starts[i]
+            b = ends[i]
+            covered += (high if b > high else b) - (low if a < low else a)
+            i += 1
         if whole:
             return covered >= high - low - 1e-6
-        return covered * 2 > high - low
+        return covered * 2.0 > high - low
 
     def heard_only(self) -> EpisodeProject:
         kept = []

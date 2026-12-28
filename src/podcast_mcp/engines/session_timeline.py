@@ -57,8 +57,8 @@ def word_source_span(start: float, end: float) -> tuple[SourceSec, SourceSec]:
     map as ``[start, start + ZERO_LENGTH_WORD_PAD_SEC)``. The one convention for GUI word
     views and export/doctor timebase QC (#621).
     """
-    s = float(start)
-    e = float(end)
+    s = start if type(start) is float else float(start)
+    e = end if type(end) is float else float(end)
     return SourceSec(s), SourceSec(e if e > s else s + ZERO_LENGTH_WORD_PAD_SEC)
 
 
@@ -68,7 +68,7 @@ def _clip_path(project: EpisodeProject, clip: Clip) -> str | None:
     return lane.media.path if lane and lane.media else clip_source_path(project, clip)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class _Span:
     timeline_start: float
     source_start: float
@@ -116,7 +116,7 @@ class AnchoredTimelineSpan:
     end: TimelineSec | None
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class _TrackIndex:
     by_timeline: tuple[_Span, ...]  # sorted by timeline_start
     by_source: tuple[_Span, ...]  # sorted by source_start
@@ -1003,20 +1003,40 @@ class SessionTimeline(CameraFrameMixin, FrozenLookups):
     def _map_source_span(
         idx: _TrackIndex | None, start: SourceSec, end: SourceSec
     ) -> list[tuple[TimelineSec, TimelineSec]]:
-        s0, e0 = float(start), float(end)
+        s0 = start if type(start) is float else float(start)
+        e0 = end if type(end) is float else float(end)
         if e0 <= s0:
             return []
         if idx is None:
             return [(TimelineSec(s0), TimelineSec(e0))]
-        out: list[tuple[float, float]] = []
-        for span in _candidates_source(idx, s0, e0):
+        source_starts = idx.source_starts
+        stop = bisect_right(source_starts, e0 + _EPS)
+        if stop == 0:
+            return []
+        source_end_reach = idx.source_end_reach
+        if source_end_reach[stop - 1] <= s0 - _EPS:
+            return []
+        if idx.source_monotonic:
+            pos = bisect_right(source_starts, s0 + _EPS)
+            cand_start = pos - 1 if pos > 0 else 0
+        else:
+            cand_start = bisect_right(source_end_reach, s0 - _EPS)
+        by_source = idx.by_source
+        out: list[tuple[TimelineSec, TimelineSec]] = []
+        for i in range(cand_start, stop):
+            span = by_source[i]
             ov_start = s0 if s0 >= span.source_start else span.source_start
             ov_end = e0 if e0 <= span.source_end else span.source_end
             if ov_end > ov_start + _EPS:
-                tl_start = span.timeline_at(ov_start)
-                out.append((tl_start, tl_start + (ov_end - ov_start) * span.scale))
+                tl_start = span.timeline_start + (ov_start - span.source_start) * span.scale
+                out.append(
+                    (
+                        TimelineSec(tl_start),
+                        TimelineSec(tl_start + (ov_end - ov_start) * span.scale),
+                    )
+                )
         if len(out) <= 1:
-            return [(TimelineSec(s), TimelineSec(e)) for s, e in out]
+            return out
         return [(TimelineSec(s), TimelineSec(e)) for s, e in merge_intervals(out, gap=_MERGE_EPS)]
 
     def map_timeline_span(

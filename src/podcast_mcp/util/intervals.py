@@ -7,7 +7,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class HalfOpenIntervalIndex:
     """Immutable overlap index for half-open spans, retaining input ordinals.
 
@@ -19,6 +19,7 @@ class HalfOpenIntervalIndex:
     ends: tuple[float, ...]
     max_ends: tuple[float, ...]
     ordinals: tuple[int, ...]
+    ends_nondecreasing: bool = False
 
     @classmethod
     def build(cls, spans: Iterable[tuple[float, float]]) -> HalfOpenIntervalIndex:
@@ -27,17 +28,26 @@ class HalfOpenIntervalIndex:
             for ordinal, (start, end) in enumerate(spans)
             if end > start
         )
+        if not ordered:
+            return cls((), (), (), (), True)
         maximum = float("-inf")
+        ends_nondecreasing = True
+        prev_end = float("-inf")
+        starts: list[float] = []
+        ends: list[float] = []
         max_ends: list[float] = []
-        for _start, _ordinal, end in ordered:
-            maximum = max(maximum, end)
+        ordinals: list[int] = []
+        for start, ordinal, end in ordered:
+            starts.append(start)
+            ends.append(end)
+            if end < prev_end:
+                ends_nondecreasing = False
+            prev_end = end
+            if end > maximum:
+                maximum = end
             max_ends.append(maximum)
-        return cls(
-            tuple(start for start, _ordinal, _end in ordered),
-            tuple(end for _start, _ordinal, end in ordered),
-            tuple(max_ends),
-            tuple(ordinal for _start, ordinal, _end in ordered),
-        )
+            ordinals.append(ordinal)
+        return cls(tuple(starts), tuple(ends), tuple(max_ends), tuple(ordinals), ends_nondecreasing)
 
     def overlaps(self, start: float, end: float) -> bool:
         if end <= start:
@@ -49,8 +59,19 @@ class HalfOpenIntervalIndex:
         if end <= start:
             return ()
         upper = bisect_left(self.starts, end)
-        lower = bisect_right(self.max_ends, start, 0, upper)
-        return tuple(self.ordinals[i] for i in range(lower, upper) if self.ends[i] > start)
+        if upper == 0:
+            return ()
+        max_ends = self.max_ends
+        if max_ends[upper - 1] <= start:
+            return ()
+        lower = bisect_right(max_ends, start, 0, upper)
+        if self.ends_nondecreasing:
+            return self.ordinals[lower:upper]
+        if upper - lower == 1:
+            return (self.ordinals[lower],)
+        ends = self.ends
+        ordinals = self.ordinals
+        return tuple([ordinals[i] for i in range(lower, upper) if ends[i] > start])
 
     def start_rank(self, point: float) -> int:
         """Count of indexed spans starting at or before ``point``.

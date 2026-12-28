@@ -51,3 +51,39 @@ def test_subtract_intervals_sweep_matches_removing_one_at_a_time():
         assert subtract_intervals(list(segments), list(removes)) == _subtract_sequential(
             list(segments), list(removes), 0.0
         )
+
+
+def test_overlapping_ordinals_matches_brute_force_for_monotonic_and_nested_spans() -> None:
+    import random
+
+    rng = random.Random(4461)
+    # 1. Monotonic disjoint/abutting spans (exercises ends_nondecreasing fast slice path)
+    monotonic: list[tuple[float, float]] = []
+    cursor = 0.0
+    for _ in range(40):
+        cursor += rng.choice([0.0, 0.25, 0.5])
+        length = rng.choice([0.0, 0.2, 0.7])
+        monotonic.append((cursor, cursor + length))
+        cursor += length
+
+    # 2. General overlapping/nested spans (exercises filtered path)
+    nested = [
+        (round(rng.uniform(0, 20), 2), round(rng.uniform(0, 20), 2) + rng.choice([0.0, 0.5, 4.0]))
+        for _ in range(40)
+    ]
+
+    for expected_monotonic, raw_spans in ((True, monotonic), (False, nested)):
+        index = HalfOpenIntervalIndex.build(raw_spans)
+        assert index.ends_nondecreasing is expected_monotonic or not expected_monotonic
+        ordered = sorted(
+            (float(s), ordinal, float(e)) for ordinal, (s, e) in enumerate(raw_spans) if e > s
+        )
+        points = sorted({-1.0, 0.0, 25.0, *{s for _, _, s in ordered}, *{s for s, _, _ in ordered}})
+        for _ in range(250):
+            lo = rng.choice(points)
+            hi = lo + rng.choice([-0.5, 0.0, 0.01, 0.5, 3.0, 15.0])
+            expected = (
+                tuple(ordinal for s, ordinal, e in ordered if s < hi and e > lo) if hi > lo else ()
+            )
+            assert index.overlapping_ordinals(lo, hi) == expected
+            assert index.overlaps(lo, hi) is bool(expected)
