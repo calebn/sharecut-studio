@@ -56,6 +56,9 @@ class _Fetch:
             raise CancelledProgress("cancelled")
         self.here = self.here or "raw/orig.wav" in paths
         self.pictures |= paths - {"raw/orig.wav"}
+        for path in paths:  # Get originals back checks the files themselves
+            (self.path.parent / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.path.parent / path).write_bytes(b"fetched")
         return "failed"
 
     def hold(self) -> None:
@@ -115,9 +118,12 @@ def _cancel_a_host_fetch(fetch: _Fetch) -> None:
     assert job.end() == [CancelledProgress]
 
 
-def _guest_play(fetch: _Fetch, share: str = "share:listener") -> type[BaseException] | None:
+def _guest_play(
+    fetch: _Fetch, share: str = "share:listener", *, pressed_play: bool = False
+) -> type[BaseException] | None:
+    """A guest's request that needs the sound; ``pressed_play`` is the Play button's own."""
     try:
-        restore_freed(_ws(fetch, share), wait=False, guest=True)
+        restore_freed(_ws(fetch, share), wait=False, guest=True, pressed_play=pressed_play)
     except (SourceReleasedError, SourceRestoringError) as exc:
         return type(exc)
     return None
@@ -136,9 +142,8 @@ def test_an_export_with_a_master_audio_file_keeps_a_host_cancel(
     assert fetch.jobs_asked == 0 and not fetch.here
 
 
-def test_a_fetch_job_waiting_for_the_lock_stops_when_the_host_cancels_the_holder(
-    fetch: _Fetch, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def _waiting_for_the_lock(monkeypatch: pytest.MonkeyPatch) -> threading.Event:
+    """Set once a second taker has tried the restore lock twice, so it is waiting for it."""
     tries = 0
     waiting = threading.Event()
     real_lock = restore_on_demand.restore_lock
@@ -151,6 +156,13 @@ def test_a_fetch_job_waiting_for_the_lock_stops_when_the_host_cancels_the_holder
         return real_lock(project, timeout=timeout)
 
     monkeypatch.setattr(restore_on_demand, "restore_lock", lock)
+    return waiting
+
+
+def test_a_fetch_job_waiting_for_the_lock_stops_when_the_host_cancels_the_holder(
+    fetch: _Fetch, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    waiting = _waiting_for_the_lock(monkeypatch)
     fetch.hold()
     holder = _Job(lambda check: restore_freed(_ws(fetch), cancel_check=check))
     assert fetch.started.wait(30)
@@ -197,3 +209,55 @@ def test_a_guest_cancelling_their_job_stops_only_their_own_requests_until_they_r
 
     assert retry.end() == []
     assert during is SourceRestoringError and fetch.here
+
+
+def _cancel_a_guest_job(fetch: _Fetch, share: str) -> None:
+    fetch.hold()
+    export = _guest_job(fetch, share)
+    assert fetch.started.wait(30)
+    export.stop.set()
+    fetch.go.set()
+    assert export.end() == [CancelledProgress]
+
+
+def test_a_guest_pressing_play_fetches_again_after_cancelling_their_own_job(
+    fetch: _Fetch,
+) -> None:
+    _cancel_a_guest_job(fetch, "share:editor")
+
+    assert _guest_play(fetch, "share:editor") is SourceReleasedError
+    assert _guest_play(fetch, "share:editor", pressed_play=True) is SourceRestoringError
+    assert fetch.jobs_asked == 1
+    assert fetch.path not in restore_on_demand._cancelled_by_guest
+    assert _guest_play(fetch, "share:editor") is SourceRestoringError
+
+
+def test_a_guest_pressing_play_does_not_undo_a_host_cancel(fetch: _Fetch) -> None:
+    _cancel_a_host_fetch(fetch)
+
+    assert _guest_play(fetch, "share:editor", pressed_play=True) is SourceReleasedError
+    assert fetch.jobs_asked == 0
+
+
+def test_a_host_fetch_clears_a_guests_cancel(fetch: _Fetch) -> None:
+    _cancel_a_guest_job(fetch, "share:editor")
+
+    restore_freed(_ws(fetch))
+    fetch.here = False  # freed again
+
+    assert fetch.path not in restore_on_demand._cancelled_by_guest
+    assert _guest_play(fetch, "share:editor") is SourceRestoringError
+
+
+def test_another_guests_fetch_clears_a_guests_cancel_once_the_sound_is_back(
+    fetch: _Fetch,
+) -> None:
+    _cancel_a_guest_job(fetch, "share:editor")
+    listener = _guest_job(fetch, "share:listener")
+    assert listener.end() == []
+
+    assert _guest_play(fetch, "share:editor") is None
+    fetch.here = False  # freed again
+
+    assert fetch.path not in restore_on_demand._cancelled_by_guest
+    assert _guest_play(fetch, "share:editor") is SourceRestoringError
