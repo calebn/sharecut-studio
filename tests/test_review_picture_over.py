@@ -4,6 +4,11 @@ from __future__ import annotations
 
 import json
 import shutil
+import subprocess
+import threading
+import time
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -11,11 +16,12 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 from tests.test_review_picture_routes import _dist
-from tests.test_shown_frame import _colour
+from tests.test_shown_frame import _colour, _paint
 from tests.test_video_grid_gaps import _BLUE, _LENGTH, _RED, _WHOLE, _episode, _write_color
 from tests.test_video_overlay_pictures import _pixels
 from tests.text_ffmpeg import needs_text_ffmpeg
 
+from podcast_mcp.gui.routes import review_picture
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import (
     ClipMuteRegion,
@@ -32,13 +38,20 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.review import ReviewService
 from podcast_mcp.services.collaboration.share import ShareService
 from podcast_mcp.services.collaboration.share_pause import set_share_paused
+from podcast_mcp.services.collaboration.tunnel_http import relayed_headers
 from podcast_mcp.services.media import (
     PicturePlan,
     VideoProxyService,
     draw_shown_frame,
     plan_review_picture,
+    review_picture_drawn,
 )
 from podcast_mcp.services.media._video_file_check import file_quick_fp
+from podcast_mcp.services.media.review_picture_plan import moment_shown_at
+from podcast_mcp.services.remote_mcp.limits import (
+    get_host_limiters,
+    reset_host_limiters_for_tests,
+)
 
 _SECRETS = ("cutword", "mutedword", "struckword", "clip-from-anna", "logo", "raw/")
 
@@ -245,6 +258,13 @@ def test_a_guest_gets_each_picture_as_an_export_draws_it(
         assert answer.headers["cache-control"] == "private, max-age=300"
         return _pixels(answer.content)
 
+    # Another file under the same name is not what was published.
+    raw = ws.path.parent / "raw"
+    drawn = (raw / "logo.png").read_bytes()
+    shutil.copy(raw / "never.mp4", raw / "logo.png")
+    assert picture("published", f"over/{logo['key']}") == 404
+    (raw / "logo.png").write_bytes(drawn)
+
     for link in ("published", "paused"):
         name = picture(link, f"over/{title['key']}")
         words = picture(link, f"caption/{caption['key']}")
@@ -253,20 +273,15 @@ def test_a_guest_gets_each_picture_as_an_export_draws_it(
         assert name[:, :, 3].any() and not name[:600, :, 3].any()
         assert words[:, :, 3].any() and not words[:600, :, 3].any()
         still = picture(link, f"over/{logo['key']}")
-        clip = picture(link, f"over/{broll['key']}", at_sec=500.0)
-        assert not isinstance(still, int) and not isinstance(clip, int)
-        assert still[540, 960, 0] > 200 and clip[540, 960, 2] > 200
+        assert not isinstance(still, int) and still[540, 960, 0] > 200
     for layer in (title, logo, broll):
         assert picture("live", f"over/{layer['key']}") == 404
     for path in ("over/late", "over/logo", "over/..", f"caption/{title['key']}"):
         assert picture("published", path) == 404
 
-    # Another file under the same name is not what was published.
-    raw = ws.path.parent / "raw"
-    shutil.copy(raw / "never.mp4", raw / "clip-from-anna.mp4")
-    shutil.copy(raw / "never.mp4", raw / "logo.png")
-    assert picture("published", f"over/{broll['key']}") == 404
-    assert picture("published", f"over/{logo['key']}") == 404
+    # Drawn once, it is what was published whatever becomes of the file.
+    (raw / "logo.png").unlink()
+    assert not isinstance(picture("published", f"over/{logo['key']}"), int)
 
 
 def test_a_guest_gets_broll_only_as_far_as_the_show_plays_it(
@@ -340,3 +355,270 @@ def test_a_stored_plan_keeps_what_lies_over_the_show(ws: ProjectWorkspace) -> No
     # A version published before this shows its cameras alone.
     del stored["over"]
     assert PicturePlan.from_json(stored).over is None
+
+
+@pytest.fixture
+def limits(request: pytest.FixtureRequest) -> None:
+    request.addfinalizer(reset_host_limiters_for_tests)
+    reset_host_limiters_for_tests()
+
+
+def _broll_preview(ws: ProjectWorkspace) -> str:
+    """B-roll in two previews. The show plays 9 to 11 s of it: red, blue from 10 s, then green."""
+    fp = _previews(ws)
+    folder = VideoProxyService(ws.path.parent).cache_location().cache_root / fp / "proxies/360p"
+    size = "s=640x360:r=30"
+    halves = f"color=blue:{size}:d=1[a];color=lime:{size}:d=1[b];[a][b]concat"
+    _repaint(folder / "seg_00000.mp4", f"color=red:{size}:d=10")
+    _repaint(folder / "seg_00001.mp4", halves)
+    return fp
+
+
+def _repaint(segment: Path, scenes: str) -> None:
+    segment.unlink()
+    _paint(segment, scenes)
+
+
+def _broll_url(client: TestClient, token: str) -> str:
+    (key,) = [row["key"] for row in _manifest(client, token)["layers"] if row["kind"] == "broll"]
+    return f"/api/review/{token}/over/{key}"
+
+
+def _counted(
+    monkeypatch: pytest.MonkeyPatch, name: str, *, wait_sec: float = 0.0
+) -> list[threading.Thread]:
+    """One entry for each time that the host draws with *name*."""
+    calls: list[threading.Thread] = []
+    draw: Callable[..., bytes] = getattr(review_picture_drawn, name)
+
+    def counted(*args: Any, **kwargs: Any) -> bytes:
+        calls.append(threading.current_thread())
+        time.sleep(wait_sec)
+        return draw(*args, **kwargs)
+
+    monkeypatch.setattr(review_picture_drawn, name, counted)
+    return calls
+
+
+def test_a_frame_of_broll_comes_from_its_preview_as_a_small_jpeg(
+    ws: ProjectWorkspace, client: TestClient
+) -> None:
+    _broll_preview(ws)
+    links = _links(ws)
+    urls = {name: _broll_url(client, token) for name, token in links.items()}
+    # The original isn't read. A published link shows what it was published with.
+    (ws.path.parent / "raw" / "clip-from-anna.mp4").unlink()
+    red, green, blue = 0, 1, 2
+    for name in ("published", "paused"):
+        for at_sec, colour in ((0.0, red), (0.5, red), (1.5, blue), (2.0, blue), (500.0, blue)):
+            answer = client.get(urls[name], params={"at_sec": at_sec})
+            assert (answer.status_code, answer.headers["content-type"]) == (200, "image/jpeg")
+            assert len(answer.content) < 100_000
+            # The next frame of the file is green, and the show never plays it.
+            assert _colour(answer.content) == colour != green, at_sec
+            size = ["-show_entries", "stream=width,height", "-of", "csv=p=0", "-"]
+            probe = subprocess.run(
+                ["ffprobe", "-v", "error", *size], input=answer.content, capture_output=True
+            )
+            assert probe.stdout.decode().strip().strip(",") == "960,540"
+
+
+def test_one_drawing_serves_everybody_who_asks(
+    ws: ProjectWorkspace, client: TestClient, monkeypatch: pytest.MonkeyPatch, limits: None
+) -> None:
+    fp = _broll_preview(ws)
+    links = _links(ws)
+    urls = [_broll_url(client, token) for token in links.values()]
+    drawn = _counted(monkeypatch, "draw_tiles", wait_sec=0.3)
+    with ThreadPoolExecutor(6) as guests:
+        answers = list(guests.map(client.get, urls * 2))
+    assert [answer.status_code for answer in answers] == [200] * 6
+    assert len(drawn) == 1
+    assert client.get(urls[0], params={"at_sec": 1.5}).status_code == 200
+    assert len(drawn) == 2
+
+    # It lies beside a file of the link, so it stays while the link needs that and goes with it.
+    previews = VideoProxyService(ws.path.parent)
+    root = previews.cache_location().cache_root
+    linked = ReviewService(ws).shared_picture_files()
+    kept = {path.relative_to(root).parts[0] for path in root.glob("*/stills/over/*")}
+    assert len(kept) == 1 and kept <= linked and fp in linked
+    previews.evict_video_cache(target_bytes=0, active_quick_fps=linked)
+    assert client.get(urls[1]).status_code == 200 and len(drawn) == 2
+    previews.evict_video_cache(target_bytes=0)
+    assert not list(root.glob("*/stills/over/*"))
+
+
+def test_the_oldest_drawings_make_room_for_new_ones(
+    ws: ProjectWorkspace, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _broll_preview(ws)
+    url = _broll_url(client, _links(ws)["published"])
+    first = client.get(url).content
+    monkeypatch.setattr(review_picture_drawn, "_KEPT_BYTES", int(len(first) * 2.5))
+    for at_sec in (0.2, 0.4, 0.6):
+        assert client.get(url, params={"at_sec": at_sec}).status_code == 200
+        assert client.get(url).content == first
+    root = VideoProxyService(ws.path.parent).cache_location().cache_root
+    kept = list(root.glob("*/stills/over/*"))
+    # The one that is asked for all the time stays.
+    assert len(kept) == 2 and first in [path.read_bytes() for path in kept]
+
+
+def test_past_its_traffic_a_link_gets_one_frame_of_broll_and_none_is_drawn_for_a_playhead(
+    ws: ProjectWorkspace, client: TestClient, monkeypatch: pytest.MonkeyPatch, limits: None
+) -> None:
+    _broll_preview(ws)
+    links = _links(ws)
+    drawn = _counted(monkeypatch, "draw_tiles")
+    month = relayed_headers({}, video_spent=True)
+    get_host_limiters().review_picture_bytes.charge(links["published"], 6e9)
+    for name, headers, bucket in (
+        ("published", {}, "review_picture_bytes"),
+        ("live", month, "relay_video_month"),
+    ):
+        url = _broll_url(client, links[name])
+        before = len(drawn)
+        refused = client.get(url, params={"at_sec": 1.5}, headers=headers)
+        assert (refused.status_code, refused.json()["detail"]["bucket"]) == (429, bucket)
+        assert int(refused.headers["retry-after"]) >= 1
+        assert len(drawn) == before
+        assert client.get(url, headers=headers).status_code == 200
+    assert client.get(url, params={"at_sec": 1.5}).status_code == 200, "straight from here"
+
+
+def _overlays(ws: ProjectWorkspace, *overlays: Overlay) -> PicturePlan:
+    ws.project.timeline.program.overlays = list(overlays)
+    return plan_review_picture(ws.project)
+
+
+def _shown(plan: PicturePlan, camera_id: str) -> list[tuple[float, float, float]]:
+    return [
+        (round(piece.start, 3), round(piece.end, 3), round(piece.file_start, 3))
+        for piece in plan.pieces
+        if piece.camera_id == camera_id
+    ]
+
+
+def _over(name: str, start: float, end: float, **more: Any) -> Overlay:
+    ref = {"broll": "cutaway", "still": "logo"}[more.setdefault("kind", "broll")]
+    return Overlay(id=name, start=start, end=end, ref=ref, **more)
+
+
+def test_what_broll_hides_is_not_in_the_picture_of_a_link(ws: ProjectWorkspace) -> None:
+    whole_frame = {"16:9": FrameBox(aspect="16:9", whole=True)}
+    title = Overlay(id="t", kind="lower_third", start=1.0, end=3.0, ref="host", name="A")
+    for overlay in (_over("cut", 1.0, 3.0), _over("cut", 1.0, 3.0, framing=whole_frame)):
+        plan = _overlays(ws, overlay, title)
+        assert _shown(plan, "a") == [(0.0, 1.0, 0.0), (3.0, 5.5, 3.0), (5.5, 5.6, 5.9)]
+        assert plan.over is not None and len(plan.over.layers("16:9")) == 2, "titles lie over all"
+    # A still can be a logo, and no still has a preview, so the camera stays under it.
+    assert _shown(_overlays(ws, _over("logo", 1.0, 3.0, kind="still")), "a")[0] == (0.0, 5.5, 0.0)
+    # So can b-roll that was made to be seen through.
+    clip = ws.project.source_by_id("cutaway")
+    assert clip is not None and clip.video is not None
+    clip.video.pix_fmt = "yuva444p12le"
+    assert _shown(_overlays(ws, _over("cut", 1.0, 3.0)), "a")[0] == (0.0, 5.5, 0.0)
+    clip.video.pix_fmt = "yuv420p"
+
+    # The upper b-roll hides the lower one and stills between them, whichever starts first.
+    low, high = _over("low", 1.0, 3.0), _over("high", 2.0, 4.0, z=2, source_start=6.0)
+    plan = _overlays(ws, high, low, _over("logo", 2.0, 3.0, kind="still", z=1))
+    assert plan.over is not None
+    keys = {layer.overlay.id: layer.key for layer in plan.over.layers("16:9")}
+    assert set(keys) == {"high", "low"}
+    assert _shown(plan, keys["low"]) == [(1.0, 2.0, 0.0)]
+    assert _shown(plan, keys["high"]) == [(2.0, 4.0, 6.0)]
+    assert _shown(plan, "a")[:2] == [(0.0, 1.0, 0.0), (4.0, 5.5, 4.0)]
+    upside_down = [low.model_copy(update={"z": 3}), high]
+    plan = _overlays(ws, *upside_down)
+    assert _shown(plan, keys["low"]) == [(1.0, 3.0, 0.0)]
+    assert _shown(plan, keys["high"]) == [(3.0, 4.0, 7.0)]
+
+
+def test_a_guest_cannot_get_a_camera_that_broll_hides(
+    ws: ProjectWorkspace, client: TestClient
+) -> None:
+    clip = _broll_preview(ws)
+    camera = ws.project.source_by_id("a0")
+    assert camera is not None and camera.storage is not None
+    url = f"picture/{camera.storage.quick_fp}/proxies/360p/seg_00000.mp4"
+    _overlays(ws, _over("cut", 0.0, 60.0))
+    save_project(ws.project, ws.path)
+    for token in _links(ws).values():
+        manifest = _manifest(client, token)
+        assert {entry["cameraId"] for entry in manifest["entries"]} == {
+            manifest["layers"][0]["key"]
+        }
+        assert client.get(f"/api/review/{token}/{url}").status_code == 404
+    assert ReviewService(ws).shared_picture_files() == {clip}
+
+
+def test_no_picture_shows_the_camera_under_broll_that_cannot_be_read(
+    ws: ProjectWorkspace, client: TestClient
+) -> None:
+    fp = _broll_preview(ws)
+    camera = ws.project.source_by_id("a0")
+    assert camera is not None and camera.storage is not None and camera.storage.quick_fp
+    root = VideoProxyService(ws.path.parent).cache_location().cache_root
+    _repaint(root / camera.storage.quick_fp / "proxies/360p/seg_00000.mp4", "color=lime:d=6")
+    token = _links(ws)["live"]
+    frame = f"/api/review/{token}/frame"
+    assert client.get(frame, params={"at_sec": 2.9}).status_code == 200
+    shutil.rmtree(root / fp)
+    for at_sec in (3.0, 4.0, 4.99):
+        assert client.get(frame, params={"at_sec": at_sec}).status_code == 404
+
+    # Without its file it still says that it hides the camera, and has no picture.
+    (ws.path.parent / "raw" / "clip-from-anna.mp4").unlink()
+    broll = _manifest(client, token)["layers"][2]
+    assert (broll["kind"], "clip" in broll) == ("broll", False)
+    assert client.get(f"/api/review/{token}/over/{broll['key']}").status_code == 404
+    assert _shown(plan_review_picture(ws.project), "a")[:2] == [(0.0, 3.0, 0.0), (5.0, 5.5, 5.0)]
+    moment = moment_shown_at(ws.project, 3.0)
+    assert moment.clip is not None and moment.clip.file is None
+    assert all(tile.file is None for tile in moment.tiles)
+
+
+def test_a_flood_for_previews_to_be_cut_leaves_the_other_links_their_threads(
+    ws: ProjectWorkspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, limits: None
+) -> None:
+    fp = _previews(ws)
+    links = _links(ws)
+    gate = get_host_limiters().review_picture_concurrent
+    go_on = threading.Event()
+    cutting: list[str] = []
+    guard = threading.Lock()
+
+    def cut(row: dict[str, Any], *_asked: Any) -> tuple[Path, str]:
+        with guard:
+            cutting.append(str(row["token"]))
+        go_on.wait(30)
+        return ws.path, "video/mp4"
+
+    monkeypatch.setattr(review_picture, "resolve_review_picture_target", cut)
+    asset = f"picture/{fp}/proxies/360p/seg_00000.mp4"
+    flood = f"/api/review/{links['live']}/{asset}"
+    with (
+        TestClient(create_app(static_dir=_dist(tmp_path))) as client,
+        ThreadPoolExecutor(gate.limit + 8) as guests,
+    ):
+        try:
+            waiting = [guests.submit(client.get, flood) for _ in range(gate.limit + 6)]
+            deadline = time.monotonic() + 20
+            while sum(asked.done() for asked in waiting) < 6 and time.monotonic() < deadline:
+                time.sleep(0.02)
+            # A link that is full is told so at once, before anything is cut for it.
+            refused = [asked.result().status_code for asked in waiting if asked.done()]
+            assert refused == [429] * 6
+            assert len(cutting) < 10
+            other = guests.submit(client.get, f"/api/review/{links['published']}/project")
+            assert other.result(timeout=20).status_code == 200
+            guests.submit(client.get, f"/api/review/{links['paused']}/{asset}")
+            while links["paused"] not in cutting and time.monotonic() < deadline:
+                time.sleep(0.02)
+            assert links["paused"] in cutting
+        finally:
+            go_on.set()
+        assert [asked.result().status_code for asked in waiting].count(200) == gate.limit
+        assert gate.try_enter(links["live"]).allowed, "every place is given back"

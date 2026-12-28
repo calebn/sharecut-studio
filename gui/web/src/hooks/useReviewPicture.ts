@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDawStore } from "../state/dawStore";
+import type { GuestReviewPictureLayer } from "../types/project";
 import { errorMessage } from "../utils/apiError";
 import { readLocal, removeLocal, writeLocal } from "../utils/storage";
 import type { AspectRatio } from "../video/compositorLayout";
@@ -91,11 +92,15 @@ export type ReviewPictureModel = {
     | null;
   /**
    * The video of the b-roll *key* at a second of the show, now or still to come. Null while
-   * none may load: before the first Play, on Save data and at the end of the link's traffic.
+   * none may load: before the first Play, and while *clipsHold*.
    */
   readonly clipAt:
     | ((key: string, tSec: number) => GuestManifestEntry | null)
     | null;
+  /** B-roll stays on its first frame: on Save data and at the end of the link's traffic. */
+  readonly clipsHold: boolean;
+  /** B-roll or a still lies over the cameras at this moment. */
+  readonly covered: boolean;
   readonly pinnedUnavailable: boolean;
   /** The edit shows no camera at this moment, or its preview isn't ready. */
   readonly pictureGap: boolean;
@@ -203,6 +208,19 @@ function tiersAt(
     proxy540p: !(inGrid && proxy360p) && has("proxy_540p"),
     fullResStill: has("full_res_still"),
   };
+}
+
+/** The b-roll and stills on screen at `tSec`, the uppermost last. */
+function mediaLayersAt(
+  layers: readonly GuestReviewPictureLayer[] = [],
+  tSec: number,
+): readonly GuestReviewPictureLayer[] {
+  return layers
+    .filter(
+      ({ kind, startSec, endSec }) =>
+        kind !== "lower_third" && startSec <= tSec && tSec < endSec,
+    )
+    .sort((a, b) => a.row - b.row || a.startSec - b.startSec);
 }
 
 type EntriesOf = (cameraId: string | null) => readonly GuestManifestEntry[];
@@ -400,7 +418,7 @@ export function useReviewPicture(
     quantizedTimeSec >= 0
       ? quantizedTimeSec
       : 0;
-  const { entries = NO_ENTRIES, frames } = sanitizedManifest ?? {};
+  const { entries = NO_ENTRIES, frames, layers } = sanitizedManifest ?? {};
   const entriesOf = useMemo(() => entriesByCamera(entries), [entries]);
   const places = useMemo(
     () => guestPlaces(frames, aspectRatio),
@@ -503,8 +521,6 @@ export function useReviewPicture(
   );
   const firstEntry = (found: readonly (GuestManifestEntry | null)[]) =>
     found.find((entry) => entry !== null) ?? null;
-  const playedEntry = firstEntry(playedEntries);
-  const activeEntry = firstEntry(tiles.map(({ entry }) => entry));
   const playsTier = lastTier ?? (isProxyVideoTier(tier) ? tier : undefined);
   const videoAt = useMemo(() => {
     if (!started || !pictureOn) return null;
@@ -526,7 +542,8 @@ export function useReviewPicture(
         : null;
     };
   }, [entries, entriesOf, pictureOn, places, playsTier, selectTier, started]);
-  const clipsPlay = started && pictureOn && !tierSelection.saveData;
+  const clipsHold = tierSelection.saveData || budgetExhausted;
+  const clipsPlay = started && pictureOn && !clipsHold;
   const clipAt = useMemo(() => {
     if (!clipsPlay) return null;
     return (key: string, tSec: number) => {
@@ -536,6 +553,20 @@ export function useReviewPicture(
       return entry && isProxyVideoTier(entry.tier) ? entry : null;
     };
   }, [clipsPlay, entriesOf, playsTier, selectTier]);
+  const layersHere = pictureOn ? mediaLayersAt(layers, safeQuantizedSec) : [];
+  const covered = layersHere.length > 0;
+  // A link has no camera where b-roll hides it, so the b-roll is the picture there.
+  const clipKey = layersHere.findLast(({ kind }) => kind === "broll")?.key;
+  const pickClip = (tier: string) =>
+    clipKey === undefined ? null : pickEntry(clipKey, tier);
+  const playedEntry = firstEntry([...playedEntries, pickClip("proxy_360p")]);
+  const activeEntry = firstEntry([
+    ...tiles.map(({ entry }) => entry),
+    clipKey === undefined
+      ? null
+      : (clipAt?.(clipKey, safeQuantizedSec) ?? null),
+    pickClip("full_res_still"),
+  ]);
   const waitingForPlay = activeEntry === null && playedEntry !== null;
   const heldBack =
     placesHere.some(({ cameraId }) => {
@@ -544,7 +575,11 @@ export function useReviewPicture(
     }) &&
     (tierSelection.saveData || budgetExhausted);
   const pictureGap =
-    pictureOn && !waitingForPlay && !heldBack && activeEntry === null;
+    pictureOn &&
+    !covered &&
+    !waitingForPlay &&
+    !heldBack &&
+    activeEntry === null;
 
   const attachFrameAnchor = (tSec?: number): CommentFrameAttachment | null => {
     if (!visible || !sanitizedManifest) {
@@ -648,6 +683,8 @@ export function useReviewPicture(
     activeEntry,
     videoAt,
     clipAt,
+    clipsHold,
+    covered,
     pinnedUnavailable,
     pictureGap,
     pictureOff,

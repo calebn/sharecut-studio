@@ -67,7 +67,7 @@ _ROUTE_NOTES: dict[tuple[str, str], tuple[str, str]] = {
     ),
     ("GET", "/api/review/{token}/over/{key}"): (
         "view (non-Listen)",
-        "PNG of a name title, a still or a b-roll frame that the show lays over the cameras (requires PODCAST_VIDEO=1)",
+        "Picture of a name title or a still (PNG), or a frame of b-roll (JPEG), that the show lays over the cameras (requires PODCAST_VIDEO=1)",
     ),
     ("GET", "/api/review/{token}/caption/{key}"): (
         "view and transcript words (non-Listen)",

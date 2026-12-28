@@ -1,5 +1,16 @@
-import { useCallback, useMemo, useState } from "react";
-import { drawReviewCaption, drawReviewOverlay } from "../api";
+import {
+  type CSSProperties,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  drawReviewCaption,
+  drawReviewOverlay,
+  isPictureTrafficSpent,
+} from "../api";
 import {
   type DrawOverlay,
   useOverlayPictures,
@@ -27,14 +38,18 @@ function GuestClip({
   look,
   clipAt,
   reloadEpoch,
+  onPlays,
   onVideoError,
 }: {
   readonly clipKey: string;
   readonly look: SlotLook;
   readonly clipAt: ClipAt;
   readonly reloadEpoch: number;
+  /** Told which b-roll has a video on screen, or null once it has none. */
+  readonly onPlays: (key: string | null) => void;
   readonly onVideoError?: () => void;
 }) {
+  useEffect(() => () => onPlays(null), [onPlays]);
   const [failed, setFailed] = useState<{
     readonly url: string;
     readonly epoch: number;
@@ -55,12 +70,40 @@ function GuestClip({
       look={look}
       videoAt={videoAt}
       reloadEpoch={reloadEpoch}
-      onArrive={() => setFailed(null)}
+      onArrive={() => {
+        setFailed(null);
+        onPlays(clipKey);
+      }}
       onError={(url) => {
         setFailed({ url, epoch: reloadEpoch });
+        onPlays(null);
         onVideoError?.();
       }}
     />
+  );
+}
+
+/** Black in place of a picture that can't load, so that nothing under it is taken for the show. */
+function MissingPicture({
+  style,
+  onMissing,
+}: {
+  readonly style: CSSProperties;
+  readonly onMissing: (more: 1 | -1) => void;
+}) {
+  useEffect(() => {
+    onMissing(1);
+    return () => onMissing(-1);
+  }, [onMissing]);
+  return (
+    <div
+      className="video-monitor-overlay-layer review-picture-missing"
+      style={style}
+    >
+      <p className="review-picture-notice" role="status">
+        Picture couldn&apos;t load
+      </p>
+    </div>
   );
 }
 
@@ -68,6 +111,11 @@ type GuestPictureOverProps = {
   readonly over: GuestReviewPictureOver;
   readonly aspectRatio: AspectRatio;
   readonly clipAt: ReviewPictureModel["clipAt"];
+  readonly clipsHold: ReviewPictureModel["clipsHold"];
+  /** Whether a camera shows under it all. */
+  readonly hasCamera: boolean;
+  /** Counts the pictures that can't load and leave the frame black. */
+  readonly onMissing: (more: 1 | -1) => void;
   /** Asks for every picture again when it changes. */
   readonly reloadEpoch: number;
   /** Fixes it to one moment, where the playhead does not lead. */
@@ -79,6 +127,9 @@ function GuestLayers({
   layers,
   aspectRatio,
   clipAt,
+  clipsHold,
+  hasCamera,
+  onMissing,
   reloadEpoch,
   playheadSec,
   onVideoError,
@@ -94,18 +145,42 @@ function GuestLayers({
     () => guestClipLooks(bundle, aspectRatio),
     [aspectRatio, bundle],
   );
+  const [plays, setPlays] = useState<string | null>(null);
+  const spent = useRef(onVideoError);
+  useEffect(() => {
+    spent.current = onVideoError;
+  });
   const draw = useCallback<DrawOverlay>(
-    (item, signal) => drawReviewOverlay(projectPath, item, signal),
+    async (item, signal) => {
+      try {
+        return await drawReviewOverlay(projectPath, item, signal);
+      } catch (failure) {
+        // The link's view says so from then on, and b-roll holds its first frame.
+        if (isPictureTrafficSpent(failure)) spent.current?.();
+        throw failure;
+      }
+    },
     [projectPath],
   );
-  const drawn = useOverlayPictures({ draw, bundle, reloadEpoch, playheadSec });
+  const drawn = useOverlayPictures({
+    draw,
+    bundle,
+    reloadEpoch,
+    playheadSec,
+    firstFrames: clipsHold,
+  });
   return (
     <ShownOverlayLayers
       bundle={bundle}
       aspectRatio={aspectRatio}
       drawn={drawn}
-      // The show plays on without an overlay that can't be drawn.
-      cards={false}
+      // The cameras go on without a still or a title. What b-roll hides is not in the show.
+      standIn={({ kind, overlayId }, style) =>
+        (kind === "broll" && overlayId !== plays) ||
+        (kind === "still" && !hasCamera) ? (
+          <MissingPicture style={style} onMissing={onMissing} />
+        ) : null
+      }
       playing={(key) => {
         const look = clipLooks.get(key);
         return look && clipAt ? (
@@ -114,6 +189,7 @@ function GuestLayers({
             look={look}
             clipAt={clipAt}
             reloadEpoch={reloadEpoch}
+            onPlays={setPlays}
             onVideoError={onVideoError}
           />
         ) : null;

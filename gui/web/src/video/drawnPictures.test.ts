@@ -1,4 +1,13 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
+import { ApiError } from "../utils/apiError";
 import { createDrawnPictures, MAX_DRAWN_PICTURES } from "./drawnPictures";
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -67,6 +76,32 @@ describe("createDrawnPictures", () => {
     pictures.want([item("one")]);
     await settle();
     expect(pictures.urlOf(item("one"))).not.toBeNull();
+  });
+
+  it("waits as long as a busy host says, for as long as a picture is wanted", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    const busy = new ApiError("busy", "rate_limited", 429, null, null, 2);
+    const pictures = create();
+    for (let i = 0; i < 5; i += 1) draw.mockRejectedValueOnce(busy);
+    pictures.want([item("title")]);
+    for (let asked = 1; asked <= 5; asked += 1) {
+      await vi.advanceTimersByTimeAsync(1999);
+      expect(drawn()).toHaveLength(asked);
+      expect(pictures.failed(item("title"))).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+    }
+    expect(pictures.urlOf(item("title"))).not.toBeNull();
+
+    // Another picture need not wait for it, and one that nobody wants any more isn't asked for.
+    draw.mockClear();
+    draw.mockRejectedValueOnce(busy);
+    pictures.want([item("caption"), item("next")]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(drawn()).toEqual(["caption", "next"]);
+    pictures.want([item("next")]);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(drawn()).toEqual(["caption", "next"]);
   });
 
   it("lets go of the ones unused for longest, never of one on screen", async () => {

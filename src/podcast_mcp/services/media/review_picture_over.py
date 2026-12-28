@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import threading
 from collections import OrderedDict
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import astuple, dataclass
 from pathlib import Path
 from typing import Any
@@ -17,6 +17,7 @@ from typing import Any
 from pydantic import TypeAdapter
 from typing_extensions import TypedDict
 
+from podcast_mcp.engines.heard_audio import Span, merge_spans, without_spans
 from podcast_mcp.engines.timeline_render import timeline_duration_sec
 from podcast_mcp.models.episode import EpisodeProject
 from podcast_mcp.models.timeline import SourceRecording
@@ -30,11 +31,9 @@ from podcast_mcp.services.media._video_export_paths import (
 from podcast_mcp.services.media._video_file_check import file_quick_fp
 from podcast_mcp.services.media.video_caption_pictures import (
     ProgramCaptionCue,
-    draw_caption_picture,
     program_caption_timing,
 )
 from podcast_mcp.services.media.video_clip_previews import ClipFile, project_clip_files
-from podcast_mcp.services.media.video_overlay_pictures import draw_overlay_picture
 from podcast_mcp.services.media.video_review_picture import ReviewPictureAspectRatio
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.hashing import short_digest
@@ -42,6 +41,8 @@ from podcast_mcp.util.project_state import FileRevision
 from podcast_mcp.util.redact import looks_like_abs_fs_path
 
 _SOURCES = TypeAdapter(list[SourceRecording])
+#: How ffmpeg's names of the pixels that can be see-through start.
+_SEE_THROUGH = ("yuva", "ayuv", "vuya", "rgba", "argb", "bgra", "abgr", "gbrap", "ya8", "ya16")
 
 
 class StoredPictureOver(TypedDict):
@@ -60,7 +61,7 @@ class PictureLayer:
     overlay: Overlay
     #: Another one when its picture is.
     look: str
-    #: What b-roll plays, when it is on this computer.
+    #: What b-roll plays, or None when that is not on this computer.
     clip: ClipFile | None = None
     box: FrameBox | None = None
 
@@ -75,12 +76,26 @@ class PictureOver:
     #: None until they are read from the live show, which takes a moment for a long one.
     cues: tuple[ProgramCaptionCue, ...] | None = None
 
+    def fills(self) -> list[Overlay]:
+        """The b-roll that fills the frame, so that the show under it can't be seen.
+
+        It does without its file too: what it hides is not in the show, so nobody gets to see it.
+        """
+        clear = {
+            source.id
+            for source in self.scene.sources
+            if source.video is not None and (source.video.pix_fmt or "").startswith(_SEE_THROUGH)
+        }
+        overlays = self.scene.timeline.program.overlays
+        return [o for o in overlays if o.kind == "broll" and o.ref not in clear]
+
     def layers(self, shape: ReviewPictureAspectRatio) -> tuple[PictureLayer, ...]:
-        """What lies over the show. An overlay without its file has no picture and is left out."""
+        """What lies over the show and can be seen. A still without its file is left out."""
         program = self.scene.timeline.program
         titles = [o.model_dump(mode="json") for o in program.overlays if o.kind == "lower_third"]
         # Titles make room for each other, so each one's picture depends on them all.
         together = json.dumps([titles, program.colors.model_dump(), program.font, shape])
+        fills = self.fills()
         layers = []
         for overlay in program.overlays:
             key = layer_key(overlay.id)
@@ -88,9 +103,11 @@ class PictureOver:
             if overlay.kind == "lower_third":
                 layers.append(PictureLayer(key, overlay, short_digest(together)))
                 continue
+            if not any(without_spans((overlay.start, overlay.end), hidden_spans(fills, overlay))):
+                continue
             clip = self.clips.get(overlay.ref) if overlay.kind == "broll" else None
             file = clip.quick_fp if clip is not None else self.stills.get(overlay.ref)
-            if file is None:
+            if file is None and overlay.kind == "still":
                 continue
             framed = None if box is None else box.model_dump()
             look = short_digest(json.dumps([file, overlay.source_start, framed, shape]))
@@ -128,6 +145,18 @@ class PictureOver:
             for start, end, lines, margin in raw["cues"]
         )
         return cls(scene, clips, stills, cues)
+
+
+def stacked(overlay: Overlay) -> tuple[int, float, str]:
+    """The order in which an export lays b-roll and stills over the show, the uppermost last."""
+    return overlay.z, overlay.start, overlay.id
+
+
+def hidden_spans(fills: Iterable[Overlay], under: Overlay | None = None) -> tuple[Span, ...]:
+    """Where *fills* hides the cameras, or *under*, which is b-roll or a still."""
+    return merge_spans(
+        (fill.start, fill.end) for fill in fills if under is None or stacked(fill) > stacked(under)
+    )
 
 
 def layer_key(overlay_id: str) -> str:
@@ -177,13 +206,14 @@ def plan_picture_over(project: EpisodeProject) -> PictureOver | None:
     stills = {}
     for source in scene.sources:
         if source.id in refs:
-            fp = _file_now(root, source)
+            fp = file_now(root, source)
             if fp is not None:
                 stills[source.id] = fp
     return PictureOver(scene, project_clip_files(scene, root) if files else {}, stills)
 
 
-def _file_now(root: Path, source: SourceRecording) -> str | None:
+def file_now(root: Path, source: SourceRecording) -> str | None:
+    """The key of what the file of *source* holds now, or None where it can't be read."""
     try:
         return file_quick_fp(_resolve_contained_path(root, source.path, label="overlay"))
     except (CodedValueError, OSError):
@@ -232,37 +262,3 @@ def shown_captions(
         while len(_LIVE) > _KEPT_SHOWS:
             _LIVE.popitem(last=False)
     return cues
-
-
-def draw_layer_picture(
-    over: PictureOver, root: Path, key: str, shape: ReviewPictureAspectRatio, at_sec: float
-) -> bytes:
-    """A PNG of the overlay *key* at *at_sec* into it, at most as far as the show plays it."""
-    layer = next((layer for layer in over.layers(shape) if layer.key == key), None)
-    if layer is None:
-        raise _nothing_here()
-    overlay = layer.overlay
-    if overlay.kind != "lower_third":
-        source = over.scene.source_by_id(overlay.ref)
-        was = layer.clip.quick_fp if layer.clip is not None else over.stills[overlay.ref]
-        if source is None or _file_now(root, source) != was:
-            raise _nothing_here()
-    at = min(max(0.0, at_sec), overlay.end - overlay.start)
-    return draw_overlay_picture(over.scene, root, overlay.id, shape, at_sec=at)
-
-
-def draw_cue_picture(
-    over: PictureOver,
-    cues: Sequence[ProgramCaptionCue],
-    key: str,
-    shape: ReviewPictureAspectRatio,
-) -> bytes:
-    """A PNG of the caption *key*, one of *cues*."""
-    cue = next((cue for cue in cues if cue_key(cue) == key), None)
-    if cue is None:
-        raise _nothing_here()
-    return draw_caption_picture(over.scene, shape, cue.lines, margin_v=cue.margin_v)
-
-
-def _nothing_here() -> CodedValueError:
-    return CodedValueError("There is no picture here.", code="not_found")

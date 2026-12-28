@@ -7,7 +7,11 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { drawReviewCaption, drawReviewOverlay } from "../api";
+import {
+  drawReviewCaption,
+  drawReviewOverlay,
+  loadReviewVersionStatus,
+} from "../api";
 import { useDawStore } from "../state/dawStore";
 import {
   normalizeGuestReviewPicture,
@@ -16,12 +20,14 @@ import {
 import { expectNoA11yViolations } from "../test/a11y";
 import { minimalProject } from "../test/fixtures";
 import type { GuestReviewPicturePayload } from "../types/project";
+import { ApiError } from "../utils/apiError";
 import { GuestReviewPicture } from "./GuestReviewPicture";
 
 vi.mock("../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api")>()),
   drawReviewOverlay: vi.fn(),
   drawReviewCaption: vi.fn(),
+  loadReviewVersionStatus: vi.fn(async () => ({})),
 }));
 
 type Manifest = NonNullable<GuestReviewPicturePayload["manifest"]>;
@@ -86,6 +92,16 @@ const MANIFEST: Manifest = {
     { key: "cap-2", startSec: 20, endSec: 22, lines: ["Bye"] },
   ],
   captionLook: "white",
+};
+
+/** As a link has it: no camera from 0:04 to 0:08, where b-roll hides it. */
+const HIDDEN: Manifest = {
+  ...MANIFEST,
+  entries: [
+    ...filesOf("a", 0, 4),
+    ...filesOf("over-city", 4, 8),
+    ...filesOf("a", 8, 30),
+  ],
 };
 
 function seed(
@@ -218,6 +234,104 @@ describe("what lies over the cameras of a review link", () => {
     await userEvent.click(screen.getByRole("radio", { name: choice }));
     expect(await screen.findByAltText("B-roll")).toBeVisible();
     expect(clipVideo()).toBeNull();
+  });
+
+  it.each([
+    ["on Save data", {}, "Save data"],
+    ["once the link sent all it may", { egressExhausted: true }, "Auto"],
+  ])(
+    "holds the first frame of b-roll %s, wherever the playhead goes",
+    async (_when, picture, choice) => {
+      seed(5, HIDDEN, picture);
+      mount();
+      await userEvent.click(screen.getByRole("radio", { name: choice }));
+      expect(await screen.findByAltText("B-roll")).toBeVisible();
+      vi.mocked(drawReviewOverlay).mockClear();
+      for (const sec of [5.5, 6, 7]) await at(sec);
+      expect(overlaysAsked().filter((id) => id === "over-city")).toEqual([]);
+      expect(screen.getByAltText("B-roll")).toBeVisible();
+      // With data to spare it follows a paused playhead.
+      if (choice === "Save data") {
+        await userEvent.click(screen.getByRole("radio", { name: "Auto" }));
+        await waitFor(() =>
+          expect(vi.mocked(drawReviewOverlay).mock.lastCall?.[1].atSec).toBe(3),
+        );
+      }
+    },
+  );
+
+  it("reads the picture again when the host says that the link sent all it may", async () => {
+    const spent = { detail: { bucket: "review_picture_bytes" } };
+    vi.mocked(drawReviewOverlay).mockRejectedValue(
+      new ApiError("busy", "rate_limited", 429, null, spent, 3600),
+    );
+    seed(5, HIDDEN);
+    mount();
+    await waitFor(() => expect(loadReviewVersionStatus).toHaveBeenCalled());
+    expect(screen.queryByText("Picture couldn't load")).toBeNull();
+  });
+
+  it("says that b-roll can't load over black, and never shows the camera under it", async () => {
+    vi.mocked(drawReviewOverlay).mockRejectedValue(new Error("gone"));
+    seed(5, HIDDEN);
+    const container = mount();
+    const video = clipVideo();
+    if (video) fireEvent.error(video);
+    const notice = await screen.findByText("Picture couldn't load");
+    expect(notice).toHaveRole("status");
+    expect(notice.parentElement).toHaveClass("review-picture-missing");
+    expect(container.querySelector("[src*='/a/']")).toBeNull();
+    expect(screen.queryByText(/No picture here/)).toBeNull();
+    await expectNoA11yViolations(container);
+
+    vi.mocked(drawReviewOverlay).mockImplementation(async () => new Blob());
+    await userEvent.click(
+      screen.getByRole("button", { name: "Retry picture" }),
+    );
+    expect(await screen.findByAltText("B-roll")).toBeVisible();
+    expect(screen.queryByText("Picture couldn't load")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Retry picture" })).toBeNull();
+  });
+
+  it("says nothing of the kind while the video of b-roll plays", async () => {
+    vi.mocked(drawReviewOverlay).mockRejectedValue(new Error("gone"));
+    seed(5, HIDDEN);
+    mount();
+    expect(await screen.findByText("Picture couldn't load")).toBeVisible();
+    const video = clipVideo();
+    if (!video) throw new Error("no video");
+    Object.defineProperty(video, "readyState", { value: 4 });
+    fireEvent.loadedData(video);
+    await waitFor(() =>
+      expect(screen.queryByText("Picture couldn't load")).toBeNull(),
+    );
+  });
+
+  it("doesn't say that there is no picture where b-roll or a still covers the show", async () => {
+    seed(5, {
+      ...HIDDEN,
+      entries: [...filesOf("a", 0, 4), ...filesOf("over-city", 4, 8)],
+      frames: [
+        { ...(MANIFEST.frames?.[0] ?? { tiles: [] }), startSec: 0, endSec: 8 },
+      ],
+    });
+    mount();
+    expect(await screen.findByAltText("B-roll")).toBeVisible();
+    expect(screen.queryByText(/No picture here/)).toBeNull();
+    expect(screen.getByRole("button", { name: /Attach frame/ })).toBeEnabled();
+    expect(screen.queryByText("Audio only")).toBeNull();
+    await at(11);
+    expect(await screen.findByAltText("Still picture")).toBeVisible();
+    expect(screen.queryByText(/No picture here/)).toBeNull();
+    await at(15);
+    expect(screen.getByText("No picture here; audio continues.")).toBeVisible();
+
+    // A still that can't be drawn leaves nothing to see there.
+    vi.mocked(drawReviewOverlay).mockRejectedValue(new Error("gone"));
+    await at(11);
+    await userEvent.click(screen.getByRole("radio", { name: "Off" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Auto" }));
+    expect(await screen.findByText("Picture couldn't load")).toBeVisible();
   });
 
   it("asks for nothing once the picture is off", async () => {

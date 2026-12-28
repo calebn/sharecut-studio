@@ -17,6 +17,7 @@ from typing import Any, NotRequired
 from typing_extensions import TypedDict
 
 from podcast_mcp.engines.camera_frame import CameraSpan
+from podcast_mcp.engines.heard_audio import Span, without_spans
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.timeline_render import timeline_duration_sec
 from podcast_mcp.engines.video_cache import validate_quick_fp
@@ -31,8 +32,10 @@ from podcast_mcp.services.media.review_picture_over import (
     PictureLayer,
     PictureOver,
     StoredPictureOver,
+    hidden_spans,
     plan_captions,
     plan_picture_over,
+    stacked,
 )
 from podcast_mcp.services.media.video_review_picture import (
     REVIEW_PICTURE_ASPECT_RATIOS,
@@ -42,6 +45,8 @@ from podcast_mcp.util.coded_error import CodedValueError
 
 _SAME_SEC = 1e-6
 _AROUND_SEC = 0.05
+#: Before the end of a stretch. A picture is drawn from a moment a little later than asked for.
+_LAST_FRAME_SEC = 0.003
 #: As in the web app: the last frame of a file starts before its end.
 _INSIDE_END_SEC = 0.01
 _MAX_STORED_SEC = 7 * 24 * 3600.0
@@ -111,7 +116,7 @@ class PicturePlan:
     files: Mapping[str, PlanFile]
     #: The shape of the whole show, as an export makes it.
     shape: ReviewPictureAspectRatio
-    #: Of every camera on screen, so those of a grid overlap.
+    #: Of every camera on screen, so those of a grid overlap. What b-roll hides is not among them.
     pieces: tuple[PicturePiece, ...]
     #: None on a version published before links showed grids and crops: it plays one camera at a
     #: time, all of its picture.
@@ -237,8 +242,8 @@ class ShownTile:
 class ShownMoment:
     shape: ReviewPictureAspectRatio
     tiles: tuple[ShownTile, ...]
-    #: B-roll over them, the uppermost first. Each hides all that is under it.
-    clips: tuple[ShownTile, ...] = ()
+    #: The b-roll that hides them all.
+    clip: ShownTile | None = None
 
 
 def plan_review_picture(project: EpisodeProject, *, captions: bool = False) -> PicturePlan:
@@ -268,8 +273,19 @@ def _with_over(plan: PicturePlan, over: PictureOver) -> PicturePlan:
         f"over:{ref}": PlanFile(clip.quick_fp, clip.duration_sec)
         for ref, clip in over.clips.items()
     }
-    pieces = [piece for layer in over.layers(plan.shape) for piece in _clip_pieces(layer)]
-    return replace(plan, files={**plan.files, **clips}, pieces=(*plan.pieces, *pieces), over=over)
+    fills = over.fills()
+    hidden = hidden_spans(fills)
+    pieces = [part for piece in plan.pieces for part in _seen_parts(piece, hidden)]
+    for layer in over.layers(plan.shape):
+        above = hidden_spans(fills, layer.overlay)
+        pieces += [part for piece in _clip_pieces(layer) for part in _seen_parts(piece, above)]
+    return replace(plan, files={**plan.files, **clips}, pieces=tuple(pieces), over=over)
+
+
+def _seen_parts(piece: PicturePiece, hidden: Sequence[Span]) -> Iterable[PicturePiece]:
+    for start, end in without_spans((piece.start, piece.end), hidden):
+        if end - start > _SAME_SEC:
+            yield replace(piece, start=start, end=end, file_start=piece.file_at(start))
 
 
 def _clip_pieces(layer: PictureLayer) -> list[PicturePiece]:
@@ -299,8 +315,10 @@ def moment_shown_at(shown: EpisodeProject | PicturePlan, at_sec: float) -> Shown
         # Where two meet, the later one shows.
         frame = next((f for f in reversed(plan.frames) if _covers(f, at_sec)), None)
         tiles = list(frame.tiles) if frame is not None else []
-    clips = [] if plan.over is None else _clips_at(plan.over, plan.shape, at_sec)
-    if not tiles and not clips:
+    clip = None if plan.over is None else _clip_at(plan.over, plan.shape, at_sec)
+    if clip is not None:
+        here = [piece for piece in here if piece.camera_id == clip.key]
+    if not tiles and clip is None:
         raise CodedValueError("There is no picture at this moment.", code="not_found")
 
     def shown_in(tile: PictureTile | None) -> ShownTile:
@@ -313,20 +331,44 @@ def moment_shown_at(shown: EpisodeProject | PicturePlan, at_sec: float) -> Shown
         file_sec = min(max(0.0, piece.file_at(at_sec)), file.duration_sec)
         return ShownTile(tile, file, file_sec)
 
-    return ShownMoment(plan.shape, tuple(map(shown_in, tiles)), tuple(map(shown_in, clips)))
+    return ShownMoment(
+        plan.shape,
+        tuple(map(shown_in, tiles)),
+        shown_in(_clip_tile(clip)) if clip is not None else None,
+    )
 
 
-def _clips_at(
+def _clip_at(
     over: PictureOver, shape: ReviewPictureAspectRatio, at_sec: float
-) -> list[PictureTile]:
-    """The b-roll on screen at *at_sec*, the uppermost first."""
-    up = [
-        (layer, layer.clip)
+) -> PictureLayer | None:
+    """The b-roll on screen at *at_sec*, the uppermost one."""
+    up = (
+        layer
         for layer in over.layers(shape)
-        if layer.clip is not None and layer.overlay.start <= at_sec < layer.overlay.end
-    ]
-    up.sort(key=lambda pair: (pair[0].overlay.z, pair[0].overlay.start), reverse=True)
-    return [_tile(layer.key, (clip.width, clip.height), layer.box) for layer, clip in up]
+        if layer.overlay.kind == "broll" and layer.overlay.start <= at_sec < layer.overlay.end
+    )
+    return max(up, key=lambda layer: stacked(layer.overlay), default=None)
+
+
+def _clip_tile(layer: PictureLayer) -> PictureTile:
+    # One without its file has no picture, so its size says nothing.
+    clip = layer.clip
+    return _tile(layer.key, (clip.width, clip.height) if clip else (2, 2), layer.box)
+
+
+def clip_played_at(plan: PicturePlan, layer: PictureLayer, into_sec: float) -> ShownTile | None:
+    """What the show plays of the b-roll *layer* at *into_sec* into it.
+
+    Where other b-roll hides it then, or it has ended, that is the nearest moment it shows.
+    """
+    pieces = sorted((p for p in plan.pieces if p.camera_id == layer.key), key=lambda p: p.start)
+    if not pieces:
+        return None
+    at = layer.overlay.start + into_sec
+    piece = next((piece for piece in pieces if at < piece.end - _LAST_FRAME_SEC), pieces[-1])
+    at = max(piece.start, min(at, piece.end - _LAST_FRAME_SEC))
+    file = plan.files[piece.media_id]
+    return ShownTile(_clip_tile(layer), file, min(piece.file_at(at), file.duration_sec))
 
 
 def _covers(part: PicturePiece | PictureFrame, at_sec: float) -> bool:

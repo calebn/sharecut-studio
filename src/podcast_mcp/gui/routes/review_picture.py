@@ -4,11 +4,16 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
+from functools import partial
 from pathlib import Path
 from typing import Any, Literal
+from weakref import WeakValueDictionary
 
+import anyio
+import anyio.to_thread
 from fastapi import APIRouter, Query, Request, Response
+from fastapi.concurrency import run_in_threadpool
 
 from podcast_mcp.gui.audio import pinned_audio_response
 from podcast_mcp.gui.pinned_file_response import PinnedFileResponse
@@ -26,6 +31,7 @@ from podcast_mcp.services.collaboration import (
     open_resolved_share_workspace,
 )
 from podcast_mcp.services.media import (
+    DrawnPicture,
     PictureOver,
     PicturePlan,
     VideoProxyService,
@@ -67,6 +73,10 @@ _PICTURE_ASSET_HEADERS = {
 }
 # A new month is the only thing that brings video back, so nothing should ask often.
 _MONTH_SPENT_RETRY_SEC = 3600.0
+# A preview may have to be cut first, which takes seconds. Each link has a few threads of its own
+# for that, so however many it asks for, the server's threads stay free for the other links.
+_CUTTING_THREADS = 4
+_CUTTING: WeakValueDictionary[str, anyio.CapacityLimiter] = WeakValueDictionary()
 _CAMERA_NOT_FOUND_CODES = frozenset({"no_video", "camera_media_missing", "video_metadata_missing"})
 
 
@@ -132,15 +142,24 @@ def _allow_picture(token: str) -> None:
             raise rate_limited_error(left)
 
 
-def _picture_slot(token: str) -> Callable[[], None] | None:
-    """A place among the previews a link sends at once, to give back. A full link answers 429."""
+def _picture_slot(token: str) -> Callable[[], None]:
+    """A place among the previews a link sends at once, to give back, which counts once.
+
+    A full link answers 429.
+    """
     if not host_rate_limit_enabled():
-        return None
+        return lambda: None
     gate = get_host_limiters().review_picture_concurrent
     left = gate.try_enter(token)
     if not left.allowed:
         raise rate_limited_error(left)
-    return lambda: gate.exit(token)
+    held = [token]
+
+    def give_back() -> None:
+        with suppress(IndexError):
+            gate.exit(held.pop())
+
+    return give_back
 
 
 @contextmanager
@@ -166,14 +185,22 @@ def _drawing_slot(token: str, what: Literal["frame", "over"]) -> Iterator[None]:
 
 @router.head("/api/review/{token}/picture/{quick_fp}/{asset_path:path}", include_in_schema=False)
 @router.get("/api/review/{token}/picture/{quick_fp}/{asset_path:path}")
-def get_review_picture(
+async def get_review_picture(
     token: str, quick_fp: str, asset_path: str, request: Request
 ) -> PinnedFileResponse:
     _require_video()
-    row = check_share_token(token)
+    row = await run_in_threadpool(check_share_token, token)
     _allow_picture(token)
-    with guest_boundary(log, "review picture"):
-        return serve_review_picture(token, row, quick_fp, asset_path, request=request)
+    release = _picture_slot(token) if request.method != "HEAD" else lambda: None
+    threads = _CUTTING.setdefault(token, anyio.CapacityLimiter(_CUTTING_THREADS))
+    serve = partial(
+        serve_review_picture, token, row, quick_fp, asset_path, request=request, release=release
+    )
+    try:
+        return await anyio.to_thread.run_sync(serve, limiter=threads)
+    except BaseException:
+        release()
+        raise
 
 
 @router.get(
@@ -210,7 +237,7 @@ def get_review_frame(token: str, at_sec: float = Query(ge=0.0, allow_inf_nan=Fal
 def _over_picture(
     token: str,
     row: Mapping[str, Any],
-    draw: Callable[[ProjectWorkspace, PicturePlan, PictureOver], bytes],
+    draw: Callable[[ProjectWorkspace, PicturePlan, PictureOver], DrawnPicture],
 ) -> Response:
     """What *draw* makes of the link's picture. Why it can't is the host's to know, not a guest's."""
     with (
@@ -223,30 +250,36 @@ def _over_picture(
         try:
             if plan.over is None:
                 raise CodedValueError("Nothing lies over this show.", code="not_found")
-            png = draw(ws, plan, plan.over)
+            drawn = draw(ws, plan, plan.over)
         except CodedValueError as exc:
             log.info("Nothing to lay over the picture: %s", exc)
             raise CodedFileNotFoundError("There is no picture here.", code="not_found") from exc
     if host_rate_limit_enabled():
-        get_host_limiters().review_picture_bytes.charge(token, len(png))
-    return Response(png, media_type="image/png", headers=_OVER_HEADERS)
+        get_host_limiters().review_picture_bytes.charge(token, len(drawn.data))
+    return Response(drawn.data, media_type=drawn.media_type, headers=_OVER_HEADERS)
 
 
 @router.get(
     "/api/review/{token}/over/{key}",
     response_class=Response,
-    responses={200: {"content": {"image/png": {}}}},
+    responses={200: {"content": {"image/png": {}, "image/jpeg": {}}}},
 )
 def get_review_over(
-    token: str, key: str, at_sec: float = Query(0.0, ge=0.0, allow_inf_nan=False)
+    token: str,
+    key: str,
+    request: Request,
+    at_sec: float = Query(0.0, ge=0.0, allow_inf_nan=False),
 ) -> Response:
     """B-roll at *at_sec* into it, a still or a name title that the link shows, as an export has it."""
     _require_video()
     row = check_share_token(token)
+    if at_sec > 0:
+        # One picture of each is a still. More of them follow the playhead, as video does.
+        _require_video_allowance(token, request)
     return _over_picture(
         token,
         row,
-        lambda ws, plan, over: draw_layer_picture(over, ws.path.parent, key, plan.shape, at_sec),
+        lambda ws, plan, over: draw_layer_picture(plan, over, ws.path.parent, key, at_sec),
     )
 
 
@@ -260,10 +293,11 @@ def get_review_caption(token: str, key: str) -> Response:
     _require_video()
     row = check_share_token(token)
 
-    def draw(ws: ProjectWorkspace, plan: PicturePlan, over: PictureOver) -> bytes:
+    def draw(ws: ProjectWorkspace, plan: PicturePlan, over: PictureOver) -> DrawnPicture:
         if guest_words(row.get("capabilities")) is GuestWords.NONE:
             raise CodedValueError("This link has no captions.", code="not_found")
-        return draw_cue_picture(over, shown_captions(ws, over, plan.shape), key, plan.shape)
+        cues = shown_captions(ws, over, plan.shape)
+        return draw_cue_picture(plan, over, cues, ws.path.parent, key)
 
     return _over_picture(token, row, draw)
 
@@ -278,6 +312,14 @@ def _video_allowance(token: str, request: Request) -> RateLimitDecision | None:
     if not host_rate_limit_enabled():
         return None
     return get_host_limiters().review_picture_bytes.allow(token, 0)
+
+
+def _require_video_allowance(token: str, request: Request) -> bool:
+    """Refuse a link that sent all the video it may, and say whether that is counted for it."""
+    left = _video_allowance(token, request)
+    if left is not None and not left.allowed:
+        raise rate_limited_error(left)
+    return left is not None
 
 
 def mark_spent_picture(token: str, view: Mapping[str, Any], request: Request) -> Mapping[str, Any]:
@@ -296,32 +338,34 @@ def serve_review_picture(
     asset_path: str,
     *,
     request: Request,
+    release: Callable[[], None],
 ) -> PinnedFileResponse:
-    """Pin an authorized guest Review Picture asset and return its ranged response."""
-    with admitted_share_workspace(token) as workspace:
-        asset_file, media_type = resolve_review_picture_target(row, quick_fp, asset_path)
-        sends = request.method != "HEAD"
-        left = (
-            _video_allowance(token, request) if sends and media_type.startswith("video/") else None
+    """Pin an authorized guest Review Picture asset and return its ranged response.
+
+    *release* runs once it is sent.
+    """
+    with guest_boundary(log, "review picture"), admitted_share_workspace(token) as workspace:
+        # Before the file is looked up, since it may have to be cut.
+        counts = (
+            request.method != "HEAD"
+            and asset_path.endswith(".mp4")
+            and _require_video_allowance(token, request)
         )
-        if left is not None and not left.allowed:
-            raise rate_limited_error(left)
-        slot = _picture_slot(token) if sends else None
+        asset_file, media_type = resolve_review_picture_target(row, quick_fp, asset_path)
         sent: list[PinnedFileResponse] = []
 
-        def release() -> None:
-            if slot is not None:
-                slot()
-            if left is not None:
-                for done in sent:
-                    get_host_limiters().review_picture_bytes.charge(token, done.bytes_read)
+        def done() -> None:
+            release()
+            if counts:
+                for response in sent:
+                    get_host_limiters().review_picture_bytes.charge(token, response.bytes_read)
 
         try:
             response = pinned_audio_response(
                 asset_file,
                 workspace=workspace,
                 cache=False,
-                on_release=release,
+                on_release=done,
                 media_type=media_type,
                 content_disposition_type="inline",
                 headers=_PICTURE_ASSET_HEADERS,

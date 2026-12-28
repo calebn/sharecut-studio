@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from podcast_mcp.engines.ffmpeg.video_args import ThumbnailTile, build_thumbnail_args
@@ -32,6 +32,8 @@ _ROUNDING_SEC = 1e-6
 # The smallest first: it is the quickest to read and every size is above the thumbnail's.
 _TIERS: tuple[ProxyTier, ...] = ("proxy_360p", "proxy_540p")
 
+ReadPreview = Callable[[str, str], Path]
+
 
 def draw_shown_frame(
     shown: EpisodeProject | PicturePlan,
@@ -39,7 +41,7 @@ def draw_shown_frame(
     at_sec: float,
     *,
     ffmpeg_bin: str | None = None,
-    preview: Callable[[str, str], Path] | None = None,
+    preview: ReadPreview | None = None,
 ) -> bytes:
     """A JPEG of the cameras on screen at *at_sec*, or of the b-roll over them, read from their
     cached previews.
@@ -49,17 +51,31 @@ def draw_shown_frame(
     titles and captions are left out: their originals would have to be read, and at this size
     their words can't be.
     """
-    previews = VideoProxyService(ws_root)
-    read = preview or (lambda fp, key: previews.resolve_guest_review_picture_asset(fp, key).path)
+    read = preview or whole_previews(ws_root)
     moment = moment_shown_at(shown, at_sec)
     width, height = _SIZES[moment.shape]
     places = slot_rects(layout_for(len(moment.tiles)), width, height)
-    clips = (_tile(read, clip, Rect(0, 0, width, height)) for clip in moment.clips)
-    clip = next((found for found in clips if found is not None), None)
-    cameras = [_tile(read, tile, dest) for tile, dest in zip(moment.tiles, places, strict=True)]
-    tiles = [clip] if clip is not None else [tile for tile in cameras if tile is not None]
+    if moment.clip is not None:
+        shown_tiles = [preview_tile(read, moment.clip, Rect(0, 0, width, height))]
+    else:
+        shown_tiles = [
+            preview_tile(read, tile, dest) for tile, dest in zip(moment.tiles, places, strict=True)
+        ]
+    tiles = [tile for tile in shown_tiles if tile is not None]
     if not tiles:
         raise CodedValueError("This camera has no preview yet.", code="not_found")
+    return draw_tiles(tiles, width, height, ffmpeg_bin=ffmpeg_bin)
+
+
+def whole_previews(ws_root: Path) -> ReadPreview:
+    """The previews as they are, with footage that the show doesn't play. Not for a guest."""
+    previews = VideoProxyService(ws_root)
+    return lambda fp, key: previews.resolve_guest_review_picture_asset(fp, key).path
+
+
+def draw_tiles(
+    tiles: Sequence[ThumbnailTile], width: int, height: int, *, ffmpeg_bin: str | None = None
+) -> bytes:
     return draw_picture(
         lambda ffmpeg, picture: build_thumbnail_args(
             tiles, picture, width=width, height=height, ffmpeg_bin=ffmpeg
@@ -68,8 +84,8 @@ def draw_shown_frame(
     )
 
 
-def _tile(
-    preview: Callable[[str, str], Path], shown: ShownTile, dest: Rect
+def preview_tile(
+    preview: ReadPreview, shown: ShownTile, dest: Rect, tiers: Sequence[ProxyTier] = _TIERS
 ) -> ThumbnailTile | None:
     """The moment of a cached preview segment that *shown* has on screen, if there is one."""
     file, tile = shown.file, shown.tile
@@ -81,7 +97,7 @@ def _tile(
         crop = crop_shown((tile.width, tile.height), (dest.w, dest.h), box)
     # A frame held past the file's end is its last one.
     in_file = min(shown.file_sec, max(0.0, file.duration_sec - _LAST_FRAME_SEC))
-    for tier in _TIERS:
+    for tier in tiers:
         spec = PROXY_TIER_SPECS[tier]
         step = spec.segment_duration_sec
         index = int((in_file + _ROUNDING_SEC) // step)
