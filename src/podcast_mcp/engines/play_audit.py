@@ -536,10 +536,8 @@ def clear_invalidations_if_current(
 
 def expected_stem_duration_sec(project: EpisodeProject, track_id: str) -> float | None:
     """Timeline end of the last placed clip (stem length when assemble is correct)."""
-    from podcast_mcp.engines.session_timeline import SessionTimeline
-
-    extent = SessionTimeline(project).timeline_extent(track_id)
-    return float(extent[0]) if extent is not None else None
+    ends = [float(clip.timeline_end) for clip in project.clips if clip.track_id == track_id]
+    return max(ends, default=None)
 
 
 def probe_wav_duration_sec(path: Path) -> float | None:

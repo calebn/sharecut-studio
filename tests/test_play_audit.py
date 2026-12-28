@@ -267,6 +267,22 @@ def test_stem_not_fresh_when_duration_mismatches(tmp_path, sample_wav) -> None:
     assert not stem_duration_matches_timeline(project, "host")
 
 
+def test_a_lane_is_as_long_as_the_clips_that_sit_on_it(tmp_path) -> None:
+    """Also when one was dragged there from the lane of the person who recorded it."""
+    project = EpisodeProject.create("lanes", str(tmp_path))
+    project.tracks = [
+        Track(id=t, label=t, role=TrackRole.DIALOGUE, media=MediaAsset(path=f"raw/{t}.wav"))
+        for t in ("host", "guest")
+    ]
+    project.sources = [SourceRecording(id="host-file", path="raw/host.wav", duration_sec=60.0)]
+    clip = Clip(id="h", track_id="host", source_start=0.0, source_end=10.0, timeline_start=0.0)
+    dragged = {"id": "d", "track_id": "guest", "source_id": "host-file", "timeline_start": 20.0}
+    project.clips = [clip, clip.model_copy(update=dragged)]
+    assert expected_stem_duration_sec(project, "host") == pytest.approx(10.0)
+    assert expected_stem_duration_sec(project, "guest") == pytest.approx(30.0)
+    assert expected_stem_duration_sec(project, "nobody") is None
+
+
 def test_track_render_hash_includes_render_semantics_rev(tmp_path, sample_wav, monkeypatch) -> None:
     """A renderer semantics bump must stale stems (and segment-cache keys) with no edit."""
     import podcast_mcp.engines.play_audit as play_audit
