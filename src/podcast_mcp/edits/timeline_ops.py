@@ -1436,7 +1436,7 @@ def fill_with_room_tone(
         if i + 1 >= len(clips):
             break
         covered = max(covered, clip.timeline_end)
-        gap_start = covered if within is not None else clip.timeline_end
+        gap_start = covered
         gap_end = clips[i + 1].timeline_start
         if within is not None:
             gap_start, gap_end = max(gap_start, within[0]), min(gap_end, within[1])
