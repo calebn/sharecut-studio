@@ -22,6 +22,7 @@ from podcast_mcp.models import (
     EpisodeProject,
     MediaAsset,
     SourceRecording,
+    SpeakerSplit,
     Track,
     TrackRole,
     Transcript,
@@ -130,6 +131,35 @@ def test_captions_leave_out_words_that_are_mostly_muted(project):
     project.transcripts[0].words[7].ignored = True
     assert _captioned(project) == ["alpha", "bravo", "echo", "foxtrot", "golf"]
     assert [len(words) for _, words in heard_word_runs(project)] == [2, 3]
+
+
+def test_words_said_over_each_other_are_captioned_from_the_lane_that_plays_them(project):
+    """The speaker is silent there; the lane for crosstalk plays charlie and delta, less a mute."""
+    lane = project.tracks[0].model_copy(deep=True, update={"id": "both", "speaker": "Crosstalk"})
+    ben = project.tracks[0].model_copy(deep=True, update={"id": "ben", "speaker": "Ben"})
+    project.tracks += [ben, lane]
+    [clip] = project.clips
+    clip.mute_regions = [ClipMuteRegion(start_s=2.95, end_s=4.0)]
+    rest = [ClipMuteRegion(start_s=0.0, end_s=2.95), ClipMuteRegion(start_s=4.0, end_s=30.0)]
+    project.clips.append(
+        clip.model_copy(update={"id": "x", "track_id": "both", "mute_regions": rest})
+    )
+    project.editorial.speaker_splits = [
+        SpeakerSplit(
+            id="s",
+            media_path="raw/host.wav",
+            lanes=["host", "ben"],
+            crosstalk_mode="lane",
+            crosstalk_lane="both",
+            backend="x",
+            method="cluster",
+        )
+    ]
+    assert _captioned(project) == WORDS
+    rest.append(ClipMuteRegion(start_s=3.45, end_s=4.0))
+    assert _captioned(project) == [w for w in WORDS if w != "delta"]
+    lane.muted = True
+    assert _captioned(project) == [w for w in WORDS if w not in ("charlie", "delta")]
 
 
 def test_a_mute_past_the_end_of_its_clip_silences_nothing_there(project):

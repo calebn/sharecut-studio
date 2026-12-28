@@ -46,6 +46,7 @@ from podcast_mcp.feed.resolve import (
     is_static_rule_message,
     resolve,
 )
+from podcast_mcp.models import Clip, SpeakerSplit
 from podcast_mcp.models.feed import FeedSection
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.hashing import short_digest
@@ -281,6 +282,43 @@ def test_speakers_come_from_dialogue_tracks_by_name_once(tmp_path: Path) -> None
 
     assert [c.name for c in view.sections.credits.value] == ["Ana Reyes"]
     assert view.sections.credits.source.rule == "1 speaker"
+
+
+def test_an_ad_and_the_lane_for_crosstalk_are_no_people(tmp_path: Path) -> None:
+    project = make_project(tmp_path, speakers=("Ana Reyes", "Ben", "Crosstalk", "Sponsor read"))
+    ana, ben, both, ad = (track.id for track in project.tracks)
+    project.clips = [
+        Clip(
+            id=lane,
+            track_id=lane,
+            source_id=source,
+            source_start=0.0,
+            source_end=5.0,
+            timeline_start=0.0,
+        )
+        for lane, source in (
+            (ana, None),
+            (ben, "seg_1"),
+            (ben, "rec-1"),
+            (both, None),
+            (ad, "seg_1"),
+        )
+    ]
+    project.editorial.speaker_splits = [
+        SpeakerSplit(
+            id="s",
+            media_path="raw/room.wav",
+            lanes=[ana, ben],
+            crosstalk_mode="lane",
+            crosstalk_lane=both,
+            backend="x",
+            method="cluster",
+        )
+    ]
+
+    view = resolve(inputs(project, show=complete_show()), {})
+
+    assert [c.name for c in view.sections.credits.value] == ["Ana Reyes", "Ben"]
 
 
 def test_soundbites_are_the_approved_clips_and_odd_lengths_warn(tmp_path: Path) -> None:

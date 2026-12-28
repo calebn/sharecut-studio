@@ -50,6 +50,7 @@ from podcast_mcp.feed.urls import (
 from podcast_mcp.models import EpisodeProject, TrackRole
 from podcast_mcp.models.feed import Pin
 from podcast_mcp.util.chapter_clock import chapter_clock
+from podcast_mcp.util.tracks import plays_only_segments
 
 
 @dataclass(frozen=True)
@@ -387,10 +388,18 @@ def _roster(res: Resolution) -> dict[str, Any]:
 
 
 def speakers(res: Resolution) -> list[str]:
+    """The people who talk: no lane of a saved segment, nor the one for words said over each other."""
+    project = res.inputs.project
+    crosstalk = {split.crosstalk_lane for split in project.editorial.speaker_splits}
     seen: dict[str, str] = {}
-    for track in res.inputs.project.tracks:
+    for track in project.tracks:
         name = clean_text(track.speaker or "").strip()
-        if track.role is TrackRole.DIALOGUE and name:
+        if (
+            track.role is TrackRole.DIALOGUE
+            and name
+            and track.id not in crosstalk
+            and not plays_only_segments(project, track.id)
+        ):
             seen.setdefault(name.casefold(), name)
     return list(seen.values())
 

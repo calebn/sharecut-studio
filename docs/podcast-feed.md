@@ -111,7 +111,7 @@ Show rows (scope `show`) are saved in the show's file, not in the episode ([Show
 A show holds what every episode of a podcast shares, so a weekly episode never copies it. Each show is one YAML file, `PODCAST_CONFIG_DIR/shows/<id>.yaml` (default `~/.config/podcast_mcp/shows/`), written by `ShowStore` (`feed/show_store.py`). It holds:
 
 - **pins**: the `channel.*` values a person set, with who set them (an agent's `channel.*` call is refused).
-- **roster**: the hosts, each `{name, role, group, img, href}`. Episode people come from the distinct speakers who have dialogue tracks, matched to the roster by name. A speaker who is not on the roster is a guest and gets a warning.
+- **roster**: the hosts, each `{name, role, group, img, href}`. Episode people come from the distinct speakers who have dialogue tracks, matched to the roster by name. A track with only saved segments, such as an ad, and the Crosstalk track of a speaker split are nobody's. A speaker who is not on the roster is a guest and gets a warning.
 - **media_url**: the hosting address template, such as `https://cdn.example.com/show/{file}`. It is used for the audio, the chapters file, the transcripts, the artwork and the feed address, and it starts empty.
 - **ledger**: the episode number of each episode, by guid.
 
