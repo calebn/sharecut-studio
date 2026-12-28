@@ -10,7 +10,7 @@
  *   INBOX_MODEL_SEED=<seed> [INBOX_MODEL_RUNS=<n>] npx vitest run ...
  */
 
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { afterAll, beforeAll, describe, it } from "vitest";
 import {
   BROKER_PORTS,
