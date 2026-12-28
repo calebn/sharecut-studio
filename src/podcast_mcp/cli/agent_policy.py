@@ -378,7 +378,7 @@ def refused_for_agent(op: str, params: Params) -> bool:
 
 
 def _sentence(effect: Effect) -> str:
-    text = IRREVERSIBLE[effect].loses
+    text = IRREVERSIBLE[effect]
     return f"{text[0].upper()}{text[1:]}. "
 
 

@@ -9,7 +9,7 @@ from podcast_mcp.export.part import check_part_target, parse_part_request
 from podcast_mcp.mcp.actor_boundary import refuse_host_agent
 from podcast_mcp.mcp.args import JsonObject, JsonObjectList
 from podcast_mcp.mcp.serialize import to_json
-from podcast_mcp.models.actor import agent_is_held, must_ask
+from podcast_mcp.models.actor import must_ask
 from podcast_mcp.models.irreversible import Effect
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.jobs import current_job_manager
