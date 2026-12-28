@@ -40,7 +40,8 @@ def speaker_enroll_tool(
     """Enroll voiceprints from a segment, a whole track, or every media-backed track.
 
     Writes only the voiceprint cache (derived, not the episode), so an agent's call applies at
-    once; a profile it replaces changes later attribution, not existing labels.
+    once; a profile it replaces changes later attribution, not existing labels. It is refused
+    (``actor_not_permitted``) where it would replace a voiceprint made from a chosen segment.
     """
     ws = ProjectWorkspace.open(project_path)
     return to_json(

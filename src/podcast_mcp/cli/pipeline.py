@@ -123,7 +123,7 @@ def _export_split(ws: ProjectWorkspace, split: AgentSplitRun) -> bool:
     try:
         done = export_split_run(ws.path, split)
     except ExportFilesExistError as taken:
-        refuse_split_export(str(taken))
+        refuse_split_export(str(taken), steps_ran=split.runs_steps)
     typer.echo(f"Exported: {', '.join(path.name for path in done.paths)}")
     for line in done.qc_lines:
         typer.echo(line)

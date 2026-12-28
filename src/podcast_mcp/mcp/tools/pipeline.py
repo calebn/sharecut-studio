@@ -99,7 +99,8 @@ def pipeline_run(
     ``podcast bootstrap --component word-aligner``). Forced alignment is otherwise on by
     default whenever that model is installed (``transcribe.forced_alignment.enabled`` unset);
     ``forced_alignment.reason`` in ``transcript_timing.json`` says what a run resolved to.
-    At ``off`` a run that reaches the export does not replace a file for an assistant: taken
+    At ``off`` an assistant's ``config`` is saved over the staged settings it does not name, and its
+    ``unattended`` is not saved. A run that reaches the export does not replace a file: taken
     names wait for the host (``pending_host_approval``), no gate is waived, and ``extra_args``
     are refused, in ``config`` too even when the run stops before the export. Replacing
     edited transcripts is refused when ``unattended``; the host runs attended, or confirms in
@@ -200,11 +201,13 @@ def pipeline_set_config_tool(
 ) -> str:
     """Update the shared GUI/agent pipeline working set (visible params).
 
-    At either agent review setting an assistant cannot ``reset``, or pass
-    ``export.formats[].extra_args`` other than the staged ones. While the host's
-    ``agent_review`` is ``required``, it also cannot set ``unattended=true``, turn a review gate step off (unticking ``align_tracks``
-    turns the align gate off with it), set ``transcribe.overwrite_edited``, or change a gate mode
-    or the speaker count.
+    An assistant's ``config`` changes only the values it names: the rest of what is staged stays.
+    At either agent review setting an assistant cannot ``reset``, pass
+    ``export.formats[].extra_args`` other than the staged ones or drop those, or change
+    ``unattended`` or a gate mode so that the host's next run waives a review by itself. While
+    the host's ``agent_review`` is ``required``, it also cannot set ``unattended=true``, turn a
+    review gate step off (unticking ``align_tracks`` turns the align gate off with it), set
+    ``transcribe.overwrite_edited``, or change a gate mode or the speaker count.
     """
     ws = ProjectWorkspace.open(project_path)
     payload = update_working_pipeline_config(

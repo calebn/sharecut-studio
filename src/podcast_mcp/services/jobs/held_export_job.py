@@ -13,6 +13,7 @@ from typing import Any
 
 from podcast_mcp.export.held_exports import NAMES_TAKEN
 from podcast_mcp.export.names import ExportFilesExistError
+from podcast_mcp.pipeline.steps import write_export_qc
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import ClipService
 from podcast_mcp.services.jobs.held_run_job import settle_approval
@@ -118,11 +119,12 @@ def run_held_export(job: Job) -> tuple[str, dict[str, Any]]:
                 run_defaults=held_run_defaults(payload),
             )
             return "Export complete", part.job_result()
+        defaults = held_run_defaults(payload)
         done = service.export_audio(
-            cancel_check=cancel_check,
-            replaceable=files,
-            run_defaults=held_run_defaults(payload),
+            cancel_check=cancel_check, replaceable=files, run_defaults=defaults
         )
+        # It may be the export of an assistant's run, which leaves this report when it exports.
+        write_export_qc(ProjectWorkspace.open(path).project, defaults=defaults)
         return "Export complete", dict(done.job_result())
     except ExportFilesExistError as exc:
         raise CodedValueError(NAMES_TAKEN, code="export_names_changed") from exc

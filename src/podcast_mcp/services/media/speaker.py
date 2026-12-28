@@ -17,6 +17,7 @@ from podcast_mcp.edits.speaker_split import (
     own_clips,
     split_track_by_speaker,
 )
+from podcast_mcp.engines.agent_files import refuse_agent_voiceprint
 from podcast_mcp.engines.clips_ops import clips_for_track
 from podcast_mcp.engines.debleed_samples import Samples, SampleScratch
 from podcast_mcp.engines.session_timeline import SessionTimeline
@@ -128,6 +129,9 @@ class SpeakerService:
         home_track_id: str | None = None,
         progress: ProgressReporter | None = None,
     ) -> SpeakerEnrollment:
+        chosen = speaker_id and track_id and start_sec is not None and end_sec is not None
+        tracks = [track_id] if track_id else [t.id for t in self.ws.project.tracks if t.media]
+        refuse_agent_voiceprint(self.ws.project, [(speaker_id if chosen else t, t) for t in tracks])
         ctx = self._load_context()
         restore_freed(self.ws)
         backend = resolve_speaker_backend()
@@ -149,7 +153,6 @@ class SpeakerService:
                 enrolled.append(prof.speaker_id)
             return {"enrolled": enrolled, "backend": backend.name()}
 
-        tracks = [track_id] if track_id else [t.id for t in self.ws.project.tracks if t.media]
         with resolve_progress_task(
             "speaker-enroll",
             "Speaker enrollment",

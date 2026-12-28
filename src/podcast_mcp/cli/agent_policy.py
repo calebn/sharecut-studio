@@ -344,6 +344,10 @@ def _writes_a_path(op: str, argv: list[str]) -> bool:
     return op == "video.captions" and any(arg.partition("=")[0] == "--file" for arg in argv)
 
 
+#: These keep the files an assistant would replace themselves, which an older Studio does not.
+_KEEPS_FILES = _ops("", "ingest.consolidate speaker.enroll")
+
+
 def may_lose(op: str, argv: list[str]) -> bool:
     """Whether an agent's ``op`` may lose something, so no older Studio may run it unasked."""
     row = WAITS.get(op)
@@ -352,6 +356,7 @@ def may_lose(op: str, argv: list[str]) -> bool:
         or op in EXPORTS
         or op in NO_STEP_SUBMITS
         or op == "pipeline.run"
+        or op in _KEEPS_FILES
         or _writes_a_path(op, argv)
     )
 
@@ -419,10 +424,11 @@ def refuse_waiting_command(op: str, params: Params) -> None:
     raise _refusal(op, actor, None, why)
 
 
-def refuse_split_export(taken: str) -> NoReturn:
-    """A pipeline run's steps applied and its export would replace a file."""
+def refuse_split_export(taken: str, *, steps_ran: bool) -> NoReturn:
+    """A pipeline run's export would replace a file; its other steps, if any, applied."""
+    applied = "The run's other steps applied. " if steps_ran else ""
     raise CodedPermissionError(
-        f"The run's other steps applied. {taken} {_sentence(Effect.REPLACE_FILE)}Nothing was "
+        f"{applied}{taken} {_sentence(Effect.REPLACE_FILE)}Nothing was "
         "exported. Ask the host to export, or use the ShareCut MCP tool export_audio_tool, "
         "which asks the host",
         code="actor_not_permitted",
