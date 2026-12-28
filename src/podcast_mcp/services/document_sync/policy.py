@@ -19,6 +19,7 @@ from podcast_mcp.edits.edit_reasons import GUEST_SUGGEST_REASON
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.actor import Guest, HostAgent, HostPerson, Intent, SubmitActor, author_of
 from podcast_mcp.models.agent_policy import ActorClass, AgentReview, Verdict
+from podcast_mcp.services.collaboration.assistant_link import assistant_link_refusal
 from podcast_mcp.services.document_sync.actor import actor_class, audit_author
 from podcast_mcp.services.document_sync.actor_policy import verdict
 from podcast_mcp.services.document_sync.capabilities import (
@@ -69,6 +70,8 @@ class Gate:
     agent_review: AgentReview = "required"
     command_type: str | None = None
     initial_verdict: Verdict | None = None
+    #: A host agent, or a guest on a link an assistant made.
+    follows_agent_review: bool = False
     scoped_approval_grant_id: str | None = None
     scoped_approval_host: str | None = None
     scoped_approval_port: int | None = None
@@ -88,6 +91,14 @@ class Gate:
 
 
 HOST_GATE = Gate("host_person", Verdict.ALLOW, None, None, None)
+
+
+def _on_assistant_link(share: Verdict, assistant: Verdict) -> Verdict:
+    """What an assistant-made link may do: the share's verdict, narrowed to the assistant's."""
+    if assistant in (Verdict.HOLD, Verdict.REFUSE):
+        raise assistant_link_refusal()
+    # ``ALLOW_OWN`` keeps its own-item check.
+    return share if assistant is Verdict.ALLOW or share is Verdict.ALLOW_OWN else assistant
 
 
 def open_gate(
@@ -115,11 +126,16 @@ def open_gate(
                 f"share capabilities do not allow document command: {command_type}",
                 code="share_capability_required",
             )
-        found = authorize_document_command(actor.capabilities, command_type)
+        found = judged = authorize_document_command(actor.capabilities, command_type)
         row = actor_class(actor)
+        if actor.assistant_made:
+            judged = verdict(
+                "host_agent", command_type, agent_review=effective_review, project=project
+            )
+            found = _on_assistant_link(found, judged)
     else:
         row = actor_class(actor)
-        found = verdict(row, command_type, agent_review=effective_review, project=project)
+        found = judged = verdict(row, command_type, agent_review=effective_review, project=project)
         if found is Verdict.REFUSE:
             raise CodedPermissionError(
                 f"{author_of(actor)} may not run document command: {command_type}",
@@ -133,7 +149,8 @@ def open_gate(
         audit_author(actor),
         effective_review,
         command_type,
-        found,
+        judged,
+        row == "host_agent" or (isinstance(actor, Guest) and actor.assistant_made),
     )
 
 
@@ -212,6 +229,8 @@ def must_skip_unsure_suggested(gate: Gate, requested: bool) -> bool:
 
 
 def refuse_not_own(gate: Gate) -> NoReturn:
+    if gate.guest and gate.follows_agent_review:
+        raise assistant_link_refusal()
     raise CodedPermissionError(
         "Commenters may retime only their own suggestions"
         if gate.guest

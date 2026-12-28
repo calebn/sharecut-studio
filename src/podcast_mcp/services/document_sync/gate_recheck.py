@@ -21,7 +21,7 @@ class AgentReviewChanged(Exception):
 
 
 def recheck_agent_review(gate: Gate, project: EpisodeProject) -> None:
-    if gate.row != "host_agent":
+    if not gate.follows_agent_review:
         return
     if gate.agent_review != project.meta.agent_review:
         raise AgentReviewChanged

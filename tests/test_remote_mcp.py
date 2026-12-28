@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -666,6 +667,8 @@ def test_guest_applied_edits_shapes(monkeypatch):
     assert rt.guest_list_applied_edits() == {}
 
     monkeypatch.setattr(rt, "TOOL_HANDLERS", {**rt.TOOL_HANDLERS, "guest_ping": lambda: "pong"})
+    # A tool with no rule counts as never allowed on an assistant's link, so the row is read.
+    monkeypatch.setattr(rt, "get_remote_mcp_context", lambda: SimpleNamespace(row=None))
     assert rt.call_tool("guest_ping", {}) == "pong"
 
     views: list[str] = []
