@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useLayoutEffect, useRef } from "react";
+import { useContext, useLayoutEffect, useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { expectNoA11yViolations } from "../test/a11y";
 import { barScene, EDIT_SELECTIONS, itemsOf } from "../test/actionBarFixtures";
@@ -12,6 +12,7 @@ import { ActionBar, SelectionCount } from "./ActionBar";
 import { type BarItem, drawnButtons, foldDock } from "./actionBarSlots";
 import { ScopeChip } from "./ScopeChip";
 import { SelectionObject } from "./SelectionObject";
+import { SplitRunContext } from "./splitRun";
 
 const ids = (items: readonly { id: string }[]) => items.map((item) => item.id);
 
@@ -1215,6 +1216,42 @@ describe("ActionBar dock with a split item", () => {
       within(sheet).getByRole("button", { name: "Also MP3" }),
     ).toBeVisible();
     await userEvent.click(within(sheet).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("lets the options sheet run its verb and close", async () => {
+    const onVerb = vi.fn();
+    function RunIt() {
+      const run = useContext(SplitRunContext);
+      return run ? (
+        <button type="button" onClick={run}>
+          Run it
+        </button>
+      ) : null;
+    }
+    render(
+      <ActionBar
+        placement={{ form: "dock" }}
+        items={[
+          { id: "hear" },
+          {
+            id: "export",
+            split: { label: "Export options", content: <RunIt /> },
+          },
+          { id: "more" },
+        ]}
+        onVerb={onVerb}
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "More" }));
+    await userEvent.click(
+      screen.getByRole("menuitem", { name: "Export options" }),
+    );
+    const sheet = await screen.findByRole("dialog", { name: "Export options" });
+    await userEvent.click(
+      within(sheet).getByRole("button", { name: "Run it" }),
+    );
+    expect(onVerb.mock.calls).toEqual([["export", "options"], ["export"]]);
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 

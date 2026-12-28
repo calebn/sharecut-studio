@@ -12,11 +12,13 @@ import {
   writeExportRangeChoices,
 } from "../../edit/exportRange";
 import { useDawStore } from "../../state/dawStore";
+import { SplitRunContext } from "../../system/splitRun";
 import type { ProjectView } from "../../types/project";
 import { Button } from "../../ui/Button";
 import { SegmentedControl } from "../../ui/SegmentedControl";
 import { ToggleButton } from "../../ui/ToggleButton";
 import { toastCopy } from "../../utils/toastCatalog";
+import { useBounceRun } from "../hosts/bounceRunnerContext";
 import { Flow, useExportPresets } from "../hosts/exportFlowContext";
 
 const SOURCES: readonly { id: BounceSource; label: string }[] = [
@@ -54,6 +56,8 @@ export function ExportRangeOptions() {
   const presets = useExportPresets()?.catalogue.bounce;
   const flow = useContext(Flow);
   const formatsError = flow?.settingsError ?? null;
+  const run = useContext(SplitRunContext);
+  const exporting = useBounceRun().kind === "running";
   const noteId = useId();
   const scope = useMemo(() => {
     const found = project ? exportScopeOf(project, selection) : null;
@@ -180,6 +184,15 @@ export function ExportRangeOptions() {
           ) : null}
         </div>
       )}
+      {run ? (
+        <Button
+          variant="primary"
+          disabledReason={exporting ? "Exporting now." : undefined}
+          onClick={run}
+        >
+          Export
+        </Button>
+      ) : null}
     </>
   );
 }

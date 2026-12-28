@@ -154,3 +154,77 @@ describe("inspectorShortName for the phone dock", () => {
     ).toEqual({ icon: "volume-x", name: "Automatic mute" });
   });
 });
+
+describe("inspectorHeading for transcript words", () => {
+  const words = minimalProject({
+    tracks: [sampleTrack({ id: "host" })],
+    transcript: {
+      utterances: [
+        {
+          speaker: "Mira",
+          track_id: "host",
+          start: 0,
+          end: 3,
+          text: "uncle was delighted",
+          words: ["uncle", "was", "delighted"].map((text, i) => ({
+            text,
+            start: i,
+            end: i + 1,
+            word_index: i,
+          })),
+        },
+      ],
+    },
+  });
+  const pick = (startWordIndex: number, endWordIndex: number) =>
+    ({
+      kind: "transcriptRange",
+      trackId: "host",
+      startWordIndex,
+      endWordIndex,
+    }) as const;
+
+  it("names one word by its text and a run by its count and text", () => {
+    expect(inspectorHeading(pick(2, 2), words).name).toBe("delighted");
+    expect(inspectorHeading(pick(0, 2), words).name).toBe(
+      "3 words: uncle was delighted",
+    );
+  });
+
+  it("cuts a long run after its first eight words", () => {
+    const many = Array.from({ length: 12 }, (_, i) => `w${i}`);
+    const long = minimalProject({
+      tracks: [sampleTrack({ id: "host" })],
+      transcript: {
+        utterances: [
+          {
+            speaker: "Mira",
+            track_id: "host",
+            start: 0,
+            end: 12,
+            text: many.join(" "),
+            words: many.map((text, i) => ({
+              text,
+              start: i,
+              end: i + 1,
+              word_index: i,
+            })),
+          },
+        ],
+      },
+    });
+    expect(inspectorHeading(pick(0, 11), long).name).toBe(
+      "12 words: w0 w1 w2 w3 w4 w5 w6 w7…",
+    );
+  });
+
+  it("falls back to Word or Words when the text is not there", () => {
+    expect(inspectorHeading(pick(9, 9), words).name).toBe("Word");
+    expect(inspectorHeading(pick(1, 9), words).name).toBe("Words");
+  });
+
+  it("keeps the dock's short name short", () => {
+    expect(inspectorShortName(pick(0, 2), words)).toBe("Words");
+    expect(inspectorShortName(pick(2, 2), words)).toBe("Word");
+  });
+});

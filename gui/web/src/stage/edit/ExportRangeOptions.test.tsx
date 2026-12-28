@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { EXPORT_RANGE_STORAGE_KEY } from "../../edit/exportRange";
 import { makeRangeTarget } from "../../edit/rangeSelection";
 import { useDawStore } from "../../state/dawStore";
+import { SplitRunContext } from "../../system/splitRun";
 import { expectTip } from "../../test/expectTip";
 import { EXPORT_PRESETS } from "../../test/exportPresets";
 import { clipRow, minimalProject, sampleTrack } from "../../test/fixtures";
@@ -67,6 +68,21 @@ describe("ExportRangeOptions", () => {
     expect(
       screen.getByRole("button", { name: "MP3 · 192 kbps" }),
     ).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("has an Export button only where the sheet can run it", async () => {
+    selectRange();
+    const { unmount } = renderOptions();
+    expect(screen.queryByRole("button", { name: "Export" })).toBeNull();
+    unmount();
+    const run = vi.fn();
+    render(
+      <SplitRunContext.Provider value={run}>
+        <ExportRangeOptions />
+      </SplitRunContext.Provider>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Export" }));
+    expect(run).toHaveBeenCalledTimes(1);
   });
 
   it("saves each change as it is made", async () => {

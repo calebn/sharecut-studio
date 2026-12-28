@@ -9,6 +9,7 @@ import {
   clipSpeakerLabel,
 } from "../../utils/clipLabels";
 import { sortedVolumePoints } from "../../utils/envelopes";
+import { transcriptSpanText } from "../../utils/transcript";
 import { inspectorRename } from "./inspectorRename";
 import { kindOf } from "./trackKind";
 import { episodePeople, personId } from "./trackPeople";
@@ -84,7 +85,34 @@ export function inspectorShortName(
         role: identity?.role ?? "audio",
       });
   }
+  if (selection?.kind === "transcriptRange") return wordNoun(selection);
   return inspectorHeading(selection, project).name;
+}
+
+const HEADING_WORDS = 8;
+
+type WordsSelection = Extract<Selection, { kind: "transcriptRange" }>;
+
+const wordNoun = ({ startWordIndex, endWordIndex }: WordsSelection) =>
+  startWordIndex === endWordIndex ? "Word" : "Words";
+
+function wordsName(
+  selection: WordsSelection,
+  project: ProjectView | null,
+): string {
+  const { trackId, startWordIndex, endWordIndex, sourceId } = selection;
+  const text = transcriptSpanText(
+    project,
+    trackId,
+    startWordIndex,
+    endWordIndex,
+    sourceId,
+  )?.trim();
+  if (!text) return wordNoun(selection);
+  if (startWordIndex === endWordIndex) return text;
+  const words = text.split(" ");
+  const shown = words.slice(0, HEADING_WORDS).join(" ");
+  return `${endWordIndex - startWordIndex + 1} words: ${shown}${words.length > HEADING_WORDS ? "…" : ""}`;
 }
 
 export function inspectorHeading(
@@ -129,10 +157,7 @@ export function inspectorHeading(
     case "transcriptRange":
       return {
         icon: "text-cursor-input",
-        name:
-          selection.startWordIndex === selection.endWordIndex
-            ? "Word"
-            : "Words",
+        name: wordsName(selection, project),
       };
     case "pending":
       return { icon: "wand-sparkles", name: "Suggestion" };

@@ -84,7 +84,8 @@ Menu panels (the Project menu, the hear menu) open below their trigger, flip abo
 Export in the Edit action bar writes an unmastered quick mix to `export/bounces/`
 without mastering or captions, in place: the stage does not change. It exports
 the selected range, the selected tracks or the whole episode. A chevron beside
-it (a More row on the phone dock) opens Export options: Source is Full mix,
+it (a More row on the phone dock, whose sheet ends in its own **Export** button
+that closes the sheet and runs the export) opens Export options: Source is Full mix,
 Selected tracks or Soloed, each greyed with its reason when it has no tracks
 (for example "Solo one or more tracks first."), and server-supplied WAV (default), MP3 and M4A (AAC) format choices, with at least one selected. Only the
 Full mix leaves out muted tracks; selected and soloed tracks are exported as
