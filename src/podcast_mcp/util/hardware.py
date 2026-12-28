@@ -291,7 +291,7 @@ def _read_cgroup_int(path: Path) -> int | None:
         return None
 
 
-def _memory_cgroup_file_pairs() -> Iterator[tuple[Path, Path]]:
+def _memory_cgroup_entries() -> Iterator[tuple[str, Path, Path, Path]]:
     try:
         lines = _SELF_CGROUP.read_text(encoding="ascii").splitlines()
     except (OSError, ValueError):
@@ -321,16 +321,41 @@ def _memory_cgroup_file_pairs() -> Iterator[tuple[Path, Path]]:
         parts = memberships.get(version, [])
         for depth in range(len(parts), -1, -1):
             directory = root.joinpath(*parts[:depth])
-            yield directory / limit_file, directory / usage_file
+            yield version, directory / limit_file, directory / usage_file, directory / "memory.stat"
+
+
+def _reclaimable_cgroup_bytes(stat_file: Path, version: str) -> int:
+    """Reclaimable disk-backed page cache from ``memory.stat``, or 0 when unavailable."""
+    try:
+        lines = stat_file.read_text(encoding="ascii").splitlines()
+    except (OSError, ValueError):
+        return 0
+    stats: dict[str, int] = {}
+    for line in lines:
+        parts = line.split()
+        if len(parts) != 2:
+            continue
+        try:
+            stats[parts[0]] = int(parts[1])
+        except ValueError:
+            continue
+    if version == "v2":
+        return max(0, stats.get("inactive_file", 0)) + max(0, stats.get("active_file", 0))
+    if "total_inactive_file" in stats or "total_active_file" in stats:
+        return max(0, stats.get("total_inactive_file", 0)) + max(
+            0, stats.get("total_active_file", 0)
+        )
+    return max(0, stats.get("inactive_file", 0)) + max(0, stats.get("active_file", 0))
 
 
 def _cgroup_headroom_bytes() -> int | None:
     headrooms = []
-    for limit_file, usage_file in _memory_cgroup_file_pairs():
+    for version, limit_file, usage_file, stat_file in _memory_cgroup_entries():
         limit = _read_cgroup_int(limit_file)
         used = _read_cgroup_int(usage_file)
         if limit is not None and used is not None and limit < _NO_LIMIT_BYTES:
-            headrooms.append(max(0, limit - used))
+            effective_used = max(0, used - _reclaimable_cgroup_bytes(stat_file, version))
+            headrooms.append(max(0, limit - effective_used))
     return min(headrooms) if headrooms else None
 
 

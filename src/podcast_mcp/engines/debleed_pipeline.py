@@ -25,7 +25,6 @@ import math
 import shutil
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 
@@ -65,9 +64,11 @@ from podcast_mcp.engines.debleed_roomtone import (
 from podcast_mcp.engines.debleed_samples import MutableSamples, Samples, SampleScratch, SampleView
 from podcast_mcp.engines.debleed_spectral import SpectralDebleedConfig
 from podcast_mcp.engines.debleed_stage import (
+    STAGE_NAME,
     HybridStage,
     drop_stage,
     load_stage,
+    release_stage_tracks,
     save_stage,
     stage_key,
 )
@@ -559,14 +560,11 @@ def _require_scratch_space(
     durations_sec: Sequence[float | None],
     offsets: Sequence[float],
     sample_rate: int,
+    *,
+    reusing_stage: bool = False,
+    already_bytes: int = 0,
 ) -> None:
-    """Refuse before any decode when the volume cannot hold the scratch files and outputs.
-
-    Each track keeps its raw float32 decode and its PCM16 output at its own length, and a
-    processed float32 file and a float32 coupling copy at the length of the whole timeline.
-    ``_FILE_ROUNDING_BYTES`` per track covers WAV headers and filesystem block rounding.
-    Without every duration the size is unknown and a write that runs out of space fails later.
-    """
+    """Refuse when free disk cannot hold scratch files, accounting for reused stages or decoded raw."""
     if not durations_sec or any(d is None or not math.isfinite(d) or d <= 0 for d in durations_sec):
         return
     lengths = [math.ceil((d or 0.0) * sample_rate) for d in durations_sec]
@@ -574,9 +572,14 @@ def _require_scratch_space(
     timeline = max(
         math.ceil((o - start) * sample_rate) + n for o, n in zip(offsets, lengths, strict=True)
     )
-    coupled = timeline // coupling_factor(sample_rate)
-    needed = sum(6 * n + 4 * (timeline + coupled) + _FILE_ROUNDING_BYTES for n in lengths)
-    free = shutil.disk_usage(directory).free
+    if reusing_stage:
+        needed = sum(4 * n + 4 * timeline + _FILE_ROUNDING_BYTES for n in lengths) + 2 * max(
+            lengths
+        )
+    else:
+        coupled = timeline // coupling_factor(sample_rate)
+        needed = sum(6 * n + 4 * (timeline + coupled) + _FILE_ROUNDING_BYTES for n in lengths)
+    free = shutil.disk_usage(directory).free + max(0, already_bytes)
     if needed > free:
         raise DiskSpaceShortError(
             f"De-bleed needs about {math.ceil(needed / _GB * 10) / 10:.1f} GB of free disk space; "
@@ -594,6 +597,8 @@ def _write_debleed_outputs(
     cfg_hash: str,
     regime: str,
     sample_rate: int,
+    *,
+    on_track_done: Callable[[str], None] | None = None,
 ) -> dict[str, TrackDebleed | None]:
     """Write attenuated source-clock WAVs; return each track's ``TrackDebleed`` or ``None``."""
     written: dict[str, TrackDebleed | None] = {}
@@ -604,6 +609,8 @@ def _write_debleed_outputs(
         proc_arr = SampleView(final_aligned[tid], s0, raw_arr.size)
         if max_abs_change(raw_arr, proc_arr) <= 1e-6:
             written[tid] = None
+            if on_track_done is not None:
+                on_track_done(tid)
             continue
         out_path = debleed_wav_path(project, tid, cfg_hash)
         write_pcm16_mono_wav(out_path, proc_arr, sample_rate)
@@ -616,6 +623,8 @@ def _write_debleed_outputs(
             reduction_db=reduction_db,
             spans=spans,
         )
+        if on_track_done is not None:
+            on_track_done(tid)
     return written
 
 
@@ -683,18 +692,14 @@ def run_debleed_dsp(
     out_dir = project.artifacts_dir() / "debleed"
     out_dir.mkdir(parents=True, exist_ok=True)
     infos = [probe_media(p) for _, p in live_tracks]
-    require_space = partial(
-        _require_scratch_space,
-        out_dir,
-        [None if info is None else info.duration_sec for info in infos],
-        [offsets[t.id] for t, _ in live_tracks],
-        sr,
-    )
+    durations = [None if info is None else info.duration_sec for info in infos]
+    track_offsets = [offsets[t.id] for t, _ in live_tracks]
+    has_stage = reuse and reconciled_trs is not None and (out_dir / STAGE_NAME).is_file()
     try:
-        require_space()
+        _require_scratch_space(out_dir, durations, track_offsets, sr, reusing_stage=has_stage)
     except DiskSpaceShortError:
         drop_stage(out_dir)
-        require_space()
+        _require_scratch_space(out_dir, durations, track_offsets, sr)
     with SampleScratch(out_dir) as scratch:
         raw: dict[str, MutableSamples] = {}
         for track, raw_path in live_tracks:
@@ -718,10 +723,18 @@ def run_debleed_dsp(
             engine_rev=DEBLEED_ENGINE_REV,
         )
         stage = None
-        if reuse and key is not None and reconciled_trs is not None:
-            stage = load_stage(out_dir, key, list(raw), total_samples, scratch.allocate, hooks.poll)
+        if reuse and reconciled_trs is not None:
+            if key is not None:
+                stage = load_stage(
+                    out_dir, key, list(raw), total_samples, scratch.allocate, hooks.poll
+                )
             if stage is None:
                 drop_stage(out_dir)
+                if has_stage:
+                    raw_bytes = sum(4 * arr.size for arr in raw.values())
+                    _require_scratch_space(
+                        out_dir, durations, track_offsets, sr, already_bytes=raw_bytes
+                    )
         if stage is None:
             stage = _run_stages(aligned, sr, raw_profiles, cfg, total_samples, scratch, hooks)
         if reconciled_trs is not None:
@@ -747,6 +760,13 @@ def run_debleed_dsp(
                 code="debleed_stale",
             )
         hooks.step("Writing audio")
+        keep_stage = key is not None and room_tone_ahead(project, live_tracks, shas)
+
+        def _release_done_track(tid: str) -> None:
+            scratch.release(raw[tid])
+            if not keep_stage:
+                scratch.release(stage.tracks[tid])
+
         written = _write_debleed_outputs(
             project,
             live_tracks,
@@ -757,9 +777,11 @@ def run_debleed_dsp(
             cfg_hash,
             stage.stage2_regime,
             sr,
+            on_track_done=_release_done_track,
         )
-        if key is not None and room_tone_ahead(project, live_tracks, shas):
-            save_stage(out_dir, key, stage, hooks.poll)
+        if keep_stage and key is not None:
+            with release_stage_tracks(scratch.release):
+                save_stage(out_dir, key, stage, hooks.poll)
     return stage.stage2_regime, written
 
 

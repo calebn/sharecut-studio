@@ -17,7 +17,9 @@ import logging
 import os
 import shutil
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import IO, Any, get_args
@@ -41,6 +43,20 @@ _DIGEST_BYTES = 16
 _FOOTER_BYTES = _LENGTH_BYTES + _DIGEST_BYTES
 _MAX_TRAILER = 1 << 22
 _STALE_TEMP_SEC = 600.0
+_RELEASE_ON_SAVE: ContextVar[Callable[[MutableSamples], None] | None] = ContextVar(
+    "debleed_stage_release_on_save", default=None
+)
+
+
+@contextmanager
+def release_stage_tracks(release: Callable[[MutableSamples], None]) -> Iterator[None]:
+    """Release each track's scratch backing as ``save_stage`` finishes copying it."""
+    token = _RELEASE_ON_SAVE.set(release)
+    try:
+        yield
+    finally:
+        _RELEASE_ON_SAVE.reset(token)
+
 
 Pair = tuple[str, str]
 
@@ -79,11 +95,14 @@ def save_stage(folder: Path, key: str, stage: HybridStage, poll: Callable[[], No
     """Replace the stored stage with ``stage``; keep nothing when the disk cannot take it."""
     drop_stage(folder)
     ids = list(stage.tracks)
+    if not ids:
+        return
     total = stage.tracks[ids[0]].size
     size = len(ids) * total * _DTYPE.itemsize
     if any(t.size != total or t[0:0].dtype != np.float32 for t in stage.tracks.values()):
         log.warning("de-bleed stage not kept: the tracks are not float32 of one length")
         return
+    release = _RELEASE_ON_SAVE.get()
 
     def write(handle: IO[bytes]) -> None:
         digest = hashlib.blake2b(digest_size=_DIGEST_BYTES)
@@ -93,9 +112,12 @@ def save_stage(folder: Path, key: str, stage: HybridStage, poll: Callable[[], No
             handle.write(data)
 
         for tid in ids:
+            track = stage.tracks[tid]
             for lo, hi in iter_spans(total, COPY_CHUNK):
                 poll()
-                put(np.ascontiguousarray(stage.tracks[tid][lo:hi], dtype=_DTYPE).data)
+                put(np.ascontiguousarray(track[lo:hi], dtype=_DTYPE).data)
+            if release is not None:
+                release(track)
         trailer = json.dumps(
             {
                 "format": _FORMAT,
@@ -112,8 +134,9 @@ def save_stage(folder: Path, key: str, stage: HybridStage, poll: Callable[[], No
         put(len(trailer).to_bytes(_LENGTH_BYTES, "little"))
         handle.write(digest.digest())
 
+    extra_bytes = size // len(ids) if release is not None else size
     try:
-        if shutil.disk_usage(folder).free < size + SPILL_HEADROOM_BYTES:
+        if shutil.disk_usage(folder).free < extra_bytes + SPILL_HEADROOM_BYTES:
             log.info("de-bleed stage not kept: too little free space near %s", folder)
             return
         atomic_write(folder / STAGE_NAME, write)
