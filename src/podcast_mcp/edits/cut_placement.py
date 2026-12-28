@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 from podcast_mcp.edits.cut_quality import fade_reach_sec
 from podcast_mcp.edits.pending_ops import require_track_id
+from podcast_mcp.edits.placement_spans import plays_whole
 from podcast_mcp.edits.ripple import ripple_track_ids
 from podcast_mcp.edits.session_air import GeometricPause, MeasuredPause
 from podcast_mcp.edits.tighten_reasons import is_pause_reason
@@ -185,7 +186,9 @@ def inspect_source_remove_placement(
             spans = [s for s in spans if abs(float(s[0]) - expected.start) == nearest]
         if (
             len(spans) != 1
-            or abs(float(spans[0][1] - spans[0][0]) - (edit.end - edit.start)) > 1e-6
+            or not plays_whole(
+                project, track_id, edit.source_id, (edit.start, edit.end), spans[0], timeline=st
+            )
             or (
                 check_witness
                 and expected is not None
@@ -291,8 +294,8 @@ def _witnessed_source_span_has_unsafe_overlap(
             continue
         if clip.source_id not in source_ids or not plays(clip, track_id):
             return True
-        expected_lo = edit.start + (lo - lo_window)
-        expected_hi = edit.start + (hi - lo_window)
+        expected_lo = edit.start + (lo - lo_window) / clip.time_scale
+        expected_hi = edit.start + (hi - lo_window) / clip.time_scale
         actual = clip_timeline_overlap_to_source(clip, lo, hi)
         if actual is None:
             return True

@@ -28,3 +28,34 @@ def placement_span_mapper(
         return []
 
     return map_spans
+
+
+def plays_whole(
+    project: EpisodeProject,
+    track_id: str,
+    source_id: str | None,
+    source: tuple[float, float],
+    played: tuple[TimelineSec, TimelineSec],
+    *,
+    timeline: SessionTimeline | None = None,
+) -> bool:
+    """Whether ``played``, where ``source`` maps to, holds all of it.
+
+    A clip whose clock was corrected plays its recording a little longer or shorter. A caller
+    that asks for many cuts passes its frozen ``timeline``, which looks the clips up once.
+    """
+    start, end = source
+    if abs(float(played[1] - played[0]) - (end - start)) <= 1e-6:
+        return True
+    names = project.equivalent_source_ids(track_id, source_id)
+    scale = next(
+        (
+            clip.time_scale
+            for clip in (timeline or SessionTimeline(project)).lane_clips(track_id)
+            if clip.source_id in names
+            and clip.source_start <= start + 1e-6
+            and end <= clip.source_end + 1e-6
+        ),
+        1.0,
+    )
+    return abs(float(played[1] - played[0]) - (end - start) * scale) <= 1e-6

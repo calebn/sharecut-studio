@@ -4,14 +4,20 @@ from __future__ import annotations
 
 import json
 import math
+from itertools import pairwise
 from pathlib import Path
 
 import numpy as np
 import pytest
 from pydantic import ValidationError
 
+from pause_policy_public_helpers import RATE, room, voice, write_wav
 from podcast_mcp.config.defaults import load_defaults
+from podcast_mcp.edits.cut_application import approve_edits
+from podcast_mcp.edits.edit_log import apply_restores, plan_restores
 from podcast_mcp.edits.ripple import apply_trim_geometry, plan_trim
+from podcast_mcp.edits.transcript_cuts import cut_words
+from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
 from podcast_mcp.engines.clips_ops import split_clip_at
 from podcast_mcp.engines.sample_grid import Piece, cell_samples, lay_out, stretch
 from podcast_mcp.engines.session_timeline import (
@@ -20,7 +26,15 @@ from podcast_mcp.engines.session_timeline import (
     shift_at,
 )
 from podcast_mcp.engines.timed_pieces import expand_timed_pieces
-from podcast_mcp.models import Clip, EditMode, EpisodeProject, MediaAsset, Track
+from podcast_mcp.models import (
+    Clip,
+    EditMode,
+    EpisodeProject,
+    MediaAsset,
+    Track,
+    Transcript,
+    TranscriptWord,
+)
 from podcast_mcp.models.clip_timing import ClipTiming
 from podcast_mcp.models.episode import load_project, save_project
 from podcast_mcp.services.media.ingest import _window_pieces
@@ -214,3 +228,49 @@ def test_a_2_14_project_upgrades_and_a_drifting_one_saves_as_2_15(tmp_path: Path
     old = load_project(path)
     assert old.version == "2.37"
     assert old.clips[0].timing is None
+
+
+@pytest.mark.parametrize("ppm", [60.0, -900.0])
+def test_words_of_a_corrected_recording_can_be_cut_and_restored(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ppm: float
+) -> None:
+    monkeypatch.setattr("podcast_mcp.engines.vad_silero.get_shared_vad", lambda: None)
+    words = [("alpha", 3.0, 3.6), ("bravo", 8.0, 8.6), ("charlie", 14.0, 14.6)]
+    samples = room(20.0, 1)
+    for _, start, end in words:
+        voice(samples, start, end)
+    write_wav(tmp_path / "raw" / "guest.wav", samples)
+    project = EpisodeProject.create("drift_cut", str(tmp_path))
+    media = MediaAsset(path="raw/guest.wav", duration_sec=20.0, sample_rate=RATE, channels=1)
+    project.tracks = [Track(id="guest", label="Guest", media=media)]
+    timing = ClipTiming(steps=[], drift_ppm=ppm)
+    whole = Clip(
+        id="g", track_id="guest", source_start=0, source_end=20, timeline_start=0, timing=timing
+    )
+    project.clips = [whole]
+    project.transcripts = [
+        Transcript(
+            track_id="guest", words=[TranscriptWord(text=t, start=a, end=b) for t, a, b in words]
+        )
+    ]
+    REFINE_GATE.mark_done(project, notes="synthetic")
+
+    edit = cut_words(project, "guest", 1, 1, defaults=DEFAULTS)
+    assert approve_edits(project, [edit.id], defaults=DEFAULTS) == 1
+
+    def plays(at: float) -> bool:
+        return bool(SessionTimeline(project).map_source_span("guest", S(at), S(at + 0.1)))
+
+    assert [plays(3.2), plays(8.2), plays(14.2)] == [True, False, True]
+
+    plans, conflicts = plan_restores(
+        project, [record.id for record in project.editorial.edit_log], defaults=DEFAULTS
+    )
+    assert conflicts == []
+    apply_restores(project, plans, defaults=DEFAULTS)
+    pieces = sorted(project.clips, key=lambda c: c.timeline_start)
+    assert (pieces[0].source_start, pieces[-1].source_end) == (0, 20)
+    for left, right in pairwise(pieces):
+        assert right.source_start == pytest.approx(left.source_end)
+        assert right.timeline_start == pytest.approx(left.timeline_end)
+    assert pieces[-1].timeline_end == pytest.approx(20 * (1 + ppm * 1e-6))
