@@ -55,16 +55,6 @@
   max-inline-size: 14rem;
 }
 
-.review-picture-stage--1-1 {
-  aspect-ratio: 1 / 1;
-  max-inline-size: 18rem;
-}
-
-.review-picture-stage--4-5 {
-  aspect-ratio: 4 / 5;
-  max-inline-size: 16rem;
-}
-
 .review-picture-stage--media {
   padding: 0;
   overflow: hidden;

@@ -703,7 +703,7 @@ export interface GuestReviewPicturePayload {
     };
   };
   cameraId?: string;
-  aspectRatio?: "16:9" | "9:16" | "1:1" | "4:5";
+  aspectRatio?: "16:9" | "9:16";
   egressBudget?: {
     capBytes: number;
     consumedBytes: number;

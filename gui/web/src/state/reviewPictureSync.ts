@@ -14,8 +14,6 @@ import type {
 } from "../types/project";
 import { jsonEqual } from "../utils/jsonEqual";
 
-const VALID_ASPECT_RATIOS = new Set<string>(["16:9", "9:16", "1:1", "4:5"]);
-
 const guestBootstrapSeeds = new Map<string, GuestReviewPicturePayload | null>();
 const listeners = new Set<() => void>();
 
@@ -108,11 +106,10 @@ function normalizePinnedVersion(
 function normalizeAspectRatio(
   raw: GuestReviewPictureResponse | GuestReviewPicturePayload,
 ): GuestReviewPicturePayload["aspectRatio"] {
-  const candidate: unknown = "aspectRatio" in raw ? raw.aspectRatio : undefined;
-  if (typeof candidate === "string" && VALID_ASPECT_RATIOS.has(candidate)) {
-    return candidate as GuestReviewPicturePayload["aspectRatio"];
-  }
-  return undefined;
+  const { aspectRatio } = raw;
+  return aspectRatio === "16:9" || aspectRatio === "9:16"
+    ? aspectRatio
+    : undefined;
 }
 
 function normalizeEgressBudget(

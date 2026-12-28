@@ -37,7 +37,7 @@ const SAVE_DATA_OPTIONS: readonly {
   { id: "off", label: "Off" },
 ];
 
-export type ReviewPictureAspect = "16:9" | "9:16" | "1:1" | "4:5";
+export type ReviewPictureAspect = "16:9" | "9:16";
 
 function tierPillLabel(tier: VideoFrameSourceTier | "none"): string {
   if (tier === "proxy_360p") return "360p";
@@ -120,11 +120,7 @@ function stageClassName(
   const base =
     aspectRatio === "9:16"
       ? "review-picture-stage review-picture-stage--9-16"
-      : aspectRatio === "1:1"
-        ? "review-picture-stage review-picture-stage--1-1"
-        : aspectRatio === "4:5"
-          ? "review-picture-stage review-picture-stage--4-5"
-          : "review-picture-stage";
+      : "review-picture-stage";
   return hasMedia ? `${base} review-picture-stage--media` : base;
 }
 

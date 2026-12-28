@@ -7,7 +7,7 @@ link store it beside their frozen timeline, so later edits don't move the pictur
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import astuple, dataclass, replace
 from typing import Any
 
@@ -18,7 +18,7 @@ from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.timeline_render import timeline_duration_sec
 from podcast_mcp.engines.video_cache import validate_quick_fp
 from podcast_mcp.models.episode import EpisodeProject
-from podcast_mcp.models.video import Camera, VideoStreamInfo
+from podcast_mcp.models.video import Camera
 from podcast_mcp.services.media.video_review_picture import (
     REVIEW_PICTURE_ASPECT_RATIOS,
     ReviewPictureAspectRatio,
@@ -28,12 +28,8 @@ from podcast_mcp.util.coded_error import CodedValueError
 _SAME_SEC = 1e-6
 _AROUND_SEC = 0.05
 _MAX_STORED_SEC = 7 * 24 * 3600.0
-_CANONICAL_ASPECT_TARGETS: tuple[tuple[ReviewPictureAspectRatio, float], ...] = (
-    ("16:9", 16.0 / 9.0),
-    ("9:16", 9.0 / 16.0),
-    ("1:1", 1.0),
-    ("4:5", 4.0 / 5.0),
-)
+#: What versions published before ``shape`` keep of an upright camera.
+_UPRIGHT_ASPECTS = ("9:16", "4:5")
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,14 +59,15 @@ class StoredPicturePlan(TypedDict):
     """``PicturePlan`` in ``timeline.json``: each file and piece is its fields in order."""
 
     files: dict[str, tuple[Any, ...]]
-    aspects: dict[str, ReviewPictureAspectRatio | None]
+    shape: ReviewPictureAspectRatio
     pieces: list[tuple[Any, ...]]
 
 
 @dataclass(frozen=True, slots=True)
 class PicturePlan:
     files: Mapping[str, PlanFile]
-    aspects: Mapping[str, ReviewPictureAspectRatio | None]
+    #: The shape of the whole show, as an export makes it.
+    shape: ReviewPictureAspectRatio
     pieces: tuple[PicturePiece, ...]
 
     def quick_fps(self) -> frozenset[str]:
@@ -81,7 +78,7 @@ class PicturePlan:
         shown = {piece.media_id for piece in self.pieces}
         return {
             "files": {key: astuple(file) for key, file in self.files.items() if key in shown},
-            "aspects": dict(self.aspects),
+            "shape": self.shape,
             "pieces": [astuple(piece) for piece in self.pieces],
         }
 
@@ -106,15 +103,12 @@ class PicturePlan:
                 )
                 for start, end, cam, media, at, rate in raw["pieces"]
             )
-            aspects: dict[str, ReviewPictureAspectRatio | None] = {
-                str(key): next((a for a in REVIEW_PICTURE_ASPECT_RATIOS if a == value), None)
-                for key, value in raw["aspects"].items()
-            }
+            shape = _stored_shape(raw, pieces)
             if any(piece.media_id not in files for piece in pieces):
                 raise _damaged()
         except (AttributeError, KeyError, OverflowError, TypeError, ValueError) as exc:
             raise _damaged() from exc
-        return cls(files, aspects, pieces)
+        return cls(files, shape, pieces)
 
 
 def _damaged() -> CodedValueError:
@@ -130,17 +124,32 @@ def _stored_number(raw: Any) -> float:
     return value
 
 
+def _stored_shape(
+    raw: Mapping[str, Any], pieces: tuple[PicturePiece, ...]
+) -> ReviewPictureAspectRatio:
+    if "shape" in raw:
+        stored = raw["shape"]
+        for shape in REVIEW_PICTURE_ASPECT_RATIOS:
+            if shape == stored:
+                return shape
+        raise _damaged()
+    aspects = raw["aspects"]
+    return _show_shape(aspects.get(piece.camera_id) in _UPRIGHT_ASPECTS for piece in pieces)
+
+
+def _show_shape(upright: Iterable[bool]) -> ReviewPictureAspectRatio:
+    """A show is wide, as an export makes it, unless every camera it shows is upright."""
+    cameras = list(upright)
+    return "9:16" if cameras and all(cameras) else "16:9"
+
+
 def plan_review_picture(project: EpisodeProject) -> PicturePlan:
     """The picture of *project* as it is edited now."""
-    if not project.timeline.cameras:
-        return PicturePlan({}, {}, ())
     files = _camera_files(project)
-    aspects: dict[str, ReviewPictureAspectRatio | None] = {}
-    for cam in project.timeline.cameras:
-        sources = (project.source_by_id(m.source_id) for m in cam.media if m.id in files)
-        video = next((src.video for src in sources if src is not None), None)
-        aspects[cam.id] = _derive_camera_aspect_ratio(cam, video)
-    return PicturePlan(files, aspects, tuple(_picture_pieces(project, files)))
+    pieces = tuple(_picture_pieces(project, files)) if files else ()
+    shown = {piece.camera_id for piece in pieces}
+    cameras = (cam for cam in project.timeline.cameras if cam.id in shown)
+    return PicturePlan(files, _show_shape(_is_upright(project, cam) for cam in cameras), pieces)
 
 
 def frame_shown_at(shown: EpisodeProject | PicturePlan, at_sec: float) -> tuple[PlanFile, float]:
@@ -158,17 +167,13 @@ def frame_shown_at(shown: EpisodeProject | PicturePlan, at_sec: float) -> tuple[
     return file, min(max(0.0, here.file_at(at_sec)), file.duration_sec)
 
 
-def _derive_camera_aspect_ratio(
-    cam: Camera, video: VideoStreamInfo | None
-) -> ReviewPictureAspectRatio | None:
-    # Guests review the show, so a crop for upright clips does not make its picture upright.
+def _is_upright(project: EpisodeProject, cam: Camera) -> bool:
+    """Whether *cam* was filmed upright, and has no crop for a wide show."""
     if cam.framing and "16:9" in cam.framing:
-        return "16:9"
-    if video is None:
-        return None
-    disp_w, disp_h = video.shown_size
-    ratio = disp_w / disp_h
-    return min(_CANONICAL_ASPECT_TARGETS, key=lambda item: abs(math.log(ratio / item[1])))[0]
+        return False
+    sources = (project.source_by_id(media.source_id) for media in cam.media)
+    sizes = [src.video.shown_size for src in sources if src is not None and src.video is not None]
+    return bool(sizes) and all(height > width for width, height in sizes)
 
 
 def _camera_files(project: EpisodeProject) -> Mapping[str, PlanFile]:
