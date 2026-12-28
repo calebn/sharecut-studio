@@ -186,9 +186,7 @@ def test_edit_crossfade_joins_reports_service_result(tmp_path):
     )
 
     with (
-        patch("podcast_mcp.cli.edit.EditService") as service,
-        patch("podcast_mcp.cli.edit.TimelineService", service),
-        patch("podcast_mcp.cli.edit.AnalysisService", service),
+        patch("podcast_mcp.cli.edit_timeline.TimelineService") as service,
     ):
         service.return_value.preview_crossfade_joins.return_value = reply
         result = runner.invoke(

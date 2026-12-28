@@ -363,7 +363,7 @@ def test_cli_trim_clip(tmp_path: Path) -> None:
     runner.invoke(app, ["episode", "init", "--dir", str(ws)])
     project = ws / "episode.sharecut"
     with (
-        patch("podcast_mcp.cli.edit.EditService") as service,
+        patch("podcast_mcp.cli.edit_timeline.EditService") as service,
         patch("podcast_mcp.services.document_sync.submit_host_command_result") as submit,
     ):
         service.return_value.boundary_context.return_value.token = "current-revision"
@@ -485,7 +485,7 @@ def test_cli_trim_clip_gap_mode(tmp_path: Path) -> None:
     runner.invoke(app, ["episode", "init", "--dir", str(ws)])
     project = ws / "episode.sharecut"
     with (
-        patch("podcast_mcp.cli.edit.EditService") as service,
+        patch("podcast_mcp.cli.edit_timeline.EditService") as service,
         patch("podcast_mcp.services.document_sync.submit_host_command_result") as submit,
     ):
         service.return_value.boundary_context.return_value.token = "current-revision"
