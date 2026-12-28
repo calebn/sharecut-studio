@@ -2362,7 +2362,7 @@ describe("useGuestRoom", () => {
         ).toBeInTheDocument();
         expect(
           screen.getByText(
-            "The host isn't accepting more recordings from you.",
+            "The host isn't accepting more recordings from you. Your video stays in this browser. You can save a copy of each part below.",
           ),
         ).toBeInTheDocument();
         expect(

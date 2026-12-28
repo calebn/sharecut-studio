@@ -20,6 +20,9 @@ const SAVED_BUT_VIDEO_END =
 const UNREADABLE_DEVICE_COPY =
   "We couldn't check this device. Try saving it again, or save a copy.";
 
+/** Said where this browser's storage could not be read at all. */
+const UNREADABLE_STORAGE = "Browser storage couldn't be read on this device.";
+
 export function runningLabel(
   actions: KeeperRecoveryActions,
   kind: "download" | "recover",
@@ -98,15 +101,27 @@ export function refusedLine(host: string): string {
   return `${host.charAt(0).toUpperCase()}${host.slice(1)} isn't accepting more recordings from you.`;
 }
 
+/** Where a removed guest's only recording here is video, listed below the cover. */
+function videoOnlyLine(host: string, sendIt: boolean): string {
+  return sendIt
+    ? `Your video stays in this browser. If ${host} doesn't have it, save a copy of each part below and send the files to them.`
+    : "Your video stays in this browser. You can save a copy of each part below.";
+}
+
 /** A removed guest this page can send nothing more for: their copy is theirs. */
 function closedSendCover(
-  actions: KeeperRecoveryActions,
-  refused: boolean,
+  keeperActions: KeeperRecoveryActions,
+  phase: Extract<RemovedSend["phase"], { kind: "closed" }>,
   host: string,
   saved: boolean,
-  /** This device still holds audio or unsent video of theirs. */
-  holdsRecording: boolean,
 ): CoverProps {
+  const { refused, audio, unreadable } = phase;
+  /** This device still holds audio or unsent video of theirs. */
+  const holdsRecording = phase.takes !== null;
+  // Save my recording saves audio only, so it waits for audio to save.
+  const actions = audio
+    ? keeperActions
+    : { ...keeperActions, download: undefined };
   const lines = saved ? [`Your recording is saved to ${host}'s project.`] : [];
   if (refused) {
     lines.push(refusedLine(host));
@@ -119,6 +134,10 @@ function closedSendCover(
         ? "Your copy stays in this browser. You can save it to your device."
         : `Your copy stays in this browser. If ${host} doesn't have it, save it and send it to them.`,
     );
+  } else if (holdsRecording && !audio) {
+    lines.push(videoOnlyLine(host, !(refused || saved)));
+  } else if (unreadable && !holdsRecording) {
+    lines.push(UNREADABLE_STORAGE);
   }
   if (actions.downloaded) lines.push("Check your downloads.");
   return {
@@ -145,13 +164,16 @@ export function removedSendCover(
 ): CoverProps {
   const { phase } = send;
   if (phase.kind === "closed") {
-    return closedSendCover(
-      source.keeperActions,
-      phase.refused,
-      host,
-      saved,
-      phase.takes !== null,
-    );
+    return closedSendCover(source.keeperActions, phase, host, saved);
+  }
+  if (phase.kind === "unsent" && !phase.audio) {
+    return {
+      ...page,
+      glyph: "door-open",
+      title: "Your recording didn't finish saving",
+      children: `Your video is safe on this device. Save a copy of each part below and send the files to ${host}.`,
+      secondary: { label: "Try saving again", onClick: send.retry },
+    };
   }
   if (phase.kind === "unsent") {
     return unsentRecordingCover(

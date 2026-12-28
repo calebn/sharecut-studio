@@ -21,7 +21,12 @@ vi.mock("./upload/removedSend", () => ({ sendRemovedRecording: pass }));
 const found = { sessionId: "s1", lastTakeIndex: 0 };
 const videoHeld = new Set<string>();
 const saved = { kind: "saved", videoCutShort: false, videoHeld } as const;
-const unsent = { kind: "unsent", videoUnsent: false, videoHeld } as const;
+const unsent = {
+  kind: "unsent",
+  videoUnsent: false,
+  videoHeld,
+  audio: true,
+} as const;
 const pending = { kind: "pending" } as const;
 const args = {
   removedByHost: false,
@@ -55,7 +60,7 @@ describe("useRemovedSend", () => {
   it("retries a dropped send by itself and ends on saved", async () => {
     pass
       .mockImplementationOnce(async ({ watch }) => {
-        watch.onFiles({ ...found, hasVideo: true });
+        watch.onFiles({ ...found, hasVideo: true, hasAudio: false });
         throw new TypeError("offline");
       })
       .mockImplementationOnce(async () => pending)
@@ -66,6 +71,7 @@ describe("useRemovedSend", () => {
       kind: "unsent",
       videoUnsent: true,
       videoHeld,
+      audio: false,
     });
     expect(result.current.found).toEqual(found);
     await turn(4_000);
@@ -79,19 +85,19 @@ describe("useRemovedSend", () => {
     let lateLook: RemovedSendWatch["onFiles"] = () => undefined;
     pass
       .mockImplementationOnce(async ({ watch }) => {
-        watch.onFiles({ ...found, hasVideo: false });
+        watch.onFiles({ ...found, hasVideo: false, hasAudio: true });
         lateLook = watch.onFiles;
         throw new TypeError("offline");
       })
       .mockImplementationOnce(async ({ watch }) => {
-        watch.onFiles({ ...found, hasVideo: false });
+        watch.onFiles({ ...found, hasVideo: false, hasAudio: true });
         throw new TypeError("offline");
       });
     const { result } = renderHook(() => useRemovedSend(args));
     await turn();
     expect(result.current.phase).toMatchObject({ videoUnsent: false });
 
-    act(() => lateLook({ ...found, hasVideo: true }));
+    act(() => lateLook({ ...found, hasVideo: true, hasAudio: true }));
     expect(result.current.phase).toMatchObject({ videoUnsent: true });
 
     await turn(4_000);
@@ -107,14 +113,14 @@ describe("useRemovedSend", () => {
     const { result } = renderHook(() => useRemovedSend(args));
     await turn();
 
-    act(() => lateLook({ ...found, hasVideo: true }));
+    act(() => lateLook({ ...found, hasVideo: true, hasAudio: true }));
 
     expect(result.current.phase).toEqual({ kind: "none" });
   });
 
   it("shows the ended page as before once the grant is over", async () => {
     pass.mockImplementation(async ({ watch }) => {
-      watch.onFiles({ ...found, hasVideo: false });
+      watch.onFiles({ ...found, hasVideo: false, hasAudio: true });
       throw new ApiError("gone", "invalid_lease", 403);
     });
     const { result } = renderHook(() => useRemovedSend(args));
@@ -143,9 +149,45 @@ describe("useRemovedSend", () => {
       refused: !told,
       takes: { sessionId: "s1", lastTakeIndex: 2 },
       audio: true,
+      unreadable: false,
     });
     expect(result.current.found).toBeNull();
     expect(pass).toHaveBeenCalledTimes(1);
+  });
+
+  it("says a dropped send found audio only when it did", async () => {
+    pass.mockImplementationOnce(async ({ watch }) => {
+      watch.onFiles({ ...found, hasVideo: false, hasAudio: true });
+      watch.onFiles({ ...found, hasVideo: true, hasAudio: true });
+      throw new TypeError("offline");
+    });
+    const { result } = renderHook(() => useRemovedSend(args));
+    await turn();
+    expect(result.current.phase).toMatchObject({
+      kind: "unsent",
+      videoUnsent: true,
+      audio: true,
+    });
+  });
+
+  it("closes saying this device's storage could not be read", async () => {
+    pass.mockRejectedValue(new ApiError("gone", "invalid_lease", 403));
+    const sink = new MemorySink();
+    sink.entries = async function* () {
+      yield* [];
+      throw new DOMException("no", "SecurityError");
+    };
+    const { result } = renderHook(() =>
+      useRemovedSend({ ...args, sink, removedByHost: true }),
+    );
+    await turn(60_000);
+    expect(result.current.phase).toEqual({
+      kind: "closed",
+      refused: false,
+      takes: null,
+      audio: false,
+      unreadable: true,
+    });
   });
 
   it("stays saved when the network flaps afterwards", async () => {
@@ -179,6 +221,12 @@ describe("removedSendAtRisk", () => {
     ["with audio unsent", unsent, false, true],
     ["once a copy of the audio is saved", unsent, true, false],
     ["with video unsent", { ...unsent, videoUnsent: true }, true, true],
+    [
+      "with only video left, sent",
+      { ...unsent, audio: false, videoUnsent: false },
+      false,
+      false,
+    ],
   ] as const)("%s", (_name, phase, copied, atRisk) => {
     expect(removedSendAtRisk(phase, copied)).toBe(atRisk);
   });
