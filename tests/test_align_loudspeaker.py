@@ -81,6 +81,43 @@ def test_loudspeakers_behind_a_drifting_mic_do_not_move_the_others(
     assert "clock drift not corrected" in summary
 
 
+def _guest_on_headphones(seed: int, *, ppm: float, late_sec: float) -> dict[str, np.ndarray]:
+    """The host hears the guest from a loudspeaker 0.2 s late, or 0.12 s after some pauses.
+
+    The guest's own recorder starts ``late_sec`` before the host's and its clock runs ``ppm`` slow.
+    """
+    dry = bh.voices(seed)
+    host, guest = dry["caleb"], dry["audra"]
+    rng = np.random.default_rng(seed)
+    delay = np.full(guest.size, 0.12 * bh.RATE)
+    voiced = np.flatnonzero(guest)
+    for number, last in enumerate(np.flatnonzero(np.diff(voiced) > 1.5 * bh.RATE)[::2]):
+        delay[voiced[last] + bh.RATE // 2 :] = (0.2 if number % 2 == 0 else 0.12) * bh.RATE
+    index = np.arange(guest.size)
+    host += 0.08 * np.interp(index, index + delay, guest, left=0.0, right=0.0)
+    host += 3e-4 * rng.standard_normal(host.size)
+    late = late_sec * bh.RATE + ppm * 1e-6 * index
+    grid = np.arange(round(guest.size + late.max()))
+    guest += 3e-4 * rng.standard_normal(guest.size)
+    return {"caleb": host, "audra": np.interp(grid, index + late, guest, left=0.0, right=0.0)}
+
+
+@pytest.mark.parametrize(("seed", "ppm"), [(9, 0.0), (15, 0.0), (14, 40.0), (18, 80.0)])
+def test_a_guest_placed_right_stays_when_a_loudspeaker_copy_jitters(
+    tmp_path: Path, seed: int, ppm: float
+) -> None:
+    """The guest's file starts early, so its raw lag trails the copy; where it plays, it leads."""
+    audio = _guest_on_headphones(seed, ppm=ppm, late_sec=0.3)
+    lengths = {track: samples.size / bh.RATE for track, samples in audio.items()}
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws = bh.workspace(tmp_path, audio, duration_sec=lengths)
+        ws.project.tracks[0].label = "Host"
+        ws.project.clips[1].source_start = 0.3
+        placed = [clip.model_dump() for clip in ws.project.clips]
+        run_conversation_align(ws.project, defaults=load_defaults())
+    assert [clip.model_dump() for clip in ws.project.clips] == placed
+
+
 def _conflicting_steps(gated: tuple[str, ...]) -> dict[str, np.ndarray]:
     """A stepping lane whose pairs conflict when each lane gets one latency."""
     return bh.call(
