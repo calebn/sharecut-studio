@@ -1193,7 +1193,8 @@ was put in since, as a pin that was there can. Anywhere else its camera needs a 
 made now. What lies past the end of a show that was cut shorter is left out. Every step keeps what it
 moved (`project/history/moves.py`), so Undo, Redo and going back to an earlier point count too. A cut that
 its Restore put back counts as never made, also with other edits between the two
-(`project/history/put_back.py`), so what was watched there before the cut stays pinned. The
+(`project/history/put_back.py`), so what was watched there before the cut stays pinned. It then
+also covers a camera chosen there after the cut, as it does anywhere else that was watched. The
 command is refused with `times_cut` when less than 0.05 s of it is left, and with `times_unknown` when
 History no longer holds the step, or when one of the steps in between is from an older version of the
 app, which did not keep what moved. Times that were wrong when they were read, as an end before its start,
