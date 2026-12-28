@@ -40,6 +40,7 @@ import { type BarId, barDisplay } from "./editActionSets";
 import { Sheet } from "./Sheet";
 import { SplitPopover } from "./SplitPopover";
 import { SystemIcon } from "./SystemIcon";
+import { SplitRunContext } from "./splitRun";
 import { type MoreOnMount, useActionMoreRequest } from "./useActionMoreRequest";
 import { useBarFocusRescue } from "./useBarFocusRescue";
 import { useFloatingFold } from "./useFloatingFold";
@@ -311,11 +312,11 @@ function MoreMenu({
     moreOnMount,
   );
   const [sheetId, setSheetId] = useState<string | null>(null);
-  const sheet =
+  const sheetRow =
     sheetId === null
-      ? null
-      : (rows.find((row) => isOptionsRow(row) && row.id === sheetId)?.split ??
-        null);
+      ? undefined
+      : rows.find((row) => isOptionsRow(row) && row.id === sheetId);
+  const sheet = sheetRow?.split;
   return (
     <>
       <Menu
@@ -360,14 +361,21 @@ function MoreMenu({
           );
         })}
       </Menu>
-      {sheet ? (
+      {sheetRow && sheet ? (
         <Sheet
           form="bottom"
           detent="fit"
           title={sheet.label}
           onClose={() => setSheetId(null)}
         >
-          {sheet.content}
+          <SplitRunContext.Provider
+            value={() => {
+              setSheetId(null);
+              onVerb(sheetRow.id);
+            }}
+          >
+            {sheet.content}
+          </SplitRunContext.Provider>
         </Sheet>
       ) : null}
     </>
