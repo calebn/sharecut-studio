@@ -16,8 +16,8 @@ Full layering and history rules: [engineering standards](../../.agents/rules/eng
 ## State
 
 - Undoable mutations go through `ProjectWorkspace.mutate()` (see `tests/test_history.py`).
-- Before adding durable storage, read [persistence](../../docs/persistence.md) and extend an existing store. Add no new sidecar or one-off database.
-  Show files, the segment library and kits change only through their stores, under their locks. `tests/test_persistent_store_catalog.py` checks the catalog.
+- Before adding durable storage, read [persistence](../../docs/persistence.md) and extend an existing store instead of adding a sidecar or one-off
+  database. Show files, the segment library and kits change only through their stores, under their locks. `tests/test_persistent_store_catalog.py` checks the catalog.
 
 ## Platform
 

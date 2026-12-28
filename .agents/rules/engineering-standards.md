@@ -86,7 +86,7 @@ Sharecut Studio chrome uses theme tokens, rem, and named `@container` queries �
 
 ## Docs in sync
 
-Update a doc only if a reader would now be misled; rewrite the sentence instead of appending, and keep history and issue numbers out of doc bodies. `make docs-sync` names the docs to read for your change ([contracts/docs-sync.json](../../contracts/docs-sync.json), [contributing § Docs in sync](../../docs/contributing.md#docs-in-sync)). The bullets below are policy, not a copy of that map.
+Update a doc only if a reader would now be misled; rewrite the sentence instead of appending, and keep history and issue numbers out of doc bodies. `make docs-sync` names the docs to read for your change ([contracts/docs-sync.json](../../contracts/docs-sync.json), [contributing § Docs in sync](../../docs/contributing.md#docs-in-sync)).
 
 - Land work on a **feature branch** and open a PR to the base branch in `config/branches.json` (`develop`); do not commit or push directly to `main` by default (see [git-workflow.md](../skills/sharecut-poteto/references/git-workflow.md), [docs/contributing.md § Git workflow](../../docs/contributing.md#git-workflow)).
 - When code makes `README.md`, `docs/architecture.md` or a feature doc wrong, fix it in the **same PR/change**.

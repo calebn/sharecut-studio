@@ -38,7 +38,8 @@ _TRAILER_RE = re.compile(r"^Docs-Sync-Waive:[ \t]*(?P<id>[a-z0-9-]+)[ \t]*(?P<re
 # Pre-contract commits waived ux-pack-sync with a bare subject marker. Parsed so replay
 # classifies them; a waiver without a reason is still a problem, so the gate rejects it.
 _LEGACY_RE = re.compile(r"\[skip (?P<id>[a-z0-9-]+)\]")
-# A backticked prose token may be root-relative or shorthand for a path under the package root; try both before giving up.
+# A backticked prose token may be root-relative or shorthand for a path under the package
+# root; try both before giving up.
 _PACKAGE_PREFIX = "src/podcast_mcp/"
 # Code never satisfies a docs rule; a code path belongs in the rule's gate/advisory include.
 _CODE_PREFIXES = ("src/", "gui/web/src/")
@@ -91,7 +92,7 @@ class Advisory:
 @dataclass(frozen=True)
 class Rule:
     id: str  # kebab-case, unique; the waiver key
-    when: str  # what changes
+    when: str
     update: str  # the docs to update, and what to keep in mind
     docs: tuple[Glob, ...]  # paths that satisfy the rule; any one changing is enough
     enforcement: Gate | Advisory
