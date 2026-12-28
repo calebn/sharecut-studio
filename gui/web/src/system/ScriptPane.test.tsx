@@ -1116,6 +1116,9 @@ describe("ScriptPane status", () => {
       expect(header).not.toBeNull();
       expect(body?.contains(header)).toBe(true);
       expect(container.querySelector(".sys-script-chrome")).not.toBeNull();
+      const bar = container.querySelector(".sys-script-find-stub");
+      expect(bar).not.toBeNull();
+      expect(body?.contains(bar)).toBe(false);
 
       document.documentElement.removeAttribute("data-frame-short");
       await waitFor(() => {
