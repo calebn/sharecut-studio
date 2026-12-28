@@ -97,13 +97,15 @@ export function moveProgram(patch: Partial<ProgramView>): string {
   const project = useDawStore.getState().project ?? minimalProject();
   head += 1;
   const head_id = `head-${String(head)}`;
+  const entry = parseHistoryEntryId(head_id) ?? project.history.head_id;
   useDawStore.setState({
     project: {
       ...project,
       video: { ...shownProgram(), ...patch },
       history: {
         ...project.history,
-        head_id: parseHistoryEntryId(head_id) ?? project.history.head_id,
+        head_id: entry,
+        edit_head_id: entry,
       },
     },
   });

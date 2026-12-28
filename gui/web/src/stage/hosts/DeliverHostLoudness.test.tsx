@@ -890,7 +890,7 @@ describe("host export loudness", () => {
           history: {
             ...project.history,
             head_id: head,
-            groups: [{ kind: "snapshot", id: head, operation: "cut" }],
+            edit_head_id: head,
           },
         },
       }),

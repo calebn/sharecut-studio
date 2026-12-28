@@ -34,7 +34,6 @@ import {
   type ModelNeeded,
   notDownloadedLine,
 } from "../../utils/apiError";
-import { editHeadOf } from "./deliverModel";
 import {
   type ExportFlow,
   ExportPresetContext,
@@ -434,7 +433,7 @@ export function ExportFlowProvider({ children }: { children: ReactNode }) {
               });
               const history = useDawStore.getState().project?.history;
               if (history && target === null) {
-                const head = editHeadOf(history);
+                const head = history.edit_head_id;
                 if (head !== undefined) {
                   exported = withEditHead(head)(exported) ?? exported;
                   setRequest(exported);

@@ -8,7 +8,7 @@ import os
 import re
 import shutil
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from stat import S_ISDIR
@@ -32,7 +32,7 @@ from podcast_mcp.export.names import (
     stem_of,
 )
 from podcast_mcp.export.part_record import caption_file_names, read_export_parts
-from podcast_mcp.export.render_record import read_export_render
+from podcast_mcp.export.render_record import edit_head_matches_record, read_export_render
 from podcast_mcp.export.transcript import (
     TRANSCRIPT_FORMATS,
     TRANSCRIPT_MIME,
@@ -40,7 +40,6 @@ from podcast_mcp.export.transcript import (
 )
 from podcast_mcp.feed.inputs import feed_path
 from podcast_mcp.models import EpisodeProject
-from podcast_mcp.models.history import HISTORY_ENTRY_LIMIT, HISTORY_ROOT_ID, baseline_entry_id
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document.feed import FeedService
 from podcast_mcp.services.document.transcript import TranscriptService
@@ -118,6 +117,7 @@ class ServedFile:
     format: str | None = None
     label: str | None = None
     source_digest: str | None = None
+    tags_current: bool = True
 
     @property
     def version(self) -> str:
@@ -325,7 +325,7 @@ class ExportFilesService:
                 variant.source_digest,
             )
             if entry is not None and entry.path == variant.path:
-                found.append(entry)
+                found.append(replace(entry, tags_current=variant.tags_current))
         return found
 
     @staticmethod
@@ -455,8 +455,8 @@ class ExportFilesService:
         ``artifacts/export_render.json`` when the file was exported, so an edit makes it stale
         and Undo makes it current again; with a valid record, a file the record does not name,
         or whose size or mtime differ, is not current. With no record, an unreadable one or an
-        unknown version it is current. Named variants
-        compare their admitted source digest with current source evidence. Saved clips are
+        unknown version it is current. A comment or a social clip is no such edit. Named variants
+        compare their admitted source digest and tags with the current ones. Saved clips are
         current when candidate metadata references their writer-relative path.
         """
         project = self.ws.project
@@ -490,8 +490,6 @@ class ExportFilesService:
         record: dict[str, Any] | None = None
         record_read = False
         parts: dict[str, dict[str, Any]] | None = None
-        edit_head: str | None = None
-        first_entry: str | None = None
         out: ListedFiles = []
         for found_entry in found:
             name = found_entry.path.name
@@ -508,38 +506,23 @@ class ExportFilesService:
                     feed_current = FeedService(self.ws).read().file != "stale"
                 current = feed_current
             elif found_entry.source_digest is not None:
-                current = source_digest == found_entry.source_digest
+                current = found_entry.tags_current and source_digest == found_entry.source_digest
             elif found_entry.kind == "audio" and found_entry.id.startswith(f"{CLIPS_DIRNAME}/"):
                 filename = found_entry.id[len(CLIPS_DIRNAME) + 1 :]
                 current = str(clip_directory / filename) in clip_references
             elif found_entry.kind == "part":
                 if parts is None:
                     parts = read_export_parts(project)
-                if edit_head is None:
-                    edit_head = project.history.edit_head_id()
-                    first_entry = baseline_entry_id(
-                        project.history.entries, entry_limit=HISTORY_ENTRY_LIMIT
-                    )
                 stem = stem_of(name, found_entry.format) if found_entry.format else name
                 recorded = parts.get(name_key(stem))
                 current = recorded is not None and _canonical_audio_current(
-                    {"files": recorded["files"], "edit_head_id": recorded["edit_head_id"]},
-                    found_entry,
-                    edit_head,
-                    first_entry,
+                    project, recorded, found_entry
                 )
             elif found_entry.kind == "audio":
                 if not record_read:
                     record = read_export_render(project)
                     record_read = True
-                if record is None:
-                    current = True
-                else:
-                    if edit_head is None:
-                        edit_head = project.history.edit_head_id()
-                        entries = project.history.entries
-                        first_entry = baseline_entry_id(entries, entry_limit=HISTORY_ENTRY_LIMIT)
-                    current = _canonical_audio_current(record, found_entry, edit_head, first_entry)
+                current = record is None or _canonical_audio_current(project, record, found_entry)
             else:
                 current = True
             entry = ExportedFile(
@@ -585,7 +568,7 @@ class ExportFilesService:
 
 
 def _canonical_audio_current(
-    record: dict[str, Any], found: ServedFile, edit_head: str, first_entry: str | None
+    project: EpisodeProject, record: Mapping[str, Any], found: ServedFile
 ) -> bool:
     stamp = record["files"].get(found.id)
     if stamp is None:
@@ -594,9 +577,6 @@ def _canonical_audio_current(
         current_stamp = file_stamp(found.path).content
     except OSError:
         return False
-    if list(current_stamp) != stamp:
-        return False
-    recorded = record["edit_head_id"]
-    if recorded == HISTORY_ROOT_ID:
-        return edit_head in (HISTORY_ROOT_ID, first_entry)
-    return recorded == edit_head
+    return list(current_stamp) == stamp and edit_head_matches_record(
+        project, record["edit_head_id"]
+    )

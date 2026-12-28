@@ -14,12 +14,14 @@ from feed_helpers import complete_show
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.export.episode import export_episode_deliverables
 from podcast_mcp.export.names import sanitize_export_stem
+from podcast_mcp.export.render_record import inspect_export_currency
 from podcast_mcp.feed.model import Person
 from podcast_mcp.feed.show_store import ShowStore, default_directory
 from podcast_mcp.feed.writer import write_after_export, write_feed
 from podcast_mcp.models import ChapterMarker, Track, TrackRole, load_project, save_project
+from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.document import FeedService
+from podcast_mcp.services.document import CommentService, FeedService
 from podcast_mcp.services.document_sync import DocumentSyncService, submit_host_document_command
 from podcast_mcp.services.pipeline import PipelineService
 from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
@@ -597,6 +599,33 @@ def _master(episode: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         lambda *_args: master,
     )
     return directory
+
+
+@pytest.mark.parametrize("comment", ["after", "during"])
+def test_a_comment_around_the_first_export_with_a_feed_leaves_it_current(
+    episode: Path, store: ShowStore, monkeypatch: pytest.MonkeyPatch, comment: str
+) -> None:
+    def add_comment(*_args: object, **_kwargs: object) -> None:
+        opened = ProjectWorkspace.open(episode)
+        CommentService(opened).add(body="Love it", timeline_start=0.0, author="Ana")
+
+    def write_with_a_comment(*args: object, **kwargs: object) -> object:
+        add_comment()
+        return write_feed(*args, **kwargs)
+
+    _complete(store)
+    _master(episode, monkeypatch)
+    ws = ProjectWorkspace.open(episode)
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws.mutate("before fader", "after fader", lambda p: setattr(p.tracks[0], "fader_db", -3.0))
+    if comment == "during":
+        monkeypatch.setattr("podcast_mcp.feed.writer.write_feed", write_with_a_comment)
+    PipelineService(ws).export_audio(formats=[])
+    if comment == "after":
+        add_comment()
+    project = load_project(episode)
+    assert project.feed.guid and len(project.comments) == 1
+    assert inspect_export_currency(project).status != "edited"
 
 
 def test_identity_minted_by_an_export_survives_a_failed_final_save(

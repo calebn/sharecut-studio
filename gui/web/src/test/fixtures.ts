@@ -86,6 +86,7 @@ export function minimalProject(
     history: {
       cursor: 0,
       head_id: HISTORY_ROOT_ID,
+      edit_head_id: HISTORY_ROOT_ID,
       can_undo: false,
       can_redo: false,
       groups: [],

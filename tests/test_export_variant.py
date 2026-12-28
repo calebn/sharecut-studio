@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -775,3 +776,47 @@ def test_export_applied_settings_observe_producer_and_admitted_cache(
         assert {path: hashlib.sha256(path.read_bytes()).hexdigest() for path in paths} == before
         assert engine.master_calls == 1
         assert engine.encode_calls == 2
+
+
+def test_a_variant_with_the_old_title_in_it_is_no_longer_current(
+    minimal_project, sample_wav, monkeypatch
+):
+    from podcast_mcp.project.store import WriteGrantKind, write_grant
+    from podcast_mcp.services.document import ExportFilesService
+    from podcast_mcp.services.pipeline import ExportTarget, PipelineService
+    from podcast_mcp.services.pipeline import service as service_module
+
+    workspace = _current_mix(minimal_project, sample_wav)
+    engine = _FakeEngine(sample_wav)
+    monkeypatch.setattr(service_module.pipeline_steps, "ffmpeg", lambda: engine)
+
+    def current() -> list[bool]:
+        listed = ExportFilesService(workspace).list()
+        return sorted(entry.current for entry in listed if entry.id.startswith("variants/"))
+
+    mp3 = [{"ext": "mp3"}]
+    PipelineService(workspace).export_variant(ExportTarget.PODCAST, mp3)
+    assert current() == [True, True]
+    with write_grant(WriteGrantKind.DISPATCHER):
+        workspace.mutate("rename", "rename", lambda p: setattr(p, "name", "Real title"))
+    assert current() == [False, False]
+    PipelineService(workspace).export_variant(ExportTarget.PODCAST, mp3)
+    assert current() == [False, False, True, True]
+
+
+def test_a_mix_with_too_wide_a_range_says_what_to_do(minimal_project, sample_wav, monkeypatch):
+    from podcast_mcp.engines.mastering import MasterResult
+    from podcast_mcp.services.pipeline import ExportTarget, PipelineService
+    from podcast_mcp.services.pipeline import service as service_module
+    from podcast_mcp.util.coded_error import CodedValueError
+
+    class Uneven(_FakeEngine):
+        def master_loudness(self, source: Path, output: Path, **kwargs) -> MasterResult:
+            made = super().master_loudness(source, output, **kwargs)
+            return replace(made, normalization_type="dynamic")
+
+    workspace = _current_mix(minimal_project, sample_wav)
+    monkeypatch.setattr(service_module.pipeline_steps, "ffmpeg", lambda: Uneven(sample_wav))
+    with pytest.raises(CodedValueError, match="too far apart") as caught:
+        PipelineService(workspace).export_variant(ExportTarget.PODCAST)
+    assert caught.value.code == "export_variant_qc_failed"

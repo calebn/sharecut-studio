@@ -494,6 +494,21 @@ def test_changes_since_counts_from_the_start_when_the_base_is_the_root(
     assert changes_since(svc.ws.project, _proposal("root")) >= 2
 
 
+def test_changes_since_counts_neither_comments_nor_what_an_export_saved(
+    svc: DocumentSyncService,
+) -> None:
+    host(svc, "RenameProject", name="One")
+    base = svc.ws.project.history.head_id()
+    svc.ws.checkpoint()
+    svc.ws.project.feed.guid = "0b2e3a52-6b0c-4f5e-9f5e-3a0f1f0c7a11"
+    with write_grant(WriteGrantKind.DISPATCHER):
+        svc.ws.save_merged()
+    host(svc, "AddComment", body="Nice", author="Host", timeline_start=0.0)
+    entries = svc.ws.project.history.entries
+    assert "keep_export_facts" in [entry.operation for entry in entries]
+    assert changes_since(svc.ws.project, _proposal(base)) == 0
+
+
 def test_changes_since_is_unknown_when_the_base_step_is_gone(svc: DocumentSyncService) -> None:
     assert changes_since(svc.ws.project, _proposal("pruned-away")) is None
 

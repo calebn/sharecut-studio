@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Literal
@@ -140,6 +141,7 @@ class AdmittedBundle:
     generation_edit_head_id: str | None
     qc: VariantQc
     audio: tuple[AdmittedAudio, ...]
+    metadata: Mapping[str, str]
 
 
 def _object(pairs: list[tuple[str, object]]) -> object:
@@ -318,11 +320,9 @@ def admit_bundle(directory: Path, bundle_id: str) -> AdmittedBundle:
         record.edit_head_id,
         qc,
         tuple(
-            AdmittedAudio(
-                spec,
-                record.files[f"audio.{spec.ext}"].size,
-                record.files[f"audio.{spec.ext}"].sha256,
-            )
+            AdmittedAudio(spec, file.size, file.sha256)
             for spec in specs
+            for file in [record.files[f"audio.{spec.ext}"]]
         ),
+        record.metadata,
     )

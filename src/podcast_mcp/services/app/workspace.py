@@ -12,7 +12,7 @@ from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.timeline_moves import keep_for_history, take_for_history
 from podcast_mcp.models.document_sync import SavedDocumentCommand
 from podcast_mcp.models.episode import EPISODE_PROJECT_FILENAME, EpisodeProject, project_not_found
-from podcast_mcp.models.history import HISTORY_ROOT_ID, ProjectHistory
+from podcast_mcp.models.history import HISTORY_ROOT_ID, MERGED_HISTORY_LABEL, ProjectHistory
 from podcast_mcp.project.history import HistoryManager, HistoryStatus, run_mutation
 from podcast_mcp.project.history.author import (
     SYSTEM_AUTHOR,
@@ -59,8 +59,6 @@ from podcast_mcp.util.workspace_admission import WorkspaceRef, creation, operati
 T = TypeVar("T")
 
 log = logging.getLogger(__name__)
-
-MERGED_HISTORY_LABEL = "after merging concurrent edits"
 
 
 def _read_in_place(project_path: Path | str) -> Path:

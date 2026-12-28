@@ -126,7 +126,11 @@ function projectAt(head: string, held: Partial<Held> = {}) {
     timeline_duration_sec: 600,
     chapters: held.chapters ?? [INTRO, MIDDLE],
     social_clips: held.social_clips ?? [CLIP],
-    history: { ...base.history, head_id: head as HistoryEntryId },
+    history: {
+      ...base.history,
+      head_id: head as HistoryEntryId,
+      edit_head_id: head as HistoryEntryId,
+    },
   });
 }
 

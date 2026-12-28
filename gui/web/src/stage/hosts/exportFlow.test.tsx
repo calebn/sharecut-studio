@@ -921,7 +921,7 @@ describe("the export flow over the server's routes", () => {
             history: {
               ...project.history,
               head_id: "after" as HistoryEntryId,
-              groups: [{ kind: "snapshot", id: "after", operation: "cut" }],
+              edit_head_id: "after" as HistoryEntryId,
             },
           },
         });

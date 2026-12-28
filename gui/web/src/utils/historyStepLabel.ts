@@ -39,6 +39,7 @@ const PLAIN_OPERATIONS: Readonly<Record<string, string>> = {
   insert_gap: "Inserted a gap",
   insert_room_tone_pad: "Added room tone",
   insert_segment: "Inserted a section",
+  keep_export_facts: "Saved the export's details",
   move_by_text: "Moved a passage",
   move_clips: "Moved clips",
   move_lane_span: "Moved a section",

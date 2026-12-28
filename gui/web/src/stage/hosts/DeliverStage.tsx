@@ -69,7 +69,6 @@ import {
   clipWordsOf,
   deliverFacts,
   deliverPeakFacts,
-  editHeadOf,
   fixRoute,
   sameChapters,
   sameClips,
@@ -231,7 +230,7 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
     }),
     [chosenFormats],
   );
-  const edits = project ? editHeadOf(project.history) : undefined;
+  const edits = project?.history.edit_head_id;
   const transcriptUtterances = project?.transcript?.utterances;
   const clipWords = useMemo(
     () => clipWordsOf(transcriptUtterances),

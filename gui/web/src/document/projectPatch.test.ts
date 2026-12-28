@@ -29,10 +29,9 @@ import {
 
 describe("mergeProjectPatch", () => {
   it("does not carry a previous edit head into a patch with a different raw head", () => {
-    const { history } = minimalProject();
-    const previous = minimalProject({
-      history: { ...history, edit_head_id: HISTORY_ROOT_ID },
-    });
+    const previous = minimalProject();
+    const { edit_head_id, ...history } = previous.history;
+    expect(edit_head_id).toBe(HISTORY_ROOT_ID);
     const head = parseHistoryEntryId("next-edit")!;
     const applied = projectFromDocumentSnapshot(previous, {
       patch: { history: { ...history, head_id: head } },

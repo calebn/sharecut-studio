@@ -49,6 +49,10 @@ def test_fmt_sec_and_human_op_and_tracks():
 
 
 def test_format_history_title_branches():
+    assert (
+        format_history_group_title(kind="snapshot", operation="keep_export_facts")
+        == "Saved the export's details"
+    )
     assert "fade" in format_history_group_title(
         kind="mutation",
         operation="fade",

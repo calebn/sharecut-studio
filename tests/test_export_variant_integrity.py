@@ -475,7 +475,7 @@ def test_follow_latest_guest_comment_during_variant_export(prepared, monkeypatch
             assert response.status_code == 200, response.text
         edited = ProjectWorkspace.open(ws.path)
         current_head = edited.project.history.edit_head_id()
-        assert current_head != generation_head
+        assert (current_head != generation_head) is rename_track
         after_edit = _canonical_snapshot(edited)
     finally:
         resume.set()
@@ -538,7 +538,7 @@ def test_host_comment_during_variant_export_succeeds(prepared, monkeypatch):
         comment_id = response.json()["command"]["payload"]["result"]["id"]
         edited = ProjectWorkspace.open(ws.path)
         current_head = edited.project.history.edit_head_id()
-        assert current_head != generation_head
+        assert current_head == generation_head
     finally:
         resume.set()
 

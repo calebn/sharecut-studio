@@ -80,7 +80,11 @@ function setStoreProject(
   if (historyHeadId) {
     const parsed = parseHistoryEntryId(historyHeadId);
     if (parsed) {
-      project.history = { ...project.history, head_id: parsed };
+      project.history = {
+        ...project.history,
+        head_id: parsed,
+        edit_head_id: parsed,
+      };
     }
   }
   if (cameras > 0) {
