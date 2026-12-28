@@ -573,7 +573,7 @@ def video_captions_cmd(
                 "--mark-word goes with --file ass: SRT and VTT can't mark a word"
             )
         ws = ProjectWorkspace.open(project, adopt=False)
-        with new_files_only(ws.project, "video.captions") as replaceable:
+        with new_files_only("video.captions") as replaceable:
             made = export_caption_file(
                 ws,
                 fmt=cast("CaptionFormat", file),
@@ -648,7 +648,7 @@ def video_outputs_cmd(
 
 
 def _export(ws: ProjectWorkspace, request: VideoExportRequest, json_out: bool, op: str) -> None:
-    with sigint_cancel() as cancel_requested, new_files_only(ws.project, op) as replaceable:
+    with sigint_cancel() as cancel_requested, new_files_only(op) as replaceable:
         try:
             result = render_video_export(
                 ws, request, cancel_check=cancel_requested, replaceable=replaceable
