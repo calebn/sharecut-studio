@@ -173,6 +173,10 @@ def _length(spans: Iterable[tuple[float, float]]) -> float:
     return sum((end - start for start, end in spans), 0.0)
 
 
+_GRAZED = 0.9
+"""How much of a word has to play for a cut on its own track to have only touched its edge."""
+
+
 def _heard_share(word: TranscriptWord, heard: list[tuple[float, float]]) -> float:
     """How much of ``word`` plays, from 0 to 1, where ``heard`` spans are in order and apart."""
     start, end = word_source_span(word.start, word.end)
@@ -193,8 +197,8 @@ def apply_source_transcript_removes(
 ) -> None:
     """Archive words overlapping source-time removes; keep surviving times unchanged.
 
-    The project's clips are already cut. A word that still plays whole, because its audio was
-    copied to another place, stays. With ``edited_track_ids``, the tracks whose speech the cut
+    The project's clips are already cut. A word that still plays, because its audio was copied
+    to another place or the cut only touched its edge, stays (:data:`_GRAZED`). With ``edited_track_ids``, the tracks whose speech the cut
     means to remove, a word of any other track stays while more than half of it plays: it only
     lost an edge.
     """
@@ -207,7 +211,7 @@ def apply_source_transcript_removes(
             continue
         sorted_removes = sorted(ranges, key=lambda r: r[0])
         bystander = edited_track_ids is not None and track_id not in edited_track_ids
-        needed = 0.5 + SPAN_EPS_S if bystander else 1 - 1e-9
+        needed = 0.5 + SPAN_EPS_S if bystander else _GRAZED
         heard = _heard_spans(project, tr)
         kept = []
         for ordinal, word in tr.active_words_with_ordinals():

@@ -179,21 +179,22 @@ def test_a_roll_takes_the_words_it_covers_and_returns_them(minimal_project):
 
 
 @pytest.mark.parametrize(
-    ("cut", "stays"),
+    ("cut", "stays", "stays_named"),
     [
-        ((9.45, 12.0), True),
-        ((6.0, 7.55), True),
-        ((8.0, 8.9), True),
-        ((8.5, 12.0), False),
-        ((7.0, 10.0), False),
+        ((9.45, 12.0), True, True),
+        ((6.0, 7.55), True, True),
+        ((8.0, 8.9), True, False),
+        ((8.5, 12.0), False, False),
+        ((7.0, 10.0), False, False),
     ],
     ids=["tail", "start", "middle", "half", "whole"],
 )
 @pytest.mark.parametrize("edited", [(), ("guest",), ("host",)], ids=["nobody", "guest", "host"])
-def test_a_cut_keeps_the_nicked_word_of_someone_it_did_not_name(
-    minimal_project, cut, stays, edited
-):
-    """The word is still heard, so the Script, the captions and the exports keep it."""
+def test_a_cut_keeps_a_word_it_only_nicked(minimal_project, cut, stays, stays_named, edited):
+    """The word is still heard, so the Script, the captions and the exports keep it.
+
+    On the track the cut names, only a word that keeps nearly all of its sound stays.
+    """
     project = _episode(minimal_project, word=TranscriptWord(text="nicked", start=7.5, end=9.5))
     project.tracks.append(project.tracks[0].model_copy(update={"id": "guest", "label": "Guest"}))
     project.clips.append(project.clips[0].model_copy(update={"id": "other", "track_id": "guest"}))
@@ -203,7 +204,7 @@ def test_a_cut_keeps_the_nicked_word_of_someone_it_did_not_name(
 
     (transcript,) = project.transcripts
     archived = [entry.word.text for entry in transcript.archived_words]
-    kept = stays and "host" not in edited
+    kept = stays_named if "host" in edited else stays
     assert ([w.text for w in transcript.words], archived) == (
         (["nicked"], []) if kept else ([], ["nicked"])
     )
@@ -232,14 +233,14 @@ def test_each_span_of_a_cut_keeps_the_nicked_words_of_those_it_does_not_name_the
             TranscriptWord(text="named", start=15.0, end=16.0),
         ],
     )
-    removal = RippleRemoval.of([TrackExtent("host", 9.4, 12.0), TrackExtent("guest", 15.9, 17.0)])
+    removal = RippleRemoval.of([TrackExtent("host", 9.4, 12.0), TrackExtent("guest", 15.5, 17.0)])
 
     _write_ripple_delete(project, removal, defaults=load_defaults())
 
     assert _guest_words(project) == ["nicked"]
 
 
-@pytest.mark.parametrize("second", [(7.4, 9.45), (6.0, 7.6)], ids=["most", "nick"])
+@pytest.mark.parametrize("second", [(7.4, 9.45), (6.0, 7.8)], ids=["most", "nick"])
 def test_restoring_a_cut_brings_back_a_word_an_earlier_cut_nicked(minimal_project, second):
     project = _two_people(minimal_project, [TranscriptWord(text="nicked", start=7.5, end=9.5)])
     for track, start, end in (("host", 9.45, 12.0), ("guest", *second)):
@@ -256,7 +257,7 @@ def test_restoring_a_cut_brings_back_a_word_an_earlier_cut_nicked(minimal_projec
 
 def test_restoring_a_cut_leaves_a_word_that_another_cut_took(minimal_project):
     project = _two_people(minimal_project, [TranscriptWord(text="taken", start=7.5, end=9.5)])
-    for track, start, end in (("guest", 9.4, 12.0), ("host", 20.0, 21.0)):
+    for track, start, end in (("guest", 9.0, 12.0), ("host", 20.0, 21.0)):
         removal = RippleRemoval.of([TrackExtent(track, start, end)])
         _write_ripple_delete(project, removal, defaults=load_defaults())
     record = project.editorial.edit_log[-1]
