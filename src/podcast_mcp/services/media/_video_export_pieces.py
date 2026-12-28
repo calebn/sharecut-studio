@@ -9,7 +9,7 @@ from fractions import Fraction
 
 from podcast_mcp.engines import video_export_presets as _vp
 from podcast_mcp.engines.camera_frame import CameraSpan
-from podcast_mcp.engines.off_record import heard_transcripts
+from podcast_mcp.engines.off_record import spoken_transcripts
 from podcast_mcp.engines.session_timeline import SessionTimeline, SourceSec
 from podcast_mcp.models import EpisodeProject
 
@@ -255,7 +255,7 @@ class CaptionWords:
 
     def __init__(self, timeline: SessionTimeline, project: EpisodeProject) -> None:
         rows: list[tuple[float, float, str, str]] = []
-        for track in heard_transcripts(project):
+        for track in spoken_transcripts(project):
             active = [w for w in track.words if not w.suppressed and not w.ignored]
             if not active:
                 continue

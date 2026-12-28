@@ -10,7 +10,7 @@ from itertools import pairwise
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.engines import TranscriptionEngine
 from podcast_mcp.engines.main_play import main_play, phrase_plays
-from podcast_mcp.engines.off_record import heard_transcripts
+from podcast_mcp.engines.off_record import heard_transcripts, spoken_transcripts
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.transcript_sync import merge_transcripts_via_engine
 from podcast_mcp.engines.utterance_runs import combined_transcript_rows, placement_ids
@@ -99,6 +99,11 @@ def derive_combined_transcript(
     return merge_transcripts_via_engine(project, defaults=defaults, engine_cls=TranscriptionEngine)
 
 
+def _searched(project: EpisodeProject, track_id: str | None) -> list[Transcript]:
+    """A song's lyrics are found only when its own track is asked for."""
+    return heard_transcripts(project) if track_id else spoken_transcripts(project)
+
+
 def phrase_matches(
     project: EpisodeProject,
     query: str,
@@ -129,7 +134,7 @@ def phrase_matches(
     named = {t.id: t.speaker or t.id for t in project.tracks}
     heard = [
         (transcript, by)
-        for transcript in heard_transcripts(project)
+        for transcript in _searched(project, track_id)
         if wanted(transcript.track_id, by := named.get(transcript.track_id, transcript.track_id))
     ]
     timeline = SessionTimeline(project, frozen=True)
@@ -331,7 +336,7 @@ def search_transcript(
                 )
             )
 
-    for transcript in heard_transcripts(project):
+    for transcript in _searched(project, track_id):
         if track_id and transcript.track_id != track_id:
             continue
         words = transcript.words
