@@ -25,7 +25,3 @@ Full layering and history rules: [engineering standards](../../.agents/rules/eng
   See [contributing § Host platform](../../docs/contributing.md#host-platform).
 - Native iOS/Android engine and in-app BYOK agent are deferred: do not implement them now. Keep ffmpeg behind `FFmpegEngine`, and guest MCP is not
   the owner device ([cross-platform BYOK](../../docs/cross-platform-byok.md)).
-
-## Checks
-
-`make lint-py`, `make format-py-check`, `make typecheck` (Ruff, Bandit, Vulture, Deptry, mypy).
