@@ -14,6 +14,7 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import AnalysisService
 from podcast_mcp.services.document_sync.handlers import edits as handlers
 from podcast_mcp.services.document_sync.host_submit import submit_host_command_result
+from podcast_mcp.util.coded_error import CodedValueError
 
 pytestmark = pytest.mark.unscoped_ok
 
@@ -161,10 +162,12 @@ def test_both_ids_across_two_pairs(built):
     assert fades["guest-1"] == (7, 0)
 
 
-def test_unknown_clip_ids_apply_nothing(built):
+def test_a_list_of_only_unknown_clip_ids_is_refused(built):
     before = _fades(built)
     recs = [{"left_clip_id": "nope", "clip_id": "also-nope", "recommended_fade_in_ms": 7}]
-    assert _list(built, recs) == {"applied_fade_updates": 0}
+    with pytest.raises(CodedValueError, match="split or removed since") as refused:
+        _list(built, recs)
+    assert refused.value.code == "clip_not_found"
     assert _fades(built) == before
 
 

@@ -199,3 +199,13 @@ def test_the_card_counts_every_edit_and_no_note(show, kind, payload, count) -> N
     project = show.sync.ws.project
     (row,) = map_pending_edits_to_timeline(project, project.edit_decisions)
     assert row["changes_since"] == count
+
+
+def test_fades_for_clips_that_were_split_since_stay_pending(show) -> None:
+    clip = next(c.id for c in show.sync.ws.project.clips if c.track_id == "host")
+    item = _suggest(show, "ApplyFadeRecommendationList", recommendations=[{"clip_id": clip}])
+    at = next(c for c in show.sync.ws.project.clips if c.id == clip).timeline_start + 2
+    show.send("SplitAtTime", {"at_time": at, "track_ids": ["host"]})
+    assert clip not in {c.id for c in show.sync.ws.project.clips}
+
+    assert _approve(show, item) == {item: "clip_not_found"}

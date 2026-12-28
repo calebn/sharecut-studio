@@ -331,7 +331,10 @@ def apply_fade_recommendations(
     *,
     defaults: EffectiveConfig,
 ) -> dict[str, Any]:
-    """Apply recommended fades to adjacent clip pairs from recommend_boundary_fades."""
+    """Apply recommended fades to adjacent clip pairs from recommend_boundary_fades.
+
+    A clip that is gone is passed over, unless every named clip is.
+    """
     from podcast_mcp.edits.join_modes import cap_fade_ms
 
     applied = 0
@@ -354,6 +357,13 @@ def apply_fade_recommendations(
                     clip.fade_in_ms, cap_fade_ms(project, clip.track_id, fin, defaults=defaults)
                 )
                 applied += 1
+    if not applied and any(
+        rec.get("left_clip_id") or rec.get("clip_id") for rec in recommendations
+    ):
+        raise CodedValueError(
+            "These fades were made for clips that have been split or removed since. Ask for new ones.",
+            code="clip_not_found",
+        )
     return {"applied_fade_updates": applied}
 
 
