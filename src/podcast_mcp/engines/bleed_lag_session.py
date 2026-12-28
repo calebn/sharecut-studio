@@ -221,7 +221,10 @@ def link(
     talks = max(heard, key=lambda t: heard[t][1].gain)
     evidence, path = heard[talks]
     lags = path.lag_hops(blocks.middle)
-    played = lags + _shift_at(lane, blocks.middle) - _shift_at(other, blocks.middle - lags)
+    # Read in the talk: a block's middle can lie in the pause before it, ahead of a clip's step.
+    talk = _loudest(lane.level, blocks)
+    heard_at = path.lag_hops(talk)
+    played = heard_at + _shift_at(lane, talk) - _shift_at(other, talk - heard_at)
     dead = settings.deadband_sec / HOP_SEC
     # Latency reads from the lane's own voice when it trails, from the other's when it leads.
     sign = 1 if talks else -1
@@ -245,6 +248,12 @@ def link(
         latency = apart
     pooled = evidence.plus(second, apart)
     return Link(pooled, solve_path(pooled, blocks, settings), latency, mutual)
+
+
+def _loudest(level: np.ndarray, blocks: Blocks) -> np.ndarray:
+    """The loudest frame of each block."""
+    spans = itertools.pairwise(blocks.bounds.tolist())
+    return np.array([first + int(np.argmax(level[first:end])) for first, end in spans])
 
 
 def _shift_at(recording: Recording, frames: np.ndarray) -> np.ndarray:
