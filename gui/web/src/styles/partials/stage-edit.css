@@ -770,3 +770,7 @@ html[data-frame-short] .edit-dock {
     color: var(--edit-chooser-tag-ink);
   }
 }
+
+.sys-script[data-header-yields] > .sys-script-header {
+  display: none;
+}

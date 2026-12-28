@@ -265,7 +265,7 @@ There are three overlay primitives.
    | Control | Drops | Keeps |
    | --- | --- | --- |
    | Clear selection (Action bar, Esc after the Inspector) | The selection, the armed range, and the Inspector with them | Saved corrections and edits |
-   | Clear selection (Script header, words selected) | The selected words | An armed range draft, saved corrections and edits |
+   | Clear selection (Script header, words selected; the Inspector dock while the phone sheet hides that header) | The selected words | An armed range draft, saved corrections and edits |
    | Close (Inspector header, or the dock at the dock detent) | The Inspector panel | The selection |
    | Cancel fix (Fix text field, Esc) | The typed draft | The words, still selected |
    | Leaving the Fix text field | Nothing: it saves the draft | The selection |

@@ -524,9 +524,11 @@ const MIN_PHONE_FIELD_REM = 2.5;
 function Phone({
   sheet,
   heading,
+  dockClear,
 }: {
   sheet: InspectorOpen;
   heading: InspectorHeading;
+  dockClear: boolean;
 }) {
   const [detent, setDetent] = useState<InspectorDetent>("half");
   const [tight, setTight] = useState(false);
@@ -651,6 +653,7 @@ function Phone({
                     form="dock"
                     root={null}
                     inInspector
+                    clear={dockClear}
                     onRan={raiseForFields}
                     onClose={atRest ? closeInspector : undefined}
                   />
@@ -697,7 +700,7 @@ export function InspectorHost({
   const heading = inspectorHeading(selection, project);
   const target =
     !rangeArmed && project ? compactTarget(project, selection, hit) : null;
-  useKeepTargetClear(
+  const headerYields = useKeepTargetClear(
     shell === "phone" && sheet.open
       ? (target?.locate ??
           bandLocator(selection) ??
@@ -711,7 +714,7 @@ export function InspectorHost({
   return (
     <div ref={regionRef} className="edit-inspector-region">
       {shell === "phone" ? (
-        <Phone sheet={sheet} heading={heading} />
+        <Phone sheet={sheet} heading={heading} dockClear={headerYields} />
       ) : (
         <Card
           sheet={sheet}

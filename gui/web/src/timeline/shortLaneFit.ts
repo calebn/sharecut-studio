@@ -2,6 +2,7 @@ import { type RefObject, useEffect } from "react";
 import { isTypingTarget } from "../keymap/typing";
 import { isFrameFolded } from "../stage/frame/useShortFrame";
 import { useDawStore } from "../state/dawStore";
+import { rootFontPx } from "../ui/rootFont";
 import { useResizeObserver } from "../ui/useResizeObserver";
 import type { LaneHeightMode } from "../utils/laneHeightPref";
 import { FIT_GUTTER, RULER_HEIGHT } from "../utils/layout";
@@ -17,8 +18,49 @@ const TRIMMED_HEADER_PX = TOUCH_TARGET_PX + HEADER_BORDER_PX;
 const TRIM_ATTRIBUTE = "data-lanes-trim";
 
 const STACKED = ".edit-workspace--stacked";
+const SCRIPT_LINE_REM = 2.25;
+
+function endColumnAtLanes(column: HTMLElement | null, px: number | null): void {
+  if (column) column.style.maxBlockSize = px === null ? "" : `${px}px`;
+}
+
+function lanesOnlyColumnPx(
+  scroller: HTMLElement,
+  stacked: HTMLElement,
+  lanesPx: number,
+): number | null {
+  const column = scroller.closest<HTMLElement>(".edit-timeline-col");
+  const firstLane = scroller.querySelector(".lane-row");
+  const addRow = scroller.querySelector<HTMLElement>(".plus-menu");
+  if (
+    !isFrameFolded() ||
+    !column ||
+    !firstLane ||
+    !addRow ||
+    stacked.matches(
+      ".edit-workspace--script-hidden, .edit-workspace--script-focus",
+    )
+  ) {
+    return null;
+  }
+  const columnPx = Math.ceil(
+    firstLane.getBoundingClientRect().top -
+      column.getBoundingClientRect().top +
+      scroller.scrollTop +
+      lanesPx,
+  );
+  const linePx = TOUCH_TARGET_PX + SCRIPT_LINE_REM * rootFontPx();
+  const scriptPx = stacked.clientHeight - columnPx;
+  return scriptPx >= linePx && scriptPx - addRow.offsetHeight < linePx
+    ? columnPx
+    : null;
+}
 
 export function clearShortLanes(scroller: HTMLElement | null): void {
+  endColumnAtLanes(
+    scroller?.closest<HTMLElement>(".edit-timeline-col") ?? null,
+    null,
+  );
   scroller?.closest(".stage-frame")?.removeAttribute(TRIM_ATTRIBUTE);
   useDawStore.getState().setScriptYields(false);
 }
@@ -91,6 +133,12 @@ function fitShortLanes(
     frame?.setAttribute(TRIM_ATTRIBUTE, String(shrunk.headerTrimPx));
   }
   useDawStore.getState().setScriptYields(shrunk !== null && stacked !== null);
+  endColumnAtLanes(
+    scroller.closest<HTMLElement>(".edit-timeline-col"),
+    stacked && shrunk === null
+      ? lanesOnlyColumnPx(scroller, stacked, input.trackCount * input.floorPx)
+      : null,
+  );
   return shrunk?.lanePx ?? null;
 }
 

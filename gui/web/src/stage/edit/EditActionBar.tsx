@@ -424,22 +424,21 @@ function EditActionBarImpl({
       kindLeading
     );
 
-  const end = inInspector ? (
-    onClose ? (
+  const end =
+    inInspector && onClose ? (
       <CloseButton
         className="sys-actions-dock-btn"
         data-inspector-close=""
         onClick={onClose}
       />
-    ) : undefined
-  ) : clear && selection ? (
-    <ClearButton
-      floating={floating}
-      selection={selection}
-      root={root}
-      onCleared={onCleared}
-    />
-  ) : undefined;
+    ) : clear && selection ? (
+      <ClearButton
+        floating={floating}
+        selection={selection}
+        root={root}
+        onCleared={onCleared}
+      />
+    ) : undefined;
   // On the dock it rides in Clear's or Close's slot, so it never costs a verb its place.
   // The phone seeks to an edit's timeline time; one with none has nowhere to go.
   const placeless =
