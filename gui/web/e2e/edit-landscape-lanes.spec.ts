@@ -495,8 +495,8 @@ for (const [label, px, lanePx] of [
           .getByRole("dialog", { name: "Tools" })
           .getByRole("button", { name: "Close" })
           .tap();
-        await page.getByRole("button", { name: "Dismiss" }).tap();
         await expectEveryLaneWhole(page);
+        await expectHitsItself(page.getByRole("button", { name: "Dismiss" }));
         await page
           .locator(".stage-frame-header")
           .getByRole("button", { name: "aligned dialogue" })
@@ -561,5 +561,39 @@ for (const [size, px] of [
       },
       { px },
     );
+  });
+}
+
+for (const [size, px] of [
+  [{ width: 844, height: 390 }, 16],
+  [{ width: 844, height: 390 }, 28],
+  [{ width: 390, height: 844 }, 16],
+  [{ width: 390, height: 844 }, 28],
+  [{ width: 320, height: 640 }, 16],
+] as const) {
+  test(`a toast keeps off the second lane's trim handles at ${size.width}x${size.height}, ${px}px text`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(size);
+    await withShareableProject(async (projectPath) => {
+      await openProject(page, projectPath);
+      await setRootFontSize(page, px);
+      const lane = page.locator(".lane-row").nth(1);
+      await lane.locator(".clip-block").first().tap();
+      const trimStart = lane.getByRole("button", { name: "Trim start" });
+      const trimEnd = lane.getByRole("button", { name: "Trim end" });
+      await expect(trimStart).toBeVisible();
+      await page.keyboard.press("t");
+      await page.keyboard.press("t");
+      const dismiss = page.getByRole("button", { name: "Dismiss" });
+      await expect(dismiss).toBeVisible();
+      await expectHitsItself(trimStart);
+      await expectHitsItself(trimEnd);
+      await page.screenshot({
+        path: test.info().outputPath(`toast-${size.width}-${px}.png`),
+      });
+      await expect(dismiss).toBeInViewport({ ratio: 1 });
+      await expectHitsItself(dismiss);
+    });
   });
 }
