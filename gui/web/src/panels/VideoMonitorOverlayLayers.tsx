@@ -25,7 +25,10 @@ import {
 } from "../video/monitorOverlays";
 import { type OverlayClips, overlayClipFit } from "../video/overlayClips";
 import { pictureRuns, pictureSec } from "../video/pictureClock";
-import type { ActiveOverlayLayer } from "../video/videoOverlaysModel";
+import type {
+  ActiveOverlayLayer,
+  VideoOverlay,
+} from "../video/videoOverlaysModel";
 import { VideoMonitorSlotMedia } from "./VideoMonitorSlotMedia";
 
 const FAILED = "failed";
@@ -110,11 +113,13 @@ function OverlayCard({
   );
 }
 
+/** What stands for an overlay that can't be drawn, in place of a card. */
+type StandIn = (overlay: VideoOverlay, style: CSSProperties) => ReactNode;
+
 type DrawnOverlayProps = ComponentProps<typeof OverlayCard> & {
   readonly item: OverlayPictureItem;
   readonly pictures: DrawnPictures<OverlayPictureItem>;
-  /** Whether a card stands for one that can't be drawn, or nothing does. */
-  readonly cards: boolean;
+  readonly standIn?: StandIn;
 };
 
 /**
@@ -154,7 +159,7 @@ function DrawnOverlay({
   mediaLabels,
   item,
   pictures,
-  cards,
+  standIn,
 }: DrawnOverlayProps) {
   const shown = useSyncExternalStore(
     pictures.subscribe,
@@ -162,9 +167,11 @@ function DrawnOverlay({
   );
   if (shown === null) return null;
   if (shown === FAILED) {
-    return cards ? (
+    return standIn ? (
+      standIn(layer.overlay, style)
+    ) : (
       <OverlayCard layer={layer} style={style} mediaLabels={mediaLabels} />
-    ) : null;
+    );
   }
   const { overlayId, kind, content } = layer.overlay;
   return (
@@ -193,8 +200,7 @@ export type VideoMonitorOverlayLayersProps = {
   readonly drawn?: OverlayPictures;
   /** What plays the b-roll *overlayId*, or null when nothing does. */
   readonly playing?: (overlayId: string) => ReactNode;
-  /** Whether a card stands for an overlay that can't be drawn. */
-  readonly cards?: boolean;
+  readonly standIn?: StandIn;
 };
 
 /** Renders active lower-third and media overlay layers over `.video-monitor-stage`. */
@@ -206,7 +212,7 @@ export function VideoMonitorOverlayLayers({
   canvasHeight,
   drawn,
   playing,
-  cards = true,
+  standIn,
 }: VideoMonitorOverlayLayersProps) {
   const plan = planActiveMonitorOverlays({
     bundle,
@@ -235,7 +241,7 @@ export function VideoMonitorOverlayLayers({
         if (!drawn) return <OverlayCard key={overlayId} {...card} />;
         const item = drawn.onScreen.get(overlayId);
         if (!item) return null;
-        const picture = { ...card, item, pictures: drawn.pictures, cards };
+        const picture = { ...card, item, pictures: drawn.pictures, standIn };
         const player = playing?.(overlayId) ?? null;
         return player !== null ? (
           <PlayingOverlay key={overlayId} {...picture}>

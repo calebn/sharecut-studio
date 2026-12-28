@@ -55,13 +55,14 @@ function overlaysAround(
 /**
  * Asks the host for the overlays on screen as an export draws them, and for the next one
  * before its time. While paused in a clip it follows the playhead; while playing the clip
- * stays on its first frame.
+ * stays on its first frame, and with *firstFrames* always.
  */
 export function useOverlayPictures({
   draw,
   bundle,
   reloadEpoch,
   playheadSec,
+  firstFrames = false,
 }: {
   /** Every picture is asked for again when it changes. */
   readonly draw: DrawOverlay;
@@ -69,6 +70,7 @@ export function useOverlayPictures({
   readonly reloadEpoch: number;
   readonly bundle: MonitorOverlayPreviewBundle;
   readonly playheadSec?: number;
+  readonly firstFrames?: boolean;
 }): OverlayPictures {
   const pictures = useMemo(
     () =>
@@ -86,7 +88,7 @@ export function useOverlayPictures({
     const sec = playheadSec ?? pictureSec();
     const transport = useDawStore.getState();
     const { project } = transport;
-    const paused = !pictureRuns(transport);
+    const follows = !firstFrames && !pictureRuns(transport);
     const look = JSON.stringify([project?.video?.colors, project?.video?.font]);
     const { now, next } = overlaysAround(bundle.overlays, sec);
     const item = (
@@ -100,7 +102,7 @@ export function useOverlayPictures({
         bundle.looks[overlay.overlayId] ?? "",
       ].join(" "),
       atSec:
-        overlay.kind === "broll" && paused
+        overlay.kind === "broll" && follows
           ? Math.round(atSec * 1000) / 1000
           : 0,
     });
@@ -108,7 +110,7 @@ export function useOverlayPictures({
       now: now.map((overlay) => item(overlay, sec - overlay.startSec)),
       next: next ? [item(next, 0)] : [],
     });
-  }, [bundle, playheadSec, reloadEpoch]);
+  }, [bundle, firstFrames, playheadSec, reloadEpoch]);
   const around = useSyncExternalStore(useDawStore.subscribe, read);
   const { now, next } = useMemo(
     () =>

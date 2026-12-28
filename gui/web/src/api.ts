@@ -386,6 +386,7 @@ export {
 export {
   drawReviewCaption,
   drawReviewOverlay,
+  isPictureTrafficSpent,
 } from "./api/reviewPictureOver";
 export type {
   DamagedSegmentRow,

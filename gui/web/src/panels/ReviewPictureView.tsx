@@ -1,4 +1,4 @@
-import { type CSSProperties, useState } from "react";
+import { type CSSProperties, useCallback, useState } from "react";
 import {
   isProxyVideoTier,
   type ReviewPictureModel,
@@ -168,9 +168,16 @@ export function ReviewPictureBody({
   // With no picture on screen there is no size to name, unless the policy chose audio only.
   const shownTier =
     activeEntry?.tier ??
-    (model.pictureGap || model.waitingForPlay ? null : tierSelection.tier);
+    (model.pictureGap || model.waitingForPlay || model.covered
+      ? null
+      : tierSelection.tier);
   const [failedUrls, setFailedUrls] = useState<readonly string[]>([]);
   const [retryAttempt, setRetryAttempt] = useState(0);
+  const [overMissing, setOverMissing] = useState(0);
+  const countMissing = useCallback(
+    (more: number) => setOverMissing((count) => count + more),
+    [],
+  );
 
   const shownUrls = model.tiles.flatMap(({ entry }) =>
     entry ? [entry.uri] : [],
@@ -181,6 +188,8 @@ export function ReviewPictureBody({
   const mediaFailed = failedHere.length > 0;
   const hasMedia =
     !pinnedUnavailable && shownUrls.some((url) => !failedHere.includes(url));
+  // B-roll and stills say for themselves when they can't load.
+  const hasPicture = hasMedia || model.covered;
 
   const attachDisabledReason = pinnedUnavailable
     ? "Pinned review version is unavailable."
@@ -246,7 +255,7 @@ export function ReviewPictureBody({
           Picture is off. Audio plays as usual.
         </p>
       ) : (
-        <div className={stageClassName(aspectRatio, hasMedia)}>
+        <div className={stageClassName(aspectRatio, hasPicture)}>
           {pinnedUnavailable ? null : (
             <PictureTiles
               model={model}
@@ -270,6 +279,9 @@ export function ReviewPictureBody({
               over={model.sanitizedManifest}
               aspectRatio={aspectRatio}
               clipAt={model.clipAt}
+              clipsHold={model.clipsHold}
+              hasCamera={hasMedia}
+              onMissing={countMissing}
               reloadEpoch={retryAttempt}
               playheadSec={currentTimeSec}
               onVideoError={onVideoError}
@@ -279,7 +291,7 @@ export function ReviewPictureBody({
             <p className="review-picture-notice">
               Pinned review cut is unavailable; audio review stays active.
             </p>
-          ) : hasMedia ? null : mediaFailed ? (
+          ) : hasPicture ? null : mediaFailed ? (
             <>
               <p className="review-picture-notice" role="status">
                 Picture couldn&apos;t load; audio review stays active.
@@ -292,7 +304,7 @@ export function ReviewPictureBody({
         </div>
       )}
 
-      {hasMedia && mediaFailed ? (
+      {(hasPicture && mediaFailed) || overMissing > 0 ? (
         <div className="review-picture-row">{retryButton}</div>
       ) : null}
 

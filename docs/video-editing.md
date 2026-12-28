@@ -1981,7 +1981,9 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   connection is, and the 540p one only where there is no 360p. A tile whose preview is missing says
   "No picture here" and the others play. A version published before this has no `frames`: it plays
   the first camera of each shot, all of its picture, as it did. A link's previews have their own
-  limits (`review_picture`, `review_picture_concurrent`), so a grid takes no place from the sound;
+  limits (`review_picture`, `review_picture_concurrent`), so a grid takes no place from the sound.
+  A preview takes its place before it is cut to what plays, and each link cuts on four threads of its
+  own, so one that asks for hundreds holds up no other;
   the 5 GB a day counts every tile.
 - **What lies over a review link's cameras (#6044):** `services/media/review_picture_over.py` keeps the
   b-roll, stills, name titles and captions that the show plays, up to its end (`over`). The guest's
@@ -1989,12 +1991,29 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   and the host draws each one as an export does (`draw_overlay_picture`, `draw_caption_picture`):
   `GET /api/review/{token}/over/{key}?at_sec=` and `GET /api/review/{token}/caption/{key}`. The keys say
   nothing of the show, and only what the link shows has one. B-roll plays from its previews once the
-  guest has pressed Play. Its first frame stands in for them before that, on **Save data**, past the
-  5 GB a day, and until they load. A picture that can't be drawn is left out, and the cameras show.
-  The pictures have limits of their own (`review_over`, `review_over_concurrent`) and count toward the
-  5 GB. **Off** asks for none. An overlay whose file is gone has no picture, and neither has a published
-  one whose file was replaced since. A version published before this has no `over` and shows its
-  cameras alone until the next publish.
+  guest has pressed Play. Its first frame stands in for them before that, and until they load. A paused
+  playhead shows the frame it is on. A still or a title that can't be drawn is left out, and the cameras
+  show. **Off** asks for none. A still whose file is gone has no picture, and neither has a published one
+  whose file was replaced before anyone saw it. A version published before this has no `over` and shows
+  its cameras alone until the next publish.
+- **What b-roll hides (#6044):** b-roll fills the frame, also one that shows whole with black beside it, so
+  a link neither lists nor sends the cameras under it, nor b-roll and stills in a lower row
+  (`PictureOver.fills`). A still can be a logo and b-roll with an alpha channel can be seen through, so
+  the cameras stay under those. Where b-roll has no preview, or its file is gone, the guest reads
+  "Picture couldn't load" over black, with **Retry picture**, and never sees the camera under it.
+- **Drawn once for everybody (#6044):** `services/media/review_picture_drawn.py` keeps what it draws for a
+  review link in the preview cache, in `stills/over` beside one of the files that the link shows. So it
+  stays while a link needs that file and goes when it is cleared, and the oldest go past 200 MB. Guests
+  who ask for the same picture at the same moment share one drawing. A frame of b-roll is a JPEG of
+  960 x 540 from the 540p preview, or the 360p one, and never from the original.
+  The pictures have limits of their own (`review_over`, `review_over_concurrent`). A page that is told to
+  wait asks again after `Retry-After`, for as long as the picture is on screen or comes next. They
+  count toward the 5 GB a day. Past that, or once the relay's month has only sound's part left, a link
+  still gets one picture of each, as it gets stills, but frames of b-roll at the playhead answer 429 and
+  b-roll holds its first one.
+- **Save data (#6044):** cameras go on playing on **Save data**, from their 360p previews, in a grid too.
+  B-roll doesn't: it holds its first frame, also under a paused playhead. **Off** is the choice that sends
+  no picture at all.
 - **Picture traffic (#6044):** until a guest plays or moves the playhead, the panel loads one
   still for each camera on screen at most (`started` in `useReviewPicture.ts`) and the pictures of what lies over them then and next, and a rewind keeps the video. **Off** in its picture control loads
   nothing at all, and the browser keeps that choice for the link. The panel never shows a
@@ -2012,7 +2031,7 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   version). `services/media/shown_frame.py` finds the moment from the comment's time, so nothing
   is stored with the comment and an old comment has a picture too, and draws a JPEG 180 pixels
   high from the cached 360p previews, or the 540p ones, with the grid and crops of that moment, or the
-  b-roll that covers it. Stills, name titles and captions are left out of it. A camera with no preview yet leaves its place black, and has no picture where it is alone, since
+  b-roll that covers it, and no camera where that b-roll has no preview yet. Stills, name titles and captions are left out of it. A camera with no preview yet leaves its place black, and has no picture where it is alone, since
   its original would take too long to read. The card leaves the picture out for a whole-episode
   note, for removed audio, and for a guest who turned the picture off. Guests' pictures have
   their own limits (`review_frame`, `review_frame_concurrent`), so they never use up what the

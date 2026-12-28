@@ -74,6 +74,18 @@
   color: var(--color-text-secondary);
 }
 
+/* What can't load over the picture hides it all the same. */
+.review-picture-missing {
+  align-items: center;
+  justify-content: center;
+  background: var(--color-picture-room);
+}
+
+/* Light ink in both themes, as the black is the same in both. */
+.review-picture-missing .review-picture-notice {
+  color: var(--color-transport-text);
+}
+
 .review-picture-attached {
   display: inline-flex;
   flex-wrap: wrap;

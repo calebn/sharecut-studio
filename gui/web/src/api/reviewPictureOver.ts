@@ -2,7 +2,17 @@ import type {
   GuestReviewPictureCaption,
   GuestReviewPictureLayer,
 } from "../types/project";
+import { ApiError } from "../utils/apiError";
 import { apiFetch } from "./http";
+
+const SPENT = new Set(["review_picture_bytes", "relay_video_month"]);
+
+/** Whether the host refused a picture because the link sent all the video it may for now. */
+export function isPictureTrafficSpent(failure: unknown): boolean {
+  if (!(failure instanceof ApiError) || failure.status !== 429) return false;
+  const body = failure.body as { detail?: { bucket?: string } } | null;
+  return SPENT.has(body?.detail?.bucket ?? "");
+}
 
 /** One overlay of a review link alone in the frame, as an export draws it. */
 export async function drawReviewOverlay(

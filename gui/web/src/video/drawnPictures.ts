@@ -1,3 +1,5 @@
+import { ApiError } from "../utils/apiError";
+
 /** Enough for what is on screen, what comes next and a few steps back. */
 export const MAX_DRAWN_PICTURES = 12;
 /** A picture that can't be drawn is asked for once more, not for ever. */
@@ -26,12 +28,20 @@ type DrawnPicturesOptions<T> = {
   readonly groupOf?: (item: T) => string;
 };
 
+/** How long a host that is busy asks to wait. Null for any other failure. */
+function busyMs(failure: unknown): number | null {
+  return failure instanceof ApiError && failure.status === 429
+    ? (failure.retryAfterSec ?? 1) * 1000
+    : null;
+}
+
 type Kept = { readonly url: string; readonly group: string };
 
 /**
  * Keeps the newest pictures from the host at hand, so each is drawn before its moment. One
  * is drawn at a time and only while it is wanted, so a drag along the ruler doesn't make
- * the host draw everything it passes.
+ * the host draw everything it passes. While the host is busy it waits as long as the host says,
+ * and asks again for as long as the picture is wanted.
  */
 export function createDrawnPictures<T>({
   draw,
@@ -40,6 +50,9 @@ export function createDrawnPictures<T>({
 }: DrawnPicturesOptions<T>): DrawnPictures<T> {
   const kept = new Map<string, Kept>();
   const tries = new Map<string, number>();
+  /** From when a picture may be asked for that the host was too busy for. */
+  const waits = new Map<string, number>();
+  let waiting: ReturnType<typeof setTimeout> | undefined;
   /** Where the last picture asked for could not be drawn. */
   const failedGroups = new Set<string>();
   const listeners = new Set<() => void>();
@@ -74,13 +87,27 @@ export function createDrawnPictures<T>({
 
   const drawNext = async () => {
     if (drawing) return;
-    const next = [...wanted].find(
+    clearTimeout(waiting);
+    const now = Date.now();
+    const missing = [...wanted].filter(
       ([key]) => !kept.has(key) && (tries.get(key) ?? 0) < MAX_TRIES,
     );
-    if (next === undefined) return;
+    const waitMs = ([key]: readonly [string, T]) =>
+      Math.max(0, (waits.get(key) ?? 0) - now);
+    const next = missing.find((item) => waitMs(item) === 0);
+    if (next === undefined) {
+      if (missing.length > 0) {
+        waiting = setTimeout(
+          () => void drawNext(),
+          Math.min(...missing.map(waitMs)),
+        );
+      }
+      return;
+    }
     const [key, item] = next;
     const { signal } = controller;
     drawing = true;
+    waits.delete(key);
     tries.set(key, (tries.get(key) ?? 0) + 1);
     try {
       const picture = await draw(item, signal);
@@ -91,10 +118,16 @@ export function createDrawnPictures<T>({
       });
       failedGroups.delete(groupOf(item));
       dropOld();
-    } catch {
+    } catch (failure) {
       if (signal.aborted) return;
-      // The show plays on without this picture.
-      if (tries.get(key) === MAX_TRIES) failedGroups.add(groupOf(item));
+      const wait = busyMs(failure);
+      if (wait !== null) {
+        waits.set(key, Date.now() + wait);
+        tries.delete(key);
+      } else if (tries.get(key) === MAX_TRIES) {
+        // The show plays on without this picture.
+        failedGroups.add(groupOf(item));
+      }
     }
     drawing = false;
     notify();
@@ -132,7 +165,9 @@ export function createDrawnPictures<T>({
       controller = new AbortController();
       drawing = false;
       wanted = new Map();
+      clearTimeout(waiting);
       tries.clear();
+      waits.clear();
       failedGroups.clear();
       for (const { url } of kept.values()) URL.revokeObjectURL(url);
       kept.clear();

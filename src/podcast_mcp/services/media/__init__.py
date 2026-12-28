@@ -184,12 +184,12 @@ if TYPE_CHECKING:
         review_guest_audio_path,
         upload_review_version_to_object_store,
     )
-    from podcast_mcp.services.media.review_picture_over import (
-        PictureOver,
+    from podcast_mcp.services.media.review_picture_drawn import (
+        DrawnPicture,
         draw_cue_picture,
         draw_layer_picture,
-        shown_captions,
     )
+    from podcast_mcp.services.media.review_picture_over import PictureOver, shown_captions
     from podcast_mcp.services.media.review_picture_plan import PicturePlan, plan_review_picture
     from podcast_mcp.services.media.shared_waveform import shared_tile_bytes, shared_waveform_status
     from podcast_mcp.services.media.shown_frame import draw_shown_frame
@@ -450,6 +450,7 @@ __all__ = [
     "DownloadPaused",
     "DownloadRangeFailed",
     "DownloadResult",
+    "DrawnPicture",
     "FaceDetection",
     "FaceLandmarks",
     "FileProblem",
