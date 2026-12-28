@@ -626,9 +626,7 @@ function VideoIngestPanelView({
           />
           {addTo ? null : (
             <label className="video-ingest-field" htmlFor={labelInputId}>
-              <span>
-                {newPerson ? "Their name" : "Camera label"} (optional)
-              </span>
+              <span>{newPerson ? "Their name" : "Camera name"} (optional)</span>
               <input
                 id={labelInputId}
                 className="video-ingest-input"
