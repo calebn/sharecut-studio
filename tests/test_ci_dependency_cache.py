@@ -215,7 +215,21 @@ def test_every_native_consumer_uses_catalog_importer_without_compilation():
                     assert set(call.get("with", {})) <= {"output", "owner-cdn-base"}
                     assert call["with"]["owner-cdn-base"] == "${{ vars.SHARECUT_OWNER_CDN_BASE }}"
         assert "ffmpeg-sources" not in workflow.get("jobs", {})
-        assert "scripts/build_ffmpeg.py" not in path.read_text()
+        if path.name == "build-ffmpeg.yml":
+            triggers = workflow["on"]
+            assert set(triggers) == {"workflow_dispatch", "pull_request"}
+            assert triggers["pull_request"]["paths"] == [
+                "contracts/ffmpeg-build.json",
+                "scripts/build_ffmpeg.py",
+                ".github/workflows/build-ffmpeg.yml",
+            ]
+            assert (
+                workflow["jobs"]["build"]["if"]
+                == "${{ github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == true }}"
+            )
+            assert "scripts/build_ffmpeg.py" in path.read_text()
+        else:
+            assert "scripts/build_ffmpeg.py" not in path.read_text()
         assert "PODCAST_FFMPEG_TOOLCHAIN_PATH" not in path.read_text()
     assert consumers == {
         "desktop.yml": [
