@@ -1085,6 +1085,17 @@ class SessionTimeline(CameraFrameMixin, FrozenLookups):
     @frozen_cached
     def lane_clip_spans(self, track_id: str) -> tuple[TimelineClipSpan, ...]:
         """Clip placements on the current lane, retaining selected media identity."""
+        return self._clip_spans(c for c in self._project.clips if c.track_id == track_id)
+
+    def followed_clip_spans(self, track_id: str) -> tuple[TimelineClipSpan, ...]:
+        """:meth:`lane_clip_spans`, or once the last clip was dragged away, where it plays now."""
+        track = self._project.track_by_id(track_id)
+        if track is None or not track.timeline_empty:
+            return self.lane_clip_spans(track_id)
+        return self._clip_spans(self.lane_clips(track_id))
+
+    @staticmethod
+    def _clip_spans(clips: Iterable[Clip]) -> tuple[TimelineClipSpan, ...]:
         return tuple(
             TimelineClipSpan(
                 TimelineSec(tl_a),
@@ -1093,8 +1104,7 @@ class SessionTimeline(CameraFrameMixin, FrozenLookups):
                 SourceSec(src_b),
                 clip,
             )
-            for clip in self._project.clips
-            if clip.track_id == track_id
+            for clip in clips
             for src_a, src_b, tl_a in clip.virtual_pieces()
         )
 

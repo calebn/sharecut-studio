@@ -14,6 +14,7 @@ from typing import Any, Literal
 
 from podcast_mcp.config.defaults import EffectiveConfig, join_micro_fade_ms
 from podcast_mcp.engines import alignment_key, mute_regions, session_timeline
+from podcast_mcp.engines.dragged_clips import mark_emptied_lanes
 from podcast_mcp.engines.ranges import SPAN_EPS_S
 from podcast_mcp.models import (
     Clip,
@@ -1112,8 +1113,7 @@ def move_clips(project: EpisodeProject, moves: Sequence[Mapping[str, Any]]) -> l
                 f"duplicate clip_id: {cid!r}. Name each clip once.", code="duplicate_clip_id"
             )
         seen.add(cid)
-        clip = next((c for c in project.clips if c.id == cid), None)
-        if clip is None:
+        if (clip := next((c for c in project.clips if c.id == cid), None)) is None:
             raise CodedValueError(f"unknown clip_id: {cid!r}", code="clip_not_found")
         tl = float(raw["timeline_start"])
         if not math.isfinite(tl) or tl < 0:
@@ -1125,6 +1125,7 @@ def move_clips(project: EpisodeProject, moves: Sequence[Mapping[str, Any]]) -> l
         if project.track_by_id(tid) is None:
             raise unknown_track(tid)
         parsed.append((clip, tl, tid))
+    touched = {lane for clip, _, tid in parsed for lane in (clip.track_id, tid)}
     for clip, tl, tid in parsed:
         if tid != clip.track_id:
             pin_clip_source_id(project, clip)
@@ -1134,8 +1135,7 @@ def move_clips(project: EpisodeProject, moves: Sequence[Mapping[str, Any]]) -> l
                     code="clip_move_needs_media",
                 )
             clip.track_id = tid
-        if (destination := project.track_by_id(tid)) is not None:
-            destination.timeline_empty = False
         clip.timeline_start = tl
+    mark_emptied_lanes(project, touched)
     update_timeline_duration(project)
     return [c for c, _, _ in parsed]

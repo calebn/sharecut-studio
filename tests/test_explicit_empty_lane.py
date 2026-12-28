@@ -137,6 +137,24 @@ def test_public_final_delete_reload_renders_silence_and_undo_restores_audio(
     assert _counts(ws.project) == (0, 0)
 
 
+def test_dragging_the_last_clip_to_another_lane_leaves_silence_until_it_is_back(
+    tmp_path: Path,
+) -> None:
+    project = _project(tmp_path, np.full(RATE, 0.1))
+    project.tracks.append(Track(id="host", label="Host"))
+    ws = ProjectWorkspace.open(save_project(project))
+    whole = _counts(ws.project)
+
+    def drag(track_id: str) -> None:
+        move = {"clip_id": "last", "timeline_start": 0.0, "track_id": track_id}
+        TimelineService(ws).move_clips([move])
+
+    drag("host")
+    assert _counts(ws.project) == (0, 0)
+    drag("guest")
+    assert _counts(ws.project) == whole
+
+
 def test_empty_replacement_on_unclipped_ingest_preserves_implicit_audio(tmp_path: Path) -> None:
     project = _project(tmp_path, np.full(RATE, 0.1))
     project.clips = []

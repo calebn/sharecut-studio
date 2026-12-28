@@ -27,8 +27,9 @@ from podcast_mcp.engines.camera_frame import (
     hold_short_pieces,
     output_frame_time,
 )
+from podcast_mcp.engines.clips_ops import move_clips
 from podcast_mcp.engines.session_timeline import SessionTimeline
-from podcast_mcp.models import CameraMedia, CameraSync, EpisodeProject, Shot
+from podcast_mcp.models import CameraMedia, CameraSync, EpisodeProject, Shot, Track, TrackRole
 from podcast_mcp.models.clip_timing import ClipTiming
 from podcast_mcp.models.timeline import ClipMuteRegion
 
@@ -128,6 +129,20 @@ def test_a_lane_without_clips_plays_its_recording_from_the_start() -> None:
     assert frame_at(bare, 5.0) == frame_at(whole, 5.0)
     bare.timeline.tracks[0].media = None
     assert frame_at(bare, 5.0) == Hole(CAMERA_ID, "no_lead_clip")
+
+
+def test_a_camera_goes_with_the_only_clip_of_its_lane() -> None:
+    project = lane_project([lane_clip("a", 0.0, 0.0, 100.0)])
+    lane = project.tracks[0].id
+    before = the_frame(project, 15.0)
+    project.tracks.append(Track(id="other", label="Other", role=TrackRole.DIALOGUE))
+    move_clips(project, [{"clip_id": "a", "track_id": "other", "timeline_start": 0.0}])
+    assert project.track_by_id(lane).timeline_empty
+    assert the_frame(project, 15.0) == before
+    # Older projects didn't mark the lane empty, and it still plays its whole recording.
+    move_clips(project, [{"clip_id": "a", "track_id": "other", "timeline_start": 50.0}])
+    project.track_by_id(lane).timeline_empty = False
+    assert the_frame(project, 15.0) == before
 
 
 def test_no_lead_source_when_the_clip_names_no_recording() -> None:
