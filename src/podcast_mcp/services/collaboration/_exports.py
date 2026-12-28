@@ -149,6 +149,7 @@ MODULE_BY_NAME = {
     "GuestReviewMeta": "share_results",
     "GuestReviewVersion": "share_results",
     "PresentedShare": "share_results",
+    "PresentedShareWithInvites": "share_results",
     "RecordBootstrapBuild": "share_results",
     "RecordBootstrapEpisode": "share_results",
     "RecordBootstrapLivePayload": "share_results",
@@ -164,6 +165,7 @@ MODULE_BY_NAME = {
     "RevokedRoom": "share_results",
     "RevokedShare": "share_results",
     "ShareDawMeta": "share_results",
+    "ShareInviteRevoked": "share_results",
     "SharePendingPreviewInfo": "share_results",
     "ShareProjectView": "share_results",
     "ShareRegistryRow": "share_results",
@@ -224,6 +226,12 @@ _SHARE_EXPORTS = {
     "share_access": (
         "admitted_share_workspace lookup_share open_resolved_share_workspace open_share_workspace "
         "require_share_cap require_share_edit share_allows_mcp share_episode_name"
+    ),
+    "share_cli_flows": (
+        "CliShareCreateOutcome CliShareCreateRequest RecordRoomCreateOutcome "
+        "RecordTokenCreateOutcome ReviewShareCreateOutcome ShareCliUsageError "
+        "ShareInviteNotFoundError create_cli_share invite_share_acl revoke_project_share "
+        "revoke_share_acl"
     ),
     "share_comments": "share_add_comment share_add_reply share_set_action_done",
     "share_playback": (

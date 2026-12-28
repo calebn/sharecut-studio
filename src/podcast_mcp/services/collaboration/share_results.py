@@ -7,6 +7,7 @@ from typing_extensions import TypedDict
 
 from podcast_mcp.engines.audio_basis_diff import ChangedBand
 from podcast_mcp.services.collaboration.ice_config import IceServerDict
+from podcast_mcp.services.share_auth import ShareInviteRecord
 
 
 class TunnelStatusRecord(TypedDict):
@@ -316,3 +317,13 @@ class SharePendingPreviewInfo(TypedDict):
     note: str
     wave_path: NotRequired[str]
     spec_path: NotRequired[str]
+
+
+class PresentedShareWithInvites(PresentedShare):
+    invites: NotRequired[list[ShareInviteRecord]]
+
+
+class ShareInviteRevoked(TypedDict):
+    revoked: Literal[True]
+    token: str
+    email: str

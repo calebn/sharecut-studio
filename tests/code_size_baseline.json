@@ -75,7 +75,6 @@
     "timeline/hitRouting.ts": 1182
   },
   "python_functions": {
-    "cli/review.py::review_share_cmd": 166,
     "edits/align_acoustic.py::acoustic_clip_offset": 127,
     "edits/audition_context.py::build_audition_context": 248,
     "edits/conversation_align.py::plan_conversation_alignment": 208,
@@ -129,7 +128,6 @@
   "python_params": {
     "cli/ingest.py::ingest_suggest_cmd": 11,
     "cli/play.py::play_cmd": 14,
-    "cli/review.py::_cli_create_record_share": 11,
     "cli/review.py::review_share_cmd": 14,
     "edits/acoustic_gap.py::_scan_window": 12,
     "edits/acoustic_gap.py::find_voiced_gap_runs": 11,
