@@ -656,15 +656,28 @@ def _export(ws: ProjectWorkspace, request: VideoExportRequest, json_out: bool, o
         except CancelledProgress:
             typer.echo("Export cancelled. A file from an earlier export is unchanged.", err=True)
             raise typer.Exit(CANCELLED_EXIT_CODE) from None
-        if cancel_requested():
+        cancelled = bool(result.get("cancelled"))
+        if cancel_requested() and not cancelled:
             typer.echo("Cancel came too late.", err=True)
     if json_out:
         typer.echo(json.dumps(result, indent=2))
-        return
+    else:
+        for line in _exported_lines(result):
+            typer.echo(line)
+        for warning in result["warnings"]:
+            typer.echo(f"Warning: {warning}", err=True)
+    if cancelled:
+        raise typer.Exit(CANCELLED_EXIT_CODE)
+    if result.get("failed"):
+        raise typer.Exit(1)
+
+
+def _exported_lines(result: Mapping[str, Any]) -> list[str]:
+    if "clips" in result:
+        files = (f"{c['video_relpath']} ({c['duration_sec']:.1f} s)" for c in result["clips"])
+        return [result["summary"], *files]
     path = result.get("output_relpath") or result["video_relpath"]
-    typer.echo(f"Exported {path} ({result['duration_sec']:.1f} s, {result['encoder_used']})")
-    for warning in result["warnings"]:
-        typer.echo(f"Warning: {warning}", err=True)
+    return [f"Exported {path} ({result['duration_sec']:.1f} s, {result['encoder_used']})"]
 
 
 @video_app.command("export")
@@ -689,8 +702,13 @@ def video_export_cmd(
 
 @video_app.command("clip")
 def video_clip_cmd(
-    clip_id: str = typer.Argument(..., help="A social clip's id, or a new name with a range"),
+    clip_id: str | None = typer.Argument(
+        None, help="A social clip's id, or a new name with a range"
+    ),
     project: Path = typer.Option(..., "--project"),
+    all_clips: bool = typer.Option(
+        False, "--all", help="Every approved clip, each named after its title"
+    ),
     start: float | None = typer.Option(
         None, "--start", help="Timeline seconds; the saved clip's own range when left out"
     ),
@@ -702,7 +720,14 @@ def video_clip_cmd(
     ),
     json_out: bool = typer.Option(False, "--json"),
 ) -> None:
-    """Export one social clip as a video, to export/clips/."""
+    """Export one social clip, or with --all every approved one, as a video to export/clips/.
+
+    With --all, a clip that can't be made doesn't stop the others. It then exits 1.
+    """
+    if all_clips and (clip_id is not None or start is not None or end is not None):
+        raise typer.BadParameter("--all takes no clip, --start or --end")
+    if clip_id is None and not all_clips:
+        raise typer.BadParameter("give a clip, or --all for every approved one")
     ws = ProjectWorkspace.open(project)
     options = SocialClipRenderOptions(
         preset_id=preset,
@@ -710,5 +735,8 @@ def video_clip_cmd(
         highlight_active_word=mark_word,
         write_sidecar=False,
     )
+    if clip_id is None:
+        _export(ws, VideoExportRequest(all_clips=options), json_out, "video.clip")
+        return
     clip = social_clip_request(ws, clip_id, start_sec=start, end_sec=end, options=options)
     _export(ws, VideoExportRequest(clip=clip), json_out, "video.clip")

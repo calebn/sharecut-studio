@@ -6,7 +6,7 @@ The render holds no project lock, so Studio stays usable for its minutes.
 from __future__ import annotations
 
 import time
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -18,6 +18,7 @@ from podcast_mcp.services.document import ClipService
 from podcast_mcp.services.jobs.held_run_job import settle_approval
 from podcast_mcp.services.jobs.job import Job
 from podcast_mcp.services.media import (
+    VideoExportRequest,
     check_video_export,
     held_video_export,
     render_video_export,
@@ -47,6 +48,24 @@ def _wait_for_reconcile(job: Job) -> None:
         if time.monotonic() >= deadline:
             raise CodedValueError(TRANSCRIPT_STILL_UPDATING, code="job_slot_busy")
         time.sleep(RECONCILE_POLL_S)
+
+
+def render_video(
+    job: Job,
+    ws: ProjectWorkspace,
+    request: VideoExportRequest,
+    *,
+    replaceable: Collection[str] | None = None,
+) -> tuple[str, dict[str, Any]]:
+    done = render_video_export(
+        ws, request, cancel_check=lambda: job.cancel_requested, replaceable=replaceable
+    )
+    result = dict(done.to_dict())
+    if request.all_clips is None:
+        return "Video exported", result
+    with job._lock:
+        job.message = None  # the last clip's
+    return result["summary"], result
 
 
 def run_held_export(job: Job) -> tuple[str, dict[str, Any]]:
@@ -85,8 +104,7 @@ def run_held_export(job: Job) -> tuple[str, dict[str, Any]]:
                 "written": [Path(row[kind]).name for row in exported for kind in ("wav", "json")]
             }
         if video is not None:
-            rendered = render_video_export(ws, video, cancel_check=cancel_check, replaceable=files)
-            return "Video exported", dict(rendered.to_dict())
+            return render_video(job, ws, video, replaceable=files)
         service = PipelineService(ws)
         if command_type == "ExportPart":
             part = service.export_part(

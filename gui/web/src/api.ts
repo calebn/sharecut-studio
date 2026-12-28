@@ -498,7 +498,9 @@ export type {
   FetchVideoExportReadinessOptions,
   RenderVideoExportOptions,
   RenderVideoSocialClipOptions,
+  RenderVideoSocialClipsOptions,
   SocialVideoClipRenderResponse,
+  SocialVideoClipsRenderResponse,
   VideoDeliverReadinessStatus,
   VideoEncoderTier,
   VideoExportReadinessResponse,
@@ -511,9 +513,11 @@ export {
   exportVideoHandoff,
   fetchVideoExportReadiness,
   parseSocialClipRenderResponse,
+  parseSocialClipsRenderResponse,
   parseVideoRenderResponse,
   startVideoExport,
   startVideoSocialClip,
+  startVideoSocialClips,
 } from "./api/videoExport";
 export type {
   CameraImportResult,

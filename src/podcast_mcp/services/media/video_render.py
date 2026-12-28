@@ -87,7 +87,9 @@ from podcast_mcp.util.binaries import FFmpegPairResolutionError
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.export_marker import video_pieces_marker
 from podcast_mcp.util.progress import (
+    NullProgress,
     ProgressReporter,
+    ProgressTask,
     raise_if_cancel_requested,
     resolve_progress_task,
 )
@@ -576,6 +578,7 @@ class VideoRenderService:
                 probe=self._probe,
                 allow_hevc_hardware=opts.allow_hevc_hardware,
                 master_audio_path=master_audio_path,
+                name_master=opts.write_sidecar,
             )
 
         plan(opts.master_audio_path, (start_sec, end_sec))
@@ -636,16 +639,37 @@ class VideoRenderService:
             span = asked.now(ws.project) if asked else (start_sec, end_sec)
             clip = (opts, choice.plan(master_audio, span))
             self._refuse_clip_picture(ws, opts, span)
-            return self._render_clip(ws, clip, master_audio, progress, cancel_cb)
+            with resolve_progress_task(
+                "video_social_clip_render", "Exporting the clip", total=2, progress=progress
+            ) as prog:
+                done, planned = self._render_clip(ws, clip, master_audio, prog, cancel_cb)
+            return replace(done, warnings=_file_warnings(ws, span, planned, done.encoder_used))
+
+    def render_clip_with_mix(
+        self,
+        ws: ProjectWorkspace,
+        clip_id: str,
+        span: tuple[float, float],
+        options: SocialClipRenderOptions,
+        master_audio: Path | None,
+        *,
+        cancel_check: Callable[[], bool] | None = None,
+    ) -> tuple[SocialClipRenderResult, _veo.EncoderCandidate]:
+        """Render one of several clips from the mix they share, and name the encoder it was
+        planned with. The caller holds the mix, shows the progress and adds the warnings."""
+        choice = self.check_project_social_clip(ws, clip_id, *span, options)
+        silent = ProgressTask("video_social_clip_render", "", total=2, reporter=NullProgress())
+        clip = (options, choice.plan(master_audio, span))
+        return self._render_clip(ws, clip, master_audio, silent, cancel_check)
 
     def _render_clip(
         self,
         ws: ProjectWorkspace,
         choice: tuple[SocialClipRenderOptions, SocialVideoClipPlanResult],
         master_audio: Path | None,
-        progress: ProgressReporter | None,
+        prog: ProgressTask,
         cancel_cb: Callable[[], bool] | None,
-    ) -> SocialClipRenderResult:
+    ) -> tuple[SocialClipRenderResult, _veo.EncoderCandidate]:
         opts, clip_plan = choice
         ws_root = ws.path.parent.expanduser().resolve()
         sc_dest: Path | None = None
@@ -668,36 +692,30 @@ class VideoRenderService:
                 window=(clip_plan.start_sec, clip_plan.end_sec),
             )
             target = replace(target, captions_ass=captions)
-        with resolve_progress_task(
-            "video_social_clip_render",
-            "Exporting the clip",
-            total=2,
-            progress=progress,
-        ) as prog:
-            ctx = SocialClipAttemptContext(
-                self._bin(),
-                self._runner,
-                slices,
-                target,
-                out_dest,
-                master_audio,
-                (clip_plan.start_sec, clip_plan.duration_sec),
-                self._availability,
-                prog,
-                cancel_cb,
-            )
-            size, final_digest, muxed, win_target = _publish(
-                out_dest,
-                opts.new_only,
-                lambda dest: render_social_clip_with_fallback(ladder, replace(ctx, out_dest=dest)),
-            )
+        ctx = SocialClipAttemptContext(
+            self._bin(),
+            self._runner,
+            slices,
+            target,
+            out_dest,
+            master_audio,
+            (clip_plan.start_sec, clip_plan.duration_sec),
+            self._availability,
+            prog,
+            cancel_cb,
+        )
+        size, final_digest, muxed, win_target = _publish(
+            out_dest,
+            opts.new_only,
+            lambda dest: render_social_clip_with_fallback(ladder, replace(ctx, out_dest=dest)),
+        )
         win_avail = win_target.avail
         if sc_dest is not None:
             synced = sync_social_sidecar(
                 clip_plan.plan.sidecar, win_avail, burn_captions=opts.burn_captions
             )
             write_json_atomic(sc_dest, dict(synced))
-        return SocialClipRenderResult(
+        done = SocialClipRenderResult(
             clip_id=clip_plan.clip_id,
             preset_id=clip_plan.preset_id,
             video_relpath=clip_plan.video_relpath,
@@ -708,13 +726,9 @@ class VideoRenderService:
             bytes_written=size,
             duration_sec=clip_plan.duration_sec,
             master_audio_muxed=muxed,
-            warnings=_file_warnings(
-                ws,
-                (clip_plan.start_sec, clip_plan.end_sec),
-                ladder[0],
-                win_avail.encoder_name or "",
-            ),
+            warnings=(),
         )
+        return done, ladder[0]
 
 
 def render_project_video(

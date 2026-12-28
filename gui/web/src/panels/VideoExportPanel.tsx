@@ -1,5 +1,6 @@
 import { type ReactNode, useId, useMemo, useState } from "react";
 import type {
+  SocialVideoClipsRenderResponse,
   VideoDeliverReadinessStatus,
   VideoExportReadinessResponse,
   VideoHandoffFormat,
@@ -21,6 +22,7 @@ import {
 } from "../ui";
 import { BUSY_REASON, useDisabledReasonNote } from "../ui/disabledReason";
 import type { PillTone } from "../ui/pillClassName";
+import { plural } from "../utils/format";
 import { formatSpanShort, formatTimeShort } from "../utils/time";
 import { exportedName, exportedVideoAction } from "../video/exportedVideo";
 import { timeFieldText } from "../video/timeField";
@@ -33,6 +35,8 @@ import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 import { VideoFrameRateField } from "./VideoFrameRateField";
 
 const SECTION_LABEL = "Video export";
+const NONE_APPROVED =
+  "No clip is approved yet. Press Use clip on the ones you want in Deliver.";
 const CHECKING = "Checking if the video can be exported.";
 
 type PresetOption = { readonly id: VideoPresetId; readonly label: string };
@@ -140,6 +144,46 @@ function ExportedLine({
   );
 }
 
+const clipCount = (count: number) => `${count} ${plural(count, "clip")}`;
+
+/** What an export of all approved clips made, with the way to the files. */
+function ExportedClips({
+  projectPath,
+  done,
+}: {
+  readonly projectPath: string;
+  readonly done: SocialVideoClipsRenderResponse;
+}) {
+  const { clips } = done;
+  const action = exportedVideoAction(
+    projectPath,
+    ...clips.map((clip) => clip.video_relpath),
+  );
+  const sum = (of: "bytes_written" | "duration_sec") =>
+    clips.reduce((total, clip) => total + clip[of], 0);
+  return (
+    <div className="video-export-row">
+      <p className="video-export-meta">
+        {`${done.summary} ${formatTimeShort(sum("duration_sec"))} in all, ${formatBytes(sum("bytes_written"))}.`}
+      </p>
+      {action ? (
+        <Button
+          aria-label={`${action.label}: ${clipCount(clips.length)}`}
+          onClick={() => void action.run()}
+        >
+          {action.label}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+/** What there is to export, for *clips* that are all approved. */
+function allClipsLine(clips: readonly VideoExportSocialClipOption[]): string {
+  const total = clips.reduce((sum, c) => sum + c.endSec - c.startSec, 0);
+  return `${clips.length} approved ${plural(clips.length, "clip")}, ${formatTimeShort(total)} in all. Each file is named after its clip.`;
+}
+
 export type VideoExportPanelProps = {
   readonly socialClipOptions?: readonly VideoExportSocialClipOption[];
   readonly getPlayheadSec?: () => number;
@@ -173,6 +217,11 @@ export function VideoExportPanelView({
   }>();
   const { readiness, draft, renderJob, lastRender, lastHandoff } = model;
   const clip = model.lastSocialRender;
+  const ideas = socialClipOptions ?? [];
+  const approved = ideas.filter((idea) => idea.approved);
+  const allClips = draft.allClips && ideas.length > 0;
+  const noneApproved = approved.length === 0 ? NONE_APPROVED : null;
+  const clipError = allClips ? noneApproved : model.socialClipError;
   const onClickCapture = usePressedButtonFocus(model.busy || model.loading);
   const blockers = readiness?.blockers ?? [];
   const warnings = readiness?.warnings ?? [];
@@ -192,11 +241,11 @@ export function VideoExportPanelView({
     : (model.outputNameError ?? readinessBlockedReason);
   const clipDisabledReason = model.busy
     ? BUSY_REASON
-    : (model.socialClipError ?? clipBlockedReason);
+    : (clipError ?? clipBlockedReason);
   const { note: outputNameNote, describedBy: byOutputName } =
     useDisabledReasonNote(model.outputNameError, "video-export-meta");
   const { note: clipNote, describedBy: byClipError } = useDisabledReasonNote(
-    model.socialClipError,
+    clipError,
     "video-export-meta",
   );
 
@@ -366,17 +415,35 @@ export function VideoExportPanelView({
         aria-label="Clip"
         onSubmit={(event) => {
           event.preventDefault();
-          void model.renderSocialClip();
+          void (allClips ? model.renderAllClips() : model.renderSocialClip());
         }}
       >
         <h4 className="video-export-section-title">Clip</h4>
-        {socialClipOptions && socialClipOptions.length > 0 ? (
+        {ideas.length > 0 ? (
+          <SegmentedControl label="Clips to export" role="radiogroup">
+            {[false, true].map((all) => (
+              <ToggleButton
+                key={String(all)}
+                role="radio"
+                aria-checked={allClips === all}
+                pressed={allClips === all}
+                onClick={() => model.setAllClips(all)}
+              >
+                {all ? "All approved clips" : "One clip"}
+              </ToggleButton>
+            ))}
+          </SegmentedControl>
+        ) : null}
+        {allClips && approved.length > 0 ? (
+          <p className="video-export-meta">{allClipsLine(approved)}</p>
+        ) : null}
+        {!allClips && ideas.length > 0 ? (
           <div
             className="video-export-clips"
             role="group"
             aria-label="Clip ideas"
           >
-            {socialClipOptions.map((idea) => (
+            {ideas.map((idea) => (
               <Button
                 key={idea.id}
                 type="button"
@@ -393,54 +460,67 @@ export function VideoExportPanelView({
           </div>
         ) : null}
         <div className="video-export-row">
-          <label className="video-export-field" htmlFor={socialClipNameInput}>
-            <span>Clip name</span>
-            <input
-              id={socialClipNameInput}
-              className="video-export-input"
-              type="text"
-              value={draft.socialClipName}
-              onChange={(event) => model.setSocialClipName(event.target.value)}
-            />
-          </label>
-          <label className="video-export-field" htmlFor={socialStartInput}>
-            <span>Start</span>
-            <input
-              id={socialStartInput}
-              className="video-export-input"
-              type="text"
-              autoComplete="off"
-              value={draft.socialStartText}
-              onChange={(event) => model.setSocialStartText(event.target.value)}
-            />
-          </label>
-          <label className="video-export-field" htmlFor={socialEndInput}>
-            <span>End</span>
-            <input
-              id={socialEndInput}
-              className="video-export-input"
-              type="text"
-              autoComplete="off"
-              value={draft.socialEndText}
-              onChange={(event) => model.setSocialEndText(event.target.value)}
-            />
-          </label>
-          {getPlayheadSec ? (
-            <Button
-              type="button"
-              onClick={() => {
-                const range = formatSocialPlayheadRange(
-                  getPlayheadSec(),
-                  undefined,
-                  episodeDurationSec,
-                );
-                model.setSocialStartText(range.startText);
-                model.setSocialEndText(range.endText);
-              }}
-            >
-              Use playhead
-            </Button>
-          ) : null}
+          {allClips ? null : (
+            <>
+              <label
+                className="video-export-field"
+                htmlFor={socialClipNameInput}
+              >
+                <span>Clip name</span>
+                <input
+                  id={socialClipNameInput}
+                  className="video-export-input"
+                  type="text"
+                  value={draft.socialClipName}
+                  onChange={(event) =>
+                    model.setSocialClipName(event.target.value)
+                  }
+                />
+              </label>
+              <label className="video-export-field" htmlFor={socialStartInput}>
+                <span>Start</span>
+                <input
+                  id={socialStartInput}
+                  className="video-export-input"
+                  type="text"
+                  autoComplete="off"
+                  value={draft.socialStartText}
+                  onChange={(event) =>
+                    model.setSocialStartText(event.target.value)
+                  }
+                />
+              </label>
+              <label className="video-export-field" htmlFor={socialEndInput}>
+                <span>End</span>
+                <input
+                  id={socialEndInput}
+                  className="video-export-input"
+                  type="text"
+                  autoComplete="off"
+                  value={draft.socialEndText}
+                  onChange={(event) =>
+                    model.setSocialEndText(event.target.value)
+                  }
+                />
+              </label>
+              {getPlayheadSec ? (
+                <Button
+                  type="button"
+                  onClick={() => {
+                    const range = formatSocialPlayheadRange(
+                      getPlayheadSec(),
+                      undefined,
+                      episodeDurationSec,
+                    );
+                    model.setSocialStartText(range.startText);
+                    model.setSocialEndText(range.endText);
+                  }}
+                >
+                  Use playhead
+                </Button>
+              ) : null}
+            </>
+          )}
           <label className="video-export-field" htmlFor={socialPresetSelectId}>
             <span>Shape</span>
             <select
@@ -465,14 +545,16 @@ export function VideoExportPanelView({
           />
         </div>
         <div className="video-export-row">
-          <ToggleButton
-            pressed={draft.socialWriteSidecar}
-            onClick={() =>
-              model.setSocialWriteSidecar(!draft.socialWriteSidecar)
-            }
-          >
-            Save the clip's details (.json) too
-          </ToggleButton>
+          {allClips ? null : (
+            <ToggleButton
+              pressed={draft.socialWriteSidecar}
+              onClick={() =>
+                model.setSocialWriteSidecar(!draft.socialWriteSidecar)
+              }
+            >
+              Save the clip's details (.json) too
+            </ToggleButton>
+          )}
           <ToggleButton
             pressed={draft.socialBurnCaptions}
             onClick={() =>
@@ -494,7 +576,11 @@ export function VideoExportPanelView({
             disabledReason={clipDisabledReason}
             {...byClipError}
           >
-            Export clip
+            {!allClips
+              ? "Export clip"
+              : approved.length > 0
+                ? `Export ${clipCount(approved.length)}`
+                : "Export clips"}
           </Button>
         </div>
         {clipNote}
@@ -508,10 +594,13 @@ export function VideoExportPanelView({
               `Its details are in ${exportedName(clip.sidecar_relpath)}.`,
           ]}
         />
+        {model.lastAllClips ? (
+          <ExportedClips projectPath={projectPath} done={model.lastAllClips} />
+        ) : null}
         <div role="status">
           <WarningList
             label="Exported clip warnings"
-            warnings={clip?.warnings ?? []}
+            warnings={(clip ?? model.lastAllClips)?.warnings ?? []}
           />
         </div>
       </form>

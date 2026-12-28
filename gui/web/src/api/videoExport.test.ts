@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { pipelineJobSnapshot } from "../test/fixtures";
 import {
   socialVideoClipRenderResult,
+  socialVideoClipsRenderResult,
   videoExportReadiness,
   videoExportRenderResult,
   videoHandoffResult,
@@ -10,9 +11,11 @@ import {
   exportVideoHandoff,
   fetchVideoExportReadiness,
   parseSocialClipRenderResponse,
+  parseSocialClipsRenderResponse,
   parseVideoRenderResponse,
   startVideoExport,
   startVideoSocialClip,
+  startVideoSocialClips,
 } from "./videoExport";
 
 const PROJECT_PATH = "/episodes/ep 12/episode.sharecut";
@@ -224,6 +227,26 @@ describe("videoExport API adapter", () => {
     ).rejects.toThrow("Could not track the video export.");
   });
 
+  it("asks for all approved clips with one look", async () => {
+    const spy = reply({ job: JOB });
+    await expect(
+      startVideoSocialClips({
+        projectPath: PROJECT_PATH,
+        presetId: "social_portrait",
+        burnCaptions: true,
+        highlightActiveWord: false,
+      }),
+    ).resolves.toEqual(JOB);
+    const [url, init] = spy.mock.calls[0] ?? [];
+    expect(url).toBe(`/api/video/export/social-clips/render?${PATH_QUERY}`);
+    expect(init?.method).toBe("POST");
+    expect(JSON.parse(init?.body as string)).toEqual({
+      preset_id: "social_portrait",
+      burn_captions: true,
+      highlight_active_word: false,
+    });
+  });
+
   it("reads a finished render's result and refuses a damaged one", () => {
     const video = videoExportRenderResult();
     expect(parseVideoRenderResponse(video)).toEqual(video);
@@ -235,5 +258,10 @@ describe("videoExport API adapter", () => {
     expect(() =>
       parseSocialClipRenderResponse({ ...clip, preset_id: "bad" }),
     ).toThrow("Invalid social video clip render payload.");
+    const clips = socialVideoClipsRenderResult();
+    expect(parseSocialClipsRenderResponse(clips)).toEqual(clips);
+    expect(() =>
+      parseSocialClipsRenderResponse({ ...clips, clips: [{}] }),
+    ).toThrow("Invalid social video clips render payload.");
   });
 });

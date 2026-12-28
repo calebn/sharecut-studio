@@ -274,7 +274,7 @@ for _mod, _syms in (
         "video_export_job",
         "SocialClipRequest VideoExportRequest check_held_range check_video_export "
         "held_video_export render_video_export restore_video_originals social_clip_request "
-        "video_export_file video_export_request",
+        "video_export_files video_export_request",
     ),
     ("video_segment_files", "landed_segment_paths"),
     (

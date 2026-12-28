@@ -299,13 +299,13 @@ class JobManager(MixRebuild, StorageJobStarts):
         )
 
     def start_video_export(self, project_path: Path, request: VideoExportRequest) -> Job:
-        """Render the program or one social clip. Refuses at once what can't be rendered."""
+        """Render the program, one social clip or all approved ones. Refuses at once what can't be rendered."""
         from podcast_mcp.services.media import check_video_export
 
         return self._spawn(
             project_path,
             kind="video_export",
-            label="Render video" if request.clip is None else "Render social clip",
+            label=request.label,
             config={"request": request},
             validate=lambda: check_video_export(ProjectWorkspace.open(project_path), request),
         )

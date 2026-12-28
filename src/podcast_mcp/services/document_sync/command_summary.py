@@ -433,6 +433,8 @@ def describe_export_part(payload: Mapping[str, Any]) -> Summary:
 def describe_export_video(payload: Mapping[str, Any]) -> Summary:
     clip_id = payload["clip_id"]
     what = "the video" if clip_id is None else f"the video of clip '{clip_id}'"
+    if payload.get("all_clips"):
+        what = "the videos of all approved clips"
     return Summary(_clip(f"Export {what} again ({payload['preset']})"), None, ())
 
 

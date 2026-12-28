@@ -1,4 +1,5 @@
-"""One video render as a background job runs it: the whole program or one social clip."""
+"""One video render as a background job runs it: the whole program, one social clip or every
+approved one."""
 
 from __future__ import annotations
 
@@ -17,6 +18,13 @@ from podcast_mcp.services.media._video_shown_camera import (
     shown_picture_paths,
 )
 from podcast_mcp.services.media.restore_on_demand import restore_freed
+from podcast_mcp.services.media.video_clips_export import (
+    SocialClipsRenderResult,
+    approved_clip_files,
+    approved_clips,
+    check_approved_clips,
+    render_approved_clips,
+)
 from podcast_mcp.services.media.video_render import (
     SocialClipRenderOptions,
     SocialClipRenderResult,
@@ -42,10 +50,18 @@ class SocialClipRequest:
 
 @dataclass(frozen=True)
 class VideoExportRequest:
-    """What to render: ``clip`` when set, else the whole program with ``program``."""
+    """What to render: every approved clip with ``all_clips``, or ``clip``, else the whole program
+    with ``program``."""
 
     program: VideoRenderOptions = field(default_factory=VideoRenderOptions)
     clip: SocialClipRequest | None = None
+    all_clips: SocialClipRenderOptions | None = None
+
+    @property
+    def label(self) -> str:
+        if self.all_clips is not None:
+            return "Render social clips"
+        return "Render video" if self.clip is None else "Render social clip"
 
 
 def social_clip_request(
@@ -84,9 +100,10 @@ def video_export_request(
     end_s: float | None,
     burn_captions: bool,
     mark_word: bool,
+    all_clips: bool = False,
 ) -> VideoExportRequest:
     """What ``export_video_tool`` asks for. A clip video leaves the sound clip's sidecar alone."""
-    if clip_id is None:
+    if clip_id is None and not all_clips:
         return VideoExportRequest(program=VideoRenderOptions(preset_id=preset))
     options = SocialClipRenderOptions(
         preset_id=preset,
@@ -94,6 +111,8 @@ def video_export_request(
         highlight_active_word=mark_word,
         write_sidecar=False,
     )
+    if clip_id is None:
+        return VideoExportRequest(all_clips=options)
     clip = social_clip_request(ws, clip_id, start_sec=start_s, end_sec=end_s, options=options)
     return VideoExportRequest(clip=clip)
 
@@ -114,15 +133,22 @@ def check_held_range(project: EpisodeProject, payload: Mapping[str, Any]) -> Non
         AskedRange.from_record(payload["range"]).now(project)
 
 
-def video_export_file(project: EpisodeProject, preset: str, clip_id: str | None) -> Path:
-    """The MP4 a render of the show, or of ``clip_id``, writes."""
+def video_export_files(
+    project: EpisodeProject, preset: str, clip_id: str | None, *, all_clips: bool = False
+) -> list[Path]:
+    """The MP4 a render of the show, or of ``clip_id``, writes, or those of all approved clips."""
+    if all_clips:
+        return approved_clip_files(project)
     if clip_id is None:
-        return project.export_dir() / f"{get_export_preset(preset).id}.mp4"
-    return project.export_dir() / "clips" / f"{clip_id}.mp4"
+        return [project.export_dir() / f"{get_export_preset(preset).id}.mp4"]
+    return [project.export_dir() / "clips" / f"{clip_id}.mp4"]
 
 
 def check_video_export(ws: ProjectWorkspace, request: VideoExportRequest) -> None:
     """Refuse a request that can't be rendered, before any work starts."""
+    if request.all_clips is not None:
+        check_approved_clips(ws, request.all_clips)
+        return
     service = VideoRenderService()
     clip = request.clip
     if clip is None:
@@ -134,7 +160,10 @@ def check_video_export(ws: ProjectWorkspace, request: VideoExportRequest) -> Non
         service.check_project_social_clip(ws, clip.clip_id, *span, clip.options)
 
 
-def _shown(ws: ProjectWorkspace, clip: AskedRange | None) -> set[str]:
+def _shown(ws: ProjectWorkspace, clip: AskedRange | None, *, all_clips: bool) -> set[str]:
+    if all_clips:
+        spans = [saved.span for saved in approved_clips(ws.project)]
+        return set().union(*(shown_picture_paths(ws.project, *span) for span in spans))
     if clip is not None:
         return shown_picture_paths(ws.project, *clip.now(ws.project))
     return program_picture_paths(ws.project)
@@ -152,10 +181,11 @@ def restore_video_originals(
     asked: AskedRange | None = None
     if clip is not None:
         asked = clip.asked or AskedRange.of(ws.project, clip.clip_id, clip.start_sec, clip.end_sec)
-    options = request.program if clip is None else clip.options
+    options = request.all_clips or (request.program if clip is None else clip.options)
+    all_clips = request.all_clips is not None
     fetched: set[str] | None = None
     # A download takes hours, and the export shows the edits made meanwhile.
-    while (shown := _shown(ws, asked)) != fetched:
+    while (shown := _shown(ws, asked, all_clips=all_clips)) != fetched:
         restore_freed(
             ws,
             sound=options.master_audio_path is None,
@@ -172,12 +202,20 @@ def render_video_export(
     *,
     cancel_check: Callable[[], bool] | None = None,
     replaceable: Collection[str] | None = None,
-) -> VideoRenderResult | SocialClipRenderResult:
+) -> VideoRenderResult | SocialClipRenderResult | SocialClipsRenderResult:
     """Render the request. A cancel stops FFmpeg itself, and a show's finished pieces stay cached.
 
     ``replaceable`` names the files it may replace (``None``: any); another is refused before
     the render, or ``ExportFilesExistError`` if it appears during it.
     """
+    if request.all_clips is not None:
+        check_approved_clips(ws, request.all_clips)
+        if replaceable is not None:
+            refuse_existing(approved_clip_files(ws.project), replaceable)
+        restore_video_originals(ws, request, cancel_check=cancel_check)
+        return render_approved_clips(
+            ws, request.all_clips, replaceable=replaceable, cancel_check=cancel_check
+        )
     clip = request.clip
     asked: AskedRange | None = None
     if clip is not None:
@@ -189,7 +227,7 @@ def render_video_export(
     if replaceable is not None:
         options = request.program if clip is None else clip.options
         clip_id = None if clip is None else clip.clip_id
-        out = video_export_file(ws.project, str(options.preset_id), clip_id)
+        [out] = video_export_files(ws.project, str(options.preset_id), clip_id)
         refuse_existing([out], replaceable)
         if out.name not in replaceable:
             if clip is None:

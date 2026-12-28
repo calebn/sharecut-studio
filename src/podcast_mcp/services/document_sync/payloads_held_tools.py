@@ -390,6 +390,10 @@ class ExportPartCommand(DocumentCommandEnvelope):
 class ExportVideoPayload(_HeldRunExport):
     preset: str = Field(min_length=1, max_length=_TEXT_MAX)
     clip_id: str | None = Field(max_length=_TEXT_MAX, description="Null renders the show.")
+    all_clips: bool = Field(
+        default=False,
+        description="Renders every clip that is approved by then instead; clip_id is null.",
+    )
     start_s: float | None = Field(allow_inf_nan=False)
     end_s: float | None = Field(allow_inf_nan=False)
     burn_captions: bool

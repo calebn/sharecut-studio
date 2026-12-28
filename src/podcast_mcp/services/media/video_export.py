@@ -470,8 +470,12 @@ def plan_project_social_clip(
     probe: EncoderProbeInput = None,
     allow_hevc_hardware: bool = False,
     master_audio_path: Path | str | None = None,
+    name_master: bool = True,
 ) -> SocialVideoClipPlanResult:
-    """Plan a social video clip export."""
+    """Plan a social video clip export.
+
+    Without ``name_master`` the sidecar has no digest of the mix, whose gigabytes take long to read.
+    """
     project, preset = _require_video(ws), _resolve_preset(preset_id)
     if not isinstance(clip_id, str) or not _CLIP_ID_RE.fullmatch(clip_id):
         raise _invalid(f"Invalid social clip_id: {clip_id!r}")
@@ -501,7 +505,7 @@ def plan_project_social_clip(
         timeline=tl,
         caption_words=_caption_words(project, tl),
     )
-    mfile = planned_master(ws, master_audio_path)
+    mfile = planned_master(ws, master_audio_path) if name_master else None
     cfmt: Literal["none", "burned_in"] = (
         "burned_in" if project.timeline.program.captions.enabled else "none"
     )

@@ -43,6 +43,20 @@ export type SocialVideoClipRenderResponse = {
   readonly warnings: readonly string[];
 };
 
+/** What an export of all approved clips reports as its job's `result`. */
+export type SocialVideoClipsRenderResponse = {
+  /** What happened: "Exported 7 of 9 clips." */
+  readonly summary: string;
+  readonly cancelled: boolean;
+  readonly clips: readonly {
+    readonly video_relpath: string;
+    readonly bytes_written: number;
+    readonly duration_sec: number;
+  }[];
+  /** Why clips weren't exported, then what to know about the files. */
+  readonly warnings: readonly string[];
+};
+
 export type VideoPresetId = NonNullable<
   VideoExportReadinessResponse["preset_id"]
 >;
@@ -92,10 +106,19 @@ export type RenderVideoSocialClipOptions = {
   readonly signal?: AbortSignal;
 };
 
+export type RenderVideoSocialClipsOptions = {
+  readonly projectPath: string;
+  readonly presetId: VideoPresetId;
+  readonly burnCaptions: boolean;
+  readonly highlightActiveWord: boolean;
+  readonly signal?: AbortSignal;
+};
+
 const READINESS_PATH = "/api/video/export/readiness";
 const HANDOFF_PATH = "/api/video/export/handoff";
 const RENDER_PATH = "/api/video/export/render";
 const SOCIAL_CLIP_RENDER_PATH = "/api/video/export/social-clip/render";
+const SOCIAL_CLIPS_RENDER_PATH = "/api/video/export/social-clips/render";
 
 const PRESET_IDS = new Set<string>([
   "youtube_4k",
@@ -324,6 +347,28 @@ export function parseSocialClipRenderResponse(
   return body as unknown as SocialVideoClipRenderResponse;
 }
 
+export function parseSocialClipsRenderResponse(
+  body: unknown,
+): SocialVideoClipsRenderResponse {
+  if (
+    !isRecord(body) ||
+    typeof body.summary !== "string" ||
+    typeof body.cancelled !== "boolean" ||
+    !Array.isArray(body.clips) ||
+    !body.clips.every(
+      (clip: unknown) =>
+        isRecord(clip) &&
+        typeof clip.video_relpath === "string" &&
+        isFiniteNum(clip.bytes_written) &&
+        isFiniteNum(clip.duration_sec),
+    ) ||
+    !isStringArray(body.warnings)
+  ) {
+    throw new Error("Invalid social video clips render payload.");
+  }
+  return body as unknown as SocialVideoClipsRenderResponse;
+}
+
 function validateSocialClipArgs(options: {
   readonly clipId: string;
   readonly startSec: number;
@@ -457,6 +502,30 @@ export async function startVideoSocialClip(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
+      signal: options.signal,
+    },
+  );
+  const body: unknown = await res.json();
+  return parseStartedJob(body);
+}
+
+/**
+ * Render every approved clip, one after another (`POST /api/video/export/social-clips/render`).
+ */
+export async function startVideoSocialClips(
+  options: RenderVideoSocialClipsOptions,
+): Promise<PipelineJobSnapshot> {
+  const res = await apiFetch(
+    options.projectPath,
+    { host: withProjectPath(SOCIAL_CLIPS_RENDER_PATH, options.projectPath) },
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        preset_id: requirePresetId(options.presetId),
+        burn_captions: options.burnCaptions,
+        highlight_active_word: options.highlightActiveWord,
+      }),
       signal: options.signal,
     },
   );

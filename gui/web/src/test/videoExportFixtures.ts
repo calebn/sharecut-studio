@@ -1,5 +1,6 @@
 import type {
   SocialVideoClipRenderResponse,
+  SocialVideoClipsRenderResponse,
   VideoExportRenderResponse,
 } from "../api";
 import type {
@@ -79,6 +80,29 @@ export function socialVideoClipRenderResult(
     bytes_written: 32768,
     duration_sec: 30,
     master_audio_muxed: true,
+    warnings: [],
+    ...overrides,
+  };
+}
+
+export function socialVideoClipsRenderResult(
+  overrides: Partial<SocialVideoClipsRenderResponse> = {},
+): SocialVideoClipsRenderResponse {
+  return {
+    summary: "Exported 2 clips.",
+    cancelled: false,
+    clips: [
+      {
+        video_relpath: "export/clips/Tea-time.mp4",
+        bytes_written: 4 * 1024 * 1024,
+        duration_sec: 32,
+      },
+      {
+        video_relpath: "export/clips/A-dog.mp4",
+        bytes_written: 6 * 1024 * 1024,
+        duration_sec: 41,
+      },
+    ],
     warnings: [],
     ...overrides,
   };

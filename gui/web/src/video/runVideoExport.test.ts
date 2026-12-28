@@ -1,13 +1,22 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { followJobToOk, JobCancelledError, startVideoExport } from "../api";
+import {
+  followJobToOk,
+  JobCancelledError,
+  startVideoExport,
+  startVideoSocialClips,
+} from "../api";
 import { useDawStore } from "../state/dawStore";
 import { pipelineJobSnapshot } from "../test/fixtures";
-import { videoExportRenderResult } from "../test/videoExportFixtures";
-import { renderVideoExport } from "./runVideoExport";
+import {
+  socialVideoClipsRenderResult,
+  videoExportRenderResult,
+} from "../test/videoExportFixtures";
+import { renderVideoExport, renderVideoSocialClips } from "./runVideoExport";
 
 vi.mock("../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api")>()),
   startVideoExport: vi.fn(),
+  startVideoSocialClips: vi.fn(),
   followJobToOk: vi.fn(),
 }));
 
@@ -21,6 +30,7 @@ const job = pipelineJobSnapshot({
 beforeEach(() => {
   useDawStore.setState({ projectPath: "/episode" });
   vi.mocked(startVideoExport).mockResolvedValue(job);
+  vi.mocked(startVideoSocialClips).mockResolvedValue(job);
 });
 
 it("follows the render to its result and says so", async () => {
@@ -73,4 +83,47 @@ it("waits for hours, because a long episode renders that long", async () => {
   await renderVideoExport({ projectPath: "/episode" });
   const options = vi.mocked(followJobToOk).mock.lastCall?.[2];
   expect(options?.timeoutMs).toBeGreaterThanOrEqual(12 * 60 * 60 * 1000);
+});
+
+const ALL_CLIPS = {
+  projectPath: "/episode",
+  presetId: "social_vertical",
+  burnCaptions: false,
+  highlightActiveWord: true,
+} as const;
+
+it("says how many clips are exported, with the way to all of them", async () => {
+  const result = socialVideoClipsRenderResult();
+  vi.mocked(followJobToOk).mockResolvedValue({ ...job, status: "ok", result });
+  await expect(renderVideoSocialClips(ALL_CLIPS)).resolves.toEqual(result);
+  expect(useDawStore.getState().jobFeedback.get("v1")).toMatchObject({
+    outcome: { copy: "Exported 2 clips.", action: { label: "Download" } },
+  });
+});
+
+it("says how many clips a cancel left done, not that it came too late", async () => {
+  const result = socialVideoClipsRenderResult({
+    summary: "Export cancelled. 2 of 9 clips are done.",
+    cancelled: true,
+  });
+  const stopped = { ...job, status: "cancelled", result } as const;
+  vi.mocked(followJobToOk).mockRejectedValue(
+    new JobCancelledError(stopped, "Cancelled"),
+  );
+  await expect(renderVideoSocialClips(ALL_CLIPS)).resolves.toEqual(result);
+  expect(useDawStore.getState().jobFeedback.get("v1")).toMatchObject({
+    outcome: { copy: "Export cancelled. 2 of 9 clips are done." },
+  });
+});
+
+it("says that a cancel after the last clip came too late", async () => {
+  const result = socialVideoClipsRenderResult();
+  const late = { ...job, status: "cancelled", result } as const;
+  vi.mocked(followJobToOk).mockRejectedValue(
+    new JobCancelledError(late, "Cancelled"),
+  );
+  await renderVideoSocialClips(ALL_CLIPS);
+  expect(useDawStore.getState().jobFeedback.get("v1")).toMatchObject({
+    outcome: { copy: "Cancel came too late. Exported 2 clips." },
+  });
 });

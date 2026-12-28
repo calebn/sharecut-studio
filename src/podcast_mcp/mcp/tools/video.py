@@ -234,15 +234,23 @@ def export_video_tool(
     end_s: float | None = None,
     burn_captions: bool = False,
     mark_word: bool = True,
+    all_clips: bool = False,
 ) -> str:
     ws = ProjectWorkspace.open(project_path)
-    if clip_id is None and (start_s is not None or end_s is not None or burn_captions):
+    ranged = start_s is not None or end_s is not None
+    if all_clips and (clip_id is not None or ranged):
+        raise CodedValueError(
+            "all_clips takes no clip_id, start_s or end_s", code="invalid_arguments"
+        )
+    if clip_id is None and (ranged or (burn_captions and not all_clips)):
         raise CodedValueError(
             "start_s, end_s and burn_captions need clip_id", code="invalid_arguments"
         )
+    of_show = clip_id is None and not all_clips
     asked: dict[str, Any] = {
-        "preset": preset or ("youtube_1080p" if clip_id is None else "social_vertical"),
+        "preset": preset or ("youtube_1080p" if of_show else "social_vertical"),
         "clip_id": clip_id,
+        "all_clips": all_clips,
         "start_s": start_s,
         "end_s": end_s,
         "burn_captions": burn_captions,
@@ -262,6 +270,30 @@ def export_video_tool(
     return to_json(
         submit_host_command_result(project_path, "ExportVideo", held, client_id="mcp:host")
     )
+
+
+_EXPORT_VIDEO = (
+    "Export the show as a video to export/, with the cameras, overlays, captions (when "
+    "they are on) and the current mix. preset is youtube_1080p (the usual one), "
+    "youtube_4k, social_vertical, social_square or social_portrait. With clip_id, export "
+    "one social clip to export/clips/ instead (social_vertical unless preset says "
+    "otherwise): a saved clip uses its own range, and any other name needs start_s and "
+    "end_s in timeline seconds. burn_captions draws the clip's captions, and mark_word "
+    "(on) gives the word being said the highlight color. all_clips exports every approved "
+    "clip in one go instead, each named after its title, with the same preset and "
+    "captions: one that can't be made doesn't stop the others, summary says how many "
+    "are done, and failed names each other one with its reason. It can take minutes. When the "
+    "client cancels the request the export stops and an earlier file stays; a show's parts "
+    "already made are used next time. warnings names the parts where the picture is black "
+    "because no camera recorded there, and an encoder that had to be replaced; pass them "
+    "on. Codes: no_video, missing_media, no_encoder, disk_full, "
+    "no_text_drawing (this FFmpeg can't draw text), social_clip_not_found, "
+    "unknown_export_preset, "
+    "invalid_arguments (a bad range or clip name, or a camera that is not synced). At "
+    "agent review required (the default), a call with a file that is already there waits: the "
+    "reply is pending_host_approval and nothing is rendered until the host approves it in "
+    "Studio, so stop and do not retry."
+)
 
 
 def register(mcp: MCPServer) -> None:
@@ -363,24 +395,4 @@ def register(mcp: MCPServer) -> None:
             "missing, extra or out-of-range field)."
         )
     )(video_picture_tool)
-    mcp.tool(
-        description=(
-            "Export the show as a video to export/, with the cameras, overlays, captions (when "
-            "they are on) and the current mix. preset is youtube_1080p (the usual one), "
-            "youtube_4k, social_vertical, social_square or social_portrait. With clip_id, export "
-            "one social clip to export/clips/ instead (social_vertical unless preset says "
-            "otherwise): a saved clip uses its own range, and any other name needs start_s and "
-            "end_s in timeline seconds. burn_captions draws the clip's captions, and mark_word "
-            "(on) gives the word being said the highlight color. It can take minutes. When the "
-            "client cancels the request the export stops and an earlier file stays; a show's parts "
-            "already made are used next time. warnings names the parts where the picture is black "
-            "because no camera recorded there, and an encoder that had to be replaced; pass them "
-            "on. Codes: no_video, missing_media, no_encoder, "
-            "no_text_drawing (this FFmpeg can't draw text), social_clip_not_found, "
-            "unknown_export_preset, "
-            "invalid_arguments (a bad range or clip name, or a camera that is not synced). At "
-            "agent review required (the default), a call whose file is already there waits: the "
-            "reply is pending_host_approval and nothing is rendered until the host approves it in "
-            "Studio, so stop and do not retry."
-        )
-    )(export_video_tool)
+    mcp.tool(description=_EXPORT_VIDEO)(export_video_tool)

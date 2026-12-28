@@ -6986,6 +6986,12 @@
     "ExportVideoPayload": {
       "additionalProperties": false,
       "properties": {
+        "all_clips": {
+          "default": false,
+          "description": "Renders every clip that is approved by then instead; clip_id is null.",
+          "title": "All Clips",
+          "type": "boolean"
+        },
         "burn_captions": {
           "title": "Burn Captions",
           "type": "boolean"
