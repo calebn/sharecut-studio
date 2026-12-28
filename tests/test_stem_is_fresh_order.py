@@ -2,8 +2,8 @@
 
 It is a pure conjunction (the stem exists, its sidecar names the track's render hash,
 the stem is not longer than the timeline), so reordering it may change what is computed
-and never what is answered, nor whether it raises: a path outside the workspace makes the
-duration check raise ValueError, which the old order reached only after a hash match.
+and never what is answered, nor whether it raises. The duration check reads the clips and no
+path, so a recording outside the workspace is no error in it.
 """
 
 from __future__ import annotations
@@ -159,23 +159,18 @@ def test_an_unresolvable_path_with_a_different_sidecar_is_stale_not_an_error(
     project = _project(tmp_path, clips=True)
     _unresolvable(project)
     _arrange(project, stem, "different")
-    with pytest.raises(ValueError):
-        stem_duration_matches_timeline(project, "host")
+    assert stem_duration_matches_timeline(project, "host") is (stem == "short")
     assert _old(project, "host") is False
     assert stem_is_fresh(project, "host", defaults=DEFAULTS) is False
 
 
-def test_an_unresolvable_path_with_a_matching_sidecar_still_raises_like_the_old_order(
-    tmp_path: Path,
-) -> None:
+def test_an_unresolvable_path_with_a_matching_sidecar_is_fresh(tmp_path: Path) -> None:
     project = _project(tmp_path, clips=True)
     _arrange(project, "short", "equal")  # hashed while the path is still resolvable
     _unresolvable(project)
     write_stem_hash(project, "host", defaults=DEFAULTS)
-    with pytest.raises(ValueError):
-        _old(project, "host")
-    with pytest.raises(ValueError):
-        stem_is_fresh(project, "host", defaults=DEFAULTS)
+    assert _old(project, "host") is True
+    assert stem_is_fresh(project, "host", defaults=DEFAULTS) is True
 
 
 @pytest.mark.parametrize("error", [OSError, RuntimeError], ids=["OSError", "RuntimeError"])
