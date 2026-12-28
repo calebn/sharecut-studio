@@ -8,7 +8,7 @@ import { withShareableProject } from "./shareableProject";
 import { goToStage, openPanel, openProject } from "./stageNav";
 
 const CLIP = "clip_53f0f87f";
-const SUMMARY = "Move the reference clip to 5 s";
+const SUMMARY = "Move clips (clips: 1)";
 
 function heldProject(prefix: string) {
   const copy = createRelocatedE2eProject(prefix);
@@ -115,7 +115,8 @@ test("Reject drops a held agent command and changes nothing else", async ({
   );
 });
 
-const DEBLEED = "Remove bleed from the dialogue tracks";
+const DEBLEED =
+  "Run bleed removal on the dialogue tracks where it is turned on";
 
 function heldDebleed(prefix: string) {
   const copy = heldProject(prefix);
