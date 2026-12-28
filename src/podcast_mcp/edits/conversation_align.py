@@ -29,7 +29,7 @@ from podcast_mcp.edits.align_acoustic import (
 from podcast_mcp.edits.align_apply import apply_alignment_plans
 from podcast_mcp.edits.align_artifact import (
     align_artifact_path,
-    without_accepted_takes,
+    recordings_only,
     write_alignment_artifact,
 )
 from podcast_mcp.edits.align_clips import (
@@ -315,9 +315,9 @@ def plan_with_steadier_reference(
     :func:`_plan_with_steadier_reference` stands. Steps and rates it could not read are marked
     as not confirmed.
 
-    An accepted take gets no plan: it stays where the person put it.
+    An accepted take or an inserted segment gets no plan: it stays where the person put it.
     """
-    project = without_accepted_takes(project)
+    project = recordings_only(project)
     result, finish = _plan_with_steadier_reference(project, defaults=defaults)
     if result.skipped_reason:
         return result

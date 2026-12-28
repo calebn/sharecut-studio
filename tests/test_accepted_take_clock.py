@@ -1,4 +1,4 @@
-"""An accepted take keeps its place and says nothing about how the recordings lie."""
+"""An accepted take or an inserted segment keeps its place and doesn't tell how recordings lie."""
 
 from __future__ import annotations
 
@@ -39,6 +39,7 @@ from podcast_mcp.pipeline.runner import PipelineRunner
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import SessionSuggestionService
 from podcast_mcp.services.document.edit_restore import applied_edits_with_restore
+from test_segments_insert import _insert, _save
 
 FIXTURE = Path(__file__).parent / "fixtures" / "aligned_dialogue"
 
@@ -134,6 +135,33 @@ def test_line_up_after_an_accepted_take_moves_nothing(
     rows = applied_edits_with_restore(ws, track_id=None, timeline_start=None, timeline_end=None)
     earlier = next(r for r in rows["records"] if r["timeline_start"] == pytest.approx(10.0))
     assert earlier["restore"]["state"] == "ready"
+
+
+@pytest.mark.unscoped_ok
+@pytest.mark.parametrize("at", [20.0, "end"])
+def test_line_up_after_a_spoken_segment_moves_nothing(
+    tmp_path: Path, episode: EpisodeProject, at: float | str
+) -> None:
+    _line_up(episode)
+    cut = RippleRemoval.of([TrackExtent(t.id, 0.0, 3.0) for t in episode.tracks])
+    _write_ripple_delete(episode, cut, defaults=load_defaults())
+    save_project(episode)
+    path = str(episode.workspace_path() / "episode.sharecut")
+    ad = _save(tmp_path, "Ad", role="dialogue")
+    assert _insert(path, ad.id, at).exit_code == 0
+    project = load_project(Path(path))
+    before = _places(project)
+    assert sum(source.startswith("seg_") for _, source, *_ in before) == 1
+    found = equal_duration_dialogue(project)
+    assert found is not None and found[0] == ["guest", "reference"]
+
+    _line_up(project)
+
+    assert _places(project) == before
+    report = alignment_drift_report(project, defaults=load_defaults())
+    assert report["checked"] and not report["issues"]
+    assert set(report["tracks"]) == {"guest", "ad"}
+    assert max(report["tracks"].values()) == pytest.approx(0.0, abs=1e-6)
 
 
 def _add_files(episode: EpisodeProject, names: str, start: float) -> None:
