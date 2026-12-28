@@ -802,8 +802,12 @@ Every format leaves out the parts you muted, and words left out of the mix, by
 splitting the clip there (`_audible_pieces` in `export/daw_timeline.py`), so after a
 speaker split each track holds only its own turns. The full recording stays in the
 package, so you can drag a clip's edge out to bring a muted part back. A mute's short
-fades become fades of the split clips where the format carries fades. A clip's own long
-fade with a mute inside it is shortened to the clip it ends up on. A part that is
+fades become fades of the split clips where the format carries fades. A fade longer than its
+clip is cut to fit, as in the show (`edge_fades`), and a join set to cut has none. Where the
+format carries fades, two clips that crossfade overlap and each fades over the overlap, with
+the recording beside the join, as in the show; an AAF has them meet at the join. A mute or a
+long fade that reaches into such an overlap shortens the fades there, which plays a decibel or
+two louder than the show. A part that is
 only turned down plays at full level, and room tone under a mute is left out.
 ShareCut transcripts, comments, undo history, plugin settings and rendered
 processing stay in ShareCut. Use the WAV in **Episode file** to keep the sound
@@ -829,12 +833,15 @@ podcast episode export-reaper --project /path/to/episode.sharecut --output /path
 Open `session.rpp` with its sibling `media/` directory. Keep them together when
 moving the package. The export preserves ordered tracks and editable placements,
 source trims, gaps and overlaps. It copies complete uncompressed WAVs and
-converts other sources to WAV. A failed export does not replace an existing
+converts other sources to WAV, as long as the file says it is: a compressed file can hold a
+few milliseconds more or less. A failed export does not replace an existing
 destination. The saved Sharecut project is read-only during export.
 
 The editable package omits transcripts, comments, undo history, plugin and
-effect settings, and render-only features such as room tone, ranges turned down in
-place, and automatic join borrowing. Timing-mapped clips export as their
+effect settings, and render-only features such as room tone and ranges turned down in
+place. A track's volume points, the music's dips under speech included, become its volume
+envelope (`VOLENV2`), beside the fader; how REAPER plays it back hasn't been checked in the app.
+Timing-mapped clips export as their
 separate source pieces. A clip whose recorder's clock drifted (`drift_ppm` on its
 timing map) keeps its rate as the item's `PLAYRATE`, with pitch preservation off,
 as Sharecut renders it; its fades are stretched by the same rate. The exporter carries fade lengths using linear curves. Nonlinear fade shapes
@@ -889,7 +896,7 @@ re-decide whether `_prepare_aaf_media` should pre-resample distinct
 embedding (which would trade away unbaked source PCM and multiply embedded WAV
 size toward the 4 GB RIFF limit when one file plays at multiple rates; see `#5893`).
 
-The AAF omits clip fades and gains, track gain and mute, effects, transcripts,
+The AAF omits clip fades and gains, track gain, volume points and mute, effects, transcripts,
 comments, history, and rendered-only processing. Fades are not baked into the
 source audio. The AAF is an editable transfer of timeline geometry and source
 audio, not the rendered mix; use ShareCut's rendered WAV export when you need the
@@ -985,7 +992,7 @@ untimed / unit-rate clips omit `<clipStretch>`. Clip rates outside Audition's
 supported `[0.01, 100]` `stretchRatio` range (or non-finite / non-positive rates)
 are explicitly refused (`sesx_export_drift`). Fade playback and varispeed
 resampling have not yet been validated in Audition (`#5893`). The exporter refuses
-nonlinear fades. Track and clip gain, track mute, effects, transcripts, comments,
+nonlinear fades. Track and clip gain, volume points, track mute, effects, transcripts, comments,
 history, and rendered-only processing are omitted. The SESX path spelling and
 native media relinking, open, edit, playback, and save behavior remain
 unverified; this is an experimental editable geometry transfer, not rendered

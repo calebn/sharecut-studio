@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -446,6 +446,30 @@ def _segment_fade_out(clip: Clip, nxt: Clip | None, *, last: bool, blended: bool
     if blended:
         return 0.0
     return clip.fade_out_ms / 1000.0
+
+
+def played_fades(
+    clips: list[Clip], blends: Sequence[float], micro_fade_ms: int
+) -> list[tuple[float, float]]:
+    """The fades, in seconds, that a lane's start-sorted clips play, before they are cut to fit.
+
+    None at a blended seam or a cut join, the declick at least where an edge faces a short
+    gap, else the stored fade. ``blends`` is what each clip borrows to blend with the one before.
+    """
+    gap_in, gap_out = edges_facing_gaps(clips)
+    blended = [blend > 0 for blend in (*blends, 0.0)]
+    neighbours = [None, *clips, None]
+    return [
+        (
+            _gap_edge_fade(clip.fade_in_ms, clip, micro_fade_ms)
+            if gap_in[i]
+            else _segment_fade_in(neighbours[i], clip, first=True, blended=blended[i]),
+            _gap_edge_fade(clip.fade_out_ms, clip, micro_fade_ms)
+            if gap_out[i]
+            else _segment_fade_out(clip, neighbours[i + 2], last=True, blended=blended[i + 1]),
+        )
+        for i, clip in enumerate(clips)
+    ]
 
 
 def restore_applies(project: EpisodeProject, track: Track, *, gated: bool | None = None) -> bool:
@@ -955,7 +979,7 @@ def placed_track_audio(
         project, track, sorted_clips, grid, window, origin_frame, mutes, source_paths
     )
     stem_borrow: list[float] | None = None
-    gap_in, gap_out = edges_facing_gaps(sorted_clips)
+    fades = played_fades(sorted_clips, blends, micro_fade_ms)
     for index, clip in enumerate(sorted_clips):
         timeline_start, timeline_end, source_bounds = spans[index]
         if source_bounds is None:
@@ -977,22 +1001,11 @@ def placed_track_audio(
             placed_start, placed_end = timeline_start - clock_origin, timeline_end - clock_origin
         fill = _cached_gate_fill(project, track, src, source_paths)
         ignored = ignored_lookup.for_clip(clip)
-        prev = sorted_clips[index - 1] if index else None
-        nxt = sorted_clips[index + 1] if index + 1 < len(sorted_clips) else None
+        fade_in_sec, fade_out_sec = fades[index]
         if timeline_start > clip.timeline_start + 1e-4:
             fade_in_sec = 0.0
-        elif gap_in[index]:
-            fade_in_sec = _gap_edge_fade(clip.fade_in_ms, clip, micro_fade_ms)
-        else:
-            fade_in_sec = _segment_fade_in(prev, clip, first=True, blended=blends[index] > 0)
         if timeline_end < clip.timeline_end - 1e-4:
             fade_out_sec = 0.0
-        elif gap_out[index]:
-            fade_out_sec = _gap_edge_fade(clip.fade_out_ms, clip, micro_fade_ms)
-        else:
-            fade_out_sec = _segment_fade_out(
-                clip, nxt, last=True, blended=index + 1 < len(blends) and blends[index + 1] > 0
-            )
         leaf = SourceAudio(
             path=src,
             src_start=source_start,
@@ -1275,27 +1288,7 @@ def _window_clear_of_blends(
     ]
     margin = _BLEND_WINDOW_MARGIN_SEC
     micro_fade_ms = shell_micro_fade_ms(clips, defaults)
-    gap_in, gap_out = edges_facing_gaps(pieces)
-
-    def fades(index: int) -> tuple[float, float]:
-        # Each edge's fade as the whole-track placement gives it: none at a blended seam or
-        # a cut join, the declick at least where the edge faces a short gap, else the
-        # stored fade.
-        piece = pieces[index]
-        prev = pieces[index - 1] if index else None
-        nxt = pieces[index + 1] if index + 1 < len(pieces) else None
-        blended_out = index + 1 < len(blends) and blends[index + 1] > 0
-        fade_in = (
-            _gap_edge_fade(piece.fade_in_ms, piece, micro_fade_ms)
-            if gap_in[index]
-            else _segment_fade_in(prev, piece, first=True, blended=blends[index] > 0)
-        )
-        fade_out = (
-            _gap_edge_fade(piece.fade_out_ms, piece, micro_fade_ms)
-            if gap_out[index]
-            else _segment_fade_out(piece, nxt, last=True, blended=blended_out)
-        )
-        return fade_in, fade_out
+    fades = played_fades(pieces, blends, micro_fade_ms)
 
     # A hole's source ramps belong to its actual adjacent shells, even when
     # other clips sort between those shells. Retain enough source for the cap in
@@ -1306,10 +1299,10 @@ def _window_clear_of_blends(
         for hole in holes.values():
             left, right = hole.left, hole.right
             _, fade_out = edge_fades(
-                left.timeline_end - left.timeline_start, *fades(indices[id(left)])
+                left.timeline_end - left.timeline_start, *fades[indices[id(left)]]
             )
             fade_in, _ = edge_fades(
-                right.timeline_end - right.timeline_start, *fades(indices[id(right)])
+                right.timeline_end - right.timeline_start, *fades[indices[id(right)]]
             )
             if fade_out > 0:
                 anchor = left.timeline_end
@@ -1357,7 +1350,7 @@ def _window_clear_of_blends(
             if low - margin < end < high + margin and (wider := high + margin) > end:
                 end, moved, end_moved = wider, True, True
         for index, piece in enumerate(pieces):
-            fade_in, fade_out = fades(index)
+            fade_in, fade_out = fades[index]
             # A clip the window cuts plays no fade at the cut, and a fade at its kept edge is
             # capped by what it keeps (``edge_fades``), so a moved edge that cuts into a fade, or
             # keeps less than twice the other edge's fade, takes the whole clip. An edge with

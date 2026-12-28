@@ -22,6 +22,21 @@ def _playrate_lines(playrate: float) -> tuple[str, ...]:
     return () if playrate == 1 else (f"      PLAYRATE {playrate:.17g} 0 0 -1 0 0.0025",)
 
 
+def _volume_lines(points: tuple[tuple[float, float], ...]) -> tuple[str, ...]:
+    # The track's volume envelope: its fader, which VOLPAN sets, stays on top of it.
+    if not points:
+        return ()
+    return (
+        "    <VOLENV2",
+        "      ACT 1 -1",
+        "      VIS 1 1 1",
+        "      ARM 0",
+        "      DEFSHAPE 0 -1 -1",
+        *(f"      PT {time:.17g} {value:.17g} 0" for time, value in points),
+        "    >",
+    )
+
+
 def reaper_project(timeline: DawTimeline) -> str:
     lines = ['<REAPER_PROJECT 0.1 "7.0" 0', "  ITEMMIX 1"]
     for track in timeline.tracks:
@@ -31,6 +46,7 @@ def reaper_project(timeline: DawTimeline) -> str:
                 *_track_name_lines(track.label),
                 f"    VOLPAN {_gain(track.gain_db):.17g} 0",
                 f"    MUTESOLO {int(track.muted)} 0 0",
+                *_volume_lines(track.volume),
             )
         )
         for item in track.items:
