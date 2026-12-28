@@ -258,6 +258,10 @@ def create_review_share_tool(
     general_access: link (default) or restricted (ACL + sign-in).
     require_sign_in: force login even on link shares.
     invite_emails: comma-separated emails to add to the ACL.
+
+    A link an assistant makes carries ``minted_by``: what is done through it has the assistant's
+    limits, whoever holds it. For someone who must approve, export or edit freely, ask the host
+    to make the link in Studio.
     """
     from podcast_mcp.services.collaboration import (
         ShareService,

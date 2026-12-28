@@ -1836,6 +1836,7 @@ export interface HostShareRowResponse {
   require_sign_in?: boolean | null;
   follow_latest?: boolean | null;
   deliver_listen?: boolean | null;
+  minted_by?: string | null;
   paused?: boolean | null;
   paused_at?: string | null;
   tracked?: boolean;

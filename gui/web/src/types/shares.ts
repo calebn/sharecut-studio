@@ -51,6 +51,8 @@ export type HostShareRow = {
   review_version_label?: string | null;
   follow_latest?: boolean;
   deliver_listen?: boolean;
+  /** Set on a link an assistant made; it carries the assistant's limits. */
+  minted_by?: string | null;
   paused?: boolean;
   paused_at?: string | null;
   tracked?: boolean;

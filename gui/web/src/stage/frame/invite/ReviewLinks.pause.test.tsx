@@ -78,3 +78,28 @@ describe("ReviewLinks pause sharing", () => {
     ).toBeNull();
   });
 });
+
+describe("ReviewLinks made by an assistant", () => {
+  it("says which link carries the assistant's limits", () => {
+    render(
+      <ReviewLinks
+        labelledBy="rev-heading"
+        options={shareOptionsFixture({
+          rows: [
+            hostShareRow({ token: "mine", docs_role: "editor" }),
+            hostShareRow({
+              token: "theirs",
+              docs_role: "commenter",
+              minted_by: "agent:agent",
+            }),
+          ],
+        })}
+        onStop={vi.fn()}
+      />,
+    );
+
+    expect(
+      screen.getAllByText(/Made by your assistant, with its limits/),
+    ).toHaveLength(1);
+  });
+});
