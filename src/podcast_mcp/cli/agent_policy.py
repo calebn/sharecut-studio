@@ -140,10 +140,7 @@ OPEN = (
     | _ops("kit", "export import save")
     | _ops("pipeline", "bounce")
     | _ops("record", "land marker pause pre-roll resume room-tone start stop target")
-    | _ops(
-        "review",
-        "backup-registry deliver deliver-record invite-share pause-share revoke-invite revoke-share share",
-    )
+    | _ops("review", "deliver deliver-record invite-share pause-share revoke-invite revoke-share share")
     | _ops("segment", "export import save")
     | _ops("session", "mode play region seek stop")
     | _ops("speaker", "enroll")
@@ -312,6 +309,7 @@ WAITS: Mapping[str, Waits] = {
     "record.video-add": Waits(None, "record_video_add_tool"),
     "record.video-delete": Waits(Effect.HELD_VIDEO),
     "relay.bucket-setup": Waits(Effect.LIBRARY, runs_when=_dry_run),
+    "review.backup-registry": Waits(Effect.LINK_TOKENS),
     "review.approval.clear": Waits(Effect.REVIEWER_APPROVAL, "clear_review_approval_tool"),
     "review.publish-version": Waits(Effect.LINKS_PLAY, "publish_review_version_tool", _links_stay),
     "review.set-active": Waits(Effect.LINKS_PLAY, "set_active_review_version_tool"),
@@ -355,6 +353,8 @@ def _writes_a_path(op: str, argv: list[str]) -> bool:
 #: These keep the files an assistant would replace themselves, which an older Studio does not.
 _KEEPS_FILES = _ops("", "ingest.consolidate speaker.enroll")
 _DELIVERIES = _ops("review", "deliver deliver-record")
+#: An older Studio marks no link an assistant makes, and hands it a person's.
+_HANDLES_LINKS = _ops("review", "list-shares share")
 
 
 def may_lose(op: str, argv: list[str]) -> bool:
@@ -366,6 +366,7 @@ def may_lose(op: str, argv: list[str]) -> bool:
         or op in NO_STEP_SUBMITS
         or op == "pipeline.run"
         or op in _KEEPS_FILES
+        or op in _HANDLES_LINKS
         or _writes_a_path(op, argv)
         # An older Studio opens the network listener at review off.
         or (op in _DELIVERIES and _gives(argv, "--lan-host"))

@@ -515,6 +515,9 @@ HANDOFF = {
     "ingest.consolidate": "ingest consolidate --audio-dir {out} --manifest {out}",
     "review.deliver": "review deliver --lan-host 192.168.1.20",
     "review.deliver-record": "review deliver-record --lan-host=192.168.1.20",
+    "review.backup-registry": "review backup-registry --dest {out}",
+    "review.share": "review share",
+    "review.list-shares": "review list-shares",
 }
 
 

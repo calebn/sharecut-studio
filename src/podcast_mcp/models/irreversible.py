@@ -25,6 +25,7 @@ class Effect(StrEnum):
     SHOW = "show"
     HOST_DECISION = "host_decision"
     LIBRARY = "library"
+    LINK_TOKENS = "link_tokens"
     #: The write records no History step.
     NO_STEP = "no_step"
 
@@ -50,5 +51,6 @@ IRREVERSIBLE: Mapping[Effect, str] = {
     Effect.SHOW: "show settings are shared by every episode and are outside History",
     Effect.HOST_DECISION: "deciding it is yours, and Undo does not reverse it",
     Effect.LIBRARY: "it changes saved items or credentials that have no History",
+    Effect.LINK_TOKENS: "it copies the private links you gave people",
     Effect.NO_STEP: "it writes no History step, so Undo does not reverse it",
 }

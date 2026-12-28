@@ -3,6 +3,8 @@
 The registry marks such a link ``minted_by``. It carries the assistant's limits, whoever holds it.
 Document commands and comments are judged by the gate (``document_sync.policy.open_gate``);
 every other guest action has one row here, and one with no row is refused.
+
+An assistant is also not handed the address of a link a person made (``hide_person_link``).
 """
 
 from __future__ import annotations
@@ -14,10 +16,13 @@ from typing import Any
 
 from starlette.routing import compile_path
 
+from podcast_mcp.models.actor import HostAgent, peek_actor
 from podcast_mcp.services.collaboration.share_access import workspace_from_share_row
 from podcast_mcp.util.coded_error import CodedPermissionError, guest_message_for_code
 
 LINK_LIMITED = "assistant_link_limited"
+LINK_HIDDEN = "made by a person; ask them for it"
+_ADDRESS_KEYS = frozenset({"token", "url", "mcp_url"})
 _READ_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 
@@ -150,3 +155,11 @@ def refuse_on_assistant_link(row: Mapping[str, Any] | None, rule: Rule) -> None:
         rule is Rule.WAITS and workspace_from_share_row(row).project.meta.agent_review == "required"
     ):
         raise assistant_link_refusal()
+
+
+def hide_person_link(row: Mapping[str, Any]) -> dict[str, Any]:
+    """``row`` as its caller may see it: an assistant gets no address for a person's link."""
+    if row.get("minted_by") or not isinstance(peek_actor(), HostAgent):
+        return dict(row)
+    kept = {key: value for key, value in row.items() if key not in _ADDRESS_KEYS}
+    return {**kept, "link_hidden": LINK_HIDDEN}
