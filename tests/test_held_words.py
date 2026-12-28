@@ -140,6 +140,73 @@ def test_a_list_of_words_keeps_its_words(show, kind) -> None:
     assert _said(show).endswith("about Bob (anyway) thanks")
 
 
+_LAST = {"track_id": "host", "word_index": 14}
+_WORD_CHOICES: list[Any] = [
+    ("SuppressBleed", {"words": [_LAST]}),
+    ("SuppressLowAudibility", {"words": [_LAST]}),
+    ("SetTranscriptWordSuppressed", {**_LAST, "suppressed": True}),
+]
+
+
+@pytest.mark.parametrize(("kind", "payload"), _WORD_CHOICES)
+def test_a_word_that_was_put_back_since_stays_heard(show, kind, payload) -> None:
+    item = _suggest(show, kind, **payload)
+    _fix(show, 3, 5, "ShareCut")
+    for hide in (True, False):
+        word = {"track_id": "host", "word_index": 12, "suppressed": hide}
+        _submit(show, "SetTranscriptWordSuppressed", word, HOST_PERSON)
+    said = _said(show)
+    assert _approve(show, item) == {item: "held_times_changed"}
+    assert _said(show) == said
+
+
+@pytest.mark.parametrize(("kind", "payload"), _WORD_CHOICES)
+def test_a_choice_that_was_there_then_or_for_another_word_holds_nothing_back(
+    show, kind, payload
+) -> None:
+    _submit(show, "SetTranscriptWordSuppressed", {**_LAST, "suppressed": False}, HOST_PERSON)
+    item = _suggest(show, kind, **payload)
+    other = {"track_id": "host", "word_index": 2, "suppressed": False}
+    _submit(show, "SetTranscriptWordSuppressed", other, HOST_PERSON)
+    assert _approve(show, item) == {}
+    assert _said(show).endswith("(anyway) thanks")
+
+
+@pytest.mark.parametrize("together", [True, False])
+@pytest.mark.parametrize(("kind", "payload"), _WORD_CHOICES)
+def test_the_later_of_two_suggestions_for_a_word_wins(show, kind, payload, together) -> None:
+    hide = _suggest(show, kind, **payload)
+    back = _suggest(show, "SetTranscriptWordSuppressed", **_LAST, suppressed=False)
+    clicks = [(hide, back)] if together else [(hide,), (back,)]
+    assert [_approve(show, *click) for click in clicks] == [{}] * len(clicks)
+    assert _said(show).endswith("anyway thanks")
+
+
+def test_a_choice_made_after_an_assistants_own_stays(show) -> None:
+    hide = _suggest(show, "SuppressBleed", words=[_LAST])
+    back = _suggest(show, "SetTranscriptWordSuppressed", **_LAST, suppressed=False)
+    assert _approve(show, back) == {}
+    for choice in (True, False):
+        word = {**_LAST, "suppressed": choice}
+        _submit(show, "SetTranscriptWordSuppressed", word, HOST_PERSON)
+    assert _approve(show, hide) == {hide: "held_times_changed"}
+    assert _said(show).endswith("anyway thanks")
+
+
+def test_a_list_with_a_word_that_was_never_there_breaks_no_other_suggestion(show) -> None:
+    _suggest(show, "SuppressBleed", words=[{"track_id": "host", "word_index": 40}])
+    show.cut(50, 51)
+    item = _suggest(show, "SuppressBleed", words=[_LAST])
+    assert _approve(show, item) == {}
+
+
+def test_a_word_that_was_hidden_since_stays_hidden(show) -> None:
+    item = _suggest(show, "SetTranscriptWordSuppressed", **_LAST, suppressed=False)
+    _submit(show, "SetTranscriptWordSuppressed", {**_LAST, "suppressed": True}, HOST_PERSON)
+    assert _approve(show, item) == {item: "held_times_changed"}
+    assert _said(show).endswith("(anyway) thanks")
+
+
 def test_a_cut_of_other_words_moves_no_suggestion(show) -> None:
     item = _suggest(show, "CorrectTranscriptWord", track_id="host", word_index=13, text="Rob")
     show.cut(4, 7)

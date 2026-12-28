@@ -33,7 +33,7 @@ from podcast_mcp.project.history.held_words import (
     without_word_places,
     words_now,
 )
-from podcast_mcp.project.history.held_writes import require_nothing_newer
+from podcast_mcp.project.history.held_writes import require_no_newer_word, require_nothing_newer
 from podcast_mcp.project.history.moves import moves_between
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.tracks import dialogue_track_ids
@@ -189,7 +189,9 @@ def _with_words_now(
     if then is None:
         raise held_changed()
     if kind in WORD_KINDS:
-        return words_now(then, project, kind, payload)
+        placed_words = words_now(then, project, kind, payload)
+        require_no_newer_word(past, held, placed_words)
+        return placed_words
     placed: dict[str, float] = {}
     moves = moves_between(project.history, held.base_head_id, project.history.head_id())
     for query, at in PHRASES[kind]:

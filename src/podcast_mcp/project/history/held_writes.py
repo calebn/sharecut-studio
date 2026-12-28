@@ -14,11 +14,12 @@ from types import MappingProxyType
 from typing import Any
 
 from podcast_mcp.edits.timeline_moves import span_after
+from podcast_mcp.engines.lane_words import lane_transcript
 from podcast_mcp.engines.main_play import is_room_tone
 from podcast_mcp.models import CommandProposal, EpisodeProject
 from podcast_mcp.models.actor import agent_slug_of
 from podcast_mcp.project.history.episode_at import Past
-from podcast_mcp.project.history.held_words import HELD_CHANGED
+from podcast_mcp.project.history.held_words import newer_here
 from podcast_mcp.project.history.moves import moves_between
 from podcast_mcp.project.history.program_times import SHORTEST, pin_spans
 from podcast_mcp.util.coded_error import CodedValueError
@@ -49,6 +50,12 @@ def _listing(project: EpisodeProject, payload: Payload) -> Pieces:
 def _track_names(project: EpisodeProject, payload: Payload) -> Pieces:
     row = _row(project.tracks, payload["track_id"])
     return _named(row, payload, {"label": "label", "speaker": "speaker"})
+
+
+def _split_names(project: EpisodeProject, payload: Payload) -> Pieces:
+    """The split gives the track the name of its first voice."""
+    row = _row(project.tracks, payload["track_id"])
+    return {name: getattr(row, name, None) for name in ("label", "speaker")}
 
 
 def _audio(project: EpisodeProject, payload: Payload) -> Pieces:
@@ -172,6 +179,7 @@ _REPLACES: Mapping[str, Callable[[EpisodeProject, Payload], Pieces]] = MappingPr
         "SetVideoFont": lambda project, payload: _settings(
             project.timeline.program, payload, "font"
         ),
+        "SplitSpeakers": _split_names,
         "UnpinShots": _pins,
         "UpdateOverlay": _overlay_look,
         "UpdateSocialClipDetails": _clip_title,
@@ -202,11 +210,53 @@ def require_nothing_newer(past: Past, held: CommandProposal, payload: Payload) -
     then = at(held.base_head_id)
     newer = _changed(now, then or {})
     if newer and (then is None or not _by_an_assistant(past, held, at, newer)):
-        raise CodedValueError(
-            "This was changed after the suggestion was made, and approving it would lose the "
-            "newer version. Reject it, or ask again.",
-            code=HELD_CHANGED,
-        )
+        raise newer_here()
+
+
+#: These set whether a word is heard, each with the list of the words they set, if they have one.
+_HIDES: Mapping[str, str | None] = MappingProxyType(
+    {
+        "SetTranscriptWordSuppressed": None,
+        "SuppressBleed": "words",
+        "SuppressLowAudibility": "words",
+    }
+)
+
+
+def require_no_newer_word(past: Past, held: CommandProposal, payload: Payload) -> None:
+    """Raise when someone chose since to hear a word that *held* hides, or the other way round.
+
+    *payload* has the places that the words have now.
+    """
+    kind = held.command_type
+    if kind not in _HIDES:
+        return
+    named = _HIDES[kind]
+    words = [payload] if named is None else payload.get(named) or ()
+    hide = payload.get("suppressed", True)
+
+    def chosen(project: EpisodeProject, item: Payload) -> dict[float, bool]:
+        lane = lane_transcript(project, item["track_id"], item.get("source_id"))
+        return {w.start: w.suppressed for w in lane.words if w.audibility_locked} if lane else {}
+
+    @cache
+    def at(step_id: str) -> Pieces | None:
+        episode = past.episode(step_id, words=True)
+        if episode is None:
+            return None
+        return {n: chosen(episode, item).get(start) for n, (item, start) in enumerate(named_at)}
+
+    named_at = []
+    for item in words:
+        lane = lane_transcript(past.project, item["track_id"], item.get("source_id"))
+        # The command itself refuses a word that was never there.
+        if lane is not None and item["word_index"] < len(lane.words):
+            named_at.append((item, lane.words[item["word_index"]].start))
+    now = at(past.project.history.head_id()) or {}
+    then = at(held.base_head_id) or {}
+    newer = _changed({n: value for n, value in now.items() if value is (not hide)}, then)
+    if newer and not _by_an_assistant(past, held, at, newer):
+        raise newer_here()
 
 
 def _stretches_now(
@@ -242,10 +292,12 @@ def _by_an_assistant(
     for before, step in reversed(list(pairwise(steps))):
         if step.id == held.base_head_id or not newer:
             break
-        if agent_slug_of(step.author) is None:
-            continue
         after, earlier = at(step.id), at(before.id)
         if after is None or earlier is None or _changed(newer, after):
             return False
+        if agent_slug_of(step.author) is None:
+            if _changed(newer, earlier):
+                return False
+            continue
         newer = {piece: value for piece, value in newer.items() if earlier.get(piece) == value}
     return not newer
