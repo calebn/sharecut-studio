@@ -771,6 +771,9 @@ html[data-frame-short] .edit-dock {
   }
 }
 
-.sys-script[data-header-yields] > .sys-script-header {
+.sys-script[data-header-yields]:not(
+    :has(.sys-edit-find, .sys-script-notice > *)
+  )
+  > .sys-script-header:not(:focus-within) {
   display: none;
 }

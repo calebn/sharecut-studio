@@ -121,7 +121,7 @@ async function openShort(
 }
 
 const laneHeight = async (page: Page) =>
-  (await page.locator(".lane-row").first().boundingBox())!.height;
+  (await page.locator(".lane-row").first().boundingBox())?.height ?? 0;
 
 const script = (page: Page) => page.locator(".edit-script");
 const focusedWorkspace = (page: Page) =>
@@ -285,6 +285,31 @@ test("844x390 shows a whole Script line under whole lanes", async ({
     const add = page.locator(".plus-menu-trigger");
     await add.scrollIntoViewIfNeeded();
     await expect(add).toBeInViewport({ ratio: 1 });
+  });
+});
+
+test("hiding the Script at 844x390 gives the timeline the whole height", async ({
+  page,
+}) => {
+  await openShort(page, { width: 844, height: 390 }, async () => {
+    await expectPlain(page);
+    const column = page.locator(".edit-timeline-col");
+    const capped = (await column.boundingBox())!.height;
+    await page.getByRole("button", { name: /^Tools/ }).tap();
+    const toggle = page.getByRole("button", { name: "Show or hide Script" });
+    await toggle.tap();
+    await expect(script(page)).toBeHidden();
+    await expect
+      .poll(async () => (await column.boundingBox())!.height)
+      .toBeGreaterThan(capped);
+    await expect(page.locator(".plus-menu-trigger")).toBeInViewport({
+      ratio: 1,
+    });
+    await toggle.tap();
+    await expect(script(page)).toBeVisible();
+    await expect
+      .poll(async () => (await column.boundingBox())!.height)
+      .toBe(capped);
   });
 });
 

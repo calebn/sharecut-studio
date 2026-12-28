@@ -69,6 +69,11 @@ function focusOwnerOf(
   root: HTMLElement | null,
 ): HTMLElement | null {
   const scope: ParentNode = root ?? document;
+  if (
+    !root &&
+    (selection?.kind === "transcriptRange" || selection?.kind === "range")
+  )
+    return scope.querySelector<HTMLElement>(".sys-script-body [data-selected]");
   if (selection?.kind === "clip")
     return scope.querySelector<HTMLElement>(
       `[data-clip-id="${CSS.escape(selection.id)}"] .clip-hit`,

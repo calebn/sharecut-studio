@@ -41,6 +41,14 @@ export function scriptRevealKey(selection: Selection): string | null {
   return scriptLocator(selection) ? JSON.stringify(selection) : null;
 }
 
+function scriptBodyOf(locate: string | null): HTMLElement | null {
+  return locate
+    ? (document
+        .querySelector(locate)
+        ?.closest<HTMLElement>(".sys-script-body") ?? null)
+    : null;
+}
+
 export function useKeepTargetClear(
   locate: string | null,
   paused = false,
@@ -62,7 +70,7 @@ export function useKeepTargetClear(
     return clearClearance;
   }, [locate]);
   useResizeObserver(
-    inspectorSheetPanel,
+    [inspectorSheetPanel, () => scriptBodyOf(locate)],
     () => {
       if (active && locate) setHeaderYields(keepTargetClear(locate));
     },
