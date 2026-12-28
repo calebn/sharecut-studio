@@ -25,6 +25,7 @@ from podcast_mcp.edits.reinsert_scope import (
     without_segments_that_fit,
 )
 from podcast_mcp.edits.ripple import holds_only_segments, ripple_insert_clips
+from podcast_mcp.edits.seam_checks import check_music, check_pad, check_step, out_of_step
 from podcast_mcp.edits.seam_clips import clips_back_home
 from podcast_mcp.edits.seam_copies import (
     SeamConflict,
@@ -281,9 +282,12 @@ def locate_seam(
         time = side_gone(record, inverse, lanes) or time
     if isinstance(time, SeamConflict):
         return time
+    beds = [lane for lane in ripple if lane not in lanes.dialogue]
     ripple = without_segments_across(lanes, inverse, time, ripple)
-    conflict = _check_pad(lanes, inverse, time, spoken) or _check_music(
-        lanes, inverse, time, [lane for lane in ripple if lane not in lanes.dialogue]
+    conflict = (
+        check_pad(lanes, inverse, time, spoken)
+        or check_step(lanes, record, time, beds)
+        or check_music(lanes, inverse, time, [lane for lane in ripple if lane in beds])
     )
     if conflict is not None:
         return conflict
@@ -300,7 +304,7 @@ def _seam_time(
     ripple: Sequence[str],
 ) -> float | SeamConflict:
     """Where the cut's seam is when nothing beside it plays twice."""
-    times: list[float] = []
+    times: dict[str, float] = {}
     for seam in inverse.tracks:
         # The pad moved the talk and the segments beside it; an edited track stayed put.
         shift_left, shift_right = pad_shifts(inverse.pad if seam.track_id in lanes.padded else None)
@@ -328,16 +332,20 @@ def _seam_time(
                     seam.track_id,
                 )
         if left is not None:
-            times.append(left.timeline_end - shift_left)
+            times[seam.track_id] = left.timeline_end - shift_left
         elif right is not None:
-            times.append(right.timeline_start - shift_right)
+            times[seam.track_id] = right.timeline_start - shift_right
     if not times:
         return _seam_in_silence(record, inverse, lanes, ripple)
-    if max(times) - min(times) > _TL_EPS:
+    talk = [time for lane, time in times.items() if lane in lanes.dialogue] or [*times.values()]
+    if max(talk) - min(talk) > _TL_EPS:
         return SeamConflict(
             "seam_misaligned", "The tracks no longer meet at one point for this cut."
         )
-    return times[0]
+    for lane, time in times.items():
+        if abs(time - talk[0]) > _TL_EPS:
+            return out_of_step(lane, talk[0] - time)
+    return talk[0]
 
 
 def _seam_in_silence(
@@ -358,50 +366,6 @@ def _seam_in_silence(
             "seam_not_found", "This cut has no clip left to anchor it on. Use History Undo."
         )
     return now[0]
-
-
-def _check_music(
-    lanes: SeamLanes, inverse: ReinsertClips, time: float, beds: Sequence[str]
-) -> SeamConflict | None:
-    """A conflict where a bed that the cut found silent plays now, as Restore would tear it."""
-    met = {seam.track_id for seam in inverse.tracks if seam.pre or seam.post}
-    for lane in beds:
-        if lane in met:
-            continue
-        for clip in lanes.overlapping(lane, time - _TL_EPS, time + _TL_EPS):
-            if clip.timeline_start < time - _TL_EPS and clip.timeline_end > time + _TL_EPS:
-                return SeamConflict(
-                    "seam_misaligned",
-                    f"Track {lane} now plays across this cut, so restoring it would tear that apart. "
-                    "Move it away first, or use History Undo.",
-                    lane,
-                )
-    return None
-
-
-def _check_pad(
-    lanes: SeamLanes, inverse: ReinsertClips, seam_time: float, ripple: Sequence[str]
-) -> SeamConflict | None:
-    pad = inverse.pad
-    if pad is None:
-        return None
-    start = seam_time + pad.offset_from_seam
-    end = start + pad.sec
-    found: set[str] = set()
-    for tid in ripple:
-        for clip in lanes.overlapping(tid, start, end):
-            overlap = min(clip.timeline_end, end) - max(clip.timeline_start, start)
-            if overlap <= _TL_EPS:
-                continue
-            inside = clip.timeline_start >= start - _TL_EPS and clip.timeline_end <= end + _TL_EPS
-            if clip.id not in pad.clip_ids or not inside:
-                return SeamConflict(
-                    "pad_changed", "The gap this cut left was edited. Use History Undo.", tid
-                )
-            found.add(clip.id)
-    if found != set(pad.clip_ids):
-        return SeamConflict("pad_changed", "The gap this cut left was edited. Use History Undo.")
-    return None
 
 
 def apply_reinsert(

@@ -7,8 +7,7 @@ from podcast_mcp.edits import cut_policy
 from podcast_mcp.edits.cut_speech import assess_cut_speech, cut_speech_params
 from podcast_mcp.edits.edit_log import archive_decision
 from podcast_mcp.edits.range_target import resolve_range
-from podcast_mcp.edits.ripple import RippleRemoval, TrackExtent, ripple_track_ids
-from podcast_mcp.edits.timeline_ops import RippledSpan
+from podcast_mcp.edits.ripple import RippledSpan, RippleRemoval, TrackExtent, ripple_track_ids
 from podcast_mcp.models import CutSpeech, EditDecision, EpisodeProject
 from podcast_mcp.models.editorial import ExactRangeTarget
 from podcast_mcp.util.coded_error import CodedValueError

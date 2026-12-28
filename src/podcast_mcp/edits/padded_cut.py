@@ -8,7 +8,7 @@ from podcast_mcp.edits.chapter_rules import collapse_shared_seconds
 from podcast_mcp.edits.comment_remap import chapter_fates_for_cut
 from podcast_mcp.edits.interval_remap import start_after_insert
 from podcast_mcp.edits.reinsert import PadEdges
-from podcast_mcp.edits.timeline_ops import RippledSpan
+from podcast_mcp.edits.ripple import RippledSpan
 from podcast_mcp.models import EpisodeProject
 
 

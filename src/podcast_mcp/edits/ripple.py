@@ -12,9 +12,9 @@ from __future__ import annotations
 import math
 from bisect import bisect_left, bisect_right
 from collections.abc import Collection, Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import accumulate
-from typing import Literal
+from typing import Any, Literal
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.envelope_ripple import cut_levels, open_levels
@@ -34,7 +34,14 @@ from podcast_mcp.engines.clips_ops import (
 )
 from podcast_mcp.engines.crossfade_ends import without_partner
 from podcast_mcp.engines.ranges import SPAN_EPS_S
-from podcast_mcp.models import Clip, EditMode, EpisodeProject, TrackRole
+from podcast_mcp.models import (
+    ChapterMarker,
+    Clip,
+    EditMode,
+    EpisodeProject,
+    ReinsertClips,
+    TrackRole,
+)
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.contracts import contract_constant
 from podcast_mcp.util.intervals import merge_intervals, subtract_intervals
@@ -204,6 +211,29 @@ def _without_ranges(
         if head is not None:
             keep(head, first)
     return without_partner(clips, out, split_micro_fade_ms(defaults))
+
+
+@dataclass(frozen=True)
+class RippledSpan:
+    """One span a ripple removed: its seam clocks and, when restorable, how to put it back."""
+
+    start: float
+    end: float
+    per_track_source: dict[str, list[float]]
+    inverse: ReinsertClips | None
+    chapters_before: tuple[ChapterMarker, ...] = ()
+    segment_lanes: dict[str, bool] = field(default_factory=dict)  # and whether the cut moved each
+    #: What played last before the cut and first after it, on each bed that was silent in it.
+    silent_beside: dict[str, list[str | None]] = field(default_factory=dict)
+
+    def params(self) -> dict[str, Any]:
+        """What its edit-log record keeps of it beside the inverse."""
+        beside = {"silent_beside": self.silent_beside} if self.silent_beside else {}
+        return {
+            "per_track_source": self.per_track_source,
+            "segment_lanes": self.segment_lanes,
+            **beside,
+        }
 
 
 def ripple_remove_clips(

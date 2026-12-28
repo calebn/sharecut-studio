@@ -85,14 +85,14 @@ class SeamLanes:
         return frozenset(dialogue_track_ids(self._project))
 
     @cached_property
-    def segments(self) -> frozenset[str]:
-        """The lanes that hold only inserted segments."""
-        return frozenset(segment_lanes(self._project))
+    def segments(self) -> dict[str, bool]:
+        """The lanes that hold only inserted segments, and whether each moves with the talk."""
+        return segment_lanes(self._project)
 
     @cached_property
     def padded(self) -> frozenset[str]:
         """The tracks that a cut's pad moves."""
-        return self.dialogue | self.segments
+        return self.dialogue | self.segments.keys()
 
     def clips(self, track_id: str) -> list[Clip]:
         """The track's clips in timeline order."""

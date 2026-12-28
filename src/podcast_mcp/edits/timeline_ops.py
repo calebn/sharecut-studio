@@ -48,6 +48,7 @@ from podcast_mcp.edits.paste_values import (
 from podcast_mcp.edits.pause_excess import played_pauses
 from podcast_mcp.edits.reinsert import AnchorsHeld, capture_anchors, capture_seams
 from podcast_mcp.edits.ripple import (
+    RippledSpan,
     RippleRemoval,
     TrackExtent,
     TrimPlan,
@@ -57,6 +58,7 @@ from podcast_mcp.edits.ripple import (
     ripple_track_ids,
     segment_lanes,
 )
+from podcast_mcp.edits.seam_checks import silent_beside
 from podcast_mcp.edits.session_air import GeometricPause, MeasuredPause
 from podcast_mcp.edits.split_restorer import build_rejoin_split, make_split_pair, split_piece
 from podcast_mcp.edits.transcript_search import (
@@ -117,7 +119,6 @@ from podcast_mcp.models import (
     CLIP_GAIN_MAX_DB,
     CLIP_GAIN_MIN_DB,
     BoundPadLane,
-    ChapterMarker,
     Clip,
     ClipBleedRestore,
     ClipJoinMode,
@@ -212,22 +213,6 @@ def plan_ripple_delete(
     )
 
 
-@dataclass(frozen=True)
-class RippledSpan:
-    """One span a ripple removed: its seam clocks and, when restorable, how to put it back."""
-
-    start: float
-    end: float
-    per_track_source: dict[str, list[float]]
-    inverse: ReinsertClips | None
-    chapters_before: tuple[ChapterMarker, ...] = ()
-    segment_lanes: dict[str, bool] = field(default_factory=dict)  # and whether the cut moved each
-
-    def params(self) -> dict[str, Any]:
-        """What its edit-log record keeps of it beside the inverse."""
-        return {"per_track_source": self.per_track_source, "segment_lanes": self.segment_lanes}
-
-
 def _write_ripple_delete(
     project: EpisodeProject,
     removal: RippleRemoval,
@@ -256,11 +241,14 @@ def _write_ripple_delete(
     (``ws.mutate`` or a pipeline step).
     """
     tracks = ripple_track_ids(project, removal.edited_track_ids)
+    spoken = dialogue_track_ids(project)
     done: list[RippledSpan] = []
     for start, end in reversed(removal.spans):
         bounds = [(start, end)]
         held = AnchorsHeld.of(project)
-        beside = {tid: tid in tracks for tid in segment_lanes(project)}
+        segments = segment_lanes(project)
+        beside = {tid: tid in tracks for tid in segments}
+        beds = [tid for tid in tracks if tid not in spoken and not segments.get(tid)]
         levels = capture_levels(project, start, end, tracks)
         clips_before = ripple_remove_clips(project, bounds, tracks, defaults=defaults)
         apply_batch_transcript_removes(
@@ -281,7 +269,15 @@ def _write_ripple_delete(
                 levels=levels,
             )
         done.append(
-            RippledSpan(start, end, per_track_source, inverse, tuple(held.chapters), beside)
+            RippledSpan(
+                start,
+                end,
+                per_track_source,
+                inverse,
+                tuple(held.chapters),
+                beside,
+                silent_beside(clips_before, beds, start, end),
+            )
         )
         if record_log:
             archive_timeline_op(
