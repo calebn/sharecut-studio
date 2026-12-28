@@ -852,6 +852,13 @@ describe("guestCovers", () => {
       },
     );
 
+    it("says the audio could not be checked when only video was found", () => {
+      expect(closed({ unreadable: true })).toMatchObject({
+        children:
+          "This page can't send anything more from you. Your video stays in this browser. If Hana doesn't have it, save a copy of each part below and send the files to them. Browser storage couldn't be read on this device.",
+      });
+    });
+
     it("keeps today's cover with nothing to send, and while capture settles", () => {
       expect(coverFor({ kind: "none" })).toMatchObject({
         title: "Your recording didn't finish saving",
