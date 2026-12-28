@@ -27,7 +27,7 @@ from podcast_mcp.edits.edit_reasons import (
 )
 from podcast_mcp.edits.filler_pacing import paced_pad_for_span
 from podcast_mcp.edits.inaudible_cuts import CutWordIndex, optimize_source_cut_range
-from podcast_mcp.edits.placement_spans import placement_span_mapper
+from podcast_mcp.edits.placement_spans import placement_span_mapper, plays_whole
 from podcast_mcp.edits.session_air import SessionAir
 from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
 from podcast_mcp.edits.speech_energy_guard import PeerSpeechBlocked
@@ -209,7 +209,7 @@ def add_remove_decision(
     initial_spans = map_spans(start, end) if source_aware else []
     if source_aware and (
         len(initial_spans) != 1
-        or abs(float(initial_spans[0][1] - initial_spans[0][0]) - (end - start)) > 1e-6
+        or not plays_whole(project, track_id, source_id, (start, end), initial_spans[0])
     ):
         raise ScopeChangedAtApproval([CutScopeHold("source-request", (), "source_geometry")], {})
     placement_witness = (
@@ -266,7 +266,7 @@ def add_remove_decision(
     final_spans = map_spans(cut_start, cut_end) if source_aware else []
     if source_aware and (
         len(final_spans) != 1
-        or abs(float(final_spans[0][1] - final_spans[0][0]) - (cut_end - cut_start)) > 1e-6
+        or not plays_whole(project, track_id, source_id, (cut_start, cut_end), final_spans[0])
     ):
         raise ScopeChangedAtApproval([CutScopeHold("source-request", (), "source_geometry")], {})
     if source_aware:
@@ -530,13 +530,13 @@ def coalesce_edits(
                     )
                 else:
                     merged_spans = []
-                span_ok = (
-                    len(merged_spans) == 1
-                    and abs(
-                        float(merged_spans[0][1] - merged_spans[0][0])
-                        - (survivor.end - survivor.start)
-                    )
-                    <= 1e-6
+                span_ok = len(merged_spans) == 1 and plays_whole(
+                    project,
+                    tid,
+                    survivor.source_id,
+                    (survivor.start, survivor.end),
+                    merged_spans[0],
+                    timeline=st,
                 )
                 if not span_ok:
                     if skip_counts is None:
