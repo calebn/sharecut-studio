@@ -326,16 +326,16 @@ async def test_a_blocker_that_appears_later_keeps_the_item(project: Path) -> Non
 
 
 @pytest.mark.asyncio
-async def test_at_off_the_agents_write_runs_directly(project: Path) -> None:
+async def test_at_off_the_agents_write_still_waits(project: Path) -> None:
     _host_writes(project)
     _feed(project).unlink()
     _edit(project, lambda p: setattr(p.meta, "agent_review", "off"))
 
     reply = await _ask(project)
 
-    assert reply["file"] == "current"
-    assert _feed(project).is_file()
-    assert _pending(project) == []
+    assert reply["status"] == "pending_host_approval"
+    assert not _feed(project).exists()
+    assert len(_pending(project)) == 1
 
 
 @pytest.mark.asyncio
@@ -355,8 +355,7 @@ async def test_a_held_agents_export_writes_no_feed_and_takes_no_number(
     reply = await _call(project, tool)
 
     assert not reply.is_error, reply.content
-    held = review == "required"
-    assert ("Feed not written. Call feed_write." in reply.content[0].text) is held
-    assert _feed(project).exists() is not held
-    assert bool(_ledger()) is not held
-    assert (load_project(project).feed.guid is None) is held
+    assert "Feed not written. Call feed_write." in reply.content[0].text
+    assert not _feed(project).exists()
+    assert not _ledger()
+    assert load_project(project).feed.guid is None

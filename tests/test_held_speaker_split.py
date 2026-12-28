@@ -151,9 +151,8 @@ async def test_a_token_is_refused_for_anything_it_did_not_hear(
 async def test_an_agent_count_is_not_trusted_and_nothing_is_held(
     svc: DocumentSyncService,
 ) -> None:
-    _set_review(svc, "off")
-    await _call(svc, "speaker_set_count_tool", expected_speaker_count=2)
-    _set_review(svc, "required")
+    reply = await _call(svc, "speaker_set_count_tool", expected_speaker_count=2)
+    _approve(svc, reply["proposal_ids"])
     message = await _call_error(svc, TOOL, track_id="host", dry_run=False)
     assert "needs the speaker count" in message
     assert held_items(svc) == []
