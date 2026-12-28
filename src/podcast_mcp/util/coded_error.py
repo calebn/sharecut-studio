@@ -33,6 +33,11 @@ GENERIC_GUEST_MESSAGE = "That didn't work; ask the host to check this episode."
 
 _GUEST_MESSAGES = {
     "account_exists": "An account with this email already exists. Try signing in instead.",
+    "assistant_link_limited": (
+        "This link was made by the host's AI assistant, so it can't do this. Ask the host for a "
+        "link made in Studio. If you are that assistant, use your own ShareCut tool, which asks "
+        "the host when it needs to. Nothing was changed."
+    ),
     "auth_email_required": "An email address is required to sign in.",
     "auth_identity_required": "Sign-in information is missing. Try again.",
     "auth_provider_unknown": "That sign-in provider isn't supported.",

@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import re
 
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
@@ -12,8 +13,13 @@ from starlette.responses import JSONResponse, Response
 from podcast_mcp.gui.routes.deps import guard_http_error
 from podcast_mcp.gui.routes.guest_errors import guest_http_error
 from podcast_mcp.services.collaboration import lookup_share
+from podcast_mcp.services.collaboration.assistant_link import (
+    REFUSING_RULES,
+    refuse_on_assistant_link,
+    rule_for_request,
+)
 from podcast_mcp.services.share_auth import require_share_access
-from podcast_mcp.util.coded_error import GuardRefusal
+from podcast_mcp.util.coded_error import CodedError, GuardRefusal
 
 log = logging.getLogger(__name__)
 
@@ -52,4 +58,17 @@ class ShareIdentityMiddleware(BaseHTTPMiddleware):
                 content={"detail": refusal.detail},
                 headers=refusal.headers,
             )
+        route_path = request.scope["path"]
+        if _REVIEW_API.match(route_path):
+            rule = rule_for_request(request.method, route_path)
+            if rule in REFUSING_RULES:
+                try:
+                    await run_in_threadpool(refuse_on_assistant_link, row, rule)
+                except (CodedError, TimeoutError) as exc:
+                    failure = guest_http_error(exc, logger=log, operation="assistant link")
+                    return JSONResponse(
+                        status_code=failure.status_code,
+                        content={"detail": failure.detail},
+                        headers=failure.headers,
+                    )
         return await call_next(request)

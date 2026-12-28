@@ -47,6 +47,8 @@ class Guest:
     client_id: str
     capabilities: frozenset[str]
     display_name: str | None = None
+    #: An assistant made the link, so the assistant's limits hold for whoever uses it.
+    assistant_made: bool = False
 
     def __post_init__(self) -> None:
         if not self.capabilities:

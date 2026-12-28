@@ -53,6 +53,11 @@ from podcast_mcp.services.collaboration import (
     share_upload_media,
     snapshot_for_share,
 )
+from podcast_mcp.services.collaboration.assistant_link import (
+    REFUSING_RULES,
+    refuse_on_assistant_link,
+    rule_for_tool,
+)
 from podcast_mcp.services.document_sync import (
     DocumentSyncService,
     document_command_json_schema,
@@ -731,6 +736,8 @@ def _call_tool_impl(name: str, arguments: dict[str, Any] | None = None) -> Any:
     # Capability gate before checking arguments so a denial is not masked by a missing
     # required argument on a disallowed tool.
     _require_tool(name)
+    if (rule := rule_for_tool(name)) in REFUSING_RULES:
+        refuse_on_assistant_link(_fresh_share_row(get_remote_mcp_context()), rule)
     result = handler(**_validated_arguments(name, handler, arguments or {}))
     if isinstance(result, (dict, list)):
         return result

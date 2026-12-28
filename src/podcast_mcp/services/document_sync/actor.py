@@ -77,7 +77,11 @@ def host_actor_for_role(role: str, client_id: str) -> HostPerson | HostAgent:
 
 def guest_actor(share: Mapping[str, Any], client_id: str, display_name: str | None = None) -> Guest:
     return Guest(
-        share_id_of(share), client_id, frozenset(share.get("capabilities") or ()), display_name
+        share_id_of(share),
+        client_id,
+        frozenset(share.get("capabilities") or ()),
+        display_name,
+        assistant_made=bool(share.get("minted_by")),
     )
 
 
