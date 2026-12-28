@@ -94,7 +94,7 @@ def clips_export_cmd(
     id_list = None if ids is None else _known_clips(project, ids)
     with sigint_cancel() as cancel_requested:
         try:
-            with new_files_only(ws.project, "clips.export") as replaceable:
+            with new_files_only("clips.export") as replaceable:
                 exported = ClipService(ws).export(
                     id_list, cancel_check=cancel_requested, replaceable=replaceable
                 )

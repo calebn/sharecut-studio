@@ -25,7 +25,6 @@ class Effect(StrEnum):
     SHOW = "show"
     HOST_DECISION = "host_decision"
     LIBRARY = "library"
-    NETWORK = "network"
     #: The write records no History step.
     NO_STEP = "no_step"
 

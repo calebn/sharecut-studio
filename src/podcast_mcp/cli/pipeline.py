@@ -8,19 +8,23 @@ from typing import Any
 
 import typer
 
-from podcast_mcp.cli.agent_policy import new_files_only
+from podcast_mcp.cli.agent_policy import new_files_only, refuse_split_export
 from podcast_mcp.cli.cancel import CANCELLED_EXIT_CODE, sigint_cancel
 from podcast_mcp.cli.context import get_progress
+from podcast_mcp.export.names import ExportFilesExistError
 from podcast_mcp.export.part import PartExport, check_part_target, parse_part_request
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.pipeline import (
+    AgentSplitRun,
     AudioExportResult,
     PipelineRunResult,
     PipelineService,
     VariantExportResult,
+    export_split_run,
     format_step_lines,
     parse_export_target,
-    refuse_held_agent_export_args,
+    refuse_agent_export_args,
+    split_agent_run,
     stale_stream_notices,
 )
 from podcast_mcp.util.progress import CancelledProgress
@@ -95,18 +99,35 @@ def pipeline_run(
         raise typer.BadParameter(str(exc), param_hint="--retime-words") from exc
     ws = ProjectWorkspace.open(project)
     skip_steps = [s.strip() for s in skip.split(",") if s.strip()] if skip else None
-    result = PipelineService(ws).run(
-        from_step=from_step,
-        only_step=only,
-        skip_steps=skip_steps,
-        progress=get_progress(),
-        unattended=unattended,
-        config=config,
-    )
-    _echo_run_report(result, stale_stream_notices(ws.project))
-    if strict and not result.ok:
+    split = split_agent_run(ws, config, from_step=from_step, only_step=only, skip_steps=skip_steps)
+    ok = True
+    if split is None or split.runs_steps:
+        result = PipelineService(ws).run(
+            from_step=from_step,
+            only_step=only,
+            skip_steps=skip_steps if split is None else split.skip_steps,
+            progress=get_progress(),
+            unattended=unattended,
+            config=config if split is None else split.config,
+        )
+        _echo_run_report(result, stale_stream_notices(ws.project))
+        ok = result.ok
+    if split is not None and split.exports:
+        ok = _export_split(ws, split) and ok
+    if strict and not ok:
         typer.echo("Export QC is not ok; exiting 1 (pass --no-strict to exit 0).", err=True)
         raise typer.Exit(1)
+
+
+def _export_split(ws: ProjectWorkspace, split: AgentSplitRun) -> bool:
+    try:
+        done = export_split_run(ws.path, split)
+    except ExportFilesExistError as taken:
+        refuse_split_export(str(taken))
+    typer.echo(f"Exported: {', '.join(path.name for path in done.paths)}")
+    for line in done.qc_lines:
+        typer.echo(line)
+    return bool(done.qc.get("ok"))
 
 
 def _echo_run_report(result: PipelineRunResult, notices: list[str]) -> None:
@@ -295,10 +316,10 @@ def export_audio_cmd(
         if not isinstance(raw, list):
             raise typer.BadParameter("--formats must be a JSON array")
         parsed = raw
-    refuse_held_agent_export_args(ws, parsed)
+    refuse_agent_export_args(ws, parsed)
     with (
         sigint_cancel() as cancel_requested,
-        new_files_only(ws.project, "pipeline.export-audio") as replaceable,
+        new_files_only("pipeline.export-audio") as replaceable,
     ):
         service = PipelineService(ws)
         result: AudioExportResult | PartExport | VariantExportResult

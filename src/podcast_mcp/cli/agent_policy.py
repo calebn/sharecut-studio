@@ -2,14 +2,15 @@
 
 Every built-in leaf command is in exactly one table. ``RUNS`` commands run: they read, submit a document
 command (whose own gate holds or refuses an agent), or are the assistant's to run. Those in
-``SUBMITS_WHEN_HELD`` submit only for an agent at agent review ``required`` and write directly
-otherwise. ``WAITS``
-commands write without that gate, so at agent review ``required`` an agent is refused.
-``EXPORTS`` commands run but may not replace a file. An extension's command is in no table and
-runs, as its MCP tools do: the extension answers for what it writes.
+``NO_STEP_SUBMITS`` write no History step, so an agent's always submits and waits. The rest of
+``SUBMITS_WHEN_HELD`` submit only for an agent at agent review ``required``. ``WAITS`` commands
+write without that gate: one that loses something (``Waits.loses``) is refused to an agent at
+either setting, the others at ``required``. ``EXPORTS`` commands run but may not replace a file.
+An extension's command is in no table and runs, as its MCP tools do: the extension answers for
+what it writes.
 
-``PATHS`` says what a running command does with each path it takes. At agent review ``required``
-an agent's command replaces nothing at a path it names.
+``PATHS`` says what a command does with each path it takes. An agent's command replaces nothing
+at a path it names, at either setting.
 """
 
 from __future__ import annotations
@@ -20,22 +21,19 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, NoReturn
+from typing import Any, NoReturn
 
 from podcast_mcp.export.names import ExportFilesExistError
 from podcast_mcp.models.actor import (
     Actor,
     HostAgent,
-    agent_is_held,
     author_of,
     current_actor,
     peek_actor,
 )
+from podcast_mcp.models.irreversible import IRREVERSIBLE, Effect
 from podcast_mcp.util.atomic_file import name_taken
 from podcast_mcp.util.coded_error import CodedPermissionError
-
-if TYPE_CHECKING:
-    from podcast_mcp.models.episode import EpisodeProject
 
 Params = Mapping[str, Any]
 
@@ -122,12 +120,17 @@ GATED = (
     )
 )
 
-SUBMITS_WHEN_HELD = (
-    _ops("", "gui")
-    | _ops("align", "done waive")
-    | _ops("edit", "debleed set-debleed")
-    | _ops("speaker", "attribute gate-track move-lane-span set-speaker-count split")
+NO_STEP_SUBMITS = (
+    _ops("align", "done waive")
+    | _ops("speaker", "set-speaker-count")
     | _ops("transcript", "context.set glossary.add glossary.remove refine-done refine-waive")
+)
+
+SUBMITS_WHEN_HELD = (
+    NO_STEP_SUBMITS
+    | _ops("", "gui")
+    | _ops("edit", "debleed set-debleed")
+    | _ops("speaker", "attribute gate-track move-lane-span split")
 )
 
 OPEN = (
@@ -176,19 +179,23 @@ class PathUse(StrEnum):
 
 _READ, _KEPT, _NEW_FILE = PathUse.READ, PathUse.KEPT, PathUse.NEW_FILE
 
-# Every path parameter of a command in ``RUNS`` or ``EXPORTS``, except ``project``, which names
+# Every path parameter of a command in ``RUNS``, ``EXPORTS`` or ``WAITS``, except ``project``, which names
 # the episode. One that is missing here counts as ``NEW_FILE``.
 PATHS: Mapping[str, Mapping[str, PathUse]] = {
     "config.check": {"relay_config": _READ, "distribution_profile": _READ},
     "doctor": {"out": _KEPT},
     "edit.paste-segment": {"clipboard": _READ},
     "edit.restore-clip-bleed": {"target": _READ},
+    "edit.join-train": {"labels": _READ, "out": _NEW_FILE},
+    "episode.add-track": {"file": _READ},
     "episode.export-aaf": {"output": _KEPT},
     "episode.export-audition": {"output": _KEPT},
     "episode.export-reaper": {"output": _KEPT},
     "episode.init": {"dir": PathUse.NEW_EPISODE},
     "episode.upgrade": {"output": _KEPT},
     "feed.copy.propose": {"from_file": _READ},
+    "fixture.seed-transcript": {"from_file": _READ},
+    "ingest.consolidate": {"audio_dir": _READ, "manifest": _READ, "transcript": _READ},
     "ingest.import": {"audio_dir": _READ, "out": _KEPT},
     "ingest.report": {
         "audio_dir": _READ,
@@ -206,6 +213,7 @@ PATHS: Mapping[str, Mapping[str, PathUse]] = {
     "kit.export": {"out": _NEW_FILE},
     "kit.import": {"file": _READ},
     "relay.bucket-check": {"config": _READ, "admin_config": _READ},
+    "relay.bucket-setup": {"config": _READ, "admin_config": _READ},
     "relay.report-lookup": {"store": _READ},
     "review.backup-registry": {"dest": _KEPT},
     "segment.export": {"out": _NEW_FILE},
@@ -213,6 +221,8 @@ PATHS: Mapping[str, Mapping[str, PathUse]] = {
     "transcript.context.set": {"context_file": _READ},
     "tunnel": {"config": _READ},
     "video.camera.check": {"paths": _READ},
+    "video.camera.import": {"paths": _READ},
+    "video.camera.relink": {"folders": _READ},
 }
 
 
@@ -269,49 +279,56 @@ def _links_stay(params: Params) -> bool:
 
 @dataclass(frozen=True)
 class Waits:
-    """Refused for an agent, unless ``runs_when`` says these arguments write nothing that waits."""
+    """Refused for an agent, unless ``runs_when`` says these arguments write nothing that waits.
 
+    ``loses`` names what Undo cannot bring back, which refuses the command at either setting;
+    ``None`` refuses it only at agent review ``required``.
+    """
+
+    loses: Effect | None
     tool: str | None = None
     runs_when: Callable[[Params], bool] = _never
 
 
 WAITS: Mapping[str, Waits] = {
-    "edit.join-label": Waits(),
-    "edit.join-train": Waits(),
-    "episode.add-track": Waits(),
-    "episode.mark-streams-current": Waits(),
-    "feed.copy.accept": Waits(),
-    "feed.copy.reject": Waits(),
-    "feed.set": Waits(runs_when=_not_show_value),
-    "feed.unset": Waits(runs_when=_not_show_value),
-    "feed.write": Waits("feed_write"),
-    "fixture.seed-transcript": Waits(),
-    "ingest.consolidate": Waits(),
-    "kit.apply": Waits(runs_when=_dry_run),
-    "kit.remove": Waits(),
-    "pipeline.run": Waits("pipeline_run"),
-    "record.assign-track": Waits("record_assign_track_tool"),
-    "record.discard-take": Waits(),
-    "record.guests-see-notes": Waits(runs_when=lambda params: params["on"] is False),
-    "record.refuse-removed-audio": Waits(),
-    "relay.bucket-setup": Waits(runs_when=_dry_run),
-    "review.approval.clear": Waits("clear_review_approval_tool"),
-    "review.publish-version": Waits("publish_review_version_tool", _links_stay),
-    "review.set-active": Waits("set_active_review_version_tool"),
-    "review.update-listen-link": Waits(),
-    "segment.remove": Waits(),
-    "storage.byo.add": Waits(),
-    "storage.byo.remove": Waits(),
-    "storage.collect": Waits(runs_when=_not_applied),
-    "storage.release-local": Waits(runs_when=_not_applied),
-    "storage.restore-local": Waits("storage_restore_tool", _verify_only),
-    "storage.set-mode": Waits(runs_when=_not_applied),
-    "storage.sync": Waits("storage_sync_tool", _verify_only),
-    "transcribe": Waits("transcribe_track"),
-    "video.camera.import": Waits(),
-    "video.camera.relink": Waits(),
-    "video.camera.remove": Waits(),
-    "video.camera.sync": Waits(),
+    "edit.join-label": Waits(None),
+    "edit.join-train": Waits(None),
+    "episode.add-track": Waits(None),
+    "episode.mark-streams-current": Waits(Effect.NO_STEP),
+    "feed.copy.accept": Waits(Effect.HOST_DECISION),
+    "feed.copy.reject": Waits(Effect.HOST_DECISION),
+    "feed.set": Waits(Effect.SHOW, runs_when=_not_show_value),
+    "feed.unset": Waits(Effect.SHOW, runs_when=_not_show_value),
+    "feed.write": Waits(Effect.FEED, "feed_write"),
+    "fixture.seed-transcript": Waits(Effect.NO_STEP),
+    "ingest.consolidate": Waits(None),
+    "kit.apply": Waits(None, runs_when=_dry_run),
+    "kit.remove": Waits(Effect.LIBRARY),
+    "pipeline.run": Waits(None, "pipeline_run"),
+    "record.assign-track": Waits(None, "record_assign_track_tool"),
+    "record.discard-take": Waits(Effect.TAKE),
+    "record.guests-see-notes": Waits(
+        Effect.GUESTS_READ, runs_when=lambda params: params["on"] is False
+    ),
+    "record.refuse-removed-audio": Waits(Effect.HELD_AUDIO),
+    "relay.bucket-setup": Waits(Effect.LIBRARY, runs_when=_dry_run),
+    "review.approval.clear": Waits(Effect.REVIEWER_APPROVAL, "clear_review_approval_tool"),
+    "review.publish-version": Waits(Effect.LINKS_PLAY, "publish_review_version_tool", _links_stay),
+    "review.set-active": Waits(Effect.LINKS_PLAY, "set_active_review_version_tool"),
+    "review.update-listen-link": Waits(Effect.LINKS_PLAY),
+    "segment.remove": Waits(Effect.LIBRARY),
+    "storage.byo.add": Waits(Effect.LIBRARY),
+    "storage.byo.remove": Waits(Effect.LIBRARY),
+    "storage.collect": Waits(Effect.ORIGINALS, runs_when=_not_applied),
+    "storage.release-local": Waits(Effect.ORIGINALS, runs_when=_not_applied),
+    "storage.restore-local": Waits(None, "storage_restore_tool", _verify_only),
+    "storage.set-mode": Waits(Effect.ORIGINALS, runs_when=_not_applied),
+    "storage.sync": Waits(None, "storage_sync_tool", _verify_only),
+    "transcribe": Waits(None, "transcribe_track"),
+    "video.camera.import": Waits(None),
+    "video.camera.relink": Waits(None),
+    "video.camera.remove": Waits(None),
+    "video.camera.sync": Waits(None),
 }
 
 
@@ -323,19 +340,35 @@ def review_required(project: Any) -> bool:
     return ProjectWorkspace.open(project, adopt=False).project.meta.agent_review == "required"
 
 
+def _writes_a_path(op: str, argv: list[str]) -> bool:
+    if any(use.writes for use in PATHS.get(op, {}).values()):
+        return True
+    return op == "video.captions" and any(arg.partition("=")[0] == "--file" for arg in argv)
+
+
+def may_lose(op: str, argv: list[str]) -> bool:
+    """Whether an agent's ``op`` may lose something, so no older Studio may run it unasked."""
+    row = WAITS.get(op)
+    return (
+        (row is not None and row.loses is not None)
+        or op in EXPORTS
+        or op in NO_STEP_SUBMITS
+        or op == "pipeline.run"
+        or _writes_a_path(op, argv)
+    )
+
+
 def runs_in_caller(op: str, argv: list[str]) -> bool:
     """Whether an agent's held ``op`` must not reach an older Studio.
 
     That Studio would run what is refused or held here, or save an agent's copy as the host's.
     """
-    if (
+    return (
         op not in RUNS
         or op in SUBMITS_WHEN_HELD
         or op == "feed.copy.propose"
-        or any(use.writes for use in PATHS.get(op, {}).values())
-    ):
-        return True
-    return op == "video.captions" and any(arg.partition("=")[0] == "--file" for arg in argv)
+        or _writes_a_path(op, argv)
+    )
 
 
 def refused_for_agent(op: str, params: Params) -> bool:
@@ -343,7 +376,12 @@ def refused_for_agent(op: str, params: Params) -> bool:
     row = WAITS.get(op)
     if row is None or row.runs_when(params):
         return False
-    return review_required(params.get("project"))
+    return row.loses is not None or review_required(params.get("project"))
+
+
+def _sentence(effect: Effect) -> str:
+    text = IRREVERSIBLE[effect].loses
+    return f"{text[0].upper()}{text[1:]}. "
 
 
 def _refusal(op: str, actor: Actor, tool: str | None, why: str = "") -> CodedPermissionError:
@@ -365,12 +403,12 @@ def refuse_waiting_command(op: str, params: Params) -> None:
     if not isinstance(actor, HostAgent):
         return
     if refused_for_agent(op, params):
-        row = WAITS.get(op)
-        raise _refusal(op, actor, None if row is None else row.tool)
-    if op not in RUNS and op not in EXPORTS:
+        row = WAITS[op]
+        raise _refusal(op, actor, row.tool, "" if row.loses is None else _sentence(row.loses))
+    if op not in RUNS and op not in EXPORTS and op not in WAITS:
         return
     replaced = _replaced_path(op, params)
-    if replaced is None or not review_required(params.get("project")):
+    if replaced is None:
         return
     use, taken = replaced
     if use is PathUse.NEW_EPISODE:
@@ -383,6 +421,16 @@ def refuse_waiting_command(op: str, params: Params) -> None:
     raise _refusal(op, actor, None, why)
 
 
+def refuse_split_export(taken: str) -> NoReturn:
+    """A pipeline run's steps applied and its export would replace a file."""
+    raise CodedPermissionError(
+        f"The run's other steps applied. {taken} {_sentence(Effect.REPLACE_FILE)}Nothing was "
+        "exported. Ask the host to export, or use the ShareCut MCP tool export_audio_tool, "
+        "which asks the host",
+        code="actor_not_permitted",
+    )
+
+
 def refuse_beyond_vocabulary(settings: Collection[str]) -> NoReturn:
     why = (
         "Only terms and guest names can wait for the host, and this would also change "
@@ -392,10 +440,10 @@ def refuse_beyond_vocabulary(settings: Collection[str]) -> NoReturn:
 
 
 @contextmanager
-def new_files_only(project: EpisodeProject, op: str) -> Iterator[Collection[str] | None]:
-    """The ``replaceable`` an export of ``project`` may use: any name, or none for a held agent."""
+def new_files_only(op: str) -> Iterator[Collection[str] | None]:
+    """The ``replaceable`` an export may use: any name for a person, none for an agent."""
     actor = peek_actor()
-    if not isinstance(actor, HostAgent) or not agent_is_held(project):
+    if not isinstance(actor, HostAgent):
         yield None
         return
     try:

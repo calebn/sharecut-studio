@@ -30,7 +30,7 @@ import typer
 
 from podcast_mcp import settings
 from podcast_mcp.cli.actor_boundary import resolve_cli_actor
-from podcast_mcp.cli.agent_policy import review_required, runs_in_caller
+from podcast_mcp.cli.agent_policy import may_lose, review_required, runs_in_caller
 from podcast_mcp.cli.cancel import bind_handoff_cancel
 from podcast_mcp.models.actor import HostAgent, HostPerson, acting_as
 from podcast_mcp.services.app import (
@@ -276,10 +276,9 @@ def try_hand_off(root: Command, ctx: Any) -> int | None:
     if plan is None:
         return None
     actor = resolve_cli_actor()
-    if (
-        isinstance(actor, HostAgent)
-        and runs_in_caller(plan.op, plan.argv)
-        and review_required(plan.project)
+    if isinstance(actor, HostAgent) and (
+        may_lose(plan.op, plan.argv)
+        or (runs_in_caller(plan.op, plan.argv) and review_required(plan.project))
     ):
         return None
     try:

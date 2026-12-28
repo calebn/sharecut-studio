@@ -107,7 +107,6 @@ DIRECT: Mapping[str, Effect | None] = {
     "kit_apply_tool": None,
     "kit_save_tool": None,
     "model_download": None,
-    "open_gui_tool": Effect.NETWORK,
     "pipeline_analyze_tool": None,
     "pipeline_set_config_tool": Effect.STAGED_SETTINGS,
     "play_ab_tool": None,

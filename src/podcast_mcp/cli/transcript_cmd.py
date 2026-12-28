@@ -13,7 +13,8 @@ from podcast_mcp.cli.agent_policy import new_files_only, refuse_beyond_vocabular
 from podcast_mcp.cli.context import get_progress
 from podcast_mcp.cli.cut_speech import cli_actor
 from podcast_mcp.export.transcript import CaptionLimits, format_clock, resolve_caption_limits
-from podcast_mcp.models.actor import agent_is_held, writer_label
+from podcast_mcp.models.actor import must_ask, writer_label
+from podcast_mcp.models.irreversible import Effect
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import TranscriptService
 from podcast_mcp.services.document_sync import (
@@ -388,7 +389,7 @@ def transcript_export_cmd(
         max_chars_per_line=max_chars_per_line,
         max_lines=max_lines,
     )
-    with new_files_only(ws.project, "transcript.export") as replaceable:
+    with new_files_only("transcript.export") as replaceable:
         result = TranscriptService(ws).export(
             chosen, dry_run=dry_run, with_text=text, limits=limits, replaceable=replaceable
         )
@@ -481,7 +482,7 @@ def transcript_refine_done_cmd(
     ),
 ) -> None:
     gate = TranscriptRefineService(ProjectWorkspace.open(project))
-    if agent_is_held(gate.ws.project):
+    if must_ask(Effect.NO_STEP):
         result = submit_gate_stamp(
             gate,
             "done",
@@ -501,7 +502,7 @@ def transcript_refine_waive_cmd(
     reason: str = typer.Option(..., "--reason", help="Why, up to 2000 characters."),
 ) -> None:
     gate = TranscriptRefineService(ProjectWorkspace.open(project))
-    if agent_is_held(gate.ws.project):
+    if must_ask(Effect.NO_STEP):
         result = submit_gate_stamp(gate, "waived", reason)
     else:
         result = gate.waive(reason=reason, source=writer_label("cli"))
@@ -550,7 +551,7 @@ def transcript_context_set_cmd(
             "remove_terms": remove_term,
             "remove_guest_names": remove_guest_name,
         }
-        held = svc.plan_vocabulary(**update) if agent_is_held(ws.project) else None
+        held = svc.plan_vocabulary(**update) if must_ask(Effect.NO_STEP) else None
         path = None if held else svc.update_context(**update)
     except ValueError as exc:
         raise typer.BadParameter(str(exc)) from exc
@@ -594,7 +595,7 @@ def transcript_glossary_add_cmd(
     corrected: str = typer.Option(..., "--corrected", help="The text as fixed."),
 ) -> None:
     ws = ProjectWorkspace.open(project)
-    if agent_is_held(ws.project):
+    if must_ask(Effect.NO_STEP):
         _echo_glossary(submit_glossary_add(ws, heard, corrected))
     else:
         _echo_glossary(GlossaryLearnService(ws).add(heard, corrected))
@@ -622,7 +623,7 @@ def transcript_glossary_remove_cmd(
     entry_id: str = typer.Option(..., "--id", help="Entry id from suggest, add or list."),
 ) -> None:
     ws = ProjectWorkspace.open(project)
-    if agent_is_held(ws.project):
+    if must_ask(Effect.NO_STEP):
         _echo_glossary(submit_glossary_remove(ws, entry_id))
     else:
         _echo_glossary(GlossaryLearnService(ws).remove(entry_id))

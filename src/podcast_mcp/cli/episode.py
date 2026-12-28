@@ -256,7 +256,7 @@ def export_transcript_cmd(
     project: Path = typer.Option(..., "--project"),
 ) -> None:
     ws = ProjectWorkspace.open(project)
-    with new_files_only(ws.project, "export-transcript") as replaceable:
+    with new_files_only("export-transcript") as replaceable:
         result = TranscriptService(ws).export(["md"], replaceable=replaceable)
     typer.echo(f"Wrote {result.files[0].path}")
 

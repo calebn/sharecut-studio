@@ -9,7 +9,8 @@ import typer
 
 from podcast_mcp.cli.context import get_progress
 from podcast_mcp.edits.speaker_split import CROSSTALK_MODES
-from podcast_mcp.models.actor import agent_is_held
+from podcast_mcp.models.actor import agent_is_held, must_ask
+from podcast_mcp.models.irreversible import Effect
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document_sync import (
     submit_host_command_result,
@@ -131,7 +132,7 @@ def speaker_set_count_cmd(
 ) -> None:
     ws = ProjectWorkspace.open(project)
     result: Mapping[str, Any]
-    if agent_is_held(ws.project):
+    if must_ask(Effect.NO_STEP):
         if not 1 <= speakers <= 64:
             raise typer.BadParameter("--speakers must be 1 to 64")
         result = submit_host_command_result(project, "SetExpectedSpeakerCount", {"count": speakers})
