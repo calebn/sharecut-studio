@@ -111,6 +111,7 @@ from podcast_mcp.services.document_sync.snapshot_cache import (
     snapshot_cache,
     state_token,
 )
+from podcast_mcp.services.document_sync.word_views import take_words, word_views
 from podcast_mcp.services.session_sync import (
     CommandAudit,
     JournalCommandRow,
@@ -265,6 +266,7 @@ def _history_wire(hist: HistoryListResult, edit_head_id: str) -> sr.DocumentHist
         "can_redo": hist.can_redo,
         "groups": [group.model_dump() for group in hist.groups],
         "snapshots": [saved.model_dump() for saved in hist.snapshots],
+        "entries": [entry.model_dump() for entry in hist.entries],
     }
 
 
@@ -514,12 +516,14 @@ class DocumentSyncService:
         )
 
     def _before_snapshot(self, projection: str) -> sr.DocumentSnapshot:
+        from podcast_mcp.gui.assembler import host_words_transcript
+
         cached = snapshot_cache.get(self._snapshot_key(projection))
-        return (
-            cast(sr.DocumentSnapshot, cached)
-            if cached is not None
-            else self.document_snapshot(projection=projection)
-        )
+        if cached is None:
+            return self.document_snapshot(projection=projection)
+        if projection == ViewProjection.SHELL:
+            word_views.ensure(cached.get("state_token"), lambda: host_words_transcript(self.ws))
+        return cast(sr.DocumentSnapshot, cached)
 
     def document_snapshot(self, *, projection: str = "shell") -> sr.DocumentSnapshot:
         """Comments + history groups + projected ProjectView / patch for peer DAW merge."""
@@ -549,7 +553,15 @@ class DocumentSyncService:
                 api_snap |= comments_patch(self.ws)
                 self._stage_snapshot(certificate, api_snap)
                 return cast(sr.DocumentSnapshot, api_snap)
-            dumped = dump_project_projection(self.ws, projection=proj, history=hist)
+            keep_words = self._writing and proj is ViewProjection.SHELL
+            dumped = dump_project_projection(
+                self.ws, projection=proj, history=hist, transcript_words=keep_words
+            )
+            words = dumped.get("transcript")
+            if keep_words:
+                dumped, words = take_words(dumped)
+            if proj is ViewProjection.FULL:  # its project history already lists the entries
+                api_snap["history"] = {k: v for k, v in history.items() if k != "entries"}
             if proj in (ViewProjection.FULL, ViewProjection.SHELL):
                 api_snap["project"] = {
                     **dumped,
@@ -562,6 +574,7 @@ class DocumentSyncService:
                     dumped = {**dumped, "history": history}
                 api_snap["patch"] = dumped
             self._stage_snapshot(certificate, api_snap)
+            word_views.remember(api_snap.get("state_token"), words)
             return cast(sr.DocumentSnapshot, api_snap)
 
     def _stage_snapshot(self, key: SnapshotKey, snapshot: dict[str, Any]) -> None:

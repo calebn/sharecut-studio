@@ -21,8 +21,13 @@ from podcast_mcp.services.document_sync.service_results import (
     DocumentResyncSnapshot,
     DocumentSnapshot,
 )
+from podcast_mcp.services.document_sync.word_views import with_words
 
 log = logging.getLogger(__name__)
+
+GUEST_DELTA_MAX = 256 * 1024
+# Under half of what the reload it replaces puts on the wire for a 3 h episode (gzipped).
+HOST_DELTA_MAX = 2 * 1024 * 1024
 
 _HISTORY_MOVES = frozenset({"UndoHistory", "RedoHistory", "RestoreHistory"})
 
@@ -127,7 +132,7 @@ def build_applied_snapshots(
         if views:
             guest_snapshot = delta_fn(*views[False], snap_proj, audience="guest")
             editor_snapshot = delta_fn(*views[True], snap_proj, audience="guest")
-        host_delta = delta_fn(before, api_snap, snap_proj)
+        host_delta = delta_fn(*with_words(before, api_snap), snap_proj)
     except (KeyError, TypeError, ValueError):
         log.warning("Document delta construction failed; requesting recovery", exc_info=True)
         resync: DocumentResyncSnapshot = {"server_seq": server_seq, "resync": True}
@@ -170,7 +175,11 @@ def _delta_snapshot(
     *,
     audience: str = "host",
 ) -> DocumentDeltaSnapshot | DocumentResyncSnapshot:
-    operations = diff_projection(dict(_projected_state(before)), dict(_projected_state(after)))
+    operations = diff_projection(
+        dict(_projected_state(before)),
+        dict(_projected_state(after)),
+        by_field=audience == "host",
+    )
     if audience == "guest" and any(op["type"] == "words" for op in operations):
         return {"server_seq": after["server_seq"], "resync": True}
     envelope: dict[str, Any] = {
@@ -178,7 +187,8 @@ def _delta_snapshot(
         for key in ("server_seq", "file", "file_before", "active_version_id", "state_token")
         if key in after
     }
-    if len(json.dumps(operations, separators=(",", ":")).encode()) > 256 * 1024:
+    limit = HOST_DELTA_MAX if audience == "host" else GUEST_DELTA_MAX
+    if len(json.dumps(operations, separators=(",", ":")).encode()) > limit:
         return {"server_seq": after["server_seq"], "resync": True}
     delta: DocumentDeltaPayload = {
         "base_seq": before["server_seq"],
