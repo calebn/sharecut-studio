@@ -32,6 +32,11 @@ SessionWriter = Callable[[DawTimeline, Path], None]
 MAX_AAF_WAV_BYTES = 0xFFFFFFFF
 
 
+def _exact_length(frames: int, sample_rate: int) -> str:
+    """Make up what a compressed file's stated length differs from what is in it, not more."""
+    return f"apad=pad_len={sample_rate // 5},atrim=end_sample={frames}"
+
+
 def _package_media(
     asset: DawMedia,
     destination: Path,
@@ -47,11 +52,10 @@ def _package_media(
     packaged = staged_source
     if target_rate != asset.sample_rate or not rendered_wav_is_complete(staged_source):
         packaged = destination.with_suffix(".converted.wav")
-        extra_args = ["-map", "0:a:0", "-map_metadata", "-1", "-rf64", "auto"]
+        fitted = _exact_length(expected_frames, target_rate)
         if target_rate != asset.sample_rate:
-            extra_args.extend(
-                ["-af", f"aresample={target_rate},atrim=end_sample={expected_frames}"]
-            )
+            fitted = f"aresample={target_rate},{fitted}"
+        extra_args = ["-map", "0:a:0", "-map_metadata", "-1", "-rf64", "auto", "-af", fitted]
         engine.export_audio(
             staged_source,
             packaged,
@@ -160,7 +164,10 @@ def _prepare_aaf_media(asset: DawMedia, media_root: Path, engine: FFmpegEngine) 
             format="wav",
             sample_rate=asset.sample_rate,
             channels=asset.channels,
-            extra_args=["-map", "0:a:0", "-map_metadata", "-1"],
+            extra_args=[
+                *("-map", "0:a:0", "-map_metadata", "-1"),
+                *("-af", _exact_length(asset.frames, asset.sample_rate)),
+            ],
         )
         staged_source.unlink()
     if prepared.stat().st_size > MAX_AAF_WAV_BYTES:
@@ -182,11 +189,14 @@ class SessionFormat:
     filename: str
     write: SessionWriter
     linked_media: bool
+    fades: bool = True
 
 
 _SESSION_WRITERS = {
     DawFormat.RPP: SessionFormat("session.rpp", _write_reaper_session, linked_media=True),
-    DawFormat.AAF: SessionFormat(AAF_SESSION_NAME, _write_aaf_session, linked_media=False),
+    DawFormat.AAF: SessionFormat(
+        AAF_SESSION_NAME, _write_aaf_session, linked_media=False, fades=False
+    ),
     DawFormat.SESX: SessionFormat(
         AUDITION_SESSION_NAME, _write_audition_session, linked_media=True
     ),
@@ -194,9 +204,13 @@ _SESSION_WRITERS = {
 
 
 def _saved_timeline(
-    workspace: ProjectWorkspace, cancel_check: Callable[[], bool] | None = None
+    workspace: ProjectWorkspace,
+    format: DawFormat,
+    cancel_check: Callable[[], bool] | None = None,
 ) -> DawTimeline:
-    timeline = build_daw_timeline(restore_freed(workspace, cancel_check=cancel_check))
+    timeline = build_daw_timeline(
+        restore_freed(workspace, cancel_check=cancel_check), blends=_SESSION_WRITERS[format].fades
+    )
     if not timeline.media:
         raise CodedValueError("The saved episode has no audio to export.", code="daw_export_empty")
     return timeline
@@ -208,7 +222,7 @@ def _export_session(
     format: DawFormat,
 ) -> Path:
     """Open a saved project once and publish one writer-owned package atomically."""
-    timeline = _saved_timeline(ProjectWorkspace.open(project_path, adopt=False))
+    timeline = _saved_timeline(ProjectWorkspace.open(project_path, adopt=False), format)
     target = destination.expanduser().absolute()
     name = target.name
     if name in {"", ".", ".."}:
@@ -268,7 +282,7 @@ def export_daw_archive(
 
     check_cancelled()
     workspace = ProjectWorkspace.open(project_path, adopt=False)
-    timeline = _saved_timeline(workspace, cancel_check)
+    timeline = _saved_timeline(workspace, format, cancel_check)
     root = workspace.project.export_dir()
     root.mkdir(parents=True, exist_ok=True)
     directory = f"daw-{job_id}"

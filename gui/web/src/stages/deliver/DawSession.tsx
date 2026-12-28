@@ -22,11 +22,11 @@ const destinations = {
   },
   aaf: {
     name: "AAF",
-    help: "Imported, edited and played in Logic Pro 12.4 and Ardour 8.12. Pro Tools import is unverified. Extract the AAF from the ZIP. Audio is embedded. Clip fades, gain and mute are omitted.",
+    help: "Imported, edited and played in Logic Pro 12.4 and Ardour 8.12. Pro Tools import is unverified. Extract the AAF from the ZIP. Audio is embedded. Clip fades, gain, volume points and mute are omitted.",
   },
   sesx: {
     name: "Adobe Audition (SESX)",
-    help: "An independent reader checked clip timing and media references. Opening and playing the session in Audition is unverified. Extract the ZIP and keep the media folder beside the SESX.",
+    help: "An independent reader checked clip timing and media references. Opening and playing the session in Audition is unverified. Gain, volume points and mute are omitted. Extract the ZIP and keep the media folder beside the SESX.",
   },
 } satisfies Record<DawFormat, { name: string; help: string }>;
 

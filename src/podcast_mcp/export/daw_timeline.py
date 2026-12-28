@@ -5,15 +5,23 @@ from __future__ import annotations
 import math
 from collections.abc import Iterable
 from dataclasses import dataclass
+from itertools import pairwise
 from pathlib import Path
 from typing import Generic, TypeVar
 
-from podcast_mcp.engines.clips_ops import clips_for_track
+from podcast_mcp.config.defaults import DEFAULT_MICRO_FADE_MS
+from podcast_mcp.engines.audio import edge_fades
+from podcast_mcp.engines.clips_ops import (
+    MuteIndex,
+    clips_for_track,
+    crossfade_borrow_sec,
+    source_duration_sec,
+)
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.mute_regions import IgnoredWordRegions, mute_spans_for_source_window
 from podcast_mcp.engines.timed_pieces import expand_timed_pieces
-from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
-from podcast_mcp.models import Clip, EpisodeProject, FadeCurve
+from podcast_mcp.engines.timeline_render import played_fades, resolve_clip_audio_path
+from podcast_mcp.models import Clip, EpisodeProject, FadeCurve, Track
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.workspace_paths import resolve_under_workspace
 
@@ -58,6 +66,8 @@ class DawTrack:
     muted: bool
     gain_db: float
     items: tuple[DawItem, ...]
+    volume: tuple[tuple[float, float], ...] = ()
+    """Volume points beside the fader: seconds of the show and gain factor, straight in between."""
 
 
 @dataclass(frozen=True)
@@ -158,13 +168,68 @@ def _item(clip: Clip, media: DawMedia) -> DawItem:
 
 
 def _fitted_fades(clip: Clip) -> Clip:
-    """``clip`` with its fades cut down to fit it, the way in first."""
+    """``clip`` with its fades cut to what the show plays of them in a clip of this length."""
+    length = clip.source_end - clip.source_start
     # A whole millisecond stays free, so rounding each fade to frames can't make them overlap.
-    room = max(0, math.floor((clip.source_end - clip.source_start) * 1000) - 1)
-    fade_in = min(clip.fade_in_ms, room)
+    room = max(0, math.floor(length * 1000) - 1)
+    fade_in, fade_out = edge_fades(room / 1000, clip.fade_in_ms / 1000, clip.fade_out_ms / 1000)
+    fade_in_ms = min(round(fade_in * 1000), room)
     return clip.model_copy(
-        update={"fade_in_ms": fade_in, "fade_out_ms": min(clip.fade_out_ms, room - fade_in)}
+        update={
+            "fade_in_ms": fade_in_ms,
+            "fade_out_ms": min(round(fade_out * 1000), room - fade_in_ms),
+        }
     )
+
+
+def _borrowed(edge: float, by: float, bound: float) -> float:
+    """``edge`` moved ``by`` seconds of its recording, no further than ``bound``.
+
+    The borrow is measured on the timeline, so in a drift-corrected clip it can come out a few
+    samples longer than the recording has left.
+    """
+    if by == 0:
+        return edge
+    return max(bound, edge + by) if by < 0 else min(bound, edge + by)
+
+
+def _played_clips(project: EpisodeProject, clips: list[Clip], *, blends: bool) -> list[Clip]:
+    """A lane's step-free ``clips`` with the fades that the show plays at their joins.
+
+    With ``blends`` two clips that crossfade overlap, each with a fade over the overlap: they
+    play on into the recording beside the join, as in the show. Without, they only meet.
+    """
+    mutes = MuteIndex(project)
+    borrows = [0.0] * (len(clips) + 1)
+    if blends:
+        for index, (left, right) in enumerate(pairwise(clips), start=1):
+            borrows[index] = crossfade_borrow_sec(project, left, right, mutes)
+    played = []
+    fades = played_fades(clips, borrows[:-1], DEFAULT_MICRO_FADE_MS)
+    for index, (clip, (fade_in, fade_out)) in enumerate(zip(clips, fades, strict=True)):
+        before, after = borrows[index], borrows[index + 1]
+        recorded = (source_duration_sec(project, clip) or 0.0) if after else 0.0
+        update: dict[str, object] = {
+            "timeline_start": clip.timeline_start - before,
+            "source_start": _borrowed(clip.source_start, -before / clip.time_scale, 0.0),
+            "source_end": _borrowed(clip.source_end, after / clip.time_scale, recorded),
+            "fade_in_ms": round(fade_in * 1000),
+            "fade_out_ms": round(fade_out * 1000),
+        }
+        if before:
+            shared = max(0.0, clips[index - 1].timeline_end - clip.timeline_start)
+            update |= {
+                "fade_in_ms": round((2 * before + shared) * 1000),
+                "fade_in_curve": FadeCurve.LINEAR,
+            }
+        if after:
+            shared = max(0.0, clip.timeline_end - clips[index + 1].timeline_start)
+            update |= {
+                "fade_out_ms": round((2 * after + shared) * 1000),
+                "fade_out_curve": FadeCurve.LINEAR,
+            }
+        played.append(clip.model_copy(update=update))
+    return played
 
 
 def _audible_pieces(clip: Clip, ignored: IgnoredWordRegions) -> list[Clip]:
@@ -192,7 +257,7 @@ def _audible_pieces(clip: Clip, ignored: IgnoredWordRegions) -> list[Clip]:
             continue  # a mute inside an earlier one, listed apart when a range is lowered between
         cuts.append((stop, resume, round(fade_out * 1000), round(fade_in * 1000)))
     if not cuts:
-        return [clip]
+        return [_fitted_fades(clip)]
     edges = [(0.0, clip.fade_in_ms, clip.fade_in_curve)]
     edges += [(resume, fade_in, FadeCurve.LINEAR) for _, resume, _, fade_in in cuts]
     ends = [(stop, fade_out, FadeCurve.LINEAR) for stop, _, fade_out, _ in cuts]
@@ -233,8 +298,19 @@ def require_unit_playrate(timeline: DawTimeline, export: str, code: str) -> None
             )
 
 
-def build_daw_timeline(project: EpisodeProject) -> DawTimeline:
-    """Project the saved audio placement onto editable items and source files."""
+def _volume_points(project: EpisodeProject, track: Track) -> tuple[tuple[float, float], ...]:
+    envelope = project.volume_envelope_for(track.id)
+    points = sorted(envelope.points, key=lambda point: point.time) if envelope else []
+    if all(point.value == 1 for point in points):
+        return ()
+    return tuple((point.time, max(0.0, point.value)) for point in points)
+
+
+def build_daw_timeline(project: EpisodeProject, *, blends: bool = True) -> DawTimeline:
+    """Project the saved audio placement onto editable items and source files.
+
+    ``blends`` says whether the format has fades, which two overlapping items of a crossfade need.
+    """
     engine = FFmpegEngine()
     media: dict[Path, DawMedia] = {}
     ignored = IgnoredWordRegions(project)
@@ -242,7 +318,7 @@ def build_daw_timeline(project: EpisodeProject) -> DawTimeline:
     for track in project.tracks:
         clips, _, _ = expand_timed_pieces(clips_for_track(project, track.id))
         items = []
-        for clip in clips:
+        for clip in _played_clips(project, clips, blends=blends):
             asset = _media_for(resolve_clip_audio_path(project, track, clip), media, engine)
             items += [_item(piece, asset) for piece in _audible_pieces(clip, ignored)]
         if not clips and not track.timeline_empty and track.media:
@@ -250,5 +326,8 @@ def build_daw_timeline(project: EpisodeProject) -> DawTimeline:
             items.append(
                 DawItem(asset, 0, 0, asset.frames, 0, 0, FadeCurve.LINEAR, FadeCurve.LINEAR, 0)
             )
-        tracks.append(DawTrack(track.label, track.muted, track.output_gain_db, tuple(items)))
+        volume = _volume_points(project, track)
+        tracks.append(
+            DawTrack(track.label, track.muted, track.output_gain_db, tuple(items), volume)
+        )
     return DawTimeline(tuple(tracks), tuple(media.values()))
