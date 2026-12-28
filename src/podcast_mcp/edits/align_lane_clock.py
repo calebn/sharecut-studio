@@ -19,6 +19,7 @@ from podcast_mcp.edits.align_clips import (
     _base_shift,
     _reference_shift_at,
     dialogue_align_units,
+    fixed_reference,
     pick_reference_track,
 )
 from podcast_mcp.edits.align_lag_steps import LATENCY_RATE, SILENCE_RATE
@@ -78,7 +79,21 @@ def _open_db(profile: LevelProfile) -> float:
     return max(PEER_OPEN_DB, min(room_db, -QUIET_UNDER_VOICE_DB))
 
 
-def _recording(path: Path) -> tuple[bleed_lag_session.Recording, LevelProfile] | None:
+def _shift_hops(clips: list[Clip], size: int) -> np.ndarray:
+    """How many hops later than in the file each of ``size`` frames plays; cut audio in between."""
+    pieces = sorted((*piece, clip.time_scale) for clip in clips for piece in clip.virtual_pieces())
+    knots = [
+        (sec, at - start + (sec - start) * (scale - 1.0))
+        for start, end, at, scale in pieces
+        for sec in (start, end)
+    ]
+    secs, shifts = zip(*knots, strict=True)
+    return np.interp(np.arange(size) * bleed_latency.HOP_SEC, secs, shifts) / bleed_latency.HOP_SEC
+
+
+def _recording(
+    path: Path, clips: list[Clip]
+) -> tuple[bleed_lag_session.Recording, LevelProfile] | None:
     """The file's envelope and waveform; None when it decodes to no samples."""
     try:
         samples = load_mono_full(path, sample_rate=LATENCY_RATE)
@@ -97,7 +112,11 @@ def _recording(path: Path) -> tuple[bleed_lag_session.Recording, LevelProfile] |
         samples[: level.size * round(bleed_latency.HOP_SEC * LATENCY_RATE)],
         sample_rate=LATENCY_RATE,
     )
-    return bleed_lag_session.Recording(level, blocks, profile.path_reference_db, wave), profile
+    shift = _shift_hops(clips, level.size)
+    return (
+        bleed_lag_session.Recording(level, blocks, profile.path_reference_db, wave, shift),
+        profile,
+    )
 
 
 def session_clock(
@@ -105,11 +124,13 @@ def session_clock(
     settings: bleed_latency.LatencySettings,
     solved: bleed_latency.LatencySolution | None,
     cancel_check: Callable[[], bool] | None = None,
+    *,
+    realign: bool = False,
 ) -> bleed_lag_session.SessionClock | None:
     """Each lane's latency behind the best reference, or None where it cannot be trusted.
 
-    Measured from whole files, so it needs lanes that read one file each. A track labelled Host
-    stays the reference even when it is the one that steps.
+    Measured from whole files, so it needs lanes that read one file each. A Host or a pinned lane
+    stays the reference even when it is the one that steps (``realign`` lifts the pin).
 
     ``solved`` is what one latency per lane made of the same bleed. Where that found pairs in
     conflict or copies a loudspeaker explains (``_DOUBTS``), its flags stand unless every lane
@@ -146,11 +167,12 @@ def session_clock(
         try:
             for track in tracks:
                 check()
-                path = _lane_file(project, track, clips_for_track(project, track.id))
+                clips = clips_for_track(project, track.id)
+                path = _lane_file(project, track, clips)
                 if path is None:
                     return None
                 prog.message(f"Reading {track.id}'s recording…")
-                read = _recording(path)
+                read = _recording(path, clips)
                 if read and read[0].blocks.count:
                     recordings[track.id], files[track.id] = read[0], (path, read[1])
             if usual.id not in recordings:
@@ -159,7 +181,7 @@ def session_clock(
                 recordings,
                 sorted(recordings, key=lambda t: (t != usual.id, -recordings[t].level.size, t)),
                 settings,
-                pinned="host" in ((usual.label or "").lower(), (usual.speaker or "").lower()),
+                pinned=fixed_reference(project, usual, realign=realign),
                 full_band=full_band,
                 check=check,
                 report=lambda lane, other: prog.message(f"Comparing {lane} with {other}…"),
@@ -240,6 +262,8 @@ def _lane_plan(
     timing, level, problem = _timing_for(clip, segments, note)
     current = _base_shift(clip) - ref_shift
     target = level - rate * (clip.source_start - lane.path.origin_sec)
+    # The older solve proposed against its own reference, before this clock placed the lane.
+    plan = replace(plan, proposal=None, candidate_offset_sec=None)
     kept = replace(plan, offset_sec=current, method=BLEED_LAG_KEPT_METHOD, timing=clip.timing)
     if problem:
         return replace(

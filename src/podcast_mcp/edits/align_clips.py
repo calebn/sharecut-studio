@@ -10,6 +10,7 @@ from podcast_mcp.engines.alignment_key import (
     ingest_alignment_key,
     speaker_key_unique,
 )
+from podcast_mcp.engines.clips_ops import clips_for_track
 from podcast_mcp.engines.off_record import RECORD_SOURCE_ID
 from podcast_mcp.engines.session_timeline import shift_at
 from podcast_mcp.engines.transcript_align import WordToken
@@ -44,11 +45,13 @@ def durations_match(
     return abs(float(a) - float(b)) <= eps
 
 
+def _is_host(track: Track) -> bool:
+    return "host" in ((track.label or "").lower(), (track.speaker or "").lower())
+
+
 def pick_reference_track(tracks: list[Track]) -> Track:
     for t in tracks:
-        label = (t.label or "").lower()
-        speaker = (t.speaker or "").lower()
-        if label == "host" or speaker == "host":
+        if _is_host(t):
             return t
     with_dur = [(t, float(t.media.duration_sec or 0.0) if t.media else 0.0) for t in tracks]
     with_dur.sort(key=lambda x: x[1], reverse=True)
@@ -94,6 +97,17 @@ def _manifest_pinned(project: EpisodeProject, track: Track, clip: Clip) -> bool:
     """True when ingest pinned this clip's offset (its own key, else a unique speaker key)."""
     entry = ingest_alignment_entry(project, track, clip)
     return entry is not None and entry.align_method == "manual"
+
+
+def fixed_reference(project: EpisodeProject, track: Track, *, realign: bool) -> bool:
+    """Whether ``track``, once the reference, stays it even when it drifts or steps.
+
+    A Host does. So does a lane the ingest manifest pins: it cannot follow another reference.
+    """
+    if _is_host(track):
+        return True
+    clips = clips_for_track(project, track.id)
+    return not realign and any(_manifest_pinned(project, track, clip) for clip in clips)
 
 
 def _lock_plan(

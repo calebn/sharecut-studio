@@ -70,6 +70,7 @@ READER = dedent(
     import numpy as np
 
     from podcast_mcp.edits.align_lane_clock import _recording
+    from podcast_mcp.models import Clip
 
     def peak_mib():
         unit = 2**20 if sys.platform == "darwin" else 2**10
@@ -86,9 +87,10 @@ READER = dedent(
             out.setparams((1, 2, rate, 0, "NONE", ""))
             for _ in range(minutes * 15):
                 out.writeframes(phrase.tobytes())
-    _recording(paths[0])
+    clip = Clip(id="c", track_id="t", source_start=0.0, source_end=3600.0, timeline_start=0.0)
+    _recording(paths[0], [clip])
     before = peak_mib()
-    recording, _gain = _recording(paths[1])
+    recording, _gain = _recording(paths[1], [clip])
     print(json.dumps({"blocks": recording.blocks.count, "growth_mib": peak_mib() - before}))
     """
 )

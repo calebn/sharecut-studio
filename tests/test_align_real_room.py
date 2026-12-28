@@ -89,7 +89,7 @@ def test_lanes_in_place_stay_when_another_reference_reads_them(
 def test_steps_the_waveforms_did_not_confirm_say_so(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(align_lane_clock, "session_clock", lambda *_args: None)
+    monkeypatch.setattr(align_lane_clock, "session_clock", lambda *_args, **_kwargs: None)
     with write_grant(WriteGrantKind.DISPATCHER):
         project = _in_place(tmp_path, 5)
         result = run_conversation_align(project, defaults=load_defaults())

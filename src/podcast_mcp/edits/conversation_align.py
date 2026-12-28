@@ -37,6 +37,7 @@ from podcast_mcp.edits.align_clips import (
     _lock_plan,
     dialogue_align_units,
     durations_match,
+    fixed_reference,
     pick_reference_track,
     recorded_together,
     reference_for,
@@ -253,10 +254,6 @@ def _plan_from_gaps(
     return ClipAlignPlan("", "", 0.0, "weak_hold", detail, gap.offset_sec)
 
 
-def _is_host(track: Track) -> bool:
-    return "host" in ((track.label or "").lower(), (track.speaker or "").lower())
-
-
 def _flagged(result: AlignResult) -> int:
     """How many lanes the bleed-latency solve could neither apply nor propose."""
     return sum(t.decision == "flag" for t in result.latency.tracks) if result.latency else 0
@@ -326,7 +323,7 @@ def plan_with_steadier_reference(
         return result
     settings = _latency_settings(defaults)
     clock = align_lane_clock.session_clock(
-        project, settings, result.latency, _cancel_check(defaults)
+        project, settings, result.latency, _cancel_check(defaults), realign=_realign(defaults)
     )
     if clock is None or clock.steady:
         finish()  # otherwise these plans are replaced whole, so they are never finished
@@ -385,8 +382,8 @@ def _plan_with_steadier_reference(
     clock with their steps unread (#5589). When the solve finds the reference is that
     lane (:func:`_unsteady_lane`), the longest of the other tracks takes its place and
     the plan is made again. The new plan stands unless it flags more lanes than the first; it
-    is tried only when the first plan flags a lane and the lane is in a stepped pair. A track
-    labelled Host is never replaced.
+    is tried only when the first plan flags a lane and the lane is in a stepped pair. A Host or
+    a manifest-pinned lane is never replaced (:func:`~podcast_mcp.edits.align_clips.fixed_reference`).
 
     The choice rests on the latency solve alone, so the plans come back unfinished, with the
     call that finishes them.
@@ -403,7 +400,7 @@ def _plan_with_steadier_reference(
     if odd is None or odd != result.reference_track_id or not stepping or not _flagged(result):
         return result, finish
     tracks = {t.id: t for t in project.tracks}
-    if _is_host(tracks[odd]):
+    if fixed_reference(project, tracks[odd], realign=_realign(defaults)):
         return result, finish
     others = [tracks[t] for t in sorted({p.track_id for p in result.plans} - {odd})]
     tried: list[Callable[[], None]] = []
@@ -432,6 +429,10 @@ def _latency_settings(defaults: EffectiveConfig) -> bleed_latency.LatencySetting
     )
 
 
+def _realign(defaults: EffectiveConfig) -> bool:
+    return bool((defaults.get("align") or {}).get("realign", False))
+
+
 def _cancel_check(defaults: EffectiveConfig) -> Callable[[], bool] | None:
     check = defaults.get("_pipeline_cancel_check")
     return check if callable(check) else None
@@ -451,7 +452,7 @@ def plan_conversation_alignment(
     coarse_step = float(cfg.get("coarse_step_sec", 0.5))
     fine_step = float(cfg.get("fine_step_sec", 0.02))
     ngram_n = int(cfg.get("bleed_ngram", NGRAM_N))
-    realign = bool(cfg.get("realign", False))
+    realign = _realign(defaults)
     min_bleed = int(cfg.get("min_bleed_matches", MIN_BLEED_MATCHES))
     min_bleed_share = float(cfg.get("bleed_min_share", BLEED_MIN_SHARE))
     large_move_sec = large_move_sec_from_defaults(defaults)
@@ -673,7 +674,7 @@ def run_conversation_align(
     if result.skipped_reason:
         write_alignment_artifact(project, result)
         return result
-    if not (defaults.get("align") or {}).get("realign"):
+    if not _realign(defaults):
         keep_cut_lanes(folded.view, result)
     clips = [clip.model_copy(deep=True) for clip in project.clips]
     try:
