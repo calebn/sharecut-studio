@@ -1055,6 +1055,6 @@ A whisper.cpp model counts as downloaded only when its file is exactly the pinne
 
 The error the original November build hit cannot be recovered: that build recorded only the generic sentence, so the underlying error for it is not known and only a new build's run can show one.
 
-**The sentence.** When the cause is `tls_verify`, `tls_handshake` or `trust_store_missing`, the failure reads "Couldn't make a secure connection to the download server. Check this device's date and time, then try again." Every other `network` failure reads "Couldn't reach the download server. Check your internet connection and try again." The same sentence reaches the Models sheet, the setup card, `podcast bootstrap` and the MCP models tool.
+**The sentence.** When the cause is `tls_verify`, `tls_handshake` or `trust_store_missing`, the failure reads "Couldn't make a secure connection to the download server. Check this device's date and time, then try again." When the cause is `offline`, it reads "Downloads are turned off on this machine." Every other `network` failure reads "Couldn't reach the download server. Check your internet connection and try again." The same sentence reaches the Models sheet, the setup card, `podcast bootstrap` and the MCP models tool.
 
 An iOS mirror base (`PODCAST_BOOTSTRAP_CDN_BASE` is not set by the iOS shell) is a separate follow-up.
