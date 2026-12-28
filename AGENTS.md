@@ -85,10 +85,11 @@ Enforced by #1702 and `scripts/project_compat.py`. See [beta plan § Compatibili
 ## Key docs
 
 - [Architecture](docs/architecture.md): layers. Update it when layers, packages or service boundaries change.
-- [Contributing](docs/contributing.md): where new code goes; no duplicated I/O in adapters.
-- [Decisions](docs/decisions/README.md): index of product and design decisions. A later decision supersedes one in place.
+- [Contributing](docs/contributing.md): where new code goes; no duplicated I/O in adapters. Also owns the contributor workflow.
+- [Decisions](docs/decisions/README.md): index of decisions. Each is a block in the doc it governs, naming its evidence and enforcement
+  (a test, docs-sync rule or make target). A later decision supersedes it in place.
 - [UI philosophy](docs/ui-philosophy.md), [communication](docs/communication-philosophy.md), [interaction system](docs/interaction-system.md)
-- [Roadmap](ROADMAP.md), [setup](docs/setup.md), [testing](docs/testing.md), [persistence](docs/persistence.md)
+- [Roadmap](ROADMAP.md) (future work), [setup](docs/setup.md), [testing](docs/testing.md), [persistence](docs/persistence.md)
 
 ## Agent bundle
 

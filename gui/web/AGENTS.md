@@ -23,5 +23,6 @@ Scripts, layout and the UI library: [README](README.md).
 
 - [UI philosophy](../../docs/ui-philosophy.md) is binding; distinguish requirements from shipped behavior. It wins over the two docs below.
 - [Communication philosophy](../../docs/communication-philosophy.md): copy, terminology, control placement, mobile checklist. A change that adds or
-  renames a concept updates its Terminology table in the same PR.
+  renames a concept updates its Terminology table in the same PR; a changed rule goes in its Changelog. Partner terms live in the
+  [domain glossary](../../ux/pages/domain-glossary.md).
 - [Interaction system](../../docs/interaction-system.md): one path per interaction. A new or changed interaction passes its checklist.
