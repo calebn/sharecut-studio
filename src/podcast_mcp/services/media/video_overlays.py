@@ -251,9 +251,9 @@ def _set_sound(
     if not wanted:
         return _SoundSet()
     if held is not None and now is not None and same_file:
-        row.sound = held.model_copy(update={"moved": False}) if asked else held
+        row.sound = held.model_copy(update={"moved_clips": ()}) if asked else held
         if not row.sound.moved and (held.moved or _part(row) != _part(now)):
-            row.sound = listened_again(project, ws_root, row, row.sound, talk_lufs)
+            row.sound = listened_again(project, ws_root, now, row, row.sound, talk_lufs)
         return _SoundSet()
     video = added or project.source_by_id(row.ref)
     if video is None or added is None:
@@ -353,38 +353,10 @@ def overlay_label(project: EpisodeProject, overlay: Overlay) -> str:
     return Path(source.path).name if source else overlay.ref
 
 
-def ready_sound_for(ws: ProjectWorkspace, payload: Mapping[str, Any]) -> None:
-    """Take the sound out of the video that ``AddOverlay`` or ``UpdateOverlay`` will play.
-
-    That takes a while for a long one, and the edit holds the show. The edit itself refuses what
-    can't be done here.
-    """
-    project = ws.project
-    overlays = project.timeline.program.overlays
-    now = next((o for o in overlays if o.id == payload.get("overlay_id")), None)
-    kind = payload.get("kind") or (now.kind if now is not None else None)
-    ref = payload.get("ref") or (now.ref if now is not None else None)
-    held = now.sound if now is not None else None
-    wanted = held is not None if payload.get("sound") is None else payload["sound"]
-    made = held is not None and now is not None and ref == now.ref
-    if made or not wanted or kind != "broll" or not project.timeline.cameras:
-        return
-    known = project.source_by_id(ref) if ref is not None else None
-    file = payload.get("media_path") or (known.path if known is not None else None)
-    if file is None:
-        return
-    root = ws.path.parent.expanduser().resolve()
-    with suppress(CodedValueError, OSError):
-        ready_overlay_sound(root, _resolve_contained_path(root, file, label="media_path"))
-
-
-def apply_add_overlay(
-    project: EpisodeProject,
-    ws_root: Path,
-    payload: Mapping[str, Any],
-    talk_lufs: float = TALK_LUFS,
-) -> OverlayEditOutcome:
-    """Add an overlay, registering ``media_path`` as source ``ref`` when the project lacks it."""
+def _new_row(
+    project: EpisodeProject, ws_root: Path, payload: Mapping[str, Any]
+) -> tuple[Overlay, SourceRecording | None]:
+    """The overlay to add, still silent, and its source where the project lacks that."""
     _require_video(project)
     payload = overlay_times(project, payload)
     kind, ref = payload["kind"], _safe_id(payload["ref"], "ref")
@@ -428,9 +400,20 @@ def apply_add_overlay(
     _set_whole(row, whole)
     _set_text(row, payload)
     _set_source_start(project, row, payload.get("source_start"), source)
+    return row, source
+
+
+def apply_add_overlay(
+    project: EpisodeProject,
+    ws_root: Path,
+    payload: Mapping[str, Any],
+    talk_lufs: float = TALK_LUFS,
+) -> OverlayEditOutcome:
+    """Add an overlay, registering ``media_path`` as source ``ref`` when the project lacks it."""
+    row, source = _new_row(project, ws_root, payload)
     sound = _set_sound(project, ws_root, row, payload.get("sound"), source, talk_lufs)
-    _store(project, [*overlays, row], source, sound.source)
-    return OverlayEditOutcome(overlay_id, source_id=source.id if source else None, note=sound.note)
+    _store(project, [*project.timeline.program.overlays, row], source, sound.source)
+    return OverlayEditOutcome(row.id, source_id=source.id if source else None, note=sound.note)
 
 
 def _check_in_show(project: EpisodeProject, start: float, end: float) -> None:
@@ -465,14 +448,10 @@ def _check_place(
     return content.source_start_sec if isinstance(content, _vo.MediaOverlayContent) else 0.0
 
 
-def apply_update_overlay(
-    project: EpisodeProject,
-    ws_root: Path,
-    payload: Mapping[str, Any],
-    talk_lufs: float = TALK_LUFS,
-) -> OverlayEditOutcome:
-    """Change what ``payload`` names on one overlay; an empty ``framing`` clears it."""
-    target = _find_overlay(project, payload["overlay_id"])
+def _changed_row(
+    project: EpisodeProject, ws_root: Path, target: Overlay, payload: Mapping[str, Any]
+) -> tuple[Overlay, SourceRecording | None]:
+    """*target* with what *payload* names, still silent, and its source where that is new."""
     payload = overlay_times(project, payload, target)
 
     def wanted(key: str) -> Any:
@@ -512,12 +491,53 @@ def apply_update_overlay(
         row.source_start = trimmed
     else:
         _set_source_start(project, row, source_start, source)
+    return row, source
+
+
+def apply_update_overlay(
+    project: EpisodeProject,
+    ws_root: Path,
+    payload: Mapping[str, Any],
+    talk_lufs: float = TALK_LUFS,
+) -> OverlayEditOutcome:
+    """Change what ``payload`` names on one overlay; an empty ``framing`` clears it."""
+    target = _find_overlay(project, payload["overlay_id"])
+    row, source = _changed_row(project, ws_root, target, payload)
     sound = _set_sound(project, ws_root, row, payload.get("sound"), source, talk_lufs, target)
     if row == target and source is None:
         return OverlayEditOutcome(target.id, changed=False)
     others = [o for o in project.timeline.program.overlays if o.id != target.id]
     _store(project, [*others, row], source, sound.source)
     return OverlayEditOutcome(target.id, source_id=source.id if source else None, note=sound.note)
+
+
+def ready_sound_for(ws: ProjectWorkspace, payload: Mapping[str, Any]) -> None:
+    """Take the sound out of the video that ``AddOverlay`` or ``UpdateOverlay`` will play.
+
+    That takes a while for a long one, and the edit holds the show. What the edit will refuse,
+    such as a row that is taken, is refused there, before anything is taken out.
+    """
+    project = ws.project
+    overlay_id, wanted = payload.get("overlay_id"), payload.get("sound")
+    now = next((o for o in project.timeline.program.overlays if o.id == overlay_id), None)
+    if wanted is None:
+        wanted = now is not None and now.sound is not None and not now.sound.moved
+    if not wanted:
+        return
+    root = ws.path.parent.expanduser().resolve()
+    with suppress(CodedValueError, OSError):
+        if overlay_id is None:
+            row, source = _new_row(project, root, payload)
+        else:
+            target = _find_overlay(project, overlay_id)
+            row, source = _changed_row(project, root, target, payload)
+            if target.sound is not None and target.ref == row.ref:
+                return  # the show has it
+        source = source or project.source_by_id(row.ref)
+        if row.kind == "broll" and source is not None:
+            ready_overlay_sound(
+                root, _resolve_contained_path(root, source.path, label="media_path")
+            )
 
 
 def apply_move_overlay(

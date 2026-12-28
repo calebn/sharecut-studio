@@ -179,6 +179,11 @@ def grounded_copy_lock_path(workspace: Path) -> Path:
     return workspace_artifacts_dir(workspace.resolve()) / "deliver" / ".grounded_copy.lock"
 
 
+def overlay_sound_lock_path(workspace: Path, name: str) -> Path:
+    """Lock for taking one sound out of a b-roll file, by how its WAV is named; stores nothing."""
+    return workspace_artifacts_dir(workspace.resolve()) / f"overlay{name}.lock"
+
+
 @contextmanager
 def grounded_copy_lock(workspace: Path, *, timeout: float = 10.0) -> Iterator[None]:
     """Serialize ``artifacts/deliver/grounded_copy.json`` writes across threads and processes."""

@@ -7,10 +7,15 @@ fingerprint of the file, so the sound of a file is taken out once, and never tak
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
+from filelock import Timeout as FileLockTimeout
+
+from podcast_mcp.edits.overlay_sound_track import OVERLAY_FOLDER, sound_file_ending
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.track_media import media_asset_from_path
 from podcast_mcp.engines.video_identity import compute_quick_fp
@@ -24,14 +29,19 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.services.media.video_sound_file import full_disk_told, made_sounds, sound_to_make
 from podcast_mcp.util.atomic_file import publish_completed_file
+from podcast_mcp.util.file_locks import acquire_file_lock, shared_file_lock
+from podcast_mcp.util.project_state import overlay_sound_lock_path
 
-OVERLAY_FOLDER = Path("raw") / "overlays"
 #: The level that Prepare gives the talk, where the settings name none (``balance.dialogue_lufs``).
 TALK_LUFS = -20.0
 #: Enough of a long clip to tell how loud it is, and of a short one: a moment alone can be a
 #: bang, or too short to measure.
 _LISTEN_SEC = 600.0
 _LISTEN_AT_LEAST_SEC = 3.0
+#: The same in a trim, which someone waits for: ten minutes take three seconds.
+_LISTEN_AGAIN_SEC = 60.0
+#: How often to look whether someone else has made the sound that this one waits for.
+_LOOK_SEC = 0.25
 #: What there is to tell of a sound that was made ready for an edit, until that edit tells it.
 _untold: dict[Path, str] = {}
 
@@ -57,17 +67,41 @@ def keep_overlay_sound(
     much, and may raise to stop it, which leaves nothing behind.
     """
     folder = root / OVERLAY_FOLDER
-    ending = f"-sound-{compute_quick_fp(video).digest[:12]}.wav"
-    if held := sorted(folder.glob(f"*{ending}")):
-        return KeptSound(held[0])
+    ending = sound_file_ending(compute_quick_fp(video).digest)
+
+    def held() -> KeptSound | None:
+        found = sorted(folder.glob(f"*{ending}"))
+        return KeptSound(found[0]) if found else None
+
+    if there := held():
+        return there
     item = sound_to_make(video, sound_of_file(video), if_silent=", so there is none to play")
 
     def tell(share: float, _text: str) -> None:
         on_bytes(round(share * item.bytes), item.bytes)
 
-    with full_disk_told(folder), made_sounds([item], folder, tell) as (made,):
-        path = publish_completed_file(made.staged, folder / f"{stem}{ending}")
+    with _one_at_a_time(overlay_sound_lock_path(root, ending), partial(tell, 0.0, "")):
+        if there := held():
+            return there
+        with full_disk_told(folder), made_sounds([item], folder, tell) as (made,):
+            path = publish_completed_file(made.staged, folder / f"{stem}{ending}")
     return KeptSound(path, " ".join(made.notes) or None, True)
+
+
+@contextmanager
+def _one_at_a_time(lock_path: Path, waiting: Callable[[], None]) -> Iterator[None]:
+    """Hold the lock on one sound. *waiting* is called while someone else has it, and may raise."""
+    lock = shared_file_lock(lock_path)
+    while True:
+        try:
+            acquire_file_lock(lock, timeout=_LOOK_SEC)
+            break
+        except FileLockTimeout:
+            waiting()
+    try:
+        yield
+    finally:
+        lock.release()
 
 
 def ready_overlay_sound(root: Path, video: Path) -> None:
@@ -77,26 +111,44 @@ def ready_overlay_sound(root: Path, video: Path) -> None:
         _untold[kept.path] = kept.note
 
 
-def _gain_db(wav: Path, wav_sec: float | None, overlay: Overlay, talk_lufs: float) -> float:
-    """The volume that brings the part that plays down to the level of the talk, or 0."""
-    length = min(max(overlay.end - overlay.start, _LISTEN_AT_LEAST_SEC), _LISTEN_SEC)
+def _part_to_hear(
+    wav_sec: float | None, overlay: Overlay, at_most_sec: float
+) -> tuple[float, float]:
+    """Where in the sound of *overlay* to listen, and for how long."""
+    length = min(max(overlay.end - overlay.start, _LISTEN_AT_LEAST_SEC), at_most_sec)
     start = overlay.source_start
     if wav_sec is not None:
         start = max(0.0, min(start, wav_sec - length))
-    heard = FFmpegEngine().measure_loudness_screen(wav, (start, length))
+    return start, length
+
+
+def _gain_db(wav: Path, part: tuple[float, float], talk_lufs: float) -> float:
+    """The volume that brings *part* down to the level of the talk, or 0."""
+    heard = FFmpegEngine().measure_loudness_screen(wav, part)
     louder = heard["integrated_lufs"] - talk_lufs if heard else 0.0
     return max(CLIP_GAIN_MIN_DB, round(-louder, 1)) if louder > 0 else 0.0
 
 
 def listened_again(
-    project: EpisodeProject, root: Path, overlay: Overlay, sound: OverlaySound, talk_lufs: float
+    project: EpisodeProject,
+    root: Path,
+    was: Overlay,
+    overlay: Overlay,
+    sound: OverlaySound,
+    talk_lufs: float,
 ) -> OverlaySound:
-    """*sound* at the volume for another part of its file, unless someone chose the volume."""
+    """*sound* at the volume for another part of its file than *was* had, unless someone chose it."""
     source = project.source_by_id(sound.ref)
     if sound.volume_set or source is None or not (wav := root / source.path).is_file():
         return sound
-    gain = _gain_db(wav, source.duration_sec, overlay, talk_lufs)
-    return sound.model_copy(update={"gain_db": gain})
+    before, now = (_part_to_hear(source.duration_sec, o, _LISTEN_SEC) for o in (was, overlay))
+    if before == now and not (was.sound is not None and was.sound.moved):
+        return sound  # it was heard already, such as the start of a long one
+    both = min(before[0] + before[1], now[0] + now[1]) - max(before[0], now[0])
+    if now[1] > _LISTEN_AGAIN_SEC and both > now[1] / 2 and not (was.sound and was.sound.moved):
+        return sound  # a minute of it would tell less than the whole that was heard
+    part = _part_to_hear(source.duration_sec, overlay, _LISTEN_AGAIN_SEC)
+    return sound.model_copy(update={"gain_db": _gain_db(wav, part, talk_lufs)})
 
 
 @dataclass(frozen=True)
@@ -130,7 +182,8 @@ def sound_to_play(
             sample_rate=media.sample_rate,
             channels=media.channels,
         )
-    gain = _gain_db(kept.path, source.duration_sec, overlay, talk_lufs)
+    part = _part_to_hear(source.duration_sec, overlay, _LISTEN_SEC)
+    gain = _gain_db(kept.path, part, talk_lufs)
     note = kept.note or _untold.pop(kept.path, None)
     return SoundToPlay(OverlaySound(ref=source.id, gain_db=gain), added, note)
 

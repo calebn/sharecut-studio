@@ -873,14 +873,20 @@ and becomes a source and a clip on the track **B-roll sound**. So its volume, mu
 the mix, an export, a review link and a hand-off all treat it like any other sound. The track is an
 effects track: nobody is transcribed, counted as a speaker or cut to because of it, and the mix doesn't
 press it down as it does music. All b-roll shares it; a second one is made only where two would play at
-once. An empty one stays while some b-roll can still bring its sound back to it, as after a cut or a move
-past the end of the show, so its name, volume and mute are there again. It goes with the last b-roll that
-plays its sound, unless there is something else on it.
+once. An empty one stays while some b-roll can still bring its sound back to it, as after a cut that can
+be restored or a move past the end of the show, so its name, volume and mute are there again. It also
+stays while Restore can put a clip of someone's own back on it. It goes with the last b-roll that plays its
+sound, or with the last clip that was left of one, unless there is something else on it
+(`edits/overlay_sound_track.py`). The app knows its own track by the id, which no track that someone adds
+can have. So a track that someone called **B-roll sound** themselves is left alone, and the app's is then
+**B-roll sound 2**.
 
-Taking the sound out of a long video takes a while (15 seconds for 90 minutes), so it is done before the
-edit holds the show, from the window, the command line, the assistant's tool and an approved suggestion
-alike (`prepare` in `services/document_sync/command_spec.py`). The WAV is as big as any recording of that
-length, 1.5 GB for 90 minutes of stereo from an MP4, also when only a few seconds of it play.
+Taking the sound out of a long video takes a while (15 seconds for 90 minutes), so it is done before
+the edit holds the show, from the window, the command line, the assistant's tool and an approved
+suggestion alike (`prepare` in `services/document_sync/command_spec.py`). An edit that can't be
+done, as where the row is taken, takes nothing out. When several add the same file at once, one
+takes the sound out and the others wait for it. The WAV is as big as any recording of that length,
+1.5 GB for 90 minutes of stereo from an MP4, also when only a few seconds of it play.
 
 The sound follows the picture in the same Undo step (`edits/overlay_sound.py`, called after every edit
 in `project/history/session.py` and after every pipeline step in `pipeline/step_publish.py`). A cut
@@ -892,24 +898,27 @@ it plays the same moment of the file as the picture and reaches it, by itself or
 was split into. Its volume, fades, splits and edges are the podcaster's: an edge drawn out past the
 picture stays that far out. A piece that the picture no longer reaches goes.
 
-A sound that someone moved by hand is no longer in step, so it stays where they put it, also when the
-b-roll is removed (`sound.moved`). The form then says "Its sound plays where it was moved by hand and no
-longer follows the video. Tick this to line it up with the video again." Ticked, it plays along with the
-whole picture again, with its volume and fades. Turning the sound off (`--off`) takes it out. One that
-they deleted leaves silent b-roll.
+A sound that someone moved by hand is no longer in step, so it stays where they put it, also when
+the b-roll is removed or gets another file. The b-roll remembers which clips those are, and what a
+split or a cut makes of them (`sound.moved_clips`, `edits/overlay_sound_clips.py`), so another
+b-roll's sound from the same file, or someone's own copy, is never taken for it. The form then says
+"Its sound plays where it was moved by hand and no longer follows the video. Tick this to line it up
+with the video again." Ticked, it plays along with the whole picture again, with its volume and
+fades; pieces that were moved apart become one sound. Turning the sound off (`--off`) takes it out.
+One that they deleted leaves silent b-roll.
 
 Restoring a cut that took b-roll away brings its sound back, and so does moving b-roll back from past the
 end, with the volume and the fades it had. What was drawn of the volume curve inside the cut, spans
 muted inside the clip and its splits don't come back, unless the cut named the track.
 
 A sound louder than the talk comes in turned down to the level that Prepare gives the talk
-(`balance.dialogue_lufs`), as the clip's own volume; a quieter one stays as it is. ShareCut listens to
-the part that plays, and to at least three seconds, and listens again when b-roll is trimmed or starts
-at another moment of its clip, until someone changes the volume. It isn't lowered
-under talk by itself, because an excerpt is there to be heard. It never makes the show longer, and ends
-with a show that gets shorter. In a file
-without sound there is nothing to play: the form says "This video has no sound." in place of the box,
-and a command is refused.
+(`balance.dialogue_lufs`), as the clip's own volume; a quieter one stays as it is. ShareCut listens
+to the part that plays, to at least its first three seconds and at most its first ten minutes. It
+listens again when b-roll is trimmed or starts at another moment of its clip, until someone changes
+the volume, and then to a minute at most, because the edit waits for that. It isn't lowered under
+talk by itself, because an excerpt is there to be heard. It never makes the show longer, and ends
+with a show that gets shorter. In a file without sound there is nothing to play: the form says "This
+video has no sound." in place of the box, and a command is refused.
 
 The rules live in
 `services/media/video_overlays.py` over the pure `engines/video_overlays.py`, and

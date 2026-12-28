@@ -18,7 +18,14 @@ def check_starts_in_the_show(project: EpisodeProject, start: float, end: float) 
 
 
 def _show_end(project: EpisodeProject) -> float:
-    return max((clip.timeline_end for clip in project.clips), default=0.0)
+    with_clips = {clip.track_id for clip in project.clips}
+    # A track without clips plays its whole recording.
+    whole = (
+        track.media.duration_sec or 0.0
+        for track in project.tracks
+        if track.media is not None and track.id not in with_clips and not track.timeline_empty
+    )
+    return max([0.0, *(clip.timeline_end for clip in project.clips), *whole])
 
 
 def _not_in_the_show(start: float, end: float, show_end: float) -> CodedValueError:
