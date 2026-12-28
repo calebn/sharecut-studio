@@ -880,7 +880,7 @@ plays its sound, unless there is something else on it.
 Taking the sound out of a long video takes a while (15 seconds for 90 minutes), so it is done before the
 edit holds the show, from the window, the command line, the assistant's tool and an approved suggestion
 alike (`prepare` in `services/document_sync/command_spec.py`). The WAV is as big as any recording of that
-length, about 1 GB for 90 minutes of 48 kHz stereo at 16 bits, also when only a few seconds of it play.
+length, 1.5 GB for 90 minutes of stereo from an MP4, also when only a few seconds of it play.
 
 The sound follows the picture in the same Undo step (`edits/overlay_sound.py`, called after every edit
 in `project/history/session.py` and after every pipeline step in `pipeline/step_publish.py`). A cut
