@@ -118,7 +118,7 @@ Host MCP agents can read and replace it with revision checks. See the
 - [Setup](docs/setup.md) — install, extras, optional downloads, MCP, bootstrap, play, GUI
 - [Architecture](docs/architecture.md) — layers and timebase
 - [Contributing](docs/contributing.md) — where new code goes; [Git workflow](docs/contributing.md#git-workflow) (feature branch → PR → the base branch in `config/branches.json`)
-- [Agent instructions](AGENTS.md) — SOLID/DRY, tests-as-you-go, docs in sync
+- [Agent instructions](AGENTS.md) — repo map and the rules for every change
 - [Episode format v2](docs/episode-format-v2.md) — canonical `episode.sharecut` (see also [project-format.md](docs/project-format.md))
 - [Multitrack ingest & alignment](docs/multitrack-ingest.md) — raw files → one track per speaker
 - [Transcript workflow](docs/transcript-workflow.md) — reconcile → precorrect → refine → audition

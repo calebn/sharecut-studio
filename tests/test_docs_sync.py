@@ -1,4 +1,4 @@
-"""scripts/docs_sync.py: contract parsing, glob matching, evaluate, render, table --check."""
+"""scripts/docs_sync.py: contract parsing, glob matching, evaluate, report, lint."""
 
 from __future__ import annotations
 
@@ -23,8 +23,8 @@ def make_rule(
     advisory: tuple[str, ...] | None = (),
     exclude: tuple[str, ...] = (),
 ):
-    """Build a Rule with a one-word when/update cell, for tests that don't care about
-    verbatim table text. Pass gate=(...) or advisory=(...) / advisory=None."""
+    """Build a Rule with placeholder when/update text, for tests that don't care about
+    it. Pass gate=(...) or advisory=(...) / advisory=None."""
     if gate:
         enforcement = ds.Gate(
             trigger=ds.Trigger(
@@ -250,6 +250,21 @@ def test_evaluate_advisory_fired_reports_without_blocking() -> None:
     report = ds.evaluate(contract, change)
     assert report.findings[0].outcome == "advisory"
     assert report.blocking is False
+
+
+def test_report_names_the_docs_to_update_for_violated_and_advisory_rules() -> None:
+    contract = ds.Contract(
+        ignore=(),
+        rules=(
+            make_rule("gated", docs=("docs/g.md",), gate=("src/g.py",)),
+            make_rule("advised", docs=("docs/a.md",), advisory=("src/a.py",)),
+        ),
+    )
+    change = ds.Change(label="r", files=("src/g.py", "src/a.py"))
+    text = ds.format_report(ds.evaluate(contract, change))
+    assert "update: gated update" in text
+    assert "satisfied by any of: docs/g.md" in text
+    assert "update: advised update" in text
 
 
 def test_evaluate_advisory_with_no_trigger_never_fires() -> None:
@@ -586,60 +601,7 @@ def test_replay_cli_flags_a_waived_gate(
     assert "ux-pack\tgate\t1\t0\t0\t1\t0\t0\t100%\twaived 1/1 > 10%" in out
 
 
-# ---------------------------------------------------------------- render_table / splice_table
-
-
-def test_render_table_is_literal_and_compact() -> None:
-    """Cells are stored trimmed; render_table emits a compact table (no column padding)."""
-    contract = ds.Contract(
-        ignore=(),
-        rules=(
-            ds.Rule(
-                id="mix-docs",
-                when="Mix levels in services",
-                update="`docs/mix.md`",
-                docs=(ds.Glob.parse("docs/mix.md"),),
-                enforcement=ds.Advisory(trigger=None),
-            ),
-            ds.Rule(
-                id="waveform",
-                when="Waveform pyramid / renderer / tiles",
-                update="`docs/waveform.md`, `contracts/timeline-zoom.json`",
-                docs=(ds.Glob.parse("docs/waveform.md"),),
-                enforcement=ds.Advisory(trigger=None),
-            ),
-        ),
-    )
-    table = ds.render_table(contract)
-    assert table == (
-        "| When you change… | Update… |\n"
-        "| --- | --- |\n"
-        "| Mix levels in services | `docs/mix.md` |\n"
-        "| Waveform pyramid / renderer / tiles "
-        "| `docs/waveform.md`, `contracts/timeline-zoom.json` |"
-    )
-
-
-def test_splice_table_round_trip() -> None:
-    table = "| When you change… | Update… |\n| --- | --- |\n| a | b |"
-    agents_md = f"before\n\n{ds.BEGIN}\nstale\n{ds.END}\n\nafter\n"
-    spliced = ds.splice_table(agents_md, table)
-    assert spliced == f"before\n\n{ds.BEGIN}\n{table}\n{ds.END}\n\nafter\n"
-    # Idempotent: splicing the same table again is a no-op.
-    assert ds.splice_table(spliced, table) == spliced
-
-
-def test_splice_table_missing_markers_raises() -> None:
-    with pytest.raises(ds.ContractError, match="missing"):
-        ds.splice_table("no markers here", "table")
-
-
 # ---------------------------------------------------------------- real repo
-
-
-def test_table_check_passes_on_the_real_contract(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.chdir(ROOT)
-    assert ds.main(["table", "--check"]) == 0
 
 
 def test_lint_contract_reports_dead_globs_unlisted_and_dead_references() -> None:

@@ -1,6 +1,6 @@
 {
   "api_version": 1,
-  "description": "Docs-sync map: the source of truth for AGENTS.md § Docs in sync (regenerate the table with `make docs-sync-table`). A rule fires when a changed path matches its gate/advisory trigger; it is satisfied when some other changed path matches one of its `docs` globs. `gate` rules fail `docs_sync.py check` in CI; `advisory` rules (including every row with no trigger yet) only report. Waive with the commit trailer `Docs-Sync-Waive: <id> <reason>`.",
+  "description": "Docs-sync map: which docs to update for which change. `docs_sync.py check` prints them. A rule fires when a changed path matches its gate/advisory trigger; it is satisfied when some other changed path matches one of its `docs` globs. `gate` rules fail `docs_sync.py check` in CI; `advisory` rules (including every rule with no trigger yet) only report. Waive with the commit trailer `Docs-Sync-Waive: <id> <reason>`.",
   "ignore": [
     "**/*.test.*",
     "**/*.stories.*",
@@ -75,7 +75,7 @@
     {
       "id": "contributor-workflow",
       "when": "Contributor workflow",
-      "update": "`docs/contributing.md`, this file",
+      "update": "`docs/contributing.md`, and the AGENTS.md maps",
       "docs": [
         "docs/contributing.md"
       ],

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://sharecut.studio/schemas/docs-sync.schema.json",
   "title": "Docs-sync map",
-  "description": "AGENTS.md § Docs in sync, machine-readable. scripts/docs_sync.py parse_contract is the runtime validator; this file documents the same shape for editors.",
+  "description": "The docs-sync map: which docs to update for which change. scripts/docs_sync.py parse_contract is the runtime validator; this file documents the same shape for editors.",
   "type": "object",
   "required": ["api_version", "rules"],
   "additionalProperties": false,
@@ -55,12 +55,12 @@
         "when": {
           "type": "string",
           "minLength": 1,
-          "description": "AGENTS.md \"When you change…\" cell, trimmed; content otherwise verbatim (scripts/docs_sync.py render_table renders a compact table from it)."
+          "description": "What changes. `docs_sync.py check` prints it for a fired rule."
         },
         "update": {
           "type": "string",
           "minLength": 1,
-          "description": "AGENTS.md \"Update…\" cell, trimmed; content otherwise verbatim. Every backticked token in it that resolves to a tracked repo path must be matched by a `docs` glob (scripts/docs_sync.py lint_contract)."
+          "description": "The docs to update, printed by `docs_sync.py check`. Every backticked token in it that resolves to a tracked repo path must be matched by a `docs` glob (scripts/docs_sync.py lint_contract)."
         },
         "docs": {
           "type": "array",

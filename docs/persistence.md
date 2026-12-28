@@ -1,8 +1,7 @@
 # Persistence catalog
 
 Durable stores used by Podcast MCP. **Before adding a new JSON sidecar or
-sqlite file**, read this doc and extend an existing store. Update this file and
-[AGENTS.md](../AGENTS.md) in the same change.
+sqlite file**, read this doc and extend an existing store. Update this file in the same change.
 
 The six persistent SQLite owners (session sync, record participants, live comments,
 uploads, share identity, and share registry) close their connections when their last
@@ -520,7 +519,7 @@ The private-directory walk for the share registry (`util/registry_backup_posix.p
 Show files use UTF-8. An unreadable file remains in place and is reported in the podcast listing. Other readable shows remain usable. Top-level keys a build does not know are kept and written back unchanged, never interpreted; builds up to 0.1.6 still refuse a file that has one.
 
 **Anti-pattern:** a new ad-hoc `*.json` index or one-off DB under `~/.podcast_mcp/`
-or `artifacts/` without updating this catalog, AGENTS.md, and tests.
+or `artifacts/` without updating this catalog and tests.
 
 ## Code pointers
 
