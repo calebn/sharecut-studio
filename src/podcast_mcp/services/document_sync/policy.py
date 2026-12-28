@@ -4,7 +4,8 @@ The host and Editors **apply** immediately (undo via History) and
 may approve or reject pending decisions. Commenters only **propose** pending
 decisions for an Editor or the host. Viewers are denied. The gate (``open_gate``) reads the
 verdict from ``actor_policy`` and the caller's ``intent``; a guest's capabilities decide on every
-surface (DAW, transcript, guest MCP); only the host's own agents are told apart by intent.
+surface (DAW, transcript, guest MCP), narrowed to the assistant's verdict on a link an assistant
+made; only the host's own agents are told apart by intent.
 """
 
 from __future__ import annotations
