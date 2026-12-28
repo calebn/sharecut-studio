@@ -94,7 +94,9 @@ class Blocks:
 
     @classmethod
     def of(cls, firsts: np.ndarray, lasts: np.ndarray, size: int) -> Blocks:
-        """From the first and last open frame of each talk spurt."""
+        """From the first and last open frame of each talk spurt; no block without talk."""
+        if not firsts.size:
+            return cls(np.array([0]), np.empty((0, 2), dtype=int))
         firsts, lasts = _pooled_spurts(firsts, lasts)
         cuts = [0, *((lasts[:-1] + firsts[1:] + 1) // 2).tolist(), size]
         most = round(MAX_BLOCK_SEC / HOP_SEC)
