@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OutboxRow } from "../state/outboxStore";
 import { sampleComment } from "../test/fixtures";
+import { parseHistoryEntryId } from "../types/project";
 import { addCommentReply, createComment, sendGuestPost } from "./comments";
 import { subscribeLinkDoubt } from "./linkState";
 
@@ -308,6 +309,7 @@ describe("a guest's reply", () => {
   ])("is kept for later when %s", async (_example, respond) => {
     answer = respond;
     const kept = await addCommentReply("share:tok", "c1", {
+      timesHeadId: null,
       body: "Thanks",
       author: "Ana",
       postKey: KEY,
@@ -319,11 +321,29 @@ describe("a guest's reply", () => {
     );
   });
 
+  it("says which show its times are from, also when it is sent later", async () => {
+    const timesHeadId = parseHistoryEntryId("seen")!;
+    answer = async () =>
+      json(200, { comment_id: "c1", reply: { id: "g-s-1", body: "0:10" } });
+    const reply = { body: "0:10", author: "Ana", timesHeadId };
+    await addCommentReply("share:tok", "c1", reply);
+    await sendGuestPost(
+      "tok",
+      { ...replyRow, times_head_id: timesHeadId },
+      "c1",
+    );
+    expect(seen.map((sent) => sent.body)).toEqual([
+      expect.objectContaining({ times_head_id: "seen" }),
+      expect.objectContaining({ times_head_id: "seen" }),
+    ]);
+  });
+
   it("returns nothing once it is posted", async () => {
     answer = async () =>
       json(200, { comment_id: "c1", reply: { id: "g-s-1", body: "Thanks" } });
     expect(
       await addCommentReply("share:tok", "c1", {
+        timesHeadId: null,
         body: "Thanks",
         author: "Ana",
       }),
@@ -358,6 +378,7 @@ describe("a post made while older ones wait", () => {
   it("puts a reply behind a waiting comment too", async () => {
     outbox.waiting = [commentRow];
     const kept = await addCommentReply("share:tok", "c1", {
+      timesHeadId: null,
       body: "Thanks",
       author: "Ana",
     });

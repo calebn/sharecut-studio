@@ -1282,6 +1282,18 @@
         "comment_id": {
           "title": "Comment Id",
           "type": "string"
+        },
+        "times_head_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Times Head Id"
         }
       },
       "required": [

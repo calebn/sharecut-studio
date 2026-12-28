@@ -212,9 +212,10 @@ def update_comment(
     prev_anchor_key = (list(live.track_ids), live.timeline_start, live.timeline_end)
     if body is not None:
         comment.body = _require_body(body)
-        reply_mentions = [m for m in comment.time_mentions if m.reply_id is not None]
+        replies = [m for m in comment.time_mentions if m.reply_id is not None]
+        own = [m for m in comment.time_mentions if m.reply_id is None]
         comment.time_mentions = (
-            extract_comment_time_mentions(project, comment.body) + reply_mentions
+            extract_comment_time_mentions(project, comment.body, known=own) + replies
         )
     if track_ids is not None:
         comment.track_ids = _validate_tracks(project, track_ids)

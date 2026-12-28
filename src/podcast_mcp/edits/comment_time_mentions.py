@@ -58,13 +58,24 @@ def extract_comment_time_mentions(
     *,
     timeline: SessionTimeline | None = None,
     reply_id: str | None = None,
+    known: Sequence[CommentTimeMention] = (),
 ) -> list[CommentTimeMention]:
-    """Parse standalone timestamps in ``body`` and keep those backed by source audio."""
+    """Parse standalone timestamps in ``body`` and keep those backed by source audio.
+
+    A time that the text had before its edit, one of ``known``, stays at the audio it names.
+    """
     if not body:
         return []
     tl = timeline or SessionTimeline(project)
     mentions: list[CommentTimeMention] = []
+    left = list(known)
     for match in _TIMESTAMP_RE.finditer(body):
+        same = next((row for row in left if row.original_text == match.group(0)), None)
+        if same is not None:
+            left.remove(same)
+            span = {"char_start": match.start(), "char_end": match.end()}
+            mentions.append(same.model_copy(update=span))
+            continue
         sec = _match_seconds(match)
         anchors = anchor_interval_to_sources(
             project,

@@ -1217,6 +1217,17 @@
           "comment_id": {
             "title": "Comment Id",
             "type": "string"
+          },
+          "times_head_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Times Head Id"
           }
         },
         "required": [
@@ -25797,6 +25808,19 @@
             ],
             "description": "A repeat of this key returns the reply it already made.",
             "title": "Reply Id"
+          },
+          "times_head_id": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The History head that the times in it were read at, as for a comment.",
+            "title": "Times Head Id"
           }
         },
         "required": [

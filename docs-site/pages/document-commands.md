@@ -38,7 +38,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `AddEffect` | `track_id` (string) | `effect` (string \| null), `params` (object \| null), `preset` (string \| null) |
 | `AddGlossaryEntry` | `corrected` (string), `heard` (string) | — |
 | `AddOverlay` | `end` (number), `kind` (broll \| still \| lower_third), `ref` (string), `start` (number) | `align` (left \| center \| right \| null), `framing` (object \| null), `media_path` (string \| null), `name` (string \| null), `source_start` (number \| null), `subtitle` (string \| null), `times_head_id` (string \| null), `z` (integer) |
-| `AddReply` | `author` (string), `body` (string), `comment_id` (string) | — |
+| `AddReply` | `author` (string), `body` (string), `comment_id` (string) | `times_head_id` (string \| null) |
 | `AddSocialClip` | `end` (number), `start` (number), `track_id` (string) | `times_head_id` (string \| null), `title` (string \| null) |
 | `AddTrack` | — | `label` (string \| null), `role` (string \| null), `speaker` (string \| null), `track_id` (string \| null) |
 | `ApplyAutoEdits` | — | — |

@@ -11,6 +11,7 @@ import {
   pendingEditView,
   sampleComment,
 } from "../../test/fixtures";
+import { HISTORY_ROOT_ID } from "../../types/project";
 import { useCommentSections } from "./commentSections";
 import { SectionsBody } from "./SectionsBody";
 
@@ -137,6 +138,7 @@ describe("comment sheet sections", () => {
       body: "Keep this section",
       author: expect.any(String),
       postKey: expect.any(String),
+      timesHeadId: HISTORY_ROOT_ID,
     });
     expect(input).toHaveValue("");
   });

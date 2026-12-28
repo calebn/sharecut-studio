@@ -340,8 +340,10 @@ export function useReviewComments(guest: boolean) {
             mayReply
               ? {
                   body: draft,
-                  onBodyChange: (next) =>
-                    setReplies((prev) => ({ ...prev, [c.id]: next })),
+                  onBodyChange: (next) => {
+                    actions.typing(c, draft);
+                    setReplies((prev) => ({ ...prev, [c.id]: next }));
+                  },
                   onSubmit: () => {
                     if (posting.current.has(c.id)) return;
                     posting.current.add(c.id);

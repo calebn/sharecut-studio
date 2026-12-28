@@ -4,6 +4,7 @@ import { shareProjectKey } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
 import { DawProvider } from "../state/store";
 import { minimalProject, sampleComment } from "../test/fixtures";
+import { parseHistoryEntryId } from "../types/project";
 import { useCommentActions } from "./useCommentActions";
 
 const addCommentReply = vi.hoisted(() => vi.fn());
@@ -53,6 +54,42 @@ describe("a guest's reply", () => {
     expect(await send(one, "Thanks")).toBe(first);
     expect(await send(one, "Thanks")).not.toBe(first);
     expect(await send(two, "Thanks")).not.toBe(first);
+  });
+
+  it("names the show that its times were read on, which is the one when the first was typed", async () => {
+    const at = (head: string) => {
+      const project = minimalProject({ project_path: key });
+      const head_id = parseHistoryEntryId(head)!;
+      act(() =>
+        useDawStore.setState({
+          projectPath: key,
+          project: { ...project, history: { ...project.history, head_id } },
+        }),
+      );
+    };
+    const { result } = renderHook(
+      () => useCommentActions({ role: "guest", author: "Ana" }),
+      {
+        wrapper: ({ children }) => (
+          <DawProvider projectPath={key} initialProject={minimalProject()}>
+            {children}
+          </DawProvider>
+        ),
+      },
+    );
+    const comment = sampleComment({ id: "c1" });
+    at("begun");
+    result.current.typing(comment, "");
+    at("cut before the time");
+    result.current.typing(comment, "As at 0:");
+    at("cut meanwhile");
+    result.current.typing(comment, "As at 0:1");
+    await act(async () => {
+      await result.current.reply(comment, "As at 0:10");
+    });
+    expect(addCommentReply.mock.lastCall?.[2].timesHeadId).toBe(
+      "cut before the time",
+    );
   });
 
   it("projects guest reply errors with guest-safe advice", async () => {

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { first } from "../test/at";
 import { stubIndexedDb } from "../test/fakeIndexedDb";
+import { parseHistoryEntryId } from "../types/project";
 import { markLinkEnded } from "../utils/linkEnded";
 import {
   appendOutbox,
@@ -69,6 +70,14 @@ describe("the outbox", () => {
     ]);
     expect(rows.has("outbox:tok")).toBe(true);
     expect(await loadOutbox("other")).toEqual([]);
+  });
+
+  it("keeps which show the times in a reply are from", async () => {
+    const times_head_id = parseHistoryEntryId("seen")!;
+    await appendOutbox("tok", { ...reply(1, "c1"), times_head_id });
+    expect(await loadOutbox("tok")).toEqual([
+      { ...reply(1, "c1"), times_head_id },
+    ]);
   });
 
   it("keeps one row for a key it already holds", async () => {

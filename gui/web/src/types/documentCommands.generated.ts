@@ -384,6 +384,7 @@ export interface AddOverlayPayload {
 }
 
 export interface AddReplyPayload {
+  times_head_id?: string | null;
   comment_id: string;
   body: string;
   author: string;

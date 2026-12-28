@@ -21,12 +21,16 @@ from podcast_mcp.edits.comment_anchor_points import (
     resolve_point_anchors,
 )
 from podcast_mcp.edits.comment_anchors import resolve_comment_from_anchors
-from podcast_mcp.edits.comment_time_mentions import extract_comment_time_mentions
+from podcast_mcp.edits.comment_time_mentions import (
+    extract_comment_time_mentions,
+    resolve_comment_time_mentions,
+)
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import (
     Clip,
     CommentReply,
     CommentSourceAnchor,
+    CommentTimeMention,
     EpisodeProject,
     TimelineComment,
     Track,
@@ -173,13 +177,26 @@ class CommentMap:
                 "timeline_start": start,
                 "timeline_end": end if end > start + _EPS else None,
                 "timeline_spans": sorted(spans, key=lambda span: span.start),
-                "time_mentions": [
-                    mention.model_copy(update={"timeline_sec": self.second(mention.timeline_sec)})
-                    for mention in comment.time_mentions
-                ],
+                "time_mentions": self.mentions(
+                    comment.time_mentions, comment.body, comment.replies
+                ),
             }
         )
         return resolve_comment_from_anchors(self._there, moved, timeline=self._to)
+
+    def mentions(
+        self, typed: Sequence[CommentTimeMention], body: str, replies: Sequence[CommentReply]
+    ) -> list[CommentTimeMention]:
+        """The times *typed* in a comment's *body* or *replies* on ``here``, on ``there``."""
+        return resolve_comment_time_mentions(
+            self._to,
+            body,
+            replies,
+            [
+                mention.model_copy(update={"timeline_sec": self.second(mention.timeline_sec)})
+                for mention in typed
+            ],
+        )
 
     def _range(self, start: float, end: float | None) -> tuple[float, float]:
         first = self.second(start)
@@ -284,20 +301,17 @@ def anchor_to_heard(
     return placed
 
 
-def anchor_reply_to_version(
+def anchor_reply_to_heard(
     project: EpisodeProject,
     comment: TimelineComment,
     reply: CommentReply,
-    view: Mapping[str, Any],
+    heard: EpisodeProject,
 ) -> None:
-    """Point the times typed in *reply* at the audio the published *view* plays there."""
-    heard = heard_episode(project, view)
+    """Point the times typed in *reply* at the audio that *heard* plays there."""
     places = CommentMap(heard, project)
     typed = extract_comment_time_mentions(heard, reply.body, reply_id=reply.id)
-    comment.time_mentions = [m for m in comment.time_mentions if m.reply_id != reply.id] + [
-        mention.model_copy(update={"timeline_sec": places.second(mention.timeline_sec)})
-        for mention in typed
-    ]
+    others = [mention for mention in comment.time_mentions if mention.reply_id != reply.id]
+    comment.time_mentions = others + places.mentions(typed, comment.body, [reply])
 
 
 def comments_in_version(

@@ -68,6 +68,7 @@ def delete_comment(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]
 
 
 def add_reply(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
+    origin = p.get("_origin") or PostOrigin()
     return (
         CommentService(ws)
         .add_reply(
@@ -75,7 +76,7 @@ def add_reply(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
             body=p["body"],
             author=p["author"],
             reply_id=p.get("_reply_id"),
-            origin=p.get("_origin") or PostOrigin(),
+            origin=origin._replace(times_head_id=p.get("times_head_id")),
         )
         .model_dump()
     )

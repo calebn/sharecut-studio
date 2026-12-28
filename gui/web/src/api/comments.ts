@@ -153,6 +153,9 @@ export async function sendGuestPost(
               reply_id: row.id,
               body: row.body,
               author: row.author,
+              ...(row.times_head_id
+                ? { times_head_id: row.times_head_id }
+                : {}),
             }),
             signal,
           },
@@ -351,8 +354,15 @@ export async function setCommentActionDone(
 export async function addCommentReply(
   projectPath: string,
   commentId: string,
-  opts: { body: string; author: string; postKey?: string },
+  opts: {
+    body: string;
+    author: string;
+    timesHeadId: HistoryEntryId | null;
+    postKey?: string;
+  },
 ): Promise<KeptPost | undefined> {
+  const readAt =
+    opts.timesHeadId === null ? {} : { times_head_id: opts.timesHeadId };
   const token = shareTokenFromKey(projectPath);
   if (token) {
     const comments = useDawStore.getState().project?.comments ?? [];
@@ -366,6 +376,7 @@ export async function addCommentReply(
         author: opts.author,
         created_at: Date.now(),
         parent_comment_id: commentId,
+        ...readAt,
       },
       target ?? undefined,
     );
@@ -375,5 +386,6 @@ export async function addCommentReply(
     comment_id: commentId,
     body: opts.body,
     author: opts.author,
+    ...readAt,
   });
 }

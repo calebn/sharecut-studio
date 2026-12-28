@@ -6,11 +6,12 @@ import { errorMessage } from "../utils/apiError";
 import { useCallback, useRef, useState } from "react";
 import { addCommentReply, setCommentActionDone } from "../api";
 import { execute } from "../commands/execute";
+import { timesHead } from "../document/timesHead";
 import { type CommentRole, shareTokenFromKey } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
 import { hostCauseNow } from "../state/hostReach";
 import { useDaw } from "../state/useDaw";
-import type { TimelineComment } from "../types/project";
+import type { HistoryEntryId, TimelineComment } from "../types/project";
 import { commitCommentActor } from "../utils/commentAuthor";
 import { isKept, newPostKey } from "../utils/keptPost";
 import { keptLine } from "./keptLine";
@@ -38,6 +39,8 @@ export function useCommentActions(opts: {
   error: string | null;
   setError: (msg: string | null) => void;
   resolve: (c: TimelineComment, resolved: boolean) => Promise<boolean>;
+  /** Call when a reply to *c* changes, with its text until then: its times are those of the show when the first is typed. */
+  typing: (c: TimelineComment, before: string) => void;
   reply: (
     c: TimelineComment,
     body: string,
@@ -58,6 +61,11 @@ export function useCommentActions(opts: {
   // A reply sent again after a failure keeps its key, so a try that landed
   // without its answer is not made twice.
   const attempts = useRef(new Map<string, string>());
+
+  const readAt = useRef(new Map<string, HistoryEntryId | null>());
+  const typing = useCallback((c: TimelineComment, before: string) => {
+    if (!/\d:\d/.test(before)) readAt.current.set(c.id, timesHead());
+  }, []);
 
   const actor = useCallback(
     () => commitCommentActor(author, role, setAuthor),
@@ -112,6 +120,7 @@ export function useCommentActions(opts: {
           body: text,
           author: by,
           postKey,
+          timesHeadId: readAt.current.get(c.id) ?? null,
         });
         attempts.current.delete(signature);
         const token = shareTokenFromKey(projectPath);
@@ -140,6 +149,7 @@ export function useCommentActions(opts: {
     error,
     setError,
     resolve,
+    typing,
     reply,
     toggleAction,
     refresh: async () => undefined,

@@ -12,6 +12,7 @@ import {
   sampleTrack,
 } from "../../test/fixtures";
 import { stubViewportShell } from "../../test/viewportShell";
+import { HISTORY_ROOT_ID } from "../../types/project";
 import { CommentPopover } from "./CommentPopover";
 import { EditWorkspace } from "./EditWorkspace";
 
@@ -171,6 +172,7 @@ describe("the comment popover on the desktop and the tablet", () => {
       body: "Keep this",
       author: expect.any(String),
       postKey: expect.any(String),
+      timesHeadId: HISTORY_ROOT_ID,
     });
   });
 

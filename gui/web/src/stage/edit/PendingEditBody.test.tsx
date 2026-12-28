@@ -37,6 +37,7 @@ import {
 } from "../../test/fixtures";
 import { decide } from "../../test/pendingDecision";
 import type { PendingEditView } from "../../types/project";
+import { HISTORY_ROOT_ID } from "../../types/project";
 import {
   ApiError,
   TRANSCRIPT_REFINE_REQUIRED_CODE,
@@ -1010,6 +1011,7 @@ describe("PendingEditBody", () => {
         body: "Looks fine to me",
         author: "Host",
         postKey: expect.stringMatching(/^[0-9a-f]{32}$/),
+        timesHeadId: HISTORY_ROOT_ID,
       }),
     );
     expect(createComment).not.toHaveBeenCalled();
