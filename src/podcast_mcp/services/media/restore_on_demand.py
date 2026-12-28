@@ -146,16 +146,29 @@ def _restore(project_file: Path, paths: set[str], cancel_check: Callable[[], boo
 
 
 @contextmanager
-def _locked(project: EpisodeProject, cancel_check: Callable[[], bool] | None) -> Iterator[None]:
+def _locked(
+    ws: ProjectWorkspace, cancel_check: Callable[[], bool] | None, *, fetch_job: bool = False
+) -> Iterator[None]:
+    """Hold the restore lock.
+
+    A *fetch_job* that waited for it stops when the host cancelled a fetch of this project
+    meanwhile: the request that started it came before that cancel, which answers it.
+    """
+    with _guard:
+        cancelled_before = ws.path in _cancelled
     while True:
         raise_if_cancel_requested(cancel_check)
-        lock = restore_lock(project, timeout=_LOCK_POLL_SEC)
+        lock = restore_lock(ws.project, timeout=_LOCK_POLL_SEC)
         try:
             lock.__enter__()
         except Timeout:
             continue
         break
     try:
+        with _guard:
+            cancelled = ws.path in _cancelled
+        if fetch_job and cancelled and not cancelled_before:
+            raise CancelledProgress("cancelled while it waited")
         yield
     finally:
         lock.__exit__(None, None, None)
@@ -167,8 +180,9 @@ def _restore_missing(
     picture: Collection[str] = (),
     *,
     sound: bool = True,
+    fetch_job: bool = False,
 ) -> None:
-    with _locked(ws.project, cancel_check):
+    with _locked(ws, cancel_check, fetch_job=fetch_job):
         paths = _missing(ws.reload(), picture, sound=sound)
         if not paths:
             return
@@ -184,7 +198,7 @@ def fetchable_paths(project: EpisodeProject, profiles: ByoProfileStore) -> set[s
 
 def _restore_all(ws: ProjectWorkspace, cancel_check: Callable[[], bool] | None) -> None:
     """Every original that is only in the bucket, freed or merely absent: Get originals back."""
-    with _locked(ws.project, cancel_check):
+    with _locked(ws, cancel_check):
         project = ws.reload()
         paths = fetchable_paths(project, ByoProfileStore())
         if not paths:
@@ -200,7 +214,10 @@ def run_restore_job(
 ) -> None:
     """``everything`` also fetches originals that are absent here without having been freed."""
     try:
-        (_restore_all if everything else _restore_missing)(ws, cancel_check)
+        if everything:  # the host asked for it with Get originals back
+            _restore_all(ws, cancel_check)
+        else:
+            _restore_missing(ws, cancel_check, fetch_job=True)
     except SourceReleasedError as exc:
         with _guard:
             _failed[ws.path] = exc
