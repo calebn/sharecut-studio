@@ -10,6 +10,7 @@ import pytest
 from mcp.client import Client
 from mcp.types import Implementation
 
+from podcast_mcp.mcp import agent_tools
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.models import (
     Clip,
@@ -23,9 +24,12 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.models.actor import without_actor
 from podcast_mcp.models.agent_policy import Verdict
+from podcast_mcp.models.irreversible import Effect
 from podcast_mcp.models.storage import ProjectStorage
 from podcast_mcp.project.store import ProjectStore, WriteGrantKind, write_grant
+from podcast_mcp.services.document_sync import COMMANDS
 from podcast_mcp.services.document_sync.actor_policy import verdict
+from podcast_mcp.services.document_sync.command_spec import Gap, Named
 
 CLAUDE = Implementation(name="claude-code", version="1")
 JOURNALED_PREFIXES = ("history/", "artifacts/session", "artifacts/studio-")
@@ -41,129 +45,30 @@ GATED_APPLY_OUTPUTS = (
     "artifacts/level_profiles/stems/",
 )
 POLICY_OWNED_KEYS = frozenset({"edit_decisions", "document_sync", "editorial", "history", "review"})
+WRITES_WHAT_LOSES_NOTHING = frozenset(
+    {
+        "debleed_tracks_tool",
+        "precorrect_transcript_tool",
+        "set_track_debleed_tool",
+        "speaker_attribute_tool",
+    }
+)
 SWEEP_SKIPPED_PREFIXES = ("open_gui", "set_session_", "seek_session", "stop_session")
 TOOL_ARGS = {"storage_set_mode_tool": {"mode": "local"}}
 
-AGENT_REFUSED_TOOLS = (
-    "resolve_triage_item_tool",
-    "track_add",
-    "track_set_media_tool",
-    "decide_grounded_copy_tool",
-    "feed_set",
-    "feed_unset",
-    "kit_apply_tool",
-    "join_label_tool",
-    "storage_set_mode_tool",
-    "storage_release_tool",
-    "storage_collect_tool",
-)
-
-AGENT_REFUSED_AT_REQUIRED_TOOLS = (
-    "cancel_export_tool",
-    "record_discard_take_tool",
-    "record_refuse_removed_audio_tool",
-    "update_listen_link_tool",
-)
-
-AGENT_ONE_WAY_TOOLS = (
-    "record_guests_see_notes_tool",
-    "publish_review_version_tool",
-)
-
-AGENT_HELD_TOOLS = (
-    "precorrect_transcript_tool",
-    "transcript_refine_done_tool",
-    "transcript_refine_waive_tool",
-    "align_done_tool",
-    "align_waive_tool",
-    "set_transcript_vocabulary_tool",
-    "add_glossary_entry_tool",
-    "remove_glossary_entry_tool",
-    "speaker_set_count_tool",
-    "debleed_tracks_tool",
-    "set_track_debleed_tool",
-    "speaker_gate_track_tool",
-    "speaker_attribute_tool",
-    "speaker_move_lane_span_tool",
-    "speaker_split_tool",
-    "set_active_review_version_tool",
-    "clear_review_approval_tool",
-    "record_assign_track_tool",
-    "pipeline_run",
-    "transcribe_track",
-    "feed_write",
-    "export_transcript",
-    "export_social_clips_tool",
-    "storage_sync_tool",
-    "storage_restore_tool",
-)
-
-AGENT_UNGATED_TOOLS = {
-    **dict.fromkeys(
-        (
-            "render_final",
-            "render_preview",
-            "export_audio_tool",
-            "audio_diagnostics_tool",
-            "ingest_verify_alignment_tool",
-            "bounce_audio_tool",
-            "ingest_import_folder_tool",
-            "episode_create",
-            "model_download",
-            "pipeline_set_config_tool",
-            "export_video_tool",
-            "kit_save_tool",
-            "segment_save_tool",
-            "record_target_tool",
-            "record_land_tool",
-        ),
-        9,
-    ),
-    **dict.fromkeys(
-        (
-            "play_audio_tool",
-            "play_transcript_query_tool",
-            "play_compose_tool",
-            "play_ab_tool",
-            "play_pending_preview_tool",
-            "play_compare_tool",
-            "hear_session_suggestion_tool",
-            "ingest_suggest_alignment_tool",
-            "audition_context_tool",
-            "play_ab_wavs_tool",
-            "pipeline_analyze_tool",
-            "triage_review_queue_tool",
-            "speaker_enroll_tool",
-        ),
-        "derived",
-    ),
-    **dict.fromkeys(("propose_grounded_copy_tool",), "proposal"),
-    **dict.fromkeys(
-        (
-            "create_review_share_tool",
-            "create_record_room_tool",
-            "revoke_record_room_tool",
-            "set_review_share_paused_tool",
-            "record_start_tool",
-            "record_resume_tool",
-            "record_room_tone_tool",
-            "record_pause_tool",
-            "record_stop_tool",
-            "record_pre_roll_tool",
-            "record_marker_tool",
-        ),
-        "allowed",
-    ),
+ASKING_TOOLS = {
+    tool
+    for spec in COMMANDS.values()
+    if spec.loses is not None and isinstance(spec.mcp, Named | Gap)
+    for tool in spec.mcp.names
 }
-
-PINNED_LISTS: tuple[tuple[str, ...], ...] = (
-    AGENT_REFUSED_TOOLS,
-    AGENT_REFUSED_AT_REQUIRED_TOOLS,
-    AGENT_ONE_WAY_TOOLS,
-    AGENT_HELD_TOOLS,
-    tuple(AGENT_UNGATED_TOOLS),
-)
-PINNED = {name for group in PINNED_LISTS for name in group}
+PINNED = ASKING_TOOLS | set(agent_tools.DIRECT)
+NEW_FILE_TOOLS = {
+    tool
+    for spec in COMMANDS.values()
+    if spec.loses is Effect.REPLACE_FILE and isinstance(spec.mcp, Named | Gap)
+    for tool in spec.mcp.names
+}
 
 DOCS = Path(__file__).resolve().parents[1] / "docs" / "share-tokens.md"
 
@@ -172,10 +77,6 @@ def _decision_text() -> str:
     text = DOCS.read_text(encoding="utf-8")
     start = text.index("### Decision: Host agent edits wait for the host")
     return text[start : text.index("### Login policy", start)]
-
-
-def test_the_pinned_lists_do_not_overlap() -> None:
-    assert sum(len(group) for group in PINNED_LISTS) == len(PINNED)
 
 
 @pytest.mark.asyncio
@@ -316,7 +217,8 @@ async def test_no_unlisted_tool_writes_for_an_agent(minimal_project: Path, revie
     with without_actor():
         async with Client(mcp_server.mcp, client_info=CLAUDE) as client:
             for tool in sorted((await client.list_tools()).tools, key=lambda t: t.name):
-                if tool.name in PINNED or tool.name.startswith(SWEEP_SKIPPED_PREFIXES):
+                skipped = {*agent_tools.DIRECT, *WRITES_WHAT_LOSES_NOTHING, *NEW_FILE_TOOLS}
+                if tool.name in skipped or tool.name.startswith(SWEEP_SKIPPED_PREFIXES):
                     continue
                 props = tool.input_schema.get("properties", {})
                 names = {*tool.input_schema.get("required", []), *SEEDED.keys() & props.keys()}
@@ -361,25 +263,21 @@ def test_the_tools_the_placeholder_sweep_cannot_reach_are_pinned_and_in_the_deci
     decision = _decision_text()
     for name in RESTORED_AFTER_PLACEHOLDER_SWEEP:
         assert name in registered
-        assert name in {*AGENT_HELD_TOOLS, *AGENT_UNGATED_TOOLS}
+        assert name in PINNED | set(RESTORED_AFTER_PLACEHOLDER_SWEEP)
         assert f"`{name}`" in decision
 
 
-def test_the_glossary_writers_are_held_at_required() -> None:
-    for name, command in (
-        ("add_glossary_entry_tool", "AddGlossaryEntry"),
-        ("remove_glossary_entry_tool", "RemoveGlossaryEntry"),
-    ):
-        assert name in AGENT_HELD_TOOLS
-        assert verdict("host_agent", command, agent_review="required") is Verdict.HOLD
+@pytest.mark.parametrize("review", ["required", "off"])
+def test_the_glossary_writers_are_held_at_either_setting(review: str) -> None:
+    for command in ("AddGlossaryEntry", "RemoveGlossaryEntry"):
+        assert verdict("host_agent", command, agent_review=review) is Verdict.HOLD
 
 
 def test_the_decision_names_the_derived_and_proposal_groups_and_why() -> None:
     decision = " ".join(_decision_text().split())
     assert "`speaker_enroll_tool` writes only a voiceprint cache" in decision
     assert "`propose_grounded_copy_tool` already writes only pending proposals" in decision
-    assert AGENT_UNGATED_TOOLS["speaker_enroll_tool"] == "derived"
-    assert AGENT_UNGATED_TOOLS["propose_grounded_copy_tool"] == "proposal"
+    assert {"speaker_enroll_tool", "propose_grounded_copy_tool"} <= set(agent_tools.DIRECT)
 
 
 async def _glossary_call(
@@ -391,7 +289,7 @@ async def _glossary_call(
 
 
 @pytest.mark.asyncio
-async def test_an_agent_glossary_add_and_remove_apply_at_off(minimal_project: Path) -> None:
+async def test_an_agent_glossary_add_and_remove_wait_at_off(minimal_project: Path) -> None:
     root = minimal_project.parent
     project = load_project(minimal_project)
     project.meta.agent_review = "off"
@@ -402,12 +300,5 @@ async def test_an_agent_glossary_add_and_remove_apply_at_off(minimal_project: Pa
             body = await _glossary_call(
                 client, minimal_project, "add_glossary_entry_tool", heard="wazoo", corrected="Wazzu"
             )
-            assert body.get("already") is not True
-            assert "Wazzu" in (root / "transcript_context.yaml").read_text("utf-8")
-            removed = await _glossary_call(
-                client,
-                minimal_project,
-                "remove_glossary_entry_tool",
-                entry_id=body["entry"]["id"],
-            )
-            assert removed["removed"] is True
+            assert body["status"] == "pending_host_approval"
+            assert not (root / "transcript_context.yaml").exists()

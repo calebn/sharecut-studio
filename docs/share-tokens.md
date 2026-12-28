@@ -1316,12 +1316,17 @@ enforced-by:
 - tests/test_agent_share_record_limits.py::test_an_agent_runs_the_recording_session
 - tests/test_agent_share_record_limits.py::test_a_link_an_agent_makes_publishes_the_first_review_version
 - tests/test_agent_share_record_limits.py::test_a_listen_link_an_agent_makes_is_what_follow_links_play_with_no_active_version
-- tests/test_agent_share_record_limits.py::test_an_agent_can_hide_guest_comments_but_not_show_them_by_default
-- tests/test_agent_share_record_limits.py::test_an_agent_cancels_the_hosts_export_only_with_agent_review_off
-- tests/test_agent_share_record_limits.py::test_an_agent_discards_a_take_only_with_agent_review_off
-- tests/test_agent_share_record_limits.py::test_an_agent_repins_a_listen_link_only_with_agent_review_off
+- tests/test_agent_share_record_limits.py::test_an_agent_hides_guest_comments_and_never_shows_them
+- tests/test_agent_share_record_limits.py::test_an_agent_never_cancels_the_hosts_export
+- tests/test_agent_share_record_limits.py::test_an_agent_never_discards_a_take
+- tests/test_agent_share_record_limits.py::test_an_agent_never_repins_a_listen_link
 - tests/test_agent_share_record_limits.py::test_an_agent_cannot_publish_what_links_would_play
 - tests/test_agent_share_record_limits.py::test_an_agent_publishes_an_inactive_version_beside_the_active_one
+- tests/test_agent_irreversible.py::test_the_rows_that_ask_are_the_ones_listed_and_hold_at_off
+- tests/test_agent_irreversible.py::test_what_runs_unasked_is_undone_by_the_host
+- tests/test_agent_irreversible.py::test_at_off_a_second_export_asks_and_replaces_nothing
+- tests/test_agent_irreversible.py::test_at_off_a_run_signs_no_review_for_the_assistant
+- tests/test_agent_irreversible.py::test_what_may_lose_something_never_reaches_an_older_studio
 - tests/test_held_review_and_tracks.py::test_an_agent_call_waits_and_approval_applies_it_once_without_a_history_step
 - tests/test_held_review_and_tracks.py::test_another_reviewer_never_reads_whose_approval_was_cleared
 - tests/test_held_review_and_tracks.py::test_a_track_move_waits_and_steps_history_only_once_takes_are_staged
@@ -1340,6 +1345,13 @@ only. An agent cannot approve, apply suggested actions, undo or restore, and
 asking for `review_required=false` or an audio-check override does not change
 that. The host approves in Studio or with `podcast edit approve`.
 
+At either setting an agent asks before anything Undo cannot bring back
+(`models/irreversible.py`; a command names it in `CommandSpec.loses`). Held at both settings:
+an export that would replace a file, `feed_write` (the first feed file too: it takes the
+episode's permanent ID and number), `set_active_review_version_tool`,
+`clear_review_approval_tool`, and the review gate stamps, transcript vocabulary, glossary and
+speaker count, which write no History step.
+
 When the host switches `agent_review` to `off` (the next decision: the Settings switch "Let AI assistants apply edits without asking", or `podcast episode
 set-agent-review --mode off`), the gate reads the table's second column. Held and proposed commands apply
 as the agent's own credited history step, apart from `EditSelectedRange`, which stays a proposal, the staged and proposed edit types skip review unless
@@ -1351,30 +1363,39 @@ submitted payload as an audit record and never reads `by` or `author` from it as
 
 A `podcast` command run from a coding agent's terminal is the same assistant
 ([setup.md § Commands in a coding agent's terminal](setup.md#commands-in-a-coding-agents-terminal)).
-Its document commands meet the same gate. While `agent_review` is `required`, the CLI twins of
-`align_done_tool`, `align_waive_tool`, `transcript_refine_done_tool`,
-`transcript_refine_waive_tool`, `set_transcript_vocabulary_tool`, `add_glossary_entry_tool`,
-`remove_glossary_entry_tool`, `speaker_set_count_tool`, `speaker_attribute_tool`,
+Its document commands meet the same gate. The CLI twins of `align_done_tool`,
+`align_waive_tool`, `transcript_refine_done_tool`, `transcript_refine_waive_tool`,
+`set_transcript_vocabulary_tool`, `add_glossary_entry_tool`, `remove_glossary_entry_tool` and
+`speaker_set_count_tool` submit the command their tool submits at either setting. While
+`agent_review` is `required`, so do the twins of `speaker_attribute_tool`,
 `speaker_gate_track_tool`, `speaker_split_tool`, `speaker_move_lane_span_tool`,
-`debleed_tracks_tool` and `set_track_debleed_tool` submit the command their tool submits, so it
-waits for the host. `transcript context set` waits only for terms and guest names, and one that
-would also change another setting is refused whole. Any other command that
-writes without that gate is refused (`actor_not_permitted`), including where the MCP tool would
-hold it, and an export that would replace a file is refused. At `off` neither refusal applies to an episode,
-including for commands whose MCP tool is refused at both settings, such as
-`podcast storage set-mode --apply`. Creating a show, and replacing an ingest manifest, are refused at
-either setting. So are the commands that belong to no episode: `storage byo add` and `remove`,
-`relay bucket-setup` (except `--dry-run`), `kit remove`, `segment remove`, and replacing a file
-with a command that takes no `--project`.
+`debleed_tracks_tool` and `set_track_debleed_tool`. `transcript context set` waits only for terms
+and guest names, and one that would also change another setting is refused whole. A command that
+writes without the gate and loses something (the `Effect` of its `WAITS` row) is refused at either
+setting (`actor_not_permitted`): `feed write`, `feed set` and `unset` on `channel.*`, deciding
+grounded copy, a review version change that links would play, `review approval clear`, discarding a
+take, refusing a removed guest's audio, showing guests the comments, the storage commands that
+change originals, `kit remove`, `segment remove`, `storage byo add` and `remove`,
+`relay bucket-setup`, `gui` off loopback, `fixture seed-transcript` and
+`episode mark-streams-current`. The other commands that write without the gate are refused only
+while review is `required`. Replacing a named file, or an export file, is refused at either setting,
+and so are creating a show and replacing an ingest manifest.
 
-A command that writes only a sidecar file (a review gate stamp, the transcript vocabulary, the glossary, the speaker count and cleared approvals) takes no History step at either setting, and neither does choosing the active review version, which History does not restore. At `off` the command journal row credits the agent (`actor_author`). When the host approves a held one, the agent's credit is the hold row and the approval record in the edit log, and the stamp's journal row records the approving host. A review gate also records `source: agent` for an assistant. Undo does not reverse it, and there is no reopen for a stamp the host did not make. A recording track choice stored before the takes are staged is a sidecar write too, while moving staged takes is one History step. A gate goes stale, and closes again, only when what it reviewed changes (the transcript text for refine, the clips or the alignment plan for align; an agent's before-the-run align check below does not compare the clips). Its policy row says so (`applies at off; credited to the agent in the command journal; writes no History step, and Undo does not reverse it`).
+A review gate stamp, the transcript vocabulary, the glossary, the speaker count, cleared approvals
+and the active review version take no History step, so an agent's waits for the host at either
+setting. When the host approves one, the agent's credit is the hold row and the approval record in
+the edit log, and the stamp's journal row records the approving host. A review gate also records
+`source: agent` for an assistant. A recording track choice stored before the takes are staged is a
+sidecar write too, while moving staged takes is one History step; either can be set again. A gate
+goes stale, and closes again, only when what it reviewed changes (the transcript text for refine,
+the clips or the alignment plan for align; an agent's before-the-run align check below does not
+compare the clips).
 
 Some MCP tools write without a document command. `resolve_triage_item_tool`,
 `track_add`, `track_set_media_tool`, `decide_grounded_copy_tool`, `kit_apply_tool`,
 `join_label_tool`, `storage_set_mode_tool`, `storage_release_tool` and `storage_collect_tool` with `apply=true` (a dry run stays open) and the
 `channel.*` keys of `feed_set` and `feed_unset` are the host's to run, so an agent call is
-refused. Their CLI twins, where they exist, are refused only while review is `required`, except
-creating a show (see the coding agent paragraph above). Some tools write only derived or ephemeral output that is not part of the saved
+refused. Their CLI twins are described in the coding agent paragraph above. Some tools write only derived or ephemeral output that is not part of the saved
 episode, so they stay open to an agent: `pipeline_analyze_tool` with `apply=true` changes only
 the in-memory working set; `play_audio_tool`, `play_transcript_query_tool`,
 `play_compose_tool`, `play_ab_tool`, `play_pending_preview_tool`, `play_compare_tool` and
@@ -1426,18 +1447,18 @@ makes may be an Editor link, and `with_mcp=true` also returns an MCP URL for it:
 through that link is judged as that guest, not as the host's assistant, so the holds and refusals in
 this decision do not apply there.
 
-Some limits remain, and are a default the owner can still change. At `required` an agent is refused
-(`actor_not_permitted`) `record_guests_see_notes_tool` with `enabled=true`, `cancel_export_tool`,
-`record_discard_take_tool`, `record_refuse_removed_audio_tool`, `update_listen_link_tool`, and
-`publish_review_version_tool` unless
-`set_active=false` and existing links that follow the latest version would not play the new one,
-which takes an active version, or an episode with no versions yet; at `off` those run. It may turn
-guest notes off. A marker's `body` is free text, and guests see an agent's own wording while
-**Guests see comments** is on. An episode's first version may be published with `set_active=false`; a
-link made later starts on it. The publish check runs before the mix is encoded, so if the host
-clears the active version during the encode, those links play the new version. These limits cover
-host MCP tools and, from a coding agent's terminal, the CLI twins of these tools. Studio's HTTP
-share and record routes are not limited.
+Some limits remain, and are a default the owner can still change. At either setting an agent is
+refused (`actor_not_permitted`) `record_guests_see_notes_tool` with `enabled=true`,
+`cancel_export_tool`, `record_discard_take_tool`, `record_refuse_removed_audio_tool`,
+`update_listen_link_tool`, `pipeline_set_config_tool` with `reset=true`, export formats that carry
+`extra_args`, and `publish_review_version_tool` unless `set_active=false` and existing links that
+follow the latest version would not play the new one, which takes an active version, or an episode
+with no versions yet. It may turn guest notes off. A marker's `body` is free text, and guests see
+an agent's own wording while **Guests see comments** is on. An episode's first version may be
+published with `set_active=false`; a link made later starts on it. The publish check runs before
+the mix is encoded, so if the host clears the active version during the encode, those links play
+the new version. These limits cover host MCP tools and, from a coding agent's terminal, the CLI
+twins of these tools. Studio's HTTP share and record routes are not limited.
 
 `pipeline_run` submits `RunPipeline`, held for an agent by default. The held call runs nothing,
 downloads no freed original and leaves the working set as it was; the reply is
@@ -1503,8 +1524,12 @@ media and a host undo of `align_tracks` do not re-arm it. The gate step itself s
 that reaches it judges the current clips, including when the run puts an unticked gate step back.
 Refused (`actor_not_permitted`): `unattended=true`, `reset=true`, skipping or turning off a gate
 step, and a `config` that changes a gate mode or `analysis.speaker_id`'s speaker count or its
-source. A config an agent does send keeps the host's current values of those keys. At `off` both
-tools behave as for the host, and a direct run is credited to the agent.
+source. A config an agent does send keeps the host's current values of those keys. At `off` an
+agent's run applies its steps at once, credited to the agent, but signs no review: a gate that
+would waive itself (`unattended`, Batch mode, `PODCAST_BATCH`) is required instead. Its export
+step runs after the other steps, in the caller, and replaces nothing: a taken file name queues the
+export for the host, and the reply names what it would replace. A Studio job never exports for an
+agent. From the terminal the steps apply and a taken name is refused.
 
 At `required` an agent also cannot replace a hand-edited transcript. Refused
 (`actor_not_permitted`): setting `transcribe.overwrite_edited` through either pipeline tool, a
@@ -1520,11 +1545,11 @@ are transcribed once the host approves, and at `off` all three tools behave as f
 `PrecorrectTranscript` command. The default dry run writes
 `artifacts/transcript_precorrect_report.json` at once (derived). `transcript_refine_done_tool`,
 `transcript_refine_waive_tool`, `align_done_tool` and `align_waive_tool` submit
-`StampReviewGate`, held for an agent by default, with the reviewed fingerprint (and for align the
+`StampReviewGate`, held for an agent at either setting, with the reviewed fingerprint (and for align the
 accepted plan digest) pinned in the payload. `set_transcript_vocabulary_tool`,
 `add_glossary_entry_tool`, `remove_glossary_entry_tool` and `speaker_set_count_tool` submit
 `SetTranscriptVocabulary`, `AddGlossaryEntry`, `RemoveGlossaryEntry` and
-`SetExpectedSpeakerCount`, held for an agent by default; they write only
+`SetExpectedSpeakerCount`, held for an agent at either setting; they write only
 `transcript_context.yaml`, so they take no History step. The vocabulary command pins the
 `base_revision` the agent read and the lists saved when it was held, a held glossary add has no `entry.id` until the host approves
 (list the entries afterwards), and an agent's speaker count is recorded with the source
@@ -1594,7 +1619,7 @@ own callers.
 
 `off` frees what the second column of the policy table says (see
 [Host agent edits wait for the host by default](#decision-host-agent-edits-wait-for-the-host-by-default)):
-held and proposed commands apply as the agent's own credited, undoable history step (or, for a command that writes no History step, as a credited journal row), and an
+held and proposed commands that Undo reverses, or that lose nothing, apply as the agent's own credited history step, and an
 agent may approve, update, undo or redo only its own plain pending item or head step. It does not
 free `SetAgentReview`, an exact range (`EditSelectedRange` stays a proposal), anything a guest
 or the host staged, or an `override_audio_checks` flag. Items already waiting when the host

@@ -169,20 +169,22 @@ async def test_an_agent_runs_the_recording_session(room: Path, review: AgentRevi
 
 
 @pytest.mark.asyncio
-async def test_an_agent_can_hide_guest_comments_but_not_show_them_by_default(room: Path) -> None:
+async def test_an_agent_hides_guest_comments_and_never_shows_them(room: Path) -> None:
     await _refused(room, "record_guests_see_notes_tool", enabled=True)
     assert _room(room)["guests_see_notes"] is False
     _ctrl(room).set_guests_see_notes(True)
     await _ok(room, "record_guests_see_notes_tool", enabled=False)
     assert _room(room)["guests_see_notes"] is False
     _review(room, "off")
-    await _ok(room, "record_guests_see_notes_tool", enabled=True)
-    assert _room(room)["guests_see_notes"] is True
+    _ctrl(room).set_guests_see_notes(False)
+    await _refused(room, "record_guests_see_notes_tool", enabled=True)
+    assert _room(room)["guests_see_notes"] is False
 
 
 @pytest.mark.asyncio
-async def test_an_agent_cancels_the_hosts_export_only_with_agent_review_off(
-    minimal_project: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("review", BOTH)
+async def test_an_agent_never_cancels_the_hosts_export(
+    minimal_project: Path, monkeypatch: pytest.MonkeyPatch, review: AgentReview
 ) -> None:
     manager = jobs_module.JobManager()
     job = Job(
@@ -193,42 +195,39 @@ async def test_an_agent_cancels_the_hosts_export_only_with_agent_review_off(
     )
     manager._catalog._job = job
     monkeypatch.setattr(pipeline_tools, "current_job_manager", lambda: manager)
+    _review(minimal_project, review)
     await _refused(minimal_project, "cancel_export_tool")
     assert not job.cancel_requested
-    _review(minimal_project, "off")
-    await _ok(minimal_project, "cancel_export_tool")
-    assert job.cancel_requested
 
 
 @pytest.mark.asyncio
-async def test_an_agent_discards_a_take_only_with_agent_review_off(room: Path) -> None:
+@pytest.mark.parametrize("review", BOTH)
+async def test_an_agent_never_discards_a_take(room: Path, review: AgentReview) -> None:
     await _ok(room, "record_pre_roll_tool", enabled=False)
     _ctrl(room).start()
     _ctrl(room).stop()
     before = _room(room)
+    _review(room, review)
     reply = await _call(room, "record_discard_take_tool", {"take_index": 0})
     assert reply.structured_content["error_code"] == "actor_not_permitted"
     assert "command line" in reply.content[0].text
     assert _room(room) == before
-    _review(room, "off")
-    await _ok(room, "record_discard_take_tool", take_index=0)
-    assert _room(room) != before
 
 
 @pytest.mark.asyncio
-async def test_an_agent_refuses_removed_audio_only_with_agent_review_off(room: Path) -> None:
+@pytest.mark.parametrize("review", BOTH)
+async def test_an_agent_never_refuses_removed_audio(room: Path, review: AgentReview) -> None:
     args = {"session_id": "s-none", "participant_id": "p_00000000"}
+    _review(room, review)
     reply = await _call(room, "record_refuse_removed_audio_tool", args)
     assert reply.structured_content["error_code"] == "actor_not_permitted"
     assert "podcast record refuse-removed-audio" in reply.content[0].text
-    _review(room, "off")
-    reply = await _call(room, "record_refuse_removed_audio_tool", args)
-    assert reply.structured_content["error_code"] == "record_session_not_found"
 
 
 @pytest.mark.asyncio
-async def test_an_agent_repins_a_listen_link_only_with_agent_review_off(
-    minimal_project: Path, sample_wav: Path
+@pytest.mark.parametrize("review", BOTH)
+async def test_an_agent_never_repins_a_listen_link(
+    minimal_project: Path, sample_wav: Path, review: AgentReview
 ) -> None:
     ws = ProjectWorkspace.open(minimal_project)
     _seed_dialogue(ws, sample_wav)
@@ -236,12 +235,9 @@ async def test_an_agent_repins_a_listen_link_only_with_agent_review_off(
     token = ShareService(ws).create_for_host(listen=True)["token"]
     _record_current_export(ws, sample_wav, export_id="exp-2", finished_at="10:55", bytes_salt=b"v2")
     before = _shares(minimal_project)
+    _review(minimal_project, review)
     await _refused(minimal_project, "update_listen_link_tool", token=token)
     assert _shares(minimal_project) == before
-    _review(minimal_project, "off")
-    await _ok(minimal_project, "update_listen_link_tool", token=token)
-    (after,) = _shares(minimal_project)
-    assert after["review_version_id"] != before[0]["review_version_id"]
 
 
 def _versions(path: Path) -> tuple[list[str], str | None]:
@@ -262,18 +258,17 @@ def _edit_review(path: Path, **changes: Any) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("review", BOTH)
 @pytest.mark.parametrize("arguments", [{}, {"set_active": False}], ids=["active", "inactive"])
 async def test_an_agent_cannot_publish_what_links_would_play(
-    world: AlignedShareWorld, arguments: dict[str, Any]
+    world: AlignedShareWorld, arguments: dict[str, Any], review: AgentReview
 ) -> None:
     if arguments:
         _edit_review(world.path, active_version_id=None)
     before = _versions(world.path)
+    _review(world.path, review)
     await _refused(world.path, "publish_review_version_tool", label="Agent", **arguments)
     assert _versions(world.path) == before
-    _review(world.path, "off")
-    await _ok(world.path, "publish_review_version_tool", label="Agent", **arguments)
-    assert _served(world.path) == _versions(world.path)[0][-1]
 
 
 @pytest.mark.asyncio
