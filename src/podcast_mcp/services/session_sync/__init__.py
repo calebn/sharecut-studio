@@ -101,6 +101,10 @@ if TYPE_CHECKING:
         publish_agent_play,
         publish_viewer_snapshot,
     )
+    from podcast_mcp.services.session_sync.ws_messages import (
+        dispatch_ws_client_message,
+        submit_client_command,
+    )
 
 __all__ = [
     "GUEST_CLIENT_ID_PREFIX",
@@ -148,6 +152,7 @@ __all__ = [
     "cached_sync_store_if_exists",
     "connect_session_db",
     "cross_process_command",
+    "dispatch_ws_client_message",
     "drain_cached_stores_under",
     "drain_presence_fanout",
     "drop_cached_stores_for_tests",
@@ -178,6 +183,7 @@ __all__ = [
     "store_access",
     "store_workspace",
     "strip_link_roles",
+    "submit_client_command",
     "sync_db_path",
     "wait_store_operations_idle",
     "wire_full_snapshot",
@@ -268,6 +274,8 @@ _MODULE_BY_NAME = {
     "wire_full_snapshot": "snapshot",
     "wire_session_event": "service",
     "write_command_audit": "schema",
+    "dispatch_ws_client_message": "ws_messages",
+    "submit_client_command": "ws_messages",
 }
 
 
