@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -10,16 +11,23 @@ from typing import TYPE_CHECKING, Any
 from podcast_mcp.export.names import ExportFilesExistError
 from podcast_mcp.export.part import PartRequest
 from podcast_mcp.models import PipelineStepLog
-from podcast_mcp.models.actor import HostAgent, agent_is_held, author_of, peek_actor
+from podcast_mcp.models.actor import HostAgent, agent_is_held, author_of, must_ask, peek_actor
+from podcast_mcp.models.irreversible import Effect
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import FEED_NOT_WRITTEN
 from podcast_mcp.services.jobs import JobManager, JobOrigin, StepTiming
+from podcast_mcp.services.pipeline.agent_export import (
+    AgentSplitRun,
+    export_split_run,
+    queue_split_export,
+    split_agent_run,
+)
 from podcast_mcp.services.pipeline.agent_limits import (
     held_agent_config,
     held_agent_run_config,
     held_agent_skip_steps,
+    refuse_agent_export_args,
     refuse_held_agent_dropped_gates,
-    refuse_held_agent_export_args,
     refuse_held_agent_run_settings,
     refuse_held_agent_transcript_overwrite,
 )
@@ -358,6 +366,13 @@ def orchestrate_pipeline_run(
         )
         return PipelineRunOutcome(held_payload=hold_agent_pipeline_run(ws.path, planned).payload)
 
+    split = split_agent_run(
+        ws,
+        prepared.run_config,
+        from_step=request.from_step,
+        only_step=request.only_step,
+        skip_steps=prepared.skip_steps,
+    )
     if request.use_working_set:
         store.put(ws.path, config=prepared.staged, unattended=request.unattended)
     run_unattended = (
@@ -365,35 +380,80 @@ def orchestrate_pipeline_run(
         if request.unattended is not None
         else bool(working.unattended if working is not None else False)
     )
+    run = functools.partial(
+        _run_now,
+        ws,
+        from_step=request.from_step,
+        only_step=request.only_step,
+        unattended=run_unattended,
+        hooks=hooks,
+    )
+    if split is None:
+        return PipelineRunOutcome(
+            text=run(skip_steps=prepared.skip_steps, run_config=prepared.run_config)
+        )
+    ran = run(skip_steps=split.skip_steps, run_config=split.config) if split.runs_steps else None
+    if not split.exports:
+        return PipelineRunOutcome(text=ran or "")
+    return PipelineRunOutcome(text=_with_split_export(ws, split, ran, hooks.cancel_check))
+
+
+def _run_now(
+    ws: ProjectWorkspace,
+    *,
+    from_step: str | None,
+    only_step: str | None,
+    skip_steps: list[str] | None,
+    unattended: bool,
+    run_config: Mapping[str, Any] | None,
+    hooks: PipelineRunHooks,
+) -> str:
+    """Run these steps now, as a Studio job when this process serves Studio."""
     from podcast_mcp.services.jobs import studio_job_manager
 
     jobs = studio_job_manager()
     if jobs is not None:
-        return PipelineRunOutcome(
-            text=execute_studio_pipeline_run(
-                jobs,
-                ws,
-                from_step=request.from_step,
-                only_step=request.only_step,
-                skip_steps=prepared.skip_steps,
-                unattended=run_unattended,
-                run_config=prepared.run_config,
-                hooks=hooks,
-            )
+        return execute_studio_pipeline_run(
+            jobs,
+            ws,
+            from_step=from_step,
+            only_step=only_step,
+            skip_steps=skip_steps,
+            unattended=unattended,
+            run_config=run_config,
+            hooks=hooks,
         )
 
     result = hooks.pipeline_service_cls(ws).run(
-        from_step=request.from_step,
-        only_step=request.only_step,
-        skip_steps=prepared.skip_steps,
-        unattended=run_unattended,
-        config=prepared.run_config,
+        from_step=from_step,
+        only_step=only_step,
+        skip_steps=skip_steps,
+        unattended=unattended,
+        config=run_config,
         cancel_check=hooks.cancel_check,
     )
-    return PipelineRunOutcome(
-        text=format_run_message(
-            result.last_step, result.job_result(), stale_stream_notices(ws.project), result.steps
-        )
+    return format_run_message(
+        result.last_step, result.job_result(), stale_stream_notices(ws.project), result.steps
+    )
+
+
+def _with_split_export(
+    ws: ProjectWorkspace,
+    split: AgentSplitRun,
+    ran: str | None,
+    cancel_check: Callable[[], bool] | None,
+) -> str:
+    try:
+        done = export_split_run(ws.path, split, cancel_check=cancel_check)
+    except ExportFilesExistError:
+        return "\n".join(filter(None, [ran, queue_split_export(ws.path, split)]))
+    return "\n".join(
+        [
+            ran or "Completed through export_deliverables",
+            f"Exported: {', '.join(path.name for path in done.paths)}",
+            *done.qc_lines,
+            FEED_NOT_WRITTEN,
+        ]
     )
 
 
@@ -407,8 +467,10 @@ def update_working_pipeline_config(
 ) -> ConfigPayload:
     """Validate actor limits, persist working-set config updates, and return the config payload."""
     staged_config = dict(config) if config is not None else None
+    if reset and must_ask(Effect.STAGED_SETTINGS):
+        refuse_held_agent_run_settings(unattended=None, reset=True)
     if agent_is_held(ws.project):
-        refuse_held_agent_run_settings(unattended=unattended, reset=reset)
+        refuse_held_agent_run_settings(unattended=unattended)
         current = run_defaults_for(ws.path)
         if enabled_steps is not None:
             staged = config_store().peek(ws.path)
@@ -449,7 +511,7 @@ def export_part_for_agent(
     from podcast_mcp.services.document_sync import submit_host_command_result
 
     ws = service.ws
-    held = agent_is_held(ws.project)
+    held = must_ask(Effect.REPLACE_FILE)
     try:
         part = service.export_part(
             asked.start_s,
@@ -481,13 +543,14 @@ def export_part_for_agent(
 
 def orchestrate_render_final(ws: ProjectWorkspace, service: PipelineService) -> FinalRenderOutcome:
     """Run final mastered render or hold when existing export files block an assistant."""
-    refuse_held_agent_export_args(ws, None)
-    held = agent_is_held(ws.project)
+    refuse_agent_export_args(ws, None)
     try:
-        path = service.render_final(replaceable=() if held else None)
+        path = service.render_final(replaceable=() if must_ask(Effect.REPLACE_FILE) else None)
     except ExportFilesExistError:
         return FinalRenderOutcome(held_payload=hold_audio_export_command(ws, None).payload)
-    return FinalRenderOutcome(path=path, feed_note=FEED_NOT_WRITTEN if held else None)
+    return FinalRenderOutcome(
+        path=path, feed_note=FEED_NOT_WRITTEN if must_ask(Effect.FEED) else None
+    )
 
 
 def orchestrate_export_audio(
@@ -500,7 +563,7 @@ def orchestrate_export_audio(
     cancel_check: Callable[[], bool] | None = None,
 ) -> HostCommandPayload:
     """Execute part, variant, or full-episode export orchestration respecting held review."""
-    refuse_held_agent_export_args(ws, formats)
+    refuse_agent_export_args(ws, formats)
     if asked_part is not None:
         return export_part_for_agent(service, asked_part, formats, cancel_check=cancel_check)
     if parsed_target is not None:
@@ -510,11 +573,11 @@ def orchestrate_export_audio(
         result = service.export_audio(
             formats,
             cancel_check=cancel_check,
-            replaceable=() if agent_is_held(ws.project) else None,
+            replaceable=() if must_ask(Effect.REPLACE_FILE) else None,
         )
     except ExportFilesExistError:
         return hold_audio_export_command(ws, formats)
-    note = {"feed": FEED_NOT_WRITTEN} if agent_is_held(ws.project) else {}
+    note = {"feed": FEED_NOT_WRITTEN} if must_ask(Effect.FEED) else {}
     return HostCommandPayload({**result.job_result(), **note})
 
 

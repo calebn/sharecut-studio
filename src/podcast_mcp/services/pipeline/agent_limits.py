@@ -13,7 +13,8 @@ from podcast_mcp.edits.transcript_reuse import (
 )
 from podcast_mcp.engines.asr_options import AsrOptions
 from podcast_mcp.models import EpisodeProject
-from podcast_mcp.models.actor import agent_is_held
+from podcast_mcp.models.actor import must_ask
+from podcast_mcp.models.irreversible import Effect
 from podcast_mcp.pipeline.meta import set_by_path
 from podcast_mcp.pipeline.runner import STEP_NAMES, TRANSCRIBE_STEP, select_pipeline_steps
 from podcast_mcp.services.pipeline.config import (
@@ -61,7 +62,7 @@ def _extra_args(config: Mapping[str, Any]) -> list[Any]:
     return [r["extra_args"] for r in rows if isinstance(r, Mapping) and r.get("extra_args")]
 
 
-def refuse_held_agent_extra_args(config: Mapping[str, Any]) -> None:
+def refuse_agent_extra_args(config: Mapping[str, Any]) -> None:
     """Refuse an export with raw FFmpeg arguments: they can name, and replace, any file."""
     if _extra_args(config):
         raise _refuse(
@@ -70,13 +71,11 @@ def refuse_held_agent_extra_args(config: Mapping[str, Any]) -> None:
         )
 
 
-def refuse_held_agent_export_args(
-    ws: ProjectWorkspace, formats: list[dict[str, Any]] | None
-) -> None:
-    """Refuse a held agent an export whose formats, passed or staged, carry ``extra_args``."""
-    if agent_is_held(ws.project):
+def refuse_agent_export_args(ws: ProjectWorkspace, formats: list[dict[str, Any]] | None) -> None:
+    """Refuse an agent an export whose formats, passed or staged, carry ``extra_args``."""
+    if must_ask(Effect.ANY_FILE):
         asked = {"export": {"formats": formats}}
-        refuse_held_agent_extra_args(run_defaults_for(ws.path) if formats is None else asked)
+        refuse_agent_extra_args(run_defaults_for(ws.path) if formats is None else asked)
 
 
 def held_agent_config(
@@ -88,7 +87,7 @@ def held_agent_config(
     """
     merged = dict(merge_pipeline_config(overrides))
     if _extra_args(merged) != _extra_args(current):
-        refuse_held_agent_extra_args(merged)
+        refuse_agent_extra_args(merged)
     given, value = _overridden(overrides, _OVERWRITE_EDITED_PATH)
     if given and value and value != get_by_path(current, _OVERWRITE_EDITED_PATH):
         raise _refuse(
