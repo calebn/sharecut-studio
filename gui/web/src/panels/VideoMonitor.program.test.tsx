@@ -104,7 +104,9 @@ const shown = (viewport: HTMLElement) =>
       slot.querySelector(".video-monitor-slot-top > :first-child")?.textContent,
   );
 const videoOf = (viewport: HTMLElement, cameraId: string) =>
-  viewport.querySelector<HTMLVideoElement>(`video[src*="fp-${cameraId}"]`);
+  viewport.querySelector<HTMLVideoElement>(
+    `video[src*="/assets/fp-${cameraId}/"]`,
+  );
 const pressed = (group: string) =>
   within(screen.getByRole("group", { name: group }))
     .getAllByRole("button", { pressed: true })

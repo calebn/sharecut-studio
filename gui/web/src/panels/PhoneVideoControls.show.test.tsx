@@ -133,7 +133,9 @@ const slotsOf = (preview: HTMLElement, kind = "camera") => [
   ...preview.querySelectorAll<HTMLElement>(`[data-slot-kind="${kind}"]`),
 ];
 const videoOf = (preview: HTMLElement, cameraId: string) =>
-  preview.querySelector<HTMLVideoElement>(`video[src*="fp-${cameraId}"]`);
+  preview.querySelector<HTMLVideoElement>(
+    `video[src*="/assets/fp-${cameraId}/"]`,
+  );
 const cropOf = (preview: HTMLElement, cameraId: string) =>
   ["left", "width"].map((side) =>
     videoOf(preview, cameraId)?.style.getPropertyValue(`--slot-media-${side}`),
