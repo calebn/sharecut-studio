@@ -2,61 +2,30 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from typing import Any
-
 from mcp.server import MCPServer
 from mcp.types import CallToolResult, TextContent
 
 from podcast_mcp.mcp.actor_boundary import refuse_host_agent
 from podcast_mcp.mcp.serialize import to_json
-from podcast_mcp.models.actor import agent_is_held
-from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import (
-    HeldTransfer,
+    StorageToolOutcome,
     check_profile,
-    collect_media,
     list_profiles,
-    parse_mode,
-    parse_target,
     read_status,
-    release_local,
-    restore_local,
-    set_mode,
-    sync_project,
+    run_storage_collect,
+    run_storage_release,
+    run_storage_restore,
+    run_storage_set_mode,
+    run_storage_sync,
 )
 
 
-def _outcome(wire: Any, failures: int) -> CallToolResult:
+def _outcome(outcome: StorageToolOutcome) -> CallToolResult:
     return CallToolResult(
-        content=[TextContent(type="text", text=to_json(wire))],
-        structured_content=wire,
-        is_error=failures > 0,
+        content=[TextContent(type="text", text=to_json(outcome.wire))],
+        structured_content=dict(outcome.wire),
+        is_error=outcome.failures > 0,
     )
-
-
-_HELD_NOTE = (
-    " It starts when the host approves. An assistant connected through ShareCut Studio can then "
-    "see how it went in `held_runs` of pipeline_get_config_tool; storage_status_tool shows where "
-    "the files are."
-)
-
-
-def _held_for_host(project_path: str) -> bool:
-    return agent_is_held(ProjectWorkspace.open(project_path, adopt=False).project)
-
-
-def _hold(project_path: str, request: Mapping[str, Any]) -> CallToolResult:
-    from podcast_mcp.services.document_sync import HeldForHost, submit_host_command_result
-
-    try:
-        reply = submit_host_command_result(
-            project_path, "TransferOriginals", dict(request), client_id="mcp:host"
-        )
-    except HeldForHost as held:
-        held.envelope["message"] += _HELD_NOTE
-        raise
-    return _outcome(reply, 0)
 
 
 def storage_status_tool(project_path: str) -> str:
@@ -99,10 +68,10 @@ def storage_set_mode_tool(
     if apply:
         refuse_host_agent("storage_set_mode_tool")
     return to_json(
-        set_mode(
+        run_storage_set_mode(
             project_path,
-            parse_mode(mode),
-            target=parse_target(target),
+            mode=mode,
+            target=target,
             byo_profile=byo_profile,
             apply=apply,
         )
@@ -134,12 +103,7 @@ def storage_sync_tool(project_path: str, verify_only: bool = False) -> CallToolR
     for the host: the reply is ``pending_host_approval``. This call uploads nothing until the host
     approves it in ShareCut Studio; Studio's own automatic copy is separate. Stop and do not retry.
     """
-    if not verify_only and _held_for_host(project_path):
-        request = HeldTransfer.plan(project_path, "copy")
-        assert request is not None
-        return _hold(project_path, request)
-    wire = sync_project(project_path, verify_only=verify_only).wire()
-    return _outcome(wire, wire["failed"])
+    return _outcome(run_storage_sync(project_path, verify_only=verify_only))
 
 
 def storage_restore_tool(project_path: str, verify_only: bool = False) -> CallToolResult:
@@ -168,12 +132,7 @@ def storage_restore_tool(project_path: str, verify_only: bool = False) -> CallTo
     and do not retry. When nothing is only in the bucket, it answers with the ``verify_only``
     result instead, which writes nothing.
     """
-    if not verify_only and _held_for_host(project_path):
-        if (request := HeldTransfer.plan(project_path, "fetch")) is not None:
-            return _hold(project_path, request)
-        verify_only = True
-    wire = restore_local(project_path, verify_only=verify_only).wire()
-    return _outcome(wire, wire["failures"])
+    return _outcome(run_storage_restore(project_path, verify_only=verify_only))
 
 
 def storage_release_tool(
@@ -220,8 +179,7 @@ def storage_release_tool(
     """
     if apply:
         refuse_host_agent("storage_release_tool")
-    result = release_local(project_path, sources=sources, apply=apply)
-    return _outcome(result.wire(), int(result.failed_run))
+    return _outcome(run_storage_release(project_path, sources=sources, apply=apply))
 
 
 def storage_collect_tool(project_path: str, apply: bool = False) -> CallToolResult:
@@ -247,8 +205,7 @@ def storage_collect_tool(project_path: str, apply: bool = False) -> CallToolResu
     """
     if apply:
         refuse_host_agent("storage_collect_tool")
-    result = collect_media(project_path, apply=apply)
-    return _outcome(result.wire(), int(result.failed_run))
+    return _outcome(run_storage_collect(project_path, apply=apply))
 
 
 def storage_byo_list_tool() -> str:
