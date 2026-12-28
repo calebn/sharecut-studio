@@ -882,11 +882,10 @@ class DocumentSyncService:
             self.ws.path,
         )
         gate = replace(gate, edit_author=credit) if credit else gate
-        if (
-            gate.follows_agent_review
-        ):  # an assistant, or its link, never cuts with a person's intent
-            intent_of = PROGRAMMATIC_COMMAND.boundary_intent
-            trusted_context = replace(trusted_context, boundary_intent=intent_of)
+        if gate.follows_agent_review:
+            trusted_context = replace(
+                trusted_context, boundary_intent=PROGRAMMATIC_COMMAND.boundary_intent
+            )
         held, held_gate = proposals.hold_rewrite(command, gate)
         if isinstance(actor, Guest):
             from podcast_mcp.services.document_sync.capabilities import (

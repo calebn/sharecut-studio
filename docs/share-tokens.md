@@ -674,9 +674,6 @@ included (owner, 2026-11-12: "Yes, I think it's useful still"). A Viewer
 receives each heard word's text and timing, so its Script follows playback and
 a tap on a word seeks; it receives no confidence or unsure-word detail, and
 selecting words, commenting and suggesting stay with the roles that hold them.
-
-A link an assistant made is narrower than its role
-([carries the assistant's limits](#proposed-decision-a-link-an-assistant-made-carries-the-assistants-limits)).
 Suppressed words never reach a guest of any role, and a share that holds no
 review role reads no words. Cut and muted words reach only an Editor (see
 [Guest transcript words](#guest-transcript-words)). Guest document snapshots and edit updates preserve
@@ -698,6 +695,9 @@ upload) need every Editor command (`edit_commands_allowed`). The browser render
 preview, render job, boundary context and media upload routes call the same
 `edit_commands_allowed` (through `require_share_edit`), so both surfaces refuse
 everyone but an Editor.
+
+A link an assistant made is narrower than its role
+([carries the assistant's limits](#proposed-decision-a-link-an-assistant-made-carries-the-assistants-limits)).
 
 The table describes live timelines (every unpinned link, Commenters included). Pinned Viewer and Commenter links play the published
 version. Commenters can still comment, but document commands such as suggesting
@@ -1652,8 +1652,8 @@ only propose becomes a suggestion, and what it may do only to its own items is l
 link's own. The link never overrides the audio checks. The host's
 [agent review setting](#decision-the-host-chooses-whether-assistants-wait-for-review) applies.
 
-Every other guest action has one row in `services/collaboration/assistant_link.py`; an action
-with no row is refused:
+Every other guest action that changes something has one row in
+`services/collaboration/assistant_link.py`; a change with no row is refused:
 
 | On a marked link | Actions (HTTP route and its guest MCP tool) |
 |---|---|

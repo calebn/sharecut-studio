@@ -59,6 +59,5 @@ def shape_agent_payload(gate: Gate, command_type: str, payload: dict[str, Any]) 
             "an agent may not override the audio checks; the host decides",
             code="actor_not_permitted",
         )
-    # At ``off`` a guest keeps its own payload: settling would mark it ``REVIEW_WAIVED``.
     if command_type in REVIEWABLE_BY_DEFAULT and not (gate.guest and gate.agent_review == "off"):
         _settle_review(gate, command_type, payload)
