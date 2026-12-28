@@ -243,22 +243,30 @@ def test_the_app_draws_an_overlay_whole_as_the_export_does(
         assert pixels[:, :, 3].min() == 255  # The room beside it hides the show.
 
 
+_PALETTE = "split[a][b];[a]palettegen=reserve_transparent=1[p];[b][p]paletteuse"
+
+
+@pytest.mark.parametrize("saved_with", ["null", _PALETTE], ids=["rgba", "palette"])
 def test_a_logo_that_is_see_through_itself_keeps_the_show_around_it(
-    tmp_path: Path, engine: FFmpegEngine
+    tmp_path: Path, engine: FFmpegEngine, saved_with: str
 ) -> None:
     root = tmp_path / "ep"
     project = _show(root, []).project
-    half = "color=c=lime:s=100x200,format=rgba,pad=200:200:0:0:black@0"
+    half = "color=c=lime:s=100x200:r=1:d=1,format=rgba,pad=200:200:0:0:black@0"
     logo = root / "raw" / "logo.png"
-    argv = [engine.ffmpeg, "-y", "-v", "error", "-f", "lavfi", "-i", half, "-frames:v", "1"]
-    subprocess.run([*argv, str(logo)], check=True, timeout=60)
+    argv = [engine.ffmpeg, "-y", "-v", "error", "-f", "lavfi", "-i", f"{half},{saved_with}"]
+    subprocess.run([*argv, "-frames:v", "1", str(logo)], check=True, timeout=60)
     _add_picture(project, "logo.png", (200, 200))
     overlay = Overlay(id="o", kind="still", start=0.0, end=2.0, ref="logo.png", framing=dict(_ALL))
     project.timeline.program.overlays = [overlay]
     pixels = _overlay_pixels(engine, project, root, "16:9", (1920, 1080))
     # The logo is 1080 wide in the middle, and only its left half is there.
-    assert pixels[540, 700].tolist() == [0, 255, 0, 255]
+    assert np.abs(pixels[540, 700].astype(int) - [0, 255, 0, 255]).max() <= 2
     assert [pixels[540, x, 3] for x in (100, 1200, 1800)] == [0, 0, 0]
+    # Cropped to fill the frame, the empty half of it stays empty as well.
+    overlay.framing = None
+    pixels = _overlay_pixels(engine, project, root, "16:9", (1920, 1080))
+    assert [pixels[540, x, 3] for x in (700, 1200)] == [255, 0]
 
 
 def test_an_export_piece_is_made_again_only_for_a_picture_that_changes(tmp_path: Path) -> None:
