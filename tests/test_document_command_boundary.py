@@ -20,10 +20,10 @@ from podcast_mcp.services.collaboration.review import ReviewService
 from podcast_mcp.services.collaboration.share import ShareService
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
 from podcast_mcp.services.document_sync import submit_host_document_command
-from podcast_mcp.services.document_sync.payloads import (
+from podcast_mcp.services.document_sync.payloads import document_command_json_schema
+from podcast_mcp.services.document_sync.payloads_transcript import (
     CorrectTranscriptPhrasePayload,
     CorrectTranscriptWordPayload,
-    document_command_json_schema,
 )
 from podcast_mcp.services.remote_mcp.protocol import handle_mcp_jsonrpc
 from podcast_mcp.services.remote_mcp.tools import tool_input_schema

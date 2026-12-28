@@ -16,9 +16,8 @@ from podcast_mcp.services.collaboration.guest_requests import (
     ShareCommentRequest,
     ShareReplyRequest,
 )
-from podcast_mcp.services.document_sync.payloads import (
-    AddCommentPayload,
-    AddReplyPayload,
+from podcast_mcp.services.document_sync.payloads_comments import AddCommentPayload, AddReplyPayload
+from podcast_mcp.services.document_sync.payloads_transcript import (
     CorrectTranscriptWordPayload,
     ReplaceTranscriptMatchesPayload,
 )

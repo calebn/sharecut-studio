@@ -892,7 +892,7 @@ focus passes at every delay.
 
 Best practice: **one Pydantic source of truth**, publish + assert at every adapter.
 
-1. Change fields in `services/document_sync/payloads.py`.
+1. Change fields in the model's module, `services/document_sync/payloads_*.py` or `proposal_payloads.py`.
 2. Run `make schema-export` (updates `schemas/document-commands.schema.json`, `docs-site/schemas/…`, `docs-site/pages/document-commands.md`, share/MCP generated tables, guest OpenAPI, and `gui/web/src/types/*.generated.ts`).
 3. Keep human docs pointing at that file / the live catalog ([session-sync.md](session-sync.md) § Document plane, [docs.sharecut.studio/#/document-commands](https://docs.sharecut.studio/#/document-commands)) — do not re-list every field in engineer markdown.
 4. CI/pre-commit (`make generated-check`) fails if the checked-in schema or docs-site outputs drift.

@@ -27,7 +27,7 @@ from podcast_mcp.models import (
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import TimelineService
 from podcast_mcp.services.document_sync.handlers import edits as handlers
-from podcast_mcp.services.document_sync.payloads import SetClipFadePayload
+from podcast_mcp.services.document_sync.payloads_clips import SetClipFadePayload
 from podcast_mcp.util.coded_error import CodedValueError
 
 pytestmark = pytest.mark.unscoped_ok

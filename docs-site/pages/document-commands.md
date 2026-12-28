@@ -14,7 +14,7 @@ actor and surface.
 
 <!-- document-commands:generated -->
 
-> **Auto-generated** from [`schemas/document-commands.schema.json`](https://github.com/calebn/sharecut-studio/blob/main/schemas/document-commands.schema.json) / Pydantic `services/document_sync/payloads.py`. Do not edit by hand — run `make schema-export`.
+> **Auto-generated** from [`schemas/document-commands.schema.json`](https://github.com/calebn/sharecut-studio/blob/main/schemas/document-commands.schema.json) / Pydantic models in `services/document_sync/*payloads*.py`. Do not edit by hand — run `make schema-export`.
 
 ### Adapters
 

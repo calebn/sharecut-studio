@@ -50,6 +50,6 @@ cd docs-site && python3 -m http.server 8767
 
 ## Keeping the contract accurate
 
-1. Edit `contracts/capabilities.manifest.json` and/or `src/podcast_mcp/services/document_sync/payloads.py` and/or guest routes / `allowlist.py`.
+1. Edit `contracts/capabilities.manifest.json` and/or `src/podcast_mcp/services/document_sync/*payloads*.py` and/or guest routes / `allowlist.py`.
 2. Run `make schema-export` (and `make cheatsheet` when keys change).
 3. Commit generated `docs-site/` outputs with the code change.

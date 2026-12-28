@@ -28,7 +28,7 @@ from podcast_mcp.services.document import EditService, HistoryService
 from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.services.document_sync.commands import DocumentCommand
 from podcast_mcp.services.document_sync.errors import DocumentConflictError
-from podcast_mcp.services.document_sync.payloads import UpdatePendingEditPayload
+from podcast_mcp.services.document_sync.payloads_pending_edits import UpdatePendingEditPayload
 
 BASELINE = PendingEditBaseline("host", EditDecisionType.REMOVE, "source", 2.0, 8.0)
 

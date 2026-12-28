@@ -133,8 +133,8 @@ def test_envelope_point_validation_rejects_nonfinite_and_negative_time():
     import pytest
     from pydantic import ValidationError
 
+    from podcast_mcp.models.pending_ops import EnvelopePoint
     from podcast_mcp.services.document_sync.payloads import (
-        EnvelopePoint,
         ExpectedEnvelopePoint,
         validate_payload,
     )

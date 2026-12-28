@@ -1,58 +1,22 @@
-"""Per-command Pydantic payloads for the document plane.
+"""The document command union, its parsing and payload validation.
 
-Source of truth for HTTP, WS, host MCP, and guest remote MCP. Export JSON Schema
+Source of truth for HTTP, WS, host MCP, and guest remote MCP. The payload models live
+in ``payloads_*.py`` and ``proposal_payloads.py`` beside this module. Export JSON Schema
 via ``scripts/export_document_command_schema.py`` → ``schemas/document-commands.schema.json``.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Annotated, Any, Literal, get_args
+from typing import Annotated, Any, get_args
 from uuid import uuid4
 
-from pydantic import (
-    BaseModel,
-    BeforeValidator,
-    ConfigDict,
-    Field,
-    SerializerFunctionWrapHandler,
-    StrictInt,
-    TypeAdapter,
-    ValidationError,
-    field_validator,
-    model_serializer,
-    model_validator,
-)
+from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
-from podcast_mcp.edits.clip_fades import ClipFadeBaseline
-from podcast_mcp.edits.clip_gain import ClipGainBaseline
-from podcast_mcp.edits.comments import COMMENT_BODY_MAX
-from podcast_mcp.edits.decisions import PendingEditBaseline
-from podcast_mcp.edits.strip_silence import (
-    DEFAULT_STRIP_MIN_DURATION_SEC,
-    DEFAULT_STRIP_OVER_VOICE_FLOOR_DB,
-)
-from podcast_mcp.edits.timeline_ops import DEFAULT_SHORTEN_GAP_SEC
-from podcast_mcp.models.clipboard import CopiedLevels
-from podcast_mcp.models.editorial import EditMode, ExactRangeTarget, RangeInterval
-from podcast_mcp.models.pending_ops import ENVELOPE_POINTS_MAX, EnvelopePoint
-from podcast_mcp.models.timeline import (
-    CLIP_GAIN_MAX_DB,
-    CLIP_GAIN_MIN_DB,
-    FADER_MAX_DB,
-    FADER_MIN_DB,
-    JOIN_FADE_LIMIT_MAX_MS,
-    ClipJoinMode,
-    FadeCurve,
-)
 from podcast_mcp.segments.position import parse_placement, parse_position
 from podcast_mcp.services.document_sync.commands import DocumentCommand
-from podcast_mcp.services.document_sync.errors import (
-    CODED_PAYLOAD_TYPES as _CODED_PAYLOAD_TYPES,
-)
-from podcast_mcp.services.document_sync.errors import (
-    coded_payload_error as coded_payload_error,
-)
+from podcast_mcp.services.document_sync.errors import CODED_PAYLOAD_TYPES as _CODED_PAYLOAD_TYPES
+from podcast_mcp.services.document_sync.errors import coded_payload_error as coded_payload_error
 from podcast_mcp.services.document_sync.expected_file import expected_file_wire
 from podcast_mcp.services.document_sync.payloads_bleed import (
     ReconcileTranscriptCommand as ReconcileTranscriptCommand,
@@ -71,6 +35,28 @@ from podcast_mcp.services.document_sync.payloads_bleed import (
 )
 from podcast_mcp.services.document_sync.payloads_bleed import (
     SetClipAutoReductionPayload as SetClipAutoReductionPayload,
+)
+from podcast_mcp.services.document_sync.payloads_clips import (
+    ApplyFadeRecommendationListCommand,
+    ApplyFadeRecommendationsCommand,
+    RollClipJoinCommand,
+    SetClipFadeCommand,
+    SetClipGainCommand,
+    SetClipJoinCommand,
+    SetClipsFadeCommand,
+    SetClipsGainCommand,
+    SetJoinFadeLimitCommand,
+    SetJoinModeCommand,
+    TrimClipEdgeCommand,
+)
+from podcast_mcp.services.document_sync.payloads_comments import (
+    AddActionCommand,
+    AddCommentCommand,
+    AddReplyCommand,
+    DeleteCommentCommand,
+    ResolveCommentCommand,
+    SetActionDoneCommand,
+    UpdateCommentCommand,
 )
 from podcast_mcp.services.document_sync.payloads_deliver import (
     ClearFeedFieldCommand as ClearFeedFieldCommand,
@@ -166,6 +152,19 @@ from podcast_mcp.services.document_sync.payloads_media import (
 from podcast_mcp.services.document_sync.payloads_media import (
     ImportMediaBatchPayload as ImportMediaBatchPayload,
 )
+from podcast_mcp.services.document_sync.payloads_pending_edits import (
+    ApplySuggestedActionsCommand,
+    ApproveEditsCommand,
+    EditSelectedRangeCommand,
+    RejectEditsCommand,
+    RestoreAppliedEditCommand,
+    StageTextMatchCutCommand,
+    StageTimeRangeCutCommand,
+    StageUtteranceCutCommand,
+    StageWordsCutCommand,
+    SuggestPendingEditCommand,
+    UpdatePendingEditCommand,
+)
 from podcast_mcp.services.document_sync.payloads_proposals import ProposeCommandCommand
 from podcast_mcp.services.document_sync.payloads_room_tone import (
     ClearExtractedRoomToneBedCommand as ClearExtractedRoomToneBedCommand,
@@ -179,27 +178,73 @@ from podcast_mcp.services.document_sync.payloads_room_tone import (
 from podcast_mcp.services.document_sync.payloads_room_tone import (
     ReplaceRoomToneBedCommand as ReplaceRoomToneBedCommand,
 )
+from podcast_mcp.services.document_sync.payloads_session import (
+    AcceptSessionSuggestionCommand,
+    RenameProjectCommand,
+    SelectSessionTakeCommand,
+    SetRecordSessionNameCommand,
+    SkipSessionSuggestionCommand,
+)
 from podcast_mcp.services.document_sync.payloads_settings import SetAgentReviewCommand
-from podcast_mcp.services.document_sync.payloads_text import (
-    MoveByTextCommand as MoveByTextCommand,
-)
-from podcast_mcp.services.document_sync.payloads_text import (
-    MoveByTextPayload as MoveByTextPayload,
-)
+from podcast_mcp.services.document_sync.payloads_text import MoveByTextCommand as MoveByTextCommand
+from podcast_mcp.services.document_sync.payloads_text import MoveByTextPayload as MoveByTextPayload
 from podcast_mcp.services.document_sync.payloads_text import (
     RippleDeleteTextCommand as RippleDeleteTextCommand,
 )
 from podcast_mcp.services.document_sync.payloads_text import (
     RippleDeleteTextPayload as RippleDeleteTextPayload,
 )
-from podcast_mcp.services.document_sync.payloads_times import TimesReadAt
+from podcast_mcp.services.document_sync.payloads_timeline import (
+    ApplyAutoEditsCommand,
+    ApplyEditPlanCommand,
+    CrossfadeJoinsCommand,
+    CutRangeCommand,
+    DeleteClipCommand,
+    DuplicateSegmentCommand,
+    FadeJoinsCommand,
+    FillRoomToneCommand,
+    InsertGapCommand,
+    InsertSegmentCommand,
+    MoveClipsCommand,
+    MoveSegmentCommand,
+    PasteSegmentCommand,
+    ProposeTightenCommand,
+    ShortenWordGapsCommand,
+    SplitAtTimeCommand,
+    StripSilenceCommand,
+    UpdateSegmentCommand,
+)
+from podcast_mcp.services.document_sync.payloads_tracks import (
+    AddEffectCommand,
+    AddTrackCommand,
+    ApplyDuckingCommand,
+    RemoveEffectCommand,
+    RemoveTrackCommand,
+    ReorderTrackCommand,
+    SetEffectBypassCommand,
+    SetEnvelopeCommand,
+    SetTrackFaderCommand,
+    SetTrackMediaCommand,
+    SetTrackMetaCommand,
+    SetTrackMuteCommand,
+)
+from podcast_mcp.services.document_sync.payloads_transcript import (
+    ApplyTranscriptCleanupCommand,
+    CorrectTranscriptPhraseCommand,
+    CorrectTranscriptWordCommand,
+    LabelSpeakerWindowCommand,
+    PrecorrectTranscriptCommand,
+    ReplaceTranscriptMatchesCommand,
+    SetTranscriptWordAutomaticCommand,
+    SetTranscriptWordsIgnoredCommand,
+    SetTranscriptWordSuppressedCommand,
+    SetTranscriptWordTimingCommand,
+    SuppressBleedCommand,
+    SuppressLowAudibilityCommand,
+    VerifyTranscriptCommand,
+)
 from podcast_mcp.services.document_sync.payloads_video import VideoCommand
 from podcast_mcp.services.document_sync.payloads_word_list import ApplyWordListCommand
-from podcast_mcp.services.document_sync.proposal_payloads import (
-    OVERRIDE_DESCRIPTION,
-    DuckingConfigBase,
-    check_unique_expected_ids,
-)
 from podcast_mcp.services.document_sync.proposal_payloads import (
     DocumentCommandEnvelope as DocumentCommandEnvelope,
 )
@@ -226,745 +271,6 @@ from podcast_mcp.services.document_sync.proposal_payloads import (
 )
 from podcast_mcp.services.document_sync.reviewable import REVIEWABLE_BY_DEFAULT
 from podcast_mcp.util.coded_error import CodedValueError
-from podcast_mcp.util.plain_text import PlainText, require_plain_text
-from podcast_mcp.util.text import has_meaningful_text
-
-JoinInMode = Literal["fade", "crossfade", "cut"]
-
-EditModeField = Annotated[
-    EditMode,
-    Field(
-        description=(
-            "ripple: close or open the time on every dialogue track, so speakers stay "
-            "in sync. gap: leave silence (or paste over) and move nothing else."
-        )
-    ),
-]
-
-
-# Bounds the O(n) baseline comparison that runs inside the document transaction.
-FADE_RECOMMENDATIONS_MAX = 10_000
-
-
-class PasteExtract(BaseModel):
-    """Clipboard extract for PasteSegment (opaque dict-compatible fields)."""
-
-    model_config = {"extra": "allow"}
-
-    track_id: str | None = None
-    source_start: float | None = None
-    source_end: float | None = None
-
-
-# --- Payloads -----------------------------------------------------------------
-
-
-class AddCommentPayload(BaseModel):
-    times_head_id: str | None = None  # as in MoveClips
-    timeline_spans: list[RangeInterval] | None = Field(default=None, max_length=1000)
-    body: PlainText = Field(max_length=COMMENT_BODY_MAX)
-    author: str
-    timeline_start: float
-    timeline_end: float | None = None
-    track_ids: list[str] | None = None
-    action_texts: list[str] | None = None
-    edit_decision_id: str | None = None
-
-
-class UpdateCommentPayload(BaseModel):
-    comment_id: str
-    body: str | None = Field(default=None, max_length=COMMENT_BODY_MAX)
-    track_ids: list[str] | None = None
-    timeline_start: float | None = None
-    timeline_end: float | None = None
-
-
-class ResolveCommentPayload(BaseModel):
-    comment_id: str
-    by: str
-    resolved: bool = True
-
-
-class DeleteCommentPayload(BaseModel):
-    comment_id: str
-
-
-class AddReplyPayload(BaseModel):
-    times_head_id: str | None = None  # as in MoveClips
-    comment_id: str
-    body: PlainText = Field(max_length=COMMENT_BODY_MAX)
-    author: str
-
-
-class SetActionDonePayload(BaseModel):
-    comment_id: str
-    action_id: str
-    by: str
-    done: bool = True
-
-
-class AddActionPayload(BaseModel):
-    comment_id: str
-    text: str
-
-
-class ApproveEditsPayload(BaseModel):
-    ids: list[str]
-    hold_blocked: bool = Field(
-        default=False,
-        description=(
-            "Approve all: a cut that cannot apply safely (another speaker is talking "
-            "there, say) stays pending and is reported in `held`; every other edit "
-            "applies. A cut that would cut other speech also stays pending: the reply "
-            "is reported with its speech evidence. Trusted interactive intent or "
-            "`override_audio_checks` overrides that acoustic hold. Without `hold_blocked`, one held cut refuses "
-            "the whole batch."
-        ),
-    )
-    override_audio_checks: bool = Field(
-        default=False,
-        description=OVERRIDE_DESCRIPTION,
-    )
-    skip_unsure: bool = Field(
-        default=False,
-        description=(
-            "Bulk guard: a pending cut that covers a transcript word below the unsure line "
-            "(`analysis.unsure_word_confidence`) is not applied. It stays pending and is "
-            "reported in `held` with reason `unsure_word`; every other edit applies as one "
-            "history step. The server checks the saved words at approval time, not a list the "
-            "client sends. The CLI approve-all sends it; approving one cut by name does not. "
-            "The Studio Review Queue's Cut all sends it. A guest's multi-edit approve always behaves "
-            "as if it were true."
-        ),
-    )
-
-
-class RejectEditsPayload(BaseModel):
-    ids: list[str]
-
-
-class ApplySuggestedActionsPayload(BaseModel):
-    ids: list[str] | None = Field(
-        default=None,
-        description=(
-            "Narrow the batch to these pending sounds (for one sound, a single Lower from its Review row); "
-            "omit for every pending tighten proposal."
-        ),
-    )
-    overrides: dict[str, Literal["cut", "shorten", "lower", "leave"]] = Field(
-        default_factory=dict,
-        description="Decision id to the action to use instead of its suggested one.",
-    )
-    revise: bool = Field(
-        default=False,
-        description=(
-            "Change sounds of the batch just applied: step back to before it (it must be the "
-            "latest edit) and apply it again with `overrides` on top of its actions, as one "
-            "undo step. Takes no `ids`."
-        ),
-    )
-    override_audio_checks: bool = Field(
-        default=False,
-        description=OVERRIDE_DESCRIPTION,
-    )
-    skip_unsure: bool = Field(
-        default=False,
-        description=(
-            "Bulk guard: a cut or shorten over a transcript word below the unsure line "
-            "(`analysis.unsure_word_confidence`) is not applied. It stays pending and is "
-            "named in `held` and `held_unsure`; every other sound is applied as one history "
-            "step, and when all are held nothing is saved. The server checks the saved words "
-            "at apply time, not a list the client sends. The CLI and MCP send it for the "
-            "all-suggested path and for several ids (not on revise); naming one id does not. "
-            "No Studio verb sends it yet. Every guest apply behaves as if it were true."
-        ),
-    )
-
-
-class UpdatePendingEditPayload(BaseModel):
-    model_config = {"extra": "forbid"}
-
-    id: str
-    start: float
-    end: float
-    snap: bool = True
-    track_ids: list[str] | None = None
-    expected: PendingEditBaseline = Field(
-        description=(
-            "Saved pending-edit identity and bounds you last read. A changed, applied, or "
-            "removed target returns a 409 conflict without a mutation."
-        ),
-    )
-    override_audio_checks: bool = Field(
-        default=False,
-        description=OVERRIDE_DESCRIPTION,
-    )
-
-
-class RestoreAppliedEditPayload(BaseModel):
-    model_config = {"extra": "forbid"}
-
-    ids: list[str] = Field(min_length=1)
-    dry_run: bool = False
-
-
-class SetClipFadePayload(BaseModel):
-    clip_id: str
-    fade_in_ms: int
-    fade_out_ms: int
-    fade_in_curve: FadeCurve | None = Field(
-        default=None, description="The fade-in shape. Left out keeps the clip's current curve."
-    )
-    fade_out_curve: FadeCurve | None = Field(
-        default=None, description="The fade-out shape. Left out keeps the clip's current curve."
-    )
-    expected: ClipFadeBaseline = Field(
-        description="Both saved fades and both curves captured when the edit began. A changed "
-        "value returns clip_fade_changed without changing fades, history, or the journal. Read "
-        "the clip's current {fade_in_ms, fade_out_ms, fade_in_curve, fade_out_curve} with "
-        "podcast edit list-clips; a clip row without a curve is linear, and an omitted baseline "
-        "curve is read as linear."
-    )
-
-
-class ClipFadeTarget(BaseModel):
-    clip_id: str
-    fade_in_ms: int
-    fade_out_ms: int
-    fade_in_curve: FadeCurve | None = Field(
-        default=None, description="The fade-in shape. Left out keeps the clip's current curve."
-    )
-    fade_out_curve: FadeCurve | None = Field(
-        default=None, description="The fade-out shape. Left out keeps the clip's current curve."
-    )
-    expected: ClipFadeBaseline = Field(
-        description="Both saved fades and both curves of this clip captured when the edit "
-        "began. An omitted curve is read as linear."
-    )
-
-
-class SetClipsFadePayload(BaseModel):
-    fades: list[ClipFadeTarget] = Field(
-        min_length=1,
-        description="One target per clip, each clamped like SetClipFade. Any clip whose saved "
-        "fades differ from its expected pair returns clip_fade_changed and nothing changes. "
-        "One history entry covers every clip.",
-    )
-
-    @field_validator("fades")
-    @classmethod
-    def _distinct_clips(cls, fades: list[ClipFadeTarget]) -> list[ClipFadeTarget]:
-        if len({f.clip_id for f in fades}) != len(fades):
-            raise ValueError("fades must name each clip once")
-        return fades
-
-
-class SetClipGainPayload(BaseModel):
-    clip_id: str
-    gain_db: float = Field(ge=CLIP_GAIN_MIN_DB, le=CLIP_GAIN_MAX_DB, allow_inf_nan=False)
-    expected: ClipGainBaseline = Field(
-        description="The saved gain_db captured when the edit began. A changed value "
-        "returns clip_gain_changed without changing gain, history, or the journal. Read the "
-        "clip's current gain_db with podcast edit list-clips; a clip row without gain_db is at 0."
-    )
-
-
-class ClipGainTarget(BaseModel):
-    clip_id: str
-    gain_db: float = Field(ge=CLIP_GAIN_MIN_DB, le=CLIP_GAIN_MAX_DB, allow_inf_nan=False)
-    expected: ClipGainBaseline = Field(
-        description="The saved gain_db of this clip captured when the edit began."
-    )
-
-
-class SetClipsGainPayload(BaseModel):
-    gains: list[ClipGainTarget] = Field(
-        min_length=1,
-        description="One absolute gain_db target per clip, each within -60 to +12 dB or refused. "
-        "Any clip whose saved gain differs from its expected value returns "
-        "clip_gain_changed and nothing changes. One history entry covers every clip.",
-    )
-
-    @field_validator("gains")
-    @classmethod
-    def _distinct_clips(cls, gains: list[ClipGainTarget]) -> list[ClipGainTarget]:
-        if len({g.clip_id for g in gains}) != len(gains):
-            raise ValueError("gains must name each clip once")
-        return gains
-
-
-class SetJoinFadeLimitPayload(BaseModel):
-    ms: StrictInt | None = Field(
-        ge=0,
-        le=JOIN_FADE_LIMIT_MAX_MS,
-        description=f"Longest automatic join fade in ms (default 40, 0 to {JOIN_FADE_LIMIT_MAX_MS}): "
-        "a limit, not an applied length. ShareCut picks each join's fade (Fade joins, Smooth all "
-        "joins, approve-time fades) up to this length, so joins can come out shorter. Null returns "
-        "to the app default (render.join_fade_max_ms, 40). Fades you set yourself can be longer "
-        "and no existing fade changes.",
-    )
-
-
-class TrimClipEdgePayload(BaseModel):
-    clip_id: str
-    edge: Literal["in", "out"]
-    source_sec: float = Field(allow_inf_nan=False)
-    mode: EditModeField
-    expected_token: str = Field(
-        min_length=1,
-        description="The boundary revision token of this edge. Only trim_clip_edge_tool and "
-        "podcast edit trim-clip mint it, so use one of them rather than a bare submit.",
-    )
-    override_audio_checks: bool = Field(
-        default=False,
-        description=OVERRIDE_DESCRIPTION,
-    )
-
-
-class RollClipJoinPayload(BaseModel):
-    left_clip_id: str
-    right_clip_id: str
-    delta_sec: float = Field(allow_inf_nan=False)
-    expected_token: str = Field(min_length=1)
-
-
-class SetJoinModePayload(BaseModel):
-    clip_id: str
-    join_in_mode: JoinInMode | ClipJoinMode
-
-
-class SetClipJoinPayload(BaseModel):
-    left_clip_id: str
-    right_clip_id: str
-    mode: JoinInMode | ClipJoinMode
-    length_ms: int | None = Field(default=None, ge=0)
-
-
-class ApplyFadeRecommendationsPayload(BaseModel):
-    track_id: str | None = None
-
-
-class ApplyFadeRecommendationListPayload(BaseModel):
-    recommendations: list[dict[str, Any]] = Field(max_length=FADE_RECOMMENDATIONS_MAX)
-
-
-class SetEffectBypassPayload(BaseModel):
-    track_id: str
-    effect_index: int
-    bypass: bool
-    effect: str | None = Field(
-        default=None,
-        description="Name of the effect at effect_index when it was picked. If another one is "
-        "there now, the only one with this name (and effect_params, if given) is switched, "
-        "else effect_changed.",
-    )
-    effect_params: dict[str, Any] | None = Field(
-        default=None,
-        description="Its settings when it was picked, which tell two effects of one name apart.",
-    )
-
-
-class AddEffectPayload(BaseModel):
-    track_id: str
-    preset: str | None = None
-    effect: str | None = None
-    params: dict[str, Any] | None = None
-
-
-class RemoveEffectPayload(BaseModel):
-    track_id: str
-    effect: str | None = None
-
-
-class WordKeyItem(BaseModel):
-    track_id: str
-    source_id: str | None = None
-    word_index: int = Field(ge=0)
-
-    @model_serializer(mode="wrap")
-    def _keep_source_id_absent(self, handler: SerializerFunctionWrapHandler) -> Mapping[str, Any]:
-        out = handler(self)
-        if "source_id" not in self.model_fields_set:
-            out.pop("source_id", None)
-        return out
-
-
-class SuppressBleedPayload(BaseModel):
-    track_id: str | None = None
-    speaker: str | None = None
-    words: list[WordKeyItem] | None = Field(
-        default=None, description="Limit to these word keys; omit for every bleed word in scope."
-    )
-    exclude_words: list[WordKeyItem] | None = None
-    start_sec: float | None = None
-    end_sec: float | None = None
-
-
-class SuppressLowAudibilityPayload(BaseModel):
-    track_id: str | None = None
-    speaker: str | None = None
-    words: list[WordKeyItem] | None = Field(
-        default=None, description="Limit to these word keys; omit for every low-audibility word."
-    )
-
-
-_EXPECTED_TEXT_DESCRIPTION = (
-    "Optional stale-index guard: the word (or space-joined phrase) text the "
-    "client saw at these indices. When it no longer matches (whitespace-collapsed, "
-    "case-sensitive) or those indices no longer exist, the command is rejected with a 409 "
-    "conflict and nothing changes. Omit to skip the check."
-)
-
-
-class TranscriptReplacementOptions(BaseModel):
-    search: PlainText = Field(min_length=1, max_length=500)
-    replacement: PlainText = Field(min_length=1, max_length=500)
-    match_case: bool = False
-
-
-class ReplaceTranscriptMatchesPayload(TranscriptReplacementOptions):
-    preview_token: str = Field(pattern=r"^[0-9a-f]{64}$")
-    only: StrictInt | None = Field(
-        default=None,
-        description=(
-            "Replace only the match at this 0-based position in the preview's matches. "
-            "Omit to replace every match. A position outside the preview is refused with "
-            "replacement_match_out_of_range."
-        ),
-    )
-
-
-_SOURCE_ID_DESCRIPTION = (
-    "The recording whose words word_index counts. Required on a track recorded as several "
-    "takes (refused with word_source_required); optional on a track with one transcript."
-)
-
-
-class WordCorrectionItem(BaseModel):
-    word_index: int
-    text: str
-
-
-class PhraseCorrectionItem(BaseModel):
-    start_word_index: int
-    end_word_index: int
-    text: str
-
-
-class ApplyTranscriptCleanupPayload(BaseModel):
-    track_id: str
-    words: list[WordCorrectionItem] | None = None
-    phrases: list[PhraseCorrectionItem] | None = None
-
-
-class PrecorrectTranscriptPayload(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-class VerifyTranscriptPayload(BaseModel):
-    track_id: str
-    corrections: list[WordCorrectionItem]
-
-
-class CorrectTranscriptWordPayload(BaseModel):
-    track_id: str
-    source_id: str | None = Field(
-        default=None,
-        min_length=1,
-        description=_SOURCE_ID_DESCRIPTION,
-    )
-    word_index: int
-    text: str = Field(
-        min_length=1,
-        description="Correction text containing at least one visible character.",
-    )
-    expected_text: PlainText | None = Field(
-        default=None,
-        description=_EXPECTED_TEXT_DESCRIPTION,
-    )
-
-    @field_validator("text")
-    @classmethod
-    def _text_contains_visible_content(cls, value: str) -> str:
-        if not has_meaningful_text(value):
-            raise ValueError("correction text must not be empty")
-        return require_plain_text(value)
-
-
-class CorrectTranscriptPhrasePayload(BaseModel):
-    track_id: str
-    source_id: str | None = Field(
-        default=None,
-        min_length=1,
-        description=_SOURCE_ID_DESCRIPTION,
-    )
-    start_word_index: int
-    end_word_index: int
-    text: str
-    expected_text: str | None = Field(
-        default=None,
-        description=_EXPECTED_TEXT_DESCRIPTION,
-    )
-
-
-class WordTimingTargetPayload(BaseModel):
-    track_id: str = Field(min_length=1)
-    source_id: str | None = Field(..., min_length=1)
-    word_index: int = Field(ge=0)
-    end_word_index: int | None = Field(
-        None,
-        ge=0,
-        exclude_if=lambda end: end is None,
-        description="Last word of a run (inclusive): moves only its first start and last end.",
-    )
-
-    @model_validator(mode="after")
-    def _run_ends_after_start(self) -> WordTimingTargetPayload:
-        if self.end_word_index is not None and self.end_word_index < self.word_index:
-            raise ValueError("end_word_index must not be before word_index")
-        return self
-
-
-class SetTranscriptWordTimingPayload(BaseModel):
-    target: WordTimingTargetPayload
-    expected_token: str = Field(min_length=1)
-    start: float = Field(ge=0, allow_inf_nan=False)
-    end: float = Field(gt=0, allow_inf_nan=False)
-
-
-class LabelSpeakerWindowPayload(BaseModel):
-    """Label the words of one track that overlap ``start_sec``..``end_sec`` with their speaker."""
-
-    track_id: str = Field(min_length=1)
-    start_sec: float = Field(ge=0, allow_inf_nan=False)
-    end_sec: float = Field(gt=0, allow_inf_nan=False)
-
-    @model_validator(mode="after")
-    def _end_after_start(self) -> LabelSpeakerWindowPayload:
-        if self.end_sec <= self.start_sec:
-            raise ValueError("end_sec must be after start_sec")
-        return self
-
-
-class SetTranscriptWordSuppressedPayload(BaseModel):
-    track_id: str
-    source_id: str | None = Field(
-        default=None,
-        min_length=1,
-        description=_SOURCE_ID_DESCRIPTION,
-    )
-    word_index: int
-    suppressed: bool
-    expected_text: str | None = Field(
-        default=None,
-        description=_EXPECTED_TEXT_DESCRIPTION,
-    )
-
-
-class SetTranscriptWordAutomaticPayload(BaseModel):
-    track_id: str
-    source_id: str | None = Field(
-        default=None,
-        min_length=1,
-        description=_SOURCE_ID_DESCRIPTION,
-    )
-    word_index: int
-    expected_text: str | None = Field(
-        default=None,
-        description=_EXPECTED_TEXT_DESCRIPTION,
-    )
-
-
-class SetTranscriptWordsIgnoredPayload(BaseModel):
-    track_id: str
-    source_id: str | None = Field(
-        default=None,
-        min_length=1,
-        description=_SOURCE_ID_DESCRIPTION,
-    )
-    start_word_index: int = Field(ge=0)
-    end_word_index: int = Field(ge=0)
-    ignored: bool
-    expected_text: str | None = Field(
-        default=None,
-        description=_EXPECTED_TEXT_DESCRIPTION,
-    )
-
-
-class SetEnvelopePayload(TimesReadAt):
-    track_id: str
-    points: list[EnvelopePoint] = Field(default_factory=list, max_length=ENVELOPE_POINTS_MAX)
-    expected_points: list[ExpectedEnvelopePoint] = Field(
-        max_length=ENVELOPE_POINTS_MAX,
-        description="The track's current volume points as [{id, time, value}], echoed verbatim "
-        "(floats compare exactly); a changed envelope is a conflict. Read them with podcast "
-        "edit list-envelope --project P --track T (the set_envelope tool reads them for you), "
-        "or send [] for a track with no envelope.",
-    )
-
-    @field_validator("expected_points")
-    @classmethod
-    def _unique_expected_ids(
-        cls, value: list[ExpectedEnvelopePoint]
-    ) -> list[ExpectedEnvelopePoint]:
-        return check_unique_expected_ids(value)
-
-
-class ApplyDuckingPayload(DuckingConfigBase):
-    dry_run: bool = Field(
-        default=False,
-        description="Plan only: nothing is written and no history entry is made. The reply "
-        "carries plan_token; send it as expected_plan_token to apply exactly that plan.",
-    )
-    include_points: bool = Field(
-        default=True,
-        description="On a dry run, include per-track speech_regions and envelope points; "
-        "set false for summary-only previews (ignored when dry_run is false).",
-    )
-
-
-class EditSelectedRangePayload(BaseModel):
-    model_config = {"extra": "forbid"}
-
-    action: Literal["cut", "mute"]
-    targets: list[ExactRangeTarget] = Field(
-        min_length=1,
-        max_length=64,
-        description="One target per speaker (track set), applied together as one history step.",
-    )
-    mode: EditModeField = EditMode.GAP
-    override_audio_checks: bool = Field(default=False, description=OVERRIDE_DESCRIPTION)
-
-
-class SuggestPendingEditPayload(BaseModel):
-    track_id: str
-    start: float = Field(allow_inf_nan=False)
-    end: float = Field(allow_inf_nan=False)
-    reason: str | None = None
-    edit_type: Literal["remove", "mute"] = "remove"
-
-    @model_validator(mode="after")
-    def _end_after_start(self) -> SuggestPendingEditPayload:
-        if self.end <= self.start:
-            raise ValueError("end must be after start")
-        return self
-
-
-class StageTimeRangeCutPayload(BaseModel):
-    track_id: str
-    start: float = Field(allow_inf_nan=False)
-    end: float = Field(allow_inf_nan=False)
-    reason: str | None = None
-    review_required: bool = True
-    use_inaudible_opt: bool | None = None
-
-
-class StageTextMatchCutPayload(BaseModel):
-    query: str
-    track_id: str | None = None
-    speaker: str | None = None
-    match_all: bool = False
-    review_required: bool = True
-    use_inaudible_opt: bool | None = None
-
-
-class StageUtteranceCutPayload(BaseModel):
-    utterance_index: int
-    review_required: bool = True
-    use_inaudible_opt: bool | None = None
-
-
-class StageWordsCutPayload(BaseModel):
-    track_id: str
-    start_word_index: int
-    end_word_index: int
-    source_id: str | None = None
-    review_required: bool = True
-    use_inaudible_opt: bool | None = None
-
-
-class SplitAtTimePayload(TimesReadAt):
-    at_time: float = Field(ge=0, allow_inf_nan=False)
-    track_ids: list[str] | None = None
-    reason: str | None = None
-    extra_at_times: list[Annotated[float, Field(ge=0, allow_inf_nan=False)]] | None = Field(
-        default=None,
-        max_length=16,
-        description=(
-            "More timeline times to split at in the same history step as at_time "
-            "(the other edge of a selected range). A time with no clip to split is "
-            "skipped when another time did split."
-        ),
-    )
-
-
-class DeleteClipPayload(BaseModel):
-    clip_id: str | None = None
-    clip_ids: list[str] | None = None
-    mode: EditModeField
-    reason: str | None = None
-    override_audio_checks: bool = Field(
-        default=False,
-        description=OVERRIDE_DESCRIPTION,
-    )
-
-
-class DuplicateSegmentPayload(TimesReadAt):
-    source_start: float
-    source_end: float
-    insert_at: float
-
-
-class MoveSegmentPayload(TimesReadAt):
-    source_start: float
-    source_end: float
-    insert_at: float
-
-
-class ClipMoveItem(BaseModel):
-    clip_id: str
-    timeline_start: float
-    track_id: str
-
-
-class MoveClipsPayload(BaseModel):
-    clips: list[ClipMoveItem] = Field(min_length=1)
-    #: The history head the starts were read at. Edits made since take them along.
-    times_head_id: str | None = None
-
-
-class PasteSegmentPayload(TimesReadAt):
-    insert_at: float
-    duration: float
-    extracts: list[PasteExtract | dict[str, Any]] = Field(default_factory=list)
-    levels: CopiedLevels | None = None
-    mode: EditModeField
-
-
-class InsertGapPayload(BaseModel):
-    at_time: float = Field(allow_inf_nan=False)
-    duration_sec: float = Field(default=1.0, allow_inf_nan=False)
-
-
-class InsertSegmentPayload(BaseModel):
-    """``at`` is seconds, or ``start`` / ``end`` resolved under the document lock at apply time.
-
-    ``version`` is the version used. The host adapters always send it, so the journal names
-    the audio that went in. Without it the newest version at apply time is used.
-
-    ``placement`` is ``ripple`` (the default: later content moves) or ``own_lane`` (nothing
-    moves, every lane gets a new track). The journal leaves it out for ``ripple``, so only an
-    ``own_lane`` row carries the key; a build that predates it would ignore the key and ripple.
-
-    ``expected_revision`` is the ``timeline_revision`` a dry run reported; the insert is refused
-    with ``segment_timeline_changed`` if the timeline changed since. Left out when not sent.
-    """
-
-    segment_id: str
-    version: int | None = Field(default=None, ge=1)
-    at: float | Literal["start", "end"]
-    placement: Literal["ripple", "own_lane"] = "ripple"
-    expected_revision: str | None = Field(default=None, min_length=1, max_length=64)
 
 
 def _coerce_insert_segment(payload: Mapping[str, Any] | None) -> Mapping[str, Any] | None:
@@ -985,595 +291,6 @@ def _coerce_insert_segment(payload: Mapping[str, Any] | None) -> Mapping[str, An
     if "placement" in out:
         out["placement"] = parse_placement(out["placement"])
     return out
-
-
-class UpdateSegmentPayload(BaseModel):
-    clip_id: str = Field(min_length=1)
-    version: int = Field(ge=1)
-    expected_revision: str = Field(min_length=1, max_length=128)
-
-
-class FillRoomTonePayload(TimesReadAt):
-    track_id: str | None = None
-    speaker: str | None = None
-    start_sec: float | None = Field(default=None, ge=0, allow_inf_nan=False)
-    end_sec: float | None = Field(default=None, ge=0, allow_inf_nan=False)
-
-    @model_validator(mode="after")
-    def _range_is_a_forward_pair(self) -> FillRoomTonePayload:
-        if self.track_id is None and self.speaker is None:
-            raise ValueError("a room tone fill needs track_id or speaker")
-        if (self.start_sec is None) != (self.end_sec is None):
-            raise ValueError("start_sec and end_sec go together")
-        if self.start_sec is not None and self.end_sec is not None:
-            if self.track_id is None:
-                raise ValueError("a range needs track_id")
-            if self.end_sec <= self.start_sec:
-                raise ValueError("end_sec must be after start_sec")
-        return self
-
-
-class ApplyAutoEditsPayload(BaseModel):
-    pass
-
-
-class ProposeTightenPayload(BaseModel):
-    edit_mode: str | None = Field(
-        default=None,
-        description=(
-            "ripple (default, from tighten.edit_mode) or mute; anything else means ripple."
-        ),
-    )
-    intensity: str | None = Field(
-        default=None,
-        description=(
-            "light, medium or aggressive (default from tighten.intensity); unknown values raise."
-        ),
-    )
-
-
-def _whole_ms(value: Any) -> int:
-    try:
-        return int(value)
-    except (TypeError, OverflowError, ValueError):
-        return value
-
-
-class EditPlanEntry(BaseModel):
-    track_id: str
-    start: float = Field(allow_inf_nan=False)
-    end: float = Field(allow_inf_nan=False)
-    reason: str = "agent:plan"
-    review_required: bool | None = None
-    crossfade_ms: Annotated[int, BeforeValidator(_whole_ms)] = 10
-    use_inaudible_opt: bool | None = None
-    applied: bool = False
-
-    @model_serializer(mode="wrap")
-    def _keep_only_set_keys(self, handler: SerializerFunctionWrapHandler) -> Mapping[str, Any]:
-        out = handler(self)
-        return {key: value for key, value in out.items() if key in self.model_fields_set}
-
-
-class ApplyEditPlanPayload(BaseModel):
-    edits: list[EditPlanEntry]
-    review_required: bool = True
-    use_inaudible_opt: bool | None = None
-
-
-class ShortenWordGapsPayload(BaseModel):
-    max_gap_sec: float = Field(DEFAULT_SHORTEN_GAP_SEC, allow_inf_nan=False)
-    use_inaudible_opt: bool | None = None
-    override_audio_checks: bool = Field(default=False, description=OVERRIDE_DESCRIPTION)
-
-
-class StripSilencePayload(BaseModel):
-    track_id: str | None = None
-    speaker: str | None = None
-    over_voice_floor_db: float = Field(DEFAULT_STRIP_OVER_VOICE_FLOOR_DB, allow_inf_nan=False)
-    min_duration_sec: float = Field(DEFAULT_STRIP_MIN_DURATION_SEC, allow_inf_nan=False)
-
-
-class FadeJoinsPayload(BaseModel):
-    track_id: str | None = None
-    speaker: str | None = None
-    fade_ms: int | None = None
-    dry_run: Literal[False] | None = Field(
-        default=None, description="A preview is not a command: only false or omitted."
-    )
-
-
-class CrossfadeJoinsPayload(BaseModel):
-    track_id: str | None = None
-    speaker: str | None = None
-    fade_ms: int | None = None
-    dry_run: Literal[False] | None = Field(
-        default=None, description="A preview is not a command: only false or omitted."
-    )
-
-
-class CutRangePayload(BaseModel):
-    start: float = Field(ge=0, allow_inf_nan=False)
-    end: float = Field(allow_inf_nan=False)
-    mode: EditModeField
-    use_inaudible_opt: bool | None = Field(
-        default=None,
-        description=(
-            "Ripple only: snap the bounds to the quiet air around the cut. Omitted, the "
-            "project's default applies; false keeps the bounds as given."
-        ),
-    )
-    track_ids: list[str] = Field(
-        default_factory=list,
-        description=(
-            "Tracks whose material the cut means to remove. A ripple asks to confirm "
-            "before cutting speech on any other track, so with none named it asks before "
-            "cutting anyone's. A gap cut punches only these (every dialogue track when "
-            "none are named)."
-        ),
-    )
-    override_audio_checks: bool = Field(
-        default=False,
-        description=OVERRIDE_DESCRIPTION,
-    )
-
-    @model_validator(mode="after")
-    def _end_after_start(self) -> CutRangePayload:
-        if self.end <= self.start:
-            raise ValueError("end must be after start")
-        return self
-
-
-class RenameProjectPayload(BaseModel):
-    name: str
-
-
-class SetRecordSessionNamePayload(BaseModel):
-    session_id: str
-    name: str
-
-
-class AcceptSessionSuggestionPayload(BaseModel):
-    suggestion_id: str
-    take_index: int | None = None
-    override_audio_checks: bool = False
-
-
-class SkipSessionSuggestionPayload(BaseModel):
-    suggestion_id: str
-
-
-class SelectSessionTakePayload(BaseModel):
-    suggestion_id: str
-    take_index: int
-
-
-class AddTrackPayload(BaseModel):
-    track_id: str | None = None
-    label: str | None = None
-    role: str | None = None
-    speaker: str | None = None
-
-
-class SetTrackMediaPayload(BaseModel):
-    track_id: str
-    rel_path: str
-
-
-class SetTrackMetaPayload(BaseModel):
-    track_id: str
-    label: str | None = None
-    role: str | None = None
-    speaker: str | None = None
-
-
-class SetTrackFaderPayload(BaseModel):
-    track_id: str
-    fader_db: float = Field(ge=FADER_MIN_DB, le=FADER_MAX_DB)
-
-
-class SetTrackMutePayload(BaseModel):
-    track_id: str
-    muted: bool
-
-
-class RemoveTrackPayload(BaseModel):
-    track_id: str
-
-
-class ReorderTrackPayload(BaseModel):
-    track_id: str
-    index: int
-
-
-# --- Envelope (discriminated on type) -----------------------------------------
-
-
-class AddCommentCommand(DocumentCommandEnvelope):
-    type: Literal["AddComment"] = "AddComment"
-    payload: AddCommentPayload
-
-
-class UpdateCommentCommand(DocumentCommandEnvelope):
-    type: Literal["UpdateComment"] = "UpdateComment"
-    payload: UpdateCommentPayload
-
-
-class ResolveCommentCommand(DocumentCommandEnvelope):
-    type: Literal["ResolveComment"] = "ResolveComment"
-    payload: ResolveCommentPayload
-
-
-class DeleteCommentCommand(DocumentCommandEnvelope):
-    type: Literal["DeleteComment"] = "DeleteComment"
-    payload: DeleteCommentPayload
-
-
-class AddReplyCommand(DocumentCommandEnvelope):
-    type: Literal["AddReply"] = "AddReply"
-    payload: AddReplyPayload
-
-
-class SetActionDoneCommand(DocumentCommandEnvelope):
-    type: Literal["SetActionDone"] = "SetActionDone"
-    payload: SetActionDonePayload
-
-
-class AddActionCommand(DocumentCommandEnvelope):
-    type: Literal["AddAction"] = "AddAction"
-    payload: AddActionPayload
-
-
-class ApproveEditsCommand(DocumentCommandEnvelope):
-    type: Literal["ApproveEdits"] = "ApproveEdits"
-    payload: ApproveEditsPayload
-
-
-class ApplySuggestedActionsCommand(DocumentCommandEnvelope):
-    type: Literal["ApplySuggestedActions"] = "ApplySuggestedActions"
-    payload: ApplySuggestedActionsPayload
-
-
-class RejectEditsCommand(DocumentCommandEnvelope):
-    type: Literal["RejectEdits"] = "RejectEdits"
-    payload: RejectEditsPayload
-
-
-class UpdatePendingEditCommand(DocumentCommandEnvelope):
-    type: Literal["UpdatePendingEdit"] = "UpdatePendingEdit"
-    payload: UpdatePendingEditPayload
-
-
-class RestoreAppliedEditCommand(DocumentCommandEnvelope):
-    type: Literal["RestoreAppliedEdit"] = "RestoreAppliedEdit"
-    payload: RestoreAppliedEditPayload
-
-
-class SetClipFadeCommand(DocumentCommandEnvelope):
-    type: Literal["SetClipFade"] = "SetClipFade"
-    payload: SetClipFadePayload
-
-
-class SetClipsFadeCommand(DocumentCommandEnvelope):
-    type: Literal["SetClipsFade"] = "SetClipsFade"
-    payload: SetClipsFadePayload
-
-
-class SetClipGainCommand(DocumentCommandEnvelope):
-    type: Literal["SetClipGain"] = "SetClipGain"
-    payload: SetClipGainPayload
-
-
-class SetClipsGainCommand(DocumentCommandEnvelope):
-    type: Literal["SetClipsGain"] = "SetClipsGain"
-    payload: SetClipsGainPayload
-
-
-class SetJoinFadeLimitCommand(DocumentCommandEnvelope):
-    type: Literal["SetJoinFadeLimit"] = "SetJoinFadeLimit"
-    payload: SetJoinFadeLimitPayload
-
-
-class TrimClipEdgeCommand(DocumentCommandEnvelope):
-    type: Literal["TrimClipEdge"] = "TrimClipEdge"
-    payload: TrimClipEdgePayload
-
-
-class RollClipJoinCommand(DocumentCommandEnvelope):
-    type: Literal["RollClipJoin"] = "RollClipJoin"
-    payload: RollClipJoinPayload
-
-
-class SetJoinModeCommand(DocumentCommandEnvelope):
-    type: Literal["SetJoinMode"] = "SetJoinMode"
-    payload: SetJoinModePayload
-
-
-class SetClipJoinCommand(DocumentCommandEnvelope):
-    type: Literal["SetClipJoin"] = "SetClipJoin"
-    payload: SetClipJoinPayload
-
-
-class ApplyFadeRecommendationsCommand(DocumentCommandEnvelope):
-    type: Literal["ApplyFadeRecommendations"] = "ApplyFadeRecommendations"
-    payload: ApplyFadeRecommendationsPayload = Field(
-        default_factory=ApplyFadeRecommendationsPayload
-    )
-
-
-class SetEffectBypassCommand(DocumentCommandEnvelope):
-    type: Literal["SetEffectBypass"] = "SetEffectBypass"
-    payload: SetEffectBypassPayload
-
-
-class AddEffectCommand(DocumentCommandEnvelope):
-    type: Literal["AddEffect"] = "AddEffect"
-    payload: AddEffectPayload
-
-
-class RemoveEffectCommand(DocumentCommandEnvelope):
-    type: Literal["RemoveEffect"] = "RemoveEffect"
-    payload: RemoveEffectPayload
-
-
-class ApplyFadeRecommendationListCommand(DocumentCommandEnvelope):
-    type: Literal["ApplyFadeRecommendationList"] = "ApplyFadeRecommendationList"
-    payload: ApplyFadeRecommendationListPayload
-
-
-class SuppressBleedCommand(DocumentCommandEnvelope):
-    type: Literal["SuppressBleed"] = "SuppressBleed"
-    payload: SuppressBleedPayload
-
-
-class SuppressLowAudibilityCommand(DocumentCommandEnvelope):
-    type: Literal["SuppressLowAudibility"] = "SuppressLowAudibility"
-    payload: SuppressLowAudibilityPayload
-
-
-class ReplaceTranscriptMatchesCommand(DocumentCommandEnvelope):
-    type: Literal["ReplaceTranscriptMatches"] = "ReplaceTranscriptMatches"
-    payload: ReplaceTranscriptMatchesPayload
-
-
-class ApplyTranscriptCleanupCommand(DocumentCommandEnvelope):
-    type: Literal["ApplyTranscriptCleanup"] = "ApplyTranscriptCleanup"
-    payload: ApplyTranscriptCleanupPayload
-
-
-class PrecorrectTranscriptCommand(DocumentCommandEnvelope):
-    type: Literal["PrecorrectTranscript"] = "PrecorrectTranscript"
-    payload: PrecorrectTranscriptPayload
-
-
-class VerifyTranscriptCommand(DocumentCommandEnvelope):
-    type: Literal["VerifyTranscript"] = "VerifyTranscript"
-    payload: VerifyTranscriptPayload
-
-
-class CorrectTranscriptWordCommand(DocumentCommandEnvelope):
-    type: Literal["CorrectTranscriptWord"] = "CorrectTranscriptWord"
-    payload: CorrectTranscriptWordPayload
-
-
-class CorrectTranscriptPhraseCommand(DocumentCommandEnvelope):
-    type: Literal["CorrectTranscriptPhrase"] = "CorrectTranscriptPhrase"
-    payload: CorrectTranscriptPhrasePayload
-
-
-class SetTranscriptWordTimingCommand(DocumentCommandEnvelope):
-    type: Literal["SetTranscriptWordTiming"] = "SetTranscriptWordTiming"
-    payload: SetTranscriptWordTimingPayload
-
-
-class LabelSpeakerWindowCommand(DocumentCommandEnvelope):
-    type: Literal["LabelSpeakerWindow"] = "LabelSpeakerWindow"
-    payload: LabelSpeakerWindowPayload
-
-
-class SetTranscriptWordSuppressedCommand(DocumentCommandEnvelope):
-    type: Literal["SetTranscriptWordSuppressed"] = "SetTranscriptWordSuppressed"
-    payload: SetTranscriptWordSuppressedPayload
-
-
-class SetTranscriptWordAutomaticCommand(DocumentCommandEnvelope):
-    type: Literal["SetTranscriptWordAutomatic"] = "SetTranscriptWordAutomatic"
-    payload: SetTranscriptWordAutomaticPayload
-
-
-class SetTranscriptWordsIgnoredCommand(DocumentCommandEnvelope):
-    type: Literal["SetTranscriptWordsIgnored"] = "SetTranscriptWordsIgnored"
-    payload: SetTranscriptWordsIgnoredPayload
-
-
-class SetEnvelopeCommand(DocumentCommandEnvelope):
-    type: Literal["SetEnvelope"] = "SetEnvelope"
-    payload: SetEnvelopePayload
-
-
-class ApplyDuckingCommand(DocumentCommandEnvelope):
-    type: Literal["ApplyDucking"] = "ApplyDucking"
-    payload: ApplyDuckingPayload
-
-
-class EditSelectedRangeCommand(DocumentCommandEnvelope):
-    type: Literal["EditSelectedRange"] = "EditSelectedRange"
-    payload: EditSelectedRangePayload
-
-
-class SuggestPendingEditCommand(DocumentCommandEnvelope):
-    type: Literal["SuggestPendingEdit"] = "SuggestPendingEdit"
-    payload: SuggestPendingEditPayload
-
-
-class StageTimeRangeCutCommand(DocumentCommandEnvelope):
-    type: Literal["StageTimeRangeCut"] = "StageTimeRangeCut"
-    payload: StageTimeRangeCutPayload
-
-
-class StageTextMatchCutCommand(DocumentCommandEnvelope):
-    type: Literal["StageTextMatchCut"] = "StageTextMatchCut"
-    payload: StageTextMatchCutPayload
-
-
-class StageUtteranceCutCommand(DocumentCommandEnvelope):
-    type: Literal["StageUtteranceCut"] = "StageUtteranceCut"
-    payload: StageUtteranceCutPayload
-
-
-class StageWordsCutCommand(DocumentCommandEnvelope):
-    type: Literal["StageWordsCut"] = "StageWordsCut"
-    payload: StageWordsCutPayload
-
-
-class SplitAtTimeCommand(DocumentCommandEnvelope):
-    type: Literal["SplitAtTime"] = "SplitAtTime"
-    payload: SplitAtTimePayload
-
-
-class DeleteClipCommand(DocumentCommandEnvelope):
-    type: Literal["DeleteClip"] = "DeleteClip"
-    payload: DeleteClipPayload
-
-
-class DuplicateSegmentCommand(DocumentCommandEnvelope):
-    type: Literal["DuplicateSegment"] = "DuplicateSegment"
-    payload: DuplicateSegmentPayload
-
-
-class MoveSegmentCommand(DocumentCommandEnvelope):
-    type: Literal["MoveSegment"] = "MoveSegment"
-    payload: MoveSegmentPayload
-
-
-class MoveClipsCommand(DocumentCommandEnvelope):
-    type: Literal["MoveClips"] = "MoveClips"
-    payload: MoveClipsPayload
-
-
-class PasteSegmentCommand(DocumentCommandEnvelope):
-    type: Literal["PasteSegment"] = "PasteSegment"
-    payload: PasteSegmentPayload
-
-
-class InsertGapCommand(DocumentCommandEnvelope):
-    type: Literal["InsertGap"] = "InsertGap"
-    payload: InsertGapPayload
-
-
-class InsertSegmentCommand(DocumentCommandEnvelope):
-    type: Literal["InsertSegment"] = "InsertSegment"
-    payload: InsertSegmentPayload
-
-
-class UpdateSegmentCommand(DocumentCommandEnvelope):
-    type: Literal["UpdateSegment"] = "UpdateSegment"
-    payload: UpdateSegmentPayload
-
-
-class FillRoomToneCommand(DocumentCommandEnvelope):
-    type: Literal["FillRoomTone"] = "FillRoomTone"
-    payload: FillRoomTonePayload
-
-
-class ApplyAutoEditsCommand(DocumentCommandEnvelope):
-    type: Literal["ApplyAutoEdits"] = "ApplyAutoEdits"
-    payload: ApplyAutoEditsPayload = Field(default_factory=ApplyAutoEditsPayload)
-
-
-class ProposeTightenCommand(DocumentCommandEnvelope):
-    type: Literal["ProposeTighten"] = "ProposeTighten"
-    payload: ProposeTightenPayload = Field(default_factory=ProposeTightenPayload)
-
-
-class ApplyEditPlanCommand(DocumentCommandEnvelope):
-    type: Literal["ApplyEditPlan"] = "ApplyEditPlan"
-    payload: ApplyEditPlanPayload
-
-
-class ShortenWordGapsCommand(DocumentCommandEnvelope):
-    type: Literal["ShortenWordGaps"] = "ShortenWordGaps"
-    payload: ShortenWordGapsPayload
-
-
-class StripSilenceCommand(DocumentCommandEnvelope):
-    type: Literal["StripSilence"] = "StripSilence"
-    payload: StripSilencePayload
-
-
-class FadeJoinsCommand(DocumentCommandEnvelope):
-    type: Literal["FadeJoins"] = "FadeJoins"
-    payload: FadeJoinsPayload
-
-
-class CrossfadeJoinsCommand(DocumentCommandEnvelope):
-    type: Literal["CrossfadeJoins"] = "CrossfadeJoins"
-    payload: CrossfadeJoinsPayload
-
-
-class CutRangeCommand(DocumentCommandEnvelope):
-    type: Literal["CutRange"] = "CutRange"
-    payload: CutRangePayload
-
-
-class RenameProjectCommand(DocumentCommandEnvelope):
-    type: Literal["RenameProject"] = "RenameProject"
-    payload: RenameProjectPayload
-
-
-class SetRecordSessionNameCommand(DocumentCommandEnvelope):
-    type: Literal["SetRecordSessionName"] = "SetRecordSessionName"
-    payload: SetRecordSessionNamePayload
-
-
-class AcceptSessionSuggestionCommand(DocumentCommandEnvelope):
-    type: Literal["AcceptSessionSuggestion"] = "AcceptSessionSuggestion"
-    payload: AcceptSessionSuggestionPayload
-
-
-class SkipSessionSuggestionCommand(DocumentCommandEnvelope):
-    type: Literal["SkipSessionSuggestion"] = "SkipSessionSuggestion"
-    payload: SkipSessionSuggestionPayload
-
-
-class SelectSessionTakeCommand(DocumentCommandEnvelope):
-    type: Literal["SelectSessionTake"] = "SelectSessionTake"
-    payload: SelectSessionTakePayload
-
-
-class AddTrackCommand(DocumentCommandEnvelope):
-    type: Literal["AddTrack"] = "AddTrack"
-    payload: AddTrackPayload = Field(default_factory=AddTrackPayload)
-
-
-class SetTrackMediaCommand(DocumentCommandEnvelope):
-    type: Literal["SetTrackMedia"] = "SetTrackMedia"
-    payload: SetTrackMediaPayload
-
-
-class SetTrackMetaCommand(DocumentCommandEnvelope):
-    type: Literal["SetTrackMeta"] = "SetTrackMeta"
-    payload: SetTrackMetaPayload
-
-
-class SetTrackFaderCommand(DocumentCommandEnvelope):
-    type: Literal["SetTrackFader"] = "SetTrackFader"
-    payload: SetTrackFaderPayload
-
-
-class SetTrackMuteCommand(DocumentCommandEnvelope):
-    type: Literal["SetTrackMute"] = "SetTrackMute"
-    payload: SetTrackMutePayload
-
-
-class RemoveTrackCommand(DocumentCommandEnvelope):
-    type: Literal["RemoveTrack"] = "RemoveTrack"
-    payload: RemoveTrackPayload
-
-
-class ReorderTrackCommand(DocumentCommandEnvelope):
-    type: Literal["ReorderTrack"] = "ReorderTrack"
-    payload: ReorderTrackPayload
 
 
 DocumentCommandBody = Annotated[
@@ -1689,6 +406,7 @@ DocumentCommandBody = Annotated[
     | ReorderTrackCommand,
     Field(discriminator="type"),
 ]
+
 
 DOCUMENT_COMMAND_ADAPTER: TypeAdapter[Any] = TypeAdapter(DocumentCommandBody)
 

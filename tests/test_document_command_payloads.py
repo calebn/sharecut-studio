@@ -9,11 +9,11 @@ import pytest
 from pydantic import ValidationError
 
 from podcast_mcp.services.document_sync.payloads import (
-    COMMENT_BODY_MAX,
     document_command_json_schema,
     parse_document_command,
     validate_payload,
 )
+from podcast_mcp.services.document_sync.payloads_comments import COMMENT_BODY_MAX
 from podcast_mcp.services.remote_mcp.tools import tool_input_schema
 
 ROOT = Path(__file__).resolve().parents[1]

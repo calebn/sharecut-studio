@@ -138,7 +138,7 @@ def _render_markdown(schema: dict[str, Any]) -> str:
         "",
         "> **Auto-generated** from "
         "[`schemas/document-commands.schema.json`](https://github.com/calebn/sharecut-studio/blob/main/schemas/document-commands.schema.json) "
-        "/ Pydantic `services/document_sync/payloads.py`. "
+        "/ Pydantic models in `services/document_sync/*payloads*.py`. "
         "Do not edit by hand — run `make schema-export`.",
         "",
         "### Adapters",
