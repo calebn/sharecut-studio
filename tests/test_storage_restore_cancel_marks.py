@@ -279,12 +279,36 @@ def test_get_originals_back_joining_a_waiting_fetch_still_runs_after_a_host_canc
     waiter = _Job(lambda check: run_restore(_ws(fetch), cast(Job, job), check))
     assert waiting.wait(30)
     job.config = {"everything": True}  # the host pressed Get originals back
+    everything = _hold_the_next_download(fetch, monkeypatch)
     holder.stop.set()
     fetch.go.set()
-
     assert holder.end() == [CancelledProgress]
+    assert everything.started.wait(30)
+    during = _guest_play(fetch)
+    everything.go.set()
+
     assert waiter.end() == []
     assert fetch.downloads == 2 and fetch.here
+    # The host's Get originals back is a fetch by the host: a guest waits for it.
+    assert during is SourceRestoringError
+
+
+def _hold_the_next_download(fetch: _Fetch, monkeypatch: pytest.MonkeyPatch) -> _Fetch:
+    """Hold the download after the one under way; its ``started`` and ``go`` are returned."""
+    gate = _Fetch(fetch.path)
+    under_way = fetch.downloads
+    real = fetch.download
+
+    def download(
+        project_file: Path, paths: set[str], cancel_check: Callable[[], bool] | None
+    ) -> str:
+        if fetch.downloads >= under_way:
+            gate.started.set()
+            assert gate.go.wait(30)
+        return real(project_file, paths, cancel_check)
+
+    monkeypatch.setattr(restore_on_demand, "_restore", download)
+    return gate
 
 
 def test_a_host_cancel_between_the_request_and_the_fetch_job_stops_the_job(
