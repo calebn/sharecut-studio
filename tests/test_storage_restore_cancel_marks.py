@@ -1,0 +1,133 @@
+"""What a cancelled fetch of freed originals leaves behind, without FFmpeg or a bucket.
+
+The download itself is faked: these tests are about who may start a fetch again after a cancel.
+"""
+
+from __future__ import annotations
+
+import threading
+from collections.abc import Callable, Collection, Iterator
+from pathlib import Path
+
+import pytest
+
+from podcast_mcp.mcp import server as mcp_server
+from podcast_mcp.models import EpisodeProject
+from podcast_mcp.project.store import WriteGrantKind, write_grant
+from podcast_mcp.services import jobs
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media import (
+    SourceRestoringError,
+    restore_freed,
+    restore_on_demand,
+)
+from podcast_mcp.util.progress import CancelledProgress
+from podcast_mcp.util.workspace_paths import SourceReleasedError
+
+
+class _Fetch:
+    """One freed sound original, a download that waits for ``go``, and the restore jobs asked for."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self.here = False
+        self.pictures: set[str] = set()
+        self.downloads = 0
+        self.started = threading.Event()
+        self.go = threading.Event()
+        self.jobs_asked = 0
+
+    def missing(
+        self, _project: EpisodeProject, picture: Collection[str] = (), *, sound: bool = True
+    ) -> set[str]:
+        absent = set(picture) - self.pictures
+        return absent | {"raw/orig.wav"} if sound and not self.here else absent
+
+    def download(
+        self, _project_file: Path, paths: set[str], cancel_check: Callable[[], bool] | None
+    ) -> str:
+        self.downloads += 1
+        self.started.set()
+        assert self.go.wait(30)
+        if cancel_check is not None and cancel_check():
+            raise CancelledProgress("cancelled")
+        self.here = self.here or "raw/orig.wav" in paths
+        self.pictures |= paths - {"raw/orig.wav"}
+        return "failed"
+
+    def hold(self) -> None:
+        self.started.clear()
+        self.go.clear()
+
+    def start_restore(self, _project_path: Path, *, everything: bool = False) -> str:
+        self.jobs_asked += 1
+        return "fetch-job"
+
+
+@pytest.fixture
+def fetch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[_Fetch]:
+    with write_grant(WriteGrantKind.DISPATCHER):
+        path = Path(mcp_server.episode_create(str(tmp_path / "ws")))
+    fake = _Fetch(path)
+    fake.go.set()
+    monkeypatch.setattr(restore_on_demand, "_missing", fake.missing)
+    monkeypatch.setattr(restore_on_demand, "_restore", fake.download)
+    monkeypatch.setattr(jobs, "shared_job_manager", lambda: fake)
+    yield fake
+    fake.go.set()
+
+
+def _ws(fetch: _Fetch, share: str | None = None) -> ProjectWorkspace:
+    return ProjectWorkspace.open(fetch.path, share_author=share)
+
+
+class _Job:
+    """A fetch on its own thread, as a job runs it, that ``cancel`` stops."""
+
+    def __init__(self, run: Callable[[Callable[[], bool]], object]) -> None:
+        self.stop = threading.Event()
+        self.failed: list[BaseException] = []
+
+        def body() -> None:
+            try:
+                run(self.stop.is_set)
+            except BaseException as exc:
+                self.failed.append(exc)
+
+        self.thread = threading.Thread(target=body)
+        self.thread.start()
+
+    def end(self) -> list[type[BaseException]]:
+        self.thread.join(30)
+        assert not self.thread.is_alive()
+        return [type(exc) for exc in self.failed]
+
+
+def _cancel_a_host_fetch(fetch: _Fetch) -> None:
+    fetch.hold()
+    job = _Job(lambda check: restore_freed(_ws(fetch), cancel_check=check))
+    assert fetch.started.wait(30)
+    job.stop.set()
+    fetch.go.set()
+    assert job.end() == [CancelledProgress]
+
+
+def _guest_play(fetch: _Fetch, share: str = "share:listener") -> type[BaseException] | None:
+    try:
+        restore_freed(_ws(fetch, share), wait=False, guest=True)
+    except (SourceReleasedError, SourceRestoringError) as exc:
+        return type(exc)
+    return None
+
+
+@pytest.mark.parametrize("picture", [(), ("video/cam.mp4",)], ids=["picture here", "freed"])
+def test_an_export_with_a_master_audio_file_keeps_a_host_cancel(
+    picture: tuple[str, ...], fetch: _Fetch
+) -> None:
+    _cancel_a_host_fetch(fetch)
+
+    # A video export whose sound is a master audio file fetches only the picture it shows.
+    restore_freed(_ws(fetch), sound=False, picture=picture)
+
+    assert _guest_play(fetch) is SourceReleasedError
+    assert fetch.jobs_asked == 0 and not fetch.here
