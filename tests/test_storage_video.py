@@ -51,7 +51,8 @@ from podcast_mcp.services.media.storage_profiles import (
     ByoProfileStore,
 )
 from podcast_mcp.services.media.storage_summary import read_status
-from podcast_mcp.services.media.video_proxies import VideoProxyService, project_camera_sources
+from podcast_mcp.services.media.video_project_cameras import project_camera_sources
+from podcast_mcp.services.media.video_proxies import VideoProxyService
 from podcast_mcp.services.media.video_render import VideoRenderOptions
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.object_store import MULTIPART_PART_BYTES as PART

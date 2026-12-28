@@ -5,7 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from podcast_mcp.models import EpisodeProject
-from podcast_mcp.services.media.video_proxies import VideoProxyService, project_camera_sources
+from podcast_mcp.services.media.video_project_cameras import project_camera_sources
+from podcast_mcp.services.media.video_proxies import VideoProxyService
 from podcast_mcp.util.coded_error import CodedValueError
 
 IN_PICTURE = "storage_release_in_picture"

@@ -37,13 +37,15 @@ from podcast_mcp.models.episode import EpisodeProject
 from podcast_mcp.models.timeline import SourceRecording, Track
 from podcast_mcp.models.video import Camera, CameraMedia, MediaStorage, VideoStreamInfo
 from podcast_mcp.services.media import _video_proxies_build, video_proxies
+from podcast_mcp.services.media.video_project_cameras import (
+    project_camera_quick_fps,
+    project_has_cameras,
+    resolve_project_camera_source,
+)
 from podcast_mcp.services.media.video_proxies import (
     MIN_SOURCE_FPS,
     CameraVideoSource,
     VideoProxyService,
-    project_camera_quick_fps,
-    project_has_cameras,
-    resolve_project_camera_source,
 )
 from podcast_mcp.util import process
 from podcast_mcp.util.binaries import FFmpegPairResolutionError

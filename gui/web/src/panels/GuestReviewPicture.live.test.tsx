@@ -16,10 +16,8 @@ import {
 } from "../state/reviewPictureSync";
 import { expectNoA11yViolations } from "../test/a11y";
 import { minimalProject } from "../test/fixtures";
-import type {
-  GuestReviewPicturePayload,
-  HistoryEntryId,
-} from "../types/project";
+import type { HistoryEntryId } from "../types/project";
+import type { GuestReviewPicturePayload } from "../types/reviewPicture";
 import { rememberSharingPaused } from "../utils/pausedShares";
 import { GuestReviewPicture } from "./GuestReviewPicture";
 

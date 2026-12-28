@@ -6,15 +6,16 @@ import json
 import shutil
 import subprocess
 import threading
-import time
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from itertools import islice
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
+from tests.test_guest_played_footage import HW, _mpeg4_stands_in
 from tests.test_review_picture_routes import _dist
 from tests.test_shown_frame import _colour, _paint
 from tests.test_video_grid_gaps import _BLUE, _LENGTH, _RED, _WHOLE, _episode, _write_color
@@ -45,6 +46,7 @@ from podcast_mcp.services.media import (
     draw_shown_frame,
     plan_review_picture,
     review_picture_drawn,
+    video_proxies,
 )
 from podcast_mcp.services.media._video_file_check import file_quick_fp
 from podcast_mcp.services.media.review_picture_plan import moment_shown_at
@@ -137,6 +139,13 @@ def _links(ws: ProjectWorkspace) -> dict[str, str]:
     }
     set_share_paused(ws, links["paused"], paused=True)
     return links
+
+
+@pytest.fixture
+def encoder(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Previews are cut here too on a computer that has no encoder for them."""
+    monkeypatch.setattr(VideoProxyService, "_probe", lambda self: HW)
+    monkeypatch.setattr(video_proxies, "_default_runner", _mpeg4_stands_in)
 
 
 def _previews(ws: ProjectWorkspace) -> str:
@@ -308,7 +317,7 @@ def test_a_guest_gets_broll_only_as_far_as_the_show_plays_it(
 
 
 def test_the_picture_beside_a_comment_shows_the_broll_on_screen(
-    ws: ProjectWorkspace, client: TestClient
+    ws: ProjectWorkspace, client: TestClient, encoder: None
 ) -> None:
     fp = _previews(ws)
     cache = VideoProxyService(ws.path.parent).cache_location().cache_root
@@ -385,15 +394,15 @@ def _broll_url(client: TestClient, token: str) -> str:
 
 
 def _counted(
-    monkeypatch: pytest.MonkeyPatch, name: str, *, wait_sec: float = 0.0
+    monkeypatch: pytest.MonkeyPatch, name: str, *, first: Callable[[], object] = lambda: None
 ) -> list[threading.Thread]:
-    """One entry for each time that the host draws with *name*."""
+    """One entry for each time that the host draws with *name*, which waits for *first*."""
     calls: list[threading.Thread] = []
     draw: Callable[..., bytes] = getattr(review_picture_drawn, name)
 
     def counted(*args: Any, **kwargs: Any) -> bytes:
         calls.append(threading.current_thread())
-        time.sleep(wait_sec)
+        first()
         return draw(*args, **kwargs)
 
     monkeypatch.setattr(review_picture_drawn, name, counted)
@@ -429,11 +438,24 @@ def test_one_drawing_serves_everybody_who_asks(
     fp = _broll_preview(ws)
     links = _links(ws)
     urls = [_broll_url(client, token) for token in links.values()]
-    drawn = _counted(monkeypatch, "draw_tiles", wait_sec=0.3)
+    asked = threading.Semaphore(0)
+    look_up = review_picture_drawn._kept_at
+
+    def looked_up(*args: Any) -> Path | None:
+        asked.release()
+        return look_up(*args)
+
+    def once_all_have_asked() -> None:
+        for _ in range(6):
+            assert asked.acquire(timeout=20)
+
+    monkeypatch.setattr(review_picture_drawn, "_kept_at", looked_up)
+    drawn = _counted(monkeypatch, "draw_tiles", first=once_all_have_asked)
     with ThreadPoolExecutor(6) as guests:
         answers = list(guests.map(client.get, urls * 2))
     assert [answer.status_code for answer in answers] == [200] * 6
     assert len(drawn) == 1
+    asked.release(6)
     assert client.get(urls[0], params={"at_sec": 1.5}).status_code == 200
     assert len(drawn) == 2
 
@@ -555,7 +577,7 @@ def test_a_guest_cannot_get_a_camera_that_broll_hides(
 
 
 def test_no_picture_shows_the_camera_under_broll_that_cannot_be_read(
-    ws: ProjectWorkspace, client: TestClient
+    ws: ProjectWorkspace, client: TestClient, encoder: None
 ) -> None:
     fp = _broll_preview(ws)
     camera = ws.project.source_by_id("a0")
@@ -586,13 +608,15 @@ def test_a_flood_for_previews_to_be_cut_leaves_the_other_links_their_threads(
     fp = _previews(ws)
     links = _links(ws)
     gate = get_host_limiters().review_picture_concurrent
-    go_on = threading.Event()
+    go_on, paused_is_cut = threading.Event(), threading.Event()
     cutting: list[str] = []
     guard = threading.Lock()
 
     def cut(row: dict[str, Any], *_asked: Any) -> tuple[Path, str]:
         with guard:
             cutting.append(str(row["token"]))
+        if row["token"] == links["paused"]:
+            paused_is_cut.set()
         go_on.wait(30)
         return ws.path, "video/mp4"
 
@@ -605,19 +629,14 @@ def test_a_flood_for_previews_to_be_cut_leaves_the_other_links_their_threads(
     ):
         try:
             waiting = [guests.submit(client.get, flood) for _ in range(gate.limit + 6)]
-            deadline = time.monotonic() + 20
-            while sum(asked.done() for asked in waiting) < 6 and time.monotonic() < deadline:
-                time.sleep(0.02)
             # A link that is full is told so at once, before anything is cut for it.
-            refused = [asked.result().status_code for asked in waiting if asked.done()]
-            assert refused == [429] * 6
+            answers = islice(as_completed(waiting, timeout=20), 6)
+            assert [asked.result().status_code for asked in answers] == [429] * 6
             assert len(cutting) < 10
             other = guests.submit(client.get, f"/api/review/{links['published']}/project")
             assert other.result(timeout=20).status_code == 200
             guests.submit(client.get, f"/api/review/{links['paused']}/{asset}")
-            while links["paused"] not in cutting and time.monotonic() < deadline:
-                time.sleep(0.02)
-            assert links["paused"] in cutting
+            assert paused_is_cut.wait(20)
         finally:
             go_on.set()
         assert [asked.result().status_code for asked in waiting].count(200) == gate.limit

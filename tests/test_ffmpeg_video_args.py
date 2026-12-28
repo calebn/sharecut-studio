@@ -12,7 +12,6 @@ from podcast_mcp.engines.ffmpeg.video_args import (
     OverlayCrop,
     build_chunk_render_args,
     build_concat_video_args,
-    build_full_res_still_args,
     build_mux_master_args,
     build_proxy_transcode_args,
     build_sprite_sheet_args,
@@ -22,6 +21,7 @@ from podcast_mcp.engines.ffmpeg.video_args import (
     resolve_safe_video_encoder,
     validate_cli_path,
 )
+from podcast_mcp.engines.ffmpeg.video_picture_args import build_full_res_still_args
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe, degraded_none_probe
 from podcast_mcp.engines.video_export_presets import (
     VIDEO_EXPORT_PRESETS,

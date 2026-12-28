@@ -340,17 +340,30 @@ def _ready_segments(
     return tuple(replace(seg, index=pos) for pos, seg in enumerate(_segments(fullest)))
 
 
+@dataclass(frozen=True, slots=True)
+class PictureLink:
+    """The link that asks: what it may see, and the version it stays on."""
+
+    token: str
+    capabilities: Sequence[str] | None
+    guest_mode: str | None
+    deliver_listen: bool = False
+    frozen_review: bool = False
+    version_id: str | None = None
+    version_label: str | None = None
+
+    def shows_picture(self) -> bool:
+        if self.deliver_listen:
+            return False
+        if self.guest_mode is not None and self.guest_mode.strip().lower() in _LISTEN_ONLY_MODES:
+            return False
+        return "view" in {str(cap).strip() for cap in self.capabilities or ()}
+
+
 def build_project_guest_review_picture(
     shown: EpisodeProject | PicturePlan,
     cache_loc: VideoCacheLocation,
-    token: str,
-    video_enabled: bool,
-    deliver_listen: bool,
-    capabilities: Sequence[str] | None,
-    guest_mode: str | None,
-    frozen_review: bool,
-    review_version_id: str | None = None,
-    review_version_label: str | None = None,
+    link: PictureLink,
     captions: Sequence[ProgramCaptionCue] = (),
 ) -> Mapping[str, Any] | None:
     """Assemble a sanitized guest Review Picture payload from cached 360p/540p/stills.
@@ -358,19 +371,14 @@ def build_project_guest_review_picture(
     *shown* is the project as it is edited now, or the stored plan of a published or paused one.
     *captions* are those that this guest may read.
     """
-    if not video_enabled or deliver_listen:
+    clean_token = _clean_opt_id(link.token)
+    if clean_token is None or not link.shows_picture():
         return None
-    clean_token = _clean_opt_id(token)
-    if clean_token is None:
-        return None
-    if guest_mode is not None and guest_mode.strip().lower() in _LISTEN_ONLY_MODES:
-        return None
-    if not capabilities or "view" not in {str(cap).strip() for cap in capabilities}:
-        return None
-    clean_vid = _clean_opt_id(review_version_id)
+    frozen_review = link.frozen_review
+    clean_vid = _clean_opt_id(link.version_id)
     if frozen_review and clean_vid is None:
         return None
-    clean_label = _clean_opt_id(review_version_label)
+    clean_label = _clean_opt_id(link.version_label)
 
     plan = shown if isinstance(shown, PicturePlan) else plan_review_picture(shown)
     scan = _PictureScan(plan, cache_loc, clean_token)
@@ -434,8 +442,8 @@ def build_project_guest_review_picture(
             entries=tuple(entries),
             frames=frames,
             over=over,
-            guest_mode=guest_mode,
-            share_capabilities=capabilities,
+            guest_mode=link.guest_mode,
+            share_capabilities=link.capabilities,
             pinned_version=pinned_version,
             frozen_review=frozen_review,
             frozen_manifest=frozen_manifest,
@@ -446,4 +454,4 @@ def build_project_guest_review_picture(
     )
 
 
-__all__ = ["build_project_guest_review_picture"]
+__all__ = ["PictureLink", "build_project_guest_review_picture"]

@@ -25,7 +25,7 @@ from podcast_mcp.services.media.video_clip_previews import (
     collect_preview_inputs,
     places_from_preview_inputs,
 )
-from podcast_mcp.services.media.video_proxies import project_has_cameras
+from podcast_mcp.services.media.video_project_cameras import project_has_cameras
 from podcast_mcp.util.project_state import FileRevision, file_revision
 from podcast_mcp.util.workspace_admission import WorkspaceRef, project_ref
 

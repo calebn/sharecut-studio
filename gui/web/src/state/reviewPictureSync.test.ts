@@ -1,7 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { GuestReviewPictureResponse } from "../types/api.generated";
-import type { GuestReviewPicturePayload } from "../types/project";
+import type { GuestReviewPicturePayload } from "../types/reviewPicture";
 import {
   normalizeGuestReviewPicture,
   readGuestReviewPictureSeed,

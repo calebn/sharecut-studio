@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
-from podcast_mcp.engines.ffmpeg.video_args import ThumbnailTile, build_thumbnail_args
+from podcast_mcp.engines.ffmpeg.video_picture_args import ThumbnailTile, build_thumbnail_args
 from podcast_mcp.engines.video_cache import CACHE_BUCKET_RELPATHS
 from podcast_mcp.engines.video_plan_layers import Rect, crop_shown, layout_for, slot_rects
 from podcast_mcp.engines.video_proxy_plan import PROXY_TIER_SPECS, ProxyTier

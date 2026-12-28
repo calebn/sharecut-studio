@@ -25,7 +25,7 @@ import { useDawStore } from "../../state/dawStore";
 import { stageRoleOf, usesListenLayout } from "../../state/stageRoutes";
 import { LiveApprovalBar } from "../../system/LiveApprovalBar";
 import { Skeleton } from "../../system/Skeleton";
-import type { GuestReviewPicturePayload } from "../../types/project";
+import type { GuestReviewPicturePayload } from "../../types/reviewPicture";
 import type { CommentFrameAttachment } from "../../video/reviewPicture";
 import { GuestPlayerCard } from "../frame/GuestPlayerCard";
 import { playerPlacementOf } from "../frame/playerPlacement";

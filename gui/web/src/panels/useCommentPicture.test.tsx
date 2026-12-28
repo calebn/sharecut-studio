@@ -5,7 +5,8 @@ import { useDawStore } from "../state/dawStore";
 import { minimalProject } from "../test/fixtures";
 import { programView } from "../test/programFixtures";
 import { modelStatus, modelsApi, registryRows } from "../test/renderWithModels";
-import type { GuestReviewPicturePayload, ProjectView } from "../types/project";
+import type { ProjectView } from "../types/project";
+import type { GuestReviewPicturePayload } from "../types/reviewPicture";
 import { useCommentPicture } from "./useCommentPicture";
 
 const PICTURE: GuestReviewPicturePayload = {

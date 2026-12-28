@@ -185,10 +185,7 @@ for _mod, _syms in (
         "run_storage_release run_storage_restore run_storage_set_mode run_storage_sync "
         "submit_held_transfer",
     ),
-    (
-        "video_export",
-        "check_video_export_readiness export_video_handoff",
-    ),
+    ("video_export", "check_video_export_readiness export_video_handoff"),
     (
         "video_ingest",
         "CAMERA_FILE_TYPES VideoImportOptions check_camera_import import_video_camera",
@@ -225,9 +222,8 @@ for _mod, _syms in (
     ("video_overlay_sound", "TALK_LUFS"),
     (
         "video_overlays",
-        "OverlayEditOutcome apply_add_overlay "
-        "apply_move_overlay apply_remove_overlay apply_update_overlay list_project_overlays "
-        "overlay_label ready_sound_for",
+        "OverlayEditOutcome apply_add_overlay apply_move_overlay apply_remove_overlay "
+        "apply_update_overlay list_project_overlays overlay_label ready_sound_for",
     ),
     (
         "video_clip_previews",
@@ -239,10 +235,8 @@ for _mod, _syms in (
         "video_prepare",
         "PrepareState VideoPrepareQueue video_prepare_queue",
     ),
-    (
-        "video_proxies",
-        "CameraVideoSource VideoProxyService project_has_cameras resolve_project_camera_source",
-    ),
+    ("video_project_cameras", "project_has_cameras resolve_project_camera_source"),
+    ("video_proxies", "CameraVideoSource VideoProxyService"),
     ("played_asset", "played_picture_asset"),
     ("review_picture_drawn", "DrawnPicture draw_cue_picture draw_layer_picture"),
     ("review_picture_over", "PictureOver shown_captions"),
@@ -263,8 +257,8 @@ for _mod, _syms in (
     ),
     (
         "video_reframe",
-        "FaceDetection FaceLandmarks Point2D ReframeConfig "
-        "SampledFrameDetections apply_camera_framing apply_captions "
+        "FaceDetection FaceLandmarks Point2D ReframeConfig SampledFrameDetections "
+        "apply_camera_framing apply_captions "
         "apply_colors apply_font apply_outputs auto_reframe_camera camera_of_shot "
         "find_auto_framing",
     ),
@@ -283,8 +277,8 @@ for _mod, _syms in (
     ("video_segment_files", "landed_segment_paths"),
     (
         "video_segment_landing",
-        "LandVideoSegmentResult "
-        "SegmentLedgerAnchor VideoSegmentSpec audit_camera_segment_continuity "
+        "LandVideoSegmentResult SegmentLedgerAnchor VideoSegmentSpec "
+        "audit_camera_segment_continuity "
         "find_landed_segment follow_leads land_video_segment segment_media_take_id",
     ),
     ("video_segment_sound", "hear_segment"),

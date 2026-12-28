@@ -358,11 +358,13 @@ if TYPE_CHECKING:
         apply_shot_framing,
         camera_label,
     )
+    from podcast_mcp.services.media.video_project_cameras import (
+        project_has_cameras,
+        resolve_project_camera_source,
+    )
     from podcast_mcp.services.media.video_proxies import (
         CameraVideoSource,
         VideoProxyService,
-        project_has_cameras,
-        resolve_project_camera_source,
     )
     from podcast_mcp.services.media.video_reframe import (
         FaceDetection,

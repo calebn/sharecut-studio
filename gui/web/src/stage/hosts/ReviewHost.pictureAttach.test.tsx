@@ -20,7 +20,7 @@ import {
   sampleTrack,
 } from "../../test/fixtures";
 import { stubViewportShell } from "../../test/viewportShell";
-import type { GuestReviewPicturePayload } from "../../types/project";
+import type { GuestReviewPicturePayload } from "../../types/reviewPicture";
 import { ReviewHost } from "./ReviewHost";
 
 const PICTURE_MANIFEST = {

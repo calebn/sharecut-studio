@@ -14,14 +14,16 @@ from podcast_mcp.engines.ffmpeg.video_args import (
     ChunkOverlayInput,
     ChunkRenderOptions,
     build_chunk_render_args,
-    build_clip_picture_args,
-    build_full_res_still_args,
     build_proxy_transcode_args,
     build_sprite_sheet_args,
 )
 from podcast_mcp.engines.ffmpeg.video_composite_args import (
     CompositeTileInput,
     build_composite_chunk_render_args,
+)
+from podcast_mcp.engines.ffmpeg.video_picture_args import (
+    build_clip_picture_args,
+    build_full_res_still_args,
 )
 from podcast_mcp.engines.video_colors import (
     HdrCurve,

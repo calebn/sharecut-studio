@@ -15,11 +15,8 @@ import pytest
 from tests.test_video_reframe_routes import _make_client, _save_project_fixture
 from tests.text_ffmpeg import needs_text_ffmpeg
 
-from podcast_mcp.engines.ffmpeg.video_args import (
-    ChunkOverlayInput,
-    _append_overlays_and_ass,
-    build_clip_picture_args,
-)
+from podcast_mcp.engines.ffmpeg.video_args import ChunkOverlayInput, _append_overlays_and_ass
+from podcast_mcp.engines.ffmpeg.video_picture_args import build_clip_picture_args
 from podcast_mcp.engines.video_export_presets import ExportChunk, FrameRate
 from podcast_mcp.engines.video_overlays import (
     MediaOverlayContent,
