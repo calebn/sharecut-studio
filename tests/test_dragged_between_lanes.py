@@ -10,17 +10,21 @@ import pytest
 
 from late_view import Show
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.edits.timeline_ops import move_clips
+from podcast_mcp.edits.speaker_split import SplitMediaIdentity, split_track_by_speaker
+from podcast_mcp.edits.timeline_ops import list_clips, move_clips
 from podcast_mcp.engines.audio import Audio, sources
+from podcast_mcp.engines.clip_origin import origin_track_id_for_clip
 from podcast_mcp.engines.debleed_pipeline import current_debleed_path
 from podcast_mcp.engines.dragged_clips import recorded_on
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.lane_words import lane_transcripts, word_timeline_window
 from podcast_mcp.engines.play_audit import track_render_hash
 from podcast_mcp.engines.session_timeline import SessionTimeline
+from podcast_mcp.engines.speaker_split import SpeakerAttribution, SpeakerTurn
 from podcast_mcp.engines.timeline_render import render_track_from_timeline
 from podcast_mcp.engines.transcribe import dialogue_transcribe_jobs
 from podcast_mcp.engines.transcript_sync import archive_unplayed_words
+from podcast_mcp.export.heard_runs import heard_word_runs
 from podcast_mcp.models import (
     ClipMuteRegion,
     EpisodeProject,
@@ -170,6 +174,104 @@ def test_a_split_speaker_on_the_others_lane_keeps_the_words(tmp_path: Path) -> N
     move_clips(project, [move], defaults=DEFAULTS)
     archive_unplayed_words(project, [t.key for t in project.transcripts])
     assert (_words(project, ANA), _words(project, BEN)) == before
+
+
+@pytest.mark.parametrize("speaker", [ANA, BEN])
+@pytest.mark.parametrize("lane", ["host", ANA, BEN])
+def test_either_split_speaker_is_captioned_on_another_lane(
+    tmp_path: Path, speaker: str, lane: str
+) -> None:
+    project = _split(_recording(tmp_path))
+    media = MediaAsset(path="raw/host.wav", duration_sec=SECONDS)
+    project.tracks.append(Track(id="host", label="Host", role=TrackRole.DIALOGUE, media=media))
+
+    def heard() -> dict[str, list[str]]:
+        found: dict[str, list[str]] = {}
+        for run, words in heard_word_runs(project):
+            found.setdefault(run.track_id, []).extend(word.word.text for word in words)
+        return found
+
+    before = heard()
+    assert before[speaker]
+    [clip] = [c for c in project.clips if c.track_id == speaker]
+    move = {"clip_id": clip.id, "track_id": lane, "timeline_start": 60.0}
+    move_clips(project, [move], defaults=DEFAULTS)
+    assert heard() == before
+
+
+def test_two_split_speakers_on_one_lane_keep_their_own_names(tmp_path: Path) -> None:
+    """The lanes share a file, so both clips name one source."""
+    project = _split(_recording(tmp_path))
+    media = MediaAsset(path="raw/host.wav", duration_sec=SECONDS)
+    project.tracks.append(Track(id="host", label="Host", role=TrackRole.DIALOGUE, media=media))
+    clips = {c.track_id: c.id for c in project.clips}
+    moves = [
+        {"clip_id": clips[lane], "track_id": "host", "timeline_start": at}
+        for lane, at in ((ANA, 60.0), (BEN, 100.0))
+    ]
+    move_clips(project, moves, defaults=DEFAULTS)
+    origins = {
+        row["id"]: row["origin_track_id"]
+        for rows in list_clips(project, secret=b"")["tracks"].values()
+        for row in rows
+    }
+    assert origins[clips[ANA]] == ANA
+    assert origins[clips[BEN]] == BEN
+
+
+@pytest.mark.parametrize("source_id", ["rec-0123456789ab-0-ben-0", "room-tone-1", "seg_ad"])
+def test_a_take_on_a_split_lane_belongs_to_it(tmp_path: Path, source_id: str) -> None:
+    """Its seconds are its own, not those of the recording that was split."""
+    project = _split(_recording(tmp_path))
+    (tmp_path / "take.wav").touch()
+    project.sources.append(SourceRecording(id=source_id, path="raw/take.wav", duration_sec=5.0))
+    [ben] = [c for c in project.clips if c.track_id == BEN]
+    take = {"id": "take", "source_id": source_id, "source_start": 0.0, "source_end": 5.0}
+    clip = ben.model_copy(update={**take, "timeline_start": 60.0, "mute_regions": []})
+    project.clips.append(clip)
+    assert origin_track_id_for_clip(project, clip) == BEN
+
+
+@pytest.mark.parametrize(
+    ("lane", "start", "end"), [(ANA, 8.5, 16.0), (BEN, 12.0, 16.0), (ANA, 9.0, 19.0)]
+)
+def test_a_piece_with_much_crosstalk_stays_with_its_speaker(
+    tmp_path: Path, lane: str, start: float, end: float
+) -> None:
+    """Ben has the turn from 9 s to 19 s, and Ana talks along from 12.5 s to 16 s."""
+    project = _split(_recording(tmp_path), crosstalk=(12.5, 16.0), mode="both")
+    project.sources.append(SourceRecording(id="pin", path="raw/room.wav"))
+    [clip] = [c for c in project.clips if c.track_id == lane]
+    cut = {"source_start": start, "source_end": end, "timeline_start": 60.0}
+    dragged = clip.model_copy(update={**cut, "id": "piece", "source_id": "pin", "track_id": "x"})
+    assert origin_track_id_for_clip(project, dragged) == lane
+
+
+def test_a_piece_with_only_crosstalk_never_goes_to_a_silent_speaker(tmp_path: Path) -> None:
+    """Ana's own words are muted by hand, so only the second with Ben is heard."""
+    project = _recording(tmp_path)
+    said = [(0, 9, (0,)), (9, 10, (0, 1)), (10, 14, (1,)), (14, 24, (2,))]
+    turns = tuple(SpeakerTurn(start, end, who, 0.9) for start, end, who in said)
+    split_track_by_speaker(
+        project,
+        ANA,
+        SpeakerAttribution(3, SECONDS, turns, backend="t", method="cluster"),
+        media_identity=SplitMediaIdentity.capture(project.tracks[0].media),
+        names=["Ana", "Ben", "Cy"],
+        crosstalk_mode="both",
+    )
+    project.sources.append(SourceRecording(id="pin", path="raw/room.wav"))
+    [ana] = [c for c in project.clips if c.track_id == ANA]
+    piece = ana.model_copy(
+        update={
+            "source_start": 1.0,
+            "source_end": 14.0,
+            "source_id": "pin",
+            "track_id": "x",
+            "mute_regions": [*ana.mute_regions, ClipMuteRegion(start_s=0.5, end_s=9.4)],
+        }
+    )
+    assert origin_track_id_for_clip(project, piece) in (ANA, BEN)
 
 
 def test_crosstalk_on_a_dragged_clip_does_not_speak_for_the_other(tmp_path: Path) -> None:
