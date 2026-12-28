@@ -701,6 +701,12 @@ def review_deliver_cmd(
     raise typer.Exit(0 if result["ok"] else 1)
 
 
+_SHARE_HELP = (
+    "Create a share link. One a coding agent makes has the agent's limits for anyone who holds "
+    "it; make it in Studio for someone who must approve, export or edit freely."
+)
+
+
 def register_share_cli(review_typer: typer.Typer | None = None) -> None:
     """Mount share mint/ACL commands (collaboration / ``share.cli`` only)."""
     from podcast_mcp.cli.review_deliver_record import review_deliver_record_cmd
@@ -723,7 +729,7 @@ def register_share_cli(review_typer: typer.Typer | None = None) -> None:
     for name, callback in commands:
         if name not in existing:
             if name == "share":
-                app.command(name, cls=_ReviewShareCommand)(callback)
+                app.command(name, cls=_ReviewShareCommand, help=_SHARE_HELP)(callback)
             else:
                 app.command(name)(callback)
     if "approval" not in {group.name for group in app.registered_groups}:

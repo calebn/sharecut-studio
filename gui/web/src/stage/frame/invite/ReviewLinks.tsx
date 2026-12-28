@@ -55,6 +55,12 @@ export function MadeLinkRow({
     (row.review_version_label
       ? `Plays the ${formatListenExportTime(row.review_version_label)} export`
       : reviewMeta(row));
+  const note = [
+    row.minted_by ? "Made by your assistant, with its limits" : "",
+    row.tracked ? trackedNote : reviewMeta(row),
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const pausingThis = options.pausingToken === row.token;
   const more: LinkMoreItem[] = [
     ...(onLoadQr
@@ -121,7 +127,7 @@ export function MadeLinkRow({
         copiedKey === key ? "copied" : blockedKey === key ? "blocked" : "idle"
       }
       reach={row.url ? reachOf(tunnel, row.url) : undefined}
-      note={row.tracked ? trackedNote : reviewMeta(row)}
+      note={note}
       pin={
         row.tracked
           ? undefined
