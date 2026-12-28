@@ -303,19 +303,21 @@ export function shownSlotBuffer({
   return held && !arrived ? otherOf(playing) : playing;
 }
 
-/** Says that the one that plays *url* is at its moment. */
+/** Says that the one that plays *url* is at its moment, or is shown without its frame. */
 export function markSlotBufferArrived(
   buffers: SlotBuffers,
   url: string,
+  hasFrame = true,
 ): SlotBuffers {
   const { arrived, items, playing } = buffers;
   const item = items[playing];
-  if (arrived || !item || item.failed || item.surface.url !== url)
-    return buffers;
+  if (!item || item.failed || item.surface.url !== url) return buffers;
+  const hasPicture = item.hasPicture || hasFrame;
+  if (arrived && item.hasPicture === hasPicture) return buffers;
   return {
     ...buffers,
     arrived: true,
-    items: withItem(items, playing, { ...item, hasPicture: true }),
+    items: withItem(items, playing, { ...item, hasPicture }),
   };
 }
 

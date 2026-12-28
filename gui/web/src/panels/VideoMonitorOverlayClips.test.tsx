@@ -1,4 +1,12 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { useMemo } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -36,6 +44,9 @@ const CITY = {
 };
 const at = (playheadSec: number, isPlaying = false) =>
   act(async () => useDawStore.setState({ playheadSec, isPlaying }));
+const WHOLE = {
+  "16:9": { aspect: "16:9", cx: 0.5, cy: 0.5, zoom: 2, whole: true },
+};
 const nothing = async () => undefined;
 const atStart = () => 0;
 
@@ -149,13 +160,37 @@ describe("b-roll in the picture", () => {
 
   it("plays a clip that shows whole with none of it cut off", async () => {
     await at(11, true);
-    const framing = {
-      "16:9": { aspect: "16:9", cx: 0.5, cy: 0.5, zoom: 2, whole: true },
-    };
-    show([{ ...CITY, framing }]);
+    show([{ ...CITY, framing: WHOLE }]);
     await waitFor(() => expect(video()).not.toBeNull());
     expect(video()).toHaveAttribute("data-fit", "contain");
     expect(video()).not.toHaveAttribute("data-framed");
+  });
+
+  it.each([
+    ["hides the show beside a clip that shows whole", WHOLE, "rgb(0, 0, 0)"],
+    [
+      "has nothing beside a clip that fills the frame",
+      null,
+      "rgba(0, 0, 0, 0)",
+    ],
+  ])("%s, once the clip has a picture", async (_name, framing, room) => {
+    const css = readFileSync(
+      join(import.meta.dirname, "../styles/partials/video-monitor.css"),
+      "utf8",
+    );
+    const sheet = document.createElement("style");
+    sheet.textContent = css.replaceAll("var(--color-picture-room)", "#000");
+    document.head.append(sheet);
+    await at(11, true);
+    show([{ ...CITY, framing }]);
+    await waitFor(() => expect(video()).not.toBeNull());
+    const beside = () =>
+      getComputedStyle(video() as HTMLVideoElement).backgroundColor;
+    // The host's picture of it shows until then.
+    expect(beside()).toBe("rgba(0, 0, 0, 0)");
+    fireEvent.loadedData(video() as HTMLVideoElement);
+    expect(beside()).toBe(room);
+    sheet.remove();
   });
 
   it("plays on through an edit that leaves the clip as it is", async () => {

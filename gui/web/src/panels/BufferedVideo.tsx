@@ -106,7 +106,7 @@ export function BufferedVideo({
     setFailedAhead((last) => (last === ahead(url) ? null : last));
   };
   const arrive = (url: string) => {
-    if (buffers.arrived) return;
+    if (buffers.arrived && buffers.items[playing]?.hasPicture) return;
     setBuffers((last) => markSlotBufferArrived(last, url));
     hasLoaded(url);
     onArrive();
@@ -177,7 +177,8 @@ export function BufferedVideo({
   useEffect(() => {
     if (waitingUrl === null) return undefined;
     const timer = window.setTimeout(
-      () => setBuffers((last) => markSlotBufferArrived(last, waitingUrl)),
+      () =>
+        setBuffers((last) => markSlotBufferArrived(last, waitingUrl, false)),
       HOLD_MS,
     );
     return () => window.clearTimeout(timer);
@@ -206,6 +207,7 @@ export function BufferedVideo({
         src={srcOf(url)}
         data-media-kind="video"
         data-pending={index !== shown || undefined}
+        data-has-picture={item.hasPicture || undefined}
         muted
         playsInline
         preload={index === upcomingIndex ? "auto" : "metadata"}

@@ -115,6 +115,21 @@ describe("overlayEditCommand", () => {
     });
   });
 
+  it("saves what someone picked for one that shows whole in some shapes only", () => {
+    const upright = {
+      "9:16": { aspect: "9:16", cx: 0.5, cy: 0.5, zoom: 1, whole: true },
+    } as const;
+    const some = { ...broll, framing: upright };
+    for (const whole of [true, false]) {
+      expect(overlayEditCommand(some, { ...kept, whole })).toEqual({
+        kind: "update",
+        payload: { overlay_id: "ov-broll", whole },
+      });
+    }
+    expect(overlayEditCommand(some, kept)).toBeNull();
+    expect(overlayEditCommand(broll, { ...kept, whole: false })).toBeNull();
+  });
+
   it("names the start in the clip again for another clip", () => {
     const later = { ...broll, source_start: 2 };
     const next = { ...kept, sourceStartSec: 2 };

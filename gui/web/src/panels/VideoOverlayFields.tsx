@@ -88,9 +88,11 @@ const PICTURE_FITS = [
 
 /** Whether b-roll or a still is cropped to the frame or shows whole. */
 function PictureFitField({
+  kind,
   whole,
   onChoose,
 }: {
+  readonly kind: OverlayKindWire;
   readonly whole: boolean;
   readonly onChoose: (whole: boolean) => void;
 }) {
@@ -114,6 +116,9 @@ function PictureFitField({
         {whole
           ? "Where its shape differs from the frame, the room beside it is black."
           : "Where its shape differs from the frame, its edges are cut off."}
+        {whole && kind === "still"
+          ? " A see-through logo keeps the show in sight around it."
+          : null}
       </span>
     </div>
   );
@@ -207,6 +212,7 @@ export function VideoOverlayFields({
         />
       ) : (
         <PictureFitField
+          kind={kind}
           whole={showsWhole(kind, draft.whole)}
           onChoose={onWhole}
         />

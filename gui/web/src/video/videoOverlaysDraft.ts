@@ -47,12 +47,13 @@ export type VideoOverlayDraft = LowerThirdTextDraft & {
 export const showsWhole = (kind: OverlayKindWire, whole: boolean | null) =>
   whole ?? kind === "still";
 
-/** Whether an overlay of the show has all of its picture in every shape. */
-export const overlayIsWhole = ({
-  framing,
-}: Pick<OverlayEntryResponse, "framing">): boolean =>
+/** Whether an overlay of the show has all of its picture in every shape, or fills them all. */
+export const overlayFits = (
+  { framing }: Pick<OverlayEntryResponse, "framing">,
+  whole: boolean,
+): boolean =>
   (["16:9", "9:16", "1:1"] as const).every(
-    (aspect) => framing?.[aspect]?.whole,
+    (aspect) => (framing?.[aspect]?.whole ?? false) === whole,
   );
 
 /** Someone in the show a lower third can name. */
@@ -335,7 +336,7 @@ export function seedEditDraft(
     ref: overlay.ref,
     mediaPath: overlay.media_path ?? overlay.ref,
     sourceStartText: timeFieldText(overlay.source_start ?? 0),
-    whole: overlayIsWhole(overlay),
+    whole: overlayFits(overlay, true),
     name: overlay.name ?? "",
     subtitle: overlay.subtitle ?? "",
     alignment: overlay.align ?? "left",
