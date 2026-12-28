@@ -8,7 +8,6 @@
     "python_params": 10
   },
   "python_files": {
-    "cli/edit.py": 1466,
     "edits/breath_detect.py": 907,
     "edits/cut_safety.py": 1305,
     "edits/inaudible_cuts.py": 881,
