@@ -135,8 +135,7 @@ jobs:
         run: npm run test:e2e:storybook -- coverage.spec.ts docs-theme.spec.ts
         working-directory: gui/web
 
-      - name: Verify Prepare text layout (Vitest browser)
-        if: github.event_name != 'pull_request'
+      - name: Run the layout tests (Vitest browser)
         run: npm run test:layout
         working-directory: gui/web
 

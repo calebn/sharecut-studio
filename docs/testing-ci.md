@@ -129,8 +129,10 @@ live episode or backend. Real mouse trajectories check stable text and row
 layout, handle displacement, preview bounds, and Escape cleanup at 1440px
 and 360px in light and dark themes. `.github/workflows/storybook.yml` runs this suite in the
 Playwright container image against the catalog build on pushes and on
-manual dispatch, which the nightly promotion uses. A pull request runs only the render smoke
-(`coverage.spec.ts` and `docs-theme.spec.ts`) and skips the story sweep. This
+manual dispatch, which the nightly promotion uses. A pull request that is not a draft runs only
+the render smoke of this suite (`coverage.spec.ts` and `docs-theme.spec.ts`), then every
+`*.layout.browser.test.tsx` file (`npm run test:layout`, which pushes and dispatches run too),
+and skips the story sweep. This
 supplements the jsdom story interaction and axe checks.
 
 `e2e-storybook/story-layout.spec.ts` checks floating panels in both standalone
