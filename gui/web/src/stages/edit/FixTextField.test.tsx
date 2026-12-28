@@ -163,7 +163,7 @@ describe("FixTextField", () => {
     render(
       <FixTextField
         value="original"
-        initialDraft="  draft "
+        initialDraft={{ text: "  draft ", selected: [4, 4] }}
         label="Fix"
         onDone={vi.fn()}
         onDraftChange={onDraftChange}
@@ -172,9 +172,12 @@ describe("FixTextField", () => {
     const field = screen.getByRole("textbox");
     expect(field).toHaveValue("  draft ");
     expect(field).toHaveFocus();
-    await user.type(field, "{End} appended");
-    expect(field).toHaveValue("  draft  appended");
-    expect(onDraftChange).toHaveBeenLastCalledWith("  draft  appended");
+    await user.keyboard("m");
+    expect(field).toHaveValue("  drmaft ");
+    expect(onDraftChange).toHaveBeenLastCalledWith({
+      text: "  drmaft ",
+      selected: [5, 5],
+    });
     expect(field).toHaveFocus();
   });
 

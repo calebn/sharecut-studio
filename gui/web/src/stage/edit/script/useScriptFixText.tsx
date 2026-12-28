@@ -9,10 +9,12 @@ import {
 } from "react";
 import { isGuestSession } from "../../../shareMode";
 import {
+  type FixTextDraft,
   FixTextField,
   type FixTextVia,
 } from "../../../stages/edit/FixTextField";
 import { useDawStore } from "../../../state/dawStore";
+import { wordsPending } from "../../../state/selectionSlice";
 import type { ScriptPaneHandle } from "../../../system/ScriptPane";
 import type { FixTextVia as AskedVia } from "../../../system/scriptGesture";
 import type { ScriptSpan } from "../../../system/scriptPieces";
@@ -22,15 +24,19 @@ import {
   announceFix,
   askWordListOffer,
 } from "../../../transcript/wordListOffer";
+import type { ProjectView } from "../../../types/project";
 import { errorMessage } from "../../../utils/apiError";
 import { toastCopy } from "../../../utils/toastCatalog";
+import { transcriptWordRange } from "../../../utils/transcript";
 import { useStableCallback } from "../../../utils/useStableCallback";
+import { judgeWithScriptModel } from "./registerTranscriptSelectionFollower";
 import { type ScriptModel, type ScriptWordRef } from "./scriptModel";
 
 export const FIX_ACROSS_TRACKS =
   "Fix text works on one speaker at a time. Select words from one speaker.";
 export const FIX_CUT_TEXT = "Text that was cut out cannot be fixed.";
 export const FIX_MOVED = "That text changed. Close this and try again.";
+const FIX_SENDING = "This fix is still being saved.";
 export const FIX_OFF = "Fix text is not available now.";
 export const FIX_CLOSED =
   "Fix text closed because the Script changed. Your edit was not saved.";
@@ -43,13 +49,48 @@ export type ScriptFixTextProps = {
 };
 
 /**
- * The words Fix text opened on, named by the project and not by window index,
- * so a word added or removed earlier cannot move the field onto other words.
+ * The words Fix text opened on, by their numbers in `named`. An edit from
+ * elsewhere can renumber them, so a pin follows its words into each new project
+ * (`followed`) and is never read against a project it was not named in.
  */
 type Pinned = {
   first: ScriptWordRef & { wordIndex: number };
   last: ScriptWordRef & { wordIndex: number };
+  named: ProjectView;
 };
+
+const textOf = ({ first, last }: Pinned, project: ProjectView) =>
+  transcriptWordRange(project, first.trackId, first.wordIndex, last.wordIndex, {
+    sourceId: first.sourceId,
+  })?.text;
+
+/** The pin in `next`: itself while its words are not there yet, or null when they are gone or read differently. */
+function followed(pin: Pinned, next: ProjectView): Pinned | null {
+  if (wordsPending(next)) return pin;
+  const { first, last } = pin;
+  const judged = judgeWithScriptModel(
+    pin.named,
+    {
+      kind: "transcriptRange",
+      trackId: first.trackId,
+      sourceId: first.sourceId,
+      startWordIndex: first.wordIndex,
+      endWordIndex: last.wordIndex,
+    },
+    next,
+  );
+  if (judged.kind === "wait") return pin;
+  if (judged.kind === "clear") return null;
+  if (judged.kind === "keep")
+    return textOf(pin, next) === textOf(pin, pin.named)
+      ? { ...pin, named: next }
+      : null;
+  return {
+    first: { ...first, wordIndex: judged.startWordIndex },
+    last: { ...last, wordIndex: judged.endWordIndex },
+    named: next,
+  };
+}
 
 type FocusClaim = {
   input: HTMLInputElement;
@@ -74,11 +115,14 @@ type FocusAfter =
 
 /**
  * The field open on the last Script and what was typed in it, so a shell change
- * that remounts the Script (a rotation to another layout) keeps both, as the
- * old panel's store-held state did. A Script takes it once, when it mounts.
+ * that remounts the Script (a rotation to another layout) or an edit from
+ * elsewhere that remounts the field keeps both. A Script takes it when it mounts.
  */
-let held: { projectPath: string; pin: Pinned; draft: string | null } | null =
-  null;
+let held: {
+  projectPath: string;
+  pin: Pinned;
+  draft: FixTextDraft | null;
+} | null = null;
 
 /** Drop the held field; for tests that start from a clean Script. */
 export function forgetHeldFixText(): void {
@@ -104,6 +148,7 @@ export function useScriptFixText(
   texts: readonly string[],
   pane: RefObject<ScriptPaneHandle | null>,
   enabled: boolean,
+  loading: boolean,
   say: (message: string) => void,
   onTab: () => number | undefined,
 ): ScriptFixTextProps {
@@ -113,24 +158,36 @@ export function useScriptFixText(
   const [pinned, setPinnedState] = useState<Pinned | null>(
     () => taken?.pin ?? null,
   );
-  const setPinned = (pin: Pinned | null) => {
+  // The words of a fix that is being sent change under it, which is no reason to close.
+  const [sending, setSending] = useState(false);
+  const setPinned = (pin: Pinned | null, draft: FixTextDraft | null = null) => {
     held = pin
       ? {
           projectPath: useDawStore.getState().projectPath,
           pin,
-          draft: null,
+          draft,
         }
       : null;
     setPinnedState(pin);
   };
-  // A field opened before the right was lost must not come back with it. A
-  // Script that mounts before its words settle keeps the field it was handed.
+  // A field opened before the right was lost must not come back with it. While
+  // the words load the field is put away with its typing, and it opens again with them.
   const wasEnabled = useRef(enabled);
   if (enabled) wasEnabled.current = true;
   const closedUnsaved = useRef(false);
-  if (!enabled && wasEnabled.current && pinned !== null) {
+  if (!enabled && !loading && wasEnabled.current && pinned !== null) {
     closedUnsaved.current = true;
     setPinned(null);
+  }
+  const project = useDawStore((s) => s.project);
+  if (pinned !== null && project && project !== pinned.named) {
+    const pin = followed(pinned, project);
+    if (pin !== null && pin !== pinned) {
+      setPinned(pin, held?.pin === pinned ? held.draft : null);
+    } else if (pin === null && !sending && !closedUnsaved.current) {
+      closedUnsaved.current = true;
+      setPinned(null);
+    }
   }
   useEffect(() => {
     if (!closedUnsaved.current) return;
@@ -209,6 +266,10 @@ export function useScriptFixText(
   });
 
   const onFixText = useStableCallback((span: ScriptSpan) => {
+    if (sending) {
+      useDawStore.getState().announceStatus(FIX_SENDING, { tone: "error" });
+      return;
+    }
     const refs = model.refs.slice(span.start, span.end + 1);
     const first = refs[0];
     const last = refs[refs.length - 1];
@@ -229,7 +290,8 @@ export function useScriptFixText(
       announce(FIX_ACROSS_TRACKS);
       return;
     }
-    setPinned({ first, last });
+    const { project: named } = useDawStore.getState();
+    if (named) setPinned({ first, last, named });
   });
 
   const commit = useStableCallback(
@@ -254,6 +316,8 @@ export function useScriptFixText(
         return;
       }
       if (!enabledNow.current) return FIX_OFF;
+      // A field that was mounted again meanwhile must not send the fix twice.
+      if (sending) return FIX_SENDING;
       // The words are still where the field opened on them.
       if (editing === null) return FIX_MOVED;
       const { projectPath, projectEpoch } = useDawStore.getState();
@@ -277,6 +341,7 @@ export function useScriptFixText(
         corrected: text,
       });
       let head: Awaited<ReturnType<typeof submitWordCorrection>>;
+      setSending(true);
       try {
         head = await submitWordCorrection(
           projectPath,
@@ -288,6 +353,7 @@ export function useScriptFixText(
           pin.first.sourceId,
         );
       } catch (reason) {
+        setSending(false);
         offer?.cancel();
         const current = useDawStore.getState();
         const guest = isGuestSession(current.projectPath, current.guestMode);
@@ -304,6 +370,7 @@ export function useScriptFixText(
         }
         return message;
       }
+      setSending(false);
       // The toast carries Undo for the fix; Tab's own note then says only the jump.
       void announceFix(
         toastCopy("script.textFixed", text),
@@ -315,7 +382,10 @@ export function useScriptFixText(
       );
       // The right was lost while the correction was sent: it is written, but the
       // Script no longer moves the reader.
-      if (!enabledNow.current) return;
+      if (!enabledNow.current) {
+        setPinned(null);
+        return;
+      }
       if (via === "tab") {
         const landed =
           claim !== null &&
@@ -361,7 +431,9 @@ export function useScriptFixText(
       <FixTextField
         value={value}
         initialDraft={
-          taken?.pin === pin ? (taken.draft ?? undefined) : undefined
+          held !== null && held.pin === pin
+            ? (held.draft ?? undefined)
+            : undefined
         }
         onDraftChange={(draft) => {
           if (held && held.pin === pin) held.draft = draft;

@@ -153,7 +153,7 @@ export function seedScript(seed: ScriptSeed = {}) {
 /**
  * Serve the seeded project as the document. Each call of the returned function
  * applies the next save as the host sends it, a word-free shell, after
- * `change` has edited the document.
+ * `change` has edited the document; `words` sends its words along.
  */
 export function serveScript() {
   const seeded = useDawStore.getState().project;
@@ -168,8 +168,12 @@ export function serveScript() {
   });
   resetDocumentSeqForTests();
   apply(structuredClone({ ...doc, meta: meta(true) }));
-  return (change: (project: ProjectView) => void = () => {}) => {
+  return (change: (project: ProjectView) => void = () => {}, words = false) => {
     change(doc);
+    if (words) {
+      apply(structuredClone({ ...doc, meta: meta(true) }));
+      return;
+    }
     const shell = structuredClone({ ...doc, meta: meta(false) });
     for (const row of shell.transcript?.utterances ?? []) {
       delete (row as Partial<CombinedUtterance>).words;
