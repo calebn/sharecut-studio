@@ -179,8 +179,9 @@ def export_episode_deliverables(
 
     audio_dests = [stem.with_name(f"{stem.name}.{spec.ext}") for spec in specs]
     destinations = audio_dests + list(sidecars)
+    from podcast_mcp.feed.audio_tags import audio_tags  # The feed imports the export names.
 
-    metadata = {"title": project.name, "album": project.name}
+    metadata = audio_tags(project)
     previous = read_export_render(project)
     previous_files = previous["files"] if previous is not None else {}
     previous_inputs = previous.get("audio_inputs") if previous is not None else None
