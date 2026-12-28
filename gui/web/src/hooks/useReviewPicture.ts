@@ -556,7 +556,9 @@ export function useReviewPicture(
   const layersHere = pictureOn ? mediaLayersAt(layers, safeQuantizedSec) : [];
   const covered = layersHere.length > 0;
   // A link has no camera where b-roll hides it, so the b-roll is the picture there.
-  const clipKey = layersHere.findLast(({ kind }) => kind === "broll")?.key;
+  const clipKey = layersHere.findLast(
+    ({ kind, seeThrough }) => kind === "broll" && !seeThrough,
+  )?.key;
   const pickClip = (tier: string) =>
     clipKey === undefined ? null : pickEntry(clipKey, tier);
   const playedEntry = firstEntry([...playedEntries, pickClip("proxy_360p")]);

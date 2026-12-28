@@ -10,6 +10,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from itertools import islice
 from pathlib import Path
+from queue import Queue
 from typing import Any
 
 import numpy as np
@@ -45,7 +46,9 @@ from podcast_mcp.services.media import (
     VideoProxyService,
     draw_shown_frame,
     plan_review_picture,
+    played_asset,
     review_picture_drawn,
+    review_picture_kept,
     video_proxies,
 )
 from podcast_mcp.services.media._video_file_check import file_quick_fp
@@ -439,7 +442,7 @@ def test_one_drawing_serves_everybody_who_asks(
     links = _links(ws)
     urls = [_broll_url(client, token) for token in links.values()]
     asked = threading.Semaphore(0)
-    look_up = review_picture_drawn._kept_at
+    look_up = review_picture_kept._kept_at
 
     def looked_up(*args: Any) -> Path | None:
         asked.release()
@@ -449,7 +452,7 @@ def test_one_drawing_serves_everybody_who_asks(
         for _ in range(6):
             assert asked.acquire(timeout=20)
 
-    monkeypatch.setattr(review_picture_drawn, "_kept_at", looked_up)
+    monkeypatch.setattr(review_picture_kept, "_kept_at", looked_up)
     drawn = _counted(monkeypatch, "draw_tiles", first=once_all_have_asked)
     with ThreadPoolExecutor(6) as guests:
         answers = list(guests.map(client.get, urls * 2))
@@ -477,7 +480,7 @@ def test_the_oldest_drawings_make_room_for_new_ones(
     _broll_preview(ws)
     url = _broll_url(client, _links(ws)["published"])
     first = client.get(url).content
-    monkeypatch.setattr(review_picture_drawn, "_KEPT_BYTES", int(len(first) * 2.5))
+    monkeypatch.setattr(review_picture_kept, "_KEPT_BYTES", int(len(first) * 2.5))
     for at_sec in (0.2, 0.4, 0.6):
         assert client.get(url, params={"at_sec": at_sec}).status_code == 200
         assert client.get(url).content == first
@@ -602,27 +605,180 @@ def test_no_picture_shows_the_camera_under_broll_that_cannot_be_read(
     assert all(tile.file is None for tile in moment.tiles)
 
 
+def _see_through_broll(ws: ProjectWorkspace) -> Path:
+    """B-roll whose left half shows red, and blue from 10 s on, over a green camera."""
+    _broll_preview(ws)
+    camera = ws.project.source_by_id("a0")
+    assert camera is not None and camera.storage is not None and camera.storage.quick_fp
+    root = VideoProxyService(ws.path.parent).cache_location().cache_root
+    _repaint(root / camera.storage.quick_fp / "proxies/360p/seg_00000.mp4", "color=lime:d=6")
+    clip = ws.path.parent / "raw" / "clip-from-anna.mov"
+    halves = "color=red:s=160x180:r=30:d=10[a];color=blue:s=160x180:r=30:d=2[b]"
+    halves += ";[a][b]concat,format=rgba,pad=320:180:0:0:black@0"
+    argv = ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", halves, "-c:v", "qtrle", str(clip)]
+    subprocess.run(argv, check=True)
+    source = ws.project.source_by_id("cutaway")
+    assert source is not None and source.video is not None
+    source.path, source.video.codec, source.video.pix_fmt = (
+        "raw/clip-from-anna.mov",
+        "qtrle",
+        "argb",
+    )
+    cutaway = next(o for o in ws.project.timeline.program.overlays if o.id == "cutaway")
+    _overlays(ws, cutaway.model_copy(update={"framing": None}))
+    save_project(ws.project, ws.path)
+    return clip
+
+
+def test_broll_that_can_be_seen_through_is_a_picture_that_lets_the_show_through(
+    ws: ProjectWorkspace, client: TestClient
+) -> None:
+    clip = _see_through_broll(ws)
+    links = _links(ws)
+    red, blue = 0, 2
+    for token in links.values():
+        manifest = _manifest(client, token)
+        (layer,) = manifest["layers"]
+        # Its preview can't be seen through, so the page gets no video of it.
+        assert layer["seeThrough"] is True and "clip" not in layer
+        assert {entry["cameraId"] for entry in manifest["entries"]} == {"a"}
+        assert [entry["endSec"] for entry in manifest["entries"]][-1] == 5.6
+        for at_sec, colour in ((0.0, red), (0.5, red), (1.5, blue), (500.0, blue)):
+            answer = client.get(_broll_url(client, token), params={"at_sec": at_sec})
+            assert (answer.status_code, answer.headers["content-type"]) == (200, "image/png")
+            picture = _pixels(answer.content, 960, 540)
+            assert picture[270, 200].argmax() == colour and picture[270, 200, 3] == 255, at_sec
+            assert not picture[:, 490:, 3].any()
+
+    # Kept, so nothing has to read the file again. Another file in its place is never shown.
+    kept = clip.read_bytes()
+    clip.write_bytes(kept + b"more")
+    url = _broll_url(client, links["published"])
+    assert client.get(url, params={"at_sec": 0.5}).status_code == 200
+    assert client.get(url, params={"at_sec": 0.7}).status_code == 404
+    clip.unlink()
+    assert client.get(url, params={"at_sec": 0.7}).status_code == 404
+    # It hides nothing, so without its file the live link does without it.
+    assert "layers" not in _manifest(client, links["live"])
+
+
+def test_the_picture_beside_a_comment_shows_the_camera_through_broll(
+    ws: ProjectWorkspace, client: TestClient, encoder: None
+) -> None:
+    clip = _see_through_broll(ws)
+    links = _links(ws)
+
+    def halves(token: str, at_sec: float) -> tuple[int, int]:
+        answer = client.get(f"/api/review/{token}/frame", params={"at_sec": at_sec})
+        picture = _pixels(answer.content, 320, 180)
+        return int(picture[90, 40, :3].argmax()), int(picture[90, 280, :3].argmax())
+
+    red, green, blue = 0, 1, 2
+    for at_sec, left in ((2.0, green), (3.5, red), (4.5, blue), (5.2, green)):
+        for token in links.values():
+            assert halves(token, at_sec) == (left, green), at_sec
+        host = _pixels(draw_shown_frame(ws.project, ws.path.parent, at_sec), 320, 180)
+        assert (host[90, 40, :3].argmax(), host[90, 280, :3].argmax()) == (left, green)
+    clip.unlink()
+    assert halves(links["published"], 3.7) == (green, green)
+
+
+def test_broll_that_hides_the_camera_shows_through_other_broll_or_hides_it_too(
+    ws: ProjectWorkspace,
+) -> None:
+    clear = ws.project.source_by_id("cutaway")
+    assert clear is not None and clear.video is not None
+    ws.project.sources.append(clear.model_copy(update={"id": "plain"}, deep=True))
+    clear.video.pix_fmt = "yuva444p12le"
+    low, high = (
+        _over("clear", 1.0, 3.0),
+        _over("plain", 2.0, 4.0).model_copy(update={"ref": "plain"}),
+    )
+
+    def shown(at_sec: float, *overlays: Overlay) -> tuple[bool, list[str]]:
+        moment = moment_shown_at(_overlays(ws, *overlays), at_sec)
+        return moment.clip is not None, [layer.overlay.id for layer in moment.over]
+
+    assert shown(1.5, low, high) == (False, ["clear"])
+    assert shown(2.5, low, high) == (True, [])
+    assert shown(2.5, low.model_copy(update={"z": 2}), high) == (True, ["clear"])
+
+
+def _held_cuts(monkeypatch: pytest.MonkeyPatch, go_on: threading.Event) -> Queue[str]:
+    """Gets the name of each preview when its cut starts, which ends with *go_on*."""
+    cuts: Queue[str] = Queue()
+
+    def cut(_previews: object, source: Path, dest: Path, *_more: object) -> None:
+        cuts.put(source.stem)
+        go_on.wait(30)
+        dest.write_bytes(b"cut")
+
+    monkeypatch.setattr(played_asset, "_render_once", cut)
+    return cuts
+
+
+def test_what_is_ready_does_not_wait_for_what_has_to_be_cut(
+    ws: ProjectWorkspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, limits: None
+) -> None:
+    fp = _previews(ws)
+    root = VideoProxyService(ws.path.parent).cache_location().cache_root
+    shutil.copytree(root / fp / "proxies/360p", root / fp / "proxies/540p", dirs_exist_ok=True)
+    camera = ws.project.source_by_id("a0")
+    assert camera is not None and camera.storage is not None and camera.storage.quick_fp
+    still = root / camera.storage.quick_fp / "stills/still_0000001000.jpg"
+    still.parent.mkdir(exist_ok=True)
+    still.write_bytes(b"\xff\xd8still")
+    url = f"/api/review/{_links(ws)['live']}/picture"
+    go_on = threading.Event()
+    go_on.set()
+    cuts = _held_cuts(monkeypatch, go_on)
+    ready = {
+        f"{url}/{camera.storage.quick_fp}/proxies/360p/seg_00000.mp4": b"cut",
+        f"{url}/{camera.storage.quick_fp}/stills/{still.name}": still.read_bytes(),
+    }
+    with (
+        TestClient(create_app(static_dir=_dist(tmp_path))) as client,
+        ThreadPoolExecutor(6) as guests,
+    ):
+        for address, sent in ready.items():
+            assert client.get(address).content == sent
+        assert cuts.get(timeout=20) == "seg_00000"
+        go_on.clear()
+        try:
+            # As many as a link may have cut at once.
+            waiting = [
+                guests.submit(client.get, f"{url}/{fp}/proxies/{size}/seg_0000{index}.mp4")
+                for size in ("360p", "540p")
+                for index in (0, 1)
+            ]
+            assert len({cuts.get(timeout=20) for _ in waiting}) == 2
+            for address, sent in ready.items():
+                assert guests.submit(client.get, address).result(timeout=20).content == sent
+            assert not any(asked.done() for asked in waiting)
+        finally:
+            go_on.set()
+        assert [asked.result().status_code for asked in waiting] == [200] * 4
+
+
 def test_a_flood_for_previews_to_be_cut_leaves_the_other_links_their_threads(
     ws: ProjectWorkspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, limits: None
 ) -> None:
     fp = _previews(ws)
     links = _links(ws)
     gate = get_host_limiters().review_picture_concurrent
-    go_on, paused_is_cut = threading.Event(), threading.Event()
+    go_on = threading.Event()
+    cuts = _held_cuts(monkeypatch, go_on)
     cutting: list[str] = []
-    guard = threading.Lock()
+    resolve = review_picture.resolve_review_picture_target
 
-    def cut(row: dict[str, Any], *_asked: Any) -> tuple[Path, str]:
-        with guard:
+    def counted(row: dict[str, Any], *asked: Any, cut: bool) -> tuple[Path, str]:
+        if cut:
             cutting.append(str(row["token"]))
-        if row["token"] == links["paused"]:
-            paused_is_cut.set()
-        go_on.wait(30)
-        return ws.path, "video/mp4"
+        return resolve(row, *asked, cut=cut)
 
-    monkeypatch.setattr(review_picture, "resolve_review_picture_target", cut)
-    asset = f"picture/{fp}/proxies/360p/seg_00000.mp4"
-    flood = f"/api/review/{links['live']}/{asset}"
+    monkeypatch.setattr(review_picture, "resolve_review_picture_target", counted)
+    asset = f"picture/{fp}/proxies/360p"
+    flood = f"/api/review/{links['live']}/{asset}/seg_00000.mp4"
     with (
         TestClient(create_app(static_dir=_dist(tmp_path))) as client,
         ThreadPoolExecutor(gate.limit + 8) as guests,
@@ -632,11 +788,11 @@ def test_a_flood_for_previews_to_be_cut_leaves_the_other_links_their_threads(
             # A link that is full is told so at once, before anything is cut for it.
             answers = islice(as_completed(waiting, timeout=20), 6)
             assert [asked.result().status_code for asked in answers] == [429] * 6
-            assert len(cutting) < 10
             other = guests.submit(client.get, f"/api/review/{links['published']}/project")
             assert other.result(timeout=20).status_code == 200
-            guests.submit(client.get, f"/api/review/{links['paused']}/{asset}")
-            assert paused_is_cut.wait(20)
+            guests.submit(client.get, f"/api/review/{links['paused']}/{asset}/seg_00001.mp4")
+            assert {cuts.get(timeout=20), cuts.get(timeout=20)} == {"seg_00000", "seg_00001"}
+            assert cutting.count(links["live"]) <= 4
         finally:
             go_on.set()
         assert [asked.result().status_code for asked in waiting].count(200) == gate.limit

@@ -106,6 +106,7 @@ function normalizeLayer({
   look,
   name,
   clip,
+  seeThrough,
 }:
   | GuestReviewPictureLayerResponse
   | GuestReviewPictureLayer): GuestReviewPictureLayer {
@@ -118,6 +119,7 @@ function normalizeLayer({
     look,
     ...(name != null ? { name } : {}),
     ...(clip != null ? { clip: normalizeTile(clip) } : {}),
+    ...(seeThrough ? { seeThrough } : {}),
   };
 }
 

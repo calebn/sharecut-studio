@@ -4,6 +4,7 @@ import { useDaw } from "../state/useDaw";
 import { InlineEdit } from "../system/InlineEdit";
 import { DocumentCommand } from "../types/documentCommands.generated";
 import { InlineError } from "../ui";
+import { plainName } from "../utils/plainName";
 import { toastCopy } from "../utils/toastCatalog";
 import { sendVideoEdit } from "../video/videoEdits";
 
@@ -65,7 +66,7 @@ export function CameraNameField({
         label={`Name of ${name}`}
         placeholder={name}
         maxLength={NAME_MAX_CHARS}
-        trim
+        trim={plainName}
         commitOnUnmount
         describedBy={problem ? errorId : undefined}
         value={shown}

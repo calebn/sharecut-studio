@@ -10944,7 +10944,7 @@
         "type": "object"
       },
       "GuestReviewPictureLayerResponse": {
-        "description": "B-roll, a still or a name title over the cameras; ``look`` changes with its picture.\n\nThe files that b-roll plays are the ``entries`` with its ``key`` as their camera.",
+        "description": "B-roll, a still or a name title over the cameras; ``look`` changes with its picture.\n\nThe files that b-roll plays are the ``entries`` with its ``key`` as their camera. B-roll with\n``seeThrough`` has none: the show under it is seen through its picture.",
         "properties": {
           "clip": {
             "anyOf": [
@@ -10991,6 +10991,17 @@
           "row": {
             "title": "Row",
             "type": "integer"
+          },
+          "seeThrough": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seethrough"
           },
           "startSec": {
             "title": "Startsec",

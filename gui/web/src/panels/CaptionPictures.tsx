@@ -3,7 +3,7 @@ import type { CaptionCueResponse } from "../api";
 import { useDawStore } from "../state/dawStore";
 import { joinWords } from "../utils/wordSpacing";
 import { type CaptionMoment, captionMoment } from "../video/captionCues";
-import { createDrawnPictures } from "../video/drawnPictures";
+import { type BusyHost, createDrawnPictures } from "../video/drawnPictures";
 import { pictureSec } from "../video/pictureClock";
 
 type Caption = Pick<CaptionCueResponse, "start_sec" | "end_sec" | "lines">;
@@ -32,6 +32,7 @@ export function CaptionPictures<T extends Caption>({
   draw,
   keyOf,
   playheadSec,
+  host,
 }: {
   readonly cues: readonly T[];
   readonly draw: (caption: T, signal: AbortSignal) => Promise<Blob>;
@@ -39,11 +40,13 @@ export function CaptionPictures<T extends Caption>({
   readonly keyOf: (caption: T) => string;
   /** Fixes the captions to one moment, where the playhead does not lead. */
   readonly playheadSec?: number;
+  /** Shared with other pictures from the same place. */
+  readonly host?: BusyHost;
 }) {
   const moment = useCaptionMoment(cues, playheadSec);
   const pictures = useMemo(
-    () => createDrawnPictures<T>({ draw, keyOf }),
-    [draw, keyOf],
+    () => createDrawnPictures<T>({ draw, keyOf, host }),
+    [draw, host, keyOf],
   );
   useEffect(() => () => pictures.clear(), [pictures]);
 

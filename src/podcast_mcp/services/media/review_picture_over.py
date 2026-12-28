@@ -64,6 +64,8 @@ class PictureLayer:
     #: What b-roll plays, or None when that is not on this computer.
     clip: ClipFile | None = None
     box: FrameBox | None = None
+    #: B-roll that the show under it can be seen through.
+    see_through: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,21 +83,26 @@ class PictureOver:
 
         It does without its file too: what it hides is not in the show, so nobody gets to see it.
         """
-        clear = {
+        clear = self._see_through()
+        overlays = self.scene.timeline.program.overlays
+        return [o for o in overlays if o.kind == "broll" and o.ref not in clear]
+
+    def _see_through(self) -> set[str]:
+        """The files that can be seen through."""
+        return {
             source.id
             for source in self.scene.sources
             if source.video is not None and (source.video.pix_fmt or "").startswith(_SEE_THROUGH)
         }
-        overlays = self.scene.timeline.program.overlays
-        return [o for o in overlays if o.kind == "broll" and o.ref not in clear]
 
     def layers(self, shape: ReviewPictureAspectRatio) -> tuple[PictureLayer, ...]:
-        """What lies over the show and can be seen. A still without its file is left out."""
+        """What lies over the show and can be seen. What hides nothing is left out without its
+        file."""
         program = self.scene.timeline.program
         titles = [o.model_dump(mode="json") for o in program.overlays if o.kind == "lower_third"]
         # Titles make room for each other, so each one's picture depends on them all.
         together = json.dumps([titles, program.colors.model_dump(), program.font, shape])
-        fills = self.fills()
+        fills, clear = self.fills(), self._see_through()
         layers = []
         for overlay in program.overlays:
             key = layer_key(overlay.id)
@@ -107,11 +114,12 @@ class PictureOver:
                 continue
             clip = self.clips.get(overlay.ref) if overlay.kind == "broll" else None
             file = clip.quick_fp if clip is not None else self.stills.get(overlay.ref)
-            if file is None and overlay.kind == "still":
+            see_through = overlay.kind == "broll" and overlay.ref in clear
+            if file is None and (see_through or overlay.kind == "still"):
                 continue
             framed = None if box is None else box.model_dump()
             look = short_digest(json.dumps([file, overlay.source_start, framed, shape]))
-            layers.append(PictureLayer(key, overlay, look, clip, box))
+            layers.append(PictureLayer(key, overlay, look, clip, box, see_through))
         return tuple(layers)
 
     def caption_look(self) -> str:

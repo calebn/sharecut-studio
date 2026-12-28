@@ -238,7 +238,7 @@ for _mod, _syms in (
     ),
     ("video_project_cameras", "project_has_cameras resolve_project_camera_source"),
     ("video_proxies", "CameraVideoSource VideoProxyService"),
-    ("played_asset", "played_picture_asset"),
+    ("played_asset", "PreviewNotCutError played_picture_asset"),
     ("review_picture_drawn", "DrawnPicture draw_cue_picture draw_layer_picture"),
     ("review_picture_over", "PictureOver shown_captions"),
     ("review_picture_plan", "PicturePlan plan_review_picture"),

@@ -32,17 +32,19 @@ def draw_overlay_picture(
     aspect: AspectRatio,
     *,
     at_sec: float = 0.0,
+    size: tuple[int, int] | None = None,
     ffmpeg_bin: str | None = None,
 ) -> bytes:
     """A PNG of the whole frame with only this overlay, *at_sec* into it, before any fade.
 
-    It is see-through where the overlay lets the show through.
+    It is see-through where the overlay lets the show through, and as large as an export unless
+    *size* says otherwise.
     """
     overlay = next((o for o in project.timeline.program.overlays if o.id == overlay_id), None)
     if overlay is None:
         raise CodedValueError("The show has no such overlay.", code="unknown_overlay")
     style = default_caption_style(aspect)
-    canvas: Canvas = (style.play_res_x, style.play_res_y, style.aspect)
+    canvas: Canvas = (*(size or (style.play_res_x, style.play_res_y)), style.aspect)
     if overlay.kind == "lower_third":
         return _draw_title(project, overlay, canvas, ffmpeg_bin)
     return _draw_media(project, ws_root, overlay, canvas, at_sec, ffmpeg_bin)

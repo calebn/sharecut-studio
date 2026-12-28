@@ -244,6 +244,8 @@ class ShownMoment:
     tiles: tuple[ShownTile, ...]
     #: The b-roll that hides them all.
     clip: ShownTile | None = None
+    #: The b-roll over it all that can be seen through, the uppermost last.
+    over: tuple[PictureLayer, ...] = ()
 
 
 def plan_review_picture(project: EpisodeProject, *, captions: bool = False) -> PicturePlan:
@@ -306,7 +308,7 @@ def _clip_pieces(layer: PictureLayer) -> list[PicturePiece]:
 
 def moment_shown_at(shown: EpisodeProject | PicturePlan, at_sec: float) -> ShownMoment:
     """The cameras on screen at *at_sec*, each at its second then. No picture there is refused."""
-    plan = shown if isinstance(shown, PicturePlan) else _plan_around(shown, at_sec)
+    plan = plan_at(shown, at_sec)
     here = [piece for piece in plan.pieces if _covers(piece, at_sec)]
     if plan.frames is None:
         frame = None
@@ -315,7 +317,7 @@ def moment_shown_at(shown: EpisodeProject | PicturePlan, at_sec: float) -> Shown
         # Where two meet, the later one shows.
         frame = next((f for f in reversed(plan.frames) if _covers(f, at_sec)), None)
         tiles = list(frame.tiles) if frame is not None else []
-    clip = None if plan.over is None else _clip_at(plan.over, plan.shape, at_sec)
+    clip, over = (None, ()) if plan.over is None else _clips_at(plan.over, plan.shape, at_sec)
     if clip is not None:
         here = [piece for piece in here if piece.camera_id == clip.key]
     if not tiles and clip is None:
@@ -335,19 +337,22 @@ def moment_shown_at(shown: EpisodeProject | PicturePlan, at_sec: float) -> Shown
         plan.shape,
         tuple(map(shown_in, tiles)),
         shown_in(_clip_tile(clip)) if clip is not None else None,
+        over,
     )
 
 
-def _clip_at(
+def _clips_at(
     over: PictureOver, shape: ReviewPictureAspectRatio, at_sec: float
-) -> PictureLayer | None:
-    """The b-roll on screen at *at_sec*, the uppermost one."""
-    up = (
+) -> tuple[PictureLayer | None, tuple[PictureLayer, ...]]:
+    """The uppermost b-roll at *at_sec* that hides the cameras, and those over it that don't."""
+    up = [
         layer
         for layer in over.layers(shape)
         if layer.overlay.kind == "broll" and layer.overlay.start <= at_sec < layer.overlay.end
-    )
-    return max(up, key=lambda layer: stacked(layer.overlay), default=None)
+    ]
+    up.sort(key=lambda layer: stacked(layer.overlay))
+    hides = max((n for n, layer in enumerate(up) if not layer.see_through), default=-1)
+    return up[hides] if hides >= 0 else None, tuple(up[hides + 1 :])
 
 
 def _clip_tile(layer: PictureLayer) -> PictureTile:
@@ -375,8 +380,13 @@ def _covers(part: PicturePiece | PictureFrame, at_sec: float) -> bool:
     return part.start - _SAME_SEC <= at_sec <= part.end + _SAME_SEC
 
 
+def plan_at(shown: EpisodeProject | PicturePlan, at_sec: float) -> PicturePlan:
+    """The plan of *shown*, for a project just the part around a moment: a long episode is not
+    planned whole for one frame."""
+    return shown if isinstance(shown, PicturePlan) else _plan_around(shown, at_sec)
+
+
 def _plan_around(project: EpisodeProject, at_sec: float) -> PicturePlan:
-    """The plan just around a moment: a long episode is not planned whole for one frame."""
     files = _camera_files(project)
     if not files:
         return PicturePlan(files, "16:9", (), ())

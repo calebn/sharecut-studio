@@ -71,6 +71,19 @@ describe("CameraNameField", () => {
     expect(box()).toHaveValue("Ann");
   });
 
+  it("shows a pasted name as it is saved, so that the next rename knows the camera", async () => {
+    render(field());
+    await userEvent.clear(box());
+    await userEvent.paste("Side\tcam\u0085 2 ");
+    await userEvent.type(box(), "{Enter}");
+    expect(box()).toHaveValue("Side cam 2");
+    await userEvent.type(box(), "b{Enter}");
+    expect(sent().map(([, names]) => names)).toEqual([
+      { camera_id: "cam-b", label: "Side cam 2", instead_of: "Ann" },
+      { camera_id: "cam-b", label: "Side cam 2b", instead_of: "Side cam 2" },
+    ]);
+  });
+
   it("saves on leaving the field, and Escape puts the name back", async () => {
     render(field());
     await userEvent.type(box(), "a{Escape}");

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { useDawStore } from "../state/dawStore";
 import {
+  type BusyHost,
   createDrawnPictures,
   type DrawnPictures,
 } from "../video/drawnPictures";
@@ -63,6 +64,8 @@ export function useOverlayPictures({
   reloadEpoch,
   playheadSec,
   firstFrames = false,
+  host,
+  onlyIts,
 }: {
   /** Every picture is asked for again when it changes. */
   readonly draw: DrawOverlay;
@@ -71,6 +74,9 @@ export function useOverlayPictures({
   readonly bundle: MonitorOverlayPreviewBundle;
   readonly playheadSec?: number;
   readonly firstFrames?: boolean;
+  /** Shared with other pictures from the same place. */
+  readonly host?: BusyHost;
+  readonly onlyIts?: (failure: unknown) => boolean;
 }): OverlayPictures {
   const pictures = useMemo(
     () =>
@@ -78,8 +84,10 @@ export function useOverlayPictures({
         draw,
         keyOf: ({ id, look, atSec }) => JSON.stringify([id, look, atSec]),
         groupOf: ({ id, look }) => JSON.stringify([id, look]),
+        host,
+        onlyIts,
       }),
-    [draw],
+    [draw, host, onlyIts],
   );
   useEffect(() => () => pictures.clear(), [pictures]);
 

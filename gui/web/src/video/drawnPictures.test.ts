@@ -8,7 +8,11 @@ import {
   vi,
 } from "vitest";
 import { ApiError } from "../utils/apiError";
-import { createDrawnPictures, MAX_DRAWN_PICTURES } from "./drawnPictures";
+import {
+  createBusyHost,
+  createDrawnPictures,
+  MAX_DRAWN_PICTURES,
+} from "./drawnPictures";
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -20,8 +24,14 @@ describe("createDrawnPictures", () => {
   const draw = vi.fn(
     async ({ id }: Moment, _signal: AbortSignal) => new Blob([id]),
   );
-  const create = () =>
+  const create = (
+    options: Pick<
+      Parameters<typeof createDrawnPictures<Moment>>[0],
+      "host" | "onlyIts"
+    > = {},
+  ) =>
     createDrawnPictures<Moment>({
+      ...options,
       draw,
       keyOf: ({ id, at }) => `${id}@${at}`,
       groupOf: ({ id }) => id,
@@ -78,10 +88,14 @@ describe("createDrawnPictures", () => {
     expect(pictures.urlOf(item("one"))).not.toBeNull();
   });
 
-  it("waits as long as a busy host says, for as long as a picture is wanted", async () => {
+  const busy = new ApiError("busy", "rate_limited", 429, null, null, 2);
+  const fakeClock = () => {
     vi.useFakeTimers();
     onTestFinished(() => void vi.useRealTimers());
-    const busy = new ApiError("busy", "rate_limited", 429, null, null, 2);
+  };
+
+  it("waits as long as a busy host says, for as long as a picture is wanted", async () => {
+    fakeClock();
     const pictures = create();
     for (let i = 0; i < 5; i += 1) draw.mockRejectedValueOnce(busy);
     pictures.want([item("title")]);
@@ -92,16 +106,40 @@ describe("createDrawnPictures", () => {
       await vi.advanceTimersByTimeAsync(1);
     }
     expect(pictures.urlOf(item("title"))).not.toBeNull();
+  });
 
-    // Another picture need not wait for it, and one that nobody wants any more isn't asked for.
-    draw.mockClear();
+  it("asks a busy host for nothing during a drag, and then only for where it ended", async () => {
+    fakeClock();
+    const host = createBusyHost();
+    const clips = create({ host });
+    const captions = create({ host });
     draw.mockRejectedValueOnce(busy);
-    pictures.want([item("caption"), item("next")]);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(drawn()).toEqual(["caption", "next"]);
-    pictures.want([item("next")]);
+    clips.want([item("clip", 0), item("title")]);
+    for (let at = 1; at <= 19; at += 1) {
+      await vi.advanceTimersByTimeAsync(100);
+      clips.want([item("clip", at), item("title")]);
+      captions.want([item("caption", at)]);
+    }
+    expect(draw).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(draw.mock.calls.slice(1).map(([asked]) => asked)).toEqual([
+      item("clip", 19),
+      item("title"),
+      item("caption", 19),
+    ]);
     await vi.advanceTimersByTimeAsync(10_000);
-    expect(drawn()).toEqual(["caption", "next"]);
+    expect(draw).toHaveBeenCalledTimes(4);
+  });
+
+  it("goes on with the others where a refusal is about one picture", async () => {
+    fakeClock();
+    const pictures = create({ onlyIts: (failure) => failure === busy });
+    draw.mockRejectedValueOnce(busy);
+    pictures.want([item("clip", 5), item("title")]);
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(drawn()).toEqual(["clip", "title"]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(drawn()).toEqual(["clip", "title", "clip"]);
   });
 
   it("lets go of the ones unused for longest, never of one on screen", async () => {

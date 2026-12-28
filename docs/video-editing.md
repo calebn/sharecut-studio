@@ -2029,7 +2029,8 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   the first camera of each shot, all of its picture, as it did. A link's previews have their own
   limits (`review_picture`, `review_picture_concurrent`), so a grid takes no place from the sound.
   A preview takes its place before it is cut to what plays, and each link cuts on four threads of its
-  own, so one that asks for hundreds holds up no other;
+  own, so one that asks for hundreds holds up no other. A file that is ready is sent at once and waits
+  for no cut;
   the 5 GB a day counts every tile.
 - **What lies over a review link's cameras (#6044):** `services/media/review_picture_over.py` keeps the
   b-roll, stills, name titles and captions that the show plays, up to its end (`over`). The guest's
@@ -2045,15 +2046,21 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
 - **What b-roll hides (#6044):** b-roll fills the frame, also one that shows whole with black beside it, so
   a link neither lists nor sends the cameras under it, nor b-roll and stills in a lower row
   (`PictureOver.fills`). A still can be a logo and b-roll with an alpha channel can be seen through, so
-  the cameras stay under those. Where b-roll has no preview, or its file is gone, the guest reads
+  the cameras stay under those, and show alone where one can't be drawn. Where b-roll has no preview, or its file is gone, the guest reads
   "Picture couldn't load" over black, with **Retry picture**, and never sees the camera under it.
-- **Drawn once for everybody (#6044):** `services/media/review_picture_drawn.py` keeps what it draws for a
+- **B-roll that can be seen through (#6044):** its previews are H.264, which has no alpha channel, so a
+  link neither lists nor plays them (`seeThrough` on its layer). The guest sees a still frame of it, a PNG
+  of at most 960 pixels wide from the original (`see_through_clip.py`): the first frame while the show plays, and
+  the one at the playhead while it is paused. An export plays it whole.
+- **Drawn once for everybody (#6044):** `services/media/review_picture_kept.py` keeps what is drawn for a
   review link in the preview cache, in `stills/over` beside one of the files that the link shows. So it
   stays while a link needs that file and goes when it is cleared, and the oldest go past 200 MB. Guests
   who ask for the same picture at the same moment share one drawing. A frame of b-roll is a JPEG of
-  960 x 540 from the 540p preview, or the 360p one, and never from the original.
+  960 x 540 from the 540p preview, or the 360p one, and never from the original, unless it can be seen
+  through.
   The pictures have limits of their own (`review_over`, `review_over_concurrent`). A page that is told to
-  wait asks again after `Retry-After`, for as long as the picture is on screen or comes next. They
+  wait asks for none of them until `Retry-After` is over, and then only for what is on screen or comes next,
+  so a drag over b-roll while the host is busy costs it nothing. They
   count toward the 5 GB a day. Past that, or once the relay's month has only sound's part left, a link
   still gets one picture of each, as it gets stills, but frames of b-roll at the playhead answer 429 and
   b-roll holds its first one.
@@ -2077,7 +2084,8 @@ uniform-encoder chunk concat), `_video_render_sources.py`, `_video_render_overla
   version). `services/media/shown_frame.py` finds the moment from the comment's time, so nothing
   is stored with the comment and an old comment has a picture too, and draws a JPEG 180 pixels
   high from the cached 360p previews, or the 540p ones, with the grid and crops of that moment, or the
-  b-roll that covers it, and no camera where that b-roll has no preview yet. Stills, name titles and captions are left out of it. A camera with no preview yet leaves its place black, and has no picture where it is alone, since
+  b-roll that covers it, and no camera where that b-roll has no preview yet. B-roll that can be seen
+  through lies over the cameras there too, from its kept PNG. Stills, name titles and captions are left out of it. A camera with no preview yet leaves its place black, and has no picture where it is alone, since
   its original would take too long to read. The card leaves the picture out for a whole-episode
   note, for removed audio, and for a guest who turned the picture off. Guests' pictures have
   their own limits (`review_frame`, `review_frame_concurrent`), so they never use up what the

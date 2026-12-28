@@ -21,11 +21,30 @@ export type DrawnPictures<T> = {
   readonly clear: () => void;
 };
 
+/** Until when a busy host asked for no more pictures. Those of one link share it. */
+export type BusyHost = {
+  readonly until: () => number;
+  readonly wait: (ms: number) => void;
+};
+
+export function createBusyHost(): BusyHost {
+  let until = 0;
+  return {
+    until: () => until,
+    wait: (ms) => {
+      until = Math.max(until, Date.now() + ms);
+    },
+  };
+}
+
 type DrawnPicturesOptions<T> = {
   readonly draw: (item: T, signal: AbortSignal) => Promise<Blob>;
   readonly keyOf: (item: T) => string;
   /** Pictures that can stand in for each other share it, such as moments of one clip. */
   readonly groupOf?: (item: T) => string;
+  readonly host?: BusyHost;
+  /** Whether a refusal is about its own picture, so that the others need not wait. */
+  readonly onlyIts?: (failure: unknown) => boolean;
 };
 
 /** How long a host that is busy asks to wait. Null for any other failure. */
@@ -40,17 +59,19 @@ type Kept = { readonly url: string; readonly group: string };
 /**
  * Keeps the newest pictures from the host at hand, so each is drawn before its moment. One
  * is drawn at a time and only while it is wanted, so a drag along the ruler doesn't make
- * the host draw everything it passes. While the host is busy it waits as long as the host says,
- * and asks again for as long as the picture is wanted.
+ * the host draw everything it passes. While the host is busy it asks for nothing at all for as
+ * long as the host says, and then only for what is wanted by that time.
  */
 export function createDrawnPictures<T>({
   draw,
   keyOf,
   groupOf = keyOf,
+  host = createBusyHost(),
+  onlyIts = () => false,
 }: DrawnPicturesOptions<T>): DrawnPictures<T> {
   const kept = new Map<string, Kept>();
   const tries = new Map<string, number>();
-  /** From when a picture may be asked for that the host was too busy for. */
+  /** From when a picture may be asked for again that was refused alone. */
   const waits = new Map<string, number>();
   let waiting: ReturnType<typeof setTimeout> | undefined;
   /** Where the last picture asked for could not be drawn. */
@@ -93,7 +114,7 @@ export function createDrawnPictures<T>({
       ([key]) => !kept.has(key) && (tries.get(key) ?? 0) < MAX_TRIES,
     );
     const waitMs = ([key]: readonly [string, T]) =>
-      Math.max(0, (waits.get(key) ?? 0) - now);
+      Math.max(0, Math.max(host.until(), waits.get(key) ?? 0) - now);
     const next = missing.find((item) => waitMs(item) === 0);
     if (next === undefined) {
       if (missing.length > 0) {
@@ -122,7 +143,8 @@ export function createDrawnPictures<T>({
       if (signal.aborted) return;
       const wait = busyMs(failure);
       if (wait !== null) {
-        waits.set(key, Date.now() + wait);
+        if (onlyIts(failure)) waits.set(key, Date.now() + wait);
+        else host.wait(wait);
         tries.delete(key);
       } else if (tries.get(key) === MAX_TRIES) {
         // The show plays on without this picture.

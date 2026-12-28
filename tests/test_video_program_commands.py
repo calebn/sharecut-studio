@@ -342,6 +342,23 @@ def test_a_held_name_goes_only_to_the_camera_it_was_meant_for(tmp_path: Path) ->
     assert _send(path, "SetCameraLabel", {**names, "label": "Bobby"})["changed"] is False
 
 
+def test_a_name_with_a_tab_or_a_line_break_is_known_again_at_the_next_rename(
+    tmp_path: Path,
+) -> None:
+    path = _manual(tmp_path)
+    pasted = "Ann\t Side\ncam"
+    _send(path, "SetCameraLabel", {"camera_id": "camB", "label": pasted})
+    names = {"camera_id": "camB", "label": "Bobby", "instead_of": pasted}
+    assert _send(path, "SetCameraLabel", names)["changed"] is True
+    assert load_project(path).timeline.cameras[1].label == "Bobby"
+
+    # A file that another build wrote can hold such a name.
+    project = load_project(path)
+    project.timeline.cameras[1].label = pasted
+    apply_camera_label(project, "camB", "Cleo", instead_of="Ann Side cam")
+    assert project.timeline.cameras[1].label == "Cleo"
+
+
 def test_a_request_to_rename_a_camera_says_both_names() -> None:
     describe = COMMANDS["SetCameraLabel"].describe
     payload = {"camera_id": "cam-1", "label": " Bobby\n"}
