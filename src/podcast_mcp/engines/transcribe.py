@@ -156,13 +156,15 @@ class TranscribeJob:
 def dialogue_transcribe_jobs(project: EpisodeProject) -> list[TranscribeJob]:
     """Primary track media first, then extra whole-file clip sources, deduplicated.
 
-    A synthesised room-tone source is noise, not speech: it is never transcribed.
+    A synthesised room-tone source is noise, not speech: it is never transcribed. A clip dragged
+    here from another dialogue track is read with that track, not twice.
     """
     from podcast_mcp.engines.room_tone_synth import SYNTH_ID_PREFIX
 
     dialogue = [t for t in project.tracks if t.role == TrackRole.DIALOGUE and t.media]
     primary_jobs: list[TranscribeJob] = []
     extra_jobs: list[TranscribeJob] = []
+    recorded = {resolve_under_workspace(project, t.media.path) for t in dialogue if t.media}
     for track in dialogue:
         media = track.media
         if media is None:
@@ -171,15 +173,13 @@ def dialogue_transcribe_jobs(project: EpisodeProject) -> list[TranscribeJob]:
         primary_jobs.append(TranscribeJob(track.id, None, primary))
         for clip in project.clips:
             source_id = clip.source_id
-            if clip.track_id != track.id or not source_id:
-                continue
-            if source_id.startswith(SYNTH_ID_PREFIX):
+            if clip.track_id != track.id or not source_id or source_id.startswith(SYNTH_ID_PREFIX):
                 continue
             src = project.source_by_id(source_id)
             if src is None:
                 continue
             path = resolve_under_workspace(project, src.path)
-            if path != primary and path.is_file():
+            if path not in recorded and path.is_file():
                 extra_jobs.append(TranscribeJob(track.id, source_id, path))
     seen: set[TranscriptKey] = set()
     jobs: list[TranscribeJob] = []

@@ -8,7 +8,8 @@ from typing_extensions import TypedDict
 
 from podcast_mcp.edits.bleed_restore_targets import region_fragments
 from podcast_mcp.engines.audition_plot import WaveformPanel
-from podcast_mcp.engines.debleed_pipeline import current_debleed_path, is_primary_track_clip
+from podcast_mcp.engines.debleed_pipeline import current_debleed_path
+from podcast_mcp.engines.dragged_clips import is_primary_track_clip
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.session_timeline import SessionTimeline, clip_source_to_timeline_shift
 from podcast_mcp.models import EpisodeProject

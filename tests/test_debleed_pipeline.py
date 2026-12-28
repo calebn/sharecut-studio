@@ -233,8 +233,8 @@ def test_primary_source_id_clips_use_debleed_and_secondary_sources_bypass(tmp_pa
     """J1/J2 clips with primary ``clip.source_id`` must render through de-bleed; secondary sources bypass."""
     from podcast_mcp.engines.debleed_pipeline import (
         _track_timeline_offset_sec,
-        is_primary_track_clip,
     )
+    from podcast_mcp.engines.dragged_clips import is_primary_track_clip
     from podcast_mcp.engines.timeline_render import _placement_source_path, restore_applies
     from podcast_mcp.models import ClipBleedRestore, SourceRecording
     from podcast_mcp.models.timeline import SourceSpan

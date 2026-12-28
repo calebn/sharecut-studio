@@ -142,7 +142,7 @@ def test_a_line_up_that_fails_brings_no_words_back(trimmed: EpisodeProject, fail
     assert _texts(trimmed)["guest"] == LATER
 
 
-def test_a_piece_moved_back_from_another_lane_has_its_words(tmp_path: Path) -> None:
+def test_a_piece_moved_to_another_lane_and_back_has_its_words(tmp_path: Path) -> None:
     project = build(tmp_path)
     [guest] = [c for c in project.clips if c.track_id == "guest"]
     guest.timing = None
@@ -157,7 +157,7 @@ def test_a_piece_moved_back_from_another_lane_has_its_words(tmp_path: Path) -> N
         piece.model_copy(update={"track_id": "host", "source_id": "g1"}),
     ]
     archive_unplayed_words(_heard(project), {("guest", None)})
-    assert _texts(project)["guest"] == [f"w{i}" for i in range(6)]
+    assert _texts(project)["guest"] == [f"w{i}" for i in range(12)]
 
     move = {"clip_id": "piece", "track_id": "guest", "timeline_start": 6.0}
     move_clips(project, [move], defaults=load_defaults())

@@ -73,6 +73,7 @@ from podcast_mcp.engines.debleed_stage import (
     stage_key,
 )
 from podcast_mcp.engines.debleed_workers import block_runner, debleed_worker_count
+from podcast_mcp.engines.dragged_clips import is_primary_track_clip, recorded_on
 from podcast_mcp.engines.media_probe import probe_media
 from podcast_mcp.engines.room_tone import (
     BedUnavailable,
@@ -206,11 +207,6 @@ def debleed_payload(project: EpisodeProject, track: Track) -> dict[str, Any]:
     }
 
 
-def is_primary_track_clip(project: EpisodeProject, track_id: str, clip: Clip) -> bool:
-    """Whether ``clip`` reads ``track_id``'s primary recording (``source_id`` None or equivalent)."""
-    return None in project.equivalent_source_ids(track_id, clip.source_id)
-
-
 def track_has_active_restore(project: EpisodeProject, track: Track) -> bool:
     """Whether ``track`` has active pre-compression de-bleed and a primary clip with restore regions."""
     return current_debleed_path(project, track) is not None and any(
@@ -233,7 +229,7 @@ def is_primary_or_debleed_path(project: EpisodeProject, track: Track, path: Path
         return True
     restored_dir = (project.artifacts_dir() / "debleed" / "restored").resolve()
     resolved = path.resolve()
-    return resolved.parent == restored_dir and resolved.name.startswith(f"{track.id}_")
+    return resolved.parent == restored_dir and resolved.stem.rpartition("_")[0] == track.id
 
 
 def resolve_effective_source_path(
@@ -242,7 +238,12 @@ def resolve_effective_source_path(
     clip: Clip | None,
     raw_path: Path,
 ) -> Path:
-    """Return pre-compression de-bleed WAV (with any clip ``bleed_restore`` blended), else raw."""
+    """Return pre-compression de-bleed WAV (with any clip ``bleed_restore`` blended), else raw.
+
+    A clip that was dragged here from another lane plays that lane's cleaned recording.
+    """
+    if clip is not None:
+        track = recorded_on(project, track, clip)
     debleed_path = current_debleed_path(project, track)
     if debleed_path is None:
         return raw_path
