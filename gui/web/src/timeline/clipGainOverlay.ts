@@ -1,10 +1,10 @@
 import {
   automaticSpansOf,
   type ClipFade,
+  edgeFadesSec,
   effectiveGainAt,
   gainBreakpoints,
   muteSpansOf,
-  renderedFadeSec,
   type VolumePoint,
 } from "../audio/gainCurve";
 import { expandTimedRows } from "../audio/timedShells";
@@ -91,12 +91,10 @@ export function clipGainDips(
       automaticMute,
       ...(scale !== 1 && { timeScale: scale }),
     };
-    const length = end - start;
+    const [fadeIn, fadeOut] = edgeFadesSec(end - start, fadeInSec, fadeOutSec);
     const regions: [number, number][] = [];
-    if (fadeInSec > 0)
-      regions.push([start, start + renderedFadeSec(length, fadeInSec)]);
-    if (fadeOutSec > 0)
-      regions.push([end - renderedFadeSec(length, fadeOutSec), end]);
+    if (fadeIn > 0) regions.push([start, start + fadeIn]);
+    if (fadeOut > 0) regions.push([end - fadeOut, end]);
     const shift = start - clip.source_start;
     const at = (sec: number) =>
       scale === 1 ? sec + shift : start + (sec - clip.source_start) * scale;

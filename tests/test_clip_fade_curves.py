@@ -472,7 +472,7 @@ def test_linear_curves_leave_the_render_hash_byte_identical(tmp_path: Path) -> N
     assert track_render_hash(plain, "host", defaults=DEFAULTS) == track_render_hash(
         explicit, "host", defaults=DEFAULTS
     )
-    assert track_render_hash(plain, "guest", defaults=DEFAULTS) == "13f88bc1cd290879"
+    assert track_render_hash(plain, "guest", defaults=DEFAULTS) == "6c4345720a265680"
 
 
 @pytest.mark.parametrize("edge", ["fade_in_curve", "fade_out_curve"])

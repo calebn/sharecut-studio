@@ -1364,7 +1364,7 @@ def test_the_applied_project_keeps_the_long_fade_it_was_given(tmp_path: Path) ->
 
 
 def test_a_long_fade_that_the_split_would_shorten_does_not_hold_the_cut(tmp_path: Path) -> None:
-    # The render shortens a fade to half its clip, so the pieces left by the cuts (8.15 s and
+    # The render shortens a fade its clip has no room for, so the pieces left by the cuts (8.15 s and
     # 6.65 s) play a 6 s fade shorter than asked. Only the cut itself is judged.
     result, _ = _approve_with_fade(tmp_path, 6000, tail=51.5)
     assert result["held"] == []
@@ -1403,10 +1403,10 @@ def test_the_unsafe_cut_is_held_for_the_same_reasons_with_and_without_a_long_fad
 def test_a_fade_just_under_the_long_threshold_is_still_judged_on_its_shortened_ramp(
     tmp_path: Path,
 ) -> None:
-    # A 999 ms fade on a clip that the cut leaves 1.35 s long is shortened to half of that, and the
-    # changed ramp lands on kept speech: it is not a long manual fade, so it holds the cut as before.
-    held, _ = _approve_with_fade(tmp_path / "short", 999, tail=46.2, edits=((44.5, 44.85),))
-    long, _ = _approve_with_fade(tmp_path / "long", 1000, tail=46.2, edits=((44.5, 44.85),))
+    # A 999 ms fade has no room on the 0.95 s the cut leaves of its clip, so it plays shorter, and
+    # the changed ramp lands on kept speech: it is not a long manual fade, so it holds the cut.
+    held, _ = _approve_with_fade(tmp_path / "short", 999, tail=45.8, edits=((44.5, 44.85),))
+    long, _ = _approve_with_fade(tmp_path / "long", 1000, tail=45.8, edits=((44.5, 44.85),))
     assert [h["edit_id"] for h in held["held"]] == ["x0"]
     assert "interior speech" in held["held"][0]["reason"]
     assert "fade" not in held["held"][0]["reason"]

@@ -9,6 +9,7 @@ import {
   useRef,
 } from "react";
 import { capabilityTooltip } from "../capabilities/capabilityCopy";
+import { playedFadesMs } from "../edit/fadeLimits";
 import { isCrossfadeJoin, isCutJoin, isJoin } from "../edit/joinRender";
 import { SPACE_PLAYS } from "../keymap/typing";
 import type { CoachHint } from "../system/CoachTip";
@@ -381,7 +382,7 @@ export function ClipBlockView({
           {...hitTargetProps(
             "fade-in",
             clip.id,
-            savedStart + clip.fade_in_ms / 1000,
+            savedStart + playedFadesMs(clip).inMs / 1000,
             {
               selected: selected || fadeDragEdge === "in",
             },
@@ -414,7 +415,7 @@ export function ClipBlockView({
           {...hitTargetProps(
             "fade-out",
             clip.id,
-            savedEnd - clip.fade_out_ms / 1000,
+            savedEnd - playedFadesMs(clip).outMs / 1000,
             {
               selected: selected || fadeDragEdge === "out",
             },

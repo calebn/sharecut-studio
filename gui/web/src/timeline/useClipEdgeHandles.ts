@@ -17,7 +17,7 @@ import { hasPendingLaneGeometry } from "../document/pendingDrafts";
 import { saveClipEdge, TRIM_MODE, TRIM_WAITS_LINE } from "../edit/clipEdgeSave";
 import { CLIP_HANDLE_STEPS } from "../edit/clipHandleSteps";
 import { isHandleDrag } from "../edit/dragThreshold";
-import { clampFadeMs, edgeFadeMaxMs } from "../edit/fadeLimits";
+import { clampFadeMs, edgeFadeMaxMs, playedFadesMs } from "../edit/fadeLimits";
 import { nudgeAxis, nudgeStep } from "../edit/nudge";
 import { softBoundaries } from "../edit/nudgeBoundaries";
 import { useInterruptCancel } from "../hooks/useInterruptCancel";
@@ -206,7 +206,8 @@ function projectEdge(draft: Draft, candidate: number): Draft {
   const c = draft.capture;
   const clip = c.clip;
   if (draft.kind === "fade") {
-    const other = draft.edge === "in" ? clip.fade_out_ms : clip.fade_in_ms;
+    const { inMs, outMs } = playedFadesMs(clip);
+    const other = draft.edge === "in" ? outMs : inMs;
     const value = clampFadeMs(
       candidate,
       edgeFadeMaxMs(clip.source_end - clip.source_start, other),
@@ -251,18 +252,18 @@ function pointerCandidate(
   const clientX = event.clientX;
   const delta = (clientX - originX) / d.capture.zoomPxPerSec;
   const clip = d.capture.clip;
-  return d.kind === "fade"
-    ? d.edge === "in"
-      ? clip.fade_in_ms + delta * 1000
-      : clip.fade_out_ms - delta * 1000
-    : magnetSec(
-        (d.edge === "in" ? clip.source_start : clip.source_end) +
-          delta / clipTimeScale(clip),
-        snapActive(useDawStore.getState().snapEnabled, event.altKey)
-          ? d.capture.ticks
-          : [],
-        d.capture.zoomPxPerSec,
-      );
+  if (d.kind === "fade") {
+    const { inMs, outMs } = playedFadesMs(clip);
+    return d.edge === "in" ? inMs + delta * 1000 : outMs - delta * 1000;
+  }
+  return magnetSec(
+    (d.edge === "in" ? clip.source_start : clip.source_end) +
+      delta / clipTimeScale(clip),
+    snapActive(useDawStore.getState().snapEnabled, event.altKey)
+      ? d.capture.ticks
+      : [],
+    d.capture.zoomPxPerSec,
+  );
 }
 
 export function useClipEdgeHandles(context: Context) {

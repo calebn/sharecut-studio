@@ -213,6 +213,24 @@ describe("clipBlockGeometry", () => {
     expect(dragged.fadeInPx).toBe(0);
     expect(dragged.fadeDragEdge).toBe("in");
   });
+
+  it("draws a fade that a trim left longer than its clip as it plays", () => {
+    const g = geometry({
+      clip: clipRow({
+        source_start: 0,
+        source_end: 2,
+        fade_in_ms: 500,
+        fade_out_ms: 3000,
+      }),
+      zoomPxPerSec: ZOOM,
+      rollPreview: null,
+      trimPreview: null,
+      fadePreview: null,
+      previewTimelineStart: null,
+    });
+    expect(g.fadeInPx).toBeCloseTo(0.5 * ZOOM, 9);
+    expect(g.fadeOutPx).toBeCloseTo(1.5 * ZOOM, 9);
+  });
 });
 
 describe("clipBlockGeometry for a timed clip", () => {

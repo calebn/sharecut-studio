@@ -63,11 +63,11 @@ def expand_timed_pieces(
         shells = []
         for index, (src_a, src_b, tl_a) in enumerate(pieces):
             piece_ms = max(0, math.floor((src_b - src_a) * 1000))
-            fade_in = min(clip.fade_in_ms if index == 0 else micro_fade_ms, piece_ms)
-            fade_out = min(
-                clip.fade_out_ms if index + 1 == len(pieces) else micro_fade_ms,
-                piece_ms - fade_in,
-            )
+            fade_in = clip.fade_in_ms if index == 0 else micro_fade_ms
+            fade_out = clip.fade_out_ms if index + 1 == len(pieces) else micro_fade_ms
+            if len(pieces) > 1:  # a clip in one piece keeps its fades, as an unmapped one does
+                fade_in = min(fade_in, piece_ms)
+                fade_out = min(fade_out, piece_ms - fade_in)
             shell = clip.model_copy(
                 update={
                     "timing": clip.timing.drift_only(),

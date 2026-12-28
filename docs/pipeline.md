@@ -1024,9 +1024,9 @@ that tail inside the rendered window. The key also carries `base_profile`, the d
 (`cut_proof.BatchBase.stamp`) of the batch-base profile inputs of every dialogue track (its
 clips, mutes, fades and more). The stamp is computed once per batch, at its first check and before anything is
 applied, so a clip edit applied inside the batch does not move it, and neither does any edit to a
-non-dialogue track, which the stamp does not read. So for those edits the key moves through `joins` or the window's own hashes. The render shortens a fade to half its clip, so a ramp
+non-dialogue track, which the stamp does not read. So for those edits the key moves through `joins` or the window's own hashes. The render shortens a fade its clip has no room for, so a ramp
 in the window can depend on a clip end outside it. When a fade in the window is longer than half
-its clip, the key hashes that clip's length. The key also hashes the words in the window and the
+its clip, the key hashes that clip's length and both fades. The key also hashes the words in the window and the
 span the pause is observed over. That span is its two ends, which the longest fade of a touching
 clip on the track can widen, also one ending before the window. It hashes the edit
 log's pad records it reads (#2439). A pad-purpose record with no `pad_samples` is hashed. So is

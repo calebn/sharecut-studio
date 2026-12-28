@@ -8,10 +8,13 @@ from pathlib import Path
 import pytest
 
 from podcast_mcp.edits.join_modes import set_clip_join
+from podcast_mcp.engines.audio import edge_fades
 from podcast_mcp.models import Clip, EpisodeProject, MediaAsset, Track, TrackRole
 
 CONTRACT = Path(__file__).resolve().parents[1] / "contracts" / "join-length-limits.json"
-CASES = json.loads(CONTRACT.read_text(encoding="utf-8"))["cases"]
+LIMITS = json.loads(CONTRACT.read_text(encoding="utf-8"))
+CASES = LIMITS["cases"]
+EDGE_FADES = LIMITS["edge_fades"]
 IDS = [c["name"] for c in CASES]
 
 
@@ -60,3 +63,8 @@ def test_slider_max_is_kept_on_both_edges(case: dict) -> None:
 @pytest.mark.parametrize("case", CASES, ids=IDS)
 def test_one_past_the_slider_max_is_clamped_back(case: dict) -> None:
     assert min(_join(case, case["max_ms"] + 1)) == case["max_ms"]
+
+
+@pytest.mark.parametrize("case", EDGE_FADES, ids=lambda case: case["name"])
+def test_edge_fades_play_as_long_as_their_clip_has_room(case: dict) -> None:
+    assert edge_fades(case["clip_sec"], *case["asked"]) == pytest.approx(tuple(case["plays"]))

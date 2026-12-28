@@ -687,8 +687,9 @@ def test_a_record_that_is_read_is_the_newest_and_outlives_an_unread_one(
 # #6991: has_several_audio_streams in media_probe fast-paths RIFF/RF64 WAVE without probing;
 # track_evidence calls probe_media / probe_first_audio_duration_sec / audio_start_sec, so
 # recorded samples and keys are unchanged.
-EVIDENCE_CODE_PIN = "de782e3768b5a222"
-EVIDENCE_RECORD_REV_PIN = 3
+# #1449: a fade plays up to its whole clip, so revision 4 evaluates recorded evidence again.
+EVIDENCE_CODE_PIN = "2bedfb92d63c3b2d"
+EVIDENCE_RECORD_REV_PIN = 4
 
 
 def _normalised(text: str) -> str:

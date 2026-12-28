@@ -413,8 +413,8 @@ def _payload(
     """What the key hashes; ``None`` for unreadable inputs, a long fade entering the window,
     a timing hole without a source span, or an earlier crossfade that can reach the window.
 
-    A ramp outside the window is not refused. The render shortens a fade to half its
-    clip (``engines.audio.fade_duration``), so a ramp in the window can depend on a clip end
+    A ramp outside the window is not refused. The render shortens a fade that
+    its clip has no room for (``engines.audio.edge_fades``), so a ramp in the window can depend on a clip end
     outside it; ``_heard`` hashes the clip's length when that can happen.
     """
     from podcast_mcp.util.tracks import recording_audio_path
@@ -615,8 +615,8 @@ def _heard(clip: Clip, lo: float, hi: float) -> list[Any] | None:
 
     A clip's id and the ends that lie outside the window are left out, so a cut applied far
     away (which splits or trims the clip there) does not change what is heard near this one.
-    Its length is kept when a fade in the window is longer than half of it, as the render
-    then shortens that fade by the length.
+    Its length and both fades are kept when a fade in the window is longer than half of it,
+    as the render then shortens that fade by them.
     """
     start, end = max(clip.timeline_start, lo), min(clip.timeline_end, hi)
     offset = clip.timeline_start - clip.source_start
@@ -650,7 +650,7 @@ def _heard(clip: Clip, lo: float, hi: float) -> list[Any] | None:
         heard.append(clip.gain_db)
     length = clip.source_end - clip.source_start
     if any(ms / 1000 > length / 2 for ms in _ramps_in_window(clip, lo, hi)):
-        heard.append(["length", length])
+        heard.append(["length", length, clip.fade_in_ms, clip.fade_out_ms])
     if opens and clip.fade_in_curve is not FadeCurve.LINEAR:
         heard.append(["fade_in_curve", clip.fade_in_curve.value])
     if closes and clip.fade_out_curve is not FadeCurve.LINEAR:

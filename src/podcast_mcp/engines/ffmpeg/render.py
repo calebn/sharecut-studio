@@ -14,7 +14,7 @@ from podcast_mcp.engines.audio import (
     OffSpeakerAudio,
     RequestedExtent,
     SourceAudio,
-    fade_duration,
+    edge_fades,
     postorder,
 )
 from podcast_mcp.engines.ffmpeg import runtime
@@ -212,13 +212,12 @@ class RenderMixin:
         fade_out_curve: FadeCurve = FadeCurve.LINEAR,
     ) -> list[str]:
         parts: list[str] = []
-        if fade_in_sec > 0:
-            d = fade_duration(seg_duration, fade_in_sec)
-            parts.append(f"afade=t=in:st=0:d={d}{_afade_curve_option(fade_in_curve)}")
-        if fade_out_sec > 0:
-            d = fade_duration(seg_duration, fade_out_sec)
-            st = max(0.0, seg_duration - d)
-            parts.append(f"afade=t=out:st={st}:d={d}{_afade_curve_option(fade_out_curve)}")
+        fade_in, fade_out = edge_fades(seg_duration, fade_in_sec, fade_out_sec)
+        if fade_in > 0:
+            parts.append(f"afade=t=in:st=0:d={fade_in}{_afade_curve_option(fade_in_curve)}")
+        if fade_out > 0:
+            st = max(0.0, seg_duration - fade_out)
+            parts.append(f"afade=t=out:st={st}:d={fade_out}{_afade_curve_option(fade_out_curve)}")
         return parts
 
     def _mute_chain(
