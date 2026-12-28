@@ -164,9 +164,16 @@ describe("resolveLaneHeight", () => {
 });
 
 describe("shrunkShortLane", () => {
-  const fit = (spacePx: number, trackCount = 2, floorPx = 72, minPx = 64) =>
+  const fit = (
+    spacePx: number,
+    trackCount = 2,
+    floorPx = 72,
+    minPx = 64,
+    scriptPx = 68,
+  ) =>
     shrunkShortLane({
       spacePx,
+      scriptPx,
       headerSparePx: 4,
       trackCount,
       floorPx,
@@ -175,6 +182,17 @@ describe("shrunkShortLane", () => {
 
   it("keeps the floor while every track is whole at it", () => {
     expect(fit(144)).toBeNull();
+  });
+
+  it("yields the Script when floor lanes that cannot shrink fit only without it", () => {
+    expect(fit(280, 2, 104, 104, 150)).toEqual({
+      lanePx: 104,
+      headerTrimPx: 0,
+    });
+    expect(fit(358, 2, 104, 104, 150)).toBeNull();
+    expect(fit(207, 2, 104, 104, 150)).toBeNull();
+    expect(fit(280, 1, 104, 104, 250)).toBeNull();
+    expect(fit(150)).toBeNull();
   });
 
   it("shrinks without the header when the space allows", () => {
