@@ -13,7 +13,7 @@ import pytest
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.ducking import plan_ducking
 from podcast_mcp.engines import music_mix as music_mix_engine
-from podcast_mcp.engines.ducking import GENERATED_PREFIX, EnvPoint
+from podcast_mcp.engines.ducking import GENERATED_PREFIX, EnvPoint, dialogue_activity
 from podcast_mcp.engines.envelope_fades import fade_targets
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.music_mix import (
@@ -30,6 +30,7 @@ from podcast_mcp.models import (
     Clip,
     EpisodeProject,
     MediaAsset,
+    SourceRecording,
     Track,
     TrackRole,
     Transcript,
@@ -548,6 +549,93 @@ def test_transcript_spans_take_priority_over_acoustic_fallback(
     assert len(acoustic_only.spans) == 1
     assert acoustic_only.spans[0][0] == pytest.approx(5.0, abs=0.1)
     assert acoustic_only.spans[0][1] == pytest.approx(7.0, abs=0.1)
+
+
+def _tone(dur: float, *at: tuple[float, float]) -> np.ndarray:
+    signal = np.zeros(int(dur * SAMPLE_RATE), dtype=np.float64)
+    for start, end in at:
+        n = int((end - start) * SAMPLE_RATE)
+        lo = int(start * SAMPLE_RATE)
+        signal[lo : lo + n] = 0.2 * np.sin(2.0 * math.pi * 220.0 * np.arange(n) / SAMPLE_RATE)
+    return signal
+
+
+def _with_a_guest(tmp_path: Path) -> tuple[EpisodeProject, dict[str, str]]:
+    """The host has a transcript, with a word at 1 to 2 s; the guest has none and talks at 5 to 7 s."""
+    project = _create_project(
+        tmp_path,
+        dialogue_wav=_write_mono_wav(tmp_path / "d.wav", _tone(8.0, (1, 2), (3, 4))),
+        music_wav=_write_mono_wav(tmp_path / "m.wav", _tone(8.0, (0, 8))),
+        transcript_words=[TranscriptWord(text="hello", start=1.0, end=2.0)],
+    )
+    raw = _write_mono_wav(tmp_path / "ep" / "raw" / "guest.wav", _tone(8.0, (5, 7)))
+    media = MediaAsset(path="raw/guest.wav", duration_sec=8.0, sample_rate=SAMPLE_RATE, channels=1)
+    project.tracks.append(
+        Track(id="guest", label="Guest", role=TrackRole.DIALOGUE, speaker="Guest", media=media)
+    )
+    clip = project.clips[0].model_copy(update={"id": "c-guest", "track_id": "guest"})
+    project.clips.append(clip)
+    return project, {"host": str(tmp_path / "d.wav"), "guest": str(raw)}
+
+
+def test_a_speaker_without_a_transcript_is_heard_beside_one_who_has_words(tmp_path: Path) -> None:
+    project, rendered = _with_a_guest(tmp_path)
+    spans = detect_dialogue_speech_spans(project, rendered).spans
+    # The host's sound at 3 to 4 s is no word, so it counts as none.
+    assert spans == [(1.0, 2.0), (pytest.approx(5.0, abs=0.1), pytest.approx(7.0, abs=0.1))]
+
+    project.transcripts.append(Transcript(track_id="guest", words=[]))
+    assert detect_dialogue_speech_spans(project, rendered).spans == [(1.0, 2.0)]
+
+
+def test_steady_noise_of_a_speaker_without_a_transcript_is_no_speech(tmp_path: Path) -> None:
+    project, rendered = _with_a_guest(tmp_path)
+    noise = np.random.default_rng(1449).normal(0.0, 10 ** (-65 / 20), 8 * SAMPLE_RATE)
+    _write_mono_wav(Path(rendered["guest"]), noise)
+    assert detect_dialogue_speech_spans(project, rendered).spans == [(1.0, 2.0)]
+
+
+def test_only_the_part_that_has_no_transcript_is_heard(tmp_path: Path) -> None:
+    """A saved read that was put into the host's lane, as from another recording."""
+    project, rendered = _with_a_guest(tmp_path)
+    [host] = [c for c in project.clips if c.track_id == "host"]
+    [read] = [c for c in project.clips if c.track_id == "guest"]
+    project.sources.append(SourceRecording(id="read", path="raw/guest.wav", duration_sec=8.0))
+    host.source_end = 4.5
+    read.track_id, read.source_id, read.source_start, read.timeline_start = "host", "read", 5.0, 5.0
+    host_stem = _write_mono_wav(tmp_path / "stem.wav", _tone(8.0, (1, 2), (3, 4), (5, 7)))
+    project.tracks = [t for t in project.tracks if t.id != "guest"]
+    spans = detect_dialogue_speech_spans(project, {**rendered, "host": str(host_stem)}).spans
+    assert spans == [(1.0, 2.0), (pytest.approx(5.0, abs=0.1), pytest.approx(7.0, abs=0.1))]
+
+
+def test_words_go_with_a_clip_that_was_dragged_to_another_lane(tmp_path: Path) -> None:
+    project, _rendered = _with_a_guest(tmp_path)
+    project.transcripts.append(
+        Transcript(track_id="guest", words=[TranscriptWord(text="hi", start=6.0, end=6.5)])
+    )
+    [host] = [c for c in project.clips if c.track_id == "host"]
+    project.sources.append(SourceRecording(id="host-file", path="raw/host.wav", duration_sec=8.0))
+    host.track_id, host.source_id, host.timeline_start = "guest", "host-file", 10.0
+    assert dialogue_activity(project, ["host", "guest"]) == [(6.0, 6.5), (11.0, 12.0)]
+    assert plan_ducking(project, {}, load_defaults())
+
+
+def test_a_dragged_clip_of_a_file_with_two_speakers_has_the_words_of_both(tmp_path: Path) -> None:
+    project, _rendered = _with_a_guest(tmp_path)
+    host, guest, music = (
+        next(t for t in project.tracks if t.id == name) for name in ("host", "guest", "music")
+    )
+    guest.media = host.media
+    project.transcripts.append(
+        Transcript(track_id="guest", words=[TranscriptWord(text="hi", start=6.0, end=6.5)])
+    )
+    project.tracks = [host, guest, music, host.model_copy(update={"id": "third", "media": None})]
+    project.sources.append(SourceRecording(id="room", path="raw/host.wav", duration_sec=8.0))
+    [clip] = [c for c in project.clips if c.track_id == "guest"]
+    project.clips = [clip]
+    clip.track_id, clip.source_id, clip.timeline_start = "third", "room", 10.0
+    assert dialogue_activity(project, ["third"]) == [(11.0, 12.0), (16.0, 16.5)]
 
 
 def test_extract_integrated_lufs_guards_bool_mock_and_sentinel() -> None:

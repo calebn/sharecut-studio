@@ -330,7 +330,8 @@ of `mix.duck_db` or run order so default `-18.0` dB explicit dips land at
 `dialogue_lufs + music_under_vo_db` and custom `depth_db` dips land at
 `dialogue_lufs + depth_db` without double-attenuating. Active speech spans come from transcript
 words first and fall back to track-relative `LevelProfile` acoustic detection on dialogue stems
-when no transcript words exist.
+where a recording has no transcript, such as a saved sponsor read or a guest who is not
+transcribed yet, and everywhere when no transcript has words.
 
 The premix (`mix_with_music`) sums tracks at **unity** (`amix normalize=0`, the same as
 `timeline_render`'s overlaps), not the 1/N of amix's default. With two dialogue tracks

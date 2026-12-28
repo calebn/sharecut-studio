@@ -8,10 +8,18 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
 from typing import NamedTuple
 
+from podcast_mcp.engines.clip_origin import origin_resolver
 from podcast_mcp.engines.envelope_ids import DIP_SEAM_PREFIX, content_hash, is_pristine
+from podcast_mcp.engines.main_play import is_room_tone
 from podcast_mcp.engines.ranges import merge_timeline_ranges, subtract_ranges_from_intervals
 from podcast_mcp.engines.session_timeline import SessionTimeline, source_span_on_timeline
-from podcast_mcp.models import AutomationPoint, EpisodeProject, TrackRole, TranscriptWord
+from podcast_mcp.models import (
+    AutomationPoint,
+    EpisodeProject,
+    TrackRole,
+    Transcript,
+    TranscriptWord,
+)
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.tracks import mixed_dialogue_track_ids
 
@@ -406,6 +414,46 @@ def _word_counts_as_speech(word: TranscriptWord) -> bool:
     return not (word.suppressed or word.ignored or word.suspect_hallucination)
 
 
+def lane_transcripts(project: EpisodeProject, track_id: str) -> list[tuple[str | None, Transcript]]:
+    """The transcript of each recording that plays on a lane, with its source id.
+
+    A clip that was dragged here from its speaker's lane has its words in that lane's
+    transcript. A file with two speakers has one for each of them.
+    """
+    found = project.selected_source_transcripts(track_id)
+    known = {source_id for source_id, _ in found}
+    dragged = {
+        clip.source_id
+        for clip in project.clips
+        if clip.track_id == track_id and clip.source_id is not None and clip.source_id not in known
+    }
+    if dragged:
+        for transcript in project.transcripts:
+            names = project.equivalent_source_ids(transcript.track_id, transcript.source_id)
+            found.extend((source_id, transcript) for source_id in dragged if source_id in names)
+    return found
+
+
+def unread_ranges(project: EpisodeProject, track_id: str) -> list[tuple[float, float]]:
+    """Where a dialogue lane plays a recording of speech that has no transcript."""
+    known = {source_id for source_id, _ in lane_transcripts(project, track_id)}
+    clips = [clip for clip in project.clips if clip.track_id == track_id]
+    if not clips and not known:
+        track = project.track_by_id(track_id)
+        length = track.media.duration_sec if track is not None and track.media is not None else 0.0
+        return [(0.0, float(length))] if length else []
+    origin = origin_resolver(project)
+    speech = {track.id for track in project.tracks if track.role == TrackRole.DIALOGUE}
+    ranges = [
+        (float(clip.timeline_start), float(clip.timeline_end))
+        for clip in clips
+        if clip.source_id not in known
+        and not is_room_tone(project, clip)
+        and origin(clip) in speech
+    ]
+    return merge_timeline_ranges(sorted(ranges))
+
+
 def dialogue_activity(
     project: EpisodeProject, track_ids: Sequence[str]
 ) -> list[tuple[float, float]]:
@@ -413,7 +461,7 @@ def dialogue_activity(
     spans: list[tuple[float, float]] = []
     for track_id in track_ids:
         own: list[tuple[float, float]] = []
-        for source_id, transcript in project.selected_source_transcripts(track_id):
+        for source_id, transcript in lane_transcripts(project, track_id):
             words = [w for w in transcript.words if _word_counts_as_speech(w)]
             if not words:
                 continue
