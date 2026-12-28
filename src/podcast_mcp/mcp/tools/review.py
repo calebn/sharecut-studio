@@ -103,7 +103,8 @@ def accept_session_suggestion_tool(
     edits inside the range (pending_edits_in_range).
     A replace that also removes another track's speech stays unchanged and returns
     needs_confirmation until you repeat with override_audio_checks=true (recorded).
-    The result lists non-dialogue tracks that did not move (unmoved_track_ids).
+    The result lists non-dialogue tracks that did not move (unmoved_track_ids) and the chapters
+    a replace removed (dropped_chapter_titles).
     """
     from podcast_mcp.services.document import AcceptResult, SessionSuggestionService
     from podcast_mcp.services.document_sync import submit_host_command_result

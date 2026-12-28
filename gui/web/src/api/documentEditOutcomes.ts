@@ -26,6 +26,14 @@ export function commandResult(reply: Record<string, unknown>): unknown {
   return isSuggestionRecord(payload) ? payload.result : null;
 }
 
+/** The chapters that a command's own reply says it took out. */
+export function replyDroppedChapters(reply: Record<string, unknown>): string[] {
+  const result = commandResult(reply);
+  return isSuggestionRecord(result)
+    ? droppedChapterTitlesList(result.dropped_chapter_titles)
+    : [];
+}
+
 const UNDESCRIBED_HOLD = "it could not be applied";
 
 /** Cuts Approve all left pending, each with the reason the list can show. */

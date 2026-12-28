@@ -43,6 +43,7 @@ import {
   isSuggestionRecord,
   type RippleDeleteClipsOutcome,
   type RoomToneBedOutcome,
+  replyDroppedChapters,
   replyHistoryHead,
   reviewOutcome,
   rippleDeleteClipsOutcome,
@@ -65,7 +66,7 @@ export type {
   SplitOutcome,
   SplitPiece,
 };
-export { replyHistoryHead };
+export { replyDroppedChapters, replyHistoryHead };
 
 /** Wire shape for a guarded transcript command's optional stale-text guard. */
 function withExpectedText(expectedText?: string | null): {

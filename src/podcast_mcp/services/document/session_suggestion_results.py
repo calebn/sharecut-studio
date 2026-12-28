@@ -148,6 +148,7 @@ class AcceptReplacedWire(TypedDict):
     clamped_comment_ids: list[str]
     retired_decision_ids: list[str]
     unmoved_track_ids: list[str]
+    dropped_chapter_titles: list[str]
 
 
 class CutSpeechWordWire(TypedDict):

@@ -1155,6 +1155,7 @@ EXPECTED: dict[str, Any] = {
                     "delta_s": 0.0,
                     "discard_message": None,
                     "discarded_takes": [],
+                    "dropped_chapter_titles": [],
                     "from_sec": 3.0,
                     "removed_s": 2.0,
                     "retired_decision_ids": [],
@@ -1323,6 +1324,7 @@ EXPECTED: dict[str, Any] = {
                     "discarded. Undo brings them "
                     "back.",
                     "discarded_takes": [0, 1],
+                    "dropped_chapter_titles": [],
                     "from_sec": 3.0,
                     "removed_s": 2.0,
                     "retired_decision_ids": [],
@@ -3005,6 +3007,7 @@ EXPECTED: dict[str, Any] = {
                     "were discarded. Undo "
                     "brings them back.",
                     "discarded_takes": [1, 2],
+                    "dropped_chapter_titles": [],
                     "from_sec": 3.0,
                     "removed_s": 2.0,
                     "retired_decision_ids": [],
@@ -3529,6 +3532,7 @@ EXPECTED: dict[str, Any] = {
                     "delta_s": 0.0,
                     "discard_message": None,
                     "discarded_takes": [],
+                    "dropped_chapter_titles": [],
                     "from_sec": 3.0,
                     "removed_s": 2.0,
                     "retired_decision_ids": [],
@@ -5165,6 +5169,7 @@ EXPECTED_ORDERS: dict[str, Any] = {
         ["clamped_comment_ids"],
         ["retired_decision_ids"],
         ["unmoved_track_ids"],
+        ["dropped_chapter_titles"],
     ],
     "accept-replace-with-comments": [
         [
@@ -5251,6 +5256,7 @@ EXPECTED_ORDERS: dict[str, Any] = {
         ["clamped_comment_ids"],
         ["retired_decision_ids"],
         ["unmoved_track_ids"],
+        ["dropped_chapter_titles"],
     ],
     "list": [
         ["id"],
@@ -5681,7 +5687,8 @@ EXPECTED_SHAPES: dict[tuple[str, str], Any] = {
         '  "room_tone_not_placed": 0,\n'
         '  "clamped_comment_ids": [],\n'
         '  "retired_decision_ids": [],\n'
-        '  "unmoved_track_ids": []\n'
+        '  "unmoved_track_ids": [],\n'
+        '  "dropped_chapter_titles": []\n'
         "}\n",
     },
     ("accept-held-overridden", "handler"): {
@@ -5703,6 +5710,7 @@ EXPECTED_SHAPES: dict[tuple[str, str], Any] = {
             "clamped_comment_ids",
             "retired_decision_ids",
             "unmoved_track_ids",
+            "dropped_chapter_titles",
         ],
         "returned": "dict",
     },
@@ -5725,6 +5733,7 @@ EXPECTED_SHAPES: dict[tuple[str, str], Any] = {
             "clamped_comment_ids",
             "retired_decision_ids",
             "unmoved_track_ids",
+            "dropped_chapter_titles",
         ],
         "returned": "dict",
     },
@@ -5805,7 +5814,8 @@ EXPECTED_SHAPES: dict[tuple[str, str], Any] = {
         '  "room_tone_not_placed": 0,\n'
         '  "clamped_comment_ids": [],\n'
         '  "retired_decision_ids": [],\n'
-        '  "unmoved_track_ids": []\n'
+        '  "unmoved_track_ids": [],\n'
+        '  "dropped_chapter_titles": []\n'
         "}"
     },
     ("accept-held-overridden", "service"): {
@@ -5827,6 +5837,7 @@ EXPECTED_SHAPES: dict[tuple[str, str], Any] = {
             "clamped_comment_ids",
             "retired_decision_ids",
             "unmoved_track_ids",
+            "dropped_chapter_titles",
         ],
         "returned": "dict",
     },
@@ -6077,7 +6088,8 @@ EXPECTED_SHAPES: dict[tuple[str, str], Any] = {
         '  "room_tone_not_placed": 0,\n'
         '  "clamped_comment_ids": [],\n'
         '  "retired_decision_ids": [],\n'
-        '  "unmoved_track_ids": []\n'
+        '  "unmoved_track_ids": [],\n'
+        '  "dropped_chapter_titles": []\n'
         "}\n",
     },
     ("accept-replace-ok", "handler"): {
@@ -6099,6 +6111,7 @@ EXPECTED_SHAPES: dict[tuple[str, str], Any] = {
             "clamped_comment_ids",
             "retired_decision_ids",
             "unmoved_track_ids",
+            "dropped_chapter_titles",
         ],
         "returned": "dict",
     },
@@ -6121,6 +6134,7 @@ EXPECTED_SHAPES: dict[tuple[str, str], Any] = {
             "clamped_comment_ids",
             "retired_decision_ids",
             "unmoved_track_ids",
+            "dropped_chapter_titles",
         ],
         "returned": "dict",
     },
@@ -6201,7 +6215,8 @@ EXPECTED_SHAPES: dict[tuple[str, str], Any] = {
         '  "room_tone_not_placed": 0,\n'
         '  "clamped_comment_ids": [],\n'
         '  "retired_decision_ids": [],\n'
-        '  "unmoved_track_ids": []\n'
+        '  "unmoved_track_ids": [],\n'
+        '  "dropped_chapter_titles": []\n'
         "}"
     },
     ("accept-replace-ok", "service"): {
@@ -6223,6 +6238,7 @@ EXPECTED_SHAPES: dict[tuple[str, str], Any] = {
             "clamped_comment_ids",
             "retired_decision_ids",
             "unmoved_track_ids",
+            "dropped_chapter_titles",
         ],
         "returned": "dict",
     },
