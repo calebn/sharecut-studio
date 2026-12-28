@@ -128,11 +128,10 @@ def refuse_agent_export_job(
     only_step: str | None,
     skip_steps: list[str] | None,
 ) -> None:
-    """A job writes as ``System``, which replaces files unasked."""
     if agent_slug_of(author) is None:
         return
     if EXPORT_STEP in _selected(from_step, only_step, set(skip_steps or ())):
         raise CodedPermissionError(
-            f"A background run cannot export for an assistant: {IRREVERSIBLE[Effect.REPLACE_FILE].loses}",
+            f"A background run cannot export for an assistant: {IRREVERSIBLE[Effect.REPLACE_FILE]}",
             code="actor_not_permitted",
         )

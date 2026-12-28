@@ -105,7 +105,7 @@ def _agent_verdict(
 
 def agent_reason_off(command_type: str, spec: CommandSpec) -> str | None:
     if spec.loses is not None:
-        return IRREVERSIBLE[spec.loses].loses
+        return IRREVERSIBLE[spec.loses]
     loosened = (
         isinstance(spec.agent, Hold | HoldIf | Propose) or command_type in REVIEWABLE_BY_DEFAULT
     )
