@@ -7,7 +7,8 @@ from mcp.server import MCPServer
 
 from podcast_mcp.export.names import ExportFilesExistError
 from podcast_mcp.mcp.serialize import to_json
-from podcast_mcp.models.actor import agent_is_held
+from podcast_mcp.models.actor import must_ask
+from podcast_mcp.models.irreversible import Effect
 from podcast_mcp.models.video import Aspect, OverlayKind
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import camera_frame_probe, program_show
@@ -262,7 +263,7 @@ def export_video_tool(
             ws,
             request,
             cancel_check=current_cancel_check(),
-            replaceable=() if agent_is_held(ws.project) else None,
+            replaceable=() if must_ask(Effect.REPLACE_FILE) else None,
         )
         return to_json(done.to_dict())
     except ExportFilesExistError:

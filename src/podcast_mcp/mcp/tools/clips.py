@@ -5,7 +5,8 @@ from mcp.server import MCPServer
 from podcast_mcp.export.held_exports import clips_request
 from podcast_mcp.export.names import ExportFilesExistError
 from podcast_mcp.mcp.serialize import to_json
-from podcast_mcp.models.actor import agent_is_held
+from podcast_mcp.models.actor import must_ask
+from podcast_mcp.models.irreversible import Effect
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import ClipService
 from podcast_mcp.services.document_sync import submit_host_command_result
@@ -72,7 +73,7 @@ def export_social_clips_tool(project_path: str, ids: list[str] | None = None) ->
     ws = ProjectWorkspace.open(project_path)
     try:
         return to_json(
-            ClipService(ws).export(ids, replaceable=() if agent_is_held(ws.project) else None)
+            ClipService(ws).export(ids, replaceable=() if must_ask(Effect.REPLACE_FILE) else None)
         )
     except ExportFilesExistError:
         request = clips_request(ws.project, ids)
