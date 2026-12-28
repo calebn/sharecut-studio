@@ -872,9 +872,20 @@ media are refused. RF64 source WAVs are converted to RIFF PCM when they fit the
 writer's size limit. A failed export leaves no destination package and does
 not change the saved episode.
 
-A clip with a clock-drift rate is refused (`aaf_export_drift`), because this
-writer has no clip speed yet; export a REAPER session for such an episode. The
-SESX export refuses it the same way (`sesx_export_drift`).
+A clip with a clock-drift rate (`drift_ppm != 0`) is explicitly refused
+(`aaf_export_drift`), because AAF has no verified, portable non-destructive clip
+varispeed representation: AMWA AAF Object Spec v1.1 defines
+`AAFOperationDef_VideoSpeedControl` / `SpeedRatio` for picture slots rather than
+standard sound varispeed, LibAAF (used by Ardour and the CI `aaftool` check)
+ignores `SpeedRatio` and exposes no clip playback rate on `aafiAudioClip`, and
+Pro Tools drops unrendered NLE audio timewarps on import. Per
+[D-aaf-embedded-native-edit-units](#decision-aaf-embeds-source-audio-and-uses-per-track-native-edit-units),
+the writer fails closed instead of silently flattening speed or altering embedded
+PCM. Export a REAPER or Audition (SESX) session when clips carry `drift_ppm`, or
+re-decide whether `_prepare_aaf_media` should pre-resample distinct
+`(media, drift_ppm)` pairs via varispeed into extra embedded 24-bit WAVs before
+embedding (which would trade away unbaked source PCM and multiply embedded WAV
+size toward the 4 GB RIFF limit when one file plays at multiple rates; see `#5893`).
 
 The AAF omits clip fades and gains, track gain and mute, effects, transcripts,
 comments, history, and rendered-only processing. Fades are not baked into the
@@ -959,7 +970,19 @@ contain the same package-relative `media/NNNN.wav` reference. A failed export
 does not replace an existing destination or change the saved project.
 
 Linear clip fades are written as SESX fade fields, including their session-frame
-lengths. Fade playback has not been validated in Audition. The exporter refuses
+lengths. Stepped timing maps expand into separate placed clips (`expand_timed_pieces`),
+and muted ranges split at audible boundaries (`_audible_pieces`). A clip with a
+clock-drift rate (`drift_ppm != 0`, `playrate != 1`) emits a `<clipStretch>` child
+with `stretchType="varispeed"`, `stretchMode="realtime"`, `stretchQuality="high"`,
+`pitchAdjustment="0"`, `preserveFormants="false"`, and `stretchRatio` set to
+`1 / playrate` (`1 + drift_ppm / 1e6`). Because Audition measures stretched clip
+`sourceInPoint`, `sourceOutPoint`, and fade spans in stretched session frames,
+those fields scale by `stretchRatio` so `endPoint - startPoint == sourceOutPoint - sourceInPoint`
+matches ShareCut's rendered timeline clock and REAPER's `PLAYRATE` direction;
+untimed / unit-rate clips omit `<clipStretch>`. Clip rates outside Audition's
+supported `[0.01, 100]` `stretchRatio` range (or non-finite / non-positive rates)
+are explicitly refused (`sesx_export_drift`). Fade playback and varispeed
+resampling have not yet been validated in Audition (`#5893`). The exporter refuses
 nonlinear fades. Track and clip gain, track mute, effects, transcripts, comments,
 history, and rendered-only processing are omitted. The SESX path spelling and
 native media relinking, open, edit, playback, and save behavior remain
@@ -970,25 +993,33 @@ The synthetic CLI test checks the package after relocation and after moving the
 source project out of its original path. The FFmpeg-backed `pytest-shard` job
 runs it through the [MIT SESX-to-REAPER converter pinned at
 `18119aba6fe3ea7c9b6528a160cb3d2cc7c8c300`](https://github.com/atmosfar/audition_session_to_reaper_project_converter/tree/18119aba6fe3ea7c9b6528a160cb3d2cc7c8c300).
-That parser check does not establish Audition compatibility. To create a
-disposable native test package, use a new basetemp directory and run:
+That converter does not read `<clipStretch>` and does not establish Audition
+compatibility. To create a disposable native test package (both the non-drifting
+relocation fixture and a drifting-clip fixture for `#5893`), use a new basetemp
+directory and run:
 
 ```sh
 reader_info="$(bash scripts/build_sesx_test_reader.sh /tmp/sharecut-sesx-reader)"
 SHARECUT_SESX_READER="$(printf '%s\n' "$reader_info" | sed -n '1p')" \
 SHARECUT_SESX_RPP_SITE="$(printf '%s\n' "$reader_info" | sed -n '2p')" \
   uv run pytest -q --no-cov --basetemp=/tmp/sharecut-sesx-native \
-  tests/test_sesx_export.py::test_cli_export_is_relocatable_and_keeps_saved_project_unchanged
-find /tmp/sharecut-sesx-native -path '*/relocated/session.sesx' -print
+  tests/test_sesx_export.py::test_cli_export_is_relocatable_and_keeps_saved_project_unchanged \
+  tests/test_daw_drift_export.py
+find /tmp/sharecut-sesx-native -path '*/*.sesx' -print
 ```
 
 Open the `relocated/session.sesx` created below the basetemp directory with
 Audition. Confirm that every WAV loads without relinking, the named track order
 and clip/source frame values match the fixture, and the 20 ms linear fade
-appears. Listen to both overlap lanes, move one region, save, close, reopen the
-relocated session, then listen again. Record the Audition version, operating
-system, package digest, and each result. Until that run is completed, native
-Audition acceptance is pending.
+appears. For drifting-clip sessions generated from `tests/test_daw_drift_export.py`,
+confirm in Audition that `<clipStretch>` opens with Stretch Mode = Realtime,
+Type = Varispeed, the expected Stretch % (`100 * stretchRatio`, longer for
+positive `drift_ppm`, shorter for negative `drift_ppm`), aligned markers/transients
+against ShareCut's rendered stem, and preserved pitch coupling. Listen to both overlap
+lanes, move one region, save, close, reopen the relocated session, then listen
+again. Record the Audition version, operating system, package digest, and each
+result under `#5893`. Until that run is completed, native Audition acceptance is
+pending.
 
 ### Decision: SESX uses one session clock and portable media references
 
