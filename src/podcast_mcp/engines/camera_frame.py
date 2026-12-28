@@ -559,16 +559,16 @@ class CameraFrameMixin:
     _project: EpisodeProject
     _frozen: bool
 
-    def lane_clip_spans(self, track_id: str) -> Sequence[TimelineClipSpan]:
+    def followed_clip_spans(self, track_id: str) -> Sequence[TimelineClipSpan]:
         raise NotImplementedError
 
     def _camera_lane(self, camera: Camera | str) -> _Lane:
         cam = _camera_of(self._project, camera)
         if not self._frozen:
-            return _build_lane(self._project, cam, self.lane_clip_spans(cam.follows_track_id))
+            return _build_lane(self._project, cam, self.followed_clip_spans(cam.follows_track_id))
         lanes: dict[str, _Lane] = self.__dict__.setdefault("_camera_lanes", {})
         if cam.id not in lanes:
-            spans = self.lane_clip_spans(cam.follows_track_id)
+            spans = self.followed_clip_spans(cam.follows_track_id)
             lanes[cam.id] = _build_lane(self._project, cam, spans)
         return lanes[cam.id]
 
