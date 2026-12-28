@@ -443,13 +443,16 @@ def boundary_ordinals(
     words: Sequence[Any], intervals: HalfOpenIntervalIndex, source_end: float
 ) -> list[int]:
     point_start, point_end = word_source_span(source_end, source_end)
-    return [
+    found = [
         index
-        for index in sorted(intervals.overlapping_ordinals(point_start, point_end))
+        for index in intervals.overlapping_ordinals(point_start, point_end)
         if words[index].start == source_end
         and words[index].end <= source_end
         and not getattr(words[index], "suppressed", False)
     ]
+    if len(found) > 1:
+        found.sort()
+    return found
 
 
 def row_word_ordinals(
@@ -460,15 +463,20 @@ def row_word_ordinals(
     text: str,
     boundary: Sequence[int],
 ) -> list[int]:
-    covered = {
+    start, end = word_source_span(source_start, source_end)
+    ordered = [
         index
-        for index in covered_word_ordinals(words, intervals, source_start, source_end)
-        if not getattr(words[index], "suppressed", False)
-    }
-    ordered = sorted(covered)
-    including_boundary = set(covered)
+        for index in intervals.overlapping_ordinals(start, end)
+        if word_in_source_window(words[index], start, end)
+        and not getattr(words[index], "suppressed", False)
+    ]
+    if len(ordered) > 1:
+        ordered.sort()
+    if not boundary:
+        return ordered
+    including_boundary = set(ordered)
     for index in boundary:
-        if index in covered:
+        if index in including_boundary:
             continue
         including_boundary.add(index)
         candidate = sorted(including_boundary)

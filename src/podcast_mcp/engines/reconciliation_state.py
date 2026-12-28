@@ -92,8 +92,13 @@ def reconciliation_is_stale(
     return fp != stored
 
 
-def reconciliation_status(project: EpisodeProject, *, defaults: EffectiveConfig) -> dict[str, Any]:
-    fp = audio_state_fingerprint(project, defaults=defaults)
+def reconciliation_status(
+    project: EpisodeProject,
+    render_hashes: Mapping[str, str] | None = None,
+    *,
+    defaults: EffectiveConfig,
+) -> dict[str, Any]:
+    fp = audio_state_fingerprint(project, render_hashes, defaults=defaults)
     stale = reconciliation_is_stale(project, fp, defaults=defaults)
     return {
         "stale": stale,

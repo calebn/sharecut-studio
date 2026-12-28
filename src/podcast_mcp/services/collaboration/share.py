@@ -5,10 +5,12 @@ from __future__ import annotations
 import threading
 from collections.abc import Mapping, Sequence
 from datetime import datetime
+from pathlib import Path
 from typing import Any, cast
 
 from podcast_mcp.models.episode import EpisodeProject
 from podcast_mcp.services.collaboration import listen_link as _ll
+from podcast_mcp.services.collaboration import listen_stamp as _ls
 from podcast_mcp.services.collaboration import share_pause as _sp
 from podcast_mcp.services.collaboration import share_results as _sr
 from podcast_mcp.services.collaboration.guest_audio import (
@@ -42,6 +44,16 @@ def _start_version_on_disk(project: EpisodeProject) -> str | None:
 
 
 class ShareService(ShareRecordMint):
+    @staticmethod
+    def live_listen_stamp(workspace: Path) -> str:
+        """Digest of tracked Deliver Listen registry/pending state without loading project."""
+        return _ls.live_listen_stamp(workspace)
+
+    @staticmethod
+    def has_listen_registry_activity(workspace: Path) -> bool:
+        """Return whether the share registry has active listen or pending rows."""
+        return _ls.has_registry_listen_activity(workspace)
+
     def shared_export_files(self, row: Mapping[str, Any], listed: ListedFiles) -> ListedFiles:
         return shared_export_files(row, self.ws, listed)
 

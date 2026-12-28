@@ -39,7 +39,7 @@ def clip_clipping_payload(
     source: SourceRecording | None, source_start: float, source_end: float
 ) -> list[dict[str, float]]:
     """Sorted ``{start_s, end_s}`` dicts for the source spans inside a clip window."""
-    if source is None:
+    if source is None or not source.clipping_regions:
         return []
     spans = clamp_spans(
         ((r.start_s, r.end_s) for r in source.clipping_regions), source_start, source_end

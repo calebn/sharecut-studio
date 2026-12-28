@@ -59,11 +59,11 @@ from podcast_mcp.edits.transcript_search import (
 from podcast_mcp.engines.clip_origin import origin_resolver
 from podcast_mcp.engines.clips_ops import (
     JOIN_GAP_TOLERANCE_SEC,
-    MuteIndex,
     RangeEdgeFade,
     clips_for_track,
     extract_clips_in_timeline_range,
     join_render_fields,
+    mute_index,
     new_clip_id,
     place_clips_at,
     punch_timeline_range_from_clips,
@@ -82,7 +82,7 @@ from podcast_mcp.engines.clips_ops import (
     roll_clip_join as roll_clip_join_bounds,
 )
 from podcast_mcp.engines.mute_regions import (
-    IgnoredWordRegions,
+    ignored_word_regions,
     mute_regions_overlapping,
     mute_regions_payload,
     nonlinear_fade_curves_payload,
@@ -1281,58 +1281,64 @@ def list_clips(
     by_track: dict[str, list[dict[str, Any]]] = {}
     sources = {s.id: s for s in project.sources}
     prev_by_track: dict[str, Clip] = {}
-    mutes = MuteIndex(project)
+    mutes = mute_index(project)
     origin = origin_resolver(project)
-    recordings: dict[tuple[str, str | None], tuple[float | None, str | None]] = {}
-    ignored_words = IgnoredWordRegions(project)
+    recordings: dict[tuple[str, str | None], tuple[float | None, str | None, str]] = {}
+    ignored_words = ignored_word_regions(project)
     micro_fade_ms = (
         max(0, join_micro_fade_ms(defaults)) if defaults is not None else DEFAULT_MICRO_FADE_MS
     )
     for c in sorted(clips, key=lambda x: (x.track_id, x.timeline_start)):
         src = sources.get(c.source_id) if c.source_id else None
-        ignored = ignored_words.for_clip(c)
-        if (c.track_id, c.source_id) not in recordings:
+        rec_key = (c.track_id, c.source_id)
+        if rec_key not in recordings:
             known = c.source_id is None or src is not None
-            recordings[c.track_id, c.source_id] = (
+            recordings[rec_key] = (
                 source_duration_sec(project, c) if known else None,
                 recording_key(project, c, secret=secret),
+                origin(c),
             )
-        duration, key = recordings[c.track_id, c.source_id]
+        duration, key, origin_track_id = recordings[rec_key]
         prev = prev_by_track.get(c.track_id)
         prev_by_track[c.track_id] = c
-        timed = (
-            {"timing_steps": len(c.timing.steps), "timing_summary": c.timing.summary()}
-            if c.timing is not None
-            else {}
-        )
-        by_track.setdefault(c.track_id, []).append(
-            {
-                "id": c.id,
-                "track_id": c.track_id,
-                "source_start": c.source_start,
-                "source_end": c.source_end,
-                "timeline_start": c.timeline_start,
-                "timeline_end": c.timeline_end,
-                "fade_in_ms": c.fade_in_ms,
-                "fade_out_ms": c.fade_out_ms,
-                **nonzero_gain_payload(c),
-                **nonlinear_fade_curves_payload(c),
-                "join_in_mode": c.join_in_mode.value,
-                **join_render_fields(prev, c, project, mutes),
-                "source_id": c.source_id,
-                "source_duration_sec": duration,
-                "recording_key": key,
-                "origin_track_id": origin(c),
-                "mute_regions": mute_regions_payload(c.mute_regions),
-                **clip_ar.clip_auto_reduction_payload(c),
+        row: dict[str, Any] = {
+            "id": c.id,
+            "track_id": c.track_id,
+            "source_start": c.source_start,
+            "source_end": c.source_end,
+            "timeline_start": c.timeline_start,
+            "timeline_end": c.timeline_end,
+            "fade_in_ms": c.fade_in_ms,
+            "fade_out_ms": c.fade_out_ms,
+        }
+        if c.gain_db:
+            row["gain_db"] = c.gain_db
+        if c.fade_in_curve is not FadeCurve.LINEAR:
+            row["fade_in_curve"] = c.fade_in_curve.value
+        if c.fade_out_curve is not FadeCurve.LINEAR:
+            row["fade_out_curve"] = c.fade_out_curve.value
+        row["join_in_mode"] = c.join_in_mode.value
+        row.update(join_render_fields(prev, c, project, mutes))
+        row["source_id"] = c.source_id
+        row["source_duration_sec"] = duration
+        row["recording_key"] = key
+        row["origin_track_id"] = origin_track_id
+        row["mute_regions"] = mute_regions_payload(c.mute_regions)
+        if not c.auto_reduction:
+            row["auto_reduction"] = False
+        if ignored_words.raw_for_source(c.track_id, c.source_id):
+            ignored = ignored_words.for_clip(c)
+            if ignored:
                 # Transcript-ignored words render as mutes without being stored on the clip.
-                **({"ignored_word_regions": mute_regions_payload(ignored)} if ignored else {}),
-                "clipping_regions": clip_clipping_payload(src, c.source_start, c.source_end),
-                "clipping_truncated": clip_clipping_truncated(src, c.source_end),
-                **timed,
-                **(studio_clip_fields(c, micro_fade_ms) if include_timing_steps else {}),
-            }
-        )
+                row["ignored_word_regions"] = mute_regions_payload(ignored)
+        row["clipping_regions"] = clip_clipping_payload(src, c.source_start, c.source_end)
+        row["clipping_truncated"] = clip_clipping_truncated(src, c.source_end)
+        if c.timing is not None:
+            row["timing_steps"] = len(c.timing.steps)
+            row["timing_summary"] = c.timing.summary()
+        if include_timing_steps and (studio := studio_clip_fields(c, micro_fade_ms)):
+            row.update(studio)
+        by_track.setdefault(c.track_id, []).append(row)
     return {
         "tracks": by_track,
         "clip_count": len(clips),

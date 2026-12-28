@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import math
 from collections.abc import Callable, Mapping
-from typing import Any, TypeVar
+from typing import Any, TypeVar, cast
 
 from podcast_mcp.edits.bleed_restore_targets import BleedRestoreTarget
 from podcast_mcp.edits.chapters import (
@@ -63,7 +63,7 @@ from podcast_mcp.services.document.chapter_results import DeletedChapter, Remove
 from podcast_mcp.services.document.clip_fade import apply_clip_fade, apply_clips_fade
 from podcast_mcp.services.document.clip_fade_results import SetClipFadeResult
 from podcast_mcp.services.document.clip_gain import apply_clip_gain, apply_clips_gain
-from podcast_mcp.services.document.clip_listing_results import ClipListing
+from podcast_mcp.services.document.clip_listing_results import ClipListing, ClipListingPayload
 from podcast_mcp.services.document.clipboard_results import ClipboardResult
 from podcast_mcp.services.document.delete_clips_results import (
     DeleteClipsApplied,
@@ -691,27 +691,17 @@ class TimelineService(CutMutatingService, _JoinAnalysis):
 
             label = "ripple delete clips" if ripple else "delete clips"
             return self.ws.mutate(f"before {label}", f"after {label}", suggest)
-        if not ripple:
-            with self.ws.transaction() as project:
-                return delete_clips_result(
-                    self._apply_cut(
-                        "delete clips",
-                        plan_delete_clips(project, clip_ids),
-                        clip_ids=tuple(clip_ids),
-                        operation="delete_clips",
-                        application_intent=application_intent,
-                        ripple=False,
-                        params={"clip_ids": list(clip_ids), "mode": mode.value},
-                    )
-                )
+        label = "ripple delete clips" if ripple else "delete clips"
+        op = "ripple_delete_clips" if ripple else "delete_clips"
         with self.ws.transaction() as project:
             return delete_clips_result(
                 self._apply_cut(
-                    "ripple delete clips",
+                    label,
                     plan_delete_clips(project, clip_ids),
                     clip_ids=tuple(clip_ids),
-                    operation="ripple_delete_clips",
+                    operation=op,
                     application_intent=application_intent,
+                    ripple=ripple,
                     params={"clip_ids": list(clip_ids), "mode": mode.value},
                 )
             )
@@ -754,19 +744,25 @@ class TimelineService(CutMutatingService, _JoinAnalysis):
             params={"insert_at": insert_at, "duration": duration, "mode": mode.value},
         )
 
+    def list_clips_payload(
+        self, track_id: str | None = None, *, include_timing_steps: bool = False
+    ) -> ClipListingPayload:
+        return cast(
+            ClipListingPayload,
+            list_clips(
+                self.ws.project,
+                track_id,
+                secret=get_share_registry().recording_key_secret(),
+                include_timing_steps=include_timing_steps,
+                defaults=self.ws.effective_config(),
+            ),
+        )
+
     def list_clips(
         self, track_id: str | None = None, *, include_timing_steps: bool = False
     ) -> ClipListing:
-        secret = get_share_registry().recording_key_secret()
-        defaults = self.ws.effective_config()
         return ClipListing(
-            **list_clips(
-                self.ws.project,
-                track_id,
-                secret=secret,
-                include_timing_steps=include_timing_steps,
-                defaults=defaults,
-            )
+            **self.list_clips_payload(track_id, include_timing_steps=include_timing_steps)
         )
 
     def fill_room_tone(
