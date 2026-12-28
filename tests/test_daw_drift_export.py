@@ -226,9 +226,11 @@ def test_sesx_refuses_invalid_or_out_of_range_playrate(playrate: float) -> None:
     assert exc.value.code == "sesx_export_drift"
 
 
-def test_sesx_stepped_and_muted_drift_matches_sharecut_render(tmp_path: Path) -> None:
+@pytest.mark.parametrize("ppm", [PPM, -PPM])
+def test_sesx_stepped_and_muted_drift_matches_sharecut_render(tmp_path: Path, ppm: float) -> None:
     if not FFmpegEngine().check_available()[0]:
         pytest.skip("ffmpeg not available")
+    scale = 1 + ppm * 1e-6
     root = tmp_path / "ws"
     with write_grant(WriteGrantKind.DISPATCHER):
         ws = ProjectWorkspace.create(root)
@@ -262,7 +264,7 @@ def test_sesx_stepped_and_muted_drift_matches_sharecut_render(tmp_path: Path) ->
                         },
                         {"at": 2.4, "delta_sec": 0.3},
                     ],
-                    "drift_ppm": PPM,
+                    "drift_ppm": ppm,
                 },
             }
         ),
@@ -307,7 +309,7 @@ def test_sesx_stepped_and_muted_drift_matches_sharecut_render(tmp_path: Path) ->
         stretch = clip_elem.find("clipStretch")
         assert stretch is not None
         ratio = float(stretch.get("stretchRatio"))
-        assert ratio == pytest.approx(SCALE, abs=1e-12)
+        assert ratio == pytest.approx(scale, abs=1e-12)
 
         start = int(clip_elem.get("startPoint"))
         end = int(clip_elem.get("endPoint"))
