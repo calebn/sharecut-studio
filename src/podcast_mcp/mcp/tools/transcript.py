@@ -169,9 +169,9 @@ def add_glossary_entry_tool(project_path: str, heard: str, corrected: str) -> st
     glossary_conflict, glossary_full, project_busy. Undo with remove_glossary_entry_tool.
 
     An agent's call is held for the host at either agent review setting: the reply is
-    pending_host_approval with no entry, so stop and wait, do not retry, then call list_glossary_entries_tool after the
-    host approves to read the entry id.
-"""
+    pending_host_approval with no entry, so stop and wait, do not retry, then call
+    list_glossary_entries_tool after the host approves to read the entry id.
+    """
     ws = ProjectWorkspace.open(project_path)
     return to_json(submit_glossary_add(ws, heard, corrected))
 
